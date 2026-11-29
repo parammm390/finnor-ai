@@ -230,3 +230,12 @@ The first command exercises the three local cases; the nonfinal-provider-cost ca
 
 - `run-2026-11-29T18-54-49-018Z/results.json`, SHA-256 `b8f571d418cf04bea02f3dba675b4ff9135a33504592f451988848837ad81fb6`: the exact Deal decision is rejected with HTTP 422 when submitted against another investment in the same company, and no programme is inserted. At the correct root, the original 50,000 microUSD acquisition hold fills the test grant. The signed 300 microUSD cost is reconciled before two paid 1,000 microUSD reads; the separate result readback still supplies the evidence.
 - `run-2026-11-29T18-55-34-710Z/results.json`, SHA-256 `b541e150568482042faca856ae8db55ad4013abdee2a5d48124dfbb8d48cd53d`: the ledger disagrees with the reported USD 37 million; the existing mandate permits revalidation. The second acquisition points to the first, and the independent finding publishes `CONTRADICTED` with an exact USD 36 million ledger value.
+
+With the disposable database environment above, the named-Deal regression runs without selecting a Deal in the request:
+
+```sh
+FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-named-deal-checked" \
+npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts tests/unit/private-equity-diligence-earnings.test.ts
+```
+
+The suite reported `75 passed (75)`. In `world-scope-957d9346-d99d-420a-8f9f-a90a3720634b.json` (SHA-256 `9c04e36760973efd3a8ce10320498583747d93b9a56867a0c6211fe3247ab876`), the installed worker wakes the original Objective and records the evidence gap against the same Deal as canonical inspection.

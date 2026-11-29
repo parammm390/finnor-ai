@@ -1520,7 +1520,7 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
   const vertical = await resolveTenantVertical(tenantId);
   const input = await latestWorkInput(tenantId, workId);
   const context = OperatingInteractionContextSchema.safeParse(input?.contextSnapshot ?? work.activeContext);
-  const businessRoot = context.success ? await validateInteractionBusinessScope(ctx, context.data) : null;
+  let businessRoot = context.success ? await validateInteractionBusinessScope(ctx, context.data) : null;
   let businessRequest: OperationalQueryRequest;
   const success = parseObjectiveSuccessCondition(loop.successCondition);
   const harnessOnly = success.criteria.every(c=>c.kind==="canonical_query"
@@ -1537,6 +1537,7 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
       const resolution = businessRoot?.entityType === "pe_deal" ? { status: "resolved" as const, dealId: businessRoot.entityId }
         : await resolvePrivateEquityDealReference(tenantId, loop.objective, { workId, userId: ctx.userId });
       if (resolution.status !== "resolved") throw new Error("Objective PE inspection requires one exact accepted business root");
+      businessRoot = { entityType: "pe_deal", entityId: resolution.dealId };
       businessRequest = { intent: "closing_readiness", dealId: resolution.dealId };
     }
   } else {

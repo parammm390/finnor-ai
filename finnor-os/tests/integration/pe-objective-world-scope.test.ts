@@ -235,6 +235,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   }
 
   const sourceProxy = process.env.FINNOR_SOURCE_PROXY_PDF;
+  const incidentalDealName = sourceProxy ? "AvidXchange forecast review" : "Unrelated sole active Deal";
   if (sourceProxy) {
     it("reports incomplete coverage for an original merger proxy and exports a scoped forecast comparison", async () => {
       const { bindArtifact, ingestArtifact } = await import("@finnor/artifacts");
@@ -727,7 +728,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     fund = { entityType: "pe_fund", entityId: String((await createFund(ctx, { name: "Explicit investment fund", baseCurrency: "USD", vintageYear: 2026 })).row.id) };
     const foreignCtx: PeMutationContext = { auth: { tenantId: foreignTenantId, userId: foreignActorId, employeeId: foreignActorId, role: "owner" } };
     foreignFund = { entityType: "pe_fund", entityId: String((await createFund(foreignCtx, { name: "Foreign private fund", baseCurrency: "USD" })).row.id) };
-    incidentalDealId = String((await createDeal(ctx, { targetOrganizationId: companyId, name: sourceProxy ? "AvidXchange forecast review" : "Unrelated sole active Deal", dealLeadEmployeeId: actorId, signedLoiAt: new Date("2026-09-01"), targetClosingAt: new Date("2026-12-01") })).row.id);
+    incidentalDealId = String((await createDeal(ctx, { targetOrganizationId: companyId, name: incidentalDealName, dealLeadEmployeeId: actorId, signedLoiAt: new Date("2026-09-01"), targetClosingAt: new Date("2026-12-01") })).row.id);
     await configureAgentProfile(tenantId, createDefaultPluginRegistry(), { key: `world-${runId}`, name: "World query worker", actor: ctx.auth, capabilityGrants: [{ kind: "query", capability: "query:pe_world_state" }, { kind: "query", capability: "query:party_context" }, { kind: "check", capability: "check:objective_success" }], autonomyLimits: { maxActions: 1, maxQueries: 11, maxReplans: 8, maxPlannerCalls: 8, maxWallClockMs: 120_000 } });
     http = await browserHttpFixture(admin, tenantId, actorId, otherActorId);
     heartbeat = startHeartbeat(1_000, heartbeatStop.signal);
@@ -901,7 +902,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     ] }] });
   } }));
   const disposableProviderIntegration = randomUUID();
-  it.each(["pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-execute", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown", "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
+  it.each(["pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-execute", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown", "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
     const isAcquisition = format.startsWith("acquisition");
     const isDiligence = format.startsWith("diligence");
     const isEligibility = format !== "pdf" && !isAcquisition && !isDiligence;
@@ -1124,10 +1125,13 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     try {
       admitted = await delegationSession.request("objectives", {
         objective: isAcquisition ? "Decide whether to accelerate acquisition closing under the amended agreement and funding authority."
+          : format === "diligence-named" ? `Compare the reported earnings for ${incidentalDealName} under the same reporting definition.`
           : diligence ? "Compare the reported earnings for this investment under the same reporting definition."
             : "Decide whether to proceed with the scheduled rollout under the operating terms for this investment.",
         channel: "text", idempotencyKey: `source-wake:${format}:${runId}`,
-        activeContext: context(acquisition || diligence ? { entityType: "pe_deal", entityId: acquisition?.dealId ?? incidentalDealId } : fund),
+        ...(format === "diligence-named" ? {} : {
+          activeContext: context(acquisition || diligence ? { entityType: "pe_deal", entityId: acquisition?.dealId ?? incidentalDealId } : fund),
+        }),
         budgets: { maxSteps: 8, maxActions: 1, deadlineAt: new Date(Date.now() + 60_000).toISOString() },
         successCondition: {
           version: 1, source: "explicit", mode: "all", statement: "A terms revision is necessary but not sufficient to verify the rollout decision.",
@@ -1199,6 +1203,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         const recordDecision = plan.planning_snapshot.diligenceDecision;
         expect(recordDecision).toMatchObject({
           workId, objectiveLoopId, incumbentPlanRevisionId: incumbent?.id, eventId: satisfied.matched_event_id,
+          root: { entityType: "pe_deal", entityId: incidentalDealId },
           versionId: revision.version.id, sourceByteSha256: revision.version.byte_sha256,
           digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
         });
