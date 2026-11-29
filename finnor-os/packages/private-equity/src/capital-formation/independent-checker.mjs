@@ -215,17 +215,17 @@ function reconstruct(input) {
     if (pd && canonical([...pd.materialConditionIds].sort()) !== canonical(materialIds)) issues.push("PROFESSIONAL_CONDITION_INVENTORY_MISMATCH");
     const unsatisfied = [];
     for (const condition of t.conditions) {
+      const test = timing?.tests.get(condition.id);
       const observation = history.filter(e => e.kind === "CONDITION_OBSERVED" && e.termsDigest === td && e.condition?.id === condition.id
-        && condition.requiredIssuerIds.includes(e.issuerId) && time(e.expiresAt) > now).at(-1);
+        && condition.requiredIssuerIds.includes(e.issuerId) && time(e.expiresAt) > now
+        && (!test || compareInstant(e.effectiveAt, test.testAt) === 0
+          && compareInstant(e.observedAt, test.testAt) >= 0 && compareInstant(e.observedAt, test.reportBy) <= 0)).at(-1);
       const disclosedSatisfied = pd && !pd.unsatisfiedConditionIds.includes(condition.id);
       if (condition.kind === "DISCRETIONARY" || !disclosedSatisfied
         || condition.kind !== "PROFESSIONAL" && (!observation?.condition.satisfied || observation.condition.meaning !== condition.interpretation)) {
         unsatisfied.push(condition.id);
       }
-      const test = timing?.tests.get(condition.id);
-      if (test && (!observation?.condition.satisfied || observation.condition.meaning !== condition.interpretation
-        || compareInstant(observation.effectiveAt, test.testAt) !== 0 || compareInstant(observation.observedAt, test.testAt) < 0
-        || compareInstant(observation.observedAt, test.reportBy) > 0)) {
+      if (test && (!observation?.condition.satisfied || observation.condition.meaning !== condition.interpretation)) {
         if (!unsatisfied.includes(condition.id)) unsatisfied.push(condition.id);
         issues.push(`COVENANT_TEST_OBSERVATION_REQUIRED:${condition.id}`);
       }

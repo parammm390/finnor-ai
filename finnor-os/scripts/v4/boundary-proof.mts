@@ -6,7 +6,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { capitalDigest, canonicalCapital } from "../../packages/private-equity/src/capital-formation/contracts";
-import { capitalTx, capitalProgramme, capitalOwnerSnapshot, readCapitalPublicationTx, resolveCapitalDrawBindingTx } from "../../packages/private-equity/src/capital-formation/store";
+import { capitalTx, capitalProgramme, capitalOwnerSnapshot, checkCapitalSnapshot, readCapitalPublicationTx, resolveCapitalDrawBindingTx } from "../../packages/private-equity/src/capital-formation/store";
 import { revisions } from "../../packages/private-equity/src/evidence-execution/store";
 import { capitalFormationView } from "../../../src/components/centropy/canvas/capital-formation-view";
 
@@ -351,6 +351,12 @@ export async function runCapitalBoundaryProofs(t: {
     await assert.rejects(resolve(), /FINANCING_DRAW_CHECKED_CURRENT_CAPACITY_REQUIRED/);
     await assert.rejects(resolve({ ...draw, amount: "1.001" }), /FINANCING_DRAW_MONEY_BASIS_MISMATCH/);
     await t.stopWorker();
+    const offSchedule = await emit(actors.provider, "CONDITION_OBSERVED", { condition: measured, effectiveAt: testAt.replace(/Z$/, "002Z") });
+    const afterOffSchedule = await snapshot(f);
+    const afterOffScheduleCheck = await checkCapitalSnapshot(afterOffSchedule);
+    const retained = afterOffScheduleCheck.result.commitments.find(c => c.termsDigest === capitalDigest(terms))!;
+    await t.artifact("boundaries/financing-timing-scheduled-observation.json", { exactTime, offSchedule, retained });
+    assert.deepEqual(retained.unsatisfiedConditions, []);
     const lateReserve = { ...terms, timingSchedule: { ...timingSchedule,
       reserve: { ...timingSchedule.reserve, fundedBy: new Date(Date.parse(reserve.dueAt) + 1).toISOString() } },
       executionDigest: capitalDigest("Signed financing timetable with late reserve") };
