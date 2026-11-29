@@ -278,11 +278,14 @@ function reconstruct(input) {
     }
     if (!pd && state !== "INDICATIVE" && !["EXPIRED", "WITHDRAWN"].includes(state)) issues.push("PROFESSIONAL_DETERMINATION_REQUIRED");
     let received = 0n, unknown = 0n;
-    const groupDraws = draws.filter(d => d.commitmentIdentity === t.commitmentIdentity && d.providerEntityId === t.providerEntityId && d.termsDigest === td);
+    const executedTerms = new Map(termHistory.filter(qualifiedExecution).map(e => [e.termsDigest, e.terms]));
+    const groupDraws = draws.filter(d => d.commitmentIdentity === t.commitmentIdentity && d.providerEntityId === t.providerEntityId
+      && executedTerms.has(d.termsDigest));
     for (const draw of groupDraws) {
       if (draw.sourceArtifactDigest !== draw.currentArtifactDigest || !draw.exactOwnerBinding || !draw.allocationRef || !draw.obligationId) {
         issues.push("DRAW_EXACT_OWNER_BINDING_UNAVAILABLE"); continue;
       }
+      const drawTerms = executedTerms.get(draw.termsDigest);
       const observations = history.filter(e => e.kind === "FUNDING_OBSERVATION" && e.funding?.originalDrawEffectId === draw.effectId
         && profile?.settlementIssuerIds.includes(e.issuerId));
       let drawReceived = 0n;
@@ -291,8 +294,8 @@ function reconstruct(input) {
         if (fundingIdentities.has(observationKey)) continue;
         fundingIdentities.add(observationKey);
         if (!f.receiverConfirmed || !f.settlementFinal || f.receivingEntityId !== m.legalEntityId
-          || f.amount.legalEntityId !== m.legalEntityId || f.amount.currency !== t.amount.currency
-          || f.amount.minorUnits !== t.amount.minorUnits || f.amount.rounding !== "EXACT" || observation.termsDigest !== td) {
+          || f.amount.legalEntityId !== m.legalEntityId || f.amount.currency !== drawTerms.amount.currency
+          || f.amount.minorUnits !== drawTerms.amount.minorUnits || f.amount.rounding !== "EXACT" || observation.termsDigest !== draw.termsDigest) {
           issues.push("RECEIVING_PREDICATE_NOT_ESTABLISHED"); continue;
         }
         drawReceived += integer(f.amount.amountMinor);

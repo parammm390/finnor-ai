@@ -124,10 +124,32 @@ export async function prepareFinancingFixture(t: {
     timingComparisonDigest: capitalDigest(exact.commitment.timingComparison) };
   await t.artifact("financing/exact-checked-publication.json", { testOnly: true, workId: f.workId, workInputId: t.workInputId,
     reference, timingComparison: exact.commitment.timingComparison, execution, reserveExecution, resource });
-  return { resource, reference, amend: () => {
+  const amend = () => {
     const amendment = { ...terms, timingSchedule: { ...terms.timingSchedule!,
       reserve: { ...terms.timingSchedule!.reserve!, fundedBy: new Date(Date.parse(reserve.dueAt) + 1).toISOString() } },
       executionDigest: capitalDigest("Later disposable signed financing amendment") };
     return accept(amendment);
+  };
+  const waitForAccounting = (event: SignedEvent) => wait(async () => {
+    const current = await publication();
+    const commitment = current?.value.package.commitments.find(c => c.termsDigest === event.body.termsDigest
+      && c.eventIds.includes(event.body.issuerId + ":" + event.body.eventId));
+    if (current && commitment) {
+      return { evidenceVersionId: current.evidenceVersionId, commitment };
+    }
+  });
+  return { resource, reference, amend, verifyAmendedAccounting: async (effectId: string, amountMinor: string) => {
+    const settled = await emit(debt.receiver, "FUNDING_OBSERVATION", terms, { funding: {
+      receivingEntityId: terms.amount.legalEntityId, amount: { ...terms.amount, amountMinor },
+      observationIdentity: randomUUID(), receiverConfirmed: true, settlementFinal: true, originalDrawEffectId: effectId,
+      receivingRecord: "Independent disposable V4 receiving evidence", settlementRecord: "Independent disposable V4 settlement evidence",
+    } });
+    const before = await waitForAccounting(settled);
+    const amendment = await amend();
+    const after = await waitForAccounting(amendment);
+    await t.artifact("financing-accounting/amended-accounting.json", { effectId, amountMinor, settled, before, amendment, after });
+    assert.equal(before.commitment.fundingReceivedMinor, amountMinor);
+    assert.equal(after.commitment.fundingReceivedMinor, amountMinor);
+    assert.equal(after.commitment.fundingUnknownMinor, "0");
   } };
 }

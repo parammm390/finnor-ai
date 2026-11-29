@@ -39,7 +39,7 @@ assert(selected, "Registered case name required");
 assert(["authenticated-positive", "lost-draw", "signer-professional", "settlement", "ordering-cancellation",
   "currentness", "concurrency-isolation", "reopening", "requalification", "fallback", "cross-phase",
   "workforce-compensation", "acquisition-stale", "acquisition-lost-draw", "exit-lost-disbursement",
-  "financing-stale", "financing-lost-draw", "financing-stale-intake"].includes(selected), "Unsupported registered case");
+  "financing-stale", "financing-lost-draw", "financing-stale-intake", "financing-accounting"].includes(selected), "Unsupported registered case");
 const workforceCompensation = selected === "workforce-compensation";
 const financingProof = selected.startsWith("financing-");
 const staleFinancingIntake = selected === "financing-stale-intake";
@@ -957,7 +957,7 @@ try {
     delete workerEnv.FINNOR_S6_OWNER_TRANSPORT_CONFIG;
     delete workerEnv.FINNOR_S6_OWNER_TRANSPORT_ROOT;
   }
-  if (!staleFinancingIntake) worker = (await launch("worker-1", ["--import=tsx", join(backend, "apps/worker/src/index.ts")], workerEnv)).cp;
+  worker = (await launch("worker-1", ["--import=tsx", join(backend, "apps/worker/src/index.ts")], workerEnv)).cp;
   if (acquisitionProof && !staleFinancingIntake) {
     const approvalDeadline = Date.now() + 180000;
     let draw;
@@ -1404,7 +1404,7 @@ try {
     assert.equal(state.requests.filter((r: any) => r.nodeKey === "draw-debt").length, 0);
     await save(selected + "/refusal.json", { refused, state, physicalDraws: 0 });
     successes.push({ id: selected, workId: f.workId, programmeId: f.programmeId, staleApprovedDrawDispatches: 0 });
-  } else if (selected === "acquisition-lost-draw" || selected === "financing-lost-draw") {
+  } else if (selected === "acquisition-lost-draw" || selected === "financing-lost-draw" || selected === "financing-accounting") {
     const deadline = Date.now() + 60_000;
     let draw = await drawAction(f);
     let final = await snapshot(f);
@@ -1426,7 +1426,10 @@ try {
     assert(state.programmes.some((p: { transactionId: string; drawn: boolean }) => p.transactionId === f.dealId && p.drawn));
     assert.equal(state.requests.filter((r: { nodeKey: string }) => r.nodeKey === "draw-debt").length, 1);
     await save(selected + "/verified-once.json", { draw, operation, state, physicalDraws: 1 });
-    successes.push({ id: selected, workId: f.workId, programmeId: f.programmeId, blockedReadbackRetainedS5: true,
+    if (selected === "financing-accounting") {
+      await f.financing.verifyAmendedAccounting(draw.effect_id, draw.effect.delta.values.financingBinding.amount.amountMinor);
+    }
+    successes.push({ id: selected, workId: f.workId, programmeId: f.programmeId, ...(lostDraw ? { blockedReadbackRetainedS5: true } : {}),
       independentlyVerifiedDraws: 1, physicalDraws: 1 });
   } else if (selected === "ordering-cancellation" || selected === "currentness") {
     const before = await waitFor(f, (_q, state) => state.programmes.some((p: any) => p.drawn));
