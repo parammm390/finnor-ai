@@ -48,13 +48,20 @@ function mergeByKey<T>(
   stored: readonly T[],
   submitted: readonly T[],
   keyOf: (item: T) => string,
+  duplicateLabel: string,
 ): T[] {
   const merged = new Map<string, T>();
   for (const item of stored) {
     merged.set(keyOf(item), item);
   }
+  const seenSubmitted = new Set<string>();
   for (const item of submitted) {
-    merged.set(keyOf(item), item);
+    const k = keyOf(item);
+    if (seenSubmitted.has(k)) {
+      fail(`DUPLICATE_${duplicateLabel}`);
+    }
+    seenSubmitted.add(k);
+    merged.set(k, item);
   }
   return [...merged.values()];
 }
@@ -287,12 +294,12 @@ export async function reconcileEnterpriseFieldTestLedger(
     }
   }
 
-  const intendedActions = mergeByKey(storedIntended, input.intendedActions, (a) => a.interventionId);
-  const interventionChanges = mergeByKey(storedChanges, input.interventionChanges, (c) => c.interventionId);
-  const authorizations = mergeByKey(storedAuths, input.authorizations, (a) => a.interventionId);
-  const executionOutcomes = mergeByKey(storedExecs, input.executionOutcomes, (e) => e.interventionId);
-  const accountingLines = mergeByKey(storedLines, input.accountingLines, (l) => l.lineId);
-  const restatementNotices = mergeByKey(storedNotices, input.restatementNotices, (n) => n.noticeId);
+  const intendedActions = mergeByKey(storedIntended, input.intendedActions, (a) => a.interventionId, 'INTENDED_ACTION');
+  const interventionChanges = mergeByKey(storedChanges, input.interventionChanges, (c) => c.interventionId, 'INTERVENTION_CHANGE');
+  const authorizations = mergeByKey(storedAuths, input.authorizations, (a) => a.interventionId, 'AUTHORIZATION');
+  const executionOutcomes = mergeByKey(storedExecs, input.executionOutcomes, (e) => e.interventionId, 'EXECUTION_OUTCOME');
+  const accountingLines = mergeByKey(storedLines, input.accountingLines, (l) => l.lineId, 'ACCOUNTING_LINE');
+  const restatementNotices = mergeByKey(storedNotices, input.restatementNotices, (n) => n.noticeId, 'RESTATEMENT_NOTICE');
 
   const reconciledAt = new Date().toISOString();
   const requestBase = {
