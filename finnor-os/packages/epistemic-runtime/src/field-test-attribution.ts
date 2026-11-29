@@ -449,8 +449,22 @@ export function reconcileFieldTestAttribution(value: unknown): FieldTestReconcil
   const periodEndMs = Date.parse(m.periodEndAt);
   const asOfMs = Date.parse(r.asOf);
 
-  // Validate reporting boundary on every submitted line before applying the asOf cutoff.
+  // Resolve superseded lines (for superseding lines accrued on or before `asOf`) before
+  // reporting-boundary validation, so a correction line superseding a wrong-currency or
+  // wrong-entity line unblocks reconciliation.
+  const lineIdSet = new Set(r.accountingLines.map((l) => l.lineId));
+  const supersededLineIds = new Set<string>();
   for (const line of r.accountingLines) {
+    if (line.supersedesLineId !== null && Date.parse(line.accrualAt) <= asOfMs) {
+      if (!lineIdSet.has(line.supersedesLineId)) {
+        refuse('SUPERSEDED_LINE_NOT_FOUND');
+      }
+      supersededLineIds.add(line.supersedesLineId);
+    }
+  }
+
+  const nonSupersededLines = r.accountingLines.filter((l) => !supersededLineIds.has(l.lineId));
+  for (const line of nonSupersededLines) {
     if (
       line.reportingEntityId !== m.reportingEntityId ||
       line.currency !== m.currency ||
@@ -461,20 +475,8 @@ export function reconcileFieldTestAttribution(value: unknown): FieldTestReconcil
     }
   }
 
-  // Only accruals on or before `asOf` enter the historical reconciliation cut.
-  const lineIdSet = new Set(r.accountingLines.map((l) => l.lineId));
-  const asOfLines = r.accountingLines.filter((l) => Date.parse(l.accrualAt) <= asOfMs);
-  const supersededLineIds = new Set<string>();
-  for (const line of asOfLines) {
-    if (line.supersedesLineId !== null) {
-      if (!lineIdSet.has(line.supersedesLineId)) {
-        refuse('SUPERSEDED_LINE_NOT_FOUND');
-      }
-      supersededLineIds.add(line.supersedesLineId);
-    }
-  }
-
-  const activeLines = asOfLines.filter((l) => !supersededLineIds.has(l.lineId));
+  // Only non-superseded accruals on or before `asOf` enter the historical reconciliation cut.
+  const activeLines = nonSupersededLines.filter((l) => Date.parse(l.accrualAt) <= asOfMs);
   const claimedObjects = new Set<string>();
 
   for (const line of activeLines) {
