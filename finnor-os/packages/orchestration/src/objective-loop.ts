@@ -90,6 +90,7 @@ import {
 import { attachWorkToDealGraph } from "@finnor/private-equity/src/repository";
 import { evaluateEligibilityDistributionWake } from "@finnor/private-equity/src/economic-orchestration/eligibility-distribution";
 import { evaluateAcquisitionWake } from "@finnor/private-equity/src/economic-orchestration/acquisition-wake";
+import { evaluateDiligenceWake } from "@finnor/private-equity/src/economic-orchestration/diligence-wake";
 import { resolvePrivateEquityDealReference } from "@finnor/private-equity/src/operational-queries";
 import { canExerciseAuthority, employeeAuthoritySnapshot, evaluateAuthority } from "@finnor/authority";
 import { listAvailableIdentityAccess } from "@finnor/security";
@@ -3153,9 +3154,12 @@ export class ObjectiveLoopRuntime {
         const eligibilityDecision = documentWakeBinding ? await evaluateEligibilityDistributionWake(ctx, documentWakeBinding) : null;
         const acquisitionDecision = documentWakeBinding && !eligibilityDecision
           ? await evaluateAcquisitionWake(ctx, documentWakeBinding) : null;
+        const diligenceDecision = documentWakeBinding && !eligibilityDecision && !acquisitionDecision
+          ? await evaluateDiligenceWake(ctx, documentWakeBinding) : null;
         const sourceDecision = eligibilityDecision
           ? { sourceRef: "objective.eligibility_distribution", versionHash: eligibilityDecision.digest }
-          : acquisitionDecision ? { sourceRef: "objective.acquisition_funding", versionHash: acquisitionDecision.digest } : null;
+          : acquisitionDecision ? { sourceRef: "objective.acquisition_funding", versionHash: acquisitionDecision.digest }
+          : diligenceDecision ? { sourceRef: "objective.diligence_earnings", versionHash: diligenceDecision.digest } : null;
         if (sourceDecision) {
           inputs.snapshot = buildPlanningWorldSnapshot({
             ...inputs.snapshot,
@@ -3254,6 +3258,7 @@ export class ObjectiveLoopRuntime {
           reason: active ? replanCause : lineageParent ? "redirect" : "initial",
           eligibilityDecision,
           acquisitionDecision,
+          diligenceDecision,
         });
         planRevisionId = selected.planRevisionId;
         planSemanticHash = selected.planSemanticHash;

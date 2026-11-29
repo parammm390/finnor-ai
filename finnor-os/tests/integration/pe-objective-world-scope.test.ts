@@ -901,9 +901,10 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     ] }] });
   } }));
   const disposableProviderIntegration = randomUUID();
-  it.each(["pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-execute", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown", "acquisition", "acquisition-bad-filing", "acquisition-expired"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
+  it.each(["pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-execute", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown", "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
     const isAcquisition = format.startsWith("acquisition");
-    const isEligibility = format !== "pdf" && !isAcquisition;
+    const isDiligence = format.startsWith("diligence");
+    const isEligibility = format !== "pdf" && !isAcquisition && !isDiligence;
     const exerciseDeadline = new Date(Date.now() + 7_200_000).toISOString();
     const bytes = isEligibility
       ? eligibilityDistributionWorkbook(["rollout", "USD", "11", "300", "2500", "900", exerciseDeadline, "30"])
@@ -1065,7 +1066,42 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           corrects: { id: agreement.factId, digest: agreement.predicateDigest }, replaces: { baseMinorPerShare: "5700" },
         }, counsel) } };
     })() : null;
-    const original = acquisition?.original ?? await ingest(bytes);
+    const diligence = isDiligence ? await (async () => {
+      const { documentId } = await withTenant(tenantId, db => createDocument(db, { tenantId, kind: "json",
+        title: "Reported diligence earnings", provenance: { createdBy: employeeId, sourceSystem: "manual_upload" } }), employeeId);
+      const basisRef = { owner: "S2", id: "reported-net-earnings", revision: "1", contentDigest: "a".repeat(64) };
+      const assertion = {
+        assertionId: randomUUID(), revision: 1, subject: { entityType: "external_organization", entityId: companyId },
+        exactPredicate: "USD reported net earnings", predicateKind: "POPULATION_TOTAL", field: "earnings", economicRecordIds: [],
+        amountOrState: { kind: "EXACT", quantity: { numerator: "75000001", denominator: "2" } },
+        semantics: {
+          legalEntityId: companyId, perimeter: [companyId], accountOrParticipantIds: ["ledger"],
+          periodStart: "2025-01-01T00:00:00Z", periodEnd: "2025-12-31T23:59:59Z", cutoff: "2026-01-15T00:00:00Z",
+          currency: "USD", units: "dollars", scale: { numerator: "1", denominator: "1" }, signConvention: "AS_RECORDED",
+          basisRef, grossNetTreatment: "net", recognitionRule: "accrual", calendarRef: "calendar-year",
+          consolidationRef: "single-entity", timeBasis: "CUTOFF",
+        },
+        startingSupportRefs: [], knownGaps: ["PRIMARY_EARNINGS_LEDGER_MISSING"],
+        materiality: { decisionRef: basisRef, rationale: "Underwriting input", threshold: { numerator: "1", denominator: "1" }, dependencyRefs: [basisRef] },
+        acceptableSourceClasses: ["EXTERNAL_AUTHORITATIVE_RECORD"], observationPredicates: ["SIGNED_LEDGER_CUTOFF"],
+        requiredCoverage: {
+          populationId: "ledger", populationRevision: "1", members: ["ledger"], requiredRecordKinds: ["LEDGER_ENTRY"],
+          completePopulation: true, measurementDesignRef: null, minimumCoverage: { numerator: "1", denominator: "1" },
+          errorTolerance: { numerator: "0", denominator: "1" },
+        },
+      };
+      const amended = { ...assertion, revision: 2, amountOrState: { kind: "EXACT", quantity: { numerator: "37000000", denominator: "1" } },
+        semantics: format === "diligence-incompatible" ? { ...assertion.semantics, periodStart: "2025-07-01T00:00:00Z",
+          recognitionRule: "cash" } : assertion.semantics };
+      const append = (value: unknown, expectedVersionId: string | null, parentVersionId?: string) =>
+        withTenant(tenantId, async db => ({ documentId, version: await appendDocumentVersion(db, {
+          tenantId, documentId, bytes: Buffer.from(JSON.stringify({ schema: "finnor.reported-diligence-earnings.v1", assertion: value })),
+          format: "unknown", mediaType: "application/json", origin: "manual_upload", actor: employeeId, parentVersionId,
+          head: { kind: "current", key: "default", expectedVersionId },
+        }) }), employeeId);
+      return { original: await append(assertion, null), assertion, amended, append };
+    })() : null;
+    const original = acquisition?.original ?? diligence?.original ?? await ingest(bytes);
     const waitFor = {
       eventType: DOCUMENT_SOURCE_REVISION_EVENT,
       resource: { type: "document", id: original.documentId },
@@ -1088,8 +1124,10 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     try {
       admitted = await delegationSession.request("objectives", {
         objective: isAcquisition ? "Decide whether to accelerate acquisition closing under the amended agreement and funding authority."
-          : "Decide whether to proceed with the scheduled rollout under the operating terms for this investment.",
-        channel: "text", idempotencyKey: `source-wake:${format}:${runId}`, activeContext: context(acquisition ? { entityType: "pe_deal", entityId: acquisition.dealId } : fund),
+          : diligence ? "Compare the reported earnings for this investment under the same reporting definition."
+            : "Decide whether to proceed with the scheduled rollout under the operating terms for this investment.",
+        channel: "text", idempotencyKey: `source-wake:${format}:${runId}`,
+        activeContext: context(acquisition || diligence ? { entityType: "pe_deal", entityId: acquisition?.dealId ?? incidentalDealId } : fund),
         budgets: { maxSteps: 8, maxActions: 1, deadlineAt: new Date(Date.now() + 60_000).toISOString() },
         successCondition: {
           version: 1, source: "explicit", mode: "all", statement: "A terms revision is necessary but not sufficient to verify the rollout decision.",
@@ -1129,8 +1167,10 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       const incumbent = (await state(workId)).plans.find(plan => plan.status === "active");
       expect(incumbent).toBeDefined();
       const revision = acquisition ? await acquisition.append(acquisition.amended, original.version.id, original.version.id)
-        : await ingest(revisedBytes, original.documentId, original.version.id, original.version.id);
+        : diligence ? await diligence.append(diligence.amended, original.version.id, original.version.id)
+          : await ingest(revisedBytes, original.documentId, original.version.id, original.version.id);
       if (acquisition) await acquisition.append(acquisition.amended, revision.version.id, original.version.id);
+      else if (diligence) await diligence.append(diligence.amended, revision.version.id, original.version.id);
       else await ingest(revisedBytes, original.documentId, original.version.id, revision.version.id);
       const [satisfied] = await waits();
       expect(satisfied).toMatchObject({ id: waiting.id, status: "satisfied" });
@@ -1155,6 +1195,27 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       const { rows: [plan] } = await admin.query(`SELECT revision, planning_snapshot FROM finnor_os.work_plan_revisions
         WHERE tenant_id=$1 AND work_id=$2 AND id=$3`, [tenantId, workId, current.plans[1].id]);
       const decision = plan.planning_snapshot.eligibilityDecision;
+      if (diligence) {
+        const recordDecision = plan.planning_snapshot.diligenceDecision;
+        expect(recordDecision).toMatchObject({
+          workId, objectiveLoopId, incumbentPlanRevisionId: incumbent?.id, eventId: satisfied.matched_event_id,
+          versionId: revision.version.id, sourceByteSha256: revision.version.byte_sha256,
+          digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
+        });
+        if (format === "diligence-incompatible") {
+          expect(recordDecision).toMatchObject({ recommendation: "hold_for_comparable_earnings", calculation: null,
+            evidenceGap: { kind: "comparable_earnings_source_required", mismatches: ["period", "earnings_definition"] } });
+        } else {
+          const expectedDelta = 37_000_000n * 2n - 75_000_001n;
+          expect(recordDecision).toMatchObject({ recommendation: "obtain_primary_earnings_source",
+            calculation: { basis: "reported_not_independently_verified", difference: { numerator: expectedDelta.toString(), denominator: "2" } },
+            evidenceGap: { kind: "primary_earnings_source_required", assertionRef: { id: diligence.amended.assertionId, revision: "2" } } });
+        }
+        await record("signed-installed-worker-diligence-earnings", {
+          format, workId, objectiveLoopId, planRevisionId: current.plans[1].id,
+          incumbent: diligence.assertion, revised: diligence.amended, decision: recordDecision,
+        });
+      }
       if (acquisition) {
         const decision = plan.planning_snapshot.acquisitionDecision;
         expect(decision).toMatchObject({ workId, objectiveLoopId, incumbentPlanRevisionId: incumbent?.id,

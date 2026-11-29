@@ -180,3 +180,18 @@ node --import=tsx scripts/v3/run-closing-e2e.mts --case acquisition-lost-draw
 `acquisition-lost-draw` reported `"passed":true`. The SHA-256 of its `results.json` is `f9a07b5678e9c9d3919c70d08e7eb6d2b553e76d8a2b1af8f7122b47f99c94d2`. The installed worker is killed after the test provider accepts the draw but withholds the response. After the original dispatch leases expire, the blocked-readback snapshot shows one physical draw, an open reconciliation case, a Business Effect in `reconciliation_required`, and the original S5 consumption and reservation in `UNKNOWN_OUTCOME`. Restoring readback lets the independent checker verify the original draw. The operation is `verified` by `read_after_write`, the original workflow step completes, the case resolves, and the S5 consumption is `RECONCILED`. The provider still records exactly one draw POST. This replay stops at draw settlement; it does not certify the rest of closing or completion of the whole Objective.
 
 The fixture clears the test-only cash and borrowing envelope through the same existing S5 path as the standalone replay. The accepted native specification binds that allocation and its selected policy to the acquisition Work; the broker still requires its exact original consumption and checks the draw against the named legal entity, facility, and resource. The synthetic funding cap is not an allocation. The replay does not authorize capital in any live or protected environment, advance a release gate, or establish realized profit.
+
+## Diligence checkpoint: reported earnings and a typed evidence gap
+
+From `finnor-os`, use Node 22.22.3 and the same migrated disposable PostgreSQL database as the Objective replay:
+
+```sh
+export VITE_CONFIG_NATIVE_IGNORE_WARNING=true
+export DATABASE_URL=postgres://finnor:finnor@127.0.0.1:5432/finnor
+export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-diligence-wake-checked"
+npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts
+```
+
+The suite reported `71 passed (71)`. Artifact `world-scope-2ebd3c2b-81b8-4617-893b-6ad6c5275b4e.json`, SHA-256 `58761fdd517eeed29e5f3a1bfea2928fda472b1307bdb391e854775100319cf5`, records both diligence cases. A signed employee delegates against the original Deal and disconnects. After the exact custody revision, the restricted installed worker records one successor on the same Objective. The matched basis produces an exact reported change of `-1000001/2` USD with `primary_earnings_source_required`. The changed period and earnings definition produce no arithmetic and a `comparable_earnings_source_required` hold. The evidence includes both submitted assertions and the custody and decision pins.
+
+This checkpoint does not verify the reported earnings, dispatch a primary request, prove an exact-version confirmation, or establish independent provider readback. V2 remains the owner of primary-source routing and verification.
