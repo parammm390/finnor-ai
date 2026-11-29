@@ -1,12 +1,12 @@
 /** Finite review-boundary E2Es. Actual installed bearer API, canonical owners,
  * physical worker and runner-administered development actors, not S8 custody. */
 import { strict as assert } from "node:assert";
-import { randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { capitalDigest, canonicalCapital } from "../../packages/private-equity/src/capital-formation/contracts";
-import { capitalTx, capitalProgramme, capitalOwnerSnapshot, checkCapitalSnapshot, readCapitalPublicationTx, resolveCapitalDrawBindingTx } from "../../packages/private-equity/src/capital-formation/store";
+import { capitalTx, capitalProgramme, capitalOwnerSnapshot, checkCapitalSnapshot, readCapitalPublicationTx, resolveCapitalDrawBindingTx, verifyCapitalSource } from "../../packages/private-equity/src/capital-formation/store";
 import { revisions } from "../../packages/private-equity/src/evidence-execution/store";
 import { capitalFormationView } from "../../../src/components/centropy/canvas/capital-formation-view";
 
@@ -357,6 +357,24 @@ export async function runCapitalBoundaryProofs(t: {
     const retained = afterOffScheduleCheck.result.commitments.find(c => c.termsDigest === capitalDigest(terms))!;
     await t.artifact("boundaries/financing-timing-scheduled-observation.json", { exactTime, offSchedule, retained });
     assert.deepEqual(retained.unsatisfiedConditions, []);
+    const keys = generateKeyPairSync("ed25519");
+    const enrolledProvider = afterOffSchedule.issuers.find(i => i.id === execution.body.issuerId)!;
+    const noExecutionIssuer = { ...enrolledProvider, id: randomUUID(),
+      publicKey: keys.publicKey.export({ type: "spki", format: "pem" }).toString(),
+      activities: enrolledProvider.activities.filter(activity => activity !== "EXECUTE_COMMITMENT") };
+    const unauthorizedTerms = { ...original, executionDigest: capitalDigest("Non-authorized schedule preimage"), timingSchedule };
+    const originalExecution = snapshotBefore.events.find(e => e.body.kind === "COMMITMENT_EXECUTED")!;
+    const unauthorizedBody = { ...execution.body, eventId: "review-unauthorized-execution", issuerId: noExecutionIssuer.id,
+      issuerRevision: noExecutionIssuer.revision, observedAt: originalExecution.body.observedAt,
+      effectiveAt: originalExecution.body.effectiveAt, sequence: originalExecution.body.sequence + 1,
+      terms: unauthorizedTerms, termsDigest: capitalDigest(unauthorizedTerms) };
+    const unauthorized = { body: unauthorizedBody, signature: sign(null, Buffer.from(canonicalCapital(unauthorizedBody)), keys.privateKey).toString("base64") };
+    const counterfactual = { ...afterOffSchedule, issuers: [...afterOffSchedule.issuers, noExecutionIssuer], events: [...afterOffSchedule.events, unauthorized] };
+    verifyCapitalSource(unauthorized, counterfactual.issuers, f.mandate, counterfactual.profiles);
+    const incumbentCheck = await checkCapitalSnapshot(counterfactual);
+    const incumbent = incumbentCheck.result.commitments.find(c => c.termsDigest === capitalDigest(terms))!.timingComparison!.incumbent;
+    await t.artifact("boundaries/financing-timing-incumbent.json", { originalExecution, unauthorized, noExecutionIssuer, incumbent });
+    assert.equal(incumbent?.termsDigest, capitalDigest(original));
     const lateReserve = { ...terms, timingSchedule: { ...timingSchedule,
       reserve: { ...timingSchedule.reserve, fundedBy: new Date(Date.parse(reserve.dueAt) + 1).toISOString() } },
       executionDigest: capitalDigest("Signed financing timetable with late reserve") };

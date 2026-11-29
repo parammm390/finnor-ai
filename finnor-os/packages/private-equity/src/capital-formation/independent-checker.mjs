@@ -193,11 +193,15 @@ function reconstruct(input) {
     if (!a.body.instruments.includes(t.instrument) || !a.body.jurisdictions.includes(profile?.jurisdiction)
       || !a.body.permittedProviderIds.includes(t.providerEntityId) || a.body.suppressedProviderIds.includes(t.providerEntityId)
       || t.offeringAuthorityDigest !== hash(a.body)) issues.push("ACTIVITY_AUTHORITY_UNESTABLISHED");
-    const execution = history.filter(e => e.kind === "COMMITMENT_EXECUTED" && e.termsDigest === td && time(e.expiresAt) > now
-      && issuers.find(i => i.id === e.issuerId && i.revision === e.issuerRevision)?.legalEntityId === t.providerEntityId
-      && issuers.find(i => i.id === e.issuerId && i.revision === e.issuerRevision)?.actorId === t.representativeId
-      && issuers.find(i => i.id === e.issuerId && i.revision === e.issuerRevision)?.activities.includes("EXECUTE_COMMITMENT")).at(-1);
-    const incumbent = termHistory.slice(0, -1).findLast(e => e.kind === "COMMITMENT_EXECUTED" && e.termsDigest !== td);
+    const qualifiedExecution = e => {
+      if (e.kind !== "COMMITMENT_EXECUTED" || !e.terms || hash(e.terms) !== e.termsDigest
+          || e.terms.providerEntityId !== e.providerEntityId || e.terms.representativeId !== e.representativeId) return false;
+      const issuer = issuers.find(i => i.id === e.issuerId && i.revision === e.issuerRevision);
+      return issuer?.legalEntityId === e.providerEntityId && issuer.actorId === e.representativeId
+        && issuer.activities.includes("EXECUTE_COMMITMENT");
+    };
+    const execution = history.findLast(e => e.termsDigest === td && time(e.expiresAt) > now && qualifiedExecution(e));
+    const incumbent = termHistory.slice(0, -1).findLast(e => e.termsDigest !== td && qualifiedExecution(e));
     const timing = compareTiming(latest, incumbent, m);
     if (timing) issues.push(...timing.comparison.timingIssues);
     const professional = history.filter(e => {
