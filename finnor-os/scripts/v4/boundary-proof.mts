@@ -6,7 +6,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { capitalDigest, canonicalCapital } from "../../packages/private-equity/src/capital-formation/contracts";
-import { capitalTx, capitalProgramme, capitalOwnerSnapshot, readCapitalPublicationTx } from "../../packages/private-equity/src/capital-formation/store";
+import { capitalTx, capitalProgramme, capitalOwnerSnapshot, readCapitalPublicationTx, resolveCapitalDrawBindingTx } from "../../packages/private-equity/src/capital-formation/store";
 import { revisions } from "../../packages/private-equity/src/evidence-execution/store";
 import { capitalFormationView } from "../../../src/components/centropy/canvas/capital-formation-view";
 
@@ -338,11 +338,24 @@ export async function runCapitalBoundaryProofs(t: {
     await t.startWorker();
     const exactTime = await t.current(f, v => v.current && selected(v)?.verified && selected(v).unsatisfiedConditions.length === 0);
     assert.equal(selected(exactTime).timingComparison.zone, "EXACT_REAPPROVAL_REQUIRED");
+    const artifact = (await publication(f))!.artifacts.find(a => a.executed_commitment_terms_digest === capitalDigest(terms))!;
+    const reference = { programmeId: f.mandate.programmeId, publicationEvidenceVersionId: exactTime.evidenceVersionId,
+      commitmentRef: { owner: "V4" as const, id: artifact.envelope.artifact_id, version: artifact.envelope.schema_revision,
+        contentDigest: artifact.envelope.content_digest }, timingComparisonDigest: capitalDigest(selected(exactTime).timingComparison) };
+    const originalWork = { workId: f.mandate.workId, workInputId: f.mandate.workInputId, transactionId: f.mandate.root.entityId };
+    const draw = { legalEntityId: terms.amount.legalEntityId, providerEntityId: terms.providerEntityId,
+      facilityDigest: capitalDigest(terms), amount: "1.00", currency: terms.amount.currency };
+    const resolve = (amount = draw) => capitalTx(f.ctx, c => resolveCapitalDrawBindingTx(f.ctx, originalWork, reference, amount, c));
+    await assert.rejects(capitalTx(f.ctx, c => resolveCapitalDrawBindingTx(f.ctx, { ...originalWork, workId: randomUUID() }, reference, draw, c)),
+      /FINANCING_DRAW_ORIGINAL_WORK_OR_GRANT_MISMATCH/);
+    await assert.rejects(resolve(), /FINANCING_DRAW_CHECKED_CURRENT_CAPACITY_REQUIRED/);
+    await assert.rejects(resolve({ ...draw, amount: "1.001" }), /FINANCING_DRAW_MONEY_BASIS_MISMATCH/);
     await t.stopWorker();
     const lateReserve = { ...terms, timingSchedule: { ...timingSchedule,
       reserve: { ...timingSchedule.reserve, fundedBy: new Date(Date.parse(reserve.dueAt) + 1).toISOString() } },
       executionDigest: capitalDigest("Signed financing timetable with late reserve") };
     await emit(actors.provider, "COMMITMENT_EXECUTED", { terms: lateReserve }, lateReserve);
+    await assert.rejects(resolve(), /FINANCING_DRAW_PUBLICATION_NOT_CURRENT/);
     await t.startWorker();
     const outside = await t.current(f, v => v.current && v.package?.commitments.some((c: any) => c.termsDigest === capitalDigest(lateReserve)
       && c.timingComparison?.zone === "OUTSIDE_TIMING_BOUNDS" && c.unresolvedClaims.includes("RESERVE_TIMING_OUTSIDE_APPROVED_TRANCHE:reserve")));
