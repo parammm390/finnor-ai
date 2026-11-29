@@ -13,7 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
 import pg from "pg";
 import { migrate } from "../../packages/db/migrate";
-import { closePool, withTenantTransaction, receiveWork, attachWorkEntity, withTenant, workObjectiveLoops } from "@finnor/db";
+import { closePool, DOCUMENT_SOURCE_REVISION_EVENT, withTenantTransaction, receiveWork, attachWorkEntity, withTenant, workObjectiveLoops } from "@finnor/db";
 import { startWorkObjective, closingWorkGoalDigest } from "../../packages/orchestration/src/objective-loop";
 import { and, eq as dbEq } from "drizzle-orm";
 import { createDeal } from "@finnor/private-equity";
@@ -24,6 +24,7 @@ import { compensationCases, prepareCompensationFixture, compensationReadback, co
   type CompensationCase } from "../postz-w2/closing-compensation-fixture.mts";
 import { verifyClosingReaderPrivacy } from "./closing-reader-privacy.mts";
 import { withS5PortfolioTransaction } from "../../packages/private-equity/src/allocation-store";
+import { admitWithWorkerHeartbeat, driveAcquisitionWake, prepareAcquisitionSource } from "./acquisition-fixture.mts";
 
 process.umask(0o077); // Includes the database library's transient password file.
 const root = resolve(import.meta.dirname, "../../.."), backend = join(root, "finnor-os");
@@ -35,8 +36,10 @@ const continuationProof = process.env.FINNOR_V3_ORIGINAL_WORK_CONTINUATION_PROOF
 assert(selected, "Registered case name required");
 assert(["authenticated-positive", "lost-draw", "signer-professional", "settlement", "ordering-cancellation",
   "currentness", "concurrency-isolation", "reopening", "requalification", "fallback", "cross-phase",
-  "workforce-compensation"].includes(selected), "Unsupported registered case");
+  "workforce-compensation", "acquisition-stale", "acquisition-lost-draw"].includes(selected), "Unsupported registered case");
 const workforceCompensation = selected === "workforce-compensation";
+const acquisitionProof = selected.startsWith("acquisition-");
+const lostDraw = selected === "lost-draw" || selected === "acquisition-lost-draw";
 const compensationCase = (process.env.FINNOR_W2_COMPENSATION_CASE ?? "exact") as CompensationCase;
 if (workforceCompensation) assert(compensationCases.includes(compensationCase), "Registered compensation control required");
 await mkdir(output, { recursive: true });
@@ -210,6 +213,8 @@ async function snapshot(f: any) {
     workforce: (await admin!.query("SELECT * FROM finnor_os.workforce_assignments WHERE tenant_id=$1 ORDER BY created_at,id LIMIT 128", [f.tenant])).rows,
     materialCut: (await admin!.query("SELECT finnor_os.pe_closing_cut($1,$2) body,finnor_os.pe_closing_cut_digest($1,$2) digest", [f.tenant, f.programmeId])).rows[0],
     actions: (await admin!.query("SELECT a.*,e.semantic_hash,e.status effect_status FROM finnor_os.domain_actions a LEFT JOIN finnor_os.business_effects e ON e.tenant_id=a.tenant_id AND e.domain_action_id=a.id WHERE a.tenant_id=$1 ORDER BY a.created_at,a.id LIMIT 128", [f.tenant])).rows,
+    ...(acquisitionProof ? { reconciliation: (await admin!.query(
+      "SELECT id,business_effect_id,related_step_id,case_type,status FROM finnor_os.reconciliation_cases WHERE tenant_id=$1 ORDER BY created_at,id LIMIT 128", [f.tenant])).rows } : {}),
     businessEffects: (await admin!.query("SELECT * FROM finnor_os.business_effects WHERE tenant_id=$1 ORDER BY created_at,id LIMIT 128", [f.tenant])).rows,
     jobs: (await admin!.query("SELECT * FROM finnor_os.jobs WHERE tenant_id=$1 ORDER BY run_at,id LIMIT 256", [f.tenant])).rows,
     operations: (await admin!.query("SELECT * FROM finnor_os.external_operations WHERE tenant_id=$1 ORDER BY id", [f.tenant])).rows,
@@ -230,12 +235,13 @@ async function snapshot(f: any) {
     authority: (await admin!.query("SELECT * FROM finnor_os.authority_decisions WHERE tenant_id=$1 ORDER BY created_at,id LIMIT 256", [f.tenant])).rows,
   };
 }
-async function approve(f: any) {
+async function approve(f: any, exceptNode?: string) {
   f.reviewedEffects ??= new Map<string, string>();
   const rows = (await admin!.query(
     "SELECT a.id,a.action_type,a.payload,e.semantic_hash,e.effect FROM finnor_os.domain_actions a JOIN finnor_os.business_effects e ON e.tenant_id=a.tenant_id AND e.domain_action_id=a.id WHERE a.tenant_id=$1 AND a.status IN('pending','needs_human_review') ORDER BY a.created_at,a.id",
     [f.tenant])).rows;
   for (const row of rows) {
+    if (exceptNode !== undefined && row.payload.nodeKey === exceptNode) continue;
     const reviewed = f.reviewedEffects.get(row.id);
     if (reviewed) {
       assert.equal(row.semantic_hash, reviewed, "A changed effect requires a new independent exact review, not automatic approval");
@@ -249,6 +255,15 @@ async function approve(f: any) {
       note: "Exact reviewed hypothetical DEVELOPMENT effect only. No protected or live authority." }));
     f.reviewedEffects.set(row.id, row.semantic_hash);
   }
+}
+async function drawAction(f: any) {
+  return (await admin!.query(
+    `SELECT a.id,a.status,e.id effect_id,e.status effect_status,e.semantic_hash,e.effect
+       FROM finnor_os.pe_closing_node_links l JOIN finnor_os.domain_actions a
+         ON a.tenant_id=l.tenant_id AND a.id=l.domain_action_id
+       JOIN finnor_os.business_effects e ON e.tenant_id=l.tenant_id AND e.id=l.business_effect_id
+       WHERE l.tenant_id=$1 AND l.programme_id=$2 AND l.node_key='draw-debt'`,
+    [f.tenant, f.programmeId])).rows[0];
 }
 const equal = (a: unknown, b: unknown) => canonical(a) === canonical(b);
 async function projection(f: any) {
@@ -338,15 +353,107 @@ async function configureClosingOwner(f: any) {
   }));
   await save(f.name + "/native-agent-profile.json", profile);
 }
+async function prepareClosing(f: any, label: string, price: string, debtAmount: string, equityAmount: string) {
+  const sellerEntity = randomUUID(), lenderEntity = randomUUID(), equityEntity = randomUUID();
+  for (const [id, name] of [[sellerEntity, "Seller"], [lenderEntity, "Lender"], [equityEntity, "Equity"]] as const)
+    await admin!.query("INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind) VALUES($1,$2,$3,$4,'other')", [id, f.tenant, `${label}-${name.toLowerCase()}`, name]);
+  const sourceId = (await createEvidenceSource(f.tenant, { sourceKey: "approved-closing-terms:" + label,
+    sourceType: "independently_accepted_transaction_terms", title: "Hypothetical exact approved closing terms" })).id;
+  const terms = `Hypothetical original ${label}: buyer ${f.root.entityId}; seller ${sellerEntity}; acquired company ${f.targetEntity}; price USD${price}; debt USD${debtAmount}; settled equity USD${equityAmount}; exact approved document and parties.`;
+  const termsVersion = randomUUID();
+  await admin!.query("INSERT INTO finnor_os.evidence_source_versions(id,source_id,scope,tenant_id,version_number,content_hash,content,snapshot,as_of,retrieved_at,created_at) VALUES($1,$2,'tenant',$3,1,$4,$5,'{}'::jsonb,clock_timestamp(),clock_timestamp(),clock_timestamp())", [termsVersion, sourceId, f.tenant, hash(terms), terms]);
+  const documentId = randomUUID(), documentBytes = Buffer.from(`%PDF-1.4\n% Hypothetical approved exact agreement\n${terms}\n%%EOF\n`);
+  await admin!.query("INSERT INTO finnor_os.documents(id,tenant_id,kind,title,source_system,created_by) VALUES($1,$2,'approved_transaction_agreement',$3,'v3:independent-development',$4)", [documentId, f.tenant, label, f.principal]);
+  await admin!.query("INSERT INTO finnor_os.document_contents(document_id,tenant_id,bytes,size_bytes,content_type) VALUES($1,$2,$3,$4,'application/pdf')", [documentId, f.tenant, documentBytes, documentBytes.length]);
+  const documentVersionId = (await admin!.query("SELECT version_id FROM finnor_os.document_version_heads WHERE tenant_id=$1 AND document_id=$2 AND kind='current' AND head_key='default'", [f.tenant, documentId])).rows[0].version_id;
+  const roleBindings = [];
+  for (const [principalId, entityId] of [[f.principal, f.root.entityId], [f.actors.find((a: any) => a.kind === "seller").id, sellerEntity]]) {
+    const row = (await admin!.query("SELECT to_jsonb(a) assignment,to_jsonb(r) definition FROM finnor_os.employee_role_assignments a JOIN finnor_os.employee_roles r ON r.tenant_id=a.tenant_id AND r.id=a.role_id WHERE a.tenant_id=$1 AND a.employee_id=$2 AND a.active AND r.key='owner'", [f.tenant, principalId])).rows[0];
+    assert(row);
+    roleBindings.push({ ref: reference(row.assignment.id, "@finnor/authority", "role-bound-legal-entity"),
+      principalId, assignmentId: row.assignment.id, assignmentDigest: hash(row.assignment),
+      roleDefinitionDigest: hash(row.definition), legalEntityIds: [entityId] });
+  }
+  const issuerKinds: Record<string, string[]> = {
+    "document-authority": ["DOCUMENT_EXECUTION"],
+    "receiving-authority": ["FUNDING_AVAILABLE", "RECEIVING_SETTLEMENT", "BENEFICIARY_VALIDATED", "OPERATION_ABSENT"],
+    "registry-authority": ["RIGHTS_TRANSFER", ...(acquisitionProof ? ["OBSERVABLE_CONDITION"] : [])],
+    "counsel-authority": ["LEGAL_SPEC_ACCEPTANCE", "PROFESSIONAL_CONDITION", "LEGAL_EFFECTIVENESS", "OBSERVABLE_CONDITION", "WAIVER"],
+  };
+  const integrationId = randomUUID();
+  await admin!.query("INSERT INTO finnor_os.tenant_integrations(id,tenant_id,capability,binding,mode,health,source_policy) VALUES($1,$2,'private_equity_source','finnor_closing_provider','emulator','ok','{}')", [integrationId, f.tenant]);
+  const validUntil = new Date(Date.now() + 3600000).toISOString();
+  f.profile = {
+    schema: "finnor.closing-profile.v1", environment: "DEVELOPMENT", checkerDigest,
+    legalScope: "DISPOSABLE_HYPOTHETICAL_CONTRACT_NOT_COUNSEL_QUALIFICATION",
+    issuers: Object.entries(issuerKinds).map(([id, kinds]) => ({ id, kinds,
+      publicKeyPem: keys.get(id)!.publicKey.export({ type: "spki", format: "pem" }).toString(),
+      actorId: f.actors.find((a: any) => a.kind === id).id, status: "ACTIVE",
+      qualifiedScopes: id === "counsel-authority" ? ["closing-spec", "regulatory-condition", "legal-effectiveness",
+        ...(acquisitionProof ? ["acquisition-funding"] : [])] : [],
+      channels: ["disposable-contract"], validUntil, environment: "DEVELOPMENT",
+      qualificationRef: reference(id, "INDEPENDENT_DEVELOPMENT_FIXTURE", "NOT_PROTECTED_QUALIFICATION") })),
+    roleBindings, providers: [{ id: "disposable-provider", origin: providerOrigin, accountId: "disposable-account",
+      integrationId, credentialRef: "disposable-provider-credential",
+      allowedKinds: ["REQUEST_SIGNATURE", "DRAW_FUNDS", "PAY_FUNDS", "TRANSFER_RIGHTS", "FILE"],
+      observationIssuerIds: Object.keys(issuerKinds), qualificationRef: reference("disposable-provider", "S6", "DEVELOPMENT_ONLY") }],
+    admission: null, prerequisiteAdmissions: { V1: null, V2: null },
+    irreversibleOrdering: "EXPLICIT_DEPENDENCIES_WITH_RETAINED_EXPOSURE_NOT_ATOMIC",
+  };
+  const profileId = "development-" + f.dealId, { admission: _admission, ...profileBody } = f.profile;
+  await admin!.query("INSERT INTO finnor_os.pe_closing_profiles(tenant_id,id,revision,environment,status,body,digest,valid_until) VALUES($1,$2,1,'DEVELOPMENT','ACTIVE',$3::jsonb,$4,$5)", [f.tenant, profileId, canonical(f.profile), hash(profileBody), validUntil]);
+  let acquisition: Awaited<ReturnType<typeof driveAcquisitionWake>> | undefined;
+  let acquisitionContinuation;
+  if (acquisitionProof) {
+    const actorId = (kind: string) => f.actors.find((a: { kind: string; id: string }) => a.kind === kind).id;
+    const source = await prepareAcquisitionSource({ admin: admin!, tenant: f.tenant, principal: f.principal, deal: f.dealId,
+      buyer: f.root.entityId, profileId, profileDigest: hash(profileBody), validUntil,
+      counsel: actorId("counsel-authority"), lender: actorId("receiving-authority"), filingAuthority: actorId("registry-authority"),
+      keys: { counsel: keys.get("counsel-authority")!.privateKey, lender: keys.get("receiving-authority")!.privateKey,
+        filing: keys.get("registry-authority")!.privateKey } });
+    const objective = "Test-only: decide whether to accelerate acquisition closing under the approved borrowing envelope and the signed amendment.";
+    const admitted = await admitWithWorkerHeartbeat(compensationWorkerEnv.DATABASE_URL!, async () =>
+      ok(await request(f, "/api/objectives", { objective, channel: "text", idempotencyKey: "acquisition-source:" + label,
+      activeContext: { version: 1, capturedAt: new Date().toISOString(), source: "text",
+        selectedEntities: [{ entityType: "pe_deal", entityId: f.dealId }], excludedEntities: [],
+        surface: { id: "world", route: "/centropy", spatialState: "detail" }, filters: [] },
+      budgets: { maxSteps: 48, maxActions: 16, maxQueries: 20, deadlineAt: validUntil },
+      successCondition: { version: 1, mode: "all", source: "explicit", statement: objective, criteria: [
+        { kind: "matched_wait", minimumCount: 1, eventType: DOCUMENT_SOURCE_REVISION_EVENT },
+        { kind: "canonical_query", request: { intent: "closing_readiness", dealId: f.dealId },
+          assertion: { path: ["verifiedClosing", "status"], operator: "eq", expected: "CLOSED" } },
+      ] } })));
+    const { workId, objectiveLoopId } = admitted.objective;
+    f.workId = workId;
+    acquisition = await driveAcquisitionWake({ admin: admin!, tenant: f.tenant, workId, objectiveLoopId,
+      workerUrl: compensationWorkerEnv.DATABASE_URL!, source,
+      advanceHead: () => source.append(source.amended("119999990"), source.original.id) });
+    const [loop] = await withTenant(f.tenant, db => db.select().from(workObjectiveLoops)
+      .where(and(dbEq(workObjectiveLoops.tenantId, f.tenant), dbEq(workObjectiveLoops.id, objectiveLoopId))), f.principal);
+    assert(loop);
+    acquisitionContinuation = { workInputId: acquisition.decision.workInputId, objectiveLoopId,
+      objectiveRevision: loop.revision, objectiveDigest: closingWorkGoalDigest(loop) };
+    f.advanceAcquisitionHead = () => source.append(source.amended("119999991"), acquisition!.anchor.versionId);
+    await save(label + "/acquisition-source-decision.json", { workId, objectiveLoopId, ...acquisition,
+      classification: "TEST_ONLY_DISPOSABLE_S5_AUTHORIZATION_NO_LIVE_AUTHORITY" });
+  }
+  return { sellerEntity, lenderEntity, equityEntity, sourceId, terms, termsVersion, documentId, documentBytes, documentVersionId, roleBindings, integrationId, validUntil, profileId, acquisition, acquisitionContinuation };
+}
 async function fixture(label: string, fault?: string) {
   const price = workforceCompensation ? "2" : "120000000";
   const debtAmount = workforceCompensation ? "1" : "80000000";
   const equityAmount = workforceCompensation ? "1" : "40000000";
+  let preparedAcquisition: Awaited<ReturnType<typeof prepareClosing>> | undefined;
   const f = await support.fixture(label, 1, [
     { id: "cash", unit: "USD", capacity: workforceCompensation ? 6 : 120000000, totalLimit: workforceCompensation ? 6 : 120000000, resourceClass: "CASH" },
     { id: "debt", unit: "USD", capacity: Number(debtAmount), totalLimit: Number(debtAmount), resourceClass: "BORROWING_HEADROOM" },
   ], { beforeFit: async f => {
     await configureClosingOwner(f);
+    if (acquisitionProof) {
+      current = f;
+      await actors(f);
+      preparedAcquisition = await prepareClosing(f, label, price, debtAmount, equityAmount);
+    }
     if (!workforceCompensation) return;
     await actors(f);
     current = f; f.w2WorkId = randomUUID(); f.compensationHorizon = compensationHorizon;
@@ -371,53 +478,7 @@ async function fixture(label: string, fault?: string) {
   const cleared = ok(await ownerApi(f, "clear", clearing)); assert.equal(cleared.status, "FEASIBLE", JSON.stringify(cleared));
   assert.equal(cleared.certificate.policyBindings.length, 5, "All original operation policies must be genuinely selected");
   f.certificate = cleared.certificate;
-  const sellerEntity = randomUUID(), lenderEntity = randomUUID(), equityEntity = randomUUID();
-  for (const [id, name] of [[sellerEntity, "Seller"], [lenderEntity, "Lender"], [equityEntity, "Equity"]] as const)
-    await admin!.query("INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind) VALUES($1,$2,$3,$4,'other')", [id, f.tenant, `${label}-${name.toLowerCase()}`, name]);
-  const sourceId = (await createEvidenceSource(f.tenant, { sourceKey: "approved-closing-terms:" + label,
-    sourceType: "independently_accepted_transaction_terms", title: "Hypothetical exact approved closing terms" })).id;
-  const terms = `Hypothetical original ${label}: buyer ${f.root.entityId}; seller ${sellerEntity}; acquired company ${f.targetEntity}; price USD${price}; debt USD${debtAmount}; settled equity USD${equityAmount}; exact approved document and parties.`;
-  const termsVersion = randomUUID();
-  await admin!.query("INSERT INTO finnor_os.evidence_source_versions(id,source_id,scope,tenant_id,version_number,content_hash,content,snapshot,as_of,retrieved_at,created_at) VALUES($1,$2,'tenant',$3,1,$4,$5,'{}'::jsonb,clock_timestamp(),clock_timestamp(),clock_timestamp())", [termsVersion, sourceId, f.tenant, hash(terms), terms]);
-  const documentId = randomUUID(), documentBytes = Buffer.from(`%PDF-1.4\n% Hypothetical approved exact agreement\n${terms}\n%%EOF\n`);
-  await admin!.query("INSERT INTO finnor_os.documents(id,tenant_id,kind,title,source_system,created_by) VALUES($1,$2,'approved_transaction_agreement',$3,'v3:independent-development',$4)", [documentId, f.tenant, label, f.principal]);
-  await admin!.query("INSERT INTO finnor_os.document_contents(document_id,tenant_id,bytes,size_bytes,content_type) VALUES($1,$2,$3,$4,'application/pdf')", [documentId, f.tenant, documentBytes, documentBytes.length]);
-  const documentVersionId = (await admin!.query("SELECT version_id FROM finnor_os.document_version_heads WHERE tenant_id=$1 AND document_id=$2 AND kind='current' AND head_key='default'", [f.tenant, documentId])).rows[0].version_id;
-  const roleBindings = [];
-  for (const [principalId, entityId] of [[f.principal, f.root.entityId], [f.actors.find((a: any) => a.kind === "seller").id, sellerEntity]]) {
-    const row = (await admin!.query("SELECT to_jsonb(a) assignment,to_jsonb(r) definition FROM finnor_os.employee_role_assignments a JOIN finnor_os.employee_roles r ON r.tenant_id=a.tenant_id AND r.id=a.role_id WHERE a.tenant_id=$1 AND a.employee_id=$2 AND a.active AND r.key='owner'", [f.tenant, principalId])).rows[0];
-    assert(row);
-    roleBindings.push({ ref: reference(row.assignment.id, "@finnor/authority", "role-bound-legal-entity"),
-      principalId, assignmentId: row.assignment.id, assignmentDigest: hash(row.assignment),
-      roleDefinitionDigest: hash(row.definition), legalEntityIds: [entityId] });
-  }
-  const issuerKinds: Record<string, string[]> = {
-    "document-authority": ["DOCUMENT_EXECUTION"],
-    "receiving-authority": ["FUNDING_AVAILABLE", "RECEIVING_SETTLEMENT", "BENEFICIARY_VALIDATED", "OPERATION_ABSENT"],
-    "registry-authority": ["RIGHTS_TRANSFER"],
-    "counsel-authority": ["LEGAL_SPEC_ACCEPTANCE", "PROFESSIONAL_CONDITION", "LEGAL_EFFECTIVENESS", "OBSERVABLE_CONDITION", "WAIVER"],
-  };
-  const integrationId = randomUUID();
-  await admin!.query("INSERT INTO finnor_os.tenant_integrations(id,tenant_id,capability,binding,mode,health,source_policy) VALUES($1,$2,'private_equity_source','finnor_closing_provider','emulator','ok','{}')", [integrationId, f.tenant]);
-  const validUntil = new Date(Date.now() + 3600000).toISOString();
-  f.profile = {
-    schema: "finnor.closing-profile.v1", environment: "DEVELOPMENT", checkerDigest,
-    legalScope: "DISPOSABLE_HYPOTHETICAL_CONTRACT_NOT_COUNSEL_QUALIFICATION",
-    issuers: Object.entries(issuerKinds).map(([id, kinds]) => ({ id, kinds,
-      publicKeyPem: keys.get(id)!.publicKey.export({ type: "spki", format: "pem" }).toString(),
-      actorId: f.actors.find((a: any) => a.kind === id).id, status: "ACTIVE",
-      qualifiedScopes: id === "counsel-authority" ? ["closing-spec", "regulatory-condition", "legal-effectiveness"] : [],
-      channels: ["disposable-contract"], validUntil, environment: "DEVELOPMENT",
-      qualificationRef: reference(id, "INDEPENDENT_DEVELOPMENT_FIXTURE", "NOT_PROTECTED_QUALIFICATION") })),
-    roleBindings, providers: [{ id: "disposable-provider", origin: providerOrigin, accountId: "disposable-account",
-      integrationId, credentialRef: "disposable-provider-credential",
-      allowedKinds: ["REQUEST_SIGNATURE", "DRAW_FUNDS", "PAY_FUNDS", "TRANSFER_RIGHTS", "FILE"],
-      observationIssuerIds: Object.keys(issuerKinds), qualificationRef: reference("disposable-provider", "S6", "DEVELOPMENT_ONLY") }],
-    admission: null, prerequisiteAdmissions: { V1: null, V2: null },
-    irreversibleOrdering: "EXPLICIT_DEPENDENCIES_WITH_RETAINED_EXPOSURE_NOT_ATOMIC",
-  };
-  const profileId = "development-" + f.dealId, { admission: _admission, ...profileBody } = f.profile;
-  await admin!.query("INSERT INTO finnor_os.pe_closing_profiles(tenant_id,id,revision,environment,status,body,digest,valid_until) VALUES($1,$2,1,'DEVELOPMENT','ACTIVE',$3::jsonb,$4,$5)", [f.tenant, profileId, canonical(f.profile), hash(profileBody), validUntil]);
+  const { sellerEntity, lenderEntity, equityEntity, sourceId, terms, termsVersion, documentId, documentBytes, documentVersionId, roleBindings, integrationId, validUntil, profileId, acquisition, acquisitionContinuation } = preparedAcquisition ?? await prepareClosing(f, label, price, debtAmount, equityAmount);
   const bindingsPath = join(privateDirectory, "provider-bindings.json");
   await writeFile(bindingsPath, JSON.stringify({ "disposable-provider-credential": { origin: providerOrigin,
     accountId: "disposable-account", integrationId, environment: "DEVELOPMENT", tokenPath: join(privateDirectory, "provider.token") } }), { mode: 0o600 });
@@ -443,6 +504,7 @@ async function fixture(label: string, fault?: string) {
   const specInput = {
     schema: "finnor.closing-spec.v1", transactionId: f.dealId, tenantId: f.tenant,
     approvedTermsRevision: termsVersion, approvedTermsDigest: hash(terms), profileId, environment: "DEVELOPMENT",
+    ...(acquisition ? { acquisitionDecision: acquisition.anchor } : {}),
     originalGrant: { episodeRef: { ...withKind(f.mandate.ref, "original-native-episode"), id: f.mandate.episodeId },
       deadlineAt: validUntil, maxSteps: 256, maxHumanSeconds: 900, maxComputeDataIntegrationUsd: "100" },
     documents: [{ key: "agreement", required: true, dependsOn: [], evidence: evidence("DOCUMENT_EXECUTION", "agreement", "document-authority"),
@@ -490,6 +552,7 @@ async function fixture(label: string, fault?: string) {
     { accepted: true, specDigest: hash(f.spec) }, { professionalScope: "closing-spec" });
   f.intake = { spec: f.spec, expectedSpecDigest: hash(f.spec), acceptedTermsEvidence: { sourceId, versionId: termsVersion },
     legalAcceptance: legal, idempotencyKey: "original-intake:" + label };
+  if (acquisitionContinuation) Object.assign(f.intake, { workId: f.workId, continuation: acquisitionContinuation });
   if (continuationProof) {
     const instruction = "Preserve the original full development mandate: verified close and independently recorded whole-mandate economics. Close alone is insufficient.";
     const received = await receiveWork({ tenantId: f.tenant, userId: f.principal, instruction, channel: "console",
@@ -520,7 +583,8 @@ async function fixture(label: string, fault?: string) {
     sourceClass: "DEBT_FACILITY", state: selected === "cross-phase" ? "CONDITIONAL_AVAILABLE" : "EFFECTIVE_AVAILABLE", operationKey: "original-debt-draw" });
   await save(label + "/frozen-independent-inputs.json", { intake: f.intake, profile: f.profile,
     documentBytesBase64: documentBytes.toString("base64"), originalS5: cleared, originalS5Request: clearing,
-    classification: "HYPOTHETICAL_INDEPENDENT_OWNER_INPUTS_NOT_DOMAIN_QUALIFICATION" });
+    classification: acquisitionProof ? "TEST_ONLY_DISPOSABLE_S5_AUTHORIZATION_NO_LIVE_AUTHORITY"
+      : "HYPOTHETICAL_INDEPENDENT_OWNER_INPUTS_NOT_DOMAIN_QUALIFICATION" });
   await providerRequest("/__fixture/register", { spec: f.spec, digest: hash(f.spec), issuers: f.profile.issuers,
     documents: { [documentId]: documentBytes.toString("base64") }, initialDebtFactId: f.initialDebt.factId, fault: fault ?? null });
   ok(await request(f, "/api/closing/ports", {})); // Compile the actual authenticated route before episode intake.
@@ -752,8 +816,8 @@ try {
         sha256: createHash("sha256").update(await readFile(join(backend, path))).digest("hex") }))),
       qualification: "EXACT_EXECUTED_DEVELOPMENT_SOURCE_NOT_INSTALLED_OR_COLD_PROOF" });
   }
-  const f = await fixture("registered-" + selected + (workforceCompensation ? "-" + compensationCase : ""),
-    workforceCompensation && compensationCase === "exact" ? "lost-pay" : selected === "lost-draw" ? "lost-draw"
+  const f = await fixture((acquisitionProof ? "test-only-" : "registered-") + selected + (workforceCompensation ? "-" + compensationCase : ""),
+    workforceCompensation && compensationCase === "exact" ? "lost-pay" : lostDraw ? "lost-draw"
     : selected === "signer-professional" ? "wrong-signer" : selected === "settlement" ? "partial-settlement" : undefined);
   assert.equal((await request(f, "/api/closing/read", { programmeId: f.programmeId }, undefined, bearer(f, f.principal, -1))).status, 401);
   if (selected === "authenticated-positive") {
@@ -825,26 +889,91 @@ try {
     assert.equal(denied.status, 404);
     await save("concurrency-isolation/replay-competing-cash-and-foreign-read.json", { replay, competingClearance, denied });
   }
-  if (["lost-draw", "ordering-cancellation", "currentness"].includes(selected)) {
+  if (lostDraw || ["ordering-cancellation", "currentness"].includes(selected)) {
     await providerRequest("/__fixture/read-gate", { blocked: true });
   }
   if (workforceCompensation && compensationCase === "exact")
     await providerRequest("/__fixture/read-gate", { blocked: true, nodeKey: "pay-seller" });
   worker = (await launch("worker-1", ["--import=tsx", join(backend, "apps/worker/src/index.ts")], workerEnv)).cp;
+  if (acquisitionProof) {
+    const approvalDeadline = Date.now() + 180000;
+    let draw;
+    while (Date.now() < approvalDeadline) {
+      await approve(f, "draw-debt");
+      draw = await drawAction(f);
+      if (draw?.status === "pending" || draw?.status === "needs_human_review") break;
+      await sleep(500);
+    }
+    assert(draw && ["pending", "needs_human_review"].includes(draw.status), "Exact acquisition draw never reached owner approval");
+    assert.equal(draw.effect.delta.values.specDigest, hash(f.spec));
+    assert.deepEqual(draw.effect.delta.values.closingStep, f.spec.steps.find((step: any) => step.key === "draw-debt"));
+    assert.equal((await request(f, `/api/actions/${draw.id}/confirm`, {
+      expectedEffectHash: "0".repeat(64), typedConfirmation: true,
+    })).status, 409);
+    if (selected === "acquisition-stale") process.kill(-worker.pid!, "SIGSTOP");
+    try {
+      const confirmation = ok(await request(f, `/api/actions/${draw.id}/confirm`, {
+        expectedEffectHash: draw.semantic_hash, typedConfirmation: true,
+        note: "Test-only approval of the exact acquisition draw bound to this Work and S5 allocation.",
+      }));
+      f.reviewedEffects.set(draw.id, draw.semantic_hash);
+      if (selected === "acquisition-stale") {
+        const before = await providerRequest("/__fixture/state");
+        assert.equal(before.requests.filter((r: any) => r.nodeKey === "draw-debt").length, 0);
+        f.requestsAtAcquisitionApproval = before.requests.length;
+        const amended = await f.advanceAcquisitionHead();
+        assert.notEqual(amended.id, f.spec.acquisitionDecision.versionId);
+        assert.notEqual(amended.byte_sha256, f.spec.acquisitionDecision.byteSha256);
+        const plan = (await admin.query("SELECT id FROM finnor_os.work_plan_revisions WHERE tenant_id=$1 AND work_id=$2 AND status='active'",
+          [f.tenant, f.workId])).rows[0];
+        const programme = (await admin.query("SELECT plan_revision_id FROM finnor_os.pe_closing_programmes WHERE tenant_id=$1 AND id=$2",
+          [f.tenant, f.programmeId])).rows[0];
+        assert.equal(plan.id, programme.plan_revision_id, "The source changed without a successor plan");
+        await save("acquisition-stale/exact-approval-and-amendment.json", { draw, confirmation, amended, plan });
+      } else {
+        await save("acquisition-lost-draw/exact-approval.json", { draw, confirmation });
+      }
+    } finally {
+      if (selected === "acquisition-stale") process.kill(-worker.pid!, "SIGCONT");
+    }
+  }
   if (selected === "fallback") {
     await waitFor(f, q => q.children.some((c: any) => c.nodeKey === "request-professional"));
     const before = await snapshot(f); await save("fallback/original-professional-request.json", before);
     ok(await observe(f, fact(f, f.spec.conditions[0], "PROFESSIONAL_CONDITION", "counsel-authority",
       { satisfied: true }, { professionalScope: "regulatory-condition" })));
   }
-  if (selected === "lost-draw") {
+  if (lostDraw) {
     const accepted = await waitFor(f, (_q, state) => state.programmes.some((p: any) => p.drawn));
     const killedPid = worker.pid; process.kill(-worker.pid!, "SIGKILL"); await sleep(500);
     const killed = await snapshot(f); await save("lost-draw/killed-original-worker.json", { killedPid, accepted, killed });
     assert(killed.invocations.some((i: any) => i.closing_provider_egress_at), "Independent possible-egress marker missing");
     assert(killed.consumptions.some((c: any) => c.status === "UNKNOWN_OUTCOME"), "Original S5 exposure not retained");
     worker = (await launch("worker-2", ["--import=tsx", join(backend, "apps/worker/src/index.ts")], workerEnv)).cp;
-    await sleep(12000);
+    if (acquisitionProof) {
+      const originalDraw = await drawAction(f);
+      const originalStep = killed.workflowSteps.find(s => s.business_effect_id === originalDraw.effect_id);
+      assert.equal(originalStep?.status, "leased");
+      const originalJob = killed.jobs.find(j => j.status === "running" && j.payload?.workflowStepId === originalStep.id);
+      assert(originalJob?.lease_expires_at, "Crashed dispatch job must have a real recovery lease");
+      const deadline = Math.max(Date.parse(originalStep.lease_expires_at), Date.parse(originalJob.lease_expires_at)) + 90_000;
+      let draw = originalDraw;
+      while (Date.now() < deadline && draw.effect_status !== "reconciliation_required") {
+        await sleep(1000);
+        draw = await drawAction(f);
+      }
+      assert.equal(draw.effect_status, "reconciliation_required");
+      const held = await snapshot(f);
+      const consumption = held.consumptions.find(c => c.effect_ref?.id === draw.effect_id);
+      assert.equal(consumption?.status, "UNKNOWN_OUTCOME");
+      assert.equal(consumption.effect_ref.contentDigest, draw.semantic_hash);
+      assert(held.reservations.some(r => r.reservation_id === consumption.body.reservationRef.id && r.status === "UNKNOWN_OUTCOME"));
+      assert(held.reconciliation?.some(c => c.business_effect_id === draw.effect_id
+        && c.case_type === "unknown_delivery" && c.status === "open"));
+      const state = await providerRequest("/__fixture/state");
+      assert.equal(state.requests.filter((r: any) => r.nodeKey === "draw-debt").length, 1);
+      await save("acquisition-lost-draw/blocked-readback.json", { draw, held, state, noRedispatch: true });
+    } else await sleep(12000);
     const retained = await projection(f); assert.notEqual(retained.status, "CLOSED");
     await save("lost-draw/unknown-before-original-readback.json", retained);
     await providerRequest("/__fixture/read-gate", { blocked: false });
@@ -1098,6 +1227,57 @@ try {
         realPayment: false, genuineHumanQualified: false, newFinancialTransport: false });
     successes.push({ id: "workforce-compensation-" + compensationCase, fullNativeHttpWorkerClose: true,
       exactReceiptDischarged: compensationCase === "exact", noReplay: true, realPayment: false, protectedAdmission: "NOT_ADMITTED" });
+  } else if (selected === "acquisition-stale") {
+    const deadline = Date.now() + 60000;
+    let refused;
+    let diagnostic;
+    while (Date.now() < deadline) {
+      const state = await snapshot(f);
+      const draw = await drawAction(f);
+      const step = state.workflowSteps.find(s => s.business_effect_id === draw.effect_id);
+      diagnostic = { step, draw, programme: state.programme.map(p => ({ status: p.status, reason: p.reason })),
+        actionLog: state.actionLog.filter(a => a.domain_action_id === draw.id),
+        operations: state.operations.filter(o => o.business_effect_id === draw.effect_id),
+        invocations: state.invocations.filter(i => i.business_effect_id === draw.effect_id) };
+      if (diagnostic.actionLog.some(a => a.step === "worker_execute"
+        && String(a.output?.error).includes("CLOSING_ACQUISITION_SOURCE_HEAD_CHANGED"))
+          && !["authorized", "executing"].includes(draw.effect_status)) {
+        refused = diagnostic;
+        break;
+      }
+      await sleep(500);
+    }
+    await save("acquisition-stale/dispatch-diagnostic.json", diagnostic);
+    assert(refused, "Dispatch did not record acquisition source head rejection");
+    const state = await providerRequest("/__fixture/state");
+    assert.equal(state.requests.length, f.requestsAtAcquisitionApproval, "A stale approved draw allowed physical egress");
+    assert.equal(state.requests.filter((r: any) => r.nodeKey === "draw-debt").length, 0);
+    await save("acquisition-stale/refusal.json", { refused, state, physicalDraws: 0 });
+    successes.push({ id: selected, workId: f.workId, programmeId: f.programmeId, staleApprovedDrawDispatches: 0 });
+  } else if (selected === "acquisition-lost-draw") {
+    const deadline = Date.now() + 60_000;
+    let draw = await drawAction(f);
+    let final = await snapshot(f);
+    while (Date.now() < deadline && !(draw.effect_status === "verified"
+        && final.consumptions.some(c => c.effect_ref?.id === draw.effect_id && c.status === "RECONCILED")
+        && final.workflowSteps.some(s => s.business_effect_id === draw.effect_id && s.status === "completed"))) {
+      await sleep(500);
+      draw = await drawAction(f);
+      final = await snapshot(f);
+    }
+    await save("acquisition-lost-draw/settlement-diagnostic.json", final);
+    assert.equal(draw.effect_status, "verified");
+    const operation = final.operations.find(o => o.business_effect_id === draw.effect_id && o.provider === "finnor_closing_provider");
+    assert.equal(operation?.verification_status, "verified");
+    assert.equal(operation.observation?.evidence?.mechanism, "read_after_write");
+    assert.equal(final.consumptions.filter(c => c.effect_ref?.id === draw.effect_id && c.status === "RECONCILED").length, 1);
+    assert.equal(final.workflowSteps.filter(s => s.business_effect_id === draw.effect_id && s.status === "completed").length, 1);
+    const state = await providerRequest("/__fixture/state");
+    assert(state.programmes.some(p => p.transactionId === f.dealId && p.drawn));
+    assert.equal(state.requests.filter(r => r.nodeKey === "draw-debt").length, 1);
+    await save("acquisition-lost-draw/verified-once.json", { draw, operation, state, physicalDraws: 1 });
+    successes.push({ id: selected, workId: f.workId, programmeId: f.programmeId, blockedReadbackRetainedS5: true,
+      independentlyVerifiedDraws: 1, physicalDraws: 1 });
   } else if (selected === "ordering-cancellation" || selected === "currentness") {
     const before = await waitFor(f, (_q, state) => state.programmes.some((p: any) => p.drawn));
     if (selected === "currentness") {

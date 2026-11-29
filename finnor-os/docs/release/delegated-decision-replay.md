@@ -160,3 +160,23 @@ node --import=tsx scripts/v3/run-closing-e2e.mts --case lost-draw
 ```
 
 Result: `"passed":true`, evidence `$HOME/finnor-v3-native-lost-draw-retry/results.json` SHA-256 `39a42fb3c4e41b600b7908208689af9124d0d60e5bc0f80fafe37c1bac1ddbf2`. The worker is killed after the test provider accepts the draw. With readback blocked, the programme stays unclosed and retains the original S5 consumption as `UNKNOWN_OUTCOME`. After independent readback becomes available, the programme closes with an exact settlement check and one provider draw request. The allocation belongs to the standalone fixture and does not authorize the acquisition Objective. This test does not prove an acquisition effect or indefinitely unavailable acquisition readback.
+
+## New evidence: test-only S5-backed acquisition draw
+
+From `finnor-os`, use Node 22 and Python 3.12 with `scripts/postz/w3/requirements-s3.lock` and `packages/epistemic-runtime/src/requirements-s5.txt` installed. Each V3 run creates a disposable PostgreSQL instance; use a fresh evidence directory and run cases serially because the Next.js development server uses the same build directory.
+
+```sh
+export FINNOR_S3_PYTHON="$HOME/finnor-v3-numerics/bin/python"
+export FINNOR_S5_PYTHON="$FINNOR_S3_PYTHON"
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-acquisition-stale-checked" \
+node --import=tsx scripts/v3/run-closing-e2e.mts --case acquisition-stale
+
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-acquisition-draw-recovery" \
+node --import=tsx scripts/v3/run-closing-e2e.mts --case acquisition-lost-draw
+```
+
+`acquisition-stale` reported `"passed":true`. The SHA-256 of its `results.json` is `3f252d5d65eedca6e2a3d33452fa13f8a2035d3ed7d606986afc4489d1769056`. The owner confirms the exact acquisition draw; confirming the wrong effect hash returns 409. A later signed amendment advances the source head while the native closing plan is still active. The dispatch records `CLOSING_ACQUISITION_SOURCE_HEAD_CHANGED`, and the provider sees zero draw POSTs and no additional POSTs after that approval. The original prerequisite signature had already been executed.
+
+`acquisition-lost-draw` reported `"passed":true`. The SHA-256 of its `results.json` is `f9a07b5678e9c9d3919c70d08e7eb6d2b553e76d8a2b1af8f7122b47f99c94d2`. The installed worker is killed after the test provider accepts the draw but withholds the response. After the original dispatch leases expire, the blocked-readback snapshot shows one physical draw, an open reconciliation case, a Business Effect in `reconciliation_required`, and the original S5 consumption and reservation in `UNKNOWN_OUTCOME`. Restoring readback lets the independent checker verify the original draw. The operation is `verified` by `read_after_write`, the original workflow step completes, the case resolves, and the S5 consumption is `RECONCILED`. The provider still records exactly one draw POST. This replay stops at draw settlement; it does not certify the rest of closing or completion of the whole Objective.
+
+The fixture clears the test-only cash and borrowing envelope through the same existing S5 path as the standalone replay. The accepted native specification binds that allocation and its selected policy to the acquisition Work; the broker still requires its exact original consumption and checks the draw against the named legal entity, facility, and resource. The synthetic funding cap is not an allocation. The replay does not authorize capital in any live or protected environment, advance a release gate, or establish realized profit.
