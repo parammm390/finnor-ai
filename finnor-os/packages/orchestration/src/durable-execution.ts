@@ -11,6 +11,7 @@ import {
   domainActions,
   domainPolicyRevisions,
   integrationOperations,
+  jobs,
   lockTenantMaterialCutTx,
   reconcileWorkStatus,
   reconciliationCases,
@@ -1024,6 +1025,23 @@ export async function executeAuthorizedEffectStep(
   }
 
   await appendEpisode(tenantId, loaded.action.id, "worker_execute", { businessEffectId: loaded.effect.id, workflowStepId: stepId }, { status: result.status, output: result.output, error: result.error ?? null, errorKind: result.errorKind ?? null });
+
+  if (loaded.action.actionType === ELIGIBILITY_ACTION && result.errorKind === "unknown_outcome") {
+    await awaitStepObservation(tenantId, stepId, { reconciliationRequired: true, businessEffectId: loaded.effect.id }, fence, async db => {
+      const [operation] = await db.select({ id: integrationOperations.id }).from(integrationOperations).where(and(
+        eq(integrationOperations.tenantId, tenantId), eq(integrationOperations.workflowStepId, stepId),
+        eq(integrationOperations.businessEffectId, loaded.effect.id),
+        eq(integrationOperations.operationKey, `business-effect:${loaded.effect.semanticHash}`),
+      )).limit(1);
+      if (!operation) throw new Error("Eligibility observation has no durable dispatch attempt");
+      await db.insert(jobs).values({
+        tenantId, type: "observe_external_effect", lane: "interactive", priority: 100,
+        payload: { tenantId, integrationOperationId: operation.id },
+        idempotencyKey: `observe-recovered-attempt:${operation.id}:${loaded.step.dispatchGeneration}`,
+      }).onConflictDoNothing({ target: jobs.idempotencyKey });
+    });
+    return;
+  }
 
   const delegatedRuntime=await boundDeferredChildRuntime(loaded,result);
   if(delegatedRuntime){
