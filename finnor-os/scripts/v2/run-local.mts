@@ -154,7 +154,7 @@ async function build(kind:'facility'|'revenue'|'earnings',options:any={},investm
   channelResolutionEvidenceRef:fixtureRef('S1','synthetic-issuer-resolved-channel'),endpoint:publicDescriptor.origin+'/primary',responsePublicKeyPem:publicDescriptor.publicKey,credentialRef:'source-'+profileId,
   authoritativeFields:exactRecorded?[field,'ledgerState']:['classification','amount','credit','revenue','ledgerState','performance','recognition','cutoff','grossNetTreatment','nonRevenueExclusions'],
   respondentId:null,respondentRole:null,respondentKnowledge:[],respondentAuthorityRef:null,intermediary:null,availableHistory:{start:periodStart,end:periodEnd,reasons:[]},observationPredicates:['SIGNED_LEDGER_CUTOFF'],adapterVersion:'primary-records-http-v1',recovery:'IDEMPOTENT_REQUEST_WITH_STATUS',
-  price:{pricebookRef:pricebook,maximumRequestMicroUsd:i?'100000':'50000',statusReadMicroUsd:'0'},rightsRef:rights,authorityEvidenceRefs:[fixtureRef('S1','synthetic-issuer-data-authority')],environment:'DEVELOPMENT',admissionRef:null,validFrom,expiresAt}));
+  price:{pricebookRef:pricebook,maximumRequestMicroUsd:i?'100000':'50000',statusReadMicroUsd:options.statusReadMicroUsd??'0'},rightsRef:rights,authorityEvidenceRefs:[fixtureRef('S1','synthetic-issuer-data-authority')],environment:'DEVELOPMENT',admissionRef:null,validFrom,expiresAt}));
  const sourceProfileRefs=[];for(const p of sourceProfiles)sourceProfileRefs.push(await governance(p));
  const consent={schema:'finnor.primary-consent.v1',consentId,revision:1,issuerId:actor,authorizedActorId:actor,legalEntityId:company,sourceProfileIds:profileIds,accountOrParticipantIds:members,products:['company-primary-records'],
   purposes:['PRIVATE_EQUITY_PRIMARY_DILIGENCE'],periodStart,periodEnd,validFrom,expiresAt,rightsRef:rights,permissionEvidenceRef:fixtureRef('S1','synthetic-company-record-consent'),
@@ -177,7 +177,7 @@ async function build(kind:'facility'|'revenue'|'earnings',options:any={},investm
  const mandate={schema:'finnor.primary-mandate.v1',mandateId,revision:1,issuingPrincipalId:actor,legalEntityId:company,objective:'Actually acquire missing evidence and independently establish only registered scoped claims',permittedPurpose:'PRIVATE_EQUITY_PRIMARY_DILIGENCE',decisionRef:decision,authorityProfileId:authorityId,sourceProfileIds:profileIds,assertionIds:assertions.map(a=>a.assertionId),
   stopping:{maxAcquisitions:options.limitRequests??32,deadline:originalDeadline,waitUntil:new Date(Math.min(Date.parse(originalDeadline),Date.now()+180000)).toISOString(),stopOnRequiredCoverage:true,contradictionRevalidationRequired:true},priorityRule:'MATERIAL_COVERAGE_PER_RESERVED_COST_THEN_DELAY',validFrom,expiresAt,environment:'DEVELOPMENT'},mandateRef=await governance(mandate);
  const reservation=options.sharedReservation??await call('primary-reserve-budget',{root,resourceRefs,maximumMicroUsd:'2000000',maximumCpuMicros:'100000000',idempotencyKey:randomUUID(),validUntil:expiresAt},201);
- const grant={schema:'finnor.primary-grant.v1',grantId,revision:1,issuingPrincipalId:actor,mandateId,legalEntityId:company,maximumMicroUsd:'2000000',maximumRequests:options.limitRequests??32,maximumNativeCpuMicros:'100000000',maximumMemoryBytes:'536870912',maximumHumanSeconds:0,maximumStoredBytes:4194304,
+ const grant={schema:'finnor.primary-grant.v1',grantId,revision:1,issuingPrincipalId:actor,mandateId,legalEntityId:company,maximumMicroUsd:options.maximumMicroUsd??'2000000',maximumRequests:options.limitRequests??32,maximumNativeCpuMicros:'100000000',maximumMemoryBytes:'536870912',maximumHumanSeconds:0,maximumStoredBytes:4194304,
   pricebook:{ref:pricebook,cpuMicroUsdPerSecond:{numerator:'1000',denominator:'1'},storageMicroUsdPerByte:options.storageTariff??{numerator:'0',denominator:'1'},orchestrationMicroUsdPerSecond:{numerator:'1000',denominator:'1'},humanMicroUsdPerSecond:{numerator:'0',denominator:'1'}},reservationRef:reservation.reservationRef,retainedObligationRefs:[],expiresAt,environment:'DEVELOPMENT'},budgetGrantRef=await governance(grant);
  const record=(id:string,kind:string,fields:PrimaryRecord['fields']):PrimaryRecord=>({issuerRecordId:'issuer-'+id,economicId:id,revision:1,kind,legalEntityId:company,accountOrParticipantId:members[0]!,periodStart,periodEnd,currency:'USD',units:'dollars',basisDigest:semanticsRef.contentDigest,state:'POSTED',
   replacesEconomicId:null,reversesEconomicId:null,aliasOf:null,effectiveAt:periodEnd,observedAt:validFrom,fields,witnessFields:{ledgerState:'POSTED',performance:'NOT_ESTABLISHED',recognition:meaning.recognitionRule,cutoff:periodEnd,grossNetTreatment:meaning.grossNetTreatment,nonRevenueExclusions:'NOT_ESTABLISHED'},relatedParty:'NO'});
@@ -310,7 +310,10 @@ try{
   {caseId:'delegated-earnings-contradiction',earnings:'36000000',requests:2,conclusion:'CONTRADICTED'},
  ])if(process.env.FINNOR_V2_CASE_FILTER?.split(',').includes(caseId))await test(caseId,{earnings,requests},'the original Objective routes the approved earnings gap and revalidates contradictions within its original mandate',async()=>{
   assert(earningsDelegation);
-  const f=await build('earnings',{singleSource:true,limitRequests:requests,records:(records:PrimaryRecord[])=>records.map(r=>({...r,fields:{earnings:{kind:'EXACT',quantity:{numerator:earnings,denominator:'1'}}}}))},earningsDelegation.root);
+  const paidReadback=requests===1;
+  const f=await build('earnings',{singleSource:true,limitRequests:requests,
+   ...(paidReadback?{maximumMicroUsd:'50000',statusReadMicroUsd:'1000'}:{}),
+   records:(records:PrimaryRecord[])=>records.map(r=>({...r,fields:{earnings:{kind:'EXACT',quantity:{numerator:earnings,denominator:'1'}}}}))},earningsDelegation.root);
   const d=await earningsDelegation.delegate(f.intake.assertions[0]!);
   const intake={...f.intake,workId:d.workId,expectedWorkInputId:d.after.work_input_id,assertions:[d.amended],
    idempotencyKey:'diligence-decision:'+d.after.id,diligenceDecision:{planRevisionId:d.after.id,digest:d.after.decision.digest}};
@@ -328,7 +331,7 @@ try{
   await platform!.admin.query("UPDATE finnor_os.jobs SET priority=10000 WHERE tenant_id=$1 AND type='advance_primary_diligence_v1' AND payload->>'programmeId'=$2",[tenant,accepted.programmeId]);
   await worker();
   const read=await call('primary-read',{programmeId:accepted.programmeId}),calls=await sourceCalls(f);
-  assert.equal(read.status,'COMPLETE',JSON.stringify(read));
+  assert.equal(read.status,'COMPLETE',JSON.stringify({status:read.status,reason:read.reason,costs:read.costReceipts,calls}));
   assert.equal(read.workId,d.workId);
   assert.equal(read.findings.length,1);
   assert.equal(read.findings[0].conclusion,conclusion);
@@ -342,8 +345,18 @@ try{
    assert.deepEqual(request.body.diligenceDecision,intake.diligenceDecision);
    assert.equal(request.digest,calls[i*3].requestDigest);
   }
+  if(paidReadback){
+   const acquisition=read.costReceipts.filter((r:{kind:string})=>r.kind==='ACQUISITION');
+   assert.equal(acquisition.length,1);
+   assert.equal(acquisition[0].reservedMicroUsd,'50000');
+   assert.equal(acquisition[0].microUsd,'300');
+   assert.equal(acquisition[0].status,'RECONCILED');
+   const reads=read.costReceipts.filter((r:{kind:string})=>r.kind==='STATUS_READ');
+   assert.equal(reads.length,2);
+   assert(reads.every((r:{microUsd:string;status:string})=>r.microUsd==='1000'&&r.status==='RECONCILED'));
+  }
   const {append,...decision}=d;
-  return {decision,accepted,requests:retained,read,calls};
+  return {decision,wrongInvestment:{status:wrongInvestment.status,predicate:wrongInvestment.body.predicate,programmePersisted:false},accepted,requests:retained,read,calls};
  });
  await test('revenue-discrepancies',{asserted:'40000000',borrowing:'3000000',omittedCredit:'800000'},'exact discrepancies are independently revalidated while annual revenue remains unresolved and 36.2m cannot fill a KNOWN annual input',async()=>{
   const f=await build('revenue');lastRevenue=await finish(f);assert.equal(lastRevenue.findings.length,4,JSON.stringify(lastRevenue));

@@ -98,7 +98,6 @@ async function retrieve(ctx:PeMutationContext,p:Programme,b:OwnerBindings,row:Re
  let actual:Awaited<ReturnType<typeof invokePrimaryInterface>>;
  try{actual=await invokePrimaryInterface(s,row.body,{operation,...(operation==='PAGE'?{cursor:row.next_cursor!}:{}),deadlineAt:operation==='STATUS'?Date.now()+10000:Math.min(Date.now()+10000,Date.parse(b.mandate.stopping.deadline))});}
  catch(error){await tx(ctx,async c=>{await c.query("UPDATE finnor_os.s6_primary_requests SET status='UNKNOWN',updated_at=clock_timestamp() WHERE tenant_id=$1 AND principal_id=$2 AND id=$3",[ctx.auth.tenantId,actor(ctx),row.id]);await event(ctx,p,'S6','UNKNOWN',{requestId:row.id,predicate:safe(error),responsibilityRetained:true},c);});return false;}
- if(operation==='ACQUIRE'&&row.body.diligenceDecision)return retrieve(ctx,p,b,{...row,status:'POSSIBLE_EGRESS'},execution);
  if(operation!=='ACQUIRE')await tx(ctx,c=>c.query("UPDATE finnor_os.s5_primary_charges SET actual_micro_usd=reserved_micro_usd,actual_cpu_micros=0,reconciled_at=clock_timestamp(),receipt=$4::jsonb WHERE tenant_id=$1 AND reservation_id=$2 AND charge_key=$3",[ctx.auth.tenantId,b.grant.reservationRef.id,statusKey,canonical({id:statusKey,owner:'S6',requestId:row.id,kind:'STATUS_READ',microUsd:s.price.statusReadMicroUsd,reservedMicroUsd:s.price.statusReadMicroUsd,possibleAdditionalMicroUsd:'0',cpuMicros:null,wallMs:0,peakMemoryBytes:null,bytes:0,humanSeconds:0,pricebookRef:s.price.pricebookRef,status:'RECONCILED',reasons:['REGISTERED_STATUS_TARIFF_NOT_SEPARATE_PROVIDER_BILL']})]));
  if(actual.requestStatus){
   const status=actual.requestStatus.body,cost=status.providerCost;
@@ -129,6 +128,7 @@ async function retrieve(ctx:PeMutationContext,p:Programme,b:OwnerBindings,row:Re
   return receipt;
  });
  if(BigInt(cost.microUsd)+BigInt(cost.possibleAdditionalMicroUsd)>BigInt(s.price.maximumRequestMicroUsd))throw Error('PRIMARY_PROVIDER_EXPOSURE_EXCEEDS_ORIGINAL_GRANT');
+ if(operation==='ACQUIRE'&&row.body.diligenceDecision)return retrieve(ctx,p,b,{...row,status:'POSSIBLE_EGRESS'},execution);
  if(cancelled){await tx(ctx,c=>c.query("UPDATE finnor_os.s6_primary_requests SET status=$4,acknowledged_at=clock_timestamp(),updated_at=clock_timestamp() WHERE tenant_id=$1 AND principal_id=$2 AND id=$3",[ctx.auth.tenantId,actor(ctx),row.id,raw.body.status==='UNKNOWN'?'UNKNOWN':'ACKNOWLEDGED']));await event(ctx,p,'S6','CANCELLED_REQUEST_RECONCILED',{requestId:row.id,responseDigest:hash(raw),receipt,rawPrivatePayloadPublished:false});return cost.final&&raw.body.status!=='UNKNOWN';}
  const observationId=newId(),retrievedAt=new Date().toISOString(),observation:PrimaryObservation={observationId,sourceRef:reference('S1',observationId,raw.body.sourceRevision,raw),request:row.body,requestDigest:row.digest,raw,rawDigest:hash(raw),retrievedAt,sourceProfile:s,consent,authority:b.authority,actualAcquisition:true,sourceClass:s.sourceClass,instructionEligible:false};
  await tx(ctx,async(c,db)=>{

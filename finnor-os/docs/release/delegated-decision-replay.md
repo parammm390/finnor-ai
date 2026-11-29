@@ -213,3 +213,20 @@ The harness creates disposable PostgreSQL, a separate loopback source, and test-
 After signed employee delegation and disconnect, a custody revision wakes the restricted installed worker. The successor on the original Objective records a reported change of `-1000001/2` USD and the exact missing earnings assertion. The existing V2 `primary-submit` owner interface accepts the exact decision and assertion, not a missing or changed decision pin or the incumbent assertion. The V2 worker rechecks the active decision, source head, and Objective deadline before acquiring the source. The native request digest binds the decision pin and V2 governance references. The provider trace shows one acquisition followed by signed status and separate result readback; the independent V2 checker establishes the scoped USD 37 million ledger value.
 
 The owner submission is the V2 authorization boundary, not a generic Business Effect confirmation. This replay does not inject a later amendment or a crash on the diligence lineage, establish live source-contact authority, or certify an audit opinion or the entire Objective.
+
+### Diligence review regressions
+
+Run these separately against fresh disposable PostgreSQL fixtures:
+
+```sh
+FINNOR_V2_CASE_FILTER=delegated-earnings,primary-liability,primary-nonfinal-provider-cost,cumulative-storage-accounting \
+node --import=tsx scripts/v2/run-local.mts
+
+FINNOR_V2_CASE_FILTER=delegated-earnings-contradiction \
+node --import=tsx scripts/v2/run-local.mts
+```
+
+The first command exercises the three local cases; the nonfinal-provider-cost case is gated out in this harness mode.
+
+- `run-2026-11-29T18-54-49-018Z/results.json`, SHA-256 `b8f571d418cf04bea02f3dba675b4ff9135a33504592f451988848837ad81fb6`: the exact Deal decision is rejected with HTTP 422 when submitted against another investment in the same company, and no programme is inserted. At the correct root, the original 50,000 microUSD acquisition hold fills the test grant. The signed 300 microUSD cost is reconciled before two paid 1,000 microUSD reads; the separate result readback still supplies the evidence.
+- `run-2026-11-29T18-55-34-710Z/results.json`, SHA-256 `b541e150568482042faca856ae8db55ad4013abdee2a5d48124dfbb8d48cd53d`: the ledger disagrees with the reported USD 37 million; the existing mandate permits revalidation. The second acquisition points to the first, and the independent finding publishes `CONTRADICTED` with an exact USD 36 million ledger value.
