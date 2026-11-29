@@ -268,6 +268,12 @@ export async function reconcileEnterpriseFieldTestLedger(
   const storedNotices: FieldTestRestatementNotice[] = [];
 
   for (const rec of history.records) {
+    if (rec.kind === 'ASSESSMENT' && Array.isArray(rec.payload?.resolvedRestatementNotices)) {
+      for (const resolvedNotice of rec.payload.resolvedRestatementNotices) {
+        storedNotices.push(parseFieldTestRestatementNotice(resolvedNotice));
+      }
+      continue;
+    }
     const entryKind = rec.payload?.entryKind as FieldTestEntryKind | undefined;
     const entry = rec.payload?.entry;
     if (!entryKind || !entry) continue;
@@ -333,6 +339,9 @@ export async function reconcileEnterpriseFieldTestLedger(
     evidence: cut.evidence,
   });
 
+  const resolvedRestatementNotices = restatementNotices.filter(
+    (n) => n.resolvedByReconciliationRef !== null,
+  );
   const persisted = await persistEconomicRecord(ctx, {
     kind: 'ASSESSMENT',
     semanticRequestDigest,
@@ -340,6 +349,7 @@ export async function reconcileEnterpriseFieldTestLedger(
       reconciliation,
       sourceCut: cut.evidence,
       fieldGateStatus: reconciliation.fieldGate.status,
+      resolvedRestatementNotices,
     },
     rightsRef: String(mandateRecord.event.rightsRef),
     idempotencyKey: input.idempotencyKey,
