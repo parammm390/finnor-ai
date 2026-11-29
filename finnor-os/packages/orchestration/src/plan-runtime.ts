@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, lte, sql } from "drizzle-orm";
 import {
   domainActions,
   domainPolicyRevisions,
-  persistSelectedWorkPlan,
+  persistSelectedWorkPlanTx,
   recordRejectedWorkPlan,
   workInputs,
   workPlanRevisions,
@@ -14,6 +14,7 @@ import type { DomainAction, DomainPolicy, TenantContext } from "@finnor/shared-t
 import { DETERMINISTIC_PLAN_COMPILER_VERSION, sha256, type PlanActionNode, type PlanViolation } from "@finnor/planning";
 import type { evaluateEligibilityDistributionWake } from "@finnor/private-equity/src/economic-orchestration/eligibility-distribution";
 import { buildCommandGraph, groundEntitiesWithDb } from "./compiler";
+import { stageEligibilityEffectTx } from "./eligibility-effect";
 import type { PlanningResult } from "./planner";
 
 export class PlanCompilationError extends Error {
@@ -119,27 +120,32 @@ export async function selectPlanRevision(params: {
     throw new PlanCompilationError(params.planning.compilation.candidates.flatMap((candidate) => candidate.violations));
   }
 
-  const revision = await persistSelectedWorkPlan({
-    tenantId: params.tenantContext.tenantId,
-    workId: params.workId,
-    workInputId: params.workInputId,
-    plannerAttemptId: params.plannerAttemptId,
-    objectiveLoopId: params.objectiveLoopId ?? null,
-    parentRevisionId: params.parentRevisionId ?? null,
-    reason: params.reason ?? "initial",
-    goalSpec: params.planning.goal,
-    constraintSet: params.planning.constraints,
-    planningSnapshot: params.eligibilityDecision
-      ? { ...params.planning.snapshot, eligibilityDecision: params.eligibilityDecision }
-      : params.planning.snapshot,
-    candidatePlans: params.planning.candidates,
-    compilationResult: params.planning.compilation,
-    planGraph: selected.graph,
-    score: selected.score,
-    semanticHash: selected.graph.semanticHash,
-    compilerVersion: DETERMINISTIC_PLAN_COMPILER_VERSION,
+  const graph = selected.graph;
+  const revision = await withTenant(params.tenantContext.tenantId, async db => {
+    const row = await persistSelectedWorkPlanTx(db, {
+      tenantId: params.tenantContext.tenantId,
+      workId: params.workId,
+      workInputId: params.workInputId,
+      plannerAttemptId: params.plannerAttemptId,
+      objectiveLoopId: params.objectiveLoopId ?? null,
+      parentRevisionId: params.parentRevisionId ?? null,
+      reason: params.reason ?? "initial",
+      goalSpec: params.planning.goal,
+      constraintSet: params.planning.constraints,
+      planningSnapshot: params.eligibilityDecision
+        ? { ...params.planning.snapshot, eligibilityDecision: params.eligibilityDecision }
+        : params.planning.snapshot,
+      candidatePlans: params.planning.candidates,
+      compilationResult: params.planning.compilation,
+      planGraph: graph,
+      score: selected.score,
+      semanticHash: graph.semanticHash,
+      compilerVersion: DETERMINISTIC_PLAN_COMPILER_VERSION,
+    });
+    if (params.eligibilityDecision) await stageEligibilityEffectTx(db, params.tenantContext.tenantId, params.workId, row.id, params.eligibilityDecision);
+    return row;
   });
-  return { planRevisionId: revision.id, planRevision: revision.revision, planSemanticHash: revision.semanticHash, graph: selected.graph };
+  return { planRevisionId: revision.id, planRevision: revision.revision, planSemanticHash: revision.semanticHash, graph };
 }
 
 /** The sole PlanGraph -> DomainAction adapter. Compatibility columns are derived

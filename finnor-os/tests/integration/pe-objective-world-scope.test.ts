@@ -28,6 +28,8 @@ import { operatingSelection } from "../../../src/components/centropy/world/world
 import { buildConstraintSet, type PlanningConstraint } from "@finnor/planning";
 import { registerProvider } from "../../packages/orchestration/src/llm";
 import { eligibilityDistributionWorkbook } from "../artifact-corpus/eligibility-distribution";
+import { claimStep, stepFence } from "@finnor/workflow-runtime/steps";
+import { executeAuthorizedEffectStep } from "../../packages/orchestration/src/durable-execution";
 
 // Authoring gate: this owns the authenticated non-Deal objective regression.
 // A real owner world read and the generic graph test do not exercise HTTP intake,
@@ -903,6 +905,12 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       [employeeId, tenantId, `${employeeId}@world.test.invalid`]);
     await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,'{\"kind\":\"tenant\"}'::jsonb)",
       [tenantId, employeeId, roleId]);
+    const expiryFixture = format === "xlsx";
+    const eligibilityIntegrationId = expiryFixture ? randomUUID() : null;
+    if (eligibilityIntegrationId) {
+      await admin.query(`INSERT INTO finnor_os.tenant_integrations(id,tenant_id,capability,binding,mode)
+        VALUES ($1,$2,'payments','eligibility_distribution_test','emulator')`, [eligibilityIntegrationId, tenantId]);
+    }
     const actor = { tenantId, userId: format === "sharepoint" ? "system:microsoft-graph-worker" : isEligibility ? employeeId : actorId, role: "owner" as const };
     const title = isEligibility ? "Operating terms.xlsx" : "Operating terms.pdf";
     const provider = format === "sharepoint" ? await (async () => {
@@ -1041,6 +1049,40 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           sourceRef: "objective.eligibility_distribution", versionHash: decision.digest,
         });
         await record("signed-installed-worker-eligibility-distribution", { format, workId, objectiveLoopId, planRevisionId: current.plans[1].id, revision: plan.revision, decision });
+        if (expiryFixture) {
+          const [effect] = (await admin.query(`SELECT e.id, e.domain_action_id, e.semantic_hash, e.effect
+            FROM finnor_os.business_effects e JOIN finnor_os.domain_actions a
+              ON a.tenant_id=e.tenant_id AND a.id=e.domain_action_id
+            WHERE a.tenant_id=$1 AND a.work_id=$2 AND a.action_type='exercise_eligibility_distribution'`, [tenantId, workId])).rows;
+          expect(effect.effect.delta.values).toMatchObject({
+            decisionDigest: decision.digest, planRevisionId: current.plans[1].id, versionId: revision.version.id,
+          });
+          const orchestrator = new FinnorOrchestrator();
+          const approve = (expectedEffectHash: string) => orchestrator.decide(effect.domain_action_id, tenantId, "approve", employeeId, {
+            role: "owner", typedConfirmation: true, expectedEffectHash,
+          });
+          expect(await approve("0".repeat(64))).toMatchObject({ status: "failure", output: { effectMismatch: true } });
+          expect(await orchestrator.decide(effect.domain_action_id, tenantId, "approve", actorId, {
+            role: "owner", typedConfirmation: true, expectedEffectHash: effect.semantic_hash,
+          })).toMatchObject({ status: "failure", output: { staleApproval: true } });
+          const approval = await approve(effect.semantic_hash);
+          expect(approval).toMatchObject({ status: "success", output: { authorized: true, queued: true } });
+          const amended = await ingest(eligibilityDistributionWorkbook(["rollout", "USD", "4", "300", "1200", "1000", exerciseDeadline, "45"]),
+            original.documentId, revision.version.id, revision.version.id);
+          expect((await state(workId)).plans.map(item => item.id)).toEqual(current.plans.map(item => item.id));
+          const stepId = String(approval.output.workflowStepId);
+          const step = await claimStep(tenantId, stepId);
+          expect(step).not.toBeNull();
+          await executeAuthorizedEffectStep(tenantId, stepId, {}, stepFence(step!));
+          const [outcome] = (await admin.query(`SELECT e.status, w.terminal_reason,
+            (SELECT count(*)::int FROM finnor_os.integration_operations i WHERE i.tenant_id=e.tenant_id AND i.business_effect_id=e.id) AS dispatches
+            FROM finnor_os.business_effects e JOIN finnor_os.workflow_steps w
+              ON w.tenant_id=e.tenant_id AND w.business_effect_id=e.id
+            WHERE e.tenant_id=$1 AND e.id=$2`, [tenantId, effect.id])).rows;
+          expect(outcome).toMatchObject({ status: "cancelled", terminal_reason: "Eligibility source head changed after decision", dispatches: 0 });
+          await record("eligibility-approval-invalidated-before-successor", { workId, effectId: effect.id, effectHash: effect.semantic_hash,
+            decisionDigest: decision.digest, approvedSource: revision.version.id, amendedSource: amended.version.id, outcome });
+        }
       } else {
         expect(decision).toBeUndefined();
       }

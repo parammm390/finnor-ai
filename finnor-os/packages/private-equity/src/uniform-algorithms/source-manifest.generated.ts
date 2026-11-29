@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "1bd303a4cd4b95fc42f8ec6aea63a420c8cc52d2433a0a0d3baa04f3c1c603ad"
+      "sha256": "3840205a36480054f66e5cd19cd98396c4c328dfd539974d65e18b3873474a12"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -1392,7 +1392,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/durable-execution.ts",
-      "sha256": "6b4cfdb3c7c032657b4c6896d5ec92dea5f566c605bd6dc1409354e6f687a259"
+      "sha256": "6fbc02de82f9958d7574c5425d4fe3afe7d3fd1a22278ef2df467a82cee2e5ca"
     },
     {
       "path": "finnor-os/packages/orchestration/src/event-waits.ts",
@@ -1436,7 +1436,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/index.ts",
-      "sha256": "9d6fbad04053baaeb2d6ec82c98025302b0895bcac3aa9a9d5438c5df232fb0d"
+      "sha256": "8f28f041b5cade642885171ccbcf8d6134d0306a0bbfb48a44e1f38eac219b53"
     },
     {
       "path": "finnor-os/packages/orchestration/src/instruction-routing.ts",
@@ -1508,7 +1508,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/plan-runtime.ts",
-      "sha256": "04b5f44f24278db63da6a9ed3ff38cb19ec7f59cdbe3c9bae2cf1c3adcc6ae84"
+      "sha256": "059a85cd119286b24634f3e1e976e5aa3c23f53b54528ae7bb84ee4c975d4c81"
     },
     {
       "path": "finnor-os/packages/orchestration/src/planner-memory.ts",
@@ -6073,7 +6073,11 @@ export default {
     {
       "path": "finnor-os/packages/private-equity/src/economic-orchestration/eligibility-distribution.ts",
       "sha256": "dff53df77be6f6ccaa5a20006b6c112d531ed2afac4b0b9a360cd6f43e2b9315"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/eligibility-effect.ts",
+      "sha256": "c740038053a915c9593e53874031022ef51baa445b60d025f6944c77feb0afef"
     }
   ],
-  "sourceDigest": "bb629719eacf0012b5f3b0bcdf9883c6d770acd25a46b9836ca5c92e70b11ffb"
+  "sourceDigest": "9c7ee11fe4a0e0ca43d4a2bb5fc393560e34143427b081d7b8f8e9b72c8633ea"
 } as const;

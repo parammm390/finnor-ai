@@ -41,3 +41,21 @@ npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts t
 Run `6f0c1c57-e7e4-4962-aec2-158478f813cd`: `world-scope-6f0c1c57-e7e4-4962-aec2-158478f813cd.json` SHA-256 `e1fbf885854dae45eca531f87bbe05ab65198ef66b035d5bd7fc3a14a48736ff`. The `signed-installed-worker-eligibility-distribution` observations record the decisions on PlanRevision 2 for a manual workbook (`sha256:a32ff11a6d66b57a4dc4939d679a0a0cb75d86ef85a7743109c16764dd587074`) and a mapped SharePoint workbook (`sha256:e59467d6c2f6029121c601df786fc458b533ddd13243c32223031eb1deff6598`). Each digest binds the exact PostgreSQL decision instant used for the deadline check. The SharePoint fixture uses provider custody with the mapped MIME type and worker creator; it does not contact Microsoft Graph. Run IDs, source revisions and receipt digests are specific to each generated run.
 
 After the signed employee session disconnects, restricted `finnor_worker` consumes the real custody wake once. The successor PlanRevision records the declared eligibility terms and exact arithmetic from two retained workbook cuts: net 1,600 vs. 2,200 USD minor units after caps and costs, with exact cell citations, changed terms, the last safe exercise time and a typed gap for independent award readback. The test fixes the expected result outside the employee message and confirms the duplicate source observation does not create another plan. The sibling PDF replay still wakes the Objective without claiming an eligibility decision. This is a synthetic, narrow workbook contract; it is not a qualified interpretation of arbitrary agreements, an owner approval, a settled award, a field result or a release-gate result.
+
+## New evidence: exact approval invalidated before replanning
+
+From `finnor-os` on the same disposable database:
+
+```sh
+export VITE_CONFIG_NATIVE_IGNORE_WARNING=true
+export DATABASE_URL=postgres://finnor:finnor@127.0.0.1:5432/finnor
+export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-eligibility-approval"
+npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts tests/unit/private-equity-eligibility-distribution.test.ts
+```
+
+```text
+ Test Files  2 passed (2)
+      Tests  64 passed (64)
+```
+
+Run `823a3e89-34ff-45b8-82de-1c14914754c4`: `world-scope-823a3e89-34ff-45b8-82de-1c14914754c4.json` SHA-256 `194a29573b734e52b56d9c37684200d06cef2c62713418d9e9970f4938530c25`. The reviewed effect bound decision digest `sha256:9f0a314a3a39a815ca5e72b92d91cd99cfedd904a6df1fb13b4ac89fd8e9a8ef` into effect hash `4d7d75da0a67f00936c7a6839f7571a595f92a089cccf3e0e9f1b3668e795dac`. The ordinary orchestration confirmation rejects a mismatched effect hash and a different tenant owner, then records approval from the current Work owner. After another custody amendment, but before a new PlanRevision exists, the durable step cancels the approved effect with reason `Eligibility source head changed after decision` and zero dispatches. This replay does not certify provider execution or crash recovery.

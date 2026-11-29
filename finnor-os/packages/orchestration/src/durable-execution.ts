@@ -50,6 +50,7 @@ import {
   verifyBusinessEffectPreconditions,
 } from "./compiler";
 import { classifyExecutionFailure } from "./runtime-bridge";
+import { eligibilityEffectViolationTx } from "./eligibility-effect";
 import { appendEpisode } from "@finnor/memory/episodic";
 import { advanceWorkflowForActionRequired } from "./workflow";
 import { emitInstructionEvent } from "./instruction-trace";
@@ -228,14 +229,16 @@ export async function revalidateAuthorizedEffectEligibility(
   const authority = await revalidateActionExecution(tenantId, domainActionId);
   if (authority.outcome !== "allowed") return { allowed: false, reason: `Authority invalidated: ${authority.reasonCode}` };
   try {
-    const { actionRow, humanApproval, generationViolation, epistemicViolation } = await withTenant(tenantId, async (db) => {
+    const { actionRow, humanApproval, eligibilityViolation, generationViolation, epistemicViolation } = await withTenant(tenantId, async (db) => {
       const [row] = await db.select().from(domainActions).where(and(eq(domainActions.tenantId, tenantId), eq(domainActions.id, domainActionId))).limit(1);
       const [approval] = await db.select({ id: actionLog.id }).from(actionLog).where(and(eq(actionLog.tenantId, tenantId), eq(actionLog.domainActionId, domainActionId), sql`${actionLog.step} IN ('confirmed','standing_contact_authorized')`)).limit(1);
-      const violation = row ? await orchestrationGenerationViolationTx(db, tenantId, row) : null;
+      const eligibilityViolation = row ? await eligibilityEffectViolationTx(db, row, effect) : null;
+      const violation = !eligibilityViolation && row ? await orchestrationGenerationViolationTx(db, tenantId, row) : null;
       const epistemicViolation = row ? await epistemicExecutionViolationTx(db,tenantId,row) : null;
-      return { actionRow: row, humanApproval: approval, generationViolation: violation, epistemicViolation };
+      return { actionRow: row, humanApproval: approval, eligibilityViolation, generationViolation: violation, epistemicViolation };
     });
     if (!actionRow) throw new DurableExecutionBlocked("The authorized action disappeared before effect execution");
+    if (eligibilityViolation) throw new DurableExecutionBlocked(eligibilityViolation);
     if (generationViolation) throw new DurableExecutionBlocked(`Orchestration generation invalidated: ${generationViolation}`);
     if (epistemicViolation) throw new DurableExecutionBlocked(epistemicViolation);
     const autonomy = await evaluateEffectAutonomy({
@@ -469,6 +472,8 @@ async function beginEffectCommit(loaded: LoadedExecution, fence?: StepFence): Pr
     const { assertLiveControlBoundaryTx } = await import("./live-control-boundary");
     await assertLiveControlBoundaryTx(db, loaded.action.tenantId, loaded.action.id, loaded.action.initiatedBy);
     await lockTenantMaterialCutTx(db, loaded.action.tenantId);
+    const eligibilityViolation = await eligibilityEffectViolationTx(db, loaded.action, loaded.effect, loaded.command.requestedBy ?? "");
+    if (eligibilityViolation) throw new DurableExecutionBlocked(eligibilityViolation);
     const generationViolation = await orchestrationGenerationViolationTx(db, loaded.action.tenantId, loaded.action);
     if (generationViolation) throw new DurableExecutionBlocked(`Orchestration generation invalidated: ${generationViolation}`);
     const epistemicViolation = await epistemicExecutionViolationTx(db,loaded.action.tenantId,loaded.action);

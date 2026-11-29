@@ -1,0 +1,122 @@
+import { randomUUID } from "node:crypto";
+import { and, eq, sql } from "drizzle-orm";
+import { businessEffects, domainActions, lockTenantMaterialCutTx, type Db } from "@finnor/db";
+import { sha256 } from "@finnor/planning";
+import type { BusinessEffectSet } from "@finnor/shared-types";
+import { z } from "zod";
+
+export const ELIGIBILITY_ACTION = "exercise_eligibility_distribution";
+export const ELIGIBILITY_TEST_PROVIDER = "eligibility_distribution_test";
+
+const digest = z.string().regex(/^sha256:[0-9a-f]{64}$/);
+const amount = z.string().regex(/^(0|[1-9]\d{0,29})$/);
+const decisionSchema = z.object({
+  digest, workId: z.uuid(), objectiveLoopId: z.uuid(), principalId: z.uuid(),
+  tenantId: z.uuid(), documentId: z.uuid(), versionId: z.uuid(),
+  sourceByteSha256: z.string().regex(/^[0-9a-f]{64}$/),
+  recommendation: z.literal("switch_to_revised"), latestSafeDate: z.iso.datetime(),
+  calculation: z.object({ revised: z.object({
+    grossMinor: amount, netMinor: amount, terms: z.object({ cost_minor_units: amount }),
+  }) }),
+  evidenceGap: z.object({ kind: z.literal("award_readback_required"), contractId: z.string(), currency: z.string() }),
+}).passthrough();
+const bindingSchema = z.object({
+  decisionDigest: digest, planRevisionId: z.uuid(), objectiveLoopId: z.uuid(), documentId: z.uuid(),
+  versionId: z.uuid(), sourceByteSha256: z.string().regex(/^[0-9a-f]{64}$/), latestSafeDate: z.iso.datetime(),
+  contractId: z.string(), currency: z.string(), grossMinor: amount, costMinor: amount,
+}).strict();
+
+function reviewedDecision(record: unknown) {
+  const parsed = decisionSchema.safeParse(record);
+  if (!parsed.success) return null;
+  const { digest: recorded, ...body } = record as Record<string, unknown>;
+  return sha256(body) === recorded ? parsed.data : null;
+}
+
+function bindDecision(decision: NonNullable<ReturnType<typeof reviewedDecision>>, planRevisionId: string) {
+  return {
+    decisionDigest: decision.digest, planRevisionId, objectiveLoopId: decision.objectiveLoopId,
+    documentId: decision.documentId, versionId: decision.versionId, sourceByteSha256: decision.sourceByteSha256,
+    latestSafeDate: decision.latestSafeDate, contractId: decision.evidenceGap.contractId,
+    currency: decision.evidenceGap.currency, grossMinor: decision.calculation.revised.grossMinor,
+    costMinor: decision.calculation.revised.terms.cost_minor_units,
+  };
+}
+
+export async function eligibilityEffectViolationTx(db: Db, action: Pick<typeof domainActions.$inferSelect,
+  "id" | "actionType" | "tenantId" | "workId" | "initiatedBy">, effect: BusinessEffectSet, approver?: string): Promise<string | null> {
+  if (action.actionType !== ELIGIBILITY_ACTION) return null;
+  const { tenantId, workId, initiatedBy } = action;
+  const bound = bindingSchema.safeParse(effect.delta.values);
+  if (!bound.success || !workId || !initiatedBy || effect.operation.name !== ELIGIBILITY_ACTION
+      || effect.source.workId !== workId || effect.source.domainActionId !== action.id) return "Eligibility effect has no exact reviewed decision";
+  const input = bound.data;
+  await lockTenantMaterialCutTx(db, tenantId);
+  const [{ currentVersion, byteDigest, record, withinDeadline, ownerAuthorized } = {}] = (await db.execute<{
+    currentVersion: string | null; byteDigest: string | null; record: unknown; withinDeadline: boolean; ownerAuthorized: boolean;
+  }>(sql`
+    SELECT h.version_id AS "currentVersion", v.byte_sha256 AS "byteDigest",
+      p.planning_snapshot->'eligibilityDecision' AS record,
+      clock_timestamp() < ${input.latestSafeDate}::timestamptz AS "withinDeadline",
+      (u.role='owner' AND u.status='active' AND u.id=${initiatedBy}::uuid) AS "ownerAuthorized"
+    FROM finnor_os.work_plan_revisions p
+    JOIN finnor_os.works w ON w.tenant_id=p.tenant_id AND w.id=p.work_id
+    JOIN finnor_os.users u ON u.tenant_id=w.tenant_id AND u.id=coalesce(w.current_owner_id,w.created_by)
+    JOIN finnor_os.documents d ON d.tenant_id=p.tenant_id AND d.id=${input.documentId}::uuid AND d.archived_at IS NULL
+    LEFT JOIN finnor_os.document_version_heads h ON h.tenant_id=d.tenant_id AND h.document_id=d.id
+      AND h.kind='current' AND h.head_key='default'
+    LEFT JOIN finnor_os.document_versions v ON v.tenant_id=h.tenant_id AND v.document_id=h.document_id AND v.id=h.version_id
+    WHERE p.tenant_id=${tenantId}::uuid AND p.work_id=${workId}::uuid AND p.id=${input.planRevisionId}::uuid
+      AND p.objective_loop_id=${input.objectiveLoopId}::uuid AND p.status='active'
+  `)).rows;
+  const decision = reviewedDecision(record);
+  if (!decision || decision.principalId !== initiatedBy || sha256(bindDecision(decision, input.planRevisionId)) !== sha256(input)) {
+    return "Eligibility effect has no exact current decision";
+  }
+  if (!ownerAuthorized || (approver !== undefined && approver !== initiatedBy)) return "Eligibility effect requires its current authorized Work owner";
+  if (currentVersion !== input.versionId || byteDigest !== input.sourceByteSha256) return "Eligibility source head changed after decision";
+  if (!withinDeadline) return "Eligibility decision passed its latest safe exercise time";
+  return null;
+}
+
+export async function stageEligibilityEffectTx(db: Db, tenantId: string, workId: string, planRevisionId: string, record: unknown) {
+  const decision = reviewedDecision(record);
+  if (!decision || decision.tenantId !== tenantId || decision.workId !== workId) return;
+  const integrations = (await db.execute<{ id: string }>(sql`
+    SELECT id FROM finnor_os.tenant_integrations
+    WHERE tenant_id=${tenantId}::uuid AND binding=${ELIGIBILITY_TEST_PROVIDER} AND capability='payments' AND mode='emulator' LIMIT 2
+  `)).rows;
+  if (integrations.length !== 1) return;
+  const values = bindDecision(decision, planRevisionId);
+  const existing = await db.execute(sql`SELECT id FROM finnor_os.domain_actions
+    WHERE tenant_id=${tenantId}::uuid AND work_id=${workId}::uuid AND action_type=${ELIGIBILITY_ACTION}
+      AND payload->>'planRevisionId'=${planRevisionId} LIMIT 1`);
+  if (existing.rows.length) return;
+  const actionId = randomUUID(), effectId = randomUUID();
+  const action = { id: actionId, tenantId, workId, actionType: ELIGIBILITY_ACTION, initiatedBy: decision.principalId };
+  const source = { domainActionId: actionId, actionType: ELIGIBILITY_ACTION, workId, objectiveStepId: null };
+  const operation = { name: ELIGIBILITY_ACTION, class: "external_side_effect", external: true } as const;
+  const targets = [{ kind: "entity", type: "document", id: decision.documentId, sourcePath: "documentId" }] as const;
+  const bindings = [{ selection: "fixed", provider: ELIGIBILITY_TEST_PROVIDER, tenantIntegrationId: integrations[0]!.id }] as const;
+  const delta = { operation: ELIGIBILITY_ACTION, values };
+  const expected = { observation: "provider_delivery", state: { contractId: values.contractId, currency: values.currency, grossMinor: values.grossMinor } } as const;
+  const scope = { operation, targets: [...targets], bindings: [...bindings], delta };
+  const semanticHash = sha256({ source, ...scope, expected }).slice("sha256:".length);
+  const effect: BusinessEffectSet = {
+    id: effectId, schemaVersion: 1, semanticHash, scopeHash: sha256(scope).slice("sha256:".length), source, ...scope, mode: "consequential",
+    preconditions: [], before: [], expected, exposure: null,
+    authority: { capability: `action:${ELIGIBILITY_ACTION}`, risk: "high", policyId: null, policyVersion: null },
+    approval: { required: true, typedConfirmation: true, summary: "Exercise the exact revised eligibility distribution through the disposable provider" },
+    reversibility: { classification: "unknown_provider_dependent", compensationCapability: null },
+    uncertainty: { unknownOutcome: "reconcile_before_retry", stalePrecondition: "block_and_recompile" },
+    provenance: { compiler: "finnor_effect_compiler", compilerVersion: 1, compiledAt: new Date().toISOString(), replacementForEffectId: null, compensationForEffectId: null },
+  };
+  if (await eligibilityEffectViolationTx(db, action, effect)) return;
+  await db.insert(domainActions).values({ ...action, payload: values, summary: effect.approval.summary, status: "pending",
+    authorityContext: { risk: "high", resources: [{ type: "document", id: decision.documentId }, { type: "work", id: workId }] },
+  });
+  await db.insert(businessEffects).values({ id: effectId, tenantId, domainActionId: actionId,
+    semanticHash, scopeHash: effect.scopeHash, operationClass: operation.class, effect, status: "compiled" });
+  await db.update(domainActions).set({ businessEffectId: effectId })
+    .where(and(eq(domainActions.tenantId, tenantId), eq(domainActions.id, actionId)));
+}

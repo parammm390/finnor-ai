@@ -1445,8 +1445,8 @@
     },
     {
       "file": "packages/orchestration/src/durable-execution.ts",
-      "bytes": 66094,
-      "sha256": "6b4cfdb3c7c032657b4c6896d5ec92dea5f566c605bd6dc1409354e6f687a259"
+      "bytes": 66644,
+      "sha256": "6fbc02de82f9958d7574c5425d4fe3afe7d3fd1a22278ef2df467a82cee2e5ca"
     },
     {
       "file": "packages/orchestration/src/economic-query-answer.ts",
@@ -1462,6 +1462,11 @@
       "file": "packages/orchestration/src/economic-read-replay.ts",
       "bytes": 3263,
       "sha256": "8d5eaec15b8b7399fa0c889128a0fd42f333f3af3f007ef1db81bacbc56623ca"
+    },
+    {
+      "file": "packages/orchestration/src/eligibility-effect.ts",
+      "bytes": 8676,
+      "sha256": "c740038053a915c9593e53874031022ef51baa445b60d025f6944c77feb0afef"
     },
     {
       "file": "packages/orchestration/src/event-waits.ts",
@@ -1520,8 +1525,8 @@
     },
     {
       "file": "packages/orchestration/src/index.ts",
-      "bytes": 120432,
-      "sha256": "9d6fbad04053baaeb2d6ec82c98025302b0895bcac3aa9a9d5438c5df232fb0d"
+      "bytes": 121045,
+      "sha256": "8f28f041b5cade642885171ccbcf8d6134d0306a0bbfb48a44e1f38eac219b53"
     },
     {
       "file": "packages/orchestration/src/instruction-effects.ts",
@@ -1620,8 +1625,8 @@
     },
     {
       "file": "packages/orchestration/src/plan-runtime.ts",
-      "bytes": 12063,
-      "sha256": "04b5f44f24278db63da6a9ed3ff38cb19ec7f59cdbe3c9bae2cf1c3adcc6ae84"
+      "bytes": 12426,
+      "sha256": "059a85cd119286b24634f3e1e976e5aa3c23f53b54528ae7bb84ee4c975d4c81"
     },
     {
       "file": "packages/orchestration/src/planner-memory.ts",
@@ -3575,13 +3580,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 266100,
-      "sha256": "0ee74fc1fad0248e483416c52036c62132b581a2c0eb24820b22ca961e7d2002"
+      "bytes": 266272,
+      "sha256": "dba6211da64154569200102cef8b3ac6277ad61584d9438248dc2372e1b92f06"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 102052,
-      "sha256": "1bd303a4cd4b95fc42f8ec6aea63a420c8cc52d2433a0a0d3baa04f3c1c603ad"
+      "bytes": 102116,
+      "sha256": "3840205a36480054f66e5cd19cd98396c4c328dfd539974d65e18b3873474a12"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
