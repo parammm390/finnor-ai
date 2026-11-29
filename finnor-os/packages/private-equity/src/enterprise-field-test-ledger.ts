@@ -268,16 +268,18 @@ export async function reconcileEnterpriseFieldTestLedger(
   const storedNotices: FieldTestRestatementNotice[] = [];
 
   for (const rec of history.records) {
+    const afterAsOf = Number.isFinite(asOfMs) && Date.parse(rec.validAt) > asOfMs;
     if (rec.kind === 'ASSESSMENT' && Array.isArray(rec.payload?.resolvedRestatementNotices)) {
-      for (const resolvedNotice of rec.payload.resolvedRestatementNotices) {
-        storedNotices.push(parseFieldTestRestatementNotice(resolvedNotice));
+      if (!afterAsOf) {
+        for (const resolvedNotice of rec.payload.resolvedRestatementNotices) {
+          storedNotices.push(parseFieldTestRestatementNotice(resolvedNotice));
+        }
       }
       continue;
     }
     const entryKind = rec.payload?.entryKind as FieldTestEntryKind | undefined;
     const entry = rec.payload?.entry;
     if (!entryKind || !entry) continue;
-    const afterAsOf = Number.isFinite(asOfMs) && Date.parse(rec.validAt) > asOfMs;
     switch (entryKind) {
       case 'INTENDED_ACTION':
         if (!afterAsOf) storedIntended.push(parseFieldTestIntendedAction(entry));
