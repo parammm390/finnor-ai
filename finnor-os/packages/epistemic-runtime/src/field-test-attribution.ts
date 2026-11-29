@@ -429,23 +429,10 @@ export function reconcileFieldTestAttribution(value: unknown): FieldTestReconcil
 
   const periodStartMs = Date.parse(m.periodStartAt);
   const periodEndMs = Date.parse(m.periodEndAt);
+  const asOfMs = Date.parse(r.asOf);
 
-  // Resolve superseded accounting lines so restatements/reclassifications replace prior lines cleanly.
-  const lineIdSet = new Set(r.accountingLines.map((l) => l.lineId));
-  const supersededLineIds = new Set<string>();
+  // Validate reporting boundary on every submitted line before applying the asOf cutoff.
   for (const line of r.accountingLines) {
-    if (line.supersedesLineId !== null) {
-      if (!lineIdSet.has(line.supersedesLineId)) {
-        refuse('SUPERSEDED_LINE_NOT_FOUND');
-      }
-      supersededLineIds.add(line.supersedesLineId);
-    }
-  }
-
-  const activeLines = r.accountingLines.filter((l) => !supersededLineIds.has(l.lineId));
-  const claimedObjects = new Set<string>();
-
-  for (const line of activeLines) {
     if (
       line.reportingEntityId !== m.reportingEntityId ||
       line.currency !== m.currency ||
@@ -454,6 +441,25 @@ export function reconcileFieldTestAttribution(value: unknown): FieldTestReconcil
     ) {
       refuse('REPORTING_BOUNDARY_MISMATCH');
     }
+  }
+
+  // Only accruals on or before `asOf` enter the historical reconciliation cut.
+  const lineIdSet = new Set(r.accountingLines.map((l) => l.lineId));
+  const asOfLines = r.accountingLines.filter((l) => Date.parse(l.accrualAt) <= asOfMs);
+  const supersededLineIds = new Set<string>();
+  for (const line of asOfLines) {
+    if (line.supersedesLineId !== null) {
+      if (!lineIdSet.has(line.supersedesLineId)) {
+        refuse('SUPERSEDED_LINE_NOT_FOUND');
+      }
+      supersededLineIds.add(line.supersedesLineId);
+    }
+  }
+
+  const activeLines = asOfLines.filter((l) => !supersededLineIds.has(l.lineId));
+  const claimedObjects = new Set<string>();
+
+  for (const line of activeLines) {
     if (claimedObjects.has(line.canonicalObjectId)) {
       refuse('DUPLICATE_ECONOMIC_OBJECT_CLAIM');
     }
