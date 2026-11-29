@@ -1645,8 +1645,8 @@
     },
     {
       "file": "packages/orchestration/src/plugin-registry.ts",
-      "bytes": 15184,
-      "sha256": "a25669b109851f7c7f94eeeb9b276d0550798629ac046029c8a282fa82dba055"
+      "bytes": 15219,
+      "sha256": "2b3e6b3ff7ede44dac53744aa252449fec804d3a49511c6a08bcce1621a2b313"
     },
     {
       "file": "packages/orchestration/src/policy-simulation.ts",
@@ -1965,8 +1965,8 @@
     },
     {
       "file": "packages/private-equity/src/capital-formation/store.ts",
-      "bytes": 50097,
-      "sha256": "2e94c90edb3d9d8d60a01e854ec188679af0ea5c4357d747303e3cc608a82762"
+      "bytes": 50513,
+      "sha256": "2714e604ebb1277ce587dcf2808f67ce1a15f6fdb033a593c935175f5da176ef"
     },
     {
       "file": "packages/private-equity/src/capital-program/challenge-reader.ts",
@@ -2581,7 +2581,7 @@
     {
       "file": "packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
       "bytes": 8809,
-      "sha256": "0f2e1ab7d960d9d71a1ae3eb17cb94298168592f1c281d4560794a51a992ce19"
+      "sha256": "5cf4b456795fe445f69695c0c82635a57f61a177e7fa134f8268669f16a9c2fe"
     },
     {
       "file": "packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -3026,7 +3026,7 @@
     {
       "file": "packages/private-equity/src/policy-learning/source-manifest.generated.ts",
       "bytes": 13772,
-      "sha256": "1c222b13b2e143f9c99c1d9df1b21bb6ddca832f9bb1b68174d59010a0def65a"
+      "sha256": "a07f10a2f71a086c8ee19c40672cae1d6c35e569b40ee3aff00fd676c92054c8"
     },
     {
       "file": "packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3581,7 +3581,7 @@
     {
       "file": "packages/private-equity/src/system-identification/source-manifest.generated.ts",
       "bytes": 19716,
-      "sha256": "69dd7573f837ff7e06c8da881a9d44a902c33d1223047f733117f71891ac7db8"
+      "sha256": "593f20107e8e977e1c6a070fd188b48854a11634acd3027961b2f55b5c4bb94f"
     },
     {
       "file": "packages/private-equity/src/system-identification/source-paths.ts",
@@ -3641,7 +3641,7 @@
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
       "bytes": 267768,
-      "sha256": "63fca5e4ff1a3c51a4b172c4f8f92f3dc55bceb2fd339fc69c3c62b8d6c0cb2e"
+      "sha256": "e66daa217fd3aa1b1a8a34db2ca5b086b28cbccfa02dd660d0ec787ced277c3c"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",

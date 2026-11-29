@@ -316,6 +316,39 @@ The lost-draw case kills the installed worker after the provider accepts the nat
 - `financing-lost-draw/blocked-readback.json`: SHA-256 `ed016e5f353d4d8280bfcb552951749679c1d96a7ac2ba0a4269125382e044c6`.
 - `financing-lost-draw/verified-once.json`: SHA-256 `54468c4666241020a20a9567b9294c2c9c28f1813b51cbe58439ca669296c72d`.
 
+To exercise an amendment **before** closing submission, keep the same numerical runtime and run:
+
+```sh
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-stale-intake-after" \
+  node --import=tsx scripts/v3/run-closing-e2e.mts --case financing-stale-intake
+```
+
+Before the intake fence, the stale request returned HTTP 202, inserted a programme, and replaced the original plan. With the fence it returns HTTP 409 `FINANCING_DRAW_PUBLICATION_NOT_CURRENT`: zero programme inserts, S5 consumptions, or provider POSTs, and no change to the prior plan.
+
+- Stale intake `results.json`: SHA-256 `b2e6f49fedb2b57dd1d3f520ce3d765abe70c65961c326d4dde95d991a52318a`.
+- `financing-stale-intake/refusal.json`: SHA-256 `9a7fa448db23f38c83486e4445a18ff1867de5a0c21048080509b5320766ea1f`.
+
+With the migrated disposable PostgreSQL environment used by the Objective replay above:
+
+```sh
+FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-native-financing-planner-after" \
+  npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts
+```
+
+The generic chat planner neither advertises nor selects `financing_draw`, even if the model returns one; the action remains registered for native closing. The suite passed 73 tests. The `native-financing-chat-fence` observation is in `world-scope-5552e2dc-353a-427a-9623-1fa9df3daf17.json`, SHA-256 `1470aeeccbc953d426cffd7173a861617203109b33ac1699557a4a46a5fa8367`.
+
+To verify accounting across a later amendment, use the same V3 numerical runtime:
+
+```sh
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-financing-accounting-after" \
+  node --import=tsx scripts/v3/run-closing-e2e.mts --case financing-accounting
+```
+
+The original Objective's draw is independently verified, and V4 accepts a separately signed funding observation on the exact original terms and draw effect. Before the fix, a later signed amendment changed the reported received amount from `8000000000` to `0` minor units. After the fix the amount remains `8000000000` with zero unknown funding and exactly one provider draw. The checker matches qualified executed terms from the same commitment history; it does not treat the historical publication as current dispatch authority.
+
+- Accounting `results.json`: SHA-256 `c1eedf488c375923b127865c77e646f8fe9650beb5d3ffa13b8dd21bfb02a86f`.
+- `financing-accounting/amended-accounting.json`: SHA-256 `dbecad65144ce514b3cec62c50678899e161dc3e537e81fabf683b3ce0b6c75e`.
+
 ## Exit: exact closing condition and independent receiving settlement
 
 From `finnor-os`, with the pinned V3 numerical runtime and a fresh evidence directory:
