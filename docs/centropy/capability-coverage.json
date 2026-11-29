@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-11-26T03:05:58.447Z",
-  "sourceBaseCommit": "26785d9ccf670597bb8caf572c6abd946bac211e",
+  "generatedAt": "2026-11-29T12:34:57.916Z",
+  "sourceBaseCommit": "5a0be1639ef6e92ded1842977f98f29cebdbae1d",
   "manifestSha256": "ee148f4ad302d5fc4c48e0bd2c418afc3a8af570fb026306181dd2e5d70f99b8",
   "formsSha256": "35b57673d9d86e461f2b6056aaf326cb789901dfdd4481734aefef91da8052fd",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -6850,6 +6850,7 @@
         "finnor-os/tests/integration/single-action-runtime-bridge.test.ts",
         "finnor-os/tests/integration/step-receipts.test.ts",
         "finnor-os/tests/integration/universal-actions-upgrade.test.ts",
+        "finnor-os/tests/integration/vapi-status-update-notify.test.ts",
         "finnor-os/tests/integration/work-cases.test.ts",
         "finnor-os/tests/integration/work-kernel.test.ts",
         "finnor-os/tests/integration/workflow-runtime.test.ts"
@@ -7011,6 +7012,7 @@
         "finnor-os/tests/integration/scope3-compute-load.test.ts",
         "finnor-os/tests/integration/scope3-compute-plane.test.ts",
         "finnor-os/tests/integration/single-action-runtime-bridge.test.ts",
+        "finnor-os/tests/integration/vapi-status-update-notify.test.ts",
         "finnor-os/tests/integration/vitals-route.test.ts",
         "finnor-os/tests/integration/water-retirement-forward-head.test.ts",
         "finnor-os/tests/integration/workflow-runtime.test.ts",
@@ -10450,7 +10452,8 @@
         "finnor-os/tests/integration/computer-execution-fabric.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/private-equity-p4-underwriting.test.ts",
-        "finnor-os/tests/integration/private-equity-p4-upgrade.test.ts"
+        "finnor-os/tests/integration/private-equity-p4-upgrade.test.ts",
+        "finnor-os/tests/integration/scope1-orchestration-concurrency.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/artifacts/route.ts",
       "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
@@ -54213,6 +54216,7 @@
       "timeoutClass": "RUNTIME",
       "tests": [
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
+        "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/private-equity-phase4.test.ts"
       ],
       "source": "finnor-os/packages/orchestration/src/plugin-registry.ts",

@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "22d9dedba31266bcb6455553105bbed5f2dfd0baad7096c8d31d0385b87b2977"
+      "sha256": "71a2df4a2402787c53ee2d23f8f73a5d8db74613689b6ef5d40d5cdf6e987e6f"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -456,7 +456,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/handlers/materialize-artifact-version.ts",
-      "sha256": "576af0e0cb5c93a1e275b6518bbed49c0a463b7a0d7a8c52d440584e0d9c0373"
+      "sha256": "9460c62634537a7398f246008b032cdc3130ef9ac3305a9e1c4916e8b5e72aeb"
     },
     {
       "path": "finnor-os/apps/worker/src/handlers/observe-external-effect.ts",
@@ -596,7 +596,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/artifacts/src/service.ts",
-      "sha256": "d8ad0f04d98eb91e7c9f8845e25c97f61faa143238983f13af5f2fd7d55238e8"
+      "sha256": "13b5f7538e2ef78303347185fb7cdf06adc317192abedf9b80a7aab387488c06"
     },
     {
       "path": "finnor-os/packages/artifacts/src/telemetry.ts",
@@ -764,7 +764,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/computer/src/repository.ts",
-      "sha256": "d6676452100cc0b355f9271ce5ac906d5943d20ac6a02814089a803a1036a964"
+      "sha256": "fd0605c6728b1944909c4b6af1df9b24359b21e7a89f18d6e86eab350af4c46b"
     },
     {
       "path": "finnor-os/packages/computer/src/runner.ts",
@@ -776,7 +776,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/data-platform/src/document-versions.ts",
-      "sha256": "2e09733ee72ef599cef42783687658fca2a62c8fc5c901c4223a4b0d6b49bbeb"
+      "sha256": "e93ede153e57ef9aa86558a59eb12f7e62c2dd3bb80e0540155f367936c8c580"
     },
     {
       "path": "finnor-os/packages/data-platform/src/documents.ts",
@@ -824,7 +824,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/event-fabric.ts",
-      "sha256": "a199ebd331e815267e12d5f2cf19d9ddc5c8226bc51324059e25ff7e2135e1ee"
+      "sha256": "ad78138014eda34a3494a8f4e025a904378ec32676e674b11ca03d4b2bcc690b"
     },
     {
       "path": "finnor-os/packages/db/governed-egress.ts",
@@ -896,7 +896,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/domain-plugins/universal-actions/delegation-state.ts",
-      "sha256": "6c15e9abe24e7bfc23a620571e1ce2a8b009bc6a1b4d246107b97ddfacbc7aef"
+      "sha256": "22c461d5a62f9e66cb193e711bd3d93afccf4968aeb209f6a2d083fc8169237e"
     },
     {
       "path": "finnor-os/packages/domain-plugins/universal-actions/endpoint-resolver.ts",
@@ -1472,7 +1472,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-loop.ts",
-      "sha256": "972c6e27d4cd9172d78d2cc6529c4cf1898536f40914f8f480acac80f45cc714"
+      "sha256": "cca48234865d151ee3c28cf9dc1ed519ee8cf417db9eac856be4426581ceac6b"
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-success.ts",
@@ -2672,7 +2672,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/live-recompilation/worker.ts",
-      "sha256": "5a9405bcad0fefb5493bc97723c967cc6f90d45ee81bc2e48178c836db97d8c2"
+      "sha256": "965f0d747266d1e5864110f91dbfe133f82db6f965a946dd52f413c594cbe2f7"
     },
     {
       "path": "finnor-os/packages/private-equity/src/microsoft365-mapping.ts",
@@ -2960,7 +2960,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/program-synthesis/worker.ts",
-      "sha256": "301c0dedf3394c0fd0aab3a48132c329fc776e342240e1e76545e0ad2e6e496e"
+      "sha256": "359b3e8d5f42370293f8a56316ce675a0ba934e02b25bca9efb2fb13e479bde1"
     },
     {
       "path": "finnor-os/packages/private-equity/src/r1/accounting.ts",
@@ -6071,5 +6071,5 @@ export default {
       "sha256": "11dea46f9ca2d6c914d01df8683a1331ba51c144ed488904ad8ac251495f33d8"
     }
   ],
-  "sourceDigest": "0aa77bdf24cccf229ea59e469f8a7221b1bf88fde4c2e0ed5f2a61269d812c07"
+  "sourceDigest": "a09ea024d53e009d3809e80dc96a7776087e96a4162de1918cb2c212a6bb93cb"
 } as const;
