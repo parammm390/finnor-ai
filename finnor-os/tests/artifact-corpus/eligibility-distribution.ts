@@ -6,6 +6,16 @@ const labels = [
 ];
 
 export function eligibilityDistributionWorkbook(values: string[], formulaCell?: number): Buffer {
+  return termsWorkbook("Eligibility Distribution v1", labels, values, formulaCell);
+}
+
+export function portfolioServiceRebateWorkbook(values: string[]): Buffer {
+  return termsWorkbook("Portfolio Service Rebate v1", [
+    ...labels, "operating_entity_id", "service_period_start", "service_period_end_exclusive",
+  ], values);
+}
+
+function termsWorkbook(name: string, fieldLabels: string[], values: string[], formulaCell?: number): Buffer {
   const sheetNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
   const relationshipsNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
   const relationships = (type: string, target: string) => `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${relationshipsNs}/${type}" Target="${target}"/></Relationships>`;
@@ -13,12 +23,12 @@ export function eligibilityDistributionWorkbook(values: string[], formulaCell?: 
   const rows = values.map((value, i) => {
     const row = i + 1;
     const cell = i === formulaCell ? `<c r="B${row}"><f>1+1</f><v>2</v></c>` : literal(`B${row}`, value);
-    return `<row r="${row}">${literal(`A${row}`, labels[i]!)}${cell}</row>`;
+    return `<row r="${row}">${literal(`A${row}`, fieldLabels[i]!)}${cell}</row>`;
   }).join("");
   const contents = {
     "[Content_Types].xml": '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
     "_rels/.rels": relationships("officeDocument", "xl/workbook.xml"),
-    "xl/workbook.xml": `<workbook xmlns="${sheetNs}" xmlns:r="${relationshipsNs}"><sheets><sheet name="Eligibility Distribution v1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    "xl/workbook.xml": `<workbook xmlns="${sheetNs}" xmlns:r="${relationshipsNs}"><sheets><sheet name="${name}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
     "xl/_rels/workbook.xml.rels": relationships("worksheet", "worksheets/sheet1.xml"),
     "xl/worksheets/sheet1.xml": `<worksheet xmlns="${sheetNs}"><sheetData>${rows}</sheetData></worksheet>`,
   };

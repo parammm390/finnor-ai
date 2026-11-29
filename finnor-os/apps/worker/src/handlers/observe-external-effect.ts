@@ -149,8 +149,11 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
       tenantId, integration.id, effect.id, providerProfileDigest).catch(() => undefined);
     await settleExternalEffectObservation(observeExternalEffect({
       tenantId, businessEffectId: effect.id, integrationId: integration.id, provider: operation.provider,
-      externalObjectType: sourcing ? "sourcing_indication" : "eligibility_award", externalId: effect.id, observedAt: new Date().toISOString(),
-      expected: { ...expected, status: sourcing ? "received" : "exercised" }, observed, evidence: { mechanism: "read_after_write" },
+      externalObjectType: sourcing ? "sourcing_indication" : expected.rebateScope ? "portfolio_service_rebate_credit" : "eligibility_award",
+      externalId: effect.id, observedAt: new Date().toISOString(),
+      expected: expected.rebateScope ? { ...expected, status: "credit_posted", postedCreditMinor: expected.grossMinor }
+        : { ...expected, status: sourcing ? "received" : "exercised" },
+      observed, evidence: { mechanism: "read_after_write" },
     }), { domainActionId, externalOperationKey });
     return;
   }

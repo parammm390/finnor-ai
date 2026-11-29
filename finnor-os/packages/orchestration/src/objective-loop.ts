@@ -88,7 +88,7 @@ import {
   type PlanningWorldSnapshot,
 } from "@finnor/planning";
 import { attachWorkToDealGraph } from "@finnor/private-equity/src/repository";
-import { evaluateEligibilityDistributionWake } from "@finnor/private-equity/src/economic-orchestration/eligibility-distribution";
+import { evaluateEligibilityDistributionWake, PORTFOLIO_REBATE_METHOD } from "@finnor/private-equity/src/economic-orchestration/eligibility-distribution";
 import { evaluateSourcingWake } from "@finnor/private-equity/src/economic-orchestration/sourcing-indication";
 import { evaluateAcquisitionWake } from "@finnor/private-equity/src/economic-orchestration/acquisition-wake";
 import { evaluateDiligenceWake } from "@finnor/private-equity/src/economic-orchestration/diligence-wake";
@@ -3149,7 +3149,11 @@ export class ObjectiveLoopRuntime {
         const sourceDecision = sourcingDecision
           ? { sourceRef: "objective.sourcing_indication", versionHash: sourcingDecision.digest }
           : eligibilityDecision
-          ? { sourceRef: "objective.eligibility_distribution", versionHash: eligibilityDecision.digest }
+          ? {
+              sourceRef: eligibilityDecision.method === PORTFOLIO_REBATE_METHOD
+                ? "objective.portfolio_service_rebate" : "objective.eligibility_distribution",
+              versionHash: eligibilityDecision.digest,
+            }
           : acquisitionDecision ? { sourceRef: "objective.acquisition_funding", versionHash: acquisitionDecision.digest }
           : diligenceDecision ? { sourceRef: "objective.diligence_earnings", versionHash: diligenceDecision.digest } : null;
         if (sourceDecision) {
