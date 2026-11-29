@@ -8,6 +8,7 @@ import pg from "pg";
 import { ClosingSpecSchema } from "@finnor/shared-types";
 import { ClosingProfileSchema } from "../../private-equity/src/closing/contracts";
 import { isClosingAcquisitionHeadCurrent } from "../../private-equity/src/closing/acquisition";
+import { capitalDigest } from "../../private-equity/src/capital-formation/contracts";
 import { validateClosingAdmission } from "../../capability-evolution/src/closing-admission";
 import { ClosingBrokerRequestSchema, closingOperationRequest, closingProviderContractDigest, originalClosingRequirement } from "./closing-provider";
 import { workforceCompensationPrepareSchema, workforceCompensationBoundaryRefusal } from "../../private-equity/src/workforce-compensation-payment";
@@ -55,13 +56,16 @@ async function nativeRead(request: unknown, mutation: boolean, existingClient?: 
       if (!result.admitted) throw Error("S6_CLOSING_S8_PROFILE_INTERFACE_AND_RUNTIME_ADMISSION_REQUIRED");
     }
     const link = (await c.query(
-      "SELECT l.*,a.status AS action_status,a.initiated_by,e.semantic_hash,e.effect FROM finnor_os.pe_closing_node_links l JOIN finnor_os.domain_actions a ON a.tenant_id=l.tenant_id AND a.id=l.domain_action_id JOIN finnor_os.business_effects e ON e.tenant_id=l.tenant_id AND e.id=l.business_effect_id WHERE l.tenant_id=$1 AND l.programme_id=$2 AND l.node_key=$3",
+      "SELECT l.*,a.status AS action_status,a.action_type,a.initiated_by,e.semantic_hash,e.effect FROM finnor_os.pe_closing_node_links l JOIN finnor_os.domain_actions a ON a.tenant_id=l.tenant_id AND a.id=l.domain_action_id JOIN finnor_os.business_effects e ON e.tenant_id=l.tenant_id AND e.id=l.business_effect_id WHERE l.tenant_id=$1 AND l.programme_id=$2 AND l.node_key=$3",
       [refs.tenantId, q.id, step.key],
     )).rows[0];
     if (!link || link.domain_action_id !== refs.domainActionId || link.business_effect_id !== refs.businessEffectId
         || link.semantic_hash !== refs.businessEffectHash || link.initiated_by !== step.actor.principalId) throw Error("S6_CLOSING_EXACT_NATIVE_EFFECT_AND_ACTOR_REQUIRED");
     const delta = link.effect.delta.values;
+    const capitalRef = step.kind === "DRAW_FUNDS" ? spec.funding.find(f => f.key === step.requirementKey)?.capitalReference : undefined;
+    const operationName = capitalRef ? "financing_draw" : "execute_closing_operation";
     if (delta.programmeId !== q.id || delta.specDigest !== q.spec_digest
+        || link.action_type !== operationName || link.effect.operation.name !== operationName
         || canonical(delta.closingStep) !== canonical(step)
         || canonical(delta.closingRequirement) !== canonical(originalClosingRequirement(spec, step))) throw Error("S6_CLOSING_COMPILED_EFFECT_DIFFERS_FROM_ORIGINAL_SPEC");
     if (mutation) {
@@ -69,6 +73,36 @@ async function nativeRead(request: unknown, mutation: boolean, existingClient?: 
           || new Date(q.original_deadline_at).getTime() <= Date.now() || link.action_status !== "executing") throw Error("S6_CLOSING_EXECUTION_STOPPED_OR_EXPIRED");
       if (spec.acquisitionDecision && !await isClosingAcquisitionHeadCurrent(c, refs.tenantId, spec.acquisitionDecision)) {
         throw Error("S6_CLOSING_ACQUISITION_SOURCE_HEAD_CHANGED");
+      }
+      if (capitalRef) {
+        await c.query("SELECT set_config('app.user_id',$1,true)", [q.principal_id]);
+        const binding = delta.financingBinding;
+        const original = (await c.query(
+          `SELECT o.obligation_id,o.body,o.input_digest FROM finnor_os.s6_obligation_origins o
+            JOIN finnor_os.v4_programmes p ON p.tenant_id=o.tenant_id AND p.principal_id=o.principal_id
+            JOIN finnor_os.v4_publications v ON v.tenant_id=p.tenant_id AND v.principal_id=p.principal_id
+              AND v.programme_id=p.programme_id AND v.revision=p.revision AND v.publication_id=p.current_publication_id
+            WHERE o.tenant_id=$1 AND o.principal_id=$2 AND o.effect_id=$3 AND o.domain_action_id=$4
+              AND o.consumption_id=$5 AND p.programme_id=$6 AND p.revision=$7 AND v.evidence_version_id=$8
+              AND least(p.deadline_at,p.waiting_until)>clock_timestamp()
+              AND p.status NOT IN('BLOCKED','FAILED','STOPPED','COMPLETE') AND NOT p.cost_unknown`,
+          [refs.tenantId, q.principal_id, refs.businessEffectId, refs.domainActionId, link.consumption_ref?.id,
+            capitalRef.programmeId, binding?.programmeRevision, capitalRef.publicationEvidenceVersionId],
+        )).rows[0];
+        const { ref, ...origin } = original?.body ?? {};
+        if (spec.environment !== "DEVELOPMENT" || !original || original.input_digest !== refs.businessEffectHash
+            || ref?.owner !== "S6" || ref.id !== original.obligation_id || ref.contentDigest !== capitalDigest(origin)
+            || origin.schema !== "finnor.s6.financing-obligation.v1"
+            || origin.workId !== q.work_id || origin.workInputId !== q.work_input_id
+            || canonical(binding) !== canonical(origin.financingBinding)
+            || binding.schema !== "finnor.s6.financing-binding.v1"
+            || binding.programmeId !== capitalRef.programmeId
+            || binding.publicationEvidenceVersionId !== capitalRef.publicationEvidenceVersionId
+            || binding.timingComparisonDigest !== capitalRef.timingComparisonDigest
+            || canonical(binding.commitmentRef) !== canonical(capitalRef.commitmentRef)
+            || link.effect.operation.class !== "external_side_effect" || link.effect.operation.external !== true) {
+          throw Error("S6_CLOSING_FINANCING_APPROVED_SOURCE_OR_ORIGIN_CHANGED");
+        }
       }
       const check = (await c.query("SELECT * FROM finnor_os.pe_closing_checks WHERE tenant_id=$1 AND id=$2", [refs.tenantId, q.last_check_id])).rows[0];
       const basis = (await c.query("SELECT finnor_os.pe_closing_execution_basis_digest($1,$2,$3) AS digest", [refs.tenantId, q.id, refs.businessEffectId])).rows[0]?.digest;

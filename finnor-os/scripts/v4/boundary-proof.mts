@@ -5,10 +5,11 @@ import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { capitalDigest, canonicalCapital } from "../../packages/private-equity/src/capital-formation/contracts";
+import { capitalDigest, canonicalCapital, type Terms } from "../../packages/private-equity/src/capital-formation/contracts";
 import { capitalTx, capitalProgramme, capitalOwnerSnapshot, checkCapitalSnapshot, readCapitalPublicationTx, resolveCapitalDrawBindingTx, verifyCapitalSource } from "../../packages/private-equity/src/capital-formation/store";
 import { revisions } from "../../packages/private-equity/src/evidence-execution/store";
 import { capitalFormationView } from "../../../src/components/centropy/canvas/capital-formation-view";
+import { provisionTestFacilityBacking } from "./owner-fixture.mts";
 
 export async function runCapitalBoundaryProofs(t: {
   repo: string; python: string; admin: any; support: any;
@@ -301,7 +302,7 @@ export async function runCapitalBoundaryProofs(t: {
     const reserve = f.mandate.tranches.find((tranche: { purpose: string }) => tranche.purpose === "RESERVE");
     const testAt = new Date(Date.now() - 10_000).toISOString();
     const reportBy = new Date(Date.now() - 1_000).toISOString();
-    const condition = { id: "measured-covenant", predicate: "Exact covenant test", kind: "OBSERVABLE", material: true,
+    const condition: Terms["conditions"][number] = { id: "measured-covenant", predicate: "Exact covenant test", kind: "OBSERVABLE", material: true,
       responsibleActorId: original.representativeId, interpretation: "Independently measured at the stipulated instant",
       requiredIssuerIds: [actors.provider.public.id], dependencyCommitmentIds: [], waiverActorIds: [], expiry: null };
     const timingSchedule = { reserve: { trancheId: reserve.id, fundedBy: reserve.dueAt, releaseNotBefore: reserve.dueAt },
@@ -311,8 +312,9 @@ export async function runCapitalBoundaryProofs(t: {
       timingSchedule, executionDigest: capitalDigest("New signed financing timetable") };
     const context = { programmeId: f.mandate.programmeId, providerEntityId: terms.providerEntityId,
       representativeId: terms.representativeId, instrument: terms.instrument, commitmentIdentity: terms.commitmentIdentity, terms };
-    async function emit(actor: any, kind: string, extra: Record<string, unknown>, selectedTerms = terms) {
-      const event = await actor.rpc("EVENT", { kind, context: { ...context, terms: selectedTerms }, extra });
+    async function emit(actor: any, kind: string, extra: Record<string, unknown>, selectedTerms: Terms = terms) {
+      const event = await actor.rpc("EVENT", { kind, context: { ...context, terms: selectedTerms,
+        commitmentIdentity: selectedTerms.commitmentIdentity }, extra });
       ok(await t.cb(f, "capital-formation-event", { programmeId: f.mandate.programmeId, event }));
       return event;
     }
@@ -353,6 +355,22 @@ export async function runCapitalBoundaryProofs(t: {
     await assert.rejects(resolve(), /FINANCING_DRAW_CHECKED_CURRENT_CAPACITY_REQUIRED/);
     await assert.rejects(resolve({ ...draw, amount: "1.001" }), /FINANCING_DRAW_MONEY_BASIS_MISMATCH/);
     await t.stopWorker();
+    const backing = await provisionTestFacilityBacking(t.support, f, execution);
+    const reserveFacilityId = randomUUID();
+    const reserveTerms = { ...original, facilityId: reserveFacilityId, instrumentIdentity: reserveFacilityId,
+      commitmentIdentity: original.commitmentIdentity + ":reserve", trancheId: reserve.id,
+      conditions: [], amount: { ...original.amount, amountMinor: reserve.requiredMinor },
+      capacityResourceIds: ["reserve-capacity"], executionDigest: capitalDigest("Disposable signed reserve commitment") };
+    const debtIdentity = snapshotBefore.events.find(e => e.body.kind === "IDENTITY_CONFIRMED"
+      && e.body.commitmentIdentity === original.commitmentIdentity)!;
+    await emit(actors.identity, "IDENTITY_CONFIRMED", { identity: debtIdentity.body.identity }, reserveTerms);
+    const reserveExecution = await emit(actors.provider, "COMMITMENT_EXECUTED", { terms: reserveTerms }, reserveTerms);
+    await emit(actors.professional, "PROFESSIONAL_DETERMINATION", { determination: {
+      operativeStatus: "EFFECTIVE", termsDigest: capitalDigest(reserveTerms), materialConditionIds: [], unsatisfiedConditionIds: [],
+      interpretation: "Disposable professional reserve scope", legalBasisDigest: f.profiles.find((p: any) => p.instrument === terms.instrument).legalBasisDigest,
+      executionEstablished: true, issuerAuthorityEstablished: true, offeringActivityEstablished: true, liabilitiesComplete: true,
+    } }, reserveTerms);
+    const reserveBacking = await provisionTestFacilityBacking(t.support, f, reserveExecution);
     const offSchedule = await emit(actors.provider, "CONDITION_OBSERVED", {
       condition: measured, effectiveAt: testAt.replace(/Z$/, "002Z"), observedAt: reportBy,
     });
@@ -361,6 +379,38 @@ export async function runCapitalBoundaryProofs(t: {
     const retained = afterOffScheduleCheck.result.commitments.find(c => c.termsDigest === capitalDigest(terms))!;
     await t.artifact("boundaries/financing-timing-scheduled-observation.json", { exactTime, offSchedule, retained });
     assert.deepEqual(retained.unsatisfiedConditions, []);
+    await t.startWorker();
+    const backed = await t.current(f, v => v.current && selected(v)?.eligibleUndrawnMinor === terms.amount.amountMinor);
+    const backedArtifact = (await publication(f))!.artifacts.find(a => a.executed_commitment_terms_digest === capitalDigest(terms))!;
+    const backedReference = { ...reference, publicationEvidenceVersionId: backed.evidenceVersionId,
+      commitmentRef: { owner: "V4" as const, id: backedArtifact.envelope.artifact_id, version: backedArtifact.envelope.schema_revision,
+        contentDigest: backedArtifact.envelope.content_digest } };
+    const resolveBacked = () => capitalTx(f.ctx, c => resolveCapitalDrawBindingTx(f.ctx, originalWork, backedReference, draw, c));
+    const binding = await resolveBacked();
+    assert.equal(binding.termsDigest, backing.sourceRef.contentDigest);
+    assert.equal(binding.amount.amountMinor, "100");
+    await t.artifact("boundaries/financing-test-facility-backing.json", {
+      testOnly: true, originalWork, execution, backing, reserveExecution, reserveBacking, backedReference, binding,
+    });
+    await t.stopWorker();
+    const drawPolicy = await t.support.policy(f.ownerFixture, "facility-hold", { "debt-capacity": 1 });
+    const held = ok(await t.http(f, "allocations/clear",
+      t.support.clearing(f.ownerFixture, { "facility-hold": ["10"] }, [], [], [drawPolicy])));
+    assert.equal(held.status, "FEASIBLE");
+    const whileHeld = await snapshot(f);
+    const originalHold = whileHeld.outstanding.find(commitment => commitment.certificateRef?.id === held.certificate.ref.id);
+    assert(originalHold?.envelopes.some(envelope => envelope.resourceId === backing.resourceId && envelope.quantities[0] === "1"));
+    const heldCheck = await checkCapitalSnapshot(whileHeld);
+    assert(heldCheck.result.conflicts.includes("SHARED_CAPACITY_EXCEEDED:" + backing.resourceId));
+    await assert.rejects(resolveBacked(), /FINANCING_DRAW_CHECKED_CURRENT_CAPACITY_REQUIRED/);
+    const released = ok(await t.http(f, "allocations/release", {
+      allocationRef: held.certificate.ref, idempotencyKey: "financing-timing-facility-hold",
+    }));
+    assert.equal(released.reservation.status, "RELEASED");
+    assert.deepEqual(await resolveBacked(), binding);
+    await t.artifact("boundaries/financing-test-facility-held-capacity.json", {
+      testOnly: true, originalWork, originalHold, conflicts: heldCheck.result.conflicts, released: released.reservation.ref,
+    });
     const keys = generateKeyPairSync("ed25519");
     const enrolledProvider = afterOffSchedule.issuers.find(i => i.id === execution.body.issuerId)!;
     const noExecutionIssuer = { ...enrolledProvider, id: randomUUID(),
@@ -393,7 +443,7 @@ export async function runCapitalBoundaryProofs(t: {
       reserve: { ...timingSchedule.reserve, fundedBy: new Date(Date.parse(reserve.dueAt) + 1).toISOString() } },
       executionDigest: capitalDigest("Signed financing timetable with late reserve") };
     await emit(actors.provider, "COMMITMENT_EXECUTED", { terms: lateReserve }, lateReserve);
-    await assert.rejects(resolve(), /FINANCING_DRAW_PUBLICATION_NOT_CURRENT/);
+    await assert.rejects(resolveBacked(), /FINANCING_DRAW_PUBLICATION_NOT_CURRENT/);
     await t.startWorker();
     const outside = await t.current(f, v => v.current && v.package?.commitments.some((c: any) => c.termsDigest === capitalDigest(lateReserve)
       && c.timingComparison?.zone === "OUTSIDE_TIMING_BOUNDS" && c.unresolvedClaims.includes("RESERVE_TIMING_OUTSIDE_APPROVED_TRANCHE:reserve")));

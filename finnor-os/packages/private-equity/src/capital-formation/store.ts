@@ -7,10 +7,10 @@ import { decodeCapitalPublication, encodeCapitalPublication } from "./publicatio
 import { withTenantTransaction, type Db } from "@finnor/db";
 import { createEvidenceSourceTx, appendEvidenceVersionTx } from "@finnor/memory";
 import type { PoolClient } from "pg";
-import type { CapitalFormationView } from "@finnor/shared-types";
+import type { CapitalFormationView, ClosingCapitalReference } from "@finnor/shared-types";
 import { authorizeBeliefResources } from "../enterprise-beliefs";
 import { resolveDecisionWork, principal } from "../decision-slice/adapters";
-import { readAllocationSnapshotTx } from "../allocation-store";
+import { netExactClosingDrawHoldTx, readAllocationSnapshotTx } from "../allocation-store";
 import { persistEconomicRecordTx } from "../economic-store";
 import { assertDependencies, revisions } from "../evidence-execution/store";
 import type { PeMutationContext } from "../types";
@@ -402,11 +402,9 @@ export async function readCapitalPublicationTx(ctx: PeMutationContext, q: Capita
 }
 export async function resolveCapitalDrawBindingTx(
   ctx: PeMutationContext,
-  work: { workId: string; workInputId: string; transactionId: string },
-  reference: {
-    programmeId: string; publicationEvidenceVersionId: string; timingComparisonDigest: string;
-    commitmentRef: { owner: "V4"; id: string; version: string; contentDigest: string };
-  },
+  work: { workId: string; workInputId: string; transactionId: string;
+    closingDraw?: { programmeId: string; nodeKey: string; actionId: string }; beforeEgressEffectId?: string },
+  reference: ClosingCapitalReference,
   draw: { legalEntityId: string; providerEntityId: string; facilityDigest: string; amount: string; currency: string },
   c: PoolClient,
 ) {
@@ -414,8 +412,12 @@ export async function resolveCapitalDrawBindingTx(
   const m = q.body;
   const sameRoot = m.root.entityType === "pe_deal" && m.root.entityId === work.transactionId
     || m.root.entityType === "external_organization" && m.root.entityId === draw.legalEntityId;
+  const { current } = (await c.query<{ current: boolean }>(
+    "SELECT least(deadline_at,waiting_until)>clock_timestamp() AS current FROM finnor_os.v4_programmes WHERE tenant_id=$1 AND principal_id=$2 AND programme_id=$3",
+    [q.tenant_id, q.principal_id, q.programme_id],
+  )).rows[0]!;
   if (m.workId !== work.workId || m.workInputId !== work.workInputId || !sameRoot
-      || Date.now() >= Math.min(q.deadline_at.getTime(), q.waiting_until.getTime())
+      || !current
       || ["BLOCKED", "FAILED", "STOPPED", "COMPLETE"].includes(q.status)) {
     throw new CapitalFormationError("FINANCING_DRAW_ORIGINAL_WORK_OR_GRANT_MISMATCH");
   }
@@ -440,6 +442,22 @@ export async function resolveCapitalDrawBindingTx(
   }
   const amountMinor = BigInt(decimal[1]! + fraction.padEnd(m.requirement.minorUnits, "0"));
   const snapshot = await capitalOwnerSnapshot(ctx, q, c);
+  if (work.closingDraw) snapshot.outstanding = await netExactClosingDrawHoldTx(ctx, c, {
+    ...work.closingDraw, workId: work.workId, workInputId: work.workInputId, transactionId: work.transactionId,
+    ...draw, resourceIds: terms.capacityResourceIds,
+  }, snapshot);
+  if (work.beforeEgressEffectId) {
+    const origin = snapshot.draws.find(d => d.effectId === work.beforeEgressEffectId && d.exactOwnerBinding);
+    const dispatched = (await c.query(
+      `SELECT 1 FROM finnor_os.provider_invocations i
+        JOIN finnor_os.provider_operation_attempts a ON a.tenant_id=i.tenant_id AND a.id=i.provider_operation_attempt_id
+        JOIN finnor_os.external_operations o ON o.tenant_id=a.tenant_id AND o.id=a.external_operation_id
+        WHERE o.tenant_id=$1 AND o.business_effect_id=$2 AND i.closing_provider_egress_at IS NOT NULL LIMIT 1`,
+      [q.tenant_id, work.beforeEgressEffectId],
+    )).rowCount;
+    if (!origin || dispatched) throw new CapitalFormationError("FINANCING_DRAW_ORIGINAL_EGRESS_UNAVAILABLE");
+    snapshot.draws = snapshot.draws.map(d => d.effectId === origin.effectId ? { ...d, state: "DEFINITELY_NOT_DISPATCHED" } : d);
+  }
   const check = await checkCapitalSnapshot(snapshot);
   const commitment = check.result.commitments.find(item => item.commitmentId === artifact.commitmentId);
   if (!commitment || commitment.termsDigest !== artifact.executed_commitment_terms_digest || !commitment.timingComparison

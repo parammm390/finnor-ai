@@ -10,7 +10,7 @@ import type { EmployeeConversationContext } from "@finnor/shared-types";
 // and ends in one explicit state before another job may be scheduled.
 
 import { createHash, randomUUID } from "node:crypto";
-import { EconomicReadRequestSchema, economicReadAcceptanceRequests, isEconomicReadIntent, redactEconomicReadPayload } from "@finnor/shared-types";
+import { EconomicReadRequestSchema, economicReadAcceptanceRequests, isClosingProviderAction, isEconomicReadIntent, redactEconomicReadPayload } from "@finnor/shared-types";
 import { economicObjectiveRequestsPositiveEffect, originalEconomicObjectiveContext, readObjectiveEconomicQueryReply } from "./objective-economic-reads";
 import { z } from "zod";
 import { assembleOperatingContext } from "./operating-context";
@@ -1169,7 +1169,7 @@ export async function finishClosingChildBudget(tenantId: string, actionId: strin
       WHERE a.tenant_id=${tenantId}::uuid AND a.id=${actionId}::uuid`);
     const a = result.rows[0] as { objective_step_id: string; action_type: string; status: string; effect_status?: string } | undefined;
     if (!a?.objective_step_id || a.status !== "completed" || a.effect_status !== "verified"
-        || a.action_type === "execute_closing_operation" && !independentlyVerifiedEvidenceVersionId) return;
+        || isClosingProviderAction(a.action_type) && !independentlyVerifiedEvidenceVersionId) return;
     await db.update(workObjectiveSteps).set({
       phase: "finished", executionState: "completed", iterationOutcome: "continue",
       observation: { actionId, independentlyVerifiedEvidenceVersionId: independentlyVerifiedEvidenceVersionId ?? null,

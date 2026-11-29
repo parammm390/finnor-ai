@@ -125917,6 +125917,60 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "capitalReference": {
+                              "type": "object",
+                              "properties": {
+                                "programmeId": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "publicationEvidenceVersionId": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "timingComparisonDigest": {
+                                  "type": "string",
+                                  "pattern": "^[a-f0-9]{64}$"
+                                },
+                                "commitmentRef": {
+                                  "type": "object",
+                                  "properties": {
+                                    "owner": {
+                                      "type": "string",
+                                      "const": "V4"
+                                    },
+                                    "id": {
+                                      "type": "string",
+                                      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,159}$"
+                                    },
+                                    "version": {
+                                      "type": "string",
+                                      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,159}$"
+                                    },
+                                    "contentDigest": {
+                                      "type": "string",
+                                      "pattern": "^[a-f0-9]{64}$"
+                                    }
+                                  },
+                                  "required": [
+                                    "owner",
+                                    "id",
+                                    "version",
+                                    "contentDigest"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "required": [
+                                "programmeId",
+                                "publicationEvidenceVersionId",
+                                "timingComparisonDigest",
+                                "commitmentRef"
+                              ],
+                              "additionalProperties": false
                             }
                           },
                           "required": [

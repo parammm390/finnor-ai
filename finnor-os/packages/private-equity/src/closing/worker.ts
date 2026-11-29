@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { withTenantTransaction, reconcileWorkStatus } from "@finnor/db";
-import type { ClosingCheck, ClosingOwnerRef, ExternalEffectObservation } from "@finnor/shared-types";
+import { isClosingProviderAction, type ClosingCheck, type ClosingOwnerRef, type ExternalEffectObservation } from "@finnor/shared-types";
 import type { JobExecutionContext } from "../../../../apps/worker/src/queue";
 import type { PeMutationContext } from "../types";
 import { consumeEnterpriseAllocation, validateEnterpriseAllocation } from "../enterprise-allocation";
@@ -13,7 +13,7 @@ import { closingCanonical, closingDigest } from "./compiler";
 import { ClosingError, type ClosingProgrammeRow } from "./contracts";
 import { appendClosingObservation, assertClosingCurrent, closingEvent, closingProfile, closingProgramme, enqueueClosing, readClosingProgramme } from "./store";
 import { refreshIndependentClosingCheck as check } from "./check-client";
-import { closingPlannedChildren, selectClosingPlan } from "./plan";
+import { closingOperationAction, closingPlannedChildren, selectClosingPlan } from "./plan";
 import type { PlanActionNode } from "@finnor/planning";
 import { readClosingProvider } from "../../../governed-execution/src/closing-provider";
 
@@ -83,7 +83,7 @@ async function child(ctx: PeMutationContext, q: ClosingProgrammeRow, node: strin
     [q.tenant_id, q.id, node],
   )).rows[0], true);
   if (existing && existing.status !== "draft") {
-    if (actionType !== "execute_closing_operation") await finishClosingChildBudget(q.tenant_id, existing.domain_action_id);
+    if (!isClosingProviderAction(actionType)) await finishClosingChildBudget(q.tenant_id, existing.domain_action_id);
     return { action: { id: existing.domain_action_id as string, status: existing.status as string } };
   }
   const find = () => tx(ctx, async c => {
@@ -141,7 +141,7 @@ async function child(ctx: PeMutationContext, q: ClosingProgrammeRow, node: strin
       if (node === "publish-close") await check(ctx, q);
     },
   });
-  if (actionType !== "execute_closing_operation") await finishClosingChildBudget(q.tenant_id, result.action.id);
+  if (!isClosingProviderAction(actionType)) await finishClosingChildBudget(q.tenant_id, result.action.id);
   return result;
 }
 async function duties(ctx: PeMutationContext, q: ClosingProgrammeRow) {
@@ -262,7 +262,7 @@ async function advance(ctx: PeMutationContext, q: ClosingProgrammeRow) {
         allocationRef: allocation, policyRef: strip(node.policyRef), decision: node.decision,
         idempotencyKey: `v3:${q.id}:${node.key}`,
       });
-      await child(ctx, q, node.key, "execute_closing_operation", {
+      await child(ctx, q, node.key, closingOperationAction(q.spec, node), {
         dealId: q.transaction_id, programmeId: q.id, nodeKey: node.key, specDigest: q.spec_digest,
       }, node.actor.principalId, { ...consumed.consumption.ref,
         reservationRef: { ...consumed.consumption.reservationRef, kind: "allocation-reservation" } });

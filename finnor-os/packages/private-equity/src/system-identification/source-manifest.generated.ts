@@ -140,11 +140,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "07449b28360fc8f6e11986464713fc5d30ef789d9cb1679a65a018c1b801c89c"
+      "sha256": "0f2e1ab7d960d9d71a1ae3eb17cb94298168592f1c281d4560794a51a992ce19"
     },
     {
       "path": "finnor-os/packages/authority/src/index.ts",
-      "sha256": "8597ca50ef4425f00d29a2997546b19f067661baee3079817d69a450bf275416"
+      "sha256": "beae38bf0034c319d602c4fa559a73c5500be0ff85923b46fc3f3fe0f7ac9ffd"
     },
     {
       "path": "finnor-os/packages/private-equity/src/owner-context.ts",
@@ -312,7 +312,7 @@ export default {
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",
-      "sha256": "ee148f4ad302d5fc4c48e0bd2c418afc3a8af570fb026306181dd2e5d70f99b8"
+      "sha256": "1a985a25834b768f78668da164356721e4278198b3ff8d541b21aa033ec500f5"
     },
     {
       "path": "finnor-os/scripts/x3/stamp-source.mts",
@@ -372,7 +372,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "8a43efce6b9360165541774095662e3e644ebe848b175ba4cf35caefbcfc1a37"
+      "sha256": "1c222b13b2e143f9c99c1d9df1b21bb6ddca832f9bb1b68174d59010a0def65a"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/identification.ts",
@@ -392,7 +392,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/tools/src/idempotent-call.ts",
-      "sha256": "4c381a55bfc37bd4ff1ec84d1fe5978f21b8d35e240e469cc5fa47fefb758d4b"
+      "sha256": "6c9a8337957be18b0fc3db5ef6531b00036a39efb1e54c892e96131c35071e71"
     },
     {
       "path": "finnor-os/packages/governed-execution/src/broker-io.ts",
@@ -404,7 +404,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/governed-egress.ts",
-      "sha256": "d99cac8b07d579e1b3b28a78562c05cf622f38d84afd49c5935afe55e28718a7"
+      "sha256": "91aa819be5c4931176138607fbd1109c7052bdd37491c29881f5048e25bf358a"
     },
     {
       "path": "finnor-os/packages/private-equity/src/repository.ts",

@@ -4,6 +4,17 @@ const Id = z.string().uuid();
 const Key = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,159}$/);
 const Digest = z.string().regex(/^[a-f0-9]{64}$/);
 const Time = z.string().datetime({ offset: true });
+export const ClosingCapitalReferenceSchema = z.object({
+  programmeId: Id,
+  publicationEvidenceVersionId: Id,
+  timingComparisonDigest: Digest,
+  commitmentRef: z.object({ owner: z.literal("V4"), id: Key, version: Key, contentDigest: Digest }).strict(),
+}).strict();
+export type ClosingCapitalReference = z.infer<typeof ClosingCapitalReferenceSchema>;
+
+export function isClosingProviderAction(action: string) {
+  return action === "execute_closing_operation" || action === "financing_draw";
+}
 export const ClosingWorkContinuationSchema = z.object({
   workInputId: Id, objectiveLoopId: Id,
   objectiveRevision: z.number().int().positive().max(2147483647),
@@ -142,6 +153,7 @@ const Funding = z.object({
   continuingDutyKeys: z.array(Key).max(128).refine(keys => new Set(keys).size === keys.length, "Duplicate continuing duty reference"),
   requiredState: z.literal("EFFECTIVE_AVAILABLE"),
   drawOperationKey: Key.nullable(),
+  capitalReference: ClosingCapitalReferenceSchema.optional(),
 }).strict();
 const Beneficiary = z.object({
   ...Requirement,

@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 17189b5aab2bc5aa0205824b7b48f4d83c926f1eae2e28ec0963c0d096fbe54e.
+// Generated from finnor-os/openapi.json, SHA-256 f49ea9a2e071595d317cbb4a93edc1d8c1edc05fbe4726607374349e0812c369.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -53903,6 +53903,20 @@ export interface paths {
                                 /** @constant */
                                 requiredState: "EFFECTIVE_AVAILABLE";
                                 drawOperationKey: string | null;
+                                capitalReference?: {
+                                    /** Format: uuid */
+                                    programmeId: string;
+                                    /** Format: uuid */
+                                    publicationEvidenceVersionId: string;
+                                    timingComparisonDigest: string;
+                                    commitmentRef: {
+                                        /** @constant */
+                                        owner: "V4";
+                                        id: string;
+                                        version: string;
+                                        contentDigest: string;
+                                    };
+                                };
                             }[];
                             beneficiaries: {
                                 key: string;

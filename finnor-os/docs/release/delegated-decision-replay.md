@@ -265,9 +265,56 @@ Run the same command with `FINNOR_V4_EVIDENCE_DIR="$HOME/finnor-financing-timing
 
 Run the same command with `FINNOR_V4_EVIDENCE_DIR="$HOME/finnor-v4-late-covenant-fixed"` for the late-failure replay. The enrolled issuer submits a signed pass by the reporting deadline, then reports a failure for the same test instant after the deadline. Before the fix, the independently checked result left the condition satisfied. After the fix, the same test is unsatisfied and has zero eligible capacity, even after a later signed pass outside the reporting window. The wrong-instant and unauthorized-incumbent controls still pass.
 
+The test-only facility-backing preflight uses the same V4 boundary case:
+
+```sh
+FINNOR_S3_PYTHON="$HOME/finnor-v4-numerics/bin/python" \
+FINNOR_V4_BOUNDARY_CASE=D_FINANCING_TIMING \
+FINNOR_V4_EVIDENCE_DIR="$HOME/finnor-v4-test-facility-native-hold" \
+node --import=tsx scripts/v4/run-local.mts
+```
+
+The disposable S5 owner publishes borrowing-headroom resources against the signed principal and reserve facility digests on the original financing Work. The current V4 publication and its exact timetable allow the checked binding of a USD 1.00 draw. While an actual S5 reservation holds USD 1.00 on the same backing resource, the checker reports `SHARED_CAPACITY_EXCEEDED:debt-capacity` and refuses an unreserved binding. Releasing that hold restores the exact binding without changing the publication. A later signed execution invalidates the old publication reference before the worker republishes. The test-only resources do not convey live authority. This preflight does not exercise V3 effect approval, egress, settlement, or crash recovery.
+
+- `results.json`: SHA-256 `a2349f952867fccff8f038f2d73c8938535b11994914057406b4442a34fc6d84`.
+- `boundaries/financing-test-facility-backing.json`: SHA-256 `ce8ac509502629bc2b4a5939f11d59a73a7602547a6fd74e36964d885b4e9e65`.
+- `boundaries/financing-test-facility-held-capacity.json`: SHA-256 `288c75035e7191abca0f4e5786cbcc1333bfcbd92c2c2cfdf7b19789e709cb38`.
+
 - Before the fix, `finnor-v4-late-covenant-reproduced/boundaries/financing-timing-late-failure.json`: SHA-256 `cbf952cf9c4d906800c39faf081bf79b3f037cc494aaf213022919eb026471b4`.
 - Fixed replay `results.json`: SHA-256 `57d72abd935a0c1a6c61fdf957aacff814dceeeca3bc36d813e0f3adeca11ee3`.
 - Fixed replay `boundaries/financing-timing-late-failure.json`: SHA-256 `a8be94b67fbeb50768eccfd205b50af077131ca84bc57d68778486edaa570b17`.
+
+## Financing: native V3 draw on the original Objective
+
+From `finnor-os`, with Node 22 and the pinned V3 numerical runtime, run these cases serially with fresh evidence directories:
+
+```sh
+export FINNOR_S3_PYTHON="$HOME/finnor-v3-numerics/bin/python"
+export FINNOR_S5_PYTHON="$HOME/finnor-v3-numerics/bin/python"
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-financing-stale-4" \
+  node --import=tsx scripts/v3/run-closing-e2e.mts --case financing-stale
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-financing-lost-draw-2" \
+  node --import=tsx scripts/v3/run-closing-e2e.mts --case financing-lost-draw
+```
+
+Each case uses the original custody-woken Objective, its existing Work and input, and the actual V4 owner publication with an `EXACT_REAPPROVAL_REQUIRED` timetable. The closing worker compiles a genuine S6 `financing_draw` and records the original S5 consumption in the effect transaction. The independent binding check credits only the quantity held for that draw against the exact signed facility backing. Unrelated and unknown-outcome holds are not credited. The resources and provider are disposable and cannot authorize a live draw.
+
+The stale case rejects an incorrect effect hash with HTTP 409, accepts exact owner approval, then adds a later signed facility execution. The worker rejects dispatch with `FINANCING_DRAW_PUBLICATION_NOT_CURRENT`; the provider sees zero draw POSTs.
+
+- Stale `results.json`: SHA-256 `9df6de49794a25977f8fac0a27d78b0768ab6bd88502202190a6b0007341fc22`.
+- `financing/exact-checked-publication.json`: SHA-256 `3200e9a36f40cdbeec82950a84df86acd651ee6282f597ed7506041804be1ab6`.
+- `financing/native-origin-and-approval.json`: SHA-256 `397bbfaf281a1a22d17ebb0718052da180371cd3ffeda1e7ae4a0e2ad86a12f7`.
+- `financing-stale/exact-approval-and-amendment.json`: SHA-256 `07fd842ff1900019cfcc8514b961288d2de33bbcb0b8f307d8cfddc53b821ea6`.
+- `financing-stale/refusal.json`: SHA-256 `1f88a0d36e3b431fa1f389be930c86e1bdc38ecec881a5f6c2540ad77ab6bc21`.
+
+The lost-draw case kills the installed worker after the provider accepts the native draw and before the provider responds. With readback blocked, the original effect is `reconciliation_required`, its unknown-delivery case is open, and its S5 consumption and reservation are `UNKNOWN_OUTCOME`. Restoring readback verifies the independently signed draw observation on the original effect, completes one workflow step and reconciles one S5 consumption. There is exactly one physical draw POST across both recovery states. This is not proof of full legal closing or Objective completion.
+
+- Lost-draw `results.json`: SHA-256 `736850edd6b628e40b3c11a2bb37e9bedae0a74380be56d983baa518d447f513`.
+- `financing/exact-checked-publication.json`: SHA-256 `5882ac03ec10cf619d888edc0794e284c1b0877fc4293eb5c10e8153e3a6b9cd`.
+- `financing/native-origin-and-approval.json`: SHA-256 `4e8092bb8c5a7232154ab85bd1efefe397366537332ba03ea0fe7a795b68cca4`.
+- `lost-draw/killed-original-worker.json`: SHA-256 `5630c07dc13477324aeb0f64d4e05c1f7fb93a0fceb8c3688fe42e36014a4a06`.
+- `financing-lost-draw/blocked-readback.json`: SHA-256 `ed016e5f353d4d8280bfcb552951749679c1d96a7ac2ba0a4269125382e044c6`.
+- `financing-lost-draw/verified-once.json`: SHA-256 `54468c4666241020a20a9567b9294c2c9c28f1813b51cbe58439ca669296c72d`.
 
 ## Exit: exact closing condition and independent receiving settlement
 

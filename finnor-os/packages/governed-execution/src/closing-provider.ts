@@ -40,7 +40,8 @@ export function closingOperationRequest(specValue: unknown, step: ClosingStep, e
   } else if (step.kind === "DRAW_FUNDS") {
     const f = spec.funding.find(f => f.key === step.requirementKey);
     if (!f || !f.drawOperationKey) throw Error("S6_CLOSING_DRAW_FACILITY_BINDING");
-    operation = { kind: step.kind, operationKey: f.drawOperationKey, facilityDigest: f.facilityDigest, money: f.money, providerEntityId: f.providerEntityId, sourceClass: f.sourceClass };
+    operation = { kind: step.kind, operationKey: f.drawOperationKey, facilityDigest: f.facilityDigest, money: f.money, providerEntityId: f.providerEntityId, sourceClass: f.sourceClass,
+      ...(f.capitalReference ? { action: "financing_draw", capitalReference: f.capitalReference } : {}) };
   } else if (step.kind === "PAY_FUNDS") {
     const f = spec.fundsFlows.find(f => f.key === step.requirementKey);
     if (!f) throw Error("S6_CLOSING_PAYMENT_BINDING");

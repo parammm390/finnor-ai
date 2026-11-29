@@ -148,7 +148,9 @@ export class ToolRegistry {
     initObservability();
     if(runtime.tenantId&&(runtime.businessEffectId||runtime.domainActionId)){
       const {withTenant}=await import('@finnor/db');
-      await withTenant(runtime.tenantId,db=>(async()=>{await (await import('../../db/governed-egress')).assertNativeEffectAdapterAdmission(db,runtime.tenantId!,runtime,'OFFICE_CONNECTOR');})(),runtime.actorId);
+      await withTenant(runtime.tenantId,db=>(async()=>{await (await import('../../db/governed-egress')).assertNativeEffectAdapterAdmission(db,runtime.tenantId!,runtime,'OFFICE_CONNECTOR',
+        name==='execute_closing_provider_operation'&&this.tools.get(name)?.integration==='finnor_closing_provider'
+          ?'DISPOSABLE_CLOSING_BROKER':undefined);})(),runtime.actorId);
     }
     await ensureSecretsLoaded();
     const tool = this.tools.get(name);

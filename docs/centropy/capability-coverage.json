@@ -2,22 +2,22 @@
   "canonicalPlanner": {
     "source": "finnor-os/packages/orchestration/src/plugin-registry.ts",
     "verticalKey": "private_equity",
-    "count": 81,
-    "entriesSha256": "72a6d389cb62551809d7b8a4bb90d452e6579d1277e89f9ab69573c8ae06a190",
+    "count": 82,
+    "entriesSha256": "109312d753258a3e7b0ef4669658509276f8cdce03b884511dd829bd258a39e1",
     "fullMetadataMatched": true,
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-11-29T19:21:23.722Z",
-  "sourceBaseCommit": "105f312ea9fa8717f370596cda6cfa00905a2081",
-  "manifestSha256": "ee148f4ad302d5fc4c48e0bd2c418afc3a8af570fb026306181dd2e5d70f99b8",
-  "formsSha256": "5096be194dcf5710df3656b5ea9c5b4ec75ecfafa6a09e8c4705dfdd7c0d74c4",
+  "generatedAt": "2026-11-29T19:55:07.860Z",
+  "sourceBaseCommit": "8e17093b32b5e6807f7906ad94174be72fa2fb7d",
+  "manifestSha256": "1a985a25834b768f78668da164356721e4278198b3ff8d541b21aa033ec500f5",
+  "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
   "counts": {
-    "total": 774,
+    "total": 775,
     "http": 693,
-    "planner": 81,
-    "classified": 774,
+    "planner": 82,
+    "classified": 775,
     "classificationCoveragePercent": 100,
     "unclassified": 0,
     "backendApiWithoutMountedFrontend": 107,
@@ -31,7 +31,7 @@
       "PROVIDER_PROTOCOL_CALLBACK": 2,
       "BACKEND_API_NO_MOUNTED_FRONTEND": 107,
       "INTENTIONAL_ALTERNATE_CANONICAL_INTAKE": 3,
-      "CANONICAL_AGENT_CAPABILITY": 67,
+      "CANONICAL_AGENT_CAPABILITY": 68,
       "HUMAN_ONLY_CANONICAL_DECISION": 11,
       "CANONICAL_RUNTIME_CONTROL": 2,
       "UNAVAILABLE_CANONICAL_CAPABILITY": 1
@@ -793,6 +793,7 @@
   ],
   "unresolvedDynamicCalls": [],
   "unconfirmedExportedHelpers": [
+    "finnor-os/packages/shared-types/src/closing.ts:isClosingProviderAction",
     "src/components/centropy/lib/api.ts:clearCentropyTestKey",
     "src/components/centropy/lib/api.ts:onCentropyRequest",
     "src/components/centropy/lib/api.ts:setCentropyTestKey",
@@ -1111,7 +1112,7 @@
       },
       {
         "file": "src/lib/centropy/capability-manifest.generated.json",
-        "sha256": "ee148f4ad302d5fc4c48e0bd2c418afc3a8af570fb026306181dd2e5d70f99b8"
+        "sha256": "1a985a25834b768f78668da164356721e4278198b3ff8d541b21aa033ec500f5"
       },
       {
         "file": "finnor-os/packages/planning/src/contracts.ts",
@@ -1315,7 +1316,7 @@
       },
       {
         "file": "src/lib/jarvis/openapi-types.ts",
-        "sha256": "ffcb391718facd8710feff62c92ffc5c44f9acc3842512b9d6cff005a72651c0"
+        "sha256": "9f75819de6f069c9427a64fc479f3562d089b7d0c97e287e8a420d3134aecdc1"
       },
       {
         "file": "src/components/centropy/canvas/ProgramSynthesisPanel.tsx",
@@ -1451,7 +1452,7 @@
       },
       {
         "file": "src/lib/centropy/human-forms.generated.json",
-        "sha256": "5096be194dcf5710df3656b5ea9c5b4ec75ecfafa6a09e8c4705dfdd7c0d74c4"
+        "sha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e"
       },
       {
         "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
@@ -1519,7 +1520,7 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/closing.ts",
-        "sha256": "0156613a60a223ca5ab26d99ce4fed78f685c4b0f2a47bfb3d078f10a59bef90"
+        "sha256": "3e19299ba6e40951156c350bff910f65f7edeff3b3e34fc4045f427d09da7a2d"
       },
       {
         "file": "src/components/centropy/canvas/AnswerCanvas.tsx",
@@ -49099,6 +49100,100 @@
         "targets": [
           "THREAD",
           "CANVAS"
+        ],
+        "familyRendererSources": [
+          "src/components/centropy/thread/RecordedValue.tsx",
+          "src/components/centropy/thread/PendingEffects.tsx",
+          "src/components/centropy/world/WorldWorkRecord.tsx"
+        ],
+        "directRuntimeExecutionProvenByThisReport": false
+      },
+      "testEvidenceState": "SOURCE_REFERENCES_ONLY; executed proofs are indexed separately",
+      "compatibilityReason": null,
+      "externalConfiguration": null
+    },
+    {
+      "capabilityId": "planner.financing_draw",
+      "family": "private-equity",
+      "owner": "@finnor/private-equity",
+      "transport": "planner",
+      "method": null,
+      "routePattern": null,
+      "routeDepth": 0,
+      "classification": "MUTATION",
+      "kind": "mutation",
+      "userProduct": true,
+      "agentProduct": true,
+      "modelCallable": true,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [
+        "dealId",
+        "programmeId"
+      ],
+      "authorityClass": "typed_approval",
+      "effectClass": "EXTERNAL_SIDE_EFFECT",
+      "verificationClass": "backend_runtime",
+      "presentationTargets": [
+        "THREAD",
+        "CANVAS",
+        "WORLD"
+      ],
+      "invalidationTags": [],
+      "timeoutClass": "RUNTIME",
+      "tests": [],
+      "source": "finnor-os/packages/orchestration/src/plugin-registry.ts",
+      "planning": {
+        "capability": "financing_draw",
+        "kind": "action",
+        "modelProposable": true,
+        "available": true,
+        "health": "available",
+        "risk": "high",
+        "irreversible": true,
+        "requiredReferences": [
+          "dealId",
+          "programmeId"
+        ],
+        "effectClass": "EXTERNAL_SIDE_EFFECT",
+        "observationStrategy": "business_effect",
+        "reversibility": "irreversible",
+        "supportedRecoveryModes": [
+          "replan",
+          "recover",
+          "escalate"
+        ],
+        "externalSideEffect": true,
+        "authorityRequirement": "typed_approval"
+      },
+      "disposition": "CANONICAL_AGENT_CAPABILITY",
+      "actualRouteOrTool": "financing_draw",
+      "frontendSourceBindings": [],
+      "humanForms": [],
+      "humanRoute": null,
+      "agentPath": {
+        "registry": "finnor-os/packages/orchestration/src/plugin-registry.ts",
+        "modelCallable": true,
+        "available": true,
+        "health": "available",
+        "kind": "action",
+        "executor": "canonical plugin/Core action executor"
+      },
+      "authorityPath": {
+        "class": "typed_approval",
+        "backendSource": "finnor-os/packages/orchestration/src/plugin-registry.ts",
+        "frontendNeverAuthorizes": true
+      },
+      "verificationPath": {
+        "class": "backend_runtime",
+        "backendSource": "finnor-os/packages/orchestration/src/plugin-registry.ts"
+      },
+      "presentation": {
+        "targets": [
+          "THREAD",
+          "CANVAS",
+          "WORLD"
         ],
         "familyRendererSources": [
           "src/components/centropy/thread/RecordedValue.tsx",

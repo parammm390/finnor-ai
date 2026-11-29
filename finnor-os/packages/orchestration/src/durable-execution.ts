@@ -43,7 +43,7 @@ import {
 } from "@finnor/workflow-runtime/steps";
 import { openReconciliationCase } from "@finnor/workflow-runtime/reconciliation";
 import { and, desc, eq, lte, sql } from "drizzle-orm";
-import type { BusinessEffectSet, DomainAction, DraftAction, ExecutionResult, ErrorKind } from "@finnor/shared-types";
+import { isClosingProviderAction, type BusinessEffectSet, type DomainAction, type DraftAction, type ExecutionResult, type ErrorKind } from "@finnor/shared-types";
 import { createDefaultPluginRegistry } from "./plugin-registry";
 import {
   BusinessEffectBoundaryError,
@@ -697,7 +697,7 @@ async function verifyConsequentialToolDispatch(loaded: LoadedExecution, fence: S
     }
     return;
   }
-  if (loaded.effect.operation.name === "execute_closing_operation") {
+  if (isClosingProviderAction(loaded.effect.operation.name)) {
     const [actor] = await withTenant(tenantId, db => db.select({ role: users.role, status: users.status }).from(users)
       .where(and(eq(users.tenantId, tenantId), eq(users.id, loaded.action.initiatedBy!))).limit(1));
     if (!actor || actor.status !== "active" || actor.role !== "owner") {
@@ -895,7 +895,9 @@ export async function executeAuthorizedEffectStep(
   }
 
   try {
-    await withTenant(tenantId,async db=>{await (await import('../../db/governed-egress')).assertNativeEffectAdapterAdmission(db,tenantId,{businessEffectId:loaded.effect.id,domainActionId:loaded.action.id},'DELEGATED_CHILD');},loaded.action.initiatedBy??undefined);
+    await withTenant(tenantId,async db=>{await (await import('../../db/governed-egress')).assertNativeEffectAdapterAdmission(db,tenantId,
+      {businessEffectId:loaded.effect.id,domainActionId:loaded.action.id},'DELEGATED_CHILD',
+      loaded.effect.operation.name==='financing_draw'&&loaded.action.actionType==='financing_draw'?'DISPOSABLE_CLOSING_BROKER':undefined);},loaded.action.initiatedBy??undefined);
     const authority = await revalidateActionExecution(tenantId, loaded.action.id);
     if (authority.outcome !== "allowed") throw new DurableExecutionBlocked(`Authority invalidated before execution: ${authority.reasonCode}`);
     if (loaded.command.authorityRevision && authority.authorityRevision !== loaded.command.authorityRevision) {
@@ -988,13 +990,18 @@ export async function executeAuthorizedEffectStep(
         ...(binding?.communicationIdentityId ? { communicationIdentityId: binding.communicationIdentityId } : {}),
         ...(binding?.authProfileRef ? { authProfileRef: binding.authProfileRef } : {}),
         ...(isEligibility && binding?.tenantIntegrationId ? { providerIntegrationId: binding.tenantIntegrationId } : {}),
-        ...(loaded.action.actionType === "execute_closing_operation" && typeof (values.closingProvider as Record<string, unknown> | undefined)?.integrationId === "string"
+        ...(isClosingProviderAction(loaded.action.actionType) && typeof (values.closingProvider as Record<string, unknown> | undefined)?.integrationId === "string"
           ? { providerIntegrationId: (values.closingProvider as { integrationId: string }).integrationId } : {}),
         businessEffectId: loaded.effect.id,
         businessEffectHash: loaded.effect.semanticHash,
         ...(loaded.workflowStepClaimId ? { workflowStepClaimId: loaded.workflowStepClaimId } : {}),
         beforeConsequentialDispatch: request => verifyConsequentialToolDispatch(loaded, fence, request),
-        withConsequentialDispatch:(request,dispatch)=>relationshipBoundDispatch(loaded,fence,request,dispatch),
+        // The financing preflight binds S5 before the invocation marker. Its
+        // separate broker owns the final egress fence; a second preflight would
+        // try to credit the just-bound UNKNOWN_OUTCOME hold.
+        ...(loaded.effect.operation.name === "financing_draw" ? {} : {
+          withConsequentialDispatch: (request, dispatch) => relationshipBoundDispatch(loaded, fence, request, dispatch),
+        }),
       });
       try {
         if (isEligibility) {
