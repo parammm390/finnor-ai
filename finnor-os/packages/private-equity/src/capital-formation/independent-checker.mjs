@@ -220,10 +220,13 @@ function reconstruct(input) {
     const unsatisfied = [];
     for (const condition of t.conditions) {
       const test = timing?.tests.get(condition.id);
-      const observation = history.filter(e => e.kind === "CONDITION_OBSERVED" && e.termsDigest === td && e.condition?.id === condition.id
-        && condition.requiredIssuerIds.includes(e.issuerId) && time(e.expiresAt) > now
-        && (!test || compareInstant(e.effectiveAt, test.testAt) === 0
-          && compareInstant(e.observedAt, test.testAt) >= 0 && compareInstant(e.observedAt, test.reportBy) <= 0)).at(-1);
+      const observations = history.filter(e => e.kind === "CONDITION_OBSERVED" && e.termsDigest === td && e.condition?.id === condition.id
+        && condition.requiredIssuerIds.includes(e.issuerId) && time(e.expiresAt) > now);
+      const observation = test ? observations.filter(e => compareInstant(e.effectiveAt, test.testAt) === 0
+        && compareInstant(e.observedAt, test.testAt) >= 0
+        && (!e.condition.satisfied || compareInstant(e.observedAt, test.reportBy) <= 0))
+        .sort((a, b) => compareInstant(a.observedAt, b.observedAt) || a.sequence - b.sequence || a.eventId.localeCompare(b.eventId)).at(-1)
+        : observations.at(-1);
       const disclosedSatisfied = pd && !pd.unsatisfiedConditionIds.includes(condition.id);
       if (condition.kind === "DISCRETIONARY" || !disclosedSatisfied
         || condition.kind !== "PROFESSIONAL" && (!observation?.condition.satisfied || observation.condition.meaning !== condition.interpretation)) {

@@ -262,3 +262,9 @@ Run the same command with `FINNOR_V4_EVIDENCE_DIR="$HOME/finnor-financing-timing
 - `results.json`: SHA-256 `8e7118c3e4cd95326e1a70bb5c82812557a4b70085afa8da3aeea053dc236ebf`.
 - `boundaries/financing-timing-scheduled-observation.json`: SHA-256 `486e849d65e0ab7c5b5529245083d72407d152d399f04593058166ac8bfd6160`.
 - `boundaries/financing-timing-incumbent.json`: SHA-256 `eff5bcbdc1245569cb9c8f845a982ebc415a9210f8140cfc2d5c64fb89e9ae0b`.
+
+Run the same command with `FINNOR_V4_EVIDENCE_DIR="$HOME/finnor-v4-late-covenant-fixed"` for the late-failure replay. The enrolled issuer submits a signed pass by the reporting deadline, then reports a failure for the same test instant after the deadline. Before the fix, the independently checked result left the condition satisfied. After the fix, the same test is unsatisfied and has zero eligible capacity, even after a later signed pass outside the reporting window. The wrong-instant and unauthorized-incumbent controls still pass.
+
+- Before the fix, `finnor-v4-late-covenant-reproduced/boundaries/financing-timing-late-failure.json`: SHA-256 `cbf952cf9c4d906800c39faf081bf79b3f037cc494aaf213022919eb026471b4`.
+- Fixed replay `results.json`: SHA-256 `57d72abd935a0c1a6c61fdf957aacff814dceeeca3bc36d813e0f3adeca11ee3`.
+- Fixed replay `boundaries/financing-timing-late-failure.json`: SHA-256 `a8be94b67fbeb50768eccfd205b50af077131ca84bc57d68778486edaa570b17`.
