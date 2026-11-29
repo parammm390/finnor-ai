@@ -1273,8 +1273,8 @@ try {
     assert.equal(final.consumptions.filter(c => c.effect_ref?.id === draw.effect_id && c.status === "RECONCILED").length, 1);
     assert.equal(final.workflowSteps.filter(s => s.business_effect_id === draw.effect_id && s.status === "completed").length, 1);
     const state = await providerRequest("/__fixture/state");
-    assert(state.programmes.some(p => p.transactionId === f.dealId && p.drawn));
-    assert.equal(state.requests.filter(r => r.nodeKey === "draw-debt").length, 1);
+    assert(state.programmes.some((p: { transactionId: string; drawn: boolean }) => p.transactionId === f.dealId && p.drawn));
+    assert.equal(state.requests.filter((r: { nodeKey: string }) => r.nodeKey === "draw-debt").length, 1);
     await save("acquisition-lost-draw/verified-once.json", { draw, operation, state, physicalDraws: 1 });
     successes.push({ id: selected, workId: f.workId, programmeId: f.programmeId, blockedReadbackRetainedS5: true,
       independentlyVerifiedDraws: 1, physicalDraws: 1 });
