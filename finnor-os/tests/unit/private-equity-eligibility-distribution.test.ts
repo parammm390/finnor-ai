@@ -55,6 +55,8 @@ describe("§17 eligibility distribution", () => {
     expect(compareEligibilityDistributions(amended, initial, "2027-01-01T13:45:00.000Z")).toMatchObject({
       recommendation: "hold", evidenceGap: { kind: "deadline_elapsed" },
     });
+    expect(compareEligibilityDistributions(amended, initial, "2027-01-01T13:29:59.999999Z").recommendation).toBe("switch_to_revised");
+    expect(compareEligibilityDistributions(amended, initial, "2027-01-01T13:30:00.000000Z").recommendation).toBe("hold");
   });
 
   it("rejects byte content that does not match the retained source digest", () => {

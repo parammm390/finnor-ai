@@ -29,15 +29,15 @@ On the same disposable database and migration head, use a separate directory:
 ```sh
 export VITE_CONFIG_NATIVE_IGNORE_WARNING=true
 export DATABASE_URL=postgres://finnor:finnor@127.0.0.1:5432/finnor
-export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-eligibility-decision"
+export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-eligibility-current"
 npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts tests/unit/private-equity-eligibility-distribution.test.ts
 ```
 
 ```text
  Test Files  2 passed (2)
-      Tests  63 passed (63)
+      Tests  64 passed (64)
 ```
 
-Run `56562d51-ef80-42f4-9cfe-6d5534d66e2e`: `world-scope-56562d51-ef80-42f4-9cfe-6d5534d66e2e.json` SHA-256 `a95fe05a4f2e1709a9dede69294b7656b8b63f48a7cca65b48068436d907e7ef`. The `signed-installed-worker-eligibility-distribution` observation records the decision on PlanRevision 2 with digest `sha256:81613cddf2ce3020c4b2b5c51bffe9a5684296de0e435c45b7bc8aee92c11ff7`. Run IDs, source revisions and receipt digests are specific to each generated run.
+Run `6f0c1c57-e7e4-4962-aec2-158478f813cd`: `world-scope-6f0c1c57-e7e4-4962-aec2-158478f813cd.json` SHA-256 `e1fbf885854dae45eca531f87bbe05ab65198ef66b035d5bd7fc3a14a48736ff`. The `signed-installed-worker-eligibility-distribution` observations record the decisions on PlanRevision 2 for a manual workbook (`sha256:a32ff11a6d66b57a4dc4939d679a0a0cb75d86ef85a7743109c16764dd587074`) and a mapped SharePoint workbook (`sha256:e59467d6c2f6029121c601df786fc458b533ddd13243c32223031eb1deff6598`). Each digest binds the exact PostgreSQL decision instant used for the deadline check. The SharePoint fixture uses provider custody with the mapped MIME type and worker creator; it does not contact Microsoft Graph. Run IDs, source revisions and receipt digests are specific to each generated run.
 
 After the signed employee session disconnects, restricted `finnor_worker` consumes the real custody wake once. The successor PlanRevision records the declared eligibility terms and exact arithmetic from two retained workbook cuts: net 1,600 vs. 2,200 USD minor units after caps and costs, with exact cell citations, changed terms, the last safe exercise time and a typed gap for independent award readback. The test fixes the expected result outside the employee message and confirms the duplicate source observation does not create another plan. The sibling PDF replay still wakes the Objective without claiming an eligibility decision. This is a synthetic, narrow workbook contract; it is not a qualified interpretation of arbitrary agreements, an owner approval, a settled award, a field result or a release-gate result.

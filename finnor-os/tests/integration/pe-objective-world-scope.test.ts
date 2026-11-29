@@ -1032,9 +1032,11 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             deltaMinor: "600",
           },
           affectedConditions: ["eligible_units", "cap_minor_units", "cost_minor_units", "processing_minutes"],
+          decisionAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/),
           latestSafeDate: new Date(Date.parse(exerciseDeadline) - 2_700_000).toISOString(),
           evidenceGap: { kind: "award_readback_required", contractId: "rollout", currency: "USD" },
         });
+        expect(Date.parse(decision.decisionAt)).toBeLessThan(Date.parse(decision.latestSafeDate));
         expect(plan.planning_snapshot.canonicalVersions).toContainEqual({
           sourceRef: "objective.eligibility_distribution", versionHash: decision.digest,
         });

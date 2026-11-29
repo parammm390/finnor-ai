@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { evaluateAuthority } from "@finnor/authority";
 import { loadDocumentVersion } from "@finnor/data-platform";
-import { DOCUMENT_SOURCE_REVISION_EVENT, DOCUMENT_SOURCE_REVISION_SOURCE, withTenant } from "@finnor/db";
+import { DOCUMENT_SOURCE_REVISION_EVENT, DOCUMENT_SOURCE_REVISION_SOURCE, exactInstant, parseExactInstant, withTenant } from "@finnor/db";
 import { ArtifactError, OfficePackage } from "@finnor/ooxml";
 import { sha256 } from "@finnor/planning";
 import type { TenantContext } from "@finnor/shared-types";
@@ -112,7 +112,7 @@ export function compareEligibilityDistributions(incumbent: WorkbookSource, revis
       || previous.terms.currency !== current.terms.currency) {
     return hold({ kind: "comparable_terms_required", documentId: revised.documentId, versionId: revised.versionId });
   }
-  const checked = canonicalTime(checkedAt);
+  const checked = parseExactInstant(checkedAt) ? Date.parse(checkedAt) : canonicalTime(checkedAt);
   if (!Number.isFinite(checked)) throw new Error("ELIGIBILITY_DISTRIBUTION_INVALID_CHECK_TIME");
   const { latestSafe, ...revisedCalculation } = current;
   const { latestSafe: _incumbentSafe, ...incumbentCalculation } = previous;
@@ -179,7 +179,7 @@ export async function evaluateEligibilityDistributionWake(ctx: TenantContext, bi
     if (!before || !after || before.version.format !== "xlsx" || after.version.format !== "xlsx"
         || after.version.byte_sha256 !== digest || after.version.parent_version_id !== before.version.id) return null;
     const readable = await db.execute(sql`
-      SELECT d.id FROM finnor_os.documents d
+      SELECT ${exactInstant(sql`clock_timestamp()`)} AS "decisionAt" FROM finnor_os.documents d
       WHERE d.tenant_id=${tenantId}::uuid AND d.id=${documentId}::uuid AND d.archived_at IS NULL
         AND (d.created_by=${principalId} OR EXISTS (
           SELECT 1 FROM finnor_os.external_refs r
@@ -192,16 +192,20 @@ export async function evaluateEligibilityDistributionWake(ctx: TenantContext, bi
         ))
     `);
     if (!readable.rows.length) return null;
-    return [
-      { documentId, versionId: previousVersionId, byteSha256: before.version.byte_sha256, bytes: before.bytes },
-      { documentId, versionId, byteSha256: after.version.byte_sha256, bytes: after.bytes },
-    ] as const;
+    const decisionAt = parseExactInstant(readable.rows[0]?.decisionAt);
+    if (!decisionAt) throw new Error("ELIGIBILITY_DISTRIBUTION_INVALID_CHECK_TIME");
+    return {
+      decisionAt,
+      before: { documentId, versionId: previousVersionId, byteSha256: before.version.byte_sha256, bytes: before.bytes },
+      after: { documentId, versionId, byteSha256: after.version.byte_sha256, bytes: after.bytes },
+    };
   }, principalId);
   if (!originals) return null;
-  const decision = compareEligibilityDistributions(...originals, new Date().toISOString());
+  const { decisionAt, before, after } = originals;
+  const decision = compareEligibilityDistributions(before, after, decisionAt);
   const record = {
-    ...binding, tenantId, principalId, eventId, documentId, previousVersionId, versionId,
-    sourceByteSha256: digest, previousByteSha256: originals[0].byteSha256, ...decision,
+    ...binding, tenantId, principalId, eventId, documentId, previousVersionId, versionId, decisionAt,
+    sourceByteSha256: digest, previousByteSha256: before.byteSha256, ...decision,
   };
   return { ...record, digest: sha256(record) };
 }
