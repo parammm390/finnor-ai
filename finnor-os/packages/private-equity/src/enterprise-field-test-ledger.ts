@@ -259,6 +259,7 @@ export async function reconcileEnterpriseFieldTestLedger(
   }
 
   const history = await listStoredEconomicHistory(ctx, mandateRecord.ref.id);
+  const asOfMs = Date.parse(input.asOf);
   const storedIntended: FieldTestIntendedAction[] = [];
   const storedChanges: FieldTestInterventionChange[] = [];
   const storedAuths: FieldTestAuthorization[] = [];
@@ -270,22 +271,23 @@ export async function reconcileEnterpriseFieldTestLedger(
     const entryKind = rec.payload?.entryKind as FieldTestEntryKind | undefined;
     const entry = rec.payload?.entry;
     if (!entryKind || !entry) continue;
+    const afterAsOf = Number.isFinite(asOfMs) && Date.parse(rec.validAt) > asOfMs;
     switch (entryKind) {
       case 'INTENDED_ACTION':
-        storedIntended.push(parseFieldTestIntendedAction(entry));
+        if (!afterAsOf) storedIntended.push(parseFieldTestIntendedAction(entry));
         break;
       case 'INTERVENTION_CHANGE':
-        storedChanges.push(parseFieldTestInterventionChange(entry));
+        if (!afterAsOf) storedChanges.push(parseFieldTestInterventionChange(entry));
         break;
       case 'AUTHORIZATION':
-        storedAuths.push(parseFieldTestAuthorization(entry));
+        if (!afterAsOf) storedAuths.push(parseFieldTestAuthorization(entry));
         break;
       case 'EXECUTION_OUTCOME':
-        storedExecs.push(parseFieldTestExecutionOutcome(entry));
+        if (!afterAsOf) storedExecs.push(parseFieldTestExecutionOutcome(entry));
         break;
       case 'ACCOUNTING_LINE':
       case 'INCREMENTAL_COST':
-        storedLines.push(parseFieldTestAccountingLine(entry));
+        if (!afterAsOf) storedLines.push(parseFieldTestAccountingLine(entry));
         break;
       case 'RESTATEMENT':
       case 'INVALIDATION':
