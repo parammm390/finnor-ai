@@ -3,10 +3,11 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { bindArtifact, ingestArtifact, registerArtifactTemplate, type ArtifactActor } from "@finnor/artifacts";
-import { recordExternalReferenceAcknowledgement } from "@finnor/data-platform";
+import { bindArtifact, parseWorkbook, registerArtifactTemplate, saveArtifactIRSnapshot, type ArtifactActor } from "@finnor/artifacts";
+import { appendDocumentVersion, createDocument, recordBusinessEvent, recordExternalReferenceAcknowledgement, setDocumentVersionHead } from "@finnor/data-platform";
 import { closePool, configureTenantVertical, withTenant } from "@finnor/db";
 import { appendEvidenceVersion, createEvidenceSource } from "@finnor/memory";
+import { OfficePackage } from "@finnor/ooxml";
 import {
   attachCanonicalEvidence,
   createAssumption,
@@ -246,19 +247,35 @@ describe.skipIf(!available)("P4 populated P1/P2/P3 database upgrade", () => {
       relationship: "supports",
     });
 
-    const artifact = await ingestArtifact(actor, {
-      title: "Existing populated LBO.xlsx",
-      bytes,
-      origin: "provider_observation",
-      sourceSystem: "microsoft_graph",
-      sourceRef: `drive-upgrade/item-${randomUUID()}`,
-      providerEtag: '"p4-upgrade-etag"',
-      providerVersionId: '"p4-upgrade-etag"',
+    const ir = parseWorkbook(new OfficePackage(bytes));
+    // Populate the historical custody records without invoking the later Objective event fabric.
+    const artifact = await withTenant(tenantId, async (db) => {
+      const { documentId } = await createDocument(db, {
+        tenantId, kind: "xlsx", title: "Existing populated LBO.xlsx",
+        provenance: { createdBy: ownerId, sourceSystem: "provider_observation" },
+      });
+      const version = await appendDocumentVersion(db, {
+        tenantId, documentId, bytes, format: "xlsx",
+        mediaType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        origin: "provider_observation", actor: ownerId, sourceSystem: "microsoft_graph",
+        sourceRef: `drive-upgrade/item-${randomUUID()}`,
+        providerEtag: '"p4-upgrade-etag"', providerVersionId: '"p4-upgrade-etag"',
+      });
+      await setDocumentVersionHead(db, {
+        tenantId, documentId, kind: "current", key: "default", versionId: version.id, expectedVersionId: null,
+      });
+      await saveArtifactIRSnapshot(db, tenantId, version.id, ir);
+      await recordBusinessEvent(db, {
+        tenantId, entityType: "document", entityId: documentId, eventType: "document_version_observed",
+        payload: { documentVersionId: version.id, format: "xlsx", semanticHash: ir.semanticHash, origin: "provider_observation" },
+        source: "microsoft_graph",
+      });
+      return { documentId, versionId: version.id };
     });
     documentId = artifact.documentId;
-    documentVersionId = String(artifact.version.id);
-    semanticHash = artifact.ir.semanticHash;
-    const anchor = artifact.ir.nodes.find((node) => node.kind === "cell");
+    documentVersionId = artifact.versionId;
+    semanticHash = ir.semanticHash;
+    const anchor = ir.nodes.find((node) => node.kind === "cell");
     if (!anchor) throw new Error("populated upgrade workbook did not produce a SpreadsheetIR cell anchor");
     artifactBindingId = idOf(await bindArtifact(actor, documentId, {
       versionId: documentVersionId,
