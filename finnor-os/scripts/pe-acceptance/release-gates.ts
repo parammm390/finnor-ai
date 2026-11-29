@@ -85,7 +85,7 @@ type Assignment = RegistrationInput["assignments"][number];
 type Attempt = z.infer<typeof attempt>;
 type Arm = Attempt["arm"];
 
-const hash = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
+const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const count = <T>(rows: T[], matches: (row: T) => boolean) =>
   rows.reduce((n, row) => n + Number(matches(row)), 0);
 
@@ -285,10 +285,10 @@ export function assessRelease(input: unknown, expectedDigest: string, resultInpu
 
 const frozenDigest = "b0aea475e85eece18315d692cb90f8dafcdcf783140f1a19cfaddf488336dffd";
 
-export function frozenBaseline() {
-  const bytes = readFileSync(new URL("./frozen-eight-job.v1.json", import.meta.url));
-  if (hash(bytes) !== frozenDigest) throw new Error("Frozen historical baseline digest mismatch.");
-  const historical = historicalSchema.parse(JSON.parse(bytes.toString("utf8")));
+export function frozenBaseline(contents = readFileSync(new URL("./frozen-eight-job.v1.json", import.meta.url), "utf8")) {
+  const canonicalContents = contents.replaceAll("\r\n", "\n");
+  if (hash(canonicalContents) !== frozenDigest) throw new Error("Frozen historical baseline digest mismatch.");
+  const historical = historicalSchema.parse(JSON.parse(canonicalContents));
   return {
     schema: historical.schema, cohort: historical.cohort, source: historical.source, digest: frozenDigest,
     intake: rateGate(historical.accepted, historical.assigned),

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { assessRelease, frozenBaseline, registerRelease, type RegistrationInput, type ResultsInput } from "../../scripts/pe-acceptance/release-gates";
 
@@ -192,5 +193,13 @@ describe("PE release gate", () => {
     });
     const { registration, digest, results } = trial(59);
     expect(assessRelease(registration, digest, results).strata[0]!.intake.assigned).toBe(59);
+  });
+
+  it("replays CRLF historical checkouts without accepting substantive changes", () => {
+    const fixture = readFileSync(new URL("../../scripts/pe-acceptance/frozen-eight-job.v1.json", import.meta.url), "utf8");
+    const crlf = fixture.replace(/\r?\n/g, "\r\n");
+    expect(crlf).toContain("\r\n");
+    expect(frozenBaseline(crlf)).toEqual(frozenBaseline());
+    expect(() => frozenBaseline(crlf.replace('"accepted": 2', '"accepted": 3'))).toThrow(/digest mismatch/);
   });
 });
