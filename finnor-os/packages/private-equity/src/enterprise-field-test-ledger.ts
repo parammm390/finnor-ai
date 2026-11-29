@@ -44,6 +44,21 @@ const fail = (code: string): never => {
   throw new EconomicContractError(code);
 };
 
+function mergeByKey<T>(
+  stored: readonly T[],
+  submitted: readonly T[],
+  keyOf: (item: T) => string,
+): T[] {
+  const merged = new Map<string, T>();
+  for (const item of stored) {
+    merged.set(keyOf(item), item);
+  }
+  for (const item of submitted) {
+    merged.set(keyOf(item), item);
+  }
+  return [...merged.values()];
+}
+
 export type FieldTestEntryKind =
   | 'INTENDED_ACTION'
   | 'INTERVENTION_CHANGE'
@@ -236,6 +251,49 @@ export async function reconcileEnterpriseFieldTestLedger(
     fail('PRIOR_RECONCILIATION_CONTEXT_MISMATCH');
   }
 
+  const history = await listStoredEconomicHistory(ctx, mandateRecord.ref.id);
+  const storedIntended: FieldTestIntendedAction[] = [];
+  const storedChanges: FieldTestInterventionChange[] = [];
+  const storedAuths: FieldTestAuthorization[] = [];
+  const storedExecs: FieldTestExecutionOutcome[] = [];
+  const storedLines: FieldTestAccountingLine[] = [];
+  const storedNotices: FieldTestRestatementNotice[] = [];
+
+  for (const rec of history.records) {
+    const entryKind = rec.payload?.entryKind as FieldTestEntryKind | undefined;
+    const entry = rec.payload?.entry;
+    if (!entryKind || !entry) continue;
+    switch (entryKind) {
+      case 'INTENDED_ACTION':
+        storedIntended.push(parseFieldTestIntendedAction(entry));
+        break;
+      case 'INTERVENTION_CHANGE':
+        storedChanges.push(parseFieldTestInterventionChange(entry));
+        break;
+      case 'AUTHORIZATION':
+        storedAuths.push(parseFieldTestAuthorization(entry));
+        break;
+      case 'EXECUTION_OUTCOME':
+        storedExecs.push(parseFieldTestExecutionOutcome(entry));
+        break;
+      case 'ACCOUNTING_LINE':
+      case 'INCREMENTAL_COST':
+        storedLines.push(parseFieldTestAccountingLine(entry));
+        break;
+      case 'RESTATEMENT':
+      case 'INVALIDATION':
+        storedNotices.push(parseFieldTestRestatementNotice(entry));
+        break;
+    }
+  }
+
+  const intendedActions = mergeByKey(storedIntended, input.intendedActions, (a) => a.interventionId);
+  const interventionChanges = mergeByKey(storedChanges, input.interventionChanges, (c) => c.interventionId);
+  const authorizations = mergeByKey(storedAuths, input.authorizations, (a) => a.interventionId);
+  const executionOutcomes = mergeByKey(storedExecs, input.executionOutcomes, (e) => e.interventionId);
+  const accountingLines = mergeByKey(storedLines, input.accountingLines, (l) => l.lineId);
+  const restatementNotices = mergeByKey(storedNotices, input.restatementNotices, (n) => n.noticeId);
+
   const reconciledAt = new Date().toISOString();
   const requestBase = {
     schema: 'finnor.field-test-reconciliation-request.v1' as const,
@@ -246,14 +304,14 @@ export async function reconcileEnterpriseFieldTestLedger(
     reconciledAt,
     asOf: input.asOf,
     elapsedMonths: input.elapsedMonths,
-    intendedActions: input.intendedActions,
-    interventionChanges: input.interventionChanges,
-    authorizations: input.authorizations,
-    executionOutcomes: input.executionOutcomes,
-    accountingLines: input.accountingLines,
+    intendedActions,
+    interventionChanges,
+    authorizations,
+    executionOutcomes,
+    accountingLines,
     counterfactuals: input.counterfactuals,
     opportunities: input.opportunities,
-    restatementNotices: input.restatementNotices,
+    restatementNotices,
     jointReconciliationRef: input.jointReconciliationRef ?? null,
     priorReconciliationRef: prior?.ref ?? null,
     allIncrementalCostsBookedOnce: input.allIncrementalCostsBookedOnce,
