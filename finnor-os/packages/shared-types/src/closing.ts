@@ -189,6 +189,10 @@ export const ClosingSpecSchema = z.object({
   approvedTermsRevision: Key,
   approvedTermsDigest: Digest,
   profileId: Key,
+  acquisitionDecision: z.object({
+    planRevisionId: Id, decisionDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+    documentId: Id, versionId: Id, byteSha256: Digest,
+  }).strict().optional(),
   environment: z.enum(["DEVELOPMENT", "REHEARSAL", "LIVE"]),
   originalGrant: z.object({
     episodeRef: ClosingOwnerRefSchema,

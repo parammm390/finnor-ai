@@ -1522,5 +1522,6 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/tools/src/eligibility-test-provider.ts",
   "finnor-os/packages/private-equity/src/economic-orchestration/acquisition-funding.ts",
   "finnor-os/packages/private-equity/src/economic-orchestration/acquisition-wake.ts",
-  "finnor-os/packages/private-equity/src/economic-orchestration/document-wake.ts"
+  "finnor-os/packages/private-equity/src/economic-orchestration/document-wake.ts",
+  "finnor-os/packages/private-equity/src/closing/acquisition.ts"
 ] as const;

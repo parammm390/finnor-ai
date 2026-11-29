@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import pg from "pg";
 import { ClosingSpecSchema } from "@finnor/shared-types";
 import { ClosingProfileSchema } from "../../private-equity/src/closing/contracts";
+import { isClosingAcquisitionHeadCurrent } from "../../private-equity/src/closing/acquisition";
 import { validateClosingAdmission } from "../../capability-evolution/src/closing-admission";
 import { ClosingBrokerRequestSchema, closingOperationRequest, closingProviderContractDigest, originalClosingRequirement } from "./closing-provider";
 import { workforceCompensationPrepareSchema, workforceCompensationBoundaryRefusal } from "../../private-equity/src/workforce-compensation-payment";
@@ -66,6 +67,9 @@ async function nativeRead(request: unknown, mutation: boolean, existingClient?: 
     if (mutation) {
       if (q.stopped_at || ["CLOSED","REOPENED","FAILED","STOPPED"].includes(q.status)
           || new Date(q.original_deadline_at).getTime() <= Date.now() || link.action_status !== "executing") throw Error("S6_CLOSING_EXECUTION_STOPPED_OR_EXPIRED");
+      if (spec.acquisitionDecision && !await isClosingAcquisitionHeadCurrent(c, refs.tenantId, spec.acquisitionDecision)) {
+        throw Error("S6_CLOSING_ACQUISITION_SOURCE_HEAD_CHANGED");
+      }
       const check = (await c.query("SELECT * FROM finnor_os.pe_closing_checks WHERE tenant_id=$1 AND id=$2", [refs.tenantId, q.last_check_id])).rows[0];
       const basis = (await c.query("SELECT finnor_os.pe_closing_execution_basis_digest($1,$2,$3) AS digest", [refs.tenantId, q.id, refs.businessEffectId])).rows[0]?.digest;
       if (!check || check.programme_id !== q.id || check.spec_digest !== q.spec_digest

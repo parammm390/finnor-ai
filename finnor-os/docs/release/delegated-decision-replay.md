@@ -131,3 +131,19 @@ npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts t
 ```
 
 Run `4e23d579-39a7-4604-8c51-4f1b3e88fcdc`: `world-scope-4e23d579-39a7-4604-8c51-4f1b3e88fcdc.json` SHA-256 `777f4b0c7316ac6040621a4830454351a7ee973719190b4d0440ee36369c5823`. The restricted installed worker consumes one real custody wake after signed HTTP delegation and session disconnect. On that same Objective it records the incumbent and amended costs, affected conditions, and last affordable closing day. Tampering with the separately signed filing produces a hold with an explicit filing evidence gap. These are development-profile evidence qualifications, not owner approval, provider execution, settlement, or a retained capacity reservation.
+
+## New evidence: native V3 acquisition continuation and source currentness
+
+```sh
+export VITE_CONFIG_NATIVE_IGNORE_WARNING=true
+export DATABASE_URL=postgres://finnor:finnor@127.0.0.1:5432/finnor
+export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-acquisition-native"
+npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts tests/unit/private-equity-acquisition-funding.test.ts tests/unit/private-equity-eligibility-distribution.test.ts
+```
+
+```text
+ Test Files  3 passed (3)
+      Tests  75 passed (75)
+```
+
+Run `a50bb079-dcb1-4e3d-912c-b1f9a3207fcf`: `world-scope-a50bb079-dcb1-4e3d-912c-b1f9a3207fcf.json` SHA-256 `18b6bc9cc21f6185baadc2dd19cf862b9679cabbb6556ca0f79727ffa382ceac`. After the acquisition wake, native V3 intake refuses a different decision digest despite signed legal acceptance of that specification. It accepts the exact current digest and source head on the same Work, then refuses currentness after a new signed amendment advances that head without waiting for another plan. This fixture has no authorized S5 envelope or provider operation. The replay proves native continuation currentness, not rejection of an approved acquisition effect, external execution, or crash recovery.

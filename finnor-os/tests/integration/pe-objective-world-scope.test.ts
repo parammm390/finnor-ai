@@ -6,12 +6,14 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { eq } from "drizzle-orm";
 import pg from "pg";
 import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { closePool, configureTenantVertical, DOCUMENT_SOURCE_REVISION_EVENT, getPool, withTenant } from "@finnor/db";
+import { closePool, configureTenantVertical, DOCUMENT_SOURCE_REVISION_EVENT, getPool, withTenant, workObjectiveLoops } from "@finnor/db";
 import { appendDocumentVersion, createDocument, ensureProviderDocumentTx, recordExternalReferenceAcknowledgement } from "@finnor/data-platform";
 import { ingestArtifact } from "@finnor/artifacts";
+import { appendEvidenceVersionTx, createEvidenceSourceTx } from "@finnor/memory";
 import {
   FinnorOrchestrator, LLMPlanner, createDefaultPluginRegistry,
   type LLMProvider, type PlanningResult,
@@ -34,6 +36,9 @@ import { eligibilityDistributionWorkbook } from "../artifact-corpus/eligibility-
 import { claimStep, recoverStaleSteps, stepFence } from "@finnor/workflow-runtime/steps";
 import { executeAuthorizedEffectStep } from "../../packages/orchestration/src/durable-execution";
 import { closingCanonical, closingDigest } from "../../packages/private-equity/src/closing/compiler";
+import { submitClosingProgramme } from "../../packages/private-equity/src/closing/api";
+import { assertClosingCurrent } from "../../packages/private-equity/src/closing/store";
+import { closingWorkGoalDigest } from "../../packages/orchestration/src/objective-loop";
 
 // Authoring gate: this owns the authenticated non-Deal objective regression.
 // A real owner world read and the generic graph test do not exercise HTTP intake,
@@ -1004,7 +1009,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           environment: "DEVELOPMENT", qualificationRef: ref,
         } };
       };
-      const counsel = await issuer("counsel", ["PROFESSIONAL_CONDITION"]);
+      const counsel = await issuer("counsel", ["PROFESSIONAL_CONDITION", "LEGAL_SPEC_ACCEPTANCE", "LEGAL_EFFECTIVENESS", "DOCUMENT_EXECUTION"]);
       const registry = await issuer("registry", ["OBSERVABLE_CONDITION"]);
       const lender = await issuer("lender", ["FUNDING_AVAILABLE"]);
       const profile = { schema: "finnor.closing-profile.v1", environment: "DEVELOPMENT", checkerDigest: closingDigest("fixture"),
@@ -1051,7 +1056,11 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           head: { kind: "current", key: "default", expectedVersionId },
         }) }), employeeId);
       const original = await append({ ...envelope, agreement }, null);
-      return { original, amended: { ...envelope, amendment, filing, funding, readiness }, append, latestSafeDate: day(30) };
+      return { original, amended: { ...envelope, amendment, filing, funding, readiness }, append, latestSafeDate: day(30),
+        profileId, counsel, dealId, roleRef: profile.roleBindings[0]!.ref,
+        subsequent: { ...envelope, filing, funding, readiness, amendment: normalized("acquisition-amendment", "PROFESSIONAL_CONDITION", {
+          corrects: { id: agreement.factId, digest: agreement.predicateDigest }, replaces: { baseMinorPerShare: "5700" },
+        }, counsel) } };
     })() : null;
     const original = acquisition?.original ?? await ingest(bytes);
     const waitFor = {
@@ -1083,6 +1092,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           version: 1, source: "explicit", mode: "all", statement: "A terms revision is necessary but not sufficient to verify the rollout decision.",
           criteria: [
             { kind: "matched_wait", minimumCount: 1, eventType: DOCUMENT_SOURCE_REVISION_EVENT },
+            ...(isAcquisition ? [{ kind: "canonical_query" as const, request: { intent: "closing_readiness" as const, dealId: incidentalDealId },
+              assertion: { path: ["verifiedClosing", "status"], operator: "eq" as const, expected: "CLOSED" } }] : []),
             { kind: "manual_verification", reason: "An independently verified rollout decision is required; source arrival alone is not a business result." },
           ],
         } satisfies ObjectiveSuccessCondition,
@@ -1156,6 +1167,58 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             evidenceGap: { kind: "independent_closing_and_disbursement_required" } });
         }
         await record("signed-installed-worker-acquisition-amendment", { format, workId, objectiveLoopId, planRevisionId: current.plans[1].id, decision });
+        if (format === "acquisition") {
+          const owner = { auth: { tenantId, userId: employeeId, employeeId, role: "owner" as const } };
+          const { terms, loop } = await withTenant(tenantId, async db => {
+            const [loop] = await db.select().from(workObjectiveLoops).where(eq(workObjectiveLoops.id, objectiveLoopId));
+            const source = await createEvidenceSourceTx(db, tenantId, { sourceKey: "acquisition-terms:" + workId,
+              sourceType: "independently_accepted_transaction_terms", title: "Exact acquisition development terms" });
+            const terms = await appendEvidenceVersionTx(db, tenantId, source.id, { content: "Development terms " + decision.digest });
+            return { terms, loop: loop! };
+          }, employeeId);
+          const evidence = (kind: string) => ({ kind, predicateDigest: closingDigest(kind),
+            issuerIds: ["counsel"], channels: ["disposable-contract"], maxAgeMs: 60_000 });
+          const sourceHead = { documentId: original.documentId, versionId: revision.version.id, byteSha256: revision.version.byte_sha256 };
+          const spec = {
+            schema: "finnor.closing-spec.v1", transactionId: acquisition.dealId, tenantId,
+            approvedTermsRevision: terms.versionId, approvedTermsDigest: terms.contentHash, profileId: acquisition.profileId,
+            environment: "DEVELOPMENT", acquisitionDecision: { planRevisionId: current.plans[1].id, decisionDigest: decision.digest, ...sourceHead },
+            originalGrant: { episodeRef: acquisition.roleRef, deadlineAt: loop.deadlineAt.toISOString(),
+              maxSteps: 8, maxHumanSeconds: 0, maxComputeDataIntegrationUsd: "1" },
+            documents: [{ key: "agreement", required: true, dependsOn: [], evidence: evidence("DOCUMENT_EXECUTION"),
+              documentId: original.documentId, documentVersionId: revision.version.id, documentDigest: revision.version.byte_sha256,
+              approvedTermsRevision: terms.versionId, signers: [{ principalId: employeeId, legalEntityId: companyId, roleRef: acquisition.roleRef }] }],
+            conditions: [], fundsFlows: [], rightsTransfers: [], funding: [], beneficiaries: [], steps: [], continuingDuties: [],
+            legalEffectiveness: [{ key: "legal", required: true, dependsOn: ["agreement"], evidence: evidence("LEGAL_EFFECTIVENESS"),
+              jurisdiction: "DISPOSABLE", legalBasisDigest: closingDigest("fixture"), professionalScope: "closing-spec", operationKey: null }],
+            dependencyKeys: ["development-acquisition:" + workId], assumptions: [], unsupportedPredicates: [],
+          };
+          const continuation = { workInputId: decision.workInputId, objectiveLoopId, objectiveRevision: loop.revision,
+            objectiveDigest: closingWorkGoalDigest(loop) };
+          const intake = (boundSpec: typeof spec, idempotencyKey: string) => {
+            const specDigest = closingDigest(boundSpec);
+            const body = { schema: "finnor.closing-observation.v1", factId: randomUUID(), tenantId,
+              transactionId: acquisition.dealId, specDigest, approvedTermsRevision: terms.versionId, requirementKey: "closing-spec",
+              predicateDigest: specDigest, kind: "LEGAL_SPEC_ACCEPTANCE", issuerId: acquisition.counsel.binding.id,
+              channel: "disposable-contract", actorId: acquisition.counsel.binding.actorId, professionalScope: "closing-spec",
+              status: "CONFIRMED", observedAt: new Date().toISOString(), validUntil: exerciseDeadline,
+              claims: { accepted: true, specDigest }, supersedesFactIds: [] };
+            return { spec: boundSpec, workId, continuation, idempotencyKey, expectedSpecDigest: specDigest,
+              acceptedTermsEvidence: { sourceId: terms.sourceId, versionId: terms.versionId },
+              legalAcceptance: { ...body, signature: sign(null, Buffer.from(closingCanonical(body)), acquisition.counsel.privateKey).toString("base64") } };
+          };
+          await expect(submitClosingProgramme(owner, intake({ ...spec, acquisitionDecision: { ...spec.acquisitionDecision,
+            decisionDigest: "sha256:" + "0".repeat(64) } }, "wrong-decision"))).rejects.toThrow("CLOSING_ACQUISITION_DECISION_CHANGED_OR_UNAVAILABLE");
+          const closing = await submitClosingProgramme(owner, intake(spec, "exact-decision"));
+          const { rows: [programme] } = await admin.query("SELECT * FROM finnor_os.pe_closing_programmes WHERE tenant_id=$1 AND id=$2", [tenantId, closing.programmeId]);
+          expect(programme).toMatchObject({ work_id: workId, spec_digest: closingDigest(spec), spec: { acquisitionDecision: spec.acquisitionDecision } });
+          await assertClosingCurrent(owner, programme);
+          const amended = await acquisition.append(acquisition.subsequent, revision.version.id, revision.version.id);
+          expect(amended.version.byte_sha256).not.toBe(sourceHead.byteSha256);
+          await expect(assertClosingCurrent(owner, programme)).rejects.toThrow("CLOSING_ACQUISITION_SOURCE_HEAD_CHANGED");
+          await record("native-acquisition-continuation-currentness", { workId, programmeId: programme.id,
+            specDigest: programme.spec_digest, acquisitionDecision: spec.acquisitionDecision, amendedSource: amended.version.id });
+        }
       }
       if (isEligibility) {
         expect(plan.revision).toBe(2);

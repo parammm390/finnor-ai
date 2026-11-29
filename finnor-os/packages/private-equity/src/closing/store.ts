@@ -7,6 +7,7 @@ import type { PeMutationContext } from "../types";
 import { authorize, principal, revisions, sameRevisions, closingTx as tx } from "../owner-context";
 import { ClosingError, ClosingProfileSchema, type ClosingProgrammeRow, type ClosingProfile } from "./contracts";
 import { closingCanonical, closingDigest } from "./compiler";
+import { isClosingAcquisitionHeadCurrent } from "./acquisition";
 
 export async function closingProgramme(ctx: PeMutationContext, id: string, c?: PoolClient, lock = false): Promise<ClosingProgrammeRow> {
   const read = async (client: PoolClient) => {
@@ -58,6 +59,9 @@ export async function assertClosingCurrent(ctx: PeMutationContext, q: ClosingPro
     const auth = (await client.query("SELECT revision FROM finnor_os.authority_states WHERE tenant_id=$1 FOR SHARE", [q.tenant_id])).rows[0];
     if (actor?.status !== "active" || actor.role !== "owner" || Number(auth?.revision ?? 1) !== q.authority_revision) throw new ClosingError("CLOSING_AUTHORITY_REVOKED_OR_CHANGED");
     if (input?.id !== q.work_input_id || closingDigest(input.body) !== q.work_input_digest) throw new ClosingError("CLOSING_EXACT_WORK_INPUT_CHANGED");
+    if (q.spec.acquisitionDecision && !await isClosingAcquisitionHeadCurrent(client, q.tenant_id, q.spec.acquisitionDecision)) {
+      throw new ClosingError("CLOSING_ACQUISITION_SOURCE_HEAD_CHANGED", 409);
+    }
     const pins = await revisions(ctx, q.dependency_pins.map(p => p.key), client, true);
     if (!sameRevisions(q.dependency_pins, pins)) throw new ClosingError("CLOSING_SOURCE_RIGHTS_OR_SPEC_DEPENDENCY_CHANGED");
     if (q.plan_revision_id) {
