@@ -1088,6 +1088,19 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           expect(effect.effect.delta.values).toMatchObject({
             decisionDigest: decision.digest, planRevisionId: current.plans[1].id, versionId: revision.version.id,
           });
+          if (expiryFixture) {
+            const reviewSession = await browserHttpFixture(admin, tenantId, employeeId, actorId);
+            try {
+              const pending = await reviewSession.read("actions/pending");
+              expect(pending.status).toBe(200);
+              expect(pending.body.actions).toContainEqual(expect.objectContaining({
+                id: effect.domain_action_id, canCurrentEmployeeApprove: true,
+                businessEffect: expect.objectContaining({ semanticHash: effect.semantic_hash }),
+              }));
+            } finally {
+              await reviewSession.close();
+            }
+          }
           const orchestrator = new FinnorOrchestrator();
           const approve = (expectedEffectHash: string) => orchestrator.decide(effect.domain_action_id, tenantId, "approve", employeeId, {
             role: "owner", typedConfirmation: true, expectedEffectHash,

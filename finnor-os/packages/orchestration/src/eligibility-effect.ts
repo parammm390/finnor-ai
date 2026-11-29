@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
-import { businessEffects, domainActions, lockTenantMaterialCutTx, type Db } from "@finnor/db";
+import { actionLog, businessEffects, domainActions, lockTenantMaterialCutTx, type Db } from "@finnor/db";
 import { sha256 } from "@finnor/planning";
 import type { BusinessEffectSet } from "@finnor/shared-types";
 import { z } from "zod";
@@ -138,4 +138,7 @@ export async function stageEligibilityEffectTx(db: Db, tenantId: string, workId:
     semanticHash, scopeHash: effect.scopeHash, operationClass: operation.class, effect, status: "compiled" });
   await db.update(domainActions).set({ businessEffectId: effectId })
     .where(and(eq(domainActions.tenantId, tenantId), eq(domainActions.id, actionId)));
+  await db.insert(actionLog).values({ tenantId, domainActionId: actionId, step: "review_required",
+    input: {}, output: { planRevisionId, decisionDigest: decision.digest },
+  });
 }

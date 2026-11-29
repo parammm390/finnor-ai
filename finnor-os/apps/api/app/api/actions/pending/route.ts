@@ -16,8 +16,8 @@ import { requireContext, errorResponse } from "../../../../lib/auth";
 import { requestEmployee } from "../../../../lib/work-access";
 import { extractPredicted } from "../../../../lib/predicted-outcome";
 import { canExerciseAuthority, eligibleApproversForActions } from "@finnor/authority";
-import type { AuthorityResource } from "@finnor/shared-types";
-import { ELIGIBILITY_ACTION } from "../../../../../../packages/orchestration/src/eligibility-effect";
+import type { AuthorityResource, BusinessEffectSet } from "@finnor/shared-types";
+import { ELIGIBILITY_ACTION, eligibilityEffectViolationTx } from "../../../../../../packages/orchestration/src/eligibility-effect";
 import { z } from "zod";
 
 type ReceiptSummary = {
@@ -146,6 +146,7 @@ export async function GET(req: Request): Promise<Response> {
     const reviewRequired = new Set(reviewMarkers.map((row) => row.domainActionId));
     const actions = await Promise.all(pageRows.map(async (r) => {
       const chainEligible = approversByAction.get(r.id) ?? [];
+      const effect = effectByActionId.get(r.id);
       const authorityContext = r.authorityContext && typeof r.authorityContext === "object" ? r.authorityContext as Record<string, unknown> : {};
       const directReviewEligible = reviewRequired.has(r.id) && chainEligible.length === 0 && await canExerciseAuthority(ctx, {
         operation: "approval",
@@ -156,16 +157,21 @@ export async function GET(req: Request): Promise<Response> {
         workId: r.workId ?? undefined,
         domainActionId: r.id,
         businessEffectId: r.businessEffectId ?? undefined,
-        businessEffectHash: effectByActionId.get(r.id)?.semanticHash,
+        businessEffectHash: effect?.semanticHash,
       });
+      const approvalEligible = chainEligible.includes(requestEmployee(ctx)) || directReviewEligible;
+      const canCurrentEmployeeApprove = approvalEligible && (r.actionType !== ELIGIBILITY_ACTION || Boolean(
+        effect && r.initiatedBy === requestEmployee(ctx) && await withTenant(ctx.tenantId, async db =>
+          !(await eligibilityEffectViolationTx(db, r, effect.effect as BusinessEffectSet, requestEmployee(ctx))), requestEmployee(ctx)),
+      ));
       return {
       ...r,
       receipt: receiptByActionId.get(r.id) ?? null,
-      businessEffect: effectByActionId.get(r.id)?.effect ?? null,
-      businessEffectStatus: effectByActionId.get(r.id)?.status ?? null,
+      businessEffect: effect?.effect ?? null,
+      businessEffectStatus: effect?.status ?? null,
       critic: criticByActionId.get(r.id) ?? null,
       eligibleApproverIds: chainEligible,
-      canCurrentEmployeeApprove: chainEligible.includes(ctx.employeeId ?? ctx.userId) || directReviewEligible,
+      canCurrentEmployeeApprove,
       // jarvis-v3 P4.T1: the plugin's own simulate() prediction, normalized out of
       // the raw predictedReceipt column (already present on `r` via the `...r`
       // spread above) so the Approval Cockpit reads one clean field instead of
