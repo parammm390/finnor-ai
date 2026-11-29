@@ -10,7 +10,7 @@ import { eq } from "drizzle-orm";
 import pg from "pg";
 import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { closePool, configureTenantVertical, DOCUMENT_SOURCE_REVISION_EVENT, getPool, withTenant, workObjectiveLoops } from "@finnor/db";
+import { beginWorkPlannerAttempt, closePool, configureTenantVertical, DOCUMENT_SOURCE_REVISION_EVENT, getPool, receiveWork, withTenant, workObjectiveLoops } from "@finnor/db";
 import { appendDocumentVersion, createDocument, ensureProviderDocumentTx, recordExternalReferenceAcknowledgement } from "@finnor/data-platform";
 import { ingestArtifact } from "@finnor/artifacts";
 import { appendEvidenceVersionTx, createEvidenceSourceTx } from "@finnor/memory";
@@ -1554,6 +1554,31 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect(current.loop.id).toBe(response.body.objective.objectiveLoopId);
     expect(current.loop.state).toBe("continue");
     expect(current.queries).toEqual([]);
+  });
+
+  it("does not offer native financing draws to the chat planner", async () => {
+    const instruction = "Arrange a financing draw for the indicated deal.";
+    const work = await receiveWork({ tenantId, userId: actorId, instruction, channel: "text", idempotencyKey: "native-financing-chat-test" });
+    const attempt = await beginWorkPlannerAttempt({ tenantId, workId: work.workId, workInputId: work.workInputId, attemptKey: "native-financing-chat" });
+    let advertised: boolean | undefined;
+    const provider: LLMProvider = { name: "financing-chat-fixture", async complete(options) {
+      advertised = options.system.includes("financing_draw");
+      return JSON.stringify({ candidates: [{ version: 1, candidateKey: "try-financing",
+        nodes: [{ key: "draw", kind: "action", actionType: "financing_draw",
+          payload: { dealId: incidentalDealId, programmeId: randomUUID(), nodeKey: "draw-debt", specDigest: "a".repeat(64) } }] }] });
+    } };
+    const registry = createDefaultPluginRegistry();
+    expect(registry.actionTypes()).toContain("financing_draw");
+    const planning = await new LLMPlanner(registry, provider).plan(instruction, ctx.auth, {
+      shortTerm: null, longTerm: null, semantic: [], episodic: [], patterns: null,
+    }, { workId: work.workId, workInputId: work.workInputId, plannerAttemptId: attempt.id });
+    await record("native-financing-chat-fence", { advertised, allowed: planning.constraints.allowedCapabilities.includes("financing_draw"),
+      selected: planning.compilation.selected });
+    expect(advertised).toBe(false);
+    expect(planning.constraints.allowedCapabilities).not.toContain("financing_draw");
+    expect(planning.compilation.candidates.flatMap(candidate => candidate.violations))
+      .toContainEqual(expect.objectContaining({ code: "HUMAN_ONLY_CAPABILITY", nodeKey: "draw" }));
+    expect(planning.compilation.selected).toBeNull();
   });
 
   it("advertises and executes the authenticated employee's exact party-context read", async () => {
