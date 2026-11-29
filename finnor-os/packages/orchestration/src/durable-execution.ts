@@ -1026,8 +1026,12 @@ export async function executeAuthorizedEffectStep(
 
   await appendEpisode(tenantId, loaded.action.id, "worker_execute", { businessEffectId: loaded.effect.id, workflowStepId: stepId }, { status: result.status, output: result.output, error: result.error ?? null, errorKind: result.errorKind ?? null });
 
-  if (loaded.action.actionType === ELIGIBILITY_ACTION && result.errorKind === "unknown_outcome") {
-    await awaitStepObservation(tenantId, stepId, { reconciliationRequired: true, businessEffectId: loaded.effect.id }, fence, async db => {
+  if (loaded.action.actionType === ELIGIBILITY_ACTION && (result.status === "success" || result.errorKind === "unknown_outcome")) {
+    await awaitStepObservation(tenantId, stepId, {
+      providerAcknowledged: result.status === "success",
+      reconciliationRequired: result.errorKind === "unknown_outcome",
+      businessEffectId: loaded.effect.id,
+    }, fence, async db => {
       const [operation] = await db.select({ id: integrationOperations.id }).from(integrationOperations).where(and(
         eq(integrationOperations.tenantId, tenantId), eq(integrationOperations.workflowStepId, stepId),
         eq(integrationOperations.businessEffectId, loaded.effect.id),

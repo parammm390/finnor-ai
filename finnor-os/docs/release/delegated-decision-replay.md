@@ -95,3 +95,21 @@ npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts -
 ```
 
 Run `aa90518d-ecfa-4bf3-8769-56aab68e0770`: `world-scope-aa90518d-ecfa-4bf3-8769-56aab68e0770.json` SHA-256 `5babf69b116828c20223fb9f462aafc5260712beb326a5f876af0d3bd5feaff4`. In both cases the emulator persists the award and kills the restricted execution process before acknowledging it. The invocation remains `request_may_have_left`. After the test expires the lease, native workflow recovery parks the step and enqueues read-only observation. Valid readback verifies the effect, completes the step, resolves the cases and is not repeated on observation replay. Unavailable readback keeps the effect `reconciliation_required` with open cases. Neither case can reclaim the step, and each submits exactly once. This replay does not bind a separate S5 shared-capacity reservation or establish its retention.
+
+## New evidence: lost acknowledgement and early observation
+
+From `finnor-os` on the same disposable database:
+
+```sh
+export VITE_CONFIG_NATIVE_IGNORE_WARNING=true
+export DATABASE_URL=postgres://finnor:finnor@127.0.0.1:5432/finnor
+export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-eligibility-review-fixed"
+npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts tests/integration/employee-work-visibility.test.ts tests/unit/private-equity-eligibility-distribution.test.ts tests/integration/scope2-crash-matrix.test.ts
+```
+
+```text
+ Test Files  4 passed (4)
+      Tests  89 passed (89)
+```
+
+Run `0e42ed9f-2a22-482d-a34d-e38ff22d14a2`: `world-scope-0e42ed9f-2a22-482d-a34d-e38ff22d14a2.json` SHA-256 `15767829c4e2377e799ffbc57f1660740d77341112f24d3ae5b204562821037f`. `xlsx-timeout` persists the provider award but withholds the POST acknowledgement; execution parks and schedules readback without lease expiry. `xlsx-early-observation` holds the workflow step row locked across acknowledgement and runs the real acknowledgement observation payload while the step is leased. It performs no readback until the step is parked; replaying the acknowledgement job after parking still leaves the parked runtime job as readback owner. Both cases finish the exact step with one submission and one independent readback.

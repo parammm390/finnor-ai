@@ -460,7 +460,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/handlers/observe-external-effect.ts",
-      "sha256": "c0fc64f619b2436533238620257e33a316f2f2f073793f2f15f14969507911f9"
+      "sha256": "4b31b26f83052f07f3c4044e70a536c50548e3ad3468c3cf594fc548365d46d4"
     },
     {
       "path": "finnor-os/apps/worker/src/handlers/process-instruction.ts",
@@ -1392,7 +1392,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/durable-execution.ts",
-      "sha256": "91edf65e2553053afafefa4b1aab6bbe7fbe247f9220cac00d7bb8d671bb2dde"
+      "sha256": "0e4de78cbb321f48d075120d6e82f8c561699f95cc7f92930a620fe265c59f73"
     },
     {
       "path": "finnor-os/packages/orchestration/src/event-waits.ts",
@@ -3808,7 +3808,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/workflow-runtime/src/steps.ts",
-      "sha256": "73b2b29c0f2c962802fc9d0d6486b14d3490e90b84f64d16b5d330b1c12ac30f"
+      "sha256": "e366242bba9edada62c26f721d1d6201eff9bc638e193f4c41c6dd8cc287ce70"
     },
     {
       "path": "finnor-os/packages/workflow-runtime/src/stuck-runs.ts",
@@ -6083,5 +6083,5 @@ export default {
       "sha256": "de34e3b69bdadf91ed1f276cd283e621430fdf26a5215dd0d994024c12582032"
     }
   ],
-  "sourceDigest": "b485047db67d198b0a3497a62c1d5ff46e11a87e1291f92d1df0082451036419"
+  "sourceDigest": "5e4951fb57bba925085490551a586df3d981f8013e1991c05cd17ab64b1fa5ae"
 } as const;

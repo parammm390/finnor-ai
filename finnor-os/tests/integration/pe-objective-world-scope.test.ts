@@ -895,7 +895,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     ] }] });
   } }));
   const disposableProviderIntegration = randomUUID();
-  it.each(["pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-execute", "xlsx-timeout", "xlsx-crash-present", "xlsx-crash-unknown"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
+  it.each(["pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-execute", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
     const isEligibility = format !== "pdf";
     const exerciseDeadline = new Date(Date.now() + 7_200_000).toISOString();
     const bytes = isEligibility
@@ -913,12 +913,14 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const cancelFixture = format === "xlsx-cancel";
     const crashFixture = format === "xlsx-crash-present" || format === "xlsx-crash-unknown";
     const timeoutFixture = format === "xlsx-timeout";
-    const executeFixture = format === "xlsx-execute" || crashFixture || timeoutFixture;
+    const earlyObservationFixture = format === "xlsx-early-observation";
+    const executeFixture = format === "xlsx-execute" || crashFixture || timeoutFixture || earlyObservationFixture;
     const eligibilityIntegrationId = executeFixture ? disposableProviderIntegration : expiryFixture || cancelFixture ? randomUUID() : null;
     const priorProvider = process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN;
     const awards = new Map<string, Record<string, unknown>>();
     let submitted = 0, readbacks = 0;
     let executor: ChildProcess | undefined;
+    let lockBeforeAck: (() => Promise<void>) | undefined;
     const providerServer = createServer(async (req, res) => {
       res.setHeader("content-type", "application/json");
       if (req.method === "POST" && req.url === "/operations") {
@@ -932,6 +934,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           executor?.kill("SIGKILL");
           return;
         }
+        await lockBeforeAck?.();
         res.end(JSON.stringify({ acknowledged: true }));
       } else if (req.method === "GET" && req.url?.startsWith("/operations/")) {
         readbacks++;
@@ -1191,22 +1194,46 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             }
             const step = await claimStep(tenantId, stepId);
             expect(step).not.toBeNull();
-            await executeAuthorizedEffectStep(tenantId, stepId, {}, stepFence(step!));
+            const ackJobs = () => admin.query(`SELECT payload FROM finnor_os.jobs
+              WHERE tenant_id=$1 AND type='observe_external_effect' AND payload->>'domainActionId'=$2 AND status='queued'`,
+            [tenantId, effect.domain_action_id]);
+            if (earlyObservationFixture) {
+              const locking = new pg.Client({ connectionString: SOURCE_DATABASE_URL });
+              await locking.connect();
+              await locking.query("BEGIN");
+              lockBeforeAck = async () => {
+                await locking.query("SELECT id FROM finnor_os.workflow_steps WHERE tenant_id=$1 AND id=$2 FOR NO KEY UPDATE", [tenantId, stepId]);
+              };
+              const execution = executeAuthorizedEffectStep(tenantId, stepId, {}, stepFence(step!));
+              try {
+                await expect.poll(async () => (await ackJobs()).rowCount, { timeout: 10_000 }).toBe(1);
+                expect((await admin.query("SELECT status FROM finnor_os.workflow_steps WHERE tenant_id=$1 AND id=$2", [tenantId, stepId]))
+                  .rows[0]).toMatchObject({ status: "leased" });
+                await observeExternalEffectHandler((await ackJobs()).rows[0].payload);
+                expect(readbacks).toBe(0);
+              } finally {
+                await locking.query("ROLLBACK");
+                await locking.end();
+                await execution;
+              }
+            } else {
+              await executeAuthorizedEffectStep(tenantId, stepId, {}, stepFence(step!));
+            }
             const effectState = async () => (await admin.query(
               "SELECT status, verification FROM finnor_os.business_effects WHERE tenant_id=$1 AND id=$2", [tenantId, effect.id],
             )).rows[0];
             expect(await effectState()).not.toMatchObject({ status: "verified" });
             expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 0 });
-            const observationJob = timeoutFixture
-              ? await admin.query(`SELECT j.payload FROM finnor_os.jobs j
-                JOIN finnor_os.integration_operations i ON j.payload->>'integrationOperationId'=i.id::text
-                JOIN finnor_os.workflow_steps s ON s.tenant_id=i.tenant_id AND s.id=i.workflow_step_id
-                WHERE j.tenant_id=$1 AND j.type='observe_external_effect' AND i.workflow_step_id=$2
-                AND i.status='unknown' AND s.status='waiting_observation'`, [tenantId, stepId])
-              : await admin.query(`SELECT payload FROM finnor_os.jobs
-              WHERE tenant_id=$1 AND type='observe_external_effect' AND payload->>'domainActionId'=$2 AND status='queued'`,
-            [tenantId, effect.domain_action_id]);
+            const observationJob = await admin.query(`SELECT j.payload FROM finnor_os.jobs j
+              JOIN finnor_os.integration_operations i ON j.payload->>'integrationOperationId'=i.id::text
+              JOIN finnor_os.workflow_steps s ON s.tenant_id=i.tenant_id AND s.id=i.workflow_step_id
+              WHERE j.tenant_id=$1 AND j.type='observe_external_effect' AND i.workflow_step_id=$2
+              AND i.status=$3 AND s.status='waiting_observation'`, [tenantId, stepId, timeoutFixture ? "unknown" : "succeeded"]);
             expect(observationJob.rowCount).toBe(1);
+            if (earlyObservationFixture) {
+              await observeExternalEffectHandler((await ackJobs()).rows[0].payload);
+              expect(readbacks).toBe(0);
+            }
             await observeExternalEffectHandler(observationJob.rows[0].payload);
             expect(await effectState()).toMatchObject({ status: "verified" });
             expect(awards.get(effect.id)).toMatchObject({ status: "exercised", contractId: "rollout", currency: "USD",
@@ -1214,7 +1241,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 1 });
             expect((await admin.query("SELECT status FROM finnor_os.workflow_steps WHERE tenant_id=$1 AND id=$2", [tenantId, stepId]))
               .rows[0]).toMatchObject({ status: "completed" });
-            await record("eligibility-provider-independent-readback", { workId, effectId: effect.id, state: await effectState(),
+            await record("eligibility-provider-independent-readback", { format, workId, effectId: effect.id, state: await effectState(),
               award: awards.get(effect.id), submitted, readbacks });
             return;
           }
