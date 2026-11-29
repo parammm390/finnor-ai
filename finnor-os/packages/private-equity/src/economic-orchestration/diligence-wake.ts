@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { loadDocumentVersion } from "@finnor/data-platform";
 import { exactInstant, withTenant } from "@finnor/db";
 import { sha256 } from "@finnor/planning";
-import { DiligenceAssertionSchema, type TenantContext } from "@finnor/shared-types";
+import { DiligenceAssertionSchema, EvidenceRootSchema, type TenantContext } from "@finnor/shared-types";
 import { z } from "zod";
 import { compareDiligenceEarnings } from "./diligence-earnings";
 import { authorizedDocumentWake, type DocumentWakeBinding } from "./document-wake";
@@ -23,8 +23,10 @@ function readEvidence(retained: Awaited<ReturnType<typeof loadDocumentVersion>>)
   } catch { return null; }
 }
 
-export async function evaluateDiligenceWake(ctx: TenantContext, binding: DocumentWakeBinding) {
+export async function evaluateDiligenceWake(ctx: TenantContext, binding: DocumentWakeBinding, investment: unknown) {
   if (process.env.NODE_ENV === "production") return null;
+  const root = EvidenceRootSchema.safeParse(investment);
+  if (!root.success) return null;
   const source = await authorizedDocumentWake(ctx, binding);
   if (!source) return null;
   const { tenantId, principalId, documentId, versionId, previousVersionId, digest } = source;
@@ -50,6 +52,7 @@ export async function evaluateDiligenceWake(ctx: TenantContext, binding: Documen
       LEFT JOIN finnor_os.pe_deals d ON d.tenant_id=l.tenant_id AND l.entity_type='pe_deal' AND d.id=l.entity_id
       LEFT JOIN finnor_os.pe_opportunities o ON o.tenant_id=l.tenant_id AND l.entity_type='pe_opportunity' AND o.id=l.entity_id
       WHERE l.tenant_id=${tenantId}::uuid AND l.work_id=${binding.workId}::uuid
+        AND l.entity_type=${root.data.entityType} AND l.entity_id=${root.data.entityId}::uuid
         AND (d.target_organization_id=${target}::uuid OR o.target_organization_id=${target}::uuid
           OR (l.entity_type='external_organization' AND l.entity_id=${target}::uuid))
       LIMIT 1
@@ -57,7 +60,7 @@ export async function evaluateDiligenceWake(ctx: TenantContext, binding: Documen
     if (!anchored) return null;
     const body = {
       ...binding, tenantId, principalId, decisionAt, eventId: source.eventId, documentId, versionId, previousVersionId,
-      incumbentByteSha256: original.byteSha256, sourceByteSha256: revised.byteSha256,
+      root: root.data, incumbentByteSha256: original.byteSha256, sourceByteSha256: revised.byteSha256,
       ...compareDiligenceEarnings(original.assertion, revised.assertion),
     };
     return { ...body, digest: sha256(body) };

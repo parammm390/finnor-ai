@@ -25,7 +25,8 @@ export async function prepareEarningsDelegation(admin: pg.Client, workerUrl: str
   });
   const deal = await createDeal(ctx, { targetOrganizationId: company, name: "Disposable diligence Deal", dealLeadEmployeeId: actor,
     signedLoiAt: new Date("2026-09-01"), targetClosingAt: new Date("2026-12-31") });
-  return (input: DiligenceAssertion) => delegateEarnings(admin, workerUrl, ctx, other, input, String(deal.row.id), roleId);
+  const root = { entityType: "pe_deal" as const, entityId: String(deal.row.id) };
+  return { root, delegate: (input: DiligenceAssertion) => delegateEarnings(admin, workerUrl, ctx, other, input, root.entityId, randomUUID()) };
 }
 
 async function delegateEarnings(admin: pg.Client, workerUrl: string, ctx: PeMutationContext, other: string, input: DiligenceAssertion, dealId: string, roleId: string) {

@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 import { sha256 } from "@finnor/planning";
-import { VReferenceSchema, type PrimaryIntake } from "@finnor/shared-types";
+import { EvidenceRootSchema, VReferenceSchema, type PrimaryIntake } from "@finnor/shared-types";
 import { z } from "zod";
 import type { PeMutationContext } from "../types";
 import { actor, hash, reference } from "./store";
@@ -10,6 +10,7 @@ const decisionSchema = z.object({
   tenantId: z.string().uuid(), principalId: z.string().uuid(),
   workId: z.string().uuid(), workInputId: z.string().uuid(), objectiveLoopId: z.string().uuid(),
   documentId: z.string().uuid(), versionId: z.string().uuid(),
+  root: EvidenceRootSchema,
   sourceByteSha256: z.string().regex(/^[a-f0-9]{64}$/),
   recommendation: z.literal("obtain_primary_earnings_source"),
   evidenceGap: z.object({ kind: z.literal("primary_earnings_source_required"), assertionRef: VReferenceSchema }),
@@ -40,6 +41,9 @@ export async function assertPrimaryDecisionCurrent(ctx: PeMutationContext, intak
       || intake.assertions.length !== 1 || !assertion || intake.sourceProfileRefs.length !== 1
       || hash(d.evidenceGap.assertionRef) !== hash(reference("V2", assertion.assertionId, assertion.revision, assertion))) {
     throw Error("PRIMARY_DILIGENCE_DECISION_REVISION_FENCED");
+  }
+  if (d.root.entityType !== intake.root.entityType || d.root.entityId !== intake.root.entityId) {
+    throw Error("PRIMARY_DILIGENCE_INVESTMENT_ROOT_FENCED");
   }
   const current = (await c.query(
     `SELECT 1 FROM finnor_os.documents d

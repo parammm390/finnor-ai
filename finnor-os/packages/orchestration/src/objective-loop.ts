@@ -3155,7 +3155,7 @@ export class ObjectiveLoopRuntime {
         const acquisitionDecision = documentWakeBinding && !eligibilityDecision
           ? await evaluateAcquisitionWake(ctx, documentWakeBinding) : null;
         const diligenceDecision = documentWakeBinding && !eligibilityDecision && !acquisitionDecision
-          ? await evaluateDiligenceWake(ctx, documentWakeBinding) : null;
+          ? await evaluateDiligenceWake(ctx, documentWakeBinding, inspection.work.businessRoot) : null;
         const sourceDecision = eligibilityDecision
           ? { sourceRef: "objective.eligibility_distribution", versionHash: eligibilityDecision.digest }
           : acquisitionDecision ? { sourceRef: "objective.acquisition_funding", versionHash: acquisitionDecision.digest }

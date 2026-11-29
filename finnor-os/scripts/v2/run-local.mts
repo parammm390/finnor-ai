@@ -128,9 +128,9 @@ const tenant=randomUUID(),actor=randomUUID(),other=randomUUID(),company=randomUU
 const ctx:PeMutationContext={auth:{tenantId:tenant,userId:actor,employeeId:actor,role:'owner'},provenance:{sourceSystem:'V2:registered-disposable-E2E',createdBy:actor}};
 let root:any,caseId:string,startingRef:any,resourceRefs:any[],lastFacility:any,lastRevenue:any;
 async function call(op:string,body:unknown,expected=200){budget.assertCurrent();const result=await http!.call(op,body);assert.equal(result.status,expected,JSON.stringify(result));return result.body;}
-async function governance(body:any){return (await call('primary-governance-put',{root,body,expectedRef:null},201)).ref;}
-async function build(kind:'facility'|'revenue'|'earnings',options:any={}){
+async function build(kind:'facility'|'revenue'|'earnings',options:any={},investmentRoot=root){
  budget.assertCurrent();
+ const root=investmentRoot,governance=async(body:unknown)=>(await call('primary-governance-put',{root,body,expectedRef:null},201)).ref;
  const exactRecorded=kind!=='revenue',field=kind==='earnings'?'earnings':'outstanding',recordKind=kind==='earnings'?'LEDGER_ENTRY':'FACILITY';
  if(qualification&&process.env.FINNOR_V2_SHORTER_DEADLINE_MS)options={...options,singleSource:true,source:{...options.source,delayMs:10000}};
  const authorityId=randomUUID(),semanticsId=randomUUID(),mandateId=randomUUID(),grantId=randomUUID(),consentId=randomUUID(),profileIds=[randomUUID(),...(kind==='facility'&&!options.singleSource?[randomUUID()]:[])];
@@ -210,13 +210,15 @@ try{
  const strategy=await createStrategy(ctx,{name:'Synthetic existing PE strategy'});await transitionStrategy(ctx,{strategyId:String(strategy.row.id),expectedVersion:1,targetState:'active'});
  const opportunity=await createOpportunity(ctx,{strategyId:String(strategy.row.id),targetOrganizationId:company,name:'Synthetic pre-LOI opportunity'});root={entityType:'pe_opportunity',entityId:String(opportunity.row.id)};
  const c=await createOpportunityInvestmentCase(ctx,{opportunityId:root.entityId,title:'Pre-LOI exact primary underwriting'});caseId=String(c.row.id);await activateInvestmentCase(ctx,{investmentCaseId:caseId,expectedVersion:1});
+ const earningsDelegation=process.env.FINNOR_V2_CASE_FILTER?.split(',').some(id=>id.startsWith('delegated-earnings'))
+  ?await prepareEarningsDelegation(platform.admin,platform.workerUrl,ctx,other,company):null;
  const sourceEvidence=await createEvidenceSource(tenant,{sourceKey:'v2-starting-management',sourceType:'manual',title:'Synthetic incomplete management support'});
  const version=await appendEvidenceVersion(tenant,sourceEvidence.id,{content:'Management 2025 revenue USD 40,000,000; borrowing-1 classified SALE; credit-1 recorded credit 0. Facility population and recognition evidence unavailable.',snapshot:{managementRevenue:'40000000',borrowingClassification:'SALE',recordedCredit:'0'},asOf:new Date(periodEnd)});
  const raw=(await platform.admin.query('SELECT version_number,content_hash FROM finnor_os.evidence_source_versions WHERE tenant_id=$1 AND id=$2',[tenant,version.versionId])).rows[0];startingRef={owner:'S1',id:version.versionId,revision:String(raw.version_number),contentDigest:raw.content_hash};
  resourceRefs=[];
  for(const [name,unit,resourceClass] of [['cash','microUSD','CASH'],['cpu','cpu-microseconds','COMPUTE']] as const){
   const er=(owner:string,id:string)=>({owner,id,version:'1',contentDigest:hash({syntheticFixture:id})});
-  const r=await putAllocationResource(ctx,{schema:'finnor.allocation-resource.v1',resourceId:'synthetic-v2-'+name,tenantId:tenant,ownerRef:er('BUSINESS_OWNER',actor),legalEntityRef:er('BUSINESS_OWNER',company),scopeRef:er('BUSINESS_OWNER',root.entityId),permittedRoots:[root],rightsRef:'synthetic-v2-resource-rights',unit,currency:unit==='microUSD'?'USD':null,kind:'CUMULATIVE_EXPENDITURE',resourceClass,
+  const r=await putAllocationResource(ctx,{schema:'finnor.allocation-resource.v1',resourceId:'synthetic-v2-'+name,tenantId:tenant,ownerRef:er('BUSINESS_OWNER',actor),legalEntityRef:er('BUSINESS_OWNER',company),scopeRef:er('BUSINESS_OWNER',root.entityId),permittedRoots:earningsDelegation?[root,earningsDelegation.root]:[root],rightsRef:'synthetic-v2-resource-rights',unit,currency:unit==='microUSD'?'USD':null,kind:'CUMULATIVE_EXPENDITURE',resourceClass,
    horizon:{periods:1,periodMs:3600000,startAt:new Date().toISOString()},sourceRef:er('BUSINESS_OWNER','explicit-disposable-capacity'),asOf:new Date().toISOString(),knowledgeAt:new Date().toISOString(),validUntil:expiresAt,beliefPins:[],availability:[{amount:closure?(unit==='microUSD'?closurePlan.limits.newSyntheticCashAvailabilityMicroUsd:closurePlan.limits.newSyntheticCpuAvailabilityMicros):'1000000000',basis:'REPORTED_AVAILABLE'},{amount:closure?(unit==='microUSD'?closurePlan.limits.newSyntheticCashAvailabilityMicroUsd:closurePlan.limits.newSyntheticCpuAvailabilityMicros):'1000000000',basis:'REPORTED_AVAILABLE'}],existingUse:['0','0'],safetyMargin:'0',covenants:[],revoked:false,qualification:'AUTHENTICATED_OWNER_ASSERTION_UNADMITTED'},null);
   resourceRefs.push({owner:r.ref.owner,id:r.ref.id,revision:r.ref.version,contentDigest:r.ref.contentDigest});
  }
@@ -307,9 +309,9 @@ try{
   {caseId:'delegated-earnings',earnings:'37000000',requests:1,conclusion:'SUPPORTED'},
   {caseId:'delegated-earnings-contradiction',earnings:'36000000',requests:2,conclusion:'CONTRADICTED'},
  ])if(process.env.FINNOR_V2_CASE_FILTER?.split(',').includes(caseId))await test(caseId,{earnings,requests},'the original Objective routes the approved earnings gap and revalidates contradictions within its original mandate',async()=>{
-  const delegateEarnings=await prepareEarningsDelegation(platform!.admin,platform!.workerUrl,ctx,other,company);
-  const f=await build('earnings',{singleSource:true,limitRequests:requests,records:(records:PrimaryRecord[])=>records.map(r=>({...r,fields:{earnings:{kind:'EXACT',quantity:{numerator:earnings,denominator:'1'}}}}))});
-  const d=await delegateEarnings(f.intake.assertions[0]!);
+  assert(earningsDelegation);
+  const f=await build('earnings',{singleSource:true,limitRequests:requests,records:(records:PrimaryRecord[])=>records.map(r=>({...r,fields:{earnings:{kind:'EXACT',quantity:{numerator:earnings,denominator:'1'}}}}))},earningsDelegation.root);
+  const d=await earningsDelegation.delegate(f.intake.assertions[0]!);
   const intake={...f.intake,workId:d.workId,expectedWorkInputId:d.after.work_input_id,assertions:[d.amended],
    idempotencyKey:'diligence-decision:'+d.after.id,diligenceDecision:{planRevisionId:d.after.id,digest:d.after.decision.digest}};
   for(const [candidate,predicate] of [
@@ -317,6 +319,11 @@ try{
    [{...intake,diligenceDecision:{...intake.diligenceDecision,digest:'sha256:'+'0'.repeat(64)}},'PRIMARY_DILIGENCE_DECISION_REVISION_FENCED'],
    [{...intake,assertions:[d.incumbent]},'PRIMARY_DILIGENCE_DECISION_REVISION_FENCED'],
   ] as const)assert.equal((await call('primary-submit',candidate,422)).predicate,predicate);
+  const wrongInvestment=await http!.call('primary-submit',{...intake,root});
+  const [wrongProgramme]=(await platform!.admin.query('SELECT root FROM finnor_os.v2_programmes WHERE tenant_id=$1 AND work_id=$2',[tenant,d.workId])).rows;
+  assert.equal(wrongInvestment.status,422,JSON.stringify({status:wrongInvestment.status,persistedRoot:wrongProgramme?.root}));
+  assert.equal(wrongInvestment.body.predicate,'PRIMARY_DILIGENCE_INVESTMENT_ROOT_FENCED');
+  assert.equal(wrongProgramme,undefined);
   const accepted=await call('primary-submit',intake,202);
   await platform!.admin.query("UPDATE finnor_os.jobs SET priority=10000 WHERE tenant_id=$1 AND type='advance_primary_diligence_v1' AND payload->>'programmeId'=$2",[tenant,accepted.programmeId]);
   await worker();
