@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-11-29T13:52:55.050Z",
-  "sourceBaseCommit": "68efc1fe335c972b2da939439ad2d4dcbb66d4ea",
+  "generatedAt": "2026-11-29T13:57:23.635Z",
+  "sourceBaseCommit": "4cd5e11f181f732063c793ffea683a08305f09fc",
   "manifestSha256": "ee148f4ad302d5fc4c48e0bd2c418afc3a8af570fb026306181dd2e5d70f99b8",
   "formsSha256": "35b57673d9d86e461f2b6056aaf326cb789901dfdd4481734aefef91da8052fd",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -2154,7 +2154,8 @@
         "finnor-os/tests/integration/actions-pending-cockpit-fields.test.ts",
         "finnor-os/tests/integration/actions-pending-receipts.test.ts",
         "finnor-os/tests/integration/employee-work-visibility.test.ts",
-        "finnor-os/tests/integration/keyset-pagination.test.ts"
+        "finnor-os/tests/integration/keyset-pagination.test.ts",
+        "finnor-os/tests/integration/pe-objective-world-scope.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/actions/pending/route.ts",
       "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",

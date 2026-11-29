@@ -79,6 +79,19 @@ export const observeExternalEffectHandler: JobHandler = async (payload) => {
         eq(externalOperations.operationKey, externalOperationKey!),
       )).limit(1)))[0];
   if (operation?.provider === "finnor_plugin_runtime" && integrationOperationId && !operation.integrationId) {
+    if (operation.businessEffectId) {
+      const eligibilityMembers = await withTenant(tenantId, db => db.select({
+        domainActionId: externalOperations.domainActionId, externalOperationKey: externalOperations.operationKey,
+      }).from(externalOperations).where(and(
+        eq(externalOperations.tenantId, tenantId), eq(externalOperations.businessEffectId, operation.businessEffectId!),
+        eq(externalOperations.provider, ELIGIBILITY_TEST_PROVIDER),
+      )).limit(2));
+      if (eligibilityMembers.length > 1) throw new Error("Eligibility exercise has more than one logical provider operation");
+      if (eligibilityMembers[0]?.domainActionId) {
+        await observeExternalEffectHandler({ tenantId, ...eligibilityMembers[0] });
+        return;
+      }
+    }
     await observeRecoveredAuthorizedAttempt(tenantId, integrationOperationId);
     return;
   }

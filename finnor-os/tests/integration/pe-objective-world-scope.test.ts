@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
+import { spawn, type ChildProcess } from "node:child_process";
 import { observeExternalEffectHandler } from "../../apps/worker/src/handlers/observe-external-effect";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -30,7 +31,7 @@ import { operatingSelection } from "../../../src/components/centropy/world/world
 import { buildConstraintSet, type PlanningConstraint } from "@finnor/planning";
 import { registerProvider } from "../../packages/orchestration/src/llm";
 import { eligibilityDistributionWorkbook } from "../artifact-corpus/eligibility-distribution";
-import { claimStep, stepFence } from "@finnor/workflow-runtime/steps";
+import { claimStep, recoverStaleSteps, stepFence } from "@finnor/workflow-runtime/steps";
 import { executeAuthorizedEffectStep } from "../../packages/orchestration/src/durable-execution";
 
 // Authoring gate: this owns the authenticated non-Deal objective regression.
@@ -893,7 +894,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       })),
     ] }] });
   } }));
-  it.each(["pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-execute"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
+  const disposableProviderIntegration = randomUUID();
+  it.each(["pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-execute", "xlsx-crash-present", "xlsx-crash-unknown"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
     const isEligibility = format !== "pdf";
     const exerciseDeadline = new Date(Date.now() + 7_200_000).toISOString();
     const bytes = isEligibility
@@ -909,11 +911,13 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       [tenantId, employeeId, roleId]);
     const expiryFixture = format === "xlsx";
     const cancelFixture = format === "xlsx-cancel";
-    const executeFixture = format === "xlsx-execute";
-    const eligibilityIntegrationId = expiryFixture || cancelFixture || executeFixture ? randomUUID() : null;
+    const crashFixture = format === "xlsx-crash-present" || format === "xlsx-crash-unknown";
+    const executeFixture = format === "xlsx-execute" || crashFixture;
+    const eligibilityIntegrationId = executeFixture ? disposableProviderIntegration : expiryFixture || cancelFixture ? randomUUID() : null;
     const priorProvider = process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN;
     const awards = new Map<string, Record<string, unknown>>();
     let submitted = 0, readbacks = 0;
+    let executor: ChildProcess | undefined;
     const providerServer = createServer(async (req, res) => {
       res.setHeader("content-type", "application/json");
       if (req.method === "POST" && req.url === "/operations") {
@@ -922,12 +926,16 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         const input = JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>;
         awards.set(String(input.effectId), { ...input, status: "exercised" });
         submitted++;
+        if (crashFixture) {
+          executor?.kill("SIGKILL");
+          return;
+        }
         res.end(JSON.stringify({ acknowledged: true }));
       } else if (req.method === "GET" && req.url?.startsWith("/operations/")) {
         readbacks++;
         const award = awards.get(req.url.slice("/operations/".length));
-        res.statusCode = award ? 200 : 404;
-        res.end(JSON.stringify(award ?? {}));
+        res.statusCode = format === "xlsx-crash-unknown" ? 503 : award ? 200 : 404;
+        res.end(JSON.stringify(res.statusCode === 200 ? award : {}));
       } else {
         res.statusCode = 404;
         res.end("{}");
@@ -940,7 +948,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       const origin = `http://127.0.0.1:${address.port}`;
       process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN = origin;
       await admin.query(`INSERT INTO finnor_os.tenant_integrations(id,tenant_id,capability,binding,mode,config)
-        VALUES ($1,$2,'payments','eligibility_distribution_test','emulator',$3::jsonb)`,
+        VALUES ($1,$2,'payments','eligibility_distribution_test','emulator',$3::jsonb)
+        ON CONFLICT (id) DO UPDATE SET config=EXCLUDED.config`,
       [eligibilityIntegrationId, tenantId, JSON.stringify({ origin })]);
     }
     const actor = { tenantId, userId: format === "sharepoint" ? "system:microsoft-graph-worker" : isEligibility ? employeeId : actorId, role: "owner" as const };
@@ -1127,6 +1136,57 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           expect(approval).toMatchObject({ status: "success", output: { authorized: true, queued: true } });
           if (executeFixture) {
             const stepId = String(approval.output.workflowStepId);
+            if (crashFixture) {
+              const result = await new Promise<{ signal: NodeJS.Signals | null; stderr: string }>((resolve, reject) => {
+                executor = spawn(process.execPath, ["--import=tsx", "tests/integration/fixtures/scope2-crash-child.ts",
+                  "eligibility-execute-until-killed", tenantId, stepId], {
+                  env: { ...process.env, NODE_ENV: "test" }, stdio: ["ignore", "ignore", "pipe"],
+                });
+                let stderr = "";
+                executor.stderr?.on("data", (chunk: Buffer) => { stderr += chunk.toString(); });
+                const timeout = setTimeout(() => {
+                  executor?.kill("SIGKILL");
+                  reject(new Error("Eligibility crash child never reached the provider"));
+                }, 30_000);
+                executor.once("error", error => { clearTimeout(timeout); reject(error); });
+                executor.once("exit", (_code, signal) => { clearTimeout(timeout); resolve({ signal, stderr }); });
+              });
+              expect(result.signal, result.stderr).toBe("SIGKILL");
+              expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 0 });
+              const [invocation] = (await admin.query(`SELECT i.outcome, i.request_may_have_left_at
+                FROM finnor_os.provider_invocations i
+                JOIN finnor_os.provider_operation_attempts a ON a.tenant_id=i.tenant_id AND a.id=i.provider_operation_attempt_id
+                JOIN finnor_os.external_operations o ON o.tenant_id=a.tenant_id AND o.id=a.external_operation_id
+                WHERE o.tenant_id=$1 AND o.business_effect_id=$2`, [tenantId, effect.id])).rows;
+              expect(invocation).toMatchObject({ outcome: "request_may_have_left", request_may_have_left_at: expect.any(Date) });
+              await admin.query("UPDATE finnor_os.workflow_steps SET lease_expires_at=clock_timestamp()-interval '1 minute' WHERE tenant_id=$1 AND id=$2", [tenantId, stepId]);
+              expect((await recoverStaleSteps(tenantId)).reconciled).toBeGreaterThan(0);
+              const recoveryJobs = await admin.query(`SELECT j.payload FROM finnor_os.jobs j
+                JOIN finnor_os.integration_operations i ON j.payload->>'integrationOperationId'=i.id::text
+                WHERE j.tenant_id=$1 AND j.type='observe_external_effect' AND i.workflow_step_id=$2`, [tenantId, stepId]);
+              expect(recoveryJobs.rowCount).toBe(1);
+              await observeExternalEffectHandler(recoveryJobs.rows[0].payload);
+              const after = async () => (await admin.query(`SELECT e.status AS effect_status,s.status AS step_status,
+                (SELECT count(*)::int FROM finnor_os.external_operations o WHERE o.tenant_id=e.tenant_id AND o.business_effect_id=e.id) AS members,
+                (SELECT count(*)::int FROM finnor_os.reconciliation_cases c WHERE c.tenant_id=e.tenant_id AND c.business_effect_id=e.id AND c.status='open') AS open_cases
+                FROM finnor_os.business_effects e JOIN finnor_os.workflow_steps s ON s.business_effect_id=e.id
+                WHERE e.tenant_id=$1 AND e.id=$2`, [tenantId, effect.id])).rows[0];
+              const observed = await after();
+              expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 1 });
+              if (format === "xlsx-crash-present") {
+                expect(observed).toMatchObject({ effect_status: "verified", step_status: "completed", members: 1, open_cases: 0 });
+                await observeExternalEffectHandler(recoveryJobs.rows[0].payload);
+                expect(await after()).toEqual(observed);
+                expect(readbacks).toBe(1);
+              } else {
+                expect(observed).toMatchObject({ effect_status: "reconciliation_required", members: 1, open_cases: expect.any(Number) });
+                expect(observed.open_cases).toBeGreaterThan(0);
+              }
+              expect(await claimStep(tenantId, stepId)).toBeNull();
+              expect(submitted).toBe(1);
+              await record("eligibility-crash-recovery", { format, workId, effectId: effect.id, invocation, observed, submitted, readbacks });
+              return;
+            }
             const step = await claimStep(tenantId, stepId);
             expect(step).not.toBeNull();
             await executeAuthorizedEffectStep(tenantId, stepId, {}, stepFence(step!));
@@ -1169,6 +1229,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       }
     } finally {
       sourceWaits.delete(workId);
+      providerServer.closeAllConnections();
       if (providerServer.listening) await new Promise<void>(resolve => providerServer.close(() => resolve()));
       if (priorProvider === undefined) delete process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN;
       else process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN = priorProvider;

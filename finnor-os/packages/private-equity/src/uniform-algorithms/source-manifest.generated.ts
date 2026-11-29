@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "f1fead5910c050f3ca6626c3e9e97c11a6878137726e38b68e70e8a06f002adf"
+      "sha256": "d7983f063504761468683c6678edc7389aa9840103d7bf5d2d512d54ccb67df8"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -460,7 +460,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/handlers/observe-external-effect.ts",
-      "sha256": "e9610342021fefdab2a26a659ca20462e5e17a20c4cfd831bf8f6c07e5922ba4"
+      "sha256": "c0fc64f619b2436533238620257e33a316f2f2f073793f2f15f14969507911f9"
     },
     {
       "path": "finnor-os/apps/worker/src/handlers/process-instruction.ts",
@@ -1472,7 +1472,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-loop.ts",
-      "sha256": "f2307babbdd88bdbfd295c22ac68167551aa8b218deb11efdc88bb24459f1782"
+      "sha256": "ea526fcdd8155330762023ac2bfcd037f2686de39dadd9df8bf5da4bcc75b889"
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-success.ts",
@@ -6076,12 +6076,12 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/eligibility-effect.ts",
-      "sha256": "bb1f4407431369ed7d49447c975a3ca64be4e094bebcec2c0b35150b86868619"
+      "sha256": "7428bb36ff5ffa1f602bab2fbc44dfba39d4d8a05d0c893aee7927ed6c7b5a8e"
     },
     {
       "path": "finnor-os/packages/tools/src/eligibility-test-provider.ts",
       "sha256": "de34e3b69bdadf91ed1f276cd283e621430fdf26a5215dd0d994024c12582032"
     }
   ],
-  "sourceDigest": "e1cd8251105acf45c2fdd5f29b9d6250e5c7cf329c76f388a8c70af91411cb50"
+  "sourceDigest": "b485047db67d198b0a3497a62c1d5ff46e11a87e1291f92d1df0082451036419"
 } as const;

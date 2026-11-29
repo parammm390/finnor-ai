@@ -77,3 +77,21 @@ npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts t
 ```
 
 Run `0d477d00-45ca-44a3-8280-3cd766e47e47`: `world-scope-0d477d00-45ca-44a3-8280-3cd766e47e47.json` SHA-256 `6901716967cca08a5a6b0247579a2bd01b9ba81898bac0d6c153508eba518972`. The `eligibility-provider-independent-readback` observation records one provider submission, one separate GET of the persisted award, and a verified Business Effect. The transport acknowledgement alone does not verify the effect. The replay dispatches the exact approved effect with the governed step under the restricted worker role and invokes the installed observation handler with the durably enqueued job payload. The fixture explicitly opts into a loopback-only emulator; no production distribution, crash recovery, capacity settlement, recognized profit or release gate is established by this run.
+
+## New evidence: crash after the provider may have accepted
+
+From `finnor-os` on the same disposable database:
+
+```sh
+export VITE_CONFIG_NATIVE_IGNORE_WARNING=true
+export DATABASE_URL=postgres://finnor:finnor@127.0.0.1:5432/finnor
+export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-eligibility-crash"
+npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts -t 'delivers the xlsx-crash'
+```
+
+```text
+ Test Files  1 passed (1)
+      Tests  2 passed | 62 skipped (64)
+```
+
+Run `aa90518d-ecfa-4bf3-8769-56aab68e0770`: `world-scope-aa90518d-ecfa-4bf3-8769-56aab68e0770.json` SHA-256 `5babf69b116828c20223fb9f462aafc5260712beb326a5f876af0d3bd5feaff4`. In both cases the emulator persists the award and kills the restricted execution process before acknowledging it. The invocation remains `request_may_have_left`. After the test expires the lease, native workflow recovery parks the step and enqueues read-only observation. Valid readback verifies the effect, completes the step, resolves the cases and is not repeated on observation replay. Unavailable readback keeps the effect `reconciliation_required` with open cases. Neither case can reclaim the step, and each submits exactly once. This replay does not bind a separate S5 shared-capacity reservation or establish its retention.
