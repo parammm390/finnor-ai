@@ -16,6 +16,7 @@ import {
 } from "@finnor/orchestration";
 import { logWithTrace } from "@finnor/tools";
 import { and, eq, inArray } from "drizzle-orm";
+import { z } from "zod";
 import { getOrchestrator } from "../../../../lib/orchestrator";
 import { checkAndRecordReceipt } from "../../../../lib/webhook-replay";
 import { verifyTimestampedHmacSignature } from "../../../../lib/verify-hmac-signature";
@@ -32,6 +33,8 @@ interface VapiToolCall {
   id: string;
   function?: { name?: string; arguments?: string | Record<string, unknown> };
 }
+
+const workIdSchema = z.guid();
 
 async function resolveTenant(call: VapiCall | undefined): Promise<string | null> {
   if (!call?.phoneNumberId && !call?.phoneNumber?.number) return null;
@@ -292,10 +295,10 @@ export async function POST(req: Request): Promise<Response> {
         if (await checkAndRecordReceipt("vapi_core", eventId, rawBody, client) === "duplicate") {
           return { received: true, duplicate: true };
         }
-        const candidateWorkId = message.call?.metadata?.workId;
-        const workId = typeof candidateWorkId === "string"
+        const candidateWorkId = workIdSchema.safeParse(message.call?.metadata?.workId);
+        const workId = candidateWorkId.success
           ? (await db.select({ id: domainActions.workId }).from(domainActions)
-              .where(and(eq(domainActions.tenantId, tenantId), inArray(domainActions.workId, [candidateWorkId])))
+              .where(and(eq(domainActions.tenantId, tenantId), inArray(domainActions.workId, [candidateWorkId.data])))
               .limit(1))[0]?.id ?? null
           : null;
         const event = await ingestIntegrationEventTx(db, {

@@ -36,6 +36,18 @@ function statusUpdateRequest(callId: string, status: string): Request {
   });
 }
 
+function completionRequest(callId: string, metadata?: Record<string, unknown>): Request {
+  return new Request("http://localhost/api/webhooks/vapi", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ message: {
+      type: "end-of-call-report",
+      call: { id: callId, phoneNumberId: PHONE_NUMBER_ID, phoneNumber: { number: DIALED_NUMBER }, metadata },
+      transcript: "The call ended.",
+    } }),
+  });
+}
+
 describe.skipIf(!available)("POST /api/webhooks/vapi — status-update notifies jarvis_events", () => {
   let listener: pg.Client;
   let events: Array<{ tenantId: string; kind: string; id: string; status?: string }> = [];
@@ -102,15 +114,7 @@ describe.skipIf(!available)("POST /api/webhooks/vapi — status-update notifies 
   it("can redeliver a voice completion after its material fence times out", async () => {
     const callId = randomUUID();
     const eventId = `${callId}:end-of-call-report:event`;
-    const request = () => new Request("http://localhost/api/webhooks/vapi", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ message: {
-        type: "end-of-call-report",
-        call: { id: callId, phoneNumberId: PHONE_NUMBER_ID, phoneNumber: { number: DIALED_NUMBER } },
-        transcript: "The call ended.",
-      } }),
-    });
+    const request = () => completionRequest(callId);
     const blocker = await getPool().connect();
     let first: Response;
     try {
@@ -135,5 +139,16 @@ describe.skipIf(!available)("POST /api/webhooks/vapi — status-update notifies 
     expect(await (await POST(request())).json()).toMatchObject({ received: true, duplicate: true });
     expect((await receipts()).rows).toEqual([{ event_id: eventId }]);
     expect((await events()).rows).toEqual([{ event_type: "voice.call_completed" }]);
+  });
+
+  it.each(["", "not-a-uuid"])("persists an unlinked voice completion with workId %j", async (workId) => {
+    const callId = randomUUID();
+    const response = await POST(completionRequest(callId, { workId }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ received: true, duplicate: false, observation: true });
+    expect((await getPool().query(
+      "SELECT work_id FROM finnor_os.integration_events WHERE tenant_id=$1 AND source='vapi_core' AND source_event_id=$2",
+      [SEED_TENANT_ID, `${callId}:end-of-call-report:event`],
+    )).rows).toEqual([{ work_id: null }]);
   });
 });
