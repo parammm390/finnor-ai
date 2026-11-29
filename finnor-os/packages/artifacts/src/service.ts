@@ -1,9 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import {
-  DOCUMENT_SOURCE_REVISION_EVENT,
-  DOCUMENT_SOURCE_REVISION_SOURCE,
-  ingestIntegrationEventTx,
   lockTenantWorkEventFabricTx,
   withTenant,
   type Db,
@@ -15,6 +12,7 @@ import {
   listDocumentVersions,
   loadDocumentVersion,
   recordBusinessEvent,
+  setDocumentVersionHead,
   type DocumentFormat,
   type DocumentVersionOrigin,
 } from "@finnor/data-platform";
@@ -183,6 +181,7 @@ export async function ingestArtifact(ctx: ArtifactActor, input: {
   headKind?: "current" | "provider";
   headKey?: string;
   expectedHead?: string | null;
+  followCurrentHead?: { expectedVersionId: string | null };
   calculationStatus?: CalculationStatus;
 }) {
   const materializationStarted = Date.now();
@@ -206,6 +205,7 @@ export async function ingestArtifact(ctx: ArtifactActor, input: {
     expectedVersionId: input.expectedHead ?? null,
   };
   const isSource = input.origin === "manual_upload" || input.origin === "provider_observation";
+  if (input.followCurrentHead) ensure(input.origin === "provider_observation" && head.kind === "provider", "INVALID_PROVIDER_HEAD_FOLLOW");
   const result = await withTenant(ctx.tenantId, async (db) => {
     if (isSource) await lockTenantWorkEventFabricTx(db, ctx.tenantId);
     let documentId = input.documentId;
@@ -242,20 +242,10 @@ export async function ingestArtifact(ctx: ArtifactActor, input: {
       payload: { documentVersionId: version.id, format: ir.kind, semanticHash: ir.semanticHash, origin: input.origin },
       source: input.sourceSystem,
     });
-    if (isSource && version.id !== head.expectedVersionId) {
-      const applicationRef = `${head.kind}:${head.key}`;
-      await ingestIntegrationEventTx(db, {
-        tenantId: ctx.tenantId,
-        source: DOCUMENT_SOURCE_REVISION_SOURCE,
-        sourceEventId: `${version.id}:${applicationRef}`,
-        eventType: DOCUMENT_SOURCE_REVISION_EVENT,
-        resource: { type: "document", id: documentId },
-        applicationRef,
-        payload: {
-          versionId: version.id, previousVersionId: head.expectedVersionId, byteSha256: version.byte_sha256,
-        },
-        evidenceRefs: [{ type: "document_version", id: version.id }],
-        trustClass: "trusted_runtime",
+    if (input.followCurrentHead) {
+      await setDocumentVersionHead(db, {
+        tenantId: ctx.tenantId, documentId, kind: "current", key: "default",
+        versionId: version.id, expectedVersionId: input.followCurrentHead.expectedVersionId, sourceObservation: true,
       });
     }
     return { documentId, version, ir, calculationStatus: input.calculationStatus ?? inferredCalculationStatus(ir) };
