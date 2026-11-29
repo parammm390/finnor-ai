@@ -693,6 +693,7 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/private-equity/src/policy-learning/worker.ts",
   "finnor-os/packages/private-equity/src/primary-diligence/api.ts",
   "finnor-os/packages/private-equity/src/primary-diligence/consumer.ts",
+  "finnor-os/packages/private-equity/src/primary-diligence/decision.ts",
   "finnor-os/packages/private-equity/src/primary-diligence/governance.ts",
   "finnor-os/packages/private-equity/src/primary-diligence/native.ts",
   "finnor-os/packages/private-equity/src/primary-diligence/reconcile.ts",

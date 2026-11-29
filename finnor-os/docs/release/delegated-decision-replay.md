@@ -195,3 +195,21 @@ npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts
 The suite reported `71 passed (71)`. Artifact `world-scope-2ebd3c2b-81b8-4617-893b-6ad6c5275b4e.json`, SHA-256 `58761fdd517eeed29e5f3a1bfea2928fda472b1307bdb391e854775100319cf5`, records both diligence cases. A signed employee delegates against the original Deal and disconnects. After the exact custody revision, the restricted installed worker records one successor on the same Objective. The matched basis produces an exact reported change of `-1000001/2` USD with `primary_earnings_source_required`. The changed period and earnings definition produce no arithmetic and a `comparable_earnings_source_required` hold. The evidence includes both submitted assertions and the custody and decision pins.
 
 This checkpoint does not verify the reported earnings, dispatch a primary request, prove an exact-version confirmation, or establish independent provider readback. V2 remains the owner of primary-source routing and verification.
+
+## Diligence replay: governed primary earnings request and readback
+
+From `finnor-os`, with Node 22.22.3 and the workspace dependencies installed, run:
+
+```sh
+FINNOR_V2_CASE_FILTER=delegated-earnings,primary-liability \
+node --import=tsx scripts/v2/run-local.mts
+```
+
+The harness creates disposable PostgreSQL, a separate loopback source, and test-only owner-issued authority, consent, semantics, mandate, grant, and S5 allocation. Both selected cases reported `"status":"PASS"`; unselected cases are `NOT_RUN`.
+
+- `run-2026-11-29T18-38-43-708Z/results.json`: SHA-256 `11a9e67dac7cbee6ddfea798b215e673d4d1b35ae429531ed1145d4a7c00c84e`
+- `run-2026-11-29T18-38-43-708Z/actual-queue-source-meter-trace.json`: SHA-256 `fe015ffd8da66b5a3d29da87baf7ad2f8a1ec39517a6a663db4c2b5f3db9d377`
+
+After signed employee delegation and disconnect, a custody revision wakes the restricted installed worker. The successor on the original Objective records a reported change of `-1000001/2` USD and the exact missing earnings assertion. The existing V2 `primary-submit` owner interface accepts the exact decision and assertion, not a missing or changed decision pin or the incumbent assertion. The V2 worker rechecks the active decision, source head, and Objective deadline before acquiring the source. The native request digest binds the decision pin and V2 governance references. The provider trace shows one acquisition followed by signed status and separate result readback; the independent V2 checker establishes the scoped USD 37 million ledger value.
+
+The owner submission is the V2 authorization boundary, not a generic Business Effect confirmation. This replay does not inject a later amendment or a crash on the diligence lineage, establish live source-contact authority, or certify an audit opinion or the entire Objective.

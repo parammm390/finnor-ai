@@ -1,6 +1,6 @@
 import {createEvidenceSourceTx,appendEvidenceVersionTx} from '@finnor/memory';
 import {recordBusinessEvent} from '@finnor/data-platform';
-import {ComputeCapacityUnavailableError,DatabaseExecutionDeadlineError} from '@finnor/db';
+import {ComputeCapacityUnavailableError,DatabaseExecutionDeadlineError,lockTenantMaterialCutTx} from '@finnor/db';
 import type pg from 'pg';
 import type {JobExecutionContext} from '../../../../apps/worker/src/queue';
 import type {DiligenceAssertion,IndependentlyEstablishedFinding,PrimaryClaimCheck,PrimaryCostReceipt,PrimaryObservation,PrimaryRequest,VReference} from '@finnor/shared-types';
@@ -14,6 +14,7 @@ import {actor,assertClaim,assertDependencies,authorize,canonical,costReceipts,ev
 import {ownerBindings,retainedStatusBindings,type OwnerBindings} from './governance';
 import {reconcilePrimary} from './reconcile';
 import {independentPrimaryCheck,PrimaryNativeFailure,priceCeiling,settleNative} from './native';
+import {assertPrimaryDecisionCurrent} from './decision';
 
 interface RequestRow {id:string;body:PrimaryRequest;digest:string;status:string;source_profile_id:string;source_version:number;consent_id:string;consent_version:number;next_cursor:string|null;pages_received:number;revalidation_of:string|null}
 const safe=(error:unknown)=>String((error as Error).message).match(/^[A-Z][A-Z0-9_:]{0,159}$/)?.[0]??'PRIMARY_RUNTIME_PREDICATE_UNPASSED';
@@ -55,9 +56,12 @@ async function requestPrimary(ctx:PeMutationContext,p:Programme,b:OwnerBindings,
   legalEntityId:a.semantics.legalEntityId,accountOrParticipantIds:a.semantics.accountOrParticipantIds,purpose:s.purpose,product:s.products.find(v=>consent.products.includes(v))!,
   fieldNames:fields,periodStart:a.semantics.periodStart,periodEnd:a.semantics.periodEnd,cutoff:a.semantics.cutoff,populationId:a.requiredCoverage.populationId,populationRevision:a.requiredCoverage.populationRevision,
   requiredMembers:a.requiredCoverage.members,economicRecordIds:a.economicRecordIds,knowledgeCut:p.starting_manifest.knowledgeCut,requestedAt:new Date().toISOString(),
-  expiresAt:new Date(Math.min(Date.parse(b.mandate.stopping.deadline),Date.parse(s.expiresAt),Date.parse(consent.expiresAt))).toISOString()});
- await tx(ctx,async c=>{
+  expiresAt:new Date(Math.min(Date.parse(b.mandate.stopping.deadline),Date.parse(s.expiresAt),Date.parse(consent.expiresAt))).toISOString(),
+  ...(p.intake.diligenceDecision ? { diligenceDecision:p.intake.diligenceDecision } : {})});
+ await tx(ctx,async (c,db)=>{
+  if(p.intake.diligenceDecision)await lockTenantMaterialCutTx(db,ctx.auth.tenantId);
   const current=await programme(ctx,p.id,c,true);await assertClaim(ctx,current,execution,c);if(current.revision!==p.revision)throw Error('PRIMARY_REVISION_FENCED');await ownerBindings(ctx,current,c);
+  if(p.intake.diligenceDecision)await assertPrimaryDecisionCurrent(ctx,current.intake,c);
   const count=(await c.query(`SELECT count(*)::int n,max(possible_egress_at) last FROM finnor_os.s6_primary_requests
    WHERE tenant_id=$1 AND body->'authorityRef'->>'id'=$2`,[ctx.auth.tenantId,b.authority.profileId])).rows[0];
   if(count.n>=b.authority.contactLimits.maximumRequests||count.last&&Date.now()-new Date(count.last).getTime()<b.authority.contactLimits.minimumSpacingMs)throw Error('PRIMARY_ORIGINAL_CONTACT_LIMIT_EXHAUSTED');
@@ -79,8 +83,14 @@ async function retrieve(ctx:PeMutationContext,p:Programme,b:OwnerBindings,row:Re
  const operation: 'ACQUIRE'|'STATUS'|'PAGE'|'READ_RESULT'=statusOnly||['POSSIBLE_EGRESS','UNKNOWN'].includes(row.status)?'STATUS':row.status==='INTENDED'?'ACQUIRE':row.next_cursor?'PAGE':row.status==='ACKNOWLEDGED'?'READ_RESULT':'STATUS';
  if(cancelled&&row.status==='INTENDED'){await tx(ctx,c=>c.query("UPDATE finnor_os.s6_primary_requests SET status='CANCELLED_BEFORE_DISPATCH' WHERE tenant_id=$1 AND principal_id=$2 AND id=$3",[ctx.auth.tenantId,actor(ctx),row.id]));return true;}
  const statusKey='status:'+row.id+':'+newId();
- await tx(ctx,async c=>{
+ await tx(ctx,async (c,db)=>{
+  if(operation==='ACQUIRE')await lockTenantMaterialCutTx(db,ctx.auth.tenantId);
   const current=await programme(ctx,p.id,c,true);await assertClaim(ctx,current,execution,c,statusOnly);if(current.revision!==p.revision)throw Error('PRIMARY_REVISION_FENCED');if(!b.retainedOnly)await ownerBindings(ctx,current,c);
+  if(operation==='ACQUIRE'){
+   // Cancellation/retained status paths cannot enter this branch.
+   if(hash(row.body.diligenceDecision??null)!==hash(current.intake.diligenceDecision??null))throw Error('PRIMARY_DILIGENCE_DECISION_REVISION_FENCED');
+   await assertPrimaryDecisionCurrent(ctx,current.intake,c);
+  }
   if(operation!=='ACQUIRE'&&!(b.retainedOnly&&s.price.statusReadMicroUsd==='0'))await reservePrimaryCharge(ctx,c,{grant:b.grant,programmeId:p.id,requestId:row.id,chargeKey:statusKey,kind:'STATUS_READ',microUsd:s.price.statusReadMicroUsd,cpuMicros:'0'});
   if(operation==='ACQUIRE')await c.query("UPDATE finnor_os.s6_primary_requests SET status='POSSIBLE_EGRESS',possible_egress_at=COALESCE(possible_egress_at,clock_timestamp()) WHERE tenant_id=$1 AND principal_id=$2 AND id=$3",[ctx.auth.tenantId,actor(ctx),row.id]);
   await event(ctx,p,'S6',operation==='ACQUIRE'?'POSSIBLE_EGRESS':'READ_ONLY_RECOVERY_INTENDED',{requestId:row.id,operation,cursor:row.next_cursor,originalRequestDigest:row.digest,releaseGranted:false},c);
@@ -88,6 +98,7 @@ async function retrieve(ctx:PeMutationContext,p:Programme,b:OwnerBindings,row:Re
  let actual:Awaited<ReturnType<typeof invokePrimaryInterface>>;
  try{actual=await invokePrimaryInterface(s,row.body,{operation,...(operation==='PAGE'?{cursor:row.next_cursor!}:{}),deadlineAt:operation==='STATUS'?Date.now()+10000:Math.min(Date.now()+10000,Date.parse(b.mandate.stopping.deadline))});}
  catch(error){await tx(ctx,async c=>{await c.query("UPDATE finnor_os.s6_primary_requests SET status='UNKNOWN',updated_at=clock_timestamp() WHERE tenant_id=$1 AND principal_id=$2 AND id=$3",[ctx.auth.tenantId,actor(ctx),row.id]);await event(ctx,p,'S6','UNKNOWN',{requestId:row.id,predicate:safe(error),responsibilityRetained:true},c);});return false;}
+ if(operation==='ACQUIRE'&&row.body.diligenceDecision)return retrieve(ctx,p,b,{...row,status:'POSSIBLE_EGRESS'},execution);
  if(operation!=='ACQUIRE')await tx(ctx,c=>c.query("UPDATE finnor_os.s5_primary_charges SET actual_micro_usd=reserved_micro_usd,actual_cpu_micros=0,reconciled_at=clock_timestamp(),receipt=$4::jsonb WHERE tenant_id=$1 AND reservation_id=$2 AND charge_key=$3",[ctx.auth.tenantId,b.grant.reservationRef.id,statusKey,canonical({id:statusKey,owner:'S6',requestId:row.id,kind:'STATUS_READ',microUsd:s.price.statusReadMicroUsd,reservedMicroUsd:s.price.statusReadMicroUsd,possibleAdditionalMicroUsd:'0',cpuMicros:null,wallMs:0,peakMemoryBytes:null,bytes:0,humanSeconds:0,pricebookRef:s.price.pricebookRef,status:'RECONCILED',reasons:['REGISTERED_STATUS_TARIFF_NOT_SEPARATE_PROVIDER_BILL']})]));
  if(actual.requestStatus){
   const status=actual.requestStatus.body,cost=status.providerCost;
@@ -208,6 +219,7 @@ export async function advancePrimaryDiligenceJob(payload:Record<string,unknown>,
   if(bindings.retainedOnly){await transition(ctx,p,'BLOCKED','RETAINED_REQUEST_STATUS_RECONCILED_NEW_PRIMARY_PERMISSION_UNAVAILABLE',[],[p.intake.authorityProfileRef]);return;}
   let currentRequests=await requests(ctx,p);
   for(let i=currentRequests.length;i<Math.min(bindings.mandate.stopping.maxAcquisitions,128);i++){
+   if(p.intake.diligenceDecision&&currentRequests.length)break;
    const currentRaw=await observations(ctx,p),checkedAt=new Date().toISOString(),reconciliations=new Map(p.intake.assertions.map(a=>[a.assertionId,reconcilePrimary(a,currentRaw,bindings.semantics.find(m=>m.profileId===a.semantics.basisRef.id)!,{checkedAt,authorityRef:p.intake.authorityProfileRef})]));
    const candidates=[];
    for(const a of p.intake.assertions)for(const s of bindings.sources){
