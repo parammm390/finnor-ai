@@ -6,6 +6,7 @@ import {
   ingestIntegrationEventTx,
   users,
   withTenant,
+  withTenantTransaction,
 } from "@finnor/db";
 import { ensureSecretsLoaded, resolveTenantCredentialContext } from "@finnor/security";
 import {
@@ -268,7 +269,7 @@ export async function POST(req: Request): Promise<Response> {
   const eventId = callId
     ? `${callId}:${message.type}:${toolIds || message.status || "event"}`
     : `body:${createHash("sha256").update(rawBody).digest("hex")}`;
-  if (await checkAndRecordReceipt("vapi_core", eventId, rawBody) === "duplicate") {
+  if (message.type !== "end-of-call-report" && await checkAndRecordReceipt("vapi_core", eventId, rawBody) === "duplicate") {
     return Response.json({ received: true, duplicate: true });
   }
 
@@ -286,32 +287,46 @@ export async function POST(req: Request): Promise<Response> {
     return Response.json({ received: true });
   }
   if (message.type === "end-of-call-report") {
-    const metadata = message.call?.metadata ?? {};
-    const candidateWorkId = typeof metadata.workId === "string" ? metadata.workId : null;
-    const workId = candidateWorkId
-      ? (await withTenant(tenantId, (db) => db.select({ id: domainActions.workId })
-          .from(domainActions)
-          .where(and(eq(domainActions.tenantId, tenantId), inArray(domainActions.workId, [candidateWorkId])))
-          .limit(1)))[0]?.id ?? null
-      : null;
-    const event = await withTenant(tenantId, (db) => ingestIntegrationEventTx(db, {
-      tenantId,
-      source: "vapi_core",
-      provider: "vapi",
-      sourceEventId: eventId,
-      eventType: "voice.call_completed",
-      occurredAt: message.endedAt ? new Date(message.endedAt) : new Date(),
-      workId,
-      providerConversationId: callId ?? null,
-      correlationId: callId ? `vapi:${callId}` : null,
-      payload: {
-        transcriptExcerpt: (message.transcript ?? "").replace(/\s+/g, " ").trim().slice(0, 4_000),
-        endedReason: typeof message.endedReason === "string" ? message.endedReason.slice(0, 200) : null,
-      },
-      evidenceRefs: [],
-      trustClass: "untrusted_external",
-    }));
-    return Response.json({ received: true, duplicate: event.duplicate, observation: true });
+    try {
+      const result = await withTenantTransaction(tenantId, {}, async (db, client) => {
+        if (await checkAndRecordReceipt("vapi_core", eventId, rawBody, client) === "duplicate") {
+          return { received: true, duplicate: true };
+        }
+        const candidateWorkId = message.call?.metadata?.workId;
+        const workId = typeof candidateWorkId === "string"
+          ? (await db.select({ id: domainActions.workId }).from(domainActions)
+              .where(and(eq(domainActions.tenantId, tenantId), inArray(domainActions.workId, [candidateWorkId])))
+              .limit(1))[0]?.id ?? null
+          : null;
+        const event = await ingestIntegrationEventTx(db, {
+          tenantId,
+          source: "vapi_core",
+          provider: "vapi",
+          sourceEventId: eventId,
+          eventType: "voice.call_completed",
+          occurredAt: message.endedAt ? new Date(message.endedAt) : new Date(),
+          workId,
+          providerConversationId: callId ?? null,
+          correlationId: callId ? `vapi:${callId}` : null,
+          payload: {
+            transcriptExcerpt: (message.transcript ?? "").replace(/\s+/g, " ").trim().slice(0, 4_000),
+            endedReason: typeof message.endedReason === "string" ? message.endedReason.slice(0, 200) : null,
+          },
+          evidenceRefs: [],
+          trustClass: "untrusted_external",
+        });
+        return { received: true, duplicate: event.duplicate, observation: true };
+      });
+      return Response.json(result);
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "57014") {
+        return Response.json({ error: "Voice observation not accepted; retry delivery" }, {
+          status: 503,
+          headers: { "retry-after": "1" },
+        });
+      }
+      throw error;
+    }
   }
   return Response.json({ received: true });
 }

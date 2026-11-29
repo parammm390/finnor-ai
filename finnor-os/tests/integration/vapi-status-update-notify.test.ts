@@ -98,4 +98,42 @@ describe.skipIf(!available)("POST /api/webhooks/vapi — status-update notifies 
     const statuses = events.filter((e) => e.kind === "voice_status" && e.id === callId).map((e) => e.status);
     expect(statuses.sort()).toEqual(["ended", "in-progress", "ringing"]);
   });
+
+  it("can redeliver a voice completion after its material fence times out", async () => {
+    const callId = randomUUID();
+    const eventId = `${callId}:end-of-call-report:event`;
+    const request = () => new Request("http://localhost/api/webhooks/vapi", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message: {
+        type: "end-of-call-report",
+        call: { id: callId, phoneNumberId: PHONE_NUMBER_ID, phoneNumber: { number: DIALED_NUMBER } },
+        transcript: "The call ended.",
+      } }),
+    });
+    const blocker = await getPool().connect();
+    let first: Response;
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query("SELECT pg_advisory_xact_lock(hashtextextended('v3-material-cut:' || $1::uuid::text,0))", [SEED_TENANT_ID]);
+      first = await POST(request());
+    } finally {
+      try { await blocker.query("ROLLBACK"); } finally { blocker.release(); }
+    }
+    expect(first.status).toBe(503);
+    const receipts = () => getPool().query(
+      "SELECT event_id FROM finnor_os.webhook_receipts WHERE provider='vapi_core' AND event_id=$1", [eventId],
+    );
+    const events = () => getPool().query(
+      "SELECT event_type FROM finnor_os.integration_events WHERE tenant_id=$1 AND source='vapi_core' AND source_event_id=$2",
+      [SEED_TENANT_ID, eventId],
+    );
+    expect((await receipts()).rows).toEqual([]);
+    expect((await events()).rows).toEqual([]);
+
+    expect(await (await POST(request())).json()).toEqual({ received: true, duplicate: false, observation: true });
+    expect(await (await POST(request())).json()).toMatchObject({ received: true, duplicate: true });
+    expect((await receipts()).rows).toEqual([{ event_id: eventId }]);
+    expect((await events()).rows).toEqual([{ event_type: "voice.call_completed" }]);
+  });
 });
