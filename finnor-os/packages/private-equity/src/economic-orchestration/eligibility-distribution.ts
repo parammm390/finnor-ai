@@ -162,7 +162,7 @@ export async function evaluateEligibilityDistributionWake(ctx: TenantContext, bi
         AND e.event_type=${DOCUMENT_SOURCE_REVISION_EVENT} AND w.expected_event_type=e.event_type
         AND e.source=${DOCUMENT_SOURCE_REVISION_SOURCE} AND e.trust_class='trusted_runtime'
         AND w.resource_type='document' AND w.application_ref='current:default'
-        AND d.archived_at IS NULL AND d.kind='xlsx' AND d.created_by=${principalId} AND principal.id=${principalId}::uuid
+        AND d.archived_at IS NULL AND principal.id=${principalId}::uuid
       ORDER BY c.claimed_at DESC,c.id DESC LIMIT 1
     `);
     return wakeSource.safeParse(result.rows[0]);
@@ -178,6 +178,20 @@ export async function evaluateEligibilityDistributionWake(ctx: TenantContext, bi
     const after = await loadDocumentVersion(db, tenantId, documentId, versionId);
     if (!before || !after || before.version.format !== "xlsx" || after.version.format !== "xlsx"
         || after.version.byte_sha256 !== digest || after.version.parent_version_id !== before.version.id) return null;
+    const readable = await db.execute(sql`
+      SELECT d.id FROM finnor_os.documents d
+      WHERE d.tenant_id=${tenantId}::uuid AND d.id=${documentId}::uuid AND d.archived_at IS NULL
+        AND (d.created_by=${principalId} OR EXISTS (
+          SELECT 1 FROM finnor_os.external_refs r
+          WHERE r.tenant_id=d.tenant_id AND r.internal_id=d.id AND r.entity='document'
+            AND r.provider='microsoft_graph' AND r.external_object_type='microsoft_drive_item'
+            AND r.mapping_status='mapped' AND NOT r.provider_deleted
+            AND r.external_id=d.external_id AND r.provider=d.source_system
+            AND r.external_id=${before.version.source_ref} AND r.external_id=${after.version.source_ref}
+            AND r.provider=${before.version.source_system} AND r.provider=${after.version.source_system}
+        ))
+    `);
+    if (!readable.rows.length) return null;
     return [
       { documentId, versionId: previousVersionId, byteSha256: before.version.byte_sha256, bytes: before.bytes },
       { documentId, versionId, byteSha256: after.version.byte_sha256, bytes: after.bytes },

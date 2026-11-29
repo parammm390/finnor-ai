@@ -6,7 +6,8 @@ import { dirname, join } from "node:path";
 import pg from "pg";
 import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { closePool, configureTenantVertical, DOCUMENT_SOURCE_REVISION_EVENT, getPool } from "@finnor/db";
+import { closePool, configureTenantVertical, DOCUMENT_SOURCE_REVISION_EVENT, getPool, withTenant } from "@finnor/db";
+import { ensureProviderDocumentTx, recordExternalReferenceAcknowledgement } from "@finnor/data-platform";
 import { ingestArtifact } from "@finnor/artifacts";
 import {
   FinnorOrchestrator, LLMPlanner, createDefaultPluginRegistry,
@@ -888,8 +889,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       })),
     ] }] });
   } }));
-  it.each(["pdf", "xlsx"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
-    const isEligibility = format === "xlsx";
+  it.each(["pdf", "xlsx", "sharepoint"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
+    const isEligibility = format !== "pdf";
     const exerciseDeadline = new Date(Date.now() + 7_200_000).toISOString();
     const bytes = isEligibility
       ? eligibilityDistributionWorkbook(["rollout", "USD", "11", "300", "2500", "900", exerciseDeadline, "30"])
@@ -902,9 +903,36 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       [employeeId, tenantId, `${employeeId}@world.test.invalid`]);
     await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,'{\"kind\":\"tenant\"}'::jsonb)",
       [tenantId, employeeId, roleId]);
-    const actor = { tenantId, userId: isEligibility ? employeeId : actorId, role: "owner" as const };
-    const title = `Operating terms.${format}`;
-    const original = await ingestArtifact(actor, { title, bytes, origin: "manual_upload" });
+    const actor = { tenantId, userId: format === "sharepoint" ? "system:microsoft-graph-worker" : isEligibility ? employeeId : actorId, role: "owner" as const };
+    const title = isEligibility ? "Operating terms.xlsx" : "Operating terms.pdf";
+    const provider = format === "sharepoint" ? await (async () => {
+      const integrationId = randomUUID(), externalId = `eligibility-drive/${randomUUID()}`;
+      await admin.query(`INSERT INTO finnor_os.tenant_integrations(id,tenant_id,capability,binding,mode,credential_provider)
+        VALUES ($1,$2,'documents','microsoft_graph','real','aws-iam-federated')`, [integrationId, tenantId]);
+      return withTenant(tenantId, async db => {
+        const { documentId } = await ensureProviderDocumentTx(db, {
+          tenantId, provider: "microsoft_graph", externalId, title, createdBy: actor.userId,
+          kind: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        });
+        const externalRefId = await recordExternalReferenceAcknowledgement(db, {
+          tenantId, integrationId, provider: "microsoft_graph", externalId, canonicalEntity: "document",
+          canonicalEntityId: documentId, externalObjectType: "microsoft_drive_item",
+        });
+        return { documentId, externalId, externalRefId };
+      });
+    })() : null;
+    const ingest = (documentBytes: Buffer, documentId?: string, parentVersionId?: string, expectedVersionId: string | null = null) =>
+      ingestArtifact(actor, provider ? {
+        bytes: documentBytes, title, documentId: provider.documentId, origin: "provider_observation",
+        parentVersionId, expectedHead: expectedVersionId,
+        headKind: "provider", headKey: provider.externalRefId,
+        sourceSystem: "microsoft_graph", sourceRef: provider.externalId,
+        followCurrentHead: { expectedVersionId },
+      } : {
+        bytes: documentBytes, title, documentId,
+        origin: "manual_upload", parentVersionId, expectedHead: expectedVersionId,
+      });
+    const original = await ingest(bytes);
     const waitFor = {
       eventType: DOCUMENT_SOURCE_REVISION_EVENT,
       resource: { type: "document", id: original.documentId },
@@ -964,14 +992,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       expect(waiting, JSON.stringify((await state(workId)).loop)).toMatchObject({ status: "waiting" });
       const incumbent = (await state(workId)).plans.find(plan => plan.status === "active");
       expect(incumbent).toBeDefined();
-      const revision = await ingestArtifact(actor, {
-        documentId: original.documentId, title, bytes: revisedBytes,
-        parentVersionId: original.version.id, expectedHead: original.version.id, origin: "manual_upload",
-      });
-      await ingestArtifact(actor, {
-        documentId: original.documentId, title, bytes: revisedBytes,
-        parentVersionId: original.version.id, expectedHead: revision.version.id, origin: "manual_upload",
-      });
+      const revision = await ingest(revisedBytes, original.documentId, original.version.id, original.version.id);
+      await ingest(revisedBytes, original.documentId, original.version.id, revision.version.id);
       const [satisfied] = await waits();
       expect(satisfied).toMatchObject({ id: waiting.id, status: "satisfied" });
       const wake = async () => (await admin.query(`SELECT j.status,j.attempts,j.payload,c.consumed_at FROM finnor_os.work_wake_claims c
@@ -1016,7 +1038,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         expect(plan.planning_snapshot.canonicalVersions).toContainEqual({
           sourceRef: "objective.eligibility_distribution", versionHash: decision.digest,
         });
-        await record("signed-installed-worker-eligibility-distribution", { workId, objectiveLoopId, planRevisionId: current.plans[1].id, revision: plan.revision, decision });
+        await record("signed-installed-worker-eligibility-distribution", { format, workId, objectiveLoopId, planRevisionId: current.plans[1].id, revision: plan.revision, decision });
       } else {
         expect(decision).toBeUndefined();
       }
