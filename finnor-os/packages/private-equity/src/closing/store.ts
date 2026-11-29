@@ -73,7 +73,9 @@ export async function assertClosingCurrent(ctx: PeMutationContext, q: ClosingPro
 }
 
 export function verifyClosingObservation(o: ClosingObservation, profile: ClosingProfile,
-  q: Pick<ClosingProgrammeRow, "tenant_id" | "transaction_id" | "spec_digest" | "approved_terms_revision" | "spec">, responsibilityOnly = false) {
+  q: Pick<ClosingProgrammeRow, "tenant_id" | "transaction_id" | "spec_digest" | "approved_terms_revision"> & {
+    spec: Pick<ClosingProgrammeRow["spec"], "environment">;
+  }, responsibilityOnly = false) {
   const issuer = profile.issuers.find(i => i.id === o.issuerId), { signature, ...body } = o;
   let valid = false;
   try { valid = Boolean(issuer && verify(null, Buffer.from(closingCanonical(body)), issuer.publicKeyPem, Buffer.from(signature, "base64"))); } catch { /* Fail closed. */ }

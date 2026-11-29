@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { createServer } from "node:http";
 import { spawn, type ChildProcess } from "node:child_process";
 import { observeExternalEffectHandler } from "../../apps/worker/src/handlers/observe-external-effect";
@@ -10,7 +10,7 @@ import pg from "pg";
 import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closePool, configureTenantVertical, DOCUMENT_SOURCE_REVISION_EVENT, getPool, withTenant } from "@finnor/db";
-import { ensureProviderDocumentTx, recordExternalReferenceAcknowledgement } from "@finnor/data-platform";
+import { appendDocumentVersion, createDocument, ensureProviderDocumentTx, recordExternalReferenceAcknowledgement } from "@finnor/data-platform";
 import { ingestArtifact } from "@finnor/artifacts";
 import {
   FinnorOrchestrator, LLMPlanner, createDefaultPluginRegistry,
@@ -33,6 +33,7 @@ import { registerProvider } from "../../packages/orchestration/src/llm";
 import { eligibilityDistributionWorkbook } from "../artifact-corpus/eligibility-distribution";
 import { claimStep, recoverStaleSteps, stepFence } from "@finnor/workflow-runtime/steps";
 import { executeAuthorizedEffectStep } from "../../packages/orchestration/src/durable-execution";
+import { closingCanonical, closingDigest } from "../../packages/private-equity/src/closing/compiler";
 
 // Authoring gate: this owns the authenticated non-Deal objective regression.
 // A real owner world read and the generic graph test do not exercise HTTP intake,
@@ -895,8 +896,9 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     ] }] });
   } }));
   const disposableProviderIntegration = randomUUID();
-  it.each(["pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-execute", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
-    const isEligibility = format !== "pdf";
+  it.each(["pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-execute", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown", "acquisition", "acquisition-bad-filing"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
+    const isAcquisition = format.startsWith("acquisition");
+    const isEligibility = format !== "pdf" && !isAcquisition;
     const exerciseDeadline = new Date(Date.now() + 7_200_000).toISOString();
     const bytes = isEligibility
       ? eligibilityDistributionWorkbook(["rollout", "USD", "11", "300", "2500", "900", exerciseDeadline, "30"])
@@ -957,7 +959,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         ON CONFLICT (id) DO UPDATE SET config=EXCLUDED.config`,
       [eligibilityIntegrationId, tenantId, JSON.stringify({ origin })]);
     }
-    const actor = { tenantId, userId: format === "sharepoint" ? "system:microsoft-graph-worker" : isEligibility ? employeeId : actorId, role: "owner" as const };
+    const actor = { tenantId, userId: format === "sharepoint" ? "system:microsoft-graph-worker" : isEligibility || isAcquisition ? employeeId : actorId, role: "owner" as const };
     const title = isEligibility ? "Operating terms.xlsx" : "Operating terms.pdf";
     const provider = format === "sharepoint" ? await (async () => {
       const integrationId = randomUUID(), externalId = `eligibility-drive/${randomUUID()}`;
@@ -986,7 +988,72 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         bytes: documentBytes, title, documentId,
         origin: "manual_upload", parentVersionId, expectedHead: expectedVersionId,
       });
-    const original = await ingest(bytes);
+    const acquisition = isAcquisition ? await (async () => {
+      const profileId = "acquisition-" + randomUUID();
+      const dealId = incidentalDealId;
+      const issuer = async (id: string, kinds: string[]) => {
+        const actorId = randomUUID();
+        await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role,status) VALUES($1,$2,$3,'participant','active')",
+          [actorId, tenantId, actorId + "@world.test.invalid"]);
+        const keys = generateKeyPairSync("ed25519");
+        const ref = { owner: "INDEPENDENT_DEVELOPMENT_FIXTURE", kind: "fixture", id, version: "v1", contentDigest: closingDigest(id) };
+        return { privateKey: keys.privateKey, binding: {
+          id, actorId, kinds, publicKeyPem: keys.publicKey.export({ type: "spki", format: "pem" }),
+          status: "ACTIVE", qualifiedScopes: ["acquisition-funding", "closing-spec"],
+          channels: ["disposable-contract"], validUntil: exerciseDeadline,
+          environment: "DEVELOPMENT", qualificationRef: ref,
+        } };
+      };
+      const counsel = await issuer("counsel", ["PROFESSIONAL_CONDITION"]);
+      const registry = await issuer("registry", ["OBSERVABLE_CONDITION"]);
+      const lender = await issuer("lender", ["FUNDING_AVAILABLE"]);
+      const profile = { schema: "finnor.closing-profile.v1", environment: "DEVELOPMENT", checkerDigest: closingDigest("fixture"),
+        legalScope: "acquisition-funding", issuers: [counsel.binding, registry.binding, lender.binding],
+        roleBindings: [{ ref: counsel.binding.qualificationRef, principalId: employeeId, assignmentId: randomUUID(),
+          assignmentDigest: closingDigest("assignment"), roleDefinitionDigest: closingDigest("role"), legalEntityIds: [companyId] }],
+        providers: [], prerequisiteAdmissions: { V1: null, V2: null },
+        irreversibleOrdering: "EXPLICIT_DEPENDENCIES_WITH_RETAINED_EXPOSURE_NOT_ATOMIC" };
+      const profileDigest = closingDigest(profile);
+      await admin.query("INSERT INTO finnor_os.pe_closing_profiles(tenant_id,id,revision,environment,status,body,digest,valid_until) VALUES($1,$2,1,'DEVELOPMENT','ACTIVE',$3::jsonb,$4,$5)",
+        [tenantId, profileId, JSON.stringify({ ...profile, admission: null }), profileDigest, exerciseDeadline]);
+      const today = Date.parse(new Date().toISOString().slice(0, 10));
+      const day = (offset: number) => new Date(today + offset * 86_400_000).toISOString().slice(0, 10);
+      const normalized = (requirementKey: string, kind: string, claims: Record<string, unknown>, source: typeof counsel) => {
+        const predicateDigest = closingDigest(claims);
+        const body = { schema: "finnor.closing-observation.v1", factId: randomUUID(), tenantId, transactionId: dealId,
+          specDigest: profileDigest, approvedTermsRevision: "normalized-acquisition-v1", requirementKey, predicateDigest, kind,
+          issuerId: source.binding.id, actorId: source.binding.actorId, channel: "disposable-contract",
+          professionalScope: kind === "PROFESSIONAL_CONDITION" ? "acquisition-funding" : null, status: "CONFIRMED",
+          observedAt: new Date().toISOString(), validUntil: exerciseDeadline, claims, supersedesFactIds: [] };
+        return { ...body, signature: sign(null, Buffer.from(closingCanonical(body)), source.privateKey).toString("base64") };
+      };
+      const basis = { dealId, legalEntityId: companyId, shareClass: "common", currency: "USD", eligibleShares: "100" };
+      const agreement = normalized("acquisition-agreement", "PROFESSIONAL_CONDITION", {
+        basis, incumbentCloseDate: day(31),
+        terms: { baseMinorPerShare: "5100", dailyIncrementNumerator: "100", dailyIncrementDenominator: "61",
+          filingReferenceDate: day(-1), feeStartDate: day(1), feeEndDate: day(61), outsideDate: day(61) },
+      }, counsel);
+      const amendment = normalized("acquisition-amendment", "PROFESSIONAL_CONDITION", {
+        corrects: { id: agreement.factId, digest: agreement.predicateDigest },
+        replaces: { baseMinorPerShare: "5600" },
+      }, counsel);
+      const filing = normalized("acquisition-filing", "OBSERVABLE_CONDITION", { dealId, initialFilingDate: day(-1) }, registry);
+      if (format === "acquisition-bad-filing") filing.claims.initialFilingDate = day(-2);
+      const funding = normalized("acquisition-funding", "FUNDING_AVAILABLE", { basis, maxAggregateMinor: "565000" }, lender);
+      const readiness = normalized("acquisition-readiness", "PROFESSIONAL_CONDITION", { dealId, earliestPermittedDate: day(1) }, counsel);
+      const envelope = { schema: "finnor.acquisition-evidence.v1", profileId, profileDigest, dealId };
+      const { documentId } = await withTenant(tenantId, db => createDocument(db, { tenantId, kind: "json",
+        title: "Qualified acquisition evidence", provenance: { createdBy: employeeId, sourceSystem: "manual_upload" } }), employeeId);
+      const append = (body: unknown, expectedVersionId: string | null, parentVersionId?: string) =>
+        withTenant(tenantId, async db => ({ documentId, version: await appendDocumentVersion(db, {
+          tenantId, documentId, bytes: Buffer.from(JSON.stringify(body)), format: "unknown", mediaType: "application/json",
+          origin: "manual_upload", actor: employeeId, parentVersionId,
+          head: { kind: "current", key: "default", expectedVersionId },
+        }) }), employeeId);
+      const original = await append({ ...envelope, agreement }, null);
+      return { original, amended: { ...envelope, amendment, filing, funding, readiness }, append, latestSafeDate: day(30) };
+    })() : null;
+    const original = acquisition?.original ?? await ingest(bytes);
     const waitFor = {
       eventType: DOCUMENT_SOURCE_REVISION_EVENT,
       resource: { type: "document", id: original.documentId },
@@ -1008,8 +1075,9 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     let admitted: Awaited<ReturnType<typeof delegationSession.request>>;
     try {
       admitted = await delegationSession.request("objectives", {
-        objective: "Decide whether to proceed with the scheduled rollout under the operating terms for this investment.",
-        channel: "text", idempotencyKey: `source-wake:${format}:${runId}`, activeContext: context(fund),
+        objective: isAcquisition ? "Decide whether to accelerate acquisition closing under the amended agreement and funding authority."
+          : "Decide whether to proceed with the scheduled rollout under the operating terms for this investment.",
+        channel: "text", idempotencyKey: `source-wake:${format}:${runId}`, activeContext: context(isAcquisition ? { entityType: "pe_deal", entityId: incidentalDealId } : fund),
         budgets: { maxSteps: 8, maxActions: 1, deadlineAt: new Date(Date.now() + 60_000).toISOString() },
         successCondition: {
           version: 1, source: "explicit", mode: "all", statement: "A terms revision is necessary but not sufficient to verify the rollout decision.",
@@ -1046,8 +1114,10 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       expect(waiting, JSON.stringify((await state(workId)).loop)).toMatchObject({ status: "waiting" });
       const incumbent = (await state(workId)).plans.find(plan => plan.status === "active");
       expect(incumbent).toBeDefined();
-      const revision = await ingest(revisedBytes, original.documentId, original.version.id, original.version.id);
-      await ingest(revisedBytes, original.documentId, original.version.id, revision.version.id);
+      const revision = acquisition ? await acquisition.append(acquisition.amended, original.version.id, original.version.id)
+        : await ingest(revisedBytes, original.documentId, original.version.id, original.version.id);
+      if (acquisition) await acquisition.append(acquisition.amended, revision.version.id, original.version.id);
+      else await ingest(revisedBytes, original.documentId, original.version.id, revision.version.id);
       const [satisfied] = await waits();
       expect(satisfied).toMatchObject({ id: waiting.id, status: "satisfied" });
       const wake = async () => (await admin.query(`SELECT j.status,j.attempts,j.payload,c.consumed_at FROM finnor_os.work_wake_claims c
@@ -1071,6 +1141,22 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       const { rows: [plan] } = await admin.query(`SELECT revision, planning_snapshot FROM finnor_os.work_plan_revisions
         WHERE tenant_id=$1 AND work_id=$2 AND id=$3`, [tenantId, workId, current.plans[1].id]);
       const decision = plan.planning_snapshot.eligibilityDecision;
+      if (acquisition) {
+        const decision = plan.planning_snapshot.acquisitionDecision;
+        expect(decision).toMatchObject({ workId, objectiveLoopId, incumbentPlanRevisionId: incumbent?.id,
+          eventId: satisfied.matched_event_id, versionId: revision.version.id,
+          sourceByteSha256: revision.version.byte_sha256, digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/) });
+        if (format === "acquisition-bad-filing") {
+          expect(decision).toMatchObject({ recommendation: "hold", evidenceGap: { kind: "initial_filing_date_required" } });
+        } else {
+          expect(decision).toMatchObject({ recommendation: "accelerate_subject_to_conditions",
+            affectedConditions: ["baseMinorPerShare", "funding_limit"], latestSafeDate: acquisition.latestSafeDate,
+            calculation: { revised: { countedDays: 31, aggregateMinor: { numerator: "34470000", denominator: "61" } },
+              proposed: { countedDays: 30, aggregateMinor: { numerator: "34460000", denominator: "61" } } },
+            evidenceGap: { kind: "independent_closing_and_disbursement_required" } });
+        }
+        await record("signed-installed-worker-acquisition-amendment", { format, workId, objectiveLoopId, planRevisionId: current.plans[1].id, decision });
+      }
       if (isEligibility) {
         expect(plan.revision).toBe(2);
         expect(decision).toMatchObject({

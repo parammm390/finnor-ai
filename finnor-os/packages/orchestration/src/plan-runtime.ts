@@ -13,6 +13,7 @@ import {
 import type { DomainAction, DomainPolicy, TenantContext } from "@finnor/shared-types";
 import { DETERMINISTIC_PLAN_COMPILER_VERSION, sha256, type PlanActionNode, type PlanViolation } from "@finnor/planning";
 import type { evaluateEligibilityDistributionWake } from "@finnor/private-equity/src/economic-orchestration/eligibility-distribution";
+import type { evaluateAcquisitionWake } from "@finnor/private-equity/src/economic-orchestration/acquisition-wake";
 import { buildCommandGraph, groundEntitiesWithDb } from "./compiler";
 import { stageEligibilityEffectTx } from "./eligibility-effect";
 import type { PlanningResult } from "./planner";
@@ -103,6 +104,7 @@ export async function selectPlanRevision(params: {
   parentRevisionId?: string | null;
   reason?: "initial" | "observation" | "failure" | "stale" | "timeout" | "redirect";
   eligibilityDecision?: Awaited<ReturnType<typeof evaluateEligibilityDistributionWake>>;
+  acquisitionDecision?: Awaited<ReturnType<typeof evaluateAcquisitionWake>>;
 }): Promise<SelectedPlanRevision> {
   const selected = params.planning.compilation.selected;
   if (!selected?.graph) {
@@ -132,9 +134,11 @@ export async function selectPlanRevision(params: {
       reason: params.reason ?? "initial",
       goalSpec: params.planning.goal,
       constraintSet: params.planning.constraints,
-      planningSnapshot: params.eligibilityDecision
-        ? { ...params.planning.snapshot, eligibilityDecision: params.eligibilityDecision }
-        : params.planning.snapshot,
+      planningSnapshot: {
+        ...params.planning.snapshot,
+        ...(params.eligibilityDecision ? { eligibilityDecision: params.eligibilityDecision } : {}),
+        ...(params.acquisitionDecision ? { acquisitionDecision: params.acquisitionDecision } : {}),
+      },
       candidatePlans: params.planning.candidates,
       compilationResult: params.planning.compilation,
       planGraph: graph,

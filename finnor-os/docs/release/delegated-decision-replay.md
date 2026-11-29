@@ -113,3 +113,21 @@ npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts t
 ```
 
 Run `0e42ed9f-2a22-482d-a34d-e38ff22d14a2`: `world-scope-0e42ed9f-2a22-482d-a34d-e38ff22d14a2.json` SHA-256 `15767829c4e2377e799ffbc57f1660740d77341112f24d3ae5b204562821037f`. `xlsx-timeout` persists the provider award but withholds the POST acknowledgement; execution parks and schedules readback without lease expiry. `xlsx-early-observation` holds the workflow step row locked across acknowledgement and runs the real acknowledgement observation payload while the step is leased. It performs no readback until the step is parked; replaying the acknowledgement job after parking still leaves the parked runtime job as readback owner. Both cases finish the exact step with one submission and one independent readback.
+
+## New evidence: signed acquisition amendment and filing decision
+
+From `finnor-os` on the same disposable database:
+
+```sh
+export VITE_CONFIG_NATIVE_IGNORE_WARNING=true
+export DATABASE_URL=postgres://finnor:finnor@127.0.0.1:5432/finnor
+export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-acquisition-source"
+npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts tests/unit/private-equity-acquisition-funding.test.ts tests/unit/private-equity-eligibility-distribution.test.ts
+```
+
+```text
+ Test Files  3 passed (3)
+      Tests  75 passed (75)
+```
+
+Run `4e23d579-39a7-4604-8c51-4f1b3e88fcdc`: `world-scope-4e23d579-39a7-4604-8c51-4f1b3e88fcdc.json` SHA-256 `777f4b0c7316ac6040621a4830454351a7ee973719190b4d0440ee36369c5823`. The restricted installed worker consumes one real custody wake after signed HTTP delegation and session disconnect. On that same Objective it records the incumbent and amended costs, affected conditions, and last affordable closing day. Tampering with the separately signed filing produces a hold with an explicit filing evidence gap. These are development-profile evidence qualifications, not owner approval, provider execution, settlement, or a retained capacity reservation.

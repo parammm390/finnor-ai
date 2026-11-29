@@ -1580,8 +1580,8 @@
     },
     {
       "file": "packages/orchestration/src/objective-loop.ts",
-      "bytes": 271529,
-      "sha256": "ea526fcdd8155330762023ac2bfcd037f2686de39dadd9df8bf5da4bcc75b889"
+      "bytes": 272088,
+      "sha256": "1bb332517cdddfd83527e1ea1607da7b544344f9244177d069bda9079d403ded"
     },
     {
       "file": "packages/orchestration/src/objective-success.ts",
@@ -1625,8 +1625,8 @@
     },
     {
       "file": "packages/orchestration/src/plan-runtime.ts",
-      "bytes": 12426,
-      "sha256": "059a85cd119286b24634f3e1e976e5aa3c23f53b54528ae7bb84ee4c975d4c81"
+      "bytes": 12712,
+      "sha256": "c6a0ce90b1c52462f79425917a73b9e93a016b1060707a03c08333f9507eb0b3"
     },
     {
       "file": "packages/orchestration/src/planner-memory.ts",
@@ -2050,8 +2050,8 @@
     },
     {
       "file": "packages/private-equity/src/closing/store.ts",
-      "bytes": 21182,
-      "sha256": "4d8c6498f5334fa840890bfe98e18ebda9f7ca16b921bf0b205d5b295af42fe2"
+      "bytes": 21241,
+      "sha256": "c5b577c008e3b9f22f708f7fdcdb93b15417f79f96bc998dd5fa72da1bc418f4"
     },
     {
       "file": "packages/private-equity/src/company-brain-relationships.ts",
@@ -2384,6 +2384,16 @@
       "sha256": "f3350e7c6af9bff097b02634d52e9603348b6a21fceea83c81571fc1154f4dab"
     },
     {
+      "file": "packages/private-equity/src/economic-orchestration/acquisition-funding.ts",
+      "bytes": 7006,
+      "sha256": "863b5317a4c878af7e8e32983d2c112eb358f6c2af781d82fa1f77aedf4c4ec1"
+    },
+    {
+      "file": "packages/private-equity/src/economic-orchestration/acquisition-wake.ts",
+      "bytes": 7849,
+      "sha256": "61df84b3df050b7fc1d1e93025286da438f01446218620b417c8a5e0fad1bf90"
+    },
+    {
       "file": "packages/private-equity/src/economic-orchestration/capsules.ts",
       "bytes": 12590,
       "sha256": "859b0f5fb9f91662c3a57caf4e9f34ef637c0c6f2483dc3245fa7de744ac2052"
@@ -2424,9 +2434,14 @@
       "sha256": "d2f2b2bd32d33a0582c72c5d9a12fe416e5cdcae4e6195824eea48ee57a01be3"
     },
     {
+      "file": "packages/private-equity/src/economic-orchestration/document-wake.ts",
+      "bytes": 3209,
+      "sha256": "664af16fec028e3d7e3791ffa2c032547e54452465833b79e96f330762f06e7e"
+    },
+    {
       "file": "packages/private-equity/src/economic-orchestration/eligibility-distribution.ts",
-      "bytes": 11896,
-      "sha256": "dff53df77be6f6ccaa5a20006b6c112d531ed2afac4b0b9a360cd6f43e2b9315"
+      "bytes": 9284,
+      "sha256": "0c64befef11961d85318fe6b0f13fca59e62fd717ec150efbd0bf216a5181122"
     },
     {
       "file": "packages/private-equity/src/economic-orchestration/gaps.ts",
@@ -3580,13 +3595,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 266443,
-      "sha256": "7009def245ef2b8fd9899d7456620632dcc76907d727762f0ea2dd5545d8dccd"
+      "bytes": 267025,
+      "sha256": "503a4706064a0a85bb07e3e63d98517f66a9872418226c1015df8e0befad5b5b"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 102179,
-      "sha256": "94edb5d965833121046e979cf85b02fd99548c410d944a2f9b8dad3d96a8428e"
+      "bytes": 102437,
+      "sha256": "7c65f183cc85685bf9124a436783df1528fbaadb9472b83e831ac09b651caf92"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",

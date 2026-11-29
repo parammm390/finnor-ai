@@ -89,6 +89,7 @@ import {
 } from "@finnor/planning";
 import { attachWorkToDealGraph } from "@finnor/private-equity/src/repository";
 import { evaluateEligibilityDistributionWake } from "@finnor/private-equity/src/economic-orchestration/eligibility-distribution";
+import { evaluateAcquisitionWake } from "@finnor/private-equity/src/economic-orchestration/acquisition-wake";
 import { resolvePrivateEquityDealReference } from "@finnor/private-equity/src/operational-queries";
 import { canExerciseAuthority, employeeAuthoritySnapshot, evaluateAuthority } from "@finnor/authority";
 import { listAvailableIdentityAccess } from "@finnor/security";
@@ -3142,19 +3143,23 @@ export class ObjectiveLoopRuntime {
           ctx,
           plugins: this.plugins,
         });
-        const eligibilityDecision = inputs.verticalKey === "private_equity" && lineageParent?.objectiveLoopId === loop.id
+        const documentWakeBinding = inputs.verticalKey === "private_equity" && lineageParent?.objectiveLoopId === loop.id
           && lineageParent.workInputId === inputs.workInputId
-          ? await evaluateEligibilityDistributionWake(ctx, {
+          ? {
               workId: params.workId, workInputId: inputs.workInputId, objectiveLoopId: loop.id, objectiveRevision: loop.revision,
               incumbentPlanRevisionId: lineageParent.id, incumbentPlanRevision: lineageParent.revision,
-            })
+            }
           : null;
-        if (eligibilityDecision) {
+        const eligibilityDecision = documentWakeBinding ? await evaluateEligibilityDistributionWake(ctx, documentWakeBinding) : null;
+        const acquisitionDecision = documentWakeBinding && !eligibilityDecision
+          ? await evaluateAcquisitionWake(ctx, documentWakeBinding) : null;
+        const sourceDecision = eligibilityDecision
+          ? { sourceRef: "objective.eligibility_distribution", versionHash: eligibilityDecision.digest }
+          : acquisitionDecision ? { sourceRef: "objective.acquisition_funding", versionHash: acquisitionDecision.digest } : null;
+        if (sourceDecision) {
           inputs.snapshot = buildPlanningWorldSnapshot({
             ...inputs.snapshot,
-            canonicalVersions: [...inputs.snapshot.canonicalVersions, {
-              sourceRef: "objective.eligibility_distribution", versionHash: eligibilityDecision.digest,
-            }],
+            canonicalVersions: [...inputs.snapshot.canonicalVersions, sourceDecision],
           });
         }
         const conversationContext = await loadWorkInputConversation({ ctx, workId: params.workId, workInputId: inputs.workInputId });
@@ -3248,6 +3253,7 @@ export class ObjectiveLoopRuntime {
           parentRevisionId: lineageParent?.id ?? null,
           reason: active ? replanCause : lineageParent ? "redirect" : "initial",
           eligibilityDecision,
+          acquisitionDecision,
         });
         planRevisionId = selected.planRevisionId;
         planSemanticHash = selected.planSemanticHash;
