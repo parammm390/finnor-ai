@@ -158,14 +158,15 @@ function rateGate(successes: number, assigned: number) {
 }
 
 function score(row: Attempt | undefined, assignment: Assignment, verifierTeam: string) {
+  const accepted = row?.intake === "accepted" && row.intakeEvidence !== undefined;
   const proof = row?.proof;
-  const verified = row?.outcome === "completed" && proof !== undefined && proof.blinded
+  const verified = accepted && row.outcome === "completed" && proof !== undefined && proof.blinded
     && proof.assignmentId === assignment.id && proof.requestedPredicate === assignment.requestedPredicate
     && proof.arm === row.arm && proof.kind === assignment.proofKind && proof.verifierTeam === verifierTeam;
   const activeSeconds = row?.effort && row.timeEvidence
     ? Object.values(row.effort).reduce((sum, part) => sum + part, 0) : null;
   return {
-    accepted: row?.intake === "accepted" && row.intakeEvidence !== undefined,
+    accepted,
     outcome: row?.outcome ?? "missing",
     verified,
     onTime: verified && proof.verifiedElapsedSeconds <= assignment.resources.deadlineSeconds,

@@ -82,13 +82,26 @@ describe("PE release gate", () => {
     const report = assessRelease(registration, digest, results);
     expect(report.strata[0]).toMatchObject({
       intake: { successes: 9, assigned: 13 },
-      verified: { successes: 2, assigned: 13 },
+      verified: { successes: 1, assigned: 13 },
       verifiedAmongAccepted: { successes: 1, assigned: 9 },
       outcomes: { "gated-handoff": 1, abstained: 1, partial: 1, missing: 1 },
-      deadline: { finnor: { successes: 1, assigned: 13 }, alternative: { successes: 13, assigned: 13 } },
+      deadline: { finnor: { successes: 0, assigned: 13 }, alternative: { successes: 13, assigned: 13 } },
     });
     expect(report.capabilities[0]!.humanTime.passed).toBe(false);
     expect(report.passed).toBe(false);
+  });
+
+  it("does not credit completed outcomes with independent proof after intake refusal", () => {
+    const { registration, digest, results } = trial(1);
+    for (const row of results.rows) row.intake = "refused";
+    const report = assessRelease(registration, digest, results);
+    expect(report.strata[0]).toMatchObject({
+      intake: { successes: 0, assigned: 1 },
+      verified: { successes: 0, assigned: 1 },
+      alternativeVerified: { successes: 0, assigned: 1 },
+      deadline: { finnor: { successes: 0 }, alternative: { successes: 0 } },
+    });
+    expect(report.capabilities[0]!.humanTime.paired.cases).toBe(0);
   });
 
   it.each(["sourceCut", "authority", "budget", "deadlineSeconds", "staffing", "difficulty"] as const)(
