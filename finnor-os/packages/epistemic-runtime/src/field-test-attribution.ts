@@ -393,6 +393,24 @@ export function parseFieldTestReconciliationInput(value: unknown): FieldTestReco
   return immutableEconomic({ ...r, mandate } as FieldTestReconciliationInput);
 }
 
+function isProtectedCommitment(
+  ref: EconomicRef,
+  evidence: readonly EconomicEvidenceResolution[],
+  tenantId: string,
+  reconciledAt: string,
+): boolean {
+  return evidence.some(
+    (v) =>
+      sameRef(v.ref, ref) &&
+      v.tenantId === tenantId &&
+      v.status === 'RESOLVED_AUTHENTICATED' &&
+      v.signatureVerified &&
+      v.protectedReceiptRef !== null &&
+      v.protectionDomain === 'REVIEWED_PROTECTED_DOMAIN' &&
+      Date.parse(v.knowledgeAt) <= Date.parse(reconciledAt),
+  );
+}
+
 function isIndependentFieldEvidence(
   ref: EconomicRef,
   evidence: readonly EconomicEvidenceResolution[],
@@ -786,9 +804,8 @@ export function reconcileFieldTestAttribution(value: unknown): FieldTestReconcil
     claimRemainsCurrent: claimCurrent,
   };
 
-  // Check independent FIELD evidence across all required refs for the field gate.
+  // Check protected S7 mandate commitment + independent FIELD evidence across all external refs.
   const requiredFieldRefs: EconomicRef[] = [
-    r.mandateRef,
     m.reportingEntityRef,
     m.rightsGrantRef,
     m.comparatorProtocolRef,
@@ -811,7 +828,14 @@ export function reconcileFieldTestAttribution(value: unknown): FieldTestReconcil
     ...(r.jointReconciliationRef ? [r.jointReconciliationRef] : []),
   ];
 
+  const mandateProtected = isProtectedCommitment(
+    r.mandateRef,
+    r.evidence,
+    r.tenantId,
+    r.reconciledAt,
+  );
   const independentFieldEvidenceEstablished =
+    mandateProtected &&
     requiredFieldRefs.length > 0 &&
     verifiedChangedInterventions.length > 0 &&
     requiredFieldRefs.every((ref) =>
