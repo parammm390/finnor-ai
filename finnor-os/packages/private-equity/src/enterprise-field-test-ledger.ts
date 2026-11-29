@@ -295,7 +295,7 @@ export async function reconcileEnterpriseFieldTestLedger(
         break;
       case 'ACCOUNTING_LINE':
       case 'INCREMENTAL_COST':
-        if (!afterAsOf) storedLines.push(parseFieldTestAccountingLine(entry));
+        storedLines.push(parseFieldTestAccountingLine(entry));
         break;
       case 'RESTATEMENT':
       case 'INVALIDATION':
