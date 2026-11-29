@@ -1924,7 +1924,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/closing/api.ts",
-      "sha256": "32bf3a974cbbe4f089f4127c7b7b4992adc298d400b26ca1d595aa70f81b5ca4"
+      "sha256": "4d460600be06c70d4d732a559e38c97effeafa573f75825cf53e43be71665b14"
     },
     {
       "path": "finnor-os/packages/private-equity/src/closing/check-client.ts",
@@ -6099,5 +6099,5 @@ export default {
       "sha256": "afbe29f299b05eabcc9aa504ba16647f21bad7d17f0c47ffa212751f23be63c8"
     }
   ],
-  "sourceDigest": "f0a7e3bc230299675956efa4897b4e0da6f33b23f7c7d88bd3051f2da1d1ea87"
+  "sourceDigest": "d2d17ae128a7d442e6742d00c119b4981cc0f496d378c904794b348b60b3a4e0"
 } as const;

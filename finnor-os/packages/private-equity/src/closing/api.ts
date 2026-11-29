@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { evaluateAuthority } from "@finnor/authority";
-import { attachWorkEntity, receiveWork } from "@finnor/db";
+import { attachWorkEntity, exactInstant, receiveWork } from "@finnor/db";
+import { sql } from "drizzle-orm";
 import type { PeMutationContext } from "../types";
 import { authorize, principal, revisions, closingTx as tx } from "../owner-context";
 import { compileClosingGraph, closingCanonical, closingDigest } from "./compiler";
@@ -109,6 +110,11 @@ export async function submitClosingProgramme(ctx: PeMutationContext, value: unkn
     const keys = [...new Set([...spec.dependencyKeys, `evidence:${terms.source_id}`, "rights:tenant", `work-inputs:${intake.workId}`, ...spec.documents.map(d => `document:${d.documentId}`), ...(acquisition ? [acquisition.documentKey] : [])])];
     const pins = await revisions(ctx, keys, c, true);
     const originalLoop = (await c.query("SELECT deadline_at FROM finnor_os.work_objective_loops WHERE tenant_id=$1 AND work_id=$2", [ctx.auth.tenantId, intake.workId])).rows[0];
+    if (acquisition) {
+      const { rows } = await db.execute<{ now: string }>(sql`SELECT ${exactInstant(sql`clock_timestamp()`)} AS now`);
+      const cutoff = new Date(acquisition.deadlineAt).toISOString().replace(".000Z", ".000000Z");
+      if (!rows[0] || rows[0].now >= cutoff) throw new ClosingError("CLOSING_ACQUISITION_DECISION_EXPIRED", 409);
+    }
     const deadline = new Date(Math.min(Date.parse(spec.originalGrant.deadlineAt), originalLoop?.deadline_at?.getTime() ?? Infinity,
       acquisition?.deadlineAt ?? Infinity));
     const row = (await c.query<ClosingProgrammeRow>(

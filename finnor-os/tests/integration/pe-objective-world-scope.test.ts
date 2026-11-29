@@ -30,7 +30,7 @@ import { createWorker } from "../../apps/worker/src/index";
 import { readWorkerFleetReadiness } from "../../apps/api/lib/worker-readiness";
 import { browserHttpFixture } from "../../scripts/v2/browser-http-fixture.mjs";
 import { operatingSelection } from "../../../src/components/centropy/world/world-context";
-import { buildConstraintSet, type PlanningConstraint } from "@finnor/planning";
+import { buildConstraintSet, sha256, type PlanningConstraint } from "@finnor/planning";
 import { registerProvider } from "../../packages/orchestration/src/llm";
 import { eligibilityDistributionWorkbook } from "../artifact-corpus/eligibility-distribution";
 import { claimStep, recoverStaleSteps, stepFence } from "@finnor/workflow-runtime/steps";
@@ -901,7 +901,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     ] }] });
   } }));
   const disposableProviderIntegration = randomUUID();
-  it.each(["pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-execute", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown", "acquisition", "acquisition-bad-filing"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
+  it.each(["pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-execute", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown", "acquisition", "acquisition-bad-filing", "acquisition-expired"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
     const isAcquisition = format.startsWith("acquisition");
     const isEligibility = format !== "pdf" && !isAcquisition;
     const exerciseDeadline = new Date(Date.now() + 7_200_000).toISOString();
@@ -995,7 +995,10 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       });
     const acquisition = isAcquisition ? await (async () => {
       const profileId = "acquisition-" + randomUUID();
-      const dealId = incidentalDealId;
+      const dealId = format === "acquisition-expired" ? String((await createDeal(ctx, {
+        targetOrganizationId: companyId, name: "Expired acquisition continuation", dealLeadEmployeeId: actorId,
+        signedLoiAt: new Date("2026-09-01"), targetClosingAt: new Date("2026-12-01"),
+      })).row.id) : incidentalDealId;
       const issuer = async (id: string, kinds: string[]) => {
         const actorId = randomUUID();
         await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role,status) VALUES($1,$2,$3,'participant','active')",
@@ -1086,13 +1089,13 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       admitted = await delegationSession.request("objectives", {
         objective: isAcquisition ? "Decide whether to accelerate acquisition closing under the amended agreement and funding authority."
           : "Decide whether to proceed with the scheduled rollout under the operating terms for this investment.",
-        channel: "text", idempotencyKey: `source-wake:${format}:${runId}`, activeContext: context(isAcquisition ? { entityType: "pe_deal", entityId: incidentalDealId } : fund),
+        channel: "text", idempotencyKey: `source-wake:${format}:${runId}`, activeContext: context(acquisition ? { entityType: "pe_deal", entityId: acquisition.dealId } : fund),
         budgets: { maxSteps: 8, maxActions: 1, deadlineAt: new Date(Date.now() + 60_000).toISOString() },
         successCondition: {
           version: 1, source: "explicit", mode: "all", statement: "A terms revision is necessary but not sufficient to verify the rollout decision.",
           criteria: [
             { kind: "matched_wait", minimumCount: 1, eventType: DOCUMENT_SOURCE_REVISION_EVENT },
-            ...(isAcquisition ? [{ kind: "canonical_query" as const, request: { intent: "closing_readiness" as const, dealId: incidentalDealId },
+            ...(acquisition ? [{ kind: "canonical_query" as const, request: { intent: "closing_readiness" as const, dealId: acquisition.dealId },
               assertion: { path: ["verifiedClosing", "status"], operator: "eq" as const, expected: "CLOSED" } }] : []),
             { kind: "manual_verification", reason: "An independently verified rollout decision is required; source arrival alone is not a business result." },
           ],
@@ -1167,7 +1170,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             evidenceGap: { kind: "independent_closing_and_disbursement_required" } });
         }
         await record("signed-installed-worker-acquisition-amendment", { format, workId, objectiveLoopId, planRevisionId: current.plans[1].id, decision });
-        if (format === "acquisition") {
+        if (format !== "acquisition-bad-filing") {
           const owner = { auth: { tenantId, userId: employeeId, employeeId, role: "owner" as const } };
           const { terms, loop } = await withTenant(tenantId, async db => {
             const [loop] = await db.select().from(workObjectiveLoops).where(eq(workObjectiveLoops.id, objectiveLoopId));
@@ -1209,6 +1212,40 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           };
           await expect(submitClosingProgramme(owner, intake({ ...spec, acquisitionDecision: { ...spec.acquisitionDecision,
             decisionDigest: "sha256:" + "0".repeat(64) } }, "wrong-decision"))).rejects.toThrow("CLOSING_ACQUISITION_DECISION_CHANGED_OR_UNAVAILABLE");
+          if (format === "acquisition-expired") {
+            const [{ checked_on, latest_safe_date }] = (await admin.query(
+              "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC' - interval '32 days','YYYY-MM-DD') checked_on, to_char(clock_timestamp() AT TIME ZONE 'UTC' - interval '1 day','YYYY-MM-DD') latest_safe_date",
+            )).rows;
+            const { digest: _digest, ...decisionBody } = decision;
+            const expired = { ...decisionBody, decisionAt: checked_on + "T00:00:00.000000Z", latestSafeDate: latest_safe_date };
+            const anchor = { ...spec.acquisitionDecision, planRevisionId: randomUUID(), decisionDigest: sha256(expired) };
+            const graphHash = sha256(anchor);
+            await admin.query(`WITH predecessor AS (
+              UPDATE finnor_os.work_plan_revisions SET status='superseded' WHERE tenant_id=$1 AND id=$2
+              RETURNING *
+            )
+            INSERT INTO finnor_os.work_plan_revisions
+            SELECT (jsonb_populate_record(NULL::finnor_os.work_plan_revisions, to_jsonb(p) ||
+              jsonb_build_object('id',$3::uuid,'revision',p.revision+1,'parent_revision_id',p.id,'status','active',
+                'planning_snapshot',p.planning_snapshot || jsonb_build_object('acquisitionDecision',$4::jsonb),
+                'plan_graph',p.plan_graph || jsonb_build_object('semanticHash',$5::text),
+                'graph_hash',$5::text,'semantic_hash',$5::text))).*
+            FROM predecessor p`, [tenantId, current.plans[1].id, anchor.planRevisionId,
+              JSON.stringify({ ...expired, digest: anchor.decisionDigest }), graphHash]);
+            expect(Date.parse(spec.originalGrant.deadlineAt)).toBeGreaterThan(Date.now());
+            const before = (await state(workId)).plans.map(({ id, status }) => ({ id, status }));
+            expect(before.at(-1)).toEqual({ id: anchor.planRevisionId, status: "active" });
+            const result = await submitClosingProgramme(owner, intake({ ...spec, acquisitionDecision: anchor }, "expired-decision"))
+              .then(value => ({ value }), (error: { code?: string }) => ({ code: error.code }));
+            const after = (await state(workId)).plans.map(({ id, status }) => ({ id, status }));
+            const { rowCount: programmes } = await admin.query(
+              "SELECT 1 FROM finnor_os.pe_closing_programmes WHERE tenant_id=$1 AND work_id=$2", [tenantId, workId]);
+            await record("native-acquisition-expired-intake", { workId, anchor, latestSafeDate: latest_safe_date, result, before, after, programmes });
+            expect(after).toEqual(before);
+            expect(programmes).toBe(0);
+            expect(result).toEqual({ code: "CLOSING_ACQUISITION_DECISION_EXPIRED" });
+            return;
+          }
           const closing = await submitClosingProgramme(owner, intake(spec, "exact-decision"));
           const { rows: [programme] } = await admin.query("SELECT * FROM finnor_os.pe_closing_programmes WHERE tenant_id=$1 AND id=$2", [tenantId, closing.programmeId]);
           expect(programme).toMatchObject({ work_id: workId, spec_digest: closingDigest(spec), spec: { acquisitionDecision: spec.acquisitionDecision } });

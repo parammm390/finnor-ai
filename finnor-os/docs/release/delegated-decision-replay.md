@@ -147,3 +147,16 @@ npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts t
 ```
 
 Run `a50bb079-dcb1-4e3d-912c-b1f9a3207fcf`: `world-scope-a50bb079-dcb1-4e3d-912c-b1f9a3207fcf.json` SHA-256 `18b6bc9cc21f6185baadc2dd19cf862b9679cabbb6556ca0f79727ffa382ceac`. After the acquisition wake, native V3 intake refuses a different decision digest despite signed legal acceptance of that specification. It accepts the exact current digest and source head on the same Work, then refuses currentness after a new signed amendment advances that head without waiting for another plan. This fixture has no authorized S5 envelope or provider operation. The replay proves native continuation currentness, not rejection of an approved acquisition effect, external execution, or crash recovery.
+
+For the acquisition cutoff regression, rerun the command above with `FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-acquisition-cutoff-verified"`. It reports `Test Files  3 passed (3)` and `Tests  76 passed (76)`. Evidence `world-scope-4303a6d8-4329-45da-bce9-7fabab67bfb7.json` SHA-256: `59a46de1ca93091922b6b580d82448353e198f0fb6b30637a912da91df74f00c`. Intake refuses an otherwise admissible decision whose UTC cutoff has passed even though the Work grant remains valid; the same plan stays active and no closing programme is inserted.
+
+The **separate, allocation-backed V3 closing fixture** uses the existing `lost-draw` case. From `finnor-os`, use Node 22 and point both Python variables at a Python 3.12 environment with the repository's `scripts/postz/w3/requirements-s3.lock` and `packages/epistemic-runtime/src/requirements-s5.txt` installed. Use a fresh evidence directory; the runner creates its own disposable PostgreSQL instance.
+
+```sh
+FINNOR_S3_PYTHON="$HOME/finnor-v3-numerics/bin/python" \
+FINNOR_S5_PYTHON="$HOME/finnor-v3-numerics/bin/python" \
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-native-lost-draw-retry" \
+node --import=tsx scripts/v3/run-closing-e2e.mts --case lost-draw
+```
+
+Result: `"passed":true`, evidence `$HOME/finnor-v3-native-lost-draw-retry/results.json` SHA-256 `39a42fb3c4e41b600b7908208689af9124d0d60e5bc0f80fafe37c1bac1ddbf2`. The worker is killed after the test provider accepts the draw. With readback blocked, the programme stays unclosed and retains the original S5 consumption as `UNKNOWN_OUTCOME`. After independent readback becomes available, the programme closes with an exact settlement check and one provider draw request. The allocation belongs to the standalone fixture and does not authorize the acquisition Objective. This test does not prove an acquisition effect or indefinitely unavailable acquisition readback.
