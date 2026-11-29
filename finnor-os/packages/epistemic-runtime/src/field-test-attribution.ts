@@ -104,6 +104,7 @@ const addI = (a: I, b: I): I => ({ l: a.l.add(b.l), u: a.u.add(b.u) });
 const subI = (a: I, b: I): I => ({ l: a.l.sub(b.u), u: a.u.sub(b.l) });
 const divPosI = (a: I, d: Q): I => ({ l: a.l.div(d), u: a.u.div(d) });
 const maxQ = (a: Q, b: Q): Q => (a.cmp(b) >= 0 ? a : b);
+const minQ = (a: Q, b: Q): Q => (a.cmp(b) <= 0 ? a : b);
 
 const T = z.string().min(1).max(4096);
 const D = z
@@ -688,8 +689,12 @@ export function reconcileFieldTestAttribution(value: unknown): FieldTestReconcil
       aggregateCausalIdentified = false;
     } else if (!authValid || !execVerified) {
       // Unverified / HTTP-only / failed / overridden / nonadopted:
-      // Never credit positive benefit; preserve all incurred costs and realized losses (<= 0).
-      const negativeOrZero = netRecognized.u.cmp(ZERO) <= 0 ? netRecognized : subI(zeroI(), costs);
+      // Never credit positive benefit; preserve full downside of realized losses and all incurred costs (<= 0).
+      const negCosts = subI(zeroI(), costs);
+      const negativeOrZero: I = {
+        l: minQ(netRecognized.l, negCosts.l),
+        u: minQ(ZERO, minQ(netRecognized.u, negCosts.u)),
+      };
       attributable = negativeOrZero;
       itemCausal = 'DESIGN_BASED_CONDITIONAL';
     } else if (
