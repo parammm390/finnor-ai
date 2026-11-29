@@ -1941,8 +1941,8 @@ async function finishIteration(params: {
   wakeClaimedDuringWaitCreation?: boolean;
 }> {
   const result = await withTenant(params.tenantId, async (db) => {
-    await lockTenantMaterialCutTx(db, params.tenantId);
     if (params.durableWait) await lockTenantWorkEventFabricTx(db, params.tenantId);
+    else await lockTenantMaterialCutTx(db, params.tenantId);
     // Loop identity is immutable. Serialize state/fencing changes while allowing
     // concurrent PlanRevision/assignment foreign-key KEY SHARE checks.
     await db.execute(sql`SELECT id FROM ${workObjectiveLoops} WHERE ${workObjectiveLoops.id}=${params.loop.id} FOR NO KEY UPDATE`);

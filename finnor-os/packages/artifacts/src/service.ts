@@ -4,7 +4,6 @@ import {
   DOCUMENT_SOURCE_REVISION_EVENT,
   DOCUMENT_SOURCE_REVISION_SOURCE,
   ingestIntegrationEventTx,
-  lockTenantMaterialCutTx,
   lockTenantWorkEventFabricTx,
   withTenant,
   type Db,
@@ -208,10 +207,7 @@ export async function ingestArtifact(ctx: ArtifactActor, input: {
   };
   const isSource = input.origin === "manual_upload" || input.origin === "provider_observation";
   const result = await withTenant(ctx.tenantId, async (db) => {
-    if (isSource) {
-      await lockTenantMaterialCutTx(db, ctx.tenantId);
-      await lockTenantWorkEventFabricTx(db, ctx.tenantId);
-    }
+    if (isSource) await lockTenantWorkEventFabricTx(db, ctx.tenantId);
     let documentId = input.documentId;
     if (!documentId) {
       documentId = (await createDocument(db, {

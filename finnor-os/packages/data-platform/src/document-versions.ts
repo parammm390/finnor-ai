@@ -1,6 +1,6 @@
 import {sql} from 'drizzle-orm';
 import {createHash} from 'node:crypto';
-import type {Db} from '@finnor/db';
+import {lockTenantMaterialCutTx,type Db} from '@finnor/db';
 export const MAX_DOCUMENT_VERSION_BYTES=10_485_760;
 export type DocumentFormat='xlsx'|'xlsm'|'docx'|'pptx'|'pdf'|'unknown';
 export type DocumentVersionOrigin='baseline'|'legacy_write'|'provider_observation'|'manual_upload'|'finnor_edit'|'finnor_generated'|'template_instantiation'|'merge'|'readback';
@@ -27,6 +27,7 @@ export async function documentHeads(db:Db,tenantId:string,documentId:string){con
  * while current/draft/provider heads are separate compare-and-swap projections. */
 export async function appendDocumentVersion(db:Db,input:{tenantId:string;documentId:string;bytes:Buffer;mediaType:string;format:DocumentFormat;origin:DocumentVersionOrigin;actor:string;parentVersionId?:string;sourceSystem?:string;sourceRef?:string;providerVersionId?:string;providerEtag?:string;providerCtag?:string;head?:{kind:'current'|'provider'|'draft'|'published';key:string;expectedVersionId:string|null}}):Promise<DocumentVersion>{
  if(input.bytes.length>MAX_DOCUMENT_VERSION_BYTES)throw new Error('ARTIFACT_TOO_LARGE');
+ await lockTenantMaterialCutTx(db,input.tenantId);
  const doc=await db.execute(sql`SELECT id FROM finnor_os.documents WHERE tenant_id=${input.tenantId}::uuid AND id=${input.documentId}::uuid AND archived_at IS NULL FOR UPDATE`);if(!doc.rows.length)throw new Error('DOCUMENT_NOT_FOUND');
  if(input.head){const result=await db.execute(sql`SELECT version_id FROM finnor_os.document_version_heads WHERE tenant_id=${input.tenantId}::uuid AND document_id=${input.documentId}::uuid AND kind=${input.head.kind} AND head_key=${input.head.key}`);const head=(result.rows[0]?.version_id as string|undefined)??null;if(head!==input.head.expectedVersionId)throw new Error('STALE_BRANCH_HEAD');}
  const hash=createHash('sha256').update(input.bytes).digest('hex');
@@ -41,6 +42,7 @@ export async function appendDocumentVersion(db:Db,input:{tenantId:string;documen
 }
 
 export async function setDocumentVersionHead(db:Db,input:{tenantId:string;documentId:string;kind:'current'|'provider'|'draft'|'published';key:string;versionId:string;expectedVersionId:string|null}):Promise<void>{
+ await lockTenantMaterialCutTx(db,input.tenantId);
  const document=await db.execute(sql`SELECT id FROM finnor_os.documents WHERE tenant_id=${input.tenantId}::uuid AND id=${input.documentId}::uuid FOR UPDATE`);
  if(!document.rows[0])throw new Error('DOCUMENT_OWNER_UNAVAILABLE');
  const existing=await db.execute(sql`SELECT version_id FROM finnor_os.document_version_heads WHERE tenant_id=${input.tenantId}::uuid AND document_id=${input.documentId}::uuid AND kind=${input.kind} AND head_key=${input.key}`);const current=(existing.rows[0]?.version_id as string|undefined)??null;if(current!==input.expectedVersionId)throw new Error('STALE_BRANCH_HEAD');

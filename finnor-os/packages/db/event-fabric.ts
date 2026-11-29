@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, eq, lte, ne, sql } from "drizzle-orm";
-import type { Db } from "./index";
+import { lockTenantMaterialCutTx, type Db } from "./index";
 import {
   integrationEvents,
   jobs,
@@ -89,6 +89,7 @@ export const DOCUMENT_SOURCE_REVISION_EVENT = "document.source_revision";
 export const DOCUMENT_SOURCE_REVISION_SOURCE = "artifact_custody";
 
 export async function lockTenantWorkEventFabricTx(db: Db, tenantId: string): Promise<void> {
+  await lockTenantMaterialCutTx(db, tenantId);
   await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${tenantId}, 904))`);
 }
 
