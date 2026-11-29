@@ -1575,8 +1575,8 @@
     },
     {
       "file": "packages/orchestration/src/objective-loop.ts",
-      "bytes": 269420,
-      "sha256": "cca48234865d151ee3c28cf9dc1ed519ee8cf417db9eac856be4426581ceac6b"
+      "bytes": 270433,
+      "sha256": "f2307babbdd88bdbfd295c22ac68167551aa8b218deb11efdc88bb24459f1782"
     },
     {
       "file": "packages/orchestration/src/objective-success.ts",
@@ -1620,8 +1620,8 @@
     },
     {
       "file": "packages/orchestration/src/plan-runtime.ts",
-      "bytes": 11715,
-      "sha256": "550ce98a699eec3f3bfd3ab865ae5fc733758a32b2520a36b40af242337b6af1"
+      "bytes": 12063,
+      "sha256": "04b5f44f24278db63da6a9ed3ff38cb19ec7f59cdbe3c9bae2cf1c3adcc6ae84"
     },
     {
       "file": "packages/orchestration/src/planner-memory.ts",
@@ -2417,6 +2417,11 @@
       "file": "packages/private-equity/src/economic-orchestration/dependencies.ts",
       "bytes": 4822,
       "sha256": "d2f2b2bd32d33a0582c72c5d9a12fe416e5cdcae4e6195824eea48ee57a01be3"
+    },
+    {
+      "file": "packages/private-equity/src/economic-orchestration/eligibility-distribution.ts",
+      "bytes": 10695,
+      "sha256": "73bc028608ecc8eb604b13dd7c1b5949aaedea533198257973df106d1833bdc3"
     },
     {
       "file": "packages/private-equity/src/economic-orchestration/gaps.ts",
@@ -3570,13 +3575,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 265898,
-      "sha256": "3df963f1ebbc79bd37f3bb0271b5cce63015358308a48de4fa55bdb9f40016a2"
+      "bytes": 266100,
+      "sha256": "d0b43d92a6adda556dee14d4a497b855e236f8bac3d9f266b8ac713cde72c56d"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 101958,
-      "sha256": "7895ddce3175acd380301320392eedcec4981b2914a04a19db02524104d94268"
+      "bytes": 102052,
+      "sha256": "1bd303a4cd4b95fc42f8ec6aea63a420c8cc52d2433a0a0d3baa04f3c1c603ad"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",

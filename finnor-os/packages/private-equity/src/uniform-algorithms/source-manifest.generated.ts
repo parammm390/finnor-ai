@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "7895ddce3175acd380301320392eedcec4981b2914a04a19db02524104d94268"
+      "sha256": "1bd303a4cd4b95fc42f8ec6aea63a420c8cc52d2433a0a0d3baa04f3c1c603ad"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -1472,7 +1472,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-loop.ts",
-      "sha256": "cca48234865d151ee3c28cf9dc1ed519ee8cf417db9eac856be4426581ceac6b"
+      "sha256": "f2307babbdd88bdbfd295c22ac68167551aa8b218deb11efdc88bb24459f1782"
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-success.ts",
@@ -1508,7 +1508,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/plan-runtime.ts",
-      "sha256": "550ce98a699eec3f3bfd3ab865ae5fc733758a32b2520a36b40af242337b6af1"
+      "sha256": "04b5f44f24278db63da6a9ed3ff38cb19ec7f59cdbe3c9bae2cf1c3adcc6ae84"
     },
     {
       "path": "finnor-os/packages/orchestration/src/planner-memory.ts",
@@ -6069,7 +6069,11 @@ export default {
     {
       "path": "finnor-os/packages/private-equity/src/cited-entry-underwriting.ts",
       "sha256": "11dea46f9ca2d6c914d01df8683a1331ba51c144ed488904ad8ac251495f33d8"
+    },
+    {
+      "path": "finnor-os/packages/private-equity/src/economic-orchestration/eligibility-distribution.ts",
+      "sha256": "73bc028608ecc8eb604b13dd7c1b5949aaedea533198257973df106d1833bdc3"
     }
   ],
-  "sourceDigest": "a09ea024d53e009d3809e80dc96a7776087e96a4162de1918cb2c212a6bb93cb"
+  "sourceDigest": "b689f5d15fedd3c4898a390631f0e5f881f972d5bd3360cab94c90efccfb30ed"
 } as const;

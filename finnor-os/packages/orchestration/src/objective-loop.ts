@@ -88,6 +88,7 @@ import {
   type PlanningWorldSnapshot,
 } from "@finnor/planning";
 import { attachWorkToDealGraph } from "@finnor/private-equity/src/repository";
+import { evaluateEligibilityDistributionWake } from "@finnor/private-equity/src/economic-orchestration/eligibility-distribution";
 import { resolvePrivateEquityDealReference } from "@finnor/private-equity/src/operational-queries";
 import { canExerciseAuthority, employeeAuthoritySnapshot, evaluateAuthority } from "@finnor/authority";
 import { listAvailableIdentityAccess } from "@finnor/security";
@@ -3140,6 +3141,21 @@ export class ObjectiveLoopRuntime {
           ctx,
           plugins: this.plugins,
         });
+        const eligibilityDecision = inputs.verticalKey === "private_equity" && lineageParent?.objectiveLoopId === loop.id
+          && lineageParent.workInputId === inputs.workInputId
+          ? await evaluateEligibilityDistributionWake(ctx, {
+              workId: params.workId, workInputId: inputs.workInputId, objectiveLoopId: loop.id, objectiveRevision: loop.revision,
+              incumbentPlanRevisionId: lineageParent.id, incumbentPlanRevision: lineageParent.revision,
+            })
+          : null;
+        if (eligibilityDecision) {
+          inputs.snapshot = buildPlanningWorldSnapshot({
+            ...inputs.snapshot,
+            canonicalVersions: [...inputs.snapshot.canonicalVersions, {
+              sourceRef: "objective.eligibility_distribution", versionHash: eligibilityDecision.digest,
+            }],
+          });
+        }
         const conversationContext = await loadWorkInputConversation({ ctx, workId: params.workId, workInputId: inputs.workInputId });
         let planning: PlanningResult;
         let compatibilityDecision: ObjectiveDecision | undefined;
@@ -3230,6 +3246,7 @@ export class ObjectiveLoopRuntime {
           objectiveLoopId: loop.id,
           parentRevisionId: lineageParent?.id ?? null,
           reason: active ? replanCause : lineageParent ? "redirect" : "initial",
+          eligibilityDecision,
         });
         planRevisionId = selected.planRevisionId;
         planSemanticHash = selected.planSemanticHash;

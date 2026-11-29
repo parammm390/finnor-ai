@@ -12,6 +12,7 @@ import {
 } from "@finnor/db";
 import type { DomainAction, DomainPolicy, TenantContext } from "@finnor/shared-types";
 import { DETERMINISTIC_PLAN_COMPILER_VERSION, sha256, type PlanActionNode, type PlanViolation } from "@finnor/planning";
+import type { evaluateEligibilityDistributionWake } from "@finnor/private-equity/src/economic-orchestration/eligibility-distribution";
 import { buildCommandGraph, groundEntitiesWithDb } from "./compiler";
 import type { PlanningResult } from "./planner";
 
@@ -100,6 +101,7 @@ export async function selectPlanRevision(params: {
   objectiveLoopId?: string | null;
   parentRevisionId?: string | null;
   reason?: "initial" | "observation" | "failure" | "stale" | "timeout" | "redirect";
+  eligibilityDecision?: Awaited<ReturnType<typeof evaluateEligibilityDistributionWake>>;
 }): Promise<SelectedPlanRevision> {
   const selected = params.planning.compilation.selected;
   if (!selected?.graph) {
@@ -127,7 +129,9 @@ export async function selectPlanRevision(params: {
     reason: params.reason ?? "initial",
     goalSpec: params.planning.goal,
     constraintSet: params.planning.constraints,
-    planningSnapshot: params.planning.snapshot,
+    planningSnapshot: params.eligibilityDecision
+      ? { ...params.planning.snapshot, eligibilityDecision: params.eligibilityDecision }
+      : params.planning.snapshot,
     candidatePlans: params.planning.candidates,
     compilationResult: params.planning.compilation,
     planGraph: selected.graph,
