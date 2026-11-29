@@ -5,7 +5,8 @@ import { join, relative } from "node:path";
 import pg from "pg";
 import { eq, sql } from "drizzle-orm";
 import { migrate } from "../../packages/db/migrate";
-import { closePool, receiveWork, tenants, users, withTenant, works } from "@finnor/db";
+import { closePool, domainActions, receiveWork, tenants, users, withTenant, works } from "@finnor/db";
+import { ELIGIBILITY_ACTION } from "../../packages/orchestration/src/eligibility-effect";
 
 const DB_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
 const API = join(process.cwd(), "apps/api/app/api");
@@ -89,6 +90,28 @@ describe.skipIf(!available)("a Work or instruction id is not access to it", () =
       "instructions/[id]", "instructions/[id]/cancel", "instructions/[id]/events",
       "works/[id]", "works/[id]/execution", "works/[id]/handoff", "works/[id]/objective", "works/[id]/replay", "works/[id]/retry",
     ]));
+  });
+
+  it("filters private eligibility actions before paging pending and blocked confirmations", async () => {
+    const pending = randomUUID(), blocked = randomUUID();
+    await withTenant(TENANT, db => db.insert(domainActions).values([
+      { id: pending, tenantId: TENANT, workId: owned.workId, actionType: ELIGIBILITY_ACTION, initiatedBy: OWNER,
+        status: "pending", payload: { contractId: "private", grossMinor: "3200", costMinor: "1000" } },
+      { id: blocked, tenantId: TENANT, workId: owned.workId, actionType: ELIGIBILITY_ACTION, initiatedBy: OWNER,
+        status: "needs_human_review", payload: { contractId: "private", grossMinor: "3200", costMinor: "1000" } },
+    ]));
+    const { GET } = await import("../../apps/api/app/api/actions/pending/route");
+    for (const [filter, id] of [["pending", pending], ["blocked", blocked]]) {
+      const poll = async (employee: string) => {
+        const response = await GET(new Request(`http://localhost/api/actions/pending?filter=${filter}&limit=1`, {
+          headers: { "x-tenant-id": TENANT, "x-user-id": employee, "x-user-role": "owner" },
+        }));
+        expect(response.status).toBe(200);
+        return await response.json();
+      };
+      expect(await poll(OWNER)).toMatchObject({ actions: [{ id, payload: { contractId: "private" } }] });
+      expect(await poll(PEER)).toEqual({ actions: [], page: { limit: 1, hasMore: false, complete: true, nextCursor: null } });
+    }
   });
 
   for (const family of families) for (const route of family.routes) {

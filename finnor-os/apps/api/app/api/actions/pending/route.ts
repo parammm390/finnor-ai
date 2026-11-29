@@ -10,12 +10,15 @@
 // today per the credentials ledger, so this is real machinery that will typically
 // report null until that key exists, not a fake "pending" placeholder).
 
-import { withTenant, domainActions, businessEffects, decisionReceipts, actionLog, decodeKeysetCursor, encodeKeysetCursor, exactInstant, InvalidKeysetCursorError, olderThan, type KeysetPosition } from "@finnor/db";
-import { inArray, desc, asc, eq, and } from "drizzle-orm";
+import { withTenant, domainActions, businessEffects, decisionReceipts, actionLog, decodeKeysetCursor, employeeVisibleWork, encodeKeysetCursor, exactInstant, InvalidKeysetCursorError, olderThan, works, type KeysetPosition } from "@finnor/db";
+import { inArray, desc, asc, eq, and, exists, ne, or } from "drizzle-orm";
 import { requireContext, errorResponse } from "../../../../lib/auth";
+import { requestEmployee } from "../../../../lib/work-access";
 import { extractPredicted } from "../../../../lib/predicted-outcome";
 import { canExerciseAuthority, eligibleApproversForActions } from "@finnor/authority";
 import type { AuthorityResource } from "@finnor/shared-types";
+import { ELIGIBILITY_ACTION } from "../../../../../../packages/orchestration/src/eligibility-effect";
+import { z } from "zod";
 
 type ReceiptSummary = {
   id: string;
@@ -61,6 +64,7 @@ export async function GET(req: Request): Promise<Response> {
       filter === "blocked"
         ? (["blocked_integration_unavailable", "needs_human_review"] as const)
         : (["pending"] as const);
+    const employee = z.uuid().safeParse(requestEmployee(ctx));
     const rows = await withTenant(ctx.tenantId, (db) =>
       db
         .select({ action: domainActions, at: exactInstant(domainActions.createdAt) })
@@ -68,11 +72,19 @@ export async function GET(req: Request): Promise<Response> {
         .where(and(
           eq(domainActions.tenantId, ctx.tenantId),
           inArray(domainActions.status, [...statuses]),
+          or(
+            ne(domainActions.actionType, ELIGIBILITY_ACTION),
+            employee.success ? exists(db.select({ id: works.id }).from(works).where(and(
+              eq(works.tenantId, domainActions.tenantId),
+              eq(works.id, domainActions.workId),
+              employeeVisibleWork(employee.data),
+            ))) : undefined,
+          ),
           cursor ? olderThan(domainActions.createdAt, domainActions.id, cursor) : undefined,
         ))
         .orderBy(desc(domainActions.createdAt), desc(domainActions.id))
         .limit(limit + 1),
-    );
+    employee.success ? employee.data : undefined);
     const hasMore = rows.length > limit;
     const last = rows[limit - 1];
     const pageRows = rows.slice(0, limit).map((row) => row.action);
