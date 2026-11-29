@@ -4,6 +4,8 @@ import { attachWorkEntity, exactInstant, receiveWork } from "@finnor/db";
 import { sql } from "drizzle-orm";
 import type { PeMutationContext } from "../types";
 import { authorize, principal, revisions, closingTx as tx } from "../owner-context";
+import { assertCurrentCapitalDrawPublicationTx } from "../capital-formation/store";
+import { CapitalFormationError } from "../capital-formation/contracts";
 import { compileClosingGraph, closingCanonical, closingDigest } from "./compiler";
 import { ClosingError, ClosingIntakeSchema, ClosingOperationSchemas, ClosingProfileSchema } from "./contracts";
 import { appendClosingObservation, appendClosingObservationTx, closingEvent, closingProgramme, closingProgrammesFor, enqueueClosing, readClosingProgramme, verifyClosingObservation } from "./store";
@@ -96,6 +98,14 @@ export async function submitClosingProgramme(ctx: PeMutationContext, value: unkn
     const work = (await c.query("SELECT id,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1", [ctx.auth.tenantId, intake.workId])).rows[0];
     if (work?.id !== intake.workInputId) throw new ClosingError("CLOSING_NATIVE_WORK_REVISION_CHANGED", 409);
     if (continuation) await validateContinuation(db);
+    for (const funding of spec.funding) if (funding.capitalReference) {
+      try {
+        await assertCurrentCapitalDrawPublicationTx(ctx, funding.capitalReference, c);
+      } catch (error) {
+        if (error instanceof CapitalFormationError) throw new ClosingError(error.code, error.status);
+        throw error;
+      }
+    }
     const acquisition = await bindClosingAcquisitionDecision(c, {
       spec, workId: intake.workId, workInputId: work.id, principalId: principal(ctx), profileDigest: profileRow.digest, continuation,
     });

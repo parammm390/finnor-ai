@@ -400,6 +400,17 @@ export async function readCapitalPublicationTx(ctx: PeMutationContext, q: Capita
       envelope: { ...a.envelope, content_digest: "" } }))) throw new CapitalFormationError("CAPITAL_PUBLICATION_DERIVED_PREIMAGE_MISMATCH");
   return publication;
 }
+export async function assertCurrentCapitalDrawPublicationTx(ctx: PeMutationContext, reference: ClosingCapitalReference, c: PoolClient) {
+  const current = await c.query(
+    `SELECT 1 FROM finnor_os.v4_programmes p
+       JOIN finnor_os.v4_publications v ON v.tenant_id=p.tenant_id AND v.principal_id=p.principal_id
+         AND v.programme_id=p.programme_id AND v.publication_id=p.current_publication_id
+       WHERE p.tenant_id=$1 AND p.principal_id=$2 AND p.programme_id=$3 AND v.evidence_version_id=$4
+       FOR SHARE OF p`,
+    [ctx.auth.tenantId, principal(ctx), reference.programmeId, reference.publicationEvidenceVersionId],
+  );
+  if (!current.rowCount) throw new CapitalFormationError("FINANCING_DRAW_PUBLICATION_NOT_CURRENT");
+}
 export async function resolveCapitalDrawBindingTx(
   ctx: PeMutationContext,
   work: { workId: string; workInputId: string; transactionId: string;
@@ -421,14 +432,9 @@ export async function resolveCapitalDrawBindingTx(
       || ["BLOCKED", "FAILED", "STOPPED", "COMPLETE"].includes(q.status)) {
     throw new CapitalFormationError("FINANCING_DRAW_ORIGINAL_WORK_OR_GRANT_MISMATCH");
   }
-  const archived = (await c.query<{ evidence_version_id: string }>(
-    "SELECT evidence_version_id FROM finnor_os.v4_publications WHERE tenant_id=$1 AND principal_id=$2 AND programme_id=$3 AND publication_id=$4",
-    [q.tenant_id, q.principal_id, q.programme_id, q.current_publication_id],
-  )).rows[0];
+  await assertCurrentCapitalDrawPublicationTx(ctx, reference, c);
   const publication = await readCapitalPublicationTx(ctx, q, c);
-  if (!publication || archived?.evidence_version_id !== reference.publicationEvidenceVersionId) {
-    throw new CapitalFormationError("FINANCING_DRAW_PUBLICATION_NOT_CURRENT");
-  }
+  if (!publication) throw new CapitalFormationError("FINANCING_DRAW_PUBLICATION_NOT_CURRENT");
   const artifact = publication.artifacts.find(a => a.envelope.artifact_id === reference.commitmentRef.id
     && a.envelope.schema_revision === reference.commitmentRef.version && a.envelope.content_digest === reference.commitmentRef.contentDigest);
   if (!artifact || reference.commitmentRef.owner !== "V4") throw new CapitalFormationError("FINANCING_DRAW_EXACT_ARTIFACT_REQUIRED");

@@ -39,9 +39,10 @@ assert(selected, "Registered case name required");
 assert(["authenticated-positive", "lost-draw", "signer-professional", "settlement", "ordering-cancellation",
   "currentness", "concurrency-isolation", "reopening", "requalification", "fallback", "cross-phase",
   "workforce-compensation", "acquisition-stale", "acquisition-lost-draw", "exit-lost-disbursement",
-  "financing-stale", "financing-lost-draw"].includes(selected), "Unsupported registered case");
+  "financing-stale", "financing-lost-draw", "financing-stale-intake"].includes(selected), "Unsupported registered case");
 const workforceCompensation = selected === "workforce-compensation";
 const financingProof = selected.startsWith("financing-");
+const staleFinancingIntake = selected === "financing-stale-intake";
 const staleDraw = selected === "acquisition-stale" || selected === "financing-stale";
 const acquisitionProof = selected.startsWith("acquisition-") || financingProof;
 const lostDraw = selected === "lost-draw" || selected === "acquisition-lost-draw" || selected === "financing-lost-draw";
@@ -633,6 +634,25 @@ async function fixture(label: string, fault?: string) {
     assert.equal((await admin!.query("SELECT count(*)::int n FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2",
       [f.tenant, f.workId])).rows[0].n, 1, "Rejected continuation appended an input");
   }
+  if (staleFinancingIntake) {
+    const read = async () => (await admin!.query(`SELECT
+      (SELECT count(*)::int FROM finnor_os.pe_closing_programmes WHERE tenant_id=$1 AND work_id=$2) programmes,
+      (SELECT count(*)::int FROM finnor_os.s5_consumptions WHERE tenant_id=$1) consumptions,
+      (SELECT id FROM finnor_os.work_plan_revisions WHERE tenant_id=$1 AND work_id=$2 ORDER BY revision DESC LIMIT 1) plan`,
+    [f.tenant, f.workId])).rows[0];
+    const before = await read();
+    const amendment = await f.financing.amend();
+    const rejection = await request(f, "/api/closing/submit", f.intake);
+    const after = await read();
+    const state = await providerRequest("/__fixture/state");
+    await save(selected + "/refusal.json", { before, amendment, rejection, after, physicalDraws: state.requests.length });
+    assert.equal(rejection.status, 409);
+    assert(JSON.stringify(rejection.body).includes("FINANCING_DRAW_PUBLICATION_NOT_CURRENT"));
+    assert.deepEqual(after, before);
+    assert.equal(state.requests.length, 0);
+    successes.push({ id: selected, staleIntakeStatus: rejection.status, ...after, physicalDraws: 0 });
+    return f;
+  }
   const submitted = await request(f, "/api/closing/submit", f.intake); ok(submitted);
   assert(submitted.elapsedMs < 30000, "Original intake response budget exceeded");
   assert.notEqual(submitted.body.status, "BLOCKED", JSON.stringify(submitted.body));
@@ -854,7 +874,9 @@ try {
   const f = await fixture((acquisitionProof ? "test-only-" : "registered-") + selected + (workforceCompensation ? "-" + compensationCase : ""),
     exitProof || workforceCompensation && compensationCase === "exact" ? "lost-pay" : lostDraw ? "lost-draw"
     : selected === "signer-professional" ? "wrong-signer" : selected === "settlement" ? "partial-settlement" : undefined);
-  assert.equal((await request(f, "/api/closing/read", { programmeId: f.programmeId }, undefined, bearer(f, f.principal, -1))).status, 401);
+  if (!staleFinancingIntake) {
+    assert.equal((await request(f, "/api/closing/read", { programmeId: f.programmeId }, undefined, bearer(f, f.principal, -1))).status, 401);
+  }
   if (selected === "authenticated-positive") {
     let insertDenial: { code?: string; message: string } | undefined;
     try {
@@ -935,8 +957,8 @@ try {
     delete workerEnv.FINNOR_S6_OWNER_TRANSPORT_CONFIG;
     delete workerEnv.FINNOR_S6_OWNER_TRANSPORT_ROOT;
   }
-  worker = (await launch("worker-1", ["--import=tsx", join(backend, "apps/worker/src/index.ts")], workerEnv)).cp;
-  if (acquisitionProof) {
+  if (!staleFinancingIntake) worker = (await launch("worker-1", ["--import=tsx", join(backend, "apps/worker/src/index.ts")], workerEnv)).cp;
+  if (acquisitionProof && !staleFinancingIntake) {
     const approvalDeadline = Date.now() + 180000;
     let draw;
     while (Date.now() < approvalDeadline) {
@@ -1423,7 +1445,7 @@ try {
     assert.equal(state.requests.length, before.state.requests.length, "Cancellation or changed current authority allowed another physical effect");
     assert.equal(state.programmes[0].sellerReceivedExact18, "0");
     successes.push({ id: selected, before, stopped, state, after, cancellationIsNotCompensation: true });
-  } else if (exitProof) {
+  } else if (exitProof || staleFinancingIntake) {
     assert(successes.some(s => s.id === selected));
   } else if (["signer-professional", "settlement", "cross-phase"].includes(selected)) {
     const refusal = await waitFor(f, (q, state) => q.check && q.pendingPredicates.some((r: string) => selected === "signer-professional"
