@@ -36,10 +36,11 @@ const continuationProof = process.env.FINNOR_V3_ORIGINAL_WORK_CONTINUATION_PROOF
 assert(selected, "Registered case name required");
 assert(["authenticated-positive", "lost-draw", "signer-professional", "settlement", "ordering-cancellation",
   "currentness", "concurrency-isolation", "reopening", "requalification", "fallback", "cross-phase",
-  "workforce-compensation", "acquisition-stale", "acquisition-lost-draw"].includes(selected), "Unsupported registered case");
+  "workforce-compensation", "acquisition-stale", "acquisition-lost-draw", "exit-lost-disbursement"].includes(selected), "Unsupported registered case");
 const workforceCompensation = selected === "workforce-compensation";
 const acquisitionProof = selected.startsWith("acquisition-");
 const lostDraw = selected === "lost-draw" || selected === "acquisition-lost-draw";
+const exitProof = selected === "exit-lost-disbursement";
 const compensationCase = (process.env.FINNOR_W2_COMPENSATION_CASE ?? "exact") as CompensationCase;
 if (workforceCompensation) assert(compensationCases.includes(compensationCase), "Registered compensation control required");
 await mkdir(output, { recursive: true });
@@ -213,7 +214,7 @@ async function snapshot(f: any) {
     workforce: (await admin!.query("SELECT * FROM finnor_os.workforce_assignments WHERE tenant_id=$1 ORDER BY created_at,id LIMIT 128", [f.tenant])).rows,
     materialCut: (await admin!.query("SELECT finnor_os.pe_closing_cut($1,$2) body,finnor_os.pe_closing_cut_digest($1,$2) digest", [f.tenant, f.programmeId])).rows[0],
     actions: (await admin!.query("SELECT a.*,e.semantic_hash,e.status effect_status FROM finnor_os.domain_actions a LEFT JOIN finnor_os.business_effects e ON e.tenant_id=a.tenant_id AND e.domain_action_id=a.id WHERE a.tenant_id=$1 ORDER BY a.created_at,a.id LIMIT 128", [f.tenant])).rows,
-    ...(acquisitionProof ? { reconciliation: (await admin!.query(
+    ...(acquisitionProof || exitProof ? { reconciliation: (await admin!.query(
       "SELECT id,business_effect_id,related_step_id,case_type,status FROM finnor_os.reconciliation_cases WHERE tenant_id=$1 ORDER BY created_at,id LIMIT 128", [f.tenant])).rows } : {}),
     businessEffects: (await admin!.query("SELECT * FROM finnor_os.business_effects WHERE tenant_id=$1 ORDER BY created_at,id LIMIT 128", [f.tenant])).rows,
     jobs: (await admin!.query("SELECT * FROM finnor_os.jobs WHERE tenant_id=$1 ORDER BY run_at,id LIMIT 256", [f.tenant])).rows,
@@ -642,7 +643,7 @@ async function fixture(label: string, fault?: string) {
   const beneficiary = f.spec.beneficiaries[0];
   ok(await observe(f, fact(f, beneficiary, "BENEFICIARY_VALIDATED", "receiving-authority",
     { legalEntityId: beneficiary.legalEntityId, accountDigest: beneficiary.accountDigest, independentlyValidated: true })));
-  if (selected !== "fallback") ok(await observe(f, fact(f, f.spec.conditions[0], "PROFESSIONAL_CONDITION", "counsel-authority",
+  if (selected !== "fallback" && !exitProof) ok(await observe(f, fact(f, f.spec.conditions[0], "PROFESSIONAL_CONDITION", "counsel-authority",
     { satisfied: true }, { professionalScope: "regulatory-condition" })));
   ok(await observe(f, fact(f, f.spec.conditions[1], "OBSERVABLE_CONDITION", "counsel-authority", { satisfied: true })));
   const validation = ok(await request(f, "/api/allocations/validate", { allocationRef: f.certificate.ref }));
@@ -817,7 +818,7 @@ try {
       qualification: "EXACT_EXECUTED_DEVELOPMENT_SOURCE_NOT_INSTALLED_OR_COLD_PROOF" });
   }
   const f = await fixture((acquisitionProof ? "test-only-" : "registered-") + selected + (workforceCompensation ? "-" + compensationCase : ""),
-    workforceCompensation && compensationCase === "exact" ? "lost-pay" : lostDraw ? "lost-draw"
+    exitProof || workforceCompensation && compensationCase === "exact" ? "lost-pay" : lostDraw ? "lost-draw"
     : selected === "signer-professional" ? "wrong-signer" : selected === "settlement" ? "partial-settlement" : undefined);
   assert.equal((await request(f, "/api/closing/read", { programmeId: f.programmeId }, undefined, bearer(f, f.principal, -1))).status, 401);
   if (selected === "authenticated-positive") {
@@ -942,6 +943,77 @@ try {
     const before = await snapshot(f); await save("fallback/original-professional-request.json", before);
     ok(await observe(f, fact(f, f.spec.conditions[0], "PROFESSIONAL_CONDITION", "counsel-authority",
       { satisfied: true }, { professionalScope: "regulatory-condition" })));
+  }
+  if (exitProof) {
+    const payment = f.spec.fundsFlows[0], condition = f.spec.conditions[0];
+    const announcement = fact(f, payment, "RECEIVING_SETTLEMENT", "receiving-authority", {
+      operationKey: payment.operationKey, receivingState: "ANNOUNCED", announcement: "Disbursement announced, not independently received",
+    });
+    ok(await observe(f, announcement));
+    const blocked = await waitFor(f, q => q.check?.closeConjunction.executedDocuments);
+    assert.equal(blocked.q.check.closeConjunction.conditionsSatisfiedOrValidlyWaived, false);
+    assert.equal(blocked.q.check.closeConjunction.receivingSettlement, false);
+    assert(!blocked.state.requests.some((r: any) => r.nodeKey === "pay-seller"));
+    const conditionEvidence = fact(f, condition, "PROFESSIONAL_CONDITION", "counsel-authority",
+      { satisfied: true }, { professionalScope: condition.professionalScope });
+    await providerRequest("/__fixture/read-gate", { blocked: true, nodeKey: "pay-seller" });
+    ok(await observe(f, conditionEvidence));
+    const accepted = await waitFor(f, (_q, state) => state.programmes.some((p: any) =>
+      p.transactionId === f.dealId && p.sellerReceivedExact18 !== "0"));
+    const effectId: string = accepted.state.requests.find((r: any) => r.nodeKey === "pay-seller").effectId;
+    assert.equal(accepted.q.check.closeConjunction.receivingSettlement, false);
+    const killedPid = worker.pid;
+    process.kill(-worker.pid!, "SIGKILL");
+    await sleep(500);
+    const killed = await snapshot(f);
+    const step = killed.workflowSteps.find(s => s.business_effect_id === effectId);
+    const job = killed.jobs.find(j => j.status === "running" && j.payload?.workflowStepId === step?.id);
+    const operation = killed.operations.find(o => o.business_effect_id === effectId);
+    assert(step?.status === "leased" && job?.lease_expires_at);
+    const egress = (await admin.query(`SELECT i.id FROM finnor_os.provider_invocations i
+      JOIN finnor_os.provider_operation_attempts a ON a.tenant_id=i.tenant_id AND a.id=i.provider_operation_attempt_id
+      WHERE a.tenant_id=$1 AND a.external_operation_id=$2 AND i.closing_provider_egress_at IS NOT NULL`,
+      [f.tenant, operation?.id])).rows;
+    assert.equal(egress.length, 1);
+    worker = (await launch("worker-2", ["--import=tsx", join(backend, "apps/worker/src/index.ts")], workerEnv)).cp;
+    const deadline = Math.max(Date.parse(step.lease_expires_at), Date.parse(job.lease_expires_at)) + 90_000;
+    let retained = killed;
+    while (Date.now() < deadline && !retained.reconciliation?.some(c => c.business_effect_id === effectId && c.status === "open")) {
+      await sleep(1000);
+      retained = await snapshot(f);
+    }
+    assert(retained.reconciliation?.some(c => c.business_effect_id === effectId && c.case_type === "unknown_delivery" && c.status === "open"));
+    assert(retained.businessEffects.some(e => e.id === effectId && e.status === "reconciliation_required"));
+    const consumption = retained.consumptions.find(c => c.effect_ref?.id === effectId);
+    assert.equal(consumption?.status, "UNKNOWN_OUTCOME");
+    assert(retained.reservations.some(r => r.reservation_id === consumption.body.reservationRef.id && r.status === "UNKNOWN_OUTCOME"));
+    const retainedProvider = await providerRequest("/__fixture/state");
+    assert.equal(retainedProvider.requests.filter((r: any) => r.nodeKey === "pay-seller").length, 1);
+    await save("exit-lost-disbursement/blocked-readback.json", { announcement, blocked, conditionEvidence, accepted, killedPid, killed, retained, retainedProvider });
+    await providerRequest("/__fixture/read-gate", { blocked: false, nodeKey: "pay-seller" });
+    ok(await request(f, "/api/closing/resume", { programmeId: f.programmeId }));
+    const readbackDeadline = Date.now() + 90_000;
+    let final = retained;
+    while (Date.now() < readbackDeadline && !final.workflowSteps.some(s => s.business_effect_id === effectId && s.status === "completed")) {
+      await sleep(1000);
+      final = await snapshot(f);
+    }
+    const readback = final.operations.find(o => o.business_effect_id === effectId);
+    assert.equal(readback?.verification_status, "verified");
+    assert.equal(readback.observation?.evidence?.mechanism, "read_after_write");
+    assert.equal(final.workflowSteps.filter(s => s.business_effect_id === effectId && s.status === "completed").length, 1);
+    assert(final.consumptions.some(c => c.effect_ref?.id === effectId && c.status === "RECONCILED"));
+    const finalProvider = await providerRequest("/__fixture/state");
+    assert.equal(finalProvider.requests.filter((r: any) => r.nodeKey === "pay-seller").length, 1);
+    const providerState = finalProvider.programmes.find((p: any) => p.transactionId === f.dealId);
+    const receipt = providerState.effects.find((r: any) => r.businessEffectId === effectId).observation;
+    assert.equal(receipt.issuerId, "receiving-authority");
+    assert.equal(receipt.claims.receivingState, "SETTLED_RECEIVED");
+    assert.deepEqual(receipt.claims.money, payment.money);
+    assert.equal(receipt.claims.accountDigest, payment.receivingAccountDigest);
+    assert.notEqual((await projection(f)).status, "CLOSED");
+    await save("exit-lost-disbursement/verified-receiving-state.json", { receipt, finalProvider, final, testOnly: true, fullClosingProven: false });
+    successes.push({ id: selected, originalEffectId: effectId, physicalDisbursements: 1, fullClosingProven: false });
   }
   if (lostDraw) {
     const accepted = await waitFor(f, (_q, state) => state.programmes.some((p: any) => p.drawn));
@@ -1295,6 +1367,8 @@ try {
     assert.equal(state.requests.length, before.state.requests.length, "Cancellation or changed current authority allowed another physical effect");
     assert.equal(state.programmes[0].sellerReceivedExact18, "0");
     successes.push({ id: selected, before, stopped, state, after, cancellationIsNotCompensation: true });
+  } else if (exitProof) {
+    assert(successes.some(s => s.id === selected));
   } else if (["signer-professional", "settlement", "cross-phase"].includes(selected)) {
     const refusal = await waitFor(f, (q, state) => q.check && q.pendingPredicates.some((r: string) => selected === "signer-professional"
       ? r === "FAILED_PARTIAL_UNKNOWN_OR_CONFLICTING_EVIDENCE:agreement"

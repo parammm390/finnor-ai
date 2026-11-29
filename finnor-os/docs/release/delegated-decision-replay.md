@@ -268,3 +268,20 @@ Run the same command with `FINNOR_V4_EVIDENCE_DIR="$HOME/finnor-v4-late-covenant
 - Before the fix, `finnor-v4-late-covenant-reproduced/boundaries/financing-timing-late-failure.json`: SHA-256 `cbf952cf9c4d906800c39faf081bf79b3f037cc494aaf213022919eb026471b4`.
 - Fixed replay `results.json`: SHA-256 `57d72abd935a0c1a6c61fdf957aacff814dceeeca3bc36d813e0f3adeca11ee3`.
 - Fixed replay `boundaries/financing-timing-late-failure.json`: SHA-256 `a8be94b67fbeb50768eccfd205b50af077131ca84bc57d68778486edaa570b17`.
+
+## Exit: exact closing condition and independent receiving settlement
+
+From `finnor-os`, with the pinned V3 numerical runtime and a fresh evidence directory:
+
+```sh
+FINNOR_S3_PYTHON="$HOME/finnor-v3-numerics/bin/python" \
+FINNOR_S5_PYTHON="$HOME/finnor-v3-numerics/bin/python" \
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-exit-disbursement-first" \
+node --import=tsx scripts/v3/run-closing-e2e.mts --case exit-lost-disbursement
+```
+
+A signed announcement alone neither satisfies the receiving-settlement predicate nor releases payment while the exact professional closing condition is missing. After the qualified counsel attests the condition, the test provider accepts one governed disbursement and withholds its response. The worker is killed after the physical egress marker is durable. With independent readback blocked, recovery leaves an open unknown-delivery case, the effect in `reconciliation_required`, and the original S5 consumption and reservation in `UNKNOWN_OUTCOME`. When readback is restored, the independently signed `SETTLED_RECEIVED` evidence matches the exact money and receiving account, completes the original step once, and reconciles the consumption without another payment. This is disposable receiving-state evidence, not authority for live disbursement or proof of full closing.
+
+- `results.json`: SHA-256 `70f5fc52b28518f5599cbe20da6be2e7daeb84514d66ad8381f6e1d2fa665a58`.
+- `exit-lost-disbursement/blocked-readback.json`: SHA-256 `3062124a61a3c2d8580cb97946084d2fade5cff3bcedb37f8f4db295f688628f`.
+- `exit-lost-disbursement/verified-receiving-state.json`: SHA-256 `d49915ad46a56440cee06be88924b4b4aafc4b36bbb4dd02bdae33751a440186`.
