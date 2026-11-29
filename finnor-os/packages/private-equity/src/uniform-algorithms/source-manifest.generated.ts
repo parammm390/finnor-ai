@@ -12,7 +12,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/shared-types/src/index.ts",
-      "sha256": "27250da5e354b356ebfd3880d7a9655ef227ed1a02c40a9b6151569beaf6496b"
+      "sha256": "56c9845690a7bf7147c13c46a2b07f114aa60ff468265a4b13410da7efad8cca"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/uniform-algorithms/total/Total.lean",
@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "7895ddce3175acd380301320392eedcec4981b2914a04a19db02524104d94268"
+      "sha256": "1281f182f466b360901c2722fcb98d1dc37816f2b15219a7bc8a9f086cb72331"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -300,11 +300,11 @@ export default {
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",
-      "sha256": "ee148f4ad302d5fc4c48e0bd2c418afc3a8af570fb026306181dd2e5d70f99b8"
+      "sha256": "b5beda5fa417a6fb034a09630eb7a3556c5933c252d0afefe487540a669fd9de"
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "22d9dedba31266bcb6455553105bbed5f2dfd0baad7096c8d31d0385b87b2977"
+      "sha256": "cf3942b845faa1f6bb105fd19b89a4ae42f3befd53dcc8d229c3cdec25ce15c7"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -1052,7 +1052,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/index.ts",
-      "sha256": "d4c6793ff7156c1dc6a9cac714abbe585c713fd7945316f592b0524ef083e01c"
+      "sha256": "520da4d11aa090b0f996dd274f0af75a9876613c712c51373890ea84b34437a9"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/information-actions.ts",
@@ -2304,7 +2304,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "acf3a4fecb73d7a1aa14edf03874ff6d76a881c8be223763ec4185ac3413e934"
+      "sha256": "a72f3f5964a639ee783ad5c9fb688210cc7748ac96a3a784587053665add1369"
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -2428,7 +2428,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/index.ts",
-      "sha256": "2f4a3032ad32d44c1f74446b672231719e5bddb7cad511985b9d8e4cb5ee0ceb"
+      "sha256": "baf3b046cbfb190eea245c31290998023eea21f5350e6935efe9a09250036295"
     },
     {
       "path": "finnor-os/packages/private-equity/src/institution-program/action-resolution.ts",
@@ -2748,7 +2748,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "55e6ce94c2d6662de3e8b1ab03f15897f98109ce937d79748dbe6679223b0de8"
+      "sha256": "e723cfa04562b2520a61c24577b53710a9fcf5fb642b5002c9e2dac2dd8d7ea4"
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3164,7 +3164,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-manifest.generated.ts",
-      "sha256": "c89afbffdf4b982d19513b08203f86a4f7321905e33b34d53efed8dc550c647d"
+      "sha256": "81d35268aeed289f0fbad20e1f92d3dcefadae4057f91fe71da15447f3343a1e"
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-paths.ts",
@@ -6069,7 +6069,19 @@ export default {
     {
       "path": "finnor-os/packages/private-equity/src/cited-entry-underwriting.ts",
       "sha256": "11dea46f9ca2d6c914d01df8683a1331ba51c144ed488904ad8ac251495f33d8"
+    },
+    {
+      "path": "finnor-os/packages/epistemic-runtime/src/field-test-attribution.ts",
+      "sha256": "91d4ab3c2331088268d0c0d9ba8fd3dd30f6ec76204d2fa92cefaee1eda22637"
+    },
+    {
+      "path": "finnor-os/packages/private-equity/src/enterprise-field-test-ledger.ts",
+      "sha256": "cab22cb1329d2320c12b378a998b9aa448010413ca70361d643f1fedc5fc23cd"
+    },
+    {
+      "path": "finnor-os/packages/shared-types/src/field-test-attribution.ts",
+      "sha256": "707976471e329c020e21d749f52757ecca046fdd543d0f8ba8823eb7f6bdd777"
     }
   ],
-  "sourceDigest": "0aa77bdf24cccf229ea59e469f8a7221b1bf88fde4c2e0ed5f2a61269d812c07"
+  "sourceDigest": "e98fbc8a7fe6e1e6d2ac062aa08eab0d70201cd2ea097d912af99d5232290ed0"
 } as const;
