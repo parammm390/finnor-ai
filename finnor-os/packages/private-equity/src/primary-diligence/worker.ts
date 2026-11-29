@@ -219,7 +219,6 @@ export async function advancePrimaryDiligenceJob(payload:Record<string,unknown>,
   if(bindings.retainedOnly){await transition(ctx,p,'BLOCKED','RETAINED_REQUEST_STATUS_RECONCILED_NEW_PRIMARY_PERMISSION_UNAVAILABLE',[],[p.intake.authorityProfileRef]);return;}
   let currentRequests=await requests(ctx,p);
   for(let i=currentRequests.length;i<Math.min(bindings.mandate.stopping.maxAcquisitions,128);i++){
-   if(p.intake.diligenceDecision&&currentRequests.length)break;
    const currentRaw=await observations(ctx,p),checkedAt=new Date().toISOString(),reconciliations=new Map(p.intake.assertions.map(a=>[a.assertionId,reconcilePrimary(a,currentRaw,bindings.semantics.find(m=>m.profileId===a.semantics.basisRef.id)!,{checkedAt,authorityRef:p.intake.authorityProfileRef})]));
    const candidates=[];
    for(const a of p.intake.assertions)for(const s of bindings.sources){

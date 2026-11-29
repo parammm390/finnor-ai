@@ -303,9 +303,12 @@ try{
   const wrong=structuredClone(scope);wrong.requiredCoverage.populationId='ENTERPRISE_TOTAL_DEBT';const wrongVersion=await model(a,wrong);
   const rejected=await http!.call('primary-consume',{investmentCaseId:caseId,modelVersionId:wrongVersion,worldAt:new Date().toISOString(),idempotencyKey:randomUUID(),workId:lastFacility.workId,bindings:{facility:{findingId:finding.artifactId,economicId:'additional-facility-1'}}});assert.equal(rejected.status,422);assert.match(JSON.stringify(rejected),/COVERAGE_MISMATCH/);return {run,caseRow,rejected};
  });
- if(process.env.FINNOR_V2_CASE_FILTER?.split(',').includes('delegated-earnings'))await test('delegated-earnings',{},'the original Objective routes only the approved earnings gap and reads the provider result independently',async()=>{
+ for(const {caseId,earnings,requests,conclusion} of [
+  {caseId:'delegated-earnings',earnings:'37000000',requests:1,conclusion:'SUPPORTED'},
+  {caseId:'delegated-earnings-contradiction',earnings:'36000000',requests:2,conclusion:'CONTRADICTED'},
+ ])if(process.env.FINNOR_V2_CASE_FILTER?.split(',').includes(caseId))await test(caseId,{earnings,requests},'the original Objective routes the approved earnings gap and revalidates contradictions within its original mandate',async()=>{
   const delegateEarnings=await prepareEarningsDelegation(platform!.admin,platform!.workerUrl,ctx,other,company);
-  const f=await build('earnings',{singleSource:true,limitRequests:1});
+  const f=await build('earnings',{singleSource:true,limitRequests:requests,records:(records:PrimaryRecord[])=>records.map(r=>({...r,fields:{earnings:{kind:'EXACT',quantity:{numerator:earnings,denominator:'1'}}}}))});
   const d=await delegateEarnings(f.intake.assertions[0]!);
   const intake={...f.intake,workId:d.workId,expectedWorkInputId:d.after.work_input_id,assertions:[d.amended],
    idempotencyKey:'diligence-decision:'+d.after.id,diligenceDecision:{planRevisionId:d.after.id,digest:d.after.decision.digest}};
@@ -321,13 +324,19 @@ try{
   assert.equal(read.status,'COMPLETE',JSON.stringify(read));
   assert.equal(read.workId,d.workId);
   assert.equal(read.findings.length,1);
-  assert.deepEqual(read.findings[0].establishedValueOrInterval,{kind:'EXACT',quantity:{numerator:'37000000',denominator:'1'}});
-  assert.deepEqual(calls.map((c:{operation:string})=>c.operation),['ACQUIRE','STATUS','READ_RESULT']);
-  const [request]=(await platform!.admin.query('SELECT body,digest FROM finnor_os.s6_primary_requests WHERE tenant_id=$1 AND programme_id=$2',[tenant,accepted.programmeId])).rows;
-  assert.deepEqual(request.body.diligenceDecision,intake.diligenceDecision);
-  assert.equal(request.digest,calls[0].requestDigest);
+  assert.equal(read.findings[0].conclusion,conclusion);
+  assert.deepEqual(read.findings[0].establishedValueOrInterval,{kind:'EXACT',quantity:{numerator:earnings,denominator:'1'}});
+  assert.deepEqual(calls.map((c:{operation:string})=>c.operation),Array.from({length:requests},()=>['ACQUIRE','STATUS','READ_RESULT']).flat());
+  const retained=(await platform!.admin.query('SELECT id,body,digest,revalidation_of FROM finnor_os.s6_primary_requests WHERE tenant_id=$1 AND programme_id=$2 ORDER BY created_at',[tenant,accepted.programmeId])).rows;
+  assert.equal(retained.length,requests);
+  assert.equal(retained[0].revalidation_of,null);
+  if(requests>1)assert.equal(retained[1].revalidation_of,retained[0].id);
+  for(const [i,request] of retained.entries()){
+   assert.deepEqual(request.body.diligenceDecision,intake.diligenceDecision);
+   assert.equal(request.digest,calls[i*3].requestDigest);
+  }
   const {append,...decision}=d;
-  return {decision,accepted,request,read,calls};
+  return {decision,accepted,requests:retained,read,calls};
  });
  await test('revenue-discrepancies',{asserted:'40000000',borrowing:'3000000',omittedCredit:'800000'},'exact discrepancies are independently revalidated while annual revenue remains unresolved and 36.2m cannot fill a KNOWN annual input',async()=>{
   const f=await build('revenue');lastRevenue=await finish(f);assert.equal(lastRevenue.findings.length,4,JSON.stringify(lastRevenue));
