@@ -11,6 +11,8 @@ import { materializeSourceRecord, observeExternalEffect } from "@finnor/data-pla
 import { createSourceAdapterRegistry, IntegrationError } from "@finnor/tools";
 import { observeRecoveredAuthorizedAttempt } from "@finnor/orchestration/durable-execution";
 import { settleExternalEffectObservation } from "@finnor/orchestration/external-observation";
+import { eligibilityProviderInputForEffect, ELIGIBILITY_ACTION } from "../../../../packages/orchestration/src/eligibility-effect";
+import { ELIGIBILITY_TEST_PROVIDER, readEligibilityTestProvider } from "../../../../packages/tools/src/eligibility-test-provider";
 import type { BusinessEffectSet, ExternalEffectObservation } from "@finnor/shared-types";
 import { and, eq } from "drizzle-orm";
 import type { JobHandler } from "../queue";
@@ -104,6 +106,21 @@ export const observeExternalEffectHandler: JobHandler = async (payload) => {
     )).limit(1)).then((rows) => rows[0]),
   ]);
   if (!effectRow || !integration || integration.binding !== operation.provider) throw new Error("Observation operation/effect/integration linkage is invalid");
+  const effect = effectRow.effect as BusinessEffectSet;
+  if (operation.provider === ELIGIBILITY_TEST_PROVIDER) {
+    if (!domainActionId || !externalOperationKey || effect.operation.name !== ELIGIBILITY_ACTION
+        || effect.source.domainActionId !== domainActionId || effect.bindings[0]?.tenantIntegrationId !== integration.id) {
+      throw new Error("Eligibility observation is not bound to the exact native exercise");
+    }
+    const { providerProfileDigest, ...expected } = eligibilityProviderInputForEffect(effect);
+    const observed = await readEligibilityTestProvider(tenantId, integration.id, effect.id, providerProfileDigest).catch(() => undefined);
+    await settleExternalEffectObservation(observeExternalEffect({
+      tenantId, businessEffectId: effect.id, integrationId: integration.id, provider: operation.provider,
+      externalObjectType: "eligibility_award", externalId: effect.id, observedAt: new Date().toISOString(),
+      expected: { ...expected, status: "exercised" }, observed, evidence: { mechanism: "read_after_write" },
+    }), { domainActionId, externalOperationKey });
+    return;
+  }
   const registry = createSourceAdapterRegistry();
   let adapter;
   try {
@@ -124,7 +141,6 @@ export const observeExternalEffectHandler: JobHandler = async (payload) => {
     return;
   }
 
-  const effect = effectRow.effect as BusinessEffectSet;
   const target = adapter.observationTarget?.(object(operation.response), effect) ?? null;
   if (!target) {
     if (attempt < 5) return reschedule(payload, tenantId, integrationOperationId ?? `${domainActionId}:${externalOperationKey}`, attempt);

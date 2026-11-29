@@ -4,9 +4,9 @@ import { businessEffects, domainActions, lockTenantMaterialCutTx, type Db } from
 import { sha256 } from "@finnor/planning";
 import type { BusinessEffectSet } from "@finnor/shared-types";
 import { z } from "zod";
+import { eligibilityProviderOrigin, eligibilityProviderProfileDigest, eligibilityProviderInput, ELIGIBILITY_TEST_PROVIDER } from "../../tools/src/eligibility-test-provider";
 
 export const ELIGIBILITY_ACTION = "exercise_eligibility_distribution";
-export const ELIGIBILITY_TEST_PROVIDER = "eligibility_distribution_test";
 
 const digest = z.string().regex(/^sha256:[0-9a-f]{64}$/);
 const amount = z.string().regex(/^(0|[1-9]\d{0,29})$/);
@@ -24,6 +24,7 @@ const bindingSchema = z.object({
   decisionDigest: digest, planRevisionId: z.uuid(), objectiveLoopId: z.uuid(), documentId: z.uuid(),
   versionId: z.uuid(), sourceByteSha256: z.string().regex(/^[0-9a-f]{64}$/), latestSafeDate: z.iso.datetime(),
   contractId: z.string(), currency: z.string(), grossMinor: amount, costMinor: amount,
+  providerProfileDigest: z.string().regex(/^[a-f0-9]{64}$/),
 }).strict();
 
 function reviewedDecision(record: unknown) {
@@ -33,14 +34,23 @@ function reviewedDecision(record: unknown) {
   return sha256(body) === recorded ? parsed.data : null;
 }
 
-function bindDecision(decision: NonNullable<ReturnType<typeof reviewedDecision>>, planRevisionId: string) {
+function bindDecision(decision: NonNullable<ReturnType<typeof reviewedDecision>>, planRevisionId: string, providerProfileDigest: string) {
   return {
     decisionDigest: decision.digest, planRevisionId, objectiveLoopId: decision.objectiveLoopId,
     documentId: decision.documentId, versionId: decision.versionId, sourceByteSha256: decision.sourceByteSha256,
     latestSafeDate: decision.latestSafeDate, contractId: decision.evidenceGap.contractId,
     currency: decision.evidenceGap.currency, grossMinor: decision.calculation.revised.grossMinor,
     costMinor: decision.calculation.revised.terms.cost_minor_units,
+    providerProfileDigest,
   };
+}
+
+export function eligibilityProviderInputForEffect(effect: BusinessEffectSet) {
+  const values = bindingSchema.parse(effect.delta.values);
+  return eligibilityProviderInput.parse({
+    effectId: effect.id, effectHash: effect.semanticHash, decisionDigest: values.decisionDigest, contractId: values.contractId,
+    currency: values.currency, grossMinor: values.grossMinor, costMinor: values.costMinor, providerProfileDigest: values.providerProfileDigest,
+  });
 }
 
 export async function eligibilityEffectViolationTx(db: Db, action: Pick<typeof domainActions.$inferSelect,
@@ -70,24 +80,33 @@ export async function eligibilityEffectViolationTx(db: Db, action: Pick<typeof d
       AND p.objective_loop_id=${input.objectiveLoopId}::uuid AND p.status='active'
   `)).rows;
   const decision = reviewedDecision(record);
-  if (!decision || decision.principalId !== initiatedBy || sha256(bindDecision(decision, input.planRevisionId)) !== sha256(input)) {
+  if (!decision || decision.principalId !== initiatedBy || sha256(bindDecision(decision, input.planRevisionId, input.providerProfileDigest)) !== sha256(input)) {
     return "Eligibility effect has no exact current decision";
   }
   if (!ownerAuthorized || (approver !== undefined && approver !== initiatedBy)) return "Eligibility effect requires its current authorized Work owner";
   if (currentVersion !== input.versionId || byteDigest !== input.sourceByteSha256) return "Eligibility source head changed after decision";
   if (!withinDeadline) return "Eligibility decision passed its latest safe exercise time";
+  const integrationId = effect.bindings.find(binding => binding.provider === ELIGIBILITY_TEST_PROVIDER)?.tenantIntegrationId;
+  if (!integrationId) return "Eligibility effect has no exact disposable provider binding";
+  const integration = (await db.execute<{ config: unknown }>(sql`SELECT config FROM finnor_os.tenant_integrations
+    WHERE tenant_id=${tenantId}::uuid AND id=${integrationId}::uuid
+      AND binding=${ELIGIBILITY_TEST_PROVIDER} AND capability='payments' AND mode='emulator' AND health<>'down'`)).rows[0];
+  const origin = eligibilityProviderOrigin(integration?.config);
+  if (!origin || eligibilityProviderProfileDigest(origin) !== input.providerProfileDigest) return "Eligibility disposable provider profile changed";
   return null;
 }
 
 export async function stageEligibilityEffectTx(db: Db, tenantId: string, workId: string, planRevisionId: string, record: unknown) {
   const decision = reviewedDecision(record);
   if (!decision || decision.tenantId !== tenantId || decision.workId !== workId) return;
-  const integrations = (await db.execute<{ id: string }>(sql`
-    SELECT id FROM finnor_os.tenant_integrations
-    WHERE tenant_id=${tenantId}::uuid AND binding=${ELIGIBILITY_TEST_PROVIDER} AND capability='payments' AND mode='emulator' LIMIT 2
+  const integrations = (await db.execute<{ id: string; config: unknown }>(sql`
+    SELECT id, config FROM finnor_os.tenant_integrations
+    WHERE tenant_id=${tenantId}::uuid AND binding=${ELIGIBILITY_TEST_PROVIDER} AND capability='payments' AND mode='emulator' AND health<>'down' LIMIT 2
   `)).rows;
   if (integrations.length !== 1) return;
-  const values = bindDecision(decision, planRevisionId);
+  const origin = eligibilityProviderOrigin(integrations[0]!.config);
+  if (!origin) return;
+  const values = bindDecision(decision, planRevisionId, eligibilityProviderProfileDigest(origin));
   const existing = await db.execute(sql`SELECT id FROM finnor_os.domain_actions
     WHERE tenant_id=${tenantId}::uuid AND work_id=${workId}::uuid AND action_type=${ELIGIBILITY_ACTION}
       AND payload->>'planRevisionId'=${planRevisionId} LIMIT 1`);

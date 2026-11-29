@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import { observeExternalEffectHandler } from "../../apps/worker/src/handlers/observe-external-effect";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -891,7 +893,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       })),
     ] }] });
   } }));
-  it.each(["pdf", "xlsx", "sharepoint"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
+  it.each(["pdf", "xlsx", "sharepoint", "xlsx-execute"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
     const isEligibility = format !== "pdf";
     const exerciseDeadline = new Date(Date.now() + 7_200_000).toISOString();
     const bytes = isEligibility
@@ -906,10 +908,39 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,'{\"kind\":\"tenant\"}'::jsonb)",
       [tenantId, employeeId, roleId]);
     const expiryFixture = format === "xlsx";
-    const eligibilityIntegrationId = expiryFixture ? randomUUID() : null;
+    const executeFixture = format === "xlsx-execute";
+    const eligibilityIntegrationId = expiryFixture || executeFixture ? randomUUID() : null;
+    const priorProvider = process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN;
+    const awards = new Map<string, Record<string, unknown>>();
+    let submitted = 0, readbacks = 0;
+    const providerServer = createServer(async (req, res) => {
+      res.setHeader("content-type", "application/json");
+      if (req.method === "POST" && req.url === "/operations") {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(Buffer.from(chunk));
+        const input = JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>;
+        awards.set(String(input.effectId), { ...input, status: "exercised" });
+        submitted++;
+        res.end(JSON.stringify({ acknowledged: true }));
+      } else if (req.method === "GET" && req.url?.startsWith("/operations/")) {
+        readbacks++;
+        const award = awards.get(req.url.slice("/operations/".length));
+        res.statusCode = award ? 200 : 404;
+        res.end(JSON.stringify(award ?? {}));
+      } else {
+        res.statusCode = 404;
+        res.end("{}");
+      }
+    });
     if (eligibilityIntegrationId) {
-      await admin.query(`INSERT INTO finnor_os.tenant_integrations(id,tenant_id,capability,binding,mode)
-        VALUES ($1,$2,'payments','eligibility_distribution_test','emulator')`, [eligibilityIntegrationId, tenantId]);
+      await new Promise<void>(resolve => providerServer.listen(0, "127.0.0.1", resolve));
+      const address = providerServer.address();
+      if (!address || typeof address === "string") throw new Error("Disposable provider did not bind a port");
+      const origin = `http://127.0.0.1:${address.port}`;
+      process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN = origin;
+      await admin.query(`INSERT INTO finnor_os.tenant_integrations(id,tenant_id,capability,binding,mode,config)
+        VALUES ($1,$2,'payments','eligibility_distribution_test','emulator',$3::jsonb)`,
+      [eligibilityIntegrationId, tenantId, JSON.stringify({ origin })]);
     }
     const actor = { tenantId, userId: format === "sharepoint" ? "system:microsoft-graph-worker" : isEligibility ? employeeId : actorId, role: "owner" as const };
     const title = isEligibility ? "Operating terms.xlsx" : "Operating terms.pdf";
@@ -1049,7 +1080,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           sourceRef: "objective.eligibility_distribution", versionHash: decision.digest,
         });
         await record("signed-installed-worker-eligibility-distribution", { format, workId, objectiveLoopId, planRevisionId: current.plans[1].id, revision: plan.revision, decision });
-        if (expiryFixture) {
+        if (eligibilityIntegrationId) {
           const [effect] = (await admin.query(`SELECT e.id, e.domain_action_id, e.semantic_hash, e.effect
             FROM finnor_os.business_effects e JOIN finnor_os.domain_actions a
               ON a.tenant_id=e.tenant_id AND a.id=e.domain_action_id
@@ -1067,6 +1098,29 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           })).toMatchObject({ status: "failure", output: { staleApproval: true } });
           const approval = await approve(effect.semantic_hash);
           expect(approval).toMatchObject({ status: "success", output: { authorized: true, queued: true } });
+          if (executeFixture) {
+            const stepId = String(approval.output.workflowStepId);
+            const step = await claimStep(tenantId, stepId);
+            expect(step).not.toBeNull();
+            await executeAuthorizedEffectStep(tenantId, stepId, {}, stepFence(step!));
+            const effectState = async () => (await admin.query(
+              "SELECT status, verification FROM finnor_os.business_effects WHERE tenant_id=$1 AND id=$2", [tenantId, effect.id],
+            )).rows[0];
+            expect(await effectState()).not.toMatchObject({ status: "verified" });
+            expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 0 });
+            const observationJob = await admin.query(`SELECT payload FROM finnor_os.jobs
+              WHERE tenant_id=$1 AND type='observe_external_effect' AND payload->>'domainActionId'=$2 AND status='queued'`,
+            [tenantId, effect.domain_action_id]);
+            expect(observationJob.rowCount).toBe(1);
+            await observeExternalEffectHandler(observationJob.rows[0].payload);
+            expect(await effectState()).toMatchObject({ status: "verified" });
+            expect(awards.get(effect.id)).toMatchObject({ status: "exercised", contractId: "rollout", currency: "USD",
+              grossMinor: "3200", decisionDigest: decision.digest });
+            expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 1 });
+            await record("eligibility-provider-independent-readback", { workId, effectId: effect.id, state: await effectState(),
+              award: awards.get(effect.id), submitted, readbacks });
+            return;
+          }
           const amended = await ingest(eligibilityDistributionWorkbook(["rollout", "USD", "4", "300", "1200", "1000", exerciseDeadline, "45"]),
             original.documentId, revision.version.id, revision.version.id);
           expect((await state(workId)).plans.map(item => item.id)).toEqual(current.plans.map(item => item.id));
@@ -1088,6 +1142,10 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       }
     } finally {
       sourceWaits.delete(workId);
+      if (providerServer.listening) await new Promise<void>(resolve => providerServer.close(() => resolve()));
+      if (priorProvider === undefined) delete process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN;
+      else process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN = priorProvider;
+      if (expiryFixture) await admin.query("DELETE FROM finnor_os.tenant_integrations WHERE tenant_id=$1 AND id=$2", [tenantId, eligibilityIntegrationId]);
       await closePool();
       if (priorUrl === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = priorUrl;
       if (priorRoute === undefined) delete process.env.LLM_PROVIDER_PLANNING_TEXT; else process.env.LLM_PROVIDER_PLANNING_TEXT = priorRoute;

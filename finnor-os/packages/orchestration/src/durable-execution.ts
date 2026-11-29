@@ -50,7 +50,8 @@ import {
   verifyBusinessEffectPreconditions,
 } from "./compiler";
 import { classifyExecutionFailure } from "./runtime-bridge";
-import { eligibilityEffectViolationTx } from "./eligibility-effect";
+import { ELIGIBILITY_ACTION, eligibilityEffectViolationTx, eligibilityProviderInputForEffect } from "./eligibility-effect";
+import { ELIGIBILITY_TEST_PROVIDER, ELIGIBILITY_TEST_TOOL } from "../../tools/src/eligibility-test-provider";
 import { appendEpisode } from "@finnor/memory/episodic";
 import { advanceWorkflowForActionRequired } from "./workflow";
 import { emitInstructionEvent } from "./instruction-trace";
@@ -686,6 +687,15 @@ async function verifyConsequentialToolDispatch(loaded: LoadedExecution, fence: S
   }
   const eligibility = await revalidateAuthorizedEffectEligibility(tenantId, loaded.action.id, loaded.effect.id);
   if (!eligibility.allowed) throw new DurableExecutionBlocked(eligibility.reason);
+  if (loaded.effect.operation.name === ELIGIBILITY_ACTION) {
+    if (request.toolName !== ELIGIBILITY_TEST_TOOL || request.provider !== ELIGIBILITY_TEST_PROVIDER
+        || request.runtime.providerIntegrationId !== loaded.effect.bindings[0]?.tenantIntegrationId
+        || request.runtime.semanticMemberKey !== loaded.effect.id
+        || stable(request.input) !== stable(eligibilityProviderInputForEffect(loaded.effect))) {
+      throw new DurableExecutionBlocked("Concrete eligibility dispatch differs from the approved award");
+    }
+    return;
+  }
   if (loaded.effect.operation.name === "execute_closing_operation") {
     const [actor] = await withTenant(tenantId, db => db.select({ role: users.role, status: users.status }).from(users)
       .where(and(eq(users.tenantId, tenantId), eq(users.id, loaded.action.initiatedBy!))).limit(1));
@@ -731,6 +741,13 @@ async function verifyConsequentialToolDispatch(loaded: LoadedExecution, fence: S
 
 async function relationshipBoundDispatch(loaded:LoadedExecution,fence:StepFence|undefined,request:ConsequentialDispatchRequest,dispatch:()=>Promise<Record<string,unknown>>){
   await verifyConsequentialToolDispatch(loaded,fence,request);
+  if (loaded.effect.operation.name === ELIGIBILITY_ACTION) {
+    return withTenant(loaded.action.tenantId, async db => {
+      const violation = await eligibilityEffectViolationTx(db, loaded.action, loaded.effect, loaded.command.requestedBy ?? "");
+      if (violation) throw new DurableExecutionBlocked(violation);
+      return dispatch();
+    }, loaded.action.initiatedBy ?? undefined);
+  }
   if(!["send_message","notify_group","place_call"].includes(loaded.effect.operation.name))return dispatch();
   const match=/^delivery:([a-f0-9-]{36})$/i.exec(request.runtime.semanticMemberKey??'');
   if(!match)throw new DurableExecutionBlocked('Current canonical contact member is required');
@@ -941,7 +958,8 @@ export async function executeAuthorizedEffectStep(
   } else {
     const { createDefaultPluginRegistry } = await import("./plugin-registry");
     const plugin = createDefaultPluginRegistry().resolve(loaded.action.actionType);
-    if (!plugin) {
+    const isEligibility = loaded.action.actionType === ELIGIBILITY_ACTION;
+    if (!plugin && !isEligibility) {
       result = { status: "failure", output: {}, error: `No plugin handles ${loaded.action.actionType}`, errorKind: "terminal" };
     } else {
       const binding = loaded.effect.bindings[0];
@@ -968,6 +986,7 @@ export async function executeAuthorizedEffectStep(
         purpose: typeof values.purpose === "string" ? values.purpose : loaded.action.actionType,
         ...(binding?.communicationIdentityId ? { communicationIdentityId: binding.communicationIdentityId } : {}),
         ...(binding?.authProfileRef ? { authProfileRef: binding.authProfileRef } : {}),
+        ...(isEligibility && binding?.tenantIntegrationId ? { providerIntegrationId: binding.tenantIntegrationId } : {}),
         ...(loaded.action.actionType === "execute_closing_operation" && typeof (values.closingProvider as Record<string, unknown> | undefined)?.integrationId === "string"
           ? { providerIntegrationId: (values.closingProvider as { integrationId: string }).integrationId } : {}),
         businessEffectId: loaded.effect.id,
@@ -977,7 +996,14 @@ export async function executeAuthorizedEffectStep(
         withConsequentialDispatch:(request,dispatch)=>relationshipBoundDispatch(loaded,fence,request,dispatch),
       });
       try {
-        result = await plugin.execute(draft, tools);
+        if (isEligibility) {
+          const transport = await tools.callIdempotent(ELIGIBILITY_TEST_TOOL, eligibilityProviderInputForEffect(loaded.effect), loaded.effect.id);
+          result = transport.ok
+            ? { status: "success", output: { acknowledged: true }, expected: { independentAwardReadbackRequired: true } }
+            : { status: "failure", output: transport.output, error: transport.error, errorKind: transport.errorKind };
+        } else {
+          result = await plugin!.execute(draft, tools);
+        }
       } catch (error) {
         result = {
           status: "failure",

@@ -1518,5 +1518,6 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/db/keyset.ts",
   "finnor-os/packages/private-equity/src/cited-entry-underwriting.ts",
   "finnor-os/packages/private-equity/src/economic-orchestration/eligibility-distribution.ts",
-  "finnor-os/packages/orchestration/src/eligibility-effect.ts"
+  "finnor-os/packages/orchestration/src/eligibility-effect.ts",
+  "finnor-os/packages/tools/src/eligibility-test-provider.ts"
 ] as const;

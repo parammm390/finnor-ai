@@ -59,3 +59,21 @@ npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts t
 ```
 
 Run `823a3e89-34ff-45b8-82de-1c14914754c4`: `world-scope-823a3e89-34ff-45b8-82de-1c14914754c4.json` SHA-256 `194a29573b734e52b56d9c37684200d06cef2c62713418d9e9970f4938530c25`. The reviewed effect bound decision digest `sha256:9f0a314a3a39a815ca5e72b92d91cd99cfedd904a6df1fb13b4ac89fd8e9a8ef` into effect hash `4d7d75da0a67f00936c7a6839f7571a595f92a089cccf3e0e9f1b3668e795dac`. The ordinary orchestration confirmation rejects a mismatched effect hash and a different tenant owner, then records approval from the current Work owner. After another custody amendment, but before a new PlanRevision exists, the durable step cancels the approved effect with reason `Eligibility source head changed after decision` and zero dispatches. This replay does not certify provider execution or crash recovery.
+
+## New evidence: disposable award execution and independent readback
+
+From `finnor-os` on the same disposable database:
+
+```sh
+export VITE_CONFIG_NATIVE_IGNORE_WARNING=true
+export DATABASE_URL=postgres://finnor:finnor@127.0.0.1:5432/finnor
+export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-eligibility-provider"
+npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts tests/integration/employee-work-visibility.test.ts tests/unit/private-equity-eligibility-distribution.test.ts
+```
+
+```text
+ Test Files  3 passed (3)
+      Tests  76 passed (76)
+```
+
+Run `0d477d00-45ca-44a3-8280-3cd766e47e47`: `world-scope-0d477d00-45ca-44a3-8280-3cd766e47e47.json` SHA-256 `6901716967cca08a5a6b0247579a2bd01b9ba81898bac0d6c153508eba518972`. The `eligibility-provider-independent-readback` observation records one provider submission, one separate GET of the persisted award, and a verified Business Effect. The transport acknowledgement alone does not verify the effect. The replay dispatches the exact approved effect with the governed step under the restricted worker role and invokes the installed observation handler with the durably enqueued job payload. The fixture explicitly opts into a loopback-only emulator; no production distribution, crash recovery, capacity settlement, recognized profit or release gate is established by this run.
