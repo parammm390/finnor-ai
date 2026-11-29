@@ -145,13 +145,14 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
     }
     const { providerProfileDigest, ...expected } = delegated.input(effect);
     const sourcing = operation.provider === SOURCING_TEST_PROVIDER;
+    const rebate = "rebateScope" in expected && expected.rebateScope;
     const observed = await (sourcing ? readSourcingTestProvider : readEligibilityTestProvider)(
       tenantId, integration.id, effect.id, providerProfileDigest).catch(() => undefined);
     await settleExternalEffectObservation(observeExternalEffect({
       tenantId, businessEffectId: effect.id, integrationId: integration.id, provider: operation.provider,
-      externalObjectType: sourcing ? "sourcing_indication" : expected.rebateScope ? "portfolio_service_rebate_credit" : "eligibility_award",
+      externalObjectType: sourcing ? "sourcing_indication" : rebate ? "portfolio_service_rebate_credit" : "eligibility_award",
       externalId: effect.id, observedAt: new Date().toISOString(),
-      expected: expected.rebateScope ? { ...expected, status: "credit_posted", postedCreditMinor: expected.grossMinor }
+      expected: rebate ? { ...expected, status: "credit_posted", postedCreditMinor: expected.grossMinor }
         : { ...expected, status: sourcing ? "received" : "exercised" },
       observed, evidence: { mechanism: "read_after_write" },
     }), { domainActionId, externalOperationKey });

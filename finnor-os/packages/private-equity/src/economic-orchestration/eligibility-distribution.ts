@@ -96,7 +96,7 @@ function evaluate(source: WorkbookSource): (Calculation & { latestSafe: number; 
         || !service_period_start || !service_period_end_exclusive
         || ![service_period_start, service_period_end_exclusive].every(day =>
           /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(canonicalTime(`${day}T00:00:00.000Z`)))
-        || service_period_start >= service_period_end_exclusive || Date.parse(service_period_end_exclusive) >= latestSafe) return null;
+        || service_period_start >= service_period_end_exclusive) return null;
     rebateScope = { operatingEntityId: operating_entity_id, servicePeriodStart: service_period_start, servicePeriodEndExclusive: service_period_end_exclusive };
   }
   const uncapped = BigInt(terms.eligible_units) * BigInt(terms.minor_units_per_unit);

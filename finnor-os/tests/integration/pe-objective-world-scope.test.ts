@@ -907,7 +907,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   it.each([
     "sourcing", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint",
     "pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown",
-    "rebate-execute", "rebate-zero-actions", "rebate-amend", "rebate-crash-present", "rebate-crash-unknown", "rebate-wrong-credit", "rebate-other-entity",
+    "rebate-execute", "rebate-opens-window", "rebate-zero-actions", "rebate-amend", "rebate-crash-present", "rebate-crash-unknown", "rebate-wrong-credit", "rebate-other-entity",
     "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named",
   ])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
     const isAcquisition = format.startsWith("acquisition");
@@ -922,12 +922,14 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         rebateScope.servicePeriodStart, rebateScope.servicePeriodEndExclusive])
       : eligibilityDistributionWorkbook(values);
     const exerciseDeadline = new Date(Date.now() + 7_200_000).toISOString();
+    const opensWindow = format === "rebate-opens-window";
+    const incumbentDeadline = opensWindow ? `${rebateScope.servicePeriodEndExclusive}T00:30:00.000Z` : exerciseDeadline;
     // Synthetic test-only sourcing cuts: the revision cites a signed LOI and a counterparty
     // exclusivity assertion, neither of which may become exclusivity proof.
     const bytes = isSourcing
       ? sourcingIndicationWorkbook(["synthetic-target-a", "USD", "4500000", "5000000", "no", "none", exerciseDeadline, "30"])
       : isEligibility
-      ? workbook([contractId, "USD", "11", "300", "2500", "900", exerciseDeadline, "30"])
+      ? workbook([contractId, "USD", "11", "300", "2500", "900", incumbentDeadline, "30"])
       : await readFile(new URL("../artifact-corpus/text-evidence.pdf", import.meta.url));
     const revisedBytes = isSourcing
       ? sourcingIndicationWorkbook(["synthetic-target-a", "USD", "4800000", "5000000", "yes", "asserted_by_counterparty", exerciseDeadline, "45"])
@@ -947,7 +949,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const timeoutFixture = format === "xlsx-timeout" || format === "sourcing-timeout";
     const earlyObservationFixture = format === "xlsx-early-observation" || format === "sourcing-early-observation";
     const zeroActionsFixture = format.endsWith("-zero-actions");
-    const executeFixture = ["xlsx-execute", "sourcing-execute", "rebate-execute", "rebate-wrong-credit"].includes(format) || crashFixture || timeoutFixture || earlyObservationFixture;
+    const executeFixture = ["xlsx-execute", "sourcing-execute", "rebate-execute", "rebate-opens-window", "rebate-wrong-credit"].includes(format) || crashFixture || timeoutFixture || earlyObservationFixture;
     const eligibilityIntegrationId = isSourcing ? null : expiryFixture || cancelFixture ? randomUUID() : executeFixture || zeroActionsFixture || rebate ? disposableProviderIntegration : null;
     const sourcingIntegrationId = isSourcing ? disposableSourcingIntegration : null;
     const priorProvider = process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN;
@@ -1587,7 +1589,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                 byteSha256: createHash("sha256").update(revisedBytes).digest("hex"), anchorId: "cell:1!B5" } } },
             deltaMinor: "600",
           },
-          affectedConditions: ["eligible_units", "cap_minor_units", "cost_minor_units", "processing_minutes"],
+          affectedConditions: ["eligible_units", "cap_minor_units", "cost_minor_units",
+            ...(opensWindow ? ["exercise_deadline_at"] : []), "processing_minutes"],
           decisionAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/),
           latestSafeDate: new Date(Date.parse(exerciseDeadline) - 2_700_000).toISOString(),
           evidenceGap: rebate
@@ -1598,6 +1601,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           method: "portfolio_service_rebate_exact_cap_v1",
           calculation: { revised: { citations: { service_period_end_exclusive: { versionId: revision.version.id, anchorId: "cell:1!B11" } } } },
         });
+        if (opensWindow) expect(decision.calculation.incumbent.terms.exercise_deadline_at).toBe(incumbentDeadline);
         expect(Date.parse(decision.decisionAt)).toBeLessThan(Date.parse(decision.latestSafeDate));
         expect(plan.planning_snapshot.canonicalVersions).toContainEqual({
           sourceRef: rebate ? "objective.portfolio_service_rebate" : "objective.eligibility_distribution", versionHash: decision.digest,
