@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
@@ -7,6 +8,7 @@ import {
   businessEffects,
   closePool,
   createWorkEventWaitTx,
+  DOCUMENT_SOURCE_REVISION_EVENT,
   domainActions,
   integrationEvents,
   jobs,
@@ -20,6 +22,7 @@ import {
   workforceAssignments,
   withTenant,
 } from "@finnor/db";
+import { ingestArtifact } from "@finnor/artifacts";
 import type { PlanGraph, PlanNode } from "@finnor/planning";
 import {
   claimWorkforceAssignment,
@@ -611,6 +614,75 @@ describe.skipIf(!available)("Scope 1 persisted orchestration concurrency", () =>
     expect(claimRows).toHaveLength(1);
     expect(jobRows).toHaveLength(1);
   }, 60_000);
+
+  it("wakes the exact waiting Objective once when an external artifact advances its source head", async () => {
+    const actor = { tenantId, userId: actorId, role: "owner" as const };
+    const title = "Source terms.pdf";
+    const [original, revision] = await Promise.all([
+      readFile(new URL("../artifact-corpus/text-evidence.pdf", import.meta.url)),
+      readFile(new URL("../artifact-corpus/image-only-evidence.pdf", import.meta.url)),
+    ]);
+    const source = await ingestArtifact(actor, { title, bytes: original, origin: "manual_upload" });
+    const other = await ingestArtifact(actor, { title, bytes: original, origin: "manual_upload" });
+    const waitFor = {
+      eventType: DOCUMENT_SOURCE_REVISION_EVENT,
+      resource: { type: "document", id: source.documentId },
+      applicationRef: "current:default",
+    };
+    const f = await fixture(() => [{ ...waitNode("source-revision"), waitFor }]);
+    const reservation = await reserve(f, 1);
+    if (reservation.state !== "reserved") throw new Error("Source wait was not reserved");
+    const step = reservation.reservations[0]!.step;
+    const created = await withTenant(tenantId, async (db) => {
+      await db.update(workObjectiveLoops).set({ state: "waiting" }).where(eq(workObjectiveLoops.id, f.loopId));
+      await db.update(workObjectiveSteps).set({ executionState: "waiting" }).where(eq(workObjectiveSteps.id, step.id));
+      return createWorkEventWaitTx(db, {
+        tenantId, workId: f.workId, objectiveLoopId: f.loopId, objectiveStepId: step.id,
+        planRevisionId: f.planRevisionId, planNodeId: f.graph.nodes[0]!.id, objectiveRevision: 1,
+        waitFor, conditionSummary: "Wait for the current terms document to change.",
+      });
+    });
+    expect(created.wakeClaimId).toBeNull();
+    await closePool();
+    await ingestIntegrationEvent({
+      tenantId, source: "unrelated_external_feed", sourceEventId: randomUUID(),
+      ...waitFor, payload: { versionId: randomUUID() },
+    });
+    await ingestArtifact(actor, {
+      documentId: other.documentId, title, bytes: revision, origin: "manual_upload",
+      expectedHead: other.version.id, parentVersionId: other.version.id,
+    });
+    expect(await loop(f.loopId)).toMatchObject({ state: "waiting" });
+
+    const update = {
+      documentId: source.documentId, title, bytes: revision, origin: "manual_upload" as const,
+      parentVersionId: source.version.id, expectedHead: source.version.id,
+    };
+    const amended = await ingestArtifact(actor, update);
+    const replay = await ingestArtifact(actor, { ...update, expectedHead: amended.version.id });
+    expect(replay.version.id).toBe(amended.version.id);
+    const [claims, wakeJobs, events] = await withTenant(tenantId, async (db) => [
+      await db.select().from(workWakeClaims).where(eq(workWakeClaims.waitId, created.wait.id)),
+      await db.select().from(jobs).where(eq(jobs.idempotencyKey, `objective-wake:${created.wait.id}`)),
+      await db.select().from(integrationEvents).where(and(
+        eq(integrationEvents.resourceId, source.documentId),
+        eq(integrationEvents.eventType, DOCUMENT_SOURCE_REVISION_EVENT),
+        eq(integrationEvents.source, "artifact_custody"),
+      )),
+    ]);
+    expect(events).toHaveLength(2);
+    const superseding = events.find(event => event.status === "matched");
+    expect(superseding).toMatchObject({
+      payload: { versionId: amended.version.id, previousVersionId: source.version.id, byteSha256: createHash("sha256").update(revision).digest("hex") },
+      evidenceRefs: [{ type: "document_version", id: amended.version.id }],
+      instructionEligible: false,
+    });
+    expect(claims).toHaveLength(1);
+    expect(wakeJobs).toHaveLength(1);
+    expect(claims[0]).toMatchObject({ objectiveLoopId: f.loopId, integrationEventId: superseding?.id, jobId: wakeJobs[0]?.id });
+    expect(wakeJobs[0]).toMatchObject({ type: "run_objective_iteration", payload: { workId: f.workId, objectiveLoopId: f.loopId } });
+    expect(await loop(f.loopId)).toMatchObject({ state: "continue", revision: 1 });
+  });
 
   it("cancels a stale-generation wait instead of reviving obsolete work", async () => {
     const f = await fixture(() => [waitNode("stale-wake")]);

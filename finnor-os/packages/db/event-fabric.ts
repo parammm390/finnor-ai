@@ -85,6 +85,12 @@ type WaitRow = typeof workEventWaits.$inferSelect;
 // the deadline commit before timeout arbitration. It is encoded in jobs.run_at and
 // rechecked in Postgres-facing code; no in-memory timer owns the business deadline.
 export const WORK_EVENT_WAIT_SETTLEMENT_MS = 2_000;
+export const DOCUMENT_SOURCE_REVISION_EVENT = "document.source_revision";
+export const DOCUMENT_SOURCE_REVISION_SOURCE = "artifact_custody";
+
+export async function lockTenantWorkEventFabricTx(db: Db, tenantId: string): Promise<void> {
+  await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${tenantId}, 904))`);
+}
 
 function boundedObject(value: Record<string, unknown> | undefined, maxBytes: number): Record<string, unknown> {
   const input = value ?? {};
@@ -120,6 +126,10 @@ function hasStrongWaitCorrelation(wait: WorkEventWaitCriteria): boolean {
  * correlation such as DelegationRef, TaskRef, run id, provider conversation, or id. */
 export function integrationEventMatchesWait(event: EventRow, wait: WaitRow): boolean {
   if (event.tenantId !== wait.tenantId || event.eventType !== wait.expectedEventType) return false;
+  if (event.eventType === DOCUMENT_SOURCE_REVISION_EVENT && (
+    event.source !== DOCUMENT_SOURCE_REVISION_SOURCE || event.trustClass !== "trusted_runtime"
+    || wait.resourceType !== "document" || !wait.resourceId || !wait.applicationRef
+  )) return false;
   if (event.occurredAt > new Date() || event.occurredAt < wait.earliestAt) return false;
   if (wait.deadlineAt && event.occurredAt > wait.deadlineAt) return false;
   if (event.workId && event.workId !== wait.workId) return false;
@@ -250,7 +260,7 @@ async function matchingWaitsForEventTx(db: Db, event: EventRow): Promise<WaitRow
 /** Caller already verified provider authenticity and deterministically resolved the
  * tenant. This transaction persists the canonical evidence before any wake claim. */
 export async function ingestIntegrationEventTx(db: Db, input: IntegrationEventInput): Promise<IntegrationEventIngestResult> {
-  await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${input.tenantId}, 904))`);
+  await lockTenantWorkEventFabricTx(db, input.tenantId);
   const occurredAt = input.occurredAt ?? new Date();
   const [inserted] = await db.insert(integrationEvents).values({
     tenantId: input.tenantId,
@@ -307,7 +317,7 @@ export async function createWorkEventWaitTx(db: Db, input: CreateWorkEventWaitIn
   if (input.waitFor.eventType !== "deadline.reached" && !hasStrongWaitCorrelation(input.waitFor)) {
     throw new Error("Durable event wait requires an exact Work/resource/delegation/task/run/provider correlation; a PartyRef alone is insufficient");
   }
-  await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${input.tenantId}, 904))`);
+  await lockTenantWorkEventFabricTx(db, input.tenantId);
   const deadlineAt = input.deadlineAt ?? null;
   const earliestAt = input.earliestAt ?? new Date();
   if (deadlineAt && deadlineAt < earliestAt) throw new Error("Durable event wait deadline precedes its earliest event time");
@@ -372,7 +382,7 @@ export async function createWorkEventWaitTx(db: Db, input: CreateWorkEventWaitIn
  * advisory lock. An acknowledgement whose occurred_at is before the deadline wins;
  * otherwise a canonical deadline event produces one timeout wake claim. */
 export async function processWorkEventWaitDeadlineTx(db: Db, tenantId: string, waitId: string, now = new Date()): Promise<{ outcome: "not_due" | "satisfied" | "timed_out" | "terminal"; wakeClaimId?: string }> {
-  await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${tenantId}, 904))`);
+  await lockTenantWorkEventFabricTx(db, tenantId);
   const [wait] = await db.select().from(workEventWaits).where(and(eq(workEventWaits.tenantId, tenantId), eq(workEventWaits.id, waitId))).limit(1);
   if (!wait || wait.status !== "waiting") return { outcome: "terminal" };
   if (!wait.deadlineAt || wait.deadlineAt.getTime() + WORK_EVENT_WAIT_SETTLEMENT_MS > now.getTime()) return { outcome: "not_due" };

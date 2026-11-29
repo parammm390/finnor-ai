@@ -1,6 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { withTenant, type Db } from "@finnor/db";
+import {
+  DOCUMENT_SOURCE_REVISION_EVENT,
+  DOCUMENT_SOURCE_REVISION_SOURCE,
+  ingestIntegrationEventTx,
+  lockTenantMaterialCutTx,
+  lockTenantWorkEventFabricTx,
+  withTenant,
+  type Db,
+} from "@finnor/db";
 import {
   appendDocumentVersion,
   createDocument,
@@ -193,7 +201,17 @@ export async function ingestArtifact(ctx: ArtifactActor, input: {
   recordArtifactMetric({ ...metricContext, format: ir.kind }, "artifact_parse_latency", Date.now() - parseStarted, "milliseconds");
   recordArtifactMetric({ ...metricContext, format: ir.kind }, "artifact_ir_bytes", Buffer.byteLength(canonical(ir)), "bytes");
   recordArtifactMetric({ ...metricContext, format: ir.kind }, "artifact_unsupported_features", ir.warnings.length, "count");
+  const head = {
+    kind: input.headKind ?? "current",
+    key: input.headKey ?? "default",
+    expectedVersionId: input.expectedHead ?? null,
+  };
+  const isSource = input.origin === "manual_upload" || input.origin === "provider_observation";
   const result = await withTenant(ctx.tenantId, async (db) => {
+    if (isSource) {
+      await lockTenantMaterialCutTx(db, ctx.tenantId);
+      await lockTenantWorkEventFabricTx(db, ctx.tenantId);
+    }
     let documentId = input.documentId;
     if (!documentId) {
       documentId = (await createDocument(db, {
@@ -217,11 +235,7 @@ export async function ingestArtifact(ctx: ArtifactActor, input: {
       providerEtag: input.providerEtag,
       providerCtag: input.providerCtag,
       providerVersionId: input.providerVersionId,
-      head: {
-        kind: input.headKind ?? "current",
-        key: input.headKey ?? "default",
-        expectedVersionId: input.expectedHead ?? null,
-      },
+      head,
     });
     await saveArtifactIRSnapshot(db, ctx.tenantId, version.id, ir, input.calculationStatus);
     await recordBusinessEvent(db, {
@@ -232,6 +246,22 @@ export async function ingestArtifact(ctx: ArtifactActor, input: {
       payload: { documentVersionId: version.id, format: ir.kind, semanticHash: ir.semanticHash, origin: input.origin },
       source: input.sourceSystem,
     });
+    if (isSource && version.id !== head.expectedVersionId) {
+      const applicationRef = `${head.kind}:${head.key}`;
+      await ingestIntegrationEventTx(db, {
+        tenantId: ctx.tenantId,
+        source: DOCUMENT_SOURCE_REVISION_SOURCE,
+        sourceEventId: `${version.id}:${applicationRef}`,
+        eventType: DOCUMENT_SOURCE_REVISION_EVENT,
+        resource: { type: "document", id: documentId },
+        applicationRef,
+        payload: {
+          versionId: version.id, previousVersionId: head.expectedVersionId, byteSha256: version.byte_sha256,
+        },
+        evidenceRefs: [{ type: "document_version", id: version.id }],
+        trustClass: "trusted_runtime",
+      });
+    }
     return { documentId, version, ir, calculationStatus: input.calculationStatus ?? inferredCalculationStatus(ir) };
   });
   const completedContext = { ...metricContext, documentId: result.documentId, versionId: result.version.id, format: ir.kind };
