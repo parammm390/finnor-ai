@@ -6,7 +6,8 @@ import { dirname, join } from "node:path";
 import pg from "pg";
 import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { closePool, configureTenantVertical } from "@finnor/db";
+import { closePool, configureTenantVertical, DOCUMENT_SOURCE_REVISION_EVENT, getPool } from "@finnor/db";
+import { ingestArtifact } from "@finnor/artifacts";
 import {
   FinnorOrchestrator, LLMPlanner, createDefaultPluginRegistry,
   type LLMProvider, type PlanningResult,
@@ -19,6 +20,7 @@ import type { CanonicalOperationalQueryRequest, ObjectiveSuccessCondition, PeWor
 import { assertDisposableDatabaseTarget } from "../../packages/db/production-target-guard";
 import { CURRENT_MIGRATION_HEAD } from "../../packages/db/migration-head";
 import { startHeartbeat } from "../../apps/worker/src/heartbeat";
+import { createWorker } from "../../apps/worker/src/index";
 import { readWorkerFleetReadiness } from "../../apps/api/lib/worker-readiness";
 import { browserHttpFixture } from "../../scripts/v2/browser-http-fixture.mjs";
 import { operatingSelection } from "../../../src/components/centropy/world/world-context";
@@ -871,6 +873,119 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   ])("refuses ungrounded or mixed-intent analysis routing: %s", (instruction) => {
     expect(isCanonicalAnalysisRead(instruction)).toBe(false);
   });
+
+  it("delivers the source-revision wake of signed employee Work through the installed worker after disconnect", async () => {
+    const bytes = await readFile(new URL("../artifact-corpus/text-evidence.pdf", import.meta.url));
+    const revisedBytes = await readFile(new URL("../artifact-corpus/image-only-evidence.pdf", import.meta.url));
+    const employeeId = randomUUID();
+    await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role,status) VALUES($1,$2,$3,'owner','active')",
+      [employeeId, tenantId, `${employeeId}@world.test.invalid`]);
+    await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,'{\"kind\":\"tenant\"}'::jsonb)",
+      [tenantId, employeeId, roleId]);
+    const actor = { tenantId, userId: actorId, role: "owner" as const };
+    const original = await ingestArtifact(actor, { title: "Operating terms.pdf", bytes, origin: "manual_upload" });
+    const waitFor = {
+      eventType: DOCUMENT_SOURCE_REVISION_EVENT,
+      resource: { type: "document", id: original.documentId },
+      applicationRef: "current:default",
+    };
+    await configureAgentProfile(tenantId, createDefaultPluginRegistry(), {
+      key: `source-wait-${runId}`, name: "Source wait worker", actor: ctx.auth,
+      capabilityGrants: [{ kind: "wait", capability: "wait:event" }, { kind: "check", capability: "check:objective_success" }],
+      autonomyLimits: { maxActions: 1, maxQueries: 1, maxReplans: 2, maxPlannerCalls: 3, maxWallClockMs: 60_000 },
+    });
+    const providerName = `source-wait-${runId}`;
+    registerProvider(providerName, () => ({ name: providerName, contextWindowTokens: 131072, async complete(options) {
+      const { goal } = JSON.parse(options.user) as { goal: { criteria: Array<{ id: string }> } };
+      return JSON.stringify({ candidates: [{ version: 1, candidateKey: "inspect-operating-terms-on-change", nodes: [
+        { key: "await_document_revision", kind: "wait", waitFor, supports: goal.criteria.map(criterion => criterion.id) },
+        ...goal.criteria.map((criterion, index) => ({
+          key: `check_${index}`, kind: "check", criterionId: criterion.id, dependsOn: ["await_document_revision"],
+        })),
+      ] }] });
+    } }));
+    const sqlRole = "finnor_worker";
+    const priorUrl = process.env.DATABASE_URL;
+    const priorRoute = process.env.LLM_PROVIDER_PLANNING_TEXT;
+    await admin.query("ALTER ROLE finnor_worker LOGIN PASSWORD 'finnor_worker'");
+    const workerUrl = new URL(SOURCE_DATABASE_URL!);
+    workerUrl.username = sqlRole;
+    workerUrl.password = sqlRole;
+    const delegationSession = await browserHttpFixture(admin, tenantId, employeeId, actorId);
+    let admitted: Awaited<ReturnType<typeof delegationSession.request>>;
+    try {
+      admitted = await delegationSession.request("objectives", {
+        objective: "Decide whether to proceed with the scheduled rollout under the operating terms for this investment.",
+        channel: "text", idempotencyKey: `source-wake:${runId}`, activeContext: context(fund),
+        budgets: { maxSteps: 8, maxActions: 1, deadlineAt: new Date(Date.now() + 60_000).toISOString() },
+        successCondition: {
+          version: 1, source: "explicit", mode: "all", statement: "A terms revision is necessary but not sufficient to verify the rollout decision.",
+          criteria: [
+            { kind: "matched_wait", minimumCount: 1, eventType: DOCUMENT_SOURCE_REVISION_EVENT },
+            { kind: "manual_verification", reason: "An independently verified rollout decision is required; source arrival alone is not a business result." },
+          ],
+        } satisfies ObjectiveSuccessCondition,
+      });
+    } finally {
+      await delegationSession.close();
+    }
+    expect(admitted.status, JSON.stringify(admitted.body)).toBe(202);
+    const { workId, objectiveLoopId } = admitted.body.objective;
+    try {
+      await closePool();
+      process.env.DATABASE_URL = workerUrl.toString();
+      process.env.LLM_PROVIDER_PLANNING_TEXT = providerName;
+      const databaseIdentity = (await getPool().query("SELECT current_user, rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user")).rows[0];
+      expect(databaseIdentity).toEqual({ current_user: sqlRole, rolsuper: false, rolbypassrls: false });
+      const worker = createWorker();
+      const tick = async () => {
+        await admin.query(`UPDATE finnor_os.jobs SET priority=10000 WHERE tenant_id=$1 AND payload->>'workId'=$2 AND status='queued' AND run_at<=now()`, [tenantId, workId]);
+        return worker.tick();
+      };
+      const waits = async () => (await admin.query(`SELECT id,status,matched_event_id FROM finnor_os.work_event_waits
+        WHERE tenant_id=$1 AND work_id=$2 AND objective_loop_id=$3 AND expected_event_type=$4`,
+      [tenantId, workId, objectiveLoopId, DOCUMENT_SOURCE_REVISION_EVENT])).rows;
+      for (let attempt = 0; attempt < 12 && !(await waits()).some(wait => wait.status === "waiting"); attempt++) {
+        if (!await tick()) break;
+      }
+      const [waiting] = await waits();
+      expect(waiting, JSON.stringify((await state(workId)).loop)).toMatchObject({ status: "waiting" });
+      const incumbent = (await state(workId)).plans.find(plan => plan.status === "active");
+      expect(incumbent).toBeDefined();
+      const revision = await ingestArtifact(actor, {
+        documentId: original.documentId, title: "Operating terms.pdf", bytes: revisedBytes,
+        parentVersionId: original.version.id, expectedHead: original.version.id, origin: "manual_upload",
+      });
+      await ingestArtifact(actor, {
+        documentId: original.documentId, title: "Operating terms.pdf", bytes: revisedBytes,
+        parentVersionId: original.version.id, expectedHead: revision.version.id, origin: "manual_upload",
+      });
+      const [satisfied] = await waits();
+      expect(satisfied).toMatchObject({ id: waiting.id, status: "satisfied" });
+      const wake = async () => (await admin.query(`SELECT j.status,j.attempts,j.payload,c.consumed_at FROM finnor_os.work_wake_claims c
+        JOIN finnor_os.jobs j ON j.id=c.job_id WHERE c.wait_id=$1`, [waiting.id])).rows;
+      for (let attempt = 0; attempt < 12 && (await wake())[0]?.status !== "completed"; attempt++) {
+        if (!await tick()) break;
+      }
+      for (let attempt = 0; attempt < 12 && (await state(workId)).plans.length < 2; attempt++) {
+        if (!await tick()) break;
+      }
+      const claims = await wake();
+      const current = await state(workId);
+      await record("signed-installed-worker-source-wake", { admitted, databaseIdentity, incumbent, satisfied, claims, current });
+      expect(claims).toHaveLength(1);
+      expect(claims[0]).toMatchObject({ status: "completed", attempts: 1, payload: { workId, objectiveLoopId, wakeEventId: satisfied.matched_event_id } });
+      expect(claims[0].consumed_at).toBeInstanceOf(Date);
+      expect(current.loop).toMatchObject({ id: objectiveLoopId, created_by: employeeId });
+      expect(current.plans.map(plan => plan.status)).toEqual(["superseded", "active"]);
+      expect(current.plans[0].id).toBe(incumbent?.id);
+      expect(current.plans.every(plan => plan.completion_proof == null)).toBe(true);
+    } finally {
+      await closePool();
+      if (priorUrl === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = priorUrl;
+      if (priorRoute === undefined) delete process.env.LLM_PROVIDER_PLANNING_TEXT; else process.env.LLM_PROVIDER_PLANNING_TEXT = priorRoute;
+    }
+  }, 120_000);
 
   it("asks for a source scope when the document comparison names no exact selected Deal or company", async () => {
     const instruction = "Identify conflicting financial figures across this deal's documents. Show both values and their sources.";
