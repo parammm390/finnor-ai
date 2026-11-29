@@ -239,3 +239,18 @@ npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts t
 ```
 
 The suite reported `75 passed (75)`. In `world-scope-957d9346-d99d-420a-8f9f-a90a3720634b.json` (SHA-256 `9c04e36760973efd3a8ce10320498583747d93b9a56867a0c6211fe3247ab876`), the installed worker wakes the original Objective and records the evidence gap against the same Deal as canonical inspection.
+
+## Financing checkpoint: signed reserve and covenant timetable
+
+From `finnor-os`, with the production API built (`npm run build --workspace @finnor/api`), the pinned V4 Python runtime at `FINNOR_S3_PYTHON`, and a fresh evidence directory:
+
+```sh
+FINNOR_V4_BOUNDARY_CASE=D_FINANCING_TIMING \
+FINNOR_V4_EVIDENCE_DIR="$HOME/finnor-financing-timing-first" \
+node --import=tsx scripts/v4/run-local.mts
+```
+
+- `results.json`: SHA-256 `d4934c164e996db997f0adbd8860ae32e0056bebdacf4323c02e1d05ef3196a4`.
+- `boundaries/financing-timing.json`: SHA-256 `8750f2d242f358459b489167c0488bf7b565f07138b7660e581f049199bc7627`.
+
+The installed restricted worker independently checks an amended signed timetable against the preceding signed execution on the same commitment. The publication pins the exact source events and terms digests. A covenant observation one microsecond after the required test instant makes zero capacity eligible for that commitment; a report for the exact instant satisfies the test, but the zone remains `EXACT_REAPPROVAL_REQUIRED`. A reserve funding date beyond the approved reserve tranche's deadline is `OUTSIDE_TIMING_BOUNDS`. This is a timetable checkpoint: it does not prove reserve funding, amendment invalidation after actual effect approval, provider dispatch, or crash recovery.

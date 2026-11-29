@@ -272,7 +272,7 @@ export default {
     },
     {
       "path": "finnor-os/openapi.json",
-      "sha256": "d0b64b4ad7daf935eae9e9bf8ab3b0150c3738235948441cee20dacd5a185512"
+      "sha256": "17189b5aab2bc5aa0205824b7b48f4d83c926f1eae2e28ec0963c0d096fbe54e"
     },
     {
       "path": "finnor-os/docs/authz-matrix.md",
@@ -292,11 +292,11 @@ export default {
     },
     {
       "path": "src/lib/centropy/openapi-types.ts",
-      "sha256": "d6f6fd17013b284fbbc32d33a566a6477fc64203b3fb4561ecc1c552c8c8647f"
+      "sha256": "ffcb391718facd8710feff62c92ffc5c44f9acc3842512b9d6cff005a72651c0"
     },
     {
       "path": "src/lib/jarvis/openapi-types.ts",
-      "sha256": "d6f6fd17013b284fbbc32d33a566a6477fc64203b3fb4561ecc1c552c8c8647f"
+      "sha256": "ffcb391718facd8710feff62c92ffc5c44f9acc3842512b9d6cff005a72651c0"
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "3b2cf778639eac1483a8c67f7b609c0c1cc2b47f1466c848e3f00c04e0bff870"
+      "sha256": "a69a0952e524106b0c7d471f20c1e16ce85b511b211c79a399cc985f29c3f02f"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -1800,7 +1800,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/capital-formation/contracts.ts",
-      "sha256": "1e35f9a7e8e9dd7099f366900a807900a6cd7e2bfc07abbf5983ba2bfb230e76"
+      "sha256": "339cc42686dd9355eca8b3bd2b85c34f74107b645fc9026246679e10e6032cde"
     },
     {
       "path": "finnor-os/packages/private-equity/src/capital-formation/method-files.json",
@@ -3364,7 +3364,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/shared-types/src/capital-formation.ts",
-      "sha256": "b42e2a5ca1c98782bab61a08565433facb284f667307445f8cbbc9a293fd86fa"
+      "sha256": "06dc6dd44101cd824a58938ccbb9c60972da02b2a1c4a70d609e715e1be4a335"
     },
     {
       "path": "finnor-os/packages/shared-types/src/capital-program.ts",
@@ -4424,7 +4424,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/capital-formation/independent-checker.mjs",
-      "sha256": "e6fe5cd9401eba69250e3997d1f5e495c0151d1230ddbf9a73e37fe5c95d3393"
+      "sha256": "2020ab25dc2fe0de6c1f60faec814c344b624c0d230a145b3cc4b3b298b60b69"
     },
     {
       "path": "finnor-os/packages/private-equity/src/confidential-computation/backend-identity.json",
@@ -6111,5 +6111,5 @@ export default {
       "sha256": "1e8bcfb555460387e1c3b659873dd57dc557e6e5dfe89cc8471a49587555b5a7"
     }
   ],
-  "sourceDigest": "6030178d9d604ef43d4554829fa1abc7cbab423dc7a686c536029a888e62c357"
+  "sourceDigest": "4150b6bb2d7e8fdc08722d27c68187ed0c0b4c78009ff4b979259219db059da4"
 } as const;

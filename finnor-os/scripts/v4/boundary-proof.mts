@@ -292,6 +292,64 @@ export async function runCapitalBoundaryProofs(t: {
     return { issuerLocalIdsNotAliased: true, threeNodeCycleDetected: true, circularEligibleMinor: "0", acyclicEligibleMinor: "12000000000",
       equalLocalObligationIdsRetained: 3, receivedMinor: acyclic.package.fundingReceivedMinor };
   });
+  await t.check("D_FINANCING_TIMING", "Signed reserve and covenant schedules retain the incumbent and reject evidence measured at the wrong instant", async () => {
+    const f = await t.fixture("financing-timing", { reserveTranche: true });
+    await submit(f); await sourceReady(f); await t.stopWorker();
+    const snapshotBefore = await snapshot(f);
+    const original = snapshotBefore.events.find(e => e.body.kind === "COMMITMENT_EXECUTED")!.body.terms!;
+    const actors = f.domainActors[original.instrument];
+    const reserve = f.mandate.tranches.find((tranche: { purpose: string }) => tranche.purpose === "RESERVE");
+    const testAt = new Date(Date.now() - 10_000).toISOString();
+    const reportBy = new Date(Date.now() + 60_000).toISOString();
+    const condition = { id: "measured-covenant", predicate: "Exact covenant test", kind: "OBSERVABLE", material: true,
+      responsibleActorId: original.representativeId, interpretation: "Independently measured at the stipulated instant",
+      requiredIssuerIds: [actors.provider.public.id], dependencyCommitmentIds: [], waiverActorIds: [], expiry: null };
+    const timingSchedule = { reserve: { trancheId: reserve.id, fundedBy: reserve.dueAt, releaseNotBefore: reserve.dueAt },
+      covenantTests: [{ covenantId: "coverage", conditionId: condition.id, testAt, reportBy }] };
+    const terms = { ...original, conditions: [condition],
+      covenants: [{ id: "coverage", semanticRef: "exact financing coverage test", conflictsWith: [], obligation: "Test before draw" }],
+      timingSchedule, executionDigest: capitalDigest("New signed financing timetable") };
+    const context = { programmeId: f.mandate.programmeId, providerEntityId: terms.providerEntityId,
+      representativeId: terms.representativeId, instrument: terms.instrument, commitmentIdentity: terms.commitmentIdentity, terms };
+    async function emit(actor: any, kind: string, extra: Record<string, unknown>, selectedTerms = terms) {
+      const event = await actor.rpc("EVENT", { kind, context: { ...context, terms: selectedTerms }, extra });
+      ok(await t.cb(f, "capital-formation-event", { programmeId: f.mandate.programmeId, event }));
+      return event;
+    }
+    const execution = await emit(actors.provider, "COMMITMENT_EXECUTED", { terms });
+    await emit(actors.professional, "PROFESSIONAL_DETERMINATION", { determination: {
+      operativeStatus: "EFFECTIVE", termsDigest: capitalDigest(terms), materialConditionIds: [condition.id], unsatisfiedConditionIds: [],
+      interpretation: "Disposable professional timetable scope", legalBasisDigest: f.profiles.find((p: any) => p.instrument === terms.instrument).legalBasisDigest,
+      executionEstablished: true, issuerAuthorityEstablished: true, offeringActivityEstablished: true, liabilitiesComplete: true,
+    } });
+    const measured = { id: condition.id, satisfied: true, meaning: condition.interpretation, evidenceRefs: ["disposable-exact-test"] };
+    await emit(actors.provider, "CONDITION_OBSERVED", { condition: measured, effectiveAt: testAt.replace(/Z$/, "001Z") });
+    const selected = (v: any) => v.package?.commitments.find((c: any) => c.termsDigest === capitalDigest(terms));
+    await t.startWorker();
+    const wrongTime = await t.current(f, v => v.current && selected(v)?.unresolvedClaims.includes("COVENANT_TEST_OBSERVATION_REQUIRED:measured-covenant"));
+    assert.equal(selected(wrongTime).eligibleUndrawnMinor, "0");
+    const timing = selected(wrongTime).timingComparison;
+    assert.equal(timing.zone, "EXACT_REAPPROVAL_REQUIRED");
+    assert.equal(timing.incumbent.termsDigest, capitalDigest(original));
+    assert.equal(timing.revised.eventId, execution.body.issuerId + ":" + execution.body.eventId);
+    assert.deepEqual(timing.revised.schedule, timingSchedule);
+    await t.stopWorker();
+    await emit(actors.provider, "CONDITION_OBSERVED", { condition: measured, effectiveAt: testAt });
+    await t.startWorker();
+    const exactTime = await t.current(f, v => v.current && selected(v)?.verified && selected(v).unsatisfiedConditions.length === 0);
+    assert.equal(selected(exactTime).timingComparison.zone, "EXACT_REAPPROVAL_REQUIRED");
+    await t.stopWorker();
+    const lateReserve = { ...terms, timingSchedule: { ...timingSchedule,
+      reserve: { ...timingSchedule.reserve, fundedBy: new Date(Date.parse(reserve.dueAt) + 1).toISOString() } },
+      executionDigest: capitalDigest("Signed financing timetable with late reserve") };
+    await emit(actors.provider, "COMMITMENT_EXECUTED", { terms: lateReserve }, lateReserve);
+    await t.startWorker();
+    const outside = await t.current(f, v => v.current && v.package?.commitments.some((c: any) => c.termsDigest === capitalDigest(lateReserve)
+      && c.timingComparison?.zone === "OUTSIDE_TIMING_BOUNDS" && c.unresolvedClaims.includes("RESERVE_TIMING_OUTSIDE_APPROVED_TRANCHE:reserve")));
+    await t.artifact("boundaries/financing-timing.json", { original, terms, wrongTime, exactTime, lateReserve, outside });
+    t.dispose(f);
+    return { timingZone: timing.zone, wrongInstantEligibleMinor: selected(wrongTime).eligibleUndrawnMinor, exactInstantVerified: true };
+  });
   await t.check("C_PROFESSIONAL_ACTIVITY_INDEPENDENCE", "Actual exact professional review rejects representative and shared-key substitutions before any POST", async () => {
     const observations = [];
     for (const activityReview of ["REPRESENTATIVE", "SHARED_KEY", "INDEPENDENT"]) {

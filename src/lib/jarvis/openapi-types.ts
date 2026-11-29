@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 d0b64b4ad7daf935eae9e9bf8ab3b0150c3738235948441cee20dacd5a185512.
+// Generated from finnor-os/openapi.json, SHA-256 17189b5aab2bc5aa0205824b7b48f4d83c926f1eae2e28ec0963c0d096fbe54e.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -40744,6 +40744,23 @@ export interface paths {
                                         conflictsWith: string[];
                                         obligation: string;
                                     }[];
+                                    timingSchedule?: {
+                                        reserve: {
+                                            trancheId: string;
+                                            /** Format: date-time */
+                                            fundedBy: string;
+                                            /** Format: date-time */
+                                            releaseNotBefore: string;
+                                        } | null;
+                                        covenantTests: {
+                                            covenantId: string;
+                                            conditionId: string;
+                                            /** Format: date-time */
+                                            testAt: string;
+                                            /** Format: date-time */
+                                            reportBy: string;
+                                        }[];
+                                    };
                                     guarantees: {
                                         id: string;
                                         /** Format: uuid */
@@ -41043,6 +41060,23 @@ export interface paths {
                                 conflictsWith: string[];
                                 obligation: string;
                             }[];
+                            timingSchedule?: {
+                                reserve: {
+                                    trancheId: string;
+                                    /** Format: date-time */
+                                    fundedBy: string;
+                                    /** Format: date-time */
+                                    releaseNotBefore: string;
+                                } | null;
+                                covenantTests: {
+                                    covenantId: string;
+                                    conditionId: string;
+                                    /** Format: date-time */
+                                    testAt: string;
+                                    /** Format: date-time */
+                                    reportBy: string;
+                                }[];
+                            };
                             guarantees: {
                                 id: string;
                                 /** Format: uuid */

@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-11-29T18:38:16.168Z",
-  "sourceBaseCommit": "7882797e6287cfd7b0f11b85f8f16fc00b2dd00f",
+  "generatedAt": "2026-11-29T19:21:23.722Z",
+  "sourceBaseCommit": "105f312ea9fa8717f370596cda6cfa00905a2081",
   "manifestSha256": "ee148f4ad302d5fc4c48e0bd2c418afc3a8af570fb026306181dd2e5d70f99b8",
   "formsSha256": "5096be194dcf5710df3656b5ea9c5b4ec75ecfafa6a09e8c4705dfdd7c0d74c4",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1275,7 +1275,7 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/capital-formation.ts",
-        "sha256": "b42e2a5ca1c98782bab61a08565433facb284f667307445f8cbbc9a293fd86fa"
+        "sha256": "06dc6dd44101cd824a58938ccbb9c60972da02b2a1c4a70d609e715e1be4a335"
       },
       {
         "file": "src/components/centropy/canvas/BranchRehearsalPanel.tsx",
@@ -1315,7 +1315,7 @@
       },
       {
         "file": "src/lib/jarvis/openapi-types.ts",
-        "sha256": "d6f6fd17013b284fbbc32d33a566a6477fc64203b3fb4561ecc1c552c8c8647f"
+        "sha256": "ffcb391718facd8710feff62c92ffc5c44f9acc3842512b9d6cff005a72651c0"
       },
       {
         "file": "src/components/centropy/canvas/ProgramSynthesisPanel.tsx",

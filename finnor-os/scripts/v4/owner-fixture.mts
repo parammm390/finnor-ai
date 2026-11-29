@@ -82,7 +82,7 @@ async function enrol(f: any, actor: any, instruments: string[], purposes: string
   return body;
 }
 async function fixture(support: any, name: string, delayed = false, options: { issuerLocalIds?: boolean; providerCostMicroUSD?: string;
-  providerCostFinal?: boolean; additionalTranche?: boolean; allowedGuarantee?: boolean; shadowDebtProfile?: boolean;
+  providerCostFinal?: boolean; additionalTranche?: boolean; reserveTranche?: boolean; allowedGuarantee?: boolean; shadowDebtProfile?: boolean;
   activityReview?: "INDEPENDENT" | "REPRESENTATIVE" | "SHARED_KEY";
   existing?: OriginalCapitalWork } = {}) {
   remainingCampaign();
@@ -263,6 +263,7 @@ async function fixture(support: any, name: string, delayed = false, options: { i
     f.mandate.tranches[0].requiredMinor = "6000000000";
     f.mandate.tranches.push({ ...f.mandate.tranches[0], id: "secondary" });
   }
+  if (options.reserveTranche) f.mandate.tranches.push({ ...f.mandate.tranches[0], id: "reserve", purpose: "RESERVE", requiredMinor: "1000" });
   const approval = await authorityActor.rpc("SIGN", { schema: "finnor.s4.capital-approval.v1", tenantId: f.tenant, principalId: f.principal,
     programmeId, mandateDigest: capitalDigest(f.mandate), authorityDigest: capitalDigest(authority) });
   await context.admin().query("INSERT INTO finnor_os.authority_decisions(id,tenant_id,employee_id,work_id,operation,capability,resource_type,resource_id,risk,outcome,reason_code,authority_revision,evidence) VALUES($1,$2,$3,$4,'approval','capital:financing-mandate','financing_programme',$5,'high','allowed','independently_signed_development_approval',$6,$7::jsonb)",

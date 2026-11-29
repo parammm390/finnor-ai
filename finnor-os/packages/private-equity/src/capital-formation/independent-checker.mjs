@@ -17,6 +17,13 @@ const fraction = value => {
 const compare = (a, b) => { const [an, ad] = fraction(a), [bn, bd] = fraction(b); return an * bd - bn * ad; };
 const nonnegative = v => fraction(v)[0] >= 0n;
 const time = value => { const result = Date.parse(value); if (!Number.isFinite(result)) throw Error("INVALID_TIME"); return result; };
+const fractionalTail = value => /\.\d{3}(\d+)(?:Z|[+-]\d{2}:\d{2})$/.exec(value)?.[1].replace(/0+$/, "") ?? "";
+function compareInstant(a, b) {
+  const delta = time(a) - time(b);
+  if (delta) return delta;
+  const x = fractionalTail(a), y = fractionalTail(b);
+  return x < y ? -1 : x > y ? 1 : 0;
+}
 const max = (a, b) => a > b ? a : b;
 const decimal = value => {
   if (typeof value !== "string" || !/^-?\d+(?:\.\d+)?$/.test(value) || value.length > 128) throw Error("S5_QUANTITY_UNSUPPORTED");
@@ -45,6 +52,47 @@ function authentic(event, issuer, now, mandate, key) {
     && time(b.observedAt) <= now && time(b.effectiveAt) <= now
     && time(b.observedAt) >= time(issuer.validFrom) && time(b.observedAt) < time(issuer.validUntil)
     && verify(null, Buffer.from(canonical(b)), key, signature));
+}
+function compareTiming(latest, incumbent, mandate) {
+  const schedule = latest.terms.timingSchedule, prior = incumbent?.terms.timingSchedule;
+  if (!schedule && !prior) return null;
+  const t = latest.terms, issues = [], tests = new Map(), affected = new Set();
+  if (schedule?.reserve) {
+    const r = schedule.reserve, approved = mandate.tranches.find(x => x.id === r.trancheId && x.purpose === "RESERVE"
+      && x.currency === t.amount.currency && x.instruments.includes(t.instrument));
+    if (!approved || compareInstant(t.availableFrom, r.fundedBy) > 0 || compareInstant(r.fundedBy, approved.dueAt) > 0
+      || compareInstant(r.fundedBy, t.drawDeadline) > 0 || compareInstant(r.fundedBy, t.expiresAt) >= 0
+      || compareInstant(approved.dueAt, r.releaseNotBefore) > 0) issues.push(`RESERVE_TIMING_OUTSIDE_APPROVED_TRANCHE:${r.trancheId}`);
+  }
+  for (const test of schedule?.covenantTests ?? []) {
+    const condition = t.conditions.filter(c => c.id === test.conditionId && c.material && c.kind === "OBSERVABLE");
+    if (tests.has(test.conditionId) || t.covenants.filter(c => c.id === test.covenantId).length !== 1
+      || condition.length !== 1 || time(test.testAt) > time(test.reportBy)
+      || compareInstant(test.reportBy, t.drawDeadline) > 0 || compareInstant(test.reportBy, t.expiresAt) >= 0
+      || condition[0]?.expiry && compareInstant(condition[0].expiry, test.reportBy) <= 0) {
+      issues.push(`COVENANT_TEST_TIMING_OR_SCOPE_INVALID:${test.conditionId}`);
+    }
+    tests.set(test.conditionId, test);
+  }
+  const oldTests = new Map((prior?.covenantTests ?? []).map(x => [x.conditionId, x]));
+  for (const id of new Set([...tests.keys(), ...oldTests.keys()])) {
+    if (canonical(tests.get(id) ?? null) !== canonical(oldTests.get(id) ?? null)) affected.add(id);
+  }
+  if (canonical(schedule?.reserve ?? null) !== canonical(prior?.reserve ?? null)) {
+    if (prior?.reserve) affected.add("reserve:" + prior.reserve.trancheId);
+    if (schedule?.reserve) affected.add("reserve:" + schedule.reserve.trancheId);
+  }
+  const pin = e => ({ eventId: `${e.issuerId}:${e.eventId}`, termsDigest: e.termsDigest, schedule: e.terms.timingSchedule ?? null });
+  const comparable = incumbent && ["programmeId", "providerEntityId", "representativeId", "instrument", "instrumentIdentity", "facilityId", "securityId", "trancheId"]
+    .every(key => incumbent.terms[key] === t[key])
+    && ["legalEntityId", "currency", "minorUnits", "timeBasis", "unit"].every(key => incumbent.terms.amount[key] === t.amount[key])
+    && canonical(incumbent.terms.amount.ownerShare) === canonical(t.amount.ownerShare);
+  return { tests, comparison: {
+    zone: issues.length ? "OUTSIDE_TIMING_BOUNDS" : !comparable ? "NO_COMPARABLE_INCUMBENT"
+      : affected.size ? "EXACT_REAPPROVAL_REQUIRED" : "UNCHANGED",
+    incumbent: comparable ? pin(incumbent) : null, revised: pin(latest),
+    affectedConditions: [...affected].sort(), timingIssues: [...new Set(issues)].sort(),
+  } };
 }
 function resourceAvailable(resource, outstanding, scale, now, mandate, terms, termsDigest, backingTerms) {
   const backing = backingTerms.get(resource?.sourceRef?.contentDigest)?.find(({ terms: t, digest }) =>
@@ -149,6 +197,9 @@ function reconstruct(input) {
       && issuers.find(i => i.id === e.issuerId && i.revision === e.issuerRevision)?.legalEntityId === t.providerEntityId
       && issuers.find(i => i.id === e.issuerId && i.revision === e.issuerRevision)?.actorId === t.representativeId
       && issuers.find(i => i.id === e.issuerId && i.revision === e.issuerRevision)?.activities.includes("EXECUTE_COMMITMENT")).at(-1);
+    const incumbent = termHistory.slice(0, -1).findLast(e => e.kind === "COMMITMENT_EXECUTED" && e.termsDigest !== td);
+    const timing = compareTiming(latest, incumbent, m);
+    if (timing) issues.push(...timing.comparison.timingIssues);
     const professional = history.filter(e => {
       const i = issuers.find(i => i.id === e.issuerId && i.revision === e.issuerRevision);
       return e.kind === "PROFESSIONAL_DETERMINATION" && e.determination?.termsDigest === td
@@ -170,6 +221,13 @@ function reconstruct(input) {
       if (condition.kind === "DISCRETIONARY" || !disclosedSatisfied
         || condition.kind !== "PROFESSIONAL" && (!observation?.condition.satisfied || observation.condition.meaning !== condition.interpretation)) {
         unsatisfied.push(condition.id);
+      }
+      const test = timing?.tests.get(condition.id);
+      if (test && (!observation?.condition.satisfied || observation.condition.meaning !== condition.interpretation
+        || compareInstant(observation.effectiveAt, test.testAt) !== 0 || compareInstant(observation.observedAt, test.testAt) < 0
+        || compareInstant(observation.observedAt, test.reportBy) > 0)) {
+        if (!unsatisfied.includes(condition.id)) unsatisfied.push(condition.id);
+        issues.push(`COVENANT_TEST_OBSERVATION_REQUIRED:${condition.id}`);
       }
       if (condition.expiry && time(condition.expiry) <= now) issues.push(`CONDITION_EXPIRED:${condition.id}`);
     }
@@ -272,6 +330,7 @@ function reconstruct(input) {
       verified: legallyVerified && !legalIssues, profileId: profile?.id ?? null, identityEventId: identity ? `${identity.issuerId}:${identity.eventId}` : null,
       executionEventId: execution ? `${execution.issuerId}:${execution.eventId}` : null,
       determinationEventId: professional ? `${professional.issuerId}:${professional.eventId}` : null,
+      ...(timing ? { timingComparison: timing.comparison } : {}),
     };
     states.push(candidate); unresolved.push(...candidate.unresolvedClaims);
   }

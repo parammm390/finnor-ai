@@ -3616,7 +3616,7 @@
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
       "bytes": 267768,
-      "sha256": "b37e97f0a14485f4e4476f08111ad95c39ff41f9efccdbc9a75c38f2c49b4f01"
+      "sha256": "acffb7000b4c2df375e9c322d27559ccb27e575e84fe0efd35664bb0d4dfc7db"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
@@ -3885,8 +3885,8 @@
     },
     {
       "file": "packages/shared-types/src/capital-formation.ts",
-      "bytes": 3804,
-      "sha256": "b42e2a5ca1c98782bab61a08565433facb284f667307445f8cbbc9a293fd86fa"
+      "bytes": 4470,
+      "sha256": "06dc6dd44101cd824a58938ccbb9c60972da02b2a1c4a70d609e715e1be4a335"
     },
     {
       "file": "packages/shared-types/src/capital-program.ts",
