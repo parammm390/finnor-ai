@@ -14,7 +14,7 @@ import { EconomicReadRequestSchema, economicReadAcceptanceRequests, isEconomicRe
 import { economicObjectiveRequestsPositiveEffect, originalEconomicObjectiveContext, readObjectiveEconomicQueryReply } from "./objective-economic-reads";
 import { z } from "zod";
 import { assembleOperatingContext } from "./operating-context";
-import { and, asc, desc, eq, inArray, isNotNull, lt, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, isNotNull, lt, lte, or, sql } from "drizzle-orm";
 import { PE_WORLD_ROOT_TYPES, type ClosingWorkContinuation, type DomainAction, type ExecutionResult, type MemorySnapshot, type ObjectiveSuccessCondition, type ObjectiveSuccessCriterionResult, type ObjectiveSuccessVerification, type OperatingInteractionContext, type OperationalQueryRequest, type OutcomePackStartBinding, type PeWorldRootRef, type Role, type TenantContext } from "@finnor/shared-types";
 import { OperatingInteractionContextSchema } from "@finnor/policy-schema";
 import {
@@ -97,6 +97,7 @@ import { plannerActionTypesForVertical, planningCapabilitiesForVertical, type Pl
 import { LLMPlanner, type Planner, type PlanningResult } from "./planner";
 import { parseModelJson } from "./model-json";
 import { PlanCompilationError, deterministicPlanActionId, selectPlanRevision } from "./plan-runtime";
+import { ELIGIBILITY_ACTION } from "./eligibility-effect";
 import { resolvePlanProgress, type PlanReplanCause } from "./plan-progress";
 import { irreversibleEffectReplayFence, reserveReadyPlanFrontier, type FrontierReservationResult } from "./orchestration-kernel";
 import { decideRecovery, verificationResult as buildVerificationResult, type VerificationResult } from "./orchestration-protocol";
@@ -3902,14 +3903,29 @@ export async function controlWorkObjective(params: {
     ));
     if (params.command === "interrupt" || params.command === "redirect" || params.command === "cancel") {
       const stepIds = (await db.select({ id: workObjectiveSteps.id }).from(workObjectiveSteps).where(and(eq(workObjectiveSteps.tenantId, params.tenantId), eq(workObjectiveSteps.objectiveLoopId, current.id)))).map((step) => step.id);
-      if (stepIds.length > 0) {
+      {
         const cancelled = await db.update(domainActions).set({ status: "rejected", executionStartedAt: null }).where(and(
           eq(domainActions.tenantId, params.tenantId),
-          inArray(domainActions.objectiveStepId, stepIds),
+          or(inArray(domainActions.objectiveStepId, stepIds), and(
+            eq(domainActions.workId, params.workId),
+            eq(domainActions.actionType, ELIGIBILITY_ACTION),
+            sql`${domainActions.payload}->>'objectiveLoopId' = ${current.id}`,
+            exists(db.select({ id: businessEffects.id }).from(businessEffects).where(and(
+              eq(businessEffects.tenantId, domainActions.tenantId),
+              eq(businessEffects.id, domainActions.businessEffectId),
+              inArray(businessEffects.status, ["compiled", "authorized"]),
+            ))),
+          )),
           inArray(domainActions.status, ["draft", "pending", "approved", "needs_human_review"]),
-        )).returning({ id: domainActions.id });
+        )).returning({ id: domainActions.id, actionType: domainActions.actionType });
         if (cancelled.length > 0) {
           const cancelledActionIds = cancelled.map((action) => action.id);
+          const eligibilityActionIds = cancelled.filter(action => action.actionType === ELIGIBILITY_ACTION).map(action => action.id);
+          if (eligibilityActionIds.length > 0) await db.update(businessEffects).set({ status: "cancelled" }).where(and(
+            eq(businessEffects.tenantId, params.tenantId),
+            inArray(businessEffects.domainActionId, eligibilityActionIds),
+            inArray(businessEffects.status, ["compiled", "authorized"]),
+          ));
           const approvalRows = await db.update(authorityApprovalRequests).set({ status: "rejected", resolvedAt: new Date() }).where(and(
             eq(authorityApprovalRequests.tenantId, params.tenantId),
             inArray(authorityApprovalRequests.domainActionId, cancelledActionIds),

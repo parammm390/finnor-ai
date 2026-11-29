@@ -893,7 +893,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       })),
     ] }] });
   } }));
-  it.each(["pdf", "xlsx", "sharepoint", "xlsx-execute"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
+  it.each(["pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-execute"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
     const isEligibility = format !== "pdf";
     const exerciseDeadline = new Date(Date.now() + 7_200_000).toISOString();
     const bytes = isEligibility
@@ -908,8 +908,9 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,'{\"kind\":\"tenant\"}'::jsonb)",
       [tenantId, employeeId, roleId]);
     const expiryFixture = format === "xlsx";
+    const cancelFixture = format === "xlsx-cancel";
     const executeFixture = format === "xlsx-execute";
-    const eligibilityIntegrationId = expiryFixture || executeFixture ? randomUUID() : null;
+    const eligibilityIntegrationId = expiryFixture || cancelFixture || executeFixture ? randomUUID() : null;
     const priorProvider = process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN;
     const awards = new Map<string, Record<string, unknown>>();
     let submitted = 0, readbacks = 0;
@@ -1088,7 +1089,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           expect(effect.effect.delta.values).toMatchObject({
             decisionDigest: decision.digest, planRevisionId: current.plans[1].id, versionId: revision.version.id,
           });
-          if (expiryFixture) {
+          if (expiryFixture || cancelFixture) {
             const reviewSession = await browserHttpFixture(admin, tenantId, employeeId, actorId);
             try {
               const pending = await reviewSession.read("actions/pending");
@@ -1097,6 +1098,19 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                 id: effect.domain_action_id, canCurrentEmployeeApprove: true,
                 businessEffect: expect.objectContaining({ semanticHash: effect.semantic_hash }),
               }));
+              if (cancelFixture) {
+                const cancellation = await reviewSession.request(`works/${workId}/objective`, { command: "cancel" });
+                expect(cancellation.status, JSON.stringify(cancellation.body)).toBe(200);
+                const queue = await reviewSession.read("actions/pending");
+                expect(queue.body.actions).not.toContainEqual(expect.objectContaining({ id: effect.domain_action_id }));
+                const [retired] = (await admin.query(`SELECT a.status AS action_status,e.status AS effect_status
+                  FROM finnor_os.domain_actions a JOIN finnor_os.business_effects e ON e.id=a.business_effect_id
+                  WHERE a.tenant_id=$1 AND a.id=$2`, [tenantId, effect.domain_action_id])).rows;
+                expect(retired).toEqual({ action_status: "rejected", effect_status: "cancelled" });
+                expect({ submitted, readbacks }).toEqual({ submitted: 0, readbacks: 0 });
+                await record("eligibility-objective-cancelled", { workId, effectId: effect.id, retired });
+                return;
+              }
             } finally {
               await reviewSession.close();
             }
@@ -1158,7 +1172,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       if (providerServer.listening) await new Promise<void>(resolve => providerServer.close(() => resolve()));
       if (priorProvider === undefined) delete process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN;
       else process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN = priorProvider;
-      if (expiryFixture) await admin.query("DELETE FROM finnor_os.tenant_integrations WHERE tenant_id=$1 AND id=$2", [tenantId, eligibilityIntegrationId]);
+      if (expiryFixture || cancelFixture) await admin.query("DELETE FROM finnor_os.tenant_integrations WHERE tenant_id=$1 AND id=$2", [tenantId, eligibilityIntegrationId]);
       await closePool();
       if (priorUrl === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = priorUrl;
       if (priorRoute === undefined) delete process.env.LLM_PROVIDER_PLANNING_TEXT; else process.env.LLM_PROVIDER_PLANNING_TEXT = priorRoute;
