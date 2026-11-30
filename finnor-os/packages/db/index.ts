@@ -944,8 +944,11 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
   // system-created Work. Refuse a retired persisted identity before any row exists.
   await resolveTenantVertical(params.tenantId);
   if ((params.entityAttachments?.length ?? 0) > 64) throw new Error("Work intake attachment bound exceeded");
-  const desiredWorkId = params.workId ?? params.instructionId ?? randomUUID();
-  const desiredInstructionId = params.instructionId ?? randomUUID();
+  const requestedWorkId = params.workId?.toLowerCase();
+  const requestedInstructionId = params.instructionId?.toLowerCase();
+  const requesterId = isUuid(params.userId) ? params.userId.toLowerCase() : undefined;
+  const desiredWorkId = requestedWorkId ?? requestedInstructionId ?? randomUUID();
+  const desiredInstructionId = requestedInstructionId ?? randomUUID();
   const contextSnapshot = boundedProvenance(params.entityAttachments?.length
     ? { ...params.activeContext, entityAttachments: params.entityAttachments } : params.activeContext);
   const contextSnapshotHash = contextSnapshot ? provenanceHash(contextSnapshot) : null;
@@ -968,8 +971,8 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
     // failed-Work status recovery. Keeping the lock through the transaction
     // prevents a concurrent handoff from invalidating this intake decision.
     if (params.requireCurrentEmployeeOwner) {
-      if (!params.workId) throw new WorkControlAuthorizationError();
-      await assertCurrentEmployeeWorkOwnerTx(db, params.tenantId, params.workId, params.userId ?? "");
+      if (!requestedWorkId || !requesterId) throw new WorkControlAuthorizationError();
+      await assertCurrentEmployeeWorkOwnerTx(db, params.tenantId, requestedWorkId, requesterId);
     }
     let employeeThread: typeof schema.employeeConversationThreads.$inferSelect | undefined;
     if (params.employeeThreadContext) {
@@ -995,11 +998,11 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
 
     const duplicateForInput = async (input: typeof schema.workInputs.$inferSelect): Promise<ReceivedWork> => {
       // Idempotency keys never confer the original employee's private reply.
-      if (input.createdBy !== (isUuid(params.userId) ? params.userId : null)) throw new ExactWorkIntakeConflict();
+      if (input.createdBy !== (requesterId ?? null)) throw new ExactWorkIntakeConflict();
       if (params.requireExactIntake && (
-        input.createdBy !== params.userId || input.channel !== params.channel ||
+        input.createdBy !== requesterId || input.channel !== params.channel ||
         input.instructionText !== params.instruction ||
-        (params.instructionId !== undefined && input.instructionId !== params.instructionId) ||
+        (requestedInstructionId !== undefined && input.instructionId !== requestedInstructionId) ||
         input.idempotencyKey !== (params.idempotencyKey ?? null) ||
         canonicalJson(input.contextSnapshot) !== canonicalJson(contextSnapshot)
       )) throw new ExactWorkIntakeConflict();
@@ -1012,9 +1015,9 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
         jsonObject(input.contextSnapshot).employeeThreadId !== employeeThread.id ||
         input.instructionText !== params.instruction)) throw new Error("WORK_THREAD_IDEMPOTENCY_SCOPE_CONFLICT");
       if (params.requireExactIntake && (
-        canonicalWork.createdBy !== params.userId || canonicalWork.initialChannel !== params.channel ||
+        canonicalWork.createdBy !== requesterId || canonicalWork.initialChannel !== params.channel ||
         canonicalWork.initialInstruction !== params.instruction ||
-        (params.workId !== undefined && canonicalWork.id !== params.workId)
+        (requestedWorkId !== undefined && canonicalWork.id !== requestedWorkId)
       )) throw new ExactWorkIntakeConflict();
       const [receipt] = await db.select({ response: schema.workInputResponses.response }).from(schema.workInputResponses).where(and(
         eq(schema.workInputResponses.tenantId, params.tenantId), eq(schema.workInputResponses.workInputId, input.id),
@@ -1049,17 +1052,17 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
       throw new Error("WORK_THREAD_REVISION_CHANGED");
     }
 
-    const [validUser] = isUuid(params.userId)
-      ? await db.select({ id: schema.users.id }).from(schema.users).where(and(eq(schema.users.tenantId, params.tenantId), eq(schema.users.id, params.userId))).limit(1)
+    const [validUser] = requesterId
+      ? await db.select({ id: schema.users.id }).from(schema.users).where(and(eq(schema.users.tenantId, params.tenantId), eq(schema.users.id, requesterId))).limit(1)
       : [];
 
     let [work] = params.idempotencyKey
       ? await db.select().from(schema.works).where(and(eq(schema.works.tenantId, params.tenantId), eq(schema.works.idempotencyKey, params.idempotencyKey))).limit(1)
       : [];
-    if (!work && params.workId) {
-      [work] = await db.select().from(schema.works).where(and(eq(schema.works.tenantId, params.tenantId), eq(schema.works.id, params.workId))).limit(1);
+    if (!work && requestedWorkId) {
+      [work] = await db.select().from(schema.works).where(and(eq(schema.works.tenantId, params.tenantId), eq(schema.works.id, requestedWorkId))).limit(1);
       if (!work) {
-        const [foreign] = await db.select({ id: schema.works.id }).from(schema.works).where(eq(schema.works.id, params.workId)).limit(1);
+        const [foreign] = await db.select({ id: schema.works.id }).from(schema.works).where(eq(schema.works.id, requestedWorkId)).limit(1);
         if (foreign) throw new Error("Work not found");
       }
     }
@@ -1188,7 +1191,7 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
         eventType: resumesFailure ? "recovery_input_received" : "input_received",
         fromStatus: work.status,
         toStatus: resumesFailure ? "recovery" : work.status,
-        payload: { workInputId: input.id, instructionId: desiredInstructionId, channel: params.channel },
+        payload: { workInputId: input.id, instructionId: input.instructionId, channel: params.channel },
       });
       await db.update(schema.works).set({
         ...(resumesFailure ? {
@@ -1217,8 +1220,8 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
         eq(schema.employeeConversationThreads.ownerEmployeeId, params.userId!),
         eq(schema.employeeConversationThreads.tenantId, params.tenantId)));
     }
-    return { workId: work.id, workInputId: input.id, instructionId: desiredInstructionId, created, duplicate: false, status: currentStatus, finalOutcome: work.finalOutcome };
-  }, isUuid(params.userId) ? params.userId : undefined);
+    return { workId: work.id, workInputId: input.id, instructionId: input.instructionId, created, duplicate: false, status: currentStatus, finalOutcome: work.finalOutcome };
+  }, requesterId);
 }
 
 /** Freeze the tenant-validated interaction context on the already-claimed input.
@@ -1594,6 +1597,7 @@ export async function claimWorkRecovery(params: {
   workId: string;
   attemptKey: string;
   requestedBy: string;
+  expectedWorkInputId?: string | null;
 }): Promise<{
   claimed: boolean;
   activeAttemptKey: string;
@@ -1644,6 +1648,9 @@ export async function claimWorkRecovery(params: {
 
     const [input] = await db.select().from(schema.workInputs).where(currentWorkInputMatch(params.tenantId, params.workId));
     if (!input) throw new WorkTransitionConflictError("Work has no durable input to retry");
+    if (params.expectedWorkInputId !== undefined && input.id !== params.expectedWorkInputId) {
+      throw new WorkTransitionConflictError("The Work input changed. Read the current Work before retrying.");
+    }
 
     const now = new Date();
     const [latest] = await db.select({ maxSeq: sql<number>`coalesce(max(${schema.workEvents.seq}), 0)::int` })

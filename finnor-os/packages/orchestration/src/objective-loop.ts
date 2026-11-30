@@ -3837,6 +3837,7 @@ export async function controlWorkObjective(params: {
   successCondition?: ObjectiveSuccessCondition;
   correlationId?: string;
   requireCurrentEmployeeOwner?: boolean;
+  recoveryClaim?: { workInputId: string; attemptKey: string };
 }): Promise<typeof workObjectiveLoops.$inferSelect> {
   let cancellationAlreadyRecorded = false;
   const loop = await withTenant(params.tenantId, async (db) => {
@@ -3863,9 +3864,14 @@ export async function controlWorkObjective(params: {
         actorId: params.actorId,
         revision: updated.revision,
         objective: params.command === "redirect" ? updated.objective : undefined,
-      }, updated.state === "cancelled"
-        ? { finalOutcome: { kind: "objective", objectiveLoopId: updated.id, state: "cancelled", actorId: params.actorId } }
-        : {});
+      }, {
+        expectedStatus: params.recoveryClaim ? "recovery" : undefined,
+        expectedWorkInputId: params.recoveryClaim?.workInputId,
+        expectedRecoveryAttemptKey: params.recoveryClaim?.attemptKey,
+        ...(updated.state === "cancelled"
+          ? { finalOutcome: { kind: "objective", objectiveLoopId: updated.id, state: "cancelled", actorId: params.actorId } }
+          : {}),
+      });
       await db.update(outcomePackRuns).set({
         status: params.command === "cancel" ? "cancelled"
           : params.command === "interrupt" ? "paused"

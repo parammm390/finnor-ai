@@ -7,6 +7,7 @@ import { migrate } from "../../packages/db/migrate";
 import {
   beginWorkPlannerAttempt,
   claimWorkRecovery,
+  ExactWorkIntakeConflict,
   WorkRecoveryAuthorizationError,
   closePool,
   domainActions,
@@ -59,6 +60,44 @@ describe.skipIf(!available)("Upgrade 2 durable Work kernel", () => {
 
   afterAll(async () => {
     await closePool();
+  });
+
+  it("replays the exact Work intake with uppercase UUIDs", async () => {
+    const upperUuid = () => "A" + randomUUID().toUpperCase().slice(1);
+    const request = {
+      tenantId: TENANT_ID,
+      userId: RECOVERY_OWNER_ID,
+      workId: upperUuid(),
+      instructionId: upperUuid(),
+      instruction: "Review the accepted material",
+      channel: "text" as const,
+      idempotencyKey: `exact-intake:${randomUUID()}`,
+      requireExactIntake: true,
+    };
+    const first = await receiveWork(request);
+    const replay = await receiveWork(request).then(receipt => ({ receipt }), (error: Error) => ({ error: error.name }));
+    const aggregate = await workAggregate(TENANT_ID, first.workId);
+    const source = process.env.FINNOR_TEST_EVIDENCE_DIR;
+    if (source) {
+      await mkdir(source, { recursive: true });
+      await writeFile(resolve(source, "exact-intake-uuid.json"), JSON.stringify({
+        input: request,
+        steps: ["Submit the exact intake twice with the same uppercase UUIDs", "Read the persisted Work and its input rows"],
+        observed: { first, replay, inputCount: Array.isArray(aggregate?.inputs) ? aggregate.inputs.length : null },
+      }, null, 2) + "\n");
+    }
+    expect(first).toMatchObject({
+      workId: request.workId.toLowerCase(), workInputId: request.instructionId.toLowerCase(),
+      instructionId: request.instructionId.toLowerCase(), created: true, duplicate: false,
+    });
+    expect(replay).toEqual({ receipt: { ...first, created: false, duplicate: true } });
+    expect(aggregate?.inputs).toHaveLength(1);
+    await expect(receiveWork({ ...request, workId: request.workId.toLowerCase(),
+      instructionId: request.instructionId.toLowerCase(), userId: request.userId.toUpperCase() }))
+      .resolves.toEqual({ ...first, created: false, duplicate: true });
+    await expect(receiveWork({ ...request, instruction: "Different original material" })).rejects.toBeInstanceOf(ExactWorkIntakeConflict);
+    await expect(receiveWork({ ...request, workId: upperUuid() })).rejects.toBeInstanceOf(ExactWorkIntakeConflict);
+    await expect(receiveWork({ ...request, userId: RECOVERY_PEER_ID })).rejects.toBeInstanceOf(ExactWorkIntakeConflict);
   });
 
   it("uses durable intake sequence when Work input timestamps are reversed", async () => {
@@ -124,6 +163,90 @@ describe.skipIf(!available)("Upgrade 2 durable Work kernel", () => {
     }
     expect(latest?.id).toBe(high);
     expect(latest?.createdAt).toEqual(createdAt);
+  });
+
+  it("keeps a Work retry bound to the input it inspected", async () => {
+    const create = (instruction: string, workId?: string) => receiveWork({
+      tenantId: TENANT_ID, userId: RECOVERY_OWNER_ID, instruction, workId, channel: "text",
+    });
+    const original = await create("Read the first operating report");
+    await transitionWork(TENANT_ID, original.workId, "failed", "test_work_failure");
+    const observed = await latestWorkInput(TENANT_ID, original.workId);
+    const newer = await create("Read the new operating report", original.workId);
+    const staleRequest = {
+      tenantId: TENANT_ID, workId: original.workId, requestedBy: RECOVERY_OWNER_ID,
+      attemptKey: `retry:inspected:${original.workInputId}`, expectedWorkInputId: observed?.id ?? null,
+    };
+    const stale = await claimWorkRecovery(staleRequest)
+      .then(value => ({ inputId: value.input?.id }), (error: Error) => ({ error: error.name }));
+    const afterStale = await workAggregate(TENANT_ID, original.workId);
+    const fresh = await claimWorkRecovery({
+      ...staleRequest, attemptKey: `retry:inspected:${newer.workInputId}`, expectedWorkInputId: newer.workInputId,
+    });
+    const target = process.env.FINNOR_TEST_EVIDENCE_DIR;
+    if (target) {
+      await mkdir(target, { recursive: true });
+      await writeFile(resolve(target, "work-retry-input-fence.json"), JSON.stringify({
+        inputs: { original, newer },
+        steps: ["Mark the original Work failed", "Read its current input", "Accept another input", "Try both retry claims"],
+        observed: { stale, afterStale: afterStale?.work, fresh: fresh.input?.id },
+      }, null, 2) + "\n");
+    }
+    expect(observed?.id).toBe(original.workInputId);
+    expect(stale).toEqual({ error: "WorkTransitionConflictError" });
+    expect(afterStale?.work).toMatchObject({ status: "recovery", recovery: { status: "input_received", workInputId: newer.workInputId } });
+    expect(fresh).toMatchObject({ claimed: true, input: { id: newer.workInputId } });
+  });
+
+  it("keeps an Objective retry bound to the Work input and recovery claim", async () => {
+    const orchestrator = new FinnorOrchestrator();
+    const ctx = { tenantId: TENANT_ID, userId: RECOVERY_OWNER_ID, role: "owner" as const };
+    const objective = await orchestrator.startObjective("Reconcile the original operating report and record the outcome", ctx);
+    await transitionWork(TENANT_ID, objective.workId, "failed", "test_objective_failure");
+    const attemptKey = `retry:objective:${objective.workId}`;
+    const claim = await claimWorkRecovery({
+      tenantId: TENANT_ID, workId: objective.workId, requestedBy: RECOVERY_OWNER_ID, attemptKey,
+    });
+    expect(claim).toMatchObject({ claimed: true, input: { id: objective.workInputId } });
+    const newer = await receiveWork({
+      tenantId: TENANT_ID, workId: objective.workId, userId: RECOVERY_OWNER_ID, channel: "text",
+      instruction: "Reconcile the replacement operating report",
+    });
+    const before = await workAggregate(TENANT_ID, objective.workId);
+    const command = {
+      tenantId: TENANT_ID, workId: objective.workId, actorId: RECOVERY_OWNER_ID, command: "continue" as const,
+      requireCurrentEmployeeOwner: true, recoveryClaim: { workInputId: objective.workInputId, attemptKey },
+    };
+    const staleInput = await orchestrator.controlObjective(command)
+      .then(value => ({ revision: value.revision }), (error: Error) => ({ error: error.name }));
+    const staleKeyCommand = { ...command, recoveryClaim: { workInputId: newer.workInputId, attemptKey: attemptKey + ":different" } };
+    const staleKey = await orchestrator.controlObjective(staleKeyCommand)
+      .then(value => ({ revision: value.revision }), (error: Error) => ({ error: error.name }));
+    const after = await workAggregate(TENANT_ID, objective.workId);
+    const target = process.env.FINNOR_TEST_EVIDENCE_DIR;
+    if (target) {
+      await mkdir(target, { recursive: true });
+      await writeFile(resolve(target, "work-objective-retry-fence.json"), JSON.stringify({
+        inputs: { workId: objective.workId, originalInput: objective.workInputId, newerInput: newer.workInputId },
+        steps: ["Start an Objective", "Claim its failed original input", "Accept a continuation", "Try stale input and stale lease controls"],
+        observed: { staleInput, staleKey, before: before?.objectiveLoop?.revision, after: after?.objectiveLoop?.revision },
+      }, null, 2) + "\n");
+    }
+    expect(staleInput).toEqual({ error: "WorkTransitionConflictError" });
+    expect(staleKey).toEqual({ error: "WorkTransitionConflictError" });
+    expect(after?.objectiveLoop).toEqual(before?.objectiveLoop);
+    expect(after?.work).toEqual(before?.work);
+
+    await transitionWork(TENANT_ID, objective.workId, "failed", "test_replacement_objective_failure");
+    const currentKey = attemptKey + ":current";
+    const current = await claimWorkRecovery({
+      tenantId: TENANT_ID, workId: objective.workId, requestedBy: RECOVERY_OWNER_ID, attemptKey: currentKey,
+      expectedWorkInputId: newer.workInputId,
+    });
+    expect(current).toMatchObject({ claimed: true, input: { id: newer.workInputId } });
+    const resume = { ...command, recoveryClaim: { workInputId: newer.workInputId, attemptKey: currentKey } };
+    await expect(orchestrator.controlObjective(resume)).resolves.toMatchObject({ revision: before!.objectiveLoop!.revision + 1 });
+    await expect(orchestrator.controlObjective(resume)).rejects.toBeInstanceOf(WorkTransitionConflictError);
   });
 
   it("claims intake exactly once and lets typed and voice inputs continue the same Work/context", async () => {
