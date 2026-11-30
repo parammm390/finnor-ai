@@ -6,7 +6,7 @@ import { ArtifactError, OfficePackage } from "@finnor/ooxml";
 import { sha256 } from "@finnor/planning";
 import type { TenantContext } from "@finnor/shared-types";
 import { parseWorkbook } from "@finnor/spreadsheet-ir";
-import { authorizedDocumentWake, type DocumentWakeBinding } from "./document-wake";
+import { authorizedDocumentWake, wakeDocumentReadable, type DocumentWakeBinding } from "./document-wake";
 
 /** Only synthetic, self-labelled test workbooks are read. The canonical V1
  * verification plan, functional allocation, governing exclusivity terms and
@@ -163,8 +163,7 @@ export async function evaluateSourcingWake(ctx: TenantContext, binding: Document
     if (!hasSourcingTestSheet(before.bytes) && !hasSourcingTestSheet(after.bytes)) return null;
     const readable = await db.execute(sql`
       SELECT ${exactInstant(sql`clock_timestamp()`)} AS "decisionAt" FROM finnor_os.documents d
-      WHERE d.tenant_id=${tenantId}::uuid AND d.id=${documentId}::uuid AND d.archived_at IS NULL
-        AND d.created_by=${principalId}
+      WHERE ${wakeDocumentReadable(tenantId, documentId, principalId, before.version, after.version)}
     `);
     if (!readable.rows.length) return null;
     const decisionAt = parseExactInstant(readable.rows[0]?.decisionAt);
