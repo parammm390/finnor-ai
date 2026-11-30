@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-11-30T09:39:32.448Z",
-  "sourceBaseCommit": "a1f204d20287bae4be8bdae58d67959f0c2f529f",
+  "generatedAt": "2026-11-30T09:48:20.944Z",
+  "sourceBaseCommit": "23bb7635596c438205203f95a79cde70f4933913",
   "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1158,7 +1158,7 @@
       },
       {
         "file": "src/components/centropy/product/instruction-event-model.ts",
-        "sha256": "bc2748801bb9df7d6a28cd15f218e9e100c011ad9c60c5199e9a788f8b44c3f4"
+        "sha256": "c9e1e39caaf4b07a8c5f2771bd47921ca99737c306e19c56c826824201dffdd3"
       },
       {
         "file": "src/components/centropy/runtime/instruction-stream.ts",
@@ -1166,7 +1166,7 @@
       },
       {
         "file": "src/components/centropy/runtime/presence-state.ts",
-        "sha256": "fe953d5da6092dbb3b979738ec8ec61f0deafbb2fd113270f49c8f9bf98c9ef0"
+        "sha256": "65f1932f7409441cac8333561adc337239dfa9b25b41984a5d4de96901ff5aa1"
       },
       {
         "file": "src/components/centropy/canvas/CanvasDocument.tsx",
@@ -1322,7 +1322,7 @@
       },
       {
         "file": "src/lib/jarvis/openapi-types.ts",
-        "sha256": "9f75819de6f069c9427a64fc479f3562d089b7d0c97e287e8a420d3134aecdc1"
+        "sha256": "3ef65b0c1d6c7d7b25ea1cf40cb5c261c22d94cbc7f7b42eb6185812bcfff64d"
       },
       {
         "file": "src/components/centropy/canvas/ProgramSynthesisPanel.tsx",
@@ -1674,7 +1674,7 @@
       },
       {
         "file": "src/components/centropy/thread/ExecutionObject.tsx",
-        "sha256": "554a32b8bbe2a7df5edb21e23956571d8c01b78773eb601154d92502e8bdf910"
+        "sha256": "9492688a043240ad42dc143074e4427189357bf6a02798066994ae0d5867cc51"
       },
       {
         "file": "src/components/centropy/thread/ObjectiveControl.tsx",
