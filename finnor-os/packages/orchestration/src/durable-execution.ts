@@ -695,6 +695,14 @@ async function verifyConsequentialToolDispatch(loaded: LoadedExecution, fence: S
         || stable(request.input) !== stable(delegated.input(loaded.effect))) {
       throw new DurableExecutionBlocked(`Concrete dispatch differs from the approved ${delegated.label}`);
     }
+    const { eligibilityTestCapacityForEffect } = await import("./eligibility-effect");
+    const capacity = eligibilityTestCapacityForEffect(loaded.effect);
+    if (capacity) {
+      const { bindEligibilityTestCapacity } = await import("../../private-equity/src/allocation-store");
+      const ownerId = loaded.action.initiatedBy!;
+      await bindEligibilityTestCapacity({ auth: { tenantId, userId: ownerId, employeeId: ownerId, role: "owner" } },
+        { ...capacity, workId: loaded.action.workId! });
+    }
     return;
   }
   if (isClosingProviderAction(loaded.effect.operation.name)) {

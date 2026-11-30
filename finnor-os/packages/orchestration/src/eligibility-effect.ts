@@ -11,6 +11,10 @@ export const ELIGIBILITY_ACTION = "exercise_eligibility_distribution";
 
 const digest = z.string().regex(/^sha256:[0-9a-f]{64}$/);
 const amount = z.string().regex(/^(0|[1-9]\d{0,29})$/);
+const testCapacityRef = z.object({
+  owner: z.literal("S5"), id: z.string(), version: z.string(), contentDigest: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict();
+const capacityProfile = z.object({ testCapacity: testCapacityRef.optional() });
 const decisionSchema = z.object({
   digest, workId: z.uuid(), objectiveLoopId: z.uuid(), principalId: z.uuid(),
   tenantId: z.uuid(), documentId: z.uuid(), versionId: z.uuid(),
@@ -26,6 +30,7 @@ const bindingSchema = z.object({
   versionId: z.uuid(), sourceByteSha256: z.string().regex(/^[0-9a-f]{64}$/), latestSafeDate: z.iso.datetime(),
   contractId: z.string(), currency: z.string(), grossMinor: amount, costMinor: amount,
   providerProfileDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  testCapacity: testCapacityRef.optional(),
 }).strict();
 
 function reviewedDecision(record: unknown) {
@@ -35,7 +40,8 @@ function reviewedDecision(record: unknown) {
   return sha256(body) === recorded ? parsed.data : null;
 }
 
-function bindDecision(decision: NonNullable<ReturnType<typeof reviewedDecision>>, planRevisionId: string, providerProfileDigest: string) {
+function bindDecision(decision: NonNullable<ReturnType<typeof reviewedDecision>>, planRevisionId: string, providerProfileDigest: string,
+  testCapacity?: z.infer<typeof testCapacityRef>) {
   return {
     decisionDigest: decision.digest, planRevisionId, objectiveLoopId: decision.objectiveLoopId,
     documentId: decision.documentId, versionId: decision.versionId, sourceByteSha256: decision.sourceByteSha256,
@@ -43,7 +49,16 @@ function bindDecision(decision: NonNullable<ReturnType<typeof reviewedDecision>>
     currency: decision.evidenceGap.currency, grossMinor: decision.calculation.revised.grossMinor,
     costMinor: decision.calculation.revised.terms.cost_minor_units,
     providerProfileDigest,
+    ...(testCapacity ? { testCapacity } : {}),
   };
+}
+
+export function eligibilityTestCapacityForEffect(effect: BusinessEffectSet) {
+  if (effect?.operation?.name !== ELIGIBILITY_ACTION) return;
+  const { testCapacity, decisionDigest } = bindingSchema.parse(effect.delta.values);
+  if (!testCapacity) return;
+  return { reservationRef: testCapacity, decisionDigest,
+    effectRef: { owner: "S6", id: effect.id, version: "finnor.business-effect.v1", contentDigest: effect.semanticHash } };
 }
 
 export function eligibilityProviderInputForEffect(effect: BusinessEffectSet) {
@@ -81,7 +96,7 @@ async function eligibilityDecisionViolationTx(db: Db, action: Pick<typeof domain
       AND p.objective_loop_id=${input.objectiveLoopId}::uuid AND p.status='active'
   `)).rows;
   const decision = reviewedDecision(record);
-  if (!decision || decision.principalId !== initiatedBy || sha256(bindDecision(decision, input.planRevisionId, input.providerProfileDigest)) !== sha256(input)) {
+  if (!decision || decision.principalId !== initiatedBy || sha256(bindDecision(decision, input.planRevisionId, input.providerProfileDigest, input.testCapacity)) !== sha256(input)) {
     return "Eligibility effect has no exact current decision";
   }
   if (!ownerAuthorized || (approver !== undefined && approver !== initiatedBy)) return "Eligibility effect requires its current authorized Work owner";
@@ -94,6 +109,8 @@ async function eligibilityDecisionViolationTx(db: Db, action: Pick<typeof domain
       AND binding=${ELIGIBILITY_TEST_PROVIDER} AND capability='payments' AND mode='emulator' AND health<>'down'`)).rows[0];
   const origin = eligibilityProviderOrigin(integration?.config);
   if (!origin || eligibilityProviderProfileDigest(origin) !== input.providerProfileDigest) return "Eligibility disposable provider profile changed";
+  const capacity = capacityProfile.safeParse(integration?.config);
+  if (!capacity.success || sha256(capacity.data.testCapacity ?? null) !== sha256(input.testCapacity ?? null)) return "Eligibility disposable S5 capacity profile changed";
   return null;
 }
 
@@ -123,7 +140,9 @@ export async function stageEligibilityEffectTx(db: Db, tenantId: string, workId:
   if (integrations.length !== 1) return;
   const origin = eligibilityProviderOrigin(integrations[0]!.config);
   if (!origin) return;
-  const values = bindDecision(decision, planRevisionId, eligibilityProviderProfileDigest(origin));
+  const capacity = capacityProfile.safeParse(integrations[0]!.config);
+  if (!capacity.success) return;
+  const values = bindDecision(decision, planRevisionId, eligibilityProviderProfileDigest(origin), capacity.data.testCapacity);
   const existing = await db.execute(sql`SELECT id FROM finnor_os.domain_actions
     WHERE tenant_id=${tenantId}::uuid AND work_id=${workId}::uuid AND action_type=${ELIGIBILITY_ACTION}
       AND payload->>'planRevisionId'=${planRevisionId} LIMIT 1`);

@@ -9,14 +9,16 @@ import {
   reconciliationCases,
   reconcileWorkStatus,
   tenantIntegrations,
+  transactionClient,
   withTenant,
   workflowSteps,
 } from "@finnor/db";
-import type { ExternalEffectObservation } from "@finnor/shared-types";
+import type { BusinessEffectSet, ExternalEffectObservation } from "@finnor/shared-types";
 import { advanceWorkflow, completeStep, failStep, type StepObservationFence } from "@finnor/workflow-runtime/steps";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { resumeObjectiveForAction } from "./objective-loop";
 import { ingestIntegrationEvent } from "./event-waits";
+import { eligibilityTestCapacityForEffect } from "./eligibility-effect";
 
 export interface ExternalObservationReferences {
   integrationOperationId?: string;
@@ -91,6 +93,8 @@ export async function settleExternalEffectObservation(
     semanticHash: businessEffects.semanticHash,
     effectActionId: businessEffects.domainActionId,
     actionWorkId: domainActions.workId,
+    actionOwnerId: domainActions.initiatedBy,
+    effect: businessEffects.effect,
   }).from(businessEffects).innerJoin(domainActions, and(
     eq(domainActions.tenantId, observation.tenantId),
     eq(domainActions.id, businessEffects.domainActionId),
@@ -100,6 +104,7 @@ export async function settleExternalEffectObservation(
   )).limit(1));
   if (!loaded || !loaded.effectActionId) throw new Error("External observation does not match a tenant Business Effect/action");
   if (refs.domainActionId && refs.domainActionId !== loaded.effectActionId) throw new Error("External observation action/effect mismatch");
+  const eligibilityCapacity = eligibilityTestCapacityForEffect(loaded.effect as BusinessEffectSet);
 
   const [integration] = await withTenant(observation.tenantId, (db) => db.select({
     id: tenantIntegrations.id,
@@ -180,6 +185,12 @@ export async function settleExternalEffectObservation(
           eq(externalOperations.version, member.version),
         )).returning({ id: externalOperations.id });
         if (!updated) throw new Error("Logical provider operation changed during observation settlement");
+        if (eligibilityCapacity && observation.classification === "present") {
+          const { reconcileEligibilityTestCapacity } = await import("../../private-equity/src/allocation-store");
+          await reconcileEligibilityTestCapacity({ auth: {
+            tenantId: observation.tenantId, userId: loaded.actionOwnerId!, role: "owner",
+          } }, transactionClient(db), { ...eligibilityCapacity, externalOperationId: updated.id });
+        }
 
         const [latestAttempt] = await db.select({ id: providerOperationAttempts.id }).from(providerOperationAttempts).where(and(
           eq(providerOperationAttempts.tenantId, observation.tenantId),
@@ -401,7 +412,7 @@ export async function settleExternalEffectObservation(
         operationMembers: settlement.summary,
       }, fence);
       await advanceWorkflow(observation.tenantId, step.runId);
-    } else if (settlement.hasTerminalProblem) {
+    } else if (settlement.hasTerminalProblem && !(eligibilityCapacity && settlement.aggregateState === "reconciliation_required")) {
       const unknown = settlement.aggregateState === "reconciliation_required";
       await failStep(
         observation.tenantId,
