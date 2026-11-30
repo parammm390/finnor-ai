@@ -4236,7 +4236,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/migrations-bundle.ts",
-      "sha256": "22f72b5dcb1cacb001a83debb4c0bb6dfc4fad7dee497216257435b8a98e739d"
+      "sha256": "f310dbb35e7a6a8cf27a8cc5f2e21a67baad5f38e230e9e789d7dfee7ed240d9"
     },
     {
       "path": "finnor-os/packages/db/migrations/0150_portfolio_resource_clearing.sql",
@@ -6159,5 +6159,5 @@ export default {
       "sha256": "3822c2fda566cb70ba11f472ffe39881ff933120a9a70a750b8337317fb9a19b"
     }
   ],
-  "sourceDigest": "c4a5e5a2c52e20edbb8bfd725d9e687b6c4e50996158441f63cf3e58a7b73167"
+  "sourceDigest": "34193a8b128249a50d57b9438f56579f2decf575308be65d8aa096788cac2821"
 } as const;
