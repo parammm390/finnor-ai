@@ -26,10 +26,10 @@ export async function prepareEarningsDelegation(admin: pg.Client, workerUrl: str
   const deal = await createDeal(ctx, { targetOrganizationId: company, name: "Disposable diligence Deal", dealLeadEmployeeId: actor,
     signedLoiAt: new Date("2026-09-01"), targetClosingAt: new Date("2026-12-31") });
   const root = { entityType: "pe_deal" as const, entityId: String(deal.row.id) };
-  return { root, delegate: (input: DiligenceAssertion) => delegateEarnings(admin, workerUrl, ctx, other, input, root.entityId, randomUUID()) };
+  return { root, delegate: (input: DiligenceAssertion, maxActions: number) => delegateEarnings(admin, workerUrl, ctx, other, input, root.entityId, randomUUID(), maxActions) };
 }
 
-async function delegateEarnings(admin: pg.Client, workerUrl: string, ctx: PeMutationContext, other: string, input: DiligenceAssertion, dealId: string, roleId: string) {
+async function delegateEarnings(admin: pg.Client, workerUrl: string, ctx: PeMutationContext, other: string, input: DiligenceAssertion, dealId: string, roleId: string, maxActions: number) {
   const { tenantId, userId: actor } = ctx.auth;
   const { documentId } = await withTenant(tenantId, db => createDocument(db, {
     tenantId, kind: "json", title: "Reported earnings revision", provenance: { createdBy: actor, sourceSystem: "manual_upload" },
@@ -66,7 +66,7 @@ async function delegateEarnings(admin: pg.Client, workerUrl: string, ctx: PeMuta
         version: 1, capturedAt: new Date().toISOString(), source: "text", surface: { id: "world", route: "/centropy", spatialState: "detail" },
         selectedEntities: [{ entityType: "pe_deal", entityId: dealId }], excludedEntities: [], filters: [],
       },
-      budgets: { maxSteps: 8, maxActions: 1, deadlineAt: new Date(Date.now() + 300000).toISOString() },
+      budgets: { maxSteps: 8, maxActions, deadlineAt: new Date(Date.now() + 300000).toISOString() },
       successCondition: { version: 1, source: "explicit", mode: "all", statement: "Source arrival cannot verify earnings.",
         criteria: [{ kind: "matched_wait", minimumCount: 1, eventType: DOCUMENT_SOURCE_REVISION_EVENT },
           { kind: "manual_verification", reason: "Read back and independently check the registered ledger." }] },

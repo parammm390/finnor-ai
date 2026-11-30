@@ -314,7 +314,7 @@ try{
   const f=await build('earnings',{singleSource:true,limitRequests:requests,
    ...(paidReadback?{maximumMicroUsd:'50000',statusReadMicroUsd:'1000'}:{}),
    records:(records:PrimaryRecord[])=>records.map(r=>({...r,fields:{earnings:{kind:'EXACT',quantity:{numerator:earnings,denominator:'1'}}}}))},earningsDelegation.root);
-  const d=await earningsDelegation.delegate(f.intake.assertions[0]!);
+  const d=await earningsDelegation.delegate(f.intake.assertions[0]!,requests);
   const intake={...f.intake,workId:d.workId,expectedWorkInputId:d.after.work_input_id,assertions:[d.amended],
    idempotencyKey:'diligence-decision:'+d.after.id,diligenceDecision:{planRevisionId:d.after.id,digest:d.after.decision.digest}};
   for(const [candidate,predicate] of [
@@ -338,6 +338,11 @@ try{
   assert.deepEqual(read.findings[0].establishedValueOrInterval,{kind:'EXACT',quantity:{numerator:earnings,denominator:'1'}});
   assert.deepEqual(calls.map((c:{operation:string})=>c.operation),Array.from({length:requests},()=>['ACQUIRE','STATUS','READ_RESULT']).flat());
   const retained=(await platform!.admin.query('SELECT id,body,digest,revalidation_of FROM finnor_os.s6_primary_requests WHERE tenant_id=$1 AND programme_id=$2 ORDER BY created_at',[tenant,accepted.programmeId])).rows;
+  const [budget]=(await platform!.admin.query(`SELECT l.max_actions,l.action_count,
+    (SELECT count(*)::int FROM finnor_os.work_objective_steps s WHERE s.tenant_id=l.tenant_id AND s.objective_loop_id=l.id
+      AND s.budget_reservation_kind='action' AND s.decision->>'actionType'='acquire_primary_source') AS reservations
+    FROM finnor_os.work_objective_loops l WHERE l.tenant_id=$1 AND l.work_id=$2`,[tenant,d.workId])).rows;
+  assert.deepEqual(budget,{max_actions:requests,action_count:requests,reservations:requests});
   assert.equal(retained.length,requests);
   assert.equal(retained[0].revalidation_of,null);
   if(requests>1)assert.equal(retained[1].revalidation_of,retained[0].id);
@@ -356,7 +361,7 @@ try{
    assert(reads.every((r:{microUsd:string;status:string})=>r.microUsd==='1000'&&r.status==='RECONCILED'));
   }
   const {append,...decision}=d;
-  return {decision,wrongInvestment:{status:wrongInvestment.status,predicate:wrongInvestment.body.predicate,programmePersisted:false},accepted,requests:retained,read,calls};
+  return {decision,wrongInvestment:{status:wrongInvestment.status,predicate:wrongInvestment.body.predicate,programmePersisted:false},accepted,requests:retained,budget,read,calls};
  });
  await test('revenue-discrepancies',{asserted:'40000000',borrowing:'3000000',omittedCredit:'800000'},'exact discrepancies are independently revalidated while annual revenue remains unresolved and 36.2m cannot fill a KNOWN annual input',async()=>{
   const f=await build('revenue');lastRevenue=await finish(f);assert.equal(lastRevenue.findings.length,4,JSON.stringify(lastRevenue));

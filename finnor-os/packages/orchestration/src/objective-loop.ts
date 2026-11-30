@@ -100,6 +100,7 @@ import { LLMPlanner, type Planner, type PlanningResult } from "./planner";
 import { parseModelJson } from "./model-json";
 import { PlanCompilationError, deterministicPlanActionId, selectPlanRevision } from "./plan-runtime";
 import { ELIGIBILITY_ACTION } from "./eligibility-effect";
+import { reserveObjectiveActionTx } from "./objective-action-budget";
 import { resolvePlanProgress, type PlanReplanCause } from "./plan-progress";
 import { irreversibleEffectReplayFence, reserveReadyPlanFrontier, type FrontierReservationResult } from "./orchestration-kernel";
 import { decideRecovery, verificationResult as buildVerificationResult, type VerificationResult } from "./orchestration-protocol";
@@ -1189,32 +1190,17 @@ export async function reserveClosingChildBudget(params: {
     await lockTenantMaterialCutTx(db, params.tenantId);
     const [loop] = await db.select().from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, params.tenantId), eq(workObjectiveLoops.workId, params.workId))).limit(1);
     if (!loop) throw Error("CLOSING_ORIGINAL_WORK_CONTROLLER_REQUIRED");
-    await db.execute(sql`SELECT id FROM ${workObjectiveLoops} WHERE id=${loop.id}::uuid FOR UPDATE`);
-    const key = `v3:${params.programmeId}:${params.nodeKey}`;
-    const [old] = await db.select().from(workObjectiveSteps).where(and(eq(workObjectiveSteps.objectiveLoopId, loop.id), eq(workObjectiveSteps.idempotencyKey, key))).limit(1);
-    if (old) {
-      const decision = old.decision as Record<string, unknown> | null;
-      if (decision?.actionType !== params.actionType || canonicalJson(decision.payload) !== canonicalJson(params.payload)
-          || old.planRevisionId !== params.planRevisionId || old.planNodeId !== params.planNodeId) {
-        throw Error("CLOSING_ORIGINAL_NATIVE_CHILD_IDEMPOTENCY_CONFLICT");
-      }
-      return { stepId: old.id, alreadyReserved: true };
-    }
-    const [current] = await db.select().from(workObjectiveLoops).where(eq(workObjectiveLoops.id, loop.id)).limit(1);
     const [input] = await db.select({ id: workInputs.id }).from(workInputs).where(and(eq(workInputs.tenantId, params.tenantId), eq(workInputs.workId, params.workId))).orderBy(desc(workInputs.createdAt), desc(workInputs.id)).limit(1);
-    if (!current || current.deadlineAt.getTime() <= Date.now() || current.state === "cancelled"
-        || current.actionCount >= current.maxActions || current.stepCount >= current.maxSteps || input?.id !== params.inputId) throw Error("CLOSING_ORIGINAL_NATIVE_CHILD_BUDGET_EXHAUSTED_OR_CHANGED");
-    const [step] = await db.insert(workObjectiveSteps).values({
-      tenantId: params.tenantId, objectiveLoopId: loop.id, workId: params.workId,
-      stepNumber: current.stepCount + 1, idempotencyKey: key, phase: "deciding",
-      objectiveRevision: current.revision, decisionKind: "action",
+    if (input?.id !== params.inputId) throw Error("CLOSING_ORIGINAL_NATIVE_CHILD_BUDGET_EXHAUSTED_OR_CHANGED");
+    const reservation = await reserveObjectiveActionTx(db, {
+      tenantId: params.tenantId, workId: params.workId, objectiveLoopId: loop.id,
+      key: `v3:${params.programmeId}:${params.nodeKey}`,
       decision: { kind: "action", actionType: params.actionType, payload: params.payload, programmeId: params.programmeId, nodeKey: params.nodeKey },
-      planRevisionId: params.planRevisionId, planNodeId: params.planNodeId, executionRole: "node",
-      budgetReservationKind: "action", budgetReservedAt: new Date(), executionState: "scheduled",
       decisionReason: "Exact child of the original accepted closing programme; no new authority or S5 budget.",
-    }).returning();
-    await db.update(workObjectiveLoops).set({ stepCount: current.stepCount + 1, actionCount: current.actionCount + 1, updatedAt: new Date() }).where(eq(workObjectiveLoops.id, loop.id));
-    return { stepId: step!.id, alreadyReserved: false };
+      planRevisionId: params.planRevisionId, planNodeId: params.planNodeId,
+    });
+    if (!reservation) throw Error("CLOSING_ORIGINAL_NATIVE_CHILD_BUDGET_EXHAUSTED_OR_CHANGED");
+    return reservation;
   });
 }
 

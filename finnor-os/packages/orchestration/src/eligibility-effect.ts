@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
-import { actionLog, businessEffects, domainActions, lockTenantMaterialCutTx, type Db } from "@finnor/db";
+import { actionLog, businessEffects, domainActions, lockTenantMaterialCutTx, workObjectiveSteps, type Db } from "@finnor/db";
 import { sha256 } from "@finnor/planning";
 import type { BusinessEffectSet } from "@finnor/shared-types";
 import { z } from "zod";
 import { eligibilityProviderOrigin, eligibilityProviderProfileDigest, eligibilityProviderInput, ELIGIBILITY_TEST_PROVIDER } from "../../tools/src/eligibility-test-provider";
+import { hasObjectiveActionReservationTx, reserveObjectiveActionTx } from "./objective-action-budget";
 
 export const ELIGIBILITY_ACTION = "exercise_eligibility_distribution";
 
@@ -53,8 +54,8 @@ export function eligibilityProviderInputForEffect(effect: BusinessEffectSet) {
   });
 }
 
-export async function eligibilityEffectViolationTx(db: Db, action: Pick<typeof domainActions.$inferSelect,
-  "id" | "actionType" | "tenantId" | "workId" | "initiatedBy">, effect: BusinessEffectSet, approver?: string): Promise<string | null> {
+async function eligibilityDecisionViolationTx(db: Db, action: Pick<typeof domainActions.$inferSelect,
+  "id" | "actionType" | "tenantId" | "workId" | "initiatedBy">, effect: Pick<BusinessEffectSet, "source" | "operation" | "delta" | "bindings">, approver?: string): Promise<string | null> {
   if (action.actionType !== ELIGIBILITY_ACTION) return null;
   const { tenantId, workId, initiatedBy } = action;
   const bound = bindingSchema.safeParse(effect.delta.values);
@@ -96,6 +97,22 @@ export async function eligibilityEffectViolationTx(db: Db, action: Pick<typeof d
   return null;
 }
 
+const actionBudgetKey = (planRevisionId: string) => `eligibility:${planRevisionId}`;
+
+export async function eligibilityEffectViolationTx(db: Db, action: Pick<typeof domainActions.$inferSelect,
+  "id" | "actionType" | "tenantId" | "workId" | "initiatedBy">, effect: BusinessEffectSet, approver?: string): Promise<string | null> {
+  if (action.actionType !== ELIGIBILITY_ACTION) return null;
+  const violation = await eligibilityDecisionViolationTx(db, action, effect, approver);
+  if (violation) return violation;
+  const { planRevisionId, objectiveLoopId } = bindingSchema.parse(effect.delta.values);
+  const { objectiveStepId } = effect.source;
+  if (!objectiveStepId || !await hasObjectiveActionReservationTx(db, {
+        tenantId: action.tenantId, workId: action.workId!, objectiveLoopId, planRevisionId,
+        key: actionBudgetKey(planRevisionId), stepId: objectiveStepId, actionId: action.id,
+      })) return "Eligibility effect has no current Objective action reservation";
+  return null;
+}
+
 export async function stageEligibilityEffectTx(db: Db, tenantId: string, workId: string, planRevisionId: string, record: unknown) {
   const decision = reviewedDecision(record);
   if (!decision || decision.tenantId !== tenantId || decision.workId !== workId) return;
@@ -113,13 +130,20 @@ export async function stageEligibilityEffectTx(db: Db, tenantId: string, workId:
   if (existing.rows.length) return;
   const actionId = randomUUID(), effectId = randomUUID();
   const action = { id: actionId, tenantId, workId, actionType: ELIGIBILITY_ACTION, initiatedBy: decision.principalId };
-  const source = { domainActionId: actionId, actionType: ELIGIBILITY_ACTION, workId, objectiveStepId: null };
   const operation = { name: ELIGIBILITY_ACTION, class: "external_side_effect", external: true } as const;
   const targets = [{ kind: "entity", type: "document", id: decision.documentId, sourcePath: "documentId" }] as const;
   const bindings = [{ selection: "fixed", provider: ELIGIBILITY_TEST_PROVIDER, tenantIntegrationId: integrations[0]!.id }] as const;
   const delta = { operation: ELIGIBILITY_ACTION, values };
   const expected = { observation: "provider_delivery", state: { contractId: values.contractId, currency: values.currency, grossMinor: values.grossMinor } } as const;
   const scope = { operation, targets: [...targets], bindings: [...bindings], delta };
+  const baseSource = { domainActionId: actionId, actionType: ELIGIBILITY_ACTION, workId, objectiveStepId: null };
+  if (await eligibilityDecisionViolationTx(db, action, { source: baseSource, ...scope })) return;
+  const reservation = await reserveObjectiveActionTx(db, {
+    tenantId, workId, objectiveLoopId: decision.objectiveLoopId, planRevisionId, key: actionBudgetKey(planRevisionId),
+    decision: { kind: "action", actionType: ELIGIBILITY_ACTION, payload: values },
+  });
+  if (!reservation || reservation.alreadyReserved) return;
+  const source = { ...baseSource, objectiveStepId: reservation.stepId };
   const semanticHash = sha256({ source, ...scope, expected }).slice("sha256:".length);
   const effect: BusinessEffectSet = {
     id: effectId, schemaVersion: 1, semanticHash, scopeHash: sha256(scope).slice("sha256:".length), source, ...scope, mode: "consequential",
@@ -130,7 +154,6 @@ export async function stageEligibilityEffectTx(db: Db, tenantId: string, workId:
     uncertainty: { unknownOutcome: "reconcile_before_retry", stalePrecondition: "block_and_recompile" },
     provenance: { compiler: "finnor_effect_compiler", compilerVersion: 1, compiledAt: new Date().toISOString(), replacementForEffectId: null, compensationForEffectId: null },
   };
-  if (await eligibilityEffectViolationTx(db, action, effect)) return;
   await db.insert(domainActions).values({ ...action, payload: values, summary: effect.approval.summary, status: "pending",
     authorityContext: { risk: "high", resources: [{ type: "document", id: decision.documentId }, { type: "work", id: workId }] },
   });
@@ -138,6 +161,8 @@ export async function stageEligibilityEffectTx(db: Db, tenantId: string, workId:
     semanticHash, scopeHash: effect.scopeHash, operationClass: operation.class, effect, status: "compiled" });
   await db.update(domainActions).set({ businessEffectId: effectId })
     .where(and(eq(domainActions.tenantId, tenantId), eq(domainActions.id, actionId)));
+  await db.update(workObjectiveSteps).set({ domainActionId: actionId, iterationOutcome: "awaiting_approval" })
+    .where(and(eq(workObjectiveSteps.tenantId, tenantId), eq(workObjectiveSteps.id, reservation.stepId)));
   await db.insert(actionLog).values({ tenantId, domainActionId: actionId, step: "review_required",
     input: {}, output: { planRevisionId, decisionDigest: decision.digest },
   });

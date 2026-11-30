@@ -56,4 +56,5 @@ export async function assertPrimaryDecisionCurrent(ctx: PeMutationContext, intak
     [ctx.auth.tenantId, d.documentId, d.versionId, d.sourceByteSha256, d.objectiveLoopId, intake.workId],
   )).rowCount;
   if (!current) throw Error("PRIMARY_DILIGENCE_SOURCE_OR_DEADLINE_FENCED");
+  return d;
 }

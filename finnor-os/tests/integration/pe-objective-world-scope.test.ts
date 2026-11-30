@@ -902,7 +902,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     ] }] });
   } }));
   const disposableProviderIntegration = randomUUID();
-  it.each(["pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-execute", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown", "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
+  it.each(["pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown", "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
     const isAcquisition = format.startsWith("acquisition");
     const isDiligence = format.startsWith("diligence");
     const isEligibility = format !== "pdf" && !isAcquisition && !isDiligence;
@@ -923,8 +923,9 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const crashFixture = format === "xlsx-crash-present" || format === "xlsx-crash-unknown";
     const timeoutFixture = format === "xlsx-timeout";
     const earlyObservationFixture = format === "xlsx-early-observation";
+    const zeroActionsFixture = format === "xlsx-zero-actions";
     const executeFixture = format === "xlsx-execute" || crashFixture || timeoutFixture || earlyObservationFixture;
-    const eligibilityIntegrationId = executeFixture ? disposableProviderIntegration : expiryFixture || cancelFixture ? randomUUID() : null;
+    const eligibilityIntegrationId = executeFixture || zeroActionsFixture ? disposableProviderIntegration : expiryFixture || cancelFixture ? randomUUID() : null;
     const priorProvider = process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN;
     const awards = new Map<string, Record<string, unknown>>();
     let submitted = 0, readbacks = 0;
@@ -1132,7 +1133,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         ...(format === "diligence-named" ? {} : {
           activeContext: context(acquisition || diligence ? { entityType: "pe_deal", entityId: acquisition?.dealId ?? incidentalDealId } : fund),
         }),
-        budgets: { maxSteps: 8, maxActions: 1, deadlineAt: new Date(Date.now() + 60_000).toISOString() },
+        budgets: { maxSteps: 8, maxActions: zeroActionsFixture ? 0 : 1, deadlineAt: new Date(Date.now() + 60_000).toISOString() },
         successCondition: {
           version: 1, source: "explicit", mode: "all", statement: "A terms revision is necessary but not sufficient to verify the rollout decision.",
           criteria: [
@@ -1348,10 +1349,31 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         });
         await record("signed-installed-worker-eligibility-distribution", { format, workId, objectiveLoopId, planRevisionId: current.plans[1].id, revision: plan.revision, decision });
         if (eligibilityIntegrationId) {
-          const [effect] = (await admin.query(`SELECT e.id, e.domain_action_id, e.semantic_hash, e.effect
+          const effects = (await admin.query(`SELECT e.id, e.domain_action_id, e.semantic_hash, e.effect
             FROM finnor_os.business_effects e JOIN finnor_os.domain_actions a
               ON a.tenant_id=e.tenant_id AND a.id=e.domain_action_id
             WHERE a.tenant_id=$1 AND a.work_id=$2 AND a.action_type='exercise_eligibility_distribution'`, [tenantId, workId])).rows;
+          const [effect] = effects;
+          const budget = async () => (await admin.query(`SELECT l.max_actions, l.action_count,
+              (SELECT count(*)::int FROM finnor_os.work_objective_steps s WHERE s.tenant_id=l.tenant_id
+                AND s.objective_loop_id=l.id AND s.budget_reservation_kind='action') AS reservations,
+              (SELECT s.domain_action_id FROM finnor_os.work_objective_steps s WHERE s.tenant_id=l.tenant_id
+                AND s.objective_loop_id=l.id AND s.id::text=$3 AND s.budget_reservation_kind='action') AS reserved_action
+            FROM finnor_os.work_objective_loops l WHERE l.tenant_id=$1 AND l.id=$2`,
+          [tenantId, objectiveLoopId, effect?.effect.source.objectiveStepId ?? null])).rows[0];
+          if (zeroActionsFixture) {
+            expect(effects).toEqual([]);
+            const { rows: stagedActions } = await admin.query(`SELECT id FROM finnor_os.domain_actions
+              WHERE tenant_id=$1 AND work_id=$2 AND action_type='exercise_eligibility_distribution'`, [tenantId, workId]);
+            expect(stagedActions).toEqual([]);
+            expect(await budget()).toEqual({ max_actions: 0, action_count: 0, reservations: 0, reserved_action: null });
+            expect({ submitted, readbacks }).toEqual({ submitted: 0, readbacks: 0 });
+            await record("eligibility-objective-action-budget-refused", { workId, objectiveLoopId, decisionDigest: decision.digest,
+              stagedActions, effects, budget: await budget(), submitted, readbacks });
+            return;
+          }
+          expect(effects).toHaveLength(1);
+          expect(await budget()).toEqual({ max_actions: 1, action_count: 1, reservations: 1, reserved_action: effect.domain_action_id });
           expect(effect.effect.delta.values).toMatchObject({
             decisionDigest: decision.digest, planRevisionId: current.plans[1].id, versionId: revision.version.id,
           });
@@ -1493,8 +1515,9 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 1 });
             expect((await admin.query("SELECT status FROM finnor_os.workflow_steps WHERE tenant_id=$1 AND id=$2", [tenantId, stepId]))
               .rows[0]).toMatchObject({ status: "completed" });
+            expect(await budget()).toEqual({ max_actions: 1, action_count: 1, reservations: 1, reserved_action: effect.domain_action_id });
             await record("eligibility-provider-independent-readback", { format, workId, effectId: effect.id, state: await effectState(),
-              award: awards.get(effect.id), submitted, readbacks });
+              award: awards.get(effect.id), budget: await budget(), submitted, readbacks });
             return;
           }
           const amended = await ingest(eligibilityDistributionWorkbook(["rollout", "USD", "4", "300", "1200", "1000", exerciseDeadline, "45"]),

@@ -1465,8 +1465,8 @@
     },
     {
       "file": "packages/orchestration/src/eligibility-effect.ts",
-      "bytes": 10493,
-      "sha256": "7428bb36ff5ffa1f602bab2fbc44dfba39d4d8a05d0c893aee7927ed6c7b5a8e"
+      "bytes": 12315,
+      "sha256": "4a7aa974d4f0d10b2bc394cd8340344e317114e7572b14a29fd4ecfe5e48bf98"
     },
     {
       "file": "packages/orchestration/src/event-waits.ts",
@@ -1574,14 +1574,19 @@
       "sha256": "bc68574737dcb8f648879aafeb11e76a24ba6541bfd0d380b4ded7f7406fc33d"
     },
     {
+      "file": "packages/orchestration/src/objective-action-budget.ts",
+      "bytes": 4316,
+      "sha256": "07d2553951161c95107e80817b61663371f503f2622ed806e15e16768809311c"
+    },
+    {
       "file": "packages/orchestration/src/objective-economic-reads.ts",
       "bytes": 7700,
       "sha256": "6c0102ade4131dce0e571fd8ca88b81b07656a40c4e6a74a68cc9f75fe88026e"
     },
     {
       "file": "packages/orchestration/src/objective-loop.ts",
-      "bytes": 272639,
-      "sha256": "99ab6fc2964d4f4b8f5250e366cb75e3f73a5c1904963624188b902672b22720"
+      "bytes": 271264,
+      "sha256": "f75a19960f9cb3d4002b33f8ad5758c4f12835b74517fd90909dc1a0518668c2"
     },
     {
       "file": "packages/orchestration/src/objective-success.ts",
