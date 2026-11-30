@@ -12,6 +12,7 @@ import {createStrategy,transitionStrategy,createOpportunity,createOpportunityInv
 import {putAllocationResource} from '../../packages/private-equity/src/allocation-store';
 import {canonical,hash,reference,rightsBinding,methodIdentity} from '../../packages/private-equity/src/primary-diligence/store';
 import {DELEGATED_DILIGENCE_FINDING_EVENT} from '../../packages/private-equity/src/primary-diligence/decision';
+import {WORK_EVENT_WAIT_SETTLEMENT_MS} from '../../packages/db/event-fabric';
 import {nativeHttpFixture} from '../p7/native-http-fixture.mts';
 import {disposablePlatform} from './platform.mts';
 import {PrimaryUnderwritingScopeSchema,type DiligenceAssertion,type PrimaryRecord} from '@finnor/shared-types';
@@ -328,6 +329,36 @@ try{
   const caseRow=(await platform!.admin.query('SELECT deal_id,opportunity_id FROM finnor_os.pe_investment_cases WHERE id=$1',[caseId])).rows[0];assert.equal(caseRow.deal_id,null);assert.equal(caseRow.opportunity_id,root.entityId);
   const wrong=structuredClone(scope);wrong.requiredCoverage.populationId='ENTERPRISE_TOTAL_DEBT';const wrongVersion=await model(a,wrong);
   const rejected=await http!.call('primary-consume',{investmentCaseId:caseId,modelVersionId:wrongVersion,worldAt:new Date().toISOString(),idempotencyKey:randomUUID(),workId:lastFacility.workId,bindings:{facility:{findingId:finding.artifactId,economicId:'additional-facility-1'}}});assert.equal(rejected.status,422);assert.match(JSON.stringify(rejected),/COVERAGE_MISMATCH/);return {run,caseRow,rejected};
+ });
+ if(process.env.FINNOR_V2_CASE_FILTER?.split(',').includes('delegated-earnings-finding-deadline'))await test(
+ 'delegated-earnings-finding-deadline',{},'the original Objective fails at its deadline when no independent finding arrives',async()=>{
+  assert(earningsDelegation);
+  const f=await build('earnings',{singleSource:true,limitRequests:1},earningsDelegation.root);
+  const d=await earningsDelegation.delegate(f.intake.assertions[0]!,1,false,20000);
+  const [timer]=(await platform!.admin.query(`SELECT l.deadline_at AS objective_deadline,w.deadline_at AS wait_deadline,
+    j.run_at,j.status FROM finnor_os.work_event_waits w JOIN finnor_os.work_objective_loops l
+    ON l.tenant_id=w.tenant_id AND l.id=w.objective_loop_id
+    JOIN finnor_os.jobs j ON j.tenant_id=w.tenant_id AND j.type='process_work_event_wait_deadline' AND j.payload->>'waitId'=w.id::text
+    WHERE l.tenant_id=$1 AND l.id=$2 AND w.plan_revision_id=$3 AND w.expected_event_type=$4`,
+    [tenant,d.objectiveLoopId,d.after.id,DELEGATED_DILIGENCE_FINDING_EVENT])).rows;
+  assert(timer);
+  assert.equal(timer.status,'queued');
+  assert.deepEqual(timer.wait_deadline,timer.objective_deadline);
+  assert.equal(timer.run_at.getTime(),timer.objective_deadline.getTime()+WORK_EVENT_WAIT_SETTLEMENT_MS);
+  const before=await delegatedObjective(d);
+  assert.equal(before.wait_status,'waiting');
+  await new Promise(yes=>setTimeout(yes,Math.max(0,timer.run_at.getTime()-Date.now())+100));
+  let after=before;
+  for(let i=0;i<6&&after.state!=='failed';i++){
+   await platform!.admin.query("UPDATE finnor_os.jobs SET priority=10000 WHERE tenant_id=$1 AND status='queued' AND (payload->>'workId'=$2 OR payload->>'_correlationId'=$2)",[tenant,d.workId]);
+   await worker();
+   after=await delegatedObjective(d);
+  }
+  assert.equal(after.wait_status,'timed_out');
+  assert.equal(after.state,'failed');
+  assert.equal(after.completion_proof,null);
+  assert.deepEqual(await sourceCalls(f),[]);
+  return {timer,before,after};
  });
  for(const {caseId,earnings,requests,conclusion} of [
   {caseId:'delegated-earnings',earnings:'37000000',requests:1,conclusion:'SUPPORTED'},

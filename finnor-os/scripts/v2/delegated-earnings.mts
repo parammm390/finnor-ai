@@ -27,11 +27,11 @@ export async function prepareEarningsDelegation(admin: pg.Client, workerUrl: str
   const deal = await createDeal(ctx, { targetOrganizationId: company, name: "Disposable diligence Deal", dealLeadEmployeeId: actor,
     signedLoiAt: new Date("2026-09-01"), targetClosingAt: new Date("2026-12-31") });
   const root = { entityType: "pe_deal" as const, entityId: String(deal.row.id) };
-  return { root, delegate: (input: DiligenceAssertion, maxActions: number, findingBeforeWait = false) =>
-    delegateEarnings(admin, workerUrl, ctx, other, input, root.entityId, randomUUID(), maxActions, findingBeforeWait) };
+  return { root, delegate: (input: DiligenceAssertion, maxActions: number, findingBeforeWait = false, deadlineMs = 300000) =>
+    delegateEarnings(admin, workerUrl, ctx, other, input, root.entityId, randomUUID(), maxActions, findingBeforeWait, deadlineMs) };
 }
 
-async function delegateEarnings(admin: pg.Client, workerUrl: string, ctx: PeMutationContext, other: string, input: DiligenceAssertion, dealId: string, roleId: string, maxActions: number, findingBeforeWait: boolean) {
+async function delegateEarnings(admin: pg.Client, workerUrl: string, ctx: PeMutationContext, other: string, input: DiligenceAssertion, dealId: string, roleId: string, maxActions: number, findingBeforeWait: boolean, deadlineMs: number) {
   const { tenantId, userId: actor } = ctx.auth;
   const { documentId } = await withTenant(tenantId, db => createDocument(db, {
     tenantId, kind: "json", title: "Reported earnings revision", provenance: { createdBy: actor, sourceSystem: "manual_upload" },
@@ -68,7 +68,7 @@ async function delegateEarnings(admin: pg.Client, workerUrl: string, ctx: PeMuta
         version: 1, capturedAt: new Date().toISOString(), source: "text", surface: { id: "world", route: "/centropy", spatialState: "detail" },
         selectedEntities: [{ entityType: "pe_deal", entityId: dealId }], excludedEntities: [], filters: [],
       },
-      budgets: { maxSteps: 8, maxActions, deadlineAt: new Date(Date.now() + 300000).toISOString() },
+      budgets: { maxSteps: 8, maxActions, deadlineAt: new Date(Date.now() + deadlineMs).toISOString() },
       successCondition: { version: 1, source: "explicit", mode: "all", statement: "Source arrival cannot verify earnings.",
         criteria: [{ kind: "delegated_diligence_finding" }] },
     });

@@ -3197,7 +3197,7 @@ export class ObjectiveLoopRuntime {
           planning = await new LLMPlanner(this.plugins).compileCandidatePlans({
             candidates: [{ version: 1, candidateKey: "delegated-diligence-finding", nodes: [
               { key: "finding", kind: "wait", supports: [criterionId],
-                earliestAt: new Date(diligenceDecision.decisionAt).toISOString(), waitFor: {
+                earliestAt: new Date(diligenceDecision.decisionAt).toISOString(), deadlineAt: loop.deadlineAt.toISOString(), waitFor: {
                 eventType: DELEGATED_DILIGENCE_FINDING_EVENT, provider: "v2_primary_diligence",
                 resource: { type: "work", id: params.workId }, applicationRef: loop.id,
               } },
