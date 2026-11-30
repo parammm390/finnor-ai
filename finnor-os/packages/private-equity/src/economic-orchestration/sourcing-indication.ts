@@ -161,9 +161,11 @@ export async function evaluateSourcingWake(ctx: TenantContext, binding: Document
     const after = await loadDocumentVersion(db, tenantId, documentId, versionId);
     if (!before || !after || before.version.format !== "xlsx" || after.version.format !== "xlsx"
         || after.version.byte_sha256 !== digest || after.version.parent_version_id !== before.version.id) return null;
+    const incumbent = { documentId, versionId: previousVersionId, byteSha256: before.version.byte_sha256, bytes: before.bytes };
     const revised = { documentId, versionId, byteSha256: after.version.byte_sha256, bytes: after.bytes };
     if (!hasSourcingTestSheet(after.bytes)
-        && (!hasSourcingTestSheet(before.bytes) || hasPortfolioServiceRebateTerms(revised))) return null;
+        && (!hasSourcingTestSheet(before.bytes)
+          || (hasPortfolioServiceRebateTerms(incumbent) && hasPortfolioServiceRebateTerms(revised)))) return null;
     const readable = await db.execute(sql`
       SELECT ${exactInstant(sql`clock_timestamp()`)} AS "decisionAt" FROM finnor_os.documents d
       WHERE ${wakeDocumentReadable(tenantId, documentId, principalId, before.version, after.version)}
@@ -173,7 +175,7 @@ export async function evaluateSourcingWake(ctx: TenantContext, binding: Document
     if (!decisionAt) throw new Error("SOURCING_INDICATION_INVALID_CHECK_TIME");
     return {
       decisionAt,
-      before: { documentId, versionId: previousVersionId, byteSha256: before.version.byte_sha256, bytes: before.bytes },
+      before: incumbent,
       after: revised,
     };
   }, principalId);

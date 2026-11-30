@@ -905,7 +905,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   const disposableProviderIntegration = randomUUID();
   const disposableSourcingIntegration = randomUUID();
   it.each([
-    "sourcing", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint",
+    "sourcing", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint", "sourcing-replaced-by-rebate",
     "pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown",
     "rebate-execute", "rebate-opens-window", "rebate-removes-sourcing-tab", "rebate-zero-actions", "rebate-amend", "rebate-crash-present", "rebate-crash-unknown", "rebate-wrong-credit", "rebate-other-entity",
     "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named",
@@ -915,6 +915,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const isSourcing = format.startsWith("sourcing");
     const isEligibility = format !== "pdf" && !isAcquisition && !isDiligence && !isSourcing;
     const rebate = format.startsWith("rebate-");
+    const sourcingReplacedByRebate = format === "sourcing-replaced-by-rebate";
     const contractId = rebate ? "vendor-service-rebate" : "rollout";
     const rebateScope = { operatingEntityId: "portfolio-co", servicePeriodStart: "2025-01-01", servicePeriodEndExclusive: "2025-04-01" };
     const workbook = (values: string[], amendedEntity = false, sourcingWorkbook?: Buffer) => rebate
@@ -933,7 +934,10 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       ? workbook([contractId, "USD", "11", "300", "2500", "900", incumbentDeadline, "30"], false,
         removesSourcingTab ? sourcingIndicationWorkbook(["synthetic-target-a", "USD", "4500000", "5000000", "no", "none", exerciseDeadline, "30"]) : undefined)
       : await readFile(new URL("../artifact-corpus/text-evidence.pdf", import.meta.url));
-    const revisedBytes = isSourcing
+    const revisedBytes = sourcingReplacedByRebate
+      ? portfolioServiceRebateWorkbook(["vendor-service-rebate", "USD", "15", "300", "3200", "1000", exerciseDeadline, "45",
+        rebateScope.operatingEntityId, rebateScope.servicePeriodStart, rebateScope.servicePeriodEndExclusive])
+      : isSourcing
       ? sourcingIndicationWorkbook(["synthetic-target-a", "USD", "4800000", "5000000", "yes", "asserted_by_counterparty", exerciseDeadline, "45"])
       : isEligibility
       ? workbook([contractId, "USD", "15", "300", "3200", "1000", exerciseDeadline, "45"], format === "rebate-other-entity")
@@ -1376,6 +1380,20 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       }
       if (isSourcing) {
         expect(plan.revision).toBe(2);
+        if (sourcingReplacedByRebate) {
+          expect(plan.planning_snapshot.eligibilityDecision).toBeUndefined();
+          expect(decision).toMatchObject({
+            method: "sourcing_indication_test_screen_v1", recommendation: "hold", screen: null,
+            evidenceGap: { kind: "source_terms_required", documentId: original.documentId, versionId: revision.version.id },
+          });
+          expect(plan.planning_snapshot.canonicalVersions).toContainEqual({
+            sourceRef: "objective.sourcing_indication", versionHash: decision.digest,
+          });
+          expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2", [tenantId, workId])).rowCount).toBe(0);
+          expect({ submitted, readbacks }).toEqual({ submitted: 0, readbacks: 0 });
+          await record("sourcing-hold-preserved-after-tab-removal", { format, workId, decision, submitted, readbacks });
+          return;
+        }
         expect(decision).toMatchObject({
           digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/), workId, objectiveLoopId,
           incumbentPlanRevisionId: incumbent?.id, eventId: satisfied.matched_event_id,
