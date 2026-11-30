@@ -410,7 +410,7 @@ npx vitest run tests/integration/pe-objective-world-scope.test.ts -t sourcing
 
 ```text
  Test Files  1 passed (1)
-      Tests  4 passed | 74 skipped (78)
+      Tests  8 passed | 74 skipped (82)
 ```
 
 Inputs are the synthetic workbook `tests/artifact-corpus/sourcing-indication.ts`, sheet `Sourcing Indication TEST v1`, whose first cell must read `TEST_ONLY_SYNTHETIC_SOURCING_FIXTURE`. Its screen ceiling is a test value, not the canonical V1 `functional-allocation.json` or `verification-plan.json`, which were not supplied. Any other workbook is not read as sourcing.
@@ -421,16 +421,20 @@ The signed employee Objective waits on the workbook's source-revision event. The
 - `sourcing-execute`: one POST, then the effect is verified only after an independent GET readback matches the approved digest, value and `evidence_hold`.
 - `sourcing-zero-actions`: with an Objective action budget of 0, the same decision is recorded but no action, effect or reserved step is staged, and the provider sees 0 submissions. With a budget of 1, the approved indication holds the Objective's only action reservation (key `sourcing:<planRevisionId>`), and dispatch requires that reservation to still be current.
 - `sourcing-crash-present`: the executor is killed after the provider accepts the request. Recovery reconciles through readback, verifies the effect once and opens no case. A second observation changes nothing, and the provider sees 1 submission.
+- `sourcing-crash-unknown`: the executor is killed after the provider accepts the request, and the provider's GET then answers 503. Recovery records `reconciliation_required` with an open case, the step cannot be claimed again, and the provider sees 1 submission and 1 readback.
+- `sourcing-timeout`: the provider keeps the request but never acknowledges it. The integration operation is `unknown`, the step parks in `waiting_observation` with no readback, and the effect is verified only by the later independent GET. The provider sees 1 submission.
+- `sourcing-early-observation`: the acknowledgement lands while the step row is still leased. The observation job that runs then does no readback; after the step parks, the durable observation job reads back once and verifies the effect. The provider sees 1 submission and 1 readback.
+- `sourcing-sharepoint`: the workbook is a mapped `microsoft_graph` `microsoft_drive_item` recorded locally (no Microsoft Graph call), created by the worker's system user rather than the employee. Sourcing accepts it only when both source versions carry the mapped drive item's id and provider, the same rule eligibility uses (`wakeDocumentReadable` in `document-wake.ts`). Approval refusals and amendment cancellation then behave as in `sourcing`.
 
-Recorded run `8101b4f6-2660-4aea-b647-a9ba222e5989`: evidence JSON SHA-256 `a7a0c6552f2609e7c987eddf4e980b0463a0ca1dc40e2b70450dd78e2cdf9170`.
+Recorded run `8a6196b2-c9fd-4387-b275-272afb4eaaa6`: evidence JSON SHA-256 `617d41dbd3956fd6f4b2a49780917ebc348ef6e91b637c121dc3c39a88e37955`.
 
 Not proven by this replay:
 
 - The owner's canonical V1 `verification-plan.json` and `functional-allocation.json`. The owner has none to supply; the cited public-source versions below are not those artifacts, and the synthetic screen is a labelled test threshold only.
 - Exclusivity for the synthetic opportunity. No governing terms or issuer scope exist for it, so a signed LOI or a counterparty assertion leaves it on hold. Cited terms exist only for the public SoundThinking/Transom transaction below, which is not wired into the delegated effect.
 - Any real counterparty, banker or issuer receipt, any binding offer, or the commercial or legal effect of an indication.
-- Sourcing from a provider-observed source (for example SharePoint). Only signed manual uploads were replayed.
-- Lost acknowledgement, timeout and unknown-readback crash cases for sourcing. They share the eligibility code path but were not replayed for sourcing.
+- A real SharePoint tenant, webhook or Microsoft Graph read for sourcing. The provider-observed case uses a locally recorded mapped drive item.
+- Resolving a sourcing `reconciliation_required` case once the provider becomes readable again. The replay stops at the open case.
 - Production authority, client data, spending, external authority, the release gate, the field-test ledger and the sealed pilot cohort.
 
 ### Sourcing inputs from cited public filings
