@@ -907,7 +907,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   it.each([
     "sourcing", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint",
     "pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown",
-    "rebate-execute", "rebate-opens-window", "rebate-zero-actions", "rebate-amend", "rebate-crash-present", "rebate-crash-unknown", "rebate-wrong-credit", "rebate-other-entity",
+    "rebate-execute", "rebate-opens-window", "rebate-removes-sourcing-tab", "rebate-zero-actions", "rebate-amend", "rebate-crash-present", "rebate-crash-unknown", "rebate-wrong-credit", "rebate-other-entity",
     "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named",
   ])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
     const isAcquisition = format.startsWith("acquisition");
@@ -917,19 +917,21 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const rebate = format.startsWith("rebate-");
     const contractId = rebate ? "vendor-service-rebate" : "rollout";
     const rebateScope = { operatingEntityId: "portfolio-co", servicePeriodStart: "2025-01-01", servicePeriodEndExclusive: "2025-04-01" };
-    const workbook = (values: string[], amendedEntity = false) => rebate
+    const workbook = (values: string[], amendedEntity = false, sourcingWorkbook?: Buffer) => rebate
       ? portfolioServiceRebateWorkbook([...values, amendedEntity ? "other-co" : rebateScope.operatingEntityId,
-        rebateScope.servicePeriodStart, rebateScope.servicePeriodEndExclusive])
+        rebateScope.servicePeriodStart, rebateScope.servicePeriodEndExclusive], sourcingWorkbook)
       : eligibilityDistributionWorkbook(values);
     const exerciseDeadline = new Date(Date.now() + 7_200_000).toISOString();
     const opensWindow = format === "rebate-opens-window";
+    const removesSourcingTab = format === "rebate-removes-sourcing-tab";
     const incumbentDeadline = opensWindow ? `${rebateScope.servicePeriodEndExclusive}T00:30:00.000Z` : exerciseDeadline;
     // Synthetic test-only sourcing cuts: the revision cites a signed LOI and a counterparty
     // exclusivity assertion, neither of which may become exclusivity proof.
     const bytes = isSourcing
       ? sourcingIndicationWorkbook(["synthetic-target-a", "USD", "4500000", "5000000", "no", "none", exerciseDeadline, "30"])
       : isEligibility
-      ? workbook([contractId, "USD", "11", "300", "2500", "900", incumbentDeadline, "30"])
+      ? workbook([contractId, "USD", "11", "300", "2500", "900", incumbentDeadline, "30"], false,
+        removesSourcingTab ? sourcingIndicationWorkbook(["synthetic-target-a", "USD", "4500000", "5000000", "no", "none", exerciseDeadline, "30"]) : undefined)
       : await readFile(new URL("../artifact-corpus/text-evidence.pdf", import.meta.url));
     const revisedBytes = isSourcing
       ? sourcingIndicationWorkbook(["synthetic-target-a", "USD", "4800000", "5000000", "yes", "asserted_by_counterparty", exerciseDeadline, "45"])
@@ -949,7 +951,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const timeoutFixture = format === "xlsx-timeout" || format === "sourcing-timeout";
     const earlyObservationFixture = format === "xlsx-early-observation" || format === "sourcing-early-observation";
     const zeroActionsFixture = format.endsWith("-zero-actions");
-    const executeFixture = ["xlsx-execute", "sourcing-execute", "rebate-execute", "rebate-opens-window", "rebate-wrong-credit"].includes(format) || crashFixture || timeoutFixture || earlyObservationFixture;
+    const executeFixture = ["xlsx-execute", "sourcing-execute", "rebate-execute", "rebate-opens-window", "rebate-wrong-credit"].includes(format)
+      || removesSourcingTab || crashFixture || timeoutFixture || earlyObservationFixture;
     const eligibilityIntegrationId = isSourcing ? null : expiryFixture || cancelFixture ? randomUUID() : executeFixture || zeroActionsFixture || rebate ? disposableProviderIntegration : null;
     const sourcingIntegrationId = isSourcing ? disposableSourcingIntegration : null;
     const priorProvider = process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN;
@@ -1567,6 +1570,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           decisionDigest: decision.digest, approvedSource: revision.version.id, amendedSource: amended.version.id, outcome });
       } else if (isEligibility) {
         expect(plan.revision).toBe(2);
+        if (removesSourcingTab) expect(plan.planning_snapshot.sourcingDecision).toBeUndefined();
         if (format === "rebate-other-entity") {
           expect(decision).toMatchObject({
             method: "portfolio_service_rebate_exact_cap_v1", recommendation: "hold", calculation: null,

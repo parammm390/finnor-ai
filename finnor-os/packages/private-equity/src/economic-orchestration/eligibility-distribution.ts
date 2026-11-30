@@ -117,6 +117,10 @@ export interface EligibilityDecision {
   evidenceGap: Gap;
 }
 
+export function hasPortfolioServiceRebateTerms(source: WorkbookSource): boolean {
+  return Boolean(evaluate(source)?.rebateScope);
+}
+
 /** Compare the same contract and currency from two retained workbook cuts.
  * These authored terms are inputs to a recommendation, not settlement evidence. */
 export function compareEligibilityDistributions(incumbent: WorkbookSource, revised: WorkbookSource, checkedAt: string): EligibilityDecision {

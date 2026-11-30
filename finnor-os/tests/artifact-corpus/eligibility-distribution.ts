@@ -1,4 +1,4 @@
-import { writeZip, xmlEscape } from "@finnor/ooxml";
+import { OfficePackage, writeZip, xmlEscape } from "@finnor/ooxml";
 
 const labels = [
   "contract_id", "currency", "eligible_units", "minor_units_per_unit", "cap_minor_units",
@@ -9,10 +9,23 @@ export function eligibilityDistributionWorkbook(values: string[], formulaCell?: 
   return termsWorkbook("Eligibility Distribution v1", labels, values, formulaCell);
 }
 
-export function portfolioServiceRebateWorkbook(values: string[]): Buffer {
-  return termsWorkbook("Portfolio Service Rebate v1", [
+export function portfolioServiceRebateWorkbook(values: string[], sourcingWorkbook?: Buffer): Buffer {
+  const workbook = termsWorkbook("Portfolio Service Rebate v1", [
     ...labels, "operating_entity_id", "service_period_start", "service_period_end_exclusive",
   ], values);
+  if (!sourcingWorkbook) return workbook;
+  const rebate = new OfficePackage(workbook);
+  const sourcing = new OfficePackage(sourcingWorkbook);
+  const parts = new Map([...rebate.parts].map(([name, part]) => [name, part.bytes]));
+  const append = (part: string, closingTag: string, entry: string) =>
+    parts.set(part, Buffer.from(rebate.text(part).replace(closingTag, entry + closingTag)));
+  append("[Content_Types].xml", "</Types>",
+    '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>');
+  append("xl/workbook.xml", "</sheets>", '<sheet name="Sourcing Indication TEST v1" sheetId="2" r:id="rId2"/>');
+  append("xl/_rels/workbook.xml.rels", "</Relationships>",
+    '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>');
+  parts.set("xl/worksheets/sheet2.xml", sourcing.parts.get("xl/worksheets/sheet1.xml")!.bytes);
+  return writeZip(parts);
 }
 
 function termsWorkbook(name: string, fieldLabels: string[], values: string[], formulaCell?: number): Buffer {
