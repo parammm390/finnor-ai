@@ -80,6 +80,10 @@ describe.skipIf(!available)("a Work or instruction id is not access to it", () =
       { id: OWNER, tenantId: TENANT, role: "owner", email: `visibility-owner-${OWNER}@example.test` },
       { id: PEER, tenantId: TENANT, role: "owner", email: `visibility-peer-${PEER}@example.test` },
     ]));
+    await withTenant(TENANT, db => db.execute(sql`
+      INSERT INTO finnor_os.tenant_vertical_assignments(tenant_id,vertical_key,version,source_system,created_by)
+      VALUES (${TENANT},'none',1,'integration:employee-work-visibility',${OWNER})
+    `));
     owned.workId = (await receiveWork({ tenantId: TENANT, instruction: "Private Work", instructionId: owned.instructionId, channel: "text", userId: OWNER })).workId;
   });
 
@@ -111,6 +115,35 @@ describe.skipIf(!available)("a Work or instruction id is not access to it", () =
       };
       expect(await poll(OWNER)).toMatchObject({ actions: [{ id, payload: { contractId: "private" } }] });
       expect(await poll(PEER)).toEqual({ actions: [], page: { limit: 1, hasMore: false, complete: true, nextCursor: null } });
+    }
+  });
+
+  it("hides private delegated closing actions in both approval queues and direct decisions", async () => {
+    const id = randomUUID();
+    await withTenant(TENANT, db => db.insert(domainActions).values({
+      id, tenantId: TENANT, workId: owned.workId, actionType: "financing_draw", initiatedBy: OWNER,
+      status: "pending", payload: { programmeId: randomUUID(), nodeKey: "draw-debt" },
+    }));
+    const headers = { "x-tenant-id": TENANT, "x-user-id": PEER, "x-user-role": "owner" };
+    const { GET } = await import("../../apps/api/app/api/actions/pending/route");
+    const pending = await GET(new Request("http://localhost/api/actions/pending?limit=1", { headers }));
+    expect(pending.status).toBe(200);
+    expect(await pending.json()).toEqual({ actions: [], page: { limit: 1, hasMore: false, complete: true, nextCursor: null } });
+    const routes = await Promise.all([
+      import("../../apps/api/app/api/actions/[id]/confirm/route"),
+      import("../../apps/api/app/api/actions/[id]/reject/route"),
+      import("../../apps/api/app/api/actions/[id]/escalate/route"),
+      import("../../apps/api/app/api/actions/[id]/revert/route"),
+    ]);
+    for (const { POST } of routes) {
+      const decide = (id: string) => POST(new Request(`http://localhost/api/actions/${id}`, {
+        method: "POST", headers, body: JSON.stringify({ expectedEffectHash: "0".repeat(64), typedConfirmation: true }),
+      }), { params: Promise.resolve({ id }) });
+      const response = await decide(id);
+      const missing = await decide(randomUUID());
+      expect(response.status).toBe(404);
+      expect(response.status).toBe(missing.status);
+      expect(await response.json()).toEqual(await missing.json());
     }
   });
 

@@ -11,9 +11,9 @@
 // report null until that key exists, not a fake "pending" placeholder).
 
 import { withTenant, domainActions, businessEffects, decisionReceipts, actionLog, decodeKeysetCursor, employeeVisibleWork, encodeKeysetCursor, exactInstant, InvalidKeysetCursorError, olderThan, works, type KeysetPosition } from "@finnor/db";
-import { inArray, desc, asc, eq, and, exists, ne, or } from "drizzle-orm";
+import { inArray, desc, asc, eq, and, exists, notInArray, or } from "drizzle-orm";
 import { requireContext, errorResponse } from "../../../../lib/auth";
-import { requestEmployee } from "../../../../lib/work-access";
+import { requestEmployee, workScopedApprovalActions } from "../../../../lib/work-access";
 import { extractPredicted } from "../../../../lib/predicted-outcome";
 import { canExerciseAuthority, eligibleApproversForActions } from "@finnor/authority";
 import type { AuthorityResource, BusinessEffectSet } from "@finnor/shared-types";
@@ -73,7 +73,7 @@ export async function GET(req: Request): Promise<Response> {
           eq(domainActions.tenantId, ctx.tenantId),
           inArray(domainActions.status, [...statuses]),
           or(
-            ne(domainActions.actionType, ELIGIBILITY_ACTION),
+            notInArray(domainActions.actionType, [...workScopedApprovalActions]),
             employee.success ? exists(db.select({ id: works.id }).from(works).where(and(
               eq(works.tenantId, domainActions.tenantId),
               eq(works.id, domainActions.workId),

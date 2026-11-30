@@ -7,6 +7,7 @@ import { withTenant, domainActions, actionLog, workflowRuns, workflowSteps } fro
 import { cancelRun } from "@finnor/workflow-runtime";
 import { z } from "zod";
 import { and, eq, inArray } from "drizzle-orm";
+import { canReadWorkScopedAction } from "../../../../../lib/work-access";
 import { requireContext, canApprove, errorResponse } from "../../../../../lib/auth";
 
 const RevertActionSchema = z.object({ note: z.string().optional() });
@@ -34,7 +35,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         )).limit(1);
       return { action: r, run };
     });
-    if (!snapshot) return Response.json({ error: "Action not found" }, { status: 404 });
+    if (!snapshot || !(await canReadWorkScopedAction(ctx, snapshot.action))) return Response.json({ error: "Action not found" }, { status: 404 });
     if (!(await canApprove(ctx, snapshot.action.actionType))) {
       return Response.json({ error: `Your role (${ctx.role}) cannot undo a decision on ${snapshot.action.actionType}` }, { status: 403 });
     }

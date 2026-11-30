@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-11-29T21:08:58.396Z",
-  "sourceBaseCommit": "d479664377b7729d8a418034bf0e60a64fe2526e",
+  "generatedAt": "2026-11-30T04:27:37.208Z",
+  "sourceBaseCommit": "2621e28324ebf247aa6a74db9ae0fc0ff491aeb7",
   "manifestSha256": "bf8648c1331a51614feb73889d849cc048a96c11406fd2dea9d0e161a1a4d554",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -49144,6 +49144,7 @@
       "invalidationTags": [],
       "timeoutClass": "RUNTIME",
       "tests": [
+        "finnor-os/tests/integration/employee-work-visibility.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts"
       ],
       "source": "finnor-os/packages/orchestration/src/plugin-registry.ts",

@@ -1,10 +1,20 @@
-import { canReadEmployeeInstruction, canReadEmployeeWork } from "@finnor/db";
+import { canReadEmployeeInstruction, canReadEmployeeWork, domainActions } from "@finnor/db";
 import type { TenantContext } from "@finnor/shared-types";
+import { ELIGIBILITY_ACTION } from "../../../packages/orchestration/src/eligibility-effect";
 import { AuthError } from "./auth";
 
 /** The employee whose Work relationships decide what this request may see. */
 export function requestEmployee(ctx: TenantContext): string {
   return ctx.employeeId ?? ctx.userId;
+}
+
+export const workScopedApprovalActions = [ELIGIBILITY_ACTION, "execute_closing_operation", "financing_draw"] as const;
+
+export async function canReadWorkScopedAction(
+  ctx: TenantContext, action: Pick<typeof domainActions.$inferSelect, "actionType" | "workId">,
+): Promise<boolean> {
+  if (!workScopedApprovalActions.some(type => type === action.actionType)) return true;
+  return Boolean(action.workId && await canReadEmployeeWork(ctx.tenantId, action.workId, requestEmployee(ctx)));
 }
 
 /** Answers a foreign Work exactly like a missing one, before the route reads it. */
