@@ -112,6 +112,7 @@ import { groundEntitiesWithDb } from "./compiler";
 import { validateOperationalQueryRequest } from "./fast-read-lane";
 import { executeTenantOperationalQuery } from "./operational-query-runtime";
 import { ingestIntegrationEvent, markObjectiveWakeConsumed, objectiveWakeContext, recoverDueWorkEventWaits } from "./event-waits";
+import { currentDelegatedDiligenceFinding, DELEGATED_DILIGENCE_FINDING_EVENT } from "@finnor/private-equity/src/primary-diligence/decision";
 import { effectiveInteractionTargets, interactionBusinessRoot, resolveOperatingInteractionContext, validateInteractionBusinessScope } from "./interaction-context";
 import {
   defaultObjectiveSuccessCondition,
@@ -3190,6 +3191,24 @@ export class ObjectiveLoopRuntime {
             snapshot: inputs.snapshot,
             useDatabase: true,
           });
+        } else if (diligenceDecision?.recommendation === "obtain_primary_earnings_source"
+            && inputs.goal.criteria.length === 1 && inputs.goal.criteria[0]?.criterion.kind === "delegated_diligence_finding") {
+          const criterionId = inputs.goal.criteria[0].id;
+          planning = await new LLMPlanner(this.plugins).compileCandidatePlans({
+            candidates: [{ version: 1, candidateKey: "delegated-diligence-finding", nodes: [
+              { key: "finding", kind: "wait", supports: [criterionId], waitFor: {
+                eventType: DELEGATED_DILIGENCE_FINDING_EVENT, provider: "v2_primary_diligence",
+                resource: { type: "work", id: params.workId }, applicationRef: loop.id,
+              } },
+              { key: "check_finding", kind: "check", criterionId, dependsOn: ["finding"] },
+            ] }],
+            tenantContext: ctx,
+            verticalKey: inputs.verticalKey,
+            goal: inputs.goal,
+            constraints: inputs.constraints,
+            snapshot: inputs.snapshot,
+            useDatabase: true,
+          });
         } else {
           // A retry with the same GoalSpec must learn from the compiler's
           // persisted rejection. The next proposal still passes every hard
@@ -3565,7 +3584,18 @@ export class ObjectiveLoopRuntime {
           verification: successVerification as unknown as Record<string, unknown>,
           evidenceRefs: completionEvidenceRefs(successVerification),
         };
-        const planCompleted = await completeWorkPlanRevision({ tenantId: params.tenantId, planRevisionId, completionProof: completionProof as unknown as Record<string, unknown> });
+        const proofInput = { tenantId: params.tenantId, planRevisionId, completionProof: completionProof as unknown as Record<string, unknown> };
+        const diligenceResult = successVerification.results.find(result => result.kind === "delegated_diligence_finding");
+        const planCompleted = diligenceResult ? await withTenant(params.tenantId, async db => {
+          await lockTenantMaterialCutTx(db, params.tenantId);
+          const current = await currentDelegatedDiligenceFinding(db, params.tenantId, params.workId, loop.id, true);
+          if (!current || planningHash(current) !== planningHash(diligenceResult.observed)) return false;
+          return completeWorkPlanRevisionTx(db, proofInput);
+        }, ctx.userId) : await completeWorkPlanRevision(proofInput);
+        if (diligenceResult && !planCompleted) return (await finishIteration({
+          tenantId: params.tenantId, loop, step, outcome: "continue", reason: "The independent V2 finding changed before the Objective proof could be sealed.",
+          decision: completionDecision, progressMade: false, queryIncrement: successVerification.queryExecutionIds.length,
+        })).outcome;
         if (!planCompleted) throw new Error("CompletionProof could not atomically complete the active PlanRevision");
         return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "completed", reason: decision.reason, decision: completionDecision, observation: { ...decision.outcome, successVerification, completionProof }, successVerification, progressMade: true, queryIncrement: successVerification.queryExecutionIds.length })).outcome;
       }

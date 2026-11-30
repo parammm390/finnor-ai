@@ -42693,6 +42693,19 @@
                               "properties": {
                                 "kind": {
                                   "type": "string",
+                                  "const": "delegated_diligence_finding"
+                                }
+                              },
+                              "required": [
+                                "kind"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
                                   "const": "matched_wait"
                                 },
                                 "minimumCount": {
@@ -43116,6 +43129,19 @@
                                   "required": [
                                     "kind",
                                     "dealId"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "delegated_diligence_finding"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind"
                                   ],
                                   "additionalProperties": false
                                 },

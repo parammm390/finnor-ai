@@ -37,6 +37,7 @@ import { validateOperationalQueryRequest } from "./fast-read-lane";
 import { executeTenantOperationalQuery } from "./operational-query-runtime";
 import { evaluateDealCloseEligibility, loadDealExecutionGraph, peTransaction } from "@finnor/private-equity/src/repository";
 import { getIcWorkspace } from "@finnor/private-equity/src/ic-repository";
+import { currentDelegatedDiligenceFinding } from "@finnor/private-equity/src/primary-diligence/decision";
 import type { PeMutationContext } from "@finnor/private-equity/src/types";
 import type { IcWorkspaceReadModel } from "@finnor/private-equity/src/ic-types";
 import { artifactContext, getArtifact } from "@finnor/artifacts";
@@ -71,6 +72,7 @@ const CriterionSchema = z.discriminatedUnion("kind", [
     ]),
   }).strict(),
   z.object({ kind: z.literal("private_equity_ic_preparation"), dealId: z.string().uuid(), requireScenario: z.boolean().optional() }).strict(),
+  z.object({ kind: z.literal("delegated_diligence_finding") }).strict(),
   z.object({ kind: z.literal("private_equity_ic_deck_draft"), dealId: z.string().uuid() }).strict(),
   z.object({ kind: z.literal("private_equity_underwriting_scenario"), dealId: z.string().uuid(), growthDecreaseBps: z.number().int().min(1).max(10_000), exitMultiple: z.string().regex(/^(?:0|[1-9]\d*)(?:\.\d+)?$/) }).strict(),
   z.object({ kind: z.literal("matched_wait"), minimumCount: z.number().int().min(1).max(25), eventType: z.string().min(1).max(200).optional() }).strict(),
@@ -915,6 +917,15 @@ export async function evaluateObjectiveSuccessCondition(params: {
       add(index, criterion, result);
     } else if (criterion.kind === "private_equity_truth") {
       add(index, criterion, await privateEquityTruthCriterion({ tenantId: params.tenantId, criterion }));
+    } else if (criterion.kind === "delegated_diligence_finding") {
+      const [work] = await withTenant(params.tenantId, db => db.select({
+        principalId: sql<string>`coalesce(${works.currentOwnerId}, ${works.createdBy})`,
+      }).from(works).where(and(eq(works.tenantId, params.tenantId), eq(works.id, params.workId))).limit(1));
+      const finding = work?.principalId ? await withTenant(params.tenantId, (db) =>
+        currentDelegatedDiligenceFinding(db, params.tenantId, params.workId, params.loopId), work.principalId) : null;
+      add(index, criterion, { satisfied: Boolean(finding),
+        basis: finding ? "The V2 owner verified the exact independent finding for the current delegated decision." : "The current delegated decision has no qualifying independent V2 finding.",
+        evidenceRefs: finding ? [{ type: "v2_independently_established_finding", id: finding.id }] : [], observed: finding });
     } else if (criterion.kind === "private_equity_ic_preparation") {
       add(index, criterion, await privateEquityIcPreparationCriterion({ tenantId: params.tenantId, workId: params.workId, dealId: criterion.dealId, requireScenario: criterion.requireScenario }));
     } else if (criterion.kind === "private_equity_ic_deck_draft") {

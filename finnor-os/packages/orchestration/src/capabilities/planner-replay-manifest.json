@@ -1590,13 +1590,13 @@
     },
     {
       "file": "packages/orchestration/src/objective-loop.ts",
-      "bytes": 271769,
-      "sha256": "efa3138526e6cf0dc9a45abf5f750485030dcbdf010ddc7abc8f762664b70c0f"
+      "bytes": 273974,
+      "sha256": "ed9d91db6fefb8108d2f2fc7adb1b4e552a779b24c20c927cca1f37aba76bcad"
     },
     {
       "file": "packages/orchestration/src/objective-success.ts",
-      "bytes": 65000,
-      "sha256": "a4a79f2f9b20d37187cfa4982aaf8aedbeabe51a98dfa16c5dfc954887156432"
+      "bytes": 66099,
+      "sha256": "b7491001056ee13776b40a79e39561425119bd30c7466f710d57f1abcdbcc7b3"
     },
     {
       "file": "packages/orchestration/src/operating-context.ts",
@@ -1815,8 +1815,8 @@
     },
     {
       "file": "packages/policy-schema/src/index.ts",
-      "bytes": 15668,
-      "sha256": "455eb3a8c10f5ad175646042247fe3321e7a5fd114100152567a8e5ee5c8f8e6"
+      "bytes": 15741,
+      "sha256": "eba87b320aeb7fb14f82332d84852bcdf72e15cbe2d1e30b726c8237fae873b8"
     },
     {
       "file": "packages/presentation-ir/package.json",
@@ -3069,6 +3069,11 @@
       "sha256": "4112081bf18e26487425998114a6344ac9758b804f41f00244a57cdea622b5cf"
     },
     {
+      "file": "packages/private-equity/src/primary-diligence/decision.ts",
+      "bytes": 5804,
+      "sha256": "6d9e5a90c44afcc050ad7280131c75d3b0316087f033d551dc074d4fe23950a0"
+    },
+    {
       "file": "packages/private-equity/src/primary-diligence/reconcile.ts",
       "bytes": 20620,
       "sha256": "fea34f60ede99d1cd0a1a9e392a1c15e821c247e28d631d2f2929634004ca1d3"
@@ -3661,7 +3666,7 @@
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
       "bytes": 269193,
-      "sha256": "bfe805b3619ce36f6f7535c1f3befc26bfa6cc4102c9fa4c3e2b18acfae0da15"
+      "sha256": "da358c2d7483cd9aea915097557dda3c70eefaed5f9b5e3785da13cdc01d7f14"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
@@ -4080,8 +4085,8 @@
     },
     {
       "file": "packages/shared-types/src/objectives.ts",
-      "bytes": 3243,
-      "sha256": "215e655c9afa0e863a329c36e32f529adf02166fa813776584122aca077424ac"
+      "bytes": 3287,
+      "sha256": "90e7452bdde3bd0cf9fdfd32b02913d1f7db73feb67e928973eeab8a2725661f"
     },
     {
       "file": "packages/shared-types/src/operating-context.ts",

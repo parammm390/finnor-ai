@@ -5,6 +5,7 @@ import { closePool, DOCUMENT_SOURCE_REVISION_EVENT, getPool, withTenant } from "
 import { appendDocumentVersion, createDocument } from "@finnor/data-platform";
 import { createDeal, type PeMutationContext } from "@finnor/private-equity";
 import type { DiligenceAssertion } from "@finnor/shared-types";
+import { DELEGATED_DILIGENCE_FINDING_EVENT } from "../../packages/private-equity/src/primary-diligence/decision";
 import { readWorkerFleetReadiness } from "../../apps/api/lib/worker-readiness";
 import { createWorker } from "../../apps/worker/src/index";
 import { startHeartbeat } from "../../apps/worker/src/heartbeat";
@@ -68,8 +69,7 @@ async function delegateEarnings(admin: pg.Client, workerUrl: string, ctx: PeMuta
       },
       budgets: { maxSteps: 8, maxActions, deadlineAt: new Date(Date.now() + 300000).toISOString() },
       successCondition: { version: 1, source: "explicit", mode: "all", statement: "Source arrival cannot verify earnings.",
-        criteria: [{ kind: "matched_wait", minimumCount: 1, eventType: DOCUMENT_SOURCE_REVISION_EVENT },
-          { kind: "manual_verification", reason: "Read back and independently check the registered ledger." }] },
+        criteria: [{ kind: "delegated_diligence_finding" }] },
     });
   } finally { await session.close(); await beat.markDraining(); stop.abort(); }
   assert.equal(admitted.status, 202, JSON.stringify(admitted.body));
@@ -96,7 +96,14 @@ async function delegateEarnings(admin: pg.Client, workerUrl: string, ctx: PeMuta
     assert.equal(after.decision?.evidenceGap?.kind, "primary_earnings_source_required");
     assert.equal(after.decision?.sourceByteSha256, revised.byte_sha256);
     assert.deepEqual(after.decision?.calculation?.difference, { numerator: (37000000n * 2n - 75000001n).toString(), denominator: "2" });
-    return { role, workId, objectiveLoopId, incumbent, amended, before, after, original, revised, append };
+    const pendingFinding = async () => (await admin.query(
+      "SELECT id FROM finnor_os.work_event_waits WHERE tenant_id=$1 AND objective_loop_id=$2 AND plan_revision_id=$3 AND status='waiting' AND expected_event_type=$4",
+      [tenantId, objectiveLoopId, after.id, DELEGATED_DILIGENCE_FINDING_EVENT],
+    )).rows[0];
+    for (let i = 0; i < 12 && !await pendingFinding(); i++) if (!await tick()) break;
+    const findingWaitRow = await pendingFinding();
+    assert(findingWaitRow, "DILIGENCE_FINDING_WAIT_NOT_DURABLE");
+    return { role, workId, objectiveLoopId, incumbent, amended, before, after, original, revised, findingWaitId: findingWaitRow.id as string, append };
   } finally {
     await closePool(); process.env.DATABASE_URL = applicationUrl;
     if (priorProvider === undefined) delete process.env.LLM_PROVIDER_PLANNING_TEXT;

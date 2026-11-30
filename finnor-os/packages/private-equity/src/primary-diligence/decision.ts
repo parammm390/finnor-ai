@@ -1,9 +1,43 @@
 import type { PoolClient } from "pg";
+import { transactionClient, type Db } from "@finnor/db";
 import { sha256 } from "@finnor/planning";
 import { EvidenceRootSchema, VReferenceSchema, type PrimaryIntake } from "@finnor/shared-types";
 import { z } from "zod";
 import type { PeMutationContext } from "../types";
-import { actor, hash, reference } from "./store";
+import { actor, currentFinding, hash, programme, reference } from "./store";
+
+export const DELEGATED_DILIGENCE_FINDING_EVENT = "v2.delegated_diligence_finding_checked";
+
+export async function currentDelegatedDiligenceFinding(
+  db: Db, tenantId: string, workId: string, loopId: string, lock = false,
+) {
+  const c = transactionClient(db);
+  const [candidate] = (await c.query<{ programmeId: string; findingId: string; principalId: string }>(`
+    SELECT p.id AS "programmeId", p.principal_artifact_id AS "findingId", p.principal_id AS "principalId"
+    FROM finnor_os.work_plan_revisions plan
+    JOIN finnor_os.works w ON w.tenant_id=plan.tenant_id AND w.id=plan.work_id
+    JOIN finnor_os.v2_programmes p ON p.tenant_id=plan.tenant_id AND p.work_id=plan.work_id
+      AND p.work_input_id=plan.work_input_id AND p.principal_id=COALESCE(w.current_owner_id,w.created_by)
+      AND p.intake->'diligenceDecision'->>'planRevisionId'=plan.id::text
+    WHERE plan.tenant_id=$1 AND plan.work_id=$2 AND plan.objective_loop_id=$3 AND plan.status='active'
+      AND p.principal_artifact_id IS NOT NULL
+    LIMIT 1`, [tenantId, workId, loopId])).rows;
+  if (!candidate) return null;
+  const ctx: PeMutationContext = { auth: { tenantId, userId: candidate.principalId, employeeId: candidate.principalId, role: "owner" } };
+  try {
+    if (lock) await programme(ctx, candidate.programmeId, c, true);
+    const { finding, programme: p } = await currentFinding(ctx, candidate.findingId, c, lock);
+    const d = await assertPrimaryDecisionCurrent(ctx, p.intake, c);
+    if (p.id !== candidate.programmeId || d?.objectiveLoopId !== loopId || finding.tenantRef !== tenantId
+        || finding.workRef !== workId || finding.workRevision !== d.workInputId
+        || !["SUPPORTED", "CONTRADICTED"].includes(finding.conclusion)
+        || !finding.actualPrimaryObservationRefs.length
+        || !finding.acceptedClaims.some(ref => hash(ref) === hash(d.evidenceGap.assertionRef))) return null;
+    return { id: finding.artifactId, contentDigest: finding.contentDigest, conclusion: finding.conclusion };
+  } catch {
+    return null;
+  }
+}
 
 const decisionSchema = z.object({
   digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),

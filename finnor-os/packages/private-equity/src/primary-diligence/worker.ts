@@ -1,6 +1,6 @@
 import {createEvidenceSourceTx,appendEvidenceVersionTx} from '@finnor/memory';
 import {recordBusinessEvent} from '@finnor/data-platform';
-import {ComputeCapacityUnavailableError,DatabaseExecutionDeadlineError,lockTenantMaterialCutTx} from '@finnor/db';
+import {ComputeCapacityUnavailableError,DatabaseExecutionDeadlineError,ingestIntegrationEventTx,lockTenantMaterialCutTx,lockTenantWorkEventFabricTx} from '@finnor/db';
 import type pg from 'pg';
 import type {JobExecutionContext} from '../../../../apps/worker/src/queue';
 import {hasObjectiveActionReservationTx,reserveObjectiveActionTx} from '../../../orchestration/src/objective-action-budget';
@@ -15,7 +15,7 @@ import {actor,assertClaim,assertDependencies,authorize,canonical,costReceipts,ev
 import {ownerBindings,retainedStatusBindings,type OwnerBindings} from './governance';
 import {reconcilePrimary} from './reconcile';
 import {independentPrimaryCheck,PrimaryNativeFailure,priceCeiling,settleNative} from './native';
-import {assertPrimaryDecisionCurrent} from './decision';
+import {assertPrimaryDecisionCurrent,DELEGATED_DILIGENCE_FINDING_EVENT} from './decision';
 
 interface RequestRow {id:string;body:PrimaryRequest;digest:string;status:string;source_profile_id:string;source_version:number;consent_id:string;consent_version:number;next_cursor:string|null;pages_received:number;revalidation_of:string|null}
 const safe=(error:unknown)=>String((error as Error).message).match(/^[A-Z][A-Z0-9_:]{0,159}$/)?.[0]??'PRIMARY_RUNTIME_PREDICATE_UNPASSED';
@@ -235,7 +235,9 @@ async function publish(ctx:PeMutationContext,p:Programme,b:OwnerBindings,executi
   evidenceLabels:check.conclusion==='UNRESOLVED'?['UNRESOLVED','COMPUTATION_CHECKED']:check.conclusion==='CONTRADICTED'?['CONTRADICTED','COMPUTATION_CHECKED']:selected.some(o=>o.sourceClass==='DIRECT_EXTERNAL_CONFIRMATION')?['EXTERNALLY_CONFIRMED','COMPUTATION_CHECKED']:['SOURCE_ASSERTED','COMPUTATION_CHECKED'],environment:'DEVELOPMENT',auditOpinion:false};
  const finding:IndependentlyEstablishedFinding={...preimage,contentDigest:hash(preimage)};
  await tx(ctx,async(c,db)=>{
+  if(p.intake.diligenceDecision)await lockTenantWorkEventFabricTx(db,ctx.auth.tenantId);
   const current=await programme(ctx,p.id,c,true);await assertClaim(ctx,current,execution,c);if(current.revision!==p.revision)throw Error('PRIMARY_REVISION_FENCED');await ownerBindings(ctx,current,c);await assertDependencies(ctx,deps,c,true);await exactWork(ctx,p,c);
+  const decision=p.intake.diligenceDecision?await assertPrimaryDecisionCurrent(ctx,current.intake,c):null;
   if((await methodIdentity()).code.digest!==identity.code.digest)throw Error('PRIMARY_LOADED_METHOD_CHANGED');
   const old=(await c.query('SELECT id FROM finnor_os.v2_findings WHERE tenant_id=$1 AND principal_id=$2 AND programme_id=$3 AND assertion_id=$4 AND assertion_revision=$5 AND evidence_digest=$6 AND checker_digest=$7',[ctx.auth.tenantId,actor(ctx),p.id,a.assertionId,a.revision,scopeDigest,identity.checker.contentDigest])).rows[0];if(old)return;
   await c.query('INSERT INTO finnor_os.v2_claim_checks(tenant_id,principal_id,programme_id,id,body,digest) VALUES($1,$2,$3,$4,$5::jsonb,$6)',[ctx.auth.tenantId,actor(ctx),p.id,check.checkId,canonical(check),hash(check)]);
@@ -245,6 +247,11 @@ async function publish(ctx:PeMutationContext,p:Programme,b:OwnerBindings,executi
   await c.query('UPDATE finnor_os.v2_programmes SET principal_artifact_id=COALESCE(principal_artifact_id,$4),updated_at=clock_timestamp() WHERE tenant_id=$1 AND principal_id=$2 AND id=$3',[ctx.auth.tenantId,actor(ctx),p.id,id]);
   await recordBusinessEvent(db,{tenantId:ctx.auth.tenantId,entityType:'v2_independently_established_finding',entityId:id,eventType:'primary_finding_development_checked',payload:{programmeId:p.id,workId:p.work_id,workRevision:p.work_input_id,assertionRef:check.assertionRef,conclusion:check.conclusion,contentDigest:finding.contentDigest,checkerRef:identity.checker,admission:null,auditOpinion:false},source:'@finnor/private-equity'});
   await event(ctx,p,'P4','INDEPENDENT_FINDING_RECORDED',{findingRef:reference('V2',id,1,finding),checkRef},c);
+  if(decision&&check.result==='ACCEPT'&&selected.length)await ingestIntegrationEventTx(db,{
+   tenantId:ctx.auth.tenantId,source:'V2',provider:'v2_primary_diligence',sourceEventId:id,
+   eventType:DELEGATED_DILIGENCE_FINDING_EVENT,workId:p.work_id,resource:{type:'work',id:p.work_id},
+   applicationRef:decision.objectiveLoopId,payload:{findingId:id,contentDigest:finding.contentDigest},trustClass:'trusted_runtime',
+  });
  });
 }
 export async function advancePrimaryDiligenceJob(payload:Record<string,unknown>,execution?:Readonly<JobExecutionContext>):Promise<void>{

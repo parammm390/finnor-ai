@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 f49ea9a2e071595d317cbb4a93edc1d8c1edc05fbe4726607374349e0812c369.
+// Generated from finnor-os/openapi.json, SHA-256 af9b94a088f46521f01d528d6461d81366778fbd882134d417aa4d868624ce0a.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -8133,6 +8133,9 @@ export interface paths {
                                 requireScenario?: boolean;
                             } | {
                                 /** @constant */
+                                kind: "delegated_diligence_finding";
+                            } | {
+                                /** @constant */
                                 kind: "matched_wait";
                                 minimumCount: number;
                                 eventType?: string;
@@ -8262,6 +8265,9 @@ export interface paths {
                                 /** Format: uuid */
                                 dealId: string;
                                 requireScenario?: boolean;
+                            } | {
+                                /** @constant */
+                                kind: "delegated_diligence_finding";
                             } | {
                                 /** @constant */
                                 kind: "matched_wait";
