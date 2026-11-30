@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { migrate } from "../../packages/db/migrate";
-import { closePool, withTenant, tenants, users, receiveWork, transitionWork, instructionSessions, MAX_INSTRUCTION_EVENT_PAGE } from "@finnor/db";
+import { closePool, withTenant, tenants, users, receiveWork, handoffWork, transitionWork, instructionSessions, MAX_INSTRUCTION_EVENT_PAGE } from "@finnor/db";
 import { emitInstructionEvent } from "../../packages/orchestration/src/instruction-trace";
 import { GET as getStream } from "../../apps/api/app/api/stream/route";
 import { GET as getEventPage } from "../../apps/api/app/api/instructions/[id]/events/route";
@@ -106,6 +106,63 @@ describe.skipIf(!available)("GET /api/stream?instructionId= (P3.T9)", () => {
     const response = await getEventPage(request, { params: Promise.resolve({ id: next.instructionId }) });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ events: [], lifecycle: { workId: prior.workId, status: "received" } });
+  });
+
+  it("preserves pending and superseded instruction boundaries across a Work handoff", async () => {
+    const nextOwnerId = randomUUID();
+    await withTenant(TENANT_ID, db => db.insert(users).values({
+      id: nextOwnerId, tenantId: TENANT_ID, email: `handoff-${nextOwnerId}@example.test`, role: "owner", status: "active",
+    }));
+    const prepare = async () => {
+      const prior = await receiveWork({ tenantId: TENANT_ID, userId: EMPLOYEE_ID, instruction: "Review the first report", channel: "text" });
+      await transitionWork(TENANT_ID, prior.workId, "completed", "test_previous_instruction_finished");
+      const pending = await receiveWork({ tenantId: TENANT_ID, userId: EMPLOYEE_ID, workId: prior.workId, instruction: "Review the next report", channel: "text" });
+      const handoff = await handoffWork({
+        tenantId: TENANT_ID, workId: prior.workId, actorId: EMPLOYEE_ID, targetEmployeeId: nextOwnerId,
+        expectedOwnerId: EMPLOYEE_ID, authorityContext: { employeeId: nextOwnerId },
+      });
+      expect(handoff).toMatchObject({ currentOwnerId: nextOwnerId, duplicate: false });
+      return { prior, pending, handoff };
+    };
+    const read = async (id: string) => {
+      const response = await getEventPage(req(`/api/instructions/${id}/events`, { "x-user-id": nextOwnerId }), { params: Promise.resolve({ id }) });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const continued = await prepare();
+    const whilePending = await read(continued.pending.instructionId);
+    const whilePrevious = await read(continued.prior.instructionId);
+    const start = () => transitionWork(TENANT_ID, continued.prior.workId, "understanding", "test_continuation_started",
+      {}, { expectedWorkInputId: continued.pending.workInputId });
+    const tryStart = () => start().then(() => null, (error: Error) => error.message);
+    const startError = await tryStart();
+    let afterCompletion = null;
+    let reopened: string | null = null;
+    if (startError === null) {
+      await transitionWork(TENANT_ID, continued.prior.workId, "completed", "test_continuation_finished",
+        {}, { expectedWorkInputId: continued.pending.workInputId });
+      afterCompletion = await read(continued.pending.instructionId);
+      reopened = await tryStart();
+    }
+    const replaced = await prepare();
+    const newer = await receiveWork({ tenantId: TENANT_ID, userId: nextOwnerId, workId: replaced.prior.workId, instruction: "Review the latest report instead", channel: "text" });
+    const superseded = await read(replaced.pending.instructionId);
+    const latest = await read(newer.instructionId);
+    await recordObservation("instruction-work-handoff.json", {
+      inputs: { continued, replaced, newer, nextOwnerId },
+      steps: ["Complete previous Work, receive a follow-up and hand off the Work",
+        "Observe both traces and try the pending input's first state transition",
+        "On success, finish it and confirm a second start is blocked",
+        "On a separate Work with the same history, receive a third input and observe both newer traces"],
+      observed: { whilePending, whilePrevious, startError, afterCompletion, reopened, superseded, latest },
+    });
+    expect(whilePending.lifecycle.status).toBe("received");
+    expect(whilePrevious.lifecycle.status).toBe("completed");
+    expect(startError).toBeNull();
+    expect(afterCompletion).toMatchObject({ lifecycle: { status: "completed" } });
+    expect(reopened).toMatch(/without a newer active input/);
+    expect(superseded.lifecycle.status).toBe("superseded");
+    expect(latest.lifecycle.status).toBe("received");
   });
 
   it("keeps streaming after an action completes and drains the trace at Work completion", async () => {

@@ -1,4 +1,4 @@
-import { instructionEvents, instructionSessions, works, withTenantTransaction, type Db, type WorkStatus } from "@finnor/db";
+import { instructionEvents, instructionSessions, works, withTenantTransaction, WORK_HANDOFF_EVENT_TYPE, type Db, type WorkStatus } from "@finnor/db";
 import type { TenantContext } from "@finnor/shared-types";
 import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { AuthError } from "./auth";
@@ -18,6 +18,7 @@ async function readInstructionLifecycle(db: Db, tenantId: string, instructionId:
     workId: instructionSessions.workId,
     // Later inputs end the interval this trace describes. Preserve its terminal
     // outcome if recorded, or mark its unfinished processing as superseded.
+    // A handoff changes ownership and carries forward the previous Work status.
     status: sql<InstructionWorkStatus | null>`COALESCE((
       WITH own_input AS (
         SELECT COALESCE(MAX(e.seq), 0) AS sequence
@@ -39,12 +40,14 @@ async function readInstructionLifecycle(db: Db, tenantId: string, instructionId:
         FROM finnor_os.work_events last
         WHERE last.tenant_id = ${works.tenantId} AND last.work_id = ${works.id}
           AND last.seq > own_input.sequence AND last.seq < next_input.sequence
+          AND last.event_type <> ${WORK_HANDOFF_EVENT_TYPE}
         ORDER BY last.seq DESC LIMIT 1
       ) last ON TRUE
       WHERE next_input.sequence IS NOT NULL
     ), CASE WHEN ${works.status} IN ('completed', 'cancelled') AND (
       SELECT e.event_type = 'input_received' AND e.payload->>'instructionId' = ${instructionSessions.id}::text
       FROM finnor_os.work_events e WHERE e.tenant_id = ${works.tenantId} AND e.work_id = ${works.id}
+        AND e.event_type <> ${WORK_HANDOFF_EVENT_TYPE}
       ORDER BY e.seq DESC LIMIT 1
     ) THEN 'received' ELSE ${works.status} END)`,
   }).from(instructionSessions).leftJoin(works, and(

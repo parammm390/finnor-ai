@@ -6,7 +6,7 @@
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import * as schema from "./schema";
-import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
 import {connectWithExecutionDeadline,queryWithExecutionDeadline} from "./execution-deadline";
 import { CURRENT_MIGRATION_HEAD } from "./migration-head";
@@ -855,6 +855,8 @@ export interface HandoffWorkResult {
   duplicate: boolean;
 }
 
+export const WORK_HANDOFF_EVENT_TYPE = "employee_handoff";
+
 function jsonObject(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
@@ -1313,7 +1315,7 @@ export async function handoffWork(params: HandoffWorkParams): Promise<HandoffWor
       tenantId: params.tenantId,
       workId: work.id,
       seq: eventSequence,
-      eventType: "employee_handoff",
+      eventType: WORK_HANDOFF_EVENT_TYPE,
       fromStatus: work.status,
       toStatus: work.status,
       payload: {
@@ -1451,7 +1453,10 @@ export async function transitionWorkTx(
   if ((work.status === "completed" || work.status === "cancelled") && toStatus !== work.status) {
     const [latestEvent] = await db.select({ eventType: schema.workEvents.eventType, payload: schema.workEvents.payload })
       .from(schema.workEvents)
-      .where(and(eq(schema.workEvents.tenantId, tenantId), eq(schema.workEvents.workId, workId)))
+      .where(and(
+        eq(schema.workEvents.tenantId, tenantId), eq(schema.workEvents.workId, workId),
+        ne(schema.workEvents.eventType, WORK_HANDOFF_EVENT_TYPE),
+      ))
       .orderBy(desc(schema.workEvents.seq))
       .limit(1);
     const eventInputId = jsonObject(latestEvent?.payload).workInputId;
