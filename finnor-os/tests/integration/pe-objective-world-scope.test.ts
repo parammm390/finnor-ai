@@ -1675,6 +1675,26 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           expect(approval).toMatchObject({ status: "success", output: { authorized: true, queued: true } });
           if (executeFixture) {
             const stepId = String(approval.output.workflowStepId);
+            const observeTerminalFailure = async () => {
+              const [action] = (await admin.query("SELECT status FROM finnor_os.domain_actions WHERE tenant_id=$1 AND id=$2",
+                [tenantId, effect.domain_action_id])).rows;
+              expect(action?.status).toBe("failed");
+              const read = async () => (await admin.query(`SELECT s.iteration_outcome,s.inspection->'actions' AS actions
+                FROM finnor_os.work_objective_steps s WHERE s.tenant_id=$1 AND s.objective_loop_id=$2
+                AND s.inspection->'actions' @> $3::jsonb AND s.iteration_outcome IS NOT NULL
+                ORDER BY s.step_number DESC LIMIT 1`,
+              [tenantId, objectiveLoopId, JSON.stringify([{ id: effect.domain_action_id, status: "failed" }])])).rows[0];
+              for (let attempt = 0; attempt < 12 && !await read(); attempt++) {
+                if (!await tick()) break;
+              }
+              const observation = await read();
+              expect(observation).toBeDefined();
+              expect(observation.iteration_outcome).not.toBe("awaiting_approval");
+              expect((await state(workId)).loop).toMatchObject({ id: objectiveLoopId });
+              expect((await state(workId)).loop.state).not.toBe("awaiting_approval");
+              expect(await budget()).toEqual({ max_actions: 1, action_count: 1, reservations: 1, reserved_action: effect.domain_action_id });
+              return { objectiveLoopId, action, observation };
+            };
             if (crashFixture) {
               const result = await new Promise<{ signal: NodeJS.Signals | null; stderr: string }>((resolve, reject) => {
                 executor = spawn(process.execPath, ["--import=tsx", "tests/integration/fixtures/scope2-crash-child.ts",
@@ -1728,9 +1748,10 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                   JOIN finnor_os.provider_invocations i ON i.tenant_id=a.tenant_id AND i.provider_operation_attempt_id=a.id
                   WHERE o.tenant_id=$1 AND o.business_effect_id=$2`, [tenantId, effect.id])).rows;
                 expect(operation).toEqual({ execution_state: "known_failed", outcome: "definite_pre_dispatch_failure", request_may_have_left_at: null });
+                const objective = await observeTerminalFailure();
                 expect({ submitted, readbacks }).toEqual({ submitted: 0, readbacks: 0 });
                 await record("eligibility-crash-before-dispatch-marker", { workId, effectId: effect.id, invocation, operation,
-                  original: testCapacity!.original, released, settled, competitor: competitor.reservationRef, submitted, readbacks });
+                  original: testCapacity!.original, released, settled, competitor: competitor.reservationRef, objective, submitted, readbacks });
                 return;
               }
               expect(invocation).toMatchObject({ outcome: "request_may_have_left", request_may_have_left_at: expect.any(Date) });
@@ -1825,9 +1846,10 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                 operation_state: "known_failed", outcome: "definite_pre_dispatch_failure", request_may_have_left_at: null,
                 failure_kind: "conflict", cases: 0 });
               expect(await testCapacity!.read()).toEqual(testCapacity!.original);
+              const objective = await observeTerminalFailure();
               expect({ submitted, readbacks }).toEqual({ submitted: 0, readbacks: 0 });
               await record("eligibility-expired-capacity-refused-before-dispatch", { workId, effectId: effect.id,
-                validUntil: testCapacity!.validUntil, refusal, submitted, readbacks });
+                validUntil: testCapacity!.validUntil, refusal, objective, submitted, readbacks });
               return;
             }
             const ackJobs = () => admin.query(`SELECT payload FROM finnor_os.jobs

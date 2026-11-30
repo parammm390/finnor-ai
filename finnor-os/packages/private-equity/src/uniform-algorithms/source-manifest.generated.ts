@@ -1392,7 +1392,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/durable-execution.ts",
-      "sha256": "e9d0cac549fc1b6227f9a0f994d45fff2fbeaa492ba18b0127f0b0d4ede6d0c2"
+      "sha256": "2f5c553d05c27d04626b7c08b22520d8eae2b6b6522e68db54a294428c992f2c"
     },
     {
       "path": "finnor-os/packages/orchestration/src/event-waits.ts",
@@ -6143,5 +6143,5 @@ export default {
       "sha256": "742d8e5eab1a88fcdb1b43d82c2f823ce53a4e3cdd57d4a327aa9d0b0826cc9c"
     }
   ],
-  "sourceDigest": "47cdacdce13c41682701ab07496059cad86c92e4d4497a994eca5e461ba0145d"
+  "sourceDigest": "30d0ba03b6e76e5eb73c3fb09e4832af7fffbc0ea4b751eadafde455337376be"
 } as const;
