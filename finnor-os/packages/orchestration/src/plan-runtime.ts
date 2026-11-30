@@ -13,6 +13,8 @@ import {
 import type { DomainAction, DomainPolicy, TenantContext } from "@finnor/shared-types";
 import { DETERMINISTIC_PLAN_COMPILER_VERSION, sha256, type PlanActionNode, type PlanViolation } from "@finnor/planning";
 import type { evaluateEligibilityDistributionWake } from "@finnor/private-equity/src/economic-orchestration/eligibility-distribution";
+import type { evaluateSourcingWake } from "@finnor/private-equity/src/economic-orchestration/sourcing-indication";
+import { stageSourcingEffectTx } from "./sourcing-effect";
 import type { evaluateAcquisitionWake } from "@finnor/private-equity/src/economic-orchestration/acquisition-wake";
 import type { evaluateDiligenceWake } from "@finnor/private-equity/src/economic-orchestration/diligence-wake";
 import { buildCommandGraph, groundEntitiesWithDb } from "./compiler";
@@ -104,6 +106,7 @@ export async function selectPlanRevision(params: {
   objectiveLoopId?: string | null;
   parentRevisionId?: string | null;
   reason?: "initial" | "observation" | "failure" | "stale" | "timeout" | "redirect";
+  sourcingDecision?: Awaited<ReturnType<typeof evaluateSourcingWake>>;
   eligibilityDecision?: Awaited<ReturnType<typeof evaluateEligibilityDistributionWake>>;
   acquisitionDecision?: Awaited<ReturnType<typeof evaluateAcquisitionWake>>;
   diligenceDecision?: Awaited<ReturnType<typeof evaluateDiligenceWake>>;
@@ -138,6 +141,7 @@ export async function selectPlanRevision(params: {
       constraintSet: params.planning.constraints,
       planningSnapshot: {
         ...params.planning.snapshot,
+        ...(params.sourcingDecision ? { sourcingDecision: params.sourcingDecision } : {}),
         ...(params.eligibilityDecision ? { eligibilityDecision: params.eligibilityDecision } : {}),
         ...(params.acquisitionDecision ? { acquisitionDecision: params.acquisitionDecision } : {}),
         ...(params.diligenceDecision ? { diligenceDecision: params.diligenceDecision } : {}),
@@ -149,6 +153,7 @@ export async function selectPlanRevision(params: {
       semanticHash: graph.semanticHash,
       compilerVersion: DETERMINISTIC_PLAN_COMPILER_VERSION,
     });
+    if (params.sourcingDecision) await stageSourcingEffectTx(db, params.tenantContext.tenantId, params.workId, row.id, params.sourcingDecision);
     if (params.eligibilityDecision) await stageEligibilityEffectTx(db, params.tenantContext.tenantId, params.workId, row.id, params.eligibilityDecision);
     return row;
   });

@@ -11,10 +11,11 @@ import { materializeSourceRecord, observeExternalEffect } from "@finnor/data-pla
 import { createSourceAdapterRegistry, IntegrationError } from "@finnor/tools";
 import { observeRecoveredAuthorizedAttempt } from "@finnor/orchestration/durable-execution";
 import { settleExternalEffectObservation } from "@finnor/orchestration/external-observation";
-import { eligibilityProviderInputForEffect, ELIGIBILITY_ACTION } from "../../../../packages/orchestration/src/eligibility-effect";
+import { delegatedTestDispatch } from "../../../../packages/orchestration/src/delegated-test-effects";
 import { ELIGIBILITY_TEST_PROVIDER, readEligibilityTestProvider } from "../../../../packages/tools/src/eligibility-test-provider";
+import { readSourcingTestProvider, SOURCING_TEST_PROVIDER } from "../../../../packages/tools/src/sourcing-test-provider";
 import type { BusinessEffectSet, ExternalEffectObservation } from "@finnor/shared-types";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { JobHandler } from "../queue";
 import { loadSourceCredentialContext } from "./sync-source";
 
@@ -86,7 +87,7 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
         domainActionId: externalOperations.domainActionId, externalOperationKey: externalOperations.operationKey,
       }).from(externalOperations).where(and(
         eq(externalOperations.tenantId, tenantId), eq(externalOperations.businessEffectId, operation.businessEffectId!),
-        eq(externalOperations.provider, ELIGIBILITY_TEST_PROVIDER),
+        inArray(externalOperations.provider, [ELIGIBILITY_TEST_PROVIDER, SOURCING_TEST_PROVIDER]),
       )).limit(2));
       if (eligibilityMembers.length > 1) throw new Error("Eligibility exercise has more than one logical provider operation");
       if (eligibilityMembers[0]?.domainActionId) {
@@ -122,10 +123,11 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
   ]);
   if (!effectRow || !integration || integration.binding !== operation.provider) throw new Error("Observation operation/effect/integration linkage is invalid");
   const effect = effectRow.effect as BusinessEffectSet;
-  if (operation.provider === ELIGIBILITY_TEST_PROVIDER) {
-    if (!domainActionId || !externalOperationKey || effect.operation.name !== ELIGIBILITY_ACTION
+  if (operation.provider === ELIGIBILITY_TEST_PROVIDER || operation.provider === SOURCING_TEST_PROVIDER) {
+    const delegated = delegatedTestDispatch(effect.operation.name);
+    if (!domainActionId || !externalOperationKey || delegated?.provider !== operation.provider
         || effect.source.domainActionId !== domainActionId || effect.bindings[0]?.tenantIntegrationId !== integration.id) {
-      throw new Error("Eligibility observation is not bound to the exact native exercise");
+      throw new Error("Delegated test observation is not bound to the exact native effect");
     }
     if (!parkedRuntime && operation.workflowStepId) {
       const [step] = await withTenant(tenantId, async db => (await db.execute<{
@@ -141,12 +143,14 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
       `)).rows);
       if (step?.status === "leased" || step?.runtime_readback_scheduled) return;
     }
-    const { providerProfileDigest, ...expected } = eligibilityProviderInputForEffect(effect);
-    const observed = await readEligibilityTestProvider(tenantId, integration.id, effect.id, providerProfileDigest).catch(() => undefined);
+    const { providerProfileDigest, ...expected } = delegated.input(effect);
+    const sourcing = operation.provider === SOURCING_TEST_PROVIDER;
+    const observed = await (sourcing ? readSourcingTestProvider : readEligibilityTestProvider)(
+      tenantId, integration.id, effect.id, providerProfileDigest).catch(() => undefined);
     await settleExternalEffectObservation(observeExternalEffect({
       tenantId, businessEffectId: effect.id, integrationId: integration.id, provider: operation.provider,
-      externalObjectType: "eligibility_award", externalId: effect.id, observedAt: new Date().toISOString(),
-      expected: { ...expected, status: "exercised" }, observed, evidence: { mechanism: "read_after_write" },
+      externalObjectType: sourcing ? "sourcing_indication" : "eligibility_award", externalId: effect.id, observedAt: new Date().toISOString(),
+      expected: { ...expected, status: sourcing ? "received" : "exercised" }, observed, evidence: { mechanism: "read_after_write" },
     }), { domainActionId, externalOperationKey });
     return;
   }

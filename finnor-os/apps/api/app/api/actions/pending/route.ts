@@ -17,7 +17,7 @@ import { requestEmployee, workScopedApprovalActions } from "../../../../lib/work
 import { extractPredicted } from "../../../../lib/predicted-outcome";
 import { canExerciseAuthority, eligibleApproversForActions } from "@finnor/authority";
 import type { AuthorityResource, BusinessEffectSet } from "@finnor/shared-types";
-import { ELIGIBILITY_ACTION, eligibilityEffectViolationTx } from "../../../../../../packages/orchestration/src/eligibility-effect";
+import { delegatedEffectViolationTx, isDelegatedTestAction } from "../../../../../../packages/orchestration/src/delegated-test-effects";
 import { z } from "zod";
 
 type ReceiptSummary = {
@@ -160,9 +160,9 @@ export async function GET(req: Request): Promise<Response> {
         businessEffectHash: effect?.semanticHash,
       });
       const approvalEligible = chainEligible.includes(requestEmployee(ctx)) || directReviewEligible;
-      const canCurrentEmployeeApprove = approvalEligible && (r.actionType !== ELIGIBILITY_ACTION || Boolean(
+      const canCurrentEmployeeApprove = approvalEligible && (!isDelegatedTestAction(r.actionType) || Boolean(
         effect && r.initiatedBy === requestEmployee(ctx) && await withTenant(ctx.tenantId, async db =>
-          !(await eligibilityEffectViolationTx(db, r, effect.effect as BusinessEffectSet, requestEmployee(ctx))), requestEmployee(ctx)),
+          !(await delegatedEffectViolationTx(db, r, effect.effect as BusinessEffectSet, requestEmployee(ctx))), requestEmployee(ctx)),
       ));
       return {
       ...r,

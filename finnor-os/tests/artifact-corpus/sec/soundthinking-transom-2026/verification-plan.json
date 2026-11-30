@@ -1,0 +1,13 @@
+{
+  "schema": "finnor.sourcing.verification-plan.v1",
+  "inputClass": "public_source_cited",
+  "ownerCanonical": false,
+  "note": "Built from cited SEC filings because the owner has no canonical V1 sourcing plan to supply. Not the owner's canonical V1 verification-plan.json.",
+  "cases": [
+    { "id": "P-CUSTODY", "requirement": "Every public source matches its pinned SHA-256 and every cited quote appears verbatim in the normalized filing text", "test": "tests/integration/sourcing-public-inputs.test.ts" },
+    { "id": "P-TAMPER", "requirement": "Altered source bytes, an altered quote, or an input claiming to be owner-canonical yields a typed evidence hold, never cited terms", "test": "tests/integration/sourcing-public-inputs.test.ts" },
+    { "id": "P-WINDOWS", "requirement": "Cited exclusivity is in force only inside a cited window (2026-06-11 to 2026-07-17 23:59 PT as amended; 2026-08-27 to 2026-09-03 23:59 PT) and ended by 2026-11-30", "test": "tests/integration/sourcing-public-inputs.test.ts" },
+    { "id": "P-SCOPE", "requirement": "Issuer scope (SoundThinking, Inc., CIK 0001351636, common stock CUSIP 82536T107, counterparty Transom, CrimeTracer-only sale carved out) comes only from cited text", "test": "tests/integration/sourcing-public-inputs.test.ts" },
+    { "id": "S-DELEGATED", "requirement": "The synthetic sourcing opportunity still runs Objective, custody wake, worker, exact approval, amendment invalidation, test provider, independent readback, crash recovery and the action budget, and its exclusivity stays a typed hold", "test": "tests/integration/pe-objective-world-scope.test.ts (sourcing, sourcing-execute, sourcing-zero-actions, sourcing-crash-present)" }
+  ]
+}

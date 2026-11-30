@@ -89,6 +89,7 @@ import {
 } from "@finnor/planning";
 import { attachWorkToDealGraph } from "@finnor/private-equity/src/repository";
 import { evaluateEligibilityDistributionWake } from "@finnor/private-equity/src/economic-orchestration/eligibility-distribution";
+import { evaluateSourcingWake } from "@finnor/private-equity/src/economic-orchestration/sourcing-indication";
 import { evaluateAcquisitionWake } from "@finnor/private-equity/src/economic-orchestration/acquisition-wake";
 import { evaluateDiligenceWake } from "@finnor/private-equity/src/economic-orchestration/diligence-wake";
 import { resolvePrivateEquityDealReference } from "@finnor/private-equity/src/operational-queries";
@@ -101,6 +102,7 @@ import { parseModelJson } from "./model-json";
 import { PlanCompilationError, deterministicPlanActionId, selectPlanRevision } from "./plan-runtime";
 import { ELIGIBILITY_ACTION } from "./eligibility-effect";
 import { reserveObjectiveActionTx } from "./objective-action-budget";
+import { DELEGATED_TEST_ACTIONS, isDelegatedTestAction } from "./delegated-test-effects";
 import { resolvePlanProgress, type PlanReplanCause } from "./plan-progress";
 import { irreversibleEffectReplayFence, reserveReadyPlanFrontier, type FrontierReservationResult } from "./orchestration-kernel";
 import { decideRecovery, verificationResult as buildVerificationResult, type VerificationResult } from "./orchestration-protocol";
@@ -3138,12 +3140,15 @@ export class ObjectiveLoopRuntime {
               incumbentPlanRevisionId: lineageParent.id, incumbentPlanRevision: lineageParent.revision,
             }
           : null;
-        const eligibilityDecision = documentWakeBinding ? await evaluateEligibilityDistributionWake(ctx, documentWakeBinding) : null;
+        const sourcingDecision = documentWakeBinding ? await evaluateSourcingWake(ctx, documentWakeBinding) : null;
+        const eligibilityDecision = documentWakeBinding && !sourcingDecision ? await evaluateEligibilityDistributionWake(ctx, documentWakeBinding) : null;
         const acquisitionDecision = documentWakeBinding && !eligibilityDecision
           ? await evaluateAcquisitionWake(ctx, documentWakeBinding) : null;
         const diligenceDecision = documentWakeBinding && !eligibilityDecision && !acquisitionDecision
           ? await evaluateDiligenceWake(ctx, documentWakeBinding, inspection.work.businessRoot) : null;
-        const sourceDecision = eligibilityDecision
+        const sourceDecision = sourcingDecision
+          ? { sourceRef: "objective.sourcing_indication", versionHash: sourcingDecision.digest }
+          : eligibilityDecision
           ? { sourceRef: "objective.eligibility_distribution", versionHash: eligibilityDecision.digest }
           : acquisitionDecision ? { sourceRef: "objective.acquisition_funding", versionHash: acquisitionDecision.digest }
           : diligenceDecision ? { sourceRef: "objective.diligence_earnings", versionHash: diligenceDecision.digest } : null;
@@ -3243,6 +3248,7 @@ export class ObjectiveLoopRuntime {
           objectiveLoopId: loop.id,
           parentRevisionId: lineageParent?.id ?? null,
           reason: active ? replanCause : lineageParent ? "redirect" : "initial",
+          sourcingDecision,
           eligibilityDecision,
           acquisitionDecision,
           diligenceDecision,
@@ -3906,7 +3912,7 @@ export async function controlWorkObjective(params: {
           eq(domainActions.tenantId, params.tenantId),
           or(inArray(domainActions.objectiveStepId, stepIds), and(
             eq(domainActions.workId, params.workId),
-            eq(domainActions.actionType, ELIGIBILITY_ACTION),
+            inArray(domainActions.actionType, [...DELEGATED_TEST_ACTIONS]),
             sql`${domainActions.payload}->>'objectiveLoopId' = ${current.id}`,
             exists(db.select({ id: businessEffects.id }).from(businessEffects).where(and(
               eq(businessEffects.tenantId, domainActions.tenantId),
@@ -3918,7 +3924,7 @@ export async function controlWorkObjective(params: {
         )).returning({ id: domainActions.id, actionType: domainActions.actionType });
         if (cancelled.length > 0) {
           const cancelledActionIds = cancelled.map((action) => action.id);
-          const eligibilityActionIds = cancelled.filter(action => action.actionType === ELIGIBILITY_ACTION).map(action => action.id);
+          const eligibilityActionIds = cancelled.filter(action => isDelegatedTestAction(action.actionType)).map(action => action.id);
           if (eligibilityActionIds.length > 0) await db.update(businessEffects).set({ status: "cancelled" }).where(and(
             eq(businessEffects.tenantId, params.tenantId),
             inArray(businessEffects.domainActionId, eligibilityActionIds),

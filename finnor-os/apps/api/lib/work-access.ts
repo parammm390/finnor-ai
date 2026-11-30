@@ -1,6 +1,7 @@
 import { canReadEmployeeInstruction, canReadEmployeeWork, domainActions } from "@finnor/db";
 import type { TenantContext } from "@finnor/shared-types";
 import { ELIGIBILITY_ACTION } from "../../../packages/orchestration/src/eligibility-effect";
+import { SOURCING_ACTION } from "../../../packages/orchestration/src/sourcing-effect";
 import { AuthError } from "./auth";
 
 /** The employee whose Work relationships decide what this request may see. */
@@ -8,7 +9,7 @@ export function requestEmployee(ctx: TenantContext): string {
   return ctx.employeeId ?? ctx.userId;
 }
 
-export const workScopedApprovalActions = [ELIGIBILITY_ACTION, "execute_closing_operation", "financing_draw"] as const;
+export const workScopedApprovalActions = [ELIGIBILITY_ACTION, SOURCING_ACTION, "execute_closing_operation", "financing_draw"] as const;
 
 export async function canReadWorkScopedAction(
   ctx: TenantContext, action: Pick<typeof domainActions.$inferSelect, "actionType" | "workId">,

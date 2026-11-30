@@ -398,3 +398,65 @@ A signed announcement alone neither satisfies the receiving-settlement predicate
 - `results.json`: SHA-256 `70f5fc52b28518f5599cbe20da6be2e7daeb84514d66ad8381f6e1d2fa665a58`.
 - `exit-lost-disbursement/blocked-readback.json`: SHA-256 `3062124a61a3c2d8580cb97946084d2fade5cff3bcedb37f8f4db295f688628f`.
 - `exit-lost-disbursement/verified-receiving-state.json`: SHA-256 `d49915ad46a56440cee06be88924b4b4aafc4b36bbb4dd02bdae33751a440186`.
+
+## Sourcing: test-only indication with exclusivity held as evidence
+
+This replay is separate from the frozen 57/57 baseline and does not change it. On the same disposable database and migration head, with a fresh evidence directory:
+
+```sh
+export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-delegated-sourcing-evidence"
+npx vitest run tests/integration/pe-objective-world-scope.test.ts -t sourcing
+```
+
+```text
+ Test Files  1 passed (1)
+      Tests  4 passed | 74 skipped (78)
+```
+
+Inputs are the synthetic workbook `tests/artifact-corpus/sourcing-indication.ts`, sheet `Sourcing Indication TEST v1`, whose first cell must read `TEST_ONLY_SYNTHETIC_SOURCING_FIXTURE`. Its screen ceiling is a test value, not the canonical V1 `functional-allocation.json` or `verification-plan.json`, which were not supplied. Any other workbook is not read as sourcing.
+
+The signed employee Objective waits on the workbook's source-revision event. The installed worker wakes once and writes successor PlanRevision 2 against the incumbent. Its `sourcingDecision` binds the exact source version, byte SHA-256 and cell anchors, and its digest is in `canonicalVersions` as `objective.sourcing_indication`. The revision adds a signed LOI and a counterparty exclusivity assertion. The decision still records `exclusivity: { status: "evidence_hold", kind: "exclusivity_terms_required", governingTermsSupplied: false, issuerScopeSupplied: false, reason: "signed_loi_is_not_exclusivity_proof" }`. Its only effect is `submit_sourcing_indication`: one non-binding test indication to the loopback `sourcing_indication_test` provider, carrying `exclusivity: "evidence_hold"`.
+
+- `sourcing`: a wrong effect hash, an approval without typed confirmation and an approval by a non-owner are all refused. The owner approves the exact hash. The workbook is then amended, and execution cancels the effect with `Sourcing source head changed after decision` and 0 dispatches.
+- `sourcing-execute`: one POST, then the effect is verified only after an independent GET readback matches the approved digest, value and `evidence_hold`.
+- `sourcing-zero-actions`: with an Objective action budget of 0, the same decision is recorded but no action, effect or reserved step is staged, and the provider sees 0 submissions. With a budget of 1, the approved indication holds the Objective's only action reservation (key `sourcing:<planRevisionId>`), and dispatch requires that reservation to still be current.
+- `sourcing-crash-present`: the executor is killed after the provider accepts the request. Recovery reconciles through readback, verifies the effect once and opens no case. A second observation changes nothing, and the provider sees 1 submission.
+
+Recorded run `8101b4f6-2660-4aea-b647-a9ba222e5989`: evidence JSON SHA-256 `a7a0c6552f2609e7c987eddf4e980b0463a0ca1dc40e2b70450dd78e2cdf9170`.
+
+Not proven by this replay:
+
+- The owner's canonical V1 `verification-plan.json` and `functional-allocation.json`. The owner has none to supply; the cited public-source versions below are not those artifacts, and the synthetic screen is a labelled test threshold only.
+- Exclusivity for the synthetic opportunity. No governing terms or issuer scope exist for it, so a signed LOI or a counterparty assertion leaves it on hold. Cited terms exist only for the public SoundThinking/Transom transaction below, which is not wired into the delegated effect.
+- Any real counterparty, banker or issuer receipt, any binding offer, or the commercial or legal effect of an indication.
+- Sourcing from a provider-observed source (for example SharePoint). Only signed manual uploads were replayed.
+- Lost acknowledgement, timeout and unknown-readback crash cases for sourcing. They share the eligibility code path but were not replayed for sourcing.
+- Production authority, client data, spending, external authority, the release gate, the field-test ledger and the sealed pilot cohort.
+
+### Sourcing inputs from cited public filings
+
+The owner has no canonical sourcing inputs or exclusivity terms. These inputs are built only from SEC EDGAR filings for one public transaction, SoundThinking, Inc. (CIK 0001351636) and Transom Capital Group, LLC. Every file says `inputClass: "public_source_cited"` and `ownerCanonical: false`. They are not the owner's canonical V1 artifacts.
+
+| Source | Form / exhibit | Accession | SHA-256 |
+|---|---|---|---|
+| `sc-14d9.htm` | SC 14D9 | 0001140361-26-040184 | `bc91dbffd7c31d1c7b1daff58a919c5bc868deb7f68eb0f8192180ebafb8ca02` |
+| `sc-to-t-ex-99-d-7.htm` | SC TO-T, EX-99.(D)(7): exclusivity agreement of 2026-06-11 with its 2026-07-10 extension | 0001140361-26-040176 | `f651022d93326bf73e24e7ff13e71eb3cae84fa7011195b95eef8dffeed4a6c6` |
+| `sc-to-t-ex-99-d-8.htm` | SC TO-T, EX-99.(D)(8): exclusivity agreement of 2026-08-27 | 0001140361-26-040176 | `b2664e6e7f7dd63691691521d5da2b6a4010424f7b01f1270482d768b5354551` |
+
+The files are under `tests/artifact-corpus/sec/soundthinking-transom-2026/`. `sources.json` pins the URL and bytes of each source. `issuer-scope.json`, `exclusivity-terms.json`, `verification-plan.json` and `functional-allocation.json` give each fact with a verbatim quote from a pinned source. `evaluatePublicExclusivity` (`packages/private-equity/src/economic-orchestration/sourcing-public-exclusivity.ts`) uses the terms only when every source hash and every quote checks out. Otherwise it returns `{ status: "evidence_hold", kind: "public_citation_unverified" }`.
+
+`npx vitest run tests/integration/sourcing-public-inputs.test.ts` reported `4 passed (4)`:
+
+- `P-CUSTODY`: all sources match their pins and all quotes appear verbatim.
+- `P-TAMPER`: one appended byte, a quote changed from $11.00 to $12.00, an input claiming to be owner-canonical, or an agreement with no cited outside date each give a typed hold.
+- `P-WINDOWS`: exclusivity is in force on 2026-07-15 under the 2026-06-11 agreement as amended (ends no later than 2026-07-18T06:59Z, earlier on a definitive agreement or an adverse price proposal). It is in force on 2026-08-30 under the 2026-08-27 agreement (ends no later than 2026-09-04T06:59Z). It is not in force on 2026-06-10, on 2026-08-01, or on 2026-11-30. Delaware law governs.
+- `P-SCOPE`: the issuer, common stock CUSIP 82536T107, the counterparty and the carve-out for a sale of only the CrimeTracer business all come from cited text.
+
+Evidence: `sourcing-public-evidence.json` (SHA-256 `5309b364b008199330fb4d2f7f417068ff540f0d8c5d814454396c0ccecbd7d1`), written to `FINNOR_SOURCING_PUBLIC_EVIDENCE_DIR` or the OS temp directory.
+
+Not proven with these inputs:
+
+- Whether the owner would accept public-filing inputs as canonical V1.
+- Exclusivity start times. The agreements give dates only, so each window is taken to start at 00:00 Pacific on its effective date.
+- Whether an adverse price proposal or a written termination notice ended the first agreement early. The filings state the condition, not whether it happened.
+- Running the delegated sourcing effect against this transaction. The governed path still runs only on the synthetic opportunity, and nothing is sent to any real party.
