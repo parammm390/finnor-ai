@@ -214,6 +214,41 @@ The companion `acquisition-stale` run at the same source revision reported `"pas
 
 This is authenticated development replay evidence, not proof of a mounted closing browser or installed image, qualified legal judgment, live capital authority, or a release gate. The readback becomes available again in this replay; indefinitely unavailable readback is not resolved.
 
+## Final replay on merged main
+
+The following runs used a clean checkout of main commit `2484a09a57787ea07e0af75cc5c1a8861ea50686` (the merge of PR #208), tree `a46743c3b763cd6af2fe623bd236636520c682d8`. The commit recording them changes only this document.
+
+From `finnor-os`, with Node 22.22.3, the pinned V3 Python 3.12 runtime, and fresh evidence directories:
+
+```sh
+export FINNOR_S3_PYTHON="$HOME/finnor-v3-numerics-312/bin/python"
+export FINNOR_S5_PYTHON="$FINNOR_S3_PYTHON"
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-2484a09a-acquisition-full-closing" \
+node --import=tsx scripts/v3/run-closing-e2e.mts --case acquisition-full-closing
+
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-2484a09a-acquisition-stale" \
+node --import=tsx scripts/v3/run-closing-e2e.mts --case acquisition-stale
+```
+
+Both closing invocations exited 0 with `"passed":true,"failure":null`. To rerun the signed operating-decision suite, use a separate disposable PostgreSQL 18.4 instance (loopback port 55432 in this run):
+
+```sh
+export DATABASE_URL=postgres://finnor:finnor@127.0.0.1:55432/finnor
+export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-2484a09a-signed-evidence"
+FINNOR_TEST_MANAGED_EXTENSIONS=omit npm run db:migrate
+npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts
+```
+
+| Replay | Pass count | Evidence | SHA-256 |
+| --- | --- | --- | --- |
+| Full closing | 1/1 case | `results.json` | `ef6a9d9ddbfe86079ebfc20f59b978fe39a663817a1e6e12fc8f128fbad6a8d3` |
+| Full closing | | `freeze.json` | `630f3b4f4b4916445953d8d8846db2e2ee5350258ab95b6920a4b545b2e3e27f` |
+| Stale approval | 1/1 case | `results.json` | `b3fe0e5f72bcdd2775e4197101f51c8b50ecb86341e464341cbbf0f792835082` |
+| Stale approval | | `freeze.json` | `e06ecd482cce63ebd24fcfec08ab29d145f63b892962be08c33724801358692c` |
+| Signed operating-decision suite | 1/1 file, 74/74 tests | `world-scope-3d943132-a369-40b5-993f-c31f6f3c5708.json` | `39c203f86b2520ce73c2db2eddffb643f9325a71e9de0ec908953573cd46a37b` |
+
+The merged revision runs the expanded version of the signed suite. The historical 57/57 result at `f06630c92fd870fecaa36c1d35aeac01f308388d` is the separate frozen baseline above, not the merged-main denominator. These replays remain disposable and test-only; they do not establish installed-image qualification, qualified legal judgment, live authority, or release readiness.
+
 ## Diligence checkpoint: reported earnings and a typed evidence gap
 
 From `finnor-os`, use Node 22.22.3 and the same migrated disposable PostgreSQL database as the Objective replay:
