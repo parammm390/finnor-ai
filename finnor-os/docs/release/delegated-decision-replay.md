@@ -410,7 +410,7 @@ npx vitest run tests/integration/pe-objective-world-scope.test.ts -t sourcing
 
 ```text
  Test Files  1 passed (1)
-      Tests  3 passed | 73 skipped (76)
+      Tests  4 passed | 74 skipped (78)
 ```
 
 Inputs are the synthetic workbook `tests/artifact-corpus/sourcing-indication.ts`, sheet `Sourcing Indication TEST v1`, whose first cell must read `TEST_ONLY_SYNTHETIC_SOURCING_FIXTURE`. Its screen ceiling is a test value, not the canonical V1 `functional-allocation.json` or `verification-plan.json`, which were not supplied. Any other workbook is not read as sourcing.
@@ -419,9 +419,10 @@ The signed employee Objective waits on the workbook's source-revision event. The
 
 - `sourcing`: a wrong effect hash, an approval without typed confirmation and an approval by a non-owner are all refused. The owner approves the exact hash. The workbook is then amended, and execution cancels the effect with `Sourcing source head changed after decision` and 0 dispatches.
 - `sourcing-execute`: one POST, then the effect is verified only after an independent GET readback matches the approved digest, value and `evidence_hold`.
+- `sourcing-zero-actions`: with an Objective action budget of 0, the same decision is recorded but no action, effect or reserved step is staged, and the provider sees 0 submissions. With a budget of 1, the approved indication holds the Objective's only action reservation (key `sourcing:<planRevisionId>`), and dispatch requires that reservation to still be current.
 - `sourcing-crash-present`: the executor is killed after the provider accepts the request. Recovery reconciles through readback, verifies the effect once and opens no case. A second observation changes nothing, and the provider sees 1 submission.
 
-Recorded run `0050cf83-2f8e-430d-ba58-b5a9e1299969`: evidence JSON SHA-256 `99ac51da1148955b6e4a7af5a115a56efbf792165a3feb35346a4dc83811ec24`.
+Recorded run `8101b4f6-2660-4aea-b647-a9ba222e5989`: evidence JSON SHA-256 `a7a0c6552f2609e7c987eddf4e980b0463a0ca1dc40e2b70450dd78e2cdf9170`.
 
 Not proven by this replay:
 
