@@ -1,0 +1,41 @@
+{
+  "schema": "finnor.sourcing.public-sources.v1",
+  "normalization": "html-unescape(strip-tags(bytes)) with whitespace runs collapsed to one space",
+  "sources": [
+    {
+      "id": "sc14d9",
+      "file": "sc-14d9.htm",
+      "form": "SC 14D9",
+      "accession": "0001140361-26-040184",
+      "filedOn": "2026-10-20",
+      "filer": "SoundThinking, Inc. (CIK 0001351636)",
+      "url": "https://www.sec.gov/Archives/edgar/data/1351636/000114036126040184/ny20082880x1_sc14d9.htm",
+      "sha256": "bc91dbffd7c31d1c7b1daff58a919c5bc868deb7f68eb0f8192180ebafb8ca02",
+      "retrievedAt": "2026-11-30"
+    },
+    {
+      "id": "excl1",
+      "file": "sc-to-t-ex-99-d-7.htm",
+      "form": "SC TO-T",
+      "exhibit": "EX-99.(D)(7)",
+      "accession": "0001140361-26-040176",
+      "filedOn": "2026-10-20",
+      "filer": "Transom Signal AcquireCo, LLC (subject company SoundThinking, Inc., CIK 0001351636)",
+      "url": "https://www.sec.gov/Archives/edgar/data/1351636/000114036126040176/ny20082824x1_exd7.htm",
+      "sha256": "f651022d93326bf73e24e7ff13e71eb3cae84fa7011195b95eef8dffeed4a6c6",
+      "retrievedAt": "2026-11-30"
+    },
+    {
+      "id": "excl2",
+      "file": "sc-to-t-ex-99-d-8.htm",
+      "form": "SC TO-T",
+      "exhibit": "EX-99.(D)(8)",
+      "accession": "0001140361-26-040176",
+      "filedOn": "2026-10-20",
+      "filer": "Transom Signal AcquireCo, LLC (subject company SoundThinking, Inc., CIK 0001351636)",
+      "url": "https://www.sec.gov/Archives/edgar/data/1351636/000114036126040176/ny20082824x1_exd8.htm",
+      "sha256": "b2664e6e7f7dd63691691521d5da2b6a4010424f7b01f1270482d768b5354551",
+      "retrievedAt": "2026-11-30"
+    }
+  ]
+}

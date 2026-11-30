@@ -1,0 +1,16 @@
+{
+  "schema": "finnor.sourcing.functional-allocation.v1",
+  "inputClass": "public_source_cited",
+  "ownerCanonical": false,
+  "note": "Maps each sourcing function to the module that owns it in this repository. Not the owner's canonical V1 functional-allocation.json.",
+  "functions": [
+    { "function": "public_source_custody", "owner": "packages/private-equity/src/economic-orchestration/sourcing-public-exclusivity.ts", "inputs": ["sources.json"] },
+    { "function": "issuer_scope", "owner": "packages/private-equity/src/economic-orchestration/sourcing-public-exclusivity.ts", "inputs": ["issuer-scope.json"] },
+    { "function": "governing_exclusivity_terms", "owner": "packages/private-equity/src/economic-orchestration/sourcing-public-exclusivity.ts", "inputs": ["exclusivity-terms.json"] },
+    { "function": "sourcing_decision_and_typed_hold", "owner": "packages/private-equity/src/economic-orchestration/sourcing-indication.ts" },
+    { "function": "objective_wake_and_worker_replan", "owner": "packages/orchestration/src/objective-loop.ts" },
+    { "function": "action_budget_reservation", "owner": "packages/orchestration/src/objective-action-budget.ts" },
+    { "function": "exact_version_approval_and_dispatch_recheck", "owner": "packages/orchestration/src/sourcing-effect.ts" },
+    { "function": "test_provider_execution_readback_and_recovery", "owner": "packages/orchestration/src/delegated-test-effects.ts" }
+  ]
+}

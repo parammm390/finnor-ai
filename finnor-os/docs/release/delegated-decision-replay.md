@@ -426,9 +426,37 @@ Recorded run `8101b4f6-2660-4aea-b647-a9ba222e5989`: evidence JSON SHA-256 `a7a0
 
 Not proven by this replay:
 
-- The canonical V1 `verification-plan.json` and `functional-allocation.json`. The screen is a labelled test threshold only.
-- Exclusivity. The governing exclusivity terms and issuer scope were not supplied, so exclusivity is never established. A signed LOI or a counterparty assertion leaves it on hold.
+- The owner's canonical V1 `verification-plan.json` and `functional-allocation.json`. The owner has none to supply; the cited public-source versions below are not those artifacts, and the synthetic screen is a labelled test threshold only.
+- Exclusivity for the synthetic opportunity. No governing terms or issuer scope exist for it, so a signed LOI or a counterparty assertion leaves it on hold. Cited terms exist only for the public SoundThinking/Transom transaction below, which is not wired into the delegated effect.
 - Any real counterparty, banker or issuer receipt, any binding offer, or the commercial or legal effect of an indication.
 - Sourcing from a provider-observed source (for example SharePoint). Only signed manual uploads were replayed.
 - Lost acknowledgement, timeout and unknown-readback crash cases for sourcing. They share the eligibility code path but were not replayed for sourcing.
 - Production authority, client data, spending, external authority, the release gate, the field-test ledger and the sealed pilot cohort.
+
+### Sourcing inputs from cited public filings
+
+The owner has no canonical sourcing inputs or exclusivity terms. These inputs are built only from SEC EDGAR filings for one public transaction, SoundThinking, Inc. (CIK 0001351636) and Transom Capital Group, LLC. Every file says `inputClass: "public_source_cited"` and `ownerCanonical: false`. They are not the owner's canonical V1 artifacts.
+
+| Source | Form / exhibit | Accession | SHA-256 |
+|---|---|---|---|
+| `sc-14d9.htm` | SC 14D9 | 0001140361-26-040184 | `bc91dbffd7c31d1c7b1daff58a919c5bc868deb7f68eb0f8192180ebafb8ca02` |
+| `sc-to-t-ex-99-d-7.htm` | SC TO-T, EX-99.(D)(7): exclusivity agreement of 2026-06-11 with its 2026-07-10 extension | 0001140361-26-040176 | `f651022d93326bf73e24e7ff13e71eb3cae84fa7011195b95eef8dffeed4a6c6` |
+| `sc-to-t-ex-99-d-8.htm` | SC TO-T, EX-99.(D)(8): exclusivity agreement of 2026-08-27 | 0001140361-26-040176 | `b2664e6e7f7dd63691691521d5da2b6a4010424f7b01f1270482d768b5354551` |
+
+The files are under `tests/artifact-corpus/sec/soundthinking-transom-2026/`. `sources.json` pins the URL and bytes of each source. `issuer-scope.json`, `exclusivity-terms.json`, `verification-plan.json` and `functional-allocation.json` give each fact with a verbatim quote from a pinned source. `evaluatePublicExclusivity` (`packages/private-equity/src/economic-orchestration/sourcing-public-exclusivity.ts`) uses the terms only when every source hash and every quote checks out. Otherwise it returns `{ status: "evidence_hold", kind: "public_citation_unverified" }`.
+
+`npx vitest run tests/integration/sourcing-public-inputs.test.ts` reported `4 passed (4)`:
+
+- `P-CUSTODY`: all sources match their pins and all quotes appear verbatim.
+- `P-TAMPER`: one appended byte, a quote changed from $11.00 to $12.00, an input claiming to be owner-canonical, or an agreement with no cited outside date each give a typed hold.
+- `P-WINDOWS`: exclusivity is in force on 2026-07-15 under the 2026-06-11 agreement as amended (ends no later than 2026-07-18T06:59Z, earlier on a definitive agreement or an adverse price proposal). It is in force on 2026-08-30 under the 2026-08-27 agreement (ends no later than 2026-09-04T06:59Z). It is not in force on 2026-06-10, on 2026-08-01, or on 2026-11-30. Delaware law governs.
+- `P-SCOPE`: the issuer, common stock CUSIP 82536T107, the counterparty and the carve-out for a sale of only the CrimeTracer business all come from cited text.
+
+Evidence: `sourcing-public-evidence.json` (SHA-256 `5309b364b008199330fb4d2f7f417068ff540f0d8c5d814454396c0ccecbd7d1`), written to `FINNOR_SOURCING_PUBLIC_EVIDENCE_DIR` or the OS temp directory.
+
+Not proven with these inputs:
+
+- Whether the owner would accept public-filing inputs as canonical V1.
+- Exclusivity start times. The agreements give dates only, so each window is taken to start at 00:00 Pacific on its effective date.
+- Whether an adverse price proposal or a written termination notice ended the first agreement early. The filings state the condition, not whether it happened.
+- Running the delegated sourcing effect against this transaction. The governed path still runs only on the synthetic opportunity, and nothing is sent to any real party.

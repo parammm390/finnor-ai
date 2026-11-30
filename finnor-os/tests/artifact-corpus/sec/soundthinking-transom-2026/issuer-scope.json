@@ -1,0 +1,53 @@
+{
+  "schema": "finnor.sourcing.issuer-scope.v1",
+  "inputClass": "public_source_cited",
+  "ownerCanonical": false,
+  "issuer": {
+    "name": "SoundThinking, Inc.",
+    "cik": "0001351636",
+    "jurisdiction": "Delaware",
+    "citations": [
+      {
+        "source": "excl1",
+        "quote": "SoundThinking, Inc., a Delaware corporation"
+      }
+    ]
+  },
+  "security": {
+    "title": "Common Stock, par value $0.005 per share",
+    "cusip": "82536T107",
+    "citations": [
+      {
+        "source": "sc14d9",
+        "quote": "Common Stock, par value $0.005 per share (Title of Class of Securities) 82536T107"
+      }
+    ]
+  },
+  "counterparty": {
+    "name": "Transom Capital Group, LLC",
+    "citations": [
+      {
+        "source": "excl1",
+        "quote": "Transom Capital Group, LLC, a Delaware limited liability company"
+      }
+    ]
+  },
+  "transactionScope": {
+    "kind": "acquisition_of_all_outstanding_common_stock",
+    "citations": [
+      {
+        "source": "excl1",
+        "quote": "a possible acquisition of all the Company’s outstanding shares of common stock by Transom or an affiliate thereof"
+      }
+    ]
+  },
+  "carveOut": {
+    "kind": "sale_only_of_crimetracer_business",
+    "citations": [
+      {
+        "source": "sc14d9",
+        "quote": "would not negotiate any acquisition transaction (excluding any sale only of the Company’s CrimeTracer business) with any party other than Transom"
+      }
+    ]
+  }
+}
