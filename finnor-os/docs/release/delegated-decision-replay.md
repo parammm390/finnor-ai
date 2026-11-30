@@ -181,6 +181,39 @@ node --import=tsx scripts/v3/run-closing-e2e.mts --case acquisition-lost-draw
 
 The fixture clears the test-only cash and borrowing envelope through the same existing S5 path as the standalone replay. The accepted native specification binds that allocation and its selected policy to the acquisition Work; the broker still requires its exact original consumption and checks the draw against the named legal entity, facility, and resource. The synthetic funding cap is not an allocation. The replay does not authorize capital in any live or protected environment, advance a release gate, or establish realized profit.
 
+## Acquisition: full legal closing and original Objective completion
+
+Replay source commit `a5ea52ea36ece891bf2f2d6bae0f49d038e669bc`, tree `555fd62c1d4f072c8fe9446f5cde90a67c745fc7`. From `finnor-os`, use Node 22.22.3, the pinned Python 3.12 V3 numerical runtime described above, and fresh evidence directories:
+
+```sh
+export FINNOR_S3_PYTHON="$HOME/finnor-v3-numerics-312/bin/python"
+export FINNOR_S5_PYTHON="$FINNOR_S3_PYTHON"
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-acquisition-full-closing-a5ea52ea" \
+node --import=tsx scripts/v3/run-closing-e2e.mts --case acquisition-full-closing
+
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-acquisition-stale-a5ea52ea" \
+node --import=tsx scripts/v3/run-closing-e2e.mts --case acquisition-stale
+```
+
+`acquisition-full-closing` reported `"passed":true` on disposable PostgreSQL. After signed delegation, the custody amendment satisfies the wait on the original Objective. The restricted worker records the successor decision, and native closing binds that exact decision and source version. The owner confirmation API rejects the wrong draw effect hash with HTTP 409 and accepts the exact hash. The worker and broker recheck currentness before provider dispatch.
+
+The provider accepts one seller payment and withholds the response. The replay kills the worker after the durable egress marker and restarts it. While readback is blocked, the payment has an open unknown-delivery case, its S5 consumption and reservation remain `UNKNOWN_OUTCOME`, and neither rights transfer nor legal filing starts. The Work and Objective are not complete. Restoring independent readback reconciles the original payment once, without a second provider request. The replay then records one verified operation each for the signature, draw, payment, transfer of rights, and legal-effectiveness filing. Native publication produces a currently valid closing certificate. The original Work and Objective complete with the same input, Objective revision, and goal digest: both the matched source wait and the canonical verified-close criterion pass. The original finite allowance is granted at delegation and is not increased during recovery.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| `freeze.json` | `c149512b9d3afc8a3a224692edc09602977926d514fbe9f06d04ef8cf217151d` |
+| `results.json` | `91357315994c957c05b0ed7fd7336d8a1dd16980535fa57c97f441cbcbfb7d51` |
+| `test-only-acquisition-full-closing/acquisition-source-decision.json` | `3cd036bd61b4dd01e3dce6605fcd1b7144477a028e7b4510de803a20e23f7c44` |
+| `acquisition-full-closing/exact-approval.json` | `d872f8640724e3438186d015dc1fb85dbaedd48ea8c8ab71ef51cd0b59123e30` |
+| `acquisition-full-closing/blocked-readback.json` | `3f56b1323fdfd57e01522f85acf63654d11149f679ffeec1b5578243b986a41c` |
+| `acquisition-full-closing/verified-receiving-state.json` | `4ce92fc9133ec617fd635a7522795939f7897c9d862241f488225bd6e3248b8b` |
+| `acquisition-full-closing/complete-canonical-close.json` | `6b73b7a3063d5d8de80b81165e410cc1e80f8ae1b922d15dcf45df55a2992718` |
+| `provider-journal.jsonl` | `4238ef40e107875e30dc27e06c0bcc1bae4f204400f51afc6fc3a14702aee4c9` |
+
+The companion `acquisition-stale` run at the same source revision reported `"passed":true`. It inserted a later signed amendment after exact approval but before worker dispatch. The worker recorded `CLOSING_ACQUISITION_SOURCE_HEAD_CHANGED`; there were zero draw POSTs and no additional provider requests after approval. Its `results.json` SHA-256 is `db383c124bf68b30461ad6fb7dee0a6e451f6f6aa97301de4f312fea45168b67`, and `acquisition-stale/refusal.json` SHA-256 is `dc8b1bec8eb2b01d13eedc18c93a59956ea6208dea9640bc1ec4931068a2876f`.
+
+This is authenticated development replay evidence, not proof of a mounted closing browser or installed image, qualified legal judgment, live capital authority, or a release gate. The readback becomes available again in this replay; indefinitely unavailable readback is not resolved.
+
 ## Diligence checkpoint: reported earnings and a typed evidence gap
 
 From `finnor-os`, use Node 22.22.3 and the same migrated disposable PostgreSQL database as the Objective replay:
