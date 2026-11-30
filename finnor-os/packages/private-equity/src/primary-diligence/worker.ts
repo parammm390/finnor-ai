@@ -57,6 +57,28 @@ async function verifyPrimaryDispatch(ctx:PeMutationContext,current:Programme,row
   throw Error('PRIMARY_DILIGENCE_OBJECTIVE_ACTION_RESERVATION_FENCED');
  }
 }
+async function recordPrimaryDispatchRefusal(ctx:PeMutationContext,p:Programme,b:OwnerBindings,row:RequestRow,expectedStatus:'INTENDED'|'POSSIBLE_EGRESS',predicate:string){
+ await tx(ctx,async c=>{
+  await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`s5-portfolio:${ctx.auth.tenantId}`]);
+  const changed=await c.query(`UPDATE finnor_os.s6_primary_requests SET status='CANCELLED_BEFORE_DISPATCH',updated_at=clock_timestamp()
+   WHERE tenant_id=$1 AND principal_id=$2 AND programme_id=$3 AND id=$4 AND digest=$5 AND status=$6`,
+   [ctx.auth.tenantId,actor(ctx),p.id,row.id,row.digest,expectedStatus]);
+  if(!changed.rowCount)return;
+  const key='request:'+row.id;
+  const [charge]=(await c.query(`SELECT reserved_micro_usd FROM finnor_os.s5_primary_charges
+   WHERE tenant_id=$1 AND principal_id=$2 AND programme_id=$3 AND request_id=$4 AND reservation_id=$5 AND grant_id=$6
+   AND charge_key=$7 AND programme_owner='V2' AND kind='ACQUISITION' AND reconciled_at IS NULL AND bytes=0 FOR UPDATE`,
+   [ctx.auth.tenantId,actor(ctx),p.id,row.id,b.grant.reservationRef.id,b.grant.grantId,key])).rows;
+  if(!charge)throw Error('PRIMARY_ORIGINAL_CHARGE_UNAVAILABLE');
+  const receipt:PrimaryCostReceipt={id:key,owner:'S6',requestId:row.id,kind:'ACQUISITION',microUsd:'0',reservedMicroUsd:charge.reserved_micro_usd,
+   possibleAdditionalMicroUsd:'0',cpuMicros:null,wallMs:0,peakMemoryBytes:null,bytes:0,humanSeconds:0,
+   pricebookRef:b.sources.find(s=>s.profileId===row.source_profile_id)!.price.pricebookRef,status:'RECONCILED',reasons:['LOCAL_PRE_TRANSPORT_REFUSAL',predicate]};
+  await c.query(`UPDATE finnor_os.s5_primary_charges SET actual_micro_usd=0,possible_additional_micro_usd=0,
+   actual_cpu_micros=0,reconciled_at=clock_timestamp(),receipt=$4::jsonb WHERE tenant_id=$1 AND reservation_id=$2 AND charge_key=$3`,
+   [ctx.auth.tenantId,b.grant.reservationRef.id,key,canonical(receipt)]);
+  await event(ctx,p,'S6','CANCELLED_BEFORE_DISPATCH',{requestId:row.id,predicate,adapterInvoked:false,receipt},c);
+ });
+}
 async function requestPrimary(ctx:PeMutationContext,p:Programme,b:OwnerBindings,a:DiligenceAssertion,sourceId:string,execution:JobExecutionContext,revalidationOf:string|null){
  const s=b.sources.find(s=>s.profileId===sourceId)!,consent=b.consents.find(c=>c.sourceProfileIds.includes(sourceId)&&c.legalEntityId===s.legalEntityId),sem=b.semantics.find(m=>m.profileId===a.semantics.basisRef.id);
  if(!consent||!sem)throw Error('PRIMARY_MATCHING_CONSENT_OR_SEMANTICS_MISSING');
@@ -96,7 +118,7 @@ async function retrieve(ctx:PeMutationContext,p:Programme,b:OwnerBindings,row:Re
  if(!s||!consent||hash(row.body)!==row.digest)throw Error('PRIMARY_DURABLE_REQUEST_BINDING_INVALID');
  const statusOnly=cancelled||b.retainedOnly;
  const operation: 'ACQUIRE'|'STATUS'|'PAGE'|'READ_RESULT'=statusOnly||['POSSIBLE_EGRESS','UNKNOWN'].includes(row.status)?'STATUS':row.status==='INTENDED'?'ACQUIRE':row.next_cursor?'PAGE':row.status==='ACKNOWLEDGED'?'READ_RESULT':'STATUS';
- if(cancelled&&row.status==='INTENDED'){await tx(ctx,c=>c.query("UPDATE finnor_os.s6_primary_requests SET status='CANCELLED_BEFORE_DISPATCH' WHERE tenant_id=$1 AND principal_id=$2 AND id=$3",[ctx.auth.tenantId,actor(ctx),row.id]));return true;}
+ if(cancelled&&row.status==='INTENDED'){await recordPrimaryDispatchRefusal(ctx,p,b,row,'INTENDED','PRIMARY_CANCELLATION_REQUESTED');return true;}
  const statusKey='status:'+row.id+':'+newId();
  await tx(ctx,async (c,db)=>{
   if(operation==='ACQUIRE')await lockTenantMaterialCutTx(db,ctx.auth.tenantId);
@@ -110,14 +132,24 @@ async function retrieve(ctx:PeMutationContext,p:Programme,b:OwnerBindings,row:Re
   await event(ctx,p,'S6',operation==='ACQUIRE'?'POSSIBLE_EGRESS':'READ_ONLY_RECOVERY_INTENDED',{requestId:row.id,operation,cursor:row.next_cursor,originalRequestDigest:row.digest,releaseGranted:false},c);
  });
  let actual:Awaited<ReturnType<typeof invokePrimaryInterface>>;
- const invoke=()=>invokePrimaryInterface(s,row.body,{operation,...(operation==='PAGE'?{cursor:row.next_cursor!}:{}),deadlineAt:operation==='STATUS'?Date.now()+10000:Math.min(Date.now()+10000,Date.parse(b.mandate.stopping.deadline))});
+ let adapterInvoked=false;
+ const invoke=()=>{
+  adapterInvoked=true;
+  return invokePrimaryInterface(s,row.body,{operation,...(operation==='PAGE'?{cursor:row.next_cursor!}:{}),deadlineAt:operation==='STATUS'?Date.now()+10000:Math.min(Date.now()+10000,Date.parse(b.mandate.stopping.deadline))});
+ };
  try{actual=operation==='ACQUIRE'&&row.body.diligenceDecision?await tx(ctx,async(c,db)=>{
   await lockTenantMaterialCutTx(db,ctx.auth.tenantId);
   const current=await programme(ctx,p.id,c,true);await assertClaim(ctx,current,execution,c);if(current.revision!==p.revision)throw Error('PRIMARY_REVISION_FENCED');await ownerBindings(ctx,current,c);
   await verifyPrimaryDispatch(ctx,current,row,c,db);
   return invoke();
  }):await invoke();}
- catch(error){await tx(ctx,async c=>{await c.query("UPDATE finnor_os.s6_primary_requests SET status='UNKNOWN',updated_at=clock_timestamp() WHERE tenant_id=$1 AND principal_id=$2 AND id=$3",[ctx.auth.tenantId,actor(ctx),row.id]);await event(ctx,p,'S6','UNKNOWN',{requestId:row.id,predicate:safe(error),responsibilityRetained:true},c);});return false;}
+ catch(error){
+  if(operation==='ACQUIRE'&&!adapterInvoked){
+   await recordPrimaryDispatchRefusal(ctx,p,b,row,'POSSIBLE_EGRESS',safe(error));
+   throw error;
+  }
+  await tx(ctx,async c=>{await c.query("UPDATE finnor_os.s6_primary_requests SET status='UNKNOWN',updated_at=clock_timestamp() WHERE tenant_id=$1 AND principal_id=$2 AND id=$3 AND status<>'CANCELLED_BEFORE_DISPATCH'",[ctx.auth.tenantId,actor(ctx),row.id]);await event(ctx,p,'S6','UNKNOWN',{requestId:row.id,predicate:safe(error),responsibilityRetained:true},c);});return false;
+ }
  if(operation!=='ACQUIRE')await tx(ctx,c=>c.query("UPDATE finnor_os.s5_primary_charges SET actual_micro_usd=reserved_micro_usd,actual_cpu_micros=0,reconciled_at=clock_timestamp(),receipt=$4::jsonb WHERE tenant_id=$1 AND reservation_id=$2 AND charge_key=$3",[ctx.auth.tenantId,b.grant.reservationRef.id,statusKey,canonical({id:statusKey,owner:'S6',requestId:row.id,kind:'STATUS_READ',microUsd:s.price.statusReadMicroUsd,reservedMicroUsd:s.price.statusReadMicroUsd,possibleAdditionalMicroUsd:'0',cpuMicros:null,wallMs:0,peakMemoryBytes:null,bytes:0,humanSeconds:0,pricebookRef:s.price.pricebookRef,status:'RECONCILED',reasons:['REGISTERED_STATUS_TARIFF_NOT_SEPARATE_PROVIDER_BILL']})]));
  if(actual.requestStatus){
   const status=actual.requestStatus.body,cost=status.providerCost;

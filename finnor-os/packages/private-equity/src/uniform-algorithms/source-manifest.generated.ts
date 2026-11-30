@@ -2796,7 +2796,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/primary-diligence/worker.ts",
-      "sha256": "056213f3f1071a8cce8fa0e4dfa80172aa893fe0ff94f453431d0efeaf54ea59"
+      "sha256": "18bc151f46a94a3c0b766c897528024ac00a8d6e9b37acd839f374f3524464d1"
     },
     {
       "path": "finnor-os/packages/private-equity/src/procedure-induction/admission.ts",
@@ -6115,5 +6115,5 @@ export default {
       "sha256": "07d2553951161c95107e80817b61663371f503f2622ed806e15e16768809311c"
     }
   ],
-  "sourceDigest": "53f7fc35059c238e765626ad9db1c07d284120f2723c416d3a1197f625a54c19"
+  "sourceDigest": "0c027a6c14c6a757e57e35f05ff00990244ee1731757798b6725c0c2a9809678"
 } as const;
