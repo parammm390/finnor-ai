@@ -517,7 +517,19 @@ const paths = {
   } } },
   "/api/works/{id}/execution": { get: { security: secured, parameters: [documentIdParameter], responses: { "200": { description: "Exact Work execution projection" } } } },
   "/api/works/{id}/replay": { get: { security: secured, parameters: [documentIdParameter], responses: { "200": { description: "Exact Work causal replay" } } } },
-  "/api/works/{id}/objective": { get: { security: secured, parameters: [documentIdParameter], responses: { "200": { description: "Exact Work objective state" } } }, post: { security: secured, parameters: [documentIdParameter], responses: { "200": { description: "Objective control recorded" } } } },
+  "/api/works/{id}/objective": {
+    get: { security: secured, parameters: [documentIdParameter], responses: { "200": { description: "Exact Work objective state" } } },
+    post: {
+      security: secured, parameters: [documentIdParameter], requestBody: { required: true, ...json(ControlObjectiveSchema) },
+      responses: {
+        "200": { description: "Objective control recorded" },
+        "202": { description: "Objective control recorded; work continues asynchronously" },
+        "400": { description: "Invalid Objective control request" },
+        "404": { description: "Work unavailable to the current employee" },
+        "409": { description: "Work recovery required" },
+      },
+    },
+  },
   "/api/private-equity/ic/committee-configurations": {
     post: icMutation(IcCommitteeConfigurationSchema, "Immutable committee membership and Core policy revision snapshot created", []),
   },
@@ -632,8 +644,10 @@ const paths = {
     post: { security: secured, requestBody: json(UnderwritingArtifactComparisonSchema), responses: { "200": { description: "Independent P4 decimal outputs compared with exact P3/Excel values under declared policies" } } },
   },
   "/api/instructions": { post: { security: secured, requestBody: json(SubmitInstructionSchema), responses: { "201": { description: "Work accepted" }, "400": { description: "Invalid or retired request" } } } },
-  "/api/objectives": { post: { security: secured, requestBody: json(StartObjectiveSchema), responses: { "201": { description: "Objective accepted" } } } },
-  "/api/objectives/{id}/control": { post: { security: secured, parameters: [{name:"id",in:"path",required:true,schema:{type:"string",format:"uuid"}}], requestBody: json(ControlObjectiveSchema), responses: { "200": { description: "Control recorded" } } } },
+  "/api/objectives": { post: { security: secured, requestBody: { required: true, ...json(StartObjectiveSchema) }, responses: {
+    "200": { description: "Existing Objective replay or clarification required" },
+    "202": { description: "Objective accepted" },
+  } } },
   "/api/works/{id}/handoff": { post: { security: secured, parameters: [documentIdParameter], requestBody: json(HandoffWorkSchema), responses: { "200": { description: "Handoff recorded" } } } },
   "/api/outcome-packs": { post: { security: secured, requestBody: json(StartOutcomePackSchema), responses: { "201": { description: "Outcome pack started" } } } },
   "/api/queries": {

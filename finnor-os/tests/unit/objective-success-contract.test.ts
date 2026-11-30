@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { StartObjectiveSchema } from "@finnor/policy-schema";
+import { ControlObjectiveSchema, StartObjectiveSchema } from "@finnor/policy-schema";
 import {
   defaultObjectiveSuccessCondition,
   evaluateObjectiveAssertion,
@@ -17,8 +17,13 @@ describe("Objective business-success contract", () => {
     };
     expect(StartObjectiveSchema.parse({ objective: "Review the vendor rebate", successCondition: condition }).successCondition)
       .toMatchObject({ documentDecisionKind: "portfolio_rebate" });
+    expect(ControlObjectiveSchema.parse({ command: "redirect", objective: "Review the vendor rebate", successCondition: condition }))
+      .toMatchObject({ successCondition: { documentDecisionKind: "portfolio_rebate" } });
+    expect(openapi.paths).not.toHaveProperty(["/api/objectives/{id}/control"]);
     const start = openapi.paths["/api/objectives"].post.requestBody.content["application/json"].schema.properties.successCondition;
-    const redirect = openapi.paths["/api/objectives/{id}/control"].post.requestBody.content["application/json"].schema.oneOf
+    const workControl = openapi.paths["/api/works/{id}/objective"].post;
+    expect(workControl).toMatchObject({ requestBody: { required: true }, responses: { "200": expect.any(Object), "202": expect.any(Object) } });
+    const redirect = workControl.requestBody?.content["application/json"].schema.oneOf
       .find(branch => branch.properties.command.const === "redirect")?.properties.successCondition;
     for (const contract of [start, redirect]) {
       expect(contract).toMatchObject({
