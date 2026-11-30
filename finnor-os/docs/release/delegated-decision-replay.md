@@ -96,6 +96,29 @@ npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts -
 
 Run `aa90518d-ecfa-4bf3-8769-56aab68e0770`: `world-scope-aa90518d-ecfa-4bf3-8769-56aab68e0770.json` SHA-256 `5babf69b116828c20223fb9f462aafc5260712beb326a5f876af0d3bd5feaff4`. In both cases the emulator persists the award and kills the restricted execution process before acknowledging it. The invocation remains `request_may_have_left`. After the test expires the lease, native workflow recovery parks the step and enqueues read-only observation. Valid readback verifies the effect, completes the step, resolves the cases and is not repeated on observation replay. Unavailable readback keeps the effect `reconciliation_required` with open cases. Neither case can reclaim the step, and each submits exactly once. This replay does not bind a separate S5 shared-capacity reservation or establish its retention.
 
+## Eligibility replay: disposable S5 capacity hold
+
+From `finnor-os` with Node 22.22.3 and disposable PostgreSQL 18.4 on loopback:
+
+```sh
+export DATABASE_URL=postgres://finnor:finnor@127.0.0.1:55437/finnor
+export VITE_CONFIG_NATIVE_IGNORE_WARNING=true
+export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-s5-evidence-final"
+FINNOR_TEST_MANAGED_EXTENSIONS=omit npm run db:migrate
+npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts
+```
+
+```text
+ Test Files  1 passed (1)
+      Tests  78 passed (78)
+```
+
+Replayed clean code commit `c364e5dddf1e39ffe9fcdc905765a021cf240425`, tree `3805e9e19741c9932118796d22594d9dc67847ec`. Run `503b5663-24ea-47d0-af33-368bda5b1d64`: `world-scope-503b5663-24ea-47d0-af33-368bda5b1d64.json` SHA-256 `26e098cf512773a10475292c1045f0b9254f5e20f9d69c010566b2b0706f2a26`; empty working patch SHA-256 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`.
+
+The signed `xlsx-crash-present` and `xlsx-crash-unknown` fixtures now bind the exact approved Business Effect to one non-monetary `test-award-slot` reserved by the existing S5 owner. This is a **test capacity contract, not a firm capacity rule**. It is separate from the Objective action slot; the zero-action control still dispatches nothing. In both crash cases the award is persisted before the worker dies, and S5 rejects a competing request both after the crash and after lease recovery and unavailable readback. There is one POST. In `xlsx-crash-present`, invoking the recovered observation job payload again when readback is available verifies the effect, completes the exact workflow step, and settles the same consumption once as `SETTLED_RETAINED`. Replaying that payload after verification neither polls nor settles again. In `xlsx-crash-unknown`, reconciliation remains open and the original capacity stays held.
+
+**B — still unproven (owner input):** The real eligibility capacity mandate, including what resource counts, its units and scope, and who may use it, has not been supplied. The fixture does not establish that mandate, live authority, real provider behavior, qualified interpretation, recognized profit, installed-image qualification, or release readiness.
+
 ## New evidence: lost acknowledgement and early observation
 
 From `finnor-os` on the same disposable database:
