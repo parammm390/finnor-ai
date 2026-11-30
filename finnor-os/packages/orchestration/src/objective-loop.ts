@@ -1927,6 +1927,7 @@ async function finishIteration(params: {
   durableWait?: {
     waitFor: z.infer<typeof WaitForSchema>;
     conditionSummary: string;
+    observedActionStatus?: string;
     earliestAt?: Date;
     deadlineAt?: Date | null;
   };
@@ -2026,11 +2027,31 @@ async function finishIteration(params: {
         return { outcome: current.state, loop: current, superseded: true as const };
       }
     }
-    const nextNoProgress = nodeAttempt ? current.consecutiveNoProgress : params.outcome === "continue"
-      ? (params.progressMade ? 0 : current.consecutiveNoProgress + 1)
-      : current.consecutiveNoProgress;
     let stepOutcome = params.outcome;
     let reason = params.reason;
+    let nextStep = params.nextStep ?? null;
+    let observation = params.observation;
+    let reinspectAction = false;
+    let earliestAt = params.durableWait?.earliestAt;
+    const { domainActionId: waitingActionId } = params.durableWait?.waitFor ?? {};
+    const observedActionStatus = params.durableWait?.observedActionStatus;
+    if (waitingActionId && observedActionStatus !== undefined) {
+      earliestAt ??= new Date();
+      const [action] = await db.select({ status: domainActions.status }).from(domainActions).where(and(
+        eq(domainActions.tenantId, params.tenantId), eq(domainActions.workId, current.workId),
+        eq(domainActions.id, waitingActionId),
+      )).limit(1);
+      if (action?.status !== observedActionStatus) {
+        reinspectAction = true;
+        stepOutcome = "continue";
+        reason = "The correlated action changed before the wait was registered.";
+        nextStep = "Reinspect the exact action and independently verified business evidence.";
+        observation = { actionWaitInvalidated: { domainActionId: waitingActionId, observedStatus: observedActionStatus, currentStatus: action?.status ?? null } };
+      }
+    }
+    const nextNoProgress = nodeAttempt ? current.consecutiveNoProgress : stepOutcome === "continue"
+      ? (params.progressMade || reinspectAction ? 0 : current.consecutiveNoProgress + 1)
+      : current.consecutiveNoProgress;
     if (!nodeAttempt && stepOutcome === "continue" && current.stepCount >= current.maxSteps) {
       stepOutcome = "blocked";
       reason = `Objective stopped at the configured ${current.maxSteps}-step limit.`;
@@ -2102,8 +2123,8 @@ async function finishIteration(params: {
       domainActionId: params.domainActionId ?? null,
       planRevisionId: params.planRevisionId ?? params.step.planRevisionId ?? null,
       planNodeId: params.planNodeId ?? params.step.planNodeId ?? null,
-      observation: bounded(redactEconomicReadPayload(params.observation)),
-      progressMade: params.progressMade,
+      observation: bounded(redactEconomicReadPayload(observation)),
+      progressMade: params.progressMade || reinspectAction,
       iterationOutcome: stepOutcome,
       scheduledFor: params.scheduledFor ?? null,
       failure: params.failure ? bounded(params.failure, 16_000) : null,
@@ -2122,8 +2143,8 @@ async function finishIteration(params: {
       consecutiveNoProgress: nextNoProgress,
       nextRunAt: params.scheduledFor ?? null,
       reason,
-      nextStep: params.nextStep ?? null,
-      lastObservation: bounded(redactEconomicReadPayload(params.observation)),
+      nextStep,
+      lastObservation: bounded(redactEconomicReadPayload(observation)),
       successVerification: params.successVerification ?? current.successVerification,
       successVerifiedAt: outcome === "completed" ? new Date() : current.successVerifiedAt,
       completedAt: outcome === "completed" || outcome === "failed" || outcome === "cancelled" ? new Date() : null,
@@ -2161,7 +2182,7 @@ async function finishIteration(params: {
         objectiveRevision: params.step.objectiveRevision ?? current.revision,
         waitFor: params.durableWait.waitFor,
         conditionSummary: params.durableWait.conditionSummary,
-        earliestAt: params.durableWait.earliestAt,
+        earliestAt,
         deadlineAt: params.durableWait.deadlineAt,
       });
       wakeClaimedDuringWaitCreation = Boolean(created.wakeClaimId);
@@ -2208,11 +2229,13 @@ async function finishIteration(params: {
       // Roll back every tentative terminal row if their final fence was lost.
       if (!live) throw new EconomicReadCompletionSuperseded();
     }
-    return { outcome, loop: finalLoop, superseded: false as const, wakeClaimedDuringWaitCreation, finalizedAssignmentId: activeAssignment?.id ?? null };
+    if (reinspectAction && outcome === "continue") await scheduleIterationTx(db, finalLoop, new Date(), current.workId);
+    return { outcome, loop: finalLoop, superseded: false as const, wakeClaimedDuringWaitCreation, reinspectAction,
+      finalizedAssignmentId: activeAssignment?.id ?? null };
   });
   if (result.superseded) return result;
   if (result.wakeClaimedDuringWaitCreation) return result;
-  if (result.outcome === "continue" && !economicReadAcceptanceRequests(params.loop.successCondition)) await scheduleIteration(result.loop, new Date(), params.loop.workId);
+  if (result.outcome === "continue" && !result.reinspectAction && !economicReadAcceptanceRequests(params.loop.successCondition)) await scheduleIteration(result.loop, new Date(), params.loop.workId);
   if (result.finalizedAssignmentId) await recordLearningObservationForAssignment(params.tenantId, result.finalizedAssignmentId);
   return result;
 }
@@ -2988,7 +3011,8 @@ export class ObjectiveLoopRuntime {
         tenantId: params.tenantId, loop, step, outcome: unresolved.outcome, reason: unresolved.reason,
         nextStep: unresolved.outcome === "awaiting_approval" ? "Resume this same objective after authorization." : "Observe the durable result when its exact event arrives.",
         observation: { canonicalInspectionHash: inspectionHash, ...(rebateReadback ? { rebateReadback } : {}) }, progressMade: false,
-        durableWait: { waitFor: unresolved.waitFor, conditionSummary: unresolved.reason },
+        durableWait: { waitFor: unresolved.waitFor, conditionSummary: unresolved.reason,
+          observedActionStatus: rebateInspection?.actions.find(action => action.id === unresolved.waitFor.domainActionId)?.status },
       })).outcome;
     };
     const paused = await pauseUnresolved(active?.id);

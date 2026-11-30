@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { eq } from "drizzle-orm";
 import pg from "pg";
 import { z } from "zod";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { beginWorkPlannerAttempt, closePool, configureTenantVertical, DOCUMENT_SOURCE_REVISION_EVENT, getPool, receiveWork, withTenant, workObjectiveLoops } from "@finnor/db";
 import { appendDocumentVersion, createDocument, ensureProviderDocumentTx, recordExternalReferenceAcknowledgement } from "@finnor/data-platform";
 import { ingestArtifact } from "@finnor/artifacts";
@@ -909,7 +909,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   it.each([
     "sourcing", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint", "sourcing-replaced-by-rebate", "sourcing-mixed-loses-tab",
     "pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-adds-rebate-tab", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown",
-    "rebate-execute", "rebate-completion-interrupted", "rebate-business-evidence", "rebate-opens-window", "rebate-removes-sourcing-tab", "rebate-zero-actions", "rebate-amend", "rebate-crash-present", "rebate-crash-unknown", "rebate-wrong-credit", "rebate-other-entity",
+    "rebate-execute", "rebate-completion-interrupted", "rebate-business-evidence", "rebate-readback-before-wait", "rebate-opens-window", "rebate-removes-sourcing-tab", "rebate-zero-actions", "rebate-amend", "rebate-crash-present", "rebate-crash-unknown", "rebate-wrong-credit", "rebate-other-entity",
     "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named",
   ])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
     const isAcquisition = format.startsWith("acquisition");
@@ -1279,11 +1279,67 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       expect(satisfied).toMatchObject({ id: waiting.id, status: "satisfied" });
       const wake = async () => (await admin.query(`SELECT j.status,j.attempts,j.payload,c.consumed_at FROM finnor_os.work_wake_claims c
         JOIN finnor_os.jobs j ON j.id=c.job_id WHERE c.wait_id=$1`, [waiting.id])).rows;
-      for (let attempt = 0; attempt < 12 && (await wake())[0]?.status !== "completed"; attempt++) {
-        if (!await tick()) break;
+      let earlyReadbackEffectId: string | undefined;
+      let earlyReadbackActionId: string | undefined;
+      const query = pg.Client.prototype.query;
+      const interleave = format === "rebate-readback-before-wait" ? vi.spyOn(pg.Client.prototype, "query") : undefined;
+      if (format === "rebate-readback-before-wait") {
+        interleave!.mockImplementation(function (this: pg.Client, ...args: unknown[]) {
+          const result = Reflect.apply(query, this, args);
+          const config = args[0] as { text?: string; values?: unknown[] };
+          const values = config.values ?? args[1];
+          if (earlyReadbackEffectId || !config.text?.startsWith('select "id", "action_type", "status" from "finnor_os"."domain_actions"')
+              || !Array.isArray(values) || !values.includes(workId)) return result;
+          return (result as Promise<pg.QueryResult>).then(async captured => {
+            const actions = captured.rows.map(row => Array.isArray(row) ? { id: row[0], actionType: row[1], status: row[2] }
+              : { id: row.id, actionType: row.action_type, status: row.status });
+            const staged = actions
+              .find(action => action.status === "pending" && action.actionType === "exercise_eligibility_distribution");
+            if (!staged) return captured;
+            const { rows: [effect] } = await admin.query(`SELECT id, semantic_hash FROM finnor_os.business_effects
+              WHERE tenant_id=$1 AND domain_action_id=$2`, [tenantId, staged.id]);
+            expect(effect).toBeDefined();
+            earlyReadbackEffectId = effect.id;
+            earlyReadbackActionId = staged.id;
+            const review = await browserHttpFixture(admin, tenantId, employeeId, actorId);
+            try {
+              const response = await review.request(`actions/${staged.id}/confirm`, {
+                typedConfirmation: true, expectedEffectHash: effect.semantic_hash,
+              });
+              expect(response.status, JSON.stringify(response.body)).toBe(200);
+              const stepId = String(response.body.result.output.workflowStepId);
+              const execution = await claimStep(tenantId, stepId);
+              expect(execution).not.toBeNull();
+              await executeAuthorizedEffectStep(tenantId, stepId, {}, stepFence(execution!));
+              const { rows: [observation] } = await admin.query(`SELECT j.payload FROM finnor_os.jobs j
+                JOIN finnor_os.integration_operations i ON j.payload->>'integrationOperationId'=i.id::text
+                WHERE j.tenant_id=$1 AND j.type='observe_external_effect' AND i.workflow_step_id=$2`, [tenantId, stepId]);
+              expect(observation).toBeDefined();
+              await observeExternalEffectHandler(observation.payload);
+              const { rows: [settled] } = await admin.query(`SELECT a.status AS action_status, a.objective_step_id,
+                e.status AS effect_status, (SELECT count(*)::int FROM finnor_os.work_event_waits w
+                  WHERE w.tenant_id=a.tenant_id AND w.domain_action_id=a.id) AS action_waits
+                FROM finnor_os.domain_actions a JOIN finnor_os.business_effects e ON e.id=a.business_effect_id
+                WHERE a.tenant_id=$1 AND a.id=$2`, [tenantId, staged.id]);
+              expect(settled).toEqual({ action_status: "completed", objective_step_id: null, effect_status: "verified", action_waits: 0 });
+              expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 1 });
+              await record("portfolio-readback-before-wait", { workId, actionId: staged.id, effectId: effect.id, settled });
+            } finally {
+              await review.close();
+            }
+            return captured;
+          });
+        });
       }
-      for (let attempt = 0; attempt < 12 && (await state(workId)).plans.length < 2; attempt++) {
-        if (!await tick()) break;
+      try {
+        for (let attempt = 0; attempt < 12 && (await wake())[0]?.status !== "completed"; attempt++) {
+          if (!await tick()) break;
+        }
+        for (let attempt = 0; attempt < 12 && (await state(workId)).plans.length < 2; attempt++) {
+          if (!await tick()) break;
+        }
+      } finally {
+        interleave?.mockRestore();
       }
       const claims = await wake();
       const current = await state(workId);
@@ -1295,6 +1351,28 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       expect(current.plans.map(plan => plan.status)).toEqual(["superseded", "active"]);
       expect(current.plans[0].id).toBe(incumbent?.id);
       expect(current.plans.every(plan => plan.completion_proof == null)).toBe(true);
+      if (format === "rebate-readback-before-wait") {
+        expect(earlyReadbackEffectId).toBeDefined();
+        const { rows: reinspection } = await admin.query(`SELECT j.id, j.payload, s.observation,
+          (SELECT count(*)::int FROM finnor_os.work_event_waits w
+            WHERE w.tenant_id=s.tenant_id AND w.domain_action_id=$4::uuid AND w.status='waiting') AS open_waits
+          FROM finnor_os.work_objective_steps s JOIN finnor_os.jobs j ON j.tenant_id=s.tenant_id
+            AND j.payload->>'objectiveLoopId'=s.objective_loop_id::text
+            AND j.payload->>'expectedRevision'=s.objective_revision::text
+            AND (j.payload->>'expectedStepNumber')::int>s.step_number
+          WHERE s.tenant_id=$1 AND s.objective_loop_id=$2 AND j.payload->>'workId'=$3
+            AND s.iteration_outcome='continue' AND j.type='run_objective_iteration' AND j.status='queued'
+            AND s.observation->'actionWaitInvalidated'->>'domainActionId'=$4::text`, [tenantId, objectiveLoopId, workId, earlyReadbackActionId]);
+        await record("portfolio-readback-reinspection-queued", { workId, effectId: earlyReadbackEffectId, reinspection, state: current.loop.state });
+        expect(current.loop.state).toBe("continue");
+        expect(reinspection).toEqual([expect.objectContaining({ open_waits: 0, observation: {
+          actionWaitInvalidated: { domainActionId: earlyReadbackActionId, observedStatus: "pending", currentStatus: "completed" },
+        } })]);
+        const completed = await rebateCompletion("verified");
+        expect(completed.plans.map(plan => plan.id)).toEqual(current.plans.map(plan => plan.id));
+        expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 1 });
+        return;
+      }
       const { rows: [plan] } = await admin.query(`SELECT revision, planning_snapshot FROM finnor_os.work_plan_revisions
         WHERE tenant_id=$1 AND work_id=$2 AND id=$3`, [tenantId, workId, current.plans[1].id]);
       const decision = isSourcing ? plan.planning_snapshot.sourcingDecision : plan.planning_snapshot.eligibilityDecision;

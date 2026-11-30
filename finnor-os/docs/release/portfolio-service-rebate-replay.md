@@ -28,6 +28,8 @@ sha256sum "$FINNOR_PE_OBJECTIVE_EVIDENCE_DIR"/world-scope-*.json
 
 For the frozen replay, use the base revision, a different evidence directory and the same Vitest command without the test-name filter. The receipt records the source commit, any working-patch digest, runtime versions and the observed decisions, approvals, effects and reconciliations. IDs and receipt hashes vary by run.
 
+On disposable PostgreSQL without `pg_cron`, export `FINNOR_TEST_MANAGED_EXTENSIONS=omit` before running the regression suite, not just before `npm run db:migrate`. The workforce-concurrency suite also runs migrations on its own database.
+
 ## Recorded portfolio replay
 
 ```sh
