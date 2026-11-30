@@ -363,6 +363,62 @@ try{
   const {append,...decision}=d;
   return {decision,wrongInvestment:{status:wrongInvestment.status,predicate:wrongInvestment.body.predicate,programmePersisted:false},accepted,requests:retained,budget,read,calls};
  });
+ for(const [caseId,scenario] of [['delegated-earnings-stale-before-egress','stale'],
+  ['delegated-earnings-zero-actions','zero'],['delegated-earnings-physical-crash','crash']] as const)
+ if(process.env.FINNOR_V2_CASE_FILTER?.split(',').includes(caseId))await test(caseId,
+  {scenario,maxActions:scenario==='zero'?0:1},'the signed earnings Objective fences stale and exhausted actions and reconciles the original held charge after physical acceptance',async()=>{
+  assert(earningsDelegation);
+  const f=await build('earnings',{singleSource:true,limitRequests:1,maximumMicroUsd:'50000',
+   source:scenario==='crash'?{delayMs:1500}:undefined},earningsDelegation.root);
+  const d=await earningsDelegation.delegate(f.intake.assertions[0]!,scenario==='zero'?0:1);
+  const {append,...decision}=d;
+  const accepted=await call('primary-submit',{...f.intake,workId:d.workId,expectedWorkInputId:d.after.work_input_id,assertions:[d.amended],
+   idempotencyKey:'diligence-decision:'+d.after.id,diligenceDecision:{planRevisionId:d.after.id,digest:d.after.decision.digest}},202);
+  const c=platform!.admin;
+  const prioritize=()=>c.query("UPDATE finnor_os.jobs SET priority=10000 WHERE tenant_id=$1 AND type='advance_primary_diligence_v1' AND payload->>'programmeId'=$2 AND status='queued'",[tenant,accepted.programmeId]);
+  const retained=async()=>(await c.query('SELECT id,digest,status FROM finnor_os.s6_primary_requests WHERE tenant_id=$1 AND programme_id=$2',[tenant,accepted.programmeId])).rows;
+  const budget=async()=>(await c.query('SELECT max_actions,action_count,state FROM finnor_os.work_objective_loops WHERE tenant_id=$1 AND id=$2',[tenant,d.objectiveLoopId])).rows[0];
+  const amended=scenario==='stale'?await append({...d.amended,revision:3},d.revised.id):undefined;
+  await prioritize();
+  if(scenario!=='crash'){
+   await worker();
+   const read=await call('primary-read',{programmeId:accepted.programmeId}),calls=await sourceCalls(f);
+   const attempted=await retained(),objective=await budget();
+   assert.deepEqual(calls,[]);
+   assert.deepEqual(attempted,[]);
+   assert.equal(objective.action_count,0);
+   assert.equal(objective.max_actions,scenario==='zero'?0:1);
+   assert.notEqual(objective.state,'completed');
+   assert.equal(read.status,'BLOCKED',JSON.stringify(read));
+   assert.equal(read.reason,scenario==='zero'?'PRIMARY_DILIGENCE_OBJECTIVE_ACTION_BUDGET_EXHAUSTED':'PRIMARY_DILIGENCE_SOURCE_OR_DEADLINE_FENCED');
+   assert.equal(read.findings.length,0);
+   return {decision,accepted,amended,objective,attempted,read,calls};
+  }
+  await worker(killAfterSourceAcceptance,'SIGKILL');
+  await new Promise(yes=>setTimeout(yes,4000));
+  await worker();
+  const [quarantine]=(await c.query("SELECT status,last_error FROM finnor_os.jobs WHERE tenant_id=$1 AND payload->>'programmeId'=$2",[tenant,accepted.programmeId])).rows;
+  assert.equal(quarantine.status,'quarantined');
+  assert.match(quarantine.last_error,/automatic replay is prohibited/);
+  const held=await call('primary-read',{programmeId:accepted.programmeId}),[original]=await retained(),before=await budget();
+  assert.equal(held.findings.length,0);
+  assert.notEqual(before.state,'completed');
+  assert.equal(before.action_count,1);
+  assert(held.costReceipts.some((r:any)=>r.kind==='ACQUISITION'&&r.status==='UNKNOWN'&&r.reservedMicroUsd==='50000'));
+  assert.deepEqual((await sourceCalls(f)).map((c:any)=>c.operation),['ACQUIRE']);
+  await continueOriginal(held);await prioritize();await worker();
+  const read=await call('primary-read',{programmeId:accepted.programmeId}),calls=await sourceCalls(f),requests=await retained();
+  assert.equal(read.workId,d.workId);
+  assert.equal(read.status,'COMPLETE',JSON.stringify(read));
+  assert.equal(read.findings.length,1);
+  assert.equal(read.findings[0].conclusion,'SUPPORTED');
+  assert.deepEqual(calls.map((c:any)=>c.operation),['ACQUIRE','STATUS','READ_RESULT']);
+  assert(calls.every((c:any)=>c.requestId===original.id&&c.requestDigest===original.digest));
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].id,original.id);
+  assert(read.costReceipts.some((r:any)=>r.kind==='ACQUISITION'&&r.status==='RECONCILED'&&r.microUsd==='300'));
+  return {decision,accepted,quarantine,held,original,before,read,calls,requests,after:await budget()};
+ });
  for(const [caseId,concurrentRecovery] of [['delegated-earnings-cancel-at-egress',false],['delegated-earnings-cancel-at-egress-concurrent',true]] as const)
  if(process.env.FINNOR_V2_CASE_FILTER?.split(',').includes(caseId))await test(caseId,
   {reservedMicroUsd:'50000',concurrentRecovery},'owner cancellation after the intent marker but before adapter invocation settles only the unused acquisition charge',async()=>{
@@ -587,6 +643,8 @@ try{
    assert.equal(read.status,'COMPLETE',JSON.stringify(read));assert.equal(read.findings[0].conclusion,'SUPPORTED');assert.equal(read.findings[0].establishedValueOrInterval.quantity.numerator,'7000000');
    assert(!canonical(f.intake).includes('7000000'));assert.equal(calls.filter((c:any)=>c.operation==='ACQUIRE').length,1);return {read,calls};
   });
+ }
+ if(closure||process.env.FINNOR_V2_CASE_FILTER?.split(',').includes('primary-nonfinal-provider-cost')){
   await test('primary-nonfinal-provider-cost',{},'accepted financial scope cannot turn a nonfinal provider receipt into settled cash or release remaining exposure',async()=>{
    const f=await build('facility',{singleSource:true,source:{paymentUnknown:true}}),read=await finish(f),calls=await sourceCalls(f);
    assert.equal(read.status,'COMPLETE',JSON.stringify(read));assert.equal(read.findings[0].establishedValueOrInterval.quantity.numerator,'5000000');

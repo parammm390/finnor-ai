@@ -32,7 +32,7 @@ const server=createServer(async(req,res)=>{
    if(profile.delayMs)await new Promise(yes=>setTimeout(yes,profile.delayMs));
   }else if(req.method==='GET'&&/^\/primary\/requests\/[a-f0-9-]{36}(?:\/status)?$/.test(url.pathname)){
    const id=url.pathname.split('/')[3]!;record=requests.get(id);
-   calls.push({operation:url.pathname.endsWith('/status')?'STATUS':'READ_RESULT',requestId:id,sourceProfileId:profile.public.profileId,cursor:url.searchParams.get('cursor'),at:new Date().toISOString()});await durable();
+   calls.push({operation:url.pathname.endsWith('/status')?'STATUS':'READ_RESULT',requestId:id,requestDigest:record?hash(record.request):null,sourceProfileId:profile.public.profileId,cursor:url.searchParams.get('cursor'),at:new Date().toISOString()});await durable();
    if(!record){res.writeHead(404);res.end('{"code":"REQUEST_NOT_FOUND"}');return;}
    if(record.profileId!==profile.public.profileId){res.writeHead(403);res.end('{"code":"SOURCE_SCOPE_DENIED"}');return;}
   }else{res.writeHead(404);res.end('{}');return;}
