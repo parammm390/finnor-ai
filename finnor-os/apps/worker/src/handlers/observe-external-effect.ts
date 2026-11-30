@@ -8,7 +8,7 @@ import {
   workflowSteps,
 } from "@finnor/db";
 import { materializeSourceRecord, observeExternalEffect } from "@finnor/data-platform";
-import { createSourceAdapterRegistry, IntegrationError } from "@finnor/tools";
+import { createSourceAdapterRegistry, IntegrationError, recoverStaleProviderOperations } from "@finnor/tools";
 import { observeRecoveredAuthorizedAttempt } from "@finnor/orchestration/durable-execution";
 import { settleExternalEffectObservation } from "@finnor/orchestration/external-observation";
 import { delegatedTestDispatch } from "../../../../packages/orchestration/src/delegated-test-effects";
@@ -66,6 +66,12 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
         eq(integrationOperations.id, integrationOperationId),
       )).limit(1)))[0]
     : (await withTenant(tenantId, (db) => db.select({
+        externalOperationId: externalOperations.id,
+        executionState: externalOperations.executionState,
+        possibleEgress: sql<boolean>`EXISTS (SELECT 1 FROM finnor_os.provider_operation_attempts a
+          JOIN finnor_os.provider_invocations i ON i.tenant_id=a.tenant_id AND i.provider_operation_attempt_id=a.id
+          WHERE a.tenant_id=${externalOperations.tenantId} AND a.external_operation_id=${externalOperations.id}
+            AND i.request_may_have_left_at IS NOT NULL)`,
         businessEffectId: externalOperations.businessEffectId,
         integrationId: externalOperations.integrationId,
         provider: externalOperations.provider,
@@ -128,6 +134,17 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
     if (!domainActionId || !externalOperationKey || delegated?.provider !== operation.provider
         || effect.source.domainActionId !== domainActionId || effect.bindings[0]?.tenantIntegrationId !== integration.id) {
       throw new Error("Delegated test observation is not bound to the exact native effect");
+    }
+    if (operation.provider === ELIGIBILITY_TEST_PROVIDER && "externalOperationId" in operation) {
+      if (operation.executionState === "known_failed") return;
+      if (parkedRuntime && !operation.possibleEgress) {
+        const recovered = await recoverStaleProviderOperations(tenantId, { operationId: operation.externalOperationId, staleBefore: new Date() });
+        if (recovered.knownFailedBeforeEgress) return;
+        const [current] = await withTenant(tenantId, db => db.select({ state: externalOperations.executionState })
+          .from(externalOperations).where(and(eq(externalOperations.tenantId, tenantId),
+            eq(externalOperations.id, operation.externalOperationId))).limit(1));
+        if (current?.state === "known_failed") return;
+      }
     }
     if (!parkedRuntime && operation.workflowStepId) {
       const [step] = await withTenant(tenantId, async db => (await db.execute<{

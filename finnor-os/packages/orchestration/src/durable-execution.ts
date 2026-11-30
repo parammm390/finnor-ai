@@ -15,6 +15,7 @@ import {
   lockTenantMaterialCutTx,
   reconcileWorkStatus,
   reconciliationCases,
+  transactionClient,
   transitionWork,
   withTenant,
   workObjectiveLoops,
@@ -695,14 +696,6 @@ async function verifyConsequentialToolDispatch(loaded: LoadedExecution, fence: S
         || stable(request.input) !== stable(delegated.input(loaded.effect))) {
       throw new DurableExecutionBlocked(`Concrete dispatch differs from the approved ${delegated.label}`);
     }
-    const { eligibilityTestCapacityForEffect } = await import("./eligibility-effect");
-    const capacity = eligibilityTestCapacityForEffect(loaded.effect);
-    if (capacity) {
-      const { bindEligibilityTestCapacity } = await import("../../private-equity/src/allocation-store");
-      const ownerId = loaded.action.initiatedBy!;
-      await bindEligibilityTestCapacity({ auth: { tenantId, userId: ownerId, employeeId: ownerId, role: "owner" } },
-        { ...capacity, workId: loaded.action.workId! });
-    }
     return;
   }
   if (isClosingProviderAction(loaded.effect.operation.name)) {
@@ -975,6 +968,8 @@ export async function executeAuthorizedEffectStep(
       result = { status: "failure", output: {}, error: `No plugin handles ${loaded.action.actionType}`, errorKind: "terminal" };
     } else {
       const binding = loaded.effect.bindings[0];
+      const { eligibilityTestCapacityForEffect } = await import("./eligibility-effect");
+      const testCapacity = eligibilityTestCapacityForEffect(loaded.effect);
       const values = structuredClone(loaded.effect.delta.values);
       const draft: DraftAction = {
         actionType: loaded.action.actionType,
@@ -1005,6 +1000,12 @@ export async function executeAuthorizedEffectStep(
         businessEffectHash: loaded.effect.semanticHash,
         ...(loaded.workflowStepClaimId ? { workflowStepClaimId: loaded.workflowStepClaimId } : {}),
         beforeConsequentialDispatch: request => verifyConsequentialToolDispatch(loaded, fence, request),
+        ...(testCapacity ? { commitConsequentialDispatch: async db => {
+          const { bindEligibilityTestCapacity } = await import("../../private-equity/src/allocation-store");
+          const ownerId = loaded.action.initiatedBy!;
+          await bindEligibilityTestCapacity({ auth: { tenantId, userId: ownerId, employeeId: ownerId, role: "owner" } },
+            { ...testCapacity, workId: loaded.action.workId! }, transactionClient(db));
+        } } : {}),
         // The financing preflight binds S5 before the invocation marker. Its
         // separate broker owns the final egress fence; a second preflight would
         // try to credit the just-bound UNKNOWN_OUTCOME hold.

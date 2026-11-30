@@ -178,7 +178,7 @@ export function reserveEligibilityTestCapacity(ctx:PeMutationContext,input:Fixed
 
 export async function bindEligibilityTestCapacity(ctx:PeMutationContext,input:{
  reservationRef:ExperimentRef;workId:string;effectRef:ExperimentRef;decisionDigest:string;
-}){
+},client?:pg.PoolClient){
  eligibilityCapacityTestOnly();
  return locked(ctx,async c=>{
   const tenantId=ctx.auth.tenantId;
@@ -207,7 +207,31 @@ export async function bindEligibilityTestCapacity(ctx:PeMutationContext,input:{
    [tenantId,ref.id,JSON.stringify(input.effectRef)]);
   await c.query("UPDATE finnor_os.s5_reservations SET status='CONSUMPTION_PENDING',revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND reservation_id=$2",[tenantId,input.reservationRef.id]);
   await c.query("UPDATE finnor_os.s5_reservations SET status='UNKNOWN_OUTCOME',revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND reservation_id=$2",[tenantId,input.reservationRef.id]);
- });
+ },client);
+}
+
+export async function releaseUnsentEligibilityTestCapacity(c:pg.PoolClient,tenantId:string,externalOperationId:string){
+ const row=(await c.query(`SELECT a.initiated_by AS principal,a.work_id,e.effect->'delta'->'values'->'testCapacity' AS ref
+   FROM finnor_os.external_operations x JOIN finnor_os.business_effects e ON e.tenant_id=x.tenant_id AND e.id=x.business_effect_id
+   JOIN finnor_os.domain_actions a ON a.tenant_id=x.tenant_id AND a.id=x.domain_action_id AND a.id=e.domain_action_id
+   WHERE x.tenant_id=$1 AND x.id=$2 AND x.provider='eligibility_distribution_test' AND a.action_type='exercise_eligibility_distribution'
+   AND NOT EXISTS (SELECT 1 FROM finnor_os.provider_operation_attempts t
+     JOIN finnor_os.provider_invocations i ON i.tenant_id=t.tenant_id AND i.provider_operation_attempt_id=t.id
+     WHERE t.tenant_id=x.tenant_id AND t.external_operation_id=x.id AND i.request_may_have_left_at IS NOT NULL)
+   FOR UPDATE OF x`,[tenantId,externalOperationId])).rows[0];
+ if(!row?.ref)return;
+ eligibilityCapacityTestOnly();
+ await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[`s5-portfolio:${tenantId}`]);
+ const released=(await c.query(`UPDATE finnor_os.s5_reservations r SET status='RELEASED',revision=r.revision+1,updated_at=clock_timestamp()
+   FROM finnor_os.s5_reservation_origins o,finnor_os.s5_proposals p
+   WHERE r.tenant_id=$1 AND r.reservation_id=$2 AND r.status='RESERVED'
+     AND o.tenant_id=r.tenant_id AND o.reservation_id=r.reservation_id AND o.principal_id=$3 AND o.body->'ref'=$4::jsonb
+     AND p.tenant_id=r.tenant_id AND p.content_digest=r.allocation_digest
+     AND p.problem->'limits'->>'activityClass'='DISPOSABLE_ELIGIBILITY_CAPACITY' AND p.problem->'limits'->>'workId'=$5
+     AND NOT EXISTS (SELECT 1 FROM finnor_os.s5_consumptions u WHERE u.tenant_id=r.tenant_id AND u.reservation_id=r.reservation_id)
+   RETURNING r.revision`,[tenantId,row.ref.id,row.principal,JSON.stringify(row.ref),row.work_id])).rows[0];
+ if(released)await c.query("INSERT INTO finnor_os.s5_history(tenant_id,subject_id,revision,operation,body) VALUES($1,$2,$3,'DISPOSABLE_ELIGIBILITY_PRE_EGRESS_RELEASE',$4::jsonb)",
+   [tenantId,row.ref.id,released.revision,JSON.stringify({externalOperationId,basis:'NO_PROVIDER_EGRESS_MARKER'})]);
 }
 
 export async function reconcileEligibilityTestCapacity(ctx:PeMutationContext,c:pg.PoolClient,input:{
