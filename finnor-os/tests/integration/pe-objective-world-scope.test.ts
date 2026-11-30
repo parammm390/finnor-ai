@@ -909,7 +909,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   it.each([
     "sourcing", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint", "sourcing-replaced-by-rebate", "sourcing-mixed-loses-tab",
     "pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-adds-rebate-tab", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown",
-    "rebate-execute", "rebate-opens-window", "rebate-removes-sourcing-tab", "rebate-zero-actions", "rebate-amend", "rebate-crash-present", "rebate-crash-unknown", "rebate-wrong-credit", "rebate-other-entity",
+    "rebate-execute", "rebate-completion-interrupted", "rebate-opens-window", "rebate-removes-sourcing-tab", "rebate-zero-actions", "rebate-amend", "rebate-crash-present", "rebate-crash-unknown", "rebate-wrong-credit", "rebate-other-entity",
     "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named",
   ])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
     const isAcquisition = format.startsWith("acquisition");
@@ -969,7 +969,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const timeoutFixture = format === "xlsx-timeout" || format === "sourcing-timeout";
     const earlyObservationFixture = format === "xlsx-early-observation" || format === "sourcing-early-observation";
     const zeroActionsFixture = format.endsWith("-zero-actions");
-    const executeFixture = ["xlsx-execute", "xlsx-adds-rebate-tab", "sourcing-execute", "rebate-execute", "rebate-opens-window", "rebate-wrong-credit"].includes(format)
+    const executeFixture = ["xlsx-execute", "xlsx-adds-rebate-tab", "sourcing-execute", "rebate-execute", "rebate-completion-interrupted", "rebate-opens-window", "rebate-wrong-credit"].includes(format)
       || removesSourcingTab || crashFixture || timeoutFixture || earlyObservationFixture;
     const temporaryEligibilityIntegration = mixedSourcing || expiryFixture || cancelFixture;
     const eligibilityIntegrationId = temporaryEligibilityIntegration ? randomUUID() : isSourcing ? null
@@ -1903,7 +1903,46 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             expect((await admin.query("SELECT status FROM finnor_os.workflow_steps WHERE tenant_id=$1 AND id=$2", [tenantId, stepId]))
               .rows[0]).toMatchObject({ status: "completed" });
             expect(await budget()).toEqual({ max_actions: 1, action_count: 1, reservations: 1, reserved_action: effect.domain_action_id });
+            if (format === "rebate-completion-interrupted") {
+              const pending = () => admin.query(`SELECT payload FROM finnor_os.jobs
+                WHERE tenant_id=$1 AND payload->>'workId'=$2 AND type='run_workforce_assignment' AND status='queued'
+                ORDER BY (payload->>'expectedStepNumber')::int ASC LIMIT 1`, [tenantId, workId]);
+              for (let attempt = 0; attempt < 12 && !(await pending()).rowCount; attempt++) if (!await tick()) break;
+              const [job] = (await pending()).rows;
+              expect(job).toBeDefined();
+              const trigger = `rebate_completion_${randomUUID().replaceAll("-", "")}`;
+              await admin.query(`CREATE FUNCTION finnor_os.${trigger}() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN IF NEW.id='${workId}'::uuid AND NEW.status='completed' THEN
+                  RAISE EXCEPTION 'PORTFOLIO_COMPLETION_PUBLICATION_INTERRUPTED';
+                END IF; RETURN NEW; END $$`);
+              try {
+                await admin.query(`CREATE TRIGGER ${trigger} BEFORE UPDATE ON finnor_os.works FOR EACH ROW EXECUTE FUNCTION finnor_os.${trigger}()`);
+                const error = await orchestrator.runObjectiveIteration({ ...job.payload, workforceLeaseOwner: randomUUID() })
+                  .then(() => null, reason => reason);
+                const errors: string[] = [];
+                for (let cause = error; cause instanceof Error; cause = cause.cause) errors.push(cause.message);
+                expect(errors.join("\n")).toContain("PORTFOLIO_COMPLETION_PUBLICATION_INTERRUPTED");
+                const interrupted = await state(workId);
+                await record("portfolio-completion-publication-interrupted", { workId, effectId: effect.id, errors, interrupted });
+                expect(interrupted.loop.state).not.toBe("completed");
+                expect(interrupted.work.status).not.toBe("completed");
+                expect(interrupted.plans.find(candidate => candidate.id === current.plans[1].id)).toMatchObject({
+                  status: "active", completion_proof: null,
+                });
+              } finally {
+                await admin.query(`DROP TRIGGER IF EXISTS ${trigger} ON finnor_os.works`);
+                await admin.query(`DROP FUNCTION finnor_os.${trigger}()`);
+              }
+              await admin.query(`UPDATE finnor_os.work_objective_steps SET claim_until=clock_timestamp()-interval '1 minute'
+                WHERE tenant_id=$1 AND objective_loop_id=$2 AND completed_at IS NULL`, [tenantId, objectiveLoopId]);
+              await admin.query(`UPDATE finnor_os.workforce_assignments SET lease_until=clock_timestamp()-interval '1 minute'
+                WHERE tenant_id=$1 AND id=$2`, [tenantId, job.payload.workforceAssignmentId]);
+            }
             const objective = rebate ? await rebateCompletion("verified") : null;
+            if (format === "rebate-completion-interrupted") {
+              expect(objective?.plans.map(plan => plan.id)).toEqual(current.plans.map(plan => plan.id));
+              expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 1 });
+            }
             await record("eligibility-provider-independent-readback", { format, workId, effectId: effect.id, state: await effectState(),
               objective, award: awards.get(effect.id), budget: await budget(), submitted, readbacks });
             return;

@@ -1913,6 +1913,7 @@ async function finishIteration(params: {
   queryIncrement?: number;
   successVerification?: ObjectiveSuccessVerification;
   criterionVerification?: ObjectiveSuccessCriterionResult;
+  portfolioCompletionProof?: CompletionProof;
   economicReadBoundary?: boolean;
   // A native private read can finish only as the checked discriminated
   // variant: the original accepted input, its original CompletionProof and
@@ -1972,6 +1973,19 @@ async function finishIteration(params: {
     if (current.revision !== params.loop.revision || !ownsAttempt || !planCurrent || currentStep?.completedAt
         || params.economicReadBoundary && current.state !== "continue") {
       return { outcome: current.state, loop: current, superseded: true as const };
+    }
+    if (params.portfolioCompletionProof) {
+      const proof = params.portfolioCompletionProof;
+      if (params.outcome !== "completed" || params.successVerification?.state !== "verified"
+          || boundPlan?.id !== proof.planRevisionId || boundPlan.status !== "active"
+          || boundPlan.workId !== current.workId || boundPlan.objectiveLoopId !== current.id
+          || proof.successConditionHash !== planningHash(current.successCondition)) {
+        return { outcome: current.state, loop: current, superseded: true as const };
+      }
+      if (!await completeWorkPlanRevisionTx(db, { tenantId: params.tenantId, planRevisionId: boundPlan.id,
+        completionProof: proof as unknown as Record<string, unknown> })) {
+        return { outcome: current.state, loop: current, superseded: true as const };
+      }
     }
     if (params.economicReadBoundary && params.outcome === "completed") {
       const completion = params.economicReadCompletion;
@@ -3604,9 +3618,14 @@ export class ObjectiveLoopRuntime {
           verification: successVerification as unknown as Record<string, unknown>,
           evidenceRefs: completionEvidenceRefs(successVerification),
         };
-        const planCompleted = await completeWorkPlanRevision({ tenantId: params.tenantId, planRevisionId, completionProof: completionProof as unknown as Record<string, unknown> });
-        if (!planCompleted) throw new Error("CompletionProof could not atomically complete the active PlanRevision");
-        return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "completed", reason: decision.reason, decision: completionDecision, observation: { ...decision.outcome, successVerification, completionProof }, successVerification, progressMade: true, queryIncrement: successVerification.queryExecutionIds.length })).outcome;
+        if (!isPortfolioRebate) {
+          const planCompleted = await completeWorkPlanRevision({ tenantId: params.tenantId, planRevisionId, completionProof: completionProof as unknown as Record<string, unknown> });
+          if (!planCompleted) throw new Error("CompletionProof could not complete the active PlanRevision");
+        }
+        return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "completed", reason: decision.reason,
+          decision: completionDecision, observation: { ...decision.outcome, successVerification, completionProof }, successVerification,
+          ...(isPortfolioRebate ? { portfolioCompletionProof: completionProof } : {}),
+          progressMade: true, queryIncrement: successVerification.queryExecutionIds.length })).outcome;
       }
       const failedKinds = successVerification.results.filter((result) => !result.satisfied).map((result) => result.kind);
       return (await finishIteration({
