@@ -52,6 +52,7 @@ export { closingProgrammesFor, readClosingProgramme } from "./closing/store";
 export * from "./enterprise-economic-attribution";
 export * from "./enterprise-economic-assignments";
 export * from "./enterprise-economic-consumers";
+export * from "./enterprise-field-test-ledger";
 
 export {executeHarnessProgramQuery} from './program-synthesis/operational-query';
 

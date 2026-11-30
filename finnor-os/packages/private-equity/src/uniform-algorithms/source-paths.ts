@@ -1516,5 +1516,8 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/lib/centropy/proxy-auth.ts",
   "src/components/centropy/lib/user-message.ts",
   "finnor-os/packages/db/keyset.ts",
-  "finnor-os/packages/private-equity/src/cited-entry-underwriting.ts"
+  "finnor-os/packages/private-equity/src/cited-entry-underwriting.ts",
+  "finnor-os/packages/epistemic-runtime/src/field-test-attribution.ts",
+  "finnor-os/packages/private-equity/src/enterprise-field-test-ledger.ts",
+  "finnor-os/packages/shared-types/src/field-test-attribution.ts"
 ] as const;
