@@ -37,11 +37,14 @@ import { registerProvider } from "../../packages/orchestration/src/llm";
 import { eligibilityDistributionWorkbook, portfolioServiceRebateWorkbook, withTermsWorksheet } from "../artifact-corpus/eligibility-distribution";
 import { sourcingIndicationWorkbook } from "../artifact-corpus/sourcing-indication";
 import { claimStep, recoverStaleSteps, stepFence } from "@finnor/workflow-runtime/steps";
+import { resolveReconciliationCase } from "@finnor/workflow-runtime/reconciliation";
 import { executeAuthorizedEffectStep } from "../../packages/orchestration/src/durable-execution";
 import { closingCanonical, closingDigest } from "../../packages/private-equity/src/closing/compiler";
 import { submitClosingProgramme } from "../../packages/private-equity/src/closing/api";
 import { assertClosingCurrent } from "../../packages/private-equity/src/closing/store";
+import { createDefaultRegistry } from "@finnor/tools";
 import { closingWorkGoalDigest } from "../../packages/orchestration/src/objective-loop";
+import { putAllocationResource, reserveEligibilityTestCapacity } from "../../packages/private-equity/src/allocation-store";
 
 // Authoring gate: this owns the authenticated non-Deal objective regression.
 // A real owner world read and the generic graph test do not exercise HTTP intake,
@@ -909,6 +912,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   it.each([
     "sourcing", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-crash-absent", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint", "sourcing-replaced-by-rebate", "sourcing-mixed-loses-tab",
     "pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-adds-rebate-tab", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown",
+    "xlsx-crash-before-marker", "xlsx-expired-capacity-at-marker",
     "rebate-execute", "rebate-completion-interrupted", "rebate-business-evidence", "rebate-readback-before-wait", "rebate-opens-window", "rebate-removes-sourcing-tab", "rebate-zero-actions", "rebate-amend", "rebate-crash-present", "rebate-crash-unknown", "rebate-wrong-credit", "rebate-other-entity",
     "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named",
   ])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
@@ -963,15 +967,17 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       [tenantId, employeeId, roleId]);
     const expiryFixture = format === "xlsx";
     const cancelFixture = format === "xlsx-cancel";
+    const preMarkerCrash = format === "xlsx-crash-before-marker";
+    const expiredCapacity = format === "xlsx-expired-capacity-at-marker";
     const lostRequestFixture = format === "sourcing-crash-absent";
-    const crashFixture = format.endsWith("-crash-present") || format.endsWith("-crash-unknown") || lostRequestFixture;
+    const crashFixture = preMarkerCrash || format.endsWith("-crash-present") || format.endsWith("-crash-unknown") || lostRequestFixture;
     const unknownReadbackFixture = format.endsWith("crash-unknown") || lostRequestFixture;
     const sharepointFixture = format === "sharepoint" || format === "sourcing-sharepoint" || format === "rebate-execute";
     const timeoutFixture = format === "xlsx-timeout" || format === "sourcing-timeout";
     const earlyObservationFixture = format === "xlsx-early-observation" || format === "sourcing-early-observation";
     const zeroActionsFixture = format.endsWith("-zero-actions");
     const executeFixture = ["xlsx-execute", "xlsx-adds-rebate-tab", "sourcing-execute", "rebate-execute", "rebate-completion-interrupted", "rebate-business-evidence", "rebate-opens-window", "rebate-wrong-credit"].includes(format)
-      || removesSourcingTab || crashFixture || timeoutFixture || earlyObservationFixture;
+      || removesSourcingTab || crashFixture || timeoutFixture || earlyObservationFixture || expiredCapacity;
     const temporaryEligibilityIntegration = mixedSourcing || expiryFixture || cancelFixture;
     const eligibilityIntegrationId = temporaryEligibilityIntegration ? randomUUID() : isSourcing ? null
       : executeFixture || zeroActionsFixture || rebate ? disposableProviderIntegration : null;
@@ -979,7 +985,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const priorProvider = process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN;
     const priorSourcingProvider = process.env.FINNOR_DISPOSABLE_SOURCING_PROVIDER_ORIGIN;
     const awards = new Map<string, Record<string, unknown>>();
-    let submitted = 0, readbacks = 0, readbackUnavailable = unknownReadbackFixture;
+    let submitted = 0, readbacks = 0, readbackUnavailable = unknownReadbackFixture || format === "xlsx-crash-present";
     let executor: ChildProcess | undefined;
     let lockBeforeAck: (() => Promise<void>) | undefined;
     const providerServer = createServer(async (req, res) => {
@@ -1225,6 +1231,38 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     }
     expect(admitted.status, JSON.stringify(admitted.body)).toBe(202);
     const { workId, objectiveLoopId } = admitted.body.objective;
+    const testCapacity = (crashFixture || expiredCapacity) && isEligibility && !rebate ? await (async () => {
+      const owner: PeMutationContext = { auth: { tenantId, userId: employeeId, employeeId, role: "owner" } };
+      const root = { entityType: "external_organization", entityId: companyId };
+      const ref = (id: string) => ({ owner: "BUSINESS_OWNER", id, version: "test-v1", contentDigest: createHash("sha256").update(id).digest("hex") });
+      const now = new Date().toISOString(), validUntil = new Date(Date.now() + 3_600_000).toISOString();
+      const sourceRef = ref(`eligibility-test-capacity-contract:${workId}`);
+      const resource = await putAllocationResource(owner, {
+        schema: "finnor.allocation-resource.v1", resourceId: `eligibility-test-capacity:${workId}`, tenantId,
+        ownerRef: ref(employeeId), legalEntityRef: ref(companyId), scopeRef: ref(companyId), permittedRoots: [root],
+        rightsRef: sourceRef.id, sourceRef, unit: "test-award-slot", currency: null,
+        kind: "CUMULATIVE_EXPENDITURE", resourceClass: "OPERATIONAL_CAPACITY",
+        horizon: { startAt: now, periodMs: 3_600_000, periods: 1 }, asOf: now, knowledgeAt: now, validUntil,
+        beliefPins: [], availability: [{ amount: "1", basis: "REPORTED_AVAILABLE" }, { amount: "1", basis: "REPORTED_AVAILABLE" }],
+        existingUse: ["0", "0"], safetyMargin: "0", covenants: [], revoked: false, qualification: "AUTHENTICATED_OWNER_ASSERTION_UNADMITTED",
+      }, null);
+      const { version, ...identity } = resource.ref;
+      const request = { root, workId, resourceRefs: [{ ...identity, revision: version }], validUntil };
+      const issued = await reserveEligibilityTestCapacity(owner, { ...request, idempotencyKey: `eligibility-hold:${workId}` });
+      const { revision, ...reservationIdentity } = issued.reservationRef;
+      const reservationRef = { ...reservationIdentity, version: revision };
+      await admin.query("UPDATE finnor_os.tenant_integrations SET config=config||jsonb_build_object('testCapacity',$3::jsonb) WHERE tenant_id=$1 AND id=$2",
+        [tenantId, eligibilityIntegrationId, JSON.stringify(reservationRef)]);
+      const compete = (phase: string) => reserveEligibilityTestCapacity(owner, { ...request, idempotencyKey: `eligibility-competitor:${phase}:${workId}` });
+      const read = async () => (await admin.query(`SELECT r.status AS reservation_status,r.revision AS reservation_revision,r.envelopes,
+          s.status AS consumption_status,s.revision AS consumption_revision,s.effect_ref,u.consumption_id,
+          (SELECT count(*)::int FROM finnor_os.s5_history h WHERE h.tenant_id=r.tenant_id AND h.subject_id=u.consumption_id
+            AND h.operation='DISPOSABLE_ELIGIBILITY_OBSERVATION') AS settlements
+        FROM finnor_os.s5_reservations r LEFT JOIN finnor_os.s5_consumptions u USING(tenant_id,reservation_id)
+        LEFT JOIN finnor_os.s5_consumption_states s USING(tenant_id,consumption_id)
+        WHERE r.tenant_id=$1 AND r.reservation_id=$2`, [tenantId, reservationRef.id])).rows[0];
+      return { resource, reservationRef, validUntil, read, compete, original: await read() };
+    })() : null;
     sourceWaits.set(workId, waitFor);
     try {
       await closePool();
@@ -1844,6 +1882,10 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             decisionDigest: decision.digest, planRevisionId: current.plans[1].id, versionId: revision.version.id,
             ...(rebate ? { rebateScope } : {}),
           });
+          if (testCapacity) {
+            expect(effect.effect.delta.values.testCapacity).toEqual(testCapacity.reservationRef);
+            expect(testCapacity.original).toMatchObject({ reservation_status: "RESERVED", consumption_id: null, settlements: 0 });
+          }
           if (eligibilityAddsRebate) expect(effect.effect.delta.values).not.toHaveProperty("rebateScope");
           if (format === "rebate-execute") {
             for (let attempt = 0; attempt < 4; attempt++) if (!await tick()) break;
@@ -1910,10 +1952,30 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           expect(approval).toMatchObject({ status: "success", output: { authorized: true, queued: true } });
           if (executeFixture) {
             const stepId = String(approval.output.workflowStepId);
+            const observeTerminalFailure = async () => {
+              const [action] = (await admin.query("SELECT status FROM finnor_os.domain_actions WHERE tenant_id=$1 AND id=$2",
+                [tenantId, effect.domain_action_id])).rows;
+              expect(action?.status).toBe("failed");
+              const read = async () => (await admin.query(`SELECT s.iteration_outcome,s.inspection->'actions' AS actions
+                FROM finnor_os.work_objective_steps s WHERE s.tenant_id=$1 AND s.objective_loop_id=$2
+                AND s.inspection->'actions' @> $3::jsonb AND s.iteration_outcome IS NOT NULL
+                ORDER BY s.step_number DESC LIMIT 1`,
+              [tenantId, objectiveLoopId, JSON.stringify([{ id: effect.domain_action_id, status: "failed" }])])).rows[0];
+              for (let attempt = 0; attempt < 12 && !await read(); attempt++) {
+                if (!await tick()) break;
+              }
+              const observation = await read();
+              expect(observation).toBeDefined();
+              expect(observation.iteration_outcome).not.toBe("awaiting_approval");
+              expect((await state(workId)).loop).toMatchObject({ id: objectiveLoopId });
+              expect((await state(workId)).loop.state).not.toBe("awaiting_approval");
+              expect(await budget()).toEqual({ max_actions: 1, action_count: 1, reservations: 1, reserved_action: effect.domain_action_id });
+              return { objectiveLoopId, action, observation };
+            };
             if (crashFixture) {
               const result = await new Promise<{ signal: NodeJS.Signals | null; stderr: string }>((resolve, reject) => {
                 executor = spawn(process.execPath, ["--import=tsx", "tests/integration/fixtures/scope2-crash-child.ts",
-                  "eligibility-execute-until-killed", tenantId, stepId], {
+                  preMarkerCrash ? "eligibility-crash-before-marker" : "eligibility-execute-until-killed", tenantId, stepId], {
                   env: { ...process.env, NODE_ENV: "test" }, stdio: ["ignore", "ignore", "pipe"],
                 });
                 let stderr = "";
@@ -1926,13 +1988,56 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                 executor.once("exit", (_code, signal) => { clearTimeout(timeout); resolve({ signal, stderr }); });
               });
               expect(result.signal, result.stderr).toBe("SIGKILL");
-              expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 0 });
+              expect({ submitted, readbacks }).toEqual({ submitted: preMarkerCrash ? 0 : 1, readbacks: 0 });
               const [invocation] = (await admin.query(`SELECT i.outcome, i.request_may_have_left_at
                 FROM finnor_os.provider_invocations i
                 JOIN finnor_os.provider_operation_attempts a ON a.tenant_id=i.tenant_id AND a.id=i.provider_operation_attempt_id
                 JOIN finnor_os.external_operations o ON o.tenant_id=a.tenant_id AND o.id=a.external_operation_id
                 WHERE o.tenant_id=$1 AND o.business_effect_id=$2`, [tenantId, effect.id])).rows;
+              if (preMarkerCrash) {
+                expect(invocation).toEqual({ outcome: "prepared", request_may_have_left_at: null });
+                expect(await testCapacity!.read()).toEqual(testCapacity!.original);
+                await expect(testCapacity!.compete("before-expiry")).rejects.toMatchObject({ code: "ORIGINAL_PORTFOLIO_PRIMARY_CAPACITY_EXHAUSTED" });
+                await admin.query("UPDATE finnor_os.workflow_steps SET lease_expires_at=clock_timestamp()-interval '1 minute' WHERE tenant_id=$1 AND id=$2", [tenantId, stepId]);
+                expect((await recoverStaleSteps(tenantId)).reconciled).toBeGreaterThan(0);
+                const [recovery] = (await admin.query(`SELECT j.payload FROM finnor_os.jobs j
+                  JOIN finnor_os.integration_operations i ON j.payload->>'integrationOperationId'=i.id::text
+                  WHERE j.tenant_id=$1 AND j.type='observe_external_effect' AND i.workflow_step_id=$2`, [tenantId, stepId])).rows;
+                const readParked = async () => (await admin.query(`SELECT s.status,s.execution_state,e.status AS effect_status,
+                  i.status AS attempt_status,c.status AS case_status,c.resolution_outcome,c.version AS case_version
+                  FROM finnor_os.workflow_steps s JOIN finnor_os.business_effects e ON e.tenant_id=s.tenant_id AND e.id=s.business_effect_id
+                  JOIN finnor_os.integration_operations i ON i.tenant_id=s.tenant_id AND i.workflow_step_id=s.id
+                  JOIN finnor_os.reconciliation_cases c ON c.tenant_id=s.tenant_id AND c.related_step_id=s.id AND c.case_type='unknown_delivery'
+                  WHERE s.tenant_id=$1 AND s.id=$2`, [tenantId, stepId])).rows[0];
+                expect(await readParked()).toMatchObject({ status: "waiting_observation", effect_status: "reconciliation_required", case_status: "open" });
+                await observeExternalEffectHandler(recovery.payload);
+                const settled = await readParked();
+                expect(settled).toMatchObject({ status: "failed", execution_state: "failed_before_effect", effect_status: "failed",
+                  attempt_status: "failed", case_status: "resolved", resolution_outcome: "definitely_did_not_happen" });
+                await observeExternalEffectHandler(recovery.payload);
+                expect(await readParked()).toEqual(settled);
+                const released = await testCapacity!.read();
+                expect(released).toMatchObject({ reservation_status: "RELEASED", consumption_id: null, settlements: 0 });
+                const competitor = await testCapacity!.compete("after-release");
+                expect(competitor.reservationRef.id).not.toBe(testCapacity!.reservationRef.id);
+                const [operation] = (await admin.query(`SELECT o.execution_state,i.outcome,i.request_may_have_left_at
+                  FROM finnor_os.external_operations o JOIN finnor_os.provider_operation_attempts a ON a.tenant_id=o.tenant_id AND a.external_operation_id=o.id
+                  JOIN finnor_os.provider_invocations i ON i.tenant_id=a.tenant_id AND i.provider_operation_attempt_id=a.id
+                  WHERE o.tenant_id=$1 AND o.business_effect_id=$2`, [tenantId, effect.id])).rows;
+                expect(operation).toEqual({ execution_state: "known_failed", outcome: "definite_pre_dispatch_failure", request_may_have_left_at: null });
+                const objective = await observeTerminalFailure();
+                expect({ submitted, readbacks }).toEqual({ submitted: 0, readbacks: 0 });
+                await record("eligibility-crash-before-dispatch-marker", { workId, effectId: effect.id, invocation, operation,
+                  original: testCapacity!.original, released, settled, competitor: competitor.reservationRef, objective, submitted, readbacks });
+                return;
+              }
               expect(invocation).toMatchObject({ outcome: "request_may_have_left", request_may_have_left_at: expect.any(Date) });
+              const heldAtCrash = await testCapacity?.read();
+              if (testCapacity) {
+                expect(heldAtCrash).toMatchObject({ reservation_status: "UNKNOWN_OUTCOME", consumption_status: "UNKNOWN_OUTCOME",
+                  effect_ref: { id: effect.id, contentDigest: effect.semantic_hash }, envelopes: testCapacity.original.envelopes, settlements: 0 });
+                await expect(testCapacity.compete("after-crash")).rejects.toMatchObject({ code: "ORIGINAL_PORTFOLIO_PRIMARY_CAPACITY_EXHAUSTED" });
+              }
               await admin.query("UPDATE finnor_os.workflow_steps SET lease_expires_at=clock_timestamp()-interval '1 minute' WHERE tenant_id=$1 AND id=$2", [tenantId, stepId]);
               expect((await recoverStaleSteps(tenantId)).reconciled).toBeGreaterThan(0);
               const recoveryJobs = await admin.query(`SELECT j.payload FROM finnor_os.jobs j
@@ -1945,14 +2050,49 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                 (SELECT count(*)::int FROM finnor_os.reconciliation_cases c WHERE c.tenant_id=e.tenant_id AND c.business_effect_id=e.id AND c.status='open') AS open_cases
                 FROM finnor_os.business_effects e JOIN finnor_os.workflow_steps s ON s.business_effect_id=e.id
                 WHERE e.tenant_id=$1 AND e.id=$2`, [tenantId, effect.id])).rows[0];
-              const observed = await after();
+              const unavailable = await after();
               expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 1 });
+              const capacityRecovery = testCapacity && await (async () => {
+                expect(unavailable).toMatchObject({ effect_status: "reconciliation_required", step_status: "waiting_observation", members: 1, open_cases: expect.any(Number) });
+                expect(unavailable.open_cases).toBeGreaterThan(0);
+                const heldAfterRecovery = await testCapacity.read();
+                expect(heldAfterRecovery).toEqual(heldAtCrash);
+                await expect(testCapacity.compete("after-recovery")).rejects.toMatchObject({ code: "ORIGINAL_PORTFOLIO_PRIMARY_CAPACITY_EXHAUSTED" });
+                const [control] = (await admin.query(`SELECT rc.id,rc.version,cmd.authority_decision_id
+                  FROM finnor_os.reconciliation_cases rc JOIN finnor_os.workflow_steps s ON s.tenant_id=rc.tenant_id AND s.business_effect_id=rc.business_effect_id
+                  JOIN finnor_os.workflow_runs r ON r.tenant_id=s.tenant_id AND r.id=s.workflow_run_id
+                  JOIN finnor_os.commands cmd ON cmd.tenant_id=r.tenant_id AND cmd.id=r.command_id
+                  WHERE rc.tenant_id=$1 AND rc.business_effect_id=$2 AND rc.status='open' AND rc.related_external_operation_id IS NOT NULL`,
+                [tenantId, effect.id])).rows;
+                expect(control?.authority_decision_id).toEqual(expect.any(String));
+                const manual = await resolveReconciliationCase(tenantId, control.id, {
+                  actorId: employeeId, authorityDecisionId: control.authority_decision_id, expectedVersion: control.version,
+                  outcome: "happened_as_intended", integrationId: eligibilityIntegrationId!,
+                  reason: "A generic operator claim cannot verify the S5-bound test award", evidence: { awardId: effect.id },
+                });
+                expect(manual).toEqual({ resolved: false, reason: "still_unresolved" });
+                expect(await after()).toEqual(unavailable);
+                expect(await testCapacity.read()).toEqual(heldAtCrash);
+                return { manual, heldAfterRecovery };
+              })();
               let unreadableObjective: Awaited<ReturnType<typeof rebateCompletion>> | null = null;
+              let observed = unavailable;
               if (format.endsWith("-crash-present")) {
+                if (testCapacity) {
+                  readbackUnavailable = false;
+                  await observeExternalEffectHandler(recoveryJobs.rows[0].payload);
+                  observed = await after();
+                }
                 expect(observed).toMatchObject({ effect_status: "verified", step_status: "completed", members: 1, open_cases: 0 });
+                const reconciled = await testCapacity?.read();
+                if (testCapacity) {
+                  expect(reconciled).toMatchObject({ reservation_status: "SETTLED_RETAINED", consumption_status: "RECONCILED",
+                    consumption_id: heldAtCrash.consumption_id, effect_ref: heldAtCrash.effect_ref, envelopes: heldAtCrash.envelopes, settlements: 1 });
+                }
                 await observeExternalEffectHandler(recoveryJobs.rows[0].payload);
                 expect(await after()).toEqual(observed);
-                expect(readbacks).toBe(1);
+                if (testCapacity) expect(await testCapacity.read()).toEqual(reconciled);
+                expect(readbacks).toBe(testCapacity ? 2 : 1);
               } else {
                 expect(observed).toMatchObject({ effect_status: "reconciliation_required", members: 1, open_cases: expect.any(Number) });
                 expect(observed.open_cases).toBeGreaterThan(0);
@@ -1969,18 +2109,60 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                   WHERE e.tenant_id=$1 AND e.id=$2`, [tenantId, effect.id])).rows[0];
                 expect(reconciled).toEqual({ effect_status: "verified", action_status: "completed", step_status: "completed",
                   step_execution_state: "verified", run_status: "completed", command_status: "completed", open_cases: 0 });
+                const reconciledCapacity = await testCapacity?.read();
+                if (testCapacity) {
+                  expect(reconciledCapacity).toMatchObject({ reservation_status: "SETTLED_RETAINED", consumption_status: "RECONCILED",
+                    consumption_id: heldAtCrash.consumption_id, effect_ref: heldAtCrash.effect_ref, envelopes: heldAtCrash.envelopes, settlements: 1 });
+                }
                 expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 2 });
                 await observeExternalEffectHandler(recoveryJobs.rows[0].payload);
+                if (testCapacity) expect(await testCapacity.read()).toEqual(reconciledCapacity);
                 expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 2 });
               }
               expect(await claimStep(tenantId, stepId)).toBeNull();
               expect(submitted).toBe(1);
               const objective = unreadableObjective ?? (rebate ? await rebateCompletion("verified") : null);
-              await record("eligibility-crash-recovery", { format, workId, effectId: effect.id, invocation, observed, objective, submitted, readbacks });
+              await record("eligibility-crash-recovery", { format, workId, effectId: effect.id, invocation, observed, objective, submitted, readbacks,
+                ...(testCapacity && capacityRecovery ? { manual: capacityRecovery.manual,
+                  testCapacityContract: { resource: testCapacity.resource, reservationRef: testCapacity.reservationRef,
+                    original: testCapacity.original, heldAtCrash, unavailable, heldAfterRecovery: capacityRecovery.heldAfterRecovery, final: await testCapacity.read(),
+                    competingRequests: "ORIGINAL_PORTFOLIO_PRIMARY_CAPACITY_EXHAUSTED" } } : {}) });
               return;
             }
             const step = await claimStep(tenantId, stepId);
             expect(step).not.toBeNull();
+            if (expiredCapacity) {
+              const tools = createDefaultRegistry();
+              const call = tools.callWithRuntimeContext.bind(tools);
+              const cutoff = Date.parse(testCapacity!.validUntil);
+              expect(Date.now()).toBeLessThan(cutoff);
+              tools.callWithRuntimeContext = (name, input, runtime) => call(name, input, {
+                ...runtime, commitConsequentialDispatch: async client => {
+                  const now = Date.now;
+                  Date.now = () => cutoff + 1;
+                  try { await runtime.commitConsequentialDispatch!(client); }
+                  finally { Date.now = now; }
+                },
+              });
+              await executeAuthorizedEffectStep(tenantId, stepId, { tools }, stepFence(step!));
+              const [refusal] = (await admin.query(`SELECT s.status,s.execution_state,e.status AS effect_status,
+                o.execution_state AS operation_state,i.outcome,i.request_may_have_left_at,i.failure_kind,
+                (SELECT count(*)::int FROM finnor_os.reconciliation_cases c WHERE c.tenant_id=s.tenant_id AND c.business_effect_id=e.id) AS cases
+                FROM finnor_os.workflow_steps s JOIN finnor_os.business_effects e ON e.tenant_id=s.tenant_id AND e.id=s.business_effect_id
+                JOIN finnor_os.external_operations o ON o.tenant_id=e.tenant_id AND o.business_effect_id=e.id
+                JOIN finnor_os.provider_operation_attempts a ON a.tenant_id=o.tenant_id AND a.external_operation_id=o.id
+                JOIN finnor_os.provider_invocations i ON i.tenant_id=a.tenant_id AND i.provider_operation_attempt_id=a.id
+                WHERE s.tenant_id=$1 AND s.id=$2`, [tenantId, stepId])).rows;
+              expect(refusal).toEqual({ status: "failed", execution_state: "failed_before_effect", effect_status: "failed",
+                operation_state: "known_failed", outcome: "definite_pre_dispatch_failure", request_may_have_left_at: null,
+                failure_kind: "conflict", cases: 0 });
+              expect(await testCapacity!.read()).toEqual(testCapacity!.original);
+              const objective = await observeTerminalFailure();
+              expect({ submitted, readbacks }).toEqual({ submitted: 0, readbacks: 0 });
+              await record("eligibility-expired-capacity-refused-before-dispatch", { workId, effectId: effect.id,
+                validUntil: testCapacity!.validUntil, refusal, objective, submitted, readbacks });
+              return;
+            }
             const ackJobs = () => admin.query(`SELECT payload FROM finnor_os.jobs
               WHERE tenant_id=$1 AND type='observe_external_effect' AND payload->>'domainActionId'=$2 AND status='queued'`,
             [tenantId, effect.domain_action_id]);

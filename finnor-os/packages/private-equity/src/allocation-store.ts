@@ -158,24 +158,126 @@ export async function readAllocationSnapshot(ctx:PeMutationContext,client?:pg.Po
 /** S5 ordinary fixed-cost acquisition specialization. No causal model or
  * contingent payoff is fabricated to reserve a known, owner-authorized read.
  * Unsupported covenants, noninteger units or uncertain capacity fail closed. */
-export async function reserveFixedPrimaryBudget(ctx:PeMutationContext,input:{
+type FixedReservationInput = {
  root:{entityType:string;entityId:string};resourceRefs:import('@finnor/shared-types').VReference[];
- maximumMicroUsd:string;maximumCpuMicros:string;idempotencyKey:string;validUntil:string;
+ idempotencyKey:string;validUntil:string;
+};
+type FixedPrimaryInput = FixedReservationInput & {
+ maximumMicroUsd:string;maximumCpuMicros:string;
  activityClass?:'BILATERAL_RESEARCH_AND_CONTACT';
-}):Promise<{reservationRef:import('@finnor/shared-types').VReference;certificateRef:import('@finnor/shared-types').VReference}>{
+};
+type EligibilityCapacityInput = FixedReservationInput & {activityClass:'DISPOSABLE_ELIGIBILITY_CAPACITY';workId:string};
+
+export function reserveFixedPrimaryBudget(ctx:PeMutationContext,input:FixedPrimaryInput){
+ return reserveFixedBudget(ctx,input);
+}
+
+export function reserveEligibilityTestCapacity(ctx:PeMutationContext,input:FixedReservationInput & {workId:string}){
+ return reserveFixedBudget(ctx,{...input,activityClass:'DISPOSABLE_ELIGIBILITY_CAPACITY'});
+}
+
+export async function bindEligibilityTestCapacity(ctx:PeMutationContext,input:{
+ reservationRef:ExperimentRef;workId:string;effectRef:ExperimentRef;decisionDigest:string;
+},client?:pg.PoolClient){
+ eligibilityCapacityTestOnly();
  return locked(ctx,async c=>{
+  const tenantId=ctx.auth.tenantId;
+  const held=(await c.query(`SELECT o.body,r.status,r.revocation_reason,p.problem,p.certificate
+    FROM finnor_os.s5_reservation_origins o JOIN finnor_os.s5_reservations r USING(tenant_id,reservation_id)
+    JOIN finnor_os.s5_proposals p ON p.tenant_id=r.tenant_id AND p.content_digest=r.allocation_digest
+    WHERE o.tenant_id=$1 AND o.principal_id=$2 AND o.reservation_id=$3`,
+  [tenantId,actor(ctx),input.reservationRef.id])).rows[0];
+  if(!held||!sameAllocationRef(held.body.ref,input.reservationRef)||held.problem.limits.activityClass!=='DISPOSABLE_ELIGIBILITY_CAPACITY'
+    ||held.problem.limits.workId!==input.workId||held.revocation_reason||Date.now()>=Date.parse(held.certificate.validUntil))throw denied();
+  const prior=(await c.query(`SELECT s.effect_ref,s.status FROM finnor_os.s5_consumptions u
+    JOIN finnor_os.s5_consumption_states s USING(tenant_id,consumption_id)
+    WHERE u.tenant_id=$1 AND u.reservation_id=$2`,[tenantId,input.reservationRef.id])).rows[0];
+  if(prior){
+   if(!sameAllocationRef(prior.effect_ref,input.effectRef)||prior.status!=='UNKNOWN_OUTCOME'||held.status!=='UNKNOWN_OUTCOME')throw conflict();
+   return;
+  }
+  if(held.status!=='RESERVED')throw denied();
+  const body={schema:'finnor.s5.eligibility-test-capacity-consumption.v1',...input,certificateRef:held.certificate.ref,
+   envelope:held.body.envelopes,executionAuthorityGranted:false,protectedReceipt:null};
+  const ref=allocationRef('S5','eligibility-test-capacity-consumption',body);
+  await c.query(`INSERT INTO finnor_os.s5_consumptions(tenant_id,principal_id,consumption_id,reservation_id,policy_id,node_id,idempotency_key,request_digest,body)
+    VALUES($1,$2,$3,$4,'DISPOSABLE_ELIGIBILITY_CAPACITY',$5,$6,$7,$8::jsonb)`,
+  [tenantId,actor(ctx),ref.id,input.reservationRef.id,input.workId,`eligibility-capacity:${input.effectRef.id}`,epistemicHash(input),JSON.stringify({...body,ref})]);
+  await c.query("INSERT INTO finnor_os.s5_consumption_states(tenant_id,consumption_id,status,effect_ref,revision) VALUES($1,$2,'UNKNOWN_OUTCOME',$3::jsonb,1)",
+   [tenantId,ref.id,JSON.stringify(input.effectRef)]);
+  await c.query("UPDATE finnor_os.s5_reservations SET status='CONSUMPTION_PENDING',revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND reservation_id=$2",[tenantId,input.reservationRef.id]);
+  await c.query("UPDATE finnor_os.s5_reservations SET status='UNKNOWN_OUTCOME',revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND reservation_id=$2",[tenantId,input.reservationRef.id]);
+ },client);
+}
+
+export async function releaseUnsentEligibilityTestCapacity(c:pg.PoolClient,tenantId:string,externalOperationId:string){
+ const row=(await c.query(`SELECT a.initiated_by AS principal,a.work_id,e.effect->'delta'->'values'->'testCapacity' AS ref
+   FROM finnor_os.external_operations x JOIN finnor_os.business_effects e ON e.tenant_id=x.tenant_id AND e.id=x.business_effect_id
+   JOIN finnor_os.domain_actions a ON a.tenant_id=x.tenant_id AND a.id=x.domain_action_id AND a.id=e.domain_action_id
+   WHERE x.tenant_id=$1 AND x.id=$2 AND x.provider='eligibility_distribution_test' AND a.action_type='exercise_eligibility_distribution'
+   AND NOT EXISTS (SELECT 1 FROM finnor_os.provider_operation_attempts t
+     JOIN finnor_os.provider_invocations i ON i.tenant_id=t.tenant_id AND i.provider_operation_attempt_id=t.id
+     WHERE t.tenant_id=x.tenant_id AND t.external_operation_id=x.id AND i.request_may_have_left_at IS NOT NULL)
+   FOR UPDATE OF x`,[tenantId,externalOperationId])).rows[0];
+ if(!row?.ref)return;
+ eligibilityCapacityTestOnly();
+ await c.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[`s5-portfolio:${tenantId}`]);
+ const released=(await c.query(`UPDATE finnor_os.s5_reservations r SET status='RELEASED',revision=r.revision+1,updated_at=clock_timestamp()
+   FROM finnor_os.s5_reservation_origins o,finnor_os.s5_proposals p
+   WHERE r.tenant_id=$1 AND r.reservation_id=$2 AND r.status='RESERVED'
+     AND o.tenant_id=r.tenant_id AND o.reservation_id=r.reservation_id AND o.principal_id=$3 AND o.body->'ref'=$4::jsonb
+     AND p.tenant_id=r.tenant_id AND p.content_digest=r.allocation_digest
+     AND p.problem->'limits'->>'activityClass'='DISPOSABLE_ELIGIBILITY_CAPACITY' AND p.problem->'limits'->>'workId'=$5
+     AND NOT EXISTS (SELECT 1 FROM finnor_os.s5_consumptions u WHERE u.tenant_id=r.tenant_id AND u.reservation_id=r.reservation_id)
+   RETURNING r.revision`,[tenantId,row.ref.id,row.principal,JSON.stringify(row.ref),row.work_id])).rows[0];
+ if(released)await c.query("INSERT INTO finnor_os.s5_history(tenant_id,subject_id,revision,operation,body) VALUES($1,$2,$3,'DISPOSABLE_ELIGIBILITY_PRE_EGRESS_RELEASE',$4::jsonb)",
+   [tenantId,row.ref.id,released.revision,JSON.stringify({externalOperationId,basis:'NO_PROVIDER_EGRESS_MARKER'})]);
+}
+
+export async function reconcileEligibilityTestCapacity(ctx:PeMutationContext,c:pg.PoolClient,input:{
+ reservationRef:ExperimentRef;effectRef:ExperimentRef;externalOperationId:string;
+}){
+ eligibilityCapacityTestOnly();
+ return locked(ctx,async c=>{
+  const tenantId=ctx.auth.tenantId;
+  const row=(await c.query(`SELECT u.consumption_id,u.body,s.status,s.effect_ref,o.observation
+    FROM finnor_os.s5_consumptions u JOIN finnor_os.s5_consumption_states s USING(tenant_id,consumption_id)
+    JOIN finnor_os.external_operations o ON o.tenant_id=u.tenant_id AND o.business_effect_id=$3
+    WHERE u.tenant_id=$1 AND u.principal_id=$2 AND o.id=$4 AND o.provider='eligibility_distribution_test'
+      AND o.verification_status='verified' AND u.reservation_id=$5 AND u.policy_id='DISPOSABLE_ELIGIBILITY_CAPACITY'`,
+  [tenantId,actor(ctx),input.effectRef.id,input.externalOperationId,input.reservationRef.id])).rows[0];
+  if(!row||!sameAllocationRef(row.body.reservationRef,input.reservationRef)||!sameAllocationRef(row.effect_ref,input.effectRef))throw denied();
+  if(row.status==='RECONCILED')return;
+  if(row.status!=='UNKNOWN_OUTCOME')throw denied();
+  const state=(await c.query("UPDATE finnor_os.s5_consumption_states SET status='RECONCILED',revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND consumption_id=$2 RETURNING revision",[tenantId,row.consumption_id])).rows[0];
+  await c.query("UPDATE finnor_os.s5_reservations SET status='SETTLED_RETAINED',revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND reservation_id=$2",[tenantId,input.reservationRef.id]);
+  await c.query("INSERT INTO finnor_os.s5_history(tenant_id,subject_id,revision,operation,body) VALUES($1,$2,$3,'DISPOSABLE_ELIGIBILITY_OBSERVATION',$4::jsonb)",
+   [tenantId,row.consumption_id,state.revision,JSON.stringify({effectRef:input.effectRef,observation:row.observation,resourceEnvelopeRetained:true,releaseGranted:false})]);
+ },c);
+}
+
+function eligibilityCapacityTestOnly(){
+ if(process.env.NODE_ENV!=='test'||!['127.0.0.1','localhost','[::1]'].includes(new URL(process.env.DATABASE_URL??'postgres://invalid').hostname))throw denied();
+}
+
+async function reserveFixedBudget(ctx:PeMutationContext,input:FixedPrimaryInput|EligibilityCapacityInput
+):Promise<{reservationRef:import('@finnor/shared-types').VReference;certificateRef:import('@finnor/shared-types').VReference}>{
+ return locked(ctx,async c=>{
+  const eligibility=input.activityClass==='DISPOSABLE_ELIGIBILITY_CAPACITY';
+  if(eligibility)eligibilityCapacityTestOnly();
   const digest=epistemicHash(input),prior=(await c.query('SELECT request_digest,allocation_digest FROM finnor_os.s5_requests WHERE tenant_id=$1 AND principal_id=$2 AND idempotency_key=$3',[ctx.auth.tenantId,actor(ctx),input.idempotencyKey])).rows[0];
   if(prior){if(prior.request_digest!==digest)throw conflict();const origin=(await c.query('SELECT body FROM finnor_os.s5_reservation_origins WHERE tenant_id=$1 AND allocation_digest=$2',[ctx.auth.tenantId,prior.allocation_digest])).rows[0]?.body;
    if(!origin)throw denied();return {reservationRef:{owner:'S5',id:origin.ref.id,revision:origin.ref.version,contentDigest:origin.ref.contentDigest},certificateRef:{owner:'S5',id:origin.certificateRef.id,revision:origin.certificateRef.version,contentDigest:origin.certificateRef.contentDigest}};}
-  if(!/^[1-9]\d{0,95}$/.test(input.maximumMicroUsd)||!/^[1-9]\d{0,95}$/.test(input.maximumCpuMicros)||input.resourceRefs.length!==2)throw new LedgerFault(422,'PRIMARY_FIXED_BUDGET_INVALID');
+  if(eligibility?input.resourceRefs.length!==1:(!/^[1-9]\d{0,95}$/.test(input.maximumMicroUsd)||!/^[1-9]\d{0,95}$/.test(input.maximumCpuMicros)||input.resourceRefs.length!==2))throw new LedgerFault(422,'PRIMARY_FIXED_BUDGET_INVALID');
   const current=await snapshot(c,ctx.auth.tenantId),resources=input.resourceRefs.map(ref=>current.resources.find(r=>r.ref.id===ref.id&&r.ref.contentDigest===ref.contentDigest&&r.ref.version===ref.revision));
   if(resources.some(r=>!r)||originalPortfolioPopulation(current.outstanding).other>=Z1_PORTFOLIO.other)throw new LedgerFault(422,'PRIMARY_ORIGINAL_RESOURCES_UNAVAILABLE');
   const actual=resources as AllocationResource[],cash=actual.find(r=>r.unit==='microUSD'&&r.resourceClass==='CASH'),cpu=actual.find(r=>r.unit==='cpu-microseconds'&&r.resourceClass==='COMPUTE');
-  if(!cash||!cpu||actual.some(r=>r.revoked||!r.permittedRoots.some(root=>root.entityType===input.root.entityType&&root.entityId===input.root.entityId)||!['STOCK','CUMULATIVE_EXPENDITURE'].includes(r.kind)||Date.now()>=Date.parse(r.validUntil))||
+  const testResource=eligibility?actual.find(r=>r.ownerRef.id===actor(ctx)&&r.unit==='test-award-slot'&&r.currency===null&&r.resourceClass==='OPERATIONAL_CAPACITY'&&r.kind==='CUMULATIVE_EXPENDITURE'&&!r.beliefPins.length):undefined;
+  if((eligibility?!testResource:!cash||!cpu)||actual.some(r=>r.revoked||!r.permittedRoots.some(root=>root.entityType===input.root.entityType&&root.entityId===input.root.entityId)||!['STOCK','CUMULATIVE_EXPENDITURE'].includes(r.kind)||Date.now()>=Date.parse(r.validUntil))||
    current.resources.some(r=>r.covenants.some(cv=>cv.terms.some(t=>actual.some(a=>a.resourceId===t.resourceId)))))throw new LedgerFault(422,'PRIMARY_FIXED_RESOURCE_DOMAIN_UNSUPPORTED');
   const until=new Date(Math.min(Date.parse(input.validUntil),...actual.map(r=>Date.parse(r.validUntil)))).toISOString();
   if(Date.now()>=Date.parse(until))throw new LedgerFault(422,'PRIMARY_FIXED_BUDGET_EXPIRED');
-  const envelopes=actual.map(r=>{const amount=r===cash?input.maximumMicroUsd:input.maximumCpuMicros;
+  const envelopes=actual.map(r=>{const amount=eligibility?'1':r===cash?input.maximumMicroUsd:input.maximumCpuMicros;
    if(r.availability.length!==r.existingUse.length||r.availability.length!==r.horizon.periods+1||r.existingUse.some(n=>!/^(0|[1-9]\d*)$/.test(n)))throw new LedgerFault(422,'PRIMARY_FIXED_RESOURCE_DOMAIN_UNSUPPORTED');
    let existing=0n;
    for(let period=0;period<r.availability.length;period++){
@@ -191,9 +293,9 @@ export async function reserveFixedPrimaryBudget(ctx:PeMutationContext,input:{
    return {resourceId:r.resourceId,unit:r.unit,kind:r.kind,horizon:r.horizon,quantities:[amount,...Array(r.horizon.periods).fill('0')],minimumQuantities:[amount,...Array(r.horizon.periods).fill('0')]};
   });
   const problem={schema:input.activityClass?'finnor.s5.fixed-programme-problem.v1':'finnor.s5.fixed-primary-problem.v1',tenantId:ctx.auth.tenantId,principalId:actor(ctx),root:input.root,resources:actual,outstanding:current.outstanding,snapshotDigest:current.snapshotDigest,limits:input,policies:[],knowledgeAt:new Date().toISOString(),validUntil:until,
-   qualification:input.activityClass?'EXACT_INTEGER_FIXED_ACTIVITY_RESERVATION_NO_EFFECT_AUTHORITY_OR_ECONOMIC_VALUE_CLAIM':'EXACT_INTEGER_FIXED_READ_RESERVATION_NO_CAUSAL_OR_ECONOMIC_VALUE_CLAIM'};
+   qualification:eligibility?'DISPOSABLE_ELIGIBILITY_TEST_CAPACITY_NOT_FIRM_RULE':input.activityClass?'EXACT_INTEGER_FIXED_ACTIVITY_RESERVATION_NO_EFFECT_AUTHORITY_OR_ECONOMIC_VALUE_CLAIM':'EXACT_INTEGER_FIXED_READ_RESERVATION_NO_CAUSAL_OR_ECONOMIC_VALUE_CLAIM'};
   const certificateBody={schema:'finnor.s5.fixed-primary-certificate.v1',semanticOwner:'S5',tenantId:ctx.auth.tenantId,principalId:actor(ctx),problemRef:allocationRef('S5','primary-fixed-problem',problem,'s5-primary-fixed-v1'),
-   policyBindings:[],resourceRefs:actual.map(r=>r.ref),rightsRef:cash.rightsRef,validUntil:until,check:{feasible:true,envelopes,arithmetic:'EXACT_INTEGER_EVERY_CANONICAL_PREFIX_AND_RETAINED_COMMITMENT'},
+   policyBindings:[],resourceRefs:actual.map(r=>r.ref),rightsRef:(testResource??cash!).rightsRef,validUntil:until,check:{feasible:true,envelopes,arithmetic:'EXACT_INTEGER_EVERY_CANONICAL_PREFIX_AND_RETAINED_COMMITMENT'},
    protectedReceipt:null,executionAuthorityGranted:false};
   const certificate={...certificateBody,ref:allocationRef('S5','allocation-certificate',certificateBody,'s5-primary-fixed-v1')};
   const reservationBody={schema:'finnor.allocation-reservation.v1',certificateRef:certificate.ref,tenantId:ctx.auth.tenantId,principalId:actor(ctx),idempotencyKey:input.idempotencyKey,requestDigest:digest,createdAt:new Date().toISOString(),envelopes,status:'RESERVED',revocationReason:null,revision:1,executionAuthorityGranted:false,protectedReceipt:null};

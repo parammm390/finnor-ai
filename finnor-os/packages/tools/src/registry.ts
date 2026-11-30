@@ -7,6 +7,7 @@ import { observeAiOperation } from "./langfuse";
 import { wrappedCall, DEFAULT_RETRY } from "./wrap";
 import { IntegrationError } from "./errors";
 import { createHash } from "node:crypto";
+import type { PoolClient } from "pg";
 import { ensureSecretsLoaded, minimizeExternalInput } from "@finnor/security";
 import {
   claimExternalOperation,
@@ -45,6 +46,7 @@ export interface ToolRuntimeContext {
   /** Trusted worker verifier, invoked before every physical adapter entry.
    * Same-process validation is bounded to trusted plugins, not hostile isolation. */
   beforeConsequentialDispatch?: (request: ConsequentialDispatchRequest) => Promise<void>;
+  commitConsequentialDispatch?: (client: PoolClient) => Promise<void>;
   /** Trusted owner fence spanning actual adapter IO. The request is the same
    * frozen request verified above, never a planner-provided permission callback. */
   withConsequentialDispatch?: (request: ConsequentialDispatchRequest, dispatch: () => Promise<Record<string, unknown>>) => Promise<Record<string, unknown>>;
@@ -219,7 +221,8 @@ export class ToolRegistry {
                 try { await runtime.beforeConsequentialDispatch({ toolName: name, provider: tool.integration, input: safeInput, runtime }); }
                 catch (error) { throw new IntegrationError(tool.integration, error instanceof Error ? error.message : "Dispatch admission unavailable", false, "auth", "definite_pre_dispatch"); }
               }
-              await markProviderRequestMayHaveLeft(invocationContext.tenantId, invocationId);
+              await markProviderRequestMayHaveLeft(invocationContext.tenantId, invocationId,
+                runtime.commitConsequentialDispatch ? runtime.actorId : undefined, runtime.commitConsequentialDispatch);
             },
             acknowledged: (invocationId: string, output: Record<string, unknown>) => recordProviderInvocationAcknowledged(invocationContext, invocationId, output),
             failed: (invocationId: string, failure: { kind: string; message: string; definitePreDispatch: boolean; definiteRejection?: boolean }) => recordProviderInvocationFailure(invocationContext, invocationId, failure),
@@ -251,6 +254,7 @@ export interface ToolCallContext {
   /** Deterministic namespace for independently queued targets/batches of one action. */
   operationKeyPrefix?: string;
   beforeConsequentialDispatch?: ToolRuntimeContext["beforeConsequentialDispatch"];
+  commitConsequentialDispatch?: ToolRuntimeContext["commitConsequentialDispatch"];
   withConsequentialDispatch?: ToolRuntimeContext["withConsequentialDispatch"];
 }
 
@@ -402,6 +406,7 @@ export class ScopedToolRegistry extends ToolRegistry {
       providerOperationAttemptId: claim.providerOperationAttemptId,
       providerOperationRequestHash: requestHash,
       ...(this.ctx.beforeConsequentialDispatch ? { beforeConsequentialDispatch: this.ctx.beforeConsequentialDispatch } : {}),
+      ...(this.ctx.commitConsequentialDispatch ? { commitConsequentialDispatch: this.ctx.commitConsequentialDispatch } : {}),
       ...(this.ctx.withConsequentialDispatch ? { withConsequentialDispatch: this.ctx.withConsequentialDispatch } : {}),
       ...(semanticMemberKey ? { semanticMemberKey } : {}),
       ...(claim.operation.providerIdempotencyKey ? { providerIdempotencyKey: claim.operation.providerIdempotencyKey } : {}),

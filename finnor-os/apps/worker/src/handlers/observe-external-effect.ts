@@ -10,8 +10,8 @@ import {
 } from "@finnor/db";
 import { advanceWorkflow } from "@finnor/workflow-runtime/steps";
 import { materializeSourceRecord, observeExternalEffect } from "@finnor/data-platform";
-import { createSourceAdapterRegistry, IntegrationError } from "@finnor/tools";
-import { observeRecoveredAuthorizedAttempt } from "@finnor/orchestration/durable-execution";
+import { createSourceAdapterRegistry, IntegrationError, recoverStaleProviderOperations } from "@finnor/tools";
+import { observeRecoveredAuthorizedAttempt, settleRecoveredEligibilityRefusal } from "@finnor/orchestration/durable-execution";
 import { settleExternalEffectObservation } from "@finnor/orchestration/external-observation";
 import { delegatedTestDispatch } from "../../../../packages/orchestration/src/delegated-test-effects";
 import { ELIGIBILITY_TEST_PROVIDER, readEligibilityTestProvider } from "../../../../packages/tools/src/eligibility-test-provider";
@@ -44,7 +44,7 @@ async function reschedule(
 
 export const observeExternalEffectHandler: JobHandler = payload => handleObservation(payload);
 
-async function handleObservation(payload: Record<string, unknown>, parkedRuntime = false): Promise<void> {
+async function handleObservation(payload: Record<string, unknown>, parkedRuntimeId?: string): Promise<void> {
   const tenantId = typeof payload.tenantId === "string" ? payload.tenantId : "";
   const integrationOperationId = typeof payload.integrationOperationId === "string" ? payload.integrationOperationId : undefined;
   const domainActionId = typeof payload.domainActionId === "string" ? payload.domainActionId : undefined;
@@ -68,6 +68,12 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
         eq(integrationOperations.id, integrationOperationId),
       )).limit(1)))[0]
     : (await withTenant(tenantId, (db) => db.select({
+        externalOperationId: externalOperations.id,
+        executionState: externalOperations.executionState,
+        possibleEgress: sql<boolean>`EXISTS (SELECT 1 FROM finnor_os.provider_operation_attempts a
+          JOIN finnor_os.provider_invocations i ON i.tenant_id=a.tenant_id AND i.provider_operation_attempt_id=a.id
+          WHERE a.tenant_id=${externalOperations.tenantId} AND a.external_operation_id=${externalOperations.id}
+            AND i.request_may_have_left_at IS NOT NULL)`,
         businessEffectId: externalOperations.businessEffectId,
         integrationId: externalOperations.integrationId,
         provider: externalOperations.provider,
@@ -93,7 +99,7 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
       )).limit(2));
       if (eligibilityMembers.length > 1) throw new Error("Eligibility exercise has more than one logical provider operation");
       if (eligibilityMembers[0]?.domainActionId) {
-        await handleObservation({ tenantId, ...eligibilityMembers[0] }, true);
+        await handleObservation({ tenantId, ...eligibilityMembers[0] }, integrationOperationId);
         return;
       }
     }
@@ -145,7 +151,15 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
         || effect.source.domainActionId !== domainActionId || effect.bindings[0]?.tenantIntegrationId !== integration.id) {
       throw new Error("Delegated test observation is not bound to the exact native effect");
     }
-    if (!parkedRuntime && operation.workflowStepId) {
+    if (operation.provider === ELIGIBILITY_TEST_PROVIDER && "externalOperationId" in operation && !operation.possibleEgress) {
+      if (parkedRuntimeId) {
+        if (operation.executionState !== "known_failed") {
+          await recoverStaleProviderOperations(tenantId, { operationId: operation.externalOperationId, staleBefore: new Date() });
+        }
+        if (await settleRecoveredEligibilityRefusal(tenantId, parkedRuntimeId, operation.externalOperationId)) return;
+      } else if (operation.executionState === "known_failed") return;
+    }
+    if (!parkedRuntimeId && operation.workflowStepId) {
       const [step] = await withTenant(tenantId, async db => (await db.execute<{
         status: string; runtime_readback_scheduled: boolean;
       }>(sql`

@@ -3,7 +3,8 @@
 // owner rather than fabricating a competing ExecutionAttempt. PostgreSQL serializes
 // concurrent claims and every consequential physical request gets its own invocation.
 
-import { withTenant, externalOperations, providerOperationAttempts, providerInvocations, tenantIntegrations, authProfiles, jobs, reconciliationCases, type Db } from "@finnor/db";
+import { withTenant, withTenantTransaction, externalOperations, providerOperationAttempts, providerInvocations, tenantIntegrations, authProfiles, jobs, reconciliationCases, type Db } from "@finnor/db";
+import type { PoolClient } from "pg";
 import { and, asc, desc, eq, inArray, lte, sql } from "drizzle-orm";
 import { redactStructured } from "@finnor/security";
 import { createHash, randomUUID } from "node:crypto";
@@ -522,8 +523,8 @@ export async function prepareProviderInvocation(
 
 /** Called immediately before entering the provider adapter. This is intentionally
  * conservative: a crash afterward is a tracked possible effect, never a silent one. */
-export async function markProviderRequestMayHaveLeft(tenantId: string, invocationId: string, principalId?: string): Promise<void> {
-  const marked = await withTenant(tenantId, async (db) => {
+export async function markProviderRequestMayHaveLeft(tenantId: string, invocationId: string, principalId?: string, beforeCommit?: (client: PoolClient) => Promise<void>): Promise<void> {
+  const marked = await withTenantTransaction(tenantId, { userId: principalId }, async (db, client) => {
     // Serialize with logical retry, failure and recovery. The database clock is
     // checked in the marker update after any lock wait or asynchronous preflight;
     // claim-time TTL evidence alone cannot admit a later retry dispatch.
@@ -562,8 +563,15 @@ export async function markProviderRequestMayHaveLeft(tenantId: string, invocatio
     if (!row) throw new IntegrationError(owner.rows[0]?.provider ?? 'provider',
       'Provider invocation lost its native attempt fence or safe-repeat window before request egress',
       false, 'conflict', 'definite_pre_dispatch');
+    try {
+      await beforeCommit?.(client);
+    } catch (error) {
+      throw new IntegrationError(owner.rows[0]?.provider ?? "provider",
+        error instanceof Error ? error.message : "Consequential dispatch precondition failed",
+        false, "conflict", "definite_pre_dispatch");
+    }
     return row;
-  }, principalId);
+  });
   if (!marked) throw new Error("Provider invocation marker was not persisted");
 }
 
@@ -581,15 +589,16 @@ export interface StaleProviderOperationRecovery {
  * resume acknowledgement bookkeeping without issuing another request. */
 export async function recoverStaleProviderOperations(
   tenantId: string,
-  options: { staleBefore?: Date; limit?: number } = {},
+  options: { staleBefore?: Date; limit?: number; operationId?: string } = {},
 ): Promise<StaleProviderOperationRecovery> {
   const staleBefore = options.staleBefore ?? new Date(Date.now() - 10 * 60_000);
   const limit = Math.max(1, Math.min(options.limit ?? 100, 500));
-  return withTenant(tenantId, async (db) => {
+  return withTenantTransaction(tenantId, {}, async (db, client) => {
     const candidates = await db.select().from(externalOperations).where(and(
       eq(externalOperations.tenantId, tenantId),
       eq(externalOperations.status, "running"),
       inArray(externalOperations.executionState, ["claimed", "provider_in_flight", "provider_acknowledged"]),
+      ...(options.operationId ? [eq(externalOperations.id, options.operationId)] : []),
       lte(externalOperations.updatedAt, staleBefore),
     )).orderBy(asc(externalOperations.updatedAt), asc(externalOperations.id)).limit(limit);
     const result: StaleProviderOperationRecovery = {
@@ -635,6 +644,10 @@ export async function recoverStaleProviderOperations(
       const earlierDeliveryUnresolved = await hasUnresolvedProviderDelivery(db, tenantId, candidate.id);
       const failBeforeEgress = candidate.historyComplete && Boolean(attempt) && latestRequestNeverLeft && !earlierDeliveryUnresolved;
       if (failBeforeEgress) {
+        if (candidate.provider === "eligibility_distribution_test") {
+          const { releaseUnsentEligibilityTestCapacity } = await import("../../private-equity/src/allocation-store");
+          await releaseUnsentEligibilityTestCapacity(client, tenantId, candidate.id);
+        }
         const settledAt = new Date();
         await db.update(providerOperationAttempts).set({
           status: "known_failed",
