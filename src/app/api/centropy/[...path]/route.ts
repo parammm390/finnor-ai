@@ -191,7 +191,7 @@ async function doForward(
     if (upstream.headers.get("retry-after")) headers.set("retry-after", upstream.headers.get("retry-after")!);
     if (connection) oauthResponseHeaders(req, connection, upstream, headers);
     // Keep the proxy byte-preserving even though active P8 projections are JSON.
-    const body = await upstream.arrayBuffer();
+    const body = [204, 205, 304].includes(upstream.status) ? null : await upstream.arrayBuffer();
     return traced(new Response(body, {
       status: upstream.status,
       headers,

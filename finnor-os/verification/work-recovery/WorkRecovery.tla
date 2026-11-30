@@ -9,7 +9,7 @@ EXTENDS FiniteSets, Naturals
 
 CONSTANTS Variant, MaxHandoffs
 
-ASSUME Variant \in {"current", "before_planner_fence", "pre_082260a2", "pre_17034c60", "unlocked_owner_check"}
+ASSUME Variant \in {"current", "before_understanding_fence", "before_planner_fence", "pre_082260a2", "pre_17034c60", "unlocked_owner_check"}
 
 Requests == {"r1", "r2", "r3"}
 Employees == {"e1", "e2"}
@@ -60,7 +60,7 @@ Claimable(r) ==
 Claim(r) ==
   /\ Variant # "pre_082260a2"
   /\ pc[r] = "prechecked"
-  /\ IF /\ Variant \in {"current", "before_planner_fence"} => owner = Requester[r]
+  /\ IF /\ Variant \in {"current", "before_understanding_fence", "before_planner_fence"} => owner = Requester[r]
         /\ Claimable(r)
        THEN /\ status' = "recovery"
             /\ lease' = [key |-> r, live |-> TRUE]
@@ -86,10 +86,12 @@ WriteRecovery(r) ==
   /\ pc' = [pc EXCEPT ![r] = "claimed"]
   /\ UNCHANGED <<owner, lease, attempts, handoffs>>
 
-(* transitionWork(..., "understanding") checks only the latest Work input. *)
+(* Retry-owned transitions check both the latest input and the exact recovery key.
+   The historical variant preserves the unfenced understanding/context failure. *)
 Understand(r) ==
   /\ pc[r] = "claimed"
-  /\ IF status \in {"recovery", "understanding", "planning"}
+  /\ IF /\ status \in {"recovery", "understanding", "planning"}
+        /\ (Variant = "current" => lease.key = r)
        THEN status' = "understanding" /\ pc' = [pc EXCEPT ![r] = "understood"]
        ELSE Stop(r) /\ UNCHANGED status
   /\ UNCHANGED <<owner, lease, attempts, claims, handoffs>>
@@ -98,7 +100,7 @@ Understand(r) ==
    refuses a retry attempt whose key no longer holds the recovery lease. *)
 BeginPlanner(r) ==
   /\ pc[r] = "understood"
-  /\ IF r \notin attempts /\ (Variant = "current" => lease.key = r)
+  /\ IF r \notin attempts /\ (Variant \in {"current", "before_understanding_fence"} => lease.key = r)
        THEN /\ attempts' = attempts \cup {r}
             /\ status' = "planning"
             /\ pc' = [pc EXCEPT ![r] = "planning"]
@@ -109,6 +111,17 @@ Finish(r) ==
   /\ pc[r] = "planning"
   /\ \E outcome \in {"completed", "failed"} : status' = outcome
   /\ Stop(r)
+  /\ UNCHANGED <<owner, lease, attempts, claims, handoffs>>
+
+(* A context lookup may fail after a request was admitted to understanding.
+   Its Work failure write must hold the same recovery identity, even when another
+   request now owns planning. This is a local failure; no provider effect occurs. *)
+ContextFailure(r) ==
+  /\ Variant \in {"current", "before_understanding_fence"}
+  /\ pc[r] = "understood"
+  /\ IF Variant = "current" => lease.key = r
+       THEN status' = "failed" /\ Stop(r)
+       ELSE Stop(r) /\ UNCHANGED status
   /\ UNCHANGED <<owner, lease, attempts, claims, handoffs>>
 
 (* handoffWork gives the Work to another active employee at any moment. *)
@@ -130,13 +143,17 @@ Next ==
   \/ LeaseExpires
   \/ \E r \in Requests :
        \/ Precheck(r) \/ Claim(r) \/ ReadStatus(r) \/ WriteRecovery(r)
-       \/ Understand(r) \/ BeginPlanner(r) \/ Finish(r)
+       \/ Understand(r) \/ BeginPlanner(r) \/ Finish(r) \/ ContextFailure(r)
 
 Spec == Init /\ [][Next]_vars
 
 (* Two planners on one Work plan the same instruction twice and can propose
    or execute the same business actions twice. *)
 SinglePlanner == Cardinality({r \in Requests : pc[r] = "planning"}) <= 1
+
+(* An understood request retains the key needed to write its context result. *)
+UnderstandingKeyHeld == \A r \in Requests : pc[r] = "understood" => lease.key = r
+PlanningStatusSound == (\E r \in Requests : pc[r] = "planning") => status = "planning"
 
 (* A recovery starts only for the employee who owns the Work when it starts. *)
 OwnerOnly == \A claim \in claims : claim[2] = Requester[claim[1]]

@@ -32,6 +32,7 @@ import type {
 import { and, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import {hasStandingContactAuthorization} from './standing-contact';
+import { grantResourcesApply } from "./resource-composition";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const RISK_RANK: Record<AuthorityRisk, number> = { low: 1, medium: 2, high: 3 };
@@ -424,9 +425,11 @@ async function evaluateAuthorityOnDb(ctx: TenantContext, request: AuthorityReque
       const assignment = auth.assignments.find((row) => row.roleId === grant.roleId);
       if (!assignment) continue;
       const typeAllowed = resources.every((resource) => resourceTypeMatches(grant.resourceType, resource.type));
-      const scopeAllowed = typeAllowed && await everyResourceAllows(
+      const scopeAllowed = await grantResourcesApply(
+        grant.effect,
         resources,
-        (resource) => scopeAllows(db, ctx.tenantId, employeeId, assignment, resource),
+        async (resource) => resourceTypeMatches(grant.resourceType, resource.type)
+          && await scopeAllows(db, ctx.tenantId, employeeId, assignment, resource),
       );
       const amountAllowed = withinAmount(request, grant.maxAmountUsd);
       const riskAllowed = RISK_RANK[request.risk] <= RISK_RANK[grant.maxRisk];
@@ -947,10 +950,11 @@ async function canExerciseAuthorityOnDb(ctx: TenantContext, request: AuthorityRe
     for (const grant of candidates) {
       const assignment = auth.assignments.find((row) => row.roleId === grant.roleId);
       if (!assignment) continue;
-      const typeAllowed = resources.every((resource) => resourceTypeMatches(grant.resourceType, resource.type));
-      const scopeAllowed = typeAllowed && await everyResourceAllows(
+      const scopeAllowed = await grantResourcesApply(
+        grant.effect,
         resources,
-        (resource) => scopeAllows(db, ctx.tenantId, employeeId, assignment, resource),
+        async (resource) => resourceTypeMatches(grant.resourceType, resource.type)
+          && await scopeAllows(db, ctx.tenantId, employeeId, assignment, resource),
       );
       evaluated.push({
         grant,

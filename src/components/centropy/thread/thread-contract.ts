@@ -38,7 +38,7 @@ export const LoadedConversationThreadSchema = z.object({
     outcomeRefs: z.array(Reference),
   }),
   messages: z.array(ConversationMessageSchema),
-})
+}).refine((loaded) => loaded.messages.every((message) => message.threadId === loaded.thread.id), { message: "Conversation messages must belong to the returned thread" })
 
 export type ConversationMessage = z.infer<typeof ConversationMessageSchema>
 export type ConversationThreadSummary = z.infer<typeof ConversationThreadSummarySchema>

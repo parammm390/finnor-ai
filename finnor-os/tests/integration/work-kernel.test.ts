@@ -1,3 +1,5 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
@@ -212,6 +214,49 @@ describe.skipIf(!available)("Upgrade 2 durable Work kernel", () => {
       .rejects.toBeInstanceOf(WorkTransitionConflictError);
     const attempts = (await workAggregate(TENANT_ID, received.workId))!.plannerAttempts as Array<{ attemptKey: string }>;
     expect(attempts.map(attempt => attempt.attemptKey)).toEqual(["retry:takeover"]);
+  });
+
+  it("rejects superseded recovery understanding and context failure before another planner can start", async () => {
+    const received = await receiveWork({
+      tenantId: TENANT_ID, instruction: "Fence stale context retrieval",
+      instructionId: randomUUID(), channel: "text", userId: RECOVERY_OWNER_ID,
+    });
+    await transitionWork(TENANT_ID, received.workId, "failed", "planning_failed");
+    const staleKey = `retry:stale-context:${randomUUID()}`;
+    const currentKey = `retry:current-context:${randomUUID()}`;
+    await claimWorkRecovery({ tenantId: TENANT_ID, workId: received.workId, attemptKey: staleKey, requestedBy: RECOVERY_OWNER_ID });
+    const [claimed] = await withTenant(TENANT_ID, db => db.select({ recovery: works.recovery }).from(works).where(eq(works.id, received.workId)));
+    await withTenant(TENANT_ID, db => db.update(works).set({
+      recovery: { ...(claimed!.recovery as Record<string, unknown>), claimedAt: new Date(Date.now() - 16 * 60_000).toISOString() },
+    }).where(eq(works.id, received.workId)));
+    const current = await claimWorkRecovery({ tenantId: TENANT_ID, workId: received.workId, attemptKey: currentKey, requestedBy: RECOVERY_OWNER_ID });
+    await transitionWork(TENANT_ID, received.workId, "understanding", "understanding_started", {}, {
+      expectedWorkInputId: received.workInputId, expectedRecoveryAttemptKey: currentKey,
+    });
+    const planner = await beginWorkPlannerAttempt({ tenantId: TENANT_ID, workId: received.workId, workInputId: current.input!.id, attemptKey: currentKey });
+    await transitionWork(TENANT_ID, received.workId, "planning", "planning_started", { plannerAttemptId: planner.id }, {
+      expectedWorkInputId: received.workInputId, expectedRecoveryAttemptKey: currentKey,
+    });
+    const before = await workAggregate(TENANT_ID, received.workId);
+    for (const status of ["understanding", "failed"] as const) {
+      await expect(transitionWork(TENANT_ID, received.workId, status, "stale_context_result", {}, {
+        expectedWorkInputId: received.workInputId, expectedRecoveryAttemptKey: staleKey,
+      })).rejects.toBeInstanceOf(WorkTransitionConflictError);
+    }
+    await expect(claimWorkRecovery({ tenantId: TENANT_ID, workId: received.workId, attemptKey: `retry:third:${randomUUID()}`, requestedBy: RECOVERY_OWNER_ID }))
+      .rejects.toBeInstanceOf(WorkTransitionConflictError);
+    const after = await workAggregate(TENANT_ID, received.workId);
+    expect(after!.work).toMatchObject({ status: "planning" });
+    expect(after!.events).toEqual(before!.events);
+    expect(after!.plannerAttempts).toMatchObject([{ id: planner.id, attemptKey: currentKey, status: "planning" }]);
+    const evidenceDir = resolve(process.env.FINNOR_TEST_EVIDENCE_DIR ?? "artifacts/runtime-invariants");
+    await mkdir(evidenceDir, { recursive: true });
+    await writeFile(resolve(evidenceDir, "recovery-write-fence.json"), JSON.stringify({
+      test: "recovery-write-fence", rerun: "npx vitest run tests/integration/work-kernel.test.ts -t 'superseded recovery'",
+      inputs: { tenantId: TENANT_ID, workId: received.workId, workInputId: received.workInputId, staleKey, currentKey },
+      steps: ["claim old retry", "expire old claim", "claim takeover", "start takeover planner", "reject stale understanding and failure", "reject third claim"],
+      observed: { before: before!.work, after: after!.work, events: after!.events, attempts: after!.plannerAttempts },
+    }, null, 2) + "\n");
   });
 
   it("revokes the old owner's recovery rights when current ownership changes", async () => {

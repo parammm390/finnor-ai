@@ -34,5 +34,7 @@ export async function loadInvestigation(
   const params: Record<string, string> = { limit: String(options.limit ?? 100) }
   if (options.beforeSequence) params.beforeSequence = String(options.beforeSequence)
   const response = await centropyGet<unknown>(`threads/${threadId}`, params)
-  return LoadedConversationThreadSchema.parse(response)
+  const loaded = LoadedConversationThreadSchema.parse(response)
+  if (loaded.thread.id !== threadId) throw new Error("Conversation response did not match the requested Investigation.")
+  return loaded
 }

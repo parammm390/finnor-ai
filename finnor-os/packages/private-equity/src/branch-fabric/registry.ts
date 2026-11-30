@@ -21,7 +21,7 @@ const dependencies = [
   '../../../epistemic-runtime/src/intervention-control.ts',
   '../../../epistemic-runtime/src/experiment-numerics.ts', '../../../epistemic-runtime/src/source-precedence.ts',
   '../../../underwriting/src/canonical.ts', '../../../underwriting/src/types.ts', '../../../underwriting/src/errors.ts',
-  '../../../underwriting/src/result.ts', '../../../underwriting/src/periods.ts',
+  '../../../underwriting/src/result.ts', '../../../underwriting/src/periods.ts', '../../../underwriting/src/values.ts',
 ];
 export async function programmeRef(id: keyof typeof entries) {
   const sources = await Promise.all(dependencies.map(async p => ({ path: p, sha256: bytesHash(await readFile(fileURLToPath(new URL(p, import.meta.url)))) })));
@@ -35,6 +35,7 @@ export async function programmeRef(id: keyof typeof entries) {
 export async function assertProgramme(input: InputArtifact) {
   if (!Object.hasOwn(entries, input.programme.id)) fault('UNREGISTERED_PROGRAMME', 400);
   const id = input.programme.id as keyof typeof entries;
+  if (programmeId(input.source.kind) !== id) fault('PROGRAMME_SOURCE_MISMATCH');
   if (entries[id].kind !== input.kind || hash(await programmeRef(id)) !== hash(input.programme)) fault('PROGRAMME_REVISION_CHANGED');
 }
 export const programmeId = (source: InputArtifact['source']['kind']): keyof typeof entries => {

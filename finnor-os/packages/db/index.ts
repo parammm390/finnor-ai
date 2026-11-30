@@ -1337,6 +1337,8 @@ export interface TransitionWorkPatch {
   expectedStatus?: WorkStatus;
   /** Optimistic generation fence for instruction-owned transitions. */
   expectedWorkInputId?: string;
+  /** Exact retry identity for instruction writes made after a recovery claim. */
+  expectedRecoveryAttemptKey?: string;
   /** Standing X1 revisions are verified against actual compiler owner lineage. */
   institutionCompilerRequestId?: string;
 }
@@ -1429,6 +1431,9 @@ export async function transitionWorkTx(
   if (!work) throw new Error("Work not found");
   if (patch.expectedStatus && work.status !== patch.expectedStatus) {
     throw new WorkTransitionConflictError(`Work ${workId} is ${work.status}; expected ${patch.expectedStatus}`);
+  }
+  if (patch.expectedRecoveryAttemptKey !== undefined && jsonObject(work.recovery).attemptKey !== patch.expectedRecoveryAttemptKey) {
+    throw new WorkTransitionConflictError(`Recovery ${patch.expectedRecoveryAttemptKey} no longer holds Work ${workId}`);
   }
   if (patch.expectedWorkInputId) {
     const [latestInput] = await db.select({ id: schema.workInputs.id })

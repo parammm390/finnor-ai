@@ -531,11 +531,12 @@ export function appendEvidenceIncrementally(
   evidence.sort((left, right) => left.id.localeCompare(right.id));
   const byProposition = new Map<string, EvidenceRecord[]>();
   for (const record of evidence) {
-    if (!isVisible(record, at)) continue;
+    const visible = isVisible(record, at);
+    if (visible !== isVisible(record, previousAt)) direct.add(record.propositionId);
+    if (!visible) continue;
     const records = byProposition.get(record.propositionId) ?? [];
     records.push(record);
     byProposition.set(record.propositionId, records);
-    if (!isVisible(record, previousAt)) direct.add(record.propositionId);
   }
   if (at.knownAt !== previousAt.knownAt || at.validAt !== previousAt.validAt) {
     for (const proposition of state.propositions) {

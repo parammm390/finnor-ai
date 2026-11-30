@@ -5,10 +5,11 @@
 // than silently returning an empty list, so the poller can tell "nothing new yet"
 // apart from "this id isn't yours."
 
-import { MAX_INSTRUCTION_EVENT_PAGE, withTenant, instructionSessions, instructionEvents } from "@finnor/db";
+import { MAX_INSTRUCTION_EVENT_PAGE, withTenant, instructionEvents } from "@finnor/db";
 import { and, asc, eq, gt } from "drizzle-orm";
 import { requireContext, errorResponse, AuthError } from "../../../../../lib/auth";
 import { requireVisibleInstruction } from "../../../../../lib/work-access";
+import { instructionEventCursor, readInstructionLifecycle } from "../../../../../lib/instruction-lifecycle";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   try {
@@ -16,9 +17,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const ctx = await requireContext(req);
     await requireVisibleInstruction(ctx, id);
     const url = new URL(req.url);
-    const afterParam = url.searchParams.get("after");
-    const after = afterParam ? Number.parseInt(afterParam, 10) : 0;
-    if (afterParam && (!Number.isInteger(after) || after < 0)) {
+    const after = instructionEventCursor(url.searchParams.get("after"));
+    if (after === null) {
       throw new AuthError("after must be a non-negative integer", 400);
     }
     const limitParam = url.searchParams.get("limit");
@@ -27,10 +27,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       throw new AuthError(`limit must be an integer from 1 to ${MAX_INSTRUCTION_EVENT_PAGE}`, 400);
     }
 
-    const [session] = await withTenant(ctx.tenantId, (db) =>
-      db.select({ id: instructionSessions.id }).from(instructionSessions).where(and(eq(instructionSessions.id, id), eq(instructionSessions.tenantId, ctx.tenantId))).limit(1),
-    );
-    if (!session) return Response.json({ error: "Instruction not found" }, { status: 404 });
+    const lifecycle = await readInstructionLifecycle(ctx, id);
+    if (!lifecycle) return Response.json({ error: "Instruction not found" }, { status: 404 });
 
     const rowsPlus = await withTenant(ctx.tenantId, (db) =>
       db
@@ -44,6 +42,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const rows = hasMore ? rowsPlus.slice(0, limit) : rowsPlus;
     return Response.json({
       events: rows,
+      lifecycle,
       page: {
         limit,
         hasMore,

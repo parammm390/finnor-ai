@@ -233,7 +233,8 @@ export async function centropyDelete<T>(path: string, body?: unknown): Promise<T
 }
 
 /** Download immutable bytes through the same authenticated, tenant-scoped proxy. */
-export async function centropyDownload(path: string, fileName: string, params: Record<string, string>): Promise<void> {
+export async function centropyDownload(path: string, fileName: string, params: Record<string, string>, scope?: { isCurrent: () => boolean }): Promise<void> {
+  if (scope && !scope.isCurrent()) throw new CentropyApiError("Artifact selection changed. Download discarded.", 401, false)
   const started = performance.now()
   let status = 0
   const controller = new AbortController()
@@ -245,13 +246,14 @@ export async function centropyDownload(path: string, fileName: string, params: R
       headers: authHeaders(), cache: "no-store", signal: controller.signal,
     })
     status = response.status
-    if (credential && (response.status === 401 || response.status === 403 && response.headers.get("x-finnor-identity-state") === "denied"))
+    if (credential && [401, 403].includes(response.status) && response.headers.get("x-finnor-identity-state") === "denied")
       rejectCurrentWorkspaceAccess(credential, accessGeneration)
     if (!response.ok) await readJson(response, "GET", path)
     const bytes = await response.blob()
     if (sessionKey !== getCurrentSessionKey()) throw new CentropyApiError("The authenticated session changed. Download discarded.", 401, false)
     if (credential && (getCurrentAccessGeneration() !== accessGeneration || getCurrentAccessToken() !== credential))
       throw new CentropyApiError("Download from an earlier authenticated workspace was discarded", 401, false)
+    if (scope && !scope.isCurrent()) throw new CentropyApiError("Artifact selection changed. Download discarded.", 401, false)
     const href = URL.createObjectURL(bytes)
     const link = document.createElement("a")
     link.href = href

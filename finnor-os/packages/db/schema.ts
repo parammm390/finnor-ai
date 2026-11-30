@@ -739,7 +739,7 @@ export const tenantRetentionPolicies = pgTable(
   {
     tenantId: uuid("tenant_id").notNull().references(() => tenants.id),
     dataClass: text("data_class", {
-      enum: ["messages", "job_payloads", "computer_artifact_content", "model_records"],
+      enum: ["messages", "job_payloads", "computer_artifact_content", "model_records", "m4_evidence", "p3_checkpoint"],
     }).notNull(),
     retentionDays: integer("retention_days").notNull(),
     legalHold: boolean("legal_hold").notNull().default(false),
@@ -2487,7 +2487,10 @@ export const jobDeliveryAttempts = pgTable(
       enum: ["pure", "locally_idempotent", "durably_effect_guarded", "reconcilable", "unsafe_legacy"],
     }).notNull(),
     outcome: text("outcome", {
-      enum: ["claimed", "running", "completed", "known_failed", "lease_lost", "reconciliation_required", "dead_lettered"],
+      enum: [
+        "claimed", "running", "completed", "known_failed", "lease_lost", "reconciliation_required", "dead_lettered",
+        "capacity_deferred", "drained_before_dispatch",
+      ],
     }).notNull().default("claimed"),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }).notNull().defaultNow(),

@@ -18,9 +18,11 @@
 // resume point, not a replay-everything reconnect (no duplicates: verified by
 // this file's own resume logic below, and by e2e/jarvis-stream-route.spec.ts).
 
-import { MAX_INSTRUCTION_EVENT_PAGE, withTenant, instructionEvents, instructionSessions } from "@finnor/db";
+import { MAX_INSTRUCTION_EVENT_PAGE, withTenant, instructionEvents } from "@finnor/db";
 import { and, asc, eq, gt } from "drizzle-orm";
 import { requireContext, errorResponse, AuthError } from "../../../lib/auth";
+import { requireVisibleInstruction } from "../../../lib/work-access";
+import { instructionEventCursor, readInstructionLifecycle } from "../../../lib/instruction-lifecycle";
 
 const HEARTBEAT_MS = 25_000;
 const POLL_MS = 500;
@@ -40,26 +42,37 @@ export async function GET(req: Request): Promise<Response> {
   const instructionId = url.searchParams.get("instructionId");
   if (!instructionId) return errorResponse(new AuthError("instructionId is required", 400));
 
-  const [session] = await withTenant(ctx.tenantId, (db) =>
-    db.select({ id: instructionSessions.id }).from(instructionSessions).where(and(eq(instructionSessions.id, instructionId), eq(instructionSessions.tenantId, ctx.tenantId))).limit(1),
-  );
-  if (!session) return Response.json({ error: "Instruction not found" }, { status: 404 });
+  const startAfter = instructionEventCursor(req.headers.get("last-event-id"));
+  if (startAfter === null) return errorResponse(new AuthError("last-event-id must be a non-negative integer", 400));
 
-  const lastEventId = req.headers.get("last-event-id");
-  const startAfter = lastEventId ? Number.parseInt(lastEventId, 10) : 0;
-  let lastSeq = Number.isInteger(startAfter) && startAfter >= 0 ? startAfter : 0;
+  let lifecycle: Awaited<ReturnType<typeof readInstructionLifecycle>>;
+  try {
+    await requireVisibleInstruction(ctx, instructionId);
+    lifecycle = await readInstructionLifecycle(ctx, instructionId);
+  } catch (error) {
+    return errorResponse(error);
+  }
+  if (!lifecycle) return Response.json({ error: "Instruction not found" }, { status: 404 });
+  let lastSeq = startAfter;
 
   const encoder = new TextEncoder();
-  let cancelled = false;
+  let cancelled = req.signal.aborted;
+  let consumerCancelled = false;
+  const abort = () => { cancelled = true; };
+  req.signal.addEventListener("abort", abort, { once: true });
 
   const stream = new ReadableStream({
     async start(controller) {
       controller.enqueue(encoder.encode(": connected\n\n"));
+      controller.enqueue(encoder.encode(`event: lifecycle\ndata: ${JSON.stringify({ ...lifecycle, complete: false, after: lastSeq })}\n\n`));
       const startedAt = Date.now();
       let lastHeartbeatAt = Date.now();
 
       while (!cancelled) {
         try {
+          await requireVisibleInstruction(ctx, instructionId);
+          const currentLifecycle = await readInstructionLifecycle(ctx, instructionId);
+          if (!currentLifecycle || cancelled) break;
           const rows = await withTenant(ctx.tenantId, (db) =>
             db
               .select({ seq: instructionEvents.seq, phase: instructionEvents.phase, payload: instructionEvents.payload, createdAt: instructionEvents.createdAt })
@@ -74,8 +87,13 @@ export async function GET(req: Request): Promise<Response> {
             controller.enqueue(encoder.encode(`data: ${JSON.stringify({ seq: row.seq, phase: row.phase, payload: row.payload, createdAt: row.createdAt })}\n\n`));
             lastSeq = row.seq;
           }
-          if (rows.some((r) => TERMINAL_PHASES.has(r.phase))) break;
-        } catch {
+          const complete = rows.length < EVENT_BATCH_SIZE;
+          if (!cancelled) controller.enqueue(encoder.encode(`event: lifecycle\ndata: ${JSON.stringify({ ...currentLifecycle, complete, after: lastSeq })}\n\n`));
+          if (complete && (currentLifecycle.workId
+            ? TERMINAL_PHASES.has(currentLifecycle.status ?? "")
+            : rows.some((row) => TERMINAL_PHASES.has(row.phase) && !(row.payload && typeof row.payload === "object" && "actionId" in row.payload)))) break;
+        } catch (error) {
+          if (error instanceof AuthError) break;
           // A transient internal poll failure never tears down the connection by
           // itself — the client's own SSE onerror/reconnect ladder (T11) is what
           // handles a genuinely dead connection.
@@ -88,10 +106,13 @@ export async function GET(req: Request): Promise<Response> {
         if (Date.now() - startedAt >= CEILING_MS) break;
         await new Promise((resolve) => setTimeout(resolve, POLL_MS));
       }
-      if (!cancelled) controller.close();
+      if (!consumerCancelled) controller.close();
+      req.signal.removeEventListener("abort", abort);
     },
     cancel() {
+      consumerCancelled = true;
       cancelled = true;
+      req.signal.removeEventListener("abort", abort);
     },
   });
 

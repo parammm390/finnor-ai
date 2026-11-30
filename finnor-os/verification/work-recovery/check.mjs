@@ -14,6 +14,7 @@ const TLA2TOOLS = {
 }
 const CASES = [
   { variant: "current", expect: null, means: "the code at this commit" },
+  { variant: "before_understanding_fence", expect: "SinglePlanner", means: "a stale understanding/context failure permits a third retry beside its takeover" },
   { variant: "before_planner_fence", expect: "SinglePlanner", means: "main before the planner fence: a stalled claim plans next to its takeover" },
   { variant: "pre_082260a2", expect: "SinglePlanner", means: "the unlocked status read that 082260a2 replaced with a leased claim" },
   { variant: "pre_17034c60", expect: "OwnerOnly", means: "the claim without the owner check that 17034c60 added" },

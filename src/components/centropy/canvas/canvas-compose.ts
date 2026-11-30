@@ -171,7 +171,7 @@ export function composeCanvasDocument(params: { thread: LoadedConversationThread
     if (evidence.length) blocks.push(makeBlock("evidence", "evidence_matrix", "Evidence and source coverage", evidence, { items: rows(evidence), conflicts: evidence.filter((node) => node.type === "source_conflict").length }))
   }
   if (underwriting) {
-    const run = underwriting.runs.filter((candidate) => !candidate.sensitivityCell).sort((left, right) => Date.parse(right.computedAt) - Date.parse(left.computedAt))[0] ?? null
+    const run = underwriting.runs.filter((candidate) => !candidate.sensitivityCell).sort((left, right) => Date.parse(right.computedAt) - Date.parse(left.computedAt) || left.id.localeCompare(right.id))[0] ?? null
     const version = underwriting.modelVersions.find((item) => item.id === run?.modelVersionId) ?? null
     const model = underwriting.models.find((item) => item.id === version?.modelId) ?? null
     const scenario = underwriting.scenarios.find((item) => item.id === run?.scenarioId) ?? null
@@ -207,7 +207,7 @@ export function composeCanvasDocument(params: { thread: LoadedConversationThread
       entityRefs: entityRefs(icNodes), sourceRefs: sourceRefs(icNodes), workRefs: [], truthState: "KNOWN", asOf: ic.asOf, createdAt: ic.asOf, updatedAt: ic.asOf,
     })
   }
-  const newestUnderwritingRun = underwriting?.runs.reduce((newest, run) => !newest || Date.parse(run.computedAt) > Date.parse(newest.computedAt) ? run : newest, null as UnderwritingWorkspace["runs"][number] | null) ?? null
+  const newestUnderwritingRun = underwriting?.runs.reduce((newest, run) => !newest || (Date.parse(run.computedAt) > Date.parse(newest.computedAt) || (Date.parse(run.computedAt) === Date.parse(newest.computedAt) && run.id.localeCompare(newest.id) < 0)) ? run : newest, null as UnderwritingWorkspace["runs"][number] | null) ?? null
   const canonicalSignature = `${thread.revision}:${work?.work.id ?? "none"}:${work?.work.updatedAt ?? "none"}:${projection?.root.entityId ?? "none"}:${projection?.asOf ?? "none"}:${underwriting?.runs.length ?? "unavailable"}:${newestUnderwritingRun?.resultHash ?? underwriting?.investmentCase.updatedAt ?? "none"}:${ic?.case.version ?? "none"}:${ic?.case.voteSetVersion ?? "none"}`
   return CanvasDocumentSchema.parse({ schemaVersion: 1, threadId: thread.id, title: thread.title ?? "Investigation", revision: { uiRevision: thread.revision, canonicalSignature, builtAt }, layout: { mode: "document", blockIds: blocks.map((block) => block.id) }, blocks })
 }

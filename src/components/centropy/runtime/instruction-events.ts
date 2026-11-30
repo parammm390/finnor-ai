@@ -1,14 +1,7 @@
 import { getCurrentAccessToken } from "@/components/centropy/lib/centropy-auth"
 import { centropyGet, CentropyApiError } from "@/components/centropy/lib/api"
-import { parseInstructionEventPage, type InstructionEvent } from "@/components/centropy/product/instruction-event-model"
+import { InstructionEventSchema, InstructionLifecycleSchema, isInstructionTerminalEvent, parseInstructionEventPage, type InstructionLifecycle, type InstructionEvent } from "@/components/centropy/product/instruction-event-model"
 import { userMessage } from "../lib/user-message"
-
-const TERMINAL = new Set(["completed", "failed", "cancelled"])
-const PHASES = new Set([
-  "received", "context_retrieved", "planning", "plan_ready", "clarification_required",
-  "action_created", "action_gated", "dispatched", "executing", "step_progress",
-  "verifying", "verified", "completed", "failed", "cancelled",
-])
 
 export interface InstructionTraceSnapshot {
   instructionId: string
@@ -26,11 +19,19 @@ export class InstructionEventLedger {
   private ordered: InstructionEvent[] = []
   private cursor = 0
   private ended = false
+  private workBacked = false
+  private canonicalPhase: string | null = null
 
   get sequence(): number { return this.cursor }
   get events(): InstructionEvent[] { return this.ordered }
-  get phase(): string | null { return this.ordered.at(-1)?.phase ?? null }
+  get phase(): string | null { return this.ended && this.workBacked ? this.canonicalPhase : this.ordered.at(-1)?.phase ?? null }
   get terminal(): boolean { return this.ended }
+
+  setLifecycle(lifecycle: InstructionLifecycle, complete = false): void {
+    this.workBacked = lifecycle.workId !== null
+    this.canonicalPhase = lifecycle.status
+    if (this.workBacked) this.ended = complete && ["completed", "failed", "cancelled"].includes(lifecycle.status ?? "")
+  }
 
   apply(incoming: InstructionEvent[]): boolean {
     let changed = false
@@ -44,28 +45,30 @@ export class InstructionEventLedger {
       this.pending.delete(next.seq)
       this.cursor = next.seq
       this.ordered = [...this.ordered, next].slice(-500)
-      this.ended = TERMINAL.has(next.phase)
+      this.ended = !this.workBacked && isInstructionTerminalEvent(next)
       changed = true
     }
     return changed
   }
 }
 
-function parseStreamEvent(raw: string): InstructionEvent | null {
-  let data = ""
-  let id: number | null = null
-  for (const line of raw.split("\n")) {
-    if (line.startsWith("data:")) data += line.slice(5).trimStart()
-    if (line.startsWith("id:")) id = Number(line.slice(3).trim())
-  }
+type StreamFrame = { kind: "event"; event: InstructionEvent } | { kind: "lifecycle"; lifecycle: InstructionLifecycle; complete: boolean; after: number }
+
+function parseStreamFrame(raw: string): StreamFrame | null {
+  const lines = raw.split("\n")
+  const data = lines.filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n")
+  const idLine = lines.find((line) => line.startsWith("id:"))
+  const id = idLine ? Number(idLine.slice(3).trim()) : null
   if (!data) return null
   try {
-    const event = JSON.parse(data) as Record<string, unknown>
-    if (!Number.isInteger(event.seq) || Number(event.seq) < 1 || !PHASES.has(String(event.phase)) ||
-      !event.payload || typeof event.payload !== "object" || Array.isArray(event.payload) ||
-      typeof event.createdAt !== "string" || Number.isNaN(Date.parse(event.createdAt)) ||
-      (id !== null && id !== event.seq)) return null
-    return event as unknown as InstructionEvent
+    const value: unknown = JSON.parse(data)
+    if (lines.some((line) => line === "event: lifecycle")) {
+      const lifecycle = InstructionLifecycleSchema.safeParse(value)
+      if (!lifecycle.success || !value || typeof value !== "object" || !("complete" in value) || typeof value.complete !== "boolean" || !("after" in value) || !Number.isSafeInteger(value.after) || Number(value.after) < 0) return null
+      return { kind: "lifecycle", lifecycle: lifecycle.data, complete: value.complete, after: Number(value.after) }
+    }
+    const event = InstructionEventSchema.safeParse(value)
+    return event.success && (id === null || id === event.data.seq) ? { kind: "event", event: event.data } : null
   } catch { return null }
 }
 
@@ -134,19 +137,27 @@ export class InstructionTraceRuntime {
         const reader = response.body.getReader()
         const decoder = new TextDecoder()
         let buffer = ""
-        while (this.active && !this.ledger.terminal) {
-          const { value, done } = await reader.read()
-          if (done) break
-          buffer += decoder.decode(value, { stream: true }).replaceAll("\r\n", "\n")
-          let boundary: number
-          while ((boundary = buffer.indexOf("\n\n")) >= 0) {
-            const frame = buffer.slice(0, boundary)
-            buffer = buffer.slice(boundary + 2)
-            const event = parseStreamEvent(frame)
-            if (event && this.ledger.apply([event])) this.update("sse", null)
+        try {
+          while (this.active && !this.ledger.terminal) {
+            const { value, done } = await reader.read()
+            if (done || !this.active) break
+            buffer = (buffer + decoder.decode(value, { stream: true })).replaceAll("\r\n", "\n")
+            if (buffer.length > 1_048_576) throw new Error("Instruction stream frame exceeds its limit")
+            let boundary: number
+            while ((boundary = buffer.indexOf("\n\n")) >= 0) {
+              const frame = parseStreamFrame(buffer.slice(0, boundary))
+              buffer = buffer.slice(boundary + 2)
+              if (frame?.kind === "event" && this.ledger.apply([frame.event])) this.update("sse", null)
+              if (frame?.kind === "lifecycle") {
+                this.ledger.setLifecycle(frame.lifecycle, frame.complete && frame.after === this.ledger.sequence)
+                this.update("sse", null)
+              }
+            }
           }
+        } finally {
+          await reader.cancel().catch(() => undefined)
+          reader.releaseLock()
         }
-        reader.releaseLock()
         if (!this.ledger.terminal && this.active) await pause(250)
       } catch (cause) {
         if (!this.active) return
@@ -165,12 +176,18 @@ export class InstructionTraceRuntime {
     this.update("poll", null)
     while (this.active && !this.ledger.terminal) {
       try {
+        this.controller = new AbortController()
         const raw = await centropyGet<unknown>(`instructions/${this.instructionId}/events`, {
           after: String(this.ledger.sequence), limit: "100",
-        })
-        const page = parseInstructionEventPage(raw)
+        }, this.controller.signal)
+        if (!this.active) return
+        const page = parseInstructionEventPage(raw, this.ledger.sequence)
         if (!page) throw new Error("Invalid persisted instruction event page")
-        if (this.ledger.apply(page.events)) this.update("poll", null)
+        if (page.lifecycle) this.ledger.setLifecycle(page.lifecycle)
+        const changed = this.ledger.apply(page.events)
+        if (page.lifecycle) this.ledger.setLifecycle(page.lifecycle, !page.hasMore)
+        if (changed || this.ledger.terminal) this.update("poll", null)
+        if (this.ledger.terminal) break
         if (page.hasMore) continue
         await pause(850)
       } catch (cause) {

@@ -1,14 +1,16 @@
-export interface InstructionEvent {
-  seq: number
-  phase: string
-  payload: Record<string, unknown>
-  createdAt: string
-}
+import { z } from "zod"
+
+export const InstructionLifecycleSchema = z.union([
+  z.object({ workId: z.string().uuid(), status: z.string().min(1) }),
+  z.object({ workId: z.null(), status: z.null() }),
+])
+export type InstructionLifecycle = z.infer<typeof InstructionLifecycleSchema>
 
 export interface InstructionEventPage {
   events: InstructionEvent[]
   hasMore: boolean
   nextAfter: number | null
+  lifecycle?: InstructionLifecycle
 }
 
 export interface InstructionEventDisplay {
@@ -17,11 +19,31 @@ export interface InstructionEventDisplay {
   tone: "neutral" | "active" | "waiting" | "success" | "failure"
 }
 
-const PHASES = new Set([
+const PHASES = [
   "received", "context_retrieved", "planning", "plan_ready", "clarification_required",
   "action_created", "action_gated", "dispatched", "executing", "step_progress",
   "verifying", "verified", "completed", "failed", "cancelled",
-])
+] as const
+
+export const InstructionEventSchema = z.object({
+  seq: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  phase: z.enum(PHASES),
+  payload: z.record(z.string(), z.unknown()),
+  createdAt: z.string().datetime(),
+})
+export type InstructionEvent = z.infer<typeof InstructionEventSchema>
+
+const InstructionEventPageSchema = z.object({
+  events: z.array(InstructionEventSchema),
+  page: z.object({ hasMore: z.boolean(), nextAfter: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullish() }),
+  lifecycle: InstructionLifecycleSchema.optional(),
+})
+
+export function isInstructionTerminalEvent(event: Pick<InstructionEvent, "phase" | "payload">): boolean {
+  if (!["completed", "failed", "cancelled"].includes(event.phase)) return false
+  if (event.payload.scope === "action") return false
+  return event.payload.scope === "instruction" || typeof event.payload.actionId !== "string"
+}
 
 function object(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null
@@ -40,21 +62,18 @@ function humanize(value: string): string {
   return value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase())
 }
 
-export function parseInstructionEventPage(value: unknown): InstructionEventPage | null {
-  const body = object(value)
-  const page = object(body?.page)
-  if (!Array.isArray(body?.events) || typeof page?.hasMore !== "boolean") return null
-  const events: InstructionEvent[] = []
-  for (const raw of body.events) {
-    const row = object(raw)
-    const payload = object(row?.payload)
-    if (!row || !Number.isInteger(row.seq) || Number(row.seq) < 1 || !string(row.phase) || !PHASES.has(row.phase as string) || !string(row.createdAt) || Number.isNaN(Date.parse(row.createdAt as string)) || !payload) return null
-    events.push({ seq: Number(row.seq), phase: row.phase as string, payload, createdAt: row.createdAt as string })
+export function parseInstructionEventPage(value: unknown, after?: number): InstructionEventPage | null {
+  const parsed = InstructionEventPageSchema.safeParse(value)
+  if (!parsed.success || (after !== undefined && (!Number.isSafeInteger(after) || after < 0))) return null
+  const { events, page, lifecycle } = parsed.data
+  let previous = after
+  for (const event of events) {
+    if (previous !== undefined && event.seq !== previous + 1) return null
+    previous = event.seq
   }
-  const nextAfter = page.nextAfter
-  if (nextAfter !== null && nextAfter !== undefined && (!Number.isInteger(nextAfter) || Number(nextAfter) < 0)) return null
-  if (page.hasMore && (nextAfter === null || nextAfter === undefined)) return null
-  return { events, hasMore: page.hasMore, nextAfter: typeof nextAfter === "number" ? nextAfter : null }
+  const nextAfter = page.nextAfter ?? null
+  if (page.hasMore && (!events.length || nextAfter !== events.at(-1)?.seq || (after !== undefined && nextAfter <= after))) return null
+  return { events, hasMore: page.hasMore, nextAfter, ...(lifecycle ? { lifecycle } : {}) }
 }
 
 export function mergeInstructionEvents(current: InstructionEvent[], incoming: InstructionEvent[], limit = 500): { events: InstructionEvent[]; omitted: boolean } {

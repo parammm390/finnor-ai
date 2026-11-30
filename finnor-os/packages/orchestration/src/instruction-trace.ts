@@ -322,7 +322,7 @@ async function appendInstructionEventTx(db: Db, tenantId: string, instructionId:
   await lockInstructionTx(db, tenantId, instructionId);
   const [row] = await db.select({ maxSeq: sql<number>`coalesce(max(${instructionEvents.seq}), 0)::int` })
     .from(instructionEvents).where(eq(instructionEvents.instructionId, instructionId));
-  await db.insert(instructionEvents).values({ tenantId, instructionId, seq: (row?.maxSeq ?? 0) + 1, phase, payload });
+  await db.insert(instructionEvents).values({ tenantId, instructionId, seq: (row?.maxSeq ?? 0) + 1, phase, payload: { ...payload, scope: "actionId" in payload ? "action" : "instruction" } });
 }
 
 /** The accepted answer and its public completion event share the cancellation and active-input fence. */

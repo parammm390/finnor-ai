@@ -83,6 +83,11 @@ export function aggregateIcDecision(input: IcAggregationInput): IcAggregationRes
   const eligible = activeEligible.filter((member, index) => activeEligible.findIndex((candidate) => candidate.employeeId === member.employeeId) === index);
   const eligibleIds = new Set(eligible.map((member) => member.employeeId));
   const sortedInputVotes = [...input.votes]
+    .filter((vote) => {
+      const recordedAt = Date.parse(vote.recordedAt);
+      if (!Number.isFinite(recordedAt)) throw new Error("IC vote recordedAt must be an ISO timestamp");
+      return recordedAt <= asOf;
+    })
     .sort((left, right) => left.employeeId.localeCompare(right.employeeId) || left.id.localeCompare(right.id));
   const ineligibleVoteIds = sortedInputVotes.filter((vote) => !eligibleIds.has(vote.employeeId)).map((vote) => vote.id);
   const duplicateVoteEmployeeIds = sortedInputVotes

@@ -3,6 +3,7 @@ import { add, cmp, decimal, div, max, min, mul, neg, round, sub, type DecimalStr
 import { UnderwritingError, fail } from "./errors";
 import { finalizeRunResult } from "./result";
 import { applyScenario, assertSnapshotMatchesModel, inputSnapshotHash } from "./snapshot";
+import { normalizeModelValue, normalizeScalarValue } from "./values";
 import type {
   CheckResult,
   CompiledUnderwritingModel,
@@ -14,6 +15,7 @@ import type {
   UnderwritingInputSnapshot,
   UnderwritingRunResult,
   UnderwritingScenario,
+  ValueType,
 } from "./types";
 import { executeStandardLboModel } from "./standard-lbo";
 
@@ -44,9 +46,31 @@ function referenced(expression: Expression, context: EvaluationContext, lag = 0)
   return scalarAt(result, context, expression.op === "lag" ? expression.periods : lag);
 }
 
+function expressionValueType(expression: Expression, context: EvaluationContext): ValueType {
+  switch (expression.op) {
+    case "literal": return expression.valueType;
+    case "ref":
+    case "lag": return context.model.nodeById[expression.nodeId]!.valueType;
+    case "if": return expressionValueType(expression.then, context);
+    case "compare": return "boolean";
+    case "negate":
+    case "add":
+    case "subtract":
+    case "multiply":
+    case "divide":
+    case "min":
+    case "max":
+    case "sum": return "decimal";
+    default: {
+      const exhaustive: never = expression;
+      return fail("UNSUPPORTED_EXPRESSION", "Unsupported expression operation", { expression: exhaustive });
+    }
+  }
+}
+
 function evaluateExpression(expression: Expression, context: EvaluationContext): ScalarValue {
   switch (expression.op) {
-    case "literal": return expression.valueType === "decimal" ? decimal(String(expression.value)) : expression.value;
+    case "literal": return normalizeScalarValue(expression.value, expression.valueType);
     case "ref":
     case "lag": return referenced(expression, context);
     case "negate": return neg(String(evaluateExpression(expression.arg, context)));
@@ -60,7 +84,15 @@ function evaluateExpression(expression: Expression, context: EvaluationContext):
     case "compare": {
       const left = evaluateExpression(expression.left, context);
       const right = evaluateExpression(expression.right, context);
-      const comparison = typeof left === "string" && typeof right === "string" ? cmp(left, right) : left === right ? 0 : String(left).localeCompare(String(right));
+      const valueType = expressionValueType(expression.left, context);
+      if (valueType === "text") {
+        if (expression.comparison === "eq") return left === right;
+        if (expression.comparison === "ne") return left !== right;
+        fail("UNSUPPORTED_EXPRESSION", "Text comparisons support equality only");
+      }
+      const comparison = valueType === "decimal" ? cmp(String(left), String(right))
+        : valueType === "boolean" ? Number(left) - Number(right)
+        : left === right ? 0 : String(left) < String(right) ? -1 : 1;
       switch (expression.comparison) {
         case "eq": return comparison === 0;
         case "ne": return comparison !== 0;
@@ -69,6 +101,7 @@ function evaluateExpression(expression: Expression, context: EvaluationContext):
         case "gt": return comparison > 0;
         case "gte": return comparison >= 0;
       }
+      return fail("UNSUPPORTED_EXPRESSION", "Unsupported comparison operator");
     }
     case "if": {
       const predicate = evaluateExpression(expression.condition, context);
@@ -80,14 +113,12 @@ function evaluateExpression(expression: Expression, context: EvaluationContext):
 }
 
 function resultFor(node: ModelNode, value: ModelValue, truthClass: NodeExecutionResult["truthClass"], calculation: string): NodeExecutionResult {
-  let normalized = value;
-  if (node.valueType === "decimal") {
-    if (node.shape === "scalar") normalized = node.rounding ? round(String(value), node.rounding.decimalPlaces) : decimal(String(value));
+  let normalized = normalizeModelValue({ value, valueType: node.valueType, shape: node.shape });
+  if (node.valueType === "decimal" && node.rounding) {
+    const { decimalPlaces } = node.rounding;
+    if (node.shape === "scalar") normalized = round(String(normalized), decimalPlaces);
     else {
-      normalized = Object.fromEntries(Object.entries(value as Record<string, ScalarValue>).map(([period, item]) => [
-        period,
-        node.rounding ? round(String(item), node.rounding.decimalPlaces) : decimal(String(item)),
-      ]));
+      normalized = Object.fromEntries(Object.entries(normalized).map(([period, item]) => [period, round(String(item), decimalPlaces)]));
     }
   }
   return {

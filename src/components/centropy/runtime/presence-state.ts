@@ -16,6 +16,7 @@ export function presenceFromRuntime(input: { voiceListening: boolean; submitting
   if (input.workStatus === "failed") return "FAILED"
   if (input.workStatus === "cancelled") return "BLOCKED"
   if (input.workStatus === "completed") return "COMPLETED"
+  if (input.trace?.phase && ["completed", "failed", "cancelled"].includes(input.trace.phase) && !input.trace.terminal) return input.workStatus === "awaiting_approval" ? "APPROVAL_REQUIRED" : input.workStatus === "waiting" ? "WAITING" : input.workStatus === "blocked" ? "BLOCKED" : "WORKING"
   if (input.trace?.phase) return PHASE_STATE[input.trace.phase] ?? "WAITING"
   return input.submitting ? "UNDERSTANDING" : "IDLE"
 }

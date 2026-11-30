@@ -2,6 +2,7 @@ import { canonicalSerialize, deepFreeze, semanticHash } from "./canonical";
 import { d, decimal } from "./decimal";
 import { fail } from "./errors";
 import { buildPeriods } from "./periods";
+import { normalizeModelValue, normalizeScalarValue } from "./values";
 import {
   UNDERWRITING_ENGINE_VERSION,
   UNDERWRITING_LIMITS,
@@ -104,7 +105,7 @@ function inferExpression(
   if (depth > UNDERWRITING_LIMITS.expressionDepth) fail("AST_DEPTH_LIMIT", "Expression exceeds maximum depth");
   switch (expression.op) {
     case "literal": {
-      if (expression.valueType === "decimal") decimal(String(expression.value));
+      normalizeScalarValue(expression.value, expression.valueType);
       if (expression.currency && (expression.unit !== "money" || !CURRENCY.test(expression.currency))) fail("CURRENCY_MISMATCH", "Literal currency is invalid");
       return { valueType: expression.valueType, unit: expression.unit, currency: expression.currency, shape: "scalar" };
     }
@@ -130,6 +131,12 @@ function inferExpression(
       const left = inferExpression(expression.left, nodes, seriesContext, depth + 1);
       const right = inferExpression(expression.right, nodes, seriesContext, depth + 1);
       sameType(left, right);
+      if (!["eq", "ne", "lt", "lte", "gt", "gte"].includes(expression.comparison)) {
+        fail("UNSUPPORTED_EXPRESSION", "Unsupported comparison operator");
+      }
+      if (left.valueType === "text" && !["eq", "ne"].includes(expression.comparison)) {
+        fail("UNSUPPORTED_EXPRESSION", "Text comparisons support equality only");
+      }
       return { valueType: "boolean", unit: "boolean", shape: combinedShape([left, right]) };
     }
     case "if": {
@@ -342,10 +349,7 @@ export function compileUnderwritingModel(model: UnderwritingModelIR, checkpoint?
     checkpoint?.();
     for (const dependency of node.dependencies) if (!nodes[dependency]) fail("MISSING_DEPENDENCY", "Node dependency does not exist", { nodeId: node.id, dependency });
     assertExpressionNode(node, nodes);
-    if (node.kind === "constant" && node.valueType === "decimal") {
-      if (node.shape === "scalar") decimal(String(node.value));
-      else for (const value of Object.values(node.value as Record<string, unknown>)) decimal(String(value));
-    }
+    if (node.kind === "constant") normalizeModelValue({ value: node.value, valueType: node.valueType, shape: node.shape });
     if (node.kind === "aggregate") {
       const source = nodes[node.sourceNodeId];
       if (!source || source.shape !== "series") fail("TYPE_MISMATCH", "Aggregate source must be a series", { nodeId: node.id });

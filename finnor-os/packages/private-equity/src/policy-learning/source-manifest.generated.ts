@@ -140,11 +140,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "acf3a4fecb73d7a1aa14edf03874ff6d76a881c8be223763ec4185ac3413e934"
+      "sha256": "1c9257fb898d6981843280a1ac3727fbf219125f1e25051be7da2676c9892cc8"
     },
     {
       "path": "finnor-os/packages/authority/src/index.ts",
-      "sha256": "8597ca50ef4425f00d29a2997546b19f067661baee3079817d69a450bf275416"
+      "sha256": "5c6a620b47794b3af66413ec8c843aaca39fae686670f686f0ef26e5246e4a96"
     },
     {
       "path": "finnor-os/packages/private-equity/src/owner-context.ts",
@@ -172,7 +172,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/migration-head.ts",
-      "sha256": "0a8fcdbc7aed0b3c4329eb0c371999392bfcd95305fab436f9ebd6d0d494a697"
+      "sha256": "3bb6680ef8698a681bb6312e37b1e6ae7341dff16c3f578292e7e57114e6a45e"
     },
     {
       "path": "finnor-os/packages/db/migrations/0190_x5_experience_policy.sql",
@@ -284,7 +284,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/index.ts",
-      "sha256": "8d352aa2ea74c148dd524b530abb4ec2084fc97e8f1c86d4fefba5466f94521a"
+      "sha256": "0ecb505fa3dff0d1ad6caa9fa85afd4180101b757727afefedf7b5b8645a939c"
     },
     {
       "path": "finnor-os/packages/security/src/auth.ts",
@@ -304,11 +304,11 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/canvas-compose.ts",
-      "sha256": "d8906ebc01e7cc6026caea79e0612bf8b7b962beb849a6e7b87fd8aca4b410b0"
+      "sha256": "f60ab455a165b2b97645e395f50d4276859736b65278deb66158d03410060472"
     },
     {
       "path": "src/components/centropy/canvas/canvas-contract.ts",
-      "sha256": "84289be94e3905fe03d7b62bc4589e50e8c8864546cff901e96561516f6ce41d"
+      "sha256": "71f62f7607a277f941c8fec6298b4cb98b24a9183a2702dc57a1976d9e5fd248"
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",

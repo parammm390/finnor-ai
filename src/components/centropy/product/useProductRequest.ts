@@ -21,6 +21,7 @@ export function useProductRequest<T>(options: {
   const retained = useRef<{ key: string; data: T } | null>(null)
   const [revision, setRevision] = useState(0)
   const [data, setData] = useState<T | null>(null)
+  const [stateKey, setStateKey] = useState(scopedKey)
   const [status, setStatus] = useState<ProductResource<T>["status"]>("idle")
   const [error, setError] = useState<string | null>(null)
   const [errorValue, setErrorValue] = useState<unknown>(null)
@@ -35,6 +36,7 @@ export function useProductRequest<T>(options: {
   const reload = useCallback(() => setRevision((value) => value + 1), [])
 
   useEffect(() => {
+    setStateKey(scopedKey)
     if (!enabled) {
       retained.current = null
       setData(null); setStatus("idle"); setError(null); setErrorValue(null); setTruthState("UNKNOWN"); setLastConfirmedAt(null)
@@ -63,6 +65,7 @@ export function useProductRequest<T>(options: {
     return () => { active = false }
   }, [enabled, scopedKey, revision])
 
-  const currentData = retained.current?.key === scopedKey ? data : null
-  return useMemo(() => ({ data: currentData, status, error, errorValue, truthState: currentData ? truthState : "UNKNOWN", lastConfirmedAt: currentData ? lastConfirmedAt : null, reload }), [currentData, error, errorValue, lastConfirmedAt, reload, status, truthState])
+  const current = enabled && stateKey === scopedKey
+  const currentData = current && retained.current?.key === scopedKey ? data : null
+  return useMemo(() => ({ data: currentData, status: current ? status : "idle", error: current ? error : null, errorValue: current ? errorValue : null, truthState: current ? truthState : "UNKNOWN", lastConfirmedAt: currentData ? lastConfirmedAt : null, reload }), [current, currentData, error, errorValue, lastConfirmedAt, reload, status, truthState])
 }
