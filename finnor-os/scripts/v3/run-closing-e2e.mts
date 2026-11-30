@@ -38,7 +38,7 @@ const continuationProof = process.env.FINNOR_V3_ORIGINAL_WORK_CONTINUATION_PROOF
 assert(selected, "Registered case name required");
 assert(["authenticated-positive", "lost-draw", "signer-professional", "settlement", "ordering-cancellation",
   "currentness", "concurrency-isolation", "reopening", "requalification", "fallback", "cross-phase",
-  "workforce-compensation", "acquisition-stale", "acquisition-lost-draw", "exit-lost-disbursement",
+  "workforce-compensation", "acquisition-stale", "acquisition-lost-draw", "acquisition-full-closing", "exit-lost-disbursement",
   "financing-stale", "financing-lost-draw", "financing-stale-intake", "financing-accounting"].includes(selected), "Unsupported registered case");
 const workforceCompensation = selected === "workforce-compensation";
 const financingProof = selected.startsWith("financing-");
@@ -47,6 +47,8 @@ const staleDraw = selected === "acquisition-stale" || selected === "financing-st
 const acquisitionProof = selected.startsWith("acquisition-") || financingProof;
 const lostDraw = selected === "lost-draw" || selected === "acquisition-lost-draw" || selected === "financing-lost-draw";
 const exitProof = selected === "exit-lost-disbursement";
+const fullAcquisitionClose = selected === "acquisition-full-closing";
+const lostPayment = exitProof || fullAcquisitionClose;
 const compensationCase = (process.env.FINNOR_W2_COMPENSATION_CASE ?? "exact") as CompensationCase;
 if (workforceCompensation) assert(compensationCases.includes(compensationCase), "Registered compensation control required");
 await mkdir(output, { recursive: true });
@@ -306,7 +308,7 @@ async function waitFor(f: any, predicate: (q: any, state: any) => boolean, limit
       await save("unexpected-reopening-canonical-readback.json", await snapshot(f));
       throw Error("Positive programme lost current validity before native completion: " + JSON.stringify(q.reason));
     }
-    if (selected === "authenticated-positive" || financingProof) {
+    if (selected === "authenticated-positive" || financingProof || fullAcquisitionClose) {
       const blocked = (await admin!.query("SELECT terminal_reason FROM finnor_os.workflow_steps WHERE tenant_id=$1 AND execution_state='blocked' AND effect_commit_at IS NULL ORDER BY updated_at DESC,id LIMIT 1", [f.tenant])).rows[0];
       if (blocked) throw Error("Native pre-egress refusal: " + blocked.terminal_reason);
       const unavailable = (await admin!.query("SELECT id FROM finnor_os.external_operations WHERE tenant_id=$1 AND response->>'error'='S6_CLOSING_BROKER_CURRENT_DISPATCH_OR_OBSERVATION_UNAVAILABLE' LIMIT 1", [f.tenant])).rows[0];
@@ -426,7 +428,8 @@ async function prepareClosing(f: any, label: string, price: string, debtAmount: 
       activeContext: { version: 1, capturedAt: new Date().toISOString(), source: "text",
         selectedEntities: [{ entityType: "pe_deal", entityId: f.dealId }], excludedEntities: [],
         surface: { id: "world", route: "/centropy", spatialState: "detail" }, filters: [] },
-      budgets: { maxSteps: 48, maxActions: 16, maxQueries: 20, deadlineAt: validUntil },
+      budgets: { maxSteps: fullAcquisitionClose ? 64 : 48, maxActions: 16,
+        maxQueries: fullAcquisitionClose ? 50 : 20, deadlineAt: validUntil },
       successCondition: { version: 1, mode: "all", source: "explicit", statement: objective, criteria: [
         { kind: "matched_wait", minimumCount: 1, eventType: DOCUMENT_SOURCE_REVISION_EVENT },
         { kind: "canonical_query", request: { intent: "closing_readiness", dealId: f.dealId },
@@ -695,7 +698,7 @@ async function fixture(label: string, fault?: string) {
   const beneficiary = f.spec.beneficiaries[0];
   ok(await observe(f, fact(f, beneficiary, "BENEFICIARY_VALIDATED", "receiving-authority",
     { legalEntityId: beneficiary.legalEntityId, accountDigest: beneficiary.accountDigest, independentlyValidated: true })));
-  if (selected !== "fallback" && !exitProof) ok(await observe(f, fact(f, f.spec.conditions[0], "PROFESSIONAL_CONDITION", "counsel-authority",
+  if (selected !== "fallback" && !lostPayment) ok(await observe(f, fact(f, f.spec.conditions[0], "PROFESSIONAL_CONDITION", "counsel-authority",
     { satisfied: true }, { professionalScope: "regulatory-condition" })));
   ok(await observe(f, fact(f, f.spec.conditions[1], "OBSERVABLE_CONDITION", "counsel-authority", { satisfied: true })));
   const validation = ok(await request(f, "/api/allocations/validate", { allocationRef: f.certificate.ref }));
@@ -872,7 +875,7 @@ try {
       qualification: "EXACT_EXECUTED_DEVELOPMENT_SOURCE_NOT_INSTALLED_OR_COLD_PROOF" });
   }
   const f = await fixture((acquisitionProof ? "test-only-" : "registered-") + selected + (workforceCompensation ? "-" + compensationCase : ""),
-    exitProof || workforceCompensation && compensationCase === "exact" ? "lost-pay" : lostDraw ? "lost-draw"
+    lostPayment || workforceCompensation && compensationCase === "exact" ? "lost-pay" : lostDraw ? "lost-draw"
     : selected === "signer-professional" ? "wrong-signer" : selected === "settlement" ? "partial-settlement" : undefined);
   if (!staleFinancingIntake) {
     assert.equal((await request(f, "/api/closing/read", { programmeId: f.programmeId }, undefined, bearer(f, f.principal, -1))).status, 401);
@@ -958,6 +961,24 @@ try {
     delete workerEnv.FINNOR_S6_OWNER_TRANSPORT_ROOT;
   }
   worker = (await launch("worker-1", ["--import=tsx", join(backend, "apps/worker/src/index.ts")], workerEnv)).cp;
+  const payment = lostPayment ? f.spec.fundsFlows[0] : undefined;
+  let paymentPrerequisites;
+  if (lostPayment) {
+    const condition = f.spec.conditions[0];
+    const announcement = fact(f, payment, "RECEIVING_SETTLEMENT", "receiving-authority", {
+      operationKey: payment.operationKey, receivingState: "ANNOUNCED", announcement: "Disbursement announced, not independently received",
+    });
+    ok(await observe(f, announcement));
+    const blocked = await waitFor(f, q => q.check?.closeConjunction.executedDocuments);
+    assert.equal(blocked.q.check.closeConjunction.conditionsSatisfiedOrValidlyWaived, false);
+    assert.equal(blocked.q.check.closeConjunction.receivingSettlement, false);
+    assert(!blocked.state.requests.some((r: any) => r.nodeKey === "pay-seller"));
+    const conditionEvidence = fact(f, condition, "PROFESSIONAL_CONDITION", "counsel-authority",
+      { satisfied: true }, { professionalScope: condition.professionalScope });
+    await providerRequest("/__fixture/read-gate", { blocked: true, nodeKey: "pay-seller" });
+    ok(await observe(f, conditionEvidence));
+    paymentPrerequisites = { announcement, blocked, conditionEvidence };
+  }
   if (acquisitionProof && !staleFinancingIntake) {
     const approvalDeadline = Date.now() + 180000;
     let draw;
@@ -1022,20 +1043,7 @@ try {
     ok(await observe(f, fact(f, f.spec.conditions[0], "PROFESSIONAL_CONDITION", "counsel-authority",
       { satisfied: true }, { professionalScope: "regulatory-condition" })));
   }
-  if (exitProof) {
-    const payment = f.spec.fundsFlows[0], condition = f.spec.conditions[0];
-    const announcement = fact(f, payment, "RECEIVING_SETTLEMENT", "receiving-authority", {
-      operationKey: payment.operationKey, receivingState: "ANNOUNCED", announcement: "Disbursement announced, not independently received",
-    });
-    ok(await observe(f, announcement));
-    const blocked = await waitFor(f, q => q.check?.closeConjunction.executedDocuments);
-    assert.equal(blocked.q.check.closeConjunction.conditionsSatisfiedOrValidlyWaived, false);
-    assert.equal(blocked.q.check.closeConjunction.receivingSettlement, false);
-    assert(!blocked.state.requests.some((r: any) => r.nodeKey === "pay-seller"));
-    const conditionEvidence = fact(f, condition, "PROFESSIONAL_CONDITION", "counsel-authority",
-      { satisfied: true }, { professionalScope: condition.professionalScope });
-    await providerRequest("/__fixture/read-gate", { blocked: true, nodeKey: "pay-seller" });
-    ok(await observe(f, conditionEvidence));
+  if (lostPayment) {
     const accepted = await waitFor(f, (_q, state) => state.programmes.some((p: any) =>
       p.transactionId === f.dealId && p.sellerReceivedExact18 !== "0"));
     const effectId: string = accepted.state.requests.find((r: any) => r.nodeKey === "pay-seller").effectId;
@@ -1067,7 +1075,15 @@ try {
     assert(retained.reservations.some(r => r.reservation_id === consumption.body.reservationRef.id && r.status === "UNKNOWN_OUTCOME"));
     const retainedProvider = await providerRequest("/__fixture/state");
     assert.equal(retainedProvider.requests.filter((r: any) => r.nodeKey === "pay-seller").length, 1);
-    await save("exit-lost-disbursement/blocked-readback.json", { announcement, blocked, conditionEvidence, accepted, killedPid, killed, retained, retainedProvider });
+    if (fullAcquisitionClose) {
+      const loop = retained.budgets.find(row => row.id === f.intake.continuation.objectiveLoopId);
+      assert(loop && loop.state !== "completed", "Unknown payment delivery completed the original Objective");
+      assert.notEqual(retained.works.find(row => row.id === f.workId)?.status, "completed");
+      assert.notEqual((await projection(f)).status, "CLOSED");
+      assert(!retainedProvider.requests.some((r: { nodeKey: string }) =>
+        r.nodeKey === "transfer-rights" || r.nodeKey === "file-effectiveness"));
+    }
+    await save(selected + "/blocked-readback.json", { ...paymentPrerequisites, accepted, killedPid, killed, retained, retainedProvider });
     await providerRequest("/__fixture/read-gate", { blocked: false, nodeKey: "pay-seller" });
     ok(await request(f, "/api/closing/resume", { programmeId: f.programmeId }));
     const readbackDeadline = Date.now() + 90_000;
@@ -1089,9 +1105,13 @@ try {
     assert.equal(receipt.claims.receivingState, "SETTLED_RECEIVED");
     assert.deepEqual(receipt.claims.money, payment.money);
     assert.equal(receipt.claims.accountDigest, payment.receivingAccountDigest);
-    assert.notEqual((await projection(f)).status, "CLOSED");
-    await save("exit-lost-disbursement/verified-receiving-state.json", { receipt, finalProvider, final, testOnly: true, fullClosingProven: false });
-    successes.push({ id: selected, originalEffectId: effectId, physicalDisbursements: 1, fullClosingProven: false });
+    if (exitProof) {
+      assert.notEqual((await projection(f)).status, "CLOSED");
+      await save(selected + "/verified-receiving-state.json", { receipt, finalProvider, final, testOnly: true, fullClosingProven: false });
+      successes.push({ id: selected, originalEffectId: effectId, physicalDisbursements: 1, fullClosingProven: false });
+    } else {
+      await save(selected + "/verified-receiving-state.json", { receipt, finalProvider, final, testOnly: true });
+    }
   }
   if (lostDraw) {
     const accepted = await waitFor(f, (_q, state) => state.programmes.some((p: any) => p.drawn));
@@ -1490,7 +1510,39 @@ try {
     const ordinary = await withTenantTransaction(f.tenant, { userId: f.principal, readOnly: true }, async (_db, c) =>
       (await c.query("SELECT current_user,rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user")).rows[0]);
     assert.equal(ordinary.rolsuper, false); assert.equal(ordinary.rolbypassrls, false);
-    await save("authenticated-positive/complete-canonical-close.json", { completed, terminalProjection, nativeCompletion, ordinary, oracle: await snapshot(f) });
+    const oracle = await snapshot(f);
+    if (fullAcquisitionClose) {
+      const original = f.intake.continuation;
+      const loops = oracle.budgets.filter(row => row.work_id === f.workId);
+      assert.equal(loops.length, 1);
+      const [loop] = loops;
+      assert.equal(loop.id, original.objectiveLoopId);
+      assert.equal(loop.revision, original.objectiveRevision);
+      const [objective] = await withTenant(f.tenant, db => db.select().from(workObjectiveLoops)
+        .where(and(dbEq(workObjectiveLoops.tenantId, f.tenant), dbEq(workObjectiveLoops.id, loop.id))), f.principal);
+      assert(objective);
+      assert.equal(closingWorkGoalDigest(objective), original.objectiveDigest);
+      const inputs = oracle.workInputs.filter(row => row.work_id === f.workId);
+      assert.deepEqual(inputs.map(row => row.id), [original.workInputId]);
+      assert.equal(loop.success_verification?.state, "verified");
+      assert(loop.success_verification.results.every((row: { satisfied: boolean }) => row.satisfied));
+      const programme = oracle.programme.find(row => row.id === f.programmeId);
+      assert.equal(programme?.work_id, f.workId);
+      assert.equal(programme?.work_input_id, original.workInputId);
+      assert.equal(programme?.spec_digest, hash(f.spec));
+      assert.deepEqual(programme?.spec.acquisitionDecision, f.spec.acquisitionDecision);
+      const expectedNodes = ["request-signature", "draw-debt", "pay-seller", "transfer-rights", "file-effectiveness"];
+      const requests = completed.state.requests as { nodeKey: string; effectId: string }[];
+      assert.deepEqual(requests.map(row => row.nodeKey), expectedNodes);
+      for (const { nodeKey, effectId } of requests) {
+        assert(oracle.nodeLinks.some(row => row.programme_id === f.programmeId && row.node_key === nodeKey
+          && row.business_effect_id === effectId));
+        assert(oracle.operations.some(row => row.business_effect_id === effectId
+          && row.provider === "finnor_closing_provider" && row.verification_status === "verified"));
+      }
+    }
+    await save((fullAcquisitionClose ? selected : "authenticated-positive") + "/complete-canonical-close.json",
+      { completed, terminalProjection, nativeCompletion, ordinary, oracle });
     if (selected === "reopening" || selected === "requalification") {
       const historical = completed.q.certificate.body;
       const correction = fact(f, f.spec.conditions[0], "PROFESSIONAL_CONDITION", "counsel-authority",
