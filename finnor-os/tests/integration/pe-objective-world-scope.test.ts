@@ -40,6 +40,7 @@ import { executeAuthorizedEffectStep } from "../../packages/orchestration/src/du
 import { closingCanonical, closingDigest } from "../../packages/private-equity/src/closing/compiler";
 import { submitClosingProgramme } from "../../packages/private-equity/src/closing/api";
 import { assertClosingCurrent } from "../../packages/private-equity/src/closing/store";
+import { createDefaultRegistry } from "@finnor/tools";
 import { closingWorkGoalDigest } from "../../packages/orchestration/src/objective-loop";
 import { putAllocationResource, reserveEligibilityTestCapacity } from "../../packages/private-equity/src/allocation-store";
 
@@ -906,7 +907,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   } }));
   const disposableProviderIntegration = randomUUID();
   const disposableSourcingIntegration = randomUUID();
-  it.each(["sourcing", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint", "pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown", "xlsx-crash-before-marker", "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
+  it.each(["sourcing", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint", "pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown", "xlsx-crash-before-marker", "xlsx-expired-capacity-at-marker", "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
     const isAcquisition = format.startsWith("acquisition");
     const isDiligence = format.startsWith("diligence");
     const isSourcing = format.startsWith("sourcing");
@@ -932,13 +933,14 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const expiryFixture = format === "xlsx";
     const cancelFixture = format === "xlsx-cancel";
     const preMarkerCrash = format === "xlsx-crash-before-marker";
+    const expiredCapacity = format === "xlsx-expired-capacity-at-marker";
     const crashFixture = preMarkerCrash || ["xlsx-crash-present", "xlsx-crash-unknown", "sourcing-crash-present", "sourcing-crash-unknown"].includes(format);
     const unknownReadbackFixture = format.endsWith("crash-unknown");
     const sharepointFixture = format === "sharepoint" || format === "sourcing-sharepoint";
     const timeoutFixture = format === "xlsx-timeout" || format === "sourcing-timeout";
     const earlyObservationFixture = format === "xlsx-early-observation" || format === "sourcing-early-observation";
     const zeroActionsFixture = format === "xlsx-zero-actions" || format === "sourcing-zero-actions";
-    const executeFixture = format === "xlsx-execute" || format === "sourcing-execute" || crashFixture || timeoutFixture || earlyObservationFixture;
+    const executeFixture = format === "xlsx-execute" || format === "sourcing-execute" || crashFixture || timeoutFixture || earlyObservationFixture || expiredCapacity;
     const eligibilityIntegrationId = isSourcing ? null : executeFixture || zeroActionsFixture ? disposableProviderIntegration : expiryFixture || cancelFixture ? randomUUID() : null;
     const sourcingIntegrationId = isSourcing ? disposableSourcingIntegration : null;
     const priorProvider = process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN;
@@ -1177,7 +1179,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     }
     expect(admitted.status, JSON.stringify(admitted.body)).toBe(202);
     const { workId, objectiveLoopId } = admitted.body.objective;
-    const testCapacity = crashFixture && isEligibility ? await (async () => {
+    const testCapacity = (crashFixture || expiredCapacity) && isEligibility ? await (async () => {
       const owner: PeMutationContext = { auth: { tenantId, userId: employeeId, employeeId, role: "owner" } };
       const root = { entityType: "external_organization", entityId: companyId };
       const ref = (id: string) => ({ owner: "BUSINESS_OWNER", id, version: "test-v1", contentDigest: createHash("sha256").update(id).digest("hex") });
@@ -1207,7 +1209,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         FROM finnor_os.s5_reservations r LEFT JOIN finnor_os.s5_consumptions u USING(tenant_id,reservation_id)
         LEFT JOIN finnor_os.s5_consumption_states s USING(tenant_id,consumption_id)
         WHERE r.tenant_id=$1 AND r.reservation_id=$2`, [tenantId, reservationRef.id])).rows[0];
-      return { resource, reservationRef, read, compete, original: await read() };
+      return { resource, reservationRef, validUntil, read, compete, original: await read() };
     })() : null;
     sourceWaits.set(workId, waitFor);
     try {
@@ -1797,6 +1799,37 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             }
             const step = await claimStep(tenantId, stepId);
             expect(step).not.toBeNull();
+            if (expiredCapacity) {
+              const tools = createDefaultRegistry();
+              const call = tools.callWithRuntimeContext.bind(tools);
+              const cutoff = Date.parse(testCapacity!.validUntil);
+              expect(Date.now()).toBeLessThan(cutoff);
+              tools.callWithRuntimeContext = (name, input, runtime) => call(name, input, {
+                ...runtime, commitConsequentialDispatch: async client => {
+                  const now = Date.now;
+                  Date.now = () => cutoff + 1;
+                  try { await runtime.commitConsequentialDispatch!(client); }
+                  finally { Date.now = now; }
+                },
+              });
+              await executeAuthorizedEffectStep(tenantId, stepId, { tools }, stepFence(step!));
+              const [refusal] = (await admin.query(`SELECT s.status,s.execution_state,e.status AS effect_status,
+                o.execution_state AS operation_state,i.outcome,i.request_may_have_left_at,i.failure_kind,
+                (SELECT count(*)::int FROM finnor_os.reconciliation_cases c WHERE c.tenant_id=s.tenant_id AND c.business_effect_id=e.id) AS cases
+                FROM finnor_os.workflow_steps s JOIN finnor_os.business_effects e ON e.tenant_id=s.tenant_id AND e.id=s.business_effect_id
+                JOIN finnor_os.external_operations o ON o.tenant_id=e.tenant_id AND o.business_effect_id=e.id
+                JOIN finnor_os.provider_operation_attempts a ON a.tenant_id=o.tenant_id AND a.external_operation_id=o.id
+                JOIN finnor_os.provider_invocations i ON i.tenant_id=a.tenant_id AND i.provider_operation_attempt_id=a.id
+                WHERE s.tenant_id=$1 AND s.id=$2`, [tenantId, stepId])).rows;
+              expect(refusal).toEqual({ status: "failed", execution_state: "failed_before_effect", effect_status: "failed",
+                operation_state: "known_failed", outcome: "definite_pre_dispatch_failure", request_may_have_left_at: null,
+                failure_kind: "conflict", cases: 0 });
+              expect(await testCapacity!.read()).toEqual(testCapacity!.original);
+              expect({ submitted, readbacks }).toEqual({ submitted: 0, readbacks: 0 });
+              await record("eligibility-expired-capacity-refused-before-dispatch", { workId, effectId: effect.id,
+                validUntil: testCapacity!.validUntil, refusal, submitted, readbacks });
+              return;
+            }
             const ackJobs = () => admin.query(`SELECT payload FROM finnor_os.jobs
               WHERE tenant_id=$1 AND type='observe_external_effect' AND payload->>'domainActionId'=$2 AND status='queued'`,
             [tenantId, effect.domain_action_id]);

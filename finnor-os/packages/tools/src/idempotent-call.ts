@@ -563,7 +563,13 @@ export async function markProviderRequestMayHaveLeft(tenantId: string, invocatio
     if (!row) throw new IntegrationError(owner.rows[0]?.provider ?? 'provider',
       'Provider invocation lost its native attempt fence or safe-repeat window before request egress',
       false, 'conflict', 'definite_pre_dispatch');
-    await beforeCommit?.(client);
+    try {
+      await beforeCommit?.(client);
+    } catch (error) {
+      throw new IntegrationError(owner.rows[0]?.provider ?? "provider",
+        error instanceof Error ? error.message : "Consequential dispatch precondition failed",
+        false, "conflict", "definite_pre_dispatch");
+    }
     return row;
   });
   if (!marked) throw new Error("Provider invocation marker was not persisted");

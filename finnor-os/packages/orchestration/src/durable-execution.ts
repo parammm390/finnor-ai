@@ -793,9 +793,15 @@ export interface DurableExecutionDependencies {
   tools?: ToolRegistry;
 }
 
-/** Observe a recovered native attempt without re-entering a plugin or tool. Current
- * execution authority can expire while responsibility survives: this path only
- * reads the exact effect and records its settlement, never permits new egress. */
+const knownUnsentEligibilityMember = sql`
+  o.provider='eligibility_distribution_test' AND o.execution_state='known_failed' AND o.history_complete
+  AND NOT EXISTS (SELECT 1 FROM ${externalOperations} other
+    WHERE other.tenant_id=o.tenant_id AND other.business_effect_id=o.business_effect_id AND other.id<>o.id)
+  AND NOT EXISTS (SELECT 1 FROM finnor_os.provider_operation_attempts a
+    JOIN finnor_os.provider_invocations v ON v.tenant_id=a.tenant_id AND v.provider_operation_attempt_id=a.id
+    WHERE a.tenant_id=o.tenant_id AND a.external_operation_id=o.id AND v.request_may_have_left_at IS NOT NULL)
+`;
+
 export async function settleRecoveredEligibilityRefusal(tenantId: string, operationId: string, memberId: string): Promise<boolean> {
   const [recovered] = await withTenant(tenantId, async db => (await db.execute<{
     step_id: string; effect_id: string; request_hash: string; operation_key: string; action_id: string;
@@ -806,13 +812,7 @@ export async function settleRecoveredEligibilityRefusal(tenantId: string, operat
       ON o.tenant_id=i.tenant_id AND o.business_effect_id=i.business_effect_id
     WHERE i.tenant_id=${tenantId}::uuid AND i.id=${operationId}::uuid AND i.provider='finnor_plugin_runtime'
       AND i.integration_id IS NULL AND i.status IN ('unknown','failed')
-      AND o.id=${memberId}::uuid AND o.provider='eligibility_distribution_test'
-      AND o.execution_state='known_failed' AND o.history_complete
-      AND NOT EXISTS (SELECT 1 FROM ${externalOperations} other
-        WHERE other.tenant_id=o.tenant_id AND other.business_effect_id=o.business_effect_id AND other.id<>o.id)
-      AND NOT EXISTS (SELECT 1 FROM finnor_os.provider_operation_attempts a
-        JOIN finnor_os.provider_invocations v ON v.tenant_id=a.tenant_id AND v.provider_operation_attempt_id=a.id
-        WHERE a.tenant_id=o.tenant_id AND a.external_operation_id=o.id AND v.request_may_have_left_at IS NOT NULL)
+      AND o.id=${memberId}::uuid AND ${knownUnsentEligibilityMember}
   `)).rows);
   if (!recovered?.step_id) return false;
   const loaded = await loadExecution(tenantId, recovered.step_id, true);
@@ -845,6 +845,9 @@ export async function settleRecoveredEligibilityRefusal(tenantId: string, operat
   return true;
 }
 
+/** Observe a recovered native attempt without re-entering a plugin or tool. Current
+ * execution authority can expire while responsibility survives: this path only
+ * reads the exact effect and records its settlement, never permits new egress. */
 export async function observeRecoveredAuthorizedAttempt(tenantId: string, operationId: string): Promise<void> {
   const [operation] = await withTenant(tenantId, db => db.select().from(integrationOperations).where(and(
     eq(integrationOperations.tenantId, tenantId), eq(integrationOperations.id, operationId),
@@ -1156,6 +1159,12 @@ export async function executeAuthorizedEffectStep(
       .where(and(eq(domainActions.tenantId, tenantId), eq(domainActions.id, loaded.action.id), eq(domainActions.status, "executing")));
   });
   if (hasKnownMemberFailure || settlementMissing) {
+    const refusedBeforeDispatch = loaded.action.actionType === "exercise_eligibility_distribution" && result.status === "failure"
+      && await withTenant(tenantId, async db => (await db.execute(sql`
+        SELECT o.id FROM ${externalOperations} o
+        WHERE o.tenant_id=${tenantId}::uuid AND o.business_effect_id=${loaded.effect.id}::uuid
+          AND ${knownUnsentEligibilityMember}
+      `)).rows.length === 1);
     if (settlementMissing) await openReconciliationCase(tenantId, {
       caseType: "unknown_delivery", relatedStepId: stepId, businessEffectId: loaded.effect.id,
       details: { reason: "Executor success did not satisfy independent settlement", verification, semanticHash: loaded.effect.semanticHash },
@@ -1168,7 +1177,7 @@ export async function executeAuthorizedEffectStep(
         : "One or more logical provider-operation members are known not to have produced the intended state; Scope-1 recovery must decide the next business action without replaying verified members",
       settlementMissing ? "unknown_outcome" : "needs_human",
       fence,
-      "failed_after_possible_effect",
+      refusedBeforeDispatch ? "failed_before_effect" : "failed_after_possible_effect",
     );
     await advanceWorkflow(tenantId, loaded.run.id);
     if (loaded.action.workId) await reconcileWorkStatus(tenantId, loaded.action.workId);
