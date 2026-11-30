@@ -338,6 +338,29 @@ npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts t
 
 The suite reported `75 passed (75)`. In `world-scope-957d9346-d99d-420a-8f9f-a90a3720634b.json` (SHA-256 `9c04e36760973efd3a8ce10320498583747d93b9a56867a0c6211fe3247ab876`), the installed worker wakes the original Objective and records the evidence gap against the same Deal as canonical inspection.
 
+#### Finding wait and admission: replay after merging main
+
+Code commit `d7ef6cad24b043720930fe0e17c4408ffc7bfba6`, tree `cf4858ee6abb48280b541babf770bedb5a77a2ed`. Run each selected case below separately from `finnor-os` with `FINNOR_V2_CASE_FILTER="$case" node --import=tsx scripts/v2/run-local.mts` and a fresh disposable database. The earlier replays above are separate historical evidence.
+
+- **Finding before wait:** V2 publishes the independently established finding when no wait exists. Registration matches the stored event using the same Work, Objective and exact plan revision. The same Objective completes with the finding ID in its completion proof.
+- **No finding by the deadline:** The finding wait uses the original Objective deadline. The existing deadline job runs after the event-fabric settlement interval, times out that wait and wakes the original Objective. It fails with no completion proof and no source call.
+- **Unsupported runtime:** Authenticated starts and redirects return HTTP 400 before writing any Work Input both in production mode and without the disposable V2 profile. The positive cases still use the disposable profile; no production support was added.
+
+All 10 selected cases passed. Each invocation reported `PARTIAL_LOCAL_DEVELOPMENT`; unselected cases did not run.
+
+| Selected case | Run directory | `results.json` SHA-256 |
+| --- | --- | --- |
+| `delegated-earnings` | `run-2026-11-30T09-37-03-631Z` | `f364d3809c9eb7a62a8cc9bb31361838dcaab5ea0326182551db7cf174eae24c` |
+| `delegated-earnings-contradiction` | `run-2026-11-30T09-38-04-441Z` | `961b3a384cba9813ae76bc4dc29a2caceb51ead25057204e90a8a3b1c7a3dfea` |
+| `delegated-earnings-stale-before-egress` | `run-2026-11-30T09-37-03-622Z` | `47d4b8bdcd2ee3ad19eecf69097295633195ac190c0c7560afe8d229e5d192c5` |
+| `delegated-earnings-zero-actions` | `run-2026-11-30T09-37-33-666Z` | `bc914dfa845ab6a203829407821c2db6d68c7160d441871f4a9131bb6e0f7987` |
+| `delegated-earnings-physical-crash` | `run-2026-11-30T09-37-03-730Z` | `9d9499b0b5683425d3ba33167005f8b1d4875cc77d9f4c66146d6f67fcb59681` |
+| `delegated-earnings-cancel-at-egress-concurrent` | `run-2026-11-30T09-38-40-187Z` | `8d380c50e8f554b9283372ebc805d3d5be7fac96fe09075ad87ce4a64fbc41cf` |
+| `primary-nonfinal-provider-cost` | `run-2026-11-30T09-38-15-584Z` | `179f77cd6e490167b669649172b4569ad0ecb923d8c1ccaf5a543e26c00d6a51` |
+| `delegated-earnings-finding-before-wait` | `run-2026-11-30T09-38-03-304Z` | `a991bf67f3ee53839410e2d04962ade1b4be057a160cb403fb51f9b1a3b4b0f2` |
+| `delegated-earnings-finding-deadline` | `run-2026-11-30T09-38-57-277Z` | `626efc450a209fe9645614cb127c9ef54ada5600801d0b62deb1004049aff89c` |
+| `delegated-earnings-unsupported-profile` | `run-2026-11-30T09-38-57-589Z` | `343cd4e9be0337361a7f63d9cfbd6ca1281c42408e17b46ea35c9e6224e5e2b2` |
+
 ## Financing checkpoint: signed reserve and covenant timetable
 
 From `finnor-os`, with the production API built (`npm run build --workspace @finnor/api`), the pinned V4 Python runtime at `FINNOR_S3_PYTHON`, and a fresh evidence directory:
