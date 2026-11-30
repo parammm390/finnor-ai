@@ -1789,6 +1789,14 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             expect({ submitted, readbacks }).toEqual({ submitted: 0, readbacks: 0 });
             await record("eligibility-objective-action-budget-refused", { workId, objectiveLoopId, decisionDigest: decision.digest,
               stagedActions, effects, budget: await budget(), submitted, readbacks });
+            const cleanup = await browserHttpFixture(admin, tenantId, employeeId, actorId);
+            try {
+              const cancellation = await cleanup.request(`works/${workId}/objective`, { command: "cancel" });
+              expect(cancellation.status, JSON.stringify(cancellation.body)).toBe(200);
+              expect((await state(workId)).work.status).toBe("cancelled");
+            } finally {
+              await cleanup.close();
+            }
             return;
           }
           expect(effects).toHaveLength(1);
