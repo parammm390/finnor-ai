@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 f49ea9a2e071595d317cbb4a93edc1d8c1edc05fbe4726607374349e0812c369.
+// Generated from finnor-os/openapi.json, SHA-256 5a01e186aa33fbadd1e87741e7656f0139a7d1e6bf7ea8e531e62347ed593454.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -4676,10 +4676,127 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        command: "continue";
+                    } | {
+                        /** @constant */
+                        command: "interrupt";
+                    } | {
+                        /** @constant */
+                        command: "cancel";
+                    } | {
+                        /** @constant */
+                        command: "redirect";
+                        objective: string;
+                        /**
+                         * @default text
+                         * @enum {string}
+                         */
+                        channel?: "voice" | "text" | "console";
+                        /** Format: uuid */
+                        instructionId?: string;
+                        idempotencyKey?: string;
+                        successCondition?: {
+                            /** @constant */
+                            version: 1;
+                            statement: string;
+                            /** @constant */
+                            mode: "all";
+                            /** @constant */
+                            source: "explicit";
+                            /** @enum {string} */
+                            documentDecisionKind?: "sourcing" | "eligibility" | "portfolio_rebate";
+                            criteria: ({
+                                /** @constant */
+                                kind: "no_open_execution";
+                            } | {
+                                /** @constant */
+                                kind: "all_objective_effects_verified";
+                                minimumCount: number;
+                            } | {
+                                /** @constant */
+                                kind: "canonical_query";
+                                request: {
+                                    [key: string]: unknown;
+                                };
+                                assertion: {
+                                    path: (string | number)[];
+                                    /** @enum {string} */
+                                    operator: "exists" | "not_exists" | "eq" | "not_eq" | "gte" | "lte" | "contains" | "array_contains";
+                                    expected?: unknown;
+                                };
+                            } | {
+                                /** @constant */
+                                kind: "private_equity_ic_preparation";
+                                /** Format: uuid */
+                                dealId: string;
+                                requireScenario?: boolean;
+                            } | {
+                                /** @constant */
+                                kind: "matched_wait";
+                                minimumCount: number;
+                                eventType?: string;
+                            } | {
+                                /** @constant */
+                                kind: "delegation_state";
+                                minimumCount: number;
+                                /** @enum {string} */
+                                requiredStatus: "acknowledged" | "accepted" | "completed";
+                            } | {
+                                /** @constant */
+                                kind: "computer_run_state";
+                                minimumCount: number;
+                                /** @constant */
+                                requiredStatus: "succeeded";
+                                evidenceRequired: boolean;
+                            } | {
+                                /** @constant */
+                                kind: "decision_evidence";
+                                minimumCount: number;
+                                accepted: ("canonical_query" | "business_effect" | "matched_event" | "delegation" | "computer_run")[];
+                            } | {
+                                /** @constant */
+                                kind: "manual_verification";
+                                reason: string;
+                            })[];
+                        };
+                    };
+                };
+            };
             responses: {
                 /** @description Objective control recorded */
                 200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Objective control recorded; work continues asynchronously */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Invalid Objective control request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Work unavailable to the current employee */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Work recovery required */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -8025,7 +8142,7 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            requestBody?: {
+            requestBody: {
                 content: {
                     "application/json": {
                         objective: string;
@@ -8106,6 +8223,8 @@ export interface paths {
                             mode: "all";
                             /** @constant */
                             source: "explicit";
+                            /** @enum {string} */
+                            documentDecisionKind?: "sourcing" | "eligibility" | "portfolio_rebate";
                             criteria: ({
                                 /** @constant */
                                 kind: "no_open_execution";
@@ -8173,130 +8292,15 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Objective accepted */
-                201: {
+                /** @description Existing Objective replay or clarification required */
+                200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
                 };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/objectives/{id}/control": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: {
-                content: {
-                    "application/json": {
-                        /** @constant */
-                        command: "continue";
-                    } | {
-                        /** @constant */
-                        command: "interrupt";
-                    } | {
-                        /** @constant */
-                        command: "cancel";
-                    } | {
-                        /** @constant */
-                        command: "redirect";
-                        objective: string;
-                        /**
-                         * @default text
-                         * @enum {string}
-                         */
-                        channel?: "voice" | "text" | "console";
-                        /** Format: uuid */
-                        instructionId?: string;
-                        idempotencyKey?: string;
-                        successCondition?: {
-                            /** @constant */
-                            version: 1;
-                            statement: string;
-                            /** @constant */
-                            mode: "all";
-                            /** @constant */
-                            source: "explicit";
-                            criteria: ({
-                                /** @constant */
-                                kind: "no_open_execution";
-                            } | {
-                                /** @constant */
-                                kind: "all_objective_effects_verified";
-                                minimumCount: number;
-                            } | {
-                                /** @constant */
-                                kind: "canonical_query";
-                                request: {
-                                    [key: string]: unknown;
-                                };
-                                assertion: {
-                                    path: (string | number)[];
-                                    /** @enum {string} */
-                                    operator: "exists" | "not_exists" | "eq" | "not_eq" | "gte" | "lte" | "contains" | "array_contains";
-                                    expected?: unknown;
-                                };
-                            } | {
-                                /** @constant */
-                                kind: "private_equity_ic_preparation";
-                                /** Format: uuid */
-                                dealId: string;
-                                requireScenario?: boolean;
-                            } | {
-                                /** @constant */
-                                kind: "matched_wait";
-                                minimumCount: number;
-                                eventType?: string;
-                            } | {
-                                /** @constant */
-                                kind: "delegation_state";
-                                minimumCount: number;
-                                /** @enum {string} */
-                                requiredStatus: "acknowledged" | "accepted" | "completed";
-                            } | {
-                                /** @constant */
-                                kind: "computer_run_state";
-                                minimumCount: number;
-                                /** @constant */
-                                requiredStatus: "succeeded";
-                                evidenceRequired: boolean;
-                            } | {
-                                /** @constant */
-                                kind: "decision_evidence";
-                                minimumCount: number;
-                                accepted: ("canonical_query" | "business_effect" | "matched_event" | "delegation" | "computer_run")[];
-                            } | {
-                                /** @constant */
-                                kind: "manual_verification";
-                                reason: string;
-                            })[];
-                        };
-                    };
-                };
-            };
-            responses: {
-                /** @description Control recorded */
-                200: {
+                /** @description Objective accepted */
+                202: {
                     headers: {
                         [name: string]: unknown;
                     };

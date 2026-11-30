@@ -55,6 +55,9 @@ export type ObjectiveSuccessCriterion =
     }
   | { kind: "manual_verification"; reason: string };
 
+export const OBJECTIVE_DOCUMENT_DECISION_KINDS = ["sourcing", "eligibility", "portfolio_rebate"] as const;
+export type ObjectiveDocumentDecisionKind = typeof OBJECTIVE_DOCUMENT_DECISION_KINDS[number];
+
 /** Persisted at objective acceptance. The controller may collect evidence later, but
  * it may not weaken or replace these success conditions in order to declare success. */
 export interface ObjectiveSuccessCondition {
@@ -62,6 +65,7 @@ export interface ObjectiveSuccessCondition {
   statement: string;
   mode: "all";
   source: "explicit" | "objective_first_policy" | "legacy_backfill";
+  documentDecisionKind?: ObjectiveDocumentDecisionKind;
   criteria: ObjectiveSuccessCriterion[];
 }
 
