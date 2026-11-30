@@ -183,15 +183,15 @@ The fixture clears the test-only cash and borrowing envelope through the same ex
 
 ## Acquisition: full legal closing and original Objective completion
 
-Replay source commit `a5ea52ea36ece891bf2f2d6bae0f49d038e669bc`, tree `555fd62c1d4f072c8fe9446f5cde90a67c745fc7`. From `finnor-os`, use Node 22.22.3, the pinned Python 3.12 V3 numerical runtime described above, and fresh evidence directories:
+Both cases ran from a clean checkout of PR #208's pushed code commit `f3b94d87262ac9a6b80f5b210060da1408197d25`, tree `62e64cfaf6f7acdc81ffba4fcb7386eb85032304`. The follow-up commit recording these results changes only this Markdown file, not the replayed code. From `finnor-os`, use Node 22.22.3, the pinned Python 3.12 V3 numerical runtime described above, and fresh evidence directories:
 
 ```sh
 export FINNOR_S3_PYTHON="$HOME/finnor-v3-numerics-312/bin/python"
 export FINNOR_S5_PYTHON="$FINNOR_S3_PYTHON"
-FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-acquisition-full-closing-a5ea52ea" \
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-acquisition-full-closing-f3b94d87" \
 node --import=tsx scripts/v3/run-closing-e2e.mts --case acquisition-full-closing
 
-FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-acquisition-stale-a5ea52ea" \
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-acquisition-stale-f3b94d87" \
 node --import=tsx scripts/v3/run-closing-e2e.mts --case acquisition-stale
 ```
 
@@ -201,16 +201,16 @@ The provider accepts one seller payment and withholds the response. The replay k
 
 | Evidence | SHA-256 |
 | --- | --- |
-| `freeze.json` | `c149512b9d3afc8a3a224692edc09602977926d514fbe9f06d04ef8cf217151d` |
-| `results.json` | `91357315994c957c05b0ed7fd7336d8a1dd16980535fa57c97f441cbcbfb7d51` |
-| `test-only-acquisition-full-closing/acquisition-source-decision.json` | `3cd036bd61b4dd01e3dce6605fcd1b7144477a028e7b4510de803a20e23f7c44` |
-| `acquisition-full-closing/exact-approval.json` | `d872f8640724e3438186d015dc1fb85dbaedd48ea8c8ab71ef51cd0b59123e30` |
-| `acquisition-full-closing/blocked-readback.json` | `3f56b1323fdfd57e01522f85acf63654d11149f679ffeec1b5578243b986a41c` |
-| `acquisition-full-closing/verified-receiving-state.json` | `4ce92fc9133ec617fd635a7522795939f7897c9d862241f488225bd6e3248b8b` |
-| `acquisition-full-closing/complete-canonical-close.json` | `6b73b7a3063d5d8de80b81165e410cc1e80f8ae1b922d15dcf45df55a2992718` |
-| `provider-journal.jsonl` | `4238ef40e107875e30dc27e06c0bcc1bae4f204400f51afc6fc3a14702aee4c9` |
+| `freeze.json` | `83218b74cbaf306f9644379c2f4798acf4da40985418abd1005179a89af0121b` |
+| `results.json` | `92099ae690d3dd1f2056c46c58d2407194a8eea6203bb20efc1685ade98b503d` |
+| `test-only-acquisition-full-closing/acquisition-source-decision.json` | `f6c7e77f352f95b472e793cf82ac594fb4aaaeff5c65c9d13c02f4ac2833d533` |
+| `acquisition-full-closing/exact-approval.json` | `2f9f3299940b07d2af200ccae5d9deb65634030a748d004357ec0b4442eedb0d` |
+| `acquisition-full-closing/blocked-readback.json` | `88bc232cf6d5dbb0b114a108aaf430adb23f5df4b4e64f5807feaf7b8e5b0ebc` |
+| `acquisition-full-closing/verified-receiving-state.json` | `e41246d564554a929e7dd67101afd2d2ae1ee892123a00b060cda585690f5553` |
+| `acquisition-full-closing/complete-canonical-close.json` | `3399d596101d1de77299471e380ee391c4e2fd72d1a60cfacf0ca98ddcce1aa9` |
+| `provider-journal.jsonl` | `31deea72dfba22758be97bec253a475305236881bdbf1d0ac765ff29a544981f` |
 
-The companion `acquisition-stale` run at the same source revision reported `"passed":true`. It inserted a later signed amendment after exact approval but before worker dispatch. The worker recorded `CLOSING_ACQUISITION_SOURCE_HEAD_CHANGED`; there were zero draw POSTs and no additional provider requests after approval. Its `results.json` SHA-256 is `db383c124bf68b30461ad6fb7dee0a6e451f6f6aa97301de4f312fea45168b67`, and `acquisition-stale/refusal.json` SHA-256 is `dc8b1bec8eb2b01d13eedc18c93a59956ea6208dea9640bc1ec4931068a2876f`.
+The companion `acquisition-stale` run at the same source revision reported `"passed":true`. It inserted a later signed amendment after exact approval but before worker dispatch. The worker recorded `CLOSING_ACQUISITION_SOURCE_HEAD_CHANGED`; there were zero draw POSTs and no additional provider requests after approval. Its `results.json` SHA-256 is `7c54753648fe93e221dc7f7e694cb05d394a528835f52bd627167530d432acb6`, `freeze.json` SHA-256 is `5fb20de79caa486f77f2e97d6f9425300eaa9efbc1e750bcbdb80e41432867de`, and `acquisition-stale/refusal.json` SHA-256 is `2839a22120bc6c9e4e48379f62cfa61b91f3a3bb5fd2cf30310f76890906190c`.
 
 This is authenticated development replay evidence, not proof of a mounted closing browser or installed image, qualified legal judgment, live capital authority, or a release gate. The readback becomes available again in this replay; indefinitely unavailable readback is not resolved.
 
