@@ -1717,6 +1717,14 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             ...(rebate ? { rebateScope } : {}),
           });
           if (eligibilityAddsRebate) expect(effect.effect.delta.values).not.toHaveProperty("rebateScope");
+          if (format === "rebate-execute") {
+            for (let attempt = 0; attempt < 4; attempt++) if (!await tick()) break;
+            const checks = (await admin.query(`SELECT step_number, iteration_outcome FROM finnor_os.work_objective_steps
+              WHERE tenant_id=$1 AND objective_loop_id=$2 AND plan_revision_id=$3 AND plan_node_id IS NOT NULL`,
+            [tenantId, objectiveLoopId, current.plans[1].id])).rows;
+            await record("portfolio-awaiting-approval-before-checks", { workId, effectId: effect.id, checks, state: (await state(workId)).loop.state });
+            expect(checks).toEqual([]);
+          }
           if (expiryFixture || cancelFixture) {
             const reviewSession = await browserHttpFixture(admin, tenantId, employeeId, actorId);
             try {

@@ -1733,7 +1733,7 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
   return { inspection, inspectionHash: hash(inspection) };
 }
 
-function unresolvedEffect(inspection: ObjectiveInspection): {
+function unresolvedEffect(inspection: Pick<ObjectiveInspection, "actions" | "operations" | "computerRuns">): {
   outcome: "awaiting_approval" | "waiting";
   reason: string;
   waitFor: z.infer<typeof WaitForSchema>;
@@ -2959,11 +2959,16 @@ export class ObjectiveLoopRuntime {
     await withTenant(params.tenantId, (db) => db.update(workObjectiveSteps).set({ inspection: bounded(inspection, 104_000) as object, inspectionHash, phase: "deciding" }).where(eq(workObjectiveSteps.id, step.id)));
     await markObjectiveWakeConsumed(params.tenantId, loop.id, loop.revision);
 
-    const unresolved = params.workforceAssignmentId ? null : unresolvedEffect(inspection);
-    if (unresolved) {
-      const rebateReadback = parseObjectiveSuccessCondition(loop.successCondition).documentDecisionKind === "portfolio_rebate"
-        ? portfolioRebateReadback((await inspectCurrentObjectiveSuccessState(params.tenantId, params.workId, loop.id)).businessEffects,
-          { tenantId: params.tenantId, planRevisionId: active?.id, loopId: loop.id, workId: params.workId })
+    const isPortfolioRebate = parseObjectiveSuccessCondition(loop.successCondition).documentDecisionKind === "portfolio_rebate";
+    const pauseUnresolved = async (planId?: string) => {
+      if (params.workforceAssignmentId) return null;
+      const rebateInspection = isPortfolioRebate
+        ? await inspectCurrentObjectiveSuccessState(params.tenantId, params.workId, loop.id) : null;
+      const unresolved = unresolvedEffect(rebateInspection ?? inspection);
+      if (!unresolved) return null;
+      const rebateReadback = rebateInspection
+        ? portfolioRebateReadback(rebateInspection.businessEffects,
+          { tenantId: params.tenantId, planRevisionId: planId, loopId: loop.id, workId: params.workId })
         : undefined;
       return (await finishIteration({
         tenantId: params.tenantId, loop, step, outcome: unresolved.outcome, reason: unresolved.reason,
@@ -2971,7 +2976,9 @@ export class ObjectiveLoopRuntime {
         observation: { canonicalInspectionHash: inspectionHash, ...(rebateReadback ? { rebateReadback } : {}) }, progressMade: false,
         durableWait: { waitFor: unresolved.waitFor, conditionSummary: unresolved.reason },
       })).outcome;
-    }
+    };
+    const paused = await pauseUnresolved(active?.id);
+    if (paused) return paused;
 
     let planRevisionId: string;
     let planSemanticHash: string;
@@ -3324,6 +3331,10 @@ export class ObjectiveLoopRuntime {
       }
     }
 
+    if (isPortfolioRebate && active?.id !== planRevisionId) {
+      const pausedAfterStaging = await pauseUnresolved(planRevisionId);
+      if (pausedAfterStaging) return pausedAfterStaging;
+    }
     const selectedEconomicPlan = await activeWorkPlanRevision(params.tenantId, params.workId);
     if (selectedEconomicPlan?.id === planRevisionId && (economicReadAcceptanceRequests(loop.successCondition)
       || graphFromPersistence(selectedEconomicPlan.planGraph).nodes.some(node => node.kind === "query" && isEconomicReadIntent(node.request.intent)))) {
