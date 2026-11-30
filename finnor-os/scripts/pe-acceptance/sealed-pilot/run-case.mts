@@ -29,6 +29,10 @@ const useBedrock = process.env.PILOT_MODEL === "bedrock";
 if (useBedrock && !process.env.AWS_BEARER_TOKEN_BEDROCK) throw new Error("PILOT_MODEL=bedrock needs AWS_BEARER_TOKEN_BEDROCK.");
 const keep = new Set(["PATH", "HOME", "USER", "LANG", "LC_ALL", "TMPDIR", "TZ", ...(useBedrock ? ["AWS_BEARER_TOKEN_BEDROCK", "AWS_BEDROCK_REGION", "AWS_REGION", "FINNOR_PROJECT_REGION"] : [])]);
 for (const name of Object.keys(process.env)) if (!keep.has(name)) delete process.env[name];
+if (useBedrock && !process.env.AWS_BEDROCK_REGION) {
+  const selectedRegion = process.env.AWS_REGION ?? process.env.FINNOR_PROJECT_REGION;
+  if (selectedRegion) process.env.AWS_BEDROCK_REGION = selectedRegion;
+}
 Object.assign(process.env, {
   NODE_ENV: "test", FINNOR_TEST_MANAGED_EXTENSIONS: "omit", SECRETS_PROVIDER: "env",
   ...(useBedrock ? {} : {
