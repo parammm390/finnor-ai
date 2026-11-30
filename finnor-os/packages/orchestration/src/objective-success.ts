@@ -40,6 +40,9 @@ import { getIcWorkspace } from "@finnor/private-equity/src/ic-repository";
 import type { PeMutationContext } from "@finnor/private-equity/src/types";
 import type { IcWorkspaceReadModel } from "@finnor/private-equity/src/ic-types";
 import { artifactContext, getArtifact } from "@finnor/artifacts";
+import { observeExternalEffect } from "@finnor/data-platform";
+import { ELIGIBILITY_ACTION, eligibilityProviderInputForEffect } from "./eligibility-effect";
+import { ELIGIBILITY_TEST_PROVIDER } from "../../tools/src/eligibility-test-provider";
 
 const PathSchema = z.array(z.union([z.string().min(1).max(120), z.number().int().nonnegative()])).max(24);
 const AssertionSchema = z.object({
@@ -476,6 +479,41 @@ function verifiedEffect(effect: EffectInspection): boolean {
   return effect.status === "verified" && effect.verification?.state === "verified";
 }
 
+export function portfolioRebateReadback(
+  effects: EffectInspection[], scope: { tenantId: string; planRevisionId?: string; loopId: string; workId: string },
+) {
+  const current = effects.filter(({ effect }) => effect.operation.name === ELIGIBILITY_ACTION
+    && scope.planRevisionId && effect.delta.values.planRevisionId === scope.planRevisionId
+    && effect.delta.values.objectiveLoopId === scope.loopId && effect.source.workId === scope.workId
+    && effect.delta.values.rebateScope);
+  const row = current.length === 1 ? current[0] : undefined;
+  const code = (() => {
+    if (!row) return current.length > 1 ? "portfolio_rebate_readback_ambiguous" : "portfolio_rebate_readback_required";
+    const observation = record(row.verification?.observed?.latestObservation);
+    if (observation.tenantId !== scope.tenantId || observation.businessEffectId !== row.id || observation.externalId !== row.id
+        || observation.provider !== ELIGIBILITY_TEST_PROVIDER || observation.externalObjectType !== "portfolio_service_rebate_credit"
+        || record(observation.evidence).mechanism !== "read_after_write"
+        || !row.effect.bindings.some(binding => binding.provider === observation.provider && binding.tenantIntegrationId === observation.integrationId)) {
+      return "portfolio_rebate_readback_required";
+    }
+    if (observation.classification === "divergent") return "portfolio_rebate_readback_divergent";
+    if (observation.classification === "unknown" || observation.classification === "absent") return "portfolio_rebate_readback_unknown";
+    if (!verifiedEffect(row) || observation.classification !== "present"
+        || typeof observation.integrationId !== "string"
+        || typeof observation.observedAt !== "string") return "portfolio_rebate_readback_required";
+    const { providerProfileDigest: _, ...expected } = eligibilityProviderInputForEffect(row.effect);
+    const checked = observeExternalEffect({
+      tenantId: scope.tenantId, integrationId: observation.integrationId, businessEffectId: row.id,
+      provider: ELIGIBILITY_TEST_PROVIDER, externalObjectType: "portfolio_service_rebate_credit",
+      externalId: row.id, observedAt: observation.observedAt, evidence: { mechanism: "read_after_write" },
+      expected: { ...expected, status: "credit_posted", postedCreditMinor: expected.grossMinor },
+      observed: record(observation.observed),
+    });
+    return checked.classification === "present" ? "portfolio_rebate_readback_verified" : "portfolio_rebate_readback_divergent";
+  })();
+  return { code, effectId: row?.id };
+}
+
 function effectIsBusinessEvidence(effect: EffectInspection): boolean {
   if (!verifiedEffect(effect)) return false;
   if (effect.effect.expected.observation === "canonical_state" && effect.effect.expected.state) return true;
@@ -863,6 +901,7 @@ export async function evaluateObjectiveSuccessCondition(params: {
   workId: string;
   loopId: string;
   stepNumber: number;
+  planRevisionId?: string;
   condition: ObjectiveSuccessCondition;
   inspection: ObjectiveSuccessInspection;
   evidence: ObjectiveCompletionEvidence[];
@@ -940,6 +979,16 @@ export async function evaluateObjectiveSuccessCondition(params: {
     } else {
       add(index, criterion, { satisfied: false, basis: criterion.reason, evidenceRefs: [] });
     }
+  }
+  if (params.condition.documentDecisionKind === "portfolio_rebate") {
+    const finding = portfolioRebateReadback(params.inspection.businessEffects, params);
+    results.push({
+      index: params.condition.criteria.length, kind: "decision_evidence",
+      satisfied: finding.code === "portfolio_rebate_readback_verified",
+      basis: "An exact independent vendor-credit readback is required for this portfolio rebate Objective.",
+      evidenceRefs: finding.effectId ? [{ type: "business_effect", id: finding.effectId }] : [],
+      observed: finding,
+    });
   }
   const blocked = params.condition.criteria.some((criterion, index) => criterion.kind === "manual_verification" && !results[index]?.satisfied);
   return {

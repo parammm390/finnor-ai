@@ -4,6 +4,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { observeExternalEffectHandler } from "../../apps/worker/src/handlers/observe-external-effect";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { gzipSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { eq } from "drizzle-orm";
@@ -19,6 +20,7 @@ import {
   type LLMProvider, type PlanningResult,
 } from "@finnor/orchestration";
 import { configureAgentProfile } from "../../packages/orchestration/src/workforce-runtime";
+import { readPortfolioPublicEvidence } from "./fixtures/portfolio-public-evidence";
 import { createDeal, createDealRisk, createWorkstream, createFund, createOpportunity, createStrategy, type PeMutationContext } from "@finnor/private-equity";
 import { resolveProviderForPurpose } from "../../packages/orchestration/src/llm";
 import { isCanonicalAnalysisRead } from "../../packages/orchestration/src/canonical-analysis";
@@ -1208,9 +1210,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             { kind: "matched_wait", minimumCount: 1, eventType: DOCUMENT_SOURCE_REVISION_EVENT },
             ...(acquisition ? [{ kind: "canonical_query" as const, request: { intent: "closing_readiness" as const, dealId: acquisition.dealId },
               assertion: { path: ["verifiedClosing", "status"], operator: "eq" as const, expected: "CLOSED" } }] : []),
-            { kind: "manual_verification", reason: rebate
-              ? "An independently observed vendor credit is required; source arrival alone is not a business result."
-              : "An independently verified rollout decision is required; source arrival alone is not a business result." },
+            ...(rebate ? [{ kind: "all_objective_effects_verified" as const, minimumCount: 1 }]
+              : [{ kind: "manual_verification" as const, reason: "An independently verified rollout decision is required; source arrival alone is not a business result." }]),
           ],
         } satisfies ObjectiveSuccessCondition,
       });
@@ -1230,6 +1231,29 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       const tick = async () => {
         await admin.query(`UPDATE finnor_os.jobs SET priority=10000 WHERE tenant_id=$1 AND payload->>'workId'=$2 AND status='queued' AND run_at<=now()`, [tenantId, workId]);
         return worker.tick();
+      };
+      const rebateCompletion = async (expected: "verified" | "divergent" | "unknown") => {
+        const code = `portfolio_rebate_readback_${expected}`;
+        const findings = () => admin.query(`SELECT id FROM finnor_os.work_objective_steps
+          WHERE tenant_id=$1 AND objective_loop_id=$2 AND observation::text LIKE $3`, [tenantId, objectiveLoopId, `%"${code}"%`]);
+        for (let attempt = 0; attempt < 12 && !(await findings()).rowCount; attempt++) {
+          if (!await tick()) break;
+        }
+        const result = await state(workId);
+        const steps = (await admin.query(`SELECT step_number,plan_revision_id,iteration_outcome,observation,failure
+          FROM finnor_os.work_objective_steps WHERE tenant_id=$1 AND objective_loop_id=$2 ORDER BY step_number`,
+        [tenantId, objectiveLoopId])).rows;
+        await record("portfolio-rebate-objective-finding", { format, expected, objective: result, steps });
+        expect((await findings()).rowCount).toBeGreaterThan(0);
+        if (expected === "verified") {
+          expect(result.loop.state).toBe("completed");
+          expect(result.work.status).toBe("completed");
+          expect(result.plans).toContainEqual(expect.objectContaining({ status: "completed", completion_proof: expect.objectContaining({ verified: true }) }));
+        } else {
+          expect(["continue", "waiting", "awaiting_approval", "blocked"]).toContain(result.loop.state);
+          expect(result.plans.every(plan => plan.completion_proof == null)).toBe(true);
+        }
+        return result;
       };
       const waits = async () => (await admin.query(`SELECT id,status,matched_event_id FROM finnor_os.work_event_waits
         WHERE tenant_id=$1 AND work_id=$2 AND objective_loop_id=$3 AND expected_event_type=$4`,
@@ -1649,7 +1673,19 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         expect(plan.planning_snapshot.canonicalVersions).toContainEqual({
           sourceRef: rebate ? "objective.portfolio_service_rebate" : "objective.eligibility_distribution", versionHash: decision.digest,
         });
-        await record("signed-installed-worker-eligibility-distribution", { format, workId, objectiveLoopId, planRevisionId: current.plans[1].id, revision: plan.revision, decision });
+        const publicEvidence = format === "rebate-execute" ? await readPortfolioPublicEvidence() : undefined;
+        if (publicEvidence) {
+          expect(publicEvidence).toMatchObject({ status: "cited_disclosures", ownerCanonical: false, claims: expect.any(Array) });
+          if (publicEvidence.status === "cited_disclosures") expect(publicEvidence.claims).toHaveLength(8);
+          await expect(readPortfolioPublicEvidence(async () => gzipSync("not an original filing"))).resolves.toMatchObject({
+            status: "evidence_hold", failures: expect.arrayContaining([expect.objectContaining({ status: "original_filing_digest_mismatch" })]),
+          });
+          await expect(readPortfolioPublicEvidence(async () => { throw new Error("filing unavailable"); })).resolves.toMatchObject({
+            status: "evidence_hold", failures: expect.arrayContaining([expect.objectContaining({ status: "original_filing_unavailable" })]),
+          });
+        }
+        await record("signed-installed-worker-eligibility-distribution", { format, workId, objectiveLoopId, planRevisionId: current.plans[1].id,
+          revision: plan.revision, decision, ...(publicEvidence ? { publicEvidence } : {}) });
         if (eligibilityIntegrationId) {
           const effects = (await admin.query(`SELECT e.id, e.domain_action_id, e.semantic_hash, e.effect
             FROM finnor_os.business_effects e JOIN finnor_os.domain_actions a
@@ -1786,7 +1822,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
               }
               expect(await claimStep(tenantId, stepId)).toBeNull();
               expect(submitted).toBe(1);
-              await record("eligibility-crash-recovery", { format, workId, effectId: effect.id, invocation, observed, submitted, readbacks });
+              const objective = rebate ? await rebateCompletion(format.endsWith("-crash-present") ? "verified" : "unknown") : null;
+              await record("eligibility-crash-recovery", { format, workId, effectId: effect.id, invocation, observed, objective, submitted, readbacks });
               return;
             }
             const step = await claimStep(tenantId, stepId);
@@ -1820,6 +1857,13 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
               "SELECT status, verification FROM finnor_os.business_effects WHERE tenant_id=$1 AND id=$2", [tenantId, effect.id],
             )).rows[0];
             expect(await effectState()).not.toMatchObject({ status: "verified" });
+            if (rebate) {
+              const acknowledged = await state(workId);
+              expect(acknowledged.loop.state).not.toBe("completed");
+              expect(acknowledged.plans.every(plan => plan.completion_proof == null)).toBe(true);
+              await record("portfolio-rebate-acknowledgement-is-not-completion", { format, workId, submitted, readbacks,
+                state: acknowledged.loop.state, hasCompletionProof: false });
+            }
             expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 0 });
             const observationJob = await admin.query(`SELECT j.payload FROM finnor_os.jobs j
               JOIN finnor_os.integration_operations i ON j.payload->>'integrationOperationId'=i.id::text
@@ -1838,7 +1882,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                 mismatches: [{ path: "postedCreditMinor", expected: "3200", observed: "3100" }],
               } } } });
               expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 1 });
-              await record("portfolio-rebate-credit-discrepancy", { format, workId, effectId: effect.id, state, submitted, readbacks });
+              const objective = await rebateCompletion("divergent");
+              await record("portfolio-rebate-credit-discrepancy", { format, workId, effectId: effect.id, state, objective, submitted, readbacks });
               return;
             }
             expect(await effectState()).toMatchObject({ status: "verified" });
@@ -1850,8 +1895,9 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             expect((await admin.query("SELECT status FROM finnor_os.workflow_steps WHERE tenant_id=$1 AND id=$2", [tenantId, stepId]))
               .rows[0]).toMatchObject({ status: "completed" });
             expect(await budget()).toEqual({ max_actions: 1, action_count: 1, reservations: 1, reserved_action: effect.domain_action_id });
+            const objective = rebate ? await rebateCompletion("verified") : null;
             await record("eligibility-provider-independent-readback", { format, workId, effectId: effect.id, state: await effectState(),
-              award: awards.get(effect.id), budget: await budget(), submitted, readbacks });
+              objective, award: awards.get(effect.id), budget: await budget(), submitted, readbacks });
             return;
           }
           const amended = await ingest(workbook([contractId, "USD", "4", "300", "1200", "1000", exerciseDeadline, "45"]),

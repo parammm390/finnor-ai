@@ -124,6 +124,7 @@ import {
   inspectCurrentObjectiveSuccessState,
   ObjectiveCompletionEvidenceSchema,
   parseObjectiveCompletionEvidence,
+  portfolioRebateReadback,
   parseObjectiveSuccessCondition,
   privateEquityObjectiveSuccessCondition,
   privateEquityWorldObjectiveSuccessCondition,
@@ -2960,10 +2961,14 @@ export class ObjectiveLoopRuntime {
 
     const unresolved = params.workforceAssignmentId ? null : unresolvedEffect(inspection);
     if (unresolved) {
+      const rebateReadback = parseObjectiveSuccessCondition(loop.successCondition).documentDecisionKind === "portfolio_rebate"
+        ? portfolioRebateReadback((await inspectCurrentObjectiveSuccessState(params.tenantId, params.workId, loop.id)).businessEffects,
+          { tenantId: params.tenantId, planRevisionId: active?.id, loopId: loop.id, workId: params.workId })
+        : undefined;
       return (await finishIteration({
         tenantId: params.tenantId, loop, step, outcome: unresolved.outcome, reason: unresolved.reason,
         nextStep: unresolved.outcome === "awaiting_approval" ? "Resume this same objective after authorization." : "Observe the durable result when its exact event arrives.",
-        observation: { canonicalInspectionHash: inspectionHash }, progressMade: false,
+        observation: { canonicalInspectionHash: inspectionHash, ...(rebateReadback ? { rebateReadback } : {}) }, progressMade: false,
         durableWait: { waitFor: unresolved.waitFor, conditionSummary: unresolved.reason },
       })).outcome;
     }
@@ -3170,7 +3175,20 @@ export class ObjectiveLoopRuntime {
         const conversationContext = await loadWorkInputConversation({ ctx, workId: params.workId, workInputId: inputs.workInputId });
         let planning: PlanningResult;
         let compatibilityDecision: ObjectiveDecision | undefined;
-        if (this.compatibilityPlanner) {
+        if (eligibilityDecision?.method === PORTFOLIO_REBATE_METHOD && eligibilityDecision.recommendation === "switch_to_revised") {
+          planning = await new LLMPlanner(this.plugins).compileCandidatePlans({
+            candidates: [{ version: 1, candidateKey: "verify_portfolio_rebate_credit",
+              nodes: inputs.goal.criteria.map((criterion, index) => ({
+                key: `check_${index}`, kind: "check", criterionId: criterion.id,
+              })) }],
+            tenantContext: ctx,
+            verticalKey: inputs.verticalKey,
+            goal: inputs.goal,
+            constraints: inputs.constraints,
+            snapshot: inputs.snapshot,
+            useDatabase: true,
+          });
+        } else if (this.compatibilityPlanner) {
           const { plannerActionTypesForVertical } = await import("./plugin-registry");
           const allowedActionTypes = plannerActionTypesForVertical(this.plugins, inputs.verticalKey);
           const proposed = await this.compatibilityPlanner.decide({
@@ -3542,6 +3560,7 @@ export class ObjectiveLoopRuntime {
         workId: params.workId,
         loopId: loop.id,
         stepNumber: step.stepNumber,
+        planRevisionId,
         condition,
         inspection: completionInspection,
         evidence,
