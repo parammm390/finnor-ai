@@ -1547,9 +1547,11 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                 operations: [{ state: "reconciliation_required", verification: "unknown" }], receipts: ["reconciliation_required"] });
               expect(reconciled.cases.length).toBeGreaterThan(0);
               expect(reconciled.cases.every((c: { status: string }) => c.status === "open")).toBe(true);
+              expect(reconciled).toMatchObject({ step_status: "failed", step_execution_state: "reconciling", run_status: "failed" });
             } else {
               expect(reconciled).toMatchObject({ effect_status: "verified", action_status: "completed",
-                operations: [{ state: "verified", verification: "verified" }], receipts: ["verified"] });
+                operations: [{ state: "verified", verification: "verified" }], receipts: ["verified"],
+                step_status: "completed", step_execution_state: "verified", run_status: "completed" });
               expect(reconciled.cases.length).toBeGreaterThan(0);
               expect(reconciled.cases).toEqual(reconciled.cases.map(() => ({ status: "resolved", outcome: "happened_as_intended", by: "system:external-observer" })));
               expect(awards.get(effect.id)).toMatchObject(expectedReceipt);
@@ -1820,6 +1822,21 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
               } else {
                 expect(observed).toMatchObject({ effect_status: "reconciliation_required", members: 1, open_cases: expect.any(Number) });
                 expect(observed.open_cases).toBeGreaterThan(0);
+                readbackUnavailable = false;
+                await observeExternalEffectHandler(recoveryJobs.rows[0].payload);
+                const reconciled = (await admin.query(`SELECT e.status AS effect_status, a.status AS action_status, s.status AS step_status,
+                  s.execution_state AS step_execution_state, w.status AS run_status, c.status AS command_status,
+                  (SELECT count(*)::int FROM finnor_os.reconciliation_cases r WHERE r.tenant_id=e.tenant_id AND r.business_effect_id=e.id AND r.status='open') AS open_cases
+                  FROM finnor_os.business_effects e JOIN finnor_os.domain_actions a ON a.tenant_id=e.tenant_id AND a.id=e.domain_action_id
+                  JOIN finnor_os.workflow_steps s ON s.tenant_id=e.tenant_id AND s.business_effect_id=e.id
+                  JOIN finnor_os.workflow_runs w ON w.tenant_id=s.tenant_id AND w.id=s.workflow_run_id
+                  JOIN finnor_os.commands c ON c.tenant_id=w.tenant_id AND c.id=w.command_id
+                  WHERE e.tenant_id=$1 AND e.id=$2`, [tenantId, effect.id])).rows[0];
+                expect(reconciled).toEqual({ effect_status: "verified", action_status: "completed", step_status: "completed",
+                  step_execution_state: "verified", run_status: "completed", command_status: "completed", open_cases: 0 });
+                expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 2 });
+                await observeExternalEffectHandler(recoveryJobs.rows[0].payload);
+                expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 2 });
               }
               expect(await claimStep(tenantId, stepId)).toBeNull();
               expect(submitted).toBe(1);
