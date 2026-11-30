@@ -3,6 +3,7 @@ import { jobs, withTenant } from "@finnor/db";
 import {
   advanceWorkflow,
   claimStep,
+  stepFence,
   submitCommand,
 } from "@finnor/workflow-runtime";
 import {
@@ -30,6 +31,15 @@ function kill(): never {
 async function main(): Promise<void> {
   const mode = required(process.argv[2], "mode");
   const tenantId = required(process.argv[3], "tenantId");
+
+  if (mode === "eligibility-execute-until-killed") {
+    const stepId = required(process.argv[4], "stepId");
+    const step = await claimStep(tenantId, stepId);
+    if (!step) throw new Error("Could not claim the eligibility effect");
+    const { executeAuthorizedEffectStep } = await import("@finnor/orchestration/durable-execution");
+    await executeAuthorizedEffectStep(tenantId, stepId, {}, stepFence(step));
+    throw new Error("Eligibility executor returned without being killed");
+  }
 
   if (mode === "transaction-before-commit" || mode === "transaction-after-commit") {
     const boundaryId = required(process.argv[4], "boundaryId");

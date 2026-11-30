@@ -1,12 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { evaluateAuthority } from "@finnor/authority";
-import { attachWorkEntity, receiveWork } from "@finnor/db";
+import { attachWorkEntity, exactInstant, receiveWork } from "@finnor/db";
+import { sql } from "drizzle-orm";
 import type { PeMutationContext } from "../types";
 import { authorize, principal, revisions, closingTx as tx } from "../owner-context";
+import { assertCurrentCapitalDrawPublicationTx } from "../capital-formation/store";
+import { CapitalFormationError } from "../capital-formation/contracts";
 import { compileClosingGraph, closingCanonical, closingDigest } from "./compiler";
 import { ClosingError, ClosingIntakeSchema, ClosingOperationSchemas, ClosingProfileSchema } from "./contracts";
 import { appendClosingObservation, appendClosingObservationTx, closingEvent, closingProgramme, closingProgrammesFor, enqueueClosing, readClosingProgramme, verifyClosingObservation } from "./store";
 import { selectClosingPlan } from "./plan";
+import { bindClosingAcquisitionDecision } from "./acquisition";
 import type { ClosingProgrammeRow } from "./contracts";
 import { validateClosingAdmission } from "../../../capability-evolution/src/closing-admission";
 import { closingProviderContractDigest } from "../../../governed-execution/src/closing-provider";
@@ -94,6 +98,17 @@ export async function submitClosingProgramme(ctx: PeMutationContext, value: unkn
     const work = (await c.query("SELECT id,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1", [ctx.auth.tenantId, intake.workId])).rows[0];
     if (work?.id !== intake.workInputId) throw new ClosingError("CLOSING_NATIVE_WORK_REVISION_CHANGED", 409);
     if (continuation) await validateContinuation(db);
+    for (const funding of spec.funding) if (funding.capitalReference) {
+      try {
+        await assertCurrentCapitalDrawPublicationTx(ctx, funding.capitalReference, c);
+      } catch (error) {
+        if (error instanceof CapitalFormationError) throw new ClosingError(error.code, error.status);
+        throw error;
+      }
+    }
+    const acquisition = await bindClosingAcquisitionDecision(c, {
+      spec, workId: intake.workId, workInputId: work.id, principalId: principal(ctx), profileDigest: profileRow.digest, continuation,
+    });
     const predecessor = (await c.query("SELECT spec,work_id,status FROM finnor_os.pe_closing_programmes WHERE tenant_id=$1 AND transaction_id=$2 ORDER BY created_at DESC LIMIT 1", [ctx.auth.tenantId, spec.transactionId])).rows[0];
     if (predecessor && (!["STOPPED", "FAILED", "REOPENED"].includes(predecessor.status)
         || predecessor.work_id !== intake.workId
@@ -102,10 +117,16 @@ export async function submitClosingProgramme(ctx: PeMutationContext, value: unkn
     }
     const currentAuthority = (await c.query("SELECT revision FROM finnor_os.authority_states WHERE tenant_id=$1 FOR SHARE", [ctx.auth.tenantId])).rows[0];
     if (Number(currentAuthority?.revision ?? 1) !== authority.authorityRevision) throw new ClosingError("CLOSING_INTAKE_AUTHORITY_CHANGED", 409);
-    const keys = [...new Set([...spec.dependencyKeys, `evidence:${terms.source_id}`, "rights:tenant", `work-inputs:${intake.workId}`, ...spec.documents.map(d => `document:${d.documentId}`)])];
+    const keys = [...new Set([...spec.dependencyKeys, `evidence:${terms.source_id}`, "rights:tenant", `work-inputs:${intake.workId}`, ...spec.documents.map(d => `document:${d.documentId}`), ...(acquisition ? [acquisition.documentKey] : [])])];
     const pins = await revisions(ctx, keys, c, true);
     const originalLoop = (await c.query("SELECT deadline_at FROM finnor_os.work_objective_loops WHERE tenant_id=$1 AND work_id=$2", [ctx.auth.tenantId, intake.workId])).rows[0];
-    const deadline = new Date(Math.min(Date.parse(spec.originalGrant.deadlineAt), originalLoop?.deadline_at?.getTime() ?? Infinity));
+    if (acquisition) {
+      const { rows } = await db.execute<{ now: string }>(sql`SELECT ${exactInstant(sql`clock_timestamp()`)} AS now`);
+      const cutoff = new Date(acquisition.deadlineAt).toISOString().replace(".000Z", ".000000Z");
+      if (!rows[0] || rows[0].now >= cutoff) throw new ClosingError("CLOSING_ACQUISITION_DECISION_EXPIRED", 409);
+    }
+    const deadline = new Date(Math.min(Date.parse(spec.originalGrant.deadlineAt), originalLoop?.deadline_at?.getTime() ?? Infinity,
+      acquisition?.deadlineAt ?? Infinity));
     const row = (await c.query<ClosingProgrammeRow>(
       "INSERT INTO finnor_os.pe_closing_programmes(id,tenant_id,transaction_id,principal_id,work_id,work_input_id,work_input_digest,profile_id,profile_digest,accepted_terms_source_id,accepted_terms_version_id,approved_terms_revision,spec,spec_digest,graph,dependency_pins,authority_revision,intake_authority_decision_id,original_deadline_at,idempotency_key,intake_digest) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15::jsonb,$16::jsonb,$17,$18,$19,$20,$21) RETURNING *",
       [randomUUID(), ctx.auth.tenantId, spec.transactionId, principal(ctx), intake.workId, work.id, closingDigest(work.body),

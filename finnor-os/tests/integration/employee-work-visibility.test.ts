@@ -5,7 +5,8 @@ import { join, relative } from "node:path";
 import pg from "pg";
 import { eq, sql } from "drizzle-orm";
 import { migrate } from "../../packages/db/migrate";
-import { closePool, receiveWork, tenants, users, withTenant, works } from "@finnor/db";
+import { closePool, domainActions, receiveWork, tenants, users, withTenant, works } from "@finnor/db";
+import { ELIGIBILITY_ACTION } from "../../packages/orchestration/src/eligibility-effect";
 
 const DB_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
 const API = join(process.cwd(), "apps/api/app/api");
@@ -79,6 +80,11 @@ describe.skipIf(!available)("a Work or instruction id is not access to it", () =
       { id: OWNER, tenantId: TENANT, role: "owner", email: `visibility-owner-${OWNER}@example.test` },
       { id: PEER, tenantId: TENANT, role: "owner", email: `visibility-peer-${PEER}@example.test` },
     ]));
+    await withTenant(TENANT, db => db.execute(sql`
+      INSERT INTO finnor_os.tenant_vertical_assignments(tenant_id,vertical_key,version,source_system,created_by)
+      VALUES (${TENANT},'none',1,'integration:employee-work-visibility',${OWNER})
+      ON CONFLICT (tenant_id) DO NOTHING
+    `));
     owned.workId = (await receiveWork({ tenantId: TENANT, instruction: "Private Work", instructionId: owned.instructionId, channel: "text", userId: OWNER })).workId;
   });
 
@@ -89,6 +95,57 @@ describe.skipIf(!available)("a Work or instruction id is not access to it", () =
       "instructions/[id]", "instructions/[id]/cancel", "instructions/[id]/events",
       "works/[id]", "works/[id]/execution", "works/[id]/handoff", "works/[id]/objective", "works/[id]/replay", "works/[id]/retry",
     ]));
+  });
+
+  it("filters private eligibility actions before paging pending and blocked confirmations", async () => {
+    const pending = randomUUID(), blocked = randomUUID();
+    await withTenant(TENANT, db => db.insert(domainActions).values([
+      { id: pending, tenantId: TENANT, workId: owned.workId, actionType: ELIGIBILITY_ACTION, initiatedBy: OWNER,
+        status: "pending", payload: { contractId: "private", grossMinor: "3200", costMinor: "1000" } },
+      { id: blocked, tenantId: TENANT, workId: owned.workId, actionType: ELIGIBILITY_ACTION, initiatedBy: OWNER,
+        status: "needs_human_review", payload: { contractId: "private", grossMinor: "3200", costMinor: "1000" } },
+    ]));
+    const { GET } = await import("../../apps/api/app/api/actions/pending/route");
+    for (const [filter, id] of [["pending", pending], ["blocked", blocked]]) {
+      const poll = async (employee: string) => {
+        const response = await GET(new Request(`http://localhost/api/actions/pending?filter=${filter}&limit=1`, {
+          headers: { "x-tenant-id": TENANT, "x-user-id": employee, "x-user-role": "owner" },
+        }));
+        expect(response.status).toBe(200);
+        return await response.json();
+      };
+      expect(await poll(OWNER)).toMatchObject({ actions: [{ id, payload: { contractId: "private" } }] });
+      expect(await poll(PEER)).toEqual({ actions: [], page: { limit: 1, hasMore: false, complete: true, nextCursor: null } });
+    }
+  });
+
+  it("hides private delegated closing actions in both approval queues and direct decisions", async () => {
+    const id = randomUUID();
+    await withTenant(TENANT, db => db.insert(domainActions).values({
+      id, tenantId: TENANT, workId: owned.workId, actionType: "financing_draw", initiatedBy: OWNER,
+      status: "pending", payload: { programmeId: randomUUID(), nodeKey: "draw-debt" },
+    }));
+    const headers = { "x-tenant-id": TENANT, "x-user-id": PEER, "x-user-role": "owner" };
+    const { GET } = await import("../../apps/api/app/api/actions/pending/route");
+    const pending = await GET(new Request("http://localhost/api/actions/pending?limit=1", { headers }));
+    expect(pending.status).toBe(200);
+    expect(await pending.json()).toEqual({ actions: [], page: { limit: 1, hasMore: false, complete: true, nextCursor: null } });
+    const routes = await Promise.all([
+      import("../../apps/api/app/api/actions/[id]/confirm/route"),
+      import("../../apps/api/app/api/actions/[id]/reject/route"),
+      import("../../apps/api/app/api/actions/[id]/escalate/route"),
+      import("../../apps/api/app/api/actions/[id]/revert/route"),
+    ]);
+    for (const { POST } of routes) {
+      const decide = (id: string) => POST(new Request(`http://localhost/api/actions/${id}`, {
+        method: "POST", headers, body: JSON.stringify({ expectedEffectHash: "0".repeat(64), typedConfirmation: true }),
+      }), { params: Promise.resolve({ id }) });
+      const response = await decide(id);
+      const missing = await decide(randomUUID());
+      expect(response.status).toBe(404);
+      expect(response.status).toBe(missing.status);
+      expect(await response.json()).toEqual(await missing.json());
+    }
   });
 
   for (const family of families) for (const route of family.routes) {

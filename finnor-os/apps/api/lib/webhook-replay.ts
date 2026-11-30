@@ -8,10 +8,11 @@
 
 import { createHash } from "node:crypto";
 import { getPool } from "@finnor/db";
+import type { PoolClient } from "pg";
 
-export async function checkAndRecordReceipt(provider: string, eventId: string, rawBody: string): Promise<"new" | "duplicate"> {
+export async function checkAndRecordReceipt(provider: string, eventId: string, rawBody: string, client?: PoolClient): Promise<"new" | "duplicate"> {
   const payloadHash = createHash("sha256").update(rawBody).digest("hex");
-  const { rowCount } = await getPool().query(
+  const { rowCount } = await (client ?? getPool()).query(
     `INSERT INTO webhook_receipts (provider, event_id, payload_hash) VALUES ($1, $2, $3)
      ON CONFLICT (provider, event_id) DO NOTHING`,
     [provider, eventId, payloadHash],

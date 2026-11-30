@@ -14790,6 +14790,34 @@
       "source": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts"
     },
     {
+      "capabilityId": "http.post.economic-outcomes.append-field-test-entry",
+      "family": "economic-outcomes",
+      "owner": "@finnor/api",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "economic-outcomes/append-field-test-entry",
+      "routeDepth": 2,
+      "classification": "ADMIN",
+      "kind": "mutation",
+      "userProduct": false,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": true,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [],
+      "invalidationTags": [
+        "economic-outcomes"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts"
+    },
+    {
       "capabilityId": "http.post.economic-outcomes.assess",
       "family": "economic-outcomes",
       "owner": "@finnor/api",
@@ -14900,6 +14928,34 @@
       "source": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts"
     },
     {
+      "capabilityId": "http.post.economic-outcomes.field-test-history",
+      "family": "economic-outcomes",
+      "owner": "@finnor/api",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "economic-outcomes/field-test-history",
+      "routeDepth": 2,
+      "classification": "ADMIN",
+      "kind": "mutation",
+      "userProduct": false,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": true,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [],
+      "invalidationTags": [
+        "economic-outcomes"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts"
+    },
+    {
       "capabilityId": "http.post.economic-outcomes.history",
       "family": "economic-outcomes",
       "owner": "@finnor/api",
@@ -15006,6 +15062,34 @@
       "source": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts"
     },
     {
+      "capabilityId": "http.post.economic-outcomes.reconcile-field-test",
+      "family": "economic-outcomes",
+      "owner": "@finnor/api",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "economic-outcomes/reconcile-field-test",
+      "routeDepth": 2,
+      "classification": "ADMIN",
+      "kind": "mutation",
+      "userProduct": false,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": true,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [],
+      "invalidationTags": [
+        "economic-outcomes"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts"
+    },
+    {
       "capabilityId": "http.post.economic-outcomes.register",
       "family": "economic-outcomes",
       "owner": "@finnor/api",
@@ -15068,6 +15152,34 @@
       "transport": "http",
       "method": "POST",
       "routePattern": "economic-outcomes/register-benchmark",
+      "routeDepth": 2,
+      "classification": "ADMIN",
+      "kind": "mutation",
+      "userProduct": false,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": true,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [],
+      "invalidationTags": [
+        "economic-outcomes"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts"
+    },
+    {
+      "capabilityId": "http.post.economic-outcomes.register-field-test",
+      "family": "economic-outcomes",
+      "owner": "@finnor/api",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "economic-outcomes/register-field-test",
       "routeDepth": 2,
       "classification": "ADMIN",
       "kind": "mutation",
@@ -22388,6 +22500,62 @@
         ],
         "externalSideEffect": false,
         "authorityRequirement": "human_attestation"
+      }
+    },
+    {
+      "capabilityId": "planner.financing_draw",
+      "family": "private-equity",
+      "owner": "@finnor/private-equity",
+      "transport": "planner",
+      "method": null,
+      "routePattern": null,
+      "routeDepth": 0,
+      "classification": "MUTATION",
+      "kind": "mutation",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [
+        "dealId",
+        "programmeId"
+      ],
+      "authorityClass": "typed_approval",
+      "effectClass": "EXTERNAL_SIDE_EFFECT",
+      "verificationClass": "backend_runtime",
+      "presentationTargets": [
+        "THREAD",
+        "CANVAS",
+        "WORLD"
+      ],
+      "invalidationTags": [],
+      "timeoutClass": "RUNTIME",
+      "tests": [],
+      "source": "finnor-os/packages/orchestration/src/plugin-registry.ts",
+      "planning": {
+        "capability": "financing_draw",
+        "kind": "action",
+        "modelProposable": false,
+        "available": true,
+        "health": "available",
+        "risk": "high",
+        "irreversible": true,
+        "requiredReferences": [
+          "dealId",
+          "programmeId"
+        ],
+        "effectClass": "EXTERNAL_SIDE_EFFECT",
+        "observationStrategy": "business_effect",
+        "reversibility": "irreversible",
+        "supportedRecoveryModes": [
+          "replan",
+          "recover",
+          "escalate"
+        ],
+        "externalSideEffect": true,
+        "authorityRequirement": "typed_approval"
       }
     },
     {

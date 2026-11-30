@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { ingestArtifact, interpret, recordArtifactMetric, saveArtifactIRSnapshot } from "@finnor/artifacts";
-import { enqueueJob, withTenant } from "@finnor/db";
+import { enqueueJob, lockTenantWorkEventFabricTx, withTenant } from "@finnor/db";
 import { recordBusinessEvent, setDocumentVersionHead } from "@finnor/data-platform";
 import { ingestMemory } from "@finnor/memory/ingest";
 import { MicrosoftDriveArtifactTransport, MicrosoftGraphClient, MicrosoftGraphError } from "@finnor/provider-microsoft365";
@@ -103,6 +103,7 @@ export const materializeArtifactVersion: JobHandler = async (payload) => {
   }
   const ir = await interpret(downloaded.bytes, { fileName: downloaded.metadata.name || binding.name });
   const hash = createHash("sha256").update(downloaded.bytes).digest("hex");
+  const followCurrentHead = !binding.currentHead || binding.currentHead === binding.providerHead;
   const reused = await withTenant(tenantId, async (db) => {
     const result = await db.execute(sql`
       SELECT id::text FROM finnor_os.document_versions
@@ -112,12 +113,13 @@ export const materializeArtifactVersion: JobHandler = async (payload) => {
     `);
     const id = result.rows[0]?.id as string | undefined;
     if (!id) return null;
+    await lockTenantWorkEventFabricTx(db, tenantId);
     await saveArtifactIRSnapshot(db, tenantId, id, ir);
     if (binding.providerHead !== id) {
-      await setDocumentVersionHead(db, { tenantId, documentId, kind: "provider", key: externalRefId, versionId: id, expectedVersionId: binding.providerHead });
+      await setDocumentVersionHead(db, { tenantId, documentId, kind: "provider", key: externalRefId, versionId: id, expectedVersionId: binding.providerHead, sourceObservation: true });
     }
-    if (!binding.currentHead || binding.currentHead === binding.providerHead) {
-      if (binding.currentHead !== id) await setDocumentVersionHead(db, { tenantId, documentId, kind: "current", key: "default", versionId: id, expectedVersionId: binding.currentHead });
+    if (followCurrentHead) {
+      if (binding.currentHead !== id) await setDocumentVersionHead(db, { tenantId, documentId, kind: "current", key: "default", versionId: id, expectedVersionId: binding.currentHead, sourceObservation: true });
     }
     if (evidenceVersionId) {
       const sourceAnchor = ir.nodes.find((node) => ["workbook", "document", "presentation", "page"].includes(node.kind)) ?? ir.nodes[0];
@@ -151,11 +153,9 @@ export const materializeArtifactVersion: JobHandler = async (payload) => {
     headKind: "provider",
     headKey: externalRefId,
     expectedHead: binding.providerHead,
+    ...(followCurrentHead ? { followCurrentHead: { expectedVersionId: binding.currentHead } } : {}),
   });
   await withTenant(tenantId, async (db) => {
-    if (!binding.currentHead || binding.currentHead === binding.providerHead) {
-      await setDocumentVersionHead(db, { tenantId, documentId, kind: "current", key: "default", versionId: created.version.id, expectedVersionId: binding.currentHead });
-    }
     if (evidenceVersionId) {
       const sourceAnchor = created.ir.nodes.find((node) => ["workbook", "document", "presentation", "page"].includes(node.kind)) ?? created.ir.nodes[0];
       if (sourceAnchor) await db.execute(sql`

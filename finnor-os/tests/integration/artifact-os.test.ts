@@ -6,14 +6,16 @@ import { setTimeout as wait } from "node:timers/promises";
 import pg from "pg";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { closePool, configureTenantVertical, withTenant, withTenantTransaction } from "@finnor/db";
+import { closePool, configureTenantVertical, DOCUMENT_SOURCE_REVISION_EVENT, withTenant, withTenantTransaction } from "@finnor/db";
 import {
+  appendDocumentVersion,
   loadDocumentVersion,
   recordExternalReferenceAcknowledgement,
   setDocumentVersionHead,
 } from "@finnor/data-platform";
 import { MicrosoftDelegatedExcelTransport, MicrosoftDriveArtifactTransport, MicrosoftGraphClient, MicrosoftGraphError, type MicrosoftGraphMutationAudit } from "@finnor/provider-microsoft365";
 import { ProviderAuthError } from "@finnor/security";
+import * as security from "@finnor/security";
 import { OfficePackage, writeZip } from "@finnor/ooxml";
 import { DeterministicLocalEmbedder, appendEvidenceVersion, createEvidenceSource, querySemantic, querySemanticDocumentVersion, writeSemantic } from "@finnor/memory";
 import { createAssumption, createDeal, createInvestmentCase, type PeMutationContext } from "@finnor/private-equity";
@@ -39,6 +41,7 @@ import {
 } from "@finnor/artifacts";
 import { migrate } from "../../packages/db/migrate";
 import { GET as downloadDocument } from "../../apps/api/app/api/documents/[id]/route";
+import { materializeArtifactVersion } from "../../apps/worker/src/handlers/materialize-artifact-version";
 
 const SUPER_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
 const APP_URL = SUPER_URL.replace(/\/\/[^@]+@/, "//finnor_app:finnor_app@");
@@ -176,6 +179,60 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
     }));
     return { ...base, bytes, externalId, externalRefId, eTag, itemId: `item-${label}` };
   }
+
+  async function sourceEvents(documentId: string, previousVersionId: string) {
+    return (await admin.query(`SELECT application_ref,payload,evidence_refs FROM finnor_os.integration_events
+      WHERE tenant_id=$1 AND resource_type='document' AND resource_id=$2 AND event_type=$3
+      AND source='artifact_custody' AND payload->>'previousVersionId'=$4 ORDER BY application_ref`,
+    [tenantA, documentId, DOCUMENT_SOURCE_REVISION_EVENT, previousVersionId])).rows;
+  }
+
+  it("signals both followed SharePoint heads for new and reused versions, but not for a delivery replay", async () => {
+    const base = await bindProviderDocument("sync-source-heads");
+    await admin.query(`UPDATE finnor_os.external_refs SET observed_state=observed_state || $1::jsonb WHERE tenant_id=$2 AND id=$3`,
+      [JSON.stringify({ mimeType: metadata(base.bytes).mimeType }), tenantA, base.externalRefId]);
+    const auth = vi.spyOn(security, "resolveMicrosoftProviderAuthContext").mockResolvedValue({
+      kind: "federated_workload", tenantId: tenantA, integrationId, provider: "microsoft_graph",
+      authProfileId: randomUUID(), authProfileRef: "test", connectionRevision: 1, directoryTenantId: randomUUID(),
+      applicationClientId: randomUUID(), cloud: "global", requiredPermissions: [], consentedPermissions: [], cacheKey: "test",
+      awsRegion: "us-east-1", federationAudience: "test", federationConfigId: "test",
+      signingAlgorithm: "RS256", identityTokenDurationSeconds: 600,
+    });
+    const download = vi.spyOn(MicrosoftDriveArtifactTransport.prototype, "download");
+    const sync = async (eTag: string) => {
+      download.mockResolvedValue({ metadata: metadata(base.bytes, { itemId: base.itemId, eTag }), bytes: base.bytes });
+      await materializeArtifactVersion({
+        tenantId: tenantA, integrationId, documentId: base.documentId, externalRefId: base.externalRefId,
+        sourceScopeId: scopeId, expectedETag: eTag,
+      });
+    };
+    try {
+      await sync('"new-source-head"');
+      const [current, provider] = await sourceEvents(base.documentId, base.version.id);
+      const newVersionId = current?.payload.versionId;
+      expect(newVersionId).toBeTypeOf("string");
+      expect(current).toMatchObject({ application_ref: "current:default", payload: { versionId: newVersionId } });
+      expect(provider).toMatchObject({ application_ref: `provider:${base.externalRefId}`, payload: { versionId: newVersionId } });
+      const reused = await withTenant(tenantA, (db) => appendDocumentVersion(db, {
+        tenantId: tenantA, documentId: base.documentId, origin: "provider_observation", actor: ownerA,
+        bytes: base.bytes, format: "xlsx", mediaType: metadata(base.bytes).mimeType, providerEtag: '"reused-source-head"',
+      }));
+      await sync('"reused-source-head"');
+      await sync('"reused-source-head"');
+      const changed = await sourceEvents(base.documentId, newVersionId);
+      expect(changed.map(row => row.application_ref)).toEqual(["current:default", `provider:${base.externalRefId}`]);
+      for (const event of changed) expect(event).toMatchObject({
+        payload: { versionId: reused.id, previousVersionId: newVersionId, byteSha256: reused.byte_sha256 },
+        evidence_refs: [{ type: "document_version", id: reused.id }],
+      });
+      const artifact = await getArtifact(actorA, base.documentId);
+      expect(artifact.heads.filter(head => head.kind === "current" || head.kind === "provider").map(head => head.version_id))
+        .toEqual([reused.id, reused.id]);
+    } finally {
+      download.mockRestore();
+      auth.mockRestore();
+    }
+  });
 
   async function createEditedDraft(base: Awaited<ReturnType<typeof bindProviderDocument>>) {
     const draft = await createDraft(actorA, base.documentId, base.version.id);
@@ -745,6 +802,11 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
     });
     expect(result).toMatchObject({ status: "conflict", failure: "PROVIDER_HEAD_CHANGED" });
     expect(replaceConditional).not.toHaveBeenCalled();
+    const events = await sourceEvents(base.documentId, base.version.id);
+    expect(events).toEqual([expect.objectContaining({
+      application_ref: `provider:${base.externalRefId}`,
+      payload: expect.objectContaining({ versionId: result.readbackVersionId, previousVersionId: base.version.id }),
+    })]);
   });
 
   it("recovers an ambiguous replacement by readback instead of issuing a blind retry", async () => {

@@ -43,12 +43,15 @@ export const IC_SOURCE_REFERENCE_SCHEMA = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("IC_CONDITION"), conditionId: uuid }).strict(),
 ]);
 
-export const PRIVATE_EQUITY_ACTION_SCHEMAS = {
-  execute_closing_operation: z.object({
+const closingOperation = z.object({
     dealId: uuid, programmeId: uuid,
     nodeKey: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,159}$/),
     specDigest: z.string().regex(/^[a-f0-9]{64}$/),
-  }).strict(),
+}).strict();
+
+export const PRIVATE_EQUITY_ACTION_SCHEMAS = {
+  execute_closing_operation: closingOperation,
+  financing_draw: closingOperation,
   create_underwriting_run: z.object({
     dealId: uuid,
     investmentCaseId: uuid,

@@ -5,6 +5,7 @@
 import { withTenant, domainActions } from "@finnor/db";
 import { RejectActionSchema } from "@finnor/policy-schema";
 import { and, eq } from "drizzle-orm";
+import { canReadWorkScopedAction } from "../../../../../lib/work-access";
 import { requireContext, errorResponse } from "../../../../../lib/auth";
 import { getOrchestrator } from "../../../../../lib/orchestrator";
 
@@ -22,7 +23,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         .where(and(eq(domainActions.id, id), eq(domainActions.tenantId, ctx.tenantId)));
       return r;
     });
-    if (!row) return Response.json({ error: "Action not found" }, { status: 404 });
+    if (!row || !(await canReadWorkScopedAction(ctx, row))) return Response.json({ error: "Action not found" }, { status: 404 });
     if (row.status === "rejected") return Response.json({ status: "rejected", idempotent: true });
 
     const result = await getOrchestrator().decide(id, ctx.tenantId, "reject", ctx.userId, { role: ctx.role, reason: body.data.reason ?? null });

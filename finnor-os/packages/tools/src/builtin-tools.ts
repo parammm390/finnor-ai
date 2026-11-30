@@ -7,6 +7,8 @@ import { firecrawlScrape } from "./firecrawl";
 import { placeVapiCall } from "./vapi-rest";
 import { ToolRegistry, type ToolRuntimeContext } from "./registry";
 import { ClosingBrokerRequestSchema, dispatchClosingProvider } from "../../governed-execution/src/closing-provider";
+import { dispatchSourcingTestProvider, sourcingProviderInput, SOURCING_TEST_PROVIDER, SOURCING_TEST_TOOL } from "./sourcing-test-provider";
+import { dispatchEligibilityTestProvider, eligibilityProviderInput, ELIGIBILITY_TEST_PROVIDER, ELIGIBILITY_TEST_TOOL } from "./eligibility-test-provider";
 
 function actor(runtime: Readonly<ToolRuntimeContext> | undefined): string {
   return runtime?.actorId ?? "system:tool-runtime";
@@ -22,6 +24,38 @@ function purpose(runtime: Readonly<ToolRuntimeContext> | undefined, fallback: st
  * these governed transports.
  */
 export function registerBuiltinTools(registry: ToolRegistry): void {
+  registry.register({
+    name: ELIGIBILITY_TEST_TOOL,
+    description: "Exercise the approved distribution in the disposable eligibility provider",
+    integration: ELIGIBILITY_TEST_PROVIDER,
+    execution: { effect: "consequential", retrySafety: "readback_required", idempotency: { mode: "readback" }, verification: "readback" },
+    retryPolicy: { attempts: 1, baseDelayMs: 0, timeoutMs: 5000 },
+    inputSchema: eligibilityProviderInput.extend({ tenantId: z.uuid() }),
+    piiAllowlist: Object.keys(eligibilityProviderInput.shape),
+    async run(input, runtime) {
+      if (!runtime?.tenantId || !runtime.providerIntegrationId || !runtime.providerOperationAttemptId
+          || runtime.businessEffectId !== input.effectId || runtime.businessEffectHash !== input.effectHash) {
+        throw new IntegrationError(ELIGIBILITY_TEST_PROVIDER, "Exact eligibility provider attempt required", false, "auth", "definite_pre_dispatch");
+      }
+      return dispatchEligibilityTestProvider(runtime.tenantId, runtime.providerIntegrationId, eligibilityProviderInput.parse(input));
+    },
+  });
+  registry.register({
+    name: SOURCING_TEST_TOOL,
+    description: "Submit the approved non-binding test indication to the disposable sourcing provider",
+    integration: SOURCING_TEST_PROVIDER,
+    execution: { effect: "consequential", retrySafety: "readback_required", idempotency: { mode: "readback" }, verification: "readback" },
+    retryPolicy: { attempts: 1, baseDelayMs: 0, timeoutMs: 5000 },
+    inputSchema: sourcingProviderInput.extend({ tenantId: z.uuid() }),
+    piiAllowlist: Object.keys(sourcingProviderInput.shape),
+    async run(input, runtime) {
+      if (!runtime?.tenantId || !runtime.providerIntegrationId || !runtime.providerOperationAttemptId
+          || runtime.businessEffectId !== input.effectId || runtime.businessEffectHash !== input.effectHash) {
+        throw new IntegrationError(SOURCING_TEST_PROVIDER, "Exact sourcing provider attempt required", false, "auth", "definite_pre_dispatch");
+      }
+      return dispatchSourcingTestProvider(runtime.tenantId, runtime.providerIntegrationId, sourcingProviderInput.parse(input));
+    },
+  });
   registry.register({
     name: "execute_closing_provider_operation",
     description: "Dispatch one exact original-spec S6 closing operation through separately held provider credentials",

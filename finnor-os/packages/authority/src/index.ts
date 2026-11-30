@@ -21,6 +21,7 @@ import {
   type Db,
 } from "@finnor/db";
 import type { PoolClient } from "pg";
+import { isClosingProviderAction } from "@finnor/shared-types";
 import type {
   AuthorityDecision,
   AuthorityRequest,
@@ -120,7 +121,7 @@ function normalizeResources(request: AuthorityRequest): AuthorityResource[] {
 function withinAmount(request: AuthorityRequest, ceiling: string | null): boolean {
   const exact = request.exactAmountUsd;
   if (exact === undefined && request.amountUsd === undefined && ceiling !== null &&
-    request.capability.endsWith(":execute_closing_operation")) return false;
+    isClosingProviderAction(request.capability.split(":").at(-1) ?? "")) return false;
   if (exact === undefined) return request.amountUsd === undefined || ceiling === null || request.amountUsd <= Number(ceiling);
   // S5's checked ledger has a versioned exact rational codec. Other financial
   // capabilities retain their finite-decimal domain; no permission is inferred.
@@ -453,7 +454,7 @@ async function evaluateAuthorityOnDb(ctx: TenantContext, request: AuthorityReque
     }
     const withinLimits = allows.filter((row) => row.amountAllowed && row.riskAllowed);
     if (withinLimits.length === 0) {
-      if (request.capability.endsWith(":execute_closing_operation") && request.amountUsd === undefined) {
+      if (isClosingProviderAction(request.capability.split(":").at(-1) ?? "") && request.amountUsd === undefined) {
         return insertDecision(db, { ctx, request, employeeId, revision: auth.revision, outcome: "denied",
           reasonCode: "qualified_usd_valuation_required_for_bounded_grant", evidence });
       }

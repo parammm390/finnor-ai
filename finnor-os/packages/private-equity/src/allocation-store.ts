@@ -680,6 +680,63 @@ export async function persistAllocationExperience(ctx:PeMutationContext,events:S
 export const withAllocationPortfolio=locked;
 export const allocationSnapshotInTransaction=snapshot;
 export const appendAllocationExperienceInTransaction=appendExperience;
+export async function netExactClosingDrawHoldTx(ctx:PeMutationContext,c:pg.PoolClient,input:{
+  programmeId:string;nodeKey:string;actionId:string;workId:string;workInputId:string;transactionId:string;
+  facilityDigest:string;resourceIds:string[];currency:string;legalEntityId:string;amount:string;
+},snapshot:Pick<AllocationSnapshot,'resources'|'outstanding'>):Promise<AllocationOutstandingCommitment[]>{
+  const link=(await c.query(
+    `SELECT p.spec,l.consumption_ref FROM finnor_os.pe_closing_programmes p
+      JOIN finnor_os.pe_closing_node_links l ON l.tenant_id=p.tenant_id AND l.programme_id=p.id
+      WHERE p.tenant_id=$1 AND p.principal_id=$2 AND p.id=$3 AND l.node_key=$4 AND l.domain_action_id=$5
+        AND p.work_id=$6 AND p.work_input_id=$7 AND p.transaction_id=$8`,
+    [ctx.auth.tenantId,actor(ctx),input.programmeId,input.nodeKey,input.actionId,input.workId,input.workInputId,input.transactionId],
+  )).rows[0];
+  const step=link?.spec.steps.find((s:import('@finnor/shared-types').ClosingStep)=>s.key===input.nodeKey);
+  if(!link?.consumption_ref||step?.kind!=='DRAW_FUNDS'||!step.allocationRef||!step.policyRef)throw denied();
+  const strip=({owner,id,version,contentDigest}:ExperimentRef)=>({owner,id,version,contentDigest});
+  const issued=await finiteStored(ctx,c,strip(step.allocationRef)),r=issued.reservation;
+  const uses=await finiteConsumptions(ctx,c,issued.certificate);
+  const use=uses.find(u=>sameAllocationRef(u.ref,strip(link.consumption_ref)));
+  if(!r||!['CONSUMPTION_PENDING','PARTIALLY_RECONCILED'].includes(r.status)||r.revocationReason
+    ||Date.parse(issued.certificate.validUntil)<=Date.now()
+    ||!use||use.status!=='INTENDED_PENDING_S6'||use.effectRef||uses.some(u=>u.status==='UNKNOWN_OUTCOME')
+    ||use.idempotencyKey!==`v3:${input.programmeId}:${input.nodeKey}`
+    ||!sameAllocationRef(use.policyRef,strip(step.policyRef))||!sameAllocationRef(use.reservationRef,r.ref)
+    ||!sameAllocationRef(use.certificateRef,issued.certificate.ref)||issued.problem.episodeId!==link.spec.originalGrant.episodeRef.id)throw denied();
+  const held=snapshot.outstanding.find(o=>sameAllocationRef(o.reservationRef,r.ref));
+  if(!held?.certificateRef||held.status!==r.status||!sameAllocationRef(held.certificateRef,use.certificateRef))throw denied();
+  const policy=issued.problem.policies.find(p=>sameAllocationRef(p.ref,use.policyRef));
+  const node=policy?.nodes.find(n=>n.id===use.nodeId),demand=policy?.demand.branches.find(b=>b.nodeId===use.nodeId);
+  if(!policy||!node||!demand||policy.demand.contentDigest!==use.demandDigest)throw denied();
+  const credits=new Map<string,ReturnType<typeof allocationQuantity>>();
+  let total=allocationQuantity('0');
+  for(const b of step.resourceBindings as import('@finnor/shared-types').ClosingStep['resourceBindings']){
+    const resource=issued.problem.resources.find(r=>sameAllocationRef(r.ref,strip(b.resourceRef)));
+    const current=snapshot.resources.find(r=>r.resourceId===resource?.resourceId);
+    if(!resource||!current||!sameAllocationRef(resource.ref,current.ref)||!input.resourceIds.includes(resource.resourceId)
+      ||resource.kind!=='STOCK'||!['BORROWING_HEADROOM','COMMITTED_CAPITAL'].includes(resource.resourceClass)
+      ||resource.sourceRef.contentDigest!==input.facilityDigest||resource.currency!==input.currency
+      ||resource.unit!==input.currency||b.unit!==input.currency||resource.legalEntityRef.id!==input.legalEntityId
+      ||credits.has(resource.resourceId))throw denied();
+    const exact=allocationQuantity(b.quantity),selected=issued.problem.demandBindings
+      .filter(bound=>sameAllocationRef(bound.policyRef,use.policyRef)&&bound.resourceId===resource.resourceId)
+      .reduce((sum,bound)=>sum.add(allocationDerivedQuantity(String((bound.component==='TOTAL'?demand.total:demand.occupancy)[bound.dimensionId]??0))),allocationQuantity('0'));
+    const original=use.envelope.find(e=>e.resourceId===resource.resourceId);
+    const live=held.envelopes.find(e=>e.resourceId===resource.resourceId);
+    if(exact.n<=0n||selected.compare(exact)<0||!original||!live
+      ||allocationQuantity(original.quantities[node.period]??'0').compare(exact)<0
+      ||allocationQuantity(live.quantities[node.period]??'0').compare(exact)<0)throw denied();
+    credits.set(resource.resourceId,exact); total=total.add(exact);
+  }
+  if(total.compare(allocationDerivedQuantity(input.amount))!==0)throw denied();
+  return snapshot.outstanding.map(o=>o!==held?o:{...o,envelopes:o.envelopes.map(e=>{
+    const credit=credits.get(e.resourceId);if(!credit)return e;
+    return {...e,quantities:e.quantities.map((q,i)=>i===node.period?allocationDecimal(allocationQuantity(q).sub(credit)):q),
+      minimumQuantities:e.minimumQuantities.map((q,i)=>{
+        const remainder=allocationQuantity(q).sub(credit);return i===node.period?allocationDecimal(remainder.n<0n?allocationQuantity('0'):remainder):q;
+      })};
+  })});
+}
 /** Native closing binding, under the same aggregate lock and original S5
  * consumption. This is not the old numeric-field protected receipt class. */
 export async function bindClosingAllocationAttempt(ctx:PeMutationContext,input:{

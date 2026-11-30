@@ -56,7 +56,8 @@ function originalOperation(s: any, key: string) {
   } else if (step.kind === "DRAW_FUNDS") {
     r = s.spec.funding.find((r: any) => r.key === step.requirementKey);
     op = { kind: step.kind, operationKey: r.drawOperationKey, facilityDigest: r.facilityDigest,
-      money: r.money, providerEntityId: r.providerEntityId, sourceClass: r.sourceClass };
+      money: r.money, providerEntityId: r.providerEntityId, sourceClass: r.sourceClass,
+      ...(r.capitalReference ? { action: "financing_draw", capitalReference: r.capitalReference } : {}) };
   } else if (step.kind === "PAY_FUNDS") {
     r = s.spec.fundsFlows.find((r: any) => r.key === step.requirementKey);
     op = { kind: step.kind, operationKey: r.operationKey, money: r.money, payerEntityId: r.payerEntityId,

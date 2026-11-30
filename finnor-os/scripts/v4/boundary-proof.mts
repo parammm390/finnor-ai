@@ -1,14 +1,15 @@
 /** Finite review-boundary E2Es. Actual installed bearer API, canonical owners,
  * physical worker and runner-administered development actors, not S8 custody. */
 import { strict as assert } from "node:assert";
-import { randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { capitalDigest, canonicalCapital } from "../../packages/private-equity/src/capital-formation/contracts";
-import { capitalTx, capitalProgramme, capitalOwnerSnapshot, readCapitalPublicationTx } from "../../packages/private-equity/src/capital-formation/store";
+import { capitalDigest, canonicalCapital, type Terms } from "../../packages/private-equity/src/capital-formation/contracts";
+import { capitalTx, capitalProgramme, capitalOwnerSnapshot, checkCapitalSnapshot, readCapitalPublicationTx, resolveCapitalDrawBindingTx, verifyCapitalSource } from "../../packages/private-equity/src/capital-formation/store";
 import { revisions } from "../../packages/private-equity/src/evidence-execution/store";
 import { capitalFormationView } from "../../../src/components/centropy/canvas/capital-formation-view";
+import { provisionTestFacilityBacking } from "./owner-fixture.mts";
 
 export async function runCapitalBoundaryProofs(t: {
   repo: string; python: string; admin: any; support: any;
@@ -291,6 +292,164 @@ export async function runCapitalBoundaryProofs(t: {
     await stop(f); t.dispose(f);
     return { issuerLocalIdsNotAliased: true, threeNodeCycleDetected: true, circularEligibleMinor: "0", acyclicEligibleMinor: "12000000000",
       equalLocalObligationIdsRetained: 3, receivedMinor: acyclic.package.fundingReceivedMinor };
+  });
+  await t.check("D_FINANCING_TIMING", "Signed financing schedules retain the authorized incumbent and distinguish timely passes, late failures and wrong test instants", async () => {
+    const f = await t.fixture("financing-timing", { reserveTranche: true });
+    await submit(f); await sourceReady(f); await t.stopWorker();
+    const snapshotBefore = await snapshot(f);
+    const original = snapshotBefore.events.find(e => e.body.kind === "COMMITMENT_EXECUTED")!.body.terms!;
+    const actors = f.domainActors[original.instrument];
+    const reserve = f.mandate.tranches.find((tranche: { purpose: string }) => tranche.purpose === "RESERVE");
+    const testAt = new Date(Date.now() - 10_000).toISOString();
+    const reportBy = new Date(Date.now() - 1_000).toISOString();
+    const condition: Terms["conditions"][number] = { id: "measured-covenant", predicate: "Exact covenant test", kind: "OBSERVABLE", material: true,
+      responsibleActorId: original.representativeId, interpretation: "Independently measured at the stipulated instant",
+      requiredIssuerIds: [actors.provider.public.id], dependencyCommitmentIds: [], waiverActorIds: [], expiry: null };
+    const timingSchedule = { reserve: { trancheId: reserve.id, fundedBy: reserve.dueAt, releaseNotBefore: reserve.dueAt },
+      covenantTests: [{ covenantId: "coverage", conditionId: condition.id, testAt, reportBy }] };
+    const terms = { ...original, conditions: [condition],
+      covenants: [{ id: "coverage", semanticRef: "exact financing coverage test", conflictsWith: [], obligation: "Test before draw" }],
+      timingSchedule, executionDigest: capitalDigest("New signed financing timetable") };
+    const context = { programmeId: f.mandate.programmeId, providerEntityId: terms.providerEntityId,
+      representativeId: terms.representativeId, instrument: terms.instrument, commitmentIdentity: terms.commitmentIdentity, terms };
+    async function emit(actor: any, kind: string, extra: Record<string, unknown>, selectedTerms: Terms = terms) {
+      const event = await actor.rpc("EVENT", { kind, context: { ...context, terms: selectedTerms,
+        commitmentIdentity: selectedTerms.commitmentIdentity }, extra });
+      ok(await t.cb(f, "capital-formation-event", { programmeId: f.mandate.programmeId, event }));
+      return event;
+    }
+    const execution = await emit(actors.provider, "COMMITMENT_EXECUTED", { terms });
+    await emit(actors.professional, "PROFESSIONAL_DETERMINATION", { determination: {
+      operativeStatus: "EFFECTIVE", termsDigest: capitalDigest(terms), materialConditionIds: [condition.id], unsatisfiedConditionIds: [],
+      interpretation: "Disposable professional timetable scope", legalBasisDigest: f.profiles.find((p: any) => p.instrument === terms.instrument).legalBasisDigest,
+      executionEstablished: true, issuerAuthorityEstablished: true, offeringActivityEstablished: true, liabilitiesComplete: true,
+    } });
+    const measured = { id: condition.id, satisfied: true, meaning: condition.interpretation, evidenceRefs: ["disposable-exact-test"] };
+    await emit(actors.provider, "CONDITION_OBSERVED", {
+      condition: measured, effectiveAt: testAt.replace(/Z$/, "001Z"), observedAt: reportBy,
+    });
+    const selected = (v: any) => v.package?.commitments.find((c: any) => c.termsDigest === capitalDigest(terms));
+    await t.startWorker();
+    const wrongTime = await t.current(f, v => v.current && selected(v)?.unresolvedClaims.includes("COVENANT_TEST_OBSERVATION_REQUIRED:measured-covenant"));
+    assert.equal(selected(wrongTime).eligibleUndrawnMinor, "0");
+    const timing = selected(wrongTime).timingComparison;
+    assert.equal(timing.zone, "EXACT_REAPPROVAL_REQUIRED");
+    assert.equal(timing.incumbent.termsDigest, capitalDigest(original));
+    assert.equal(timing.revised.eventId, execution.body.issuerId + ":" + execution.body.eventId);
+    assert.deepEqual(timing.revised.schedule, timingSchedule);
+    await t.stopWorker();
+    await emit(actors.provider, "CONDITION_OBSERVED", { condition: measured, effectiveAt: testAt, observedAt: reportBy });
+    await t.startWorker();
+    const exactTime = await t.current(f, v => v.current && selected(v)?.verified && selected(v).unsatisfiedConditions.length === 0);
+    assert.equal(selected(exactTime).timingComparison.zone, "EXACT_REAPPROVAL_REQUIRED");
+    const artifact = (await publication(f))!.artifacts.find(a => a.executed_commitment_terms_digest === capitalDigest(terms))!;
+    const reference = { programmeId: f.mandate.programmeId, publicationEvidenceVersionId: exactTime.evidenceVersionId,
+      commitmentRef: { owner: "V4" as const, id: artifact.envelope.artifact_id, version: artifact.envelope.schema_revision,
+        contentDigest: artifact.envelope.content_digest }, timingComparisonDigest: capitalDigest(selected(exactTime).timingComparison) };
+    const originalWork = { workId: f.mandate.workId, workInputId: f.mandate.workInputId, transactionId: f.mandate.root.entityId };
+    const draw = { legalEntityId: terms.amount.legalEntityId, providerEntityId: terms.providerEntityId,
+      facilityDigest: capitalDigest(terms), amount: "1.00", currency: terms.amount.currency };
+    const resolve = (amount = draw) => capitalTx(f.ctx, c => resolveCapitalDrawBindingTx(f.ctx, originalWork, reference, amount, c));
+    await assert.rejects(capitalTx(f.ctx, c => resolveCapitalDrawBindingTx(f.ctx, { ...originalWork, workId: randomUUID() }, reference, draw, c)),
+      /FINANCING_DRAW_ORIGINAL_WORK_OR_GRANT_MISMATCH/);
+    await assert.rejects(resolve(), /FINANCING_DRAW_CHECKED_CURRENT_CAPACITY_REQUIRED/);
+    await assert.rejects(resolve({ ...draw, amount: "1.001" }), /FINANCING_DRAW_MONEY_BASIS_MISMATCH/);
+    await t.stopWorker();
+    const backing = await provisionTestFacilityBacking(t.support, f, execution);
+    const reserveFacilityId = randomUUID();
+    const reserveTerms = { ...original, facilityId: reserveFacilityId, instrumentIdentity: reserveFacilityId,
+      commitmentIdentity: original.commitmentIdentity + ":reserve", trancheId: reserve.id,
+      conditions: [], amount: { ...original.amount, amountMinor: reserve.requiredMinor },
+      capacityResourceIds: ["reserve-capacity"], executionDigest: capitalDigest("Disposable signed reserve commitment") };
+    const debtIdentity = snapshotBefore.events.find(e => e.body.kind === "IDENTITY_CONFIRMED"
+      && e.body.commitmentIdentity === original.commitmentIdentity)!;
+    await emit(actors.identity, "IDENTITY_CONFIRMED", { identity: debtIdentity.body.identity }, reserveTerms);
+    const reserveExecution = await emit(actors.provider, "COMMITMENT_EXECUTED", { terms: reserveTerms }, reserveTerms);
+    await emit(actors.professional, "PROFESSIONAL_DETERMINATION", { determination: {
+      operativeStatus: "EFFECTIVE", termsDigest: capitalDigest(reserveTerms), materialConditionIds: [], unsatisfiedConditionIds: [],
+      interpretation: "Disposable professional reserve scope", legalBasisDigest: f.profiles.find((p: any) => p.instrument === terms.instrument).legalBasisDigest,
+      executionEstablished: true, issuerAuthorityEstablished: true, offeringActivityEstablished: true, liabilitiesComplete: true,
+    } }, reserveTerms);
+    const reserveBacking = await provisionTestFacilityBacking(t.support, f, reserveExecution);
+    const offSchedule = await emit(actors.provider, "CONDITION_OBSERVED", {
+      condition: measured, effectiveAt: testAt.replace(/Z$/, "002Z"), observedAt: reportBy,
+    });
+    const afterOffSchedule = await snapshot(f);
+    const afterOffScheduleCheck = await checkCapitalSnapshot(afterOffSchedule);
+    const retained = afterOffScheduleCheck.result.commitments.find(c => c.termsDigest === capitalDigest(terms))!;
+    await t.artifact("boundaries/financing-timing-scheduled-observation.json", { exactTime, offSchedule, retained });
+    assert.deepEqual(retained.unsatisfiedConditions, []);
+    await t.startWorker();
+    const backed = await t.current(f, v => v.current && selected(v)?.eligibleUndrawnMinor === terms.amount.amountMinor);
+    const backedArtifact = (await publication(f))!.artifacts.find(a => a.executed_commitment_terms_digest === capitalDigest(terms))!;
+    const backedReference = { ...reference, publicationEvidenceVersionId: backed.evidenceVersionId,
+      commitmentRef: { owner: "V4" as const, id: backedArtifact.envelope.artifact_id, version: backedArtifact.envelope.schema_revision,
+        contentDigest: backedArtifact.envelope.content_digest } };
+    const resolveBacked = () => capitalTx(f.ctx, c => resolveCapitalDrawBindingTx(f.ctx, originalWork, backedReference, draw, c));
+    const binding = await resolveBacked();
+    assert.equal(binding.termsDigest, backing.sourceRef.contentDigest);
+    assert.equal(binding.amount.amountMinor, "100");
+    await t.artifact("boundaries/financing-test-facility-backing.json", {
+      testOnly: true, originalWork, execution, backing, reserveExecution, reserveBacking, backedReference, binding,
+    });
+    await t.stopWorker();
+    const drawPolicy = await t.support.policy(f.ownerFixture, "facility-hold", { "debt-capacity": 1 });
+    const held = ok(await t.http(f, "allocations/clear",
+      t.support.clearing(f.ownerFixture, { "facility-hold": ["10"] }, [], [], [drawPolicy])));
+    assert.equal(held.status, "FEASIBLE");
+    const whileHeld = await snapshot(f);
+    const originalHold = whileHeld.outstanding.find(commitment => commitment.certificateRef?.id === held.certificate.ref.id);
+    assert(originalHold?.envelopes.some(envelope => envelope.resourceId === backing.resourceId && envelope.quantities[0] === "1"));
+    const heldCheck = await checkCapitalSnapshot(whileHeld);
+    assert(heldCheck.result.conflicts.includes("SHARED_CAPACITY_EXCEEDED:" + backing.resourceId));
+    await assert.rejects(resolveBacked(), /FINANCING_DRAW_CHECKED_CURRENT_CAPACITY_REQUIRED/);
+    const released = ok(await t.http(f, "allocations/release", {
+      allocationRef: held.certificate.ref, idempotencyKey: "financing-timing-facility-hold",
+    }));
+    assert.equal(released.reservation.status, "RELEASED");
+    assert.deepEqual(await resolveBacked(), binding);
+    await t.artifact("boundaries/financing-test-facility-held-capacity.json", {
+      testOnly: true, originalWork, originalHold, conflicts: heldCheck.result.conflicts, released: released.reservation.ref,
+    });
+    const keys = generateKeyPairSync("ed25519");
+    const enrolledProvider = afterOffSchedule.issuers.find(i => i.id === execution.body.issuerId)!;
+    const noExecutionIssuer = { ...enrolledProvider, id: randomUUID(),
+      publicKey: keys.publicKey.export({ type: "spki", format: "pem" }).toString(),
+      activities: enrolledProvider.activities.filter(activity => activity !== "EXECUTE_COMMITMENT") };
+    const unauthorizedTerms = { ...original, executionDigest: capitalDigest("Non-authorized schedule preimage"), timingSchedule };
+    const originalExecution = snapshotBefore.events.find(e => e.body.kind === "COMMITMENT_EXECUTED")!;
+    const unauthorizedBody = { ...execution.body, eventId: "review-unauthorized-execution", issuerId: noExecutionIssuer.id,
+      issuerRevision: noExecutionIssuer.revision, observedAt: originalExecution.body.observedAt,
+      effectiveAt: originalExecution.body.effectiveAt, sequence: originalExecution.body.sequence + 1,
+      terms: unauthorizedTerms, termsDigest: capitalDigest(unauthorizedTerms) };
+    const unauthorized = { body: unauthorizedBody, signature: sign(null, Buffer.from(canonicalCapital(unauthorizedBody)), keys.privateKey).toString("base64") };
+    const counterfactual = { ...afterOffSchedule, issuers: [...afterOffSchedule.issuers, noExecutionIssuer], events: [...afterOffSchedule.events, unauthorized] };
+    verifyCapitalSource(unauthorized, counterfactual.issuers, f.mandate, counterfactual.profiles);
+    const incumbentCheck = await checkCapitalSnapshot(counterfactual);
+    const incumbent = incumbentCheck.result.commitments.find(c => c.termsDigest === capitalDigest(terms))!.timingComparison!.incumbent;
+    await t.artifact("boundaries/financing-timing-incumbent.json", { originalExecution, unauthorized, noExecutionIssuer, incumbent });
+    assert.equal(incumbent?.termsDigest, capitalDigest(original));
+    const lateFailure = await emit(actors.provider, "CONDITION_OBSERVED", {
+      condition: { ...measured, satisfied: false }, effectiveAt: testAt,
+    });
+    const latePass = await emit(actors.provider, "CONDITION_OBSERVED", { condition: measured, effectiveAt: testAt });
+    assert(Date.parse(lateFailure.body.observedAt) > Date.parse(reportBy));
+    const lateCheck = await checkCapitalSnapshot(await snapshot(f));
+    const revised = lateCheck.result.commitments.find(c => c.termsDigest === capitalDigest(terms))!;
+    await t.artifact("boundaries/financing-timing-late-failure.json", { testAt, reportBy, retained, latePass, lateFailure, revised });
+    assert.deepEqual(revised.unsatisfiedConditions, [condition.id]);
+    assert.equal(revised.eligibleUndrawnMinor, "0");
+    const lateReserve = { ...terms, timingSchedule: { ...timingSchedule,
+      reserve: { ...timingSchedule.reserve, fundedBy: new Date(Date.parse(reserve.dueAt) + 1).toISOString() } },
+      executionDigest: capitalDigest("Signed financing timetable with late reserve") };
+    await emit(actors.provider, "COMMITMENT_EXECUTED", { terms: lateReserve }, lateReserve);
+    await assert.rejects(resolveBacked(), /FINANCING_DRAW_PUBLICATION_NOT_CURRENT/);
+    await t.startWorker();
+    const outside = await t.current(f, v => v.current && v.package?.commitments.some((c: any) => c.termsDigest === capitalDigest(lateReserve)
+      && c.timingComparison?.zone === "OUTSIDE_TIMING_BOUNDS" && c.unresolvedClaims.includes("RESERVE_TIMING_OUTSIDE_APPROVED_TRANCHE:reserve")));
+    await t.artifact("boundaries/financing-timing.json", { original, terms, wrongTime, exactTime, lateReserve, outside });
+    t.dispose(f);
+    return { timingZone: timing.zone, wrongInstantEligibleMinor: selected(wrongTime).eligibleUndrawnMinor, exactInstantVerified: true };
   });
   await t.check("C_PROFESSIONAL_ACTIVITY_INDEPENDENCE", "Actual exact professional review rejects representative and shared-key substitutions before any POST", async () => {
     const observations = [];

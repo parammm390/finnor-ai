@@ -48,6 +48,11 @@ export const ConditionSchema = z.object({
   requiredIssuerIds: z.array(uuid).min(1).max(16), dependencyCommitmentIds: z.array(commitmentId).max(16),
   waiverActorIds: z.array(uuid).max(16), expiry: timestamp.nullable(),
 }).strict();
+const scheduleTime = z.string().datetime({ precision: 3 });
+const TimingScheduleSchema = z.object({
+  reserve: z.object({ trancheId: text, fundedBy: scheduleTime, releaseNotBefore: scheduleTime }).strict().nullable(),
+  covenantTests: z.array(z.object({ covenantId: text, conditionId: text, testAt: scheduleTime, reportBy: scheduleTime }).strict()).max(64),
+}).strict().refine(s => s.reserve !== null || s.covenantTests.length > 0, "Empty financing timing schedule");
 export const TermsSchema = z.object({
   providerEntityId: uuid, representativeId: uuid, programmeId: uuid, instrument: z.enum(INSTRUMENT_CLASSES),
   instrumentIdentity: text, facilityId: uuid.nullable(), securityId: uuid.nullable(),
@@ -57,6 +62,7 @@ export const TermsSchema = z.object({
   fees: z.array(z.object({ id: text, amount: MoneySchema, dueAt: timestamp, purpose: text }).strict()).max(64),
   security: z.array(z.object({ collateralId: text, priority: text, exclusivity: z.boolean(), requiredConsentRefs: z.array(text).max(32) }).strict()).max(64),
   covenants: z.array(z.object({ id: text, semanticRef: text, conflictsWith: z.array(text).max(64), obligation: text }).strict()).max(64),
+  timingSchedule: TimingScheduleSchema.optional(),
   guarantees: z.array(z.object({ id: text, guarantorEntityId: uuid, maximum: MoneySchema, expiresAt: timestamp.nullable() }).strict()).max(32),
   crossDefaults: z.array(text).max(64),
   ownership: z.object({ subjectEntityId: uuid, economicShare: RationalSchema, votingShare: RationalSchema, class: text }).strict().nullable(),

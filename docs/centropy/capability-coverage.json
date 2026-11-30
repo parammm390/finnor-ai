@@ -2,22 +2,22 @@
   "canonicalPlanner": {
     "source": "finnor-os/packages/orchestration/src/plugin-registry.ts",
     "verticalKey": "private_equity",
-    "count": 81,
-    "entriesSha256": "72a6d389cb62551809d7b8a4bb90d452e6579d1277e89f9ab69573c8ae06a190",
+    "count": 82,
+    "entriesSha256": "de771b1a4494a3626b4d1401af9760f45492f2025ef46ce2a1e8f1957ac5c65e",
     "fullMetadataMatched": true,
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-11-30T04:37:51.927Z",
-  "sourceBaseCommit": "6f0288fb1e94ad77d0616b757aa0ca39c71b858b",
-  "manifestSha256": "ee148f4ad302d5fc4c48e0bd2c418afc3a8af570fb026306181dd2e5d70f99b8",
-  "formsSha256": "35b57673d9d86e461f2b6056aaf326cb789901dfdd4481734aefef91da8052fd",
+  "generatedAt": "2026-11-30T09:39:32.448Z",
+  "sourceBaseCommit": "a1f204d20287bae4be8bdae58d67959f0c2f529f",
+  "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
+  "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
   "counts": {
-    "total": 774,
-    "http": 693,
-    "planner": 81,
-    "classified": 774,
+    "total": 779,
+    "http": 697,
+    "planner": 82,
+    "classified": 779,
     "classificationCoveragePercent": 100,
     "unclassified": 0,
     "backendApiWithoutMountedFrontend": 107,
@@ -27,14 +27,15 @@
       "ACTIVE_TYPED_HUMAN_CONTROL": 69,
       "INTENTIONAL_COMPATIBILITY": 25,
       "ACTIVE_DIRECT_FRONTEND_PATH": 428,
-      "RESTRICTED_SYSTEM_OR_ADMIN": 59,
+      "RESTRICTED_SYSTEM_OR_ADMIN": 63,
       "PROVIDER_PROTOCOL_CALLBACK": 2,
       "BACKEND_API_NO_MOUNTED_FRONTEND": 107,
       "INTENTIONAL_ALTERNATE_CANONICAL_INTAKE": 3,
       "CANONICAL_AGENT_CAPABILITY": 67,
       "HUMAN_ONLY_CANONICAL_DECISION": 11,
       "CANONICAL_RUNTIME_CONTROL": 2,
-      "UNAVAILABLE_CANONICAL_CAPABILITY": 1
+      "UNAVAILABLE_CANONICAL_CAPABILITY": 1,
+      "NATIVE_NON_MODEL_PROPOSABLE_CAPABILITY": 1
     }
   },
   "unclassifiedCapabilities": [],
@@ -793,6 +794,7 @@
   ],
   "unresolvedDynamicCalls": [],
   "unconfirmedExportedHelpers": [
+    "finnor-os/packages/shared-types/src/closing.ts:isClosingProviderAction",
     "src/components/centropy/lib/api.ts:clearCentropyTestKey",
     "src/components/centropy/lib/api.ts:onCentropyRequest",
     "src/components/centropy/lib/api.ts:setCentropyTestKey",
@@ -1112,7 +1114,7 @@
       },
       {
         "file": "src/lib/centropy/capability-manifest.generated.json",
-        "sha256": "ee148f4ad302d5fc4c48e0bd2c418afc3a8af570fb026306181dd2e5d70f99b8"
+        "sha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056"
       },
       {
         "file": "finnor-os/packages/planning/src/contracts.ts",
@@ -1280,7 +1282,7 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/capital-formation.ts",
-        "sha256": "b42e2a5ca1c98782bab61a08565433facb284f667307445f8cbbc9a293fd86fa"
+        "sha256": "06dc6dd44101cd824a58938ccbb9c60972da02b2a1c4a70d609e715e1be4a335"
       },
       {
         "file": "src/components/centropy/canvas/BranchRehearsalPanel.tsx",
@@ -1320,7 +1322,7 @@
       },
       {
         "file": "src/lib/jarvis/openapi-types.ts",
-        "sha256": "ab88755f1c0d8bacc6aaaca6059bf14b664bbb66e0c4317d032e1fff7c26f0ba"
+        "sha256": "9f75819de6f069c9427a64fc479f3562d089b7d0c97e287e8a420d3134aecdc1"
       },
       {
         "file": "src/components/centropy/canvas/ProgramSynthesisPanel.tsx",
@@ -1456,7 +1458,7 @@
       },
       {
         "file": "src/lib/centropy/human-forms.generated.json",
-        "sha256": "35b57673d9d86e461f2b6056aaf326cb789901dfdd4481734aefef91da8052fd"
+        "sha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e"
       },
       {
         "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
@@ -1524,7 +1526,7 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/closing.ts",
-        "sha256": "9903656dce9c228a7b184ab670373853ee3165098a068da1eec62cfe36deb547"
+        "sha256": "3e19299ba6e40951156c350bff910f65f7edeff3b3e34fc4045f427d09da7a2d"
       },
       {
         "file": "src/components/centropy/canvas/AnswerCanvas.tsx",
@@ -2158,7 +2160,9 @@
         "e2e/centropy-ic-deck-work-action.spec.ts",
         "finnor-os/tests/integration/actions-pending-cockpit-fields.test.ts",
         "finnor-os/tests/integration/actions-pending-receipts.test.ts",
-        "finnor-os/tests/integration/keyset-pagination.test.ts"
+        "finnor-os/tests/integration/employee-work-visibility.test.ts",
+        "finnor-os/tests/integration/keyset-pagination.test.ts",
+        "finnor-os/tests/integration/pe-objective-world-scope.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/actions/pending/route.ts",
       "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
@@ -6857,6 +6861,7 @@
         "finnor-os/tests/integration/single-action-runtime-bridge.test.ts",
         "finnor-os/tests/integration/step-receipts.test.ts",
         "finnor-os/tests/integration/universal-actions-upgrade.test.ts",
+        "finnor-os/tests/integration/vapi-status-update-notify.test.ts",
         "finnor-os/tests/integration/work-cases.test.ts",
         "finnor-os/tests/integration/work-kernel.test.ts",
         "finnor-os/tests/integration/workflow-runtime.test.ts"
@@ -7019,6 +7024,7 @@
         "finnor-os/tests/integration/scope3-compute-plane.test.ts",
         "finnor-os/tests/integration/single-action-runtime-bridge.test.ts",
         "finnor-os/tests/integration/stream-route.test.ts",
+        "finnor-os/tests/integration/vapi-status-update-notify.test.ts",
         "finnor-os/tests/integration/vitals-route.test.ts",
         "finnor-os/tests/integration/water-retirement-forward-head.test.ts",
         "finnor-os/tests/integration/workflow-runtime.test.ts",
@@ -10459,6 +10465,7 @@
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/private-equity-p4-underwriting.test.ts",
         "finnor-os/tests/integration/private-equity-p4-upgrade.test.ts",
+        "finnor-os/tests/integration/scope1-orchestration-concurrency.test.ts",
         "finnor-os/tests/integration/work-kernel.test.ts",
         "finnor-os/tests/integration/workflow-runtime.test.ts"
       ],
@@ -33975,6 +33982,57 @@
       "externalConfiguration": null
     },
     {
+      "capabilityId": "http.post.economic-outcomes.append-field-test-entry",
+      "family": "economic-outcomes",
+      "owner": "@finnor/api",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "economic-outcomes/append-field-test-entry",
+      "routeDepth": 2,
+      "classification": "ADMIN",
+      "kind": "mutation",
+      "userProduct": false,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": true,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [],
+      "invalidationTags": [
+        "economic-outcomes"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts",
+      "disposition": "RESTRICTED_SYSTEM_OR_ADMIN",
+      "actualRouteOrTool": "POST /api/economic-outcomes/append-field-test-entry",
+      "frontendSourceBindings": [],
+      "humanForms": [],
+      "humanRoute": null,
+      "agentPath": null,
+      "authorityPath": {
+        "class": "backend_policy",
+        "backendSource": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts",
+        "frontendNeverAuthorizes": true
+      },
+      "verificationPath": {
+        "class": "canonical_reread",
+        "backendSource": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts"
+      },
+      "presentation": {
+        "targets": [],
+        "familyRendererSources": [],
+        "directRuntimeExecutionProvenByThisReport": false
+      },
+      "testEvidenceState": "SOURCE_REFERENCES_ONLY; executed proofs are indexed separately",
+      "compatibilityReason": "Native S7 economic outcome owner API; no direct CENTROPY control or executed economic qualification is claimed.",
+      "externalConfiguration": null
+    },
+    {
       "capabilityId": "http.post.economic-outcomes.assess",
       "family": "economic-outcomes",
       "owner": "@finnor/api",
@@ -34165,6 +34223,57 @@
       },
       "verificationPath": {
         "class": "canonical_read",
+        "backendSource": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts"
+      },
+      "presentation": {
+        "targets": [],
+        "familyRendererSources": [],
+        "directRuntimeExecutionProvenByThisReport": false
+      },
+      "testEvidenceState": "SOURCE_REFERENCES_ONLY; executed proofs are indexed separately",
+      "compatibilityReason": "Native S7 economic outcome owner API; no direct CENTROPY control or executed economic qualification is claimed.",
+      "externalConfiguration": null
+    },
+    {
+      "capabilityId": "http.post.economic-outcomes.field-test-history",
+      "family": "economic-outcomes",
+      "owner": "@finnor/api",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "economic-outcomes/field-test-history",
+      "routeDepth": 2,
+      "classification": "ADMIN",
+      "kind": "mutation",
+      "userProduct": false,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": true,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [],
+      "invalidationTags": [
+        "economic-outcomes"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts",
+      "disposition": "RESTRICTED_SYSTEM_OR_ADMIN",
+      "actualRouteOrTool": "POST /api/economic-outcomes/field-test-history",
+      "frontendSourceBindings": [],
+      "humanForms": [],
+      "humanRoute": null,
+      "agentPath": null,
+      "authorityPath": {
+        "class": "backend_policy",
+        "backendSource": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts",
+        "frontendNeverAuthorizes": true
+      },
+      "verificationPath": {
+        "class": "canonical_reread",
         "backendSource": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts"
       },
       "presentation": {
@@ -34375,6 +34484,57 @@
       "externalConfiguration": null
     },
     {
+      "capabilityId": "http.post.economic-outcomes.reconcile-field-test",
+      "family": "economic-outcomes",
+      "owner": "@finnor/api",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "economic-outcomes/reconcile-field-test",
+      "routeDepth": 2,
+      "classification": "ADMIN",
+      "kind": "mutation",
+      "userProduct": false,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": true,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [],
+      "invalidationTags": [
+        "economic-outcomes"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts",
+      "disposition": "RESTRICTED_SYSTEM_OR_ADMIN",
+      "actualRouteOrTool": "POST /api/economic-outcomes/reconcile-field-test",
+      "frontendSourceBindings": [],
+      "humanForms": [],
+      "humanRoute": null,
+      "agentPath": null,
+      "authorityPath": {
+        "class": "backend_policy",
+        "backendSource": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts",
+        "frontendNeverAuthorizes": true
+      },
+      "verificationPath": {
+        "class": "canonical_reread",
+        "backendSource": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts"
+      },
+      "presentation": {
+        "targets": [],
+        "familyRendererSources": [],
+        "directRuntimeExecutionProvenByThisReport": false
+      },
+      "testEvidenceState": "SOURCE_REFERENCES_ONLY; executed proofs are indexed separately",
+      "compatibilityReason": "Native S7 economic outcome owner API; no direct CENTROPY control or executed economic qualification is claimed.",
+      "externalConfiguration": null
+    },
+    {
       "capabilityId": "http.post.economic-outcomes.register",
       "family": "economic-outcomes",
       "owner": "@finnor/api",
@@ -34505,6 +34665,57 @@
       "source": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts",
       "disposition": "RESTRICTED_SYSTEM_OR_ADMIN",
       "actualRouteOrTool": "POST /api/economic-outcomes/register-benchmark",
+      "frontendSourceBindings": [],
+      "humanForms": [],
+      "humanRoute": null,
+      "agentPath": null,
+      "authorityPath": {
+        "class": "backend_policy",
+        "backendSource": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts",
+        "frontendNeverAuthorizes": true
+      },
+      "verificationPath": {
+        "class": "canonical_reread",
+        "backendSource": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts"
+      },
+      "presentation": {
+        "targets": [],
+        "familyRendererSources": [],
+        "directRuntimeExecutionProvenByThisReport": false
+      },
+      "testEvidenceState": "SOURCE_REFERENCES_ONLY; executed proofs are indexed separately",
+      "compatibilityReason": "Native S7 economic outcome owner API; no direct CENTROPY control or executed economic qualification is claimed.",
+      "externalConfiguration": null
+    },
+    {
+      "capabilityId": "http.post.economic-outcomes.register-field-test",
+      "family": "economic-outcomes",
+      "owner": "@finnor/api",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "economic-outcomes/register-field-test",
+      "routeDepth": 2,
+      "classification": "ADMIN",
+      "kind": "mutation",
+      "userProduct": false,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": true,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [],
+      "invalidationTags": [
+        "economic-outcomes"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts",
+      "disposition": "RESTRICTED_SYSTEM_OR_ADMIN",
+      "actualRouteOrTool": "POST /api/economic-outcomes/register-field-test",
       "frontendSourceBindings": [],
       "humanForms": [],
       "humanRoute": null,
@@ -49117,6 +49328,103 @@
       "externalConfiguration": null
     },
     {
+      "capabilityId": "planner.financing_draw",
+      "family": "private-equity",
+      "owner": "@finnor/private-equity",
+      "transport": "planner",
+      "method": null,
+      "routePattern": null,
+      "routeDepth": 0,
+      "classification": "MUTATION",
+      "kind": "mutation",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [
+        "dealId",
+        "programmeId"
+      ],
+      "authorityClass": "typed_approval",
+      "effectClass": "EXTERNAL_SIDE_EFFECT",
+      "verificationClass": "backend_runtime",
+      "presentationTargets": [
+        "THREAD",
+        "CANVAS",
+        "WORLD"
+      ],
+      "invalidationTags": [],
+      "timeoutClass": "RUNTIME",
+      "tests": [
+        "finnor-os/tests/integration/employee-work-visibility.test.ts",
+        "finnor-os/tests/integration/pe-objective-world-scope.test.ts"
+      ],
+      "source": "finnor-os/packages/orchestration/src/plugin-registry.ts",
+      "planning": {
+        "capability": "financing_draw",
+        "kind": "action",
+        "modelProposable": false,
+        "available": true,
+        "health": "available",
+        "risk": "high",
+        "irreversible": true,
+        "requiredReferences": [
+          "dealId",
+          "programmeId"
+        ],
+        "effectClass": "EXTERNAL_SIDE_EFFECT",
+        "observationStrategy": "business_effect",
+        "reversibility": "irreversible",
+        "supportedRecoveryModes": [
+          "replan",
+          "recover",
+          "escalate"
+        ],
+        "externalSideEffect": true,
+        "authorityRequirement": "typed_approval"
+      },
+      "disposition": "NATIVE_NON_MODEL_PROPOSABLE_CAPABILITY",
+      "actualRouteOrTool": "financing_draw",
+      "frontendSourceBindings": [],
+      "humanForms": [],
+      "humanRoute": null,
+      "agentPath": {
+        "registry": "finnor-os/packages/orchestration/src/plugin-registry.ts",
+        "modelCallable": false,
+        "available": true,
+        "health": "available",
+        "kind": "action",
+        "executor": "native owner only; not model-proposable"
+      },
+      "authorityPath": {
+        "class": "typed_approval",
+        "backendSource": "finnor-os/packages/orchestration/src/plugin-registry.ts",
+        "frontendNeverAuthorizes": true
+      },
+      "verificationPath": {
+        "class": "backend_runtime",
+        "backendSource": "finnor-os/packages/orchestration/src/plugin-registry.ts"
+      },
+      "presentation": {
+        "targets": [
+          "THREAD",
+          "CANVAS",
+          "WORLD"
+        ],
+        "familyRendererSources": [
+          "src/components/centropy/thread/RecordedValue.tsx",
+          "src/components/centropy/thread/PendingEffects.tsx",
+          "src/components/centropy/world/WorldWorkRecord.tsx"
+        ],
+        "directRuntimeExecutionProvenByThisReport": false
+      },
+      "testEvidenceState": "SOURCE_REFERENCES_ONLY; executed proofs are indexed separately",
+      "compatibilityReason": null,
+      "externalConfiguration": null
+    },
+    {
       "capabilityId": "planner.handoff_work",
       "family": "universal-action",
       "owner": "@finnor/plugin-universal-actions",
@@ -50285,6 +50593,7 @@
         "e2e/centropy-autonomous-atlas.spec.ts",
         "e2e/centropy-blocker-question.spec.ts",
         "e2e/centropy-workflow-outcome.spec.ts",
+        "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/private-equity-phase3.test.ts"
       ],
       "source": "finnor-os/packages/orchestration/src/plugin-registry.ts",
@@ -54223,6 +54532,7 @@
       "timeoutClass": "RUNTIME",
       "tests": [
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
+        "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/private-equity-phase4.test.ts"
       ],
       "source": "finnor-os/packages/orchestration/src/plugin-registry.ts",

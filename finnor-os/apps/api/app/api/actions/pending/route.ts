@@ -10,12 +10,15 @@
 // today per the credentials ledger, so this is real machinery that will typically
 // report null until that key exists, not a fake "pending" placeholder).
 
-import { withTenant, domainActions, businessEffects, decisionReceipts, actionLog, decodeKeysetCursor, encodeKeysetCursor, exactInstant, InvalidKeysetCursorError, olderThan, type KeysetPosition } from "@finnor/db";
-import { inArray, desc, asc, eq, and } from "drizzle-orm";
+import { withTenant, domainActions, businessEffects, decisionReceipts, actionLog, decodeKeysetCursor, employeeVisibleWork, encodeKeysetCursor, exactInstant, InvalidKeysetCursorError, olderThan, works, type KeysetPosition } from "@finnor/db";
+import { inArray, desc, asc, eq, and, exists, notInArray, or } from "drizzle-orm";
 import { requireContext, errorResponse } from "../../../../lib/auth";
+import { requestEmployee, workScopedApprovalActions } from "../../../../lib/work-access";
 import { extractPredicted } from "../../../../lib/predicted-outcome";
 import { canExerciseAuthority, eligibleApproversForActions } from "@finnor/authority";
-import type { AuthorityResource } from "@finnor/shared-types";
+import type { AuthorityResource, BusinessEffectSet } from "@finnor/shared-types";
+import { delegatedEffectViolationTx, isDelegatedTestAction } from "../../../../../../packages/orchestration/src/delegated-test-effects";
+import { z } from "zod";
 
 type ReceiptSummary = {
   id: string;
@@ -61,6 +64,7 @@ export async function GET(req: Request): Promise<Response> {
       filter === "blocked"
         ? (["blocked_integration_unavailable", "needs_human_review"] as const)
         : (["pending"] as const);
+    const employee = z.uuid().safeParse(requestEmployee(ctx));
     const rows = await withTenant(ctx.tenantId, (db) =>
       db
         .select({ action: domainActions, at: exactInstant(domainActions.createdAt) })
@@ -68,11 +72,19 @@ export async function GET(req: Request): Promise<Response> {
         .where(and(
           eq(domainActions.tenantId, ctx.tenantId),
           inArray(domainActions.status, [...statuses]),
+          or(
+            notInArray(domainActions.actionType, [...workScopedApprovalActions]),
+            employee.success ? exists(db.select({ id: works.id }).from(works).where(and(
+              eq(works.tenantId, domainActions.tenantId),
+              eq(works.id, domainActions.workId),
+              employeeVisibleWork(employee.data),
+            ))) : undefined,
+          ),
           cursor ? olderThan(domainActions.createdAt, domainActions.id, cursor) : undefined,
         ))
         .orderBy(desc(domainActions.createdAt), desc(domainActions.id))
         .limit(limit + 1),
-    );
+    employee.success ? employee.data : undefined);
     const hasMore = rows.length > limit;
     const last = rows[limit - 1];
     const pageRows = rows.slice(0, limit).map((row) => row.action);
@@ -134,6 +146,7 @@ export async function GET(req: Request): Promise<Response> {
     const reviewRequired = new Set(reviewMarkers.map((row) => row.domainActionId));
     const actions = await Promise.all(pageRows.map(async (r) => {
       const chainEligible = approversByAction.get(r.id) ?? [];
+      const effect = effectByActionId.get(r.id);
       const authorityContext = r.authorityContext && typeof r.authorityContext === "object" ? r.authorityContext as Record<string, unknown> : {};
       const directReviewEligible = reviewRequired.has(r.id) && chainEligible.length === 0 && await canExerciseAuthority(ctx, {
         operation: "approval",
@@ -144,16 +157,21 @@ export async function GET(req: Request): Promise<Response> {
         workId: r.workId ?? undefined,
         domainActionId: r.id,
         businessEffectId: r.businessEffectId ?? undefined,
-        businessEffectHash: effectByActionId.get(r.id)?.semanticHash,
+        businessEffectHash: effect?.semanticHash,
       });
+      const approvalEligible = chainEligible.includes(requestEmployee(ctx)) || directReviewEligible;
+      const canCurrentEmployeeApprove = approvalEligible && (!isDelegatedTestAction(r.actionType) || Boolean(
+        effect && r.initiatedBy === requestEmployee(ctx) && await withTenant(ctx.tenantId, async db =>
+          !(await delegatedEffectViolationTx(db, r, effect.effect as BusinessEffectSet, requestEmployee(ctx))), requestEmployee(ctx)),
+      ));
       return {
       ...r,
       receipt: receiptByActionId.get(r.id) ?? null,
-      businessEffect: effectByActionId.get(r.id)?.effect ?? null,
-      businessEffectStatus: effectByActionId.get(r.id)?.status ?? null,
+      businessEffect: effect?.effect ?? null,
+      businessEffectStatus: effect?.status ?? null,
       critic: criticByActionId.get(r.id) ?? null,
       eligibleApproverIds: chainEligible,
-      canCurrentEmployeeApprove: chainEligible.includes(ctx.employeeId ?? ctx.userId) || directReviewEligible,
+      canCurrentEmployeeApprove,
       // jarvis-v3 P4.T1: the plugin's own simulate() prediction, normalized out of
       // the raw predictedReceipt column (already present on `r` via the `...r`
       // spread above) so the Approval Cockpit reads one clean field instead of

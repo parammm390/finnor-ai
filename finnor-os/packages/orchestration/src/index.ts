@@ -11,6 +11,7 @@ import {
   type DomainPolicy,
   type TenantContext,
   type ExecutionResult,
+  type BusinessEffectSet,
   type MemorySnapshot,
   type OperatingContext,
   type OperatingInteractionContext,
@@ -68,6 +69,7 @@ import { queryAuthorityRequest } from "./authority-runtime";
 import { economicReadInput, economicReadForInput } from "./economic-read-intake";
 import { assertEconomicReadReplyAccess, storedEconomicQuery } from "./economic-read-replay";
 import { isConsequentialAction } from "./compiler";
+import { delegatedEffectViolationTx, isDelegatedTestAction } from "./delegated-test-effects";
 import {
   ActionCancellationConflictError,
   assertActionNotCancelledTx,
@@ -1877,6 +1879,12 @@ export class FinnorOrchestrator implements Orchestrator {
       }
       if (decision === "approve" && before && isConsequentialAction(before.actionType, before.payload as Record<string, unknown>) && !effect) {
         return { claimed: null, current: before, effectBoundary: true as const };
+      }
+      if (decision === "approve" && before && isDelegatedTestAction(before.actionType)) {
+        const violation = !effect ? "Delegated approval requires its exact compiled Business Effect"
+          : opts?.typedConfirmation !== true ? "Delegated approval requires explicit typed confirmation"
+          : await delegatedEffectViolationTx(db, before, effect.effect as BusinessEffectSet, decidedBy);
+        if (violation) return { claimed: null, current: before, staleApproval: violation };
       }
       const [claimed] = await db
         .update(domainActions)

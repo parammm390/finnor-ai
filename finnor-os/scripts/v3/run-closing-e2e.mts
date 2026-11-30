@@ -13,7 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
 import pg from "pg";
 import { migrate } from "../../packages/db/migrate";
-import { closePool, withTenantTransaction, receiveWork, attachWorkEntity, withTenant, workObjectiveLoops } from "@finnor/db";
+import { closePool, DOCUMENT_SOURCE_REVISION_EVENT, withTenantTransaction, receiveWork, attachWorkEntity, withTenant, workObjectiveLoops } from "@finnor/db";
 import { startWorkObjective, closingWorkGoalDigest } from "../../packages/orchestration/src/objective-loop";
 import { and, eq as dbEq } from "drizzle-orm";
 import { createDeal } from "@finnor/private-equity";
@@ -24,6 +24,9 @@ import { compensationCases, prepareCompensationFixture, compensationReadback, co
   type CompensationCase } from "../postz-w2/closing-compensation-fixture.mts";
 import { verifyClosingReaderPrivacy } from "./closing-reader-privacy.mts";
 import { withS5PortfolioTransaction } from "../../packages/private-equity/src/allocation-store";
+import { admitWithWorkerHeartbeat, driveAcquisitionWake, prepareAcquisitionSource } from "./acquisition-fixture.mts";
+import { prepareFinancingFixture } from "./financing-fixture.mts";
+import { createCapitalOwnerDeliveryFixture } from "../v4/owner-delivery-fixture.mts";
 
 process.umask(0o077); // Includes the database library's transient password file.
 const root = resolve(import.meta.dirname, "../../.."), backend = join(root, "finnor-os");
@@ -35,8 +38,18 @@ const continuationProof = process.env.FINNOR_V3_ORIGINAL_WORK_CONTINUATION_PROOF
 assert(selected, "Registered case name required");
 assert(["authenticated-positive", "lost-draw", "signer-professional", "settlement", "ordering-cancellation",
   "currentness", "concurrency-isolation", "reopening", "requalification", "fallback", "cross-phase",
-  "workforce-compensation"].includes(selected), "Unsupported registered case");
+  "workforce-compensation", "acquisition-stale", "acquisition-budget-fenced", "acquisition-lost-draw", "acquisition-full-closing", "exit-lost-disbursement",
+  "financing-stale", "financing-lost-draw", "financing-stale-intake", "financing-accounting"].includes(selected), "Unsupported registered case");
 const workforceCompensation = selected === "workforce-compensation";
+const financingProof = selected.startsWith("financing-");
+const staleFinancingIntake = selected === "financing-stale-intake";
+const missingDrawBudget = selected === "acquisition-budget-fenced";
+const staleDraw = selected === "acquisition-stale" || selected === "financing-stale" || missingDrawBudget;
+const acquisitionProof = selected.startsWith("acquisition-") || financingProof;
+const lostDraw = selected === "lost-draw" || selected === "acquisition-lost-draw" || selected === "financing-lost-draw";
+const exitProof = selected === "exit-lost-disbursement";
+const fullAcquisitionClose = selected === "acquisition-full-closing";
+const lostPayment = exitProof || fullAcquisitionClose;
 const compensationCase = (process.env.FINNOR_W2_COMPENSATION_CASE ?? "exact") as CompensationCase;
 if (workforceCompensation) assert(compensationCases.includes(compensationCase), "Registered compensation control required");
 await mkdir(output, { recursive: true });
@@ -69,6 +82,7 @@ async function tenantDiagnostic<T>(f: { tenant: string; principal: string }, rea
   }
 }
 let apiOrigin = "", authOrigin = "", providerOrigin = "", checkerDigest = "", worker: ChildProcess | undefined;
+let financingDelivery: Awaited<ReturnType<typeof createCapitalOwnerDeliveryFixture>> | undefined;
 let compensationWorkerEnv: NodeJS.ProcessEnv = {};
 let compensationHorizon: { startAt: string; periodMs: number; periods: number };
 let failed: any, current: any;
@@ -104,10 +118,11 @@ function bearer(f: any, id = f.principal, expires = 3600) {
   return body + "." + sign("RSA-SHA256", Buffer.from(body), rsa.privateKey).toString("base64url");
 }
 const baseEnv: NodeJS.ProcessEnv = {
-  PATH: process.env.PATH, HOME: privateDirectory, TMPDIR: process.env.TMPDIR,
+  PATH: process.env.PATH, HOME: privateDirectory, TMPDIR: process.env.TMPDIR ?? tmpdir(),
   NODE_ENV: "test", CI: "1", NEXT_TELEMETRY_DISABLED: "1", LOG_LEVEL: "warn",
   AUTH_DEV_BYPASS: "0", RATE_LIMIT_PER_MINUTE: "100000", FINNOR_TEST_MANAGED_EXTENSIONS: "omit",
   FINNOR_ENVIRONMENT: "staging", P3_DISABLE_PROACTIVE_SCHEDULER: "1",
+  ...(financingProof ? { FINNOR_V4_PROFILE: "DISPOSABLE" } : {}),
   FINNOR_S3_PYTHON: process.env.FINNOR_S3_PYTHON ?? "/tmp/finnor-v3-numerics-312-20261012/bin/python",
   FINNOR_S5_PYTHON: process.env.FINNOR_S5_PYTHON ?? "/tmp/finnor-v3-numerics-312-20261012/bin/python",
   FINNOR_S3_MODEL_STORE: join(output, "native-models"), FINNOR_S4_POLICY_STORE: join(output, "native-policies"),
@@ -210,6 +225,8 @@ async function snapshot(f: any) {
     workforce: (await admin!.query("SELECT * FROM finnor_os.workforce_assignments WHERE tenant_id=$1 ORDER BY created_at,id LIMIT 128", [f.tenant])).rows,
     materialCut: (await admin!.query("SELECT finnor_os.pe_closing_cut($1,$2) body,finnor_os.pe_closing_cut_digest($1,$2) digest", [f.tenant, f.programmeId])).rows[0],
     actions: (await admin!.query("SELECT a.*,e.semantic_hash,e.status effect_status FROM finnor_os.domain_actions a LEFT JOIN finnor_os.business_effects e ON e.tenant_id=a.tenant_id AND e.domain_action_id=a.id WHERE a.tenant_id=$1 ORDER BY a.created_at,a.id LIMIT 128", [f.tenant])).rows,
+    ...(acquisitionProof || exitProof ? { reconciliation: (await admin!.query(
+      "SELECT id,business_effect_id,related_step_id,case_type,status FROM finnor_os.reconciliation_cases WHERE tenant_id=$1 ORDER BY created_at,id LIMIT 128", [f.tenant])).rows } : {}),
     businessEffects: (await admin!.query("SELECT * FROM finnor_os.business_effects WHERE tenant_id=$1 ORDER BY created_at,id LIMIT 128", [f.tenant])).rows,
     jobs: (await admin!.query("SELECT * FROM finnor_os.jobs WHERE tenant_id=$1 ORDER BY run_at,id LIMIT 256", [f.tenant])).rows,
     operations: (await admin!.query("SELECT * FROM finnor_os.external_operations WHERE tenant_id=$1 ORDER BY id", [f.tenant])).rows,
@@ -230,12 +247,13 @@ async function snapshot(f: any) {
     authority: (await admin!.query("SELECT * FROM finnor_os.authority_decisions WHERE tenant_id=$1 ORDER BY created_at,id LIMIT 256", [f.tenant])).rows,
   };
 }
-async function approve(f: any) {
+async function approve(f: any, exceptNode?: string) {
   f.reviewedEffects ??= new Map<string, string>();
   const rows = (await admin!.query(
     "SELECT a.id,a.action_type,a.payload,e.semantic_hash,e.effect FROM finnor_os.domain_actions a JOIN finnor_os.business_effects e ON e.tenant_id=a.tenant_id AND e.domain_action_id=a.id WHERE a.tenant_id=$1 AND a.status IN('pending','needs_human_review') ORDER BY a.created_at,a.id",
     [f.tenant])).rows;
   for (const row of rows) {
+    if (exceptNode !== undefined && row.payload.nodeKey === exceptNode) continue;
     const reviewed = f.reviewedEffects.get(row.id);
     if (reviewed) {
       assert.equal(row.semantic_hash, reviewed, "A changed effect requires a new independent exact review, not automatic approval");
@@ -249,6 +267,15 @@ async function approve(f: any) {
       note: "Exact reviewed hypothetical DEVELOPMENT effect only. No protected or live authority." }));
     f.reviewedEffects.set(row.id, row.semantic_hash);
   }
+}
+async function drawAction(f: any) {
+  return (await admin!.query(
+    `SELECT a.id,a.status,e.id effect_id,e.status effect_status,e.semantic_hash,e.effect
+       FROM finnor_os.pe_closing_node_links l JOIN finnor_os.domain_actions a
+         ON a.tenant_id=l.tenant_id AND a.id=l.domain_action_id
+       JOIN finnor_os.business_effects e ON e.tenant_id=l.tenant_id AND e.id=l.business_effect_id
+       WHERE l.tenant_id=$1 AND l.programme_id=$2 AND l.node_key='draw-debt'`,
+    [f.tenant, f.programmeId])).rows[0];
 }
 const equal = (a: unknown, b: unknown) => canonical(a) === canonical(b);
 async function projection(f: any) {
@@ -282,7 +309,7 @@ async function waitFor(f: any, predicate: (q: any, state: any) => boolean, limit
       await save("unexpected-reopening-canonical-readback.json", await snapshot(f));
       throw Error("Positive programme lost current validity before native completion: " + JSON.stringify(q.reason));
     }
-    if (selected === "authenticated-positive") {
+    if (selected === "authenticated-positive" || financingProof || fullAcquisitionClose) {
       const blocked = (await admin!.query("SELECT terminal_reason FROM finnor_os.workflow_steps WHERE tenant_id=$1 AND execution_state='blocked' AND effect_commit_at IS NULL ORDER BY updated_at DESC,id LIMIT 1", [f.tenant])).rows[0];
       if (blocked) throw Error("Native pre-egress refusal: " + blocked.terminal_reason);
       const unavailable = (await admin!.query("SELECT id FROM finnor_os.external_operations WHERE tenant_id=$1 AND response->>'error'='S6_CLOSING_BROKER_CURRENT_DISPATCH_OR_OBSERVATION_UNAVAILABLE' LIMIT 1", [f.tenant])).rows[0];
@@ -338,39 +365,7 @@ async function configureClosingOwner(f: any) {
   }));
   await save(f.name + "/native-agent-profile.json", profile);
 }
-async function fixture(label: string, fault?: string) {
-  const price = workforceCompensation ? "2" : "120000000";
-  const debtAmount = workforceCompensation ? "1" : "80000000";
-  const equityAmount = workforceCompensation ? "1" : "40000000";
-  const f = await support.fixture(label, 1, [
-    { id: "cash", unit: "USD", capacity: workforceCompensation ? 6 : 120000000, totalLimit: workforceCompensation ? 6 : 120000000, resourceClass: "CASH" },
-    { id: "debt", unit: "USD", capacity: Number(debtAmount), totalLimit: Number(debtAmount), resourceClass: "BORROWING_HEADROOM" },
-  ], { beforeFit: async f => {
-    await configureClosingOwner(f);
-    if (!workforceCompensation) return;
-    await actors(f);
-    current = f; f.w2WorkId = randomUUID(); f.compensationHorizon = compensationHorizon;
-    f.compensationFixture = await prepareCompensationFixture({ admin: admin! as any, f, request, save,
-      startWorker: async () => {
-        worker = (await launch("w2-original-compiler", ["--import=tsx", join(backend, "scripts/postz-w2/physical-worker.mts")],
-          compensationWorkerEnv)).cp;
-      },
-      stopWorker: async () => {
-        assert(worker);
-        const cp = worker, exited = new Promise<void>(done => cp.once("exit", () => done()));
-        const timer = setTimeout(() => process.kill(-cp.pid!, "SIGKILL"), 5000);
-        process.kill(-cp.pid!, "SIGTERM"); await exited; clearTimeout(timer); worker = undefined;
-      } }, compensationCase);
-  } });
-  current = f;
-  for (const [label, spend] of [["signature", {}], ["draw", { debt: Number(debtAmount) }], ["pay", { cash: Number(price) }],
-    ["transfer", {}], ["file", {}]] as const) await support.policy(f, label, spend);
-  if (!workforceCompensation) await support.resource(f, "cash", "USD", "STOCK", ["120000000", "120000000"]);
-  await support.resource(f, "debt", "USD", "STOCK", [debtAmount, debtAmount]);
-  const clearing = support.clearing(f, { signature: ["10"], draw: ["10"], pay: ["10"], transfer: ["10"], file: ["10"] });
-  const cleared = ok(await ownerApi(f, "clear", clearing)); assert.equal(cleared.status, "FEASIBLE", JSON.stringify(cleared));
-  assert.equal(cleared.certificate.policyBindings.length, 5, "All original operation policies must be genuinely selected");
-  f.certificate = cleared.certificate;
+async function prepareClosing(f: any, label: string, price: string, debtAmount: string, equityAmount: string) {
   const sellerEntity = randomUUID(), lenderEntity = randomUUID(), equityEntity = randomUUID();
   for (const [id, name] of [[sellerEntity, "Seller"], [lenderEntity, "Lender"], [equityEntity, "Equity"]] as const)
     await admin!.query("INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind) VALUES($1,$2,$3,$4,'other')", [id, f.tenant, `${label}-${name.toLowerCase()}`, name]);
@@ -394,7 +389,7 @@ async function fixture(label: string, fault?: string) {
   const issuerKinds: Record<string, string[]> = {
     "document-authority": ["DOCUMENT_EXECUTION"],
     "receiving-authority": ["FUNDING_AVAILABLE", "RECEIVING_SETTLEMENT", "BENEFICIARY_VALIDATED", "OPERATION_ABSENT"],
-    "registry-authority": ["RIGHTS_TRANSFER"],
+    "registry-authority": ["RIGHTS_TRANSFER", ...(acquisitionProof ? ["OBSERVABLE_CONDITION"] : [])],
     "counsel-authority": ["LEGAL_SPEC_ACCEPTANCE", "PROFESSIONAL_CONDITION", "LEGAL_EFFECTIVENESS", "OBSERVABLE_CONDITION", "WAIVER"],
   };
   const integrationId = randomUUID();
@@ -406,7 +401,8 @@ async function fixture(label: string, fault?: string) {
     issuers: Object.entries(issuerKinds).map(([id, kinds]) => ({ id, kinds,
       publicKeyPem: keys.get(id)!.publicKey.export({ type: "spki", format: "pem" }).toString(),
       actorId: f.actors.find((a: any) => a.kind === id).id, status: "ACTIVE",
-      qualifiedScopes: id === "counsel-authority" ? ["closing-spec", "regulatory-condition", "legal-effectiveness"] : [],
+      qualifiedScopes: id === "counsel-authority" ? ["closing-spec", "regulatory-condition", "legal-effectiveness",
+        ...(acquisitionProof ? ["acquisition-funding"] : [])] : [],
       channels: ["disposable-contract"], validUntil, environment: "DEVELOPMENT",
       qualificationRef: reference(id, "INDEPENDENT_DEVELOPMENT_FIXTURE", "NOT_PROTECTED_QUALIFICATION") })),
     roleBindings, providers: [{ id: "disposable-provider", origin: providerOrigin, accountId: "disposable-account",
@@ -418,6 +414,108 @@ async function fixture(label: string, fault?: string) {
   };
   const profileId = "development-" + f.dealId, { admission: _admission, ...profileBody } = f.profile;
   await admin!.query("INSERT INTO finnor_os.pe_closing_profiles(tenant_id,id,revision,environment,status,body,digest,valid_until) VALUES($1,$2,1,'DEVELOPMENT','ACTIVE',$3::jsonb,$4,$5)", [f.tenant, profileId, canonical(f.profile), hash(profileBody), validUntil]);
+  let acquisition: Awaited<ReturnType<typeof driveAcquisitionWake>> | undefined;
+  let acquisitionContinuation;
+  if (acquisitionProof) {
+    const actorId = (kind: string) => f.actors.find((a: { kind: string; id: string }) => a.kind === kind).id;
+    const source = await prepareAcquisitionSource({ admin: admin!, tenant: f.tenant, principal: f.principal, deal: f.dealId,
+      buyer: f.root.entityId, profileId, profileDigest: hash(profileBody), validUntil,
+      counsel: actorId("counsel-authority"), lender: actorId("receiving-authority"), filingAuthority: actorId("registry-authority"),
+      keys: { counsel: keys.get("counsel-authority")!.privateKey, lender: keys.get("receiving-authority")!.privateKey,
+        filing: keys.get("registry-authority")!.privateKey } });
+    const objective = "Test-only: decide whether to accelerate acquisition closing under the approved borrowing envelope and the signed amendment.";
+    const admitted = await admitWithWorkerHeartbeat(compensationWorkerEnv.DATABASE_URL!, async () =>
+      ok(await request(f, "/api/objectives", { objective, channel: "text", idempotencyKey: "acquisition-source:" + label,
+      activeContext: { version: 1, capturedAt: new Date().toISOString(), source: "text",
+        selectedEntities: [{ entityType: "pe_deal", entityId: f.dealId }], excludedEntities: [],
+        surface: { id: "world", route: "/centropy", spatialState: "detail" }, filters: [] },
+      budgets: { maxSteps: fullAcquisitionClose ? 64 : 48, maxActions: 16,
+        maxQueries: fullAcquisitionClose ? 50 : 20, deadlineAt: validUntil },
+      successCondition: { version: 1, mode: "all", source: "explicit", statement: objective, criteria: [
+        { kind: "matched_wait", minimumCount: 1, eventType: DOCUMENT_SOURCE_REVISION_EVENT },
+        { kind: "canonical_query", request: { intent: "closing_readiness", dealId: f.dealId },
+          assertion: { path: ["verifiedClosing", "status"], operator: "eq", expected: "CLOSED" } },
+      ] } })));
+    const { workId, objectiveLoopId } = admitted.objective;
+    f.workId = workId;
+    acquisition = await driveAcquisitionWake({ admin: admin!, tenant: f.tenant, workId, objectiveLoopId,
+      workerUrl: compensationWorkerEnv.DATABASE_URL!, source,
+      advanceHead: () => source.append(source.amended("119999990"), source.original.id) });
+    const [loop] = await withTenant(f.tenant, db => db.select().from(workObjectiveLoops)
+      .where(and(dbEq(workObjectiveLoops.tenantId, f.tenant), dbEq(workObjectiveLoops.id, objectiveLoopId))), f.principal);
+    assert(loop);
+    acquisitionContinuation = { workInputId: acquisition.decision.workInputId, objectiveLoopId,
+      objectiveRevision: loop.revision, objectiveDigest: closingWorkGoalDigest(loop) };
+    f.advanceAcquisitionHead = () => source.append(source.amended("119999991"), acquisition!.anchor.versionId);
+    await save(label + "/acquisition-source-decision.json", { workId, objectiveLoopId, ...acquisition,
+      classification: "TEST_ONLY_DISPOSABLE_S5_AUTHORIZATION_NO_LIVE_AUTHORITY" });
+  }
+  return { sellerEntity, lenderEntity, equityEntity, sourceId, terms, termsVersion, documentId, documentBytes, documentVersionId, roleBindings, integrationId, validUntil, profileId, acquisition, acquisitionContinuation };
+}
+async function fixture(label: string, fault?: string) {
+  const price = workforceCompensation ? "2" : "120000000";
+  const debtAmount = workforceCompensation ? "1" : "80000000";
+  const equityAmount = workforceCompensation ? "1" : "40000000";
+  const debtResourceId = financingProof ? "debt-capacity" : "debt";
+  const cashResourceId = financingProof ? "purchase-cash" : "cash";
+  let preparedAcquisition: Awaited<ReturnType<typeof prepareClosing>> | undefined;
+  const f = await support.fixture(label, 1, [
+    { id: cashResourceId, unit: "USD", capacity: workforceCompensation ? 6 : 120000000, totalLimit: workforceCompensation ? 6 : 120000000, resourceClass: "CASH" },
+    { id: debtResourceId, unit: "USD", capacity: Number(debtAmount), totalLimit: Number(debtAmount), resourceClass: "BORROWING_HEADROOM" },
+    ...(financingProof ? [
+      { id: "cash", unit: "USD", capacity: 100, totalLimit: 100, resourceClass: "CASH" },
+      { id: "contacts", unit: "contact", capacity: 8, totalLimit: 8, resourceClass: "INQUIRY_EXPOSURE" },
+      { id: "compute", unit: "request", capacity: 32, totalLimit: 32, resourceClass: "COMPUTE" },
+      { id: "human", unit: "seconds", capacity: 900, totalLimit: 900, resourceClass: "HUMAN_ATTENTION" },
+    ] : []),
+  ], { beforeFit: async f => {
+    await configureClosingOwner(f);
+    if (acquisitionProof) {
+      current = f;
+      await actors(f);
+      preparedAcquisition = await prepareClosing(f, label, price, debtAmount, equityAmount);
+    }
+    if (!workforceCompensation) return;
+    await actors(f);
+    current = f; f.w2WorkId = randomUUID(); f.compensationHorizon = compensationHorizon;
+    f.compensationFixture = await prepareCompensationFixture({ admin: admin! as any, f, request, save,
+      startWorker: async () => {
+        worker = (await launch("w2-original-compiler", ["--import=tsx", join(backend, "scripts/postz-w2/physical-worker.mts")],
+          compensationWorkerEnv)).cp;
+      },
+      stopWorker: async () => {
+        assert(worker);
+        const cp = worker, exited = new Promise<void>(done => cp.once("exit", () => done()));
+        const timer = setTimeout(() => process.kill(-cp.pid!, "SIGKILL"), 5000);
+        process.kill(-cp.pid!, "SIGTERM"); await exited; clearTimeout(timer); worker = undefined;
+      } }, compensationCase);
+  } });
+  current = f;
+  if (financingProof) {
+    assert(preparedAcquisition?.acquisitionContinuation && financingDelivery);
+    f.financing = await prepareFinancingFixture({ backend, admin: admin!, support, f,
+      workInputId: preparedAcquisition.acquisitionContinuation.workInputId, lenderEntity: preparedAcquisition.lenderEntity, children,
+      request: (path, body) => request(f, "/api/" + path, body), artifact: save,
+      enrol: f => financingDelivery!.enrol(f),
+      start: async () => { worker = (await launch("financing-v4-" + randomUUID(), ["--import=tsx",
+        join(backend, "scripts/v4/worker-process.mts")], compensationWorkerEnv)).cp; },
+      stop: async () => {
+        const cp = worker!; const exited = new Promise<void>(resolve => cp.once("exit", () => resolve()));
+        process.kill(-cp.pid!, "SIGTERM"); await exited; worker = undefined;
+      },
+    });
+  }
+  const policyValues = { signature: ["10"], draw: ["10"], pay: ["10"], transfer: ["10"], file: ["10"] };
+  const closingPolicies = [];
+  for (const [label, spend] of [["signature", {}], ["draw", { [debtResourceId]: Number(debtAmount) }], ["pay", { [cashResourceId]: Number(price) }],
+    ["transfer", {}], ["file", {}]] as const) closingPolicies.push(await support.policy(f, label, spend));
+  if (!workforceCompensation) await support.resource(f, cashResourceId, "USD", "STOCK", ["120000000", "120000000"]);
+  if (!financingProof) await support.resource(f, debtResourceId, "USD", "STOCK", [debtAmount, debtAmount]);
+  const clearing = support.clearing(f, policyValues, [], [], closingPolicies);
+  const cleared = ok(await ownerApi(f, "clear", clearing)); assert.equal(cleared.status, "FEASIBLE", JSON.stringify(cleared));
+  assert.equal(cleared.certificate.policyBindings.length, 5, "All original operation policies must be genuinely selected");
+  f.certificate = cleared.certificate;
+  const { sellerEntity, lenderEntity, equityEntity, sourceId, terms, termsVersion, documentId, documentBytes, documentVersionId, roleBindings, integrationId, validUntil, profileId, acquisition, acquisitionContinuation } = preparedAcquisition ?? await prepareClosing(f, label, price, debtAmount, equityAmount);
   const bindingsPath = join(privateDirectory, "provider-bindings.json");
   await writeFile(bindingsPath, JSON.stringify({ "disposable-provider-credential": { origin: providerOrigin,
     accountId: "disposable-account", integrationId, environment: "DEVELOPMENT", tokenPath: join(privateDirectory, "provider.token") } }), { mode: 0o600 });
@@ -427,8 +525,8 @@ async function fixture(label: string, fault?: string) {
   const usd = (amount: string) => ({ amount, currency: "USD", unit: "currency", entityId: f.root.entityId,
     asOf, timeBasis: "INSTANT", periodEnd: validUntil, rounding: "EXACT" });
   const actor = { principalId: f.principal, legalEntityId: f.root.entityId, roleRef: roleBindings[0]!.ref };
-  const debt = f.resources.find((r: any) => r.resourceId === "debt");
-  const cash = f.resources.find((r: any) => r.resourceId === "cash");
+  const debt = f.resources.find((r: any) => r.resourceId === debtResourceId);
+  const cash = f.resources.find((r: any) => r.resourceId === cashResourceId);
   const step = (key: string, kind: string, requirementKey: string, dependsOn: string[], label: string | null, exposure: string | null, resource?: any) => {
     const p = label ? f.policies.find((p: any) => f.labels[p.ref.id] === label) : null;
     return { key, kind, requirementKey, dependsOn, actor, irreversible: ["DRAW_FUNDS", "PAY_FUNDS", "TRANSFER_RIGHTS", "FILE"].includes(kind),
@@ -443,6 +541,7 @@ async function fixture(label: string, fault?: string) {
   const specInput = {
     schema: "finnor.closing-spec.v1", transactionId: f.dealId, tenantId: f.tenant,
     approvedTermsRevision: termsVersion, approvedTermsDigest: hash(terms), profileId, environment: "DEVELOPMENT",
+    ...(acquisition ? { acquisitionDecision: acquisition.anchor } : {}),
     originalGrant: { episodeRef: { ...withKind(f.mandate.ref, "original-native-episode"), id: f.mandate.episodeId },
       deadlineAt: validUntil, maxSteps: 256, maxHumanSeconds: 900, maxComputeDataIntegrationUsd: "100" },
     documents: [{ key: "agreement", required: true, dependsOn: [], evidence: evidence("DOCUMENT_EXECUTION", "agreement", "document-authority"),
@@ -454,7 +553,8 @@ async function fixture(label: string, fault?: string) {
       canonicalConditionId: null, statement: "Exact hypothetical recorded condition", evidenceClass: "OBSERVABLE", professionalScope: null, waiver: null }],
     funding: [{ key: "debt", required: true, dependsOn: [], evidence: evidence("FUNDING_AVAILABLE", "debt", "receiving-authority"),
       money: usd(debtAmount), facilityDigest: debt.sourceRef.contentDigest, providerEntityId: lenderEntity,
-      sourceClass: "DEBT_FACILITY", continuingDutyKeys: ["debt-principal"], requiredState: "EFFECTIVE_AVAILABLE", drawOperationKey: "original-debt-draw" },
+      sourceClass: "DEBT_FACILITY", continuingDutyKeys: ["debt-principal"], requiredState: "EFFECTIVE_AVAILABLE", drawOperationKey: "original-debt-draw",
+      ...(f.financing ? { capitalReference: f.financing.reference } : {}) },
     { key: "equity", required: true, dependsOn: [], evidence: evidence("FUNDING_AVAILABLE", "equity", "receiving-authority"),
       money: usd(equityAmount), facilityDigest: hash("original-settled-equity"), providerEntityId: equityEntity,
       sourceClass: "EQUITY_CAPITAL", continuingDutyKeys: [], requiredState: "EFFECTIVE_AVAILABLE", drawOperationKey: null }],
@@ -490,6 +590,7 @@ async function fixture(label: string, fault?: string) {
     { accepted: true, specDigest: hash(f.spec) }, { professionalScope: "closing-spec" });
   f.intake = { spec: f.spec, expectedSpecDigest: hash(f.spec), acceptedTermsEvidence: { sourceId, versionId: termsVersion },
     legalAcceptance: legal, idempotencyKey: "original-intake:" + label };
+  if (acquisitionContinuation) Object.assign(f.intake, { workId: f.workId, continuation: acquisitionContinuation });
   if (continuationProof) {
     const instruction = "Preserve the original full development mandate: verified close and independently recorded whole-mandate economics. Close alone is insufficient.";
     const received = await receiveWork({ tenantId: f.tenant, userId: f.principal, instruction, channel: "console",
@@ -520,7 +621,8 @@ async function fixture(label: string, fault?: string) {
     sourceClass: "DEBT_FACILITY", state: selected === "cross-phase" ? "CONDITIONAL_AVAILABLE" : "EFFECTIVE_AVAILABLE", operationKey: "original-debt-draw" });
   await save(label + "/frozen-independent-inputs.json", { intake: f.intake, profile: f.profile,
     documentBytesBase64: documentBytes.toString("base64"), originalS5: cleared, originalS5Request: clearing,
-    classification: "HYPOTHETICAL_INDEPENDENT_OWNER_INPUTS_NOT_DOMAIN_QUALIFICATION" });
+    classification: acquisitionProof ? "TEST_ONLY_DISPOSABLE_S5_AUTHORIZATION_NO_LIVE_AUTHORITY"
+      : "HYPOTHETICAL_INDEPENDENT_OWNER_INPUTS_NOT_DOMAIN_QUALIFICATION" });
   await providerRequest("/__fixture/register", { spec: f.spec, digest: hash(f.spec), issuers: f.profile.issuers,
     documents: { [documentId]: documentBytes.toString("base64") }, initialDebtFactId: f.initialDebt.factId, fault: fault ?? null });
   ok(await request(f, "/api/closing/ports", {})); // Compile the actual authenticated route before episode intake.
@@ -535,6 +637,25 @@ async function fixture(label: string, fault?: string) {
     }
     assert.equal((await admin!.query("SELECT count(*)::int n FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2",
       [f.tenant, f.workId])).rows[0].n, 1, "Rejected continuation appended an input");
+  }
+  if (staleFinancingIntake) {
+    const read = async () => (await admin!.query(`SELECT
+      (SELECT count(*)::int FROM finnor_os.pe_closing_programmes WHERE tenant_id=$1 AND work_id=$2) programmes,
+      (SELECT count(*)::int FROM finnor_os.s5_consumptions WHERE tenant_id=$1) consumptions,
+      (SELECT id FROM finnor_os.work_plan_revisions WHERE tenant_id=$1 AND work_id=$2 ORDER BY revision DESC LIMIT 1) plan`,
+    [f.tenant, f.workId])).rows[0];
+    const before = await read();
+    const amendment = await f.financing.amend();
+    const rejection = await request(f, "/api/closing/submit", f.intake);
+    const after = await read();
+    const state = await providerRequest("/__fixture/state");
+    await save(selected + "/refusal.json", { before, amendment, rejection, after, physicalDraws: state.requests.length });
+    assert.equal(rejection.status, 409);
+    assert(JSON.stringify(rejection.body).includes("FINANCING_DRAW_PUBLICATION_NOT_CURRENT"));
+    assert.deepEqual(after, before);
+    assert.equal(state.requests.length, 0);
+    successes.push({ id: selected, staleIntakeStatus: rejection.status, ...after, physicalDraws: 0 });
+    return f;
   }
   const submitted = await request(f, "/api/closing/submit", f.intake); ok(submitted);
   assert(submitted.elapsedMs < 30000, "Original intake response budget exceeded");
@@ -578,7 +699,7 @@ async function fixture(label: string, fault?: string) {
   const beneficiary = f.spec.beneficiaries[0];
   ok(await observe(f, fact(f, beneficiary, "BENEFICIARY_VALIDATED", "receiving-authority",
     { legalEntityId: beneficiary.legalEntityId, accountDigest: beneficiary.accountDigest, independentlyValidated: true })));
-  if (selected !== "fallback") ok(await observe(f, fact(f, f.spec.conditions[0], "PROFESSIONAL_CONDITION", "counsel-authority",
+  if (selected !== "fallback" && !lostPayment) ok(await observe(f, fact(f, f.spec.conditions[0], "PROFESSIONAL_CONDITION", "counsel-authority",
     { satisfied: true }, { professionalScope: "regulatory-condition" })));
   ok(await observe(f, fact(f, f.spec.conditions[1], "OBSERVABLE_CONDITION", "counsel-authority", { satisfied: true })));
   const validation = ok(await request(f, "/api/allocations/validate", { allocationRef: f.certificate.ref }));
@@ -690,6 +811,7 @@ try {
   });
   const authPort = await port(); await new Promise<void>(done => authServer!.listen(authPort, "127.0.0.1", done));
   authOrigin = `http://127.0.0.1:${authPort}`;
+  if (financingProof) financingDelivery = await createCapitalOwnerDeliveryFixture(authOrigin, Date.now() + 3600000);
   const providerPort = await port(); providerOrigin = `http://127.0.0.1:${providerPort}`;
   for (const id of ["document-authority", "receiving-authority", "registry-authority", "counsel-authority"])
     keys.set(id, generateKeyPairSync("ed25519") as any);
@@ -710,6 +832,7 @@ try {
     FINNOR_V3_BROKER_PORT: String(brokerPort), FINNOR_V3_PROVIDER_BINDINGS_FILE: join(privateDirectory, "provider-bindings.json"),
   }); await ready(broker, "Broker");
   const appEnv = { DATABASE_URL: databaseUrl("finnor_app"), SUPABASE_URL: authOrigin,
+    ...financingDelivery?.environment,
     SUPABASE_SERVICE_ROLE_KEY: "disposable-public-development-verifier-key",
     FINNOR_V3_CHECKER_ORIGIN: `http://127.0.0.1:${checkerPort}`, FINNOR_V3_CHECKER_CLIENT_TOKEN_FILE: join(privateDirectory, "checker.token"),
     FINNOR_V3_BROKER_ORIGIN: `http://127.0.0.1:${brokerPort}`, FINNOR_V3_BROKER_CLIENT_TOKEN_FILE: brokerTokenFile };
@@ -752,10 +875,12 @@ try {
         sha256: createHash("sha256").update(await readFile(join(backend, path))).digest("hex") }))),
       qualification: "EXACT_EXECUTED_DEVELOPMENT_SOURCE_NOT_INSTALLED_OR_COLD_PROOF" });
   }
-  const f = await fixture("registered-" + selected + (workforceCompensation ? "-" + compensationCase : ""),
-    workforceCompensation && compensationCase === "exact" ? "lost-pay" : selected === "lost-draw" ? "lost-draw"
+  const f = await fixture((acquisitionProof ? "test-only-" : "registered-") + selected + (workforceCompensation ? "-" + compensationCase : ""),
+    lostPayment || workforceCompensation && compensationCase === "exact" ? "lost-pay" : lostDraw ? "lost-draw"
     : selected === "signer-professional" ? "wrong-signer" : selected === "settlement" ? "partial-settlement" : undefined);
-  assert.equal((await request(f, "/api/closing/read", { programmeId: f.programmeId }, undefined, bearer(f, f.principal, -1))).status, 401);
+  if (!staleFinancingIntake) {
+    assert.equal((await request(f, "/api/closing/read", { programmeId: f.programmeId }, undefined, bearer(f, f.principal, -1))).status, 401);
+  }
   if (selected === "authenticated-positive") {
     let insertDenial: { code?: string; message: string } | undefined;
     try {
@@ -825,26 +950,209 @@ try {
     assert.equal(denied.status, 404);
     await save("concurrency-isolation/replay-competing-cash-and-foreign-read.json", { replay, competingClearance, denied });
   }
-  if (["lost-draw", "ordering-cancellation", "currentness"].includes(selected)) {
+  if (lostDraw || ["ordering-cancellation", "currentness"].includes(selected)) {
     await providerRequest("/__fixture/read-gate", { blocked: true });
   }
   if (workforceCompensation && compensationCase === "exact")
     await providerRequest("/__fixture/read-gate", { blocked: true, nodeKey: "pay-seller" });
+  // The V4 disposable S7 route grants only capital-work rights; V3 records its
+  // closing cost notice locally, as in the standalone V3 replay.
+  if (financingProof) {
+    delete workerEnv.FINNOR_S6_OWNER_TRANSPORT_CONFIG;
+    delete workerEnv.FINNOR_S6_OWNER_TRANSPORT_ROOT;
+  }
   worker = (await launch("worker-1", ["--import=tsx", join(backend, "apps/worker/src/index.ts")], workerEnv)).cp;
+  const payment = lostPayment ? f.spec.fundsFlows[0] : undefined;
+  let paymentPrerequisites;
+  if (lostPayment) {
+    const condition = f.spec.conditions[0];
+    const announcement = exitProof ? fact(f, payment, "RECEIVING_SETTLEMENT", "receiving-authority", {
+      operationKey: payment.operationKey, receivingState: "ANNOUNCED", announcement: "Disbursement announced, not independently received",
+    }) : undefined;
+    if (announcement) ok(await observe(f, announcement));
+    const blocked = await waitFor(f, q => q.check?.closeConjunction.executedDocuments);
+    assert.equal(blocked.q.check.closeConjunction.conditionsSatisfiedOrValidlyWaived, false);
+    assert.equal(blocked.q.check.closeConjunction.receivingSettlement, false);
+    assert(!blocked.state.requests.some((r: any) => r.nodeKey === "pay-seller"));
+    const conditionEvidence = fact(f, condition, "PROFESSIONAL_CONDITION", "counsel-authority",
+      { satisfied: true }, { professionalScope: condition.professionalScope });
+    await providerRequest("/__fixture/read-gate", { blocked: true, nodeKey: "pay-seller" });
+    ok(await observe(f, conditionEvidence));
+    paymentPrerequisites = { announcement, blocked, conditionEvidence };
+  }
+  if (acquisitionProof && !staleFinancingIntake) {
+    const approvalDeadline = Date.now() + 180000;
+    let draw;
+    while (Date.now() < approvalDeadline) {
+      await approve(f, "draw-debt");
+      draw = await drawAction(f);
+      if (draw?.status === "pending" || draw?.status === "needs_human_review") break;
+      await sleep(500);
+    }
+    assert(draw && ["pending", "needs_human_review"].includes(draw.status), "Exact acquisition draw never reached owner approval");
+    assert.equal(draw.effect.delta.values.specDigest, hash(f.spec));
+    assert.deepEqual(draw.effect.delta.values.closingStep, f.spec.steps.find((step: any) => step.key === "draw-debt"));
+    assert.equal((await request(f, `/api/actions/${draw.id}/confirm`, {
+      expectedEffectHash: "0".repeat(64), typedConfirmation: true,
+    })).status, 409);
+    if (staleDraw) process.kill(-worker.pid!, "SIGSTOP");
+    try {
+      const confirmation = ok(await request(f, `/api/actions/${draw.id}/confirm`, {
+        expectedEffectHash: draw.semantic_hash, typedConfirmation: true,
+        note: "Test-only approval of the exact acquisition draw bound to this Work and S5 allocation.",
+      }));
+      f.reviewedEffects.set(draw.id, draw.semantic_hash);
+      if (financingProof) {
+        const origins = (await admin.query("SELECT effect_id,consumption_id,body FROM finnor_os.s6_obligation_origins WHERE tenant_id=$1 AND effect_id=$2",
+          [f.tenant, draw.effect_id])).rows;
+        assert.equal(origins.length, 1);
+        const origin = origins[0];
+        assert.equal(draw.effect.operation.name, "financing_draw");
+        assert.equal(origin.body.workId, f.workId);
+        assert.equal(origin.body.workInputId, f.intake.continuation.workInputId);
+        assert.equal(origin.body.consumptionRef.id, origin.consumption_id);
+        assert.equal(origin.body.effectRef.semanticHash, draw.semantic_hash);
+        assert.deepEqual(origin.body.financingBinding, draw.effect.delta.values.financingBinding);
+        await save("financing/native-origin-and-approval.json", { draw, origin, confirmation });
+      }
+      if (staleDraw) {
+        const before = await providerRequest("/__fixture/state");
+        assert.equal(before.requests.filter((r: any) => r.nodeKey === "draw-debt").length, 0);
+        f.requestsAtAcquisitionApproval = before.requests.length;
+        const amended = missingDrawBudget ? (await admin.query(
+          `UPDATE finnor_os.work_objective_steps SET budget_reservation_kind=NULL,budget_reserved_at=NULL
+           WHERE tenant_id=$1 AND id=$2 AND domain_action_id=$3 AND budget_reservation_kind='action'
+           RETURNING id,budget_reservation_kind,budget_reserved_at`,
+          [f.tenant, draw.effect.source.objectiveStepId, draw.id],
+        )).rows[0] : await (financingProof ? f.financing.amend() : f.advanceAcquisitionHead());
+        if (missingDrawBudget) assert.deepEqual(amended, {
+          id: draw.effect.source.objectiveStepId, budget_reservation_kind: null, budget_reserved_at: null,
+        });
+        else if (financingProof) assert.notEqual(amended.body.termsDigest, f.spec.funding[0].facilityDigest);
+        else {
+          assert.notEqual(amended.id, f.spec.acquisitionDecision.versionId);
+          assert.notEqual(amended.byte_sha256, f.spec.acquisitionDecision.byteSha256);
+        }
+        const plan = (await admin.query("SELECT id FROM finnor_os.work_plan_revisions WHERE tenant_id=$1 AND work_id=$2 AND status='active'",
+          [f.tenant, f.workId])).rows[0];
+        const programme = (await admin.query("SELECT plan_revision_id FROM finnor_os.pe_closing_programmes WHERE tenant_id=$1 AND id=$2",
+          [f.tenant, f.programmeId])).rows[0];
+        assert.equal(plan.id, programme.plan_revision_id, "The original action generation stayed current");
+        await save(selected + "/exact-approval-and-amendment.json", { draw, confirmation, amended, plan });
+      } else {
+        await save(selected + "/exact-approval.json", { draw, confirmation });
+      }
+    } finally {
+      if (staleDraw) process.kill(-worker.pid!, "SIGCONT");
+    }
+  }
   if (selected === "fallback") {
     await waitFor(f, q => q.children.some((c: any) => c.nodeKey === "request-professional"));
     const before = await snapshot(f); await save("fallback/original-professional-request.json", before);
     ok(await observe(f, fact(f, f.spec.conditions[0], "PROFESSIONAL_CONDITION", "counsel-authority",
       { satisfied: true }, { professionalScope: "regulatory-condition" })));
   }
-  if (selected === "lost-draw") {
+  if (lostPayment) {
+    const accepted = await waitFor(f, (_q, state) => state.programmes.some((p: any) =>
+      p.transactionId === f.dealId && p.sellerReceivedExact18 !== "0"));
+    const effectId: string = accepted.state.requests.find((r: any) => r.nodeKey === "pay-seller").effectId;
+    assert.equal(accepted.q.check.closeConjunction.receivingSettlement, false);
+    const killedPid = worker.pid;
+    process.kill(-worker.pid!, "SIGKILL");
+    await sleep(500);
+    const killed = await snapshot(f);
+    const step = killed.workflowSteps.find(s => s.business_effect_id === effectId);
+    const job = killed.jobs.find(j => j.status === "running" && j.payload?.workflowStepId === step?.id);
+    const operation = killed.operations.find(o => o.business_effect_id === effectId);
+    assert(step?.status === "leased" && job?.lease_expires_at);
+    const egress = (await admin.query(`SELECT i.id FROM finnor_os.provider_invocations i
+      JOIN finnor_os.provider_operation_attempts a ON a.tenant_id=i.tenant_id AND a.id=i.provider_operation_attempt_id
+      WHERE a.tenant_id=$1 AND a.external_operation_id=$2 AND i.closing_provider_egress_at IS NOT NULL`,
+      [f.tenant, operation?.id])).rows;
+    assert.equal(egress.length, 1);
+    worker = (await launch("worker-2", ["--import=tsx", join(backend, "apps/worker/src/index.ts")], workerEnv)).cp;
+    const deadline = Math.max(Date.parse(step.lease_expires_at), Date.parse(job.lease_expires_at)) + 90_000;
+    let retained = killed;
+    while (Date.now() < deadline && !retained.reconciliation?.some(c => c.business_effect_id === effectId && c.status === "open")) {
+      await sleep(1000);
+      retained = await snapshot(f);
+    }
+    assert(retained.reconciliation?.some(c => c.business_effect_id === effectId && c.case_type === "unknown_delivery" && c.status === "open"));
+    assert(retained.businessEffects.some(e => e.id === effectId && e.status === "reconciliation_required"));
+    const consumption = retained.consumptions.find(c => c.effect_ref?.id === effectId);
+    assert.equal(consumption?.status, "UNKNOWN_OUTCOME");
+    assert(retained.reservations.some(r => r.reservation_id === consumption.body.reservationRef.id && r.status === "UNKNOWN_OUTCOME"));
+    const retainedProvider = await providerRequest("/__fixture/state");
+    assert.equal(retainedProvider.requests.filter((r: any) => r.nodeKey === "pay-seller").length, 1);
+    if (fullAcquisitionClose) {
+      const loop = retained.budgets.find(row => row.id === f.intake.continuation.objectiveLoopId);
+      assert(loop && loop.state !== "completed", "Unknown payment delivery completed the original Objective");
+      assert.notEqual(retained.works.find(row => row.id === f.workId)?.status, "completed");
+      assert.notEqual((await projection(f)).status, "CLOSED");
+      assert(!retainedProvider.requests.some((r: { nodeKey: string }) =>
+        r.nodeKey === "transfer-rights" || r.nodeKey === "file-effectiveness"));
+    }
+    await save(selected + "/blocked-readback.json", { ...paymentPrerequisites, accepted, killedPid, killed, retained, retainedProvider });
+    await providerRequest("/__fixture/read-gate", { blocked: false, nodeKey: "pay-seller" });
+    ok(await request(f, "/api/closing/resume", { programmeId: f.programmeId }));
+    const readbackDeadline = Date.now() + 90_000;
+    let final = retained;
+    while (Date.now() < readbackDeadline && !final.workflowSteps.some(s => s.business_effect_id === effectId && s.status === "completed")) {
+      await sleep(1000);
+      final = await snapshot(f);
+    }
+    const readback = final.operations.find(o => o.business_effect_id === effectId);
+    assert.equal(readback?.verification_status, "verified");
+    assert.equal(readback.observation?.evidence?.mechanism, "read_after_write");
+    assert.equal(final.workflowSteps.filter(s => s.business_effect_id === effectId && s.status === "completed").length, 1);
+    assert(final.consumptions.some(c => c.effect_ref?.id === effectId && c.status === "RECONCILED"));
+    const finalProvider = await providerRequest("/__fixture/state");
+    assert.equal(finalProvider.requests.filter((r: any) => r.nodeKey === "pay-seller").length, 1);
+    const providerState = finalProvider.programmes.find((p: any) => p.transactionId === f.dealId);
+    const receipt = providerState.effects.find((r: any) => r.businessEffectId === effectId).observation;
+    assert.equal(receipt.issuerId, "receiving-authority");
+    assert.equal(receipt.claims.receivingState, "SETTLED_RECEIVED");
+    assert.deepEqual(receipt.claims.money, payment.money);
+    assert.equal(receipt.claims.accountDigest, payment.receivingAccountDigest);
+    if (exitProof) {
+      assert.notEqual((await projection(f)).status, "CLOSED");
+      await save(selected + "/verified-receiving-state.json", { receipt, finalProvider, final, testOnly: true, fullClosingProven: false });
+      successes.push({ id: selected, originalEffectId: effectId, physicalDisbursements: 1, fullClosingProven: false });
+    } else {
+      await save(selected + "/verified-receiving-state.json", { receipt, finalProvider, final, testOnly: true });
+    }
+  }
+  if (lostDraw) {
     const accepted = await waitFor(f, (_q, state) => state.programmes.some((p: any) => p.drawn));
     const killedPid = worker.pid; process.kill(-worker.pid!, "SIGKILL"); await sleep(500);
     const killed = await snapshot(f); await save("lost-draw/killed-original-worker.json", { killedPid, accepted, killed });
     assert(killed.invocations.some((i: any) => i.closing_provider_egress_at), "Independent possible-egress marker missing");
     assert(killed.consumptions.some((c: any) => c.status === "UNKNOWN_OUTCOME"), "Original S5 exposure not retained");
     worker = (await launch("worker-2", ["--import=tsx", join(backend, "apps/worker/src/index.ts")], workerEnv)).cp;
-    await sleep(12000);
+    if (acquisitionProof) {
+      const originalDraw = await drawAction(f);
+      const originalStep = killed.workflowSteps.find(s => s.business_effect_id === originalDraw.effect_id);
+      assert.equal(originalStep?.status, "leased");
+      const originalJob = killed.jobs.find(j => j.status === "running" && j.payload?.workflowStepId === originalStep.id);
+      assert(originalJob?.lease_expires_at, "Crashed dispatch job must have a real recovery lease");
+      const deadline = Math.max(Date.parse(originalStep.lease_expires_at), Date.parse(originalJob.lease_expires_at)) + 90_000;
+      let draw = originalDraw;
+      while (Date.now() < deadline && draw.effect_status !== "reconciliation_required") {
+        await sleep(1000);
+        draw = await drawAction(f);
+      }
+      assert.equal(draw.effect_status, "reconciliation_required");
+      const held = await snapshot(f);
+      const consumption = held.consumptions.find(c => c.effect_ref?.id === draw.effect_id);
+      assert.equal(consumption?.status, "UNKNOWN_OUTCOME");
+      assert.equal(consumption.effect_ref.contentDigest, draw.semantic_hash);
+      assert(held.reservations.some(r => r.reservation_id === consumption.body.reservationRef.id && r.status === "UNKNOWN_OUTCOME"));
+      assert(held.reconciliation?.some(c => c.business_effect_id === draw.effect_id
+        && c.case_type === "unknown_delivery" && c.status === "open"));
+      const state = await providerRequest("/__fixture/state");
+      assert.equal(state.requests.filter((r: any) => r.nodeKey === "draw-debt").length, 1);
+      await save(selected + "/blocked-readback.json", { draw, held, state, noRedispatch: true });
+    } else await sleep(12000);
     const retained = await projection(f); assert.notEqual(retained.status, "CLOSED");
     await save("lost-draw/unknown-before-original-readback.json", retained);
     await providerRequest("/__fixture/read-gate", { blocked: false });
@@ -1098,6 +1406,62 @@ try {
         realPayment: false, genuineHumanQualified: false, newFinancialTransport: false });
     successes.push({ id: "workforce-compensation-" + compensationCase, fullNativeHttpWorkerClose: true,
       exactReceiptDischarged: compensationCase === "exact", noReplay: true, realPayment: false, protectedAdmission: "NOT_ADMITTED" });
+  } else if (staleDraw) {
+    const deadline = Date.now() + 60000;
+    let refused;
+    let diagnostic;
+    while (Date.now() < deadline) {
+      const state = await snapshot(f);
+      const draw = await drawAction(f);
+      const step = state.workflowSteps.find(s => s.business_effect_id === draw.effect_id);
+      diagnostic = { step, draw, programme: state.programme.map(p => ({ status: p.status, reason: p.reason })),
+        actionLog: state.actionLog.filter(a => a.domain_action_id === draw.id),
+        operations: state.operations.filter(o => o.business_effect_id === draw.effect_id),
+        invocations: state.invocations.filter(i => i.business_effect_id === draw.effect_id) };
+      if ((missingDrawBudget
+        ? (await readFile(join(output, "broker.log"), "utf8")).includes("S6_CLOSING_CURRENT_OBJECTIVE_ACTION_RESERVATION_REQUIRED")
+        : diagnostic.actionLog.some(a => a.step === "worker_execute"
+          && String(a.output?.error).includes(financingProof ? "FINANCING_DRAW_PUBLICATION_NOT_CURRENT" : "CLOSING_ACQUISITION_SOURCE_HEAD_CHANGED")))
+          && !["authorized", "executing"].includes(draw.effect_status)) {
+        refused = diagnostic;
+        break;
+      }
+      await sleep(500);
+    }
+    await save(selected + "/dispatch-diagnostic.json", diagnostic);
+    assert(refused, "Dispatch did not record the currentness refusal");
+    const state = await providerRequest("/__fixture/state");
+    assert.equal(state.requests.length, f.requestsAtAcquisitionApproval, "A stale approved draw allowed physical egress");
+    assert.equal(state.requests.filter((r: any) => r.nodeKey === "draw-debt").length, 0);
+    await save(selected + "/refusal.json", { refused, state, physicalDraws: 0 });
+    successes.push({ id: selected, workId: f.workId, programmeId: f.programmeId, staleApprovedDrawDispatches: 0 });
+  } else if (selected === "acquisition-lost-draw" || selected === "financing-lost-draw" || selected === "financing-accounting") {
+    const deadline = Date.now() + 60_000;
+    let draw = await drawAction(f);
+    let final = await snapshot(f);
+    while (Date.now() < deadline && !(draw.effect_status === "verified"
+        && final.consumptions.some(c => c.effect_ref?.id === draw.effect_id && c.status === "RECONCILED")
+        && final.workflowSteps.some(s => s.business_effect_id === draw.effect_id && s.status === "completed"))) {
+      await sleep(500);
+      draw = await drawAction(f);
+      final = await snapshot(f);
+    }
+    await save(selected + "/settlement-diagnostic.json", final);
+    assert.equal(draw.effect_status, "verified");
+    const operation = final.operations.find(o => o.business_effect_id === draw.effect_id && o.provider === "finnor_closing_provider");
+    assert.equal(operation?.verification_status, "verified");
+    assert.equal(operation.observation?.evidence?.mechanism, "read_after_write");
+    assert.equal(final.consumptions.filter(c => c.effect_ref?.id === draw.effect_id && c.status === "RECONCILED").length, 1);
+    assert.equal(final.workflowSteps.filter(s => s.business_effect_id === draw.effect_id && s.status === "completed").length, 1);
+    const state = await providerRequest("/__fixture/state");
+    assert(state.programmes.some((p: { transactionId: string; drawn: boolean }) => p.transactionId === f.dealId && p.drawn));
+    assert.equal(state.requests.filter((r: { nodeKey: string }) => r.nodeKey === "draw-debt").length, 1);
+    await save(selected + "/verified-once.json", { draw, operation, state, physicalDraws: 1 });
+    if (selected === "financing-accounting") {
+      await f.financing.verifyAmendedAccounting(draw.effect_id, draw.effect.delta.values.financingBinding.amount.amountMinor);
+    }
+    successes.push({ id: selected, workId: f.workId, programmeId: f.programmeId, ...(lostDraw ? { blockedReadbackRetainedS5: true } : {}),
+      independentlyVerifiedDraws: 1, physicalDraws: 1 });
   } else if (selected === "ordering-cancellation" || selected === "currentness") {
     const before = await waitFor(f, (_q, state) => state.programmes.some((p: any) => p.drawn));
     if (selected === "currentness") {
@@ -1115,6 +1479,8 @@ try {
     assert.equal(state.requests.length, before.state.requests.length, "Cancellation or changed current authority allowed another physical effect");
     assert.equal(state.programmes[0].sellerReceivedExact18, "0");
     successes.push({ id: selected, before, stopped, state, after, cancellationIsNotCompensation: true });
+  } else if (exitProof || staleFinancingIntake) {
+    assert(successes.some(s => s.id === selected));
   } else if (["signer-professional", "settlement", "cross-phase"].includes(selected)) {
     const refusal = await waitFor(f, (q, state) => q.check && q.pendingPredicates.some((r: string) => selected === "signer-professional"
       ? r === "FAILED_PARTIAL_UNKNOWN_OR_CONFLICTING_EVIDENCE:agreement"
@@ -1155,7 +1521,39 @@ try {
     const ordinary = await withTenantTransaction(f.tenant, { userId: f.principal, readOnly: true }, async (_db, c) =>
       (await c.query("SELECT current_user,rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user")).rows[0]);
     assert.equal(ordinary.rolsuper, false); assert.equal(ordinary.rolbypassrls, false);
-    await save("authenticated-positive/complete-canonical-close.json", { completed, terminalProjection, nativeCompletion, ordinary, oracle: await snapshot(f) });
+    const oracle = await snapshot(f);
+    if (fullAcquisitionClose) {
+      const original = f.intake.continuation;
+      const loops = oracle.budgets.filter(row => row.work_id === f.workId);
+      assert.equal(loops.length, 1);
+      const [loop] = loops;
+      assert.equal(loop.id, original.objectiveLoopId);
+      assert.equal(loop.revision, original.objectiveRevision);
+      const [objective] = await withTenant(f.tenant, db => db.select().from(workObjectiveLoops)
+        .where(and(dbEq(workObjectiveLoops.tenantId, f.tenant), dbEq(workObjectiveLoops.id, loop.id))), f.principal);
+      assert(objective);
+      assert.equal(closingWorkGoalDigest(objective), original.objectiveDigest);
+      const inputs = oracle.workInputs.filter(row => row.work_id === f.workId);
+      assert.deepEqual(inputs.map(row => row.id), [original.workInputId]);
+      assert.equal(loop.success_verification?.state, "verified");
+      assert(loop.success_verification.results.every((row: { satisfied: boolean }) => row.satisfied));
+      const programme = oracle.programme.find(row => row.id === f.programmeId);
+      assert.equal(programme?.work_id, f.workId);
+      assert.equal(programme?.work_input_id, original.workInputId);
+      assert.equal(programme?.spec_digest, hash(f.spec));
+      assert.deepEqual(programme?.spec.acquisitionDecision, f.spec.acquisitionDecision);
+      const expectedNodes = ["request-signature", "draw-debt", "pay-seller", "transfer-rights", "file-effectiveness"];
+      const requests = completed.state.requests as { nodeKey: string; effectId: string }[];
+      assert.deepEqual(requests.map(row => row.nodeKey), expectedNodes);
+      for (const { nodeKey, effectId } of requests) {
+        assert(oracle.nodeLinks.some(row => row.programme_id === f.programmeId && row.node_key === nodeKey
+          && row.business_effect_id === effectId));
+        assert(oracle.operations.some(row => row.business_effect_id === effectId
+          && row.provider === "finnor_closing_provider" && row.verification_status === "verified"));
+      }
+    }
+    await save((fullAcquisitionClose ? selected : "authenticated-positive") + "/complete-canonical-close.json",
+      { completed, terminalProjection, nativeCompletion, ordinary, oracle });
     if (selected === "reopening" || selected === "requalification") {
       const historical = completed.q.certificate.body;
       const correction = fact(f, f.spec.conditions[0], "PROFESSIONAL_CONDITION", "counsel-authority",
@@ -1277,6 +1675,7 @@ try {
         observation: finiteFailureObservation(error, processes) };
     }
   }
+  await financingDelivery?.stop();
   authServer?.closeAllConnections(); await new Promise<void>(done => authServer ? authServer.close(() => done()) : done());
   await closePool().catch(() => undefined); await admin?.end().catch(() => undefined);
   if (postgresRunning) await postgres.stop();

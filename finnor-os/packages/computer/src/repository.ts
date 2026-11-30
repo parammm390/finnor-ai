@@ -9,6 +9,7 @@ import {
   jobs,
   reconciliationCases,
   ingestIntegrationEventTx,
+  lockTenantWorkEventFabricTx,
   reconcileWorkStatus,
   tenantSettings,
   withTenant,
@@ -473,7 +474,7 @@ export async function finalizeComputerRun(tenantId: string, runId: string, termi
   const safeResult = terminal.status === "succeeded" ? redactComputerValue(terminal.result) as Record<string, unknown> : null;
   if (safeResult) assertNoComputerSecrets(safeResult);
   const finalized = await withTenant(tenantId, async (db) => {
-    await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${tenantId}, 904))`);
+    await lockTenantWorkEventFabricTx(db, tenantId);
     await db.execute(sql`SELECT id FROM ${computerRuns} WHERE ${computerRuns.tenantId}=${tenantId} AND ${computerRuns.id}=${runId} FOR UPDATE`);
     const [locked] = await db.select().from(computerRuns).where(and(eq(computerRuns.tenantId, tenantId), eq(computerRuns.id, runId))).limit(1);
     if (!locked || TERMINAL.includes(locked.status as ComputerRunStatus)) return null;

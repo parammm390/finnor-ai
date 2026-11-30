@@ -1,6 +1,6 @@
 import {sql} from 'drizzle-orm';
-import {createHash} from 'node:crypto';
-import type {Db} from '@finnor/db';
+import {createHash,randomUUID} from 'node:crypto';
+import {DOCUMENT_SOURCE_REVISION_EVENT,DOCUMENT_SOURCE_REVISION_SOURCE,ingestIntegrationEventTx,lockTenantMaterialCutTx,lockTenantWorkEventFabricTx,type Db} from '@finnor/db';
 export const MAX_DOCUMENT_VERSION_BYTES=10_485_760;
 export type DocumentFormat='xlsx'|'xlsm'|'docx'|'pptx'|'pdf'|'unknown';
 export type DocumentVersionOrigin='baseline'|'legacy_write'|'provider_observation'|'manual_upload'|'finnor_edit'|'finnor_generated'|'template_instantiation'|'merge'|'readback';
@@ -23,10 +23,26 @@ export async function loadDocumentVersion(db:Db,tenantId:string,documentId:strin
  const result=await db.execute(sql`SELECT v.* FROM finnor_os.document_versions v WHERE v.tenant_id=${tenantId}::uuid AND v.document_id=${documentId}::uuid AND v.id=${versionId}::uuid`);const row=result.rows[0];if(!row)return null;const content=await postgresDocumentVersionContentStore.get(db,{tenantId,versionId});if(!content)throw new Error('DOCUMENT_VERSION_CONTENT_MISSING');if(content.storageBackend!=='postgres'||!content.bytes)throw new Error('DOCUMENT_VERSION_CONTENT_BACKEND_UNAVAILABLE');return {version:row as unknown as DocumentVersion,bytes:content.bytes};
 }
 export async function documentHeads(db:Db,tenantId:string,documentId:string){const r=await db.execute(sql`SELECT kind,head_key,version_id,updated_at FROM finnor_os.document_version_heads WHERE tenant_id=${tenantId}::uuid AND document_id=${documentId}::uuid ORDER BY kind,head_key`);return r.rows as unknown as Array<{kind:string;head_key:string;version_id:string;updated_at:Date}>;}
+
+type DocumentHead = {kind:'current'|'provider'|'draft'|'published';key:string;expectedVersionId:string|null};
+
+async function emitSourceHeadRevisionTx(db:Db,tenantId:string,documentId:string,head:DocumentHead,versionId:string,byteSha256:string):Promise<void>{
+ if(versionId===head.expectedVersionId)return;
+ await ingestIntegrationEventTx(db,{
+  tenantId,source:DOCUMENT_SOURCE_REVISION_SOURCE,sourceEventId:randomUUID(),eventType:DOCUMENT_SOURCE_REVISION_EVENT,
+  resource:{type:'document',id:documentId},applicationRef:`${head.kind}:${head.key}`,
+  payload:{versionId,previousVersionId:head.expectedVersionId,byteSha256},
+  evidenceRefs:[{type:'document_version',id:versionId}],trustClass:'trusted_runtime',
+ });
+}
+
 /** Caller must use Core withTenant/withTenantTransaction. Exact bytes are immutable,
  * while current/draft/provider heads are separate compare-and-swap projections. */
-export async function appendDocumentVersion(db:Db,input:{tenantId:string;documentId:string;bytes:Buffer;mediaType:string;format:DocumentFormat;origin:DocumentVersionOrigin;actor:string;parentVersionId?:string;sourceSystem?:string;sourceRef?:string;providerVersionId?:string;providerEtag?:string;providerCtag?:string;head?:{kind:'current'|'provider'|'draft'|'published';key:string;expectedVersionId:string|null}}):Promise<DocumentVersion>{
+export async function appendDocumentVersion(db:Db,input:{tenantId:string;documentId:string;bytes:Buffer;mediaType:string;format:DocumentFormat;origin:DocumentVersionOrigin;actor:string;parentVersionId?:string;sourceSystem?:string;sourceRef?:string;providerVersionId?:string;providerEtag?:string;providerCtag?:string;head?:DocumentHead}):Promise<DocumentVersion>{
  if(input.bytes.length>MAX_DOCUMENT_VERSION_BYTES)throw new Error('ARTIFACT_TOO_LARGE');
+ const sourceHead=input.origin==='manual_upload'||input.origin==='provider_observation'?input.head:undefined;
+ if(sourceHead)await lockTenantWorkEventFabricTx(db,input.tenantId);
+ else await lockTenantMaterialCutTx(db,input.tenantId);
  const doc=await db.execute(sql`SELECT id FROM finnor_os.documents WHERE tenant_id=${input.tenantId}::uuid AND id=${input.documentId}::uuid AND archived_at IS NULL FOR UPDATE`);if(!doc.rows.length)throw new Error('DOCUMENT_NOT_FOUND');
  if(input.head){const result=await db.execute(sql`SELECT version_id FROM finnor_os.document_version_heads WHERE tenant_id=${input.tenantId}::uuid AND document_id=${input.documentId}::uuid AND kind=${input.head.kind} AND head_key=${input.head.key}`);const head=(result.rows[0]?.version_id as string|undefined)??null;if(head!==input.head.expectedVersionId)throw new Error('STALE_BRANCH_HEAD');}
  const hash=createHash('sha256').update(input.bytes).digest('hex');
@@ -37,12 +53,21 @@ export async function appendDocumentVersion(db:Db,input:{tenantId:string;documen
  if(input.parentVersionId)await db.execute(sql`INSERT INTO finnor_os.artifact_lineage_edges(tenant_id,source_version_id,target_version_id,relation) VALUES(${input.tenantId}::uuid,${input.parentVersionId}::uuid,${version.id}::uuid,'supersedes') ON CONFLICT DO NOTHING`);
  }
  if(input.head)await db.execute(sql`INSERT INTO finnor_os.document_version_heads(tenant_id,document_id,kind,head_key,version_id) VALUES(${input.tenantId}::uuid,${input.documentId}::uuid,${input.head.kind},${input.head.key},${version.id}::uuid) ON CONFLICT(tenant_id,document_id,kind,head_key) DO UPDATE SET version_id=EXCLUDED.version_id,updated_at=clock_timestamp()`);
+ if(sourceHead)await emitSourceHeadRevisionTx(db,input.tenantId,input.documentId,sourceHead,version.id,version.byte_sha256);
  return version;
 }
 
-export async function setDocumentVersionHead(db:Db,input:{tenantId:string;documentId:string;kind:'current'|'provider'|'draft'|'published';key:string;versionId:string;expectedVersionId:string|null}):Promise<void>{
+export async function setDocumentVersionHead(db:Db,input:DocumentHead&{tenantId:string;documentId:string;versionId:string;sourceObservation?:true}):Promise<void>{
+ if(input.sourceObservation)await lockTenantWorkEventFabricTx(db,input.tenantId);
+ else await lockTenantMaterialCutTx(db,input.tenantId);
  const document=await db.execute(sql`SELECT id FROM finnor_os.documents WHERE tenant_id=${input.tenantId}::uuid AND id=${input.documentId}::uuid FOR UPDATE`);
  if(!document.rows[0])throw new Error('DOCUMENT_OWNER_UNAVAILABLE');
  const existing=await db.execute(sql`SELECT version_id FROM finnor_os.document_version_heads WHERE tenant_id=${input.tenantId}::uuid AND document_id=${input.documentId}::uuid AND kind=${input.kind} AND head_key=${input.key}`);const current=(existing.rows[0]?.version_id as string|undefined)??null;if(current!==input.expectedVersionId)throw new Error('STALE_BRANCH_HEAD');
+ if(current===input.versionId&&input.sourceObservation)return;
  await db.execute(sql`INSERT INTO finnor_os.document_version_heads(tenant_id,document_id,kind,head_key,version_id) VALUES(${input.tenantId}::uuid,${input.documentId}::uuid,${input.kind},${input.key},${input.versionId}::uuid) ON CONFLICT(tenant_id,document_id,kind,head_key) DO UPDATE SET version_id=EXCLUDED.version_id,updated_at=clock_timestamp()`);
+ if(input.sourceObservation){
+  const result=await db.execute<{byte_sha256:string}>(sql`SELECT byte_sha256 FROM finnor_os.document_versions WHERE tenant_id=${input.tenantId}::uuid AND document_id=${input.documentId}::uuid AND id=${input.versionId}::uuid`);
+  const version=result.rows[0];if(!version)throw new Error('DOCUMENT_VERSION_NOT_FOUND');
+  await emitSourceHeadRevisionTx(db,input.tenantId,input.documentId,input,input.versionId,version.byte_sha256);
+ }
 }

@@ -7,10 +7,10 @@ import { decodeCapitalPublication, encodeCapitalPublication } from "./publicatio
 import { withTenantTransaction, type Db } from "@finnor/db";
 import { createEvidenceSourceTx, appendEvidenceVersionTx } from "@finnor/memory";
 import type { PoolClient } from "pg";
-import type { CapitalFormationView } from "@finnor/shared-types";
+import type { CapitalFormationView, ClosingCapitalReference } from "@finnor/shared-types";
 import { authorizeBeliefResources } from "../enterprise-beliefs";
 import { resolveDecisionWork, principal } from "../decision-slice/adapters";
-import { readAllocationSnapshotTx } from "../allocation-store";
+import { netExactClosingDrawHoldTx, readAllocationSnapshotTx } from "../allocation-store";
 import { persistEconomicRecordTx } from "../economic-store";
 import { assertDependencies, revisions } from "../evidence-execution/store";
 import type { PeMutationContext } from "../types";
@@ -399,6 +399,91 @@ export async function readCapitalPublicationTx(ctx: PeMutationContext, q: Capita
     || publication.artifacts.some(a => a.envelope.content_digest !== capitalDigest({ ...a,
       envelope: { ...a.envelope, content_digest: "" } }))) throw new CapitalFormationError("CAPITAL_PUBLICATION_DERIVED_PREIMAGE_MISMATCH");
   return publication;
+}
+export async function assertCurrentCapitalDrawPublicationTx(ctx: PeMutationContext, reference: ClosingCapitalReference, c: PoolClient) {
+  const current = await c.query(
+    `SELECT 1 FROM finnor_os.v4_programmes p
+       JOIN finnor_os.v4_publications v ON v.tenant_id=p.tenant_id AND v.principal_id=p.principal_id
+         AND v.programme_id=p.programme_id AND v.publication_id=p.current_publication_id
+       WHERE p.tenant_id=$1 AND p.principal_id=$2 AND p.programme_id=$3 AND v.evidence_version_id=$4
+       FOR SHARE OF p`,
+    [ctx.auth.tenantId, principal(ctx), reference.programmeId, reference.publicationEvidenceVersionId],
+  );
+  if (!current.rowCount) throw new CapitalFormationError("FINANCING_DRAW_PUBLICATION_NOT_CURRENT");
+}
+export async function resolveCapitalDrawBindingTx(
+  ctx: PeMutationContext,
+  work: { workId: string; workInputId: string; transactionId: string;
+    closingDraw?: { programmeId: string; nodeKey: string; actionId: string }; beforeEgressEffectId?: string },
+  reference: ClosingCapitalReference,
+  draw: { legalEntityId: string; providerEntityId: string; facilityDigest: string; amount: string; currency: string },
+  c: PoolClient,
+) {
+  const q = await capitalProgramme(ctx, reference.programmeId, c);
+  const m = q.body;
+  const sameRoot = m.root.entityType === "pe_deal" && m.root.entityId === work.transactionId
+    || m.root.entityType === "external_organization" && m.root.entityId === draw.legalEntityId;
+  const { current } = (await c.query<{ current: boolean }>(
+    "SELECT least(deadline_at,waiting_until)>clock_timestamp() AS current FROM finnor_os.v4_programmes WHERE tenant_id=$1 AND principal_id=$2 AND programme_id=$3",
+    [q.tenant_id, q.principal_id, q.programme_id],
+  )).rows[0]!;
+  if (m.workId !== work.workId || m.workInputId !== work.workInputId || !sameRoot
+      || !current
+      || ["BLOCKED", "FAILED", "STOPPED", "COMPLETE"].includes(q.status)) {
+    throw new CapitalFormationError("FINANCING_DRAW_ORIGINAL_WORK_OR_GRANT_MISMATCH");
+  }
+  await assertCurrentCapitalDrawPublicationTx(ctx, reference, c);
+  const publication = await readCapitalPublicationTx(ctx, q, c);
+  if (!publication) throw new CapitalFormationError("FINANCING_DRAW_PUBLICATION_NOT_CURRENT");
+  const artifact = publication.artifacts.find(a => a.envelope.artifact_id === reference.commitmentRef.id
+    && a.envelope.schema_revision === reference.commitmentRef.version && a.envelope.content_digest === reference.commitmentRef.contentDigest);
+  if (!artifact || reference.commitmentRef.owner !== "V4") throw new CapitalFormationError("FINANCING_DRAW_EXACT_ARTIFACT_REQUIRED");
+  const terms = artifact.terms;
+  const decimal = /^(0|[1-9]\d{0,29})(?:\.(\d{1,18}))?$/.exec(draw.amount);
+  const fraction = decimal?.[2]?.replace(/0+$/, "") ?? "";
+  if (!decimal || fraction.length > m.requirement.minorUnits || draw.currency !== m.requirement.currency
+      || draw.legalEntityId !== m.legalEntityId || draw.providerEntityId !== terms.providerEntityId
+      || draw.facilityDigest !== artifact.executed_commitment_terms_digest) {
+    throw new CapitalFormationError("FINANCING_DRAW_MONEY_BASIS_MISMATCH");
+  }
+  const amountMinor = BigInt(decimal[1]! + fraction.padEnd(m.requirement.minorUnits, "0"));
+  const snapshot = await capitalOwnerSnapshot(ctx, q, c);
+  if (work.closingDraw) snapshot.outstanding = await netExactClosingDrawHoldTx(ctx, c, {
+    ...work.closingDraw, workId: work.workId, workInputId: work.workInputId, transactionId: work.transactionId,
+    ...draw, resourceIds: terms.capacityResourceIds,
+  }, snapshot);
+  if (work.beforeEgressEffectId) {
+    const origin = snapshot.draws.find(d => d.effectId === work.beforeEgressEffectId && d.exactOwnerBinding);
+    const dispatched = (await c.query(
+      `SELECT 1 FROM finnor_os.provider_invocations i
+        JOIN finnor_os.provider_operation_attempts a ON a.tenant_id=i.tenant_id AND a.id=i.provider_operation_attempt_id
+        JOIN finnor_os.external_operations o ON o.tenant_id=a.tenant_id AND o.id=a.external_operation_id
+        WHERE o.tenant_id=$1 AND o.business_effect_id=$2 AND i.closing_provider_egress_at IS NOT NULL LIMIT 1`,
+      [q.tenant_id, work.beforeEgressEffectId],
+    )).rowCount;
+    if (!origin || dispatched) throw new CapitalFormationError("FINANCING_DRAW_ORIGINAL_EGRESS_UNAVAILABLE");
+    snapshot.draws = snapshot.draws.map(d => d.effectId === origin.effectId ? { ...d, state: "DEFINITELY_NOT_DISPATCHED" } : d);
+  }
+  const check = await checkCapitalSnapshot(snapshot);
+  const commitment = check.result.commitments.find(item => item.commitmentId === artifact.commitmentId);
+  if (!commitment || commitment.termsDigest !== artifact.executed_commitment_terms_digest || !commitment.timingComparison
+      || capitalDigest(commitment.timingComparison) !== reference.timingComparisonDigest
+      || commitment.timingComparison.zone === "OUTSIDE_TIMING_BOUNDS" || commitment.timingComparison.zone === "NO_COMPARABLE_INCUMBENT"
+      || !commitment.verified || commitment.state !== "VERIFIED_EFFECTIVE_UNDRAWN" || commitment.unsatisfiedConditions.length
+      || check.result.conflicts.length || check.result.unresolvedClaims.length
+      || amountMinor <= 0n || BigInt(commitment.eligibleUndrawnMinor) < amountMinor) {
+    throw new CapitalFormationError("FINANCING_DRAW_CHECKED_CURRENT_CAPACITY_REQUIRED");
+  }
+  return {
+    schema: "finnor.s6.financing-binding.v1" as const,
+    ...reference,
+    programmeRevision: q.revision,
+    mandateDigest: capitalDigest(m),
+    commitmentIdentity: terms.commitmentIdentity,
+    termsDigest: commitment.termsDigest,
+    providerEntityId: terms.providerEntityId,
+    amount: { ...m.requirement, amountMinor: amountMinor.toString() },
+  };
 }
 export async function publishCapitalTx(ctx: PeMutationContext, q: CapitalProgrammeRow, snapshot: CapitalOwnerSnapshot, check: CapitalCheck, c: PoolClient, db: Db) {
   const method = await capitalMethod(), artifacts: VerifiedCapitalCommitment[] = [],

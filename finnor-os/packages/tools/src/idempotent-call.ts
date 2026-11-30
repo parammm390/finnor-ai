@@ -64,6 +64,8 @@ export interface ProviderInvocationContext {
 export const ACCOUNT_BOUND_PROVIDERS = new Set([
   "ghl", "quickbooks", "stripe", "vapi", "docusign", "gmail", "resend", "meta_ads", "google_ads", "microsoft_graph",
   "finnor_closing_provider",
+  "eligibility_distribution_test",
+  "sourcing_indication_test",
 ]);
 
 /** Only a native whole-operation absence reconciliation clears earlier possible
@@ -99,7 +101,8 @@ export async function claimOwnedExternalOperation(
 ): Promise<ClaimResult> {
   return withTenant(tenantId, async (db) => {
     const domainActionId = owner.type === "domain_action" ? owner.domainActionId : null;
-    await (await import('../../db/governed-egress')).assertNativeEffectAdapterAdmission(db,tenantId,{businessEffectId,domainActionId},'OFFICE_CONNECTOR');
+    await (await import('../../db/governed-egress')).assertNativeEffectAdapterAdmission(db,tenantId,{businessEffectId,domainActionId},'OFFICE_CONNECTOR',
+      provider==='finnor_closing_provider'?'DISPOSABLE_CLOSING_BROKER':undefined);
     if (!owner.key.trim() || (owner.type === "domain_action" && owner.key !== owner.domainActionId)) {
       throw new Error("External operation owner identity is invalid");
     }
@@ -531,7 +534,9 @@ export async function markProviderRequestMayHaveLeft(tenantId: string, invocatio
       WHERE o.tenant_id=${tenantId}::uuid AND i.id=${invocationId}::uuid
       FOR UPDATE OF o
     `);
-    if(owner.rows[0])await (await import('../../db/governed-egress')).assertNativeEffectAdapterAdmission(db,tenantId,{businessEffectId:owner.rows[0].business_effect_id,domainActionId:owner.rows[0].domain_action_id},'OFFICE_CONNECTOR');
+    if(owner.rows[0])await (await import('../../db/governed-egress')).assertNativeEffectAdapterAdmission(db,tenantId,
+      {businessEffectId:owner.rows[0].business_effect_id,domainActionId:owner.rows[0].domain_action_id},'OFFICE_CONNECTOR',
+      owner.rows[0].provider==='finnor_closing_provider'?'DISPOSABLE_CLOSING_BROKER':undefined);
     const [row] = await db.update(providerInvocations).set({
       outcome: "request_may_have_left",
       requestMayHaveLeftAt: new Date(),

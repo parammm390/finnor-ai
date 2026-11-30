@@ -241,7 +241,7 @@ export function planningCapabilitiesForVertical(registry: PluginRegistry, vertic
     return {
       capability,
       kind: "action" as const,
-      modelProposable: isRegistered && !humanOnly.has(capability),
+      modelProposable: isRegistered && !humanOnly.has(capability) && capability !== "financing_draw",
       available: isRegistered,
       health: isRegistered ? "available" as const : "unavailable" as const,
       ...actionRisk(capability),

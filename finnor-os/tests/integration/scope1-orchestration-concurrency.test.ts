@@ -1,16 +1,20 @@
 import { createHash, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import {
   beginWorkPlannerAttempt,
   businessEffects,
   closePool,
   createWorkEventWaitTx,
+  DOCUMENT_SOURCE_REVISION_EVENT,
   domainActions,
   integrationEvents,
   jobs,
   persistSelectedWorkPlan,
+  processWorkEventWaitDeadlineTx,
+  transactionClient,
   workEventWaits,
   workObjectiveLoops,
   workObjectiveSteps,
@@ -20,6 +24,8 @@ import {
   workforceAssignments,
   withTenant,
 } from "@finnor/db";
+import { ingestArtifact } from "@finnor/artifacts";
+import { appendDocumentVersion } from "@finnor/data-platform";
 import type { PlanGraph, PlanNode } from "@finnor/planning";
 import {
   claimWorkforceAssignment,
@@ -611,6 +617,125 @@ describe.skipIf(!available)("Scope 1 persisted orchestration concurrency", () =>
     expect(claimRows).toHaveLength(1);
     expect(jobRows).toHaveLength(1);
   }, 60_000);
+
+  it("wakes the exact waiting Objective once when an external artifact advances its source head", async () => {
+    const actor = { tenantId, userId: actorId, role: "owner" as const };
+    const title = "Source terms.pdf";
+    const [original, revision] = await Promise.all([
+      readFile(new URL("../artifact-corpus/text-evidence.pdf", import.meta.url)),
+      readFile(new URL("../artifact-corpus/image-only-evidence.pdf", import.meta.url)),
+    ]);
+    const source = await ingestArtifact(actor, { title, bytes: original, origin: "manual_upload" });
+    const other = await ingestArtifact(actor, { title, bytes: original, origin: "manual_upload" });
+    const waitFor = {
+      eventType: DOCUMENT_SOURCE_REVISION_EVENT,
+      resource: { type: "document", id: source.documentId },
+      applicationRef: "current:default",
+    };
+    const f = await fixture(() => [{ ...waitNode("source-revision"), waitFor }]);
+    const reservation = await reserve(f, 1);
+    if (reservation.state !== "reserved") throw new Error("Source wait was not reserved");
+    const step = reservation.reservations[0]!.step;
+    const created = await withTenant(tenantId, async (db) => {
+      await db.update(workObjectiveLoops).set({ state: "waiting" }).where(eq(workObjectiveLoops.id, f.loopId));
+      await db.update(workObjectiveSteps).set({ executionState: "waiting" }).where(eq(workObjectiveSteps.id, step.id));
+      return createWorkEventWaitTx(db, {
+        tenantId, workId: f.workId, objectiveLoopId: f.loopId, objectiveStepId: step.id,
+        planRevisionId: f.planRevisionId, planNodeId: f.graph.nodes[0]!.id, objectiveRevision: 1,
+        waitFor, conditionSummary: "Wait for the current terms document to change.",
+      });
+    });
+    expect(created.wakeClaimId).toBeNull();
+    await closePool();
+    await ingestIntegrationEvent({
+      tenantId, source: "unrelated_external_feed", sourceEventId: randomUUID(),
+      ...waitFor, payload: { versionId: randomUUID() },
+    });
+    await ingestArtifact(actor, {
+      documentId: other.documentId, title, bytes: revision, origin: "manual_upload",
+      expectedHead: other.version.id, parentVersionId: other.version.id,
+    });
+    expect(await loop(f.loopId)).toMatchObject({ state: "waiting" });
+
+    const update = {
+      documentId: source.documentId, title, bytes: revision, origin: "manual_upload" as const,
+      parentVersionId: source.version.id, expectedHead: source.version.id,
+    };
+    const amended = await ingestArtifact(actor, update);
+    const replay = await ingestArtifact(actor, { ...update, expectedHead: amended.version.id });
+    expect(replay.version.id).toBe(amended.version.id);
+    const [claims, wakeJobs, events] = await withTenant(tenantId, async (db) => [
+      await db.select().from(workWakeClaims).where(eq(workWakeClaims.waitId, created.wait.id)),
+      await db.select().from(jobs).where(eq(jobs.idempotencyKey, `objective-wake:${created.wait.id}`)),
+      await db.select().from(integrationEvents).where(and(
+        eq(integrationEvents.resourceId, source.documentId),
+        eq(integrationEvents.eventType, DOCUMENT_SOURCE_REVISION_EVENT),
+        eq(integrationEvents.source, "artifact_custody"),
+      )),
+    ]);
+    expect(events).toHaveLength(2);
+    const superseding = events.find(event => event.status === "matched");
+    expect(superseding).toMatchObject({
+      payload: { versionId: amended.version.id, previousVersionId: source.version.id, byteSha256: createHash("sha256").update(revision).digest("hex") },
+      evidenceRefs: [{ type: "document_version", id: amended.version.id }],
+      instructionEligible: false,
+    });
+    expect(claims).toHaveLength(1);
+    expect(wakeJobs).toHaveLength(1);
+    expect(claims[0]).toMatchObject({ objectiveLoopId: f.loopId, integrationEventId: superseding?.id, jobId: wakeJobs[0]?.id });
+    expect(wakeJobs[0]).toMatchObject({ type: "run_objective_iteration", payload: { workId: f.workId, objectiveLoopId: f.loopId } });
+    expect(await loop(f.loopId)).toMatchObject({ state: "continue", revision: 1 });
+  });
+
+  it("takes the material fence before a draft document row or the deadline event lock", async () => {
+    const actor = { tenantId, userId: actorId, role: "owner" as const };
+    const bytes = await readFile(new URL("../artifact-corpus/text-evidence.pdf", import.meta.url));
+    const source = await ingestArtifact(actor, { title: "Lock order.pdf", bytes, origin: "manual_upload" });
+    const f = await fixture(() => [waitNode("lock-order")]);
+    const reserved = await reserve(f, 1);
+    if (reserved.state !== "reserved") throw new Error("Deadline wait was not reserved");
+    const now = Date.now();
+    const { wait } = await withTenant(tenantId, (db) => createWorkEventWaitTx(db, {
+      tenantId, workId: f.workId, objectiveLoopId: f.loopId, objectiveStepId: reserved.reservations[0]!.step.id,
+      waitFor: { eventType: "scope1.lock-order", correlationId: f.workId },
+      conditionSummary: "Wait for the exact event before the deadline.",
+      earliestAt: new Date(now - 60_000), deadlineAt: new Date(now - 10_000),
+    }));
+
+    await admin.query("BEGIN");
+    await admin.query("SELECT pg_advisory_xact_lock(hashtextextended('v3-material-cut:' || $1::uuid::text,0))", [tenantId]);
+    const pids: number[] = [];
+    const operations = Promise.allSettled([
+      withTenant(tenantId, async (db) => {
+        pids.push((await transactionClient(db).query("SELECT pg_backend_pid() AS pid")).rows[0].pid);
+        return appendDocumentVersion(db, {
+          tenantId, documentId: source.documentId, bytes, mediaType: "application/pdf", format: "pdf",
+          origin: "finnor_edit", actor: actorId, parentVersionId: source.version.id,
+          head: { kind: "draft", key: `${actorId}:lock-order`, expectedVersionId: null },
+        });
+      }),
+      withTenant(tenantId, async (db) => {
+        pids.push((await transactionClient(db).query("SELECT pg_backend_pid() AS pid")).rows[0].pid);
+        return processWorkEventWaitDeadlineTx(db, tenantId, wait.id, new Date(now));
+      }),
+    ]);
+    try {
+      await vi.waitFor(async () => {
+        expect(pids).toHaveLength(2);
+        const blocked = await admin.query("SELECT pid FROM unnest($1::int[]) AS p(pid) WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid))", [pids]);
+        expect(blocked.rows).toHaveLength(2);
+      });
+      const eventLock = await admin.query("SELECT pg_try_advisory_xact_lock(hashtextextended($1,904)) AS acquired", [tenantId]);
+      expect(eventLock.rows[0].acquired).toBe(true);
+      const document = await admin.query("SELECT id FROM finnor_os.documents WHERE id=$1 FOR UPDATE NOWAIT", [source.documentId]);
+      expect(document.rows).toEqual([{ id: source.documentId }]);
+    } finally {
+      await admin.query("ROLLBACK");
+      const [draft, deadline] = await operations;
+      expect(draft).toMatchObject({ status: "fulfilled" });
+      expect(deadline).toMatchObject({ status: "fulfilled", value: { outcome: "timed_out" } });
+    }
+  });
 
   it("cancels a stale-generation wait instead of reviving obsolete work", async () => {
     const f = await fixture(() => [waitNode("stale-wake")]);

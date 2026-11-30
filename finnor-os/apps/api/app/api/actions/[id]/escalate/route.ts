@@ -6,6 +6,7 @@
 import { withTenant, domainActions } from "@finnor/db";
 import { EscalateActionSchema } from "@finnor/policy-schema";
 import { and, eq } from "drizzle-orm";
+import { canReadWorkScopedAction } from "../../../../../lib/work-access";
 import { requireContext, errorResponse } from "../../../../../lib/auth";
 import { getOrchestrator } from "../../../../../lib/orchestrator";
 import { evaluateActionApproval } from "@finnor/authority";
@@ -24,7 +25,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         .where(and(eq(domainActions.id, id), eq(domainActions.tenantId, ctx.tenantId)));
       return r;
     });
-    if (!row) return Response.json({ error: "Action not found" }, { status: 404 });
+    if (!row || !(await canReadWorkScopedAction(ctx, row))) return Response.json({ error: "Action not found" }, { status: 404 });
     const authority = await evaluateActionApproval(ctx, id);
     if (authority.outcome !== "allowed") return Response.json({ error: `Authority denied: ${authority.reasonCode}`, authority }, { status: 403 });
     if (row.status === "needs_human_review") return Response.json({ status: "needs_human_review", idempotent: true });

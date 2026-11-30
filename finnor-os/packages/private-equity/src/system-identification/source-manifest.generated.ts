@@ -140,11 +140,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "e67d90653fcb4228b64038f99cce28312e640f70b8c6b84d22662aa8f363fe0f"
+      "sha256": "7d832a4910654e9cd6f90708e3f4b0c943b79da8268776fe19cc23681216b67e"
     },
     {
       "path": "finnor-os/packages/authority/src/index.ts",
-      "sha256": "848ae0dee65a9e50bd315379019defa41e6ed7ffe4b746cab50e82aa701e70ac"
+      "sha256": "d933c3e1c001ccd12049542cfb80f4668bc63368b6d18725aa436a725bc3403c"
     },
     {
       "path": "finnor-os/packages/private-equity/src/owner-context.ts",
@@ -236,11 +236,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/shared-types/src/index.ts",
-      "sha256": "27250da5e354b356ebfd3880d7a9655ef227ed1a02c40a9b6151569beaf6496b"
+      "sha256": "56c9845690a7bf7147c13c46a2b07f114aa60ff468265a4b13410da7efad8cca"
     },
     {
       "path": "finnor-os/packages/shared-types/src/primary-diligence.ts",
-      "sha256": "f3ebd1abddfb838da768b6b4eed5ade6a840a1df38f527f15b6c53a644d63876"
+      "sha256": "1ab9d4e90dce434df78d2330dd9cae0d10b3cf81947b840833e0ed1d207a1aa9"
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-beliefs.ts",
@@ -312,7 +312,7 @@ export default {
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",
-      "sha256": "ee148f4ad302d5fc4c48e0bd2c418afc3a8af570fb026306181dd2e5d70f99b8"
+      "sha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056"
     },
     {
       "path": "finnor-os/scripts/x3/stamp-source.mts",
@@ -372,7 +372,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "555d17d362b868112d5ae80dbe45c5b4eca11ae57d05754cb77e3c150385aaa8"
+      "sha256": "865adbe2518270ba42e7ed900731f42a12eea5d235728dfa851e3103eb341207"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/identification.ts",
@@ -392,7 +392,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/tools/src/idempotent-call.ts",
-      "sha256": "35302dd71eeeef2690633c790f1081881b8b14d205e13af43eee0ae85d1a2f4f"
+      "sha256": "362b1c187de9be53618f93d0c7bdb9653cdee70320000221d4d2e33c46523d41"
     },
     {
       "path": "finnor-os/packages/governed-execution/src/broker-io.ts",
@@ -404,7 +404,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/governed-egress.ts",
-      "sha256": "d99cac8b07d579e1b3b28a78562c05cf622f38d84afd49c5935afe55e28718a7"
+      "sha256": "91aa819be5c4931176138607fbd1109c7052bdd37491c29881f5048e25bf358a"
     },
     {
       "path": "finnor-os/packages/private-equity/src/repository.ts",

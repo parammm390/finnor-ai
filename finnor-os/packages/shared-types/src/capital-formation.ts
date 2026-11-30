@@ -11,12 +11,24 @@ export const CAPITAL_PROGRAMME_STATES = ["PROGRESS", "WAITING", "BLOCKED", "STOP
 export type CapitalInstrumentClass = typeof CAPITAL_INSTRUMENT_CLASSES[number];
 export type CapitalCommitmentState = typeof CAPITAL_COMMITMENT_STATES[number];
 export type CapitalProgrammeState = typeof CAPITAL_PROGRAMME_STATES[number];
+export interface CapitalTimingSchedule {
+  reserve: { trancheId: string; fundedBy: string; releaseNotBefore: string } | null;
+  covenantTests: Array<{ covenantId: string; conditionId: string; testAt: string; reportBy: string }>;
+}
+interface CapitalTimingSource {
+  eventId: string; termsDigest: string; schedule: CapitalTimingSchedule | null;
+}
+export interface CapitalTimingComparison {
+  zone: "NO_COMPARABLE_INCUMBENT" | "UNCHANGED" | "EXACT_REAPPROVAL_REQUIRED" | "OUTSIDE_TIMING_BOUNDS";
+  incumbent: CapitalTimingSource | null; revised: CapitalTimingSource; affectedConditions: string[]; timingIssues: string[];
+}
 export interface CapitalCandidateClassification {
   commitmentId: string; providerEntityId: string; instrument: CapitalInstrumentClass; profileId: string | null;
   termsDigest: string | null; state: CapitalCommitmentState; faceMinor: string; conditionalMinor: string;
   eligibleUndrawnMinor: string; fundingReceivedMinor: string; fundingUnknownMinor: string;
   unsatisfiedConditions: string[]; unresolvedClaims: string[]; eventIds: string[]; verified: boolean;
   identityEventId?: string | null; executionEventId?: string | null; determinationEventId?: string | null;
+  timingComparison?: CapitalTimingComparison;
 }
 export interface CapitalFinancingPackage {
   programmeId: string; basis: "EFFECTIVE_UNDRAWN_AND_RECONCILED_FUNDING" | "RECONCILED_FUNDING_ONLY"; basisRevision: string;

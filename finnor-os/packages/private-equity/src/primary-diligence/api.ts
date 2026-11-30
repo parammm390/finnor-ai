@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {receiveWork,attachWorkEntityTx} from '@finnor/db';
+import {receiveWork,attachWorkEntityTx,lockTenantMaterialCutTx} from '@finnor/db';
 import {PrimaryIntakeSchema,PrimaryAdvanceSchema,PrimaryGovernanceSchema,VReferenceSchema,EvidenceRootSchema} from '@finnor/shared-types';
 import {loadEnterpriseBeliefView} from '../enterprise-beliefs';
 import {PeDomainError,type PeMutationContext,type PeWorldRootRef} from '../types';
@@ -8,6 +8,7 @@ import {ownerBindings} from './governance';
 import {PrimaryConsumeSchema,consumePrimaryUnderwriting} from './consumer';
 import {reserveFixedPrimaryBudget} from '../allocation-store';
 import {resolveBilateralPredecessor} from '../bilateral-opportunities/handoff';
+import {assertPrimaryDecisionCurrent} from './decision';
 
 export const PRIMARY_OPERATIONS=['primary-context','primary-open-work','primary-reserve-budget','primary-governance-put','primary-governance-revoke','primary-submit','primary-read','primary-advance','primary-cancel','primary-consume'] as const;
 const rooted=z.object({root:EvidenceRootSchema}).strict(),identified=z.object({programmeId:z.string().uuid()}).strict();
@@ -36,11 +37,13 @@ export async function submitPrimary(ctx:PeMutationContext,value:unknown){
  const view=await loadEnterpriseBeliefView(ctx,{root:intake.root as PeWorldRootRef,maxClaims:1000});
  for(const a of intake.assertions)if(a.startingSupportRefs.some(r=>!intake.startingEvidenceRefs.some(s=>hash(r)===hash(s))))throw Error('STARTING_SUPPORT_NOT_IN_REGISTERED_MANIFEST');
  return tx(ctx,async (c,db)=>{
+  await lockTenantMaterialCutTx(db,ctx.auth.tenantId);
   await currentActor(ctx,c);await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,72))',[ctx.auth.tenantId+':'+actor(ctx)+':'+intake.idempotencyKey]);
   const existing=(await c.query<Programme>('SELECT * FROM finnor_os.v2_programmes WHERE tenant_id=$1 AND principal_id=$2 AND idempotency_key=$3',[ctx.auth.tenantId,actor(ctx),intake.idempotencyKey])).rows[0];
   if(existing){if(existing.intake_digest!==digest)throw Error('PRIMARY_IDEMPOTENCY_CONFLICT');return {programmeId:existing.id,workId:existing.work_id,ref:programmeRef(existing),status:existing.status,replayed:true};}
   const work=(await c.query("SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1",[ctx.auth.tenantId,intake.workId])).rows[0];
   if(!work||work.id!==intake.expectedWorkInputId)throw Error('EXPECTED_CURRENT_WORK_INPUT_REQUIRED');
+  await assertPrimaryDecisionCurrent(ctx,intake,c);
   const predecessor=await resolveBilateralPredecessor(ctx,intake,c);
   const target=(await c.query("SELECT target_organization_id::text target FROM finnor_os.pe_opportunities WHERE tenant_id=$1 AND id=$2 UNION ALL SELECT target_organization_id::text target FROM finnor_os.pe_deals WHERE tenant_id=$1 AND id=$2",[ctx.auth.tenantId,intake.root.entityId])).rows[0]?.target??(intake.root.entityType==='external_organization'?intake.root.entityId:null);
   if(!target||!intake.assertions.every(a=>a.semantics.legalEntityId===target))throw Error('PRIMARY_CANONICAL_INVESTMENT_TARGET_MISMATCH');

@@ -676,6 +676,7 @@ export async function awaitStepObservation(
   stepId: string,
   evidence: Record<string, unknown>,
   fence?: StepFence,
+  onParkedTx?: (db: Db) => Promise<void>,
 ): Promise<void> {
   await withTenant(tenantId, async (db) => {
     const [waiting] = await db.update(workflowSteps).set({
@@ -693,7 +694,10 @@ export async function awaitStepObservation(
       eq(workflowSteps.status, "leased"),
       settlementFencePredicate(fence),
     )).returning({ id: workflowSteps.id });
-    if (waiting) await finishActiveStepClaimTx(db, tenantId, stepId, fence, "awaiting_observation");
+    if (waiting) {
+      await finishActiveStepClaimTx(db, tenantId, stepId, fence, "awaiting_observation");
+      await onParkedTx?.(db);
+    }
   });
 }
 

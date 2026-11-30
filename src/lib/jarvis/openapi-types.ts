@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 e4e99dbfa0b4f300dd9ee6b170e2c291a6883463895b069ff125ad1868a49160.
+// Generated from finnor-os/openapi.json, SHA-256 f49ea9a2e071595d317cbb4a93edc1d8c1edc05fbe4726607374349e0812c369.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -36668,6 +36668,11 @@ export interface paths {
                         } | null;
                         /** @enum {string} */
                         mode: "ordinary_disposable" | "protected";
+                        diligenceDecision?: {
+                            /** Format: uuid */
+                            planRevisionId: string;
+                            digest: string;
+                        };
                     };
                 };
             };
@@ -40739,6 +40744,23 @@ export interface paths {
                                         conflictsWith: string[];
                                         obligation: string;
                                     }[];
+                                    timingSchedule?: {
+                                        reserve: {
+                                            trancheId: string;
+                                            /** Format: date-time */
+                                            fundedBy: string;
+                                            /** Format: date-time */
+                                            releaseNotBefore: string;
+                                        } | null;
+                                        covenantTests: {
+                                            covenantId: string;
+                                            conditionId: string;
+                                            /** Format: date-time */
+                                            testAt: string;
+                                            /** Format: date-time */
+                                            reportBy: string;
+                                        }[];
+                                    };
                                     guarantees: {
                                         id: string;
                                         /** Format: uuid */
@@ -41038,6 +41060,23 @@ export interface paths {
                                 conflictsWith: string[];
                                 obligation: string;
                             }[];
+                            timingSchedule?: {
+                                reserve: {
+                                    trancheId: string;
+                                    /** Format: date-time */
+                                    fundedBy: string;
+                                    /** Format: date-time */
+                                    releaseNotBefore: string;
+                                } | null;
+                                covenantTests: {
+                                    covenantId: string;
+                                    conditionId: string;
+                                    /** Format: date-time */
+                                    testAt: string;
+                                    /** Format: date-time */
+                                    reportBy: string;
+                                }[];
+                            };
                             guarantees: {
                                 id: string;
                                 /** Format: uuid */
@@ -53611,6 +53650,16 @@ export interface paths {
                             approvedTermsRevision: string;
                             approvedTermsDigest: string;
                             profileId: string;
+                            acquisitionDecision?: {
+                                /** Format: uuid */
+                                planRevisionId: string;
+                                decisionDigest: string;
+                                /** Format: uuid */
+                                documentId: string;
+                                /** Format: uuid */
+                                versionId: string;
+                                byteSha256: string;
+                            };
                             /** @enum {string} */
                             environment: "DEVELOPMENT" | "REHEARSAL" | "LIVE";
                             originalGrant: {
@@ -53854,6 +53903,20 @@ export interface paths {
                                 /** @constant */
                                 requiredState: "EFFECTIVE_AVAILABLE";
                                 drawOperationKey: string | null;
+                                capitalReference?: {
+                                    /** Format: uuid */
+                                    programmeId: string;
+                                    /** Format: uuid */
+                                    publicationEvidenceVersionId: string;
+                                    timingComparisonDigest: string;
+                                    commitmentRef: {
+                                        /** @constant */
+                                        owner: "V4";
+                                        id: string;
+                                        version: string;
+                                        contentDigest: string;
+                                    };
+                                };
                             }[];
                             beneficiaries: {
                                 key: string;
