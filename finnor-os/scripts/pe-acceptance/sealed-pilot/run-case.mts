@@ -24,12 +24,17 @@ const pilotCase = cohort.cases.find(row => row.id === caseId);
 if (!pilotCase) throw new Error(`Unknown case ${caseId}.`);
 const deadlineSeconds = Number(process.env.PILOT_DEADLINE_SECONDS ?? 120);
 const runId = randomUUID();
-const keep = new Set(["PATH", "HOME", "USER", "LANG", "LC_ALL", "TMPDIR", "TZ"]);
+// PILOT_MODEL=bedrock keeps the authorized Bedrock key and FINNOR's own model routes; otherwise only the local observer runs.
+const useBedrock = process.env.PILOT_MODEL === "bedrock";
+if (useBedrock && !process.env.AWS_BEARER_TOKEN_BEDROCK) throw new Error("PILOT_MODEL=bedrock needs AWS_BEARER_TOKEN_BEDROCK.");
+const keep = new Set(["PATH", "HOME", "USER", "LANG", "LC_ALL", "TMPDIR", "TZ", ...(useBedrock ? ["AWS_BEARER_TOKEN_BEDROCK", "AWS_BEDROCK_REGION"] : [])]);
 for (const name of Object.keys(process.env)) if (!keep.has(name)) delete process.env[name];
 Object.assign(process.env, {
   NODE_ENV: "test", FINNOR_TEST_MANAGED_EXTENSIONS: "omit", SECRETS_PROVIDER: "env",
-  LLM_PROVIDER_PLANNING: "pilot-local-observer", LLM_PROVIDER_ANSWER: "pilot-local-observer",
-  LLM_PROVIDER_UNDERSTANDING: "pilot-local-observer",
+  ...(useBedrock ? {} : {
+    LLM_PROVIDER_PLANNING: "pilot-local-observer", LLM_PROVIDER_ANSWER: "pilot-local-observer",
+    LLM_PROVIDER_UNDERSTANDING: "pilot-local-observer",
+  }),
 });
 
 const git = (args: string[]) => execFileSync("git", args, { encoding: "utf8" }).trim();
@@ -42,10 +47,11 @@ const report = {
     revision: git(["rev-parse", "HEAD"]), patchSha256: sha256(git(["diff", "--binary", "HEAD"])),
     runnerSha256: sha256(await readFile(new URL(import.meta.url), "utf8")), node: process.version,
   },
-  qualification: "Internal pilot. Owner intake over signed loopback fixture auth, real objective route and worker handlers, local diagnostic model only (no model provider authorized), no external calls.",
+  model: useBedrock ? "amazon-bedrock (FINNOR default routes)" : "local diagnostic observer",
+  qualification: "Internal pilot. Owner intake over signed loopback fixture auth, real objective route and worker handlers; the only external calls are model calls when PILOT_MODEL=bedrock.",
   deadlineSeconds, released: [] as Array<Record<string, unknown>>, modelCalls: [] as Array<Record<string, unknown>>,
   intake: null as unknown, loop: null as unknown, steps: [] as unknown[], plannerAttempts: [] as unknown[],
-  actions: [] as unknown[], effects: [] as unknown[], jobs: [] as unknown[],
+  actions: [] as unknown[], effects: [] as unknown[], jobs: [] as unknown[], llmCalls: [] as unknown[],
   startedAt: new Date().toISOString(), finishedAt: null as string | null,
   status: "RUNNING", failure: null as { boundary: string; message: string } | null,
 };
@@ -178,8 +184,8 @@ async function run() {
       return JSON.stringify({ candidates: [] });
     },
   });
-  registerProvider("pilot-local-observer", observer);
-  (createRequire(import.meta.url)("../../../packages/tools/src/llm.ts") as typeof import("../../../packages/tools/src/llm")).registerProvider("pilot-local-observer", observer);
+  if (!useBedrock) registerProvider("pilot-local-observer", observer);
+  if (!useBedrock) (createRequire(import.meta.url)("../../../packages/tools/src/llm.ts") as typeof import("../../../packages/tools/src/llm")).registerProvider("pilot-local-observer", observer);
   const http = await browserHttpFixture(admin, tenant, actor, custodian);
   const controller = new AbortController();
   const heartbeat = startHeartbeat(500, controller.signal);
@@ -234,6 +240,7 @@ async function run() {
     report.steps = (await admin.query("SELECT phase, decision_kind, decision_reason, iteration_outcome FROM finnor_os.work_objective_steps WHERE tenant_id=$1 AND work_id=$2 ORDER BY step_number", [tenant, workId])).rows;
     report.actions = (await admin.query("SELECT action_type, status FROM finnor_os.domain_actions WHERE tenant_id=$1 ORDER BY created_at,id", [tenant])).rows;
     report.effects = (await admin.query("SELECT operation_class, status FROM finnor_os.business_effects WHERE tenant_id=$1 ORDER BY created_at", [tenant])).rows;
+    report.llmCalls = (await admin.query("SELECT purpose, provider, model, status, input_tokens, output_tokens FROM finnor_os.llm_calls WHERE tenant_id=$1 ORDER BY created_at", [tenant])).rows;
     report.jobs = (await admin.query("SELECT type, status, last_error FROM finnor_os.jobs WHERE tenant_id=$1 AND type IN ('run_objective_iteration','run_workforce_assignment') ORDER BY run_at,id", [tenant])).rows;
   }
   const state = (report.loop as { state?: string } | null)?.state;
