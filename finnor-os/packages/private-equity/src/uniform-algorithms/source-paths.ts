@@ -1537,5 +1537,6 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/tools/src/sourcing-test-provider.ts",
   "finnor-os/packages/authority/src/resource-composition.ts",
   "finnor-os/packages/underwriting/src/values.ts",
-  "src/components/centropy/runtime/instruction-stream.ts"
+  "src/components/centropy/runtime/instruction-stream.ts",
+  "src/lib/centropy/capability-projection-tags.generated.ts"
 ] as const;

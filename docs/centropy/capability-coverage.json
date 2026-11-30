@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-11-30T09:54:39.035Z",
-  "sourceBaseCommit": "080dd818bb08987326761ea9f6b29102e0716629",
+  "generatedAt": "2026-11-30T10:16:06.135Z",
+  "sourceBaseCommit": "2bd363d274bcc17bd17b515ad9e138322e16e297",
   "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1030,6 +1030,7 @@
       "src/lib/auth/browser-session.ts",
       "src/lib/centropy/capability-manifest.generated.json",
       "src/lib/centropy/capability-manifest.ts",
+      "src/lib/centropy/capability-projection-tags.generated.ts",
       "src/lib/centropy/human-forms.generated.json",
       "src/lib/centropy/supabase-browser.ts",
       "src/lib/centropy/supporting-reads.ts",
@@ -1106,15 +1107,19 @@
       },
       {
         "file": "src/components/centropy/lib/business-invalidation.ts",
-        "sha256": "61a25dc6a5f816ff8674e48e00e9c603c951a8f2cb0b43f5b2c79a48a083a7d7"
+        "sha256": "1428cb58997d4f922365b64f8c2b88f788f77090a09b7408e67a17d2f4c16872"
       },
       {
         "file": "src/lib/centropy/capability-manifest.ts",
-        "sha256": "a3cdbdd49de9208ad7f9842d24b5175424bc3c76593fa47104f30b7ac80fcaa1"
+        "sha256": "66dde096756d98c7723cee52f91ed1ed4d3c0a1901c766b2724718345bec0ad5"
       },
       {
         "file": "src/lib/centropy/capability-manifest.generated.json",
         "sha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056"
+      },
+      {
+        "file": "src/lib/centropy/capability-projection-tags.generated.ts",
+        "sha256": "3822c2fda566cb70ba11f472ffe39881ff933120a9a70a750b8337317fb9a19b"
       },
       {
         "file": "finnor-os/packages/planning/src/contracts.ts",

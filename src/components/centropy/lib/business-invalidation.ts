@@ -1,8 +1,7 @@
-import { resolveProductRoute, type ProductMethod } from "@/lib/centropy/capability-manifest"
+import { resolveProductRoute, type ProductMethod, type RegisteredProjectionTag } from "@/lib/centropy/capability-manifest"
 
-export type ProjectionTag = "preferences" | "company-brain" | "semantic-activity" | "work" | "agents" | "authority" |
-  "underwriting" | "ic" | "artifact" | "source" | "thread" | "canvas" | "objective" | "workflow" | "workforce" |
-  "workspace" | "preference" | "operating-profile" | "outcome-pack" | "receipt" | "m365" | "corrections" | "connections" | "closing"
+export type ProjectionTag = RegisteredProjectionTag |
+  "workspace" | "preference" | "operating-profile" | "outcome-pack" | "receipt" | "m365" | "corrections" | "connections"
 
 export interface BusinessInvalidationSignal {
   tags: readonly ProjectionTag[]
@@ -34,7 +33,7 @@ export function publishBusinessInvalidation(signal: Omit<BusinessInvalidationSig
 export function mutationProjectionTags(path: string, method: ProductMethod = "POST"): ProjectionTag[] {
   const capability = resolveProductRoute(method, path.replace(/^\/+/, "").split("/"))
   if (!capability || capability.classification === "READ") return []
-  return capability.invalidationTags as ProjectionTag[]
+  return capability.invalidationTags
 }
 
 export function businessEventProjectionTags(eventType: string, entityType: string): ProjectionTag[] {

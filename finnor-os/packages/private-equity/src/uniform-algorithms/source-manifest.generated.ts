@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "9aceb661ec3a3d8aaa256ec3466c268e2b58f47e57227154940909a429bb43ad"
+      "sha256": "fe09e8a12561d19431def9e2ec9d18d7d3758355456988a6cec91cceb83025d1"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -280,7 +280,7 @@ export default {
     },
     {
       "path": "scripts/centropy/generate-capability-manifest.mjs",
-      "sha256": "b52c3d50fc130ca05836b777468d430fafabdae73ecbc2aac6bfbf56a3117be6"
+      "sha256": "ebc2989f9ef32a965c62d1ae6355113fa8410e3d8ad6793ab59fc78978c3c2ae"
     },
     {
       "path": "scripts/centropy/generate-openapi-client.mjs",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "a1952e06dd53aa7606bb623d6a52a3ea7eaa7a5b19d376b0ebb01bb11287d7dc"
+      "sha256": "03edc77d369f54db426bfa69afd658c49fee668f8960e1e00ee303cb3eb9eb5f"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -4168,7 +4168,7 @@ export default {
     },
     {
       "path": "src/components/centropy/lib/business-invalidation.ts",
-      "sha256": "61a25dc6a5f816ff8674e48e00e9c603c951a8f2cb0b43f5b2c79a48a083a7d7"
+      "sha256": "1428cb58997d4f922365b64f8c2b88f788f77090a09b7408e67a17d2f4c16872"
     },
     {
       "path": "src/components/centropy/pe/contracts.ts",
@@ -4196,7 +4196,7 @@ export default {
     },
     {
       "path": "src/lib/centropy/capability-manifest.ts",
-      "sha256": "a3cdbdd49de9208ad7f9842d24b5175424bc3c76593fa47104f30b7ac80fcaa1"
+      "sha256": "66dde096756d98c7723cee52f91ed1ed4d3c0a1901c766b2724718345bec0ad5"
     },
     {
       "path": "src/lib/centropy/human-forms.generated.json",
@@ -6153,7 +6153,11 @@ export default {
     {
       "path": "src/components/centropy/runtime/instruction-stream.ts",
       "sha256": "33c9061d19bca1b68bb2645684b9ed0885c942a138b2c9d6df70c6f00a2f3603"
+    },
+    {
+      "path": "src/lib/centropy/capability-projection-tags.generated.ts",
+      "sha256": "3822c2fda566cb70ba11f472ffe39881ff933120a9a70a750b8337317fb9a19b"
     }
   ],
-  "sourceDigest": "0c00165b06cfd6d2901d5e19134c4247c8eb015b4959ea73d5e8c3d48467898e"
+  "sourceDigest": "7c5119145912b7db96f47c4811d6d2b993af9f51602592a341bb8177acc50d97"
 } as const;
