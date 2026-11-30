@@ -83,6 +83,7 @@ describe.skipIf(!available)("a Work or instruction id is not access to it", () =
     await withTenant(TENANT, db => db.execute(sql`
       INSERT INTO finnor_os.tenant_vertical_assignments(tenant_id,vertical_key,version,source_system,created_by)
       VALUES (${TENANT},'none',1,'integration:employee-work-visibility',${OWNER})
+      ON CONFLICT (tenant_id) DO NOTHING
     `));
     owned.workId = (await receiveWork({ tenantId: TENANT, instruction: "Private Work", instructionId: owned.instructionId, channel: "text", userId: OWNER })).workId;
   });
