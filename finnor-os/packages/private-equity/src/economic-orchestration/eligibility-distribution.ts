@@ -4,7 +4,7 @@ import { loadDocumentVersion } from "@finnor/data-platform";
 import { exactInstant, parseExactInstant, withTenant } from "@finnor/db";
 import { ArtifactError, OfficePackage } from "@finnor/ooxml";
 import { sha256 } from "@finnor/planning";
-import type { TenantContext } from "@finnor/shared-types";
+import type { ObjectiveDocumentDecisionKind, TenantContext } from "@finnor/shared-types";
 import { parseWorkbook } from "@finnor/spreadsheet-ir";
 import { z } from "zod";
 import { authorizedDocumentWake, wakeDocumentReadable, type DocumentWakeBinding } from "./document-wake";
@@ -22,6 +22,7 @@ type RebateField = typeof rebateFields[number];
 type Field = typeof fields[number] | RebateField;
 type Terms = Record<typeof fields[number], string> & Partial<Record<RebateField, string>>;
 type RebateScope = { operatingEntityId: string; servicePeriodStart: string; servicePeriodEndExclusive: string };
+type EligibilityDecisionKind = Exclude<ObjectiveDocumentDecisionKind, "sourcing">;
 type SourceRef = { documentId: string; versionId: string; byteSha256: string };
 type Citation = SourceRef & { labelAnchorId: string; anchorId: string; anchorHash: string };
 type WorkbookSource = SourceRef & { bytes: Buffer };
@@ -45,7 +46,7 @@ function canonicalTime(value: string): number {
   return Number.isFinite(time) && new Date(time).toISOString() === value ? time : NaN;
 }
 
-function evaluate(source: WorkbookSource): (Calculation & { latestSafe: number; rebateScope?: RebateScope }) | null {
+function evaluate(source: WorkbookSource, kind: EligibilityDecisionKind): (Calculation & { latestSafe: number; rebateScope?: RebateScope }) | null {
   if (createHash("sha256").update(source.bytes).digest("hex") !== source.byteSha256) return null;
   let workbook: ReturnType<typeof parseWorkbook>;
   try {
@@ -56,10 +57,9 @@ function evaluate(source: WorkbookSource): (Calculation & { latestSafe: number; 
     if (error instanceof ArtifactError) return null;
     throw error;
   }
-  const supportedSheets = workbook.sheets.filter(sheet => sheet.name === sheetName || sheet.name === rebateSheetName);
-  if (supportedSheets.length !== 1) return null;
-  const selectedSheet = supportedSheets[0]!.name;
-  const isRebate = selectedSheet === rebateSheetName;
+  const isRebate = kind === "portfolio_rebate";
+  const selectedSheet = isRebate ? rebateSheetName : sheetName;
+  if (workbook.sheets.filter(sheet => sheet.name === selectedSheet).length !== 1) return null;
   const selectedFields = isRebate ? [...fields, ...rebateFields] : fields;
   const cells = new Map<string, { id: string; hash: string; value: string }>();
   for (const node of workbook.nodes) {
@@ -117,16 +117,12 @@ export interface EligibilityDecision {
   evidenceGap: Gap;
 }
 
-export function hasPortfolioServiceRebateTerms(source: WorkbookSource): boolean {
-  return Boolean(evaluate(source)?.rebateScope);
-}
-
 /** Compare the same contract and currency from two retained workbook cuts.
  * These authored terms are inputs to a recommendation, not settlement evidence. */
-export function compareEligibilityDistributions(incumbent: WorkbookSource, revised: WorkbookSource, checkedAt: string): EligibilityDecision {
-  const previous = evaluate(incumbent);
-  const current = evaluate(revised);
-  const method = (previous ?? current)?.rebateScope ? PORTFOLIO_REBATE_METHOD : "eligibility_distribution_exact_cap_v1";
+export function compareEligibilityDistributions(incumbent: WorkbookSource, revised: WorkbookSource, checkedAt: string, kind: EligibilityDecisionKind = "eligibility"): EligibilityDecision {
+  const previous = evaluate(incumbent, kind);
+  const current = evaluate(revised, kind);
+  const method = kind === "portfolio_rebate" ? PORTFOLIO_REBATE_METHOD : "eligibility_distribution_exact_cap_v1";
   const hold = (evidenceGap: Gap): EligibilityDecision => ({
     method, recommendation: "hold", calculation: null, affectedConditions: [], latestSafeDate: null, evidenceGap,
   });
@@ -159,7 +155,7 @@ export function compareEligibilityDistributions(incumbent: WorkbookSource, revis
   };
 }
 
-export async function evaluateEligibilityDistributionWake(ctx: TenantContext, binding: DocumentWakeBinding) {
+export async function evaluateEligibilityDistributionWake(ctx: TenantContext, binding: DocumentWakeBinding, kind: EligibilityDecisionKind) {
   const source = await authorizedDocumentWake(ctx, binding);
   if (!source) return null;
   const { tenantId, principalId, eventId, documentId, previousVersionId, versionId, digest } = source;
@@ -183,7 +179,7 @@ export async function evaluateEligibilityDistributionWake(ctx: TenantContext, bi
   }, principalId);
   if (!originals) return null;
   const { decisionAt, before, after } = originals;
-  const decision = compareEligibilityDistributions(before, after, decisionAt);
+  const decision = compareEligibilityDistributions(before, after, decisionAt, kind);
   const record = {
     ...binding, tenantId, principalId, eventId, documentId, previousVersionId, versionId, decisionAt,
     sourceByteSha256: digest, previousByteSha256: before.byteSha256, ...decision,

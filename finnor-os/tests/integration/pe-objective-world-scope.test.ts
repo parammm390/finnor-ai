@@ -32,7 +32,7 @@ import { browserHttpFixture } from "../../scripts/v2/browser-http-fixture.mjs";
 import { operatingSelection } from "../../../src/components/centropy/world/world-context";
 import { buildConstraintSet, sha256, type PlanningConstraint } from "@finnor/planning";
 import { registerProvider } from "../../packages/orchestration/src/llm";
-import { eligibilityDistributionWorkbook, portfolioServiceRebateWorkbook } from "../artifact-corpus/eligibility-distribution";
+import { eligibilityDistributionWorkbook, portfolioServiceRebateWorkbook, withTermsWorksheet } from "../artifact-corpus/eligibility-distribution";
 import { sourcingIndicationWorkbook } from "../artifact-corpus/sourcing-indication";
 import { claimStep, recoverStaleSteps, stepFence } from "@finnor/workflow-runtime/steps";
 import { executeAuthorizedEffectStep } from "../../packages/orchestration/src/durable-execution";
@@ -644,7 +644,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const loop = (await admin.query("SELECT id::text,state,created_by::text,success_condition,max_steps,max_actions,max_queries,deadline_at,query_count FROM finnor_os.work_objective_loops WHERE tenant_id=$1 AND work_id=$2", [tenantId, workId])).rows[0];
     const links = (await admin.query("SELECT entity_type,entity_id::text,relationship FROM finnor_os.work_entity_links WHERE tenant_id=$1 AND work_id=$2 ORDER BY entity_type,entity_id", [tenantId, workId])).rows;
     const queries = (await admin.query("SELECT id::text,intent,status,request,result_summary FROM finnor_os.work_query_executions WHERE tenant_id=$1 AND work_id=$2 ORDER BY started_at,id", [tenantId, workId])).rows;
-    const plans = (await admin.query("SELECT id::text,status,plan_graph,completion_proof FROM finnor_os.work_plan_revisions WHERE tenant_id=$1 AND work_id=$2 ORDER BY revision", [tenantId, workId])).rows;
+    const plans = (await admin.query("SELECT id::text,status,goal_spec,plan_graph,completion_proof FROM finnor_os.work_plan_revisions WHERE tenant_id=$1 AND work_id=$2 ORDER BY revision", [tenantId, workId])).rows;
     return { work, input, loop, links, queries, plans };
   }
 
@@ -905,8 +905,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   const disposableProviderIntegration = randomUUID();
   const disposableSourcingIntegration = randomUUID();
   it.each([
-    "sourcing", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint", "sourcing-replaced-by-rebate",
-    "pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown",
+    "sourcing", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint", "sourcing-replaced-by-rebate", "sourcing-mixed-loses-tab",
+    "pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-adds-rebate-tab", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown",
     "rebate-execute", "rebate-opens-window", "rebate-removes-sourcing-tab", "rebate-zero-actions", "rebate-amend", "rebate-crash-present", "rebate-crash-unknown", "rebate-wrong-credit", "rebate-other-entity",
     "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named",
   ])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
@@ -915,12 +915,15 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const isSourcing = format.startsWith("sourcing");
     const isEligibility = format !== "pdf" && !isAcquisition && !isDiligence && !isSourcing;
     const rebate = format.startsWith("rebate-");
+    const documentDecisionKind = isSourcing ? "sourcing" : rebate ? "portfolio_rebate" : isEligibility ? "eligibility" : undefined;
     const sourcingReplacedByRebate = format === "sourcing-replaced-by-rebate";
+    const mixedSourcing = format === "sourcing-mixed-loses-tab";
+    const eligibilityAddsRebate = format === "xlsx-adds-rebate-tab";
     const contractId = rebate ? "vendor-service-rebate" : "rollout";
     const rebateScope = { operatingEntityId: "portfolio-co", servicePeriodStart: "2025-01-01", servicePeriodEndExclusive: "2025-04-01" };
-    const workbook = (values: string[], amendedEntity = false, sourcingWorkbook?: Buffer) => rebate
+    const workbook = (values: string[], amendedEntity = false) => rebate
       ? portfolioServiceRebateWorkbook([...values, amendedEntity ? "other-co" : rebateScope.operatingEntityId,
-        rebateScope.servicePeriodStart, rebateScope.servicePeriodEndExclusive], sourcingWorkbook)
+        rebateScope.servicePeriodStart, rebateScope.servicePeriodEndExclusive])
       : eligibilityDistributionWorkbook(values);
     const exerciseDeadline = new Date(Date.now() + 7_200_000).toISOString();
     const opensWindow = format === "rebate-opens-window";
@@ -928,19 +931,28 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const incumbentDeadline = opensWindow ? `${rebateScope.servicePeriodEndExclusive}T00:30:00.000Z` : exerciseDeadline;
     // Synthetic test-only sourcing cuts: the revision cites a signed LOI and a counterparty
     // exclusivity assertion, neither of which may become exclusivity proof.
-    const bytes = isSourcing
-      ? sourcingIndicationWorkbook(["synthetic-target-a", "USD", "4500000", "5000000", "no", "none", exerciseDeadline, "30"])
+    const sourcingIncumbent = sourcingIndicationWorkbook(["synthetic-target-a", "USD", "4500000", "5000000", "no", "none", exerciseDeadline, "30"]);
+    const incumbentValues = [contractId, "USD", "11", "300", "2500", "900", incumbentDeadline, "30"];
+    const revisedValues = [contractId, "USD", "15", "300", "3200", "1000", exerciseDeadline, "45"];
+    const rebateIncumbent = () => portfolioServiceRebateWorkbook(["vendor-service-rebate", ...incumbentValues.slice(1),
+      rebateScope.operatingEntityId, rebateScope.servicePeriodStart, rebateScope.servicePeriodEndExclusive]);
+    const rebateRevision = () => portfolioServiceRebateWorkbook(["vendor-service-rebate", ...revisedValues.slice(1),
+      rebateScope.operatingEntityId, rebateScope.servicePeriodStart, rebateScope.servicePeriodEndExclusive]);
+    const bytes = mixedSourcing || removesSourcingTab
+      ? withTermsWorksheet(rebateIncumbent(), sourcingIncumbent, "Sourcing Indication TEST v1")
+      : isSourcing
+      ? sourcingIncumbent
       : isEligibility
-      ? workbook([contractId, "USD", "11", "300", "2500", "900", incumbentDeadline, "30"], false,
-        removesSourcingTab ? sourcingIndicationWorkbook(["synthetic-target-a", "USD", "4500000", "5000000", "no", "none", exerciseDeadline, "30"]) : undefined)
+      ? workbook(incumbentValues)
       : await readFile(new URL("../artifact-corpus/text-evidence.pdf", import.meta.url));
-    const revisedBytes = sourcingReplacedByRebate
-      ? portfolioServiceRebateWorkbook(["vendor-service-rebate", "USD", "15", "300", "3200", "1000", exerciseDeadline, "45",
-        rebateScope.operatingEntityId, rebateScope.servicePeriodStart, rebateScope.servicePeriodEndExclusive])
+    const revisedBytes = sourcingReplacedByRebate || mixedSourcing
+      ? rebateRevision()
+      : eligibilityAddsRebate
+      ? withTermsWorksheet(workbook(revisedValues), rebateRevision(), "Portfolio Service Rebate v1")
       : isSourcing
       ? sourcingIndicationWorkbook(["synthetic-target-a", "USD", "4800000", "5000000", "yes", "asserted_by_counterparty", exerciseDeadline, "45"])
       : isEligibility
-      ? workbook([contractId, "USD", "15", "300", "3200", "1000", exerciseDeadline, "45"], format === "rebate-other-entity")
+      ? workbook(revisedValues, format === "rebate-other-entity")
       : await readFile(new URL("../artifact-corpus/image-only-evidence.pdf", import.meta.url));
     const employeeId = randomUUID();
     await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role,status) VALUES($1,$2,$3,'owner','active')",
@@ -955,10 +967,12 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const timeoutFixture = format === "xlsx-timeout" || format === "sourcing-timeout";
     const earlyObservationFixture = format === "xlsx-early-observation" || format === "sourcing-early-observation";
     const zeroActionsFixture = format.endsWith("-zero-actions");
-    const executeFixture = ["xlsx-execute", "sourcing-execute", "rebate-execute", "rebate-opens-window", "rebate-wrong-credit"].includes(format)
+    const executeFixture = ["xlsx-execute", "xlsx-adds-rebate-tab", "sourcing-execute", "rebate-execute", "rebate-opens-window", "rebate-wrong-credit"].includes(format)
       || removesSourcingTab || crashFixture || timeoutFixture || earlyObservationFixture;
-    const eligibilityIntegrationId = isSourcing ? null : expiryFixture || cancelFixture ? randomUUID() : executeFixture || zeroActionsFixture || rebate ? disposableProviderIntegration : null;
-    const sourcingIntegrationId = isSourcing ? disposableSourcingIntegration : null;
+    const temporaryEligibilityIntegration = mixedSourcing || expiryFixture || cancelFixture;
+    const eligibilityIntegrationId = temporaryEligibilityIntegration ? randomUUID() : isSourcing ? null
+      : executeFixture || zeroActionsFixture || rebate ? disposableProviderIntegration : null;
+    const sourcingIntegrationId = isSourcing && !mixedSourcing ? disposableSourcingIntegration : null;
     const priorProvider = process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN;
     const priorSourcingProvider = process.env.FINNOR_DISPOSABLE_SOURCING_PROVIDER_ORIGIN;
     const awards = new Map<string, Record<string, unknown>>();
@@ -1177,6 +1191,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         objective: isAcquisition ? "Decide whether to accelerate acquisition closing under the amended agreement and funding authority."
           : format === "diligence-named" ? `Compare the reported earnings for ${incidentalDealName} under the same reporting definition.`
           : diligence ? "Compare the reported earnings for this investment under the same reporting definition."
+          : isSourcing ? "Decide whether to submit an indication for this sourcing opportunity when its terms change."
           : rebate ? "Decide whether to exercise the revised vendor service rebate against our incumbent terms for this portfolio company, and verify the posted credit."
           : "Decide whether to proceed with the scheduled rollout under the operating terms for this investment.",
         channel: "text", idempotencyKey: `source-wake:${format}:${runId}`,
@@ -1188,6 +1203,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           version: 1, source: "explicit", mode: "all", statement: rebate
             ? "A terms revision is necessary but not sufficient to verify that the vendor posted the credit."
             : "A terms revision is necessary but not sufficient to verify the rollout decision.",
+          ...(documentDecisionKind ? { documentDecisionKind } : {}),
           criteria: [
             { kind: "matched_wait", minimumCount: 1, eventType: DOCUMENT_SOURCE_REVISION_EVENT },
             ...(acquisition ? [{ kind: "canonical_query" as const, request: { intent: "closing_readiness" as const, dealId: acquisition.dealId },
@@ -1225,6 +1241,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       expect(waiting, JSON.stringify((await state(workId)).loop)).toMatchObject({ status: "waiting" });
       const incumbent = (await state(workId)).plans.find(plan => plan.status === "active");
       expect(incumbent).toBeDefined();
+      expect(incumbent?.goal_spec.successCondition.documentDecisionKind).toBe(documentDecisionKind);
       const revision = acquisition ? await acquisition.append(acquisition.amended, original.version.id, original.version.id)
         : diligence ? await diligence.append(diligence.amended, original.version.id, original.version.id)
           : await ingest(revisedBytes, original.documentId, original.version.id, original.version.id);
@@ -1380,7 +1397,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       }
       if (isSourcing) {
         expect(plan.revision).toBe(2);
-        if (sourcingReplacedByRebate) {
+        if (sourcingReplacedByRebate || mixedSourcing) {
           expect(plan.planning_snapshot.eligibilityDecision).toBeUndefined();
           expect(decision).toMatchObject({
             method: "sourcing_indication_test_screen_v1", recommendation: "hold", screen: null,
@@ -1623,6 +1640,10 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           method: "portfolio_service_rebate_exact_cap_v1",
           calculation: { revised: { citations: { service_period_end_exclusive: { versionId: revision.version.id, anchorId: "cell:1!B11" } } } },
         });
+        if (eligibilityAddsRebate) {
+          expect(decision.method).toBe("eligibility_distribution_exact_cap_v1");
+          expect(decision.calculation.revised.terms).not.toHaveProperty("operating_entity_id");
+        }
         if (opensWindow) expect(decision.calculation.incumbent.terms.exercise_deadline_at).toBe(incumbentDeadline);
         expect(Date.parse(decision.decisionAt)).toBeLessThan(Date.parse(decision.latestSafeDate));
         expect(plan.planning_snapshot.canonicalVersions).toContainEqual({
@@ -1659,6 +1680,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             decisionDigest: decision.digest, planRevisionId: current.plans[1].id, versionId: revision.version.id,
             ...(rebate ? { rebateScope } : {}),
           });
+          if (eligibilityAddsRebate) expect(effect.effect.delta.values).not.toHaveProperty("rebateScope");
           if (expiryFixture || cancelFixture) {
             const reviewSession = await browserHttpFixture(admin, tenantId, employeeId, actorId);
             try {
@@ -1859,7 +1881,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       else process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN = priorProvider;
       if (priorSourcingProvider === undefined) delete process.env.FINNOR_DISPOSABLE_SOURCING_PROVIDER_ORIGIN;
       else process.env.FINNOR_DISPOSABLE_SOURCING_PROVIDER_ORIGIN = priorSourcingProvider;
-      if (expiryFixture || cancelFixture) await admin.query("DELETE FROM finnor_os.tenant_integrations WHERE tenant_id=$1 AND id=$2", [tenantId, eligibilityIntegrationId]);
+      if (temporaryEligibilityIntegration) await admin.query("DELETE FROM finnor_os.tenant_integrations WHERE tenant_id=$1 AND id=$2", [tenantId, eligibilityIntegrationId]);
       await closePool();
       if (priorUrl === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = priorUrl;
       if (priorRoute === undefined) delete process.env.LLM_PROVIDER_PLANNING_TEXT; else process.env.LLM_PROVIDER_PLANNING_TEXT = priorRoute;

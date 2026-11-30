@@ -3140,11 +3140,16 @@ export class ObjectiveLoopRuntime {
               incumbentPlanRevisionId: lineageParent.id, incumbentPlanRevision: lineageParent.revision,
             }
           : null;
-        const sourcingDecision = documentWakeBinding ? await evaluateSourcingWake(ctx, documentWakeBinding) : null;
-        const eligibilityDecision = documentWakeBinding && !sourcingDecision ? await evaluateEligibilityDistributionWake(ctx, documentWakeBinding) : null;
-        const acquisitionDecision = documentWakeBinding && !eligibilityDecision
+        const incumbentGoal = documentWakeBinding ? lineageParent?.goalSpec : null;
+        const incumbentCondition = isRecord(incumbentGoal) ? incumbentGoal.successCondition : null;
+        const documentDecisionKind = isRecord(incumbentCondition) ? incumbentCondition.documentDecisionKind : undefined;
+        const sourcingDecision = documentWakeBinding && documentDecisionKind === "sourcing"
+          ? await evaluateSourcingWake(ctx, documentWakeBinding) : null;
+        const eligibilityDecision = documentWakeBinding && (documentDecisionKind === "eligibility" || documentDecisionKind === "portfolio_rebate")
+          ? await evaluateEligibilityDistributionWake(ctx, documentWakeBinding, documentDecisionKind) : null;
+        const acquisitionDecision = documentWakeBinding && documentDecisionKind === undefined
           ? await evaluateAcquisitionWake(ctx, documentWakeBinding) : null;
-        const diligenceDecision = documentWakeBinding && !eligibilityDecision && !acquisitionDecision
+        const diligenceDecision = documentWakeBinding && documentDecisionKind === undefined && !acquisitionDecision
           ? await evaluateDiligenceWake(ctx, documentWakeBinding, inspection.work.businessRoot) : null;
         const sourceDecision = sourcingDecision
           ? { sourceRef: "objective.sourcing_indication", versionHash: sourcingDecision.digest }

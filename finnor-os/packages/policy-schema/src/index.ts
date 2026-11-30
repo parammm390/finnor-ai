@@ -2,7 +2,7 @@
 // Business rule CONTENT never lives here; only its shape does.
 
 import { z } from "zod";
-import { OUTCOME_PACK_IDS, PE_WORLD_ROOT_TYPES, isRetiredWaterCanonicalEntity } from "@finnor/shared-types";
+import { OBJECTIVE_DOCUMENT_DECISION_KINDS, OUTCOME_PACK_IDS, PE_WORLD_ROOT_TYPES, isRetiredWaterCanonicalEntity } from "@finnor/shared-types";
 
 export const RoleSchema = z.enum(["owner"]);
 
@@ -153,6 +153,7 @@ export const ObjectiveSuccessConditionInputSchema = z.object({
   statement: z.string().min(1).max(10_000),
   mode: z.literal("all"),
   source: z.literal("explicit"),
+  documentDecisionKind: z.enum(OBJECTIVE_DOCUMENT_DECISION_KINDS).optional(),
   criteria: z.array(ObjectiveCriterionSchema).min(1).max(20),
 }).strict();
 
