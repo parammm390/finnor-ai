@@ -14,6 +14,22 @@ export type DocumentWakeBinding = {
   incumbentPlanRevisionId: string; incumbentPlanRevision: number;
 };
 
+type WakeVersion = { source_ref: string | null; source_system: string | null };
+
+/** The principal created the document, or both versions arrive through its mapped SharePoint drive item. */
+export function wakeDocumentReadable(tenantId: string, documentId: string, principalId: string, before: WakeVersion, after: WakeVersion) {
+  return sql`d.tenant_id=${tenantId}::uuid AND d.id=${documentId}::uuid AND d.archived_at IS NULL
+    AND (d.created_by=${principalId} OR EXISTS (
+      SELECT 1 FROM finnor_os.external_refs r
+      WHERE r.tenant_id=d.tenant_id AND r.internal_id=d.id AND r.entity='document'
+        AND r.provider='microsoft_graph' AND r.external_object_type='microsoft_drive_item'
+        AND r.mapping_status='mapped' AND NOT r.provider_deleted
+        AND r.external_id=d.external_id AND r.provider=d.source_system
+        AND r.external_id=${before.source_ref} AND r.external_id=${after.source_ref}
+        AND r.provider=${before.source_system} AND r.provider=${after.source_system}
+    ))`;
+}
+
 export async function authorizedDocumentWake(ctx: TenantContext, binding: DocumentWakeBinding) {
   const principalId = ctx.employeeId;
   if (!principalId) return null;

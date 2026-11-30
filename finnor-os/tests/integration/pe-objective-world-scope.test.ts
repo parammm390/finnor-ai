@@ -904,7 +904,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   } }));
   const disposableProviderIntegration = randomUUID();
   const disposableSourcingIntegration = randomUUID();
-  it.each(["sourcing", "sourcing-execute", "sourcing-crash-present", "sourcing-zero-actions", "pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown", "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
+  it.each(["sourcing", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint", "pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown", "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
     const isAcquisition = format.startsWith("acquisition");
     const isDiligence = format.startsWith("diligence");
     const isSourcing = format.startsWith("sourcing");
@@ -929,9 +929,11 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       [tenantId, employeeId, roleId]);
     const expiryFixture = format === "xlsx";
     const cancelFixture = format === "xlsx-cancel";
-    const crashFixture = format === "xlsx-crash-present" || format === "xlsx-crash-unknown" || format === "sourcing-crash-present";
-    const timeoutFixture = format === "xlsx-timeout";
-    const earlyObservationFixture = format === "xlsx-early-observation";
+    const crashFixture = ["xlsx-crash-present", "xlsx-crash-unknown", "sourcing-crash-present", "sourcing-crash-unknown"].includes(format);
+    const unknownReadbackFixture = format.endsWith("crash-unknown");
+    const sharepointFixture = format === "sharepoint" || format === "sourcing-sharepoint";
+    const timeoutFixture = format === "xlsx-timeout" || format === "sourcing-timeout";
+    const earlyObservationFixture = format === "xlsx-early-observation" || format === "sourcing-early-observation";
     const zeroActionsFixture = format === "xlsx-zero-actions" || format === "sourcing-zero-actions";
     const executeFixture = format === "xlsx-execute" || format === "sourcing-execute" || crashFixture || timeoutFixture || earlyObservationFixture;
     const eligibilityIntegrationId = isSourcing ? null : executeFixture || zeroActionsFixture ? disposableProviderIntegration : expiryFixture || cancelFixture ? randomUUID() : null;
@@ -939,7 +941,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const priorProvider = process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN;
     const priorSourcingProvider = process.env.FINNOR_DISPOSABLE_SOURCING_PROVIDER_ORIGIN;
     const awards = new Map<string, Record<string, unknown>>();
-    let submitted = 0, readbacks = 0;
+    let submitted = 0, readbacks = 0, readbackUnavailable = unknownReadbackFixture;
     let executor: ChildProcess | undefined;
     let lockBeforeAck: (() => Promise<void>) | undefined;
     const providerServer = createServer(async (req, res) => {
@@ -960,7 +962,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       } else if (req.method === "GET" && req.url?.startsWith("/operations/")) {
         readbacks++;
         const award = awards.get(req.url.slice("/operations/".length));
-        res.statusCode = format === "xlsx-crash-unknown" ? 503 : award ? 200 : 404;
+        res.statusCode = readbackUnavailable ? 503 : award ? 200 : 404;
         res.end(JSON.stringify(res.statusCode === 200 ? award : {}));
       } else {
         res.statusCode = 404;
@@ -989,12 +991,13 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         ON CONFLICT (id) DO UPDATE SET config=EXCLUDED.config`,
       [eligibilityIntegrationId, tenantId, JSON.stringify({ origin })]);
     }
-    const actor = { tenantId, userId: format === "sharepoint" ? "system:microsoft-graph-worker" : isEligibility || isAcquisition || isSourcing ? employeeId : actorId, role: "owner" as const };
+    const actor = { tenantId, userId: sharepointFixture ? "system:microsoft-graph-worker" : isEligibility || isAcquisition || isSourcing ? employeeId : actorId, role: "owner" as const };
     const title = isSourcing ? "TEST sourcing indication.xlsx" : isEligibility ? "Operating terms.xlsx" : "Operating terms.pdf";
-    const provider = format === "sharepoint" ? await (async () => {
-      const integrationId = randomUUID(), externalId = `eligibility-drive/${randomUUID()}`;
-      await admin.query(`INSERT INTO finnor_os.tenant_integrations(id,tenant_id,capability,binding,mode,credential_provider)
-        VALUES ($1,$2,'documents','microsoft_graph','real','aws-iam-federated')`, [integrationId, tenantId]);
+    const provider = sharepointFixture ? await (async () => {
+      const externalId = `${isSourcing ? "sourcing" : "eligibility"}-drive/${randomUUID()}`;
+      const integrationId = (await admin.query(`INSERT INTO finnor_os.tenant_integrations(id,tenant_id,capability,binding,mode,credential_provider)
+        VALUES ($1,$2,'documents','microsoft_graph','real','aws-iam-federated')
+        ON CONFLICT (tenant_id,capability) DO UPDATE SET binding=EXCLUDED.binding RETURNING id`, [randomUUID(), tenantId])).rows[0].id as string;
       return withTenant(tenantId, async db => {
         const { documentId } = await ensureProviderDocumentTx(db, {
           tenantId, provider: "microsoft_graph", externalId, title, createdBy: actor.userId,
@@ -1457,6 +1460,15 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           expect(recoveryJobs.rowCount).toBe(1);
           await observeExternalEffectHandler(recoveryJobs.rows[0].payload);
           const observed = await effectState();
+          expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 1 });
+          if (unknownReadbackFixture) {
+            expect(observed).toMatchObject({ effect_status: "reconciliation_required", members: 1 });
+            expect(observed.open_cases).toBeGreaterThan(0);
+            expect(await claimStep(tenantId, stepId)).toBeNull();
+            expect(submitted).toBe(1);
+            await record("sourcing-crash-unknown-readback", { format, workId, effectId: effect.id, invocation, observed, submitted, readbacks });
+            return;
+          }
           expect(observed).toMatchObject({ effect_status: "verified", step_status: "completed", members: 1, open_cases: 0 });
           await observeExternalEffectHandler(recoveryJobs.rows[0].payload);
           expect(await effectState()).toEqual(observed);
@@ -1469,15 +1481,43 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         if (executeFixture) {
           const step = await claimStep(tenantId, stepId);
           expect(step).not.toBeNull();
-          await executeAuthorizedEffectStep(tenantId, stepId, {}, stepFence(step!));
+          const ackJobs = () => admin.query(`SELECT payload FROM finnor_os.jobs
+            WHERE tenant_id=$1 AND type='observe_external_effect' AND payload->>'domainActionId'=$2 AND status='queued'`,
+          [tenantId, effect.domain_action_id]);
+          if (earlyObservationFixture) {
+            const locking = new pg.Client({ connectionString: SOURCE_DATABASE_URL });
+            await locking.connect();
+            await locking.query("BEGIN");
+            lockBeforeAck = async () => {
+              await locking.query("SELECT id FROM finnor_os.workflow_steps WHERE tenant_id=$1 AND id=$2 FOR NO KEY UPDATE", [tenantId, stepId]);
+            };
+            const execution = executeAuthorizedEffectStep(tenantId, stepId, {}, stepFence(step!));
+            try {
+              await expect.poll(async () => (await ackJobs()).rowCount, { timeout: 10_000 }).toBe(1);
+              expect((await admin.query("SELECT status FROM finnor_os.workflow_steps WHERE tenant_id=$1 AND id=$2", [tenantId, stepId]))
+                .rows[0]).toMatchObject({ status: "leased" });
+              await observeExternalEffectHandler((await ackJobs()).rows[0].payload);
+              expect(readbacks).toBe(0);
+            } finally {
+              await locking.query("ROLLBACK");
+              await locking.end();
+              await execution;
+            }
+          } else {
+            await executeAuthorizedEffectStep(tenantId, stepId, {}, stepFence(step!));
+          }
           expect(await effectState()).not.toMatchObject({ effect_status: "verified" });
           expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 0 });
           const observationJob = await admin.query(`SELECT j.payload FROM finnor_os.jobs j
             JOIN finnor_os.integration_operations i ON j.payload->>'integrationOperationId'=i.id::text
             JOIN finnor_os.workflow_steps s ON s.tenant_id=i.tenant_id AND s.id=i.workflow_step_id
             WHERE j.tenant_id=$1 AND j.type='observe_external_effect' AND i.workflow_step_id=$2
-            AND i.status='succeeded' AND s.status='waiting_observation'`, [tenantId, stepId]);
+            AND i.status=$3 AND s.status='waiting_observation'`, [tenantId, stepId, timeoutFixture ? "unknown" : "succeeded"]);
           expect(observationJob.rowCount).toBe(1);
+          if (earlyObservationFixture) {
+            await observeExternalEffectHandler((await ackJobs()).rows[0].payload);
+            expect(readbacks).toBe(0);
+          }
           await observeExternalEffectHandler(observationJob.rows[0].payload);
           const observed = await effectState();
           expect(observed).toMatchObject({ effect_status: "verified", step_status: "completed", members: 1, open_cases: 0 });

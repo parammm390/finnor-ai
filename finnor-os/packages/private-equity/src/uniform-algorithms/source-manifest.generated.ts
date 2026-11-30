@@ -6076,7 +6076,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/economic-orchestration/eligibility-distribution.ts",
-      "sha256": "0c64befef11961d85318fe6b0f13fca59e62fd717ec150efbd0bf216a5181122"
+      "sha256": "2e4cc6d40f40f05e96005d4d9cca3bbbee6c5a848818c763ccdc97c48752c398"
     },
     {
       "path": "finnor-os/packages/orchestration/src/eligibility-effect.ts",
@@ -6096,7 +6096,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/economic-orchestration/document-wake.ts",
-      "sha256": "664af16fec028e3d7e3791ffa2c032547e54452465833b79e96f330762f06e7e"
+      "sha256": "cb62c535b68dd262e4eb376b23c41c0ef820b044d7142f3216c1e2e8189ba80d"
     },
     {
       "path": "finnor-os/packages/private-equity/src/closing/acquisition.ts",
@@ -6136,12 +6136,12 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/economic-orchestration/sourcing-indication.ts",
-      "sha256": "5fd6e9b4f2a204dd80b40eafff1f78a5b5b5910210ce411776589d0f083e4c07"
+      "sha256": "87c79f33eb942b8873b191c1eb2cf62380a3ffe1d21756e1819ab315c65043b4"
     },
     {
       "path": "finnor-os/packages/tools/src/sourcing-test-provider.ts",
       "sha256": "742d8e5eab1a88fcdb1b43d82c2f823ce53a4e3cdd57d4a327aa9d0b0826cc9c"
     }
   ],
-  "sourceDigest": "8d2b9964919dc317d969b4257cb9eb6266e62168a10400829a274b63559e67bc"
+  "sourceDigest": "4c073a875f55e392bafb0a9c09bff8cdddfc05cd3d75fb61b367e7a3062fc3f6"
 } as const;
