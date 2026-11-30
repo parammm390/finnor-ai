@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "579dda1844642f64effa4a7dff14586fecdd9360e6d48b0e279d82dc50f51321"
+      "sha256": "b81b3613f86fe4e2cd432fd832974f6229edfad0365029684e4f572c95099fb1"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -2796,7 +2796,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/primary-diligence/worker.ts",
-      "sha256": "6987cc0a75deb96baf394f322c9b6b0fdf5d258c1305873cf00883e49e413e03"
+      "sha256": "056213f3f1071a8cce8fa0e4dfa80172aa893fe0ff94f453431d0efeaf54ea59"
     },
     {
       "path": "finnor-os/packages/private-equity/src/procedure-induction/admission.ts",
@@ -4236,7 +4236,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/migrations-bundle.ts",
-      "sha256": "7d5e50f91984692c97d961a5200d4edd99decd752d3d87623df64ddc66841542"
+      "sha256": "8555375546ffbe5af594db7c8a056f6be5696a011378899f221458d3b9fd3120"
     },
     {
       "path": "finnor-os/packages/db/migrations/0150_portfolio_resource_clearing.sql",
@@ -6115,5 +6115,5 @@ export default {
       "sha256": "07d2553951161c95107e80817b61663371f503f2622ed806e15e16768809311c"
     }
   ],
-  "sourceDigest": "aeaac01d71e82a96b9bc96c95ce75706545d267f3e0257cefddd6bdeee2929a0"
+  "sourceDigest": "53f7fc35059c238e765626ad9db1c07d284120f2723c416d3a1197f625a54c19"
 } as const;

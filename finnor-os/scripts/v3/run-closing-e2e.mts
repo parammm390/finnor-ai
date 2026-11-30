@@ -38,12 +38,13 @@ const continuationProof = process.env.FINNOR_V3_ORIGINAL_WORK_CONTINUATION_PROOF
 assert(selected, "Registered case name required");
 assert(["authenticated-positive", "lost-draw", "signer-professional", "settlement", "ordering-cancellation",
   "currentness", "concurrency-isolation", "reopening", "requalification", "fallback", "cross-phase",
-  "workforce-compensation", "acquisition-stale", "acquisition-lost-draw", "acquisition-full-closing", "exit-lost-disbursement",
+  "workforce-compensation", "acquisition-stale", "acquisition-budget-fenced", "acquisition-lost-draw", "acquisition-full-closing", "exit-lost-disbursement",
   "financing-stale", "financing-lost-draw", "financing-stale-intake", "financing-accounting"].includes(selected), "Unsupported registered case");
 const workforceCompensation = selected === "workforce-compensation";
 const financingProof = selected.startsWith("financing-");
 const staleFinancingIntake = selected === "financing-stale-intake";
-const staleDraw = selected === "acquisition-stale" || selected === "financing-stale";
+const missingDrawBudget = selected === "acquisition-budget-fenced";
+const staleDraw = selected === "acquisition-stale" || selected === "financing-stale" || missingDrawBudget;
 const acquisitionProof = selected.startsWith("acquisition-") || financingProof;
 const lostDraw = selected === "lost-draw" || selected === "acquisition-lost-draw" || selected === "financing-lost-draw";
 const exitProof = selected === "exit-lost-disbursement";
@@ -1018,8 +1019,16 @@ try {
         const before = await providerRequest("/__fixture/state");
         assert.equal(before.requests.filter((r: any) => r.nodeKey === "draw-debt").length, 0);
         f.requestsAtAcquisitionApproval = before.requests.length;
-        const amended = await (financingProof ? f.financing.amend() : f.advanceAcquisitionHead());
-        if (financingProof) assert.notEqual(amended.body.termsDigest, f.spec.funding[0].facilityDigest);
+        const amended = missingDrawBudget ? (await admin.query(
+          `UPDATE finnor_os.work_objective_steps SET budget_reservation_kind=NULL,budget_reserved_at=NULL
+           WHERE tenant_id=$1 AND id=$2 AND domain_action_id=$3 AND budget_reservation_kind='action'
+           RETURNING id,budget_reservation_kind,budget_reserved_at`,
+          [f.tenant, draw.effect.source.objectiveStepId, draw.id],
+        )).rows[0] : await (financingProof ? f.financing.amend() : f.advanceAcquisitionHead());
+        if (missingDrawBudget) assert.deepEqual(amended, {
+          id: draw.effect.source.objectiveStepId, budget_reservation_kind: null, budget_reserved_at: null,
+        });
+        else if (financingProof) assert.notEqual(amended.body.termsDigest, f.spec.funding[0].facilityDigest);
         else {
           assert.notEqual(amended.id, f.spec.acquisitionDecision.versionId);
           assert.notEqual(amended.byte_sha256, f.spec.acquisitionDecision.byteSha256);
@@ -1028,7 +1037,7 @@ try {
           [f.tenant, f.workId])).rows[0];
         const programme = (await admin.query("SELECT plan_revision_id FROM finnor_os.pe_closing_programmes WHERE tenant_id=$1 AND id=$2",
           [f.tenant, f.programmeId])).rows[0];
-        assert.equal(plan.id, programme.plan_revision_id, "The source changed without a successor plan");
+        assert.equal(plan.id, programme.plan_revision_id, "The original action generation stayed current");
         await save(selected + "/exact-approval-and-amendment.json", { draw, confirmation, amended, plan });
       } else {
         await save(selected + "/exact-approval.json", { draw, confirmation });
@@ -1409,8 +1418,10 @@ try {
         actionLog: state.actionLog.filter(a => a.domain_action_id === draw.id),
         operations: state.operations.filter(o => o.business_effect_id === draw.effect_id),
         invocations: state.invocations.filter(i => i.business_effect_id === draw.effect_id) };
-      if (diagnostic.actionLog.some(a => a.step === "worker_execute"
-        && String(a.output?.error).includes(financingProof ? "FINANCING_DRAW_PUBLICATION_NOT_CURRENT" : "CLOSING_ACQUISITION_SOURCE_HEAD_CHANGED"))
+      if ((missingDrawBudget
+        ? (await readFile(join(output, "broker.log"), "utf8")).includes("S6_CLOSING_CURRENT_OBJECTIVE_ACTION_RESERVATION_REQUIRED")
+        : diagnostic.actionLog.some(a => a.step === "worker_execute"
+          && String(a.output?.error).includes(financingProof ? "FINANCING_DRAW_PUBLICATION_NOT_CURRENT" : "CLOSING_ACQUISITION_SOURCE_HEAD_CHANGED")))
           && !["authorized", "executing"].includes(draw.effect_status)) {
         refused = diagnostic;
         break;
@@ -1418,7 +1429,7 @@ try {
       await sleep(500);
     }
     await save(selected + "/dispatch-diagnostic.json", diagnostic);
-    assert(refused, "Dispatch did not record the signed source change rejection");
+    assert(refused, "Dispatch did not record the currentness refusal");
     const state = await providerRequest("/__fixture/state");
     assert.equal(state.requests.length, f.requestsAtAcquisitionApproval, "A stale approved draw allowed physical egress");
     assert.equal(state.requests.filter((r: any) => r.nodeKey === "draw-debt").length, 0);

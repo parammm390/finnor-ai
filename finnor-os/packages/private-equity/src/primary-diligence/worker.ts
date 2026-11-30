@@ -50,6 +50,13 @@ function primaryActionReservation(p:Programme,objectiveLoopId:string,requestId:s
  return {tenantId:p.tenant_id,workId:p.work_id,objectiveLoopId,planRevisionId:p.intake.diligenceDecision!.planRevisionId,
   key:'primary-acquire:'+requestId,decision:{kind:'action',actionType:'acquire_primary_source',requestId,requestDigest}};
 }
+async function verifyPrimaryDispatch(ctx:PeMutationContext,current:Programme,row:RequestRow,c:pg.PoolClient,db:import('@finnor/db').Db){
+ if(hash(row.body.diligenceDecision??null)!==hash(current.intake.diligenceDecision??null))throw Error('PRIMARY_DILIGENCE_DECISION_REVISION_FENCED');
+ const decision=await assertPrimaryDecisionCurrent(ctx,current.intake,c);
+ if(decision&&!await hasObjectiveActionReservationTx(db,primaryActionReservation(current,decision.objectiveLoopId,row.id,row.digest))){
+  throw Error('PRIMARY_DILIGENCE_OBJECTIVE_ACTION_RESERVATION_FENCED');
+ }
+}
 async function requestPrimary(ctx:PeMutationContext,p:Programme,b:OwnerBindings,a:DiligenceAssertion,sourceId:string,execution:JobExecutionContext,revalidationOf:string|null){
  const s=b.sources.find(s=>s.profileId===sourceId)!,consent=b.consents.find(c=>c.sourceProfileIds.includes(sourceId)&&c.legalEntityId===s.legalEntityId),sem=b.semantics.find(m=>m.profileId===a.semantics.basisRef.id);
  if(!consent||!sem)throw Error('PRIMARY_MATCHING_CONSENT_OR_SEMANTICS_MISSING');
@@ -95,19 +102,21 @@ async function retrieve(ctx:PeMutationContext,p:Programme,b:OwnerBindings,row:Re
   if(operation==='ACQUIRE')await lockTenantMaterialCutTx(db,ctx.auth.tenantId);
   const current=await programme(ctx,p.id,c,true);await assertClaim(ctx,current,execution,c,statusOnly);if(current.revision!==p.revision)throw Error('PRIMARY_REVISION_FENCED');if(!b.retainedOnly)await ownerBindings(ctx,current,c);
   if(operation==='ACQUIRE'){
-   // Cancellation/retained status paths cannot enter this branch.
-   if(hash(row.body.diligenceDecision??null)!==hash(current.intake.diligenceDecision??null))throw Error('PRIMARY_DILIGENCE_DECISION_REVISION_FENCED');
-   const decision=await assertPrimaryDecisionCurrent(ctx,current.intake,c);
-   if(decision&&!await hasObjectiveActionReservationTx(db,primaryActionReservation(current,decision.objectiveLoopId,row.id,row.digest))){
-    throw Error('PRIMARY_DILIGENCE_OBJECTIVE_ACTION_RESERVATION_FENCED');
-   }
+   await verifyPrimaryDispatch(ctx,current,row,c,db);
+   const marked=await c.query("UPDATE finnor_os.s6_primary_requests SET status='POSSIBLE_EGRESS',possible_egress_at=clock_timestamp() WHERE tenant_id=$1 AND principal_id=$2 AND id=$3 AND digest=$4 AND status='INTENDED' AND possible_egress_at IS NULL",[ctx.auth.tenantId,actor(ctx),row.id,row.digest]);
+   if(!marked.rowCount)throw Error('PRIMARY_REQUEST_EGRESS_ALREADY_FENCED');
   }
   if(operation!=='ACQUIRE'&&!(b.retainedOnly&&s.price.statusReadMicroUsd==='0'))await reservePrimaryCharge(ctx,c,{grant:b.grant,programmeId:p.id,requestId:row.id,chargeKey:statusKey,kind:'STATUS_READ',microUsd:s.price.statusReadMicroUsd,cpuMicros:'0'});
-  if(operation==='ACQUIRE')await c.query("UPDATE finnor_os.s6_primary_requests SET status='POSSIBLE_EGRESS',possible_egress_at=COALESCE(possible_egress_at,clock_timestamp()) WHERE tenant_id=$1 AND principal_id=$2 AND id=$3",[ctx.auth.tenantId,actor(ctx),row.id]);
   await event(ctx,p,'S6',operation==='ACQUIRE'?'POSSIBLE_EGRESS':'READ_ONLY_RECOVERY_INTENDED',{requestId:row.id,operation,cursor:row.next_cursor,originalRequestDigest:row.digest,releaseGranted:false},c);
  });
  let actual:Awaited<ReturnType<typeof invokePrimaryInterface>>;
- try{actual=await invokePrimaryInterface(s,row.body,{operation,...(operation==='PAGE'?{cursor:row.next_cursor!}:{}),deadlineAt:operation==='STATUS'?Date.now()+10000:Math.min(Date.now()+10000,Date.parse(b.mandate.stopping.deadline))});}
+ const invoke=()=>invokePrimaryInterface(s,row.body,{operation,...(operation==='PAGE'?{cursor:row.next_cursor!}:{}),deadlineAt:operation==='STATUS'?Date.now()+10000:Math.min(Date.now()+10000,Date.parse(b.mandate.stopping.deadline))});
+ try{actual=operation==='ACQUIRE'&&row.body.diligenceDecision?await tx(ctx,async(c,db)=>{
+  await lockTenantMaterialCutTx(db,ctx.auth.tenantId);
+  const current=await programme(ctx,p.id,c,true);await assertClaim(ctx,current,execution,c);if(current.revision!==p.revision)throw Error('PRIMARY_REVISION_FENCED');await ownerBindings(ctx,current,c);
+  await verifyPrimaryDispatch(ctx,current,row,c,db);
+  return invoke();
+ }):await invoke();}
  catch(error){await tx(ctx,async c=>{await c.query("UPDATE finnor_os.s6_primary_requests SET status='UNKNOWN',updated_at=clock_timestamp() WHERE tenant_id=$1 AND principal_id=$2 AND id=$3",[ctx.auth.tenantId,actor(ctx),row.id]);await event(ctx,p,'S6','UNKNOWN',{requestId:row.id,predicate:safe(error),responsibilityRetained:true},c);});return false;}
  if(operation!=='ACQUIRE')await tx(ctx,c=>c.query("UPDATE finnor_os.s5_primary_charges SET actual_micro_usd=reserved_micro_usd,actual_cpu_micros=0,reconciled_at=clock_timestamp(),receipt=$4::jsonb WHERE tenant_id=$1 AND reservation_id=$2 AND charge_key=$3",[ctx.auth.tenantId,b.grant.reservationRef.id,statusKey,canonical({id:statusKey,owner:'S6',requestId:row.id,kind:'STATUS_READ',microUsd:s.price.statusReadMicroUsd,reservedMicroUsd:s.price.statusReadMicroUsd,possibleAdditionalMicroUsd:'0',cpuMicros:null,wallMs:0,peakMemoryBytes:null,bytes:0,humanSeconds:0,pricebookRef:s.price.pricebookRef,status:'RECONCILED',reasons:['REGISTERED_STATUS_TARIFF_NOT_SEPARATE_PROVIDER_BILL']})]));
  if(actual.requestStatus){

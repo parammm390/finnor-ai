@@ -71,6 +71,25 @@ async function nativeRead(request: unknown, mutation: boolean, existingClient?: 
     if (mutation) {
       if (q.stopped_at || ["CLOSED","REOPENED","FAILED","STOPPED"].includes(q.status)
           || new Date(q.original_deadline_at).getTime() <= Date.now() || link.action_status !== "executing") throw Error("S6_CLOSING_EXECUTION_STOPPED_OR_EXPIRED");
+      const budget = (await c.query(
+        `SELECT 1 FROM finnor_os.domain_actions a
+         JOIN finnor_os.work_objective_steps s ON s.tenant_id=a.tenant_id AND s.id=a.objective_step_id
+           AND s.work_id=a.work_id AND s.domain_action_id=a.id AND s.plan_revision_id=a.plan_revision_id
+           AND s.plan_node_id=a.plan_node_id
+         JOIN finnor_os.work_objective_loops o ON o.tenant_id=s.tenant_id AND o.id=s.objective_loop_id
+           AND o.work_id=s.work_id AND o.revision=s.objective_revision
+         JOIN finnor_os.work_plan_revisions p ON p.tenant_id=o.tenant_id AND p.id=s.plan_revision_id
+           AND p.work_id=o.work_id AND p.objective_loop_id=o.id
+         WHERE a.tenant_id=$1 AND a.id=$2 AND a.work_id=$3 AND a.plan_revision_id=$4
+           AND s.idempotency_key=$5 AND s.id=$6 AND s.budget_reservation_kind='action'
+           AND s.budget_reserved_at IS NOT NULL AND s.completed_at IS NULL
+           AND s.execution_state NOT IN ('failed','reconciliation_required','cancelled','superseded')
+           AND p.status='active' AND o.state NOT IN ('blocked','completed','failed','cancelled')
+           AND o.deadline_at>clock_timestamp()`,
+        [refs.tenantId, refs.domainActionId, q.work_id, q.plan_revision_id, `v3:${q.id}:${step.key}`,
+          link.effect.source.objectiveStepId],
+      )).rows[0];
+      if (!budget) throw Error("S6_CLOSING_CURRENT_OBJECTIVE_ACTION_RESERVATION_REQUIRED");
       if (spec.acquisitionDecision && !await isClosingAcquisitionHeadCurrent(c, refs.tenantId, spec.acquisitionDecision)) {
         throw Error("S6_CLOSING_ACQUISITION_SOURCE_HEAD_CHANGED");
       }
@@ -119,7 +138,6 @@ async function nativeRead(request: unknown, mutation: boolean, existingClient?: 
         [refs.tenantId, step.allocationRef?.contentDigest, link.consumption_ref.id, step.actor.principalId],
       )).rows[0];
       const resources = (await c.query("SELECT r.body FROM finnor_os.s5_resources r JOIN finnor_os.s5_resource_heads h USING(tenant_id,resource_id,revision) WHERE r.tenant_id=$1 ORDER BY r.resource_id", [refs.tenantId])).rows.map(r => r.body);
-      const loop = (await c.query("SELECT state,deadline_at FROM finnor_os.work_objective_loops WHERE tenant_id=$1 AND work_id=$2", [refs.tenantId, q.work_id])).rows[0];
       if (!allocation || allocation.status === "RELEASED" || allocation.revocation_reason
           || canonical(allocation.certificate.ref) !== canonical(step.allocationRef && {
             owner: step.allocationRef.owner, id: step.allocationRef.id, version: step.allocationRef.version, contentDigest: step.allocationRef.contentDigest,
@@ -127,9 +145,7 @@ async function nativeRead(request: unknown, mutation: boolean, existingClient?: 
           || canonical(allocation.problem.resources) !== canonical(resources)
           || Date.parse(allocation.certificate.validUntil) <= Date.now()
           || allocation.body.policyRef?.contentDigest !== step.policyRef?.contentDigest
-          || allocation.effect_ref?.id !== refs.businessEffectId || allocation.effect_ref.contentDigest !== refs.businessEffectHash
-          || !loop || ["blocked", "failed", "cancelled"].includes(loop.state)
-          || new Date(loop.deadline_at).getTime() <= Date.now()) {
+          || allocation.effect_ref?.id !== refs.businessEffectId || allocation.effect_ref.contentDigest !== refs.businessEffectHash) {
         throw Error("S6_CLOSING_ORIGINAL_CURRENT_S5_AND_WORK_GRANT_REQUIRED");
       }
     }
