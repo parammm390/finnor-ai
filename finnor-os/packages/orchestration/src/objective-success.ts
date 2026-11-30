@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { EconomicReadRequestSchema, isEconomicReadIntent, isEconomicReadMetadataAssertion } from "@finnor/shared-types";
+import { EconomicReadRequestSchema, OBJECTIVE_DOCUMENT_DECISION_KINDS, isEconomicReadIntent, isEconomicReadMetadataAssertion } from "@finnor/shared-types";
 import { economicObjectiveQueryObservation } from "./objective-economic-reads";
 import type {
   BusinessEffectSet,
@@ -84,6 +84,7 @@ export const ObjectiveSuccessConditionSchema = z.object({
   statement: z.string().min(1).max(10_000),
   mode: z.literal("all"),
   source: z.enum(["explicit", "objective_first_policy", "legacy_backfill"]),
+  documentDecisionKind: z.enum(OBJECTIVE_DOCUMENT_DECISION_KINDS).optional(),
   criteria: z.array(CriterionSchema).min(1).max(20),
 }).strict();
 export const ObjectiveCompletionEvidenceSchema = z.array(CompletionEvidenceSchema).max(20);
