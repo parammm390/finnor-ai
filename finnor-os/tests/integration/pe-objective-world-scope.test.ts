@@ -905,7 +905,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   const disposableProviderIntegration = randomUUID();
   const disposableSourcingIntegration = randomUUID();
   it.each([
-    "sourcing", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint", "sourcing-replaced-by-rebate", "sourcing-mixed-loses-tab",
+    "sourcing", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-crash-absent", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint", "sourcing-replaced-by-rebate", "sourcing-mixed-loses-tab",
     "pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-adds-rebate-tab", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown",
     "rebate-execute", "rebate-opens-window", "rebate-removes-sourcing-tab", "rebate-zero-actions", "rebate-amend", "rebate-crash-present", "rebate-crash-unknown", "rebate-wrong-credit", "rebate-other-entity",
     "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named",
@@ -961,8 +961,9 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       [tenantId, employeeId, roleId]);
     const expiryFixture = format === "xlsx";
     const cancelFixture = format === "xlsx-cancel";
-    const crashFixture = format.endsWith("-crash-present") || format.endsWith("-crash-unknown");
-    const unknownReadbackFixture = format.endsWith("crash-unknown");
+    const lostRequestFixture = format === "sourcing-crash-absent";
+    const crashFixture = format.endsWith("-crash-present") || format.endsWith("-crash-unknown") || lostRequestFixture;
+    const unknownReadbackFixture = format.endsWith("crash-unknown") || lostRequestFixture;
     const sharepointFixture = format === "sharepoint" || format === "sourcing-sharepoint" || format === "rebate-execute";
     const timeoutFixture = format === "xlsx-timeout" || format === "sourcing-timeout";
     const earlyObservationFixture = format === "xlsx-early-observation" || format === "sourcing-early-observation";
@@ -992,6 +993,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         submitted++;
         if (timeoutFixture) return;
         if (crashFixture) {
+          if (lostRequestFixture) awards.delete(String(input.effectId));
           executor?.kill("SIGKILL");
           return;
         }
@@ -1526,7 +1528,42 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             expect(observed.open_cases).toBeGreaterThan(0);
             expect(await claimStep(tenantId, stepId)).toBeNull();
             expect(submitted).toBe(1);
-            await record("sourcing-crash-unknown-readback", { format, workId, effectId: effect.id, invocation, observed, submitted, readbacks });
+            readbackUnavailable = false;
+            await observeExternalEffectHandler(recoveryJobs.rows[0].payload);
+            const settled = async () => (await admin.query(`SELECT e.status AS effect_status, a.status AS action_status,
+              (SELECT json_agg(json_build_object('state',o.execution_state,'verification',o.verification_status) ORDER BY o.id) FROM finnor_os.external_operations o WHERE o.tenant_id=e.tenant_id AND o.business_effect_id=e.id) AS operations,
+              (SELECT json_agg(json_build_object('status',c.status,'outcome',c.resolution_outcome,'by',c.resolved_by) ORDER BY c.created_at) FROM finnor_os.reconciliation_cases c WHERE c.tenant_id=e.tenant_id AND c.business_effect_id=e.id) AS cases,
+              (SELECT json_agg(r.verification->>'state') FROM finnor_os.decision_receipts r WHERE r.tenant_id=e.tenant_id AND r.business_effect_id=e.id) AS receipts,
+              s.status AS step_status, s.execution_state AS step_execution_state, w.status AS run_status
+              FROM finnor_os.business_effects e JOIN finnor_os.domain_actions a ON a.tenant_id=e.tenant_id AND a.id=e.domain_action_id
+              JOIN finnor_os.workflow_steps s ON s.tenant_id=e.tenant_id AND s.business_effect_id=e.id
+              JOIN finnor_os.workflow_runs w ON w.tenant_id=s.tenant_id AND w.id=s.workflow_run_id
+              WHERE e.tenant_id=$1 AND e.id=$2`, [tenantId, effect.id])).rows[0];
+            const reconciled = await settled();
+            const ledger = { max_actions: 1, action_count: 1, reservations: 1, reserved_action: effect.domain_action_id };
+            if (lostRequestFixture) {
+              expect(awards.has(effect.id)).toBe(false);
+              expect(reconciled).toMatchObject({ effect_status: "reconciliation_required", action_status: "needs_human_review",
+                operations: [{ state: "reconciliation_required", verification: "unknown" }], receipts: ["reconciliation_required"] });
+              expect(reconciled.cases.length).toBeGreaterThan(0);
+              expect(reconciled.cases.every((c: { status: string }) => c.status === "open")).toBe(true);
+            } else {
+              expect(reconciled).toMatchObject({ effect_status: "verified", action_status: "completed",
+                operations: [{ state: "verified", verification: "verified" }], receipts: ["verified"] });
+              expect(reconciled.cases.length).toBeGreaterThan(0);
+              expect(reconciled.cases).toEqual(reconciled.cases.map(() => ({ status: "resolved", outcome: "happened_as_intended", by: "system:external-observer" })));
+              expect(awards.get(effect.id)).toMatchObject(expectedReceipt);
+            }
+            expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 2 });
+            expect(await budget()).toEqual(ledger);
+            await observeExternalEffectHandler(recoveryJobs.rows[0].payload);
+            const replayed = await settled();
+            expect(replayed).toEqual(reconciled);
+            expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: lostRequestFixture ? 3 : 2 });
+            expect(await claimStep(tenantId, stepId)).toBeNull();
+            expect(await budget()).toEqual(ledger);
+            await record(lostRequestFixture ? "sourcing-crash-not-found-stays-open" : "sourcing-crash-unknown-then-reconciled",
+              { format, workId, effectId: effect.id, invocation, unreadable: observed, reconciled, replayed, budget: await budget(), submitted, readbacks });
             return;
           }
           expect(observed).toMatchObject({ effect_status: "verified", step_status: "completed", members: 1, open_cases: 0 });
