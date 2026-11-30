@@ -18,6 +18,7 @@ import {
 } from "@finnor/db";
 import { settleExternalEffectObservation } from "@finnor/orchestration";
 import { openReceipt } from "@finnor/workflow-runtime";
+import { observeExternalEffectHandler } from "../../apps/worker/src/handlers/observe-external-effect";
 import type { ExternalObservationClassification } from "@finnor/shared-types";
 import { migrate } from "../../packages/db/migrate";
 
@@ -191,5 +192,52 @@ describe.skipIf(!available)("external EffectSet observation settlement", () => {
     expect(step).toMatchObject({ status: "failed", executionState: "reconciling" });
     expect(operation?.verificationStatus).toBe("unknown");
     expect(cases).toEqual([expect.objectContaining({ caseType: "unknown_delivery", status: "open" })]);
+  });
+  it("completes a reconciling step and its run once a later read-back verifies the effect", async () => {
+    const scenario = await waitingScenario("late-present");
+    const blocked = await waitingScenario("late-present-sibling-failed");
+    const siblingId = randomUUID();
+    await withTenant(tenantId, (db) => db.insert(workflowSteps).values({
+      id: siblingId, tenantId, workflowRunId: blocked.runId, stepType: "execute_authorized_effect", sequence: 2,
+      status: "failed", executionState: "failed_before_effect", idempotencyKey: `observe:late-present-sibling:${siblingId}`,
+    }));
+    const read = (s: typeof scenario) => withTenant(tenantId, async (db) => {
+      const [effect] = await db.select().from(businessEffects).where(eq(businessEffects.id, s.effectId));
+      const [action] = await db.select().from(domainActions).where(eq(domainActions.id, s.actionId));
+      const [step] = await db.select().from(workflowSteps).where(eq(workflowSteps.id, s.stepId));
+      const [run] = await db.select().from(workflowRuns).where(eq(workflowRuns.id, s.runId));
+      const [command] = await db.select().from(commands).where(eq(commands.id, s.commandId));
+      const cases = await db.select().from(reconciliationCases).where(eq(reconciliationCases.businessEffectId, s.effectId));
+      return {
+        effect: effect?.status, action: action?.status, step: { status: step?.status, executionState: step?.executionState, terminalReason: step?.terminalReason },
+        run: run?.status, command: command?.status, cases: cases.map((c) => ({ status: c.status, resolutionOutcome: c.resolutionOutcome })),
+      };
+    });
+    for (const s of [scenario, blocked]) {
+      await settle(s, "unknown");
+      expect(await read(s)).toMatchObject({ effect: "reconciliation_required", step: { status: "failed", executionState: "reconciling" }, run: "failed",
+        cases: [{ status: "open", resolutionOutcome: null }] });
+      await settle(s, "present", { amountUsd: 125 });
+    }
+    const settled = await read(scenario);
+    expect(settled).toEqual({
+      effect: "verified", action: "completed", step: { status: "completed", executionState: "verified", terminalReason: null },
+      run: "completed", command: "completed", cases: [{ status: "resolved", resolutionOutcome: "happened_as_intended" }],
+    });
+    await settle(scenario, "present", { amountUsd: 125 });
+    expect(await read(scenario)).toEqual(settled);
+
+    // A worker that dies after the step completes but before the run advances leaves the
+    // run reopened; the retried observation job settles it without another read-back.
+    await withTenant(tenantId, async (db) => {
+      await db.update(workflowRuns).set({ status: "running" }).where(eq(workflowRuns.id, scenario.runId));
+      await db.update(commands).set({ status: "failed" }).where(eq(commands.id, scenario.commandId));
+    });
+    await observeExternalEffectHandler({ tenantId, integrationOperationId: scenario.operationId });
+    expect(await read(scenario)).toEqual(settled);
+
+    // Another failed step in the same run keeps that run failed; only the verified step completes.
+    expect(await read(blocked)).toMatchObject({ effect: "verified", step: { status: "completed", executionState: "verified" }, run: "failed",
+      cases: [{ status: "resolved", resolutionOutcome: "happened_as_intended" }] });
   });
 });

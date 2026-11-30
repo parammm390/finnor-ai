@@ -14,7 +14,7 @@ import {
   workflowSteps,
 } from "@finnor/db";
 import type { BusinessEffectSet, ExternalEffectObservation } from "@finnor/shared-types";
-import { advanceWorkflow, completeStep, failStep, type StepObservationFence } from "@finnor/workflow-runtime/steps";
+import { advanceWorkflow, completeReconciledStep, completeStep, failStep, type StepObservationFence } from "@finnor/workflow-runtime/steps";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { resumeObjectiveForAction } from "./objective-loop";
 import { ingestIntegrationEvent } from "./event-waits";
@@ -391,6 +391,7 @@ export async function settleExternalEffectObservation(
       id: workflowSteps.id,
       runId: workflowSteps.workflowRunId,
       status: workflowSteps.status,
+      executionState: workflowSteps.executionState,
       dispatchGeneration: workflowSteps.dispatchGeneration,
     }).from(workflowSteps).where(and(
       eq(workflowSteps.tenantId, observation.tenantId),
@@ -399,12 +400,22 @@ export async function settleExternalEffectObservation(
     return { aggregateState, allVerified, hasTerminalProblem, verification, summary, steps };
   });
 
-  // Observation settlement owns only waiting-observation steps. If evidence races a
-  // still-leased worker, the durable member truth is already stored; that worker must
-  // consult it before parking/completing under its own claim fence.
+  // Observation settlement owns waiting-observation steps, and steps it failed as
+  // reconciling once every member is verified. If evidence races a still-leased
+  // worker, the durable member truth is already stored; that worker must consult it
+  // before parking/completing under its own claim fence.
   for (const step of settlement.steps) {
-    if (step.status !== "waiting_observation") continue;
     const fence: StepObservationFence = { kind: "observation", dispatchGeneration: step.dispatchGeneration };
+    if (step.status === "failed" && step.executionState === "reconciling" && settlement.allVerified) {
+      const reconciled = await completeReconciledStep(observation.tenantId, step.id, {
+        latestObservation: observation,
+        verification: settlement.verification,
+        operationMembers: settlement.summary,
+      }, fence);
+      if (reconciled) await advanceWorkflow(observation.tenantId, step.runId);
+      continue;
+    }
+    if (step.status !== "waiting_observation") continue;
     if (settlement.allVerified) {
       await completeStep(observation.tenantId, step.id, {
         latestObservation: observation,
