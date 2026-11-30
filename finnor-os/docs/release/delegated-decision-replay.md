@@ -295,20 +295,22 @@ do
 done
 ```
 
-Replayed code commit `62ddc627248c3c619f9b5378d617fb759b341b7a`, tree `90f8f8ad37b6a65c7d03257b7bcd37e1df97da0a`. Each invocation reported one selected case `PASS` (6/6 across the six invocations), with unselected cases not exercised and overall qualification `PARTIAL_LOCAL_DEVELOPMENT`. Artifacts under the harness's evidence directory:
+Replayed implementation commit `c633183d30c1db190058dc4abde732adc59a57f2`, tree `d87cc668822cc88767d99fe985557c3d7901116c`. Each invocation reported one selected case `PASS` (6/6), with unselected cases not exercised and overall qualification `PARTIAL_LOCAL_DEVELOPMENT`.
 
 | Selected case | Run | `results.json` SHA-256 | `actual-queue-source-meter-trace.json` SHA-256 |
 | --- | --- | --- | --- |
-| `delegated-earnings-cancel-at-egress-concurrent` | `run-2026-11-30T08-41-53-547Z` | `d6ce98fdd58f4dc0ea300e740d3b3c501276944d1a390bcbee1132ad4d52161d` | `703e32bd350ae56d0ed4d8e05f1a275237015cbcb5ce3a8b2df95d15af108742` |
-| `delegated-earnings-physical-crash` | `run-2026-11-30T08-40-55-741Z` | `1690391272f14a606b4e72d062d0e366736191f8dcd4df62de8c9ecc77d437a2` | `8eb3c18f68e4ed52f58da56a38b21e0dcdf02ae582d185b7df1be62ed17767b2` |
-| `delegated-earnings-stale-before-egress` | `run-2026-11-30T08-39-59-564Z` | `46fea87c28b6cefb1edaa5072cd9afa1172dbc05a2e5c1cae4a6713535541c4b` | `f6102ff3f1bc080a5b517e0e7c44633e7d66bcccc4513456d6246a9a1f928449` |
-| `delegated-earnings-zero-actions` | `run-2026-11-30T08-40-25-194Z` | `d1002d52a7dba54bfbe47be0293e37db940d38c979495bec23cab065dcc7cb29` | `548e692871b889ba8c6ac2fa03ea3485c1d1b879b46e9f9a490d98c6a7241cc8` |
-| `delegated-earnings` | `run-2026-11-30T08-39-28-475Z` | `97ffee0cb749f6b1d8f268200f666fb3bec923337e829e3f670de6f612fdd816` | `3aca0bde3eac8513e19acc9a0197bf06c271e4d3add9a3836af633a65ed32738` |
-| `primary-nonfinal-provider-cost` | `run-2026-11-30T08-41-41-380Z` | `723b543e06edefb596fbac84aa9513ee22c69a89e2dd4dfdbf47158dbfb83883` | `20f19b91eb568b9d6fb9d2a8c27f763d074e997f980bbf4cf73b47ff822354a9` |
+| `delegated-earnings-cancel-at-egress-concurrent` | `run-2026-11-30T08-55-18-683Z` | `214ce731d98f035c3b902e5f478be76e57315d604c87565ee89d5d9bcb4c5c14` | `41b89c49d7ba1cf3155167ac9b46ca64680ff44a4c25cbb505fadac2b02cb46e` |
+| `delegated-earnings-physical-crash` | `run-2026-11-30T08-53-51-141Z` | `20ca905f12ed699c249227a39fc599e7fffb191f8fa3f61a554e6dd728970a98` | `a46aad17b49afac81690285d8613fcfe861f511001b9c763723cccb0239bbc11` |
+| `delegated-earnings-stale-before-egress` | `run-2026-11-30T08-52-55-744Z` | `d1298cd00122bfde54627b25be03e147d729e56f282907edd648df6a3025a5af` | `d3aea188119fb0d6a440988c0dc88a5e34ea3cdbfb3176fc9907fc0bdf220d38` |
+| `delegated-earnings-zero-actions` | `run-2026-11-30T08-53-25-774Z` | `4f7c253f07424b7228ef9ba41ccf1c499c43df52fb7ee75445d46fb8346a3f5a` | `b33816543aded54f0284364e08af22fe2869d264492b19d3a2b01b4531c17c13` |
+| `delegated-earnings` | `run-2026-11-30T08-51-48-372Z` | `503b183f2c9adaed8f1f4542ab3d95338c9ce0df8417c9211e0ef4e09ab9d19b` | `b58537fc0c379ad4cc110dd0c6cbad8fd2ea89d1b83179db8a0ccd760d55e32e` |
+| `primary-nonfinal-provider-cost` | `run-2026-11-30T08-54-55-615Z` | `6f31a4f56033772dce1c200bfa00804d4453c095982176d83685cdd7a9b1ddda` | `034b7d2fc8f4804190042a1945b1fa905c5339b20b9ef7fc576732ed12c3a1be` |
 
 An amendment after exact V2 owner submission but before dispatch blocked with `PRIMARY_DILIGENCE_SOURCE_OR_DEADLINE_FENCED`; the zero-action Objective blocked with `PRIMARY_DILIGENCE_OBJECTIVE_ACTION_BUDGET_EXHAUSTED`. Neither produced a native request or contacted the provider. The one-action crash case killed the worker after the loopback source persisted acceptance. The queue quarantined the old job; the original acquisition's 50,000 microUSD test exposure remained `UNKNOWN` and neither a finding nor Objective completion was recorded. Continuation used the same request ID and digest for status and result readback, with one acquisition in total. The independent finding was `SUPPORTED`, the V2 programme reached `COMPLETE`, and the acquisition cost reconciled to the signed 300 microUSD fixture value. By contrast, concurrent cancellation before adapter invocation produced `CANCELLED_BEFORE_DISPATCH` and no calls. The separate facility cost control retained 500 microUSD of possible additional cost on a nonfinal receipt even after the finding was published.
 
-**Still unproven:** Completion of the original Work Objective on the independent V2 finding. The canonical V2 programme completed after readback; the Work Objective still reported `continue` and was not marked complete by the fixture. The replays use existing V2 owners and disposable fixtures only. They do not authorize live contact or spending, establish real-source behavior or an audit opinion, or qualify a production environment or release.
+The original Work Objective remained open with a durable wait before the independent V2 finding, including across the physical crash. Publication matched the wait for the same Work and Objective. The existing Objective evaluator checked the current owner, Work Input, decision and qualifying finding; the normal and crash cases completed through the Objective worker, with the exact independent finding referenced in the persisted completion proof. The zero-budget and stale-authorization cases remained open. Generic manual verification did not change.
+
+**Still unproven:** Live source contact, spending, real provider behavior, audit conclusions and production or release qualification. These replays use the existing owners and disposable fixtures only.
 
 ### Diligence review regressions
 
