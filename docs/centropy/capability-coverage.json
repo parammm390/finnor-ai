@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-11-30T08:51:33.443Z",
-  "sourceBaseCommit": "26ca143363d4737781b9091e19ba8004ff77e920",
+  "generatedAt": "2026-11-30T09:36:29.906Z",
+  "sourceBaseCommit": "17c519bbae5fd8908d811c5a46838d71428ec97f",
   "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1317,7 +1317,7 @@
       },
       {
         "file": "src/lib/jarvis/openapi-types.ts",
-        "sha256": "ffaf66dbdd6143f2053ae30c779f3fe6c198fa00ba102b2b87ac3de0268a0313"
+        "sha256": "4bbb49ba0a73f16279b0a45d60998be949994d4f452e2935d90d06bdc2c1ab99"
       },
       {
         "file": "src/components/centropy/canvas/ProgramSynthesisPanel.tsx",
