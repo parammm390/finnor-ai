@@ -15,7 +15,6 @@ import {
   lockTenantMaterialCutTx,
   reconcileWorkStatus,
   reconciliationCases,
-  transactionClient,
   transitionWork,
   withTenant,
   workObjectiveLoops,
@@ -1000,11 +999,11 @@ export async function executeAuthorizedEffectStep(
         businessEffectHash: loaded.effect.semanticHash,
         ...(loaded.workflowStepClaimId ? { workflowStepClaimId: loaded.workflowStepClaimId } : {}),
         beforeConsequentialDispatch: request => verifyConsequentialToolDispatch(loaded, fence, request),
-        ...(testCapacity ? { commitConsequentialDispatch: async db => {
+        ...(testCapacity ? { commitConsequentialDispatch: async client => {
           const { bindEligibilityTestCapacity } = await import("../../private-equity/src/allocation-store");
           const ownerId = loaded.action.initiatedBy!;
           await bindEligibilityTestCapacity({ auth: { tenantId, userId: ownerId, employeeId: ownerId, role: "owner" } },
-            { ...testCapacity, workId: loaded.action.workId! }, transactionClient(db));
+            { ...testCapacity, workId: loaded.action.workId! }, client);
         } } : {}),
         // The financing preflight binds S5 before the invocation marker. Its
         // separate broker owns the final egress fence; a second preflight would

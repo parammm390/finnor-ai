@@ -7,6 +7,7 @@ import { observeAiOperation } from "./langfuse";
 import { wrappedCall, DEFAULT_RETRY } from "./wrap";
 import { IntegrationError } from "./errors";
 import { createHash } from "node:crypto";
+import type { PoolClient } from "pg";
 import { ensureSecretsLoaded, minimizeExternalInput } from "@finnor/security";
 import {
   claimExternalOperation,
@@ -45,7 +46,7 @@ export interface ToolRuntimeContext {
   /** Trusted worker verifier, invoked before every physical adapter entry.
    * Same-process validation is bounded to trusted plugins, not hostile isolation. */
   beforeConsequentialDispatch?: (request: ConsequentialDispatchRequest) => Promise<void>;
-  commitConsequentialDispatch?: (db: import("@finnor/db").Db) => Promise<void>;
+  commitConsequentialDispatch?: (client: PoolClient) => Promise<void>;
   /** Trusted owner fence spanning actual adapter IO. The request is the same
    * frozen request verified above, never a planner-provided permission callback. */
   withConsequentialDispatch?: (request: ConsequentialDispatchRequest, dispatch: () => Promise<Record<string, unknown>>) => Promise<Record<string, unknown>>;

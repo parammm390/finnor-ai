@@ -42,8 +42,8 @@ async function main(): Promise<void> {
     if (tools) {
       const call = tools.callWithRuntimeContext.bind(tools);
       tools.callWithRuntimeContext = (name, input, runtime) => call(name, input, {
-        ...runtime, commitConsequentialDispatch: async db => {
-          await runtime.commitConsequentialDispatch!(db);
+        ...runtime, commitConsequentialDispatch: async client => {
+          await runtime.commitConsequentialDispatch!(client);
           kill();
         },
       });
