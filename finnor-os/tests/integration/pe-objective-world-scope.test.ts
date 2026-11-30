@@ -35,6 +35,7 @@ import { registerProvider } from "../../packages/orchestration/src/llm";
 import { eligibilityDistributionWorkbook } from "../artifact-corpus/eligibility-distribution";
 import { sourcingIndicationWorkbook } from "../artifact-corpus/sourcing-indication";
 import { claimStep, recoverStaleSteps, stepFence } from "@finnor/workflow-runtime/steps";
+import { resolveReconciliationCase } from "@finnor/workflow-runtime/reconciliation";
 import { executeAuthorizedEffectStep } from "../../packages/orchestration/src/durable-execution";
 import { closingCanonical, closingDigest } from "../../packages/private-equity/src/closing/compiler";
 import { submitClosingProgramme } from "../../packages/private-equity/src/closing/api";
@@ -1678,6 +1679,21 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
               const heldAfterRecovery = await testCapacity!.read();
               expect(heldAfterRecovery).toEqual(heldAtCrash);
               await expect(testCapacity!.compete("after-recovery")).rejects.toMatchObject({ code: "ORIGINAL_PORTFOLIO_PRIMARY_CAPACITY_EXHAUSTED" });
+              const [control] = (await admin.query(`SELECT rc.id,rc.version,cmd.authority_decision_id
+                FROM finnor_os.reconciliation_cases rc JOIN finnor_os.workflow_steps s ON s.tenant_id=rc.tenant_id AND s.business_effect_id=rc.business_effect_id
+                JOIN finnor_os.workflow_runs r ON r.tenant_id=s.tenant_id AND r.id=s.workflow_run_id
+                JOIN finnor_os.commands cmd ON cmd.tenant_id=r.tenant_id AND cmd.id=r.command_id
+                WHERE rc.tenant_id=$1 AND rc.business_effect_id=$2 AND rc.status='open' AND rc.related_external_operation_id IS NOT NULL`,
+              [tenantId, effect.id])).rows;
+              expect(control?.authority_decision_id).toEqual(expect.any(String));
+              const manual = await resolveReconciliationCase(tenantId, control.id, {
+                actorId: employeeId, authorityDecisionId: control.authority_decision_id, expectedVersion: control.version,
+                outcome: "happened_as_intended", integrationId: eligibilityIntegrationId!,
+                reason: "A generic operator claim cannot verify the S5-bound test award", evidence: { awardId: effect.id },
+              });
+              expect(manual).toEqual({ resolved: false, reason: "still_unresolved" });
+              expect(await after()).toEqual(unavailable);
+              expect(await testCapacity!.read()).toEqual(heldAtCrash);
               let observed = unavailable;
               if (format === "xlsx-crash-present") {
                 awardReadbackUnavailable = false;
@@ -1697,7 +1713,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
               }
               expect(await claimStep(tenantId, stepId)).toBeNull();
               expect(submitted).toBe(1);
-              await record("eligibility-crash-recovery", { format, workId, effectId: effect.id, invocation, observed, submitted, readbacks,
+              await record("eligibility-crash-recovery", { format, workId, effectId: effect.id, invocation, manual, observed, submitted, readbacks,
                 testCapacityContract: { resource: testCapacity!.resource, reservationRef: testCapacity!.reservationRef,
                   original: testCapacity!.original, heldAtCrash, unavailable, heldAfterRecovery, final: await testCapacity!.read(),
                   competingRequests: "ORIGINAL_PORTFOLIO_PRIMARY_CAPACITY_EXHAUSTED" } });
