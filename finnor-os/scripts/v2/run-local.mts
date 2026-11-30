@@ -363,7 +363,9 @@ try{
   const {append,...decision}=d;
   return {decision,wrongInvestment:{status:wrongInvestment.status,predicate:wrongInvestment.body.predicate,programmePersisted:false},accepted,requests:retained,budget,read,calls};
  });
- await test('delegated-earnings-cancel-at-egress',{reservedMicroUsd:'50000'},'owner cancellation after the intent marker but before adapter invocation settles only the unused acquisition charge',async()=>{
+ for(const [caseId,concurrentRecovery] of [['delegated-earnings-cancel-at-egress',false],['delegated-earnings-cancel-at-egress-concurrent',true]] as const)
+ if(process.env.FINNOR_V2_CASE_FILTER?.split(',').includes(caseId))await test(caseId,
+  {reservedMicroUsd:'50000',concurrentRecovery},'owner cancellation after the intent marker but before adapter invocation settles only the unused acquisition charge',async()=>{
   assert(earningsDelegation);
   const f=await build('earnings',{singleSource:true,limitRequests:1,maximumMicroUsd:'50000',statusReadMicroUsd:'1000'},earningsDelegation.root);
   const d=await earningsDelegation.delegate(f.intake.assertions[0]!,1);
@@ -373,10 +375,15 @@ try{
   const prioritize=()=>c.query("UPDATE finnor_os.jobs SET priority=10000 WHERE tenant_id=$1 AND type='advance_primary_diligence_v1' AND payload->>'programmeId'=$2 AND status='queued'",[tenant,accepted.programmeId]);
   await prioritize();
   await c.query(`CREATE FUNCTION public.v2_egress_replay_latch() RETURNS trigger LANGUAGE plpgsql AS $$
-   BEGIN IF NEW.programme_id::text=TG_ARGV[0] THEN PERFORM pg_advisory_xact_lock(5152,1); END IF; RETURN NEW; END $$`);
+   BEGIN IF NEW.programme_id::text=TG_ARGV[0] THEN PERFORM pg_advisory_xact_lock(5152,TG_ARGV[1]::int); END IF; RETURN NEW; END $$`);
   await c.query(`CREATE TRIGGER v2_egress_replay_latch AFTER UPDATE OF status ON finnor_os.s6_primary_requests
-   FOR EACH ROW WHEN (NEW.status='POSSIBLE_EGRESS') EXECUTE FUNCTION public.v2_egress_replay_latch('${accepted.programmeId}')`);
+   FOR EACH ROW WHEN (NEW.status='POSSIBLE_EGRESS') EXECUTE FUNCTION public.v2_egress_replay_latch('${accepted.programmeId}','1')`);
   await c.query('SELECT pg_advisory_lock(5152,1)');
+  if(concurrentRecovery){
+   await c.query(`CREATE TRIGGER v2_refusal_replay_latch AFTER UPDATE OF status ON finnor_os.s6_primary_requests
+    FOR EACH ROW WHEN (NEW.status='CANCELLED_BEFORE_DISPATCH') EXECUTE FUNCTION public.v2_egress_replay_latch('${accepted.programmeId}','2')`);
+   await c.query('SELECT pg_advisory_lock(5152,2)');
+  }
   const waiting=async(query:string,values:unknown[],limit:number)=>{
    const deadline=Date.now()+limit;
    while(Date.now()<deadline){
@@ -386,26 +393,42 @@ try{
    }
    throw Error('PRIMARY_EGRESS_REPLAY_LATCH_DEADLINE');
   };
+  const latched=(key:number,limit:number)=>waiting("SELECT pid FROM pg_locks WHERE locktype='advisory' AND classid=5152 AND objid=$1 AND objsubid=2 AND NOT granted",[key],limit);
   let cancellation:Awaited<ReturnType<typeof call>>|undefined;
+  let recoveryWaitedForProgramme:boolean|undefined;
   try{
    await worker(async()=>{
     let pending:ReturnType<typeof call>|undefined;
     try{
-     const marker=await waiting("SELECT pid FROM pg_locks WHERE locktype='advisory' AND classid=5152 AND objid=1 AND objsubid=2 AND NOT granted",[],30000);
+     const marker=await latched(1,30000);
      pending=call('primary-cancel',{programmeId:accepted.programmeId},202);
      void pending.catch(()=>undefined);
      await waiting('SELECT pid FROM pg_stat_activity WHERE $1::int=ANY(pg_blocking_pids(pid)) AND query LIKE $2',
       [marker.pid,'SELECT * FROM finnor_os.v2_programmes%FOR UPDATE'],5000);
     }finally{await c.query('SELECT pg_advisory_unlock(5152,1)');}
     cancellation=await pending;
+    if(concurrentRecovery){
+     const refusal=await latched(2,5000);
+     await prioritize();
+     await worker(async()=>{
+      try{
+       const recovery=await waiting(`SELECT query FROM pg_stat_activity WHERE $1::int=ANY(pg_blocking_pids(pid))
+        AND (query LIKE 'SELECT * FROM finnor_os.v2_programmes%FOR UPDATE' OR query LIKE 'SELECT pg_advisory_xact_lock%')`,[refusal.pid],10000);
+       recoveryWaitedForProgramme=recovery.query.startsWith('SELECT * FROM finnor_os.v2_programmes');
+      }finally{await c.query('SELECT pg_advisory_unlock(5152,2)');}
+     });
+    }
    });
   }finally{
+   if(concurrentRecovery){
+    await c.query('SELECT pg_advisory_unlock(5152,2)');
+    await c.query('DROP TRIGGER v2_refusal_replay_latch ON finnor_os.s6_primary_requests');
+   }
    await c.query('DROP TRIGGER v2_egress_replay_latch ON finnor_os.s6_primary_requests');
    await c.query('DROP FUNCTION public.v2_egress_replay_latch()');
   }
   assert(cancellation);
-  await prioritize();
-  await worker();
+  if(!concurrentRecovery){await prioritize();await worker();}
   const read=await call('primary-read',{programmeId:accepted.programmeId}),calls=await sourceCalls(f);
   const [request]=(await c.query('SELECT id,status,possible_egress_at FROM finnor_os.s6_primary_requests WHERE tenant_id=$1 AND programme_id=$2',[tenant,accepted.programmeId])).rows;
   assert(request.possible_egress_at,'the first transaction must commit its possible-egress marker');
@@ -421,7 +444,8 @@ try{
   const [receipt]=read.costReceipts;
   assert.deepEqual({requestId:receipt.requestId,kind:receipt.kind,status:receipt.status,microUsd:receipt.microUsd,reservedMicroUsd:receipt.reservedMicroUsd,possibleAdditionalMicroUsd:receipt.possibleAdditionalMicroUsd},
    {requestId:request.id,kind:'ACQUISITION',status:'RECONCILED',microUsd:'0',reservedMicroUsd:'50000',possibleAdditionalMicroUsd:'0'});
-  return {accepted,cancellation,request,events,read,calls};
+  if(concurrentRecovery)assert.equal(recoveryWaitedForProgramme,true);
+  return {accepted,cancellation,request,events,read,calls,recoveryWaitedForProgramme};
  });
  await test('revenue-discrepancies',{asserted:'40000000',borrowing:'3000000',omittedCredit:'800000'},'exact discrepancies are independently revalidated while annual revenue remains unresolved and 36.2m cannot fill a KNOWN annual input',async()=>{
   const f=await build('revenue');lastRevenue=await finish(f);assert.equal(lastRevenue.findings.length,4,JSON.stringify(lastRevenue));

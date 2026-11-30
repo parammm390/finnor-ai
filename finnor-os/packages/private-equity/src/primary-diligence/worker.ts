@@ -59,6 +59,7 @@ async function verifyPrimaryDispatch(ctx:PeMutationContext,current:Programme,row
 }
 async function recordPrimaryDispatchRefusal(ctx:PeMutationContext,p:Programme,b:OwnerBindings,row:RequestRow,expectedStatus:'INTENDED'|'POSSIBLE_EGRESS',predicate:string){
  await tx(ctx,async c=>{
+  await c.query('SELECT id FROM finnor_os.v2_programmes WHERE tenant_id=$1 AND principal_id=$2 AND id=$3 FOR UPDATE',[ctx.auth.tenantId,actor(ctx),p.id]);
   await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`s5-portfolio:${ctx.auth.tenantId}`]);
   const changed=await c.query(`UPDATE finnor_os.s6_primary_requests SET status='CANCELLED_BEFORE_DISPATCH',updated_at=clock_timestamp()
    WHERE tenant_id=$1 AND principal_id=$2 AND programme_id=$3 AND id=$4 AND digest=$5 AND status=$6`,
