@@ -1,5 +1,5 @@
 import { assertCurrentEmployeeWorkOwner, latestWorkInput, receiveWork, WorkControlAuthorizationError, WorkTransitionConflictError, workAggregate } from "@finnor/db";
-import { ControlObjectiveSchema } from "@finnor/policy-schema";
+import { ControlObjectiveSchema, supportsObjectiveSuccessCondition } from "@finnor/policy-schema";
 import { errorResponse, requireContext } from "../../../../../lib/auth";
 import { requireVisibleWork } from "../../../../../lib/work-access";
 import { getOrchestrator } from "../../../../../lib/orchestrator";
@@ -28,6 +28,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // Reject before an objective redirect can persist a foreign Work input.
     await assertCurrentEmployeeWorkOwner(ctx.tenantId, id, actorId);
     if (parsed.data.command === "redirect") {
+      if (!supportsObjectiveSuccessCondition(parsed.data.successCondition, process.env)) {
+        return Response.json({ error: "Delegated diligence findings require the disposable V2 profile." }, { status: 400 });
+      }
       const priorInput = await latestWorkInput(ctx.tenantId, id);
       const priorConversation = priorInput ? await loadWorkInputConversation({ ctx, workId: id, workInputId: priorInput.id }) : null;
       const accepted = await receiveWork({

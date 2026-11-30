@@ -1,4 +1,4 @@
-import { StartObjectiveSchema } from "@finnor/policy-schema";
+import { StartObjectiveSchema, supportsObjectiveSuccessCondition } from "@finnor/policy-schema";
 import { errorResponse, requireContext } from "../../../lib/auth";
 import { getOrchestrator } from "../../../lib/orchestrator";
 import { requireWorkerFleetReady } from "../../../lib/worker-readiness";
@@ -104,6 +104,9 @@ export async function POST(req: Request): Promise<Response> {
     const ctx = await requireContext(req);
     const parsed = StartObjectiveSchema.safeParse(await req.json().catch(() => ({})));
     if (!parsed.success) return Response.json({ error: parsed.error.issues.map((issue) => issue.message).join("; ") }, { status: 400 });
+    if (!supportsObjectiveSuccessCondition(parsed.data.successCondition, process.env)) {
+      return Response.json({ error: "Delegated diligence findings require the disposable V2 profile." }, { status: 400 });
+    }
     const instructionId = parsed.data.instructionId ?? randomUUID();
     // Claim durable Work and its first input immediately after auth/schema
     // validation. Context, conversation, authority, and objective setup follow it.

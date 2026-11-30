@@ -330,13 +330,45 @@ try{
   const wrong=structuredClone(scope);wrong.requiredCoverage.populationId='ENTERPRISE_TOTAL_DEBT';const wrongVersion=await model(a,wrong);
   const rejected=await http!.call('primary-consume',{investmentCaseId:caseId,modelVersionId:wrongVersion,worldAt:new Date().toISOString(),idempotencyKey:randomUUID(),workId:lastFacility.workId,bindings:{facility:{findingId:finding.artifactId,economicId:'additional-facility-1'}}});assert.equal(rejected.status,422);assert.match(JSON.stringify(rejected),/COVERAGE_MISMATCH/);return {run,caseRow,rejected};
  });
+ if(process.env.FINNOR_V2_CASE_FILTER?.split(',').includes('delegated-earnings-unsupported-profile'))await test(
+ 'delegated-earnings-unsupported-profile',{},'real start and redirect routes refuse the disposable finding contract before writing Work',async()=>{
+  assert(earningsDelegation);
+  const f=await build('earnings',{singleSource:true,limitRequests:1},earningsDelegation.root);
+  const d=await earningsDelegation.delegate(f.intake.assertions[0]!,1);
+  const session=await browserHttpFixture(platform!.admin,tenant,actor,other);
+  const body={objective:'Verify independent earnings',channel:'text',successCondition:{
+   version:1,source:'explicit',mode:'all',statement:'Require independent evidence.',
+   criteria:[{kind:'delegated_diligence_finding'}]}};
+  const prior={node:process.env.NODE_ENV,profile:process.env.FINNOR_V2_PROFILE};
+  const inputCount=async()=> (await platform!.admin.query('SELECT count(*)::int AS count FROM finnor_os.work_inputs WHERE tenant_id=$1',[tenant])).rows[0].count;
+  const before=await inputCount(),refusals=[];
+  try{
+   for(const production of [true,false]){
+    if(production)process.env.NODE_ENV='production';
+    else{process.env.NODE_ENV='test';delete process.env.FINNOR_V2_PROFILE;}
+    const start=await session.request('objectives',body);
+    const redirect=await session.request('works/'+d.workId+'/objective',{...body,command:'redirect'});
+    for(const response of [start,redirect]){
+     assert.equal(response.status,400,JSON.stringify(response.body));
+     assert.equal(response.body.error,'Delegated diligence findings require the disposable V2 profile.');
+    }
+    refusals.push({production,start,redirect});
+   }
+   assert.equal(await inputCount(),before);
+   return {refusals,inputCount:before};
+  }finally{
+   if(prior.node===undefined)delete process.env.NODE_ENV;else process.env.NODE_ENV=prior.node;
+   if(prior.profile===undefined)delete process.env.FINNOR_V2_PROFILE;else process.env.FINNOR_V2_PROFILE=prior.profile;
+   await session.close();
+  }
+ });
  if(process.env.FINNOR_V2_CASE_FILTER?.split(',').includes('delegated-earnings-finding-deadline'))await test(
  'delegated-earnings-finding-deadline',{},'the original Objective fails at its deadline when no independent finding arrives',async()=>{
   assert(earningsDelegation);
   const f=await build('earnings',{singleSource:true,limitRequests:1},earningsDelegation.root);
   const d=await earningsDelegation.delegate(f.intake.assertions[0]!,1,false,20000);
   const [timer]=(await platform!.admin.query(`SELECT l.deadline_at AS objective_deadline,w.deadline_at AS wait_deadline,
-    j.run_at,j.status FROM finnor_os.work_event_waits w JOIN finnor_os.work_objective_loops l
+    j.id,j.run_at,j.status FROM finnor_os.work_event_waits w JOIN finnor_os.work_objective_loops l
     ON l.tenant_id=w.tenant_id AND l.id=w.objective_loop_id
     JOIN finnor_os.jobs j ON j.tenant_id=w.tenant_id AND j.type='process_work_event_wait_deadline' AND j.payload->>'waitId'=w.id::text
     WHERE l.tenant_id=$1 AND l.id=$2 AND w.plan_revision_id=$3 AND w.expected_event_type=$4`,
@@ -348,13 +380,16 @@ try{
   const before=await delegatedObjective(d);
   assert.equal(before.wait_status,'waiting');
   await new Promise(yes=>setTimeout(yes,Math.max(0,timer.run_at.getTime()-Date.now())+100));
-  let after=before;
+  await platform!.admin.query("UPDATE finnor_os.jobs SET priority=20000 WHERE tenant_id=$1 AND id=$2 AND status='queued'",[tenant,timer.id]);
+  await worker();
+  let after=await delegatedObjective(d);
+  assert.equal(after.wait_status,'timed_out');
+  assert.equal(after.wake_payload.deadlineAt,timer.objective_deadline.toISOString());
   for(let i=0;i<6&&after.state!=='failed';i++){
-   await platform!.admin.query("UPDATE finnor_os.jobs SET priority=10000 WHERE tenant_id=$1 AND status='queued' AND (payload->>'workId'=$2 OR payload->>'_correlationId'=$2)",[tenant,d.workId]);
+   await platform!.admin.query("UPDATE finnor_os.jobs SET priority=10000 WHERE tenant_id=$1 AND status='queued' AND payload->>'workId'=$2 AND payload->>'wakeCause'='deadline'",[tenant,d.workId]);
    await worker();
    after=await delegatedObjective(d);
   }
-  assert.equal(after.wait_status,'timed_out');
   assert.equal(after.state,'failed');
   assert.equal(after.completion_proof,null);
   assert.deepEqual(await sourceCalls(f),[]);

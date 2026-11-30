@@ -157,6 +157,14 @@ export const ObjectiveSuccessConditionInputSchema = z.object({
   criteria: z.array(ObjectiveCriterionSchema).min(1).max(20),
 }).strict();
 
+export function supportsObjectiveSuccessCondition(
+  condition: z.infer<typeof ObjectiveSuccessConditionInputSchema> | undefined,
+  runtime: { NODE_ENV?: string; FINNOR_V2_PROFILE?: string },
+): boolean {
+  return !condition?.criteria.some((criterion) => criterion.kind === "delegated_diligence_finding")
+    || (runtime.NODE_ENV !== "production" && runtime.FINNOR_V2_PROFILE === "ordinary_disposable");
+}
+
 export const StartObjectiveSchema = z.object({
   objective: z.string().min(1).max(10_000),
   channel: z.enum(["voice", "text", "console"]).default("text"),
