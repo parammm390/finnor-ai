@@ -1,0 +1,400 @@
+# Delegated decision: signed replay baseline
+
+Frozen revision: `f06630c92fd870fecaa36c1d35aeac01f308388d` (untouched `origin/main`). Node 22.22.3, disposable PostgreSQL 18.4, signed loopback employee HTTP, and the non-superuser, non-`BYPASSRLS` `finnor_app` role.
+
+From `finnor-os`, start the repository's local PostgreSQL with `npx tsx scripts/dev-db.ts`. In a separate shell:
+
+```sh
+export DATABASE_URL=postgres://finnor:finnor@127.0.0.1:5432/finnor
+export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-delegated-baseline-evidence"
+FINNOR_TEST_MANAGED_EXTENSIONS=omit npm run db:migrate
+npx vitest run tests/integration/pe-objective-world-scope.test.ts
+```
+
+The non-production migration switch omits the four managed Supabase extension declarations unavailable in the embedded server. Application migration head: `postz_zzzzz_specialist_reader_policy_acl.sql`.
+
+```text
+ Test Files  1 passed (1)
+      Tests  57 passed (57)
+```
+
+Recorded run `8e5cddad-098b-4e08-960b-b560c039f262`: the signed receipt JSON SHA-256 was `8b05f85eab90d4a9f5ce4b72eee4d6ea073382f43fa7aec8c2540886f2b3a5d5`; the empty working patch SHA-256 was `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`. A supported scoped read completed, but the fund profit Objective blocked after a scoped read instead of claiming verified completion.
+
+The ticket attachment supplied the design text, not `FINNOR-Source-to-Decision-Evidence.zip` with the added public-filing probe and its inputs. This run is the checked-in signed integration suite, not an exact replay of the design's distribution-wave probe. Its results do not establish installed worker delivery, qualified contract interpretation, provider execution, recognized business outcomes, or any release gate. The historic intake and verification denominators remain unchanged.
+
+## New evidence: installed worker and §17 exact-cap decision
+
+On the same disposable database and migration head, use a separate directory:
+
+```sh
+export VITE_CONFIG_NATIVE_IGNORE_WARNING=true
+export DATABASE_URL=postgres://finnor:finnor@127.0.0.1:5432/finnor
+export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-eligibility-current"
+npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts tests/unit/private-equity-eligibility-distribution.test.ts
+```
+
+```text
+ Test Files  2 passed (2)
+      Tests  64 passed (64)
+```
+
+Run `6f0c1c57-e7e4-4962-aec2-158478f813cd`: `world-scope-6f0c1c57-e7e4-4962-aec2-158478f813cd.json` SHA-256 `e1fbf885854dae45eca531f87bbe05ab65198ef66b035d5bd7fc3a14a48736ff`. The `signed-installed-worker-eligibility-distribution` observations record the decisions on PlanRevision 2 for a manual workbook (`sha256:a32ff11a6d66b57a4dc4939d679a0a0cb75d86ef85a7743109c16764dd587074`) and a mapped SharePoint workbook (`sha256:e59467d6c2f6029121c601df786fc458b533ddd13243c32223031eb1deff6598`). Each digest binds the exact PostgreSQL decision instant used for the deadline check. The SharePoint fixture uses provider custody with the mapped MIME type and worker creator; it does not contact Microsoft Graph. Run IDs, source revisions and receipt digests are specific to each generated run.
+
+After the signed employee session disconnects, restricted `finnor_worker` consumes the real custody wake once. The successor PlanRevision records the declared eligibility terms and exact arithmetic from two retained workbook cuts: net 1,600 vs. 2,200 USD minor units after caps and costs, with exact cell citations, changed terms, the last safe exercise time and a typed gap for independent award readback. The test fixes the expected result outside the employee message and confirms the duplicate source observation does not create another plan. The sibling PDF replay still wakes the Objective without claiming an eligibility decision. This is a synthetic, narrow workbook contract; it is not a qualified interpretation of arbitrary agreements, an owner approval, a settled award, a field result or a release-gate result.
+
+## New evidence: exact approval invalidated before replanning
+
+From `finnor-os` on the same disposable database:
+
+```sh
+export VITE_CONFIG_NATIVE_IGNORE_WARNING=true
+export DATABASE_URL=postgres://finnor:finnor@127.0.0.1:5432/finnor
+export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-eligibility-approval"
+npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts tests/unit/private-equity-eligibility-distribution.test.ts
+```
+
+```text
+ Test Files  2 passed (2)
+      Tests  64 passed (64)
+```
+
+Run `823a3e89-34ff-45b8-82de-1c14914754c4`: `world-scope-823a3e89-34ff-45b8-82de-1c14914754c4.json` SHA-256 `194a29573b734e52b56d9c37684200d06cef2c62713418d9e9970f4938530c25`. The reviewed effect bound decision digest `sha256:9f0a314a3a39a815ca5e72b92d91cd99cfedd904a6df1fb13b4ac89fd8e9a8ef` into effect hash `4d7d75da0a67f00936c7a6839f7571a595f92a089cccf3e0e9f1b3668e795dac`. The ordinary orchestration confirmation rejects a mismatched effect hash and a different tenant owner, then records approval from the current Work owner. After another custody amendment, but before a new PlanRevision exists, the durable step cancels the approved effect with reason `Eligibility source head changed after decision` and zero dispatches. This replay does not certify provider execution or crash recovery.
+
+## New evidence: disposable award execution and independent readback
+
+From `finnor-os` on the same disposable database:
+
+```sh
+export VITE_CONFIG_NATIVE_IGNORE_WARNING=true
+export DATABASE_URL=postgres://finnor:finnor@127.0.0.1:5432/finnor
+export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-eligibility-provider"
+npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts tests/integration/employee-work-visibility.test.ts tests/unit/private-equity-eligibility-distribution.test.ts
+```
+
+```text
+ Test Files  3 passed (3)
+      Tests  76 passed (76)
+```
+
+Run `0d477d00-45ca-44a3-8280-3cd766e47e47`: `world-scope-0d477d00-45ca-44a3-8280-3cd766e47e47.json` SHA-256 `6901716967cca08a5a6b0247579a2bd01b9ba81898bac0d6c153508eba518972`. The `eligibility-provider-independent-readback` observation records one provider submission, one separate GET of the persisted award, and a verified Business Effect. The transport acknowledgement alone does not verify the effect. The replay dispatches the exact approved effect with the governed step under the restricted worker role and invokes the installed observation handler with the durably enqueued job payload. The fixture explicitly opts into a loopback-only emulator; no production distribution, crash recovery, capacity settlement, recognized profit or release gate is established by this run.
+
+## New evidence: crash after the provider may have accepted
+
+From `finnor-os` on the same disposable database:
+
+```sh
+export VITE_CONFIG_NATIVE_IGNORE_WARNING=true
+export DATABASE_URL=postgres://finnor:finnor@127.0.0.1:5432/finnor
+export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-eligibility-crash"
+npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts -t 'delivers the xlsx-crash'
+```
+
+```text
+ Test Files  1 passed (1)
+      Tests  2 passed | 62 skipped (64)
+```
+
+Run `aa90518d-ecfa-4bf3-8769-56aab68e0770`: `world-scope-aa90518d-ecfa-4bf3-8769-56aab68e0770.json` SHA-256 `5babf69b116828c20223fb9f462aafc5260712beb326a5f876af0d3bd5feaff4`. In both cases the emulator persists the award and kills the restricted execution process before acknowledging it. The invocation remains `request_may_have_left`. After the test expires the lease, native workflow recovery parks the step and enqueues read-only observation. Valid readback verifies the effect, completes the step, resolves the cases and is not repeated on observation replay. Unavailable readback keeps the effect `reconciliation_required` with open cases. Neither case can reclaim the step, and each submits exactly once. This replay does not bind a separate S5 shared-capacity reservation or establish its retention.
+
+## New evidence: lost acknowledgement and early observation
+
+From `finnor-os` on the same disposable database:
+
+```sh
+export VITE_CONFIG_NATIVE_IGNORE_WARNING=true
+export DATABASE_URL=postgres://finnor:finnor@127.0.0.1:5432/finnor
+export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-eligibility-review-fixed"
+npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts tests/integration/employee-work-visibility.test.ts tests/unit/private-equity-eligibility-distribution.test.ts tests/integration/scope2-crash-matrix.test.ts
+```
+
+```text
+ Test Files  4 passed (4)
+      Tests  89 passed (89)
+```
+
+Run `0e42ed9f-2a22-482d-a34d-e38ff22d14a2`: `world-scope-0e42ed9f-2a22-482d-a34d-e38ff22d14a2.json` SHA-256 `15767829c4e2377e799ffbc57f1660740d77341112f24d3ae5b204562821037f`. `xlsx-timeout` persists the provider award but withholds the POST acknowledgement; execution parks and schedules readback without lease expiry. `xlsx-early-observation` holds the workflow step row locked across acknowledgement and runs the real acknowledgement observation payload while the step is leased. It performs no readback until the step is parked; replaying the acknowledgement job after parking still leaves the parked runtime job as readback owner. Both cases finish the exact step with one submission and one independent readback.
+
+## New evidence: signed acquisition amendment and filing decision
+
+From `finnor-os` on the same disposable database:
+
+```sh
+export VITE_CONFIG_NATIVE_IGNORE_WARNING=true
+export DATABASE_URL=postgres://finnor:finnor@127.0.0.1:5432/finnor
+export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-acquisition-source"
+npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts tests/unit/private-equity-acquisition-funding.test.ts tests/unit/private-equity-eligibility-distribution.test.ts
+```
+
+```text
+ Test Files  3 passed (3)
+      Tests  75 passed (75)
+```
+
+Run `4e23d579-39a7-4604-8c51-4f1b3e88fcdc`: `world-scope-4e23d579-39a7-4604-8c51-4f1b3e88fcdc.json` SHA-256 `777f4b0c7316ac6040621a4830454351a7ee973719190b4d0440ee36369c5823`. The restricted installed worker consumes one real custody wake after signed HTTP delegation and session disconnect. On that same Objective it records the incumbent and amended costs, affected conditions, and last affordable closing day. Tampering with the separately signed filing produces a hold with an explicit filing evidence gap. These are development-profile evidence qualifications, not owner approval, provider execution, settlement, or a retained capacity reservation.
+
+## New evidence: native V3 acquisition continuation and source currentness
+
+```sh
+export VITE_CONFIG_NATIVE_IGNORE_WARNING=true
+export DATABASE_URL=postgres://finnor:finnor@127.0.0.1:5432/finnor
+export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-acquisition-native"
+npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts tests/unit/private-equity-acquisition-funding.test.ts tests/unit/private-equity-eligibility-distribution.test.ts
+```
+
+```text
+ Test Files  3 passed (3)
+      Tests  75 passed (75)
+```
+
+Run `a50bb079-dcb1-4e3d-912c-b1f9a3207fcf`: `world-scope-a50bb079-dcb1-4e3d-912c-b1f9a3207fcf.json` SHA-256 `18b6bc9cc21f6185baadc2dd19cf862b9679cabbb6556ca0f79727ffa382ceac`. After the acquisition wake, native V3 intake refuses a different decision digest despite signed legal acceptance of that specification. It accepts the exact current digest and source head on the same Work, then refuses currentness after a new signed amendment advances that head without waiting for another plan. This fixture has no authorized S5 envelope or provider operation. The replay proves native continuation currentness, not rejection of an approved acquisition effect, external execution, or crash recovery.
+
+For the acquisition cutoff regression, rerun the command above with `FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-acquisition-cutoff-verified"`. It reports `Test Files  3 passed (3)` and `Tests  76 passed (76)`. Evidence `world-scope-4303a6d8-4329-45da-bce9-7fabab67bfb7.json` SHA-256: `59a46de1ca93091922b6b580d82448353e198f0fb6b30637a912da91df74f00c`. Intake refuses an otherwise admissible decision whose UTC cutoff has passed even though the Work grant remains valid; the same plan stays active and no closing programme is inserted.
+
+The **separate, allocation-backed V3 closing fixture** uses the existing `lost-draw` case. From `finnor-os`, use Node 22 and point both Python variables at a Python 3.12 environment with the repository's `scripts/postz/w3/requirements-s3.lock` and `packages/epistemic-runtime/src/requirements-s5.txt` installed. Use a fresh evidence directory; the runner creates its own disposable PostgreSQL instance.
+
+```sh
+FINNOR_S3_PYTHON="$HOME/finnor-v3-numerics/bin/python" \
+FINNOR_S5_PYTHON="$HOME/finnor-v3-numerics/bin/python" \
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-native-lost-draw-retry" \
+node --import=tsx scripts/v3/run-closing-e2e.mts --case lost-draw
+```
+
+Result: `"passed":true`, evidence `$HOME/finnor-v3-native-lost-draw-retry/results.json` SHA-256 `39a42fb3c4e41b600b7908208689af9124d0d60e5bc0f80fafe37c1bac1ddbf2`. The worker is killed after the test provider accepts the draw. With readback blocked, the programme stays unclosed and retains the original S5 consumption as `UNKNOWN_OUTCOME`. After independent readback becomes available, the programme closes with an exact settlement check and one provider draw request. The allocation belongs to the standalone fixture and does not authorize the acquisition Objective. This test does not prove an acquisition effect or indefinitely unavailable acquisition readback.
+
+## New evidence: test-only S5-backed acquisition draw
+
+From `finnor-os`, use Node 22 and Python 3.12 with `scripts/postz/w3/requirements-s3.lock` and `packages/epistemic-runtime/src/requirements-s5.txt` installed. Each V3 run creates a disposable PostgreSQL instance; use a fresh evidence directory and run cases serially because the Next.js development server uses the same build directory.
+
+```sh
+export FINNOR_S3_PYTHON="$HOME/finnor-v3-numerics/bin/python"
+export FINNOR_S5_PYTHON="$FINNOR_S3_PYTHON"
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-acquisition-stale-checked" \
+node --import=tsx scripts/v3/run-closing-e2e.mts --case acquisition-stale
+
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-acquisition-draw-recovery" \
+node --import=tsx scripts/v3/run-closing-e2e.mts --case acquisition-lost-draw
+```
+
+`acquisition-stale` reported `"passed":true`. The SHA-256 of its `results.json` is `3f252d5d65eedca6e2a3d33452fa13f8a2035d3ed7d606986afc4489d1769056`. The owner confirms the exact acquisition draw; confirming the wrong effect hash returns 409. A later signed amendment advances the source head while the native closing plan is still active. The dispatch records `CLOSING_ACQUISITION_SOURCE_HEAD_CHANGED`, and the provider sees zero draw POSTs and no additional POSTs after that approval. The original prerequisite signature had already been executed.
+
+`acquisition-lost-draw` reported `"passed":true`. The SHA-256 of its `results.json` is `f9a07b5678e9c9d3919c70d08e7eb6d2b553e76d8a2b1af8f7122b47f99c94d2`. The installed worker is killed after the test provider accepts the draw but withholds the response. After the original dispatch leases expire, the blocked-readback snapshot shows one physical draw, an open reconciliation case, a Business Effect in `reconciliation_required`, and the original S5 consumption and reservation in `UNKNOWN_OUTCOME`. Restoring readback lets the independent checker verify the original draw. The operation is `verified` by `read_after_write`, the original workflow step completes, the case resolves, and the S5 consumption is `RECONCILED`. The provider still records exactly one draw POST. This replay stops at draw settlement; it does not certify the rest of closing or completion of the whole Objective.
+
+The fixture clears the test-only cash and borrowing envelope through the same existing S5 path as the standalone replay. The accepted native specification binds that allocation and its selected policy to the acquisition Work; the broker still requires its exact original consumption and checks the draw against the named legal entity, facility, and resource. The synthetic funding cap is not an allocation. The replay does not authorize capital in any live or protected environment, advance a release gate, or establish realized profit.
+
+## Acquisition: full legal closing and original Objective completion
+
+Both cases ran from a clean checkout of PR #208's pushed code commit `f3b94d87262ac9a6b80f5b210060da1408197d25`, tree `62e64cfaf6f7acdc81ffba4fcb7386eb85032304`. The follow-up commit recording these results changes only this Markdown file, not the replayed code. From `finnor-os`, use Node 22.22.3, the pinned Python 3.12 V3 numerical runtime described above, and fresh evidence directories:
+
+```sh
+export FINNOR_S3_PYTHON="$HOME/finnor-v3-numerics-312/bin/python"
+export FINNOR_S5_PYTHON="$FINNOR_S3_PYTHON"
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-acquisition-full-closing-f3b94d87" \
+node --import=tsx scripts/v3/run-closing-e2e.mts --case acquisition-full-closing
+
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-acquisition-stale-f3b94d87" \
+node --import=tsx scripts/v3/run-closing-e2e.mts --case acquisition-stale
+```
+
+`acquisition-full-closing` reported `"passed":true` on disposable PostgreSQL. After signed delegation, the custody amendment satisfies the wait on the original Objective. The restricted worker records the successor decision, and native closing binds that exact decision and source version. The owner confirmation API rejects the wrong draw effect hash with HTTP 409 and accepts the exact hash. The worker and broker recheck currentness before provider dispatch.
+
+The provider accepts one seller payment and withholds the response. The replay kills the worker after the durable egress marker and restarts it. While readback is blocked, the payment has an open unknown-delivery case, its S5 consumption and reservation remain `UNKNOWN_OUTCOME`, and neither rights transfer nor legal filing starts. The Work and Objective are not complete. Restoring independent readback reconciles the original payment once, without a second provider request. The replay then records one verified operation each for the signature, draw, payment, transfer of rights, and legal-effectiveness filing. Native publication produces a currently valid closing certificate. The original Work and Objective complete with the same input, Objective revision, and goal digest: both the matched source wait and the canonical verified-close criterion pass. The original finite allowance is granted at delegation and is not increased during recovery.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| `freeze.json` | `83218b74cbaf306f9644379c2f4798acf4da40985418abd1005179a89af0121b` |
+| `results.json` | `92099ae690d3dd1f2056c46c58d2407194a8eea6203bb20efc1685ade98b503d` |
+| `test-only-acquisition-full-closing/acquisition-source-decision.json` | `f6c7e77f352f95b472e793cf82ac594fb4aaaeff5c65c9d13c02f4ac2833d533` |
+| `acquisition-full-closing/exact-approval.json` | `2f9f3299940b07d2af200ccae5d9deb65634030a748d004357ec0b4442eedb0d` |
+| `acquisition-full-closing/blocked-readback.json` | `88bc232cf6d5dbb0b114a108aaf430adb23f5df4b4e64f5807feaf7b8e5b0ebc` |
+| `acquisition-full-closing/verified-receiving-state.json` | `e41246d564554a929e7dd67101afd2d2ae1ee892123a00b060cda585690f5553` |
+| `acquisition-full-closing/complete-canonical-close.json` | `3399d596101d1de77299471e380ee391c4e2fd72d1a60cfacf0ca98ddcce1aa9` |
+| `provider-journal.jsonl` | `31deea72dfba22758be97bec253a475305236881bdbf1d0ac765ff29a544981f` |
+
+The companion `acquisition-stale` run at the same source revision reported `"passed":true`. It inserted a later signed amendment after exact approval but before worker dispatch. The worker recorded `CLOSING_ACQUISITION_SOURCE_HEAD_CHANGED`; there were zero draw POSTs and no additional provider requests after approval. Its `results.json` SHA-256 is `7c54753648fe93e221dc7f7e694cb05d394a528835f52bd627167530d432acb6`, `freeze.json` SHA-256 is `5fb20de79caa486f77f2e97d6f9425300eaa9efbc1e750bcbdb80e41432867de`, and `acquisition-stale/refusal.json` SHA-256 is `2839a22120bc6c9e4e48379f62cfa61b91f3a3bb5fd2cf30310f76890906190c`.
+
+This is authenticated development replay evidence, not proof of a mounted closing browser or installed image, qualified legal judgment, live capital authority, or a release gate. The readback becomes available again in this replay; indefinitely unavailable readback is not resolved.
+
+## Diligence checkpoint: reported earnings and a typed evidence gap
+
+From `finnor-os`, use Node 22.22.3 and the same migrated disposable PostgreSQL database as the Objective replay:
+
+```sh
+export VITE_CONFIG_NATIVE_IGNORE_WARNING=true
+export DATABASE_URL=postgres://finnor:finnor@127.0.0.1:5432/finnor
+export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-diligence-wake-checked"
+npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts
+```
+
+The suite reported `71 passed (71)`. Artifact `world-scope-2ebd3c2b-81b8-4617-893b-6ad6c5275b4e.json`, SHA-256 `58761fdd517eeed29e5f3a1bfea2928fda472b1307bdb391e854775100319cf5`, records both diligence cases. A signed employee delegates against the original Deal and disconnects. After the exact custody revision, the restricted installed worker records one successor on the same Objective. The matched basis produces an exact reported change of `-1000001/2` USD with `primary_earnings_source_required`. The changed period and earnings definition produce no arithmetic and a `comparable_earnings_source_required` hold. The evidence includes both submitted assertions and the custody and decision pins.
+
+This checkpoint does not verify the reported earnings, dispatch a primary request, prove an exact-version confirmation, or establish independent provider readback. V2 remains the owner of primary-source routing and verification.
+
+## Diligence replay: governed primary earnings request and readback
+
+From `finnor-os`, with Node 22.22.3 and the workspace dependencies installed, run:
+
+```sh
+FINNOR_V2_CASE_FILTER=delegated-earnings,primary-liability \
+node --import=tsx scripts/v2/run-local.mts
+```
+
+The harness creates disposable PostgreSQL, a separate loopback source, and test-only owner-issued authority, consent, semantics, mandate, grant, and S5 allocation. Both selected cases reported `"status":"PASS"`; unselected cases are `NOT_RUN`.
+
+- `run-2026-11-29T18-38-43-708Z/results.json`: SHA-256 `11a9e67dac7cbee6ddfea798b215e673d4d1b35ae429531ed1145d4a7c00c84e`
+- `run-2026-11-29T18-38-43-708Z/actual-queue-source-meter-trace.json`: SHA-256 `fe015ffd8da66b5a3d29da87baf7ad2f8a1ec39517a6a663db4c2b5f3db9d377`
+
+After signed employee delegation and disconnect, a custody revision wakes the restricted installed worker. The successor on the original Objective records a reported change of `-1000001/2` USD and the exact missing earnings assertion. The existing V2 `primary-submit` owner interface accepts the exact decision and assertion, not a missing or changed decision pin or the incumbent assertion. The V2 worker rechecks the active decision, source head, and Objective deadline before acquiring the source. The native request digest binds the decision pin and V2 governance references. The provider trace shows one acquisition followed by signed status and separate result readback; the independent V2 checker establishes the scoped USD 37 million ledger value.
+
+The owner submission is the V2 authorization boundary, not a generic Business Effect confirmation. This replay does not inject a later amendment or a crash on the diligence lineage, establish live source-contact authority, or certify an audit opinion or the entire Objective.
+
+### Diligence review regressions
+
+Run these separately against fresh disposable PostgreSQL fixtures:
+
+```sh
+FINNOR_V2_CASE_FILTER=delegated-earnings,primary-liability,primary-nonfinal-provider-cost,cumulative-storage-accounting \
+node --import=tsx scripts/v2/run-local.mts
+
+FINNOR_V2_CASE_FILTER=delegated-earnings-contradiction \
+node --import=tsx scripts/v2/run-local.mts
+```
+
+The first command exercises the three local cases; the nonfinal-provider-cost case is gated out in this harness mode.
+
+- `run-2026-11-29T18-54-49-018Z/results.json`, SHA-256 `b8f571d418cf04bea02f3dba675b4ff9135a33504592f451988848837ad81fb6`: the exact Deal decision is rejected with HTTP 422 when submitted against another investment in the same company, and no programme is inserted. At the correct root, the original 50,000 microUSD acquisition hold fills the test grant. The signed 300 microUSD cost is reconciled before two paid 1,000 microUSD reads; the separate result readback still supplies the evidence.
+- `run-2026-11-29T18-55-34-710Z/results.json`, SHA-256 `b541e150568482042faca856ae8db55ad4013abdee2a5d48124dfbb8d48cd53d`: the ledger disagrees with the reported USD 37 million; the existing mandate permits revalidation. The second acquisition points to the first, and the independent finding publishes `CONTRADICTED` with an exact USD 36 million ledger value.
+
+With the disposable database environment above, the named-Deal regression runs without selecting a Deal in the request:
+
+```sh
+FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-named-deal-checked" \
+npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts tests/unit/private-equity-diligence-earnings.test.ts
+```
+
+The suite reported `75 passed (75)`. In `world-scope-957d9346-d99d-420a-8f9f-a90a3720634b.json` (SHA-256 `9c04e36760973efd3a8ce10320498583747d93b9a56867a0c6211fe3247ab876`), the installed worker wakes the original Objective and records the evidence gap against the same Deal as canonical inspection.
+
+## Financing checkpoint: signed reserve and covenant timetable
+
+From `finnor-os`, with the production API built (`npm run build --workspace @finnor/api`), the pinned V4 Python runtime at `FINNOR_S3_PYTHON`, and a fresh evidence directory:
+
+```sh
+FINNOR_V4_BOUNDARY_CASE=D_FINANCING_TIMING \
+FINNOR_V4_EVIDENCE_DIR="$HOME/finnor-financing-timing-first" \
+node --import=tsx scripts/v4/run-local.mts
+```
+
+- `results.json`: SHA-256 `d4934c164e996db997f0adbd8860ae32e0056bebdacf4323c02e1d05ef3196a4`.
+- `boundaries/financing-timing.json`: SHA-256 `8750f2d242f358459b489167c0488bf7b565f07138b7660e581f049199bc7627`.
+
+The installed restricted worker independently checks an amended signed timetable against the preceding signed execution on the same commitment. The publication pins the exact source events and terms digests. A covenant observation one microsecond after the required test instant makes zero capacity eligible for that commitment; a report for the exact instant satisfies the test, but the zone remains `EXACT_REAPPROVAL_REQUIRED`. A reserve funding date beyond the approved reserve tranche's deadline is `OUTSIDE_TIMING_BOUNDS`. This is a timetable checkpoint: it does not prove reserve funding, amendment invalidation after actual effect approval, provider dispatch, or crash recovery.
+
+The V4 draw-binding preflight uses the same command with a fresh `FINNOR_V4_EVIDENCE_DIR="$HOME/finnor-financing-binding-first"`. In `results.json` (SHA-256 `2f1cbbbe9d84c89b0c57e711f09a4e0cd43a569b21c036fa1e04a3a8feb89f6f`), it refuses a different Work, an amount outside the exact currency scale, an independently checked commitment without eligible capacity, and the old publication immediately after a new signed execution arrives with the worker stopped. This is a preflight regression, not an approved draw or a V3-to-S6 handoff.
+
+Run the same command with `FINNOR_V4_EVIDENCE_DIR="$HOME/finnor-financing-timing-review-after"` for the checker regressions. A later signed report measured at the wrong instant does not replace the valid scheduled report. A separately keyed provider issuer lacking `EXECUTE_COMMITMENT` passes source authentication but cannot replace the authorized timetable incumbent. The first case exercises signed source intake; the second uses the same intake verifier and independent checker on a counterfactual snapshot. This fixture does not have eligible capacity to dispatch.
+
+- `results.json`: SHA-256 `8e7118c3e4cd95326e1a70bb5c82812557a4b70085afa8da3aeea053dc236ebf`.
+- `boundaries/financing-timing-scheduled-observation.json`: SHA-256 `486e849d65e0ab7c5b5529245083d72407d152d399f04593058166ac8bfd6160`.
+- `boundaries/financing-timing-incumbent.json`: SHA-256 `eff5bcbdc1245569cb9c8f845a982ebc415a9210f8140cfc2d5c64fb89e9ae0b`.
+
+Run the same command with `FINNOR_V4_EVIDENCE_DIR="$HOME/finnor-v4-late-covenant-fixed"` for the late-failure replay. The enrolled issuer submits a signed pass by the reporting deadline, then reports a failure for the same test instant after the deadline. Before the fix, the independently checked result left the condition satisfied. After the fix, the same test is unsatisfied and has zero eligible capacity, even after a later signed pass outside the reporting window. The wrong-instant and unauthorized-incumbent controls still pass.
+
+The test-only facility-backing preflight uses the same V4 boundary case:
+
+```sh
+FINNOR_S3_PYTHON="$HOME/finnor-v4-numerics/bin/python" \
+FINNOR_V4_BOUNDARY_CASE=D_FINANCING_TIMING \
+FINNOR_V4_EVIDENCE_DIR="$HOME/finnor-v4-test-facility-native-hold" \
+node --import=tsx scripts/v4/run-local.mts
+```
+
+The disposable S5 owner publishes borrowing-headroom resources against the signed principal and reserve facility digests on the original financing Work. The current V4 publication and its exact timetable allow the checked binding of a USD 1.00 draw. While an actual S5 reservation holds USD 1.00 on the same backing resource, the checker reports `SHARED_CAPACITY_EXCEEDED:debt-capacity` and refuses an unreserved binding. Releasing that hold restores the exact binding without changing the publication. A later signed execution invalidates the old publication reference before the worker republishes. The test-only resources do not convey live authority. This preflight does not exercise V3 effect approval, egress, settlement, or crash recovery.
+
+- `results.json`: SHA-256 `a2349f952867fccff8f038f2d73c8938535b11994914057406b4442a34fc6d84`.
+- `boundaries/financing-test-facility-backing.json`: SHA-256 `ce8ac509502629bc2b4a5939f11d59a73a7602547a6fd74e36964d885b4e9e65`.
+- `boundaries/financing-test-facility-held-capacity.json`: SHA-256 `288c75035e7191abca0f4e5786cbcc1333bfcbd92c2c2cfdf7b19789e709cb38`.
+
+- Before the fix, `finnor-v4-late-covenant-reproduced/boundaries/financing-timing-late-failure.json`: SHA-256 `cbf952cf9c4d906800c39faf081bf79b3f037cc494aaf213022919eb026471b4`.
+- Fixed replay `results.json`: SHA-256 `57d72abd935a0c1a6c61fdf957aacff814dceeeca3bc36d813e0f3adeca11ee3`.
+- Fixed replay `boundaries/financing-timing-late-failure.json`: SHA-256 `a8be94b67fbeb50768eccfd205b50af077131ca84bc57d68778486edaa570b17`.
+
+## Financing: native V3 draw on the original Objective
+
+From `finnor-os`, with Node 22 and the pinned V3 numerical runtime, run these cases serially with fresh evidence directories:
+
+```sh
+export FINNOR_S3_PYTHON="$HOME/finnor-v3-numerics/bin/python"
+export FINNOR_S5_PYTHON="$HOME/finnor-v3-numerics/bin/python"
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-financing-stale-4" \
+  node --import=tsx scripts/v3/run-closing-e2e.mts --case financing-stale
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-financing-lost-draw-2" \
+  node --import=tsx scripts/v3/run-closing-e2e.mts --case financing-lost-draw
+```
+
+Each case uses the original custody-woken Objective, its existing Work and input, and the actual V4 owner publication with an `EXACT_REAPPROVAL_REQUIRED` timetable. The closing worker compiles a genuine S6 `financing_draw` and records the original S5 consumption in the effect transaction. The independent binding check credits only the quantity held for that draw against the exact signed facility backing. Unrelated and unknown-outcome holds are not credited. The resources and provider are disposable and cannot authorize a live draw.
+
+The stale case rejects an incorrect effect hash with HTTP 409, accepts exact owner approval, then adds a later signed facility execution. The worker rejects dispatch with `FINANCING_DRAW_PUBLICATION_NOT_CURRENT`; the provider sees zero draw POSTs.
+
+- Stale `results.json`: SHA-256 `9df6de49794a25977f8fac0a27d78b0768ab6bd88502202190a6b0007341fc22`.
+- `financing/exact-checked-publication.json`: SHA-256 `3200e9a36f40cdbeec82950a84df86acd651ee6282f597ed7506041804be1ab6`.
+- `financing/native-origin-and-approval.json`: SHA-256 `397bbfaf281a1a22d17ebb0718052da180371cd3ffeda1e7ae4a0e2ad86a12f7`.
+- `financing-stale/exact-approval-and-amendment.json`: SHA-256 `07fd842ff1900019cfcc8514b961288d2de33bbcb0b8f307d8cfddc53b821ea6`.
+- `financing-stale/refusal.json`: SHA-256 `1f88a0d36e3b431fa1f389be930c86e1bdc38ecec881a5f6c2540ad77ab6bc21`.
+
+The lost-draw case kills the installed worker after the provider accepts the native draw and before the provider responds. With readback blocked, the original effect is `reconciliation_required`, its unknown-delivery case is open, and its S5 consumption and reservation are `UNKNOWN_OUTCOME`. Restoring readback verifies the independently signed draw observation on the original effect, completes one workflow step and reconciles one S5 consumption. There is exactly one physical draw POST across both recovery states. This is not proof of full legal closing or Objective completion.
+
+- Lost-draw `results.json`: SHA-256 `736850edd6b628e40b3c11a2bb37e9bedae0a74380be56d983baa518d447f513`.
+- `financing/exact-checked-publication.json`: SHA-256 `5882ac03ec10cf619d888edc0794e284c1b0877fc4293eb5c10e8153e3a6b9cd`.
+- `financing/native-origin-and-approval.json`: SHA-256 `4e8092bb8c5a7232154ab85bd1efefe397366537332ba03ea0fe7a795b68cca4`.
+- `lost-draw/killed-original-worker.json`: SHA-256 `5630c07dc13477324aeb0f64d4e05c1f7fb93a0fceb8c3688fe42e36014a4a06`.
+- `financing-lost-draw/blocked-readback.json`: SHA-256 `ed016e5f353d4d8280bfcb552951749679c1d96a7ac2ba0a4269125382e044c6`.
+- `financing-lost-draw/verified-once.json`: SHA-256 `54468c4666241020a20a9567b9294c2c9c28f1813b51cbe58439ca669296c72d`.
+
+To exercise an amendment **before** closing submission, keep the same numerical runtime and run:
+
+```sh
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-stale-intake-after" \
+  node --import=tsx scripts/v3/run-closing-e2e.mts --case financing-stale-intake
+```
+
+Before the intake fence, the stale request returned HTTP 202, inserted a programme, and replaced the original plan. With the fence it returns HTTP 409 `FINANCING_DRAW_PUBLICATION_NOT_CURRENT`: zero programme inserts, S5 consumptions, or provider POSTs, and no change to the prior plan.
+
+- Stale intake `results.json`: SHA-256 `b2e6f49fedb2b57dd1d3f520ce3d765abe70c65961c326d4dde95d991a52318a`.
+- `financing-stale-intake/refusal.json`: SHA-256 `9a7fa448db23f38c83486e4445a18ff1867de5a0c21048080509b5320766ea1f`.
+
+With the migrated disposable PostgreSQL environment used by the Objective replay above:
+
+```sh
+FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-native-financing-planner-after" \
+  npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts
+```
+
+The generic chat planner neither advertises nor selects `financing_draw`, even if the model returns one; the action remains registered for native closing. The suite passed 73 tests. The `native-financing-chat-fence` observation is in `world-scope-5552e2dc-353a-427a-9623-1fa9df3daf17.json`, SHA-256 `1470aeeccbc953d426cffd7173a861617203109b33ac1699557a4a46a5fa8367`.
+
+To verify accounting across a later amendment, use the same V3 numerical runtime:
+
+```sh
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-financing-accounting-after" \
+  node --import=tsx scripts/v3/run-closing-e2e.mts --case financing-accounting
+```
+
+The original Objective's draw is independently verified, and V4 accepts a separately signed funding observation on the exact original terms and draw effect. Before the fix, a later signed amendment changed the reported received amount from `8000000000` to `0` minor units. After the fix the amount remains `8000000000` with zero unknown funding and exactly one provider draw. The checker matches qualified executed terms from the same commitment history; it does not treat the historical publication as current dispatch authority.
+
+- Accounting `results.json`: SHA-256 `c1eedf488c375923b127865c77e646f8fe9650beb5d3ffa13b8dd21bfb02a86f`.
+- `financing-accounting/amended-accounting.json`: SHA-256 `dbecad65144ce514b3cec62c50678899e161dc3e537e81fabf683b3ce0b6c75e`.
+
+## Exit: exact closing condition and independent receiving settlement
+
+From `finnor-os`, with the pinned V3 numerical runtime and a fresh evidence directory:
+
+```sh
+FINNOR_S3_PYTHON="$HOME/finnor-v3-numerics/bin/python" \
+FINNOR_S5_PYTHON="$HOME/finnor-v3-numerics/bin/python" \
+FINNOR_V3_EVIDENCE_DIR="$HOME/finnor-v3-exit-disbursement-first" \
+node --import=tsx scripts/v3/run-closing-e2e.mts --case exit-lost-disbursement
+```
+
+A signed announcement alone neither satisfies the receiving-settlement predicate nor releases payment while the exact professional closing condition is missing. After the qualified counsel attests the condition, the test provider accepts one governed disbursement and withholds its response. The worker is killed after the physical egress marker is durable. With independent readback blocked, recovery leaves an open unknown-delivery case, the effect in `reconciliation_required`, and the original S5 consumption and reservation in `UNKNOWN_OUTCOME`. When readback is restored, the independently signed `SETTLED_RECEIVED` evidence matches the exact money and receiving account, completes the original step once, and reconciles the consumption without another payment. This is disposable receiving-state evidence, not authority for live disbursement or proof of full closing.
+
+- `results.json`: SHA-256 `70f5fc52b28518f5599cbe20da6be2e7daeb84514d66ad8381f6e1d2fa665a58`.
+- `exit-lost-disbursement/blocked-readback.json`: SHA-256 `3062124a61a3c2d8580cb97946084d2fade5cff3bcedb37f8f4db295f688628f`.
+- `exit-lost-disbursement/verified-receiving-state.json`: SHA-256 `d49915ad46a56440cee06be88924b4b4aafc4b36bbb4dd02bdae33751a440186`.

@@ -1,12 +1,19 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
+import { createServer } from "node:http";
+import { spawn, type ChildProcess } from "node:child_process";
+import { observeExternalEffectHandler } from "../../apps/worker/src/handlers/observe-external-effect";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { eq } from "drizzle-orm";
 import pg from "pg";
 import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { closePool, configureTenantVertical } from "@finnor/db";
+import { beginWorkPlannerAttempt, closePool, configureTenantVertical, DOCUMENT_SOURCE_REVISION_EVENT, getPool, receiveWork, withTenant, workObjectiveLoops } from "@finnor/db";
+import { appendDocumentVersion, createDocument, ensureProviderDocumentTx, recordExternalReferenceAcknowledgement } from "@finnor/data-platform";
+import { ingestArtifact } from "@finnor/artifacts";
+import { appendEvidenceVersionTx, createEvidenceSourceTx } from "@finnor/memory";
 import {
   FinnorOrchestrator, LLMPlanner, createDefaultPluginRegistry,
   type LLMProvider, type PlanningResult,
@@ -19,11 +26,19 @@ import type { CanonicalOperationalQueryRequest, ObjectiveSuccessCondition, PeWor
 import { assertDisposableDatabaseTarget } from "../../packages/db/production-target-guard";
 import { CURRENT_MIGRATION_HEAD } from "../../packages/db/migration-head";
 import { startHeartbeat } from "../../apps/worker/src/heartbeat";
+import { createWorker } from "../../apps/worker/src/index";
 import { readWorkerFleetReadiness } from "../../apps/api/lib/worker-readiness";
 import { browserHttpFixture } from "../../scripts/v2/browser-http-fixture.mjs";
 import { operatingSelection } from "../../../src/components/centropy/world/world-context";
-import { buildConstraintSet, type PlanningConstraint } from "@finnor/planning";
+import { buildConstraintSet, sha256, type PlanningConstraint } from "@finnor/planning";
 import { registerProvider } from "../../packages/orchestration/src/llm";
+import { eligibilityDistributionWorkbook } from "../artifact-corpus/eligibility-distribution";
+import { claimStep, recoverStaleSteps, stepFence } from "@finnor/workflow-runtime/steps";
+import { executeAuthorizedEffectStep } from "../../packages/orchestration/src/durable-execution";
+import { closingCanonical, closingDigest } from "../../packages/private-equity/src/closing/compiler";
+import { submitClosingProgramme } from "../../packages/private-equity/src/closing/api";
+import { assertClosingCurrent } from "../../packages/private-equity/src/closing/store";
+import { closingWorkGoalDigest } from "../../packages/orchestration/src/objective-loop";
 
 // Authoring gate: this owns the authenticated non-Deal objective regression.
 // A real owner world read and the generic graph test do not exercise HTTP intake,
@@ -220,6 +235,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   }
 
   const sourceProxy = process.env.FINNOR_SOURCE_PROXY_PDF;
+  const incidentalDealName = sourceProxy ? "AvidXchange forecast review" : "Unrelated sole active Deal";
   if (sourceProxy) {
     it("reports incomplete coverage for an original merger proxy and exports a scoped forecast comparison", async () => {
       const { bindArtifact, ingestArtifact } = await import("@finnor/artifacts");
@@ -712,7 +728,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     fund = { entityType: "pe_fund", entityId: String((await createFund(ctx, { name: "Explicit investment fund", baseCurrency: "USD", vintageYear: 2026 })).row.id) };
     const foreignCtx: PeMutationContext = { auth: { tenantId: foreignTenantId, userId: foreignActorId, employeeId: foreignActorId, role: "owner" } };
     foreignFund = { entityType: "pe_fund", entityId: String((await createFund(foreignCtx, { name: "Foreign private fund", baseCurrency: "USD" })).row.id) };
-    incidentalDealId = String((await createDeal(ctx, { targetOrganizationId: companyId, name: sourceProxy ? "AvidXchange forecast review" : "Unrelated sole active Deal", dealLeadEmployeeId: actorId, signedLoiAt: new Date("2026-09-01"), targetClosingAt: new Date("2026-12-01") })).row.id);
+    incidentalDealId = String((await createDeal(ctx, { targetOrganizationId: companyId, name: incidentalDealName, dealLeadEmployeeId: actorId, signedLoiAt: new Date("2026-09-01"), targetClosingAt: new Date("2026-12-01") })).row.id);
     await configureAgentProfile(tenantId, createDefaultPluginRegistry(), { key: `world-${runId}`, name: "World query worker", actor: ctx.auth, capabilityGrants: [{ kind: "query", capability: "query:pe_world_state" }, { kind: "query", capability: "query:party_context" }, { kind: "check", capability: "check:objective_success" }], autonomyLimits: { maxActions: 1, maxQueries: 11, maxReplans: 8, maxPlannerCalls: 8, maxWallClockMs: 120_000 } });
     http = await browserHttpFixture(admin, tenantId, actorId, otherActorId);
     heartbeat = startHeartbeat(1_000, heartbeatStop.signal);
@@ -872,6 +888,670 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect(isCanonicalAnalysisRead(instruction)).toBe(false);
   });
 
+  const sourceWaits = new Map<string, { eventType: string; resource: { type: string; id: string }; applicationRef: string }>();
+  const sourceWaitProvider = `source-wait-${runId}`;
+  registerProvider(sourceWaitProvider, () => ({ name: sourceWaitProvider, contextWindowTokens: 131072, async complete(options) {
+    const { goal } = JSON.parse(options.user) as { goal: { workId: string; criteria: Array<{ id: string }> } };
+    const waitFor = sourceWaits.get(goal.workId);
+    if (!waitFor) throw new Error("The test did not bind a source wait to this Work");
+    return JSON.stringify({ candidates: [{ version: 1, candidateKey: "inspect-operating-terms-on-change", nodes: [
+      { key: "await_document_revision", kind: "wait", waitFor, supports: goal.criteria.map(criterion => criterion.id) },
+      ...goal.criteria.map((criterion, index) => ({
+        key: `check_${index}`, kind: "check", criterionId: criterion.id, dependsOn: ["await_document_revision"],
+      })),
+    ] }] });
+  } }));
+  const disposableProviderIntegration = randomUUID();
+  it.each(["pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown", "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
+    const isAcquisition = format.startsWith("acquisition");
+    const isDiligence = format.startsWith("diligence");
+    const isEligibility = format !== "pdf" && !isAcquisition && !isDiligence;
+    const exerciseDeadline = new Date(Date.now() + 7_200_000).toISOString();
+    const bytes = isEligibility
+      ? eligibilityDistributionWorkbook(["rollout", "USD", "11", "300", "2500", "900", exerciseDeadline, "30"])
+      : await readFile(new URL("../artifact-corpus/text-evidence.pdf", import.meta.url));
+    const revisedBytes = isEligibility
+      ? eligibilityDistributionWorkbook(["rollout", "USD", "15", "300", "3200", "1000", exerciseDeadline, "45"])
+      : await readFile(new URL("../artifact-corpus/image-only-evidence.pdf", import.meta.url));
+    const employeeId = randomUUID();
+    await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role,status) VALUES($1,$2,$3,'owner','active')",
+      [employeeId, tenantId, `${employeeId}@world.test.invalid`]);
+    await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,'{\"kind\":\"tenant\"}'::jsonb)",
+      [tenantId, employeeId, roleId]);
+    const expiryFixture = format === "xlsx";
+    const cancelFixture = format === "xlsx-cancel";
+    const crashFixture = format === "xlsx-crash-present" || format === "xlsx-crash-unknown";
+    const timeoutFixture = format === "xlsx-timeout";
+    const earlyObservationFixture = format === "xlsx-early-observation";
+    const zeroActionsFixture = format === "xlsx-zero-actions";
+    const executeFixture = format === "xlsx-execute" || crashFixture || timeoutFixture || earlyObservationFixture;
+    const eligibilityIntegrationId = executeFixture || zeroActionsFixture ? disposableProviderIntegration : expiryFixture || cancelFixture ? randomUUID() : null;
+    const priorProvider = process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN;
+    const awards = new Map<string, Record<string, unknown>>();
+    let submitted = 0, readbacks = 0;
+    let executor: ChildProcess | undefined;
+    let lockBeforeAck: (() => Promise<void>) | undefined;
+    const providerServer = createServer(async (req, res) => {
+      res.setHeader("content-type", "application/json");
+      if (req.method === "POST" && req.url === "/operations") {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(Buffer.from(chunk));
+        const input = JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>;
+        awards.set(String(input.effectId), { ...input, status: "exercised" });
+        submitted++;
+        if (timeoutFixture) return;
+        if (crashFixture) {
+          executor?.kill("SIGKILL");
+          return;
+        }
+        await lockBeforeAck?.();
+        res.end(JSON.stringify({ acknowledged: true }));
+      } else if (req.method === "GET" && req.url?.startsWith("/operations/")) {
+        readbacks++;
+        const award = awards.get(req.url.slice("/operations/".length));
+        res.statusCode = format === "xlsx-crash-unknown" ? 503 : award ? 200 : 404;
+        res.end(JSON.stringify(res.statusCode === 200 ? award : {}));
+      } else {
+        res.statusCode = 404;
+        res.end("{}");
+      }
+    });
+    if (eligibilityIntegrationId) {
+      await new Promise<void>(resolve => providerServer.listen(0, "127.0.0.1", resolve));
+      const address = providerServer.address();
+      if (!address || typeof address === "string") throw new Error("Disposable provider did not bind a port");
+      const origin = `http://127.0.0.1:${address.port}`;
+      process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN = origin;
+      await admin.query(`INSERT INTO finnor_os.tenant_integrations(id,tenant_id,capability,binding,mode,config)
+        VALUES ($1,$2,'payments','eligibility_distribution_test','emulator',$3::jsonb)
+        ON CONFLICT (id) DO UPDATE SET config=EXCLUDED.config`,
+      [eligibilityIntegrationId, tenantId, JSON.stringify({ origin })]);
+    }
+    const actor = { tenantId, userId: format === "sharepoint" ? "system:microsoft-graph-worker" : isEligibility || isAcquisition ? employeeId : actorId, role: "owner" as const };
+    const title = isEligibility ? "Operating terms.xlsx" : "Operating terms.pdf";
+    const provider = format === "sharepoint" ? await (async () => {
+      const integrationId = randomUUID(), externalId = `eligibility-drive/${randomUUID()}`;
+      await admin.query(`INSERT INTO finnor_os.tenant_integrations(id,tenant_id,capability,binding,mode,credential_provider)
+        VALUES ($1,$2,'documents','microsoft_graph','real','aws-iam-federated')`, [integrationId, tenantId]);
+      return withTenant(tenantId, async db => {
+        const { documentId } = await ensureProviderDocumentTx(db, {
+          tenantId, provider: "microsoft_graph", externalId, title, createdBy: actor.userId,
+          kind: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        });
+        const externalRefId = await recordExternalReferenceAcknowledgement(db, {
+          tenantId, integrationId, provider: "microsoft_graph", externalId, canonicalEntity: "document",
+          canonicalEntityId: documentId, externalObjectType: "microsoft_drive_item",
+        });
+        return { documentId, externalId, externalRefId };
+      });
+    })() : null;
+    const ingest = (documentBytes: Buffer, documentId?: string, parentVersionId?: string, expectedVersionId: string | null = null) =>
+      ingestArtifact(actor, provider ? {
+        bytes: documentBytes, title, documentId: provider.documentId, origin: "provider_observation",
+        parentVersionId, expectedHead: expectedVersionId,
+        headKind: "provider", headKey: provider.externalRefId,
+        sourceSystem: "microsoft_graph", sourceRef: provider.externalId,
+        followCurrentHead: { expectedVersionId },
+      } : {
+        bytes: documentBytes, title, documentId,
+        origin: "manual_upload", parentVersionId, expectedHead: expectedVersionId,
+      });
+    const acquisition = isAcquisition ? await (async () => {
+      const profileId = "acquisition-" + randomUUID();
+      const dealId = format === "acquisition-expired" ? String((await createDeal(ctx, {
+        targetOrganizationId: companyId, name: "Expired acquisition continuation", dealLeadEmployeeId: actorId,
+        signedLoiAt: new Date("2026-09-01"), targetClosingAt: new Date("2026-12-01"),
+      })).row.id) : incidentalDealId;
+      const issuer = async (id: string, kinds: string[]) => {
+        const actorId = randomUUID();
+        await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role,status) VALUES($1,$2,$3,'participant','active')",
+          [actorId, tenantId, actorId + "@world.test.invalid"]);
+        const keys = generateKeyPairSync("ed25519");
+        const ref = { owner: "INDEPENDENT_DEVELOPMENT_FIXTURE", kind: "fixture", id, version: "v1", contentDigest: closingDigest(id) };
+        return { privateKey: keys.privateKey, binding: {
+          id, actorId, kinds, publicKeyPem: keys.publicKey.export({ type: "spki", format: "pem" }),
+          status: "ACTIVE", qualifiedScopes: ["acquisition-funding", "closing-spec"],
+          channels: ["disposable-contract"], validUntil: exerciseDeadline,
+          environment: "DEVELOPMENT", qualificationRef: ref,
+        } };
+      };
+      const counsel = await issuer("counsel", ["PROFESSIONAL_CONDITION", "LEGAL_SPEC_ACCEPTANCE", "LEGAL_EFFECTIVENESS", "DOCUMENT_EXECUTION"]);
+      const registry = await issuer("registry", ["OBSERVABLE_CONDITION"]);
+      const lender = await issuer("lender", ["FUNDING_AVAILABLE"]);
+      const profile = { schema: "finnor.closing-profile.v1", environment: "DEVELOPMENT", checkerDigest: closingDigest("fixture"),
+        legalScope: "acquisition-funding", issuers: [counsel.binding, registry.binding, lender.binding],
+        roleBindings: [{ ref: counsel.binding.qualificationRef, principalId: employeeId, assignmentId: randomUUID(),
+          assignmentDigest: closingDigest("assignment"), roleDefinitionDigest: closingDigest("role"), legalEntityIds: [companyId] }],
+        providers: [], prerequisiteAdmissions: { V1: null, V2: null },
+        irreversibleOrdering: "EXPLICIT_DEPENDENCIES_WITH_RETAINED_EXPOSURE_NOT_ATOMIC" };
+      const profileDigest = closingDigest(profile);
+      await admin.query("INSERT INTO finnor_os.pe_closing_profiles(tenant_id,id,revision,environment,status,body,digest,valid_until) VALUES($1,$2,1,'DEVELOPMENT','ACTIVE',$3::jsonb,$4,$5)",
+        [tenantId, profileId, JSON.stringify({ ...profile, admission: null }), profileDigest, exerciseDeadline]);
+      const today = Date.parse(new Date().toISOString().slice(0, 10));
+      const day = (offset: number) => new Date(today + offset * 86_400_000).toISOString().slice(0, 10);
+      const normalized = (requirementKey: string, kind: string, claims: Record<string, unknown>, source: typeof counsel) => {
+        const predicateDigest = closingDigest(claims);
+        const body = { schema: "finnor.closing-observation.v1", factId: randomUUID(), tenantId, transactionId: dealId,
+          specDigest: profileDigest, approvedTermsRevision: "normalized-acquisition-v1", requirementKey, predicateDigest, kind,
+          issuerId: source.binding.id, actorId: source.binding.actorId, channel: "disposable-contract",
+          professionalScope: kind === "PROFESSIONAL_CONDITION" ? "acquisition-funding" : null, status: "CONFIRMED",
+          observedAt: new Date().toISOString(), validUntil: exerciseDeadline, claims, supersedesFactIds: [] };
+        return { ...body, signature: sign(null, Buffer.from(closingCanonical(body)), source.privateKey).toString("base64") };
+      };
+      const basis = { dealId, legalEntityId: companyId, shareClass: "common", currency: "USD", eligibleShares: "100" };
+      const agreement = normalized("acquisition-agreement", "PROFESSIONAL_CONDITION", {
+        basis, incumbentCloseDate: day(31),
+        terms: { baseMinorPerShare: "5100", dailyIncrementNumerator: "100", dailyIncrementDenominator: "61",
+          filingReferenceDate: day(-1), feeStartDate: day(1), feeEndDate: day(61), outsideDate: day(61) },
+      }, counsel);
+      const amendment = normalized("acquisition-amendment", "PROFESSIONAL_CONDITION", {
+        corrects: { id: agreement.factId, digest: agreement.predicateDigest },
+        replaces: { baseMinorPerShare: "5600" },
+      }, counsel);
+      const filing = normalized("acquisition-filing", "OBSERVABLE_CONDITION", { dealId, initialFilingDate: day(-1) }, registry);
+      if (format === "acquisition-bad-filing") filing.claims.initialFilingDate = day(-2);
+      const funding = normalized("acquisition-funding", "FUNDING_AVAILABLE", { basis, maxAggregateMinor: "565000" }, lender);
+      const readiness = normalized("acquisition-readiness", "PROFESSIONAL_CONDITION", { dealId, earliestPermittedDate: day(1) }, counsel);
+      const envelope = { schema: "finnor.acquisition-evidence.v1", profileId, profileDigest, dealId };
+      const { documentId } = await withTenant(tenantId, db => createDocument(db, { tenantId, kind: "json",
+        title: "Qualified acquisition evidence", provenance: { createdBy: employeeId, sourceSystem: "manual_upload" } }), employeeId);
+      const append = (body: unknown, expectedVersionId: string | null, parentVersionId?: string) =>
+        withTenant(tenantId, async db => ({ documentId, version: await appendDocumentVersion(db, {
+          tenantId, documentId, bytes: Buffer.from(JSON.stringify(body)), format: "unknown", mediaType: "application/json",
+          origin: "manual_upload", actor: employeeId, parentVersionId,
+          head: { kind: "current", key: "default", expectedVersionId },
+        }) }), employeeId);
+      const original = await append({ ...envelope, agreement }, null);
+      return { original, amended: { ...envelope, amendment, filing, funding, readiness }, append, latestSafeDate: day(30),
+        profileId, counsel, dealId, roleRef: profile.roleBindings[0]!.ref,
+        subsequent: { ...envelope, filing, funding, readiness, amendment: normalized("acquisition-amendment", "PROFESSIONAL_CONDITION", {
+          corrects: { id: agreement.factId, digest: agreement.predicateDigest }, replaces: { baseMinorPerShare: "5700" },
+        }, counsel) } };
+    })() : null;
+    const diligence = isDiligence ? await (async () => {
+      const { documentId } = await withTenant(tenantId, db => createDocument(db, { tenantId, kind: "json",
+        title: "Reported diligence earnings", provenance: { createdBy: employeeId, sourceSystem: "manual_upload" } }), employeeId);
+      const basisRef = { owner: "S2", id: "reported-net-earnings", revision: "1", contentDigest: "a".repeat(64) };
+      const assertion = {
+        assertionId: randomUUID(), revision: 1, subject: { entityType: "external_organization", entityId: companyId },
+        exactPredicate: "USD reported net earnings", predicateKind: "POPULATION_TOTAL", field: "earnings", economicRecordIds: [],
+        amountOrState: { kind: "EXACT", quantity: { numerator: "75000001", denominator: "2" } },
+        semantics: {
+          legalEntityId: companyId, perimeter: [companyId], accountOrParticipantIds: ["ledger"],
+          periodStart: "2025-01-01T00:00:00Z", periodEnd: "2025-12-31T23:59:59Z", cutoff: "2026-01-15T00:00:00Z",
+          currency: "USD", units: "dollars", scale: { numerator: "1", denominator: "1" }, signConvention: "AS_RECORDED",
+          basisRef, grossNetTreatment: "net", recognitionRule: "accrual", calendarRef: "calendar-year",
+          consolidationRef: "single-entity", timeBasis: "CUTOFF",
+        },
+        startingSupportRefs: [], knownGaps: ["PRIMARY_EARNINGS_LEDGER_MISSING"],
+        materiality: { decisionRef: basisRef, rationale: "Underwriting input", threshold: { numerator: "1", denominator: "1" }, dependencyRefs: [basisRef] },
+        acceptableSourceClasses: ["EXTERNAL_AUTHORITATIVE_RECORD"], observationPredicates: ["SIGNED_LEDGER_CUTOFF"],
+        requiredCoverage: {
+          populationId: "ledger", populationRevision: "1", members: ["ledger"], requiredRecordKinds: ["LEDGER_ENTRY"],
+          completePopulation: true, measurementDesignRef: null, minimumCoverage: { numerator: "1", denominator: "1" },
+          errorTolerance: { numerator: "0", denominator: "1" },
+        },
+      };
+      const amended = { ...assertion, revision: 2, amountOrState: { kind: "EXACT", quantity: { numerator: "37000000", denominator: "1" } },
+        semantics: format === "diligence-incompatible" ? { ...assertion.semantics, periodStart: "2025-07-01T00:00:00Z",
+          recognitionRule: "cash" } : assertion.semantics };
+      const append = (value: unknown, expectedVersionId: string | null, parentVersionId?: string) =>
+        withTenant(tenantId, async db => ({ documentId, version: await appendDocumentVersion(db, {
+          tenantId, documentId, bytes: Buffer.from(JSON.stringify({ schema: "finnor.reported-diligence-earnings.v1", assertion: value })),
+          format: "unknown", mediaType: "application/json", origin: "manual_upload", actor: employeeId, parentVersionId,
+          head: { kind: "current", key: "default", expectedVersionId },
+        }) }), employeeId);
+      return { original: await append(assertion, null), assertion, amended, append };
+    })() : null;
+    const original = acquisition?.original ?? diligence?.original ?? await ingest(bytes);
+    const waitFor = {
+      eventType: DOCUMENT_SOURCE_REVISION_EVENT,
+      resource: { type: "document", id: original.documentId },
+      applicationRef: "current:default",
+    };
+    await configureAgentProfile(tenantId, createDefaultPluginRegistry(), {
+      key: `source-wait-${format}-${runId}`, name: "Source wait worker", actor: ctx.auth,
+      capabilityGrants: [{ kind: "wait", capability: "wait:event" }, { kind: "check", capability: "check:objective_success" }],
+      autonomyLimits: { maxActions: 1, maxQueries: 1, maxReplans: 2, maxPlannerCalls: 3, maxWallClockMs: 60_000 },
+    });
+    const sqlRole = "finnor_worker";
+    const priorUrl = process.env.DATABASE_URL;
+    const priorRoute = process.env.LLM_PROVIDER_PLANNING_TEXT;
+    await admin.query("ALTER ROLE finnor_worker LOGIN PASSWORD 'finnor_worker'");
+    const workerUrl = new URL(SOURCE_DATABASE_URL!);
+    workerUrl.username = sqlRole;
+    workerUrl.password = sqlRole;
+    const delegationSession = await browserHttpFixture(admin, tenantId, employeeId, actorId);
+    let admitted: Awaited<ReturnType<typeof delegationSession.request>>;
+    try {
+      admitted = await delegationSession.request("objectives", {
+        objective: isAcquisition ? "Decide whether to accelerate acquisition closing under the amended agreement and funding authority."
+          : format === "diligence-named" ? `Compare the reported earnings for ${incidentalDealName} under the same reporting definition.`
+          : diligence ? "Compare the reported earnings for this investment under the same reporting definition."
+            : "Decide whether to proceed with the scheduled rollout under the operating terms for this investment.",
+        channel: "text", idempotencyKey: `source-wake:${format}:${runId}`,
+        ...(format === "diligence-named" ? {} : {
+          activeContext: context(acquisition || diligence ? { entityType: "pe_deal", entityId: acquisition?.dealId ?? incidentalDealId } : fund),
+        }),
+        budgets: { maxSteps: 8, maxActions: zeroActionsFixture ? 0 : 1, deadlineAt: new Date(Date.now() + 60_000).toISOString() },
+        successCondition: {
+          version: 1, source: "explicit", mode: "all", statement: "A terms revision is necessary but not sufficient to verify the rollout decision.",
+          criteria: [
+            { kind: "matched_wait", minimumCount: 1, eventType: DOCUMENT_SOURCE_REVISION_EVENT },
+            ...(acquisition ? [{ kind: "canonical_query" as const, request: { intent: "closing_readiness" as const, dealId: acquisition.dealId },
+              assertion: { path: ["verifiedClosing", "status"], operator: "eq" as const, expected: "CLOSED" } }] : []),
+            { kind: "manual_verification", reason: "An independently verified rollout decision is required; source arrival alone is not a business result." },
+          ],
+        } satisfies ObjectiveSuccessCondition,
+      });
+    } finally {
+      await delegationSession.close();
+    }
+    expect(admitted.status, JSON.stringify(admitted.body)).toBe(202);
+    const { workId, objectiveLoopId } = admitted.body.objective;
+    sourceWaits.set(workId, waitFor);
+    try {
+      await closePool();
+      process.env.DATABASE_URL = workerUrl.toString();
+      process.env.LLM_PROVIDER_PLANNING_TEXT = sourceWaitProvider;
+      const databaseIdentity = (await getPool().query("SELECT current_user, rolsuper, rolbypassrls FROM pg_roles WHERE rolname=current_user")).rows[0];
+      expect(databaseIdentity).toEqual({ current_user: sqlRole, rolsuper: false, rolbypassrls: false });
+      const worker = createWorker();
+      const tick = async () => {
+        await admin.query(`UPDATE finnor_os.jobs SET priority=10000 WHERE tenant_id=$1 AND payload->>'workId'=$2 AND status='queued' AND run_at<=now()`, [tenantId, workId]);
+        return worker.tick();
+      };
+      const waits = async () => (await admin.query(`SELECT id,status,matched_event_id FROM finnor_os.work_event_waits
+        WHERE tenant_id=$1 AND work_id=$2 AND objective_loop_id=$3 AND expected_event_type=$4`,
+      [tenantId, workId, objectiveLoopId, DOCUMENT_SOURCE_REVISION_EVENT])).rows;
+      for (let attempt = 0; attempt < 12 && !(await waits()).some(wait => wait.status === "waiting"); attempt++) {
+        if (!await tick()) break;
+      }
+      const [waiting] = await waits();
+      expect(waiting, JSON.stringify((await state(workId)).loop)).toMatchObject({ status: "waiting" });
+      const incumbent = (await state(workId)).plans.find(plan => plan.status === "active");
+      expect(incumbent).toBeDefined();
+      const revision = acquisition ? await acquisition.append(acquisition.amended, original.version.id, original.version.id)
+        : diligence ? await diligence.append(diligence.amended, original.version.id, original.version.id)
+          : await ingest(revisedBytes, original.documentId, original.version.id, original.version.id);
+      if (acquisition) await acquisition.append(acquisition.amended, revision.version.id, original.version.id);
+      else if (diligence) await diligence.append(diligence.amended, revision.version.id, original.version.id);
+      else await ingest(revisedBytes, original.documentId, original.version.id, revision.version.id);
+      const [satisfied] = await waits();
+      expect(satisfied).toMatchObject({ id: waiting.id, status: "satisfied" });
+      const wake = async () => (await admin.query(`SELECT j.status,j.attempts,j.payload,c.consumed_at FROM finnor_os.work_wake_claims c
+        JOIN finnor_os.jobs j ON j.id=c.job_id WHERE c.wait_id=$1`, [waiting.id])).rows;
+      for (let attempt = 0; attempt < 12 && (await wake())[0]?.status !== "completed"; attempt++) {
+        if (!await tick()) break;
+      }
+      for (let attempt = 0; attempt < 12 && (await state(workId)).plans.length < 2; attempt++) {
+        if (!await tick()) break;
+      }
+      const claims = await wake();
+      const current = await state(workId);
+      await record("signed-installed-worker-source-wake", { admitted, databaseIdentity, incumbent, satisfied, claims, current });
+      expect(claims).toHaveLength(1);
+      expect(claims[0]).toMatchObject({ status: "completed", attempts: 1, payload: { workId, objectiveLoopId, wakeEventId: satisfied.matched_event_id } });
+      expect(claims[0].consumed_at).toBeInstanceOf(Date);
+      expect(current.loop).toMatchObject({ id: objectiveLoopId, created_by: employeeId });
+      expect(current.plans.map(plan => plan.status)).toEqual(["superseded", "active"]);
+      expect(current.plans[0].id).toBe(incumbent?.id);
+      expect(current.plans.every(plan => plan.completion_proof == null)).toBe(true);
+      const { rows: [plan] } = await admin.query(`SELECT revision, planning_snapshot FROM finnor_os.work_plan_revisions
+        WHERE tenant_id=$1 AND work_id=$2 AND id=$3`, [tenantId, workId, current.plans[1].id]);
+      const decision = plan.planning_snapshot.eligibilityDecision;
+      if (diligence) {
+        const recordDecision = plan.planning_snapshot.diligenceDecision;
+        expect(recordDecision).toMatchObject({
+          workId, objectiveLoopId, incumbentPlanRevisionId: incumbent?.id, eventId: satisfied.matched_event_id,
+          root: { entityType: "pe_deal", entityId: incidentalDealId },
+          versionId: revision.version.id, sourceByteSha256: revision.version.byte_sha256,
+          digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
+        });
+        if (format === "diligence-incompatible") {
+          expect(recordDecision).toMatchObject({ recommendation: "hold_for_comparable_earnings", calculation: null,
+            evidenceGap: { kind: "comparable_earnings_source_required", mismatches: ["period", "earnings_definition"] } });
+        } else {
+          const expectedDelta = 37_000_000n * 2n - 75_000_001n;
+          expect(recordDecision).toMatchObject({ recommendation: "obtain_primary_earnings_source",
+            calculation: { basis: "reported_not_independently_verified", difference: { numerator: expectedDelta.toString(), denominator: "2" } },
+            evidenceGap: { kind: "primary_earnings_source_required", assertionRef: { id: diligence.amended.assertionId, revision: "2" } } });
+        }
+        await record("signed-installed-worker-diligence-earnings", {
+          format, workId, objectiveLoopId, planRevisionId: current.plans[1].id,
+          incumbent: diligence.assertion, revised: diligence.amended, decision: recordDecision,
+        });
+      }
+      if (acquisition) {
+        const decision = plan.planning_snapshot.acquisitionDecision;
+        expect(decision).toMatchObject({ workId, objectiveLoopId, incumbentPlanRevisionId: incumbent?.id,
+          eventId: satisfied.matched_event_id, versionId: revision.version.id,
+          sourceByteSha256: revision.version.byte_sha256, digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/) });
+        if (format === "acquisition-bad-filing") {
+          expect(decision).toMatchObject({ recommendation: "hold", evidenceGap: { kind: "initial_filing_date_required" } });
+        } else {
+          expect(decision).toMatchObject({ recommendation: "accelerate_subject_to_conditions",
+            affectedConditions: ["baseMinorPerShare", "funding_limit"], latestSafeDate: acquisition.latestSafeDate,
+            calculation: { revised: { countedDays: 31, aggregateMinor: { numerator: "34470000", denominator: "61" } },
+              proposed: { countedDays: 30, aggregateMinor: { numerator: "34460000", denominator: "61" } } },
+            evidenceGap: { kind: "independent_closing_and_disbursement_required" } });
+        }
+        await record("signed-installed-worker-acquisition-amendment", { format, workId, objectiveLoopId, planRevisionId: current.plans[1].id, decision });
+        if (format !== "acquisition-bad-filing") {
+          const owner = { auth: { tenantId, userId: employeeId, employeeId, role: "owner" as const } };
+          const { terms, loop } = await withTenant(tenantId, async db => {
+            const [loop] = await db.select().from(workObjectiveLoops).where(eq(workObjectiveLoops.id, objectiveLoopId));
+            const source = await createEvidenceSourceTx(db, tenantId, { sourceKey: "acquisition-terms:" + workId,
+              sourceType: "independently_accepted_transaction_terms", title: "Exact acquisition development terms" });
+            const terms = await appendEvidenceVersionTx(db, tenantId, source.id, { content: "Development terms " + decision.digest });
+            return { terms, loop: loop! };
+          }, employeeId);
+          const evidence = (kind: string) => ({ kind, predicateDigest: closingDigest(kind),
+            issuerIds: ["counsel"], channels: ["disposable-contract"], maxAgeMs: 60_000 });
+          const sourceHead = { documentId: original.documentId, versionId: revision.version.id, byteSha256: revision.version.byte_sha256 };
+          const spec = {
+            schema: "finnor.closing-spec.v1", transactionId: acquisition.dealId, tenantId,
+            approvedTermsRevision: terms.versionId, approvedTermsDigest: terms.contentHash, profileId: acquisition.profileId,
+            environment: "DEVELOPMENT", acquisitionDecision: { planRevisionId: current.plans[1].id, decisionDigest: decision.digest, ...sourceHead },
+            originalGrant: { episodeRef: acquisition.roleRef, deadlineAt: loop.deadlineAt.toISOString(),
+              maxSteps: 8, maxHumanSeconds: 0, maxComputeDataIntegrationUsd: "1" },
+            documents: [{ key: "agreement", required: true, dependsOn: [], evidence: evidence("DOCUMENT_EXECUTION"),
+              documentId: original.documentId, documentVersionId: revision.version.id, documentDigest: revision.version.byte_sha256,
+              approvedTermsRevision: terms.versionId, signers: [{ principalId: employeeId, legalEntityId: companyId, roleRef: acquisition.roleRef }] }],
+            conditions: [], fundsFlows: [], rightsTransfers: [], funding: [], beneficiaries: [], steps: [], continuingDuties: [],
+            legalEffectiveness: [{ key: "legal", required: true, dependsOn: ["agreement"], evidence: evidence("LEGAL_EFFECTIVENESS"),
+              jurisdiction: "DISPOSABLE", legalBasisDigest: closingDigest("fixture"), professionalScope: "closing-spec", operationKey: null }],
+            dependencyKeys: ["development-acquisition:" + workId], assumptions: [], unsupportedPredicates: [],
+          };
+          const continuation = { workInputId: decision.workInputId, objectiveLoopId, objectiveRevision: loop.revision,
+            objectiveDigest: closingWorkGoalDigest(loop) };
+          const intake = (boundSpec: typeof spec, idempotencyKey: string) => {
+            const specDigest = closingDigest(boundSpec);
+            const body = { schema: "finnor.closing-observation.v1", factId: randomUUID(), tenantId,
+              transactionId: acquisition.dealId, specDigest, approvedTermsRevision: terms.versionId, requirementKey: "closing-spec",
+              predicateDigest: specDigest, kind: "LEGAL_SPEC_ACCEPTANCE", issuerId: acquisition.counsel.binding.id,
+              channel: "disposable-contract", actorId: acquisition.counsel.binding.actorId, professionalScope: "closing-spec",
+              status: "CONFIRMED", observedAt: new Date().toISOString(), validUntil: exerciseDeadline,
+              claims: { accepted: true, specDigest }, supersedesFactIds: [] };
+            return { spec: boundSpec, workId, continuation, idempotencyKey, expectedSpecDigest: specDigest,
+              acceptedTermsEvidence: { sourceId: terms.sourceId, versionId: terms.versionId },
+              legalAcceptance: { ...body, signature: sign(null, Buffer.from(closingCanonical(body)), acquisition.counsel.privateKey).toString("base64") } };
+          };
+          await expect(submitClosingProgramme(owner, intake({ ...spec, acquisitionDecision: { ...spec.acquisitionDecision,
+            decisionDigest: "sha256:" + "0".repeat(64) } }, "wrong-decision"))).rejects.toThrow("CLOSING_ACQUISITION_DECISION_CHANGED_OR_UNAVAILABLE");
+          if (format === "acquisition-expired") {
+            const [{ checked_on, latest_safe_date }] = (await admin.query(
+              "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC' - interval '32 days','YYYY-MM-DD') checked_on, to_char(clock_timestamp() AT TIME ZONE 'UTC' - interval '1 day','YYYY-MM-DD') latest_safe_date",
+            )).rows;
+            const { digest: _digest, ...decisionBody } = decision;
+            const expired = { ...decisionBody, decisionAt: checked_on + "T00:00:00.000000Z", latestSafeDate: latest_safe_date };
+            const anchor = { ...spec.acquisitionDecision, planRevisionId: randomUUID(), decisionDigest: sha256(expired) };
+            const graphHash = sha256(anchor);
+            await admin.query(`WITH predecessor AS (
+              UPDATE finnor_os.work_plan_revisions SET status='superseded' WHERE tenant_id=$1 AND id=$2
+              RETURNING *
+            )
+            INSERT INTO finnor_os.work_plan_revisions
+            SELECT (jsonb_populate_record(NULL::finnor_os.work_plan_revisions, to_jsonb(p) ||
+              jsonb_build_object('id',$3::uuid,'revision',p.revision+1,'parent_revision_id',p.id,'status','active',
+                'planning_snapshot',p.planning_snapshot || jsonb_build_object('acquisitionDecision',$4::jsonb),
+                'plan_graph',p.plan_graph || jsonb_build_object('semanticHash',$5::text),
+                'graph_hash',$5::text,'semantic_hash',$5::text))).*
+            FROM predecessor p`, [tenantId, current.plans[1].id, anchor.planRevisionId,
+              JSON.stringify({ ...expired, digest: anchor.decisionDigest }), graphHash]);
+            expect(Date.parse(spec.originalGrant.deadlineAt)).toBeGreaterThan(Date.now());
+            const before = (await state(workId)).plans.map(({ id, status }) => ({ id, status }));
+            expect(before.at(-1)).toEqual({ id: anchor.planRevisionId, status: "active" });
+            const result = await submitClosingProgramme(owner, intake({ ...spec, acquisitionDecision: anchor }, "expired-decision"))
+              .then(value => ({ value }), (error: { code?: string }) => ({ code: error.code }));
+            const after = (await state(workId)).plans.map(({ id, status }) => ({ id, status }));
+            const { rowCount: programmes } = await admin.query(
+              "SELECT 1 FROM finnor_os.pe_closing_programmes WHERE tenant_id=$1 AND work_id=$2", [tenantId, workId]);
+            await record("native-acquisition-expired-intake", { workId, anchor, latestSafeDate: latest_safe_date, result, before, after, programmes });
+            expect(after).toEqual(before);
+            expect(programmes).toBe(0);
+            expect(result).toEqual({ code: "CLOSING_ACQUISITION_DECISION_EXPIRED" });
+            return;
+          }
+          const closing = await submitClosingProgramme(owner, intake(spec, "exact-decision"));
+          const { rows: [programme] } = await admin.query("SELECT * FROM finnor_os.pe_closing_programmes WHERE tenant_id=$1 AND id=$2", [tenantId, closing.programmeId]);
+          expect(programme).toMatchObject({ work_id: workId, spec_digest: closingDigest(spec), spec: { acquisitionDecision: spec.acquisitionDecision } });
+          await assertClosingCurrent(owner, programme);
+          const amended = await acquisition.append(acquisition.subsequent, revision.version.id, revision.version.id);
+          expect(amended.version.byte_sha256).not.toBe(sourceHead.byteSha256);
+          await expect(assertClosingCurrent(owner, programme)).rejects.toThrow("CLOSING_ACQUISITION_SOURCE_HEAD_CHANGED");
+          await record("native-acquisition-continuation-currentness", { workId, programmeId: programme.id,
+            specDigest: programme.spec_digest, acquisitionDecision: spec.acquisitionDecision, amendedSource: amended.version.id });
+        }
+      }
+      if (isEligibility) {
+        expect(plan.revision).toBe(2);
+        expect(decision).toMatchObject({
+          digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/), workId, objectiveLoopId,
+          incumbentPlanRevisionId: incumbent?.id, eventId: satisfied.matched_event_id,
+          recommendation: "switch_to_revised",
+          calculation: {
+            incumbent: { uncappedMinor: "3300", grossMinor: "2500", netMinor: "1600",
+              citations: { cap_minor_units: { versionId: original.version.id, anchorId: "cell:1!B5" } } },
+            revised: { uncappedMinor: "4500", grossMinor: "3200", netMinor: "2200",
+              citations: { cap_minor_units: { documentId: original.documentId, versionId: revision.version.id,
+                byteSha256: createHash("sha256").update(revisedBytes).digest("hex"), anchorId: "cell:1!B5" } } },
+            deltaMinor: "600",
+          },
+          affectedConditions: ["eligible_units", "cap_minor_units", "cost_minor_units", "processing_minutes"],
+          decisionAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/),
+          latestSafeDate: new Date(Date.parse(exerciseDeadline) - 2_700_000).toISOString(),
+          evidenceGap: { kind: "award_readback_required", contractId: "rollout", currency: "USD" },
+        });
+        expect(Date.parse(decision.decisionAt)).toBeLessThan(Date.parse(decision.latestSafeDate));
+        expect(plan.planning_snapshot.canonicalVersions).toContainEqual({
+          sourceRef: "objective.eligibility_distribution", versionHash: decision.digest,
+        });
+        await record("signed-installed-worker-eligibility-distribution", { format, workId, objectiveLoopId, planRevisionId: current.plans[1].id, revision: plan.revision, decision });
+        if (eligibilityIntegrationId) {
+          const effects = (await admin.query(`SELECT e.id, e.domain_action_id, e.semantic_hash, e.effect
+            FROM finnor_os.business_effects e JOIN finnor_os.domain_actions a
+              ON a.tenant_id=e.tenant_id AND a.id=e.domain_action_id
+            WHERE a.tenant_id=$1 AND a.work_id=$2 AND a.action_type='exercise_eligibility_distribution'`, [tenantId, workId])).rows;
+          const [effect] = effects;
+          const budget = async () => (await admin.query(`SELECT l.max_actions, l.action_count,
+              (SELECT count(*)::int FROM finnor_os.work_objective_steps s WHERE s.tenant_id=l.tenant_id
+                AND s.objective_loop_id=l.id AND s.budget_reservation_kind='action') AS reservations,
+              (SELECT s.domain_action_id FROM finnor_os.work_objective_steps s WHERE s.tenant_id=l.tenant_id
+                AND s.objective_loop_id=l.id AND s.id::text=$3 AND s.budget_reservation_kind='action') AS reserved_action
+            FROM finnor_os.work_objective_loops l WHERE l.tenant_id=$1 AND l.id=$2`,
+          [tenantId, objectiveLoopId, effect?.effect.source.objectiveStepId ?? null])).rows[0];
+          if (zeroActionsFixture) {
+            expect(effects).toEqual([]);
+            const { rows: stagedActions } = await admin.query(`SELECT id FROM finnor_os.domain_actions
+              WHERE tenant_id=$1 AND work_id=$2 AND action_type='exercise_eligibility_distribution'`, [tenantId, workId]);
+            expect(stagedActions).toEqual([]);
+            expect(await budget()).toEqual({ max_actions: 0, action_count: 0, reservations: 0, reserved_action: null });
+            expect({ submitted, readbacks }).toEqual({ submitted: 0, readbacks: 0 });
+            await record("eligibility-objective-action-budget-refused", { workId, objectiveLoopId, decisionDigest: decision.digest,
+              stagedActions, effects, budget: await budget(), submitted, readbacks });
+            return;
+          }
+          expect(effects).toHaveLength(1);
+          expect(await budget()).toEqual({ max_actions: 1, action_count: 1, reservations: 1, reserved_action: effect.domain_action_id });
+          expect(effect.effect.delta.values).toMatchObject({
+            decisionDigest: decision.digest, planRevisionId: current.plans[1].id, versionId: revision.version.id,
+          });
+          if (expiryFixture || cancelFixture) {
+            const reviewSession = await browserHttpFixture(admin, tenantId, employeeId, actorId);
+            try {
+              const pending = await reviewSession.read("actions/pending");
+              expect(pending.status).toBe(200);
+              expect(pending.body.actions).toContainEqual(expect.objectContaining({
+                id: effect.domain_action_id, canCurrentEmployeeApprove: true,
+                businessEffect: expect.objectContaining({ semanticHash: effect.semantic_hash }),
+              }));
+              if (cancelFixture) {
+                const cancellation = await reviewSession.request(`works/${workId}/objective`, { command: "cancel" });
+                expect(cancellation.status, JSON.stringify(cancellation.body)).toBe(200);
+                const queue = await reviewSession.read("actions/pending");
+                expect(queue.body.actions).not.toContainEqual(expect.objectContaining({ id: effect.domain_action_id }));
+                const [retired] = (await admin.query(`SELECT a.status AS action_status,e.status AS effect_status
+                  FROM finnor_os.domain_actions a JOIN finnor_os.business_effects e ON e.id=a.business_effect_id
+                  WHERE a.tenant_id=$1 AND a.id=$2`, [tenantId, effect.domain_action_id])).rows;
+                expect(retired).toEqual({ action_status: "rejected", effect_status: "cancelled" });
+                expect({ submitted, readbacks }).toEqual({ submitted: 0, readbacks: 0 });
+                await record("eligibility-objective-cancelled", { workId, effectId: effect.id, retired });
+                return;
+              }
+            } finally {
+              await reviewSession.close();
+            }
+          }
+          const orchestrator = new FinnorOrchestrator();
+          const approve = (expectedEffectHash: string) => orchestrator.decide(effect.domain_action_id, tenantId, "approve", employeeId, {
+            role: "owner", typedConfirmation: true, expectedEffectHash,
+          });
+          expect(await approve("0".repeat(64))).toMatchObject({ status: "failure", output: { effectMismatch: true } });
+          expect(await orchestrator.decide(effect.domain_action_id, tenantId, "approve", actorId, {
+            role: "owner", typedConfirmation: true, expectedEffectHash: effect.semantic_hash,
+          })).toMatchObject({ status: "failure", output: { staleApproval: true } });
+          const approval = await approve(effect.semantic_hash);
+          expect(approval).toMatchObject({ status: "success", output: { authorized: true, queued: true } });
+          if (executeFixture) {
+            const stepId = String(approval.output.workflowStepId);
+            if (crashFixture) {
+              const result = await new Promise<{ signal: NodeJS.Signals | null; stderr: string }>((resolve, reject) => {
+                executor = spawn(process.execPath, ["--import=tsx", "tests/integration/fixtures/scope2-crash-child.ts",
+                  "eligibility-execute-until-killed", tenantId, stepId], {
+                  env: { ...process.env, NODE_ENV: "test" }, stdio: ["ignore", "ignore", "pipe"],
+                });
+                let stderr = "";
+                executor.stderr?.on("data", (chunk: Buffer) => { stderr += chunk.toString(); });
+                const timeout = setTimeout(() => {
+                  executor?.kill("SIGKILL");
+                  reject(new Error("Eligibility crash child never reached the provider"));
+                }, 30_000);
+                executor.once("error", error => { clearTimeout(timeout); reject(error); });
+                executor.once("exit", (_code, signal) => { clearTimeout(timeout); resolve({ signal, stderr }); });
+              });
+              expect(result.signal, result.stderr).toBe("SIGKILL");
+              expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 0 });
+              const [invocation] = (await admin.query(`SELECT i.outcome, i.request_may_have_left_at
+                FROM finnor_os.provider_invocations i
+                JOIN finnor_os.provider_operation_attempts a ON a.tenant_id=i.tenant_id AND a.id=i.provider_operation_attempt_id
+                JOIN finnor_os.external_operations o ON o.tenant_id=a.tenant_id AND o.id=a.external_operation_id
+                WHERE o.tenant_id=$1 AND o.business_effect_id=$2`, [tenantId, effect.id])).rows;
+              expect(invocation).toMatchObject({ outcome: "request_may_have_left", request_may_have_left_at: expect.any(Date) });
+              await admin.query("UPDATE finnor_os.workflow_steps SET lease_expires_at=clock_timestamp()-interval '1 minute' WHERE tenant_id=$1 AND id=$2", [tenantId, stepId]);
+              expect((await recoverStaleSteps(tenantId)).reconciled).toBeGreaterThan(0);
+              const recoveryJobs = await admin.query(`SELECT j.payload FROM finnor_os.jobs j
+                JOIN finnor_os.integration_operations i ON j.payload->>'integrationOperationId'=i.id::text
+                WHERE j.tenant_id=$1 AND j.type='observe_external_effect' AND i.workflow_step_id=$2`, [tenantId, stepId]);
+              expect(recoveryJobs.rowCount).toBe(1);
+              await observeExternalEffectHandler(recoveryJobs.rows[0].payload);
+              const after = async () => (await admin.query(`SELECT e.status AS effect_status,s.status AS step_status,
+                (SELECT count(*)::int FROM finnor_os.external_operations o WHERE o.tenant_id=e.tenant_id AND o.business_effect_id=e.id) AS members,
+                (SELECT count(*)::int FROM finnor_os.reconciliation_cases c WHERE c.tenant_id=e.tenant_id AND c.business_effect_id=e.id AND c.status='open') AS open_cases
+                FROM finnor_os.business_effects e JOIN finnor_os.workflow_steps s ON s.business_effect_id=e.id
+                WHERE e.tenant_id=$1 AND e.id=$2`, [tenantId, effect.id])).rows[0];
+              const observed = await after();
+              expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 1 });
+              if (format === "xlsx-crash-present") {
+                expect(observed).toMatchObject({ effect_status: "verified", step_status: "completed", members: 1, open_cases: 0 });
+                await observeExternalEffectHandler(recoveryJobs.rows[0].payload);
+                expect(await after()).toEqual(observed);
+                expect(readbacks).toBe(1);
+              } else {
+                expect(observed).toMatchObject({ effect_status: "reconciliation_required", members: 1, open_cases: expect.any(Number) });
+                expect(observed.open_cases).toBeGreaterThan(0);
+              }
+              expect(await claimStep(tenantId, stepId)).toBeNull();
+              expect(submitted).toBe(1);
+              await record("eligibility-crash-recovery", { format, workId, effectId: effect.id, invocation, observed, submitted, readbacks });
+              return;
+            }
+            const step = await claimStep(tenantId, stepId);
+            expect(step).not.toBeNull();
+            const ackJobs = () => admin.query(`SELECT payload FROM finnor_os.jobs
+              WHERE tenant_id=$1 AND type='observe_external_effect' AND payload->>'domainActionId'=$2 AND status='queued'`,
+            [tenantId, effect.domain_action_id]);
+            if (earlyObservationFixture) {
+              const locking = new pg.Client({ connectionString: SOURCE_DATABASE_URL });
+              await locking.connect();
+              await locking.query("BEGIN");
+              lockBeforeAck = async () => {
+                await locking.query("SELECT id FROM finnor_os.workflow_steps WHERE tenant_id=$1 AND id=$2 FOR NO KEY UPDATE", [tenantId, stepId]);
+              };
+              const execution = executeAuthorizedEffectStep(tenantId, stepId, {}, stepFence(step!));
+              try {
+                await expect.poll(async () => (await ackJobs()).rowCount, { timeout: 10_000 }).toBe(1);
+                expect((await admin.query("SELECT status FROM finnor_os.workflow_steps WHERE tenant_id=$1 AND id=$2", [tenantId, stepId]))
+                  .rows[0]).toMatchObject({ status: "leased" });
+                await observeExternalEffectHandler((await ackJobs()).rows[0].payload);
+                expect(readbacks).toBe(0);
+              } finally {
+                await locking.query("ROLLBACK");
+                await locking.end();
+                await execution;
+              }
+            } else {
+              await executeAuthorizedEffectStep(tenantId, stepId, {}, stepFence(step!));
+            }
+            const effectState = async () => (await admin.query(
+              "SELECT status, verification FROM finnor_os.business_effects WHERE tenant_id=$1 AND id=$2", [tenantId, effect.id],
+            )).rows[0];
+            expect(await effectState()).not.toMatchObject({ status: "verified" });
+            expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 0 });
+            const observationJob = await admin.query(`SELECT j.payload FROM finnor_os.jobs j
+              JOIN finnor_os.integration_operations i ON j.payload->>'integrationOperationId'=i.id::text
+              JOIN finnor_os.workflow_steps s ON s.tenant_id=i.tenant_id AND s.id=i.workflow_step_id
+              WHERE j.tenant_id=$1 AND j.type='observe_external_effect' AND i.workflow_step_id=$2
+              AND i.status=$3 AND s.status='waiting_observation'`, [tenantId, stepId, timeoutFixture ? "unknown" : "succeeded"]);
+            expect(observationJob.rowCount).toBe(1);
+            if (earlyObservationFixture) {
+              await observeExternalEffectHandler((await ackJobs()).rows[0].payload);
+              expect(readbacks).toBe(0);
+            }
+            await observeExternalEffectHandler(observationJob.rows[0].payload);
+            expect(await effectState()).toMatchObject({ status: "verified" });
+            expect(awards.get(effect.id)).toMatchObject({ status: "exercised", contractId: "rollout", currency: "USD",
+              grossMinor: "3200", decisionDigest: decision.digest });
+            expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 1 });
+            expect((await admin.query("SELECT status FROM finnor_os.workflow_steps WHERE tenant_id=$1 AND id=$2", [tenantId, stepId]))
+              .rows[0]).toMatchObject({ status: "completed" });
+            expect(await budget()).toEqual({ max_actions: 1, action_count: 1, reservations: 1, reserved_action: effect.domain_action_id });
+            await record("eligibility-provider-independent-readback", { format, workId, effectId: effect.id, state: await effectState(),
+              award: awards.get(effect.id), budget: await budget(), submitted, readbacks });
+            return;
+          }
+          const amended = await ingest(eligibilityDistributionWorkbook(["rollout", "USD", "4", "300", "1200", "1000", exerciseDeadline, "45"]),
+            original.documentId, revision.version.id, revision.version.id);
+          expect((await state(workId)).plans.map(item => item.id)).toEqual(current.plans.map(item => item.id));
+          const stepId = String(approval.output.workflowStepId);
+          const step = await claimStep(tenantId, stepId);
+          expect(step).not.toBeNull();
+          await executeAuthorizedEffectStep(tenantId, stepId, {}, stepFence(step!));
+          const [outcome] = (await admin.query(`SELECT e.status, w.terminal_reason,
+            (SELECT count(*)::int FROM finnor_os.integration_operations i WHERE i.tenant_id=e.tenant_id AND i.business_effect_id=e.id) AS dispatches
+            FROM finnor_os.business_effects e JOIN finnor_os.workflow_steps w
+              ON w.tenant_id=e.tenant_id AND w.business_effect_id=e.id
+            WHERE e.tenant_id=$1 AND e.id=$2`, [tenantId, effect.id])).rows;
+          expect(outcome).toMatchObject({ status: "cancelled", terminal_reason: "Eligibility source head changed after decision", dispatches: 0 });
+          await record("eligibility-approval-invalidated-before-successor", { workId, effectId: effect.id, effectHash: effect.semantic_hash,
+            decisionDigest: decision.digest, approvedSource: revision.version.id, amendedSource: amended.version.id, outcome });
+        }
+      } else {
+        expect(decision).toBeUndefined();
+      }
+    } finally {
+      sourceWaits.delete(workId);
+      providerServer.closeAllConnections();
+      if (providerServer.listening) await new Promise<void>(resolve => providerServer.close(() => resolve()));
+      if (priorProvider === undefined) delete process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN;
+      else process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN = priorProvider;
+      if (expiryFixture || cancelFixture) await admin.query("DELETE FROM finnor_os.tenant_integrations WHERE tenant_id=$1 AND id=$2", [tenantId, eligibilityIntegrationId]);
+      await closePool();
+      if (priorUrl === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = priorUrl;
+      if (priorRoute === undefined) delete process.env.LLM_PROVIDER_PLANNING_TEXT; else process.env.LLM_PROVIDER_PLANNING_TEXT = priorRoute;
+    }
+  }, 120_000);
+
   it("asks for a source scope when the document comparison names no exact selected Deal or company", async () => {
     const instruction = "Identify conflicting financial figures across this deal's documents. Show both values and their sources.";
     const response = await http.request("actions", { instruction, channel: "text", idempotencyKey: randomUUID() });
@@ -897,6 +1577,31 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect(current.loop.id).toBe(response.body.objective.objectiveLoopId);
     expect(current.loop.state).toBe("continue");
     expect(current.queries).toEqual([]);
+  });
+
+  it("does not offer native financing draws to the chat planner", async () => {
+    const instruction = "Arrange a financing draw for the indicated deal.";
+    const work = await receiveWork({ tenantId, userId: actorId, instruction, channel: "text", idempotencyKey: "native-financing-chat-test" });
+    const attempt = await beginWorkPlannerAttempt({ tenantId, workId: work.workId, workInputId: work.workInputId, attemptKey: "native-financing-chat" });
+    let advertised: boolean | undefined;
+    const provider: LLMProvider = { name: "financing-chat-fixture", async complete(options) {
+      advertised = options.system.includes("financing_draw");
+      return JSON.stringify({ candidates: [{ version: 1, candidateKey: "try-financing",
+        nodes: [{ key: "draw", kind: "action", actionType: "financing_draw",
+          payload: { dealId: incidentalDealId, programmeId: randomUUID(), nodeKey: "draw-debt", specDigest: "a".repeat(64) } }] }] });
+    } };
+    const registry = createDefaultPluginRegistry();
+    expect(registry.actionTypes()).toContain("financing_draw");
+    const planning = await new LLMPlanner(registry, provider).plan(instruction, ctx.auth, {
+      shortTerm: null, longTerm: null, semantic: [], episodic: [], patterns: null,
+    }, { workId: work.workId, workInputId: work.workInputId, plannerAttemptId: attempt.id });
+    await record("native-financing-chat-fence", { advertised, allowed: planning.constraints.allowedCapabilities.includes("financing_draw"),
+      selected: planning.compilation.selected });
+    expect(advertised).toBe(false);
+    expect(planning.constraints.allowedCapabilities).not.toContain("financing_draw");
+    expect(planning.compilation.candidates.flatMap(candidate => candidate.violations))
+      .toContainEqual(expect.objectContaining({ code: "HUMAN_ONLY_CAPABILITY", nodeKey: "draw" }));
+    expect(planning.compilation.selected).toBeNull();
   });
 
   it("advertises and executes the authenticated employee's exact party-context read", async () => {

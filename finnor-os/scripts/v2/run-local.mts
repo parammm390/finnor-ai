@@ -20,6 +20,7 @@ import {packagedRuntime} from './packaged-runtime.mts';
 import {groundIcSourceReference} from '../../packages/private-equity/src/ic-repository';
 import {compareUnderwritingRunToArtifact,projectUnderwritingOutputs} from '../../packages/private-equity/src/underwriting-artifacts';
 import {verificationBudget} from './verification-budget.mts';
+import {prepareEarningsDelegation} from './delegated-earnings.mts';
 
 const repo=resolve(import.meta.dirname,'../../..'),cumulativePlanPath=process.env.FINNOR_V2_CUMULATIVE_PLAN;
 const output=process.env.FINNOR_V2_EVIDENCE_DIR??join(repo,'scope-v/v2-primary-reality-due-diligence/evidence','run-'+new Date().toISOString().replace(/[:.]/g,'-'));
@@ -127,9 +128,10 @@ const tenant=randomUUID(),actor=randomUUID(),other=randomUUID(),company=randomUU
 const ctx:PeMutationContext={auth:{tenantId:tenant,userId:actor,employeeId:actor,role:'owner'},provenance:{sourceSystem:'V2:registered-disposable-E2E',createdBy:actor}};
 let root:any,caseId:string,startingRef:any,resourceRefs:any[],lastFacility:any,lastRevenue:any;
 async function call(op:string,body:unknown,expected=200){budget.assertCurrent();const result=await http!.call(op,body);assert.equal(result.status,expected,JSON.stringify(result));return result.body;}
-async function governance(body:any){return (await call('primary-governance-put',{root,body,expectedRef:null},201)).ref;}
-async function build(kind:'facility'|'revenue',options:any={}){
+async function build(kind:'facility'|'revenue'|'earnings',options:any={},investmentRoot=root){
  budget.assertCurrent();
+ const root=investmentRoot,governance=async(body:unknown)=>(await call('primary-governance-put',{root,body,expectedRef:null},201)).ref;
+ const exactRecorded=kind!=='revenue',field=kind==='earnings'?'earnings':'outstanding',recordKind=kind==='earnings'?'LEDGER_ENTRY':'FACILITY';
  if(qualification&&process.env.FINNOR_V2_SHORTER_DEADLINE_MS)options={...options,singleSource:true,source:{...options.source,delayMs:10000}};
  const authorityId=randomUUID(),semanticsId=randomUUID(),mandateId=randomUUID(),grantId=randomUUID(),consentId=randomUUID(),profileIds=[randomUUID(),...(kind==='facility'&&!options.singleSource?[randomUUID()]:[])];
  const channel='synthetic-lender-primary',decision=fixtureRef('BUSINESS_OWNER','registered-primary-decision:'+root.entityId),pricebook=fixtureRef('S5','synthetic-fixed-primary-pricebook');
@@ -139,7 +141,7 @@ async function build(kind:'facility'|'revenue',options:any={}){
   exposureLimitMicroUsd:'2000000',reservationRequired:true,approvalRef:fixtureRef('BUSINESS_OWNER','synthetic-ordinary-source-approval'),validFrom,expiresAt,
   escalationConditions:['UNAUTHORIZED_OR_UNRESOLVED'],revocationConditions:['OWNER_REVOKED'],legalReviewEvidenceRefs:[fixtureRef('BUSINESS_OWNER','synthetic-record-purpose-only')],policyRevision:'synthetic-1',environment:'DEVELOPMENT'};
  const authorityRef=await governance(authority),review=fixtureRef('BUSINESS_OWNER','synthetic-explicit-recognition-profile-not-professional-certification');
- const rules=kind==='facility'?[{field:'outstanding',recordKinds:['FACILITY'],treatment:'EXACT_RECORDED_VALUE',requiredWitnessFields:['ledgerState'],excludedInterpretations:['ENTERPRISE_TOTAL_DEBT']}]:
+ const rules=exactRecorded?[{field,recordKinds:[recordKind],treatment:'EXACT_RECORDED_VALUE',requiredWitnessFields:['ledgerState'],excludedInterpretations:[kind==='earnings'?'ADJUSTED_EBITDA':'ENTERPRISE_TOTAL_DEBT']}]:
   [{field:'classification',recordKinds:['BANK_TRANSACTION'],treatment:'EXACT_RECORDED_STATE',requiredWitnessFields:['ledgerState'],excludedInterpretations:['CASH_IS_REVENUE']},
    {field:'amount',recordKinds:['BANK_TRANSACTION'],treatment:'EXACT_RECORDED_VALUE',requiredWitnessFields:['ledgerState'],excludedInterpretations:['ANNUAL_REVENUE']},
    {field:'credit',recordKinds:['CREDIT_MEMO'],treatment:'EXACT_RECORDED_VALUE',requiredWitnessFields:['ledgerState'],excludedInterpretations:['ANNUAL_REVENUE']},
@@ -150,9 +152,9 @@ async function build(kind:'facility'|'revenue',options:any={}){
  const sourceProfiles=profileIds.map((profileId,i)=>({schema:'finnor.primary-source-profile.v1',profileId,revision:1,issuer:'Synthetic independent lender',system:'Synthetic issuer primary ledger',legalEntityId:company,
   sourceClass:options.sourceClass??'EXTERNAL_AUTHORITATIVE_RECORD',sourceControl:options.sourceClass==='TARGET_CONTROLLED_RECORD'?'TARGET':'EXTERNAL_ISSUER',accountOrParticipantIds:members,products:['company-primary-records'],purpose:'PRIVATE_EQUITY_PRIMARY_DILIGENCE',channelId:channel,
   channelResolutionEvidenceRef:fixtureRef('S1','synthetic-issuer-resolved-channel'),endpoint:publicDescriptor.origin+'/primary',responsePublicKeyPem:publicDescriptor.publicKey,credentialRef:'source-'+profileId,
-  authoritativeFields:kind==='facility'?['outstanding','ledgerState']:['classification','amount','credit','revenue','ledgerState','performance','recognition','cutoff','grossNetTreatment','nonRevenueExclusions'],
+  authoritativeFields:exactRecorded?[field,'ledgerState']:['classification','amount','credit','revenue','ledgerState','performance','recognition','cutoff','grossNetTreatment','nonRevenueExclusions'],
   respondentId:null,respondentRole:null,respondentKnowledge:[],respondentAuthorityRef:null,intermediary:null,availableHistory:{start:periodStart,end:periodEnd,reasons:[]},observationPredicates:['SIGNED_LEDGER_CUTOFF'],adapterVersion:'primary-records-http-v1',recovery:'IDEMPOTENT_REQUEST_WITH_STATUS',
-  price:{pricebookRef:pricebook,maximumRequestMicroUsd:i?'100000':'50000',statusReadMicroUsd:'0'},rightsRef:rights,authorityEvidenceRefs:[fixtureRef('S1','synthetic-issuer-data-authority')],environment:'DEVELOPMENT',admissionRef:null,validFrom,expiresAt}));
+  price:{pricebookRef:pricebook,maximumRequestMicroUsd:i?'100000':'50000',statusReadMicroUsd:options.statusReadMicroUsd??'0'},rightsRef:rights,authorityEvidenceRefs:[fixtureRef('S1','synthetic-issuer-data-authority')],environment:'DEVELOPMENT',admissionRef:null,validFrom,expiresAt}));
  const sourceProfileRefs=[];for(const p of sourceProfiles)sourceProfileRefs.push(await governance(p));
  const consent={schema:'finnor.primary-consent.v1',consentId,revision:1,issuerId:actor,authorizedActorId:actor,legalEntityId:company,sourceProfileIds:profileIds,accountOrParticipantIds:members,products:['company-primary-records'],
   purposes:['PRIVATE_EQUITY_PRIMARY_DILIGENCE'],periodStart,periodEnd,validFrom,expiresAt,rightsRef:rights,permissionEvidenceRef:fixtureRef('S1','synthetic-company-record-consent'),
@@ -166,7 +168,7 @@ async function build(kind:'facility'|'revenue',options:any={}){
   acceptableSourceClasses:['EXTERNAL_AUTHORITATIVE_RECORD'],observationPredicates:['SIGNED_LEDGER_CUTOFF'],requiredCoverage:{populationId:kind==='facility'?'permitted-lender-facilities':'company-2025-ledger',populationRevision:'population-v1',members,requiredRecordKinds:kinds,completePopulation:complete,
    measurementDesignRef:null,minimumCoverage:{numerator:'1',denominator:'1'},errorTolerance:{numerator:'0',denominator:'1'}},
  });
- const assertions=kind==='facility'?[assertion('outstanding','POPULATION_TOTAL',[],{kind:'UNKNOWN',reason:'NOT_IN_STARTING_SUPPORT'},['FACILITY'])]:
+ const assertions=exactRecorded?[assertion(field,'POPULATION_TOTAL',[],kind==='earnings'?{kind:'EXACT',quantity:{numerator:'37000000',denominator:'1'}}:{kind:'UNKNOWN',reason:'NOT_IN_STARTING_SUPPORT'},[recordKind])]:
   [assertion('classification','RECORD_CLASSIFICATION',['borrowing-1'],{kind:'STATE',state:'SALE'},['BANK_TRANSACTION'],false),
    assertion('amount','RECORD_VALUE',['borrowing-1'],{kind:'UNKNOWN',reason:'AMOUNT_REQUIRES_PRIMARY_RECORD'},['BANK_TRANSACTION'],false),
    assertion('credit','RECORD_VALUE',['credit-1'],{kind:'EXACT',quantity:{numerator:'0',denominator:'1'}},['CREDIT_MEMO'],false),
@@ -175,17 +177,17 @@ async function build(kind:'facility'|'revenue',options:any={}){
  const mandate={schema:'finnor.primary-mandate.v1',mandateId,revision:1,issuingPrincipalId:actor,legalEntityId:company,objective:'Actually acquire missing evidence and independently establish only registered scoped claims',permittedPurpose:'PRIVATE_EQUITY_PRIMARY_DILIGENCE',decisionRef:decision,authorityProfileId:authorityId,sourceProfileIds:profileIds,assertionIds:assertions.map(a=>a.assertionId),
   stopping:{maxAcquisitions:options.limitRequests??32,deadline:originalDeadline,waitUntil:new Date(Math.min(Date.parse(originalDeadline),Date.now()+180000)).toISOString(),stopOnRequiredCoverage:true,contradictionRevalidationRequired:true},priorityRule:'MATERIAL_COVERAGE_PER_RESERVED_COST_THEN_DELAY',validFrom,expiresAt,environment:'DEVELOPMENT'},mandateRef=await governance(mandate);
  const reservation=options.sharedReservation??await call('primary-reserve-budget',{root,resourceRefs,maximumMicroUsd:'2000000',maximumCpuMicros:'100000000',idempotencyKey:randomUUID(),validUntil:expiresAt},201);
- const grant={schema:'finnor.primary-grant.v1',grantId,revision:1,issuingPrincipalId:actor,mandateId,legalEntityId:company,maximumMicroUsd:'2000000',maximumRequests:options.limitRequests??32,maximumNativeCpuMicros:'100000000',maximumMemoryBytes:'536870912',maximumHumanSeconds:0,maximumStoredBytes:4194304,
+ const grant={schema:'finnor.primary-grant.v1',grantId,revision:1,issuingPrincipalId:actor,mandateId,legalEntityId:company,maximumMicroUsd:options.maximumMicroUsd??'2000000',maximumRequests:options.limitRequests??32,maximumNativeCpuMicros:'100000000',maximumMemoryBytes:'536870912',maximumHumanSeconds:0,maximumStoredBytes:4194304,
   pricebook:{ref:pricebook,cpuMicroUsdPerSecond:{numerator:'1000',denominator:'1'},storageMicroUsdPerByte:options.storageTariff??{numerator:'0',denominator:'1'},orchestrationMicroUsdPerSecond:{numerator:'1000',denominator:'1'},humanMicroUsdPerSecond:{numerator:'0',denominator:'1'}},reservationRef:reservation.reservationRef,retainedObligationRefs:[],expiresAt,environment:'DEVELOPMENT'},budgetGrantRef=await governance(grant);
  const record=(id:string,kind:string,fields:PrimaryRecord['fields']):PrimaryRecord=>({issuerRecordId:'issuer-'+id,economicId:id,revision:1,kind,legalEntityId:company,accountOrParticipantId:members[0]!,periodStart,periodEnd,currency:'USD',units:'dollars',basisDigest:semanticsRef.contentDigest,state:'POSTED',
   replacesEconomicId:null,reversesEconomicId:null,aliasOf:null,effectiveAt:periodEnd,observedAt:validFrom,fields,witnessFields:{ledgerState:'POSTED',performance:'NOT_ESTABLISHED',recognition:meaning.recognitionRule,cutoff:periodEnd,grossNetTreatment:meaning.grossNetTreatment,nonRevenueExclusions:'NOT_ESTABLISHED'},relatedParty:'NO'});
- const future=kind==='facility'?[record('additional-facility-1','FACILITY',{outstanding:{kind:'EXACT',quantity:{numerator:'5000000',denominator:'1'}}})]:
+ const future=exactRecorded?[record(kind==='earnings'?'reported-earnings-1':'additional-facility-1',recordKind,{[field]:{kind:'EXACT',quantity:{numerator:kind==='earnings'?'37000000':'5000000',denominator:'1'}}})]:
   [record('borrowing-1','BANK_TRANSACTION',{classification:{kind:'STATE',state:'BORROWING'},amount:{kind:'EXACT',quantity:{numerator:'3000000',denominator:'1'}},revenue:{kind:'UNKNOWN',reason:'BANK_RECORD_DOES_NOT_ESTABLISH_PERFORMANCE'}}),
    record('credit-1','CREDIT_MEMO',{credit:{kind:'EXACT',quantity:{numerator:'-800000',denominator:'1'}},revenue:{kind:'UNKNOWN',reason:'CREDIT_NOT_ANNUAL_REVENUE_ESTIMATE'}})];
  const configs=[];for(const p of sourceProfiles){const credential=randomBytes(24).toString('base64url');await writeFile(join(scopeDirectory,p.credentialRef),credential,{mode:0o600});
-  configs.push({public:p,credential,records:typeof options.records==='function'?options.records(future):options.records??future,recordKinds:kind==='facility'?['FACILITY']:['BANK_TRANSACTION','CREDIT_MEMO'],...options.source});}
+  configs.push({public:p,credential,records:typeof options.records==='function'?options.records(future):options.records??future,recordKinds:exactRecorded?[recordKind]:['BANK_TRANSACTION','CREDIT_MEMO'],...options.source});}
  await rpc({type:'configure',profiles:configs});
- const opened=await call('primary-open-work',{root,instruction:assertions[0]!.exactPredicate,idempotencyKey:randomUUID()},201);
+ const opened=kind==='earnings'?{workId:null,workInputId:null}:await call('primary-open-work',{root,instruction:assertions[0]!.exactPredicate,idempotencyKey:randomUUID()},201);
  return {intake:{schema:'finnor.primary-diligence.v1',root,workId:opened.workId,expectedWorkInputId:opened.workInputId,idempotencyKey:randomUUID(),assertions,startingEvidenceRefs:[startingRef],mandateRef,authorityProfileRef:authorityRef,budgetGrantRef,sourceProfileRefs,consentRefs:[consentRef],referenceSemanticsRefs:[semanticsRef],predecessorRef:null,mode:'ordinary_disposable'},assertions,sourceProfiles,consent,consentRef,authorityRef,semanticsRef,budgetGrantRef,reservation};
 }
 async function finish(f:any){const accepted=await call('primary-submit',f.intake,202);await worker();const read=await call('primary-read',{programmeId:accepted.programmeId});return {...read,accepted};}
@@ -208,13 +210,15 @@ try{
  const strategy=await createStrategy(ctx,{name:'Synthetic existing PE strategy'});await transitionStrategy(ctx,{strategyId:String(strategy.row.id),expectedVersion:1,targetState:'active'});
  const opportunity=await createOpportunity(ctx,{strategyId:String(strategy.row.id),targetOrganizationId:company,name:'Synthetic pre-LOI opportunity'});root={entityType:'pe_opportunity',entityId:String(opportunity.row.id)};
  const c=await createOpportunityInvestmentCase(ctx,{opportunityId:root.entityId,title:'Pre-LOI exact primary underwriting'});caseId=String(c.row.id);await activateInvestmentCase(ctx,{investmentCaseId:caseId,expectedVersion:1});
+ const earningsDelegation=process.env.FINNOR_V2_CASE_FILTER?.split(',').some(id=>id.startsWith('delegated-earnings'))
+  ?await prepareEarningsDelegation(platform.admin,platform.workerUrl,ctx,other,company):null;
  const sourceEvidence=await createEvidenceSource(tenant,{sourceKey:'v2-starting-management',sourceType:'manual',title:'Synthetic incomplete management support'});
  const version=await appendEvidenceVersion(tenant,sourceEvidence.id,{content:'Management 2025 revenue USD 40,000,000; borrowing-1 classified SALE; credit-1 recorded credit 0. Facility population and recognition evidence unavailable.',snapshot:{managementRevenue:'40000000',borrowingClassification:'SALE',recordedCredit:'0'},asOf:new Date(periodEnd)});
  const raw=(await platform.admin.query('SELECT version_number,content_hash FROM finnor_os.evidence_source_versions WHERE tenant_id=$1 AND id=$2',[tenant,version.versionId])).rows[0];startingRef={owner:'S1',id:version.versionId,revision:String(raw.version_number),contentDigest:raw.content_hash};
  resourceRefs=[];
  for(const [name,unit,resourceClass] of [['cash','microUSD','CASH'],['cpu','cpu-microseconds','COMPUTE']] as const){
   const er=(owner:string,id:string)=>({owner,id,version:'1',contentDigest:hash({syntheticFixture:id})});
-  const r=await putAllocationResource(ctx,{schema:'finnor.allocation-resource.v1',resourceId:'synthetic-v2-'+name,tenantId:tenant,ownerRef:er('BUSINESS_OWNER',actor),legalEntityRef:er('BUSINESS_OWNER',company),scopeRef:er('BUSINESS_OWNER',root.entityId),permittedRoots:[root],rightsRef:'synthetic-v2-resource-rights',unit,currency:unit==='microUSD'?'USD':null,kind:'CUMULATIVE_EXPENDITURE',resourceClass,
+  const r=await putAllocationResource(ctx,{schema:'finnor.allocation-resource.v1',resourceId:'synthetic-v2-'+name,tenantId:tenant,ownerRef:er('BUSINESS_OWNER',actor),legalEntityRef:er('BUSINESS_OWNER',company),scopeRef:er('BUSINESS_OWNER',root.entityId),permittedRoots:earningsDelegation?[root,earningsDelegation.root]:[root],rightsRef:'synthetic-v2-resource-rights',unit,currency:unit==='microUSD'?'USD':null,kind:'CUMULATIVE_EXPENDITURE',resourceClass,
    horizon:{periods:1,periodMs:3600000,startAt:new Date().toISOString()},sourceRef:er('BUSINESS_OWNER','explicit-disposable-capacity'),asOf:new Date().toISOString(),knowledgeAt:new Date().toISOString(),validUntil:expiresAt,beliefPins:[],availability:[{amount:closure?(unit==='microUSD'?closurePlan.limits.newSyntheticCashAvailabilityMicroUsd:closurePlan.limits.newSyntheticCpuAvailabilityMicros):'1000000000',basis:'REPORTED_AVAILABLE'},{amount:closure?(unit==='microUSD'?closurePlan.limits.newSyntheticCashAvailabilityMicroUsd:closurePlan.limits.newSyntheticCpuAvailabilityMicros):'1000000000',basis:'REPORTED_AVAILABLE'}],existingUse:['0','0'],safetyMargin:'0',covenants:[],revoked:false,qualification:'AUTHENTICATED_OWNER_ASSERTION_UNADMITTED'},null);
   resourceRefs.push({owner:r.ref.owner,id:r.ref.id,revision:r.ref.version,contentDigest:r.ref.contentDigest});
  }
@@ -300,6 +304,148 @@ try{
   const caseRow=(await platform!.admin.query('SELECT deal_id,opportunity_id FROM finnor_os.pe_investment_cases WHERE id=$1',[caseId])).rows[0];assert.equal(caseRow.deal_id,null);assert.equal(caseRow.opportunity_id,root.entityId);
   const wrong=structuredClone(scope);wrong.requiredCoverage.populationId='ENTERPRISE_TOTAL_DEBT';const wrongVersion=await model(a,wrong);
   const rejected=await http!.call('primary-consume',{investmentCaseId:caseId,modelVersionId:wrongVersion,worldAt:new Date().toISOString(),idempotencyKey:randomUUID(),workId:lastFacility.workId,bindings:{facility:{findingId:finding.artifactId,economicId:'additional-facility-1'}}});assert.equal(rejected.status,422);assert.match(JSON.stringify(rejected),/COVERAGE_MISMATCH/);return {run,caseRow,rejected};
+ });
+ for(const {caseId,earnings,requests,conclusion} of [
+  {caseId:'delegated-earnings',earnings:'37000000',requests:1,conclusion:'SUPPORTED'},
+  {caseId:'delegated-earnings-contradiction',earnings:'36000000',requests:2,conclusion:'CONTRADICTED'},
+ ])if(process.env.FINNOR_V2_CASE_FILTER?.split(',').includes(caseId))await test(caseId,{earnings,requests},'the original Objective routes the approved earnings gap and revalidates contradictions within its original mandate',async()=>{
+  assert(earningsDelegation);
+  const paidReadback=requests===1;
+  const f=await build('earnings',{singleSource:true,limitRequests:requests,
+   ...(paidReadback?{maximumMicroUsd:'50000',statusReadMicroUsd:'1000'}:{}),
+   records:(records:PrimaryRecord[])=>records.map(r=>({...r,fields:{earnings:{kind:'EXACT',quantity:{numerator:earnings,denominator:'1'}}}}))},earningsDelegation.root);
+  const d=await earningsDelegation.delegate(f.intake.assertions[0]!,requests);
+  const intake={...f.intake,workId:d.workId,expectedWorkInputId:d.after.work_input_id,assertions:[d.amended],
+   idempotencyKey:'diligence-decision:'+d.after.id,diligenceDecision:{planRevisionId:d.after.id,digest:d.after.decision.digest}};
+  for(const [candidate,predicate] of [
+   [{...intake,diligenceDecision:undefined},'PRIMARY_DILIGENCE_DECISION_REVISION_FENCED'],
+   [{...intake,diligenceDecision:{...intake.diligenceDecision,digest:'sha256:'+'0'.repeat(64)}},'PRIMARY_DILIGENCE_DECISION_REVISION_FENCED'],
+   [{...intake,assertions:[d.incumbent]},'PRIMARY_DILIGENCE_DECISION_REVISION_FENCED'],
+  ] as const)assert.equal((await call('primary-submit',candidate,422)).predicate,predicate);
+  const wrongInvestment=await http!.call('primary-submit',{...intake,root});
+  const [wrongProgramme]=(await platform!.admin.query('SELECT root FROM finnor_os.v2_programmes WHERE tenant_id=$1 AND work_id=$2',[tenant,d.workId])).rows;
+  assert.equal(wrongInvestment.status,422,JSON.stringify({status:wrongInvestment.status,persistedRoot:wrongProgramme?.root}));
+  assert.equal(wrongInvestment.body.predicate,'PRIMARY_DILIGENCE_INVESTMENT_ROOT_FENCED');
+  assert.equal(wrongProgramme,undefined);
+  const accepted=await call('primary-submit',intake,202);
+  await platform!.admin.query("UPDATE finnor_os.jobs SET priority=10000 WHERE tenant_id=$1 AND type='advance_primary_diligence_v1' AND payload->>'programmeId'=$2",[tenant,accepted.programmeId]);
+  await worker();
+  const read=await call('primary-read',{programmeId:accepted.programmeId}),calls=await sourceCalls(f);
+  assert.equal(read.status,'COMPLETE',JSON.stringify({status:read.status,reason:read.reason,costs:read.costReceipts,calls}));
+  assert.equal(read.workId,d.workId);
+  assert.equal(read.findings.length,1);
+  assert.equal(read.findings[0].conclusion,conclusion);
+  assert.deepEqual(read.findings[0].establishedValueOrInterval,{kind:'EXACT',quantity:{numerator:earnings,denominator:'1'}});
+  assert.deepEqual(calls.map((c:{operation:string})=>c.operation),Array.from({length:requests},()=>['ACQUIRE','STATUS','READ_RESULT']).flat());
+  const retained=(await platform!.admin.query('SELECT id,body,digest,revalidation_of FROM finnor_os.s6_primary_requests WHERE tenant_id=$1 AND programme_id=$2 ORDER BY created_at',[tenant,accepted.programmeId])).rows;
+  const [budget]=(await platform!.admin.query(`SELECT l.max_actions,l.action_count,
+    (SELECT count(*)::int FROM finnor_os.work_objective_steps s WHERE s.tenant_id=l.tenant_id AND s.objective_loop_id=l.id
+      AND s.budget_reservation_kind='action' AND s.decision->>'actionType'='acquire_primary_source') AS reservations
+    FROM finnor_os.work_objective_loops l WHERE l.tenant_id=$1 AND l.work_id=$2`,[tenant,d.workId])).rows;
+  assert.deepEqual(budget,{max_actions:requests,action_count:requests,reservations:requests});
+  assert.equal(retained.length,requests);
+  assert.equal(retained[0].revalidation_of,null);
+  if(requests>1)assert.equal(retained[1].revalidation_of,retained[0].id);
+  for(const [i,request] of retained.entries()){
+   assert.deepEqual(request.body.diligenceDecision,intake.diligenceDecision);
+   assert.equal(request.digest,calls[i*3].requestDigest);
+  }
+  if(paidReadback){
+   const acquisition=read.costReceipts.filter((r:{kind:string})=>r.kind==='ACQUISITION');
+   assert.equal(acquisition.length,1);
+   assert.equal(acquisition[0].reservedMicroUsd,'50000');
+   assert.equal(acquisition[0].microUsd,'300');
+   assert.equal(acquisition[0].status,'RECONCILED');
+   const reads=read.costReceipts.filter((r:{kind:string})=>r.kind==='STATUS_READ');
+   assert.equal(reads.length,2);
+   assert(reads.every((r:{microUsd:string;status:string})=>r.microUsd==='1000'&&r.status==='RECONCILED'));
+  }
+  const {append,...decision}=d;
+  return {decision,wrongInvestment:{status:wrongInvestment.status,predicate:wrongInvestment.body.predicate,programmePersisted:false},accepted,requests:retained,budget,read,calls};
+ });
+ for(const [caseId,concurrentRecovery] of [['delegated-earnings-cancel-at-egress',false],['delegated-earnings-cancel-at-egress-concurrent',true]] as const)
+ if(process.env.FINNOR_V2_CASE_FILTER?.split(',').includes(caseId))await test(caseId,
+  {reservedMicroUsd:'50000',concurrentRecovery},'owner cancellation after the intent marker but before adapter invocation settles only the unused acquisition charge',async()=>{
+  assert(earningsDelegation);
+  const f=await build('earnings',{singleSource:true,limitRequests:1,maximumMicroUsd:'50000',statusReadMicroUsd:'1000'},earningsDelegation.root);
+  const d=await earningsDelegation.delegate(f.intake.assertions[0]!,1);
+  const accepted=await call('primary-submit',{...f.intake,workId:d.workId,expectedWorkInputId:d.after.work_input_id,assertions:[d.amended],
+   idempotencyKey:'diligence-decision:'+d.after.id,diligenceDecision:{planRevisionId:d.after.id,digest:d.after.decision.digest}},202);
+  const c=platform!.admin;
+  const prioritize=()=>c.query("UPDATE finnor_os.jobs SET priority=10000 WHERE tenant_id=$1 AND type='advance_primary_diligence_v1' AND payload->>'programmeId'=$2 AND status='queued'",[tenant,accepted.programmeId]);
+  await prioritize();
+  await c.query(`CREATE FUNCTION public.v2_egress_replay_latch() RETURNS trigger LANGUAGE plpgsql AS $$
+   BEGIN IF NEW.programme_id::text=TG_ARGV[0] THEN PERFORM pg_advisory_xact_lock(5152,TG_ARGV[1]::int); END IF; RETURN NEW; END $$`);
+  await c.query(`CREATE TRIGGER v2_egress_replay_latch AFTER UPDATE OF status ON finnor_os.s6_primary_requests
+   FOR EACH ROW WHEN (NEW.status='POSSIBLE_EGRESS') EXECUTE FUNCTION public.v2_egress_replay_latch('${accepted.programmeId}','1')`);
+  await c.query('SELECT pg_advisory_lock(5152,1)');
+  if(concurrentRecovery){
+   await c.query(`CREATE TRIGGER v2_refusal_replay_latch AFTER UPDATE OF status ON finnor_os.s6_primary_requests
+    FOR EACH ROW WHEN (NEW.status='CANCELLED_BEFORE_DISPATCH') EXECUTE FUNCTION public.v2_egress_replay_latch('${accepted.programmeId}','2')`);
+   await c.query('SELECT pg_advisory_lock(5152,2)');
+  }
+  const waiting=async(query:string,values:unknown[],limit:number)=>{
+   const deadline=Date.now()+limit;
+   while(Date.now()<deadline){
+    const [row]=(await c.query(query,values)).rows;
+    if(row)return row;
+    await new Promise(yes=>setTimeout(yes,25));
+   }
+   throw Error('PRIMARY_EGRESS_REPLAY_LATCH_DEADLINE');
+  };
+  const latched=(key:number,limit:number)=>waiting("SELECT pid FROM pg_locks WHERE locktype='advisory' AND classid=5152 AND objid=$1 AND objsubid=2 AND NOT granted",[key],limit);
+  let cancellation:Awaited<ReturnType<typeof call>>|undefined;
+  let recoveryWaitedForProgramme:boolean|undefined;
+  try{
+   await worker(async()=>{
+    let pending:ReturnType<typeof call>|undefined;
+    try{
+     const marker=await latched(1,30000);
+     pending=call('primary-cancel',{programmeId:accepted.programmeId},202);
+     void pending.catch(()=>undefined);
+     await waiting('SELECT pid FROM pg_stat_activity WHERE $1::int=ANY(pg_blocking_pids(pid)) AND query LIKE $2',
+      [marker.pid,'SELECT * FROM finnor_os.v2_programmes%FOR UPDATE'],5000);
+    }finally{await c.query('SELECT pg_advisory_unlock(5152,1)');}
+    cancellation=await pending;
+    if(concurrentRecovery){
+     const refusal=await latched(2,5000);
+     await prioritize();
+     await worker(async()=>{
+      try{
+       const recovery=await waiting(`SELECT query FROM pg_stat_activity WHERE $1::int=ANY(pg_blocking_pids(pid))
+        AND (query LIKE 'SELECT * FROM finnor_os.v2_programmes%FOR UPDATE' OR query LIKE 'SELECT pg_advisory_xact_lock%')`,[refusal.pid],10000);
+       recoveryWaitedForProgramme=recovery.query.startsWith('SELECT * FROM finnor_os.v2_programmes');
+      }finally{await c.query('SELECT pg_advisory_unlock(5152,2)');}
+     });
+    }
+   });
+  }finally{
+   if(concurrentRecovery){
+    await c.query('SELECT pg_advisory_unlock(5152,2)');
+    await c.query('DROP TRIGGER v2_refusal_replay_latch ON finnor_os.s6_primary_requests');
+   }
+   await c.query('DROP TRIGGER v2_egress_replay_latch ON finnor_os.s6_primary_requests');
+   await c.query('DROP FUNCTION public.v2_egress_replay_latch()');
+  }
+  assert(cancellation);
+  if(!concurrentRecovery){await prioritize();await worker();}
+  const read=await call('primary-read',{programmeId:accepted.programmeId}),calls=await sourceCalls(f);
+  const [request]=(await c.query('SELECT id,status,possible_egress_at FROM finnor_os.s6_primary_requests WHERE tenant_id=$1 AND programme_id=$2',[tenant,accepted.programmeId])).rows;
+  assert(request.possible_egress_at,'the first transaction must commit its possible-egress marker');
+  assert.equal(request.status,'CANCELLED_BEFORE_DISPATCH');
+  const events=(await c.query(`SELECT kind,body FROM finnor_os.v2_events WHERE tenant_id=$1 AND programme_id=$2
+   AND kind IN ('CANCEL_REQUESTED','CANCELLED_BEFORE_DISPATCH','UNKNOWN') ORDER BY created_at`,[tenant,accepted.programmeId])).rows;
+  assert.deepEqual(events.map(e=>e.kind),['CANCEL_REQUESTED','CANCELLED_BEFORE_DISPATCH']);
+  assert.equal(events[1].body.predicate,'PRIMARY_JOB_OR_PROGRAMME_FENCED');
+  assert.equal(read.status,'STOPPED');
+  assert.deepEqual(read.findings,[]);
+  assert.deepEqual(calls,[]);
+  assert.equal(read.costReceipts.length,1);
+  const [receipt]=read.costReceipts;
+  assert.deepEqual({requestId:receipt.requestId,kind:receipt.kind,status:receipt.status,microUsd:receipt.microUsd,reservedMicroUsd:receipt.reservedMicroUsd,possibleAdditionalMicroUsd:receipt.possibleAdditionalMicroUsd},
+   {requestId:request.id,kind:'ACQUISITION',status:'RECONCILED',microUsd:'0',reservedMicroUsd:'50000',possibleAdditionalMicroUsd:'0'});
+  if(concurrentRecovery)assert.equal(recoveryWaitedForProgramme,true);
+  return {accepted,cancellation,request,events,read,calls,recoveryWaitedForProgramme};
  });
  await test('revenue-discrepancies',{asserted:'40000000',borrowing:'3000000',omittedCredit:'800000'},'exact discrepancies are independently revalidated while annual revenue remains unresolved and 36.2m cannot fill a KNOWN annual input',async()=>{
   const f=await build('revenue');lastRevenue=await finish(f);assert.equal(lastRevenue.findings.length,4,JSON.stringify(lastRevenue));

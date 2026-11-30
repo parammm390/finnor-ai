@@ -1,4 +1,4 @@
-import { acknowledgementRequests, delegationEvents, delegations, ingestIntegrationEventTx, orgUnitMemberships, users, withTenant, type Db } from "@finnor/db";
+import { acknowledgementRequests, delegationEvents, delegations, ingestIntegrationEventTx, lockTenantWorkEventFabricTx, orgUnitMemberships, users, withTenant, type Db } from "@finnor/db";
 import type { DelegationStatus } from "@finnor/shared-types";
 import { and, eq, sql } from "drizzle-orm";
 
@@ -55,7 +55,7 @@ async function assertDelegationResponderTx(db: Db, tenantId: string, delegationI
 }
 
 export async function lockDelegationTransitionsTx(db: Db, tenantId: string): Promise<void> {
-  await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${tenantId}, 904))`);
+  await lockTenantWorkEventFabricTx(db, tenantId);
 }
 
 async function transitionDelegationTx(
@@ -149,7 +149,7 @@ export async function acknowledgeDelegation(params: {
   evidence?: Record<string, unknown>;
 }): Promise<DelegationTransitionResult> {
   return withTenant(params.tenantId, async (db) => {
-    await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${params.tenantId}, 904))`);
+    await lockDelegationTransitionsTx(db, params.tenantId);
     await db.execute(sql`SELECT id FROM ${acknowledgementRequests} WHERE ${acknowledgementRequests.tenantId}=${params.tenantId} AND ${acknowledgementRequests.id}=${params.acknowledgementRequestId} AND ${acknowledgementRequests.delegationId}=${params.delegationId} FOR UPDATE`);
     const [row] = await db.select().from(acknowledgementRequests).where(and(
       eq(acknowledgementRequests.tenantId, params.tenantId),
@@ -179,6 +179,7 @@ export async function completeDelegation(params: { tenantId: string; delegationI
 }
 
 export async function completeTaskDelegationTx(db: Db, params: { tenantId: string; taskId: string; actorId?: string }): Promise<void> {
+  await lockDelegationTransitionsTx(db, params.tenantId);
   const [linked] = await db.select({ id: delegations.id, status: delegations.status, acceptedAt: delegations.acceptedAt })
     .from(delegations).where(and(eq(delegations.tenantId, params.tenantId), eq(delegations.taskId, params.taskId))).limit(1).for("update");
   if (!linked) return;

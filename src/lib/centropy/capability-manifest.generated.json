@@ -22503,6 +22503,62 @@
       }
     },
     {
+      "capabilityId": "planner.financing_draw",
+      "family": "private-equity",
+      "owner": "@finnor/private-equity",
+      "transport": "planner",
+      "method": null,
+      "routePattern": null,
+      "routeDepth": 0,
+      "classification": "MUTATION",
+      "kind": "mutation",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [
+        "dealId",
+        "programmeId"
+      ],
+      "authorityClass": "typed_approval",
+      "effectClass": "EXTERNAL_SIDE_EFFECT",
+      "verificationClass": "backend_runtime",
+      "presentationTargets": [
+        "THREAD",
+        "CANVAS",
+        "WORLD"
+      ],
+      "invalidationTags": [],
+      "timeoutClass": "RUNTIME",
+      "tests": [],
+      "source": "finnor-os/packages/orchestration/src/plugin-registry.ts",
+      "planning": {
+        "capability": "financing_draw",
+        "kind": "action",
+        "modelProposable": false,
+        "available": true,
+        "health": "available",
+        "risk": "high",
+        "irreversible": true,
+        "requiredReferences": [
+          "dealId",
+          "programmeId"
+        ],
+        "effectClass": "EXTERNAL_SIDE_EFFECT",
+        "observationStrategy": "business_effect",
+        "reversibility": "irreversible",
+        "supportedRecoveryModes": [
+          "replan",
+          "recover",
+          "escalate"
+        ],
+        "externalSideEffect": true,
+        "authorityRequirement": "typed_approval"
+      }
+    },
+    {
       "capabilityId": "planner.handoff_work",
       "family": "universal-action",
       "owner": "@finnor/plugin-universal-actions",

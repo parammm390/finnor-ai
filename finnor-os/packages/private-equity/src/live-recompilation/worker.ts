@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ingestIntegrationEventTx } from '@finnor/db';
+import { ingestIntegrationEventTx, lockTenantWorkEventFabricTx } from '@finnor/db';
 import type { JobExecutionContext } from '../../../../apps/worker/src/queue';
 import type { PeMutationContext } from '../types';
 import { submitHarnessProgram } from '../program-synthesis/api';
@@ -76,6 +76,7 @@ export async function runProgrammeContinuationJob(payload: Record<string, unknow
       program.validAt !== old.body.validAt || !program.parents.includes(prior.id))
       throw Error('P7_ORIGINAL_OBJECTIVE_CLOCK_OR_GRANT_CHANGED');
     await tx(ctx, async (c, db) => {
+      await lockTenantWorkEventFabricTx(db, row.tenant_id);
       await claim(c); await assertContinuationCut(ctx, row, c, true);
       await assertProgramCurrent(ctx, nextRow, c, true);
       await assertDependencies(ctx, program.dependencies, c, true);

@@ -11,8 +11,10 @@ import { materializeSourceRecord, observeExternalEffect } from "@finnor/data-pla
 import { createSourceAdapterRegistry, IntegrationError } from "@finnor/tools";
 import { observeRecoveredAuthorizedAttempt } from "@finnor/orchestration/durable-execution";
 import { settleExternalEffectObservation } from "@finnor/orchestration/external-observation";
+import { eligibilityProviderInputForEffect, ELIGIBILITY_ACTION } from "../../../../packages/orchestration/src/eligibility-effect";
+import { ELIGIBILITY_TEST_PROVIDER, readEligibilityTestProvider } from "../../../../packages/tools/src/eligibility-test-provider";
 import type { BusinessEffectSet, ExternalEffectObservation } from "@finnor/shared-types";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { JobHandler } from "../queue";
 import { loadSourceCredentialContext } from "./sync-source";
 
@@ -37,7 +39,9 @@ async function reschedule(
   );
 }
 
-export const observeExternalEffectHandler: JobHandler = async (payload) => {
+export const observeExternalEffectHandler: JobHandler = payload => handleObservation(payload);
+
+async function handleObservation(payload: Record<string, unknown>, parkedRuntime = false): Promise<void> {
   const tenantId = typeof payload.tenantId === "string" ? payload.tenantId : "";
   const integrationOperationId = typeof payload.integrationOperationId === "string" ? payload.integrationOperationId : undefined;
   const domainActionId = typeof payload.domainActionId === "string" ? payload.domainActionId : undefined;
@@ -77,6 +81,19 @@ export const observeExternalEffectHandler: JobHandler = async (payload) => {
         eq(externalOperations.operationKey, externalOperationKey!),
       )).limit(1)))[0];
   if (operation?.provider === "finnor_plugin_runtime" && integrationOperationId && !operation.integrationId) {
+    if (operation.businessEffectId) {
+      const eligibilityMembers = await withTenant(tenantId, db => db.select({
+        domainActionId: externalOperations.domainActionId, externalOperationKey: externalOperations.operationKey,
+      }).from(externalOperations).where(and(
+        eq(externalOperations.tenantId, tenantId), eq(externalOperations.businessEffectId, operation.businessEffectId!),
+        eq(externalOperations.provider, ELIGIBILITY_TEST_PROVIDER),
+      )).limit(2));
+      if (eligibilityMembers.length > 1) throw new Error("Eligibility exercise has more than one logical provider operation");
+      if (eligibilityMembers[0]?.domainActionId) {
+        await handleObservation({ tenantId, ...eligibilityMembers[0] }, true);
+        return;
+      }
+    }
     await observeRecoveredAuthorizedAttempt(tenantId, integrationOperationId);
     return;
   }
@@ -104,6 +121,35 @@ export const observeExternalEffectHandler: JobHandler = async (payload) => {
     )).limit(1)).then((rows) => rows[0]),
   ]);
   if (!effectRow || !integration || integration.binding !== operation.provider) throw new Error("Observation operation/effect/integration linkage is invalid");
+  const effect = effectRow.effect as BusinessEffectSet;
+  if (operation.provider === ELIGIBILITY_TEST_PROVIDER) {
+    if (!domainActionId || !externalOperationKey || effect.operation.name !== ELIGIBILITY_ACTION
+        || effect.source.domainActionId !== domainActionId || effect.bindings[0]?.tenantIntegrationId !== integration.id) {
+      throw new Error("Eligibility observation is not bound to the exact native exercise");
+    }
+    if (!parkedRuntime && operation.workflowStepId) {
+      const [step] = await withTenant(tenantId, async db => (await db.execute<{
+        status: string; runtime_readback_scheduled: boolean;
+      }>(sql`
+        SELECT s.status, EXISTS (
+          SELECT 1 FROM finnor_os.integration_operations i
+          JOIN finnor_os.jobs j ON j.tenant_id=i.tenant_id
+            AND j.idempotency_key='observe-recovered-attempt:'||i.id||':'||s.dispatch_generation
+          WHERE i.tenant_id=s.tenant_id AND i.workflow_step_id=s.id AND i.provider='finnor_plugin_runtime'
+        ) AS runtime_readback_scheduled FROM finnor_os.workflow_steps s
+        WHERE s.tenant_id=${tenantId}::uuid AND s.id=${operation.workflowStepId}::uuid
+      `)).rows);
+      if (step?.status === "leased" || step?.runtime_readback_scheduled) return;
+    }
+    const { providerProfileDigest, ...expected } = eligibilityProviderInputForEffect(effect);
+    const observed = await readEligibilityTestProvider(tenantId, integration.id, effect.id, providerProfileDigest).catch(() => undefined);
+    await settleExternalEffectObservation(observeExternalEffect({
+      tenantId, businessEffectId: effect.id, integrationId: integration.id, provider: operation.provider,
+      externalObjectType: "eligibility_award", externalId: effect.id, observedAt: new Date().toISOString(),
+      expected: { ...expected, status: "exercised" }, observed, evidence: { mechanism: "read_after_write" },
+    }), { domainActionId, externalOperationKey });
+    return;
+  }
   const registry = createSourceAdapterRegistry();
   let adapter;
   try {
@@ -124,7 +170,6 @@ export const observeExternalEffectHandler: JobHandler = async (payload) => {
     return;
   }
 
-  const effect = effectRow.effect as BusinessEffectSet;
   const target = adapter.observationTarget?.(object(operation.response), effect) ?? null;
   if (!target) {
     if (attempt < 5) return reschedule(payload, tenantId, integrationOperationId ?? `${domainActionId}:${externalOperationKey}`, attempt);
@@ -174,4 +219,4 @@ export const observeExternalEffectHandler: JobHandler = async (payload) => {
     if (retryable && attempt < 8) return reschedule(payload, tenantId, integrationOperationId ?? `${domainActionId}:${externalOperationKey}`, attempt);
     throw error;
   }
-};
+}

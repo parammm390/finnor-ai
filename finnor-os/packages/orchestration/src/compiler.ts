@@ -14,6 +14,7 @@
 
 import {
   withTenant,
+  transactionClient,
   tasks,
   works,
   documents,
@@ -45,6 +46,7 @@ import { inputSnapshotHash, scenarioHash } from "../../underwriting/src/snapshot
 import { runResultHash } from "../../underwriting/src/result";
 import {
   BUSINESS_EFFECT_SCHEMA_VERSION,
+  isClosingProviderAction,
   type BusinessEffectBinding,
   type BusinessEffectOperationClass,
   type BusinessEffectSet,
@@ -621,7 +623,7 @@ function preconditionSnapshot(actionType: string, target: Pick<BusinessEffectTar
 async function resolveBindings(db: Db, tenantId: string, payload: Record<string, unknown>, external: boolean, actionType: string): Promise<{ bindings: BusinessEffectBinding[]; targets: BusinessEffectTarget[] }> {
   const bindings: BusinessEffectBinding[] = [];
   const targets: BusinessEffectTarget[] = [];
-  if (actionType === "execute_closing_operation") {
+  if (isClosingProviderAction(actionType)) {
     const provider = payload.closingProvider as { integrationId?: unknown } | undefined;
     if (!external || typeof provider?.integrationId !== "string" || !UUID_RE.test(provider.integrationId)) {
       throw new BusinessEffectBoundaryError("effect_missing", "Closing requires its exact grounded tenant integration");
@@ -933,6 +935,10 @@ export async function ensureBusinessEffect(params: {
     if (!row) throw new BusinessEffectBoundaryError("effect_missing", "Business Effect could not be persisted");
     if (row.scopeHash !== candidate.scopeHash) throw new BusinessEffectBoundaryError("material_effect_change", "DomainAction is already bound to a materially different Business Effect");
     const effect = row.effect as BusinessEffectSet;
+    if (created && params.action.actionType === "financing_draw") {
+      const { persistClosingFinancingOrigin } = await import("../../private-equity/src/closing/action");
+      await persistClosingFinancingOrigin(transactionClient(db), params.action, effect);
+    }
     await db.update(domainActions).set({ businessEffectId: row.id }).where(and(eq(domainActions.tenantId, params.action.tenantId), eq(domainActions.id, params.action.id), sql`${domainActions.businessEffectId} IS NULL`));
     params.draft.businessEffect = effect;
     params.action.businessEffectId = effect.id;

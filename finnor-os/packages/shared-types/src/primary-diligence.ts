@@ -10,6 +10,10 @@ export const VReferenceSchema = z.object({
   owner: z.string().min(1).max(32), id, revision: id, contentDigest: digest,
 }).strict();
 export type VReference = z.infer<typeof VReferenceSchema>;
+const DiligenceDecisionPinSchema = z.object({
+  planRevisionId: z.string().uuid(),
+  digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+}).strict();
 export const ExactQuantitySchema = z.object({ numerator: integer, denominator: positiveInteger }).strict();
 export type ExactQuantity = z.infer<typeof ExactQuantitySchema>;
 export const UnknownQuantitySchema = z.object({ kind: z.literal("UNKNOWN"), reason: z.string().min(1).max(1000) }).strict();
@@ -184,6 +188,7 @@ export const PrimaryRequestSchema = z.object({
   periodStart: instant, periodEnd: instant, cutoff: instant,
   populationId: id, populationRevision: id, requiredMembers: z.array(id).min(1).max(128),
   economicRecordIds: z.array(id).max(1024), knowledgeCut: instant, requestedAt: instant, expiresAt: instant,
+  diligenceDecision: DiligenceDecisionPinSchema.optional(),
 }).strict();
 export type PrimaryRequest = z.infer<typeof PrimaryRequestSchema>;
 export const PrimaryProviderCostSchema=z.object({receiptId:id,pricebookDigest:digest,microUsd:integer,possibleAdditionalMicroUsd:integer,final:z.boolean()}).strict();
@@ -288,6 +293,7 @@ export const PrimaryIntakeSchema = z.object({
   sourceProfileRefs: z.array(VReferenceSchema).min(1).max(32), consentRefs: z.array(VReferenceSchema).min(1).max(32),
   referenceSemanticsRefs: z.array(VReferenceSchema).min(1).max(32),
   predecessorRef: VReferenceSchema.nullable(), mode: z.enum(["ordinary_disposable", "protected"]),
+  diligenceDecision: DiligenceDecisionPinSchema.optional(),
 }).strict();
 export type PrimaryIntake = z.infer<typeof PrimaryIntakeSchema>;
 export type PrimaryProgrammeStatus = "PROGRESS" | "WAITING" | "BLOCKED" | "STOPPED" | "RECONCILING" | "FAILED" | "COMPLETE";

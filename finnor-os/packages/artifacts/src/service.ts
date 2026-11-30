@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { withTenant, type Db } from "@finnor/db";
+import {
+  lockTenantWorkEventFabricTx,
+  withTenant,
+  type Db,
+} from "@finnor/db";
 import {
   appendDocumentVersion,
   createDocument,
@@ -8,6 +12,7 @@ import {
   listDocumentVersions,
   loadDocumentVersion,
   recordBusinessEvent,
+  setDocumentVersionHead,
   type DocumentFormat,
   type DocumentVersionOrigin,
 } from "@finnor/data-platform";
@@ -176,6 +181,7 @@ export async function ingestArtifact(ctx: ArtifactActor, input: {
   headKind?: "current" | "provider";
   headKey?: string;
   expectedHead?: string | null;
+  followCurrentHead?: { expectedVersionId: string | null };
   calculationStatus?: CalculationStatus;
 }) {
   const materializationStarted = Date.now();
@@ -193,7 +199,15 @@ export async function ingestArtifact(ctx: ArtifactActor, input: {
   recordArtifactMetric({ ...metricContext, format: ir.kind }, "artifact_parse_latency", Date.now() - parseStarted, "milliseconds");
   recordArtifactMetric({ ...metricContext, format: ir.kind }, "artifact_ir_bytes", Buffer.byteLength(canonical(ir)), "bytes");
   recordArtifactMetric({ ...metricContext, format: ir.kind }, "artifact_unsupported_features", ir.warnings.length, "count");
+  const head = {
+    kind: input.headKind ?? "current",
+    key: input.headKey ?? "default",
+    expectedVersionId: input.expectedHead ?? null,
+  };
+  const isSource = input.origin === "manual_upload" || input.origin === "provider_observation";
+  if (input.followCurrentHead) ensure(input.origin === "provider_observation" && head.kind === "provider", "INVALID_PROVIDER_HEAD_FOLLOW");
   const result = await withTenant(ctx.tenantId, async (db) => {
+    if (isSource) await lockTenantWorkEventFabricTx(db, ctx.tenantId);
     let documentId = input.documentId;
     if (!documentId) {
       documentId = (await createDocument(db, {
@@ -217,11 +231,7 @@ export async function ingestArtifact(ctx: ArtifactActor, input: {
       providerEtag: input.providerEtag,
       providerCtag: input.providerCtag,
       providerVersionId: input.providerVersionId,
-      head: {
-        kind: input.headKind ?? "current",
-        key: input.headKey ?? "default",
-        expectedVersionId: input.expectedHead ?? null,
-      },
+      head,
     });
     await saveArtifactIRSnapshot(db, ctx.tenantId, version.id, ir, input.calculationStatus);
     await recordBusinessEvent(db, {
@@ -232,6 +242,12 @@ export async function ingestArtifact(ctx: ArtifactActor, input: {
       payload: { documentVersionId: version.id, format: ir.kind, semanticHash: ir.semanticHash, origin: input.origin },
       source: input.sourceSystem,
     });
+    if (input.followCurrentHead) {
+      await setDocumentVersionHead(db, {
+        tenantId: ctx.tenantId, documentId, kind: "current", key: "default",
+        versionId: version.id, expectedVersionId: input.followCurrentHead.expectedVersionId, sourceObservation: true,
+      });
+    }
     return { documentId, version, ir, calculationStatus: input.calculationStatus ?? inferredCalculationStatus(ir) };
   });
   const completedContext = { ...metricContext, documentId: result.documentId, versionId: result.version.id, format: ir.kind };

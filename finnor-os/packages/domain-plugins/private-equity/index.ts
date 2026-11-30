@@ -76,7 +76,7 @@ import { recordIcMetric } from "../../private-equity/src/ic-telemetry";
 import { scenarioHash, type CommitteeEbitdaSelection, type UnderwritingScenario } from "@finnor/underwriting";
 import { discoverCommitteeMemoAlternativeRunIds, readCommitteeMemoAlternatives, resolveCommitteeEbitdaScenario } from "@finnor/private-equity/src/underwriting-repository";
 import { exactBinary } from "@finnor/private-equity/src/evidence-execution/exact";
-import { documentSourceLocation, formatDocumentAmount, type ReviewedFinancialDocuments } from "@finnor/shared-types";
+import { documentSourceLocation, formatDocumentAmount, isClosingProviderAction, type ReviewedFinancialDocuments } from "@finnor/shared-types";
 import { reviewFinancialDocuments } from "@finnor/private-equity/src/document-financial-review";
 import { resolveParty } from "@finnor/read-models";
 import type {
@@ -118,6 +118,7 @@ export interface PrivateEquityActionContract {
  * owner of business truth and state-machine semantics. */
 export const PRIVATE_EQUITY_ACTION_CONTRACTS: readonly PrivateEquityActionContract[] = [
   ["execute_closing_operation", "S6 original-spec closing broker", "closing_operation"],
+  ["financing_draw", "S6 original-spec closing broker", "closing_operation"],
   ["create_underwriting_run", "createUnderwritingRun", "underwriting_run"],
   ["open_ic_case", "createIcCase", "pe_ic_case"],
   ["begin_ic_preparation", "beginIcPreparation", "pe_ic_case"],
@@ -151,7 +152,7 @@ export const PRIVATE_EQUITY_ACTION_CONTRACTS: readonly PrivateEquityActionContra
   canonicalMutationOwner: canonicalMutationOwner!,
   resultEntityType: resultEntityType as PrivateEquityActionContract["resultEntityType"],
   idempotencyIdentity: "domain_action_id" as const,
-  verification: actionType === "execute_closing_operation" ? "independent_signed_provider_observation" as const : "canonical_return_and_reread" as const,
+  verification: isClosingProviderAction(actionType!) ? "independent_signed_provider_observation" as const : "canonical_return_and_reread" as const,
   receiptPath: "core_durable_action_receipt" as const,
 }));
 
@@ -731,6 +732,7 @@ function requiredEntityRefs(actionType: PrivateEquityActionType, payload: Payloa
     ...(versionField ? { expectedVersion: Number(payload[versionField]) } : {}),
   });
   switch (actionType) {
+    case "financing_draw":
     case "execute_closing_operation": return [];
     case "create_underwriting_run":
     case "open_ic_case":
@@ -860,7 +862,7 @@ async function groundPrivateEquityAction(draft: DraftAction, action: DomainActio
     payload[createIdField] = action.id;
   }
   payload.workId = workId;
-  if (actionType === "execute_closing_operation") {
+  if (isClosingProviderAction(actionType)) {
     if (!action.initiatedBy) throw new ActionGroundingError("CLOSING_CURRENT_ACTOR_REQUIRED", "Closing actor is unavailable");
     const actor = await peTransaction(ctx, async (_db, c) =>
       (await c.query("SELECT role,status FROM finnor_os.users WHERE tenant_id=$1 AND id=$2", [action.tenantId, action.initiatedBy])).rows[0], { readOnly: true });
@@ -1095,6 +1097,7 @@ async function executeMutation(actionType: PrivateEquityActionType, payload: Pay
   const existing = existingCreateResult(graph, actionType, payload);
   if (existing) return existing;
   switch (actionType) {
+    case "financing_draw":
     case "execute_closing_operation": throw new PeDomainError("CLOSING_NATIVE_TRANSPORT_REQUIRED", "Closing provider execution is not a canonical PE row mutation");
     case "create_underwriting_run": {
       const modelKey = await peTransaction(ctx, async (_db, client) => (await client.query<{ key: string }>(
@@ -1437,6 +1440,7 @@ export const privateEquityPlugin: DomainEnginePlugin = {
   // list is exactly the schema-key set, preventing registration/schema drift.
   actionTypes: [
     "execute_closing_operation",
+    "financing_draw",
     "create_underwriting_run",
     "open_ic_case",
     "begin_ic_preparation",
@@ -1519,7 +1523,7 @@ export const privateEquityPlugin: DomainEnginePlugin = {
     const actionType = draft.actionType as PrivateEquityActionType;
     const contract = CONTRACT_BY_ACTION.get(actionType);
     if (!contract) return { status: "failure", output: {}, error: `No PE action contract for ${draft.actionType}`, errorKind: "terminal" };
-    if (actionType === "execute_closing_operation") {
+    if (isClosingProviderAction(actionType)) {
       if (!runtime.businessEffectId || !runtime.businessEffectHash) return { status: "failure", output: {}, error: "Closing requires the exact approved effect", errorKind: "conflict" };
       const result = await tools.callIdempotent("execute_closing_provider_operation", {
         tenantId: runtime.tenantId, programmeId: draft.payload.programmeId, nodeKey: draft.payload.nodeKey,

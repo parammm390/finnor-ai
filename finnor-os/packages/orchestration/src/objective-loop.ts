@@ -10,11 +10,11 @@ import type { EmployeeConversationContext } from "@finnor/shared-types";
 // and ends in one explicit state before another job may be scheduled.
 
 import { createHash, randomUUID } from "node:crypto";
-import { EconomicReadRequestSchema, economicReadAcceptanceRequests, isEconomicReadIntent, redactEconomicReadPayload } from "@finnor/shared-types";
+import { EconomicReadRequestSchema, economicReadAcceptanceRequests, isClosingProviderAction, isEconomicReadIntent, redactEconomicReadPayload } from "@finnor/shared-types";
 import { economicObjectiveRequestsPositiveEffect, originalEconomicObjectiveContext, readObjectiveEconomicQueryReply } from "./objective-economic-reads";
 import { z } from "zod";
 import { assembleOperatingContext } from "./operating-context";
-import { and, asc, desc, eq, inArray, isNotNull, lt, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, isNotNull, lt, lte, or, sql } from "drizzle-orm";
 import { PE_WORLD_ROOT_TYPES, type ClosingWorkContinuation, type DomainAction, type ExecutionResult, type MemorySnapshot, type ObjectiveSuccessCondition, type ObjectiveSuccessCriterionResult, type ObjectiveSuccessVerification, type OperatingInteractionContext, type OperationalQueryRequest, type OutcomePackStartBinding, type PeWorldRootRef, type Role, type TenantContext } from "@finnor/shared-types";
 import { OperatingInteractionContextSchema } from "@finnor/policy-schema";
 import {
@@ -37,6 +37,7 @@ import {
   attachValidatedWorkInputContext,
   latestWorkInput,
   lockTenantMaterialCutTx,
+  lockTenantWorkEventFabricTx,
   computerArtifacts,
   computerRuns,
   createWorkEventWaitTx,
@@ -87,6 +88,9 @@ import {
   type PlanningWorldSnapshot,
 } from "@finnor/planning";
 import { attachWorkToDealGraph } from "@finnor/private-equity/src/repository";
+import { evaluateEligibilityDistributionWake } from "@finnor/private-equity/src/economic-orchestration/eligibility-distribution";
+import { evaluateAcquisitionWake } from "@finnor/private-equity/src/economic-orchestration/acquisition-wake";
+import { evaluateDiligenceWake } from "@finnor/private-equity/src/economic-orchestration/diligence-wake";
 import { resolvePrivateEquityDealReference } from "@finnor/private-equity/src/operational-queries";
 import { canExerciseAuthority, employeeAuthoritySnapshot, evaluateAuthority } from "@finnor/authority";
 import { listAvailableIdentityAccess } from "@finnor/security";
@@ -95,6 +99,8 @@ import { plannerActionTypesForVertical, planningCapabilitiesForVertical, type Pl
 import { LLMPlanner, type Planner, type PlanningResult } from "./planner";
 import { parseModelJson } from "./model-json";
 import { PlanCompilationError, deterministicPlanActionId, selectPlanRevision } from "./plan-runtime";
+import { ELIGIBILITY_ACTION } from "./eligibility-effect";
+import { reserveObjectiveActionTx } from "./objective-action-budget";
 import { resolvePlanProgress, type PlanReplanCause } from "./plan-progress";
 import { irreversibleEffectReplayFence, reserveReadyPlanFrontier, type FrontierReservationResult } from "./orchestration-kernel";
 import { decideRecovery, verificationResult as buildVerificationResult, type VerificationResult } from "./orchestration-protocol";
@@ -1164,7 +1170,7 @@ export async function finishClosingChildBudget(tenantId: string, actionId: strin
       WHERE a.tenant_id=${tenantId}::uuid AND a.id=${actionId}::uuid`);
     const a = result.rows[0] as { objective_step_id: string; action_type: string; status: string; effect_status?: string } | undefined;
     if (!a?.objective_step_id || a.status !== "completed" || a.effect_status !== "verified"
-        || a.action_type === "execute_closing_operation" && !independentlyVerifiedEvidenceVersionId) return;
+        || isClosingProviderAction(a.action_type) && !independentlyVerifiedEvidenceVersionId) return;
     await db.update(workObjectiveSteps).set({
       phase: "finished", executionState: "completed", iterationOutcome: "continue",
       observation: { actionId, independentlyVerifiedEvidenceVersionId: independentlyVerifiedEvidenceVersionId ?? null,
@@ -1184,32 +1190,17 @@ export async function reserveClosingChildBudget(params: {
     await lockTenantMaterialCutTx(db, params.tenantId);
     const [loop] = await db.select().from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, params.tenantId), eq(workObjectiveLoops.workId, params.workId))).limit(1);
     if (!loop) throw Error("CLOSING_ORIGINAL_WORK_CONTROLLER_REQUIRED");
-    await db.execute(sql`SELECT id FROM ${workObjectiveLoops} WHERE id=${loop.id}::uuid FOR UPDATE`);
-    const key = `v3:${params.programmeId}:${params.nodeKey}`;
-    const [old] = await db.select().from(workObjectiveSteps).where(and(eq(workObjectiveSteps.objectiveLoopId, loop.id), eq(workObjectiveSteps.idempotencyKey, key))).limit(1);
-    if (old) {
-      const decision = old.decision as Record<string, unknown> | null;
-      if (decision?.actionType !== params.actionType || canonicalJson(decision.payload) !== canonicalJson(params.payload)
-          || old.planRevisionId !== params.planRevisionId || old.planNodeId !== params.planNodeId) {
-        throw Error("CLOSING_ORIGINAL_NATIVE_CHILD_IDEMPOTENCY_CONFLICT");
-      }
-      return { stepId: old.id, alreadyReserved: true };
-    }
-    const [current] = await db.select().from(workObjectiveLoops).where(eq(workObjectiveLoops.id, loop.id)).limit(1);
     const [input] = await db.select({ id: workInputs.id }).from(workInputs).where(and(eq(workInputs.tenantId, params.tenantId), eq(workInputs.workId, params.workId))).orderBy(desc(workInputs.createdAt), desc(workInputs.id)).limit(1);
-    if (!current || current.deadlineAt.getTime() <= Date.now() || current.state === "cancelled"
-        || current.actionCount >= current.maxActions || current.stepCount >= current.maxSteps || input?.id !== params.inputId) throw Error("CLOSING_ORIGINAL_NATIVE_CHILD_BUDGET_EXHAUSTED_OR_CHANGED");
-    const [step] = await db.insert(workObjectiveSteps).values({
-      tenantId: params.tenantId, objectiveLoopId: loop.id, workId: params.workId,
-      stepNumber: current.stepCount + 1, idempotencyKey: key, phase: "deciding",
-      objectiveRevision: current.revision, decisionKind: "action",
+    if (input?.id !== params.inputId) throw Error("CLOSING_ORIGINAL_NATIVE_CHILD_BUDGET_EXHAUSTED_OR_CHANGED");
+    const reservation = await reserveObjectiveActionTx(db, {
+      tenantId: params.tenantId, workId: params.workId, objectiveLoopId: loop.id,
+      key: `v3:${params.programmeId}:${params.nodeKey}`,
       decision: { kind: "action", actionType: params.actionType, payload: params.payload, programmeId: params.programmeId, nodeKey: params.nodeKey },
-      planRevisionId: params.planRevisionId, planNodeId: params.planNodeId, executionRole: "node",
-      budgetReservationKind: "action", budgetReservedAt: new Date(), executionState: "scheduled",
       decisionReason: "Exact child of the original accepted closing programme; no new authority or S5 budget.",
-    }).returning();
-    await db.update(workObjectiveLoops).set({ stepCount: current.stepCount + 1, actionCount: current.actionCount + 1, updatedAt: new Date() }).where(eq(workObjectiveLoops.id, loop.id));
-    return { stepId: step!.id, alreadyReserved: false };
+      planRevisionId: params.planRevisionId, planNodeId: params.planNodeId,
+    });
+    if (!reservation) throw Error("CLOSING_ORIGINAL_NATIVE_CHILD_BUDGET_EXHAUSTED_OR_CHANGED");
+    return reservation;
   });
 }
 
@@ -1515,7 +1506,7 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
   const vertical = await resolveTenantVertical(tenantId);
   const input = await latestWorkInput(tenantId, workId);
   const context = OperatingInteractionContextSchema.safeParse(input?.contextSnapshot ?? work.activeContext);
-  const businessRoot = context.success ? await validateInteractionBusinessScope(ctx, context.data) : null;
+  let businessRoot = context.success ? await validateInteractionBusinessScope(ctx, context.data) : null;
   let businessRequest: OperationalQueryRequest;
   const success = parseObjectiveSuccessCondition(loop.successCondition);
   const harnessOnly = success.criteria.every(c=>c.kind==="canonical_query"
@@ -1532,6 +1523,7 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
       const resolution = businessRoot?.entityType === "pe_deal" ? { status: "resolved" as const, dealId: businessRoot.entityId }
         : await resolvePrivateEquityDealReference(tenantId, loop.objective, { workId, userId: ctx.userId });
       if (resolution.status !== "resolved") throw new Error("Objective PE inspection requires one exact accepted business root");
+      businessRoot = { entityType: "pe_deal", entityId: resolution.dealId };
       businessRequest = { intent: "closing_readiness", dealId: resolution.dealId };
     }
   } else {
@@ -1940,7 +1932,8 @@ async function finishIteration(params: {
   wakeClaimedDuringWaitCreation?: boolean;
 }> {
   const result = await withTenant(params.tenantId, async (db) => {
-    await lockTenantMaterialCutTx(db, params.tenantId);
+    if (params.durableWait) await lockTenantWorkEventFabricTx(db, params.tenantId);
+    else await lockTenantMaterialCutTx(db, params.tenantId);
     // Loop identity is immutable. Serialize state/fencing changes while allowing
     // concurrent PlanRevision/assignment foreign-key KEY SHARE checks.
     await db.execute(sql`SELECT id FROM ${workObjectiveLoops} WHERE ${workObjectiveLoops.id}=${params.loop.id} FOR NO KEY UPDATE`);
@@ -3138,6 +3131,28 @@ export class ObjectiveLoopRuntime {
           ctx,
           plugins: this.plugins,
         });
+        const documentWakeBinding = inputs.verticalKey === "private_equity" && lineageParent?.objectiveLoopId === loop.id
+          && lineageParent.workInputId === inputs.workInputId
+          ? {
+              workId: params.workId, workInputId: inputs.workInputId, objectiveLoopId: loop.id, objectiveRevision: loop.revision,
+              incumbentPlanRevisionId: lineageParent.id, incumbentPlanRevision: lineageParent.revision,
+            }
+          : null;
+        const eligibilityDecision = documentWakeBinding ? await evaluateEligibilityDistributionWake(ctx, documentWakeBinding) : null;
+        const acquisitionDecision = documentWakeBinding && !eligibilityDecision
+          ? await evaluateAcquisitionWake(ctx, documentWakeBinding) : null;
+        const diligenceDecision = documentWakeBinding && !eligibilityDecision && !acquisitionDecision
+          ? await evaluateDiligenceWake(ctx, documentWakeBinding, inspection.work.businessRoot) : null;
+        const sourceDecision = eligibilityDecision
+          ? { sourceRef: "objective.eligibility_distribution", versionHash: eligibilityDecision.digest }
+          : acquisitionDecision ? { sourceRef: "objective.acquisition_funding", versionHash: acquisitionDecision.digest }
+          : diligenceDecision ? { sourceRef: "objective.diligence_earnings", versionHash: diligenceDecision.digest } : null;
+        if (sourceDecision) {
+          inputs.snapshot = buildPlanningWorldSnapshot({
+            ...inputs.snapshot,
+            canonicalVersions: [...inputs.snapshot.canonicalVersions, sourceDecision],
+          });
+        }
         const conversationContext = await loadWorkInputConversation({ ctx, workId: params.workId, workInputId: inputs.workInputId });
         let planning: PlanningResult;
         let compatibilityDecision: ObjectiveDecision | undefined;
@@ -3228,6 +3243,9 @@ export class ObjectiveLoopRuntime {
           objectiveLoopId: loop.id,
           parentRevisionId: lineageParent?.id ?? null,
           reason: active ? replanCause : lineageParent ? "redirect" : "initial",
+          eligibilityDecision,
+          acquisitionDecision,
+          diligenceDecision,
         });
         planRevisionId = selected.planRevisionId;
         planSemanticHash = selected.planSemanticHash;
@@ -3883,14 +3901,29 @@ export async function controlWorkObjective(params: {
     ));
     if (params.command === "interrupt" || params.command === "redirect" || params.command === "cancel") {
       const stepIds = (await db.select({ id: workObjectiveSteps.id }).from(workObjectiveSteps).where(and(eq(workObjectiveSteps.tenantId, params.tenantId), eq(workObjectiveSteps.objectiveLoopId, current.id)))).map((step) => step.id);
-      if (stepIds.length > 0) {
+      {
         const cancelled = await db.update(domainActions).set({ status: "rejected", executionStartedAt: null }).where(and(
           eq(domainActions.tenantId, params.tenantId),
-          inArray(domainActions.objectiveStepId, stepIds),
+          or(inArray(domainActions.objectiveStepId, stepIds), and(
+            eq(domainActions.workId, params.workId),
+            eq(domainActions.actionType, ELIGIBILITY_ACTION),
+            sql`${domainActions.payload}->>'objectiveLoopId' = ${current.id}`,
+            exists(db.select({ id: businessEffects.id }).from(businessEffects).where(and(
+              eq(businessEffects.tenantId, domainActions.tenantId),
+              eq(businessEffects.id, domainActions.businessEffectId),
+              inArray(businessEffects.status, ["compiled", "authorized"]),
+            ))),
+          )),
           inArray(domainActions.status, ["draft", "pending", "approved", "needs_human_review"]),
-        )).returning({ id: domainActions.id });
+        )).returning({ id: domainActions.id, actionType: domainActions.actionType });
         if (cancelled.length > 0) {
           const cancelledActionIds = cancelled.map((action) => action.id);
+          const eligibilityActionIds = cancelled.filter(action => action.actionType === ELIGIBILITY_ACTION).map(action => action.id);
+          if (eligibilityActionIds.length > 0) await db.update(businessEffects).set({ status: "cancelled" }).where(and(
+            eq(businessEffects.tenantId, params.tenantId),
+            inArray(businessEffects.domainActionId, eligibilityActionIds),
+            inArray(businessEffects.status, ["compiled", "authorized"]),
+          ));
           const approvalRows = await db.update(authorityApprovalRequests).set({ status: "rejected", resolvedAt: new Date() }).where(and(
             eq(authorityApprovalRequests.tenantId, params.tenantId),
             inArray(authorityApprovalRequests.domainActionId, cancelledActionIds),

@@ -2,22 +2,22 @@
   "canonicalPlanner": {
     "source": "finnor-os/packages/orchestration/src/plugin-registry.ts",
     "verticalKey": "private_equity",
-    "count": 81,
-    "entriesSha256": "72a6d389cb62551809d7b8a4bb90d452e6579d1277e89f9ab69573c8ae06a190",
+    "count": 82,
+    "entriesSha256": "de771b1a4494a3626b4d1401af9760f45492f2025ef46ce2a1e8f1957ac5c65e",
     "fullMetadataMatched": true,
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-11-29T15:31:08.523Z",
-  "sourceBaseCommit": "6c5190314988ebd51557c1bdb2d6dd207487579b",
-  "manifestSha256": "b5beda5fa417a6fb034a09630eb7a3556c5933c252d0afefe487540a669fd9de",
-  "formsSha256": "35b57673d9d86e461f2b6056aaf326cb789901dfdd4481734aefef91da8052fd",
+  "generatedAt": "2026-11-30T04:56:06.305Z",
+  "sourceBaseCommit": "c33b2c8ac6bbc06d1f19ad92a543b92f67cf03fe",
+  "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
+  "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
   "counts": {
-    "total": 778,
+    "total": 779,
     "http": 697,
-    "planner": 81,
-    "classified": 778,
+    "planner": 82,
+    "classified": 779,
     "classificationCoveragePercent": 100,
     "unclassified": 0,
     "backendApiWithoutMountedFrontend": 107,
@@ -34,7 +34,8 @@
       "CANONICAL_AGENT_CAPABILITY": 67,
       "HUMAN_ONLY_CANONICAL_DECISION": 11,
       "CANONICAL_RUNTIME_CONTROL": 2,
-      "UNAVAILABLE_CANONICAL_CAPABILITY": 1
+      "UNAVAILABLE_CANONICAL_CAPABILITY": 1,
+      "NATIVE_NON_MODEL_PROPOSABLE_CAPABILITY": 1
     }
   },
   "unclassifiedCapabilities": [],
@@ -793,6 +794,7 @@
   ],
   "unresolvedDynamicCalls": [],
   "unconfirmedExportedHelpers": [
+    "finnor-os/packages/shared-types/src/closing.ts:isClosingProviderAction",
     "src/components/centropy/lib/api.ts:clearCentropyTestKey",
     "src/components/centropy/lib/api.ts:onCentropyRequest",
     "src/components/centropy/lib/api.ts:setCentropyTestKey",
@@ -1111,7 +1113,7 @@
       },
       {
         "file": "src/lib/centropy/capability-manifest.generated.json",
-        "sha256": "b5beda5fa417a6fb034a09630eb7a3556c5933c252d0afefe487540a669fd9de"
+        "sha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056"
       },
       {
         "file": "finnor-os/packages/planning/src/contracts.ts",
@@ -1275,7 +1277,7 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/capital-formation.ts",
-        "sha256": "b42e2a5ca1c98782bab61a08565433facb284f667307445f8cbbc9a293fd86fa"
+        "sha256": "06dc6dd44101cd824a58938ccbb9c60972da02b2a1c4a70d609e715e1be4a335"
       },
       {
         "file": "src/components/centropy/canvas/BranchRehearsalPanel.tsx",
@@ -1315,7 +1317,7 @@
       },
       {
         "file": "src/lib/jarvis/openapi-types.ts",
-        "sha256": "ab88755f1c0d8bacc6aaaca6059bf14b664bbb66e0c4317d032e1fff7c26f0ba"
+        "sha256": "9f75819de6f069c9427a64fc479f3562d089b7d0c97e287e8a420d3134aecdc1"
       },
       {
         "file": "src/components/centropy/canvas/ProgramSynthesisPanel.tsx",
@@ -1451,7 +1453,7 @@
       },
       {
         "file": "src/lib/centropy/human-forms.generated.json",
-        "sha256": "35b57673d9d86e461f2b6056aaf326cb789901dfdd4481734aefef91da8052fd"
+        "sha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e"
       },
       {
         "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
@@ -1519,7 +1521,7 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/closing.ts",
-        "sha256": "9903656dce9c228a7b184ab670373853ee3165098a068da1eec62cfe36deb547"
+        "sha256": "3e19299ba6e40951156c350bff910f65f7edeff3b3e34fc4045f427d09da7a2d"
       },
       {
         "file": "src/components/centropy/canvas/AnswerCanvas.tsx",
@@ -2153,7 +2155,9 @@
         "e2e/centropy-ic-deck-work-action.spec.ts",
         "finnor-os/tests/integration/actions-pending-cockpit-fields.test.ts",
         "finnor-os/tests/integration/actions-pending-receipts.test.ts",
-        "finnor-os/tests/integration/keyset-pagination.test.ts"
+        "finnor-os/tests/integration/employee-work-visibility.test.ts",
+        "finnor-os/tests/integration/keyset-pagination.test.ts",
+        "finnor-os/tests/integration/pe-objective-world-scope.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/actions/pending/route.ts",
       "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
@@ -6850,6 +6854,7 @@
         "finnor-os/tests/integration/single-action-runtime-bridge.test.ts",
         "finnor-os/tests/integration/step-receipts.test.ts",
         "finnor-os/tests/integration/universal-actions-upgrade.test.ts",
+        "finnor-os/tests/integration/vapi-status-update-notify.test.ts",
         "finnor-os/tests/integration/work-cases.test.ts",
         "finnor-os/tests/integration/work-kernel.test.ts",
         "finnor-os/tests/integration/workflow-runtime.test.ts"
@@ -7011,6 +7016,7 @@
         "finnor-os/tests/integration/scope3-compute-load.test.ts",
         "finnor-os/tests/integration/scope3-compute-plane.test.ts",
         "finnor-os/tests/integration/single-action-runtime-bridge.test.ts",
+        "finnor-os/tests/integration/vapi-status-update-notify.test.ts",
         "finnor-os/tests/integration/vitals-route.test.ts",
         "finnor-os/tests/integration/water-retirement-forward-head.test.ts",
         "finnor-os/tests/integration/workflow-runtime.test.ts",
@@ -10450,7 +10456,8 @@
         "finnor-os/tests/integration/computer-execution-fabric.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/private-equity-p4-underwriting.test.ts",
-        "finnor-os/tests/integration/private-equity-p4-upgrade.test.ts"
+        "finnor-os/tests/integration/private-equity-p4-upgrade.test.ts",
+        "finnor-os/tests/integration/scope1-orchestration-concurrency.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/artifacts/route.ts",
       "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
@@ -49311,6 +49318,103 @@
       "externalConfiguration": null
     },
     {
+      "capabilityId": "planner.financing_draw",
+      "family": "private-equity",
+      "owner": "@finnor/private-equity",
+      "transport": "planner",
+      "method": null,
+      "routePattern": null,
+      "routeDepth": 0,
+      "classification": "MUTATION",
+      "kind": "mutation",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [
+        "dealId",
+        "programmeId"
+      ],
+      "authorityClass": "typed_approval",
+      "effectClass": "EXTERNAL_SIDE_EFFECT",
+      "verificationClass": "backend_runtime",
+      "presentationTargets": [
+        "THREAD",
+        "CANVAS",
+        "WORLD"
+      ],
+      "invalidationTags": [],
+      "timeoutClass": "RUNTIME",
+      "tests": [
+        "finnor-os/tests/integration/employee-work-visibility.test.ts",
+        "finnor-os/tests/integration/pe-objective-world-scope.test.ts"
+      ],
+      "source": "finnor-os/packages/orchestration/src/plugin-registry.ts",
+      "planning": {
+        "capability": "financing_draw",
+        "kind": "action",
+        "modelProposable": false,
+        "available": true,
+        "health": "available",
+        "risk": "high",
+        "irreversible": true,
+        "requiredReferences": [
+          "dealId",
+          "programmeId"
+        ],
+        "effectClass": "EXTERNAL_SIDE_EFFECT",
+        "observationStrategy": "business_effect",
+        "reversibility": "irreversible",
+        "supportedRecoveryModes": [
+          "replan",
+          "recover",
+          "escalate"
+        ],
+        "externalSideEffect": true,
+        "authorityRequirement": "typed_approval"
+      },
+      "disposition": "NATIVE_NON_MODEL_PROPOSABLE_CAPABILITY",
+      "actualRouteOrTool": "financing_draw",
+      "frontendSourceBindings": [],
+      "humanForms": [],
+      "humanRoute": null,
+      "agentPath": {
+        "registry": "finnor-os/packages/orchestration/src/plugin-registry.ts",
+        "modelCallable": false,
+        "available": true,
+        "health": "available",
+        "kind": "action",
+        "executor": "native owner only; not model-proposable"
+      },
+      "authorityPath": {
+        "class": "typed_approval",
+        "backendSource": "finnor-os/packages/orchestration/src/plugin-registry.ts",
+        "frontendNeverAuthorizes": true
+      },
+      "verificationPath": {
+        "class": "backend_runtime",
+        "backendSource": "finnor-os/packages/orchestration/src/plugin-registry.ts"
+      },
+      "presentation": {
+        "targets": [
+          "THREAD",
+          "CANVAS",
+          "WORLD"
+        ],
+        "familyRendererSources": [
+          "src/components/centropy/thread/RecordedValue.tsx",
+          "src/components/centropy/thread/PendingEffects.tsx",
+          "src/components/centropy/world/WorldWorkRecord.tsx"
+        ],
+        "directRuntimeExecutionProvenByThisReport": false
+      },
+      "testEvidenceState": "SOURCE_REFERENCES_ONLY; executed proofs are indexed separately",
+      "compatibilityReason": null,
+      "externalConfiguration": null
+    },
+    {
       "capabilityId": "planner.handoff_work",
       "family": "universal-action",
       "owner": "@finnor/plugin-universal-actions",
@@ -50479,6 +50583,7 @@
         "e2e/centropy-autonomous-atlas.spec.ts",
         "e2e/centropy-blocker-question.spec.ts",
         "e2e/centropy-workflow-outcome.spec.ts",
+        "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/private-equity-phase3.test.ts"
       ],
       "source": "finnor-os/packages/orchestration/src/plugin-registry.ts",
@@ -54417,6 +54522,7 @@
       "timeoutClass": "RUNTIME",
       "tests": [
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
+        "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/private-equity-phase4.test.ts"
       ],
       "source": "finnor-os/packages/orchestration/src/plugin-registry.ts",

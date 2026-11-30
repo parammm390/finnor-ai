@@ -11,6 +11,7 @@ import {
   domainActions,
   domainPolicyRevisions,
   integrationOperations,
+  jobs,
   lockTenantMaterialCutTx,
   reconcileWorkStatus,
   reconciliationCases,
@@ -42,7 +43,7 @@ import {
 } from "@finnor/workflow-runtime/steps";
 import { openReconciliationCase } from "@finnor/workflow-runtime/reconciliation";
 import { and, desc, eq, lte, sql } from "drizzle-orm";
-import type { BusinessEffectSet, DomainAction, DraftAction, ExecutionResult, ErrorKind } from "@finnor/shared-types";
+import { isClosingProviderAction, type BusinessEffectSet, type DomainAction, type DraftAction, type ExecutionResult, type ErrorKind } from "@finnor/shared-types";
 import { createDefaultPluginRegistry } from "./plugin-registry";
 import {
   BusinessEffectBoundaryError,
@@ -50,6 +51,8 @@ import {
   verifyBusinessEffectPreconditions,
 } from "./compiler";
 import { classifyExecutionFailure } from "./runtime-bridge";
+import { ELIGIBILITY_ACTION, eligibilityEffectViolationTx, eligibilityProviderInputForEffect } from "./eligibility-effect";
+import { ELIGIBILITY_TEST_PROVIDER, ELIGIBILITY_TEST_TOOL } from "../../tools/src/eligibility-test-provider";
 import { appendEpisode } from "@finnor/memory/episodic";
 import { advanceWorkflowForActionRequired } from "./workflow";
 import { emitInstructionEvent } from "./instruction-trace";
@@ -228,14 +231,16 @@ export async function revalidateAuthorizedEffectEligibility(
   const authority = await revalidateActionExecution(tenantId, domainActionId);
   if (authority.outcome !== "allowed") return { allowed: false, reason: `Authority invalidated: ${authority.reasonCode}` };
   try {
-    const { actionRow, humanApproval, generationViolation, epistemicViolation } = await withTenant(tenantId, async (db) => {
+    const { actionRow, humanApproval, eligibilityViolation, generationViolation, epistemicViolation } = await withTenant(tenantId, async (db) => {
       const [row] = await db.select().from(domainActions).where(and(eq(domainActions.tenantId, tenantId), eq(domainActions.id, domainActionId))).limit(1);
       const [approval] = await db.select({ id: actionLog.id }).from(actionLog).where(and(eq(actionLog.tenantId, tenantId), eq(actionLog.domainActionId, domainActionId), sql`${actionLog.step} IN ('confirmed','standing_contact_authorized')`)).limit(1);
-      const violation = row ? await orchestrationGenerationViolationTx(db, tenantId, row) : null;
+      const eligibilityViolation = row ? await eligibilityEffectViolationTx(db, row, effect) : null;
+      const violation = !eligibilityViolation && row ? await orchestrationGenerationViolationTx(db, tenantId, row) : null;
       const epistemicViolation = row ? await epistemicExecutionViolationTx(db,tenantId,row) : null;
-      return { actionRow: row, humanApproval: approval, generationViolation: violation, epistemicViolation };
+      return { actionRow: row, humanApproval: approval, eligibilityViolation, generationViolation: violation, epistemicViolation };
     });
     if (!actionRow) throw new DurableExecutionBlocked("The authorized action disappeared before effect execution");
+    if (eligibilityViolation) throw new DurableExecutionBlocked(eligibilityViolation);
     if (generationViolation) throw new DurableExecutionBlocked(`Orchestration generation invalidated: ${generationViolation}`);
     if (epistemicViolation) throw new DurableExecutionBlocked(epistemicViolation);
     const autonomy = await evaluateEffectAutonomy({
@@ -469,6 +474,8 @@ async function beginEffectCommit(loaded: LoadedExecution, fence?: StepFence): Pr
     const { assertLiveControlBoundaryTx } = await import("./live-control-boundary");
     await assertLiveControlBoundaryTx(db, loaded.action.tenantId, loaded.action.id, loaded.action.initiatedBy);
     await lockTenantMaterialCutTx(db, loaded.action.tenantId);
+    const eligibilityViolation = await eligibilityEffectViolationTx(db, loaded.action, loaded.effect, loaded.command.requestedBy ?? "");
+    if (eligibilityViolation) throw new DurableExecutionBlocked(eligibilityViolation);
     const generationViolation = await orchestrationGenerationViolationTx(db, loaded.action.tenantId, loaded.action);
     if (generationViolation) throw new DurableExecutionBlocked(`Orchestration generation invalidated: ${generationViolation}`);
     const epistemicViolation = await epistemicExecutionViolationTx(db,loaded.action.tenantId,loaded.action);
@@ -681,7 +688,16 @@ async function verifyConsequentialToolDispatch(loaded: LoadedExecution, fence: S
   }
   const eligibility = await revalidateAuthorizedEffectEligibility(tenantId, loaded.action.id, loaded.effect.id);
   if (!eligibility.allowed) throw new DurableExecutionBlocked(eligibility.reason);
-  if (loaded.effect.operation.name === "execute_closing_operation") {
+  if (loaded.effect.operation.name === ELIGIBILITY_ACTION) {
+    if (request.toolName !== ELIGIBILITY_TEST_TOOL || request.provider !== ELIGIBILITY_TEST_PROVIDER
+        || request.runtime.providerIntegrationId !== loaded.effect.bindings[0]?.tenantIntegrationId
+        || request.runtime.semanticMemberKey !== loaded.effect.id
+        || stable(request.input) !== stable(eligibilityProviderInputForEffect(loaded.effect))) {
+      throw new DurableExecutionBlocked("Concrete eligibility dispatch differs from the approved award");
+    }
+    return;
+  }
+  if (isClosingProviderAction(loaded.effect.operation.name)) {
     const [actor] = await withTenant(tenantId, db => db.select({ role: users.role, status: users.status }).from(users)
       .where(and(eq(users.tenantId, tenantId), eq(users.id, loaded.action.initiatedBy!))).limit(1));
     if (!actor || actor.status !== "active" || actor.role !== "owner") {
@@ -726,6 +742,13 @@ async function verifyConsequentialToolDispatch(loaded: LoadedExecution, fence: S
 
 async function relationshipBoundDispatch(loaded:LoadedExecution,fence:StepFence|undefined,request:ConsequentialDispatchRequest,dispatch:()=>Promise<Record<string,unknown>>){
   await verifyConsequentialToolDispatch(loaded,fence,request);
+  if (loaded.effect.operation.name === ELIGIBILITY_ACTION) {
+    return withTenant(loaded.action.tenantId, async db => {
+      const violation = await eligibilityEffectViolationTx(db, loaded.action, loaded.effect, loaded.command.requestedBy ?? "");
+      if (violation) throw new DurableExecutionBlocked(violation);
+      return dispatch();
+    }, loaded.action.initiatedBy ?? undefined);
+  }
   if(!["send_message","notify_group","place_call"].includes(loaded.effect.operation.name))return dispatch();
   const match=/^delivery:([a-f0-9-]{36})$/i.exec(request.runtime.semanticMemberKey??'');
   if(!match)throw new DurableExecutionBlocked('Current canonical contact member is required');
@@ -872,7 +895,9 @@ export async function executeAuthorizedEffectStep(
   }
 
   try {
-    await withTenant(tenantId,async db=>{await (await import('../../db/governed-egress')).assertNativeEffectAdapterAdmission(db,tenantId,{businessEffectId:loaded.effect.id,domainActionId:loaded.action.id},'DELEGATED_CHILD');},loaded.action.initiatedBy??undefined);
+    await withTenant(tenantId,async db=>{await (await import('../../db/governed-egress')).assertNativeEffectAdapterAdmission(db,tenantId,
+      {businessEffectId:loaded.effect.id,domainActionId:loaded.action.id},'DELEGATED_CHILD',
+      loaded.effect.operation.name==='financing_draw'&&loaded.action.actionType==='financing_draw'?'DISPOSABLE_CLOSING_BROKER':undefined);},loaded.action.initiatedBy??undefined);
     const authority = await revalidateActionExecution(tenantId, loaded.action.id);
     if (authority.outcome !== "allowed") throw new DurableExecutionBlocked(`Authority invalidated before execution: ${authority.reasonCode}`);
     if (loaded.command.authorityRevision && authority.authorityRevision !== loaded.command.authorityRevision) {
@@ -936,7 +961,8 @@ export async function executeAuthorizedEffectStep(
   } else {
     const { createDefaultPluginRegistry } = await import("./plugin-registry");
     const plugin = createDefaultPluginRegistry().resolve(loaded.action.actionType);
-    if (!plugin) {
+    const isEligibility = loaded.action.actionType === ELIGIBILITY_ACTION;
+    if (!plugin && !isEligibility) {
       result = { status: "failure", output: {}, error: `No plugin handles ${loaded.action.actionType}`, errorKind: "terminal" };
     } else {
       const binding = loaded.effect.bindings[0];
@@ -963,16 +989,29 @@ export async function executeAuthorizedEffectStep(
         purpose: typeof values.purpose === "string" ? values.purpose : loaded.action.actionType,
         ...(binding?.communicationIdentityId ? { communicationIdentityId: binding.communicationIdentityId } : {}),
         ...(binding?.authProfileRef ? { authProfileRef: binding.authProfileRef } : {}),
-        ...(loaded.action.actionType === "execute_closing_operation" && typeof (values.closingProvider as Record<string, unknown> | undefined)?.integrationId === "string"
+        ...(isEligibility && binding?.tenantIntegrationId ? { providerIntegrationId: binding.tenantIntegrationId } : {}),
+        ...(isClosingProviderAction(loaded.action.actionType) && typeof (values.closingProvider as Record<string, unknown> | undefined)?.integrationId === "string"
           ? { providerIntegrationId: (values.closingProvider as { integrationId: string }).integrationId } : {}),
         businessEffectId: loaded.effect.id,
         businessEffectHash: loaded.effect.semanticHash,
         ...(loaded.workflowStepClaimId ? { workflowStepClaimId: loaded.workflowStepClaimId } : {}),
         beforeConsequentialDispatch: request => verifyConsequentialToolDispatch(loaded, fence, request),
-        withConsequentialDispatch:(request,dispatch)=>relationshipBoundDispatch(loaded,fence,request,dispatch),
+        // The financing preflight binds S5 before the invocation marker. Its
+        // separate broker owns the final egress fence; a second preflight would
+        // try to credit the just-bound UNKNOWN_OUTCOME hold.
+        ...(loaded.effect.operation.name === "financing_draw" ? {} : {
+          withConsequentialDispatch: (request, dispatch) => relationshipBoundDispatch(loaded, fence, request, dispatch),
+        }),
       });
       try {
-        result = await plugin.execute(draft, tools);
+        if (isEligibility) {
+          const transport = await tools.callIdempotent(ELIGIBILITY_TEST_TOOL, eligibilityProviderInputForEffect(loaded.effect), loaded.effect.id);
+          result = transport.ok
+            ? { status: "success", output: { acknowledged: true }, expected: { independentAwardReadbackRequired: true } }
+            : { status: "failure", output: transport.output, error: transport.error, errorKind: transport.errorKind };
+        } else {
+          result = await plugin!.execute(draft, tools);
+        }
       } catch (error) {
         result = {
           status: "failure",
@@ -993,6 +1032,27 @@ export async function executeAuthorizedEffectStep(
   }
 
   await appendEpisode(tenantId, loaded.action.id, "worker_execute", { businessEffectId: loaded.effect.id, workflowStepId: stepId }, { status: result.status, output: result.output, error: result.error ?? null, errorKind: result.errorKind ?? null });
+
+  if (loaded.action.actionType === ELIGIBILITY_ACTION && (result.status === "success" || result.errorKind === "unknown_outcome")) {
+    await awaitStepObservation(tenantId, stepId, {
+      providerAcknowledged: result.status === "success",
+      reconciliationRequired: result.errorKind === "unknown_outcome",
+      businessEffectId: loaded.effect.id,
+    }, fence, async db => {
+      const [operation] = await db.select({ id: integrationOperations.id }).from(integrationOperations).where(and(
+        eq(integrationOperations.tenantId, tenantId), eq(integrationOperations.workflowStepId, stepId),
+        eq(integrationOperations.businessEffectId, loaded.effect.id),
+        eq(integrationOperations.operationKey, `business-effect:${loaded.effect.semanticHash}`),
+      )).limit(1);
+      if (!operation) throw new Error("Eligibility observation has no durable dispatch attempt");
+      await db.insert(jobs).values({
+        tenantId, type: "observe_external_effect", lane: "interactive", priority: 100,
+        payload: { tenantId, integrationOperationId: operation.id },
+        idempotencyKey: `observe-recovered-attempt:${operation.id}:${loaded.step.dispatchGeneration}`,
+      }).onConflictDoNothing({ target: jobs.idempotencyKey });
+    });
+    return;
+  }
 
   const delegatedRuntime=await boundDeferredChildRuntime(loaded,result);
   if(delegatedRuntime){

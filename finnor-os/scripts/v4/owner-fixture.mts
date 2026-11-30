@@ -17,6 +17,24 @@ type OriginalCapitalWork = {
   workId: string; workInputId: string;
 };
 
+export async function provisionTestFacilityBacking(support: any, f: any, execution: import("../../packages/private-equity/src/capital-formation/contracts").SignedEvent) {
+  const { terms, termsDigest } = execution.body;
+  assert(execution.body.kind === "COMMITMENT_EXECUTED" && terms?.facilityId && termsDigest === capitalDigest(terms));
+  assert.equal(execution.body.programmeId, f.mandate.programmeId);
+  assert.equal(terms.amount.legalEntityId, f.mandate.legalEntityId);
+  assert.equal(terms.amount.currency, "USD");
+  const [resourceId] = terms.capacityResourceIds;
+  assert(resourceId && terms.capacityResourceIds.length === 1);
+  const scale = terms.amount.minorUnits, minor = terms.amount.amountMinor.padStart(scale + 1, "0");
+  const amount = scale ? minor.slice(0, -scale) + "." + minor.slice(-scale) : minor;
+  const resource = await support.resource(f.ownerFixture, resourceId, "USD", "STOCK", [amount, amount], undefined, [], {
+    resourceClass: "BORROWING_HEADROOM",
+    sourceRef: { owner: "BUSINESS_OWNER", id: "test-only-signed-facility:" + terms.facilityId, version: "1", contentDigest: termsDigest },
+  });
+  assert.equal(resource.sourceRef.contentDigest, termsDigest);
+  return resource;
+}
+
 export function createCapitalFixtureBuilder(context: {
   admin: () => pg.Client; remainingCampaign: () => number;
   http: (fixture: any, path: string, body?: unknown) => Promise<any>;
@@ -82,9 +100,9 @@ async function enrol(f: any, actor: any, instruments: string[], purposes: string
   return body;
 }
 async function fixture(support: any, name: string, delayed = false, options: { issuerLocalIds?: boolean; providerCostMicroUSD?: string;
-  providerCostFinal?: boolean; additionalTranche?: boolean; allowedGuarantee?: boolean; shadowDebtProfile?: boolean;
+  providerCostFinal?: boolean; additionalTranche?: boolean; reserveTranche?: boolean; allowedGuarantee?: boolean; shadowDebtProfile?: boolean;
   activityReview?: "INDEPENDENT" | "REPRESENTATIVE" | "SHARED_KEY";
-  existing?: OriginalCapitalWork } = {}) {
+  existing?: OriginalCapitalWork; existingDebtProviderId?: string } = {}) {
   remainingCampaign();
   const original = options.existing ? await originalWork(options.existing) : null;
   const f = await support.fixture(name, 1, [
@@ -92,6 +110,7 @@ async function fixture(support: any, name: string, delayed = false, options: { i
     { id: "contacts", unit: "contact", capacity: 8, totalLimit: 8, resourceClass: "INQUIRY_EXPOSURE" },
     { id: "compute", unit: "request", capacity: 32, totalLimit: 32, resourceClass: "COMPUTE" },
     { id: "human", unit: "seconds", capacity: 900, totalLimit: 900, resourceClass: "HUMAN_ATTENTION" },
+    ...(options.reserveTranche ? [{ id: "debt-capacity", unit: "USD", capacity: 1, totalLimit: 1, resourceClass: "BORROWING_HEADROOM" }] : []),
   ], { existing: options.existing,
     ...(original ? { expiresAt: new Date(original.row.deadline_at).toISOString() } : {}) });
   f.originalDeadline = original ? Date.parse(original.row.deadline_at) : undefined;
@@ -157,14 +176,15 @@ async function fixture(support: any, name: string, delayed = false, options: { i
   const method = await currentCapitalMethod();
   for (const instrument of options.shadowDebtProfile ? ["CORPORATE_DEBT", "TRANSACTION_CO_INVESTMENT_EQUITY"]
     : ["CORPORATE_DEBT", "TRANSACTION_CO_INVESTMENT_EQUITY", "FUND_LP"]) {
-    const providerEntity = randomUUID(), representative = randomUUID(), idActor = await actor("identity", { id: randomUUID(), actorId: randomUUID(), legalEntityId: randomUUID() }),
+    const existingProvider = instrument === "CORPORATE_DEBT" ? options.existingDebtProviderId : undefined;
+    const providerEntity = existingProvider ?? randomUUID(), representative = randomUUID(), idActor = await actor("identity", { id: randomUUID(), actorId: randomUUID(), legalEntityId: randomUUID() }),
       profActor = await actor("professional", { id: randomUUID(), actorId: options.activityReview === "REPRESENTATIVE" && instrument === "CORPORATE_DEBT" ? representative : randomUUID(), legalEntityId: randomUUID() }),
       receiver = await actor("receiver", { id: randomUUID(), actorId: randomUUID(), legalEntityId: randomUUID() }),
       meter = await actor("meter", { id: randomUUID(), actorId: randomUUID(), legalEntityId: randomUUID() });
     const provider = await actor("provider", { id: randomUUID(), actorId: representative, legalEntityId: providerEntity,
       identityOrigin: idActor.public.origin, professionalOrigin: profActor.public.origin });
     registeredActors.push(idActor, profActor, receiver, meter, provider);
-    await context.admin().query("INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind) VALUES($1,$2,$3,$3,'other')",
+    if (!existingProvider) await context.admin().query("INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind) VALUES($1,$2,$3,$3,'other')",
       [providerEntity, f.tenant, (name + "-" + instrument).toLowerCase()]);
     await context.admin().query("INSERT INTO finnor_os.external_contacts(id,tenant_id,external_organization_id,contact_key,name,business_email) VALUES($1,$2,$3,$4,$4,$5)",
       [representative, f.tenant, providerEntity, "v4-" + representative, representative + "@disposable.example.test"]);
@@ -242,7 +262,8 @@ async function fixture(support: any, name: string, delayed = false, options: { i
     activityReviewSource = await originalEvidence(f, "v4:activity-review:" + programmeId, canonicalCapital(review), review, true, versionId);
   }
   const signedAuthority = await authorityActor.rpc("SIGN", authority);
-  const money = { legalEntityId: f.root.entityId, ownerShare: { numerator: "1", denominator: "1" }, amountMinor: "12000000000", currency: "USD",
+  const money = { legalEntityId: f.root.entityId, ownerShare: { numerator: "1", denominator: "1" },
+    amountMinor: options.reserveTranche ? "8000001000" : "12000000000", currency: "USD",
     minorUnits: 2, unit: "CURRENCY_MINOR_UNIT", timeBasis: "ORIGINAL_APPROVED_REQUIREMENT", valuationDate: new Date().toISOString(), rounding: "EXACT" };
   const keys = ["rights:tenant", "work-inputs:" + f.workId, "canonical:" + f.root.entityType + ":" + f.root.entityId,
     ...profiles.slice(0, 2).map(p => "v4-profile:" + p.id), `v4-disclosure:${programmeId}:${disclosure.versionId}`];
@@ -262,6 +283,10 @@ async function fixture(support: any, name: string, delayed = false, options: { i
   if (options.additionalTranche) {
     f.mandate.tranches[0].requiredMinor = "6000000000";
     f.mandate.tranches.push({ ...f.mandate.tranches[0], id: "secondary" });
+  }
+  if (options.reserveTranche) {
+    f.mandate.tranches[0].requiredMinor = "8000000000";
+    f.mandate.tranches.push({ ...f.mandate.tranches[0], id: "reserve", purpose: "RESERVE", requiredMinor: "1000" });
   }
   const approval = await authorityActor.rpc("SIGN", { schema: "finnor.s4.capital-approval.v1", tenantId: f.tenant, principalId: f.principal,
     programmeId, mandateDigest: capitalDigest(f.mandate), authorityDigest: capitalDigest(authority) });

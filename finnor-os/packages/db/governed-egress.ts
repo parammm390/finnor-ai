@@ -19,11 +19,21 @@ export const NATIVE_APPLICATION_PROFILE_AUTHORITY_SQL = `jsonb_build_object(
  'accountCapabilities',a.capabilities,'accountStatus',a.status
 )`;
 
-export async function assertNativeEffectAdapterAdmission(db:Db,tenantId:string,binding:{businessEffectId?:string|null;domainActionId?:string|null},adapter:S6AdapterClass){
+export async function assertNativeEffectAdapterAdmission(db:Db,tenantId:string,binding:{businessEffectId?:string|null;domainActionId?:string|null},adapter:S6AdapterClass,route?:'DISPOSABLE_CLOSING_BROKER'){
  if(!binding.businessEffectId&&!binding.domainActionId)return;
- const found=await db.execute(sql`SELECT o.obligation_id FROM finnor_os.s6_obligation_origins o
+ const found=await db.execute<{exact_financing:boolean}>(sql`SELECT coalesce(
+   o.effect_id=${binding.businessEffectId??null}::uuid AND o.domain_action_id=${binding.domainActionId??null}::uuid
+   AND o.body->>'schema'='finnor.s6.financing-obligation.v1'
+   AND o.body->'executionAuthorityGranted'='false'::jsonb, false) AS exact_financing
+  FROM finnor_os.s6_obligation_origins o
   WHERE o.tenant_id=${tenantId}::uuid AND (${binding.businessEffectId??null}::uuid IS NOT NULL AND o.effect_id=${binding.businessEffectId??null}::uuid
-   OR ${binding.domainActionId??null}::uuid IS NOT NULL AND o.domain_action_id=${binding.domainActionId??null}::uuid) LIMIT 1`);
+   OR ${binding.domainActionId??null}::uuid IS NOT NULL AND o.domain_action_id=${binding.domainActionId??null}::uuid) LIMIT 2`);
+ // The registered route reaches a separately credentialed broker, never a protected adapter.
+ if(route==='DISPOSABLE_CLOSING_BROKER'&&found.rows.length===1&&found.rows[0]?.exact_financing
+   &&process.env.FINNOR_V4_PROFILE==='DISPOSABLE'&&process.env.FINNOR_ENVIRONMENT!=='production'){
+  const host=URL.canParse(process.env.DATABASE_URL??'')?new URL(process.env.DATABASE_URL!).hostname:'';
+  if(['127.0.0.1','[::1]'].includes(host))return;
+ }
  if(found.rows.length)requireProtectedAdapter(adapter);
 }
 

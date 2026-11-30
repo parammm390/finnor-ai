@@ -1,4 +1,4 @@
-import { ClosingMoneySchema, type AuthorityRequest, type AuthorityResource, type AuthorityRisk, type DomainAction, type DomainPolicy, type DraftAction, type TenantContext } from "@finnor/shared-types";
+import { ClosingMoneySchema, isClosingProviderAction, type AuthorityRequest, type AuthorityResource, type AuthorityRisk, type DomainAction, type DomainPolicy, type DraftAction, type TenantContext } from "@finnor/shared-types";
 import { evaluateAuthority, recordActionAuthority, revalidateActionExecution } from "@finnor/authority";
 import type { OperationalQueryRequest } from "./fast-read-lane";
 import { ACTION_HARDENING_SPEC_BY_ACTION, approvalRequirementForAction } from "../../../scripts/release/action-hardening-spec";
@@ -123,7 +123,7 @@ export function actionAuthorityRequest(action: DomainAction, policy: DomainPolic
     : resources;
   let amountUsd = draft.businessEffect?.exposure?.currency === "USD" ? draft.businessEffect.exposure.amount
     : authorityAmountFromPayload(draft.payload ?? action.payload);
-  if (action.actionType === "execute_closing_operation") {
+  if (isClosingProviderAction(action.actionType)) {
     const payload = draft.businessEffect?.delta.values ?? draft.payload ?? action.payload, step = payload.closingStep as { kind?: string } | undefined;
     if (!step?.kind || !["REQUEST_SIGNATURE", "DRAW_FUNDS", "PAY_FUNDS", "TRANSFER_RIGHTS", "FILE"].includes(step.kind)) {
       throw Error("CLOSING_ORIGINAL_GROUNDED_AUTHORITY_INPUT_REQUIRED");

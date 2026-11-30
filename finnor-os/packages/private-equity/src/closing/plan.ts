@@ -4,10 +4,15 @@ import {
   type CandidateCompilationFacts, type CandidatePlan, type NodeCompilationFacts, type PlanningSnapshotCapability,
 } from "@finnor/planning";
 import type { PeMutationContext } from "../types";
-import { ClosingWorkContinuationSchema, type ClosingSpec } from "@finnor/shared-types";
+import { ClosingWorkContinuationSchema, isClosingProviderAction, type ClosingSpec } from "@finnor/shared-types";
 import { principal, tx } from "../owner-context";
 import { ClosingError } from "./contracts";
 import { closingDigest } from "./compiler";
+
+export function closingOperationAction(spec: ClosingSpec, step: ClosingSpec["steps"][number]) {
+  return step.kind === "DRAW_FUNDS" && spec.funding.some(f => f.key === step.requirementKey && f.capitalReference)
+    ? "financing_draw" : "execute_closing_operation";
+}
 
 export function closingPlannedChildren(spec: ClosingSpec, programmeId: string, workId: string,
   publication: { version: number; graph_version: number }) {
@@ -15,7 +20,7 @@ export function closingPlannedChildren(spec: ClosingSpec, programmeId: string, w
   return [
     ...spec.steps.filter(s => ["REQUEST_SIGNATURE", "DRAW_FUNDS", "PAY_FUNDS", "TRANSFER_RIGHTS", "FILE",
       "ACQUIRE_EVIDENCE", "REQUEST_PROFESSIONAL"].includes(s.kind)).map(s => ({
-      key: s.key, actionType: ["ACQUIRE_EVIDENCE", "REQUEST_PROFESSIONAL"].includes(s.kind) ? "create_task" : "execute_closing_operation",
+      key: s.key, actionType: ["ACQUIRE_EVIDENCE", "REQUEST_PROFESSIONAL"].includes(s.kind) ? "create_task" : closingOperationAction(spec, s),
       payload: ["ACQUIRE_EVIDENCE", "REQUEST_PROFESSIONAL"].includes(s.kind) ? {
         subjectRef: { entityType: "work", entityId: workId },
         title: `Closing ${s.kind.toLowerCase()} ${s.requirementKey}`, dueAt: spec.originalGrant.deadlineAt,
@@ -94,9 +99,9 @@ export async function selectClosingPlan(ctx: PeMutationContext, spec: ClosingSpe
   const actionCapabilities: PlanningSnapshotCapability[] = [...new Set(children.map(n => n.actionType))].map(name => ({
     capability: name, kind: "action", modelProposable: false, available: true, health: "available",
     risk: name === "create_task" ? "low" : "high", irreversible: name !== "create_task",
-    requiredReferences: ["dealId"], effectClass: name === "execute_closing_operation" ? "external_side_effect" : "local_mutation",
+    requiredReferences: ["dealId"], effectClass: isClosingProviderAction(name) ? "external_side_effect" : "local_mutation",
     observationStrategy: "business_effect", reversibility: name === "create_task" ? "reversible" : "irreversible",
-    supportedRecoveryModes: ["escalate"], externalSideEffect: name === "execute_closing_operation",
+    supportedRecoveryModes: ["escalate"], externalSideEffect: isClosingProviderAction(name),
     authorityRequirement: name === "create_task" ? "policy" : "typed_approval",
   }));
   const constraints = buildConstraintSet({
@@ -128,7 +133,7 @@ export async function selectClosingPlan(ctx: PeMutationContext, spec: ClosingSpe
   ] };
   const facts: CandidateCompilationFacts = { candidateKey: candidate.candidateKey, nodes: Object.fromEntries(candidate.nodes.map(n => {
     const original = n.kind === "action" ? children[Number(n.key.split("_").at(-1))] : undefined;
-    const actorId = original?.actionType === "execute_closing_operation" ? original.actorId : principal(ctx);
+    const actorId = original && isClosingProviderAction(original.actionType) ? original.actorId : principal(ctx);
     const fact: NodeCompilationFacts = {
     registered: true,
     schemaValid: true, schemaErrors: [], grounded: true, crossTenant: false, stale: false,
