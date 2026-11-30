@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-11-30T10:16:06.135Z",
-  "sourceBaseCommit": "2bd363d274bcc17bd17b515ad9e138322e16e297",
+  "generatedAt": "2026-11-30T18:32:15.827Z",
+  "sourceBaseCommit": "6b0dbfd8443ab5c0753b89878bb3bd85535ed2ff",
   "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1087,7 +1087,7 @@
       },
       {
         "file": "src/components/centropy/lib/api.ts",
-        "sha256": "72c83c48eaa059ecfc98530deb6794ef7d7cbb9842f6ce6e73e2125b276dcc50"
+        "sha256": "fff10c95a3ca9a7e4cbd659e2dce1977f94e139d8ef8483950263bb3428085e2"
       },
       {
         "file": "src/components/centropy/lib/centropy-auth.tsx",
