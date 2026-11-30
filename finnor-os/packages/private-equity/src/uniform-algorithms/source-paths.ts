@@ -1518,5 +1518,6 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/db/keyset.ts",
   "finnor-os/packages/private-equity/src/cited-entry-underwriting.ts",
   "finnor-os/packages/authority/src/resource-composition.ts",
-  "finnor-os/packages/underwriting/src/values.ts"
+  "finnor-os/packages/underwriting/src/values.ts",
+  "src/components/centropy/runtime/instruction-stream.ts"
 ] as const;

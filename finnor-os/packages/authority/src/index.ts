@@ -852,13 +852,20 @@ export async function canExerciseAuthority(ctx: TenantContext, request: Authorit
 
 export async function canExerciseAuthorityBatch(ctx: TenantContext, requests: AuthorityRequest[]): Promise<boolean[]> {
   if (requests.length === 0) return [];
-  return withAuthorityRead(ctx.tenantId, async (db) => {
-    const employeeId = ctx.employeeId ?? (UUID.test(ctx.userId) ? ctx.userId : null);
-    const authority = employeeId ? await loadAuthority(db, ctx.tenantId, employeeId) : undefined;
-    const results: boolean[] = [];
-    for (const request of requests) results.push(await canExerciseAuthorityOnDb(ctx, request, db, false, authority));
-    return results;
-  });
+  return withAuthorityRead(ctx.tenantId, db => readAuthorityBatch(ctx, requests, db));
+}
+
+export async function canExerciseAuthorityBatchTx(ctx: TenantContext, requests: AuthorityRequest[], client: PoolClient): Promise<boolean[]> {
+  return readAuthorityBatch(ctx, requests, authorityReadDb(client));
+}
+
+async function readAuthorityBatch(ctx: TenantContext, requests: AuthorityRequest[], db: AuthorityReadDb): Promise<boolean[]> {
+  if (requests.length === 0) return [];
+  const employeeId = ctx.employeeId ?? (UUID.test(ctx.userId) ? ctx.userId : null);
+  const authority = employeeId ? await loadAuthority(db, ctx.tenantId, employeeId) : undefined;
+  const results: boolean[] = [];
+  for (const request of requests) results.push(await canExerciseAuthorityOnDb(ctx, request, db, false, authority));
+  return results;
 }
 
 export async function canExerciseAuthorityTx(ctx: TenantContext, request: AuthorityRequest, client: PoolClient, lock = true): Promise<boolean> {

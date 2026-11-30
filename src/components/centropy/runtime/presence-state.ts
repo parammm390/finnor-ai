@@ -13,10 +13,11 @@ const PHASE_STATE: Record<string, PresenceState> = {
 /** Presence reflects recorded runtime state, never an invented thinking timer. */
 export function presenceFromRuntime(input: { voiceListening: boolean; submitting: boolean; trace: InstructionTraceSnapshot | null; workStatus: string | null }): PresenceState {
   if (input.voiceListening) return "LISTENING"
-  if (input.workStatus === "failed") return "FAILED"
-  if (input.workStatus === "cancelled") return "BLOCKED"
-  if (input.workStatus === "completed") return "COMPLETED"
-  if (input.trace?.phase && ["completed", "failed", "cancelled"].includes(input.trace.phase) && !input.trace.terminal) return input.workStatus === "awaiting_approval" ? "APPROVAL_REQUIRED" : input.workStatus === "waiting" ? "WAITING" : input.workStatus === "blocked" ? "BLOCKED" : "WORKING"
+  const workStatus = input.trace?.lifecycle ? input.trace.lifecycle.status : input.workStatus
+  if (workStatus === "failed") return "FAILED"
+  if (workStatus === "cancelled") return "BLOCKED"
+  if (workStatus === "completed") return "COMPLETED"
+  if (input.trace?.phase && ["completed", "failed", "cancelled"].includes(input.trace.phase) && !input.trace.terminal) return workStatus === "awaiting_approval" ? "APPROVAL_REQUIRED" : workStatus === "waiting" ? "WAITING" : workStatus === "blocked" ? "BLOCKED" : "WORKING"
   if (input.trace?.phase) return PHASE_STATE[input.trace.phase] ?? "WAITING"
   return input.submitting ? "UNDERSTANDING" : "IDLE"
 }

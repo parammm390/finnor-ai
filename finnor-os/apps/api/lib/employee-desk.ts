@@ -1,4 +1,4 @@
-import { canExerciseAuthorityBatch } from "@finnor/authority";
+import { canExerciseAuthorityBatchTx } from "@finnor/authority";
 import {
   actionLog, authorityApprovalRequests, authorityApprovalRequestSteps, businessEffects, domainActions, employeeVisibleWork,
   withTenantTransaction, workEvents, works,
@@ -80,12 +80,12 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string) {
   const employeeId = requestEmployee(ctx);
   const visibility = and(eq(works.tenantId, tenantId), employeeVisibleWork(employeeId),
     workId ? eq(works.id, workId) : or(eq(works.currentOwnerId, employeeId), eq(works.assignedTo, employeeId)));
-  const { rows, eventRows, evidenceRows, approvalRows } = await withTenantTransaction(
-    tenantId, { userId: employeeId, readOnly: true, isolation: "repeatable read" }, async db => {
+  const { rows, eventRows, evidenceRows, approvals } = await withTenantTransaction(
+    tenantId, { userId: employeeId, readOnly: true, isolation: "repeatable read" }, async (db, client) => {
       const rows = await db.select({
         id: works.id, instruction: works.initialInstruction, status: works.status, updatedAt: works.updatedAt,
       }).from(works).where(visibility).orderBy(desc(works.updatedAt), desc(works.id)).limit(workId ? 1 : 20);
-      if (!rows.length) return { rows, eventRows: [], evidenceRows: [], approvalRows: [] };
+      if (!rows.length) return { rows, eventRows: [], evidenceRows: [], approvals: [] };
       const selected = inArray(works.id, rows.map(row => row.id));
 
       const recentEvents = db.select({
@@ -144,28 +144,27 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string) {
         effectHash: nextApproval.effectHash, effectBound: nextApproval.effectBound }).from(works)
         .innerJoinLateral(nextApproval, sql`true`).where(and(visibility, selected))
         .orderBy(nextApproval.actionId);
-      return { rows, eventRows, evidenceRows, approvalRows };
+      const pending = approvalRows.map(item => {
+        const capability = item.approval.approverCapability.replaceAll("$action", item.approval.actionType);
+        const context = item.authorityContext as Record<string, unknown> | null;
+        const resources = Array.isArray(context?.resources) ? context.resources.filter(
+          (value): value is AuthorityResource => Boolean(value && typeof value === "object" && typeof value.type === "string"),
+        ) : [];
+        const request: AuthorityRequest = {
+          operation: "approval", capability, resources, workId: item.workId, domainActionId: item.approval.actionId,
+          risk: context?.risk === "low" || context?.risk === "high" ? context.risk : "medium",
+          amountUsd: typeof context?.amountUsd === "number" ? context.amountUsd : undefined,
+          businessEffectId: item.businessEffectId ?? undefined,
+          businessEffectHash: item.effectHash ?? undefined,
+        };
+        return { workId: item.workId, approval: { ...item.approval, approverCapability: capability }, request, bound: item.effectBound };
+      });
+      const eligible = await canExerciseAuthorityBatchTx(ctx, pending.map(item => item.request), client);
+      const approvals = pending.map(({ workId, approval, bound }, index) => ({
+        workId, approval: { ...approval, actorCanReview: bound && eligible[index] === true },
+      }));
+      return { rows, eventRows, evidenceRows, approvals };
     });
-
-  const pending = approvalRows.map(item => {
-    const capability = item.approval.approverCapability.replaceAll("$action", item.approval.actionType);
-    const context = item.authorityContext as Record<string, unknown> | null;
-    const resources = Array.isArray(context?.resources) ? context.resources.filter(
-      (value): value is AuthorityResource => Boolean(value && typeof value === "object" && typeof value.type === "string"),
-    ) : [];
-    const request: AuthorityRequest = {
-      operation: "approval", capability, resources, workId: item.workId, domainActionId: item.approval.actionId,
-      risk: context?.risk === "low" || context?.risk === "high" ? context.risk : "medium",
-      amountUsd: typeof context?.amountUsd === "number" ? context.amountUsd : undefined,
-      businessEffectId: item.businessEffectId ?? undefined,
-      businessEffectHash: item.effectHash ?? undefined,
-    };
-    return { workId: item.workId, approval: { ...item.approval, approverCapability: capability }, request, bound: item.effectBound };
-  });
-  const eligible = await canExerciseAuthorityBatch(ctx, pending.map(item => item.request));
-  const approvals = pending.map(({ workId, approval, bound }, index) => ({
-    workId, approval: { ...approval, actorCanReview: bound && eligible[index] === true },
-  }));
   return rows.map(row => {
     const evidence = evidenceRows.filter(item => item.workId === row.id);
     return {

@@ -13,13 +13,16 @@ export function ExecutionObject({ trace, stopping, onStop, canonicalWorkStatus, 
 }) {
   const latest = trace.events.at(-1)
   const display = latest ? instructionEventDisplay(latest) : null
-  const canonicalTerminal = canonicalWorkStatus === "completed" || canonicalWorkStatus === "failed" || canonicalWorkStatus === "cancelled"
+  const workStatus = trace.lifecycle ? trace.lifecycle.status : canonicalWorkStatus
+  const canonicalTerminal = workStatus === "completed" || workStatus === "failed" || workStatus === "cancelled"
   const awaitingHistory = (canonicalTerminal || restoringHistory) && !trace.terminal && trace.events.length === 0
+  const title = canonicalTerminal ? `Work ${workStatus}` : awaitingHistory ? "Checking persisted instruction history"
+    : display?.title ?? (trace.terminal ? `Instruction ${trace.phase}` : "Waiting for the first persisted event")
   return <section className="ct-execution" aria-label="Persisted instruction execution">
     <div className="ct-execution__summary">
       <span className="ct-execution__pulse" data-terminal={trace.terminal || canonicalTerminal || undefined}><Activity size={15} aria-hidden /></span>
       <div>
-        <strong>{canonicalTerminal && !trace.terminal ? `Work ${canonicalWorkStatus}` : awaitingHistory ? "Checking persisted instruction history" : display?.title ?? "Waiting for the first persisted event"}</strong>
+        <strong>{title}</strong>
         <span>{awaitingHistory ? "Reading the saved events for this instruction." : canonicalTerminal && !trace.terminal ? `Canonical Work is terminal; ${trace.events.length} instruction event${trace.events.length === 1 ? "" : "s"} are recorded.` : display?.detail ?? (trace.events.length ? `Event ${trace.sequence}` : "The instruction trace is connecting")}</span>
       </div>
       {!trace.terminal && !canonicalTerminal && !awaitingHistory ? <button type="button" onClick={onStop} disabled={stopping} aria-label="Stop this instruction"><Square size={13} aria-hidden /> {stopping ? "Stopping" : "Stop"}</button> : null}

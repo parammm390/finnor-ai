@@ -54,7 +54,7 @@ export async function GET(req: Request): Promise<Response> {
     status: upstream.status,
     headers: {
       "content-type": upstream.headers.get("content-type") ?? "text/event-stream",
-      "cache-control": "no-cache, no-transform",
+      "cache-control": "private, no-store, no-transform",
       connection: "keep-alive",
     },
   })

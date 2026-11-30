@@ -1,9 +1,13 @@
 import { z } from "zod"
 
+export const MAX_INSTRUCTION_SEQUENCE = 2_147_483_647
+export const InstructionTerminalPhaseSchema = z.enum(["completed", "failed", "cancelled"])
+export type InstructionTerminalPhase = z.infer<typeof InstructionTerminalPhaseSchema>
+
 export const InstructionLifecycleSchema = z.union([
   z.object({ workId: z.string().uuid(), status: z.string().min(1) }),
   z.object({ workId: z.null(), status: z.null() }),
-])
+]).and(z.object({ terminalPhase: InstructionTerminalPhaseSchema.nullish() }))
 export type InstructionLifecycle = z.infer<typeof InstructionLifecycleSchema>
 
 export interface InstructionEventPage {
@@ -26,7 +30,7 @@ const PHASES = [
 ] as const
 
 export const InstructionEventSchema = z.object({
-  seq: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  seq: z.number().int().positive().max(MAX_INSTRUCTION_SEQUENCE),
   phase: z.enum(PHASES),
   payload: z.record(z.string(), z.unknown()),
   createdAt: z.string().datetime(),
@@ -35,14 +39,18 @@ export type InstructionEvent = z.infer<typeof InstructionEventSchema>
 
 const InstructionEventPageSchema = z.object({
   events: z.array(InstructionEventSchema),
-  page: z.object({ hasMore: z.boolean(), nextAfter: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullish() }),
+  page: z.object({ hasMore: z.boolean(), nextAfter: z.number().int().nonnegative().max(MAX_INSTRUCTION_SEQUENCE).nullish() }),
   lifecycle: InstructionLifecycleSchema.optional(),
 })
 
-export function isInstructionTerminalEvent(event: Pick<InstructionEvent, "phase" | "payload">): boolean {
-  if (!["completed", "failed", "cancelled"].includes(event.phase)) return false
-  if (event.payload.scope === "action") return false
+export function instructionTerminalPhase(value: string | null | undefined): InstructionTerminalPhase | null {
+  return value === "completed" || value === "failed" || value === "cancelled" ? value : null
+}
+
+export function terminalEventPhase(event: Pick<InstructionEvent, "phase" | "payload">): InstructionTerminalPhase | null {
+  if (event.payload.scope === "action") return null
   return event.payload.scope === "instruction" || typeof event.payload.actionId !== "string"
+    ? instructionTerminalPhase(event.phase) : null
 }
 
 function object(value: unknown): Record<string, unknown> | null {
@@ -64,7 +72,7 @@ function humanize(value: string): string {
 
 export function parseInstructionEventPage(value: unknown, after?: number): InstructionEventPage | null {
   const parsed = InstructionEventPageSchema.safeParse(value)
-  if (!parsed.success || (after !== undefined && (!Number.isSafeInteger(after) || after < 0))) return null
+  if (!parsed.success || (after !== undefined && (!Number.isInteger(after) || after < 0 || after > MAX_INSTRUCTION_SEQUENCE))) return null
   const { events, page, lifecycle } = parsed.data
   let previous = after
   for (const event of events) {

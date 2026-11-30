@@ -1,5 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql } from "drizzle-orm";
 import {
@@ -258,4 +261,93 @@ describe("read-only employee desk pilot", () => {
   });
 
   it("shows direct approval without a chain step only when the Work has a recorded pending review gate", verifyDirectApproval);
+
+  it("marks the admitted 51-source history incomplete while retaining both versions for a selected source", async () => {
+    const workId = randomUUID();
+    const ids = Array.from({ length: 51 }, () => randomUUID()).sort();
+    const updatedSource = ids[0]!;
+    let original: ReturnType<typeof exhibit> | undefined;
+    let observed: ReturnType<typeof exhibit> | undefined;
+    await withTenant(tenantId, async db => {
+      await db.insert(works).values({ id: workId, tenantId, initialChannel: "text", initialInstruction: "Review fixture exhibits",
+        currentOwnerId: approver, status: "ready" });
+      for (const id of ids) {
+        const first = { ...exhibit(1, `Fixture exhibit ${id}`, "2026-11-01T12:00:00Z"), sourceId: id };
+        await db.insert(evidenceSources).values({ id, tenantId, sourceKey: id, sourceType: "exhibit", title: "Fixture exhibit" });
+        await db.insert(evidenceSourceVersions).values(first);
+        await transitionWorkTx(db, tenantId, workId, "ready", "evidence_version_cited", { sourceId: id, ...version(first) });
+        if (id === updatedSource) {
+          original = first;
+          observed = { ...exhibit(2, "Fixture exhibit amendment", "2026-11-02T12:00:00Z"), sourceId: id };
+          await db.insert(evidenceSourceVersions).values(observed);
+          await transitionWorkTx(db, tenantId, workId, "ready", "evidence_version_observed", { sourceId: id, ...version(observed) });
+          await transitionWorkTx(db, tenantId, workId, "ready", "evidence_version_cited", { sourceId: id, ...version(first) });
+        }
+      }
+    });
+    const response = await exactWork(approver, workId);
+    expect(response.status).toBe(200);
+    const { work } = await response.json();
+    const returnedIds = work.evidence.map((item: { sourceId: string }) => item.sourceId).sort();
+    const reference = work.evidence.find((item: { sourceId: string }) => item.sourceId === updatedSource);
+    const evidence = process.env.FINNOR_TEST_EVIDENCE_DIR;
+    if (evidence) writeFileSync(resolve(evidence, "desk-projection-limit.json"), JSON.stringify({
+      workId, recordedSources: ids, returnedSources: returnedIds, reportedComplete: work.evidenceComplete, reference,
+      steps: ["cite 51 canonical sources", "observe version 2", "cite version 1 again", "read exact Work via Employee Desk"],
+    }, null, 2) + "\n");
+    expect(returnedIds).toEqual(ids.slice(0, 50));
+    expect(work.evidenceComplete).toBe(false);
+    expect(reference).toEqual({ sourceId: updatedSource, cited: version(original!), current: version(observed!), changed: true });
+  });
+
+  it("reads Work and approval eligibility at the same database snapshot", async () => {
+    const writer = new pg.Client({ connectionString: databaseUrl, statement_timeout: 3_000 });
+    const observer = new pg.Client({ connectionString: databaseUrl, statement_timeout: 3_000 });
+    const shape = async (response: Response) => {
+      expect(response.status).toBe(200);
+      const { work } = await response.json();
+      return { status: work.status, canReview: work.approvals.find((item: { actionId: string }) => item.actionId === actionId)?.actorCanReview };
+    };
+    const preimage = await shape(await exactWork(approver, diligence));
+    expect(preimage).toEqual({ status: "awaiting_approval", canReview: true });
+    await writer.connect();
+    await observer.connect();
+    let reading: Promise<Response> | undefined;
+    try {
+      await writer.query("BEGIN");
+      await writer.query("LOCK TABLE finnor_os.role_authority_grants IN ACCESS EXCLUSIVE MODE");
+      const { rows: [identity] } = await writer.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+      if (!identity) throw new Error("Disposable writer PID unavailable");
+      const writerPid = identity.pid;
+      reading = exactWork(approver, diligence);
+      const cutoff = Date.now() + 3_000;
+      let waiter;
+      do {
+        const { rows } = await observer.query<{ pid: number; wait_event: string }>(`
+          SELECT pid, wait_event FROM pg_stat_activity
+          WHERE $1 = ANY(pg_blocking_pids(pid)) AND query ILIKE '%role_authority_grants%'
+        `, [writerPid]);
+        waiter = rows[0];
+        if (!waiter) await delay(20);
+      } while (!waiter && Date.now() < cutoff);
+      expect(waiter).toBeDefined();
+      await writer.query("UPDATE finnor_os.works SET status = 'blocked' WHERE id = $1", [diligence]);
+      await writer.query("UPDATE finnor_os.role_authority_grants SET effect = 'deny' WHERE role_id = $1", [reviewerRole]);
+      await writer.query("COMMIT");
+      const stagedRead = await shape(await reading);
+      const freshRead = await shape(await exactWork(approver, diligence));
+      const evidence = process.env.FINNOR_TEST_EVIDENCE_DIR;
+      if (evidence) writeFileSync(resolve(evidence, "desk-snapshot.json"), JSON.stringify({
+        workId: diligence, actionId, preimage, waiter, writerPid, stagedRead, freshRead,
+        steps: ["read Work and review permission", "block the authority query on the real policy table", "commit the new Work and policy together", "check the staged and fresh reads"],
+      }, null, 2) + "\n");
+      expect(freshRead).toEqual({ status: "blocked", canReview: false });
+      expect(stagedRead).toEqual(preimage);
+    } finally {
+      await writer.query("ROLLBACK").catch(() => undefined);
+      await reading?.catch(() => undefined);
+      await writer.end();
+      await observer.end();
+    }
+  });
 });

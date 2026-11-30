@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { migrate } from "../../packages/db/migrate";
-import { closePool, withTenant, tenants, users, receiveWork, transitionWork } from "@finnor/db";
+import { closePool, withTenant, tenants, users, receiveWork, transitionWork, instructionSessions, MAX_INSTRUCTION_EVENT_PAGE } from "@finnor/db";
 import { emitInstructionEvent } from "../../packages/orchestration/src/instruction-trace";
 import { GET as getStream } from "../../apps/api/app/api/stream/route";
 import { GET as getEventPage } from "../../apps/api/app/api/instructions/[id]/events/route";
@@ -30,6 +30,13 @@ function req(url: string, headers: Record<string, string> = {}): Request {
     headers: { "x-tenant-id": TENANT_ID, "x-user-id": EMPLOYEE_ID, "x-user-role": "owner", ...headers },
     signal: AbortSignal.timeout(8_000),
   });
+}
+
+async function recordObservation(name: string, observation: unknown) {
+  const output = process.env.FINNOR_TEST_EVIDENCE_DIR;
+  if (!output) return;
+  await mkdir(output, { recursive: true });
+  await writeFile(resolve(output, name), JSON.stringify(observation, null, 2) + "\n");
 }
 
 interface SseFrame {
@@ -158,5 +165,79 @@ describe.skipIf(!available)("GET /api/stream?instructionId= (P3.T9)", () => {
     // this reconnect, never redelivered.
     expect(frames.map((f) => f.data?.phase)).toEqual(["planning", "failed"]);
     expect(frames.map((f) => f.id)).toEqual(["3", "4"]);
+  });
+
+  it("keeps a finished instruction closed while a new input on the same Work is active", async () => {
+    const prior = await receiveWork({ tenantId: TENANT_ID, userId: EMPLOYEE_ID, instruction: "Review the first report", channel: "text" });
+    await emitInstructionEvent(TENANT_ID, prior.instructionId, "received");
+    await emitInstructionEvent(TENANT_ID, prior.instructionId, "completed", { actionId: randomUUID() });
+    await transitionWork(TENANT_ID, prior.workId, "completed", "test_first_report_finished");
+    const followup = await receiveWork({
+      tenantId: TENANT_ID, userId: EMPLOYEE_ID, workId: prior.workId, instruction: "Review the next report", channel: "text",
+    });
+    await transitionWork(TENANT_ID, prior.workId, "understanding", "test_next_report_started", {}, { expectedWorkInputId: followup.workInputId });
+    const read = async (id: string) => {
+      const response = await getEventPage(req(`/api/instructions/${id}/events`), { params: Promise.resolve({ id }) });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const previous = await read(prior.instructionId);
+    const current = await read(followup.instructionId);
+    await recordObservation("instruction-continuation.json", {
+      input: { workId: prior.workId, previousId: prior.instructionId, nextId: followup.instructionId },
+      steps: ["complete the first input", "receive and start a second input on the same Work", "read each native instruction page"],
+      previous, current,
+    });
+    expect(previous.lifecycle).toMatchObject({ workId: prior.workId, status: "completed" });
+    expect(current.lifecycle).toMatchObject({ workId: prior.workId, status: "understanding" });
+  });
+
+  it("reports completion when resuming a drained legacy trace", async () => {
+    const id = randomUUID();
+    await withTenant(TENANT_ID, db => db.insert(instructionSessions).values({
+      id, tenantId: TENANT_ID, userId: EMPLOYEE_ID, instructionText: "Historical instruction restored from storage",
+    }));
+    await emitInstructionEvent(TENANT_ID, id, "received");
+    await emitInstructionEvent(TENANT_ID, id, "completed");
+    const legacy = await getEventPage(req(`/api/instructions/${id}/events?after=2`), { params: Promise.resolve({ id }) });
+    const body = await legacy.json();
+    const original = req(`/api/stream?instructionId=${id}`, { "last-event-id": "2" });
+    const deadline = AbortSignal.timeout(1_800);
+    const response = await getStream(new Request(original, { signal: deadline }));
+    const frames = [];
+    for await (const frame of readFrames(response)) frames.push(frame);
+    await recordObservation("instruction-legacy-resume.json", {
+      inputs: { id, after: 2 }, steps: ["restore a historical instruction", "read from the last saved sequence with both transports"], body, frames,
+      reachedTestDeadline: deadline.aborted,
+    });
+    expect(legacy.status).toBe(200);
+    expect(body).toMatchObject({ events: [], lifecycle: { workId: null, terminalPhase: "completed" } });
+    expect(response.status).toBe(200);
+    expect(frames.at(-1)).toMatchObject({ event: "lifecycle", data: { workId: null, terminalPhase: "completed", complete: true, after: 2 } });
+    expect(deadline.aborted).toBe(false);
+  });
+
+  it("drains every terminal page and uses a common sequence cursor across SSE and polling", async () => {
+    const work = await receiveWork({ tenantId: TENANT_ID, userId: EMPLOYEE_ID, instruction: "Review the recorded sequence", channel: "text" });
+    const id = work.instructionId;
+    const count = MAX_INSTRUCTION_EVENT_PAGE + 2;
+    for (let index = 1; index <= count; index++) await emitInstructionEvent(TENANT_ID, id, "step_progress", { index });
+    await transitionWork(TENANT_ID, work.workId, "completed", "test_drained_finished");
+    const firstResponse = await getEventPage(req(`/api/instructions/${id}/events`), { params: Promise.resolve({ id }) });
+    const first = await firstResponse.json();
+    expect(firstResponse.status).toBe(200);
+    expect(first.events.map((event: { seq: number }) => event.seq)).toEqual(Array.from({ length: MAX_INSTRUCTION_EVENT_PAGE }, (_, i) => i + 1));
+    expect(first.page).toMatchObject({ hasMore: true, nextAfter: MAX_INSTRUCTION_EVENT_PAGE });
+    const stream = await getStream(req(`/api/stream?instructionId=${id}`, { "last-event-id": String(first.page.nextAfter) }));
+    expect(stream.status).toBe(200);
+    const frames = [];
+    for await (const frame of readFrames(stream)) frames.push(frame);
+    await recordObservation("instruction-page-boundary.json", {
+      inputs: { after: first.page.nextAfter, workId: work.workId, id, count },
+      steps: ["receive Work", "append a full page plus two events", "complete Work", "read one poll page", "resume SSE at the returned cursor"],
+      first: { page: first.page, count: first.events.length }, frames,
+    });
+    expect(frames.filter(frame => frame.id !== null).map(frame => frame.id)).toEqual([String(count - 1), String(count)]);
+    expect(frames.at(-1)).toMatchObject({ event: "lifecycle", data: { terminalPhase: "completed", after: count, complete: true } });
   });
 });

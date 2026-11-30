@@ -775,28 +775,31 @@ export async function readableEmployeeWorkIds(
  */
 export async function canReadEmployeeInstruction(tenantId: string, instructionId: string, employeeId: string): Promise<boolean> {
   if (!isUuid(employeeId) || !isUuid(instructionId)) return false;
-  return withTenant(tenantId, async db => {
-    const [visible] = await db.select({ id: schema.instructionSessions.id })
-      .from(schema.instructionSessions)
-      .innerJoin(schema.users, and(
-        eq(schema.users.tenantId, schema.instructionSessions.tenantId),
-        eq(schema.users.id, employeeId),
-        eq(schema.users.status, "active"),
-      ))
-      .leftJoin(schema.works, and(
-        eq(schema.works.tenantId, schema.instructionSessions.tenantId),
-        eq(schema.works.id, schema.instructionSessions.workId),
-      ))
-      .where(and(
-        eq(schema.instructionSessions.tenantId, tenantId),
-        eq(schema.instructionSessions.id, instructionId),
-        or(
-          and(isNull(schema.instructionSessions.workId), eq(schema.instructionSessions.userId, employeeId)),
-          employeeVisibleWork(employeeId),
-        ),
-      )).limit(1);
-    return Boolean(visible);
-  }, employeeId);
+  return withTenant(tenantId, db => canReadEmployeeInstructionTx(db, tenantId, instructionId, employeeId), employeeId);
+}
+
+export async function canReadEmployeeInstructionTx(db: Db, tenantId: string, instructionId: string, employeeId: string): Promise<boolean> {
+  if (!isUuid(employeeId) || !isUuid(instructionId)) return false;
+  const [visible] = await db.select({ id: schema.instructionSessions.id })
+    .from(schema.instructionSessions)
+    .innerJoin(schema.users, and(
+      eq(schema.users.tenantId, schema.instructionSessions.tenantId),
+      eq(schema.users.id, employeeId),
+      eq(schema.users.status, "active"),
+    ))
+    .leftJoin(schema.works, and(
+      eq(schema.works.tenantId, schema.instructionSessions.tenantId),
+      eq(schema.works.id, schema.instructionSessions.workId),
+    ))
+    .where(and(
+      eq(schema.instructionSessions.tenantId, tenantId),
+      eq(schema.instructionSessions.id, instructionId),
+      or(
+        and(isNull(schema.instructionSessions.workId), eq(schema.instructionSessions.userId, employeeId)),
+        employeeVisibleWork(employeeId),
+      ),
+    )).limit(1);
+  return Boolean(visible);
 }
 
 export interface ReceivedWork {
