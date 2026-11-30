@@ -106,12 +106,14 @@ function captureResponseScope(assertRequestCurrent: () => void) {
   }
   return {
     assertCurrent,
-    acceptHeaders(response: Response) {
+    async acceptHeaders(response: Response) {
       assertCurrent()
       // Only an independent identity denial closes the entire private workspace.
       if (credential && (response.status === 401 || response.status === 403)
         && response.headers.get("x-finnor-identity-state") === "denied") {
         rejectCurrentWorkspaceAccess(credential, accessGeneration)
+        // Complete the bounded HTTP response while discarding its body.
+        await response.body?.pipeTo(new WritableStream()).catch(() => undefined)
         throw new CentropyApiError("Your workspace access is no longer available. Retry verification or sign in again.",
           response.status, false)
       }
@@ -164,7 +166,7 @@ async function centropyRequest<T>(method: CentropyMethod, path: string, body?: u
       signal: controller.signal,
     })
     status = res.status
-    responseScope.acceptHeaders(res)
+    await responseScope.acceptHeaders(res)
     const text = await res.text()
     responseScope.assertCurrent()
     const value = parseJsonResponse<T>(res, text, method, path)
@@ -261,7 +263,7 @@ export async function centropyDownload(path: string, fileName: string, params: R
       headers: authHeaders(), cache: "no-store", signal: controller.signal,
     })
     status = response.status
-    responseScope.acceptHeaders(response)
+    await responseScope.acceptHeaders(response)
     if (!response.ok) {
       const text = await response.text()
       responseScope.assertCurrent()
