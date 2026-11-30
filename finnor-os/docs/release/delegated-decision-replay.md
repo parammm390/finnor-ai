@@ -445,8 +445,10 @@ npx vitest run tests/integration/pe-objective-world-scope.test.ts -t sourcing
 
 ```text
  Test Files  1 passed (1)
-      Tests  9 passed | 74 skipped (83)
+      Tests  12 passed | 83 skipped (95)
 ```
+
+The 12 are the 9 cases below plus `sourcing-replaced-by-rebate`, `sourcing-mixed-loses-tab` and `rebate-removes-sourcing-tab`, which the name filter also selects; those three are described in `docs/release/portfolio-service-rebate-replay.md`.
 
 Inputs are the synthetic workbook `tests/artifact-corpus/sourcing-indication.ts`, sheet `Sourcing Indication TEST v1`, whose first cell must read `TEST_ONLY_SYNTHETIC_SOURCING_FIXTURE`. Its screen ceiling is a test value, not the canonical V1 `functional-allocation.json` or `verification-plan.json`, which were not supplied. Any other workbook is not read as sourcing.
 
@@ -462,7 +464,7 @@ The signed employee Objective waits on the workbook's source-revision event. The
 - `sourcing-early-observation`: the acknowledgement lands while the step row is still leased. The observation job that runs then does no readback; after the step parks, the durable observation job reads back once and verifies the effect. The provider sees 1 submission and 1 readback.
 - `sourcing-sharepoint`: the workbook is a mapped `microsoft_graph` `microsoft_drive_item` recorded locally (no Microsoft Graph call), created by the worker's system user rather than the employee. Sourcing accepts it only when both source versions carry the mapped drive item's id and provider, the same rule eligibility uses (`wakeDocumentReadable` in `document-wake.ts`). Approval refusals and amendment cancellation then behave as in `sourcing`.
 
-Recorded run `f37c17ac-9859-4183-b146-f763058d31a7`: evidence JSON SHA-256 `f2261578db585b2bd254b29aa7d3d29f87bdc7652ecd18b62a2fd7c719939d57`.
+Recorded run `a519911f-b44d-47e6-a437-6ba23cc8caa6`: evidence JSON SHA-256 `13ad8e316a225a0a91dfd05bcfab35b34359039c691da1bc072b2048f09870d6`.
 
 Not proven by this replay:
 

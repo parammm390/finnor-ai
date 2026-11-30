@@ -57,11 +57,6 @@ function workbookOf(bytes: Buffer) {
   }
 }
 
-export function hasSourcingTestSheet(bytes: Buffer): boolean {
-  return Boolean(workbookOf(bytes)?.nodes.some(node => node.kind === "cell" && node.data.sheet === SOURCING_TEST_SHEET
-    && node.data.address === "B1" && node.data.value === SOURCING_TEST_FIXTURE_LABEL));
-}
-
 function screen(source: WorkbookSource): (Screen & { latestSafe: number }) | null {
   if (createHash("sha256").update(source.bytes).digest("hex") !== source.byteSha256) return null;
   const workbook = workbookOf(source.bytes);
@@ -160,7 +155,6 @@ export async function evaluateSourcingWake(ctx: TenantContext, binding: Document
     const after = await loadDocumentVersion(db, tenantId, documentId, versionId);
     if (!before || !after || before.version.format !== "xlsx" || after.version.format !== "xlsx"
         || after.version.byte_sha256 !== digest || after.version.parent_version_id !== before.version.id) return null;
-    if (!hasSourcingTestSheet(before.bytes) && !hasSourcingTestSheet(after.bytes)) return null;
     const readable = await db.execute(sql`
       SELECT ${exactInstant(sql`clock_timestamp()`)} AS "decisionAt" FROM finnor_os.documents d
       WHERE ${wakeDocumentReadable(tenantId, documentId, principalId, before.version, after.version)}

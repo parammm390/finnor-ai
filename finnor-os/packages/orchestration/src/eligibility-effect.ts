@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { actionLog, businessEffects, domainActions, lockTenantMaterialCutTx, workObjectiveSteps, type Db } from "@finnor/db";
 import { sha256 } from "@finnor/planning";
+import { PORTFOLIO_REBATE_METHOD } from "@finnor/private-equity/src/economic-orchestration/eligibility-distribution";
 import type { BusinessEffectSet } from "@finnor/shared-types";
 import { z } from "zod";
-import { eligibilityProviderOrigin, eligibilityProviderProfileDigest, eligibilityProviderInput, ELIGIBILITY_TEST_PROVIDER } from "../../tools/src/eligibility-test-provider";
+import { eligibilityProviderOrigin, eligibilityProviderProfileDigest, eligibilityProviderInput, ELIGIBILITY_TEST_PROVIDER, rebateScopeSchema } from "../../tools/src/eligibility-test-provider";
 import { hasObjectiveActionReservationTx, reserveObjectiveActionTx } from "./objective-action-budget";
 
 export const ELIGIBILITY_ACTION = "exercise_eligibility_distribution";
@@ -19,18 +20,24 @@ const decisionSchema = z.object({
   calculation: z.object({ revised: z.object({
     grossMinor: amount, netMinor: amount, terms: z.object({ cost_minor_units: amount }),
   }) }),
-  evidenceGap: z.object({ kind: z.literal("award_readback_required"), contractId: z.string(), currency: z.string() }),
+  method: z.enum(["eligibility_distribution_exact_cap_v1", PORTFOLIO_REBATE_METHOD]),
+  evidenceGap: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("award_readback_required"), contractId: z.string(), currency: z.string() }),
+    z.object({ kind: z.literal("rebate_credit_readback_required"), contractId: z.string(), currency: z.string(), rebateScope: rebateScopeSchema }),
+  ]),
 }).passthrough();
 const bindingSchema = z.object({
   decisionDigest: digest, planRevisionId: z.uuid(), objectiveLoopId: z.uuid(), documentId: z.uuid(),
   versionId: z.uuid(), sourceByteSha256: z.string().regex(/^[0-9a-f]{64}$/), latestSafeDate: z.iso.datetime(),
   contractId: z.string(), currency: z.string(), grossMinor: amount, costMinor: amount,
+  rebateScope: rebateScopeSchema.optional(),
   providerProfileDigest: z.string().regex(/^[a-f0-9]{64}$/),
 }).strict();
 
 function reviewedDecision(record: unknown) {
   const parsed = decisionSchema.safeParse(record);
   if (!parsed.success) return null;
+  if ((parsed.data.method === PORTFOLIO_REBATE_METHOD) !== (parsed.data.evidenceGap.kind === "rebate_credit_readback_required")) return null;
   const { digest: recorded, ...body } = record as Record<string, unknown>;
   return sha256(body) === recorded ? parsed.data : null;
 }
@@ -42,6 +49,7 @@ function bindDecision(decision: NonNullable<ReturnType<typeof reviewedDecision>>
     latestSafeDate: decision.latestSafeDate, contractId: decision.evidenceGap.contractId,
     currency: decision.evidenceGap.currency, grossMinor: decision.calculation.revised.grossMinor,
     costMinor: decision.calculation.revised.terms.cost_minor_units,
+    ...(decision.evidenceGap.kind === "rebate_credit_readback_required" ? { rebateScope: decision.evidenceGap.rebateScope } : {}),
     providerProfileDigest,
   };
 }
@@ -51,6 +59,7 @@ export function eligibilityProviderInputForEffect(effect: BusinessEffectSet) {
   return eligibilityProviderInput.parse({
     effectId: effect.id, effectHash: effect.semanticHash, decisionDigest: values.decisionDigest, contractId: values.contractId,
     currency: values.currency, grossMinor: values.grossMinor, costMinor: values.costMinor, providerProfileDigest: values.providerProfileDigest,
+    ...(values.rebateScope ? { rebateScope: values.rebateScope } : {}),
   });
 }
 
@@ -134,7 +143,10 @@ export async function stageEligibilityEffectTx(db: Db, tenantId: string, workId:
   const targets = [{ kind: "entity", type: "document", id: decision.documentId, sourcePath: "documentId" }] as const;
   const bindings = [{ selection: "fixed", provider: ELIGIBILITY_TEST_PROVIDER, tenantIntegrationId: integrations[0]!.id }] as const;
   const delta = { operation: ELIGIBILITY_ACTION, values };
-  const expected = { observation: "provider_delivery", state: { contractId: values.contractId, currency: values.currency, grossMinor: values.grossMinor } } as const;
+  const expected = { observation: "provider_delivery", state: {
+    contractId: values.contractId, currency: values.currency, grossMinor: values.grossMinor,
+    ...(values.rebateScope ? { rebateScope: values.rebateScope, status: "credit_posted", postedCreditMinor: values.grossMinor } : {}),
+  } } as const;
   const scope = { operation, targets: [...targets], bindings: [...bindings], delta };
   const baseSource = { domainActionId: actionId, actionType: ELIGIBILITY_ACTION, workId, objectiveStepId: null };
   if (await eligibilityDecisionViolationTx(db, action, { source: baseSource, ...scope })) return;
@@ -149,7 +161,9 @@ export async function stageEligibilityEffectTx(db: Db, tenantId: string, workId:
     id: effectId, schemaVersion: 1, semanticHash, scopeHash: sha256(scope).slice("sha256:".length), source, ...scope, mode: "consequential",
     preconditions: [], before: [], expected, exposure: null,
     authority: { capability: `action:${ELIGIBILITY_ACTION}`, risk: "high", policyId: null, policyVersion: null },
-    approval: { required: true, typedConfirmation: true, summary: "Exercise the exact revised eligibility distribution through the disposable provider" },
+    approval: { required: true, typedConfirmation: true, summary: values.rebateScope
+      ? "Exercise the exact revised portfolio service rebate through the disposable provider"
+      : "Exercise the exact revised eligibility distribution through the disposable provider" },
     reversibility: { classification: "unknown_provider_dependent", compensationCapability: null },
     uncertainty: { unknownOutcome: "reconcile_before_retry", stalePrecondition: "block_and_recompile" },
     provenance: { compiler: "finnor_effect_compiler", compilerVersion: 1, compiledAt: new Date().toISOString(), replacementForEffectId: null, compensationForEffectId: null },
