@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-11-30T09:48:20.944Z",
-  "sourceBaseCommit": "23bb7635596c438205203f95a79cde70f4933913",
+  "generatedAt": "2026-11-30T09:54:39.035Z",
+  "sourceBaseCommit": "080dd818bb08987326761ea9f6b29102e0716629",
   "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -587,21 +587,21 @@
       "file": "src/components/centropy/canvas/use-canvas-sources.ts",
       "route": "works/:ref",
       "method": "GET",
-      "line": 45,
+      "line": 65,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/canvas/use-canvas-sources.ts",
       "route": "investment-cases/:ref/underwriting",
       "method": "GET",
-      "line": 82,
+      "line": 102,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/canvas/use-canvas-sources.ts",
       "route": "private-equity/ic/cases/:ref",
       "method": "GET",
-      "line": 96,
+      "line": 116,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -1562,7 +1562,7 @@
       },
       {
         "file": "src/components/centropy/canvas/use-canvas-sources.ts",
-        "sha256": "98c49b9b7a11c706f6a332cfa744db738c025cd99669e2bf8f6055a5fb550c36"
+        "sha256": "bd59221af97c54b6cded96245f1e12977f5e6dca161d75dfbf8ec902c244192c"
       },
       {
         "file": "src/components/centropy/world/WorldExplorer.tsx",
@@ -4906,7 +4906,7 @@
           "file": "src/components/centropy/canvas/use-canvas-sources.ts",
           "route": "investment-cases/:ref/underwriting",
           "method": "GET",
-          "line": 82,
+          "line": 102,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -6110,7 +6110,7 @@
           "file": "src/components/centropy/canvas/use-canvas-sources.ts",
           "route": "private-equity/ic/cases/:ref",
           "method": "GET",
-          "line": 96,
+          "line": 116,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -8542,7 +8542,7 @@
           "file": "src/components/centropy/canvas/use-canvas-sources.ts",
           "route": "works/:ref",
           "method": "GET",
-          "line": 45,
+          "line": 65,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -29692,7 +29692,7 @@
           "file": "src/components/centropy/canvas/use-canvas-sources.ts",
           "route": "company-brain/projection",
           "method": "POST",
-          "line": 67,
+          "line": 87,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],

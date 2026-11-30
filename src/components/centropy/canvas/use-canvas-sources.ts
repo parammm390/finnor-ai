@@ -5,6 +5,7 @@ import { CentropyApiError, centropyGet, centropyPostRead } from "@/components/ce
 import type { PeWorldRootRef, CompanyBrainProjection } from "@/components/centropy/pe/contracts"
 import type { IcWorkspace, UnderwritingWorkspace, WorkAggregateView } from "@/components/centropy/product/contracts"
 import { verifiedWorkDeck, verifiedWorkIcCase } from "./work-deck-model"
+import { onBusinessInvalidation } from "../lib/business-invalidation"
 import { usePrivateRequestScope } from "../lib/use-private-request-scope"
 import { userMessage } from "../lib/user-message"
 
@@ -26,6 +27,7 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
   const [projection, setProjection] = useState<SourceState<CompanyBrainProjection>>(idle)
   const [underwriting, setUnderwriting] = useState<SourceState<UnderwritingWorkspace>>(idle)
   const [ic, setIc] = useState<SourceState<IcWorkspace>>(idle)
+  const [invalidations, setInvalidations] = useState({ work: 0, companyBrain: 0, underwriting: 0, ic: 0 })
   const currentProjection = graphEnabled && projection.key === rootKey && projection.scope === graphScopeKey ? projection : idle<CompanyBrainProjection>()
   const dealId = root?.entityType === "pe_deal" ? root.entityId : null
   const caseId = currentProjection.data?.nodes.find((node) => node.type === "pe_investment_case")?.ref.id ?? null
@@ -35,6 +37,24 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
   const icCaseId = dealId && icCaseOverride ? icCaseOverride : workIcCaseId
     ?? workDeck?.caseId
     ?? currentProjection.data?.nodes.find((node) => node.type === "pe_ic_case")?.ref.id ?? null
+
+  useEffect(() => {
+    if (!enabled) return
+    return onBusinessInvalidation(({ tags }) => {
+      const work = Number(tags.includes("work"))
+      const companyBrain = Number(tags.includes("company-brain"))
+      const underwriting = Number(tags.includes("underwriting"))
+      const ic = Number(tags.includes("ic"))
+      if (work || companyBrain || underwriting || ic) {
+        setInvalidations((previous) => ({
+          work: previous.work + work,
+          companyBrain: previous.companyBrain + companyBrain,
+          underwriting: previous.underwriting + underwriting,
+          ic: previous.ic + ic,
+        }))
+      }
+    })
+  }, [enabled])
 
   useEffect(() => {
     if (!workEnabled || !workId) { setWork(idle()); return }
@@ -57,7 +77,7 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
     }
     load()
     return () => { active = false; if (timer !== null) window.clearTimeout(timer) }
-  }, [workEnabled, revision, workId, workScopeKey, isWorkCurrent])
+  }, [workEnabled, revision, invalidations.work, workId, workScopeKey, isWorkCurrent])
 
   useEffect(() => {
     if (!graphEnabled || !rootType || !rootId || !rootKey) { setProjection(idle()); return }
@@ -73,7 +93,7 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
       if (isCurrent()) setProjection({ data: null, status: "error", error: userMessage(cause, "Company Brain unavailable"), key: rootKey, scope: graphScopeKey })
     })
     return () => { controller.abort() }
-  }, [graphEnabled, revision, rootKey, rootType, rootId, graphScopeKey, isGraphCurrent])
+  }, [graphEnabled, revision, invalidations.companyBrain, rootKey, rootType, rootId, graphScopeKey, isGraphCurrent])
 
   useEffect(() => {
     if (!enabled || !caseId) { setUnderwriting(idle()); return }
@@ -87,7 +107,7 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
       if (active && isCurrent(scopeKey)) setUnderwriting({ data: null, status: "error", error: userMessage(cause, "Underwriting unavailable"), key: caseId, scope: scopeKey })
     })
     return () => { active = false }
-  }, [enabled, revision, underwritingRevision, caseId, dealId, scopeKey, isCurrent])
+  }, [enabled, revision, underwritingRevision, invalidations.underwriting, caseId, dealId, scopeKey, isCurrent])
 
   useEffect(() => {
     if (!enabled || !icCaseId) { setIc(idle()); return }
@@ -101,7 +121,7 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
       if (active && isCurrent(scopeKey)) setIc({ data: null, status: "error", error: userMessage(cause, "IC unavailable"), key: icCaseId, scope: scopeKey })
     })
     return () => { active = false }
-  }, [enabled, revision, icCaseId, dealId, scopeKey, isCurrent])
+  }, [enabled, revision, invalidations.ic, icCaseId, dealId, scopeKey, isCurrent])
 
   return {
     work: currentWork,
