@@ -909,7 +909,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
   it.each([
     "sourcing", "sourcing-execute", "sourcing-crash-present", "sourcing-crash-unknown", "sourcing-timeout", "sourcing-early-observation", "sourcing-zero-actions", "sourcing-sharepoint", "sourcing-replaced-by-rebate", "sourcing-mixed-loses-tab",
     "pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-adds-rebate-tab", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown",
-    "rebate-execute", "rebate-completion-interrupted", "rebate-opens-window", "rebate-removes-sourcing-tab", "rebate-zero-actions", "rebate-amend", "rebate-crash-present", "rebate-crash-unknown", "rebate-wrong-credit", "rebate-other-entity",
+    "rebate-execute", "rebate-completion-interrupted", "rebate-business-evidence", "rebate-opens-window", "rebate-removes-sourcing-tab", "rebate-zero-actions", "rebate-amend", "rebate-crash-present", "rebate-crash-unknown", "rebate-wrong-credit", "rebate-other-entity",
     "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named",
   ])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
     const isAcquisition = format.startsWith("acquisition");
@@ -969,7 +969,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const timeoutFixture = format === "xlsx-timeout" || format === "sourcing-timeout";
     const earlyObservationFixture = format === "xlsx-early-observation" || format === "sourcing-early-observation";
     const zeroActionsFixture = format.endsWith("-zero-actions");
-    const executeFixture = ["xlsx-execute", "xlsx-adds-rebate-tab", "sourcing-execute", "rebate-execute", "rebate-completion-interrupted", "rebate-opens-window", "rebate-wrong-credit"].includes(format)
+    const executeFixture = ["xlsx-execute", "xlsx-adds-rebate-tab", "sourcing-execute", "rebate-execute", "rebate-completion-interrupted", "rebate-business-evidence", "rebate-opens-window", "rebate-wrong-credit"].includes(format)
       || removesSourcingTab || crashFixture || timeoutFixture || earlyObservationFixture;
     const temporaryEligibilityIntegration = mixedSourcing || expiryFixture || cancelFixture;
     const eligibilityIntegrationId = temporaryEligibilityIntegration ? randomUUID() : isSourcing ? null
@@ -1208,6 +1208,9 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           ...(documentDecisionKind ? { documentDecisionKind } : {}),
           criteria: [
             { kind: "matched_wait", minimumCount: 1, eventType: DOCUMENT_SOURCE_REVISION_EVENT },
+            ...(format === "rebate-business-evidence"
+              ? [{ kind: "decision_evidence" as const, accepted: ["business_effect" as const], minimumCount: 1 }]
+              : []),
             ...(acquisition ? [{ kind: "canonical_query" as const, request: { intent: "closing_readiness" as const, dealId: acquisition.dealId },
               assertion: { path: ["verifiedClosing", "status"], operator: "eq" as const, expected: "CLOSED" } }] : []),
             ...(rebate ? [{ kind: "all_objective_effects_verified" as const, minimumCount: 1 }]
@@ -1939,6 +1942,14 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                 WHERE tenant_id=$1 AND id=$2`, [tenantId, job.payload.workforceAssignmentId]);
             }
             const objective = rebate ? await rebateCompletion("verified") : null;
+            if (format === "rebate-business-evidence") {
+              expect(objective?.plans.find(plan => plan.status === "completed")?.completion_proof).toMatchObject({
+                verification: { results: expect.arrayContaining([expect.objectContaining({
+                  index: 1, kind: "decision_evidence", satisfied: true,
+                  evidenceRefs: [{ type: "business_effect", id: effect.id }],
+                })]) },
+              });
+            }
             if (format === "rebate-completion-interrupted") {
               expect(objective?.plans.map(plan => plan.id)).toEqual(current.plans.map(plan => plan.id));
               expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 1 });

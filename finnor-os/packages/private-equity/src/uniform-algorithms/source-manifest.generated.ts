@@ -1476,7 +1476,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-success.ts",
-      "sha256": "b0ef24f56e9f235aa8a8f77ec737c3dffbe48317fe99427badb939adb41d80ff"
+      "sha256": "7ed60f04b7b3374c76ec7c61218a46b4568319e944fde673d749672b52490868"
     },
     {
       "path": "finnor-os/packages/orchestration/src/operating-context.ts",
@@ -6143,5 +6143,5 @@ export default {
       "sha256": "742d8e5eab1a88fcdb1b43d82c2f823ce53a4e3cdd57d4a327aa9d0b0826cc9c"
     }
   ],
-  "sourceDigest": "037b37fbb344194e89136aa524673881e812c203ba4758583bbce575fa266729"
+  "sourceDigest": "8a69314420a224deb65a6435804de66641863f9e05f00cc07989648790ad414a"
 } as const;

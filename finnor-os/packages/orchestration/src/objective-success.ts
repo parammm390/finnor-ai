@@ -909,6 +909,15 @@ export async function evaluateObjectiveSuccessCondition(params: {
   const results: ObjectiveSuccessCriterionResult[] = [];
   const queryExecutionIds: string[] = [];
   const add = (index: number, criterion: ObjectiveSuccessCriterion, result: Omit<ObjectiveSuccessCriterionResult, "index" | "kind">) => results.push({ index, kind: criterion.kind, ...result });
+  const rebateReadback = params.condition.documentDecisionKind === "portfolio_rebate"
+    ? portfolioRebateReadback(params.inspection.businessEffects, params)
+    : undefined;
+  const rebateEffectId = rebateReadback?.code === "portfolio_rebate_readback_verified" ? rebateReadback.effectId : undefined;
+  const evidence = rebateEffectId
+    && params.condition.criteria.some((criterion) => criterion.kind === "decision_evidence" && criterion.accepted.includes("business_effect"))
+    && !params.evidence.some((item) => item.kind === "business_effect" && item.businessEffectId === rebateEffectId)
+    ? [...params.evidence, { kind: "business_effect" as const, businessEffectId: rebateEffectId }]
+    : params.evidence;
 
   const validateEvidence = async (item: ObjectiveCompletionEvidence, index: number): Promise<ObjectiveSuccessCriterionResult> => {
     if (item.kind === "canonical_query") {
@@ -918,6 +927,11 @@ export async function evaluateObjectiveSuccessCondition(params: {
     }
     if (item.kind === "business_effect") {
       const effect = params.inspection.businessEffects.find((row) => row.id === item.businessEffectId);
+      if (effect && effect.id === rebateEffectId) {
+        return { index, kind: "decision_evidence", satisfied: true,
+          basis: "The exact objective Business Effect is verified by independent vendor-credit readback.",
+          evidenceRefs: [{ type: "business_effect", id: effect.id }] };
+      }
       const satisfied = Boolean(effect && effectIsBusinessEvidence(effect));
       return { index, kind: "decision_evidence", satisfied, basis: satisfied ? "The exact objective Business Effect is verified by canonical business state." : "The cited Business Effect is missing, unverified, or proves only provider/workflow completion.", evidenceRefs: effect ? [{ type: "business_effect", id: effect.id }] : [] };
     }
@@ -971,7 +985,7 @@ export async function evaluateObjectiveSuccessCondition(params: {
       const rows = params.inspection.computerRuns.filter((row) => row.status === criterion.requiredStatus && (!criterion.evidenceRequired || Boolean(row.evidence?.length)));
       add(index, criterion, { satisfied: rows.length >= criterion.minimumCount, basis: `${rows.length} governed computer runs reached verified success; minimum ${criterion.minimumCount}.`, evidenceRefs: rows.map((row) => ({ type: "computer_run", id: row.id })) });
     } else if (criterion.kind === "decision_evidence") {
-      const accepted = params.evidence.filter((item) => criterion.accepted.includes(item.kind));
+      const accepted = evidence.filter((item) => criterion.accepted.includes(item.kind));
       const checked: ObjectiveSuccessCriterionResult[] = [];
       for (let evidenceIndex = 0; evidenceIndex < accepted.length; evidenceIndex += 1) checked.push(await validateEvidence(accepted[evidenceIndex]!, evidenceIndex));
       const verified = checked.filter((row) => row.satisfied);
@@ -980,14 +994,13 @@ export async function evaluateObjectiveSuccessCondition(params: {
       add(index, criterion, { satisfied: false, basis: criterion.reason, evidenceRefs: [] });
     }
   }
-  if (params.condition.documentDecisionKind === "portfolio_rebate") {
-    const finding = portfolioRebateReadback(params.inspection.businessEffects, params);
+  if (rebateReadback) {
     results.push({
       index: params.condition.criteria.length, kind: "decision_evidence",
-      satisfied: finding.code === "portfolio_rebate_readback_verified",
+      satisfied: rebateReadback.code === "portfolio_rebate_readback_verified",
       basis: "An exact independent vendor-credit readback is required for this portfolio rebate Objective.",
-      evidenceRefs: finding.effectId ? [{ type: "business_effect", id: finding.effectId }] : [],
-      observed: finding,
+      evidenceRefs: rebateReadback.effectId ? [{ type: "business_effect", id: rebateReadback.effectId }] : [],
+      observed: rebateReadback,
     });
   }
   const blocked = params.condition.criteria.some((criterion, index) => criterion.kind === "manual_verification" && !results[index]?.satisfied);
@@ -997,7 +1010,7 @@ export async function evaluateObjectiveSuccessCondition(params: {
     checkedAt: new Date().toISOString(),
     conditionHash: hash(params.condition),
     results,
-    evidence: params.evidence,
+    evidence,
     queryExecutionIds,
   };
 }
