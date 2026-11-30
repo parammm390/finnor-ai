@@ -525,7 +525,7 @@ npx vitest run tests/integration/pe-objective-world-scope.test.ts -t crash
       Tests  7 passed | 88 skipped (95)
 ```
 
-- `external-effect-observation`: an effect read back as `unknown`, then `present`, ends with step `completed`, run and command `completed`, action `completed` and its case `resolved` as `happened_as_intended`. Running the same observation again changes nothing. When another step in the same run has already failed, the verified step completes but the run stays `failed`.
+- `external-effect-observation`: an effect read back as `unknown`, then `present`, ends with step `completed`, run and command `completed`, action `completed` and its case `resolved` as `happened_as_intended`. Running the same observation again changes nothing. If the worker dies after the step completes but before the run advances (emulated by setting the run back to `running` and the command to `failed`), the retried `observe_external_effect` job sees the operation already verified and advances the run, with no further readback. When another step in the same run has already failed, the verified step completes but the run stays `failed`.
 - `xlsx-crash-unknown` (eligibility award): after the open case, the provider becomes readable and the same observation job runs again. The effect becomes `verified`, the action, step, run and command `completed`, and no case stays open. The provider sees 1 submission and 2 readbacks, and a further observation reads back no more.
 - `sourcing-crash-unknown`: the same, with the sourcing indication, as described above.
 - `sourcing-crash-absent`: a 404 readback verifies nothing, so the step stays `failed` as `reconciling` and the run `failed`.

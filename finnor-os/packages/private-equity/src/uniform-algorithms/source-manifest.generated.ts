@@ -460,7 +460,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/handlers/observe-external-effect.ts",
-      "sha256": "b87b6024a331bd9cd3bb25f05dca7bea236a9d65cd3144dec59550060a5de301"
+      "sha256": "3120c40f01d85e48993c3395dfa5276ab9ec6d69a9697fc429301f558452caff"
     },
     {
       "path": "finnor-os/apps/worker/src/handlers/process-instruction.ts",
@@ -6143,5 +6143,5 @@ export default {
       "sha256": "742d8e5eab1a88fcdb1b43d82c2f823ce53a4e3cdd57d4a327aa9d0b0826cc9c"
     }
   ],
-  "sourceDigest": "40a96a51ea00f13c78611f65f28eb8ad71376d2e0896eb997570a66d89c112c8"
+  "sourceDigest": "ac6c063474ea20ead0ba26951e5efbb212b7e793fe46181804ef4194b47f0611"
 } as const;

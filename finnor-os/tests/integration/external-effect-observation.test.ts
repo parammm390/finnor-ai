@@ -18,6 +18,7 @@ import {
 } from "@finnor/db";
 import { settleExternalEffectObservation } from "@finnor/orchestration";
 import { openReceipt } from "@finnor/workflow-runtime";
+import { observeExternalEffectHandler } from "../../apps/worker/src/handlers/observe-external-effect";
 import type { ExternalObservationClassification } from "@finnor/shared-types";
 import { migrate } from "../../packages/db/migrate";
 
@@ -224,6 +225,15 @@ describe.skipIf(!available)("external EffectSet observation settlement", () => {
       run: "completed", command: "completed", cases: [{ status: "resolved", resolutionOutcome: "happened_as_intended" }],
     });
     await settle(scenario, "present", { amountUsd: 125 });
+    expect(await read(scenario)).toEqual(settled);
+
+    // A worker that dies after the step completes but before the run advances leaves the
+    // run reopened; the retried observation job settles it without another read-back.
+    await withTenant(tenantId, async (db) => {
+      await db.update(workflowRuns).set({ status: "running" }).where(eq(workflowRuns.id, scenario.runId));
+      await db.update(commands).set({ status: "failed" }).where(eq(commands.id, scenario.commandId));
+    });
+    await observeExternalEffectHandler({ tenantId, integrationOperationId: scenario.operationId });
     expect(await read(scenario)).toEqual(settled);
 
     // Another failed step in the same run keeps that run failed; only the verified step completes.

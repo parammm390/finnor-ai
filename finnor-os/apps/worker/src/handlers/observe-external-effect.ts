@@ -5,8 +5,10 @@ import {
   integrationOperations,
   tenantIntegrations,
   withTenant,
+  workflowRuns,
   workflowSteps,
 } from "@finnor/db";
+import { advanceWorkflow } from "@finnor/workflow-runtime/steps";
 import { materializeSourceRecord, observeExternalEffect } from "@finnor/data-platform";
 import { createSourceAdapterRegistry, IntegrationError } from "@finnor/tools";
 import { observeRecoveredAuthorizedAttempt } from "@finnor/orchestration/durable-execution";
@@ -111,7 +113,21 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
     }, new Date(), `v3:${linked.id}:${linked.generation}:original-operation:${operation.businessEffectId}:${attempt}`);
     return;
   }
-  if (operation.verificationStatus === "divergent" || operation.verificationStatus === "verified") return;
+  if (operation.verificationStatus === "divergent" || operation.verificationStatus === "verified") {
+    // Settlement may have completed the step and then died before advancing its run.
+    if (operation.verificationStatus === "verified" && operation.workflowStepId) {
+      const [settled] = await withTenant(tenantId, (db) => db.select({ runId: workflowSteps.workflowRunId }).from(workflowSteps)
+        .innerJoin(workflowRuns, and(eq(workflowRuns.tenantId, workflowSteps.tenantId), eq(workflowRuns.id, workflowSteps.workflowRunId)))
+        .where(and(
+          eq(workflowSteps.tenantId, tenantId),
+          eq(workflowSteps.id, operation.workflowStepId!),
+          eq(workflowSteps.status, "completed"),
+          eq(workflowRuns.status, "running"),
+        )).limit(1));
+      if (settled) await advanceWorkflow(tenantId, settled.runId);
+    }
+    return;
+  }
 
   const [effectRow, integration] = await Promise.all([
     withTenant(tenantId, (db) => db.select({ effect: businessEffects.effect }).from(businessEffects).where(and(
