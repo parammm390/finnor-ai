@@ -58,7 +58,8 @@ function workbookOf(bytes: Buffer) {
 }
 
 export function hasSourcingTestSheet(bytes: Buffer): boolean {
-  return Boolean(workbookOf(bytes)?.sheets.some(sheet => sheet.name === SOURCING_TEST_SHEET));
+  return Boolean(workbookOf(bytes)?.nodes.some(node => node.kind === "cell" && node.data.sheet === SOURCING_TEST_SHEET
+    && node.data.address === "B1" && node.data.value === SOURCING_TEST_FIXTURE_LABEL));
 }
 
 function screen(source: WorkbookSource): (Screen & { latestSafe: number }) | null {
