@@ -1704,7 +1704,19 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                 const [recovery] = (await admin.query(`SELECT j.payload FROM finnor_os.jobs j
                   JOIN finnor_os.integration_operations i ON j.payload->>'integrationOperationId'=i.id::text
                   WHERE j.tenant_id=$1 AND j.type='observe_external_effect' AND i.workflow_step_id=$2`, [tenantId, stepId])).rows;
+                const readParked = async () => (await admin.query(`SELECT s.status,s.execution_state,e.status AS effect_status,
+                  i.status AS attempt_status,c.status AS case_status,c.resolution_outcome,c.version AS case_version
+                  FROM finnor_os.workflow_steps s JOIN finnor_os.business_effects e ON e.tenant_id=s.tenant_id AND e.id=s.business_effect_id
+                  JOIN finnor_os.integration_operations i ON i.tenant_id=s.tenant_id AND i.workflow_step_id=s.id
+                  JOIN finnor_os.reconciliation_cases c ON c.tenant_id=s.tenant_id AND c.related_step_id=s.id AND c.case_type='unknown_delivery'
+                  WHERE s.tenant_id=$1 AND s.id=$2`, [tenantId, stepId])).rows[0];
+                expect(await readParked()).toMatchObject({ status: "waiting_observation", effect_status: "reconciliation_required", case_status: "open" });
                 await observeExternalEffectHandler(recovery.payload);
+                const settled = await readParked();
+                expect(settled).toMatchObject({ status: "failed", execution_state: "failed_before_effect", effect_status: "failed",
+                  attempt_status: "failed", case_status: "resolved", resolution_outcome: "definitely_did_not_happen" });
+                await observeExternalEffectHandler(recovery.payload);
+                expect(await readParked()).toEqual(settled);
                 const released = await testCapacity!.read();
                 expect(released).toMatchObject({ reservation_status: "RELEASED", consumption_id: null, settlements: 0 });
                 const competitor = await testCapacity!.compete("after-release");
@@ -1716,7 +1728,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                 expect(operation).toEqual({ execution_state: "known_failed", outcome: "definite_pre_dispatch_failure", request_may_have_left_at: null });
                 expect({ submitted, readbacks }).toEqual({ submitted: 0, readbacks: 0 });
                 await record("eligibility-crash-before-dispatch-marker", { workId, effectId: effect.id, invocation, operation,
-                  original: testCapacity!.original, released, competitor: competitor.reservationRef, submitted, readbacks });
+                  original: testCapacity!.original, released, settled, competitor: competitor.reservationRef, submitted, readbacks });
                 return;
               }
               expect(invocation).toMatchObject({ outcome: "request_may_have_left", request_may_have_left_at: expect.any(Date) });

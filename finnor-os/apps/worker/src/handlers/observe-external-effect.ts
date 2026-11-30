@@ -9,7 +9,7 @@ import {
 } from "@finnor/db";
 import { materializeSourceRecord, observeExternalEffect } from "@finnor/data-platform";
 import { createSourceAdapterRegistry, IntegrationError, recoverStaleProviderOperations } from "@finnor/tools";
-import { observeRecoveredAuthorizedAttempt } from "@finnor/orchestration/durable-execution";
+import { observeRecoveredAuthorizedAttempt, settleRecoveredEligibilityRefusal } from "@finnor/orchestration/durable-execution";
 import { settleExternalEffectObservation } from "@finnor/orchestration/external-observation";
 import { delegatedTestDispatch } from "../../../../packages/orchestration/src/delegated-test-effects";
 import { ELIGIBILITY_TEST_PROVIDER, readEligibilityTestProvider } from "../../../../packages/tools/src/eligibility-test-provider";
@@ -42,7 +42,7 @@ async function reschedule(
 
 export const observeExternalEffectHandler: JobHandler = payload => handleObservation(payload);
 
-async function handleObservation(payload: Record<string, unknown>, parkedRuntime = false): Promise<void> {
+async function handleObservation(payload: Record<string, unknown>, parkedRuntimeId?: string): Promise<void> {
   const tenantId = typeof payload.tenantId === "string" ? payload.tenantId : "";
   const integrationOperationId = typeof payload.integrationOperationId === "string" ? payload.integrationOperationId : undefined;
   const domainActionId = typeof payload.domainActionId === "string" ? payload.domainActionId : undefined;
@@ -97,7 +97,7 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
       )).limit(2));
       if (eligibilityMembers.length > 1) throw new Error("Eligibility exercise has more than one logical provider operation");
       if (eligibilityMembers[0]?.domainActionId) {
-        await handleObservation({ tenantId, ...eligibilityMembers[0] }, true);
+        await handleObservation({ tenantId, ...eligibilityMembers[0] }, integrationOperationId);
         return;
       }
     }
@@ -135,18 +135,15 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
         || effect.source.domainActionId !== domainActionId || effect.bindings[0]?.tenantIntegrationId !== integration.id) {
       throw new Error("Delegated test observation is not bound to the exact native effect");
     }
-    if (operation.provider === ELIGIBILITY_TEST_PROVIDER && "externalOperationId" in operation) {
-      if (operation.executionState === "known_failed") return;
-      if (parkedRuntime && !operation.possibleEgress) {
-        const recovered = await recoverStaleProviderOperations(tenantId, { operationId: operation.externalOperationId, staleBefore: new Date() });
-        if (recovered.knownFailedBeforeEgress) return;
-        const [current] = await withTenant(tenantId, db => db.select({ state: externalOperations.executionState })
-          .from(externalOperations).where(and(eq(externalOperations.tenantId, tenantId),
-            eq(externalOperations.id, operation.externalOperationId))).limit(1));
-        if (current?.state === "known_failed") return;
-      }
+    if (operation.provider === ELIGIBILITY_TEST_PROVIDER && "externalOperationId" in operation && !operation.possibleEgress) {
+      if (parkedRuntimeId) {
+        if (operation.executionState !== "known_failed") {
+          await recoverStaleProviderOperations(tenantId, { operationId: operation.externalOperationId, staleBefore: new Date() });
+        }
+        if (await settleRecoveredEligibilityRefusal(tenantId, parkedRuntimeId, operation.externalOperationId)) return;
+      } else if (operation.executionState === "known_failed") return;
     }
-    if (!parkedRuntime && operation.workflowStepId) {
+    if (!parkedRuntimeId && operation.workflowStepId) {
       const [step] = await withTenant(tenantId, async db => (await db.execute<{
         status: string; runtime_readback_scheduled: boolean;
       }>(sql`

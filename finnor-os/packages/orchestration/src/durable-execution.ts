@@ -10,6 +10,7 @@ import {
   communicationDeliveries,
   domainActions,
   domainPolicyRevisions,
+  externalOperations,
   integrationOperations,
   jobs,
   lockTenantMaterialCutTx,
@@ -795,6 +796,55 @@ export interface DurableExecutionDependencies {
 /** Observe a recovered native attempt without re-entering a plugin or tool. Current
  * execution authority can expire while responsibility survives: this path only
  * reads the exact effect and records its settlement, never permits new egress. */
+export async function settleRecoveredEligibilityRefusal(tenantId: string, operationId: string, memberId: string): Promise<boolean> {
+  const [recovered] = await withTenant(tenantId, async db => (await db.execute<{
+    step_id: string; effect_id: string; request_hash: string; operation_key: string; action_id: string;
+  }>(sql`
+    SELECT i.workflow_step_id AS step_id, i.business_effect_id AS effect_id, i.request_hash, i.operation_key,
+      o.domain_action_id AS action_id
+    FROM ${integrationOperations} i JOIN ${externalOperations} o
+      ON o.tenant_id=i.tenant_id AND o.business_effect_id=i.business_effect_id
+    WHERE i.tenant_id=${tenantId}::uuid AND i.id=${operationId}::uuid AND i.provider='finnor_plugin_runtime'
+      AND i.integration_id IS NULL AND i.status IN ('unknown','failed')
+      AND o.id=${memberId}::uuid AND o.provider='eligibility_distribution_test'
+      AND o.execution_state='known_failed' AND o.history_complete
+      AND NOT EXISTS (SELECT 1 FROM ${externalOperations} other
+        WHERE other.tenant_id=o.tenant_id AND other.business_effect_id=o.business_effect_id AND other.id<>o.id)
+      AND NOT EXISTS (SELECT 1 FROM finnor_os.provider_operation_attempts a
+        JOIN finnor_os.provider_invocations v ON v.tenant_id=a.tenant_id AND v.provider_operation_attempt_id=a.id
+        WHERE a.tenant_id=o.tenant_id AND a.external_operation_id=o.id AND v.request_may_have_left_at IS NOT NULL)
+  `)).rows);
+  if (!recovered?.step_id) return false;
+  const loaded = await loadExecution(tenantId, recovered.step_id, true);
+  if (recovered.effect_id !== loaded.effect.id || recovered.request_hash !== loaded.effect.semanticHash
+      || recovered.operation_key !== `business-effect:${loaded.effect.semanticHash}`
+      || recovered.action_id !== loaded.action.id || loaded.action.actionType !== "exercise_eligibility_distribution") {
+    throw new DurableExecutionBlocked("Recovered refusal is not bound to this exact eligibility effect");
+  }
+  if (loaded.step.status === "waiting_observation") {
+    const reason = "Recovered eligibility invocation failed before provider egress";
+    const evidence = { operationId, memberId, basis: "NO_PROVIDER_EGRESS_MARKER" };
+    const result: ExecutionResult = { status: "failure", errorKind: "terminal", error: reason, output: evidence };
+    await recordSemanticOperation(loaded, "failed", result);
+    await recordBusinessEffectOutcome(tenantId, loaded.effect, result);
+    await withTenant(tenantId, db => db.update(reconciliationCases).set({
+      status: "resolved", resolvedAt: new Date(), resolvedBy: "system:eligibility-pre-dispatch-recovery",
+      resolutionOutcome: "definitely_did_not_happen", resolutionEvidence: evidence,
+      version: sql`${reconciliationCases.version}+1`,
+    }).where(and(eq(reconciliationCases.tenantId, tenantId), eq(reconciliationCases.businessEffectId, loaded.effect.id),
+      eq(reconciliationCases.relatedStepId, loaded.step.id), eq(reconciliationCases.caseType, "unknown_delivery"),
+      eq(reconciliationCases.status, "open"))));
+    await failStep(tenantId, loaded.step.id, reason, "terminal",
+      { kind: "observation", dispatchGeneration: loaded.step.dispatchGeneration }, "failed_before_effect");
+  } else if (loaded.step.status !== "failed" || loaded.step.executionState !== "failed_before_effect") {
+    return true;
+  }
+  await advanceWorkflow(tenantId, loaded.run.id);
+  if (loaded.action.workId) await reconcileWorkStatus(tenantId, loaded.action.workId);
+  await resumeObjectiveForAction(tenantId, loaded.action.id);
+  return true;
+}
+
 export async function observeRecoveredAuthorizedAttempt(tenantId: string, operationId: string): Promise<void> {
   const [operation] = await withTenant(tenantId, db => db.select().from(integrationOperations).where(and(
     eq(integrationOperations.tenantId, tenantId), eq(integrationOperations.id, operationId),
