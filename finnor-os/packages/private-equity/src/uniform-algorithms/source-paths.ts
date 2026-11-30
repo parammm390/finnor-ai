@@ -1527,5 +1527,8 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/private-equity/src/closing/acquisition.ts",
   "finnor-os/packages/private-equity/src/economic-orchestration/diligence-earnings.ts",
   "finnor-os/packages/private-equity/src/economic-orchestration/diligence-wake.ts",
-  "finnor-os/packages/orchestration/src/objective-action-budget.ts"
+  "finnor-os/packages/orchestration/src/objective-action-budget.ts",
+  "finnor-os/packages/epistemic-runtime/src/field-test-attribution.ts",
+  "finnor-os/packages/private-equity/src/enterprise-field-test-ledger.ts",
+  "finnor-os/packages/shared-types/src/field-test-attribution.ts"
 ] as const;

@@ -2586,7 +2586,7 @@
     {
       "file": "packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
       "bytes": 8809,
-      "sha256": "5cf4b456795fe445f69695c0c82635a57f61a177e7fa134f8268669f16a9c2fe"
+      "sha256": "a95c2f97115794a08ac69c5c5da37909238781bf02ae039ed7e52055b82c3068"
     },
     {
       "file": "packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -3031,7 +3031,7 @@
     {
       "file": "packages/private-equity/src/policy-learning/source-manifest.generated.ts",
       "bytes": 13772,
-      "sha256": "a07f10a2f71a086c8ee19c40672cae1d6c35e569b40ee3aff00fd676c92054c8"
+      "sha256": "dbc8b254926fc7a6cee150a581e0e60c5ff7c66f7c195bf5465b4fcc28f3f80d"
     },
     {
       "file": "packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3586,7 +3586,7 @@
     {
       "file": "packages/private-equity/src/system-identification/source-manifest.generated.ts",
       "bytes": 19716,
-      "sha256": "593f20107e8e977e1c6a070fd188b48854a11634acd3027961b2f55b5c4bb94f"
+      "sha256": "c4a771a36070f761e44b7c06213bc12421f549caae958729a57b76025b5a2c62"
     },
     {
       "file": "packages/private-equity/src/system-identification/source-paths.ts",
@@ -3645,13 +3645,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 267945,
-      "sha256": "2f269c6070e84e1f00f7c10fd42428353f54dd4140dce14c26e48ca8d2e630aa"
+      "bytes": 268483,
+      "sha256": "e90c2b4445b3202559204b9bd7c09a074d16bb865b94bc22109b5820c0919e47"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 102817,
-      "sha256": "a37c7064895eb4622ba687d0a38758a5e2b7e5214540348d548a71771d9d69fc"
+      "bytes": 103031,
+      "sha256": "9e9481b1474d40175b737dd74e69fd4887c6c365c99ebc1f93e2035fd4b50518"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
@@ -4024,6 +4024,11 @@
       "sha256": "308d6be50377fd9e88e1abbc21c1f080cfb4d6ca7df0aa3269d5d31e126f15f6"
     },
     {
+      "file": "packages/shared-types/src/field-test-attribution.ts",
+      "bytes": 9839,
+      "sha256": "707976471e329c020e21d749f52757ecca046fdd543d0f8ba8823eb7f6bdd777"
+    },
+    {
       "file": "packages/shared-types/src/financial-explanation.ts",
       "bytes": 1051,
       "sha256": "d722705a444405b8a7e9eac7a091bd9de6ef79de15d5c03181cb6df5f959683d"
@@ -4045,8 +4050,8 @@
     },
     {
       "file": "packages/shared-types/src/index.ts",
-      "bytes": 17613,
-      "sha256": "27250da5e354b356ebfd3880d7a9655ef227ed1a02c40a9b6151569beaf6496b"
+      "bytes": 17655,
+      "sha256": "56c9845690a7bf7147c13c46a2b07f114aa60ff468265a4b13410da7efad8cca"
     },
     {
       "file": "packages/shared-types/src/interventions.ts",

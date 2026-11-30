@@ -8,16 +8,16 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-11-30T04:27:37.208Z",
-  "sourceBaseCommit": "2621e28324ebf247aa6a74db9ae0fc0ff491aeb7",
-  "manifestSha256": "bf8648c1331a51614feb73889d849cc048a96c11406fd2dea9d0e161a1a4d554",
+  "generatedAt": "2026-11-30T04:56:06.305Z",
+  "sourceBaseCommit": "c33b2c8ac6bbc06d1f19ad92a543b92f67cf03fe",
+  "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
   "counts": {
-    "total": 775,
-    "http": 693,
+    "total": 779,
+    "http": 697,
     "planner": 82,
-    "classified": 775,
+    "classified": 779,
     "classificationCoveragePercent": 100,
     "unclassified": 0,
     "backendApiWithoutMountedFrontend": 107,
@@ -27,7 +27,7 @@
       "ACTIVE_TYPED_HUMAN_CONTROL": 69,
       "INTENTIONAL_COMPATIBILITY": 25,
       "ACTIVE_DIRECT_FRONTEND_PATH": 428,
-      "RESTRICTED_SYSTEM_OR_ADMIN": 59,
+      "RESTRICTED_SYSTEM_OR_ADMIN": 63,
       "PROVIDER_PROTOCOL_CALLBACK": 2,
       "BACKEND_API_NO_MOUNTED_FRONTEND": 107,
       "INTENTIONAL_ALTERNATE_CANONICAL_INTAKE": 3,
@@ -1113,7 +1113,7 @@
       },
       {
         "file": "src/lib/centropy/capability-manifest.generated.json",
-        "sha256": "bf8648c1331a51614feb73889d849cc048a96c11406fd2dea9d0e161a1a4d554"
+        "sha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056"
       },
       {
         "file": "finnor-os/packages/planning/src/contracts.ts",
@@ -33972,6 +33972,57 @@
       "externalConfiguration": null
     },
     {
+      "capabilityId": "http.post.economic-outcomes.append-field-test-entry",
+      "family": "economic-outcomes",
+      "owner": "@finnor/api",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "economic-outcomes/append-field-test-entry",
+      "routeDepth": 2,
+      "classification": "ADMIN",
+      "kind": "mutation",
+      "userProduct": false,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": true,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [],
+      "invalidationTags": [
+        "economic-outcomes"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts",
+      "disposition": "RESTRICTED_SYSTEM_OR_ADMIN",
+      "actualRouteOrTool": "POST /api/economic-outcomes/append-field-test-entry",
+      "frontendSourceBindings": [],
+      "humanForms": [],
+      "humanRoute": null,
+      "agentPath": null,
+      "authorityPath": {
+        "class": "backend_policy",
+        "backendSource": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts",
+        "frontendNeverAuthorizes": true
+      },
+      "verificationPath": {
+        "class": "canonical_reread",
+        "backendSource": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts"
+      },
+      "presentation": {
+        "targets": [],
+        "familyRendererSources": [],
+        "directRuntimeExecutionProvenByThisReport": false
+      },
+      "testEvidenceState": "SOURCE_REFERENCES_ONLY; executed proofs are indexed separately",
+      "compatibilityReason": "Native S7 economic outcome owner API; no direct CENTROPY control or executed economic qualification is claimed.",
+      "externalConfiguration": null
+    },
+    {
       "capabilityId": "http.post.economic-outcomes.assess",
       "family": "economic-outcomes",
       "owner": "@finnor/api",
@@ -34162,6 +34213,57 @@
       },
       "verificationPath": {
         "class": "canonical_read",
+        "backendSource": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts"
+      },
+      "presentation": {
+        "targets": [],
+        "familyRendererSources": [],
+        "directRuntimeExecutionProvenByThisReport": false
+      },
+      "testEvidenceState": "SOURCE_REFERENCES_ONLY; executed proofs are indexed separately",
+      "compatibilityReason": "Native S7 economic outcome owner API; no direct CENTROPY control or executed economic qualification is claimed.",
+      "externalConfiguration": null
+    },
+    {
+      "capabilityId": "http.post.economic-outcomes.field-test-history",
+      "family": "economic-outcomes",
+      "owner": "@finnor/api",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "economic-outcomes/field-test-history",
+      "routeDepth": 2,
+      "classification": "ADMIN",
+      "kind": "mutation",
+      "userProduct": false,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": true,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [],
+      "invalidationTags": [
+        "economic-outcomes"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts",
+      "disposition": "RESTRICTED_SYSTEM_OR_ADMIN",
+      "actualRouteOrTool": "POST /api/economic-outcomes/field-test-history",
+      "frontendSourceBindings": [],
+      "humanForms": [],
+      "humanRoute": null,
+      "agentPath": null,
+      "authorityPath": {
+        "class": "backend_policy",
+        "backendSource": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts",
+        "frontendNeverAuthorizes": true
+      },
+      "verificationPath": {
+        "class": "canonical_reread",
         "backendSource": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts"
       },
       "presentation": {
@@ -34372,6 +34474,57 @@
       "externalConfiguration": null
     },
     {
+      "capabilityId": "http.post.economic-outcomes.reconcile-field-test",
+      "family": "economic-outcomes",
+      "owner": "@finnor/api",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "economic-outcomes/reconcile-field-test",
+      "routeDepth": 2,
+      "classification": "ADMIN",
+      "kind": "mutation",
+      "userProduct": false,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": true,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [],
+      "invalidationTags": [
+        "economic-outcomes"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts",
+      "disposition": "RESTRICTED_SYSTEM_OR_ADMIN",
+      "actualRouteOrTool": "POST /api/economic-outcomes/reconcile-field-test",
+      "frontendSourceBindings": [],
+      "humanForms": [],
+      "humanRoute": null,
+      "agentPath": null,
+      "authorityPath": {
+        "class": "backend_policy",
+        "backendSource": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts",
+        "frontendNeverAuthorizes": true
+      },
+      "verificationPath": {
+        "class": "canonical_reread",
+        "backendSource": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts"
+      },
+      "presentation": {
+        "targets": [],
+        "familyRendererSources": [],
+        "directRuntimeExecutionProvenByThisReport": false
+      },
+      "testEvidenceState": "SOURCE_REFERENCES_ONLY; executed proofs are indexed separately",
+      "compatibilityReason": "Native S7 economic outcome owner API; no direct CENTROPY control or executed economic qualification is claimed.",
+      "externalConfiguration": null
+    },
+    {
       "capabilityId": "http.post.economic-outcomes.register",
       "family": "economic-outcomes",
       "owner": "@finnor/api",
@@ -34502,6 +34655,57 @@
       "source": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts",
       "disposition": "RESTRICTED_SYSTEM_OR_ADMIN",
       "actualRouteOrTool": "POST /api/economic-outcomes/register-benchmark",
+      "frontendSourceBindings": [],
+      "humanForms": [],
+      "humanRoute": null,
+      "agentPath": null,
+      "authorityPath": {
+        "class": "backend_policy",
+        "backendSource": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts",
+        "frontendNeverAuthorizes": true
+      },
+      "verificationPath": {
+        "class": "canonical_reread",
+        "backendSource": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts"
+      },
+      "presentation": {
+        "targets": [],
+        "familyRendererSources": [],
+        "directRuntimeExecutionProvenByThisReport": false
+      },
+      "testEvidenceState": "SOURCE_REFERENCES_ONLY; executed proofs are indexed separately",
+      "compatibilityReason": "Native S7 economic outcome owner API; no direct CENTROPY control or executed economic qualification is claimed.",
+      "externalConfiguration": null
+    },
+    {
+      "capabilityId": "http.post.economic-outcomes.register-field-test",
+      "family": "economic-outcomes",
+      "owner": "@finnor/api",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "economic-outcomes/register-field-test",
+      "routeDepth": 2,
+      "classification": "ADMIN",
+      "kind": "mutation",
+      "userProduct": false,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": true,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [],
+      "invalidationTags": [
+        "economic-outcomes"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts",
+      "disposition": "RESTRICTED_SYSTEM_OR_ADMIN",
+      "actualRouteOrTool": "POST /api/economic-outcomes/register-field-test",
       "frontendSourceBindings": [],
       "humanForms": [],
       "humanRoute": null,
