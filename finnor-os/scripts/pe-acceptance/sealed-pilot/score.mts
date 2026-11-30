@@ -45,6 +45,7 @@ if (mode === "register" && args.length === 2) {
   const latest = new Map<string, { name: string; bytes: Buffer; body: any }>();
   for (const row of observations) {
     const body = JSON.parse(row.bytes.toString("utf8"));
+    if (body.schema !== "finnor.pe.sealed-pilot.case-observation.v1" || body.cohortSha256 !== registration.heldOutDesignEvidence) continue;
     const prior = latest.get(body.caseId);
     if (!prior || prior.body.startedAt < body.startedAt) latest.set(body.caseId, { ...row, body });
   }
