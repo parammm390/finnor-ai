@@ -27,10 +27,11 @@ export async function prepareEarningsDelegation(admin: pg.Client, workerUrl: str
   const deal = await createDeal(ctx, { targetOrganizationId: company, name: "Disposable diligence Deal", dealLeadEmployeeId: actor,
     signedLoiAt: new Date("2026-09-01"), targetClosingAt: new Date("2026-12-31") });
   const root = { entityType: "pe_deal" as const, entityId: String(deal.row.id) };
-  return { root, delegate: (input: DiligenceAssertion, maxActions: number) => delegateEarnings(admin, workerUrl, ctx, other, input, root.entityId, randomUUID(), maxActions) };
+  return { root, delegate: (input: DiligenceAssertion, maxActions: number, findingBeforeWait = false) =>
+    delegateEarnings(admin, workerUrl, ctx, other, input, root.entityId, randomUUID(), maxActions, findingBeforeWait) };
 }
 
-async function delegateEarnings(admin: pg.Client, workerUrl: string, ctx: PeMutationContext, other: string, input: DiligenceAssertion, dealId: string, roleId: string, maxActions: number) {
+async function delegateEarnings(admin: pg.Client, workerUrl: string, ctx: PeMutationContext, other: string, input: DiligenceAssertion, dealId: string, roleId: string, maxActions: number, findingBeforeWait: boolean) {
   const { tenantId, userId: actor } = ctx.auth;
   const { documentId } = await withTenant(tenantId, db => createDocument(db, {
     tenantId, kind: "json", title: "Reported earnings revision", provenance: { createdBy: actor, sourceSystem: "manual_upload" },
@@ -100,10 +101,10 @@ async function delegateEarnings(admin: pg.Client, workerUrl: string, ctx: PeMuta
       "SELECT id FROM finnor_os.work_event_waits WHERE tenant_id=$1 AND objective_loop_id=$2 AND plan_revision_id=$3 AND status='waiting' AND expected_event_type=$4",
       [tenantId, objectiveLoopId, after.id, DELEGATED_DILIGENCE_FINDING_EVENT],
     )).rows[0];
-    for (let i = 0; i < 12 && !await pendingFinding(); i++) if (!await tick()) break;
+    if (!findingBeforeWait) for (let i = 0; i < 12 && !await pendingFinding(); i++) if (!await tick()) break;
     const findingWaitRow = await pendingFinding();
-    assert(findingWaitRow, "DILIGENCE_FINDING_WAIT_NOT_DURABLE");
-    return { role, workId, objectiveLoopId, incumbent, amended, before, after, original, revised, findingWaitId: findingWaitRow.id as string, append };
+    assert.equal(Boolean(findingWaitRow), !findingBeforeWait, "UNEXPECTED_DILIGENCE_FINDING_WAIT_STATE");
+    return { role, workId, objectiveLoopId, incumbent, amended, before, after, original, revised, append };
   } finally {
     await closePool(); process.env.DATABASE_URL = applicationUrl;
     if (priorProvider === undefined) delete process.env.LLM_PROVIDER_PLANNING_TEXT;

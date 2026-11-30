@@ -3196,7 +3196,8 @@ export class ObjectiveLoopRuntime {
           const criterionId = inputs.goal.criteria[0].id;
           planning = await new LLMPlanner(this.plugins).compileCandidatePlans({
             candidates: [{ version: 1, candidateKey: "delegated-diligence-finding", nodes: [
-              { key: "finding", kind: "wait", supports: [criterionId], waitFor: {
+              { key: "finding", kind: "wait", supports: [criterionId],
+                earliestAt: new Date(diligenceDecision.decisionAt).toISOString(), waitFor: {
                 eventType: DELEGATED_DILIGENCE_FINDING_EVENT, provider: "v2_primary_diligence",
                 resource: { type: "work", id: params.workId }, applicationRef: loop.id,
               } },
@@ -3629,7 +3630,9 @@ export class ObjectiveLoopRuntime {
       if (requested && (Number.isNaN(requested.getTime()) || requested <= new Date() || requested > loop.deadlineAt)) {
         return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked", reason: "The proposed wait deadline was outside the objective's safe deadline.", decision, observation: { requestedDeadlineAt: deadlineValue, objectiveDeadlineAt: loop.deadlineAt.toISOString() }, progressMade: false })).outcome;
       }
-      const waitFor = decision.waitFor ?? { eventType: "deadline.reached" };
+      const waitFor = decision.waitFor?.eventType === DELEGATED_DILIGENCE_FINDING_EVENT
+        ? { ...decision.waitFor, correlationId: planRevisionId }
+        : decision.waitFor ?? { eventType: "deadline.reached" };
       const earliest=decision.earliestAt?new Date(decision.earliestAt):undefined;
       if(earliest&&(!Number.isFinite(earliest.getTime())||earliest>loop.deadlineAt||(requested&&earliest>requested)))return (await finishIteration({tenantId:params.tenantId,loop,step,outcome:"blocked",reason:"Wait earliest event time was outside its accepted deadline.",decision,progressMade:false})).outcome;
       return (await finishIteration({

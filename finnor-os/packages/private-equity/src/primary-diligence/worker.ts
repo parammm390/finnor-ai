@@ -250,7 +250,8 @@ async function publish(ctx:PeMutationContext,p:Programme,b:OwnerBindings,executi
   if(decision&&check.result==='ACCEPT'&&selected.length)await ingestIntegrationEventTx(db,{
    tenantId:ctx.auth.tenantId,source:'V2',provider:'v2_primary_diligence',sourceEventId:id,
    eventType:DELEGATED_DILIGENCE_FINDING_EVENT,workId:p.work_id,resource:{type:'work',id:p.work_id},
-   applicationRef:decision.objectiveLoopId,payload:{findingId:id,contentDigest:finding.contentDigest},trustClass:'trusted_runtime',
+   applicationRef:decision.objectiveLoopId,correlationId:current.intake.diligenceDecision!.planRevisionId,
+   payload:{findingId:id,contentDigest:finding.contentDigest},trustClass:'trusted_runtime',
   });
  });
 }

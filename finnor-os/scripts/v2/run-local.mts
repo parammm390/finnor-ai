@@ -11,6 +11,7 @@ import {createEvidenceSource,appendEvidenceVersion,searchEvidence} from '@finnor
 import {createStrategy,transitionStrategy,createOpportunity,createOpportunityInvestmentCase,activateInvestmentCase,createUnderwritingModel,createUnderwritingModelVersion,getUnderwritingRun,type PeMutationContext} from '@finnor/private-equity';
 import {putAllocationResource} from '../../packages/private-equity/src/allocation-store';
 import {canonical,hash,reference,rightsBinding,methodIdentity} from '../../packages/private-equity/src/primary-diligence/store';
+import {DELEGATED_DILIGENCE_FINDING_EVENT} from '../../packages/private-equity/src/primary-diligence/decision';
 import {nativeHttpFixture} from '../p7/native-http-fixture.mts';
 import {disposablePlatform} from './platform.mts';
 import {PrimaryUnderwritingScopeSchema,type DiligenceAssertion,type PrimaryRecord} from '@finnor/shared-types';
@@ -122,13 +123,13 @@ async function killAfterSourceAcceptance(child:ChildProcess){
 }
 async function continueOriginal(read:any){return call('primary-advance',{...read.advanceBindings,programmeRef:read.ref,expectedRevision:Number(read.ref.revision),triggerRef:read.nextObligationRefs[0]??read.ref},202);}
 async function sourceCalls(f:any){return (await rpc({type:'inspect'})).calls.filter((c:any)=>f.sourceProfiles.some((p:any)=>p.profileId===c.sourceProfileId));}
-async function delegatedObjective(d:{workId:string;objectiveLoopId:string;findingWaitId:string;after:{id:string}}){
+async function delegatedObjective(d:{workId:string;objectiveLoopId:string;after:{id:string}}){
  const [row]=(await platform!.admin.query(`SELECT l.state,w.status AS wait_status,e.payload AS wake_payload,p.completion_proof
   FROM finnor_os.work_objective_loops l JOIN finnor_os.work_event_waits w ON w.tenant_id=l.tenant_id AND w.objective_loop_id=l.id
   JOIN finnor_os.work_plan_revisions p ON p.tenant_id=l.tenant_id AND p.id=w.plan_revision_id
   LEFT JOIN finnor_os.integration_events e ON e.tenant_id=w.tenant_id AND e.id=w.matched_event_id
-  WHERE l.tenant_id=$1 AND l.id=$2 AND l.work_id=$3 AND w.id=$4 AND p.id=$5`,
- [tenant,d.objectiveLoopId,d.workId,d.findingWaitId,d.after.id])).rows;
+  WHERE l.tenant_id=$1 AND l.id=$2 AND l.work_id=$3 AND w.expected_event_type=$4 AND p.id=$5`,
+ [tenant,d.objectiveLoopId,d.workId,DELEGATED_DILIGENCE_FINDING_EVENT,d.after.id])).rows;
  assert(row);
  return row;
 }
@@ -330,6 +331,7 @@ try{
  });
  for(const {caseId,earnings,requests,conclusion} of [
   {caseId:'delegated-earnings',earnings:'37000000',requests:1,conclusion:'SUPPORTED'},
+  {caseId:'delegated-earnings-finding-before-wait',earnings:'37000000',requests:1,conclusion:'SUPPORTED'},
   {caseId:'delegated-earnings-contradiction',earnings:'36000000',requests:2,conclusion:'CONTRADICTED'},
  ])if(process.env.FINNOR_V2_CASE_FILTER?.split(',').includes(caseId))await test(caseId,{earnings,requests},'the original Objective routes the approved earnings gap and revalidates contradictions within its original mandate',async()=>{
   assert(earningsDelegation);
@@ -337,7 +339,8 @@ try{
   const f=await build('earnings',{singleSource:true,limitRequests:requests,
    ...(paidReadback?{maximumMicroUsd:'50000',statusReadMicroUsd:'1000'}:{}),
    records:(records:PrimaryRecord[])=>records.map(r=>({...r,fields:{earnings:{kind:'EXACT',quantity:{numerator:earnings,denominator:'1'}}}}))},earningsDelegation.root);
-  const d=await earningsDelegation.delegate(f.intake.assertions[0]!,requests);
+  const findingBeforeWait=caseId==='delegated-earnings-finding-before-wait';
+  const d=await earningsDelegation.delegate(f.intake.assertions[0]!,requests,findingBeforeWait);
   const intake={...f.intake,workId:d.workId,expectedWorkInputId:d.after.work_input_id,assertions:[d.amended],
    idempotencyKey:'diligence-decision:'+d.after.id,diligenceDecision:{planRevisionId:d.after.id,digest:d.after.decision.digest}};
   for(const [candidate,predicate] of [
@@ -358,6 +361,18 @@ try{
   assert.equal(read.workId,d.workId);
   assert.equal(read.findings.length,1);
   assert.equal(read.findings[0].conclusion,conclusion);
+  if(findingBeforeWait){
+   const [event]=(await platform!.admin.query(`SELECT status,correlation_id FROM finnor_os.integration_events
+    WHERE tenant_id=$1 AND work_id=$2 AND source='V2' AND source_event_id=$3`,[tenant,d.workId,read.findings[0].artifactId])).rows;
+   assert.deepEqual(event,{status:'unmatched',correlation_id:d.after.id});
+   const wait=()=>platform!.admin.query("SELECT 1 FROM finnor_os.work_event_waits WHERE tenant_id=$1 AND objective_loop_id=$2 AND plan_revision_id=$3",
+    [tenant,d.objectiveLoopId,d.after.id]);
+   assert.equal((await wait()).rowCount,0);
+   for(let i=0;i<6&&!(await wait()).rowCount;i++){
+    await platform!.admin.query("UPDATE finnor_os.jobs SET priority=10000 WHERE tenant_id=$1 AND status='queued' AND payload->>'workId'=$2",[tenant,d.workId]);
+    await worker();
+   }
+  }
   const objective=await verifyDelegatedObjective(d,read.findings[0]);
   assert.deepEqual(read.findings[0].establishedValueOrInterval,{kind:'EXACT',quantity:{numerator:earnings,denominator:'1'}});
   assert.deepEqual(calls.map((c:{operation:string})=>c.operation),Array.from({length:requests},()=>['ACQUIRE','STATUS','READ_RESULT']).flat());
