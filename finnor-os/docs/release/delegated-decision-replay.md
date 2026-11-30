@@ -103,7 +103,7 @@ From `finnor-os` with Node 22.22.3 and disposable PostgreSQL 18.4 on loopback:
 ```sh
 export DATABASE_URL=postgres://finnor:finnor@127.0.0.1:55437/finnor
 export VITE_CONFIG_NATIVE_IGNORE_WARNING=true
-export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-pr216-r3-signed-evidence"
+export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-pr216-main-401e-signed-evidence"
 FINNOR_TEST_MANAGED_EXTENSIONS=omit npm run db:migrate
 npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts \
   tests/integration/scope2-operator-controls.test.ts tests/integration/scope2-crash-matrix.test.ts
@@ -111,10 +111,10 @@ npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts \
 
 ```text
  Test Files  3 passed (3)
-      Tests  95 passed (95)
+      Tests  107 passed (107)
 ```
 
-Final code commit `8601a360c0569e4fa597d4fff6c44871a50b68e3`, tree `0d828cb6479c705ae9da97f85a1f95b79a5a055f`. This documentation update changes no code. Run `f3a97bc2-0707-44e9-ae76-d2c81c57ebf0`: `world-scope-f3a97bc2-0707-44e9-ae76-d2c81c57ebf0.json` SHA-256 `c777a86cf3effc3030a186383670b30dc1c1ca7cdd07aee23168fb54f9f3e710`; empty working patch SHA-256 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`. This is separate from the frozen 57-test baseline.
+Final code commit `0ce5bbeca8d3a7b9de312b1222c0f2123586749a`, tree `e783533d6466b496ca9ebfdf2470466f4a56af3f`. This documentation update changes no code. Run `49423ecb-cb51-4d87-8c70-c91475085ec8`: `world-scope-49423ecb-cb51-4d87-8c70-c91475085ec8.json` SHA-256 `4186267cef40a5380df6c582ce88895d4adeb98c0323ba7daf4acd66ec292ca9`; empty working patch SHA-256 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`. This is separate from the frozen 57-test baseline.
 
 The signed `xlsx-crash-present` and `xlsx-crash-unknown` fixtures now bind the exact approved Business Effect to one non-monetary `test-award-slot` reserved by the existing S5 owner. This is a **test capacity contract, not a firm capacity rule**. It is separate from the Objective action slot; the zero-action control still dispatches nothing. In both crash cases the award is persisted before the worker dies, and S5 rejects a competing request both after the crash and after lease recovery and unavailable readback. There is one POST. In `xlsx-crash-present`, invoking the recovered observation job payload again when readback is available verifies the effect, completes the exact workflow step, and settles the same consumption once as `SETTLED_RETAINED`. Replaying that payload after verification neither polls nor settles again. In `xlsx-crash-unknown`, reconciliation remains open and the original capacity stays held.
 
