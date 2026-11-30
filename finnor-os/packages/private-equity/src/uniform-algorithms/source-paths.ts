@@ -1530,5 +1530,9 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/orchestration/src/objective-action-budget.ts",
   "finnor-os/packages/epistemic-runtime/src/field-test-attribution.ts",
   "finnor-os/packages/private-equity/src/enterprise-field-test-ledger.ts",
-  "finnor-os/packages/shared-types/src/field-test-attribution.ts"
+  "finnor-os/packages/shared-types/src/field-test-attribution.ts",
+  "finnor-os/packages/orchestration/src/delegated-test-effects.ts",
+  "finnor-os/packages/orchestration/src/sourcing-effect.ts",
+  "finnor-os/packages/private-equity/src/economic-orchestration/sourcing-indication.ts",
+  "finnor-os/packages/tools/src/sourcing-test-provider.ts"
 ] as const;

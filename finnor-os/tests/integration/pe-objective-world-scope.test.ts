@@ -33,6 +33,7 @@ import { operatingSelection } from "../../../src/components/centropy/world/world
 import { buildConstraintSet, sha256, type PlanningConstraint } from "@finnor/planning";
 import { registerProvider } from "../../packages/orchestration/src/llm";
 import { eligibilityDistributionWorkbook } from "../artifact-corpus/eligibility-distribution";
+import { sourcingIndicationWorkbook } from "../artifact-corpus/sourcing-indication";
 import { claimStep, recoverStaleSteps, stepFence } from "@finnor/workflow-runtime/steps";
 import { executeAuthorizedEffectStep } from "../../packages/orchestration/src/durable-execution";
 import { closingCanonical, closingDigest } from "../../packages/private-equity/src/closing/compiler";
@@ -902,15 +903,23 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     ] }] });
   } }));
   const disposableProviderIntegration = randomUUID();
-  it.each(["pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown", "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
+  const disposableSourcingIntegration = randomUUID();
+  it.each(["sourcing", "sourcing-execute", "sourcing-crash-present", "sourcing-zero-actions", "pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown", "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named"])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
     const isAcquisition = format.startsWith("acquisition");
     const isDiligence = format.startsWith("diligence");
-    const isEligibility = format !== "pdf" && !isAcquisition && !isDiligence;
+    const isSourcing = format.startsWith("sourcing");
+    const isEligibility = format !== "pdf" && !isAcquisition && !isDiligence && !isSourcing;
     const exerciseDeadline = new Date(Date.now() + 7_200_000).toISOString();
-    const bytes = isEligibility
+    // Synthetic test-only sourcing cuts: the revision cites a signed LOI and a counterparty
+    // exclusivity assertion, neither of which may become exclusivity proof.
+    const bytes = isSourcing
+      ? sourcingIndicationWorkbook(["synthetic-target-a", "USD", "4500000", "5000000", "no", "none", exerciseDeadline, "30"])
+      : isEligibility
       ? eligibilityDistributionWorkbook(["rollout", "USD", "11", "300", "2500", "900", exerciseDeadline, "30"])
       : await readFile(new URL("../artifact-corpus/text-evidence.pdf", import.meta.url));
-    const revisedBytes = isEligibility
+    const revisedBytes = isSourcing
+      ? sourcingIndicationWorkbook(["synthetic-target-a", "USD", "4800000", "5000000", "yes", "asserted_by_counterparty", exerciseDeadline, "45"])
+      : isEligibility
       ? eligibilityDistributionWorkbook(["rollout", "USD", "15", "300", "3200", "1000", exerciseDeadline, "45"])
       : await readFile(new URL("../artifact-corpus/image-only-evidence.pdf", import.meta.url));
     const employeeId = randomUUID();
@@ -920,13 +929,15 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       [tenantId, employeeId, roleId]);
     const expiryFixture = format === "xlsx";
     const cancelFixture = format === "xlsx-cancel";
-    const crashFixture = format === "xlsx-crash-present" || format === "xlsx-crash-unknown";
+    const crashFixture = format === "xlsx-crash-present" || format === "xlsx-crash-unknown" || format === "sourcing-crash-present";
     const timeoutFixture = format === "xlsx-timeout";
     const earlyObservationFixture = format === "xlsx-early-observation";
-    const zeroActionsFixture = format === "xlsx-zero-actions";
-    const executeFixture = format === "xlsx-execute" || crashFixture || timeoutFixture || earlyObservationFixture;
-    const eligibilityIntegrationId = executeFixture || zeroActionsFixture ? disposableProviderIntegration : expiryFixture || cancelFixture ? randomUUID() : null;
+    const zeroActionsFixture = format === "xlsx-zero-actions" || format === "sourcing-zero-actions";
+    const executeFixture = format === "xlsx-execute" || format === "sourcing-execute" || crashFixture || timeoutFixture || earlyObservationFixture;
+    const eligibilityIntegrationId = isSourcing ? null : executeFixture || zeroActionsFixture ? disposableProviderIntegration : expiryFixture || cancelFixture ? randomUUID() : null;
+    const sourcingIntegrationId = isSourcing ? disposableSourcingIntegration : null;
     const priorProvider = process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN;
+    const priorSourcingProvider = process.env.FINNOR_DISPOSABLE_SOURCING_PROVIDER_ORIGIN;
     const awards = new Map<string, Record<string, unknown>>();
     let submitted = 0, readbacks = 0;
     let executor: ChildProcess | undefined;
@@ -937,7 +948,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         const chunks: Buffer[] = [];
         for await (const chunk of req) chunks.push(Buffer.from(chunk));
         const input = JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>;
-        awards.set(String(input.effectId), { ...input, status: "exercised" });
+        awards.set(String(input.effectId), { ...input, status: isSourcing ? "received" : "exercised" });
         submitted++;
         if (timeoutFixture) return;
         if (crashFixture) {
@@ -956,6 +967,17 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         res.end("{}");
       }
     });
+    if (sourcingIntegrationId) {
+      await new Promise<void>(resolve => providerServer.listen(0, "127.0.0.1", resolve));
+      const address = providerServer.address();
+      if (!address || typeof address === "string") throw new Error("Disposable sourcing provider did not bind a port");
+      const origin = `http://127.0.0.1:${address.port}`;
+      process.env.FINNOR_DISPOSABLE_SOURCING_PROVIDER_ORIGIN = origin;
+      await admin.query(`INSERT INTO finnor_os.tenant_integrations(id,tenant_id,capability,binding,mode,config)
+        VALUES ($1,$2,'crm','sourcing_indication_test','emulator',$3::jsonb)
+        ON CONFLICT (id) DO UPDATE SET config=EXCLUDED.config`,
+      [sourcingIntegrationId, tenantId, JSON.stringify({ origin })]);
+    }
     if (eligibilityIntegrationId) {
       await new Promise<void>(resolve => providerServer.listen(0, "127.0.0.1", resolve));
       const address = providerServer.address();
@@ -967,8 +989,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         ON CONFLICT (id) DO UPDATE SET config=EXCLUDED.config`,
       [eligibilityIntegrationId, tenantId, JSON.stringify({ origin })]);
     }
-    const actor = { tenantId, userId: format === "sharepoint" ? "system:microsoft-graph-worker" : isEligibility || isAcquisition ? employeeId : actorId, role: "owner" as const };
-    const title = isEligibility ? "Operating terms.xlsx" : "Operating terms.pdf";
+    const actor = { tenantId, userId: format === "sharepoint" ? "system:microsoft-graph-worker" : isEligibility || isAcquisition || isSourcing ? employeeId : actorId, role: "owner" as const };
+    const title = isSourcing ? "TEST sourcing indication.xlsx" : isEligibility ? "Operating terms.xlsx" : "Operating terms.pdf";
     const provider = format === "sharepoint" ? await (async () => {
       const integrationId = randomUUID(), externalId = `eligibility-drive/${randomUUID()}`;
       await admin.query(`INSERT INTO finnor_os.tenant_integrations(id,tenant_id,capability,binding,mode,credential_provider)
@@ -1199,7 +1221,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       expect(current.plans.every(plan => plan.completion_proof == null)).toBe(true);
       const { rows: [plan] } = await admin.query(`SELECT revision, planning_snapshot FROM finnor_os.work_plan_revisions
         WHERE tenant_id=$1 AND work_id=$2 AND id=$3`, [tenantId, workId, current.plans[1].id]);
-      const decision = plan.planning_snapshot.eligibilityDecision;
+      const decision = isSourcing ? plan.planning_snapshot.sourcingDecision : plan.planning_snapshot.eligibilityDecision;
       if (diligence) {
         const recordDecision = plan.planning_snapshot.diligenceDecision;
         expect(recordDecision).toMatchObject({
@@ -1324,7 +1346,164 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             specDigest: programme.spec_digest, acquisitionDecision: spec.acquisitionDecision, amendedSource: amended.version.id });
         }
       }
-      if (isEligibility) {
+      if (isSourcing) {
+        expect(plan.revision).toBe(2);
+        expect(decision).toMatchObject({
+          digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/), workId, objectiveLoopId,
+          incumbentPlanRevisionId: incumbent?.id, eventId: satisfied.matched_event_id,
+          method: "sourcing_indication_test_screen_v1", inputClass: "synthetic_test_only",
+          unsuppliedEvidence: ["canonical_v1_verification_plan", "canonical_v1_functional_allocation", "governing_exclusivity_terms", "issuer_scope"],
+          recommendation: "submit_indication",
+          screen: {
+            incumbent: { withinTestScreen: true, terms: { signed_loi: "no", exclusivity_assertion: "none" },
+              citations: { indicated_enterprise_value_minor: { versionId: original.version.id, anchorId: "cell:1!B4" } } },
+            revised: { withinTestScreen: true, terms: { indicated_enterprise_value_minor: "4800000", signed_loi: "yes", exclusivity_assertion: "asserted_by_counterparty" },
+              citations: { signed_loi: { documentId: original.documentId, versionId: revision.version.id,
+                byteSha256: createHash("sha256").update(revisedBytes).digest("hex"), anchorId: "cell:1!B6" } } },
+          },
+          affectedConditions: ["indicated_enterprise_value_minor", "signed_loi", "exclusivity_assertion", "processing_minutes"],
+          latestSafeDate: new Date(Date.parse(exerciseDeadline) - 2_700_000).toISOString(),
+          exclusivity: {
+            status: "evidence_hold", kind: "exclusivity_terms_required", signedLoiCited: true,
+            counterpartyAssertion: "asserted_by_counterparty", governingTermsSupplied: false, issuerScopeSupplied: false,
+            reason: "signed_loi_is_not_exclusivity_proof",
+          },
+          evidenceGap: { kind: "exclusivity_terms_required", opportunityId: "synthetic-target-a", currency: "USD" },
+        });
+        expect(plan.planning_snapshot.canonicalVersions).toContainEqual({
+          sourceRef: "objective.sourcing_indication", versionHash: decision.digest,
+        });
+        expect(plan.planning_snapshot.eligibilityDecision).toBeUndefined();
+        await record("signed-installed-worker-sourcing-indication", { format, workId, objectiveLoopId, planRevisionId: current.plans[1].id, revision: plan.revision, decision });
+        const effects = (await admin.query(`SELECT e.id, e.domain_action_id, e.semantic_hash, e.effect
+          FROM finnor_os.business_effects e JOIN finnor_os.domain_actions a
+            ON a.tenant_id=e.tenant_id AND a.id=e.domain_action_id
+          WHERE a.tenant_id=$1 AND a.work_id=$2 AND a.action_type='submit_sourcing_indication'`, [tenantId, workId])).rows;
+        const [effect] = effects;
+        const budget = async () => (await admin.query(`SELECT l.max_actions, l.action_count,
+            (SELECT count(*)::int FROM finnor_os.work_objective_steps s WHERE s.tenant_id=l.tenant_id
+              AND s.objective_loop_id=l.id AND s.budget_reservation_kind='action') AS reservations,
+            (SELECT s.domain_action_id FROM finnor_os.work_objective_steps s WHERE s.tenant_id=l.tenant_id
+              AND s.objective_loop_id=l.id AND s.id::text=$3 AND s.budget_reservation_kind='action') AS reserved_action
+          FROM finnor_os.work_objective_loops l WHERE l.tenant_id=$1 AND l.id=$2`,
+        [tenantId, objectiveLoopId, effect?.effect.source.objectiveStepId ?? null])).rows[0];
+        if (zeroActionsFixture) {
+          expect(effects).toEqual([]);
+          const { rows: stagedActions } = await admin.query(`SELECT id FROM finnor_os.domain_actions
+            WHERE tenant_id=$1 AND work_id=$2 AND action_type='submit_sourcing_indication'`, [tenantId, workId]);
+          expect(stagedActions).toEqual([]);
+          expect(await budget()).toEqual({ max_actions: 0, action_count: 0, reservations: 0, reserved_action: null });
+          expect({ submitted, readbacks }).toEqual({ submitted: 0, readbacks: 0 });
+          await record("sourcing-objective-action-budget-refused", { workId, objectiveLoopId, decisionDigest: decision.digest,
+            stagedActions, effects, budget: await budget(), submitted, readbacks });
+          return;
+        }
+        expect(effects).toHaveLength(1);
+        expect(await budget()).toEqual({ max_actions: 1, action_count: 1, reservations: 1, reserved_action: effect.domain_action_id });
+        expect(effect.effect.delta.values).toMatchObject({
+          decisionDigest: decision.digest, planRevisionId: current.plans[1].id, versionId: revision.version.id,
+          opportunityId: "synthetic-target-a", indicatedValueMinor: "4800000", exclusivity: "evidence_hold",
+        });
+        const orchestrator = new FinnorOrchestrator();
+        const approve = (expectedEffectHash: string) => orchestrator.decide(effect.domain_action_id, tenantId, "approve", employeeId, {
+          role: "owner", typedConfirmation: true, expectedEffectHash,
+        });
+        expect(await approve("0".repeat(64))).toMatchObject({ status: "failure", output: { effectMismatch: true } });
+        expect(await orchestrator.decide(effect.domain_action_id, tenantId, "approve", employeeId, {
+          role: "owner", typedConfirmation: false, expectedEffectHash: effect.semantic_hash,
+        })).toMatchObject({ status: "failure", output: { staleApproval: true } });
+        expect(await orchestrator.decide(effect.domain_action_id, tenantId, "approve", actorId, {
+          role: "owner", typedConfirmation: true, expectedEffectHash: effect.semantic_hash,
+        })).toMatchObject({ status: "failure", output: { staleApproval: true } });
+        expect({ submitted, readbacks }).toEqual({ submitted: 0, readbacks: 0 });
+        const approval = await approve(effect.semantic_hash);
+        expect(approval).toMatchObject({ status: "success", output: { authorized: true, queued: true } });
+        const stepId = String(approval.output.workflowStepId);
+        const effectState = async () => (await admin.query(`SELECT e.status AS effect_status,s.status AS step_status,
+          (SELECT count(*)::int FROM finnor_os.external_operations o WHERE o.tenant_id=e.tenant_id AND o.business_effect_id=e.id) AS members,
+          (SELECT count(*)::int FROM finnor_os.reconciliation_cases c WHERE c.tenant_id=e.tenant_id AND c.business_effect_id=e.id AND c.status='open') AS open_cases
+          FROM finnor_os.business_effects e JOIN finnor_os.workflow_steps s ON s.business_effect_id=e.id
+          WHERE e.tenant_id=$1 AND e.id=$2`, [tenantId, effect.id])).rows[0];
+        const expectedReceipt = { status: "received", opportunityId: "synthetic-target-a", currency: "USD", indicatedValueMinor: "4800000",
+          indication: "non_binding_test_only", exclusivity: "evidence_hold", decisionDigest: decision.digest, effectHash: effect.semantic_hash };
+        if (crashFixture) {
+          const result = await new Promise<{ signal: NodeJS.Signals | null; stderr: string }>((resolve, reject) => {
+            executor = spawn(process.execPath, ["--import=tsx", "tests/integration/fixtures/scope2-crash-child.ts",
+              "eligibility-execute-until-killed", tenantId, stepId], {
+              env: { ...process.env, NODE_ENV: "test" }, stdio: ["ignore", "ignore", "pipe"],
+            });
+            let stderr = "";
+            executor.stderr?.on("data", (chunk: Buffer) => { stderr += chunk.toString(); });
+            const timeout = setTimeout(() => {
+              executor?.kill("SIGKILL");
+              reject(new Error("Sourcing crash child never reached the provider"));
+            }, 30_000);
+            executor.once("error", error => { clearTimeout(timeout); reject(error); });
+            executor.once("exit", (_code, signal) => { clearTimeout(timeout); resolve({ signal, stderr }); });
+          });
+          expect(result.signal, result.stderr).toBe("SIGKILL");
+          expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 0 });
+          const [invocation] = (await admin.query(`SELECT i.outcome, i.request_may_have_left_at
+            FROM finnor_os.provider_invocations i
+            JOIN finnor_os.provider_operation_attempts a ON a.tenant_id=i.tenant_id AND a.id=i.provider_operation_attempt_id
+            JOIN finnor_os.external_operations o ON o.tenant_id=a.tenant_id AND o.id=a.external_operation_id
+            WHERE o.tenant_id=$1 AND o.business_effect_id=$2`, [tenantId, effect.id])).rows;
+          expect(invocation).toMatchObject({ outcome: "request_may_have_left", request_may_have_left_at: expect.any(Date) });
+          await admin.query("UPDATE finnor_os.workflow_steps SET lease_expires_at=clock_timestamp()-interval '1 minute' WHERE tenant_id=$1 AND id=$2", [tenantId, stepId]);
+          expect((await recoverStaleSteps(tenantId)).reconciled).toBeGreaterThan(0);
+          const recoveryJobs = await admin.query(`SELECT j.payload FROM finnor_os.jobs j
+            JOIN finnor_os.integration_operations i ON j.payload->>'integrationOperationId'=i.id::text
+            WHERE j.tenant_id=$1 AND j.type='observe_external_effect' AND i.workflow_step_id=$2`, [tenantId, stepId]);
+          expect(recoveryJobs.rowCount).toBe(1);
+          await observeExternalEffectHandler(recoveryJobs.rows[0].payload);
+          const observed = await effectState();
+          expect(observed).toMatchObject({ effect_status: "verified", step_status: "completed", members: 1, open_cases: 0 });
+          await observeExternalEffectHandler(recoveryJobs.rows[0].payload);
+          expect(await effectState()).toEqual(observed);
+          expect(await claimStep(tenantId, stepId)).toBeNull();
+          expect(awards.get(effect.id)).toMatchObject(expectedReceipt);
+          expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 1 });
+          await record("sourcing-crash-recovery", { format, workId, effectId: effect.id, invocation, observed, receipt: awards.get(effect.id), submitted, readbacks });
+          return;
+        }
+        if (executeFixture) {
+          const step = await claimStep(tenantId, stepId);
+          expect(step).not.toBeNull();
+          await executeAuthorizedEffectStep(tenantId, stepId, {}, stepFence(step!));
+          expect(await effectState()).not.toMatchObject({ effect_status: "verified" });
+          expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 0 });
+          const observationJob = await admin.query(`SELECT j.payload FROM finnor_os.jobs j
+            JOIN finnor_os.integration_operations i ON j.payload->>'integrationOperationId'=i.id::text
+            JOIN finnor_os.workflow_steps s ON s.tenant_id=i.tenant_id AND s.id=i.workflow_step_id
+            WHERE j.tenant_id=$1 AND j.type='observe_external_effect' AND i.workflow_step_id=$2
+            AND i.status='succeeded' AND s.status='waiting_observation'`, [tenantId, stepId]);
+          expect(observationJob.rowCount).toBe(1);
+          await observeExternalEffectHandler(observationJob.rows[0].payload);
+          const observed = await effectState();
+          expect(observed).toMatchObject({ effect_status: "verified", step_status: "completed", members: 1, open_cases: 0 });
+          expect(awards.get(effect.id)).toMatchObject(expectedReceipt);
+          expect({ submitted, readbacks }).toEqual({ submitted: 1, readbacks: 1 });
+          expect(await claimStep(tenantId, stepId)).toBeNull();
+          expect(await budget()).toEqual({ max_actions: 1, action_count: 1, reservations: 1, reserved_action: effect.domain_action_id });
+          await record("sourcing-provider-independent-readback", { format, workId, effectId: effect.id, observed,
+            receipt: awards.get(effect.id), budget: await budget(), submitted, readbacks });
+          return;
+        }
+        const amended = await ingest(sourcingIndicationWorkbook(["synthetic-target-a", "USD", "5600000", "5000000", "yes", "asserted_by_counterparty", exerciseDeadline, "45"]),
+          original.documentId, revision.version.id, revision.version.id);
+        const step = await claimStep(tenantId, stepId);
+        expect(step).not.toBeNull();
+        await executeAuthorizedEffectStep(tenantId, stepId, {}, stepFence(step!));
+        const [outcome] = (await admin.query(`SELECT e.status, w.terminal_reason,
+          (SELECT count(*)::int FROM finnor_os.integration_operations i WHERE i.tenant_id=e.tenant_id AND i.business_effect_id=e.id) AS dispatches
+          FROM finnor_os.business_effects e JOIN finnor_os.workflow_steps w
+            ON w.tenant_id=e.tenant_id AND w.business_effect_id=e.id
+          WHERE e.tenant_id=$1 AND e.id=$2`, [tenantId, effect.id])).rows;
+        expect(outcome).toMatchObject({ status: "cancelled", terminal_reason: "Sourcing source head changed after decision", dispatches: 0 });
+        expect({ submitted, readbacks }).toEqual({ submitted: 0, readbacks: 0 });
+        await record("sourcing-approval-invalidated-before-dispatch", { workId, effectId: effect.id, effectHash: effect.semantic_hash,
+          decisionDigest: decision.digest, approvedSource: revision.version.id, amendedSource: amended.version.id, outcome });
+      } else if (isEligibility) {
         expect(plan.revision).toBe(2);
         expect(decision).toMatchObject({
           digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/), workId, objectiveLoopId,
@@ -1545,6 +1724,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       if (providerServer.listening) await new Promise<void>(resolve => providerServer.close(() => resolve()));
       if (priorProvider === undefined) delete process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN;
       else process.env.FINNOR_DISPOSABLE_ELIGIBILITY_PROVIDER_ORIGIN = priorProvider;
+      if (priorSourcingProvider === undefined) delete process.env.FINNOR_DISPOSABLE_SOURCING_PROVIDER_ORIGIN;
+      else process.env.FINNOR_DISPOSABLE_SOURCING_PROVIDER_ORIGIN = priorSourcingProvider;
       if (expiryFixture || cancelFixture) await admin.query("DELETE FROM finnor_os.tenant_integrations WHERE tenant_id=$1 AND id=$2", [tenantId, eligibilityIntegrationId]);
       await closePool();
       if (priorUrl === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = priorUrl;

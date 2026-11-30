@@ -65,6 +65,7 @@ export const ACCOUNT_BOUND_PROVIDERS = new Set([
   "ghl", "quickbooks", "stripe", "vapi", "docusign", "gmail", "resend", "meta_ads", "google_ads", "microsoft_graph",
   "finnor_closing_provider",
   "eligibility_distribution_test",
+  "sourcing_indication_test",
 ]);
 
 /** Only a native whole-operation absence reconciliation clears earlier possible

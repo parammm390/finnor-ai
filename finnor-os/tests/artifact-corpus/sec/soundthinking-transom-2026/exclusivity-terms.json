@@ -1,0 +1,101 @@
+{
+  "schema": "finnor.sourcing.exclusivity-terms.v1",
+  "inputClass": "public_source_cited",
+  "ownerCanonical": false,
+  "governingLaw": {
+    "value": "Delaware",
+    "citations": [
+      {
+        "source": "excl1",
+        "quote": "governed by and construed in accordance with the laws of the State of Delaware"
+      }
+    ]
+  },
+  "indication": {
+    "date": "2026-06-09",
+    "binding": false,
+    "pricePerShareMinor": "1100",
+    "currency": "USD",
+    "citations": [
+      {
+        "source": "sc14d9",
+        "quote": "On June 9, 2026, Transom sent to representatives of Tidal Partners a non-binding indication of interest to acquire the Company for $11.00 per share in cash"
+      }
+    ]
+  },
+  "agreements": [
+    {
+      "id": "exclusivity-2026-06-11",
+      "effective": "2026-06-11",
+      "source": "excl1",
+      "endsAtEarliestOf": [
+        {
+          "kind": "definitive_agreement_executed"
+        },
+        {
+          "kind": "fixed_time",
+          "original": "2026-07-10T23:59:00-07:00",
+          "amendedOn": "2026-07-10",
+          "at": "2026-07-17T23:59:00-07:00"
+        },
+        {
+          "kind": "adverse_price_proposal",
+          "referencePricePerShareMinor": "1100",
+          "requiresWrittenTerminationNotice": true
+        }
+      ],
+      "citations": [
+        {
+          "source": "excl1",
+          "quote": "ending on the earlier of (x) the execution of a definitive agreement providing for the Proposed Transaction, (y) 11:59 p.m., Pacific time, on July 10, 2026"
+        },
+        {
+          "source": "excl1",
+          "quote": "11:59 p.m., Pacific time, on July 17, 2026"
+        },
+        {
+          "source": "excl1",
+          "quote": "compared to the price per share proposed in the proposal letter of Transom dated June 9, 2026"
+        }
+      ]
+    },
+    {
+      "id": "exclusivity-2026-08-27",
+      "effective": "2026-08-27",
+      "source": "excl2",
+      "endsAtEarliestOf": [
+        {
+          "kind": "definitive_agreement_executed"
+        },
+        {
+          "kind": "fixed_time",
+          "at": "2026-09-03T23:59:00-07:00"
+        }
+      ],
+      "citations": [
+        {
+          "source": "excl2",
+          "quote": "ending on the earlier of (a) the execution of a definitive agreement providing for the Proposed Transaction, or (b) 11:59 p.m., Pacific time, on September 3, 2026"
+        }
+      ]
+    }
+  ],
+  "extensionRefused": {
+    "requestedThrough": "2026-09-10",
+    "citations": [
+      {
+        "source": "sc14d9",
+        "quote": "Transom requested that the Company extend its exclusivity period by one week through September 10, 2026. The exclusivity was not extended"
+      }
+    ]
+  },
+  "definitiveAgreement": {
+    "date": "2026-09-28",
+    "citations": [
+      {
+        "source": "sc14d9",
+        "quote": "Agreement and Plan of Merger, dated as of September 28, 2026, by and among Transom Signal AcquireCo, LLC, Transom Signal MergerSub, Inc. and SoundThinking, Inc."
+      }
+    ]
+  }
+}
