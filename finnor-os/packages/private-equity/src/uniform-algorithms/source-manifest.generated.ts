@@ -1404,7 +1404,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/external-observation.ts",
-      "sha256": "58038bcad0480ab3684bcdb7d2b918aaef3adda96188f05c6206961725896bd0"
+      "sha256": "5c21e5018dda3c445a16db1e776064c7f219b47a427e491f5f406c29f0d61c61"
     },
     {
       "path": "finnor-os/packages/orchestration/src/fast-read-lane.ts",
@@ -3812,7 +3812,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/workflow-runtime/src/steps.ts",
-      "sha256": "e366242bba9edada62c26f721d1d6201eff9bc638e193f4c41c6dd8cc287ce70"
+      "sha256": "535383899701294ec8e547219847b610f8ee14aa2543a323d050ee89544af60f"
     },
     {
       "path": "finnor-os/packages/workflow-runtime/src/stuck-runs.ts",
@@ -6143,5 +6143,5 @@ export default {
       "sha256": "742d8e5eab1a88fcdb1b43d82c2f823ce53a4e3cdd57d4a327aa9d0b0826cc9c"
     }
   ],
-  "sourceDigest": "8adb5905cf9bf2c17bd8c6fcde9dfac69578223ba358fe7a350915ef90fa6142"
+  "sourceDigest": "245621e6817c0026ed3a5d69035b2444fcd6fe97900f63c2948dff776de32322"
 } as const;
