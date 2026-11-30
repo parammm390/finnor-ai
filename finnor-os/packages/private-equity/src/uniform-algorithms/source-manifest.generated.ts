@@ -128,7 +128,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/allocation-store.ts",
-      "sha256": "2c5c472a17dd63fa409cce9bcca47795a182d935a50ef38071cf55321160401f"
+      "sha256": "b53e31888ce199a27ba2df12429b80cc52307a1e19241354cb59aed75bb4ea85"
     },
     {
       "path": "finnor-os/packages/private-equity/src/allocation-experience.ts",
@@ -460,7 +460,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/handlers/observe-external-effect.ts",
-      "sha256": "fbf4bcf50b16a65c0da9e57924d8941fd28c7ff2b38068551f39a177b4ab027a"
+      "sha256": "95f23d1788b12ad31361918f192d30e7573848920f99d5d113e6b3f47814e47b"
     },
     {
       "path": "finnor-os/apps/worker/src/handlers/process-instruction.ts",
@@ -1392,7 +1392,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/durable-execution.ts",
-      "sha256": "03d4ac22c81c91a890583168677db786218f1103ac09b5f34cf414d79ea895af"
+      "sha256": "329da9f961412762d1bf8910b99164dbafab1e7a3095accd6bd473376fbaa6d5"
     },
     {
       "path": "finnor-os/packages/orchestration/src/event-waits.ts",
@@ -3168,7 +3168,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-manifest.generated.ts",
-      "sha256": "86d54ff2d7bf5e9d2954714d8f8ba587ac2ca35731662db6a3b833f64dadde5b"
+      "sha256": "c535c388c68d5e4a0087ff892598356d29a4311918becc92ed60467348b42456"
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-paths.ts",
@@ -3584,7 +3584,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/tools/src/idempotent-call.ts",
-      "sha256": "362b1c187de9be53618f93d0c7bdb9653cdee70320000221d4d2e33c46523d41"
+      "sha256": "c7c01189bc5ce04f0277c29fff5402b90ced3e40977c3357d5ad141279121706"
     },
     {
       "path": "finnor-os/packages/tools/src/identification-provider.ts",
@@ -3644,7 +3644,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/tools/src/registry.ts",
-      "sha256": "6fc11ad5bb5b1e771424ee9dc4f1aaa938e77c3ab1d0ebcd99efca2ec424b264"
+      "sha256": "40a777e7610ca1be3c95218c14badad8b3cfb445bb264a6ae4731dcbcb4ca015"
     },
     {
       "path": "finnor-os/packages/tools/src/release.ts",
@@ -3804,7 +3804,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/workflow-runtime/src/reconciliation.ts",
-      "sha256": "b00a1ad8d4f330b500b06af1f45b7fa50bbcb1ddf8c0b720edac499d0ad9605d"
+      "sha256": "4c36b5986a990256213be694039f56f06ebe91f4141d37a29fdfc35adbe287ef"
     },
     {
       "path": "finnor-os/packages/workflow-runtime/src/run-controls.ts",
@@ -6076,7 +6076,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/economic-orchestration/eligibility-distribution.ts",
-      "sha256": "0c64befef11961d85318fe6b0f13fca59e62fd717ec150efbd0bf216a5181122"
+      "sha256": "2e4cc6d40f40f05e96005d4d9cca3bbbee6c5a848818c763ccdc97c48752c398"
     },
     {
       "path": "finnor-os/packages/orchestration/src/eligibility-effect.ts",
@@ -6096,7 +6096,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/economic-orchestration/document-wake.ts",
-      "sha256": "664af16fec028e3d7e3791ffa2c032547e54452465833b79e96f330762f06e7e"
+      "sha256": "cb62c535b68dd262e4eb376b23c41c0ef820b044d7142f3216c1e2e8189ba80d"
     },
     {
       "path": "finnor-os/packages/private-equity/src/closing/acquisition.ts",
@@ -6136,12 +6136,12 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/economic-orchestration/sourcing-indication.ts",
-      "sha256": "5fd6e9b4f2a204dd80b40eafff1f78a5b5b5910210ce411776589d0f083e4c07"
+      "sha256": "87c79f33eb942b8873b191c1eb2cf62380a3ffe1d21756e1819ab315c65043b4"
     },
     {
       "path": "finnor-os/packages/tools/src/sourcing-test-provider.ts",
       "sha256": "742d8e5eab1a88fcdb1b43d82c2f823ce53a4e3cdd57d4a327aa9d0b0826cc9c"
     }
   ],
-  "sourceDigest": "0893794fa20c73208fcb1c8d5583ef02b701ebcdc594d67bded2a5a031a3a4d7"
+  "sourceDigest": "5a2a5b0d2bee6aa1285d6e7a230081af6ff8b00ce1813435e4ac05bda41d46f4"
 } as const;
