@@ -42,7 +42,7 @@ async function readInstitutionWorkSources(ctx: PeMutationContext, workId: string
       AND NOT EXISTS(SELECT 1 FROM finnor_os.x1_source_grants n WHERE n.tenant_id=g.tenant_id
         AND n.work_id=g.work_id AND n.principal_id=g.principal_id AND n.source_id=g.source_id AND n.version>g.version)
       ORDER BY source_id LIMIT 17`, [ctx.auth.tenantId, principal(ctx), workId])).rows;
-    const work = (await c.query("SELECT id::text FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1",
+    const work = (await c.query("SELECT id::text FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 AND id=finnor_os.current_work_input_id($1,$2)",
       [ctx.auth.tenantId, workId])).rows[0];
     const request = await institutionWorkHead(ctx, workId, c);
     return { workId, workInputId: work?.id ?? null, grants, request,

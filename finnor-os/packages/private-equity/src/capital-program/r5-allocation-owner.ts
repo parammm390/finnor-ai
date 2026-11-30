@@ -106,7 +106,7 @@ export async function clearEnterpriseCoalitionAllocation(ctx:PeMutationContext,i
   if(replay){if(replay.request_digest!==digest)throw new AllocationContractError("IDEMPOTENCY_CONFLICT","Coalition reservation payload changed");
    if(replay.allocation_digest)return stored(ctx,c,referenceFromDigest(replay.allocation_digest));}
   await assertDependencies(ctx,selection.dependencies,c,true);
-  const latest=(await c.query("SELECT id::text FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1",
+  const latest=(await c.query("SELECT id::text FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 AND id=finnor_os.current_work_input_id($1,$2)",
    [ctx.auth.tenantId,selection.workId])).rows[0];
   if(latest?.id!==selection.workRevision||Date.now()>=Date.parse(selection.validUntil))
    throw new AllocationContractError("STALE_INPUT","Original coalition Work or validity changed during commitment");

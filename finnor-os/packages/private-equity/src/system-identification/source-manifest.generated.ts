@@ -136,11 +136,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/store.ts",
-      "sha256": "a88f7ebe5e0f2d3c18c6349c4dcf8916910467d16a59734e2cd471e630932bef"
+      "sha256": "10f4e34428a17b385da8ea7c905a298109f4e82b56f92b43ba1bb548066d8152"
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "0d4fec8f30c2ce30ce58411b196c3f0e4815a0e737c3cd83ecfdf7524a120f91"
+      "sha256": "b3ba6036a8f9ddd146fd3a3ef6ba6794d0d26135a692d58f866f0081d309373a"
     },
     {
       "path": "finnor-os/packages/authority/src/index.ts",
@@ -172,7 +172,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/migration-head.ts",
-      "sha256": "3bb6680ef8698a681bb6312e37b1e6ae7341dff16c3f578292e7e57114e6a45e"
+      "sha256": "e96513beb227b5072d9a44eda7b9d4e9c8a0288b3b6a08dda76b2288188a2135"
     },
     {
       "path": "finnor-os/packages/db/migrations/0190_x5_experience_policy.sql",
@@ -272,7 +272,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-obligations.ts",
-      "sha256": "f6a07e68d2b505a6831525632f003a5ec4658ae00322234cac66fa3e8d19a0d0"
+      "sha256": "23fa82dce980bd99652a2312efebeaa71bbecca022236eb0a207e739cf57af18"
     },
     {
       "path": "finnor-os/packages/capability-evolution/src/application-port.ts",
@@ -284,7 +284,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/index.ts",
-      "sha256": "b4b0a9c779f8cb1c262e854c810558d2b8a61abe4cd095974199917cc47d29a4"
+      "sha256": "fed72edcd79c3e00707ccd12302ca38f44ab4fe0dba42b1a50b04c293044efd4"
     },
     {
       "path": "finnor-os/packages/security/src/auth.ts",
@@ -372,7 +372,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "a05652dbf3d9ad7cbe040813ae3afc776012535a79c85bc83232750bfe3aedcd"
+      "sha256": "b6871bffbcd8ebac69426034e7ea237a221d8128b9e9898bc9e5203c236f5911"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/identification.ts",

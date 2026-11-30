@@ -167,7 +167,7 @@ export async function currentApplicationWork(ctx: PeMutationContext, row: Applic
       "SELECT status FROM finnor_os.works WHERE tenant_id=$1 AND id=$2 FOR SHARE",
       [ctx.auth.tenantId, row.work_id])).rows[0];
     const input = (await c.query<{ id: string; body: unknown }>(
-      "SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1",
+      "SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 AND w.id=finnor_os.current_work_input_id($1,$2)",
       [ctx.auth.tenantId, row.work_id])).rows[0];
     if (input?.id !== row.work_input_id || x2Digest(input.body) !== row.work_input_digest) x2Fault("X2_CURRENT_ACTOR_OR_WORK_INPUT_CHANGED");
     if (!work || !recovery && ["cancelled", "failed"].includes(work.status)) x2Fault("X2_CURRENT_WORK_CANCELLED_OR_FAILED");

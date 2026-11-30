@@ -51,7 +51,7 @@ export async function resolveViabilityNativeOrigin(ctx: PeMutationContext, workI
     || ["cancelled", "completed", "failed"].includes(work.status)) z3Fault("Z3_ORIGINAL_WORK_NOT_CURRENT");
   const original = (await c.query<{ id: string; instruction_text: string; body: unknown }>(
     `SELECT id::text,instruction_text,to_jsonb(i) body FROM finnor_os.work_inputs i
-     WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1`,
+     WHERE tenant_id=$1 AND work_id=$2 AND i.id=finnor_os.current_work_input_id($1,$2)`,
     [ctx.auth.tenantId, workId])).rows[0];
   if (!original) z3Fault("Z3_ORIGINAL_WORK_INPUT_REQUIRED");
   const model = parseNativeOriginalInstruction(original.instruction_text);

@@ -54,7 +54,7 @@ export async function assertClosingCurrent(ctx: PeMutationContext, q: ClosingPro
   const read = async (client: PoolClient) => {
     const work = (await client.query("SELECT id,status,current_owner_id FROM finnor_os.works WHERE tenant_id=$1 AND id=$2 FOR SHARE", [q.tenant_id, q.work_id])).rows[0];
     if (!work || work.status === "cancelled" || work.current_owner_id !== q.principal_id) throw new ClosingError("CLOSING_CANONICAL_WORK_OWNER_CHANGED_OR_CANCELLED");
-    const input = (await client.query("SELECT id,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1", [q.tenant_id, q.work_id])).rows[0];
+    const input = (await client.query("SELECT id,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 AND w.id=finnor_os.current_work_input_id($1,$2)", [q.tenant_id, q.work_id])).rows[0];
     const actor = (await client.query("SELECT status,role FROM finnor_os.users WHERE tenant_id=$1 AND id=$2 FOR SHARE", [q.tenant_id, q.principal_id])).rows[0];
     const auth = (await client.query("SELECT revision FROM finnor_os.authority_states WHERE tenant_id=$1 FOR SHARE", [q.tenant_id])).rows[0];
     if (actor?.status !== "active" || actor.role !== "owner" || Number(auth?.revision ?? 1) !== q.authority_revision) throw new ClosingError("CLOSING_AUTHORITY_REVOKED_OR_CHANGED");

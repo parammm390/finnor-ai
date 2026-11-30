@@ -34,7 +34,7 @@ export async function resolveDecisionWork(ctx:PeMutationContext,workId:string):P
       // role never substitutes for the authority owner's live principal record.
       if(!row||!user||user.role!=='owner'||ctx.auth.role!=='owner')throw unavailable();
       const input=(await c.query(
-        'SELECT id::text,instruction_id::text,instruction_text,channel,context_snapshot_hash,created_by::text,created_at FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1',
+        'SELECT id::text,instruction_id::text,instruction_text,channel,context_snapshot_hash,created_by::text,created_at FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 AND id=finnor_os.current_work_input_id($1,$2)',
         [ctx.auth.tenantId,workId])).rows[0];
       if(!input)throw unavailable();
       return {row,input};

@@ -126,7 +126,7 @@ export async function submitCapitalProgram(ctx:PeMutationContext,value:unknown,p
    binding.repairBudget=fresh;
   }
   await assertDependencies(ctx,binding.dependencies,c,true);
-  const input=(await c.query<{id:string}>('SELECT id::text FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1',
+  const input=(await c.query<{id:string}>('SELECT id::text FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 AND id=finnor_os.current_work_input_id($1,$2)',
    [ctx.auth.tenantId,request.workId])).rows[0];
   if(input?.id!==binding.work.inputId)throw new CapitalProgramV2Error('STALE_INPUT','Exact Work input changed before request admission');
   // The predecessor M1 has one current head per Work. Supersession is explicit,

@@ -20,7 +20,7 @@ function deadline(milliseconds:number){return Date.now()+Math.min(milliseconds,e
 export async function lockExactSourceCurrent(ctx:PeMutationContext,row:ExactSourceRow,c:PoolClient){
  const user=(await c.query('SELECT status,role FROM finnor_os.users WHERE tenant_id=$1 AND id=$2 FOR SHARE',[ctx.auth.tenantId,principal(ctx)])).rows[0];if(user?.status!=='active'||user.role!=='owner')throw unavailable();
  await c.query('SELECT id FROM finnor_os.works WHERE tenant_id=$1 AND id=$2 FOR SHARE',[row.tenant_id,row.work_id]);
- const latest=(await c.query('SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1',[row.tenant_id,row.work_id])).rows[0];
+ const latest=(await c.query('SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 AND w.id=finnor_os.current_work_input_id($1,$2)',[row.tenant_id,row.work_id])).rows[0];
  if(latest?.id!==row.work_input_id||sha(latest.body)!==row.work_input_digest)throw Error('R1_ORIGINAL_WORK_REVISION_CHANGED');
  await assertDependencies(ctx,row.dependencies,c,true);
 }
@@ -42,7 +42,7 @@ export async function prepareExactControlSource(ctx:PeMutationContext,input:{wor
  const pin:BeliefViewPin={tenantId:view.tenantId,principalId:view.principalId,root:view.root,validAt:view.validAt,knowledgeAt:view.knowledgeAt,dependencyDigest:view.dependencyDigest,rightsRevision:view.rights.revision,interpretationVersion:view.interpretationVersion};
  const cut=await r1SourceCut(),modelDigest=controlBytesDigest(input.modelBytes);
  const result=await tx(ctx,async c=>{
-  const work=(await c.query('SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1',[ctx.auth.tenantId,input.workId])).rows[0];if(work?.id!==input.workRevision)throw Error('R1_ORIGINAL_WORK_REVISION_CHANGED');
+  const work=(await c.query('SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 AND w.id=finnor_os.current_work_input_id($1,$2)',[ctx.auth.tenantId,input.workId])).rows[0];if(work?.id!==input.workRevision)throw Error('R1_ORIGINAL_WORK_REVISION_CHANGED');
   const dependencyKeys=['work:'+input.workId,'rights:'+principal(ctx),'entity:'+model.root.entityId,...model.sourceRefs.map(ref=>'source:'+ref.id)];
   const dependencies=await revisions(ctx,dependencyKeys,c,true),sourceDigest=sha({modelDigest,workId:input.workId,workRevision:input.workRevision,workDigest:sha(work.body),mandate:m.ref,pin,dependencies,cut});
   const ref:ExperimentRef={owner:'S3',id:'exact-information-model:'+sourceDigest,version:'finite-information-rational-v1',contentDigest:sourceDigest};

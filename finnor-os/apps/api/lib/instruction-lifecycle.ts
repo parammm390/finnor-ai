@@ -22,15 +22,14 @@ async function readInstructionLifecycle(db: Db, tenantId: string, instructionId:
     status: sql<InstructionWorkStatus | null>`COALESCE((
       WITH own_input AS (
         SELECT COALESCE(MAX(e.seq), 0) AS sequence
-        FROM finnor_os.work_events e
+        FROM finnor_os.work_input_intakes e
         WHERE e.tenant_id = ${works.tenantId} AND e.work_id = ${works.id}
-          AND e.event_type IN ('input_received', 'recovery_input_received')
-          AND e.payload->>'instructionId' = ${instructionSessions.id}::text
+          AND e.instruction_id = ${instructionSessions.id}
       ), next_input AS (
         SELECT MIN(e.seq) AS sequence
-        FROM finnor_os.work_events e, own_input
+        FROM finnor_os.work_input_intakes e, own_input
         WHERE e.tenant_id = ${works.tenantId} AND e.work_id = ${works.id}
-          AND e.event_type IN ('input_received', 'recovery_input_received') AND e.seq > own_input.sequence
+          AND e.seq > own_input.sequence
       )
       SELECT CASE WHEN last.to_status IN ('completed', 'failed', 'cancelled')
         THEN last.to_status ELSE 'superseded' END
@@ -45,9 +44,10 @@ async function readInstructionLifecycle(db: Db, tenantId: string, instructionId:
       ) last ON TRUE
       WHERE next_input.sequence IS NOT NULL
     ), CASE WHEN ${works.status} IN ('completed', 'cancelled') AND (
-      SELECT e.event_type = 'input_received' AND e.payload->>'instructionId' = ${instructionSessions.id}::text
-      FROM finnor_os.work_events e WHERE e.tenant_id = ${works.tenantId} AND e.work_id = ${works.id}
-        AND e.event_type <> ${WORK_HANDOFF_EVENT_TYPE}
+      SELECT e.event_type = 'input_received' AND intake.instruction_id = ${instructionSessions.id}
+      FROM finnor_os.work_events e
+      LEFT JOIN finnor_os.work_input_intakes intake ON intake.tenant_id = e.tenant_id AND intake.work_id = e.work_id AND intake.seq = e.seq
+      WHERE e.tenant_id = ${works.tenantId} AND e.work_id = ${works.id} AND e.event_type <> ${WORK_HANDOFF_EVENT_TYPE}
       ORDER BY e.seq DESC LIMIT 1
     ) THEN 'received' ELSE ${works.status} END)`,
   }).from(instructionSessions).leftJoin(works, and(

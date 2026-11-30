@@ -269,7 +269,7 @@ export async function submitServiceOutcome(ctx: PeMutationContext, raw: unknown)
     const work = await authorizeServiceWork(ctx, input.workId, c);
     if (["completed", "cancelled", "failed"].includes(work.status)) throw Error("W3_CURRENT_ORIGINAL_WORK_REQUIRED");
     const currentInput = (await c.query<{ id: string }>(`SELECT id FROM finnor_os.work_inputs
-     WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1`,
+     WHERE tenant_id=$1 AND work_id=$2 AND id=finnor_os.current_work_input_id($1,$2)`,
     [ctx.auth.tenantId, input.workId])).rows[0];
     if (currentInput?.id !== input.workInputId) throw Error("W3_WORK_INPUT_CHANGED");
     const source = await sourceOriginal(ctx, input.workId, input.outcomeSource, c);
@@ -319,7 +319,7 @@ export async function currentServiceCut(ctx: PeMutationContext, row: ServiceRequ
   if (work.status === "cancelled"
     || ["CANCELLED", "INVALIDATED", "FAILED"].includes(row.status)) throw Error("W3_ORIGINAL_AUTHORITY_OR_WORK_REVOKED");
   const currentInput = (await c.query<{ id: string }>(`SELECT id FROM finnor_os.work_inputs
-   WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1`,
+   WHERE tenant_id=$1 AND work_id=$2 AND id=finnor_os.current_work_input_id($1,$2)`,
   [ctx.auth.tenantId, row.work_id])).rows[0];
   if (currentInput?.id !== row.work_input_id) throw Error("W3_WORK_INPUT_CHANGED");
   if (Date.now() >= row.original_deadline.getTime()) throw Error("W3_ORIGINAL_DEADLINE_EXPIRED_RESPONSIBILITY_RETAINED");

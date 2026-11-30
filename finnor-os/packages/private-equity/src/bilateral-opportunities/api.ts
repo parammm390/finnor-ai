@@ -66,7 +66,7 @@ export async function submitBilateral(ctx: PeMutationContext, value: unknown) {
     }
     const work = (await c.query(`SELECT i.id::text,to_jsonb(i) body,w.status FROM finnor_os.work_inputs i
       JOIN finnor_os.works w ON w.tenant_id=i.tenant_id AND w.id=i.work_id
-      WHERE i.tenant_id=$1 AND i.work_id=$2 ORDER BY i.created_at DESC,i.id DESC LIMIT 1`,
+    WHERE i.id=finnor_os.current_work_input_id($1,$2)`,
     [ctx.auth.tenantId, intake.workId])).rows[0];
     if (!work || work.id !== intake.expectedWorkInputId || ["completed", "failed", "cancelled"].includes(work.status))
       throw Error("BILATERAL_CURRENT_NONTERMINAL_WORK_INPUT_REQUIRED");

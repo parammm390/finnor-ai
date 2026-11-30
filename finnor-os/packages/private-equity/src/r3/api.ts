@@ -34,7 +34,7 @@ export async function submitElicitationProtocol(ctx: PeMutationContext, raw: unk
   return tx(ctx, async c => {
     await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,7733))', [ctx.auth.tenantId + ':' + principal(ctx) + ':' + resolved.binding.work.id]);
     await r3Authorize(ctx, c);
-    const currentInput = (await c.query('SELECT id::text FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1',
+    const currentInput = (await c.query('SELECT id::text FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 AND id=finnor_os.current_work_input_id($1,$2)',
       [ctx.auth.tenantId, resolved.binding.work.id])).rows[0];
     if (currentInput?.id !== resolved.binding.work.inputId) throw Error('R3_SUBMIT_EXACT_WORK_REVISION_FENCED');
     const retry = (await c.query('SELECT id,request_digest,status FROM finnor_os.r3_requests WHERE tenant_id=$1 AND principal_id=$2 AND idempotency_key=$3',

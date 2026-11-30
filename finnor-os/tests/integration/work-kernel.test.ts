@@ -11,6 +11,7 @@ import {
   closePool,
   domainActions,
   finishWorkPlannerAttempt,
+  latestWorkInput,
   receiveWork,
   reconcileWorkStatus,
   tenants,
@@ -20,6 +21,7 @@ import {
   WorkTransitionConflictError,
   withTenant,
   workAggregate,
+  workInputs,
 } from "@finnor/db";
 import { FinnorOrchestrator } from "@finnor/orchestration";
 import { openReceipt, submitCommand } from "@finnor/workflow-runtime";
@@ -57,6 +59,71 @@ describe.skipIf(!available)("Upgrade 2 durable Work kernel", () => {
 
   afterAll(async () => {
     await closePool();
+  });
+
+  it("uses durable intake sequence when Work input timestamps are reversed", async () => {
+    const intake = (instruction: string, workId?: string, instructionId?: string) => receiveWork({
+      tenantId: TENANT_ID, userId: RECOVERY_OWNER_ID, instruction, workId, instructionId, channel: "text",
+    });
+    const first = await intake("Start the review");
+    const earlier = await intake("Review the original report", first.workId);
+    const later = await intake("Review the revised report", first.workId, "A" + randomUUID().toUpperCase().slice(1));
+    await withTenant(TENANT_ID, async db => {
+      await db.update(workInputs).set({ createdAt: new Date("2000-01-02T00:00:00Z") }).where(eq(workInputs.id, earlier.workInputId));
+      await db.update(workInputs).set({ createdAt: new Date("2000-01-01T00:00:00Z") }).where(eq(workInputs.id, later.workInputId));
+      await db.update(workInputs).set({ createdAt: new Date("1999-12-31T00:00:00Z") }).where(eq(workInputs.id, first.workInputId));
+    });
+    const latest = await latestWorkInput(TENANT_ID, first.workId);
+    const recentInputs = (await workAggregate(TENANT_ID, first.workId))?.inputs as Array<{ id: string }>;
+    const aggregateInput = recentInputs.at(-1)?.id;
+    const attempt = (workInputId: string) => transitionWork(TENANT_ID, first.workId, "understanding",
+      "test_work_input_understanding", {}, { expectedWorkInputId: workInputId }).then(() => "accepted", (error: Error) => error.message);
+    const latestTransition = await attempt(later.workInputId);
+    const earlierTransition = await attempt(earlier.workInputId);
+    await transitionWork(TENANT_ID, first.workId, "failed", "test_work_input_failure");
+    const recovery = await claimWorkRecovery({
+      tenantId: TENANT_ID, workId: first.workId, requestedBy: RECOVERY_OWNER_ID, attemptKey: "retry:work-input-order",
+    });
+    const output = process.env.FINNOR_TEST_EVIDENCE_DIR;
+    if (output) {
+      await mkdir(output, { recursive: true });
+      await writeFile(resolve(output, "work-input-order.json"), JSON.stringify({
+        inputs: { first, earlier, later },
+        steps: ["Accept three inputs with the native Work intake", "Assign historical timestamps in reverse intake order",
+          "Read the current input", "Exercise both transition claims", "Record a failure and claim recovery"],
+        observed: { latest: latest?.id, aggregateInput, latestTransition, earlierTransition, recovery: recovery.input?.id },
+      }, null, 2) + "\n");
+    }
+    expect(latest?.id).toBe(later.workInputId);
+    expect(aggregateInput).toBe(later.workInputId);
+    expect(latestTransition).toBe("accepted");
+    expect(earlierTransition).toMatch(/is no longer active/);
+    expect(recovery.input?.id).toBe(later.workInputId);
+  });
+
+  it("keeps the timestamp and identity ordering for legacy Work input rows", async () => {
+    const first = await receiveWork({
+      tenantId: TENANT_ID, userId: RECOVERY_OWNER_ID, instruction: "Original legacy intake", channel: "text",
+    });
+    const low = "10000000-0000-4000-8000-000000000001";
+    const high = "10000000-0000-4000-8000-000000000002";
+    const createdAt = new Date("2090-01-01T00:00:00Z");
+    await withTenant(TENANT_ID, db => db.insert(workInputs).values([low, high].map(id => ({
+      id, tenantId: TENANT_ID, workId: first.workId, instructionId: id, createdAt,
+      channel: "text" as const, instructionText: "Persisted legacy input", createdBy: RECOVERY_OWNER_ID,
+    }))));
+    const output = process.env.FINNOR_TEST_EVIDENCE_DIR;
+    const latest = await latestWorkInput(TENANT_ID, first.workId);
+    if (output) {
+      await mkdir(output, { recursive: true });
+      await writeFile(resolve(output, "work-input-order-legacy.json"), JSON.stringify({
+        inputs: { workId: first.workId, tiedIds: [low, high], createdAt },
+        steps: ["Record Work and historical input rows without continuation receipts", "Read the latest legacy input"],
+        observed: { id: latest?.id, createdAt: latest?.createdAt },
+      }, null, 2) + "\n");
+    }
+    expect(latest?.id).toBe(high);
+    expect(latest?.createdAt).toEqual(createdAt);
   });
 
   it("claims intake exactly once and lets typed and voice inputs continue the same Work/context", async () => {

@@ -35,6 +35,7 @@ import {
   actionLog,
   canonicalRefsFromContext,
   attachValidatedWorkInputContext,
+  currentWorkInputMatch,
   latestWorkInput,
   lockTenantMaterialCutTx,
   lockTenantWorkEventFabricTx,
@@ -764,9 +765,7 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
     if (humanOwner) await assertCurrentEmployeeWorkOwnerTx(db, ctx.tenantId, input.workId, humanOwner);
     const [currentWork] = await db.select().from(works).where(and(eq(works.tenantId, ctx.tenantId), eq(works.id, input.workId))).limit(1);
     const [latestInput] = await db.select({ id: workInputs.id }).from(workInputs)
-      .where(and(eq(workInputs.tenantId, ctx.tenantId), eq(workInputs.workId, input.workId)))
-      .orderBy(desc(workInputs.createdAt), desc(workInputs.id))
-      .limit(1);
+      .where(currentWorkInputMatch(ctx.tenantId, input.workId));
     if (!currentWork || latestInput?.id !== input.workInputId) throw new Error("Objective input is no longer the active Work input");
     if (currentWork.status === "cancelled" || currentWork.status === "completed") {
       const [latestEvent] = await db.select({ eventType: workEvents.eventType, payload: workEvents.payload }).from(workEvents)
@@ -922,7 +921,7 @@ export async function bindHarnessWorkObjective(params: {
     await db.execute(sql`SELECT id FROM ${workObjectiveLoops} WHERE ${workObjectiveLoops.tenantId}=${params.tenantId} AND ${workObjectiveLoops.id}=${existing.id} FOR UPDATE`);
     const [loop]=await db.select().from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId,params.tenantId),eq(workObjectiveLoops.id,existing.id))).limit(1);
     const [actor]=await db.select({role:users.role,status:users.status}).from(users).where(and(eq(users.tenantId,params.tenantId),eq(users.id,params.principalId))).limit(1);
-    const [input]=await db.select().from(workInputs).where(and(eq(workInputs.tenantId,params.tenantId),eq(workInputs.workId,params.workId))).orderBy(desc(workInputs.createdAt),desc(workInputs.id)).limit(1);
+    const [input]=await db.select().from(workInputs).where(currentWorkInputMatch(params.tenantId, params.workId));
     const [event]=await db.select().from(workEvents).where(and(eq(workEvents.tenantId,params.tenantId),eq(workEvents.workId,params.workId),sql`${workEvents.eventType} IN ('input_received','recovery_input_received')`,sql`${workEvents.payload}->>'workInputId'=${params.workInputId}`)).limit(1);
     if(!loop||loop.createdBy!==params.principalId||actor?.status!=="active"||actor.role!=="owner"||input?.id!==params.workInputId||input.instructionText!==params.instruction)throw Error("HARNESS_OBJECTIVE_EXACT_PRINCIPAL_INPUT_REQUIRED");
     if(canonicalJson(loop.successCondition)===canonicalJson(condition)){
@@ -1008,8 +1007,7 @@ export async function assertClosingWorkContinuationTx(db: Db, params: {
   await db.execute(sql`SELECT id FROM ${works} WHERE tenant_id=${params.tenantId}::uuid AND id=${params.workId}::uuid FOR UPDATE`);
   const [work] = await db.select().from(works).where(and(eq(works.tenantId, params.tenantId), eq(works.id, params.workId))).limit(1);
   const [loop] = await db.select().from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, params.tenantId), eq(workObjectiveLoops.workId, params.workId))).limit(1);
-  const [input] = await db.select().from(workInputs).where(and(eq(workInputs.tenantId, params.tenantId), eq(workInputs.workId, params.workId)))
-    .orderBy(desc(workInputs.createdAt), desc(workInputs.id)).limit(1);
+  const [input] = await db.select().from(workInputs).where(currentWorkInputMatch(params.tenantId, params.workId));
   const [actor] = await db.select({ status: users.status, role: users.role }).from(users)
     .where(and(eq(users.tenantId, params.tenantId), eq(users.id, params.principalId))).limit(1);
   const anchor = await db.execute(sql`SELECT 1 FROM finnor_os.work_entity_links
@@ -1082,8 +1080,7 @@ export async function bindClosingWorkObjective(params: {
   return withTenant(params.tenantId, async db => {
     await db.execute(sql`SELECT id FROM ${workObjectiveLoops} WHERE tenant_id=${params.tenantId}::uuid AND id=${existing.id}::uuid FOR UPDATE`);
     const [loop] = await db.select().from(workObjectiveLoops).where(eq(workObjectiveLoops.id, existing.id)).limit(1);
-    const [input] = await db.select().from(workInputs).where(and(eq(workInputs.tenantId, params.tenantId), eq(workInputs.workId, params.workId)))
-      .orderBy(desc(workInputs.createdAt), desc(workInputs.id)).limit(1);
+    const [input] = await db.select().from(workInputs).where(currentWorkInputMatch(params.tenantId, params.workId));
     const [plan] = await db.select({ workInputId: workPlanRevisions.workInputId }).from(workPlanRevisions)
       .where(and(eq(workPlanRevisions.tenantId, params.tenantId), eq(workPlanRevisions.workId, params.workId)))
       .orderBy(desc(workPlanRevisions.revision)).limit(1);
@@ -1193,7 +1190,7 @@ export async function reserveClosingChildBudget(params: {
     await lockTenantMaterialCutTx(db, params.tenantId);
     const [loop] = await db.select().from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, params.tenantId), eq(workObjectiveLoops.workId, params.workId))).limit(1);
     if (!loop) throw Error("CLOSING_ORIGINAL_WORK_CONTROLLER_REQUIRED");
-    const [input] = await db.select({ id: workInputs.id }).from(workInputs).where(and(eq(workInputs.tenantId, params.tenantId), eq(workInputs.workId, params.workId))).orderBy(desc(workInputs.createdAt), desc(workInputs.id)).limit(1);
+    const [input] = await db.select({ id: workInputs.id }).from(workInputs).where(currentWorkInputMatch(params.tenantId, params.workId));
     if (input?.id !== params.inputId) throw Error("CLOSING_ORIGINAL_NATIVE_CHILD_BUDGET_EXHAUSTED_OR_CHANGED");
     const reservation = await reserveObjectiveActionTx(db, {
       tenantId: params.tenantId, workId: params.workId, objectiveLoopId: loop.id,
@@ -1535,7 +1532,7 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
   const businessAuthority = await evaluateAuthority(ctx, queryAuthorityRequest(businessRequest, workId));
   if (businessAuthority.outcome !== "allowed") throw new Error(`Authority denied canonical objective inspection: ${businessAuthority.reasonCode}`);
   const harnessInput = harnessRequest ? await withTenant(tenantId,async db=>{
-    const [input]=await db.select({id:workInputs.id}).from(workInputs).where(and(eq(workInputs.tenantId,tenantId),eq(workInputs.workId,workId))).orderBy(desc(workInputs.createdAt),desc(workInputs.id)).limit(1);
+    const [input]=await db.select({id:workInputs.id}).from(workInputs).where(currentWorkInputMatch(tenantId, workId));
     if(!input)throw Error("HARNESS_NATIVE_INSPECTION_INPUT_REQUIRED");return input.id;
   }):undefined;
   const businessState = await executeTenantOperationalQuery(tenantId, businessRequest, {
@@ -1996,9 +1993,7 @@ async function finishIteration(params: {
           || params.successVerification?.state !== "verified") {
         throw new Error("Native private read completion requires its original accepted proof.");
       }
-      const [input] = await db.select().from(workInputs).where(and(
-        eq(workInputs.tenantId, params.tenantId), eq(workInputs.workId, current.workId)))
-        .orderBy(desc(workInputs.createdAt), desc(workInputs.id)).limit(1);
+      const [input] = await db.select().from(workInputs).where(currentWorkInputMatch(params.tenantId, current.workId));
       const [principal] = input?.createdBy ? await db.select({ id: users.id }).from(users).where(and(
         eq(users.tenantId, params.tenantId), eq(users.id, input.createdBy), eq(users.status, "active"))).limit(1) : [];
       const [live] = await db.select({ id: workObjectiveLoops.id }).from(workObjectiveLoops).where(and(
@@ -2396,8 +2391,7 @@ async function objectivePlanningInputs(params: {
   const actionTypes = manifest.filter((item) => item.kind === "action" && item.available).map((item) => item.capability);
   const [input, policyRowsPlus, revisionsPlus, effectRowsPlus] = await Promise.all([
     withTenant(params.tenantId, async (db) => {
-      const [row] = await db.select().from(workInputs).where(and(eq(workInputs.tenantId, params.tenantId), eq(workInputs.workId, params.workId)))
-        .orderBy(desc(workInputs.createdAt), desc(workInputs.id)).limit(1);
+      const [row] = await db.select().from(workInputs).where(currentWorkInputMatch(params.tenantId, params.workId));
       return row ?? null;
     }),
     actionTypes.length === 0 ? Promise.resolve([]) : withTenant(params.tenantId, (db) => db.select().from(domainPolicyRevisions).where(and(
@@ -2563,8 +2557,7 @@ async function consequentialDispatchViolation(params: {
   if (!snapshot || snapshot.workId !== params.workId) return "The active PlanRevision snapshot is malformed or Work-scoped incorrectly";
   const current = await withTenant(params.tenantId, async (db) => {
     const [work] = await db.select({ status: works.status }).from(works).where(and(eq(works.tenantId, params.tenantId), eq(works.id, params.workId))).limit(1);
-    const [input] = await db.select({ id: workInputs.id }).from(workInputs).where(and(eq(workInputs.tenantId, params.tenantId), eq(workInputs.workId, params.workId)))
-      .orderBy(desc(workInputs.createdAt), desc(workInputs.id)).limit(1);
+    const [input] = await db.select({ id: workInputs.id }).from(workInputs).where(currentWorkInputMatch(params.tenantId, params.workId));
     const [loop] = await db.select({ revision: workObjectiveLoops.revision, state: workObjectiveLoops.state }).from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, params.tenantId), eq(workObjectiveLoops.workId, params.workId))).limit(1);
     const [policy] = await db.select().from(domainPolicyRevisions).where(and(
       eq(domainPolicyRevisions.tenantId, params.tenantId),
@@ -3162,8 +3155,7 @@ export class ObjectiveLoopRuntime {
       let canonicalAttempt: Awaited<ReturnType<typeof beginCanonicalWorkPlannerAttempt>> | undefined;
       try {
         const latestInput = await withTenant(params.tenantId, async (db) => {
-          const [row] = await db.select({ id: workInputs.id }).from(workInputs).where(and(eq(workInputs.tenantId, params.tenantId), eq(workInputs.workId, params.workId)))
-            .orderBy(desc(workInputs.createdAt), desc(workInputs.id)).limit(1);
+          const [row] = await db.select({ id: workInputs.id }).from(workInputs).where(currentWorkInputMatch(params.tenantId, params.workId));
           return row ?? null;
         });
         if (!latestInput) throw new Error("Objective planning requires a durable WorkInput");
@@ -4091,8 +4083,7 @@ export async function controlWorkObjective(params: {
     }
     if (params.command === "redirect" && !params.objective?.trim()) throw new Error("Redirect requires a non-empty objective");
     const [latestInput] = params.command === "redirect" ? await db.select({ contextSnapshot: workInputs.contextSnapshot }).from(workInputs)
-      .where(and(eq(workInputs.tenantId, params.tenantId), eq(workInputs.workId, params.workId)))
-      .orderBy(desc(workInputs.createdAt), desc(workInputs.id)).limit(1) : [];
+      .where(currentWorkInputMatch(params.tenantId, params.workId)) : [];
     const context = OperatingInteractionContextSchema.safeParse(latestInput?.contextSnapshot);
     const root = context.success ? interactionBusinessRoot(context.data) : null;
     const [updated] = await db.update(workObjectiveLoops).set({

@@ -73,7 +73,7 @@ async function originalRequest(ctx: PeMutationContext, request: GeneralOwnerRequ
        AND p.principal_id=$2 AND w.status NOT IN('completed','cancelled','failed')
        AND p.status IN('WAITING','RUNNING','QUEUED','PARTIAL')
        AND i.id=(SELECT n.id FROM finnor_os.work_inputs n WHERE n.tenant_id=w.tenant_id
-         AND n.work_id=w.id ORDER BY n.created_at DESC,n.id DESC LIMIT 1) FOR SHARE OF w,p`,
+         AND n.work_id=w.id AND n.id=finnor_os.current_work_input_id(w.tenant_id,w.id)) FOR SHARE OF w,p`,
     [ctx.auth.tenantId, principal(ctx), request.workId, request.workInputId, request.parentRequestId])).rows[0];
   if (!row) z3Fault("Z3_NATIVE_ORIGINAL_OWNER_CONTEXT_CHANGED");
   let original: unknown;

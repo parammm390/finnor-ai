@@ -72,7 +72,7 @@ export async function handleInterfaceOperation(ctx:PeMutationContext,operation:s
     if(prior){if(prior.request_digest!==digest)throw Error('P5_IDEMPOTENCY_REQUEST_CONFLICT');return {acquisitionId:prior.id,workId:request.workId,status:prior.status,replayed:true};}
     await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,5011))',[ctx.auth.tenantId+':'+principal(ctx)+':'+request.workId]);
     await c.query('SELECT id FROM finnor_os.works WHERE tenant_id=$1 AND id=$2 FOR SHARE',[ctx.auth.tenantId,request.workId]);
-    const input=(await c.query<{id:string;body:unknown}>('SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1',[ctx.auth.tenantId,request.workId])).rows[0];if(!input)throw unavailable();
+    const input=(await c.query<{id:string;body:unknown}>('SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 AND w.id=finnor_os.current_work_input_id($1,$2)',[ctx.auth.tenantId,request.workId])).rows[0];if(!input)throw unavailable();
     const episode=randomUUID();
     await c.query("INSERT INTO finnor_os.p5_episodes(id,tenant_id,principal_id,work_id,deadline_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '180 seconds') ON CONFLICT(tenant_id,principal_id,work_id) DO NOTHING",[episode,ctx.auth.tenantId,principal(ctx),request.workId]);
     const debit=(await c.query('UPDATE finnor_os.p5_episodes SET acquisition_count=acquisition_count+1 WHERE tenant_id=$1 AND principal_id=$2 AND work_id=$3 AND acquisition_count<4 AND deadline_at>clock_timestamp() RETURNING id',[ctx.auth.tenantId,principal(ctx),request.workId])).rows[0];if(!debit)throw Error('P5_ORIGINAL_WORK_LEARNING_BOUND_EXHAUSTED');

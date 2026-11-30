@@ -334,7 +334,7 @@ export async function currentGrowthCut(ctx: PeMutationContext, row: GrowthReques
   if (work.status === "cancelled" || row.status === "FAILED") throw Error("W4_ORIGINAL_WORK_REVOKED_RESPONSIBILITY_RETAINED");
   if (work.revision !== String(row.rights_revision)) throw Error("W4_ORIGINAL_RIGHTS_REVISION_CHANGED");
   const latest = (await c.query<{ id: string }>(`SELECT id FROM finnor_os.work_inputs
-   WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1`, [row.tenant_id, row.work_id])).rows[0];
+   WHERE tenant_id=$1 AND work_id=$2 AND id=finnor_os.current_work_input_id($1,$2)`, [row.tenant_id, row.work_id])).rows[0];
   if (latest?.id !== row.work_input_id) throw Error("W4_WORK_INPUT_CHANGED");
   if (Date.now() >= row.original_deadline.getTime()) throw Error("W4_ORIGINAL_DEADLINE_EXPIRED_RESPONSIBILITY_RETAINED");
   if (!same(await growthIdentity(), row.identity)) throw Error("W4_METHOD_CHECKER_RUNTIME_CHANGED");
@@ -364,7 +364,7 @@ export async function submitGrowthOutcome(ctx: PeMutationContext, raw: unknown) 
     const work = await authorizeGrowthWork(ctx, input.workId, c);
     if (["completed", "cancelled", "failed"].includes(work.status)) throw Error("W4_CURRENT_ORIGINAL_WORK_REQUIRED");
     const latest = (await c.query<{ id: string }>(`SELECT id FROM finnor_os.work_inputs
-     WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1`, [ctx.auth.tenantId, input.workId])).rows[0];
+     WHERE tenant_id=$1 AND work_id=$2 AND id=finnor_os.current_work_input_id($1,$2)`, [ctx.auth.tenantId, input.workId])).rows[0];
     if (latest?.id !== input.workInputId) throw Error("W4_WORK_INPUT_CHANGED");
     const original = await growthSourceOriginal(ctx, input.workId, input.outcomeSource, c);
     const outcome = growthInputSchema.parse(JSON.parse(original.content));

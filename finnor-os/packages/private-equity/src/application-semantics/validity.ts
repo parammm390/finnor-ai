@@ -90,7 +90,7 @@ export async function invalidateApplicationOperation(ctx: PeMutationContext, row
           "SELECT status FROM finnor_os.works WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
           [ctx.auth.tenantId, child.work_id])).rows[0];
         const latestInput = (await c.query<{ id: string }>(
-          "SELECT id FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1 FOR SHARE",
+          "SELECT id FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 AND id=finnor_os.current_work_input_id($1,$2) FOR SHARE",
           [ctx.auth.tenantId, child.work_id])).rows[0];
         // Invalidation stops this intent, not a replacement instruction or
         // independently completed history. Possible effects remain waiting.

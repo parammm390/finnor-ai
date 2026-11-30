@@ -40,7 +40,7 @@ export async function assertCurrent(ctx:PeMutationContext,row:AcquisitionRow,c?:
    programme.program.work.inputDigest!==row.work_input_digest||stable(request.request.root)!==stable(row.request.root))throw Error('P5_ISSUED_PROGRAMME_NOT_CURRENT');
  }
  const read=async(client:PoolClient)=>{
-  const input=(await client.query<{id:string;body:unknown}>('SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1',[row.tenant_id,row.work_id])).rows[0];
+  const input=(await client.query<{id:string;body:unknown}>('SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 AND w.id=finnor_os.current_work_input_id($1,$2)',[row.tenant_id,row.work_id])).rows[0];
   if(input?.id!==row.work_input_id||sha(input.body)!==row.work_input_digest)throw Error('P5_EXACT_WORK_INPUT_CHANGED');
  };
  if(c)await read(c);else await tx(ctx,read,true);

@@ -128,7 +128,7 @@ async function currentUnitsTx(ctx: TenantContext, q: OrganizationRequestRow,
     FROM finnor_os.works w JOIN LATERAL(SELECT latest.id,
       encode(sha256(convert_to(latest.instruction_text,'UTF8')),'hex') input_digest,
       octet_length(latest.instruction_text) bytes FROM finnor_os.work_inputs latest
-      WHERE latest.tenant_id=w.tenant_id AND latest.work_id=w.id ORDER BY latest.created_at DESC,latest.id DESC LIMIT 1) i ON true
+      WHERE latest.tenant_id=w.tenant_id AND latest.work_id=w.id AND latest.id=finnor_os.current_work_input_id(w.tenant_id,w.id)) i ON true
     WHERE w.tenant_id=$1 AND w.id=ANY($2::uuid[]) AND EXISTS(SELECT 1 FROM finnor_os.work_entity_links l
       WHERE l.tenant_id=w.tenant_id AND l.work_id=w.id AND l.entity_type='external_organization' AND l.entity_id=$3)
     ORDER BY w.id FOR SHARE OF w`, [ctx.tenantId, units.map(u => u.workId), q.company_id])).rows;
@@ -376,7 +376,7 @@ async function currentAssignedUnitTx(ctx: TenantContext, a: W5NativeAssignment, 
       enrolled.processId !== a.processId) orgFail("W5_CURRENT_ORIGINAL_ASSIGNED_ENROLLMENT_REQUIRED");
   const latest = (await c.query(`SELECT w.created_by,w.status,i.id,i.digest FROM finnor_os.works w
     JOIN LATERAL(SELECT id,encode(sha256(convert_to(instruction_text,'UTF8')),'hex') digest
-      FROM finnor_os.work_inputs WHERE tenant_id=w.tenant_id AND work_id=w.id ORDER BY created_at DESC,id DESC LIMIT 1) i ON true
+      FROM finnor_os.work_inputs WHERE tenant_id=w.tenant_id AND work_id=w.id AND id=finnor_os.current_work_input_id(w.tenant_id,w.id)) i ON true
     WHERE w.tenant_id=$1 AND w.id=$2 AND EXISTS(SELECT 1 FROM finnor_os.work_entity_links l
       WHERE l.tenant_id=w.tenant_id AND l.work_id=w.id AND l.entity_type='external_organization' AND l.entity_id=$3)
     FOR SHARE OF w`, [ctx.tenantId, a.unit.workId, enrolled.companyId])).rows[0];
@@ -610,7 +610,7 @@ export async function recordOrganizationTrialObservation(ctx: TenantContext, val
     const source = await readOrganizationEvidenceTx(ctx, input.evidenceRef, c), o = outcomeInput.parse(source.record.body);
     const receivedAt = (await c.query("SELECT clock_timestamp() at")).rows[0].at.toISOString();
     const latest = (await c.query(`SELECT id,encode(sha256(convert_to(instruction_text,'UTF8')),'hex') digest
-      FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1`,
+      FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 AND id=finnor_os.current_work_input_id($1,$2)`,
       [ctx.tenantId, a.unit.workId])).rows[0];
     if (source.record.kind !== "OPERATING_OBSERVATION" || source.record.authenticatedPrincipalId !== principal(ctx) ||
         source.metadata.workId !== a.unit.workId || source.record.workId !== a.unit.workId ||

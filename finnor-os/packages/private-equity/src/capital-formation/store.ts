@@ -108,7 +108,7 @@ export async function lockCapitalWork(ctx: PeMutationContext, mandate: Financing
   if (!requireCurrent) return;
   const rights = (await c.query<{ revision: number }>("SELECT revision FROM finnor_os.authority_states WHERE tenant_id=$1 FOR SHARE", [ctx.auth.tenantId])).rows[0];
   const latest = (await c.query<{ id: string }>(
-    "SELECT id::text FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1 FOR SHARE",
+    "SELECT id::text FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 AND id=finnor_os.current_work_input_id($1,$2) FOR SHARE",
     [ctx.auth.tenantId, mandate.workId])).rows[0];
   if (!rights || rights.revision !== rightsRevision || latest?.id !== mandate.workInputId || ["cancelled", "failed", "completed"].includes(work.status)) throw new CapitalFormationError("CURRENT_WORK_OR_AUTHORITY_REVISED");
   await assertDependencies(ctx, mandate.sourceRevisionVector.map(d => ({ ...d, nodeIds: [], digest: null })), c, true);

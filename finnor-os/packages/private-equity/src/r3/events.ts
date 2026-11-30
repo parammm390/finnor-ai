@@ -19,7 +19,7 @@ async function reportingCurrent(ctx: PeMutationContext, row: R3RequestRow, c: Po
     { type: row.problem.binding.root.entityType, id: row.problem.binding.root.entityId }]);
   const original = await readSourceObject(ctx, row.problem.binding.root, row.binding.source.sourceId, row.binding.source.versionId);
   if (original.content_hash !== row.binding.source.contentDigest) throw Error('R3_REPORTING_AUTHORITY_OR_PREFERENCE_REVISION_CHANGED');
-  const latest = (await c.query('SELECT id::text FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1', [row.tenant_id, row.work_id])).rows[0];
+  const latest = (await c.query('SELECT id::text FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 AND id=finnor_os.current_work_input_id($1,$2)', [row.tenant_id, row.work_id])).rows[0];
   if (latest?.id !== row.work_input_id || Date.now() >= Date.parse(row.binding.validUntil)) throw Error('R3_REPORT_WORK_OR_PROTOCOL_EXPIRED');
 }
 export async function submitR3Report(ctx: PeMutationContext, raw: unknown) {

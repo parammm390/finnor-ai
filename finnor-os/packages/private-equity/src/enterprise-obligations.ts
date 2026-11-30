@@ -49,7 +49,7 @@ function verifyBody(ctx:PeMutationContext,body:DurableObligation){const {ref,...
 async function resolveWorkLineage(ctx:PeMutationContext,c:pg.PoolClient,workId:string):Promise<NonNullable<DurableObligation['workLineage']>>{
  if(!/^[a-f0-9-]{36}$/i.test(workId)||!await canExerciseAuthorityTx(ctx.auth,{operation:'query',capability:'query:pe_world_state',resource:{type:'work',id:workId},risk:'low'},c))throw denied();
  const work=(await c.query('SELECT id FROM finnor_os.works WHERE tenant_id=$1 AND id=$2 FOR SHARE',[ctx.auth.tenantId,workId])).rows[0];if(!work)throw denied();
- const input=(await c.query('SELECT id FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1',[ctx.auth.tenantId,workId])).rows[0];
+ const input=(await c.query('SELECT id FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 AND id=finnor_os.current_work_input_id($1,$2)',[ctx.auth.tenantId,workId])).rows[0];
  const plan=(await c.query("SELECT id,revision,semantic_hash,status FROM finnor_os.work_plan_revisions WHERE tenant_id=$1 AND work_id=$2 AND status IN('active','completed') ORDER BY revision DESC LIMIT 1",[ctx.auth.tenantId,workId])).rows[0];
  return {workId,workInputId:input?.id??null,planRevisionId:plan?.id??null,planDigest:plan?epistemicHash(plan):null};
 }

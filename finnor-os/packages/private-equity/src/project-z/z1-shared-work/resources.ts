@@ -24,7 +24,7 @@ export async function currentWorkInputTx(ctx: PeMutationContext, c: PoolClient, 
     [ctx.auth.tenantId, workId, principal(ctx)])).rows[0];
   const input = (await c.query<{ id: string; input_digest: string; body: { context_snapshot?: { businessRoot?: unknown } } }>(
     `SELECT id::text,to_jsonb(i) body,encode(sha256(convert_to(to_jsonb(i)::text,'UTF8')),'hex') input_digest
-     FROM finnor_os.work_inputs i WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1`,
+     FROM finnor_os.work_inputs i WHERE tenant_id=$1 AND work_id=$2 AND i.id=finnor_os.current_work_input_id($1,$2)`,
     [ctx.auth.tenantId, workId])).rows[0];
   requireZ1(work && input && !isImmutableWorkStatus(work.status) && input.body.context_snapshot?.businessRoot !== undefined &&
     same(input.body.context_snapshot.businessRoot, root) && /^[a-f0-9]{64}$/.test(input.input_digest),

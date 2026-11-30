@@ -83,7 +83,7 @@ async function nativeSnapshot(ctx: PeMutationContext, c: PoolClient, request: Su
   const work = (await c.query<{ id: string; status: WorkStatus }>(`SELECT id,status FROM finnor_os.works WHERE tenant_id=$1 AND id=$2 FOR SHARE`,
     [ctx.auth.tenantId, request.workId])).rows[0];
   const input = (await c.query<{ id: string; body: { context_snapshot?: { businessRoot?: unknown; focusedEntity?: unknown } } }>(`SELECT id::text,to_jsonb(i) body FROM finnor_os.work_inputs i
-    WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1 FOR SHARE`,
+    WHERE tenant_id=$1 AND work_id=$2 AND i.id=finnor_os.current_work_input_id($1,$2) FOR SHARE`,
   [ctx.auth.tenantId, request.workId])).rows[0];
   const originalRoot = input?.body.context_snapshot?.businessRoot ?? input?.body.context_snapshot?.focusedEntity;
   if (!work || !input || isImmutableWorkStatus(work.status) || !same(originalRoot, request.root)

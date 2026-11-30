@@ -106,7 +106,7 @@ export async function promoteAttestedOpportunity(ctx: PeMutationContext, value: 
       [ctx.auth.tenantId, input.workId],
     )).rows[0];
     const latest = (await client.query(
-      "SELECT id FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1",
+      "SELECT id FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 AND id=finnor_os.current_work_input_id($1,$2)",
       [ctx.auth.tenantId, input.workId],
     )).rows[0];
     const loop = (await client.query(

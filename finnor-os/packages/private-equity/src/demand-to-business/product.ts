@@ -8,7 +8,7 @@ export async function growthPreparedOutcomes(ctx: PeMutationContext, workId: str
   return growthTx(ctx, async c => {
     await authorizeGrowthWork(ctx, workId, c);
     const latest = (await c.query<{ id: string }>(`SELECT id FROM finnor_os.work_inputs
-     WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1`,
+     WHERE tenant_id=$1 AND work_id=$2 AND id=finnor_os.current_work_input_id($1,$2)`,
     [ctx.auth.tenantId, workId])).rows[0];
     if (!latest) throw Error("W4_CURRENT_ORIGINAL_WORK_INPUT_REQUIRED");
     const rows = (await c.query<{ source_id: string; version_id: string; content_digest: string; content: string }>(

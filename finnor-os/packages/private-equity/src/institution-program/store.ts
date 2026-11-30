@@ -187,8 +187,7 @@ export async function submitInstitutionCompiler(ctx: PeMutationContext, input: {
     if (latest && ["QUEUED", "RUNNING"].includes(latest.status)) throw Error("X1_PREVIOUS_REVISION_IN_PROGRESS");
     if (latest && !latest.artifact_id) throw Error("X1_UNPUBLISHED_PARENT_REQUIRES_ORIGINAL_RECONCILIATION");
     const work = (await c.query<{ id: string; body: unknown }>(`SELECT id::text,to_jsonb(w) body
-      FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2
-      ORDER BY created_at DESC,id DESC LIMIT 1 FOR SHARE`, [ctx.auth.tenantId, input.workId])).rows[0];
+      FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 AND w.id=finnor_os.current_work_input_id($1,$2) FOR SHARE`, [ctx.auth.tenantId, input.workId])).rows[0];
     if (work?.id !== input.workInputId) throw Error("X1_EXACT_WORK_REVISION_CHANGED");
     await lockInstitutionSourceAuthority(ctx,c,input.workId,request.grantIds);
     const grants = await c.query(`SELECT id FROM finnor_os.x1_source_grants WHERE tenant_id=$1
@@ -248,7 +247,7 @@ export async function assertInstitutionCompilerCurrent(ctx: PeMutationContext, q
     if(lock)await lockInstitutionSourceAuthority(ctx,client,q.work_id,q.grant_ids);
     if (lock) await client.query("SELECT id FROM finnor_os.works WHERE tenant_id=$1 AND id=$2 FOR SHARE", [q.tenant_id, q.work_id]);
     const latest = (await client.query<{ id: string; body: unknown }>(`SELECT id::text,to_jsonb(w) body
-      FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1`,
+      FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 AND w.id=finnor_os.current_work_input_id($1,$2)`,
     [q.tenant_id, q.work_id])).rows[0];
     if (latest?.id !== q.work_input_id || sha(latest.body) !== q.work_input_digest) throw Error("X1_EXACT_WORK_REVISION_CHANGED");
     const head = (await client.query<{ id: string }>(`SELECT id FROM finnor_os.x1_compiler_requests

@@ -101,8 +101,7 @@ export async function runInstitutionUpdateJob(payload:Record<string,unknown>,exe
     const latest=await compilerRow(ctx,latestId,c);
     if(latest.episode_id!==row.episode_id)throw Error("X1_P7_ORIGINAL_EPISODE_CHANGED");
     const work=(await c.query<{id:string;status:string}>(`SELECT i.id::text,w.status FROM finnor_os.works w
-     JOIN LATERAL(SELECT id FROM finnor_os.work_inputs WHERE tenant_id=w.tenant_id AND work_id=w.id
-       ORDER BY created_at DESC,id DESC LIMIT 1) i ON true WHERE w.tenant_id=$1 AND w.id=$2 FOR SHARE OF w`,
+     JOIN LATERAL(SELECT id FROM finnor_os.work_inputs WHERE tenant_id=w.tenant_id AND work_id=w.id AND id=finnor_os.current_work_input_id(w.tenant_id,w.id)) i ON true WHERE w.tenant_id=$1 AND w.id=$2 FOR SHARE OF w`,
      [row.tenant_id,row.work_id])).rows[0];
     if(latest.status==="CANCELLED"||work?.status==="cancelled"){
      await c.query("UPDATE finnor_os.x1_compiler_updates SET state='CANCELLED' WHERE tenant_id=$1 AND id=$2",

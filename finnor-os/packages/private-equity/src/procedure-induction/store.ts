@@ -35,8 +35,7 @@ export async function authorizeInduction(ctx: PeMutationContext, row: InductionR
 export async function assertInductionWork(ctx: PeMutationContext, row: InductionRow, c: PoolClient) {
   await c.query('SELECT id FROM finnor_os.works WHERE tenant_id=$1 AND id=$2 FOR SHARE', [row.tenant_id, row.work_id]);
   const latest = (await c.query<{ id: string; body: unknown }>(
-    `SELECT id::text,to_jsonb(i) body FROM finnor_os.work_inputs i WHERE tenant_id=$1 AND work_id=$2
-     ORDER BY created_at DESC,id DESC LIMIT 1`, [row.tenant_id, row.work_id])).rows[0];
+    `SELECT id::text,to_jsonb(i) body FROM finnor_os.work_inputs i WHERE tenant_id=$1 AND work_id=$2 AND i.id=finnor_os.current_work_input_id($1,$2)`, [row.tenant_id, row.work_id])).rows[0];
   if (latest?.id !== row.work_input_id || sha(latest.body) !== row.work_input_digest)
     throw Error('P6_EXACT_WORK_REVISION_CHANGED');
 }

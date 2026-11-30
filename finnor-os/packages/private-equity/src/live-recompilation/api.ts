@@ -71,7 +71,7 @@ export async function assertContinuationCut(ctx: PeMutationContext, row: Continu
   if (row.source_digest !== (await codeIdentity()).digest) throw Error('P7_RUNTIME_SOURCE_CHANGED');
   if (lock) await c.query('SELECT id FROM finnor_os.works WHERE tenant_id=$1 AND id=$2 FOR SHARE', [row.tenant_id, row.work_id]);
   const input = (await c.query<{ id: string; body: unknown }>(
-    'SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1',
+    'SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 AND w.id=finnor_os.current_work_input_id($1,$2)',
     [row.tenant_id, row.work_id])).rows[0];
   if (input?.id !== row.event_body.workInputId || sha(input.body) !== row.event_body.workInputDigest ||
     !sameRevisions(row.event_body.checkedDependencies,
@@ -126,7 +126,7 @@ export async function submitContinuation(ctx: PeMutationContext, body: unknown) 
       const canonical = (await c.query<{ id: string }>(`SELECT i.id FROM finnor_os.work_inputs i
         WHERE i.tenant_id=$1 AND i.work_id=$2 AND i.created_by=$3 AND i.idempotency_key=$4
           AND i.instruction_text=$5
-          AND i.id=(SELECT id FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1)
+          AND i.id=(SELECT id FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 AND id=finnor_os.current_work_input_id($1,$2))
           AND EXISTS(SELECT 1 FROM finnor_os.work_events e WHERE e.tenant_id=$1 AND e.work_id=$2
             AND e.event_type IN('input_received','recovery_input_received') AND e.payload->>'workInputId'=i.id::text)
           AND EXISTS(SELECT 1 FROM finnor_os.work_plan_revisions p WHERE p.tenant_id=$1 AND p.id=$6
@@ -166,7 +166,7 @@ export async function submitContinuation(ctx: PeMutationContext, body: unknown) 
       [q.tenant_id, q.principal_id, q.episode_id])).rows[0];
     if (!originalEpisode || originalEpisode.deadline_at.getTime() <= Date.now()) throw Error('P7_ORIGINAL_EPISODE_EXHAUSTED');
     const latest = (await c.query<{ id: string; body: unknown }>(
-      'SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1',
+      'SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 AND w.id=finnor_os.current_work_input_id($1,$2)',
       [q.tenant_id, q.work_id])).rows[0];
     if (latest?.id !== intake.workInputId) throw Error('P7_WORK_REVISION_CONTINUATION_PORT_REQUIRED');
     // P1 currently has a coarse derivation dependency node. Conservatively affect

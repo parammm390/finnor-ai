@@ -1400,8 +1400,7 @@ export async function assertInstitutionPlanContinuationTx(db: Db, params: {
       AND w.status NOT IN('cancelled','failed','blocked')
       AND q.id=(SELECT n.id FROM finnor_os.x1_compiler_requests n
         WHERE n.tenant_id=q.tenant_id AND n.principal_id=q.principal_id AND n.work_id=q.work_id ORDER BY n.revision DESC LIMIT 1)
-      AND q.work_input_id=(SELECT i.id FROM finnor_os.work_inputs i
-        WHERE i.tenant_id=q.tenant_id AND i.work_id=q.work_id ORDER BY i.created_at DESC,i.id DESC LIMIT 1)
+      AND q.work_input_id=finnor_os.current_work_input_id(q.tenant_id,q.work_id)
       AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements_text(q.grant_ids) AS ids(grant_id)
         WHERE NOT EXISTS(SELECT 1 FROM finnor_os.x1_source_grants g
           WHERE g.tenant_id=q.tenant_id AND g.principal_id=q.principal_id AND g.work_id=q.work_id
@@ -1443,9 +1442,7 @@ export async function transitionWorkTx(
   if (patch.expectedWorkInputId) {
     const [latestInput] = await db.select({ id: schema.workInputs.id })
       .from(schema.workInputs)
-      .where(and(eq(schema.workInputs.tenantId, tenantId), eq(schema.workInputs.workId, workId)))
-      .orderBy(desc(schema.workInputs.createdAt), desc(schema.workInputs.id))
-      .limit(1);
+      .where(currentWorkInputMatch(tenantId, workId));
     if (latestInput?.id !== patch.expectedWorkInputId) {
       throw new WorkTransitionConflictError(`Work input ${patch.expectedWorkInputId} is no longer active`);
     }
@@ -1645,10 +1642,7 @@ export async function claimWorkRecovery(params: {
       throw new WorkTransitionConflictError(`Work ${params.workId} is ${work.status}; only failed Work can be retried`);
     }
 
-    const [input] = await db.select().from(schema.workInputs).where(and(
-      eq(schema.workInputs.tenantId, params.tenantId),
-      eq(schema.workInputs.workId, params.workId),
-    )).orderBy(desc(schema.workInputs.createdAt), desc(schema.workInputs.id)).limit(1);
+    const [input] = await db.select().from(schema.workInputs).where(currentWorkInputMatch(params.tenantId, params.workId));
     if (!input) throw new WorkTransitionConflictError("Work has no durable input to retry");
 
     const now = new Date();
@@ -1910,10 +1904,7 @@ export async function persistSelectedWorkPlanTx(db: Db, params: Parameters<typeo
       if (historicalParent.status === "completed") {
         // Completed evidence stays immutable. Only a fresh, current native intake
         // can extend it; replaying an old input cannot reactivate its authority.
-        const [currentInput] = await db.select().from(schema.workInputs).where(and(
-          eq(schema.workInputs.tenantId, params.tenantId),
-          eq(schema.workInputs.workId, params.workId),
-        )).orderBy(desc(schema.workInputs.createdAt), desc(schema.workInputs.id)).limit(1);
+        const [currentInput] = await db.select().from(schema.workInputs).where(currentWorkInputMatch(params.tenantId, params.workId));
         const [intakeEvent] = await db.select({ id: schema.workEvents.id }).from(schema.workEvents).where(and(
           eq(schema.workEvents.tenantId, params.tenantId),
           eq(schema.workEvents.workId, params.workId),
@@ -2146,8 +2137,12 @@ async function decisionContextSnapshot(
   };
 }
 
+export function currentWorkInputMatch(tenantId: string, workId: string): SQL {
+  return eq(schema.workInputs.id, sql`(SELECT finnor_os.current_work_input_id(${tenantId}::uuid, ${workId}::uuid))`);
+}
+
 export async function latestWorkInput(tenantId: string, workId: string): Promise<typeof schema.workInputs.$inferSelect | null> {
-  const [row] = await withTenant(tenantId, (db) => db.select().from(schema.workInputs).where(and(eq(schema.workInputs.tenantId, tenantId), eq(schema.workInputs.workId, workId))).orderBy(desc(schema.workInputs.createdAt), desc(schema.workInputs.id)).limit(1));
+  const [row] = await withTenant(tenantId, db => db.select().from(schema.workInputs).where(currentWorkInputMatch(tenantId, workId)));
   return row ?? null;
 }
 
@@ -2294,7 +2289,10 @@ export async function workAggregate(tenantId: string, workId: string): Promise<W
       if (rows.length > MAX_WORK_AGGREGATE_ROWS) truncatedTables.push(table);
       return rows.slice(0, MAX_WORK_AGGREGATE_ROWS);
     };
-    const inputs = bounded("work_inputs", await db.select().from(schema.workInputs).where(eq(schema.workInputs.workId, workId)).orderBy(asc(schema.workInputs.createdAt), asc(schema.workInputs.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
+    const inputs = bounded("work_inputs", await db.select().from(schema.workInputs)
+      .where(and(eq(schema.workInputs.tenantId, tenantId), eq(schema.workInputs.workId, workId)))
+      .orderBy(asc(currentWorkInputMatch(tenantId, workId)), asc(schema.workInputs.createdAt), asc(schema.workInputs.id))
+      .limit(MAX_WORK_AGGREGATE_ROWS + 1));
     const plannerAttempts = bounded("work_planner_attempts", await db.select().from(schema.workPlannerAttempts).where(eq(schema.workPlannerAttempts.workId, workId)).orderBy(asc(schema.workPlannerAttempts.attempt), asc(schema.workPlannerAttempts.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
     const planRevisions = bounded("work_plan_revisions", await db.select().from(schema.workPlanRevisions).where(and(eq(schema.workPlanRevisions.tenantId, tenantId), eq(schema.workPlanRevisions.workId, workId))).orderBy(asc(schema.workPlanRevisions.revision), asc(schema.workPlanRevisions.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
     const events = bounded("work_events", await db.select().from(schema.workEvents).where(eq(schema.workEvents.workId, workId)).orderBy(asc(schema.workEvents.seq), asc(schema.workEvents.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
@@ -2477,9 +2475,7 @@ async function objectiveEconomicReadOriginTx(
   const [input] = await db.select().from(schema.workInputs).where(and(
     eq(schema.workInputs.tenantId, scope.tenantId), eq(schema.workInputs.id, scope.workInputId),
     eq(schema.workInputs.workId, scope.workId))).limit(1);
-  const [latest] = await db.select({ id: schema.workInputs.id }).from(schema.workInputs).where(and(
-    eq(schema.workInputs.tenantId, scope.tenantId), eq(schema.workInputs.workId, scope.workId)))
-    .orderBy(desc(schema.workInputs.createdAt), desc(schema.workInputs.id)).limit(1);
+  const [latest] = await db.select({ id: schema.workInputs.id }).from(schema.workInputs).where(currentWorkInputMatch(scope.tenantId, scope.workId));
   const [principal] = await db.select({ id: schema.users.id }).from(schema.users).where(and(
     eq(schema.users.tenantId, scope.tenantId), eq(schema.users.id, scope.userId), eq(schema.users.status, "active"))).limit(1);
   const [work] = await db.select({ status: schema.works.status }).from(schema.works).where(and(
@@ -2607,9 +2603,7 @@ export async function beginWorkQueryExecution(params: BeginWorkQueryExecutionPar
         }
         const recovery = jsonObject(work.recovery);
         const claimedAt = typeof recovery.claimedAt === "string" ? Date.parse(recovery.claimedAt) : Number.NaN;
-        const [latest] = await db.select({ id: schema.workInputs.id }).from(schema.workInputs).where(and(
-          eq(schema.workInputs.tenantId, params.tenantId), eq(schema.workInputs.workId, params.workId),
-        )).orderBy(desc(schema.workInputs.createdAt), desc(schema.workInputs.id)).limit(1);
+        const [latest] = await db.select({ id: schema.workInputs.id }).from(schema.workInputs).where(currentWorkInputMatch(params.tenantId, params.workId));
         if (!params.objectiveClaim && !stored && latest?.id === params.workInputId && recovery.status === "claimed"
             && recovery.attemptKey === params.recoveryAttemptKey && recovery.requestedBy === params.userId
             && Number.isFinite(claimedAt) && Date.now() >= claimedAt && Date.now() - claimedAt < WORK_RECOVERY_CLAIM_TTL_MS
@@ -2876,9 +2870,7 @@ export async function createEmployeeConversationThread(params: CreateEmployeeCon
 
     let activeReferences: Array<{ entityType: string; entityId: string }> = [];
     if (work && (!existing || existing.activeWorkId !== work.id || existing.activeObjectiveLoopId !== (objective?.id ?? null))) {
-      const [input] = await db.select({ context: schema.workInputs.contextSnapshot }).from(schema.workInputs).where(and(
-        eq(schema.workInputs.tenantId, params.tenantId), eq(schema.workInputs.workId, work.id),
-      )).orderBy(desc(schema.workInputs.createdAt), desc(schema.workInputs.id)).limit(1);
+      const [input] = await db.select({ context: schema.workInputs.contextSnapshot }).from(schema.workInputs).where(currentWorkInputMatch(params.tenantId, work.id));
       const context = jsonObject(input?.context);
       const registered = await db.select({ type: schema.canonicalTruthRegistry.entityType }).from(schema.canonicalTruthRegistry)
         .where(sql`finnor_os.canonical_entity_work_attachable(${params.tenantId}::uuid, ${schema.canonicalTruthRegistry.entityType})`);
