@@ -965,10 +965,10 @@ try {
   let paymentPrerequisites;
   if (lostPayment) {
     const condition = f.spec.conditions[0];
-    const announcement = fact(f, payment, "RECEIVING_SETTLEMENT", "receiving-authority", {
+    const announcement = exitProof ? fact(f, payment, "RECEIVING_SETTLEMENT", "receiving-authority", {
       operationKey: payment.operationKey, receivingState: "ANNOUNCED", announcement: "Disbursement announced, not independently received",
-    });
-    ok(await observe(f, announcement));
+    }) : undefined;
+    if (announcement) ok(await observe(f, announcement));
     const blocked = await waitFor(f, q => q.check?.closeConjunction.executedDocuments);
     assert.equal(blocked.q.check.closeConjunction.conditionsSatisfiedOrValidlyWaived, false);
     assert.equal(blocked.q.check.closeConjunction.receivingSettlement, false);
