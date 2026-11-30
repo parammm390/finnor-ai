@@ -103,19 +103,23 @@ From `finnor-os` with Node 22.22.3 and disposable PostgreSQL 18.4 on loopback:
 ```sh
 export DATABASE_URL=postgres://finnor:finnor@127.0.0.1:55437/finnor
 export VITE_CONFIG_NATIVE_IGNORE_WARNING=true
-export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-s5-evidence-final"
+export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-pr216-r2-verified-signed"
 FINNOR_TEST_MANAGED_EXTENSIONS=omit npm run db:migrate
-npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts
+npx --no-install vitest run tests/integration/pe-objective-world-scope.test.ts \
+  tests/integration/scope2-operator-controls.test.ts tests/integration/scope2-crash-matrix.test.ts
 ```
 
 ```text
- Test Files  1 passed (1)
-      Tests  78 passed (78)
+ Test Files  3 passed (3)
+      Tests  95 passed (95)
 ```
 
-Replayed clean code commit `c364e5dddf1e39ffe9fcdc905765a021cf240425`, tree `3805e9e19741c9932118796d22594d9dc67847ec`. Run `503b5663-24ea-47d0-af33-368bda5b1d64`: `world-scope-503b5663-24ea-47d0-af33-368bda5b1d64.json` SHA-256 `26e098cf512773a10475292c1045f0b9254f5e20f9d69c010566b2b0706f2a26`; empty working patch SHA-256 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`.
+Final code commit `31f48bf4fbe6f43ada0fdd1594a86f0fcc10bedb`, tree `789e7c791c3cb9e4a7998cedeb0882abecf8af84`. The signed run records the clean checkout at `c92845e7222de75cf3954ef0dcbe9e4a1b291a53`, which has the identical Git tree; this documentation update changes no code. Run `0a187f4a-a06f-4dda-a16d-90eb85ed1c27`: `world-scope-0a187f4a-a06f-4dda-a16d-90eb85ed1c27.json` SHA-256 `a2b35524b529ee3767b16ac9876016def88ad1c2c44fab58397dae9f267670a3`; empty working patch SHA-256 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`. This is separate from the frozen 57-test baseline.
 
 The signed `xlsx-crash-present` and `xlsx-crash-unknown` fixtures now bind the exact approved Business Effect to one non-monetary `test-award-slot` reserved by the existing S5 owner. This is a **test capacity contract, not a firm capacity rule**. It is separate from the Objective action slot; the zero-action control still dispatches nothing. In both crash cases the award is persisted before the worker dies, and S5 rejects a competing request both after the crash and after lease recovery and unavailable readback. There is one POST. In `xlsx-crash-present`, invoking the recovered observation job payload again when readback is available verifies the effect, completes the exact workflow step, and settles the same consumption once as `SETTLED_RETAINED`. Replaying that payload after verification neither polls nor settles again. In `xlsx-crash-unknown`, reconciliation remains open and the original capacity stays held.
+
+- `xlsx-crash-before-marker`: a worker crash rolled back the dispatch marker and the capacity binding. Recovery recorded a known pre-dispatch failure, failed the waiting award step as `failed_before_effect`, and resolved the existing case as `definitely_did_not_happen`. No capacity was consumed; there were no provider submissions or readbacks.
+- `xlsx-expired-capacity-at-marker`: expiry rejected the transactional bind and was recorded as a typed `definite_pre_dispatch_failure`. The step failed as `failed_before_effect`, capacity state was unchanged, and there were no reconciliation cases, provider submissions, or readbacks.
 
 **B — still unproven (owner input):** The real eligibility capacity mandate, including what resource counts, its units and scope, and who may use it, has not been supplied. The fixture does not establish that mandate, live authority, real provider behavior, qualified interpretation, recognized profit, installed-image qualification, or release readiness.
 
