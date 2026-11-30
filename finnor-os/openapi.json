@@ -42564,6 +42564,14 @@
                         "type": "string",
                         "const": "explicit"
                       },
+                      "documentDecisionKind": {
+                        "type": "string",
+                        "enum": [
+                          "sourcing",
+                          "eligibility",
+                          "portfolio_rebate"
+                        ]
+                      },
                       "criteria": {
                         "minItems": 1,
                         "maxItems": 20,
@@ -42994,6 +43002,14 @@
                           "source": {
                             "type": "string",
                             "const": "explicit"
+                          },
+                          "documentDecisionKind": {
+                            "type": "string",
+                            "enum": [
+                              "sourcing",
+                              "eligibility",
+                              "portfolio_rebate"
+                            ]
                           },
                           "criteria": {
                             "minItems": 1,

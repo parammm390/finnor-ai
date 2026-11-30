@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 f49ea9a2e071595d317cbb4a93edc1d8c1edc05fbe4726607374349e0812c369.
+// Generated from finnor-os/openapi.json, SHA-256 78bf57fc90bdb1eb8d7369a33a1dfe48c78fba4284a2ee4c0ffe315766a791e4.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -8106,6 +8106,8 @@ export interface paths {
                             mode: "all";
                             /** @constant */
                             source: "explicit";
+                            /** @enum {string} */
+                            documentDecisionKind?: "sourcing" | "eligibility" | "portfolio_rebate";
                             criteria: ({
                                 /** @constant */
                                 kind: "no_open_execution";
@@ -8237,6 +8239,8 @@ export interface paths {
                             mode: "all";
                             /** @constant */
                             source: "explicit";
+                            /** @enum {string} */
+                            documentDecisionKind?: "sourcing" | "eligibility" | "portfolio_rebate";
                             criteria: ({
                                 /** @constant */
                                 kind: "no_open_execution";

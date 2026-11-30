@@ -1,12 +1,34 @@
 import { describe, expect, it } from "vitest";
+import { StartObjectiveSchema } from "@finnor/policy-schema";
 import {
   defaultObjectiveSuccessCondition,
   evaluateObjectiveAssertion,
   parseObjectiveCompletionEvidence,
   parseObjectiveSuccessCondition,
 } from "@finnor/orchestration";
+import openapi from "../../openapi.json";
 
 describe("Objective business-success contract", () => {
+  it("publishes the optional workbook decision kind accepted by Objective intake and redirect", () => {
+    const condition = {
+      version: 1, statement: "Verify a posted vendor credit", mode: "all", source: "explicit",
+      documentDecisionKind: "portfolio_rebate",
+      criteria: [{ kind: "manual_verification", reason: "Verify the posted credit" }],
+    };
+    expect(StartObjectiveSchema.parse({ objective: "Review the vendor rebate", successCondition: condition }).successCondition)
+      .toMatchObject({ documentDecisionKind: "portfolio_rebate" });
+    const start = openapi.paths["/api/objectives"].post.requestBody.content["application/json"].schema.properties.successCondition;
+    const redirect = openapi.paths["/api/objectives/{id}/control"].post.requestBody.content["application/json"].schema.oneOf
+      .find(branch => branch.properties.command.const === "redirect")?.properties.successCondition;
+    for (const contract of [start, redirect]) {
+      expect(contract).toMatchObject({
+        additionalProperties: false,
+        properties: { documentDecisionKind: { type: "string", enum: ["sourcing", "eligibility", "portfolio_rebate"] } },
+      });
+      expect(contract?.required).not.toContain("documentDecisionKind");
+    }
+  });
+
   it("evaluates bounded canonical assertions without a model judge", () => {
     const state = { operations: { tasks: [{ status: "open", count: 2 }, { status: "done", count: 1 }] } };
     expect(evaluateObjectiveAssertion(state, {
