@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "de3669950bb9acffd51639fa037bcf40999b2604849a689459deaf13f0bd8ac6"
+      "sha256": "a37c7064895eb4622ba687d0a38758a5e2b7e5214540348d548a71771d9d69fc"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -1472,7 +1472,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-loop.ts",
-      "sha256": "99ab6fc2964d4f4b8f5250e366cb75e3f73a5c1904963624188b902672b22720"
+      "sha256": "f75a19960f9cb3d4002b33f8ad5758c4f12835b74517fd90909dc1a0518668c2"
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-success.ts",
@@ -2776,7 +2776,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/primary-diligence/decision.ts",
-      "sha256": "4cb9a71474ddf67d7a08425dd8ad4b700394fdb58eb73ba33b46fb8bd43d8b8a"
+      "sha256": "fc0715b4a343a55e8d6b93df6c44ca58d2ba754e8fd382f2aa5db89198ee017b"
     },
     {
       "path": "finnor-os/packages/private-equity/src/primary-diligence/governance.ts",
@@ -2796,7 +2796,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/primary-diligence/worker.ts",
-      "sha256": "2173ff00ac0d7b723da26572c382fadd8594ffb589d760d553cde4b180b29b89"
+      "sha256": "6987cc0a75deb96baf394f322c9b6b0fdf5d258c1305873cf00883e49e413e03"
     },
     {
       "path": "finnor-os/packages/private-equity/src/procedure-induction/admission.ts",
@@ -6080,7 +6080,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/eligibility-effect.ts",
-      "sha256": "7428bb36ff5ffa1f602bab2fbc44dfba39d4d8a05d0c893aee7927ed6c7b5a8e"
+      "sha256": "4a7aa974d4f0d10b2bc394cd8340344e317114e7572b14a29fd4ecfe5e48bf98"
     },
     {
       "path": "finnor-os/packages/tools/src/eligibility-test-provider.ts",
@@ -6109,7 +6109,11 @@ export default {
     {
       "path": "finnor-os/packages/private-equity/src/economic-orchestration/diligence-wake.ts",
       "sha256": "1e8bcfb555460387e1c3b659873dd57dc557e6e5dfe89cc8471a49587555b5a7"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/objective-action-budget.ts",
+      "sha256": "07d2553951161c95107e80817b61663371f503f2622ed806e15e16768809311c"
     }
   ],
-  "sourceDigest": "1c95a05b93349673bd632b6aebf11056bbbe8526f6f934499bbb948c6fd4dc8d"
+  "sourceDigest": "aeaac01d71e82a96b9bc96c95ce75706545d267f3e0257cefddd6bdeee2929a0"
 } as const;
