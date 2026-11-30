@@ -1444,9 +1444,14 @@
       "sha256": "e8646e6ea1cb63e45e2fc7f40a67e2a1e070db18676d881c39c247189f27f58d"
     },
     {
+      "file": "packages/orchestration/src/delegated-test-effects.ts",
+      "bytes": 1833,
+      "sha256": "0f7378deb91d3761a7ee5ccdd9b9caadb347f7abd0e5b7e22eed34d6902dd283"
+    },
+    {
       "file": "packages/orchestration/src/durable-execution.ts",
-      "bytes": 70213,
-      "sha256": "f66f4e514b48179904b6606a553dd779cb6eb56c7c75528fa4f24368e3c7df99"
+      "bytes": 70109,
+      "sha256": "18c1c2a59cd506605fb6b53d748561f5589751f3128f6f7966526a16f910e57e"
     },
     {
       "file": "packages/orchestration/src/economic-query-answer.ts",
@@ -1525,8 +1530,8 @@
     },
     {
       "file": "packages/orchestration/src/index.ts",
-      "bytes": 121045,
-      "sha256": "8f28f041b5cade642885171ccbcf8d6134d0306a0bbfb48a44e1f38eac219b53"
+      "bytes": 121053,
+      "sha256": "6b7cd3eab86c4bde4195a59170f5a3fde1409e99458f94789be63eb96ffa7fa5"
     },
     {
       "file": "packages/orchestration/src/instruction-effects.ts",
@@ -1585,8 +1590,8 @@
     },
     {
       "file": "packages/orchestration/src/objective-loop.ts",
-      "bytes": 271264,
-      "sha256": "f75a19960f9cb3d4002b33f8ad5758c4f12835b74517fd90909dc1a0518668c2"
+      "bytes": 271769,
+      "sha256": "efa3138526e6cf0dc9a45abf5f750485030dcbdf010ddc7abc8f762664b70c0f"
     },
     {
       "file": "packages/orchestration/src/objective-success.ts",
@@ -1630,8 +1635,8 @@
     },
     {
       "file": "packages/orchestration/src/plan-runtime.ts",
-      "bytes": 12990,
-      "sha256": "1780d3ebad903fb2b19ce4102fb0bbd8b064fd4a7ff31ff0024d64c90d53cd52"
+      "bytes": 13471,
+      "sha256": "5c91697a64bc8f47a6946dece69485a33951fb4933b3f058e26aaed920a8a779"
     },
     {
       "file": "packages/orchestration/src/planner-memory.ts",
@@ -1737,6 +1742,11 @@
       "file": "packages/orchestration/src/runtime-bridge.ts",
       "bytes": 13440,
       "sha256": "f9f6f6650549139b0f1c0305cd20a2172c6dc8fd8e621e740855638e743add8a"
+    },
+    {
+      "file": "packages/orchestration/src/sourcing-effect.ts",
+      "bytes": 12654,
+      "sha256": "ec0fb1a3286b0de0814e5e32aff7c228053d61ab10150a809dc7284c3a40eae6"
     },
     {
       "file": "packages/orchestration/src/tiering.ts",
@@ -2527,6 +2537,11 @@
       "file": "packages/private-equity/src/economic-orchestration/snapshot.ts",
       "bytes": 13909,
       "sha256": "a490323dac97f81d2a0739694c46833eb76f61145f3f977004526b28c7af94a1"
+    },
+    {
+      "file": "packages/private-equity/src/economic-orchestration/sourcing-indication.ts",
+      "bytes": 10312,
+      "sha256": "5fd6e9b4f2a204dd80b40eafff1f78a5b5b5910210ce411776589d0f083e4c07"
     },
     {
       "file": "packages/private-equity/src/economic-reads/operational-query.ts",
@@ -3586,7 +3601,7 @@
     {
       "file": "packages/private-equity/src/system-identification/source-manifest.generated.ts",
       "bytes": 19716,
-      "sha256": "c4a771a36070f761e44b7c06213bc12421f549caae958729a57b76025b5a2c62"
+      "sha256": "86d54ff2d7bf5e9d2954714d8f8ba587ac2ca35731662db6a3b833f64dadde5b"
     },
     {
       "file": "packages/private-equity/src/system-identification/source-paths.ts",
@@ -3645,13 +3660,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 268483,
-      "sha256": "e90c2b4445b3202559204b9bd7c09a074d16bb865b94bc22109b5820c0919e47"
+      "bytes": 269193,
+      "sha256": "bfe805b3619ce36f6f7535c1f3befc26bfa6cc4102c9fa4c3e2b18acfae0da15"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 103031,
-      "sha256": "9e9481b1474d40175b737dd74e69fd4887c6c365c99ebc1f93e2035fd4b50518"
+      "bytes": 103309,
+      "sha256": "59f712f335f45e9c02237e9fad20989af8581eafa13e0cc0ee3ff70b6f6d08d0"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
@@ -4165,8 +4180,8 @@
     },
     {
       "file": "packages/tools/src/builtin-tools.ts",
-      "bytes": 9406,
-      "sha256": "5fa7425d00845add17383f533ede777b10b9290c838d2f5f4c58ccff55061a8f"
+      "bytes": 10618,
+      "sha256": "855db27961a9f620be3f90026149975d48f041f3656d1c6c39dd073b913a3004"
     },
     {
       "file": "packages/tools/src/capabilities/provider-json.ts",
@@ -4240,8 +4255,8 @@
     },
     {
       "file": "packages/tools/src/idempotent-call.ts",
-      "bytes": 62374,
-      "sha256": "6c9a8337957be18b0fc3db5ef6531b00036a39efb1e54c892e96131c35071e71"
+      "bytes": 62404,
+      "sha256": "362b1c187de9be53618f93d0c7bdb9653cdee70320000221d4d2e33c46523d41"
     },
     {
       "file": "packages/tools/src/identification-provider.ts",
@@ -4327,6 +4342,11 @@
       "file": "packages/tools/src/source-truth-health.ts",
       "bytes": 5006,
       "sha256": "41f03bc2c8826538ee3cc199366e1dc81ed9be6f5adc653fe616b6e42b846ba3"
+    },
+    {
+      "file": "packages/tools/src/sourcing-test-provider.ts",
+      "bytes": 4139,
+      "sha256": "742d8e5eab1a88fcdb1b43d82c2f823ce53a4e3cdd57d4a327aa9d0b0826cc9c"
     },
     {
       "file": "packages/tools/src/tenant-provider.ts",
