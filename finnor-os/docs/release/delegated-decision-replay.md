@@ -282,6 +282,34 @@ After signed employee delegation and disconnect, a custody revision wakes the re
 
 The owner submission is the V2 authorization boundary, not a generic Business Effect confirmation. This replay does not inject a later amendment or a crash on the diligence lineage, establish live source-contact authority, or certify an audit opinion or the entire Objective.
 
+### Diligence replay: stale authorization, zero budget, and crash recovery
+
+From `finnor-os`, with Node 22.22.3 and workspace dependencies installed, run the cases separately so each uses a fresh disposable PostgreSQL instance and loopback source:
+
+```sh
+for case in delegated-earnings delegated-earnings-stale-before-egress \
+  delegated-earnings-zero-actions delegated-earnings-physical-crash \
+  primary-nonfinal-provider-cost delegated-earnings-cancel-at-egress-concurrent
+do
+  FINNOR_V2_CASE_FILTER="$case" node --import=tsx scripts/v2/run-local.mts || exit
+done
+```
+
+Replayed code commit `62ddc627248c3c619f9b5378d617fb759b341b7a`, tree `90f8f8ad37b6a65c7d03257b7bcd37e1df97da0a`. Each invocation reported one selected case `PASS` (6/6 across the six invocations), with unselected cases not exercised and overall qualification `PARTIAL_LOCAL_DEVELOPMENT`. Artifacts under the harness's evidence directory:
+
+| Selected case | Run | `results.json` SHA-256 | `actual-queue-source-meter-trace.json` SHA-256 |
+| --- | --- | --- | --- |
+| `delegated-earnings-cancel-at-egress-concurrent` | `run-2026-11-30T08-41-53-547Z` | `d6ce98fdd58f4dc0ea300e740d3b3c501276944d1a390bcbee1132ad4d52161d` | `703e32bd350ae56d0ed4d8e05f1a275237015cbcb5ce3a8b2df95d15af108742` |
+| `delegated-earnings-physical-crash` | `run-2026-11-30T08-40-55-741Z` | `1690391272f14a606b4e72d062d0e366736191f8dcd4df62de8c9ecc77d437a2` | `8eb3c18f68e4ed52f58da56a38b21e0dcdf02ae582d185b7df1be62ed17767b2` |
+| `delegated-earnings-stale-before-egress` | `run-2026-11-30T08-39-59-564Z` | `46fea87c28b6cefb1edaa5072cd9afa1172dbc05a2e5c1cae4a6713535541c4b` | `f6102ff3f1bc080a5b517e0e7c44633e7d66bcccc4513456d6246a9a1f928449` |
+| `delegated-earnings-zero-actions` | `run-2026-11-30T08-40-25-194Z` | `d1002d52a7dba54bfbe47be0293e37db940d38c979495bec23cab065dcc7cb29` | `548e692871b889ba8c6ac2fa03ea3485c1d1b879b46e9f9a490d98c6a7241cc8` |
+| `delegated-earnings` | `run-2026-11-30T08-39-28-475Z` | `97ffee0cb749f6b1d8f268200f666fb3bec923337e829e3f670de6f612fdd816` | `3aca0bde3eac8513e19acc9a0197bf06c271e4d3add9a3836af633a65ed32738` |
+| `primary-nonfinal-provider-cost` | `run-2026-11-30T08-41-41-380Z` | `723b543e06edefb596fbac84aa9513ee22c69a89e2dd4dfdbf47158dbfb83883` | `20f19b91eb568b9d6fb9d2a8c27f763d074e997f980bbf4cf73b47ff822354a9` |
+
+An amendment after exact V2 owner submission but before dispatch blocked with `PRIMARY_DILIGENCE_SOURCE_OR_DEADLINE_FENCED`; the zero-action Objective blocked with `PRIMARY_DILIGENCE_OBJECTIVE_ACTION_BUDGET_EXHAUSTED`. Neither produced a native request or contacted the provider. The one-action crash case killed the worker after the loopback source persisted acceptance. The queue quarantined the old job; the original acquisition's 50,000 microUSD test exposure remained `UNKNOWN` and neither a finding nor Objective completion was recorded. Continuation used the same request ID and digest for status and result readback, with one acquisition in total. The independent finding was `SUPPORTED`, the V2 programme reached `COMPLETE`, and the acquisition cost reconciled to the signed 300 microUSD fixture value. By contrast, concurrent cancellation before adapter invocation produced `CANCELLED_BEFORE_DISPATCH` and no calls. The separate facility cost control retained 500 microUSD of possible additional cost on a nonfinal receipt even after the finding was published.
+
+**Still unproven:** Completion of the original Work Objective on the independent V2 finding. The canonical V2 programme completed after readback; the Work Objective still reported `continue` and was not marked complete by the fixture. The replays use existing V2 owners and disposable fixtures only. They do not authorize live contact or spending, establish real-source behavior or an audit opinion, or qualify a production environment or release.
+
 ### Diligence review regressions
 
 Run these separately against fresh disposable PostgreSQL fixtures:
@@ -294,7 +322,7 @@ FINNOR_V2_CASE_FILTER=delegated-earnings-contradiction \
 node --import=tsx scripts/v2/run-local.mts
 ```
 
-The first command exercises the three local cases; the nonfinal-provider-cost case is gated out in this harness mode.
+In the recorded historical run, the first command exercised three local cases; the nonfinal-provider-cost case was gated out. It is separately exercised above.
 
 - `run-2026-11-29T18-54-49-018Z/results.json`, SHA-256 `b8f571d418cf04bea02f3dba675b4ff9135a33504592f451988848837ad81fb6`: the exact Deal decision is rejected with HTTP 422 when submitted against another investment in the same company, and no programme is inserted. At the correct root, the original 50,000 microUSD acquisition hold fills the test grant. The signed 300 microUSD cost is reconciled before two paid 1,000 microUSD reads; the separate result readback still supplies the evidence.
 - `run-2026-11-29T18-55-34-710Z/results.json`, SHA-256 `b541e150568482042faca856ae8db55ad4013abdee2a5d48124dfbb8d48cd53d`: the ledger disagrees with the reported USD 37 million; the existing mandate permits revalidation. The second acquisition points to the first, and the independent finding publishes `CONTRADICTED` with an exact USD 36 million ledger value.
