@@ -69,7 +69,7 @@ import { queryAuthorityRequest } from "./authority-runtime";
 import { economicReadInput, economicReadForInput } from "./economic-read-intake";
 import { assertEconomicReadReplyAccess, storedEconomicQuery } from "./economic-read-replay";
 import { isConsequentialAction } from "./compiler";
-import { ELIGIBILITY_ACTION, eligibilityEffectViolationTx } from "./eligibility-effect";
+import { delegatedEffectViolationTx, isDelegatedTestAction } from "./delegated-test-effects";
 import {
   ActionCancellationConflictError,
   assertActionNotCancelledTx,
@@ -1879,10 +1879,10 @@ export class FinnorOrchestrator implements Orchestrator {
       if (decision === "approve" && before && isConsequentialAction(before.actionType, before.payload as Record<string, unknown>) && !effect) {
         return { claimed: null, current: before, effectBoundary: true as const };
       }
-      if (decision === "approve" && before?.actionType === ELIGIBILITY_ACTION) {
-        const violation = !effect ? "Eligibility approval requires its exact compiled Business Effect"
-          : opts?.typedConfirmation !== true ? "Eligibility approval requires explicit typed confirmation"
-          : await eligibilityEffectViolationTx(db, before, effect.effect as BusinessEffectSet, decidedBy);
+      if (decision === "approve" && before && isDelegatedTestAction(before.actionType)) {
+        const violation = !effect ? "Delegated approval requires its exact compiled Business Effect"
+          : opts?.typedConfirmation !== true ? "Delegated approval requires explicit typed confirmation"
+          : await delegatedEffectViolationTx(db, before, effect.effect as BusinessEffectSet, decidedBy);
         if (violation) return { claimed: null, current: before, staleApproval: violation };
       }
       const [claimed] = await db

@@ -398,3 +398,36 @@ A signed announcement alone neither satisfies the receiving-settlement predicate
 - `results.json`: SHA-256 `70f5fc52b28518f5599cbe20da6be2e7daeb84514d66ad8381f6e1d2fa665a58`.
 - `exit-lost-disbursement/blocked-readback.json`: SHA-256 `3062124a61a3c2d8580cb97946084d2fade5cff3bcedb37f8f4db295f688628f`.
 - `exit-lost-disbursement/verified-receiving-state.json`: SHA-256 `d49915ad46a56440cee06be88924b4b4aafc4b36bbb4dd02bdae33751a440186`.
+
+## Sourcing: test-only indication with exclusivity held as evidence
+
+This replay is separate from the frozen 57/57 baseline and does not change it. On the same disposable database and migration head, with a fresh evidence directory:
+
+```sh
+export FINNOR_PE_OBJECTIVE_EVIDENCE_DIR="$HOME/finnor-delegated-sourcing-evidence"
+npx vitest run tests/integration/pe-objective-world-scope.test.ts -t sourcing
+```
+
+```text
+ Test Files  1 passed (1)
+      Tests  3 passed | 73 skipped (76)
+```
+
+Inputs are the synthetic workbook `tests/artifact-corpus/sourcing-indication.ts`, sheet `Sourcing Indication TEST v1`, whose first cell must read `TEST_ONLY_SYNTHETIC_SOURCING_FIXTURE`. Its screen ceiling is a test value, not the canonical V1 `functional-allocation.json` or `verification-plan.json`, which were not supplied. Any other workbook is not read as sourcing.
+
+The signed employee Objective waits on the workbook's source-revision event. The installed worker wakes once and writes successor PlanRevision 2 against the incumbent. Its `sourcingDecision` binds the exact source version, byte SHA-256 and cell anchors, and its digest is in `canonicalVersions` as `objective.sourcing_indication`. The revision adds a signed LOI and a counterparty exclusivity assertion. The decision still records `exclusivity: { status: "evidence_hold", kind: "exclusivity_terms_required", governingTermsSupplied: false, issuerScopeSupplied: false, reason: "signed_loi_is_not_exclusivity_proof" }`. Its only effect is `submit_sourcing_indication`: one non-binding test indication to the loopback `sourcing_indication_test` provider, carrying `exclusivity: "evidence_hold"`.
+
+- `sourcing`: a wrong effect hash, an approval without typed confirmation and an approval by a non-owner are all refused. The owner approves the exact hash. The workbook is then amended, and execution cancels the effect with `Sourcing source head changed after decision` and 0 dispatches.
+- `sourcing-execute`: one POST, then the effect is verified only after an independent GET readback matches the approved digest, value and `evidence_hold`.
+- `sourcing-crash-present`: the executor is killed after the provider accepts the request. Recovery reconciles through readback, verifies the effect once and opens no case. A second observation changes nothing, and the provider sees 1 submission.
+
+Recorded run `0050cf83-2f8e-430d-ba58-b5a9e1299969`: evidence JSON SHA-256 `99ac51da1148955b6e4a7af5a115a56efbf792165a3feb35346a4dc83811ec24`.
+
+Not proven by this replay:
+
+- The canonical V1 `verification-plan.json` and `functional-allocation.json`. The screen is a labelled test threshold only.
+- Exclusivity. The governing exclusivity terms and issuer scope were not supplied, so exclusivity is never established. A signed LOI or a counterparty assertion leaves it on hold.
+- Any real counterparty, banker or issuer receipt, any binding offer, or the commercial or legal effect of an indication.
+- Sourcing from a provider-observed source (for example SharePoint). Only signed manual uploads were replayed.
+- Lost acknowledgement, timeout and unknown-readback crash cases for sourcing. They share the eligibility code path but were not replayed for sourcing.
+- Production authority, client data, spending, external authority, the release gate, the field-test ledger and the sealed pilot cohort.
