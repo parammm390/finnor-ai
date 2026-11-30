@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 export const MAX_INSTRUCTION_SEQUENCE = 2_147_483_647
-export const InstructionTerminalPhaseSchema = z.enum(["completed", "failed", "cancelled"])
+export const InstructionTerminalPhaseSchema = z.enum(["completed", "failed", "cancelled", "superseded"])
 export type InstructionTerminalPhase = z.infer<typeof InstructionTerminalPhaseSchema>
 
 export const InstructionLifecycleSchema = z.union([
@@ -44,7 +44,7 @@ const InstructionEventPageSchema = z.object({
 })
 
 export function instructionTerminalPhase(value: string | null | undefined): InstructionTerminalPhase | null {
-  return value === "completed" || value === "failed" || value === "cancelled" ? value : null
+  return value === "completed" || value === "failed" || value === "cancelled" || value === "superseded" ? value : null
 }
 
 export function terminalEventPhase(event: Pick<InstructionEvent, "phase" | "payload">): InstructionTerminalPhase | null {

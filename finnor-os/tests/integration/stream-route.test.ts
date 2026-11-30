@@ -240,4 +240,36 @@ describe.skipIf(!available)("GET /api/stream?instructionId= (P3.T9)", () => {
     expect(frames.filter(frame => frame.id !== null).map(frame => frame.id)).toEqual([String(count - 1), String(count)]);
     expect(frames.at(-1)).toMatchObject({ event: "lifecycle", data: { terminalPhase: "completed", after: count, complete: true } });
   });
+
+  it("does not attribute a later input's completion to an unfinished historical instruction", async () => {
+    const prior = await receiveWork({ tenantId: TENANT_ID, userId: EMPLOYEE_ID, instruction: "Review the first draft", channel: "text" });
+    await emitInstructionEvent(TENANT_ID, prior.instructionId, "received");
+    await transitionWork(TENANT_ID, prior.workId, "executing", "test_first_draft_started");
+    const next = await receiveWork({
+      tenantId: TENANT_ID, userId: EMPLOYEE_ID, workId: prior.workId, instruction: "Review the revised draft", channel: "text",
+    });
+    await emitInstructionEvent(TENANT_ID, next.instructionId, "received");
+    await transitionWork(TENANT_ID, next.workId, "completed", "test_revised_draft_finished", {}, { expectedWorkInputId: next.workInputId });
+    const read = async (id: string) => {
+      const response = await getEventPage(req(`/api/instructions/${id}/events`), { params: Promise.resolve({ id }) });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const historical = await read(prior.instructionId);
+    const latest = await read(next.instructionId);
+    const response = await getStream(req(`/api/stream?instructionId=${prior.instructionId}`));
+    const frames = [];
+    for await (const frame of readFrames(response)) frames.push(frame);
+    await recordObservation("instruction-superseded.json", {
+      inputs: { prior: prior.instructionId, next: next.instructionId, workId: prior.workId },
+      steps: ["accept the first input", "advance Work to executing", "accept and complete a later input", "read both traces and resume the earlier stream"],
+      historical, latest, frames,
+    });
+    expect(historical.lifecycle).toMatchObject({ workId: prior.workId, status: "superseded", terminalPhase: "superseded" });
+    expect(latest.lifecycle).toMatchObject({ workId: next.workId, status: "completed", terminalPhase: "completed" });
+    expect(frames.filter(frame => frame.id !== null).map(frame => frame.id)).toEqual(["1"]);
+    expect(frames.at(-1)).toMatchObject({
+      event: "lifecycle", data: { workId: prior.workId, terminalPhase: "superseded", complete: true, after: 1 },
+    });
+  });
 });

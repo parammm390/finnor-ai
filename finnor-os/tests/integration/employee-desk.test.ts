@@ -300,6 +300,36 @@ describe("read-only employee desk pilot", () => {
     expect(reference).toEqual({ sourceId: updatedSource, cited: version(original!), current: version(observed!), changed: true });
   });
 
+  it("keeps the last valid cited and observed evidence when later entries are incomplete", async () => {
+    const workId = randomUUID();
+    await withTenant(tenantId, async db => {
+      await db.insert(works).values({
+        id: workId, tenantId, initialChannel: "text", initialInstruction: "Inspect previously recorded diligence",
+        currentOwnerId: approver, status: "ready",
+      });
+      await transitionWorkTx(db, tenantId, workId, "ready", "evidence_version_cited", { sourceId, ...version(cited) });
+      await transitionWorkTx(db, tenantId, workId, "ready", "evidence_version_observed", { sourceId, ...version(amended) });
+      await transitionWorkTx(db, tenantId, workId, "ready", "evidence_version_observed", {
+        sourceId, ...version(unrecorded), asOf: "2026-02-29T10:00:00Z",
+      });
+      await transitionWorkTx(db, tenantId, workId, "ready", "evidence_version_cited", {
+        sourceId, ...version(unrecorded), versionNumber: Number.MAX_SAFE_INTEGER + 1,
+      });
+    });
+    const response = await exactWork(approver, workId);
+    expect(response.status).toBe(200);
+    const { work } = await response.json();
+    const evidence = process.env.FINNOR_TEST_EVIDENCE_DIR;
+    if (evidence) writeFileSync(resolve(evidence, "desk-incomplete-evidence.json"), JSON.stringify({
+      workId, valid: { cited: version(cited), observed: version(amended) },
+      expected: { complete: false, cited: cited.id, current: amended.id },
+      observed: { complete: work.evidenceComplete, evidence: work.evidence },
+      steps: ["record a citation and an observation", "append two malformed entries", "read the exact Work on Employee Desk"],
+    }, null, 2) + "\n");
+    expect(work.evidenceComplete).toBe(false);
+    expect(work.evidence).toEqual([{ sourceId, cited: version(cited), current: version(amended), changed: true }]);
+  });
+
   it("reads Work and approval eligibility at the same database snapshot", async () => {
     const writer = new pg.Client({ connectionString: databaseUrl, statement_timeout: 3_000 });
     const observer = new pg.Client({ connectionString: databaseUrl, statement_timeout: 3_000 });

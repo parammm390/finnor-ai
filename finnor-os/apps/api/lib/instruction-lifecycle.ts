@@ -5,6 +5,7 @@ import { AuthError } from "./auth";
 import { requestEmployee, requireVisibleInstruction } from "./work-access";
 
 const terminalPhases = ["completed", "failed", "cancelled"] as const;
+type InstructionWorkStatus = WorkStatus | "superseded";
 
 export function instructionEventCursor(value: string | null): number | null {
   if (value === null) return 0;
@@ -15,9 +16,9 @@ export function instructionEventCursor(value: string | null): number | null {
 async function readInstructionLifecycle(db: Db, tenantId: string, instructionId: string) {
   const [row] = await db.select({
     workId: instructionSessions.workId,
-    // Preserve a recorded terminal state at the next input boundary. An input
-    // received while Work is already terminal does not itself finish that input.
-    status: sql<WorkStatus | null>`COALESCE((
+    // Later inputs end the interval this trace describes. Preserve its terminal
+    // outcome if recorded, or mark its unfinished processing as superseded.
+    status: sql<InstructionWorkStatus | null>`COALESCE((
       WITH own_input AS (
         SELECT COALESCE(MAX(e.seq), 0) AS sequence
         FROM finnor_os.work_events e
@@ -30,11 +31,17 @@ async function readInstructionLifecycle(db: Db, tenantId: string, instructionId:
         WHERE e.tenant_id = ${works.tenantId} AND e.work_id = ${works.id}
           AND e.event_type IN ('input_received', 'recovery_input_received') AND e.seq > own_input.sequence
       )
-      SELECT CASE WHEN last.to_status IN ('completed', 'failed', 'cancelled') THEN last.to_status END
-      FROM finnor_os.work_events last, own_input, next_input
-      WHERE last.tenant_id = ${works.tenantId} AND last.work_id = ${works.id}
-        AND last.seq > own_input.sequence AND last.seq < next_input.sequence
-      ORDER BY last.seq DESC LIMIT 1
+      SELECT CASE WHEN last.to_status IN ('completed', 'failed', 'cancelled')
+        THEN last.to_status ELSE 'superseded' END
+      FROM own_input CROSS JOIN next_input
+      LEFT JOIN LATERAL (
+        SELECT last.to_status
+        FROM finnor_os.work_events last
+        WHERE last.tenant_id = ${works.tenantId} AND last.work_id = ${works.id}
+          AND last.seq > own_input.sequence AND last.seq < next_input.sequence
+        ORDER BY last.seq DESC LIMIT 1
+      ) last ON TRUE
+      WHERE next_input.sequence IS NOT NULL
     ), CASE WHEN ${works.status} IN ('completed', 'cancelled') AND (
       SELECT e.event_type = 'input_received' AND e.payload->>'instructionId' = ${instructionSessions.id}::text
       FROM finnor_os.work_events e WHERE e.tenant_id = ${works.tenantId} AND e.work_id = ${works.id}
@@ -44,7 +51,7 @@ async function readInstructionLifecycle(db: Db, tenantId: string, instructionId:
     eq(works.tenantId, tenantId), eq(works.id, instructionSessions.workId),
   )).where(and(eq(instructionSessions.tenantId, tenantId), eq(instructionSessions.id, instructionId))).limit(1);
   if (!row) throw new AuthError("Instruction not found", 404);
-  const terminalPhase = terminalPhases.find(phase => phase === row.status) ?? null;
+  const terminalPhase = row.status === "superseded" ? row.status : terminalPhases.find(phase => phase === row.status) ?? null;
   if (row.workId) return { ...row, terminalPhase };
 
   const [legacy] = await db.select({ phase: instructionEvents.phase }).from(instructionEvents)

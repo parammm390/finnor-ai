@@ -10,10 +10,14 @@ import { requestEmployee } from "./work-access";
 
 const evidenceCited = "evidence_version_cited";
 const evidenceObserved = "evidence_version_observed";
+const evidenceHistoryGap = "malformed_evidence_history";
+const evidenceHashPattern = /^[0-9a-f]{64}$/i;
 const versionRecord = z.object({
   sourceId: z.string().uuid(), id: z.string().uuid(), versionNumber: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-  contentHash: z.string().regex(/^[0-9a-f]{64}$/i), asOf: z.string().datetime(),
+  contentHash: z.string().regex(evidenceHashPattern), asOf: z.string().datetime(),
 });
+const uuidPattern = z.regexes.uuid().source;
+const timestampPattern = z.regexes.datetime({}).source;
 type Version = Omit<z.infer<typeof versionRecord>, "sourceId">;
 
 export function evidenceFromWorkEvents(events: { type: string; version: unknown }[]) {
@@ -37,7 +41,7 @@ export function evidenceFromWorkEvents(events: { type: string; version: unknown 
 /** Bound projected sources, rather than discarding the history that establishes each citation. */
 export function employeeDeskEvidenceQuery(tenantId: string, workIds: string[]) {
   return sql`
-    WITH history AS MATERIALIZED (
+    WITH projected_history AS (
       SELECT work_id, seq, event_type, payload->>'sourceId' AS source_id,
         jsonb_build_object('sourceId', payload->'sourceId', 'id', payload->'id',
           'versionNumber', payload->'versionNumber', 'contentHash', payload->'contentHash', 'asOf', payload->'asOf') AS version,
@@ -46,9 +50,19 @@ export function employeeDeskEvidenceQuery(tenantId: string, workIds: string[]) {
       FROM finnor_os.work_events
       WHERE tenant_id = ${tenantId}::uuid AND work_id = ANY(ARRAY[${sql.join(workIds.map(id => sql`${id}::uuid`), sql`, `)}]::uuid[])
         AND event_type IN (${evidenceCited}, ${evidenceObserved})
+    ), history AS MATERIALIZED (
+      SELECT *, (
+        version_number BETWEEN 1 AND ${Number.MAX_SAFE_INTEGER}
+        AND version_number = trunc(version_number)
+        AND source_id COLLATE "C" ~ ${uuidPattern}
+        AND (version->>'id') COLLATE "C" ~ ${uuidPattern}
+        AND (version->>'contentHash') COLLATE "C" ~* ${evidenceHashPattern.source}
+        AND (version->>'asOf') COLLATE "C" ~ ${timestampPattern}
+      ) IS TRUE AS valid
+      FROM projected_history
     ), latest_citations AS (
       SELECT DISTINCT ON (work_id, source_id) work_id, source_id, seq, event_type, version
-      FROM history WHERE event_type = ${evidenceCited}
+      FROM history WHERE valid AND event_type = ${evidenceCited}
       ORDER BY work_id, source_id, seq DESC
     ), sources AS (
       SELECT *, count(*) OVER (PARTITION BY work_id) AS source_count,
@@ -60,6 +74,7 @@ export function employeeDeskEvidenceQuery(tenantId: string, workIds: string[]) {
       SELECT DISTINCT ON (history.work_id, history.source_id) history.*
       FROM history JOIN selected_sources source ON source.work_id = history.work_id
         AND source.source_id IS NOT DISTINCT FROM history.source_id
+      WHERE history.valid
       ORDER BY history.work_id, history.source_id, history.version_number DESC NULLS LAST, history.seq ASC
     )
     SELECT source.work_id::text AS "workId", source.seq AS sequence, source.event_type AS type,
@@ -70,6 +85,9 @@ export function employeeDeskEvidenceQuery(tenantId: string, workIds: string[]) {
       known.version, source.source_count::text AS "sourceCount"
     FROM latest_known known JOIN selected_sources source ON source.work_id = known.work_id
       AND source.source_id IS NOT DISTINCT FROM known.source_id
+    UNION ALL
+    SELECT work_id::text AS "workId", 0 AS sequence, ${evidenceHistoryGap} AS type, NULL::jsonb, '0'::text
+    FROM history WHERE NOT valid GROUP BY work_id
     ORDER BY "workId", sequence
   `;
 }
@@ -171,7 +189,8 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string) {
       ...row, href: `/centropy/desk/work?workId=${row.id}`,
       events: eventRows.filter(item => item.workId === row.id).map(item => item.event),
       evidence: evidenceFromWorkEvents(evidence),
-      evidenceComplete: evidence.every(item => Number(item.sourceCount) <= 50 && versionRecord.safeParse(item.version).success),
+      evidenceComplete: evidence.every(item =>
+        item.type !== evidenceHistoryGap && Number(item.sourceCount) <= 50 && versionRecord.safeParse(item.version).success),
       approvals: approvals.filter(item => item.workId === row.id).map(item => item.approval),
     };
   });

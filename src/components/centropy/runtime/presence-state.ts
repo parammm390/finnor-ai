@@ -14,6 +14,7 @@ const PHASE_STATE: Record<string, PresenceState> = {
 export function presenceFromRuntime(input: { voiceListening: boolean; submitting: boolean; trace: InstructionTraceSnapshot | null; workStatus: string | null }): PresenceState {
   if (input.voiceListening) return "LISTENING"
   const workStatus = input.trace?.lifecycle ? input.trace.lifecycle.status : input.workStatus
+  if (workStatus === "superseded") return "IDLE"
   if (workStatus === "failed") return "FAILED"
   if (workStatus === "cancelled") return "BLOCKED"
   if (workStatus === "completed") return "COMPLETED"
