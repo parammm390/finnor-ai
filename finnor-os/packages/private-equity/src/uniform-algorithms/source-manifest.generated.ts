@@ -128,7 +128,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/allocation-store.ts",
-      "sha256": "4de56705a800238fd557f1f0603fe70de7331804c4a07df5518d8a9f7597f5de"
+      "sha256": "b53e31888ce199a27ba2df12429b80cc52307a1e19241354cb59aed75bb4ea85"
     },
     {
       "path": "finnor-os/packages/private-equity/src/allocation-experience.ts",
@@ -460,7 +460,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/handlers/observe-external-effect.ts",
-      "sha256": "b87b6024a331bd9cd3bb25f05dca7bea236a9d65cd3144dec59550060a5de301"
+      "sha256": "80a2ef186c49e5b44461f02702c4201f1ff58eb847db8ea8b6443c2830564885"
     },
     {
       "path": "finnor-os/apps/worker/src/handlers/process-instruction.ts",
@@ -1392,7 +1392,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/durable-execution.ts",
-      "sha256": "18c1c2a59cd506605fb6b53d748561f5589751f3128f6f7966526a16f910e57e"
+      "sha256": "2f5c553d05c27d04626b7c08b22520d8eae2b6b6522e68db54a294428c992f2c"
     },
     {
       "path": "finnor-os/packages/orchestration/src/event-waits.ts",
@@ -1404,7 +1404,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/external-observation.ts",
-      "sha256": "58038bcad0480ab3684bcdb7d2b918aaef3adda96188f05c6206961725896bd0"
+      "sha256": "dbcb62bc3f4842423faf16d2288c5143b7c967639f2327c3c073a00d7a7e5771"
     },
     {
       "path": "finnor-os/packages/orchestration/src/fast-read-lane.ts",
@@ -1472,11 +1472,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-loop.ts",
-      "sha256": "ce687b5524d2f75d2281db2e57c99483f90e76661ed0ee5c30350382f8d22af1"
+      "sha256": "742fe5a5861e8637587d2136b7985ec1aad29e168d6c44e8c42a809ade460678"
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-success.ts",
-      "sha256": "ec6e84f30f94571a39738da7de25549fe68a820b293754e7276a5dc0dae87f7c"
+      "sha256": "7ed60f04b7b3374c76ec7c61218a46b4568319e944fde673d749672b52490868"
     },
     {
       "path": "finnor-os/packages/orchestration/src/operating-context.ts",
@@ -3168,7 +3168,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-manifest.generated.ts",
-      "sha256": "7b00268278c7f54c8d3fb9f7e3e6a69978c51b447206c1c7b3b3284749bdb6f2"
+      "sha256": "15f7c8bb2737675ee1f46a3721ad20813fae893cada2bc856d8a79c82b3f3d10"
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-paths.ts",
@@ -3584,7 +3584,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/tools/src/idempotent-call.ts",
-      "sha256": "362b1c187de9be53618f93d0c7bdb9653cdee70320000221d4d2e33c46523d41"
+      "sha256": "e4611527a263ec446fa89db66674b3cebc7f0cc0461175d570cf0290f9e3f83e"
     },
     {
       "path": "finnor-os/packages/tools/src/identification-provider.ts",
@@ -3644,7 +3644,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/tools/src/registry.ts",
-      "sha256": "6fc11ad5bb5b1e771424ee9dc4f1aaa938e77c3ab1d0ebcd99efca2ec424b264"
+      "sha256": "4402cbfdea42df3bef141df5b50a657e5856ade57422707734969d1745f5fc05"
     },
     {
       "path": "finnor-os/packages/tools/src/release.ts",
@@ -3804,7 +3804,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/workflow-runtime/src/reconciliation.ts",
-      "sha256": "b00a1ad8d4f330b500b06af1f45b7fa50bbcb1ddf8c0b720edac499d0ad9605d"
+      "sha256": "4c36b5986a990256213be694039f56f06ebe91f4141d37a29fdfc35adbe287ef"
     },
     {
       "path": "finnor-os/packages/workflow-runtime/src/run-controls.ts",
@@ -3812,7 +3812,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/workflow-runtime/src/steps.ts",
-      "sha256": "7163891e3e7a05fa978af29162332a11a4b27c59b157094ad4d0ba8f82722200"
+      "sha256": "1587d7ba429cd0ebd55c02f4a6e977b551c4ffdd5f5e1b939f1356e66d1caf39"
     },
     {
       "path": "finnor-os/packages/workflow-runtime/src/stuck-runs.ts",
@@ -6080,7 +6080,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/eligibility-effect.ts",
-      "sha256": "bf010148409090575ebafac3e4c72d1c855c72be839a366be73c16f62cf26e4a"
+      "sha256": "8c3392d6ad682b541243dc1fa3db2948cec6ead655342335085b2135b64444e4"
     },
     {
       "path": "finnor-os/packages/tools/src/eligibility-test-provider.ts",
@@ -6159,5 +6159,5 @@ export default {
       "sha256": "3822c2fda566cb70ba11f472ffe39881ff933120a9a70a750b8337317fb9a19b"
     }
   ],
-  "sourceDigest": "7c5119145912b7db96f47c4811d6d2b993af9f51602592a341bb8177acc50d97"
+  "sourceDigest": "bb6c56444fc5ec84bd8942c1acae9192f8ff939eae1e3762cb2d1d0db75a700c"
 } as const;

@@ -40,6 +40,9 @@ import { getIcWorkspace } from "@finnor/private-equity/src/ic-repository";
 import type { PeMutationContext } from "@finnor/private-equity/src/types";
 import type { IcWorkspaceReadModel } from "@finnor/private-equity/src/ic-types";
 import { artifactContext, getArtifact } from "@finnor/artifacts";
+import { observeExternalEffect } from "@finnor/data-platform";
+import { ELIGIBILITY_ACTION, eligibilityProviderInputForEffect } from "./eligibility-effect";
+import { ELIGIBILITY_TEST_PROVIDER } from "../../tools/src/eligibility-test-provider";
 
 const PathSchema = z.array(z.union([z.string().min(1).max(120), z.number().int().nonnegative()])).max(24);
 const AssertionSchema = z.object({
@@ -476,6 +479,41 @@ function verifiedEffect(effect: EffectInspection): boolean {
   return effect.status === "verified" && effect.verification?.state === "verified";
 }
 
+export function portfolioRebateReadback(
+  effects: EffectInspection[], scope: { tenantId: string; planRevisionId?: string; loopId: string; workId: string },
+) {
+  const current = effects.filter(({ effect }) => effect.operation.name === ELIGIBILITY_ACTION
+    && scope.planRevisionId && effect.delta.values.planRevisionId === scope.planRevisionId
+    && effect.delta.values.objectiveLoopId === scope.loopId && effect.source.workId === scope.workId
+    && effect.delta.values.rebateScope);
+  const row = current.length === 1 ? current[0] : undefined;
+  const code = (() => {
+    if (!row) return current.length > 1 ? "portfolio_rebate_readback_ambiguous" : "portfolio_rebate_readback_required";
+    const observation = record(row.verification?.observed?.latestObservation);
+    if (observation.tenantId !== scope.tenantId || observation.businessEffectId !== row.id || observation.externalId !== row.id
+        || observation.provider !== ELIGIBILITY_TEST_PROVIDER || observation.externalObjectType !== "portfolio_service_rebate_credit"
+        || record(observation.evidence).mechanism !== "read_after_write"
+        || !row.effect.bindings.some(binding => binding.provider === observation.provider && binding.tenantIntegrationId === observation.integrationId)) {
+      return "portfolio_rebate_readback_required";
+    }
+    if (observation.classification === "divergent") return "portfolio_rebate_readback_divergent";
+    if (observation.classification === "unknown" || observation.classification === "absent") return "portfolio_rebate_readback_unknown";
+    if (!verifiedEffect(row) || observation.classification !== "present"
+        || typeof observation.integrationId !== "string"
+        || typeof observation.observedAt !== "string") return "portfolio_rebate_readback_required";
+    const { providerProfileDigest: _, ...expected } = eligibilityProviderInputForEffect(row.effect);
+    const checked = observeExternalEffect({
+      tenantId: scope.tenantId, integrationId: observation.integrationId, businessEffectId: row.id,
+      provider: ELIGIBILITY_TEST_PROVIDER, externalObjectType: "portfolio_service_rebate_credit",
+      externalId: row.id, observedAt: observation.observedAt, evidence: { mechanism: "read_after_write" },
+      expected: { ...expected, status: "credit_posted", postedCreditMinor: expected.grossMinor },
+      observed: record(observation.observed),
+    });
+    return checked.classification === "present" ? "portfolio_rebate_readback_verified" : "portfolio_rebate_readback_divergent";
+  })();
+  return { code, effectId: row?.id };
+}
+
 function effectIsBusinessEvidence(effect: EffectInspection): boolean {
   if (!verifiedEffect(effect)) return false;
   if (effect.effect.expected.observation === "canonical_state" && effect.effect.expected.state) return true;
@@ -863,6 +901,7 @@ export async function evaluateObjectiveSuccessCondition(params: {
   workId: string;
   loopId: string;
   stepNumber: number;
+  planRevisionId?: string;
   condition: ObjectiveSuccessCondition;
   inspection: ObjectiveSuccessInspection;
   evidence: ObjectiveCompletionEvidence[];
@@ -870,6 +909,15 @@ export async function evaluateObjectiveSuccessCondition(params: {
   const results: ObjectiveSuccessCriterionResult[] = [];
   const queryExecutionIds: string[] = [];
   const add = (index: number, criterion: ObjectiveSuccessCriterion, result: Omit<ObjectiveSuccessCriterionResult, "index" | "kind">) => results.push({ index, kind: criterion.kind, ...result });
+  const rebateReadback = params.condition.documentDecisionKind === "portfolio_rebate"
+    ? portfolioRebateReadback(params.inspection.businessEffects, params)
+    : undefined;
+  const rebateEffectId = rebateReadback?.code === "portfolio_rebate_readback_verified" ? rebateReadback.effectId : undefined;
+  const evidence = rebateEffectId
+    && params.condition.criteria.some((criterion) => criterion.kind === "decision_evidence" && criterion.accepted.includes("business_effect"))
+    && !params.evidence.some((item) => item.kind === "business_effect" && item.businessEffectId === rebateEffectId)
+    ? [...params.evidence, { kind: "business_effect" as const, businessEffectId: rebateEffectId }]
+    : params.evidence;
 
   const validateEvidence = async (item: ObjectiveCompletionEvidence, index: number): Promise<ObjectiveSuccessCriterionResult> => {
     if (item.kind === "canonical_query") {
@@ -879,6 +927,11 @@ export async function evaluateObjectiveSuccessCondition(params: {
     }
     if (item.kind === "business_effect") {
       const effect = params.inspection.businessEffects.find((row) => row.id === item.businessEffectId);
+      if (effect && effect.id === rebateEffectId) {
+        return { index, kind: "decision_evidence", satisfied: true,
+          basis: "The exact objective Business Effect is verified by independent vendor-credit readback.",
+          evidenceRefs: [{ type: "business_effect", id: effect.id }] };
+      }
       const satisfied = Boolean(effect && effectIsBusinessEvidence(effect));
       return { index, kind: "decision_evidence", satisfied, basis: satisfied ? "The exact objective Business Effect is verified by canonical business state." : "The cited Business Effect is missing, unverified, or proves only provider/workflow completion.", evidenceRefs: effect ? [{ type: "business_effect", id: effect.id }] : [] };
     }
@@ -932,7 +985,7 @@ export async function evaluateObjectiveSuccessCondition(params: {
       const rows = params.inspection.computerRuns.filter((row) => row.status === criterion.requiredStatus && (!criterion.evidenceRequired || Boolean(row.evidence?.length)));
       add(index, criterion, { satisfied: rows.length >= criterion.minimumCount, basis: `${rows.length} governed computer runs reached verified success; minimum ${criterion.minimumCount}.`, evidenceRefs: rows.map((row) => ({ type: "computer_run", id: row.id })) });
     } else if (criterion.kind === "decision_evidence") {
-      const accepted = params.evidence.filter((item) => criterion.accepted.includes(item.kind));
+      const accepted = evidence.filter((item) => criterion.accepted.includes(item.kind));
       const checked: ObjectiveSuccessCriterionResult[] = [];
       for (let evidenceIndex = 0; evidenceIndex < accepted.length; evidenceIndex += 1) checked.push(await validateEvidence(accepted[evidenceIndex]!, evidenceIndex));
       const verified = checked.filter((row) => row.satisfied);
@@ -941,6 +994,15 @@ export async function evaluateObjectiveSuccessCondition(params: {
       add(index, criterion, { satisfied: false, basis: criterion.reason, evidenceRefs: [] });
     }
   }
+  if (rebateReadback) {
+    results.push({
+      index: params.condition.criteria.length, kind: "decision_evidence",
+      satisfied: rebateReadback.code === "portfolio_rebate_readback_verified",
+      basis: "An exact independent vendor-credit readback is required for this portfolio rebate Objective.",
+      evidenceRefs: rebateReadback.effectId ? [{ type: "business_effect", id: rebateReadback.effectId }] : [],
+      observed: rebateReadback,
+    });
+  }
   const blocked = params.condition.criteria.some((criterion, index) => criterion.kind === "manual_verification" && !results[index]?.satisfied);
   return {
     version: 1,
@@ -948,7 +1010,7 @@ export async function evaluateObjectiveSuccessCondition(params: {
     checkedAt: new Date().toISOString(),
     conditionHash: hash(params.condition),
     results,
-    evidence: params.evidence,
+    evidence,
     queryExecutionIds,
   };
 }

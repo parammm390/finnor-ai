@@ -668,6 +668,50 @@ export async function completeStep(
   );
 }
 
+/** A step failed as `reconciling` after an unknown outcome completes once independent
+ * observation verifies every operation member. Its run reopens only when no other step
+ * in it failed, so advanceWorkflow settles the run from the same verified truth. */
+export async function completeReconciledStep(
+  tenantId: string,
+  stepId: string,
+  evidence: Record<string, unknown>,
+  fence: StepObservationFence,
+): Promise<boolean> {
+  const completed = await withTenant(tenantId, async (db) => {
+    const [row] = await db
+      .update(workflowSteps)
+      .set({
+        status: "completed",
+        executionState: "verified",
+        terminalReason: null,
+        evidence,
+        updatedAt: new Date(),
+      })
+      .where(and(
+        eq(workflowSteps.tenantId, tenantId),
+        eq(workflowSteps.id, stepId),
+        eq(workflowSteps.status, "failed"),
+        eq(workflowSteps.executionState, "reconciling"),
+        eq(workflowSteps.dispatchGeneration, fence.dispatchGeneration),
+      ))
+      .returning({ id: workflowSteps.id, runId: workflowSteps.workflowRunId });
+    if (!row) return null;
+    await finalizeReceiptForStepTx(db, tenantId, stepId, { actualResult: evidence });
+    await db.update(workflowRuns).set({ status: "running", version: sql`${workflowRuns.version} + 1`, updatedAt: new Date() }).where(and(
+      eq(workflowRuns.tenantId, tenantId),
+      eq(workflowRuns.id, row.runId),
+      eq(workflowRuns.status, "failed"),
+      sql`NOT EXISTS (SELECT 1 FROM finnor_os.workflow_steps s WHERE s.tenant_id=${tenantId}::uuid AND s.workflow_run_id=${row.runId}::uuid AND s.status='failed')`,
+    ));
+    return row;
+  });
+  if (!completed) return false;
+  await ingestStepReceipt(tenantId, stepId, evidence).catch((err) =>
+    console.error(`[memory] auto-ingest failed for step ${stepId}`, err),
+  );
+  return true;
+}
+
 /** Provider acknowledgement has crossed the local commit boundary but is not final
  * remote/business truth. Park the durable step without finalizing its receipt or
  * advancing the run; an authenticated provider event or bounded read-back settles it. */

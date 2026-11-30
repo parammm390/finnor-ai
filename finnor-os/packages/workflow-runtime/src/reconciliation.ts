@@ -149,6 +149,20 @@ export async function resolveReconciliationCase(
         await audit("rejected", "account_mismatch");
         return { result: { resolved: false, reason: "account_mismatch" } as const, steps: [], aggregate: null };
       }
+    }
+    const effectId = row.businessEffectId ?? operation?.businessEffectId;
+    if (effectId && request.outcome === "happened_as_intended") {
+      const [effect] = await db.select({ body: businessEffects.effect }).from(businessEffects).where(and(
+        eq(businessEffects.tenantId, tenantId), eq(businessEffects.id, effectId),
+      )).limit(1);
+      const body = object(effect?.body);
+      if (object(body.operation).name === "exercise_eligibility_distribution"
+          && object(object(body.delta).values).testCapacity) {
+        await audit("blocked", "eligibility_capacity_requires_independent_readback", row.version);
+        return { result: { resolved: false, reason: "still_unresolved" } as const, steps: [], aggregate: null };
+      }
+    }
+    if (operation) {
       const response = { ...object(operation.response), reconciliationOutcome: request.outcome, reconciliationEvidence: request.evidence };
       await db.update(externalOperations).set({
         status: request.outcome === "happened_as_intended" ? "succeeded"

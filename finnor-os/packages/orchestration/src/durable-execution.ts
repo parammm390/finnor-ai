@@ -10,6 +10,7 @@ import {
   communicationDeliveries,
   domainActions,
   domainPolicyRevisions,
+  externalOperations,
   integrationOperations,
   jobs,
   lockTenantMaterialCutTx,
@@ -792,6 +793,72 @@ export interface DurableExecutionDependencies {
   tools?: ToolRegistry;
 }
 
+const knownUnsentEligibilityMember = sql`
+  o.provider='eligibility_distribution_test' AND o.execution_state='known_failed' AND o.history_complete
+  AND NOT EXISTS (SELECT 1 FROM ${externalOperations} other
+    WHERE other.tenant_id=o.tenant_id AND other.business_effect_id=o.business_effect_id AND other.id<>o.id)
+  AND NOT EXISTS (SELECT 1 FROM finnor_os.provider_operation_attempts a
+    JOIN finnor_os.provider_invocations v ON v.tenant_id=a.tenant_id AND v.provider_operation_attempt_id=a.id
+    WHERE a.tenant_id=o.tenant_id AND a.external_operation_id=o.id AND v.request_may_have_left_at IS NOT NULL)
+`;
+
+async function failUnsentEligibilityAction(db: Db, loaded: LoadedExecution, reason: string) {
+  const [failed] = await db.update(domainActions).set({ status: "failed", executionStartedAt: null })
+    .where(and(eq(domainActions.tenantId, loaded.action.tenantId), eq(domainActions.id, loaded.action.id),
+      eq(domainActions.businessEffectId, loaded.effect.id), sql`${domainActions.status} IN ('executing','needs_human_review')`))
+    .returning({ id: domainActions.id });
+  if (failed) await db.insert(actionLog).values({
+    tenantId: loaded.action.tenantId, domainActionId: failed.id, step: "execution_failed_before_dispatch",
+    input: { workflowStepId: loaded.step.id }, output: { reason },
+  });
+}
+
+export async function settleRecoveredEligibilityRefusal(tenantId: string, operationId: string, memberId: string): Promise<boolean> {
+  const [recovered] = await withTenant(tenantId, async db => (await db.execute<{
+    step_id: string; effect_id: string; request_hash: string; operation_key: string; action_id: string;
+  }>(sql`
+    SELECT i.workflow_step_id AS step_id, i.business_effect_id AS effect_id, i.request_hash, i.operation_key,
+      o.domain_action_id AS action_id
+    FROM ${integrationOperations} i JOIN ${externalOperations} o
+      ON o.tenant_id=i.tenant_id AND o.business_effect_id=i.business_effect_id
+    WHERE i.tenant_id=${tenantId}::uuid AND i.id=${operationId}::uuid AND i.provider='finnor_plugin_runtime'
+      AND i.integration_id IS NULL AND i.status IN ('unknown','failed')
+      AND o.id=${memberId}::uuid AND ${knownUnsentEligibilityMember}
+  `)).rows);
+  if (!recovered?.step_id) return false;
+  const loaded = await loadExecution(tenantId, recovered.step_id, true);
+  if (recovered.effect_id !== loaded.effect.id || recovered.request_hash !== loaded.effect.semanticHash
+      || recovered.operation_key !== `business-effect:${loaded.effect.semanticHash}`
+      || recovered.action_id !== loaded.action.id || loaded.action.actionType !== "exercise_eligibility_distribution") {
+    throw new DurableExecutionBlocked("Recovered refusal is not bound to this exact eligibility effect");
+  }
+  if (loaded.step.status === "waiting_observation") {
+    const reason = "Recovered eligibility invocation failed before provider egress";
+    const evidence = { operationId, memberId, basis: "NO_PROVIDER_EGRESS_MARKER" };
+    const result: ExecutionResult = { status: "failure", errorKind: "terminal", error: reason, output: evidence };
+    await recordSemanticOperation(loaded, "failed", result);
+    await recordBusinessEffectOutcome(tenantId, loaded.effect, result);
+    await withTenant(tenantId, async db => {
+      await db.update(reconciliationCases).set({
+        status: "resolved", resolvedAt: new Date(), resolvedBy: "system:eligibility-pre-dispatch-recovery",
+        resolutionOutcome: "definitely_did_not_happen", resolutionEvidence: evidence,
+        version: sql`${reconciliationCases.version}+1`,
+      }).where(and(eq(reconciliationCases.tenantId, tenantId), eq(reconciliationCases.businessEffectId, loaded.effect.id),
+        eq(reconciliationCases.relatedStepId, loaded.step.id), eq(reconciliationCases.caseType, "unknown_delivery"),
+        eq(reconciliationCases.status, "open")));
+      await failUnsentEligibilityAction(db, loaded, reason);
+    });
+    await failStep(tenantId, loaded.step.id, reason, "terminal",
+      { kind: "observation", dispatchGeneration: loaded.step.dispatchGeneration }, "failed_before_effect");
+  } else if (loaded.step.status !== "failed" || loaded.step.executionState !== "failed_before_effect") {
+    return true;
+  }
+  await advanceWorkflow(tenantId, loaded.run.id);
+  if (loaded.action.workId) await reconcileWorkStatus(tenantId, loaded.action.workId);
+  await resumeObjectiveForAction(tenantId, loaded.action.id);
+  return true;
+}
+
 /** Observe a recovered native attempt without re-entering a plugin or tool. Current
  * execution authority can expire while responsibility survives: this path only
  * reads the exact effect and records its settlement, never permits new egress. */
@@ -967,6 +1034,8 @@ export async function executeAuthorizedEffectStep(
       result = { status: "failure", output: {}, error: `No plugin handles ${loaded.action.actionType}`, errorKind: "terminal" };
     } else {
       const binding = loaded.effect.bindings[0];
+      const { eligibilityTestCapacityForEffect } = await import("./eligibility-effect");
+      const testCapacity = eligibilityTestCapacityForEffect(loaded.effect);
       const values = structuredClone(loaded.effect.delta.values);
       const draft: DraftAction = {
         actionType: loaded.action.actionType,
@@ -997,6 +1066,12 @@ export async function executeAuthorizedEffectStep(
         businessEffectHash: loaded.effect.semanticHash,
         ...(loaded.workflowStepClaimId ? { workflowStepClaimId: loaded.workflowStepClaimId } : {}),
         beforeConsequentialDispatch: request => verifyConsequentialToolDispatch(loaded, fence, request),
+        ...(testCapacity ? { commitConsequentialDispatch: async client => {
+          const { bindEligibilityTestCapacity } = await import("../../private-equity/src/allocation-store");
+          const ownerId = loaded.action.initiatedBy!;
+          await bindEligibilityTestCapacity({ auth: { tenantId, userId: ownerId, employeeId: ownerId, role: "owner" } },
+            { ...testCapacity, workId: loaded.action.workId! }, client);
+        } } : {}),
         // The financing preflight binds S5 before the invocation marker. Its
         // separate broker owns the final egress fence; a second preflight would
         // try to credit the just-bound UNKNOWN_OUTCOME hold.
@@ -1069,11 +1144,19 @@ export async function executeAuthorizedEffectStep(
     ? verificationObserved.operationMembers as Record<string, unknown> : {};
   const hasKnownMemberFailure = Number(operationMembers.knownFailed ?? 0) > 0
     || Number(operationMembers.knownFailedCount ?? 0) > 0;
+  const refusedBeforeDispatch = hasKnownMemberFailure && loaded.action.actionType === "exercise_eligibility_distribution"
+    && result.status === "failure" && await withTenant(tenantId, async db => (await db.execute(sql`
+      SELECT o.id FROM ${externalOperations} o
+      WHERE o.tenant_id=${tenantId}::uuid AND o.business_effect_id=${loaded.effect.id}::uuid
+        AND ${knownUnsentEligibilityMember}
+    `)).rows.length === 1);
+  const refusalReason = result.error ?? "Eligibility invocation failed before provider egress";
   const awaitingExternalObservation = loaded.effect.operation.external
     && verification.state === "partially_verified"
     && !hasKnownMemberFailure;
   const settlementMissing = result.status === "success" && verification.state !== "verified" && !awaitingExternalObservation;
-  let finalStatus: DomainAction["status"] = settlementMissing || verification.state === "divergent" || verification.state === "reconciliation_required" || result.errorKind === "unknown_outcome" || hasKnownMemberFailure
+  let finalStatus: DomainAction["status"] = refusedBeforeDispatch ? "failed"
+    : settlementMissing || verification.state === "divergent" || verification.state === "reconciliation_required" || result.errorKind === "unknown_outcome" || hasKnownMemberFailure
     ? "needs_human_review"
     : awaitingExternalObservation ? "executing"
       : result.status === "success" ? "completed"
@@ -1094,7 +1177,8 @@ export async function executeAuthorizedEffectStep(
         eq(workflowSteps.dispatchGeneration, fence.dispatchGeneration),
       ] : []),
     ));
-    await db.update(domainActions).set({ status: finalStatus, executionStartedAt: null })
+    if (refusedBeforeDispatch) await failUnsentEligibilityAction(db, loaded, refusalReason);
+    else await db.update(domainActions).set({ status: finalStatus, executionStartedAt: null })
       .where(and(eq(domainActions.tenantId, tenantId), eq(domainActions.id, loaded.action.id), eq(domainActions.status, "executing")));
   });
   if (hasKnownMemberFailure || settlementMissing) {
@@ -1105,12 +1189,12 @@ export async function executeAuthorizedEffectStep(
     await failStep(
       tenantId,
       stepId,
-      settlementMissing
+      refusedBeforeDispatch ? refusalReason : settlementMissing
         ? "The executor reported success, but independent observation did not establish the authorized state; retain responsibility and reconcile before another consequential attempt"
         : "One or more logical provider-operation members are known not to have produced the intended state; Scope-1 recovery must decide the next business action without replaying verified members",
-      settlementMissing ? "unknown_outcome" : "needs_human",
+      refusedBeforeDispatch ? "terminal" : settlementMissing ? "unknown_outcome" : "needs_human",
       fence,
-      "failed_after_possible_effect",
+      refusedBeforeDispatch ? "failed_before_effect" : "failed_after_possible_effect",
     );
     await advanceWorkflow(tenantId, loaded.run.id);
     if (loaded.action.workId) await reconcileWorkStatus(tenantId, loaded.action.workId);

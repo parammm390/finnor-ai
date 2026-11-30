@@ -124,6 +124,7 @@ import {
   inspectCurrentObjectiveSuccessState,
   ObjectiveCompletionEvidenceSchema,
   parseObjectiveCompletionEvidence,
+  portfolioRebateReadback,
   parseObjectiveSuccessCondition,
   privateEquityObjectiveSuccessCondition,
   privateEquityWorldObjectiveSuccessCondition,
@@ -1732,7 +1733,7 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
   return { inspection, inspectionHash: hash(inspection) };
 }
 
-function unresolvedEffect(inspection: ObjectiveInspection): {
+function unresolvedEffect(inspection: Pick<ObjectiveInspection, "actions" | "operations" | "computerRuns">): {
   outcome: "awaiting_approval" | "waiting";
   reason: string;
   waitFor: z.infer<typeof WaitForSchema>;
@@ -1912,6 +1913,7 @@ async function finishIteration(params: {
   queryIncrement?: number;
   successVerification?: ObjectiveSuccessVerification;
   criterionVerification?: ObjectiveSuccessCriterionResult;
+  portfolioCompletionProof?: CompletionProof;
   economicReadBoundary?: boolean;
   // A native private read can finish only as the checked discriminated
   // variant: the original accepted input, its original CompletionProof and
@@ -1925,6 +1927,7 @@ async function finishIteration(params: {
   durableWait?: {
     waitFor: z.infer<typeof WaitForSchema>;
     conditionSummary: string;
+    observedActionStatus?: string;
     earliestAt?: Date;
     deadlineAt?: Date | null;
   };
@@ -1972,6 +1975,19 @@ async function finishIteration(params: {
         || params.economicReadBoundary && current.state !== "continue") {
       return { outcome: current.state, loop: current, superseded: true as const };
     }
+    if (params.portfolioCompletionProof) {
+      const proof = params.portfolioCompletionProof;
+      if (params.outcome !== "completed" || params.successVerification?.state !== "verified"
+          || boundPlan?.id !== proof.planRevisionId || boundPlan.status !== "active"
+          || boundPlan.workId !== current.workId || boundPlan.objectiveLoopId !== current.id
+          || proof.successConditionHash !== planningHash(current.successCondition)) {
+        return { outcome: current.state, loop: current, superseded: true as const };
+      }
+      if (!await completeWorkPlanRevisionTx(db, { tenantId: params.tenantId, planRevisionId: boundPlan.id,
+        completionProof: proof as unknown as Record<string, unknown> })) {
+        return { outcome: current.state, loop: current, superseded: true as const };
+      }
+    }
     if (params.economicReadBoundary && params.outcome === "completed") {
       const completion = params.economicReadCompletion;
       if (completion?.kind !== "NATIVE_READ_COMPLETED_VERIFIED"
@@ -2011,11 +2027,31 @@ async function finishIteration(params: {
         return { outcome: current.state, loop: current, superseded: true as const };
       }
     }
-    const nextNoProgress = nodeAttempt ? current.consecutiveNoProgress : params.outcome === "continue"
-      ? (params.progressMade ? 0 : current.consecutiveNoProgress + 1)
-      : current.consecutiveNoProgress;
     let stepOutcome = params.outcome;
     let reason = params.reason;
+    let nextStep = params.nextStep ?? null;
+    let observation = params.observation;
+    let reinspectAction = false;
+    let earliestAt = params.durableWait?.earliestAt;
+    const { domainActionId: waitingActionId } = params.durableWait?.waitFor ?? {};
+    const observedActionStatus = params.durableWait?.observedActionStatus;
+    if (waitingActionId && observedActionStatus !== undefined) {
+      earliestAt ??= new Date();
+      const [action] = await db.select({ status: domainActions.status }).from(domainActions).where(and(
+        eq(domainActions.tenantId, params.tenantId), eq(domainActions.workId, current.workId),
+        eq(domainActions.id, waitingActionId),
+      )).limit(1);
+      if (action?.status !== observedActionStatus) {
+        reinspectAction = true;
+        stepOutcome = "continue";
+        reason = "The correlated action changed before the wait was registered.";
+        nextStep = "Reinspect the exact action and independently verified business evidence.";
+        observation = { actionWaitInvalidated: { domainActionId: waitingActionId, observedStatus: observedActionStatus, currentStatus: action?.status ?? null } };
+      }
+    }
+    const nextNoProgress = nodeAttempt ? current.consecutiveNoProgress : stepOutcome === "continue"
+      ? (params.progressMade || reinspectAction ? 0 : current.consecutiveNoProgress + 1)
+      : current.consecutiveNoProgress;
     if (!nodeAttempt && stepOutcome === "continue" && current.stepCount >= current.maxSteps) {
       stepOutcome = "blocked";
       reason = `Objective stopped at the configured ${current.maxSteps}-step limit.`;
@@ -2087,8 +2123,8 @@ async function finishIteration(params: {
       domainActionId: params.domainActionId ?? null,
       planRevisionId: params.planRevisionId ?? params.step.planRevisionId ?? null,
       planNodeId: params.planNodeId ?? params.step.planNodeId ?? null,
-      observation: bounded(redactEconomicReadPayload(params.observation)),
-      progressMade: params.progressMade,
+      observation: bounded(redactEconomicReadPayload(observation)),
+      progressMade: params.progressMade || reinspectAction,
       iterationOutcome: stepOutcome,
       scheduledFor: params.scheduledFor ?? null,
       failure: params.failure ? bounded(params.failure, 16_000) : null,
@@ -2107,8 +2143,8 @@ async function finishIteration(params: {
       consecutiveNoProgress: nextNoProgress,
       nextRunAt: params.scheduledFor ?? null,
       reason,
-      nextStep: params.nextStep ?? null,
-      lastObservation: bounded(redactEconomicReadPayload(params.observation)),
+      nextStep,
+      lastObservation: bounded(redactEconomicReadPayload(observation)),
       successVerification: params.successVerification ?? current.successVerification,
       successVerifiedAt: outcome === "completed" ? new Date() : current.successVerifiedAt,
       completedAt: outcome === "completed" || outcome === "failed" || outcome === "cancelled" ? new Date() : null,
@@ -2146,7 +2182,7 @@ async function finishIteration(params: {
         objectiveRevision: params.step.objectiveRevision ?? current.revision,
         waitFor: params.durableWait.waitFor,
         conditionSummary: params.durableWait.conditionSummary,
-        earliestAt: params.durableWait.earliestAt,
+        earliestAt,
         deadlineAt: params.durableWait.deadlineAt,
       });
       wakeClaimedDuringWaitCreation = Boolean(created.wakeClaimId);
@@ -2193,11 +2229,13 @@ async function finishIteration(params: {
       // Roll back every tentative terminal row if their final fence was lost.
       if (!live) throw new EconomicReadCompletionSuperseded();
     }
-    return { outcome, loop: finalLoop, superseded: false as const, wakeClaimedDuringWaitCreation, finalizedAssignmentId: activeAssignment?.id ?? null };
+    if (reinspectAction && outcome === "continue") await scheduleIterationTx(db, finalLoop, new Date(), current.workId);
+    return { outcome, loop: finalLoop, superseded: false as const, wakeClaimedDuringWaitCreation, reinspectAction,
+      finalizedAssignmentId: activeAssignment?.id ?? null };
   });
   if (result.superseded) return result;
   if (result.wakeClaimedDuringWaitCreation) return result;
-  if (result.outcome === "continue" && !economicReadAcceptanceRequests(params.loop.successCondition)) await scheduleIteration(result.loop, new Date(), params.loop.workId);
+  if (result.outcome === "continue" && !result.reinspectAction && !economicReadAcceptanceRequests(params.loop.successCondition)) await scheduleIteration(result.loop, new Date(), params.loop.workId);
   if (result.finalizedAssignmentId) await recordLearningObservationForAssignment(params.tenantId, result.finalizedAssignmentId);
   return result;
 }
@@ -2958,15 +2996,27 @@ export class ObjectiveLoopRuntime {
     await withTenant(params.tenantId, (db) => db.update(workObjectiveSteps).set({ inspection: bounded(inspection, 104_000) as object, inspectionHash, phase: "deciding" }).where(eq(workObjectiveSteps.id, step.id)));
     await markObjectiveWakeConsumed(params.tenantId, loop.id, loop.revision);
 
-    const unresolved = params.workforceAssignmentId ? null : unresolvedEffect(inspection);
-    if (unresolved) {
+    const isPortfolioRebate = parseObjectiveSuccessCondition(loop.successCondition).documentDecisionKind === "portfolio_rebate";
+    const pauseUnresolved = async (planId?: string) => {
+      if (params.workforceAssignmentId) return null;
+      const rebateInspection = isPortfolioRebate
+        ? await inspectCurrentObjectiveSuccessState(params.tenantId, params.workId, loop.id) : null;
+      const unresolved = unresolvedEffect(rebateInspection ?? inspection);
+      if (!unresolved) return null;
+      const rebateReadback = rebateInspection
+        ? portfolioRebateReadback(rebateInspection.businessEffects,
+          { tenantId: params.tenantId, planRevisionId: planId, loopId: loop.id, workId: params.workId })
+        : undefined;
       return (await finishIteration({
         tenantId: params.tenantId, loop, step, outcome: unresolved.outcome, reason: unresolved.reason,
         nextStep: unresolved.outcome === "awaiting_approval" ? "Resume this same objective after authorization." : "Observe the durable result when its exact event arrives.",
-        observation: { canonicalInspectionHash: inspectionHash }, progressMade: false,
-        durableWait: { waitFor: unresolved.waitFor, conditionSummary: unresolved.reason },
+        observation: { canonicalInspectionHash: inspectionHash, ...(rebateReadback ? { rebateReadback } : {}) }, progressMade: false,
+        durableWait: { waitFor: unresolved.waitFor, conditionSummary: unresolved.reason,
+          observedActionStatus: rebateInspection?.actions.find(action => action.id === unresolved.waitFor.domainActionId)?.status },
       })).outcome;
-    }
+    };
+    const paused = await pauseUnresolved(active?.id);
+    if (paused) return paused;
 
     let planRevisionId: string;
     let planSemanticHash: string;
@@ -3170,7 +3220,20 @@ export class ObjectiveLoopRuntime {
         const conversationContext = await loadWorkInputConversation({ ctx, workId: params.workId, workInputId: inputs.workInputId });
         let planning: PlanningResult;
         let compatibilityDecision: ObjectiveDecision | undefined;
-        if (this.compatibilityPlanner) {
+        if (eligibilityDecision?.method === PORTFOLIO_REBATE_METHOD && eligibilityDecision.recommendation === "switch_to_revised") {
+          planning = await new LLMPlanner(this.plugins).compileCandidatePlans({
+            candidates: [{ version: 1, candidateKey: "verify_portfolio_rebate_credit",
+              nodes: inputs.goal.criteria.map((criterion, index) => ({
+                key: `check_${index}`, kind: "check", criterionId: criterion.id,
+              })) }],
+            tenantContext: ctx,
+            verticalKey: inputs.verticalKey,
+            goal: inputs.goal,
+            constraints: inputs.constraints,
+            snapshot: inputs.snapshot,
+            useDatabase: true,
+          });
+        } else if (this.compatibilityPlanner) {
           const { plannerActionTypesForVertical } = await import("./plugin-registry");
           const allowedActionTypes = plannerActionTypesForVertical(this.plugins, inputs.verticalKey);
           const proposed = await this.compatibilityPlanner.decide({
@@ -3306,6 +3369,10 @@ export class ObjectiveLoopRuntime {
       }
     }
 
+    if (isPortfolioRebate && active?.id !== planRevisionId) {
+      const pausedAfterStaging = await pauseUnresolved(planRevisionId);
+      if (pausedAfterStaging) return pausedAfterStaging;
+    }
     const selectedEconomicPlan = await activeWorkPlanRevision(params.tenantId, params.workId);
     if (selectedEconomicPlan?.id === planRevisionId && (economicReadAcceptanceRequests(loop.successCondition)
       || graphFromPersistence(selectedEconomicPlan.planGraph).nodes.some(node => node.kind === "query" && isEconomicReadIntent(node.request.intent)))) {
@@ -3542,6 +3609,7 @@ export class ObjectiveLoopRuntime {
         workId: params.workId,
         loopId: loop.id,
         stepNumber: step.stepNumber,
+        planRevisionId,
         condition,
         inspection: completionInspection,
         evidence,
@@ -3574,9 +3642,14 @@ export class ObjectiveLoopRuntime {
           verification: successVerification as unknown as Record<string, unknown>,
           evidenceRefs: completionEvidenceRefs(successVerification),
         };
-        const planCompleted = await completeWorkPlanRevision({ tenantId: params.tenantId, planRevisionId, completionProof: completionProof as unknown as Record<string, unknown> });
-        if (!planCompleted) throw new Error("CompletionProof could not atomically complete the active PlanRevision");
-        return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "completed", reason: decision.reason, decision: completionDecision, observation: { ...decision.outcome, successVerification, completionProof }, successVerification, progressMade: true, queryIncrement: successVerification.queryExecutionIds.length })).outcome;
+        if (!isPortfolioRebate) {
+          const planCompleted = await completeWorkPlanRevision({ tenantId: params.tenantId, planRevisionId, completionProof: completionProof as unknown as Record<string, unknown> });
+          if (!planCompleted) throw new Error("CompletionProof could not complete the active PlanRevision");
+        }
+        return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "completed", reason: decision.reason,
+          decision: completionDecision, observation: { ...decision.outcome, successVerification, completionProof }, successVerification,
+          ...(isPortfolioRebate ? { portfolioCompletionProof: completionProof } : {}),
+          progressMade: true, queryIncrement: successVerification.queryExecutionIds.length })).outcome;
       }
       const failedKinds = successVerification.results.filter((result) => !result.satisfied).map((result) => result.kind);
       return (await finishIteration({
