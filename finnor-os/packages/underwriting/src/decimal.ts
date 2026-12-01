@@ -35,9 +35,13 @@ function assertedInput(value: string): string {
   if (value.trim() !== value || !DECIMAL_SYNTAX.test(value)) {
     fail("INVALID_DECIMAL", "Financial decimals must be unformatted base-10 strings", { value });
   }
-  const exponent = /[eE]([+-]?\d+)$/.exec(value)?.[1];
-  if (exponent !== undefined && Math.abs(Number(exponent)) > FINNOR_DECIMAL_POLICY.maxAbsoluteExponent) {
-    fail("DECIMAL_LIMIT", "Decimal exponent exceeds the deterministic limit", { exponent });
+  const [coefficient = "", exponentPart = "0"] = value.replace(/^[+-]/, "").split(/[eE]/);
+  const digits = coefficient.replace(".", "");
+  const firstNonzero = digits.search(/[1-9]/);
+  const decimalPoint = coefficient.includes(".") ? coefficient.indexOf(".") : coefficient.length;
+  const exponent = Number(exponentPart) + decimalPoint - firstNonzero - 1;
+  if (firstNonzero !== -1 && (!Number.isSafeInteger(exponent) || Math.abs(exponent) > FINNOR_DECIMAL_POLICY.maxAbsoluteExponent)) {
+    fail("DECIMAL_LIMIT", "Decimal magnitude exceeds the deterministic exponent limit", { exponent });
   }
   return value;
 }

@@ -51,7 +51,7 @@ export async function workCut(ctx: PeMutationContext, rootRef: PeWorldRootRef, w
     if (user?.status !== "active" || user.role !== "owner") throw unavailable();
     const work = (await client.query("SELECT id FROM finnor_os.works WHERE tenant_id=$1 AND id=$2" + (lock ? " FOR SHARE" : ""), [ctx.auth.tenantId, workId])).rows[0];
     if (!work) throw unavailable();
-    const input = (await client.query("SELECT id,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1", [ctx.auth.tenantId, workId])).rows[0];
+    const input = (await client.query("SELECT id,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 AND w.id=finnor_os.current_work_input_id($1,$2)", [ctx.auth.tenantId, workId])).rows[0];
     if (!input || inputId && inputId !== input.id) throw Error("R4_CANONICAL_WORK_INPUT_REVISED");
     return { id: input.id as string, digest: hash(input.body) };
   };

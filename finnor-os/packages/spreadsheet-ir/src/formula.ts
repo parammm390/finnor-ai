@@ -2,7 +2,7 @@ import { ensure, ArtifactError } from '@finnor/ooxml';
 export interface CellRef {column:number;row:number;absoluteColumn:boolean;absoluteRow:boolean}
 export function parseA1(value:string):CellRef {const m=/^(\$?)([A-Z]{1,3})(\$?)([1-9]\d{0,6})$/i.exec(value);ensure(m,'INVALID_A1');let column=0;for(const c of m[2]!.toUpperCase())column=column*26+c.charCodeAt(0)-64;const row=Number(m[4]);ensure(column<=16384&&row<=1048576,'A1_OUT_OF_RANGE');return {column,row,absoluteColumn:m[1]==='$',absoluteRow:m[3]==='$'};}
 export function columnName(column:number):string {ensure(Number.isInteger(column)&&column>=1&&column<=16384,'A1_OUT_OF_RANGE');let result='';while(column){column--;result=String.fromCharCode(65+column%26)+result;column=Math.floor(column/26);}return result;}
-export function a1(r:CellRef):string {ensure(r.row>=1&&r.row<=1048576,'A1_OUT_OF_RANGE');return (r.absoluteColumn?'$':'')+columnName(r.column)+(r.absoluteRow?'$':'')+r.row;}
+export function a1(r:CellRef):string {ensure(Number.isSafeInteger(r.row)&&r.row>=1&&r.row<=1048576,'A1_OUT_OF_RANGE');return (r.absoluteColumn?'$':'')+columnName(r.column)+(r.absoluteRow?'$':'')+r.row;}
 export function rangeAddresses(range:string,limit=10000):string[]{const parts=range.split(':');ensure(parts.length<=2,'INVALID_RANGE');const a=parseA1(parts[0]!),b=parseA1(parts[1]??parts[0]!);ensure(b.row>=a.row&&b.column>=a.column,'INVALID_RANGE');ensure((b.row-a.row+1)*(b.column-a.column+1)<=limit,'RANGE_LIMIT');const out:string[]=[];for(let r=a.row;r<=b.row;r++)for(let c=a.column;c<=b.column;c++)out.push(columnName(c)+r);return out;}
 export type FormulaToken={kind:'word'|'number'|'string'|'sheet'|'structured'|'error'|'operator';text:string;start:number;end:number};
 export function tokenizeFormula(formula:string):FormulaToken[]{ensure(formula.length<=32768,'FORMULA_TOO_LONG');let i=formula.startsWith('=')?1:0;const out:FormulaToken[]=[];
@@ -39,6 +39,7 @@ export function analyzeFormula(formula:string,sheet:string,names:Record<string,s
  return {tokens,dependencies,completeness:warnings.length?'partial':'complete',warnings:[...new Set(warnings)]};
 }
 export function translateFormula(formula:string,columns:number,rows:number):string {
+ ensure(Number.isSafeInteger(columns)&&Number.isSafeInteger(rows),'A1_OUT_OF_RANGE');
  const tokens=tokenizeFormula(formula);validateFormula(tokens);let result='',last=0;
  for(let i=0;i<tokens.length;i++){const t=tokens[i]!;if(t.kind!=='word'||tokens[i+1]?.text==='!'||tokens[i+1]?.text==='('||tokens[i+1]?.kind==='structured')continue;let ref:CellRef;try{ref=parseA1(t.text);}catch{continue;}
  if(!ref.absoluteColumn)ref.column+=columns;if(!ref.absoluteRow)ref.row+=rows;const value=a1(ref);result+=formula.slice(last,t.start)+value;last=t.end;

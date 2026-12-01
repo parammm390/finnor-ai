@@ -358,7 +358,7 @@ export class FinnorOrchestrator implements Orchestrator {
     return this.objectiveLoopRuntime.runIteration(params);
   }
 
-  async controlObjective(params: { tenantId: string; workId: string; command: "continue" | "interrupt" | "redirect" | "cancel"; actorId: string; objective?: string; successCondition?: import("@finnor/shared-types").ObjectiveSuccessCondition; correlationId?: string; requireCurrentEmployeeOwner?: boolean }) {
+  async controlObjective(params: Parameters<typeof controlWorkObjective>[0]) {
     return controlWorkObjective(params);
   }
 
@@ -723,6 +723,7 @@ export class FinnorOrchestrator implements Orchestrator {
     const workId = received.workId;
     const workInputId = received.workInputId;
     const instructionId = received.instructionId;
+    const recoveryAttemptKey = opts.plannerAttemptKey?.startsWith("retry:") ? opts.plannerAttemptKey : undefined;
     let interactionContext: Awaited<ReturnType<typeof resolveOperatingInteractionContext>>;
     try {
       interactionContext = await resolveOperatingInteractionContext({
@@ -741,14 +742,14 @@ export class FinnorOrchestrator implements Orchestrator {
       await emitInstructionEvent(ctx.tenantId, instructionId, "received", { workId });
       await transitionWork(ctx.tenantId, workId, "understanding", "understanding_started", { instructionId, workInputId }, {
         ...(opts.activeContext ? { activeContext: opts.activeContext as Record<string, unknown> } : {}),
-        expectedWorkInputId: workInputId,
+        expectedWorkInputId: workInputId, expectedRecoveryAttemptKey: recoveryAttemptKey,
       });
     } catch (error) {
       if (economicRead) {
         const failure = { ...workFailure(error, "The original economic read could not be accepted."),
           message: "The original economic read could not be accepted; retry its original Work explicitly." };
         await transitionWork(ctx.tenantId, workId, "failed", "economic_read_intake_failed", failure,
-          { failure, expectedWorkInputId: workInputId }).catch(() => undefined);
+          { failure, expectedWorkInputId: workInputId, expectedRecoveryAttemptKey: recoveryAttemptKey }).catch(() => undefined);
       }
       throw error;
     }
@@ -842,8 +843,8 @@ export class FinnorOrchestrator implements Orchestrator {
         route: instructionRoute.route,
         reasonCodes: instructionRoute.reasonCodes,
       }, instructionRoute.route === "CONVERSATION"
-        ? { expectedWorkInputId: workInputId }
-        : { executionModel: instructionRoute.route === "QUERY" ? "query" : instructionRoute.route === "ATOMIC_EFFECT" ? "atomic_effect" : "objective", expectedWorkInputId: workInputId });
+        ? { expectedWorkInputId: workInputId, expectedRecoveryAttemptKey: recoveryAttemptKey }
+        : { executionModel: instructionRoute.route === "QUERY" ? "query" : instructionRoute.route === "ATOMIC_EFFECT" ? "atomic_effect" : "objective", expectedWorkInputId: workInputId, expectedRecoveryAttemptKey: recoveryAttemptKey });
       if (instructionRoute.route === "QUERY" && routeReadDecision.route === "fast_read" && this.fastReadOnlyRouter.execute) {
         await emitInstructionEvent(ctx.tenantId, instructionId, "step_progress", { stage: "resolving_context", sourceKind: "PROFILE" });
         if (!economicRead) operatingContext = (await assembleOperatingContext(ctx, {
@@ -877,18 +878,18 @@ export class FinnorOrchestrator implements Orchestrator {
       const failure = economicRead ? { ...workFailure(err, "The original economic read could not be completed."),
         message: "The original economic read could not be completed; retry its original Work explicitly." }
         : workFailure(err, "Instruction classification failed");
-      await transitionWork(ctx.tenantId, workId, "failed", "understanding_failed", failure, { failure, expectedWorkInputId: workInputId }).catch(() => undefined);
+      await transitionWork(ctx.tenantId, workId, "failed", "understanding_failed", failure, { failure, expectedWorkInputId: workInputId, expectedRecoveryAttemptKey: recoveryAttemptKey }).catch(() => undefined);
       await emitInstructionEvent(ctx.tenantId, instructionId, "failed", { error: failure.message, workId, recoverable: true });
       throw err;
     }
     if (fastQuery) return { actions: [], ...(fastAnswer ? { answer: fastAnswer } : {}), query: fastQuery, workId, workInputId, instructionId };
     if (fastAnswer) {
-      await transitionWork(ctx.tenantId, workId, "executing", "answer_started", { route: "fast_read_only" }, { expectedWorkInputId: workInputId });
+      await transitionWork(ctx.tenantId, workId, "executing", "answer_started", { route: "fast_read_only" }, { expectedWorkInputId: workInputId, expectedRecoveryAttemptKey: recoveryAttemptKey });
       await emitInstructionEvent(ctx.tenantId, instructionId, "executing", { actionId: `fast-read:${instructionId}`, route: "fast_read_only" });
       await emitInstructionEvent(ctx.tenantId, instructionId, "completed", createInstructionTraceAnswerEnvelope(`fast-read:${instructionId}`, fastAnswer));
       await transitionWork(ctx.tenantId, workId, "completed", "answer_completed", { route: "fast_read_only" }, {
         finalOutcome: { kind: "answer", route: "fast_read_only", spokenSummary: fastAnswer.spokenSummary },
-        expectedWorkInputId: workInputId,
+        expectedWorkInputId: workInputId, expectedRecoveryAttemptKey: recoveryAttemptKey,
       });
       return { actions: [], answer: fastAnswer, workId, workInputId, instructionId };
     }
@@ -929,7 +930,7 @@ export class FinnorOrchestrator implements Orchestrator {
       };
       const attempt = await beginWorkPlannerAttempt({ tenantId: ctx.tenantId, workId, workInputId, attemptKey: opts.plannerAttemptKey ?? `input:${workInputId}` });
       requireFreshPlannerAttempt(workId, attempt);
-      await transitionWork(ctx.tenantId, workId, "planning", "planning_started", { plannerAttemptId: attempt.id, route: "conversation" }, { expectedWorkInputId: workInputId });
+      await transitionWork(ctx.tenantId, workId, "planning", "planning_started", { plannerAttemptId: attempt.id, route: "conversation" }, { expectedWorkInputId: workInputId, expectedRecoveryAttemptKey: recoveryAttemptKey });
       return this.conversationalResult(instruction, ctx, emptyMemory, effectiveOpts, "conversation",
         { workId, workInputId, instructionId, plannerAttemptId: attempt.id }, interactionBusinessRoot(interactionContext));
     }
@@ -955,10 +956,10 @@ export class FinnorOrchestrator implements Orchestrator {
       memory = assembled.memory;
       await transitionWork(ctx.tenantId, workId, "understanding", "context_resolved", {
         operatingContextHealth: operatingContext.health.status,
-      }, { expectedWorkInputId: workInputId });
+      }, { expectedWorkInputId: workInputId, expectedRecoveryAttemptKey: recoveryAttemptKey });
     } catch (err) {
       const failure = workFailure(err, "Context retrieval failed");
-      await transitionWork(ctx.tenantId, workId, "failed", "understanding_failed", failure, { failure, expectedWorkInputId: workInputId });
+      await transitionWork(ctx.tenantId, workId, "failed", "understanding_failed", failure, { failure, expectedWorkInputId: workInputId, expectedRecoveryAttemptKey: recoveryAttemptKey });
       await emitInstructionEvent(ctx.tenantId, instructionId, "failed", { error: failure.message, workId, recoverable: true });
       throw err;
     }
@@ -989,7 +990,7 @@ export class FinnorOrchestrator implements Orchestrator {
       ...(operatingContext ? { decisionContext: operatingContext } : {}),
     });
     requireFreshPlannerAttempt(workId, plannerAttempt);
-    await transitionWork(ctx.tenantId, workId, "planning", "planning_started", { plannerAttemptId: plannerAttempt.id }, { expectedWorkInputId: workInputId });
+    await transitionWork(ctx.tenantId, workId, "planning", "planning_started", { plannerAttemptId: plannerAttempt.id }, { expectedWorkInputId: workInputId, expectedRecoveryAttemptKey: recoveryAttemptKey });
     let planning: PlanningResult;
     try {
       planning = await this.planner.plan(instruction, ctx, memory, {
@@ -1007,7 +1008,7 @@ export class FinnorOrchestrator implements Orchestrator {
     } catch (err) {
       const failure = workFailure(err, "Planning failed");
       await finishWorkPlannerAttempt({ tenantId: ctx.tenantId, attemptId: plannerAttempt.id, status: failure.timeout ? "timed_out" : "failed", failure });
-      await transitionWork(ctx.tenantId, workId, "failed", "planning_failed", failure, { failure, expectedWorkInputId: workInputId });
+      await transitionWork(ctx.tenantId, workId, "failed", "planning_failed", failure, { failure, expectedWorkInputId: workInputId, expectedRecoveryAttemptKey: recoveryAttemptKey });
       await emitInstructionEvent(ctx.tenantId, instructionId, "failed", { error: failure.message, workId, recoverable: true });
       throw err;
     }
@@ -1022,7 +1023,7 @@ export class FinnorOrchestrator implements Orchestrator {
       if (opts.reviewBeforeExecution) {
         const failure = { code: "objective_review_unavailable", message: "Exact-effect review is not available for a long-running objective." };
         await finishWorkPlannerAttempt({ tenantId: ctx.tenantId, attemptId: plannerAttempt.id, status: "failed", failure });
-        await transitionWork(ctx.tenantId, workId, "failed", "review_unavailable", failure, { failure, expectedWorkInputId: workInputId });
+        await transitionWork(ctx.tenantId, workId, "failed", "review_unavailable", failure, { failure, expectedWorkInputId: workInputId, expectedRecoveryAttemptKey: recoveryAttemptKey });
         await emitInstructionEvent(ctx.tenantId, instructionId, "failed", { error: failure.message, workId, recoverable: true });
         throw new Error(failure.message);
       }
@@ -1044,7 +1045,7 @@ export class FinnorOrchestrator implements Orchestrator {
         status: "succeeded",
         plannerResult: { route: "OBJECTIVE", reasonCodes: finalRoute.reasonCodes, materializedActionIds: [] },
       });
-      await transitionWork(ctx.tenantId, workId, "planning", "instruction_route_refined", { from: instructionRoute!.route, to: "OBJECTIVE", reasonCodes: finalRoute.reasonCodes }, { executionModel: "objective", expectedWorkInputId: workInputId });
+      await transitionWork(ctx.tenantId, workId, "planning", "instruction_route_refined", { from: instructionRoute!.route, to: "OBJECTIVE", reasonCodes: finalRoute.reasonCodes }, { executionModel: "objective", expectedWorkInputId: workInputId, expectedRecoveryAttemptKey: recoveryAttemptKey });
       const started = await this.startObjective(instruction, ctx, {
         channel: opts.channel ?? "console",
         sessionId: opts.sessionId,
@@ -1072,7 +1073,7 @@ export class FinnorOrchestrator implements Orchestrator {
     } catch (err) {
       const failure = workFailure(err, "Plan selection or materialization failed");
       await finishWorkPlannerAttempt({ tenantId: ctx.tenantId, attemptId: plannerAttempt.id, status: "failed", failure });
-      await transitionWork(ctx.tenantId, workId, "failed", "planning_failed", failure, { failure, expectedWorkInputId: workInputId });
+      await transitionWork(ctx.tenantId, workId, "failed", "planning_failed", failure, { failure, expectedWorkInputId: workInputId, expectedRecoveryAttemptKey: recoveryAttemptKey });
       await emitInstructionEvent(ctx.tenantId, instructionId, "failed", { error: failure.message, workId, recoverable: true });
       throw err;
     }
@@ -1084,7 +1085,7 @@ export class FinnorOrchestrator implements Orchestrator {
       status: "succeeded",
       plannerResult: { planRevisionId: materialized.planRevisionId, planSemanticHash: materialized.planSemanticHash, actionCount: actions.length, actionIds: actions.map((action) => action.id), actionTypes: actions.map((action) => action.actionType) },
     });
-    await transitionWork(ctx.tenantId, workId, "ready", "planner_succeeded", { plannerAttemptId: plannerAttempt.id, actionCount: actions.length }, { expectedWorkInputId: workInputId });
+    await transitionWork(ctx.tenantId, workId, "ready", "planner_succeeded", { plannerAttemptId: plannerAttempt.id, actionCount: actions.length }, { expectedWorkInputId: workInputId, expectedRecoveryAttemptKey: recoveryAttemptKey });
     {
       await emitInstructionEvent(ctx.tenantId, instructionId, "plan_ready", { count: actions.length });
       for (const action of actions) {
@@ -1103,7 +1104,7 @@ export class FinnorOrchestrator implements Orchestrator {
         }
       }
     }
-    await transitionWork(ctx.tenantId, workId, "actionable", "actions_created", { actionIds: actions.map((action) => action.id) }, { expectedWorkInputId: workInputId });
+    await transitionWork(ctx.tenantId, workId, "actionable", "actions_created", { actionIds: actions.map((action) => action.id) }, { expectedWorkInputId: workInputId, expectedRecoveryAttemptKey: recoveryAttemptKey });
     // Record every planned node before dispatching anything. Dependent nodes stay as
     // durable drafts until their prerequisite actions genuinely complete.
     const turnResults: Array<{

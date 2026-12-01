@@ -67,6 +67,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       workId: id,
       requestedBy: actorId,
       attemptKey,
+      expectedWorkInputId: latest?.id ?? null,
     });
     if (!claim.claimed) return Response.json({
       work: await workAggregate(ctx.tenantId, id),
@@ -84,6 +85,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         // The claim's Work lock is released before Objective control starts.
         // A concurrent handoff must be rechecked in that Objective transaction.
         requireCurrentEmployeeOwner: true,
+        recoveryClaim: { workInputId: input.id, attemptKey: claim.activeAttemptKey },
         correlationId: ctx.correlationId,
       });
       return Response.json({ workId: id, instructionId: input.instructionId, recovery: true, objective }, { status: 202 });

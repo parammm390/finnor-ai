@@ -15,7 +15,7 @@ export async function submitEvidenceContinuation(ctx:PeMutationContext,body:unkn
   await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,4404))',[ctx.auth.tenantId+':'+principal(ctx)+':'+request.idempotencyKey]);
   await c.query('SELECT id FROM finnor_os.works WHERE tenant_id=$1 AND id=$2 FOR SHARE',[ctx.auth.tenantId,binding.workId]);
   await assertDependencies(ctx,dependencies,c,true);
-  const input=(await c.query<{id:string;body:unknown}>('SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1',[ctx.auth.tenantId,binding.workId])).rows[0];
+  const input=(await c.query<{id:string;body:unknown}>('SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 AND w.id=finnor_os.current_work_input_id($1,$2)',[ctx.auth.tenantId,binding.workId])).rows[0];
   if(input?.id!==binding.inputId||sha(input.body)!==binding.inputDigest)throw Error('EXACT_WORK_REVISION_CHANGED');
   const prior=(await c.query('SELECT id,request_digest,work_id,work_input_id,status FROM finnor_os.p4_queries WHERE tenant_id=$1 AND principal_id=$2 AND idempotency_key=$3',[ctx.auth.tenantId,principal(ctx),request.idempotencyKey])).rows[0];
   if(prior){if(prior.request_digest!==digest||prior.work_input_id!==binding.inputId)throw Error('IDEMPOTENCY_REQUEST_CONFLICT');return {queryId:String(prior.id),workId:String(prior.work_id),workRevision:String(prior.work_input_id),status:String(prior.status),replayed:true};}

@@ -45,7 +45,7 @@ export async function GET(req: Request): Promise<Response> {
   const lastEventId = req.headers.get("last-event-id")
   if (lastEventId) headers["last-event-id"] = lastEventId
 
-  const upstream = await fetch(upstreamUrl.toString(), { headers, cache: "no-store" })
+  const upstream = await fetch(upstreamUrl.toString(), { headers, cache: "no-store", signal: req.signal })
 
   // The one line this whole route exists for: pipe the real stream through,
   // never buffer it. Calling `.text()` (or `.json()`) here would defeat the
@@ -54,7 +54,7 @@ export async function GET(req: Request): Promise<Response> {
     status: upstream.status,
     headers: {
       "content-type": upstream.headers.get("content-type") ?? "text/event-stream",
-      "cache-control": "no-cache, no-transform",
+      "cache-control": "private, no-store, no-transform",
       connection: "keep-alive",
     },
   })

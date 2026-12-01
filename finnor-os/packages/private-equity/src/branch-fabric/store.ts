@@ -15,7 +15,10 @@ export async function workBasis(c: PoolClient, ctx: TenantContext, workId: strin
   const user = (await c.query('SELECT u.id,u.status,coalesce(s.revision,1) AS authority_revision FROM finnor_os.users u LEFT JOIN finnor_os.authority_states s ON s.tenant_id=u.tenant_id WHERE u.tenant_id=$1 AND u.id=$2 FOR SHARE OF u', [ctx.tenantId, actor(ctx)])).rows[0];
   const work = (await c.query('SELECT id,created_by,current_owner_id,status FROM finnor_os.works WHERE tenant_id=$1 AND id=$2 FOR SHARE', [ctx.tenantId, workId])).rows[0];
   if (!user || user.status !== 'active' || !work || ![work.created_by, work.current_owner_id].includes(actor(ctx))) fault('PERMITTED_BRANCH_UNAVAILABLE', 404);
-  const inputs = (await c.query('SELECT id,instruction_text,context_snapshot_hash,created_at FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at,id LIMIT 129', [ctx.tenantId, workId])).rows;
+  const inputs = (await c.query(
+    'SELECT id,instruction_text,context_snapshot_hash,created_at FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 ORDER BY (id=finnor_os.current_work_input_id($1,$2)),created_at,id LIMIT 129',
+    [ctx.tenantId, workId],
+  )).rows;
   if (!inputs.length || inputs.length > 128) fault('WORK_INPUT_COVERAGE_UNAVAILABLE', 409);
   const input = inputs.at(-1)!;
   const inputDigest = hash(inputs.map(i => ({ id: i.id, text: i.instruction_text, context: i.context_snapshot_hash, at: new Date(i.created_at).toISOString() })));

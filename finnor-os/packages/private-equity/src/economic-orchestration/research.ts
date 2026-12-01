@@ -76,8 +76,7 @@ async function currentWork(client: PoolClient, ctx: PeMutationContext, request: 
     `SELECT i.id::text,to_jsonb(i)::text AS digest_preimage
      FROM finnor_os.works w
      JOIN LATERAL(SELECT * FROM finnor_os.work_inputs original
-       WHERE original.tenant_id=w.tenant_id AND original.work_id=w.id
-       ORDER BY original.created_at DESC,original.id DESC LIMIT 1) i ON true
+       WHERE original.tenant_id=w.tenant_id AND original.work_id=w.id AND original.id=finnor_os.current_work_input_id(w.tenant_id,w.id)) i ON true
      WHERE w.tenant_id=$1 AND w.id=$2
        AND (w.created_by=$3 OR w.current_owner_id=$3)
        AND w.status<>'cancelled'`,

@@ -1,6 +1,7 @@
 import { canonicalSerialize, deepFreeze, semanticHash } from "./canonical";
 import { cmp, decimal } from "./decimal";
 import { fail } from "./errors";
+import { normalizeModelValue } from "./values";
 import {
   UNDERWRITING_LIMITS,
   type CompiledUnderwritingModel,
@@ -16,27 +17,7 @@ export function inputSnapshotHash(snapshot: Omit<UnderwritingInputSnapshot, "sem
 }
 
 function normalizeValue(value: ModelValue, input: ResolvedInput): ModelValue {
-  if (input.shape === "scalar") {
-    if (value !== null && typeof value === "object") fail("TYPE_MISMATCH", "Scalar input received a series", { nodeId: input.nodeId });
-    if (input.valueType === "decimal") return decimal(String(value));
-    if (input.valueType === "boolean" && typeof value !== "boolean") fail("TYPE_MISMATCH", "Boolean input received a non-boolean", { nodeId: input.nodeId });
-    if ((input.valueType === "date" || input.valueType === "text") && typeof value !== "string") fail("TYPE_MISMATCH", "Text/date input received a non-string", { nodeId: input.nodeId });
-    return value;
-  }
-  if (!value || typeof value !== "object" || Array.isArray(value)) fail("TYPE_MISMATCH", "Series input received a scalar", { nodeId: input.nodeId });
-  const output: Record<string, string | boolean> = {};
-  for (const [periodId, item] of Object.entries(value)) {
-    if (item !== null && typeof item === "object") fail("TYPE_MISMATCH", "Nested input series are unsupported", { nodeId: input.nodeId });
-    if (input.valueType === "decimal") output[periodId] = decimal(String(item));
-    else if (input.valueType === "boolean") {
-      if (typeof item !== "boolean") fail("TYPE_MISMATCH", "Boolean series contains a non-boolean", { nodeId: input.nodeId, periodId });
-      output[periodId] = item;
-    } else {
-      if (typeof item !== "string") fail("TYPE_MISMATCH", "Text/date series contains a non-string", { nodeId: input.nodeId, periodId });
-      output[periodId] = item;
-    }
-  }
-  return output;
+  return normalizeModelValue({ value, valueType: input.valueType, shape: input.shape });
 }
 
 export function sealInputSnapshot(snapshot: Omit<UnderwritingInputSnapshot, "semanticHash"> | UnderwritingInputSnapshot): Readonly<UnderwritingInputSnapshot> {

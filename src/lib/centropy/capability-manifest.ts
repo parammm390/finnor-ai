@@ -1,5 +1,8 @@
 import generated from "./capability-manifest.generated.json"
+import type { RegisteredProjectionTag } from "./capability-projection-tags.generated"
 import type { PlanningSnapshotCapability } from "../../../finnor-os/packages/planning/src/contracts"
+
+export type { RegisteredProjectionTag }
 
 export type ProductMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
 export type ProductClassification = "READ" | "MUTATION" | "CONTROL" | "ADMIN" | "STREAM"
@@ -24,7 +27,7 @@ interface ProductCapabilityBase {
   effectClass: string | null
   verificationClass: string
   presentationTargets: string[]
-  invalidationTags: string[]
+  invalidationTags: RegisteredProjectionTag[]
   timeoutClass: "READ" | "WRITE" | "STREAM" | "RUNTIME"
   tests: string[]
   source: string

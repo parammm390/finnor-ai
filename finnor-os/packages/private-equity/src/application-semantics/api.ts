@@ -24,7 +24,7 @@ const keyFor = (ctx: PeMutationContext, key: string) => `x2-acquire:${x2Digest([
 async function workInput(ctx: PeMutationContext, workId: string) {
   return tx(ctx, async (c) => {
     const row = (await c.query<{ id: string; body: unknown }>(
-      "SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1",
+      "SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 AND w.id=finnor_os.current_work_input_id($1,$2)",
       [ctx.auth.tenantId, workId])).rows[0];
     if (!row) throw unavailable();
     return row;
@@ -118,7 +118,7 @@ export async function registerNativeApplicationAcquisition(ctx: PeMutationContex
     onReserved: async (c, allocation) => {
       const currentRights = await authorize(ctx, request.root, [{ type: "work", id: request.workId }]);
       const latest = (await c.query<{ id: string; body: unknown }>(
-        "SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1",
+        "SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 AND w.id=finnor_os.current_work_input_id($1,$2)",
         [ctx.auth.tenantId, request.workId])).rows[0];
       if (currentRights.revision !== rights.revision || latest?.id !== inputRow.id
         || x2Digest(latest.body) !== x2Digest(inputRow.body) || end <= Date.now()) x2Fault("X2_ORIGINAL_PREPARATION_BECAME_STALE");
@@ -283,7 +283,7 @@ export async function cancelApplicationSemantics(ctx: PeMutationContext, input: 
   return tx(ctx, async (c, db) => {
     const rows = (await c.query<ApplicationSessionRow>(
       "SELECT * FROM finnor_os.application_semantics_sessions WHERE tenant_id=$1 AND principal_id=$2 AND work_id=$3 AND root=$4::jsonb"
-      + " AND work_input_id=(SELECT id FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$3 ORDER BY created_at DESC,id DESC LIMIT 1)"
+      + " AND work_input_id=(SELECT id FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$3 AND id=finnor_os.current_work_input_id($1,$3))"
       + " ORDER BY id FOR NO KEY UPDATE",
       [ctx.auth.tenantId, principal(ctx), request.workId, JSON.stringify(request.root)])).rows;
     for (const row of rows) await currentApplicationWork(ctx, row, c, true);

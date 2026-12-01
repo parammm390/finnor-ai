@@ -180,7 +180,7 @@ async function check(input: z.infer<typeof Input>): Promise<BilateralCheck> {
       communicationIdentityRef: { communicationIdentityId: authority.communicationIdentityId }, purpose: "private-market-bilateral" } : null;
     const actor = (await c.query("SELECT role,status FROM finnor_os.users WHERE tenant_id=$1 AND id=$2",
       [input.tenantId, input.principalId])).rows[0];
-    const latestInput = (await c.query("SELECT id,to_jsonb(i) body FROM finnor_os.work_inputs i WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1",
+    const latestInput = (await c.query("SELECT id,to_jsonb(i) body FROM finnor_os.work_inputs i WHERE tenant_id=$1 AND work_id=$2 AND i.id=finnor_os.current_work_input_id($1,$2)",
       [input.tenantId, p.work_id])).rows[0];
     const deps = [...frozen.dependencies, ...(frozen.candidateDependencies[company.companyId] ?? [])];
     const changed: string[] = [];

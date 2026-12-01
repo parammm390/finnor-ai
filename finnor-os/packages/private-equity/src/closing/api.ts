@@ -95,7 +95,7 @@ export async function submitClosingProgramme(ctx: PeMutationContext, value: unkn
     const terms = (await c.query("SELECT id,source_id,content_hash FROM finnor_os.evidence_source_versions WHERE tenant_id=$1 AND source_id=$2 ORDER BY version_number DESC LIMIT 1", [ctx.auth.tenantId, input.acceptedTermsEvidence.sourceId])).rows[0];
     if (terms?.id !== input.acceptedTermsEvidence.versionId || terms.content_hash !== spec.approvedTermsDigest
         || spec.approvedTermsRevision !== terms.id) throw new ClosingError("CLOSING_CURRENT_APPROVED_TERMS_SOURCE_REQUIRED", 409);
-    const work = (await c.query("SELECT id,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1", [ctx.auth.tenantId, intake.workId])).rows[0];
+    const work = (await c.query("SELECT id,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 AND w.id=finnor_os.current_work_input_id($1,$2)", [ctx.auth.tenantId, intake.workId])).rows[0];
     if (work?.id !== intake.workInputId) throw new ClosingError("CLOSING_NATIVE_WORK_REVISION_CHANGED", 409);
     if (continuation) await validateContinuation(db);
     for (const funding of spec.funding) if (funding.capitalReference) {

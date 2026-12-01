@@ -422,8 +422,8 @@ export function stepFence(step: Pick<WorkflowStepRow, "claimToken" | "claimFence
   return { kind: "claim", claimToken: step.claimToken, claimFence: step.claimFence, dispatchGeneration: step.dispatchGeneration };
 }
 
-/** Extend the exact currently-owned step claim and its history row. A stale worker
- * receives false and must not commit completion/failure afterward. */
+/** Renew only an unexpired exact step claim and its history row. Returning false
+ * ends dispatch ownership; recorded late outcomes still use the settlement fence. */
 export async function heartbeatStepClaim(tenantId: string, stepId: string, fence: StepFence): Promise<boolean> {
   const heartbeatAt = new Date();
   return withTenant(tenantId, async (db) => {
@@ -438,6 +438,7 @@ export async function heartbeatStepClaim(tenantId: string, stepId: string, fence
       eq(workflowSteps.claimToken, fence.claimToken),
       eq(workflowSteps.claimFence, fence.claimFence),
       eq(workflowSteps.dispatchGeneration, fence.dispatchGeneration),
+      sql`${workflowSteps.leaseExpiresAt} > clock_timestamp()`,
     )).returning({ id: workflowSteps.id });
     if (!owned) return false;
     await db.update(workflowStepClaims).set({ heartbeatAt }).where(and(
@@ -591,6 +592,8 @@ function settlementFencePredicate(fence: StepSettlementFence | undefined) {
     ? sql`true`
     : eq(workflowSteps.protocolVersion, 1);
   if (!fence) return legacyOrTest;
+  // Expiry ends dispatch renewal, not the ability to record an already-running
+  // effect's outcome. Recovery and controls replace/clear this exact identity.
   if (fence.kind === "claim") return and(
     eq(workflowSteps.claimToken, fence.claimToken),
     eq(workflowSteps.claimFence, fence.claimFence),

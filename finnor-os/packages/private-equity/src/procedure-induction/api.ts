@@ -45,8 +45,7 @@ export async function submitProcedureInduction(ctx: PeMutationContext, body: unk
     await c.query('SELECT id FROM finnor_os.works WHERE tenant_id=$1 AND id=$2 FOR SHARE',
       [ctx.auth.tenantId, request.workId]);
     const input = (await c.query<{ id: string; body: unknown }>(
-      `SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2
-       ORDER BY created_at DESC,id DESC LIMIT 1`, [ctx.auth.tenantId, request.workId])).rows[0];
+      `SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 AND w.id=finnor_os.current_work_input_id($1,$2)`, [ctx.auth.tenantId, request.workId])).rows[0];
     const user = (await c.query('SELECT role,status FROM finnor_os.users WHERE tenant_id=$1 AND id=$2',
       [ctx.auth.tenantId, principal(ctx)])).rows[0];
     if (!input || user?.role !== 'owner' || user.status !== 'active') throw unavailable();

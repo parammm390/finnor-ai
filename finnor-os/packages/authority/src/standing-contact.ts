@@ -85,7 +85,7 @@ export async function validateStandingContactTx(c: PoolClient, tenantId: string,
     if (Number(revision) !== d.revision) throw Error("S6_SOURCE_RIGHTS_IDENTITY_OR_METHOD_CHANGED");
   }
   const work = (await c.query(`SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w
-    WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1`, [tenantId, p.work_id])).rows[0];
+    WHERE tenant_id=$1 AND work_id=$2 AND w.id=finnor_os.current_work_input_id($1,$2)`, [tenantId, p.work_id])).rows[0];
   if (work?.id !== p.work_input_id || digest(work.body) !== p.work_input_digest) throw Error("S6_EXACT_WORK_INPUT_CHANGED");
   if (Buffer.byteLength(String(values.body)) > authority.maximumDisclosureBytes ||
       !String(values.body).includes(authority.automationDisclosure) ||

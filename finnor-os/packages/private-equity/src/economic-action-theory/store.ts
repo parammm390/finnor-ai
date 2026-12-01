@@ -15,7 +15,7 @@ export function developmentOnly(){
 export {principal};
 export async function workCutTx(ctx:PeMutationContext,c:PoolClient,workId:string){
  const work=(await c.query<{status:WorkStatus}>('SELECT status FROM finnor_os.works WHERE tenant_id=$1 AND id=$2 FOR SHARE',[ctx.auth.tenantId,workId])).rows[0];
- const row=(await c.query<{id:string;body:unknown}>('SELECT id::text,to_jsonb(i) body FROM finnor_os.work_inputs i WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1',[ctx.auth.tenantId,workId])).rows[0];
+ const row=(await c.query<{id:string;body:unknown}>('SELECT id::text,to_jsonb(i) body FROM finnor_os.work_inputs i WHERE tenant_id=$1 AND work_id=$2 AND i.id=finnor_os.current_work_input_id($1,$2)',[ctx.auth.tenantId,workId])).rows[0];
  if(!work||!row)throw unavailable();
  return {id:row.id,digest:digest(row.body),status:work.status,executable:!isImmutableWorkStatus(work.status)};
 }

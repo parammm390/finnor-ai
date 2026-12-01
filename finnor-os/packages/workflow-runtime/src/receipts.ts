@@ -71,7 +71,10 @@ export async function openReceipt(params: OpenReceiptParams): Promise<{ receiptI
   return withTenant(params.tenantId, (db) => openReceiptTx(db, params));
 }
 
-/** Finalizes a receipt with what actually happened. Idempotent to call twice with the
+/** Updates the receipt's current causal summary. `finalizedAt` records this update;
+ *  it is not an immutability fence. Computer queue results deliberately progress
+ *  to terminal observation, and optional verification/evidence may be enriched.
+ *  Idempotent to call twice with the
  *  same result (a recovered/resumed step re-finalizing) — it's a plain UPDATE, not an
  *  append, so the second call just overwrites with the same values.
  *

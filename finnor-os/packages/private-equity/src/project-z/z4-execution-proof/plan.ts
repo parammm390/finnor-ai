@@ -25,7 +25,7 @@ export async function selectProofPlan(ctx:PeMutationContext,raw:unknown){
  const bound=await tx(ctx,async c=>{
   await authorize(ctx,input.root,[{type:'work',id:input.workId}],[],c);
   const native=(await c.query(`SELECT i.instruction_id,i.context_snapshot,i.instruction_text,w.created_by,w.status,
-    (SELECT id FROM finnor_os.work_inputs n WHERE n.tenant_id=i.tenant_id AND n.work_id=i.work_id ORDER BY n.created_at DESC,n.id DESC LIMIT 1) latest_id
+    (SELECT id FROM finnor_os.work_inputs n WHERE n.tenant_id=i.tenant_id AND n.work_id=i.work_id AND n.id=finnor_os.current_work_input_id(i.tenant_id,i.work_id)) latest_id
     FROM finnor_os.work_inputs i JOIN finnor_os.works w ON w.tenant_id=i.tenant_id AND w.id=i.work_id
     WHERE i.tenant_id=$1 AND i.work_id=$2 AND i.id=$3 FOR SHARE OF i,w`,[ctx.auth.tenantId,input.workId,input.workInputId])).rows[0];
   if(!native||native.latest_id!==input.workInputId||native.created_by!==principal(ctx)||native.instruction_text!==input.purpose||

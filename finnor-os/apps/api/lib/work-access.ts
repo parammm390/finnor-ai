@@ -1,4 +1,4 @@
-import { canReadEmployeeInstruction, canReadEmployeeWork, domainActions } from "@finnor/db";
+import { canReadEmployeeInstruction, canReadEmployeeInstructionTx, canReadEmployeeWork, domainActions, type Db } from "@finnor/db";
 import type { TenantContext } from "@finnor/shared-types";
 import { ELIGIBILITY_ACTION } from "../../../packages/orchestration/src/eligibility-effect";
 import { SOURCING_ACTION } from "../../../packages/orchestration/src/sourcing-effect";
@@ -24,6 +24,10 @@ export async function requireVisibleWork(ctx: TenantContext, workId: string): Pr
 }
 
 /** Answers a foreign instruction exactly like a missing one, before the route reads it. */
-export async function requireVisibleInstruction(ctx: TenantContext, instructionId: string): Promise<void> {
-  if (!(await canReadEmployeeInstruction(ctx.tenantId, instructionId, requestEmployee(ctx)))) throw new AuthError("Instruction not found", 404);
+export async function requireVisibleInstruction(ctx: TenantContext, instructionId: string, db?: Db): Promise<void> {
+  const employeeId = requestEmployee(ctx);
+  const visible = db
+    ? await canReadEmployeeInstructionTx(db, ctx.tenantId, instructionId, employeeId)
+    : await canReadEmployeeInstruction(ctx.tenantId, instructionId, employeeId);
+  if (!visible) throw new AuthError("Instruction not found", 404);
 }

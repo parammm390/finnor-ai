@@ -304,7 +304,7 @@ export async function currentOwnerVectorTx(ctx: PeMutationContext, session: Sess
     vector[`P4:${ref.id}`] = row.digest;
   }
   const input = (await client.query<{ id: string; exact_json: string }>(
-    'SELECT id,to_jsonb(w)::text exact_json FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1',
+    'SELECT id,to_jsonb(w)::text exact_json FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 AND w.id=finnor_os.current_work_input_id($1,$2)',
     [ctx.auth.tenantId, session.work_id])).rows[0];
   vector['work-input:' + session.work_id] = input ? `${input.id}:${digest(input.exact_json)}` : 'NO_INPUT';
   const plan = (await client.query(

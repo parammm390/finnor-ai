@@ -39,8 +39,8 @@ export async function readOrganizationOriginalInput(ctx: TenantContext, value: u
       octet_length(i.instruction_text) input_bytes,
       CASE WHEN octet_length(i.instruction_text)<=2097152 THEN i.instruction_text END instruction_text
       FROM finnor_os.works w JOIN finnor_os.work_inputs i ON i.tenant_id=w.tenant_id AND i.work_id=w.id
-      WHERE w.tenant_id=$1 AND w.id=$2
-      ORDER BY i.created_at DESC,i.id DESC LIMIT 1 FOR SHARE OF w,i`,
+      WHERE w.tenant_id=$1 AND w.id=$2 AND i.id=finnor_os.current_work_input_id($1,$2)
+      FOR SHARE OF w,i`,
       [ctx.tenantId, input.workId])).rows[0];
     if (!row || row.created_by !== principal(ctx) || row.input_creator !== principal(ctx) ||
         ["completed", "cancelled", "failed"].includes(row.status) ||

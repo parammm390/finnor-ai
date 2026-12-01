@@ -1,3 +1,5 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 // Durable execution runtime acceptance (Phase 2, docs/jarvis-90-execution-blueprint.md
 // §3): command/step lifecycle, lease-based recovery, and reconciliation-on-unknown-
 // delivery — all against real Postgres, no mocks.
@@ -19,7 +21,7 @@ import {
   jobs,
 } from "@finnor/db";
 import { and, eq, sql } from "drizzle-orm";
-import { submitCommand, claimStep, completeStep, failStep, advanceWorkflow, recoverStaleSteps, redriveStepTx } from "@finnor/workflow-runtime";
+import { submitCommand, claimStep, completeStep, failStep, advanceWorkflow, recoverStaleSteps, redriveStepTx, heartbeatStepClaim, stepFence } from "@finnor/workflow-runtime";
 
 const DB_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
 const TENANT_ID = randomUUID();
@@ -58,6 +60,36 @@ describe.skipIf(!available)("durable execution runtime", () => {
   });
   afterAll(async () => {
     await closePool();
+  });
+
+  it("keeps expired dispatch renewal separate from exact late outcome settlement", async () => {
+    const command = await withTenant(TENANT_ID, db => submitCommand(db, {
+      tenantId: TENANT_ID, commandType: "lease_boundary", payload: {}, workflowType: "lease_boundary",
+      steps: [{ stepType: "lease_boundary", payload: {} }], idempotencyKey: `lease-boundary:${randomUUID()}`,
+    }));
+    const claimed = await claimStep(TENANT_ID, command.stepIds[0]!);
+    expect(claimed).not.toBeNull();
+    const fence = stepFence(claimed!);
+    expect(await heartbeatStepClaim(TENANT_ID, claimed!.id, fence)).toBe(true);
+    await withTenant(TENANT_ID, db => db.update(workflowSteps).set({ leaseExpiresAt: new Date(Date.now() - 1_000) }).where(eq(workflowSteps.id, claimed!.id)));
+    expect(await heartbeatStepClaim(TENANT_ID, claimed!.id, fence)).toBe(false);
+    await completeStep(TENANT_ID, claimed!.id, { observation: "older generation" }, { ...fence, dispatchGeneration: fence.dispatchGeneration - 1 });
+    const [stillLeased] = await withTenant(TENANT_ID, db => db.select().from(workflowSteps).where(eq(workflowSteps.id, claimed!.id)));
+    expect(stillLeased!.status).toBe("leased");
+    await completeStep(TENANT_ID, claimed!.id, { observation: "late exact outcome" }, fence);
+    await completeStep(TENANT_ID, claimed!.id, { observation: "conflicting duplicate" }, fence);
+    const [completed] = await withTenant(TENANT_ID, db => db.select().from(workflowSteps).where(eq(workflowSteps.id, claimed!.id)));
+    const [receipt] = await withTenant(TENANT_ID, db => db.select().from(decisionReceipts).where(eq(decisionReceipts.workflowStepId, claimed!.id)));
+    expect(completed).toMatchObject({ status: "completed", evidence: { observation: "late exact outcome" }, claimToken: null });
+    expect(receipt!.actualResult).toEqual({ observation: "late exact outcome" });
+    const evidenceDir = resolve(process.env.FINNOR_TEST_EVIDENCE_DIR ?? "artifacts/runtime-invariants");
+    await mkdir(evidenceDir, { recursive: true });
+    await writeFile(resolve(evidenceDir, "step-lease-boundary.json"), JSON.stringify({
+      test: "step-lease-boundary", rerun: "npx vitest run tests/integration/workflow-runtime.test.ts -t 'expired dispatch renewal'",
+      inputs: { tenantId: TENANT_ID, stepId: claimed!.id, fence },
+      steps: ["renew unexpired claim", "expire step", "reject expired renewal", "reject older generation", "settle exact late outcome", "ignore conflicting duplicate"],
+      observed: { stillLeased, completed, receipt },
+    }, null, 2) + "\n");
   });
 
   it("submitCommand is idempotent by (tenant, idempotency_key) — same ids returned, no duplicate rows", async () => {

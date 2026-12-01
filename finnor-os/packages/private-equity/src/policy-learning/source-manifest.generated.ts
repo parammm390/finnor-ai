@@ -136,15 +136,15 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/store.ts",
-      "sha256": "a88f7ebe5e0f2d3c18c6349c4dcf8916910467d16a59734e2cd471e630932bef"
+      "sha256": "10f4e34428a17b385da8ea7c905a298109f4e82b56f92b43ba1bb548066d8152"
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "a95c2f97115794a08ac69c5c5da37909238781bf02ae039ed7e52055b82c3068"
+      "sha256": "401316f75ea6aa4a02be553e01eca858adb1164429497eeadb2b55573ff5f367"
     },
     {
       "path": "finnor-os/packages/authority/src/index.ts",
-      "sha256": "beae38bf0034c319d602c4fa559a73c5500be0ff85923b46fc3f3fe0f7ac9ffd"
+      "sha256": "d933c3e1c001ccd12049542cfb80f4668bc63368b6d18725aa436a725bc3403c"
     },
     {
       "path": "finnor-os/packages/private-equity/src/owner-context.ts",
@@ -172,7 +172,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/migration-head.ts",
-      "sha256": "0a8fcdbc7aed0b3c4329eb0c371999392bfcd95305fab436f9ebd6d0d494a697"
+      "sha256": "e96513beb227b5072d9a44eda7b9d4e9c8a0288b3b6a08dda76b2288188a2135"
     },
     {
       "path": "finnor-os/packages/db/migrations/0190_x5_experience_policy.sql",
@@ -272,7 +272,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-obligations.ts",
-      "sha256": "f6a07e68d2b505a6831525632f003a5ec4658ae00322234cac66fa3e8d19a0d0"
+      "sha256": "23fa82dce980bd99652a2312efebeaa71bbecca022236eb0a207e739cf57af18"
     },
     {
       "path": "finnor-os/packages/capability-evolution/src/application-port.ts",
@@ -284,7 +284,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/index.ts",
-      "sha256": "8d352aa2ea74c148dd524b530abb4ec2084fc97e8f1c86d4fefba5466f94521a"
+      "sha256": "09050351f39fbf64e36bdc6c68ba85942f825004010766efa9bac879d695ce85"
     },
     {
       "path": "finnor-os/packages/security/src/auth.ts",
@@ -304,11 +304,11 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/canvas-compose.ts",
-      "sha256": "d8906ebc01e7cc6026caea79e0612bf8b7b962beb849a6e7b87fd8aca4b410b0"
+      "sha256": "f60ab455a165b2b97645e395f50d4276859736b65278deb66158d03410060472"
     },
     {
       "path": "src/components/centropy/canvas/canvas-contract.ts",
-      "sha256": "84289be94e3905fe03d7b62bc4589e50e8c8864546cff901e96561516f6ce41d"
+      "sha256": "71f62f7607a277f941c8fec6298b4cb98b24a9183a2702dc57a1976d9e5fd248"
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",

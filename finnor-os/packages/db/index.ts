@@ -6,7 +6,7 @@
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import * as schema from "./schema";
-import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
 import {connectWithExecutionDeadline,queryWithExecutionDeadline} from "./execution-deadline";
 import { CURRENT_MIGRATION_HEAD } from "./migration-head";
@@ -775,28 +775,31 @@ export async function readableEmployeeWorkIds(
  */
 export async function canReadEmployeeInstruction(tenantId: string, instructionId: string, employeeId: string): Promise<boolean> {
   if (!isUuid(employeeId) || !isUuid(instructionId)) return false;
-  return withTenant(tenantId, async db => {
-    const [visible] = await db.select({ id: schema.instructionSessions.id })
-      .from(schema.instructionSessions)
-      .innerJoin(schema.users, and(
-        eq(schema.users.tenantId, schema.instructionSessions.tenantId),
-        eq(schema.users.id, employeeId),
-        eq(schema.users.status, "active"),
-      ))
-      .leftJoin(schema.works, and(
-        eq(schema.works.tenantId, schema.instructionSessions.tenantId),
-        eq(schema.works.id, schema.instructionSessions.workId),
-      ))
-      .where(and(
-        eq(schema.instructionSessions.tenantId, tenantId),
-        eq(schema.instructionSessions.id, instructionId),
-        or(
-          and(isNull(schema.instructionSessions.workId), eq(schema.instructionSessions.userId, employeeId)),
-          employeeVisibleWork(employeeId),
-        ),
-      )).limit(1);
-    return Boolean(visible);
-  }, employeeId);
+  return withTenant(tenantId, db => canReadEmployeeInstructionTx(db, tenantId, instructionId, employeeId), employeeId);
+}
+
+export async function canReadEmployeeInstructionTx(db: Db, tenantId: string, instructionId: string, employeeId: string): Promise<boolean> {
+  if (!isUuid(employeeId) || !isUuid(instructionId)) return false;
+  const [visible] = await db.select({ id: schema.instructionSessions.id })
+    .from(schema.instructionSessions)
+    .innerJoin(schema.users, and(
+      eq(schema.users.tenantId, schema.instructionSessions.tenantId),
+      eq(schema.users.id, employeeId),
+      eq(schema.users.status, "active"),
+    ))
+    .leftJoin(schema.works, and(
+      eq(schema.works.tenantId, schema.instructionSessions.tenantId),
+      eq(schema.works.id, schema.instructionSessions.workId),
+    ))
+    .where(and(
+      eq(schema.instructionSessions.tenantId, tenantId),
+      eq(schema.instructionSessions.id, instructionId),
+      or(
+        and(isNull(schema.instructionSessions.workId), eq(schema.instructionSessions.userId, employeeId)),
+        employeeVisibleWork(employeeId),
+      ),
+    )).limit(1);
+  return Boolean(visible);
 }
 
 export interface ReceivedWork {
@@ -851,6 +854,8 @@ export interface HandoffWorkResult {
   eventSequence: number | null;
   duplicate: boolean;
 }
+
+export const WORK_HANDOFF_EVENT_TYPE = "employee_handoff";
 
 function jsonObject(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -939,8 +944,11 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
   // system-created Work. Refuse a retired persisted identity before any row exists.
   await resolveTenantVertical(params.tenantId);
   if ((params.entityAttachments?.length ?? 0) > 64) throw new Error("Work intake attachment bound exceeded");
-  const desiredWorkId = params.workId ?? params.instructionId ?? randomUUID();
-  const desiredInstructionId = params.instructionId ?? randomUUID();
+  const requestedWorkId = params.workId?.toLowerCase();
+  const requestedInstructionId = params.instructionId?.toLowerCase();
+  const requesterId = isUuid(params.userId) ? params.userId.toLowerCase() : undefined;
+  const desiredWorkId = requestedWorkId ?? requestedInstructionId ?? randomUUID();
+  const desiredInstructionId = requestedInstructionId ?? randomUUID();
   const contextSnapshot = boundedProvenance(params.entityAttachments?.length
     ? { ...params.activeContext, entityAttachments: params.entityAttachments } : params.activeContext);
   const contextSnapshotHash = contextSnapshot ? provenanceHash(contextSnapshot) : null;
@@ -963,8 +971,8 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
     // failed-Work status recovery. Keeping the lock through the transaction
     // prevents a concurrent handoff from invalidating this intake decision.
     if (params.requireCurrentEmployeeOwner) {
-      if (!params.workId) throw new WorkControlAuthorizationError();
-      await assertCurrentEmployeeWorkOwnerTx(db, params.tenantId, params.workId, params.userId ?? "");
+      if (!requestedWorkId || !requesterId) throw new WorkControlAuthorizationError();
+      await assertCurrentEmployeeWorkOwnerTx(db, params.tenantId, requestedWorkId, requesterId);
     }
     let employeeThread: typeof schema.employeeConversationThreads.$inferSelect | undefined;
     if (params.employeeThreadContext) {
@@ -990,11 +998,11 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
 
     const duplicateForInput = async (input: typeof schema.workInputs.$inferSelect): Promise<ReceivedWork> => {
       // Idempotency keys never confer the original employee's private reply.
-      if (input.createdBy !== (isUuid(params.userId) ? params.userId : null)) throw new ExactWorkIntakeConflict();
+      if (input.createdBy !== (requesterId ?? null)) throw new ExactWorkIntakeConflict();
       if (params.requireExactIntake && (
-        input.createdBy !== params.userId || input.channel !== params.channel ||
+        input.createdBy !== requesterId || input.channel !== params.channel ||
         input.instructionText !== params.instruction ||
-        (params.instructionId !== undefined && input.instructionId !== params.instructionId) ||
+        (requestedInstructionId !== undefined && input.instructionId !== requestedInstructionId) ||
         input.idempotencyKey !== (params.idempotencyKey ?? null) ||
         canonicalJson(input.contextSnapshot) !== canonicalJson(contextSnapshot)
       )) throw new ExactWorkIntakeConflict();
@@ -1007,9 +1015,9 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
         jsonObject(input.contextSnapshot).employeeThreadId !== employeeThread.id ||
         input.instructionText !== params.instruction)) throw new Error("WORK_THREAD_IDEMPOTENCY_SCOPE_CONFLICT");
       if (params.requireExactIntake && (
-        canonicalWork.createdBy !== params.userId || canonicalWork.initialChannel !== params.channel ||
+        canonicalWork.createdBy !== requesterId || canonicalWork.initialChannel !== params.channel ||
         canonicalWork.initialInstruction !== params.instruction ||
-        (params.workId !== undefined && canonicalWork.id !== params.workId)
+        (requestedWorkId !== undefined && canonicalWork.id !== requestedWorkId)
       )) throw new ExactWorkIntakeConflict();
       const [receipt] = await db.select({ response: schema.workInputResponses.response }).from(schema.workInputResponses).where(and(
         eq(schema.workInputResponses.tenantId, params.tenantId), eq(schema.workInputResponses.workInputId, input.id),
@@ -1044,17 +1052,17 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
       throw new Error("WORK_THREAD_REVISION_CHANGED");
     }
 
-    const [validUser] = isUuid(params.userId)
-      ? await db.select({ id: schema.users.id }).from(schema.users).where(and(eq(schema.users.tenantId, params.tenantId), eq(schema.users.id, params.userId))).limit(1)
+    const [validUser] = requesterId
+      ? await db.select({ id: schema.users.id }).from(schema.users).where(and(eq(schema.users.tenantId, params.tenantId), eq(schema.users.id, requesterId))).limit(1)
       : [];
 
     let [work] = params.idempotencyKey
       ? await db.select().from(schema.works).where(and(eq(schema.works.tenantId, params.tenantId), eq(schema.works.idempotencyKey, params.idempotencyKey))).limit(1)
       : [];
-    if (!work && params.workId) {
-      [work] = await db.select().from(schema.works).where(and(eq(schema.works.tenantId, params.tenantId), eq(schema.works.id, params.workId))).limit(1);
+    if (!work && requestedWorkId) {
+      [work] = await db.select().from(schema.works).where(and(eq(schema.works.tenantId, params.tenantId), eq(schema.works.id, requestedWorkId))).limit(1);
       if (!work) {
-        const [foreign] = await db.select({ id: schema.works.id }).from(schema.works).where(eq(schema.works.id, params.workId)).limit(1);
+        const [foreign] = await db.select({ id: schema.works.id }).from(schema.works).where(eq(schema.works.id, requestedWorkId)).limit(1);
         if (foreign) throw new Error("Work not found");
       }
     }
@@ -1183,7 +1191,7 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
         eventType: resumesFailure ? "recovery_input_received" : "input_received",
         fromStatus: work.status,
         toStatus: resumesFailure ? "recovery" : work.status,
-        payload: { workInputId: input.id, instructionId: desiredInstructionId, channel: params.channel },
+        payload: { workInputId: input.id, instructionId: input.instructionId, channel: params.channel },
       });
       await db.update(schema.works).set({
         ...(resumesFailure ? {
@@ -1212,8 +1220,8 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
         eq(schema.employeeConversationThreads.ownerEmployeeId, params.userId!),
         eq(schema.employeeConversationThreads.tenantId, params.tenantId)));
     }
-    return { workId: work.id, workInputId: input.id, instructionId: desiredInstructionId, created, duplicate: false, status: currentStatus, finalOutcome: work.finalOutcome };
-  }, isUuid(params.userId) ? params.userId : undefined);
+    return { workId: work.id, workInputId: input.id, instructionId: input.instructionId, created, duplicate: false, status: currentStatus, finalOutcome: work.finalOutcome };
+  }, requesterId);
 }
 
 /** Freeze the tenant-validated interaction context on the already-claimed input.
@@ -1310,7 +1318,7 @@ export async function handoffWork(params: HandoffWorkParams): Promise<HandoffWor
       tenantId: params.tenantId,
       workId: work.id,
       seq: eventSequence,
-      eventType: "employee_handoff",
+      eventType: WORK_HANDOFF_EVENT_TYPE,
       fromStatus: work.status,
       toStatus: work.status,
       payload: {
@@ -1335,8 +1343,12 @@ export interface TransitionWorkPatch {
   executionModel?: "query" | "atomic_effect" | "objective";
   /** Optional optimistic fence for failures that may only claim a received Work. */
   expectedStatus?: WorkStatus;
+  /** Reconciliation may commit only against the lifecycle it observed. */
+  expectedEventSequence?: number;
   /** Optimistic generation fence for instruction-owned transitions. */
   expectedWorkInputId?: string;
+  /** Exact retry identity for instruction writes made after a recovery claim. */
+  expectedRecoveryAttemptKey?: string;
   /** Standing X1 revisions are verified against actual compiler owner lineage. */
   institutionCompilerRequestId?: string;
 }
@@ -1393,8 +1405,7 @@ export async function assertInstitutionPlanContinuationTx(db: Db, params: {
       AND w.status NOT IN('cancelled','failed','blocked')
       AND q.id=(SELECT n.id FROM finnor_os.x1_compiler_requests n
         WHERE n.tenant_id=q.tenant_id AND n.principal_id=q.principal_id AND n.work_id=q.work_id ORDER BY n.revision DESC LIMIT 1)
-      AND q.work_input_id=(SELECT i.id FROM finnor_os.work_inputs i
-        WHERE i.tenant_id=q.tenant_id AND i.work_id=q.work_id ORDER BY i.created_at DESC,i.id DESC LIMIT 1)
+      AND q.work_input_id=finnor_os.current_work_input_id(q.tenant_id,q.work_id)
       AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements_text(q.grant_ids) AS ids(grant_id)
         WHERE NOT EXISTS(SELECT 1 FROM finnor_os.x1_source_grants g
           WHERE g.tenant_id=q.tenant_id AND g.principal_id=q.principal_id AND g.work_id=q.work_id
@@ -1430,12 +1441,13 @@ export async function transitionWorkTx(
   if (patch.expectedStatus && work.status !== patch.expectedStatus) {
     throw new WorkTransitionConflictError(`Work ${workId} is ${work.status}; expected ${patch.expectedStatus}`);
   }
+  if (patch.expectedRecoveryAttemptKey !== undefined && jsonObject(work.recovery).attemptKey !== patch.expectedRecoveryAttemptKey) {
+    throw new WorkTransitionConflictError(`Recovery ${patch.expectedRecoveryAttemptKey} no longer holds Work ${workId}`);
+  }
   if (patch.expectedWorkInputId) {
     const [latestInput] = await db.select({ id: schema.workInputs.id })
       .from(schema.workInputs)
-      .where(and(eq(schema.workInputs.tenantId, tenantId), eq(schema.workInputs.workId, workId)))
-      .orderBy(desc(schema.workInputs.createdAt), desc(schema.workInputs.id))
-      .limit(1);
+      .where(currentWorkInputMatch(tenantId, workId));
     if (latestInput?.id !== patch.expectedWorkInputId) {
       throw new WorkTransitionConflictError(`Work input ${patch.expectedWorkInputId} is no longer active`);
     }
@@ -1443,7 +1455,10 @@ export async function transitionWorkTx(
   if ((work.status === "completed" || work.status === "cancelled") && toStatus !== work.status) {
     const [latestEvent] = await db.select({ eventType: schema.workEvents.eventType, payload: schema.workEvents.payload })
       .from(schema.workEvents)
-      .where(and(eq(schema.workEvents.tenantId, tenantId), eq(schema.workEvents.workId, workId)))
+      .where(and(
+        eq(schema.workEvents.tenantId, tenantId), eq(schema.workEvents.workId, workId),
+        ne(schema.workEvents.eventType, WORK_HANDOFF_EVENT_TYPE),
+      ))
       .orderBy(desc(schema.workEvents.seq))
       .limit(1);
     const eventInputId = jsonObject(latestEvent?.payload).workInputId;
@@ -1468,6 +1483,10 @@ export async function transitionWorkTx(
     throw new WorkTransitionConflictError(`Failed Work ${workId} must enter explicit recovery before transitioning to ${toStatus}`);
   }
   const [latest] = await db.select({ maxSeq: sql<number>`coalesce(max(${schema.workEvents.seq}), 0)::int` }).from(schema.workEvents).where(eq(schema.workEvents.workId, workId));
+  const eventSequence = latest?.maxSeq ?? 0;
+  if (patch.expectedEventSequence !== undefined && patch.expectedEventSequence !== eventSequence) {
+    throw new WorkTransitionConflictError(`Work ${workId} lifecycle changed after event ${patch.expectedEventSequence}`);
+  }
   await db.update(schema.works).set({
     status: toStatus,
     updatedAt: new Date(),
@@ -1480,7 +1499,7 @@ export async function transitionWorkTx(
   await db.insert(schema.workEvents).values({
     tenantId,
     workId,
-    seq: (latest?.maxSeq ?? 0) + 1,
+    seq: eventSequence + 1,
     eventType,
     fromStatus: work.status,
     toStatus,
@@ -1584,6 +1603,7 @@ export async function claimWorkRecovery(params: {
   workId: string;
   attemptKey: string;
   requestedBy: string;
+  expectedWorkInputId?: string | null;
 }): Promise<{
   claimed: boolean;
   activeAttemptKey: string;
@@ -1632,11 +1652,11 @@ export async function claimWorkRecovery(params: {
       throw new WorkTransitionConflictError(`Work ${params.workId} is ${work.status}; only failed Work can be retried`);
     }
 
-    const [input] = await db.select().from(schema.workInputs).where(and(
-      eq(schema.workInputs.tenantId, params.tenantId),
-      eq(schema.workInputs.workId, params.workId),
-    )).orderBy(desc(schema.workInputs.createdAt), desc(schema.workInputs.id)).limit(1);
+    const [input] = await db.select().from(schema.workInputs).where(currentWorkInputMatch(params.tenantId, params.workId));
     if (!input) throw new WorkTransitionConflictError("Work has no durable input to retry");
+    if (params.expectedWorkInputId !== undefined && input.id !== params.expectedWorkInputId) {
+      throw new WorkTransitionConflictError("The Work input changed. Read the current Work before retrying.");
+    }
 
     const now = new Date();
     const [latest] = await db.select({ maxSeq: sql<number>`coalesce(max(${schema.workEvents.seq}), 0)::int` })
@@ -1897,10 +1917,7 @@ export async function persistSelectedWorkPlanTx(db: Db, params: Parameters<typeo
       if (historicalParent.status === "completed") {
         // Completed evidence stays immutable. Only a fresh, current native intake
         // can extend it; replaying an old input cannot reactivate its authority.
-        const [currentInput] = await db.select().from(schema.workInputs).where(and(
-          eq(schema.workInputs.tenantId, params.tenantId),
-          eq(schema.workInputs.workId, params.workId),
-        )).orderBy(desc(schema.workInputs.createdAt), desc(schema.workInputs.id)).limit(1);
+        const [currentInput] = await db.select().from(schema.workInputs).where(currentWorkInputMatch(params.tenantId, params.workId));
         const [intakeEvent] = await db.select({ id: schema.workEvents.id }).from(schema.workEvents).where(and(
           eq(schema.workEvents.tenantId, params.tenantId),
           eq(schema.workEvents.workId, params.workId),
@@ -2133,8 +2150,12 @@ async function decisionContextSnapshot(
   };
 }
 
+export function currentWorkInputMatch(tenantId: string, workId: string): SQL {
+  return eq(schema.workInputs.id, sql`(SELECT finnor_os.current_work_input_id(${tenantId}::uuid, ${workId}::uuid))`);
+}
+
 export async function latestWorkInput(tenantId: string, workId: string): Promise<typeof schema.workInputs.$inferSelect | null> {
-  const [row] = await withTenant(tenantId, (db) => db.select().from(schema.workInputs).where(and(eq(schema.workInputs.tenantId, tenantId), eq(schema.workInputs.workId, workId))).orderBy(desc(schema.workInputs.createdAt), desc(schema.workInputs.id)).limit(1));
+  const [row] = await withTenant(tenantId, db => db.select().from(schema.workInputs).where(currentWorkInputMatch(tenantId, workId)));
   return row ?? null;
 }
 
@@ -2149,7 +2170,20 @@ export async function workExists(tenantId: string, workId: string): Promise<bool
  * executor/workflow transition, so Work never claims completion while a real run is
  * active or an approval is still outstanding. */
 export async function reconcileWorkStatus(tenantId: string, workId: string): Promise<WorkStatus> {
-  const snapshot = await withTenant(tenantId, async (db) => {
+  const snapshot = await withTenantTransaction(tenantId, { isolation: "repeatable read", readOnly: true }, async (db) => {
+    const [work] = await db.select({
+      status: schema.works.status,
+      eventSequence: sql<number>`(SELECT coalesce(max(${schema.workEvents.seq}), 0)::int FROM ${schema.workEvents}
+        WHERE ${schema.workEvents.tenantId} = ${tenantId} AND ${schema.workEvents.workId} = ${workId})`,
+    }).from(schema.works).where(and(eq(schema.works.tenantId, tenantId), eq(schema.works.id, workId))).limit(1);
+    if (!work) throw new Error("Work not found");
+    if (isImmutableWorkStatus(work.status)) return { kind: "terminal", status: work.status } as const;
+
+    const [currentInput] = await db.select({ id: schema.workInputs.id }).from(schema.workInputs)
+      .where(currentWorkInputMatch(tenantId, workId));
+    // Plan repairs may carry the original instruction ID and a newer planner input.
+    const actionInput = sql<string | null>`coalesce(${schema.workPlanRevisions.workInputId},
+      ${schema.workPlannerAttempts.workInputId}, ${schema.workInputs.id})`;
     // Reconciliation only needs status predicates and counts. Fetching every child
     // row here made one status refresh proportional to the entire Work history and
     // was one of the production paths that could turn append-only tables into an
@@ -2157,7 +2191,15 @@ export async function reconcileWorkStatus(tenantId: string, workId: string): Pro
     // predicates without moving the history across the network.
     const actionStatusRows = await db.select({ status: schema.domainActions.status, count: sql<number>`count(*)::int` })
       .from(schema.domainActions)
-      .where(and(eq(schema.domainActions.tenantId, tenantId), eq(schema.domainActions.workId, workId)))
+      .leftJoin(schema.workPlanRevisions, and(eq(schema.workPlanRevisions.tenantId, tenantId),
+        eq(schema.workPlanRevisions.workId, workId), eq(schema.workPlanRevisions.id, schema.domainActions.planRevisionId)))
+      .leftJoin(schema.workPlannerAttempts, and(eq(schema.workPlannerAttempts.tenantId, tenantId),
+        eq(schema.workPlannerAttempts.workId, workId), eq(schema.workPlannerAttempts.id, schema.domainActions.plannerAttemptId)))
+      .leftJoin(schema.workInputs, and(eq(schema.workInputs.tenantId, tenantId),
+        eq(schema.workInputs.workId, workId), eq(schema.workInputs.instructionId, schema.domainActions.instructionId)))
+      .where(and(eq(schema.domainActions.tenantId, tenantId), eq(schema.domainActions.workId, workId),
+        currentInput ? or(isNull(actionInput), eq(actionInput, currentInput.id),
+          notInArray(schema.domainActions.status, ["completed", "failed", "rejected", "blocked_integration_unavailable"])) : undefined))
       .groupBy(schema.domainActions.status);
     const runStatusRows = await db.select({ status: schema.workflowRuns.status, count: sql<number>`count(*)::int` })
       .from(schema.workflowRuns)
@@ -2176,12 +2218,12 @@ export async function reconcileWorkStatus(tenantId: string, workId: string): Pro
       .where(and(eq(schema.workProgrammeOccupations.tenantId, tenantId), eq(schema.workProgrammeOccupations.workId, workId)))
       .groupBy(schema.workProgrammeOccupations.status);
     const [objectiveLoop] = await db.select({ id: schema.workObjectiveLoops.id, state: schema.workObjectiveLoops.state }).from(schema.workObjectiveLoops).where(and(eq(schema.workObjectiveLoops.tenantId, tenantId), eq(schema.workObjectiveLoops.workId, workId))).limit(1);
-    const [work] = await db.select().from(schema.works).where(and(eq(schema.works.tenantId, tenantId), eq(schema.works.id, workId))).limit(1);
     const statusGroup = (rows: Array<{ status: string; count: number }>) => ({
       counts: new Map(rows.map((row) => [row.status, Number(row.count)])),
       total: rows.reduce((total, row) => total + Number(row.count), 0),
     });
     return {
+      kind: "active",
       actions: statusGroup(actionStatusRows),
       runs: statusGroup(runStatusRows),
       repairs: statusGroup(repairStatusRows),
@@ -2189,13 +2231,32 @@ export async function reconcileWorkStatus(tenantId: string, workId: string): Pro
       programmes: statusGroup(programmeStatusRows),
       objectiveLoop,
       work,
-    };
+    } as const;
   });
-  if (!snapshot.work) throw new Error("Work not found");
-  // Terminal parent truth is immutable until an explicit continuation/recovery
-  // input changes it. Late child evidence may be inspected, but reconciliation
-  // must never resurrect or relabel completed, failed, or cancelled Work.
-  if (isImmutableWorkStatus(snapshot.work.status)) return snapshot.work.status;
+  if (snapshot.kind === "terminal") return snapshot.status;
+  const { work } = snapshot;
+  const applyReconciliation = async (
+    status: WorkStatus,
+    eventType: string,
+    payload: Record<string, unknown>,
+    patch: TransitionWorkPatch = {},
+  ) => {
+    if (status === work.status) return status;
+    try {
+      await transitionWork(tenantId, workId, status, eventType, payload, {
+        ...patch, expectedStatus: work.status, expectedEventSequence: work.eventSequence,
+      });
+      return status;
+    } catch (cause) {
+      if (!(cause instanceof WorkTransitionConflictError)) throw cause;
+      return withTenant(tenantId, async (db) => {
+        const [current] = await db.select({ status: schema.works.status }).from(schema.works)
+          .where(and(eq(schema.works.tenantId, tenantId), eq(schema.works.id, workId))).limit(1);
+        if (!current) throw new Error("Work not found");
+        return current.status;
+      });
+    }
+  };
   // Transport completion is not programme completion. The programme owner keeps
   // this generic occupation current; Work does not interpret a V1 seller reply.
   if (snapshot.programmes.total > 0) {
@@ -2205,25 +2266,22 @@ export async function reconcileWorkStatus(tenantId: string, workId: string): Pro
         : hasProgramme(["WAITING"]) ? "waiting"
           : hasProgramme(["BLOCKED"]) ? "blocked" : null;
     if (status) {
-      if (status !== snapshot.work.status) await transitionWork(tenantId, workId, status, "programme_occupation_reconciled", {
+      return applyReconciliation(status, "programme_occupation_reconciled", {
         programmes: Object.fromEntries(snapshot.programmes.counts),
       });
-      return status;
     }
   }
   if (snapshot.objectiveLoop) {
     const status: WorkStatus = snapshot.objectiveLoop.state === "continue"
       ? "executing"
       : snapshot.objectiveLoop.state;
-    if (status !== snapshot.work.status) {
-      await transitionWork(tenantId, workId, status, "objective_loop_reconciled", {
-        objectiveLoopId: snapshot.objectiveLoop.id,
-        objectiveState: snapshot.objectiveLoop.state,
-      }, status === "completed" ? { finalOutcome: { objectiveLoopId: snapshot.objectiveLoop.id, state: "completed" } } : status === "failed" ? { failure: { objectiveLoopId: snapshot.objectiveLoop.id, state: "failed" } } : {});
-    }
-    return status;
+    const outcome = { objectiveLoopId: snapshot.objectiveLoop.id, state: snapshot.objectiveLoop.state };
+    return applyReconciliation(status, "objective_loop_reconciled", {
+      objectiveLoopId: snapshot.objectiveLoop.id,
+      objectiveState: snapshot.objectiveLoop.state,
+    }, status === "completed" ? { finalOutcome: outcome } : status === "failed" ? { failure: outcome } : {});
   }
-  if (snapshot.actions.total === 0 && snapshot.runs.total === 0) return snapshot.work.status;
+  if (snapshot.actions.total === 0 && snapshot.runs.total === 0) return work.status;
 
   const has = (group: { counts: Map<string, number> }, statuses: string[]) => statuses.some((status) => (group.counts.get(status) ?? 0) > 0);
   const all = (group: { counts: Map<string, number>; total: number }, statuses: string[]) =>
@@ -2236,17 +2294,15 @@ export async function reconcileWorkStatus(tenantId: string, workId: string): Pro
   else if (has(snapshot.actions, ["failed", "blocked_integration_unavailable"]) || has(snapshot.runs, ["failed"]) || has(snapshot.operations, ["failed"])) status = "failed";
   else if (snapshot.actions.total > 0 && all(snapshot.actions, ["rejected"]) && all(snapshot.runs, ["cancelled"]) && all(snapshot.operations, ["cancelled"])) status = "cancelled";
   else if (snapshot.actions.total > 0 && all(snapshot.actions, ["completed", "rejected"]) && all(snapshot.runs, ["completed", "compensated", "cancelled"]) && all(snapshot.operations, ["completed", "completed_with_failures", "cancelled"])) status = "completed";
-  else status = snapshot.work.status;
+  else status = work.status;
 
   const counts = {
     actions: Object.fromEntries(snapshot.actions.counts),
     workflows: Object.fromEntries(snapshot.runs.counts),
     operations: Object.fromEntries(snapshot.operations.counts),
   };
-  if (status !== snapshot.work.status) {
-    await transitionWork(tenantId, workId, status, "children_reconciled", counts, status === "completed" || status === "cancelled" ? { finalOutcome: counts } : status === "failed" ? { failure: counts } : {});
-  }
-  return status;
+  return applyReconciliation(status, "children_reconciled", counts,
+    status === "completed" || status === "cancelled" ? { finalOutcome: counts } : status === "failed" ? { failure: counts } : {});
 }
 
 export type WorkAggregate = Record<string, unknown> & {
@@ -2273,7 +2329,7 @@ export type WorkAggregate = Record<string, unknown> & {
 };
 
 export async function workAggregate(tenantId: string, workId: string): Promise<WorkAggregate | null> {
-  return withTenant(tenantId, async (db) => {
+  return withTenantTransaction(tenantId, { isolation: "repeatable read", readOnly: true }, async (db) => {
     const [work] = await db.select().from(schema.works).where(and(eq(schema.works.tenantId, tenantId), eq(schema.works.id, workId))).limit(1);
     if (!work) return null;
     const truncatedTables: string[] = [];
@@ -2281,7 +2337,10 @@ export async function workAggregate(tenantId: string, workId: string): Promise<W
       if (rows.length > MAX_WORK_AGGREGATE_ROWS) truncatedTables.push(table);
       return rows.slice(0, MAX_WORK_AGGREGATE_ROWS);
     };
-    const inputs = bounded("work_inputs", await db.select().from(schema.workInputs).where(eq(schema.workInputs.workId, workId)).orderBy(asc(schema.workInputs.createdAt), asc(schema.workInputs.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
+    const inputs = bounded("work_inputs", await db.select().from(schema.workInputs)
+      .where(and(eq(schema.workInputs.tenantId, tenantId), eq(schema.workInputs.workId, workId)))
+      .orderBy(asc(currentWorkInputMatch(tenantId, workId)), asc(schema.workInputs.createdAt), asc(schema.workInputs.id))
+      .limit(MAX_WORK_AGGREGATE_ROWS + 1));
     const plannerAttempts = bounded("work_planner_attempts", await db.select().from(schema.workPlannerAttempts).where(eq(schema.workPlannerAttempts.workId, workId)).orderBy(asc(schema.workPlannerAttempts.attempt), asc(schema.workPlannerAttempts.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
     const planRevisions = bounded("work_plan_revisions", await db.select().from(schema.workPlanRevisions).where(and(eq(schema.workPlanRevisions.tenantId, tenantId), eq(schema.workPlanRevisions.workId, workId))).orderBy(asc(schema.workPlanRevisions.revision), asc(schema.workPlanRevisions.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
     const events = bounded("work_events", await db.select().from(schema.workEvents).where(eq(schema.workEvents.workId, workId)).orderBy(asc(schema.workEvents.seq), asc(schema.workEvents.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
@@ -2464,9 +2523,7 @@ async function objectiveEconomicReadOriginTx(
   const [input] = await db.select().from(schema.workInputs).where(and(
     eq(schema.workInputs.tenantId, scope.tenantId), eq(schema.workInputs.id, scope.workInputId),
     eq(schema.workInputs.workId, scope.workId))).limit(1);
-  const [latest] = await db.select({ id: schema.workInputs.id }).from(schema.workInputs).where(and(
-    eq(schema.workInputs.tenantId, scope.tenantId), eq(schema.workInputs.workId, scope.workId)))
-    .orderBy(desc(schema.workInputs.createdAt), desc(schema.workInputs.id)).limit(1);
+  const [latest] = await db.select({ id: schema.workInputs.id }).from(schema.workInputs).where(currentWorkInputMatch(scope.tenantId, scope.workId));
   const [principal] = await db.select({ id: schema.users.id }).from(schema.users).where(and(
     eq(schema.users.tenantId, scope.tenantId), eq(schema.users.id, scope.userId), eq(schema.users.status, "active"))).limit(1);
   const [work] = await db.select({ status: schema.works.status }).from(schema.works).where(and(
@@ -2594,9 +2651,7 @@ export async function beginWorkQueryExecution(params: BeginWorkQueryExecutionPar
         }
         const recovery = jsonObject(work.recovery);
         const claimedAt = typeof recovery.claimedAt === "string" ? Date.parse(recovery.claimedAt) : Number.NaN;
-        const [latest] = await db.select({ id: schema.workInputs.id }).from(schema.workInputs).where(and(
-          eq(schema.workInputs.tenantId, params.tenantId), eq(schema.workInputs.workId, params.workId),
-        )).orderBy(desc(schema.workInputs.createdAt), desc(schema.workInputs.id)).limit(1);
+        const [latest] = await db.select({ id: schema.workInputs.id }).from(schema.workInputs).where(currentWorkInputMatch(params.tenantId, params.workId));
         if (!params.objectiveClaim && !stored && latest?.id === params.workInputId && recovery.status === "claimed"
             && recovery.attemptKey === params.recoveryAttemptKey && recovery.requestedBy === params.userId
             && Number.isFinite(claimedAt) && Date.now() >= claimedAt && Date.now() - claimedAt < WORK_RECOVERY_CLAIM_TTL_MS
@@ -2863,9 +2918,7 @@ export async function createEmployeeConversationThread(params: CreateEmployeeCon
 
     let activeReferences: Array<{ entityType: string; entityId: string }> = [];
     if (work && (!existing || existing.activeWorkId !== work.id || existing.activeObjectiveLoopId !== (objective?.id ?? null))) {
-      const [input] = await db.select({ context: schema.workInputs.contextSnapshot }).from(schema.workInputs).where(and(
-        eq(schema.workInputs.tenantId, params.tenantId), eq(schema.workInputs.workId, work.id),
-      )).orderBy(desc(schema.workInputs.createdAt), desc(schema.workInputs.id)).limit(1);
+      const [input] = await db.select({ context: schema.workInputs.contextSnapshot }).from(schema.workInputs).where(currentWorkInputMatch(params.tenantId, work.id));
       const context = jsonObject(input?.context);
       const registered = await db.select({ type: schema.canonicalTruthRegistry.entityType }).from(schema.canonicalTruthRegistry)
         .where(sql`finnor_os.canonical_entity_work_attachable(${params.tenantId}::uuid, ${schema.canonicalTruthRegistry.entityType})`);

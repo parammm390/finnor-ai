@@ -86,7 +86,7 @@ export async function event(ctx:PeMutationContext,p:Programme|{id:string},owner:
  return c?action(c):tx(ctx,action);
 }
 export async function exactWork(ctx:PeMutationContext,p:Pick<Programme,'work_id'|'work_input_id'|'work_input_digest'>,c:PoolClient){
- const row=(await c.query("SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1",[ctx.auth.tenantId,p.work_id])).rows[0];
+ const row=(await c.query("SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 AND w.id=finnor_os.current_work_input_id($1,$2)",[ctx.auth.tenantId,p.work_id])).rows[0];
  if(!row||row.id!==p.work_input_id||hash(row.body)!==p.work_input_digest)throw Error('EXACT_WORK_REVISION_CHANGED');
 }
 export async function assertClaim(ctx:PeMutationContext,p:Programme,execution:{jobId:string;claimToken:string;claimFence:number},c:PoolClient,allowCancelled=false){

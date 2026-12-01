@@ -7,20 +7,13 @@ function normalized(value: unknown, seen: WeakSet<object>): unknown {
     if (!Number.isSafeInteger(value)) fail("MODEL_SCHEMA_INVALID", "Canonical model numbers must be safe structural integers; financial values must be decimal strings");
     return value;
   }
-  if (Array.isArray(value)) return value.map((item) => normalized(item, seen));
   if (typeof value === "object") {
-    if (seen.has(value as object)) fail("MODEL_SCHEMA_INVALID", "Canonical data cannot contain cycles");
-    seen.add(value as object);
-    const output: Record<string, unknown> = {};
-    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
-      const item = (value as Record<string, unknown>)[key];
-      if (item === undefined) continue;
-      if (typeof item === "function" || typeof item === "symbol" || typeof item === "bigint") {
-        fail("MODEL_SCHEMA_INVALID", "Canonical data contains an unsupported value", { key, type: typeof item });
-      }
-      output[key] = normalized(item, seen);
-    }
-    seen.delete(value as object);
+    if (seen.has(value)) fail("MODEL_SCHEMA_INVALID", "Canonical data cannot contain cycles");
+    seen.add(value);
+    const output = Array.isArray(value) ? value.map((item) => normalized(item, seen))
+      : Object.fromEntries(Object.entries(value).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0)
+        .filter(([, item]) => item !== undefined).map(([key, item]) => [key, normalized(item, seen)]));
+    seen.delete(value);
     return output;
   }
   fail("MODEL_SCHEMA_INVALID", "Canonical data contains an unsupported primitive", { type: typeof value });

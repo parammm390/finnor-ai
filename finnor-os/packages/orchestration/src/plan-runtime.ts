@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, desc, eq, inArray, lte, sql } from "drizzle-orm";
 import {
+  currentWorkInputMatch,
   domainActions,
   domainPolicyRevisions,
   persistSelectedWorkPlanTx,
@@ -180,8 +181,7 @@ export async function selectAndMaterializePlan(params: Parameters<typeof selectP
       eq(workPlanRevisions.workId, params.workId),
     )).limit(1);
     const [work] = await db.select({ status: works.status }).from(works).where(and(eq(works.tenantId, params.tenantContext.tenantId), eq(works.id, params.workId))).limit(1);
-    const [input] = await db.select({ id: workInputs.id }).from(workInputs).where(and(eq(workInputs.tenantId, params.tenantContext.tenantId), eq(workInputs.workId, params.workId)))
-      .orderBy(desc(workInputs.createdAt), desc(workInputs.id)).limit(1);
+    const [input] = await db.select({ id: workInputs.id }).from(workInputs).where(currentWorkInputMatch(params.tenantContext.tenantId, params.workId));
     if (currentRevision?.status !== "active" || currentRevision.semanticHash !== revision.semanticHash) throw new Error("PlanRevision was superseded before materialization");
     if (!work || ["cancelled", "completed", "failed"].includes(work.status)) throw new Error(`Work is ${work?.status ?? "missing"}; plan materialization is forbidden`);
     if (input?.id !== params.workInputId) throw new Error("WorkInput changed before plan materialization");

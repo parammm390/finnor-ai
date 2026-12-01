@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import {
+  currentWorkInputMatch,
   readWorkInputResponse, users, withTenant, workInputs, workObjectiveLoops,
   workObjectiveSteps, workPlanRevisions, workQueryExecutions, works,
 } from "@finnor/db";
@@ -34,9 +35,7 @@ export async function originalEconomicObjectiveContext(tenantId: string, workId:
   return withTenant(tenantId, async db => {
     const [loop] = await db.select().from(workObjectiveLoops).where(and(
       eq(workObjectiveLoops.tenantId, tenantId), eq(workObjectiveLoops.id, loopId), eq(workObjectiveLoops.workId, workId))).limit(1);
-    const [input] = await db.select().from(workInputs).where(and(
-      eq(workInputs.tenantId, tenantId), eq(workInputs.workId, workId)))
-      .orderBy(desc(workInputs.createdAt), desc(workInputs.id)).limit(1);
+    const [input] = await db.select().from(workInputs).where(currentWorkInputMatch(tenantId, workId));
     const [work] = await db.select().from(works).where(and(eq(works.tenantId, tenantId), eq(works.id, workId))).limit(1);
     const [principal] = input?.createdBy ? await db.select({ id: users.id, role: users.role }).from(users).where(and(
       eq(users.tenantId, tenantId), eq(users.id, input.createdBy), eq(users.status, "active"))).limit(1) : [];

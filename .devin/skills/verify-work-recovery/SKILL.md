@@ -11,8 +11,10 @@ description: Model-check the Work recovery claim (POST /api/works/:id/retry) wit
 
 - **SinglePlanner.** At most one request plans a Work at a time. Two planners plan the same instruction twice and can propose or run the same business actions twice.
 - **OwnerOnly.** A recovery starts only for the employee who owns the Work at the moment the claim commits.
+- **UnderstandingKeyHeld.** An understood retry retains the recovery key needed for its Work writes.
+- **PlanningStatusSound.** An active planner keeps Work in planning; a stale context writer cannot replace its status.
 
-Both hold for the current code with up to two handoffs and any lease expiry. The model does not cover objectives (`controlObjective`), economic replays in the retry route, worker jobs or more than one Work. A request whose lease was taken over can still write the "understanding" status before the planner fence refuses it. That write is outside the model and is an open gap.
+These hold for the current code with up to two handoffs, lease expiry and local context retrieval failure. Retry-owned instruction transitions carry `expectedRecoveryAttemptKey`; `transitionWorkTx` compares it under the Work row lock before writing status or events. The claim timer permits takeover while Work remains in recovery; planning is fenced by key rather than a continuously renewed timer. The model does not cover objectives (`controlObjective`), economic replays in the retry route, worker jobs or more than one Work. No fairness or eventual-progress claim is checked.
 
 ## Run it
 
@@ -23,9 +25,9 @@ node verification/work-recovery/check.mjs
 npx vitest run tests/integration/work-kernel.test.ts -t "recovery"
 ```
 
-The first command needs Java 11 or later. It downloads tla2tools 1.7.4 once and checks its SHA-256. Set `JAVA` or `TLA2TOOLS_JAR` to use local copies. CI runs the same command in "Correctness - Financial and authorization regressions". The second command checks the same two properties against the real code on PostgreSQL.
+The first command needs Java 11 or later. It downloads tla2tools 1.7.4 once and checks its SHA-256. Set `JAVA` or `TLA2TOOLS_JAR` to use local copies. CI runs the same command in "Correctness - Financial and authorization regressions". The second command exercises the production recovery owner against disposable PostgreSQL.
 
-`check.mjs` expects `current` to pass and four variants to fail: `before_planner_fence`, `pre_082260a2` and `pre_17034c60` replay real past bugs, and `unlocked_owner_check` moves the owner check out of the locked claim. An `ok` line for a variant means it still fails the way the old code did.
+`check.mjs` expects `current` to pass and five variants to fail: `before_understanding_fence` retains the stale understanding/context failure that admits a third planner; `before_planner_fence`, `pre_082260a2` and `pre_17034c60` replay real past bugs, and `unlocked_owner_check` moves the owner check out of the locked claim. An `ok` line for a variant means it still fails the way the old code did.
 
 ## Read a result
 
@@ -37,6 +39,7 @@ Read every counterexample and every passing state graph with the `/statechart` s
 | `Claim` | `claimWorkRecovery` in `packages/db/index.ts`, under `FOR NO KEY UPDATE` |
 | `ReadStatus`, `WriteRecovery` | the pre-082260a2 route, which read the status and then called `transitionWork` |
 | `Understand` | `transitionWork(..., "understanding")` in `handleInstructionResult`, `packages/orchestration/src/index.ts` |
+| `ContextFailure` | the context-retrieval catch writes failed Work with the same recovery-key fence |
 | `BeginPlanner` | `beginWorkPlannerAttemptTx` in `packages/db/index.ts`, including the `retry:` lease fence |
 | `Finish` | the planner's end, when the Work leaves planning |
 | `Handoff` | `handoffWork` |
@@ -46,4 +49,4 @@ If `current` fails, compare its counterexample with the code. A trace the code c
 
 ## Keep it in step with the code
 
-The model last matched the code at main `2070ded091` plus the planner fence added with this skill. When a change touches a file in the table, update the matching step in the same change, run both commands, and move this commit forward only after you have read the code at the new commit and confirmed that every step still describes it.
+The model was aligned during the invariant remediation from base `f06630c92fd870fecaa36c1d35aeac01f308388d`: the current transitions include the recovery-key fence and context failure; the historical configurations retain their original negative traces. When a change touches a file in the table, update the matching step in the same change, run both commands, and move this commit forward only after you have read the code at the new commit and confirmed that every step still describes it.

@@ -92,8 +92,36 @@ function errorMessage(error: unknown): string {
   return error instanceof Error && error.message ? error.message : "network failure"
 }
 
-async function readJson<T>(res: Response, method: CentropyMethod, path: string): Promise<T> {
-  const text = await res.text()
+function captureResponseScope(assertRequestCurrent: () => void) {
+  const sessionKey = getCurrentSessionKey()
+  const accessGeneration = getCurrentAccessGeneration()
+  const credential = getCurrentAccessToken()
+  const assertCurrent = () => {
+    if (sessionKey !== getCurrentSessionKey()
+      || credential && (getCurrentAccessGeneration() !== accessGeneration || getCurrentAccessToken() !== credential)) {
+      throw new CentropyApiError("The authenticated session changed. Reload the current authorized state.",
+        401, false, { code: "AUTHENTICATED_SCOPE_CHANGED" })
+    }
+    assertRequestCurrent()
+  }
+  return {
+    assertCurrent,
+    async acceptHeaders(response: Response) {
+      assertCurrent()
+      // Only an independent identity denial closes the entire private workspace.
+      if (credential && (response.status === 401 || response.status === 403)
+        && response.headers.get("x-finnor-identity-state") === "denied") {
+        rejectCurrentWorkspaceAccess(credential, accessGeneration)
+        // Complete the bounded HTTP response while discarding its body.
+        await response.body?.pipeTo(new WritableStream()).catch(() => undefined)
+        throw new CentropyApiError("Your workspace access is no longer available. Retry verification or sign in again.",
+          response.status, false)
+      }
+    },
+  }
+}
+
+function parseJsonResponse<T>(res: Response, text: string, method: CentropyMethod, path: string): T {
   let json: unknown = undefined
   if (text.trim()) {
     try {
@@ -120,9 +148,7 @@ async function centropyRequest<T>(method: CentropyMethod, path: string, body?: u
   signal?.addEventListener("abort", cancel, { once: true })
   if (signal?.aborted) cancel()
   const auth = authHeaders()
-  const sessionKey = getCurrentSessionKey()
-  const accessGeneration = getCurrentAccessGeneration()
-  const credential = auth?.authorization?.replace(/^Bearer /, "")
+  const responseScope = captureResponseScope(() => signal?.throwIfAborted())
   try {
     signal?.throwIfAborted()
     if (method !== "GET" && !auth) {
@@ -140,21 +166,10 @@ async function centropyRequest<T>(method: CentropyMethod, path: string, body?: u
       signal: controller.signal,
     })
     status = res.status
-    // A route-scoped 401 is not necessarily a rejected login. Only the
-    // authenticated backend's explicit identity-denied marker may close the
-    // entire private workspace. Unmarked 401/403 responses still fail closed
-    // at the requesting panel, without poisoning other authorized reads.
-    if (credential && (res.status === 401 || res.status === 403)
-      && res.headers.get("x-finnor-identity-state") === "denied")
-      rejectCurrentWorkspaceAccess(credential, accessGeneration)
-    const value = await readJson<T>(res, method, path)
-    signal?.throwIfAborted()
-    if (sessionKey !== getCurrentSessionKey()) {
-      status = 401
-      throw new CentropyApiError("The authenticated session changed. Reload the current authorized state.", 401, false, { code: "AUTHENTICATED_SCOPE_CHANGED" })
-    }
-    if (credential && (getCurrentAccessGeneration() !== accessGeneration || getCurrentAccessToken() !== credential))
-      throw new CentropyApiError("Response from an earlier authenticated workspace was discarded", 401, false)
+    await responseScope.acceptHeaders(res)
+    const text = await res.text()
+    responseScope.assertCurrent()
+    const value = parseJsonResponse<T>(res, text, method, path)
     if (method !== "GET" && invalidate) {
       if (resolveProductRoute(method, path.replace(/^\/+/, "").split("/"))?.classification !== "READ")
         advancePrivateReadGeneration()
@@ -173,6 +188,7 @@ async function centropyRequest<T>(method: CentropyMethod, path: string, body?: u
   } finally {
     signal?.removeEventListener("abort", cancel)
     globalThis.clearTimeout(timeoutId)
+    controller.abort()
     publish({ method, path: `/${path}`, status, ms: Math.round(performance.now() - started), at: Date.now() })
   }
 }
@@ -233,25 +249,28 @@ export async function centropyDelete<T>(path: string, body?: unknown): Promise<T
 }
 
 /** Download immutable bytes through the same authenticated, tenant-scoped proxy. */
-export async function centropyDownload(path: string, fileName: string, params: Record<string, string>): Promise<void> {
+export async function centropyDownload(path: string, fileName: string, params: Record<string, string>, scope?: { isCurrent: () => boolean }): Promise<void> {
+  const responseScope = captureResponseScope(() => {
+    if (scope && !scope.isCurrent()) throw new CentropyApiError("Artifact selection changed. Download discarded.", 401, false)
+  })
+  responseScope.assertCurrent()
   const started = performance.now()
   let status = 0
   const controller = new AbortController()
   const timer = globalThis.setTimeout(() => controller.abort(), CENTROPY_GET_TIMEOUT_MS)
-  const sessionKey = getCurrentSessionKey()
-  const accessGeneration = getCurrentAccessGeneration(), credential = getCurrentAccessToken()
   try {
     const response = await fetch(`/api/centropy/${path}?${new URLSearchParams(params)}`, {
       headers: authHeaders(), cache: "no-store", signal: controller.signal,
     })
     status = response.status
-    if (credential && (response.status === 401 || response.status === 403 && response.headers.get("x-finnor-identity-state") === "denied"))
-      rejectCurrentWorkspaceAccess(credential, accessGeneration)
-    if (!response.ok) await readJson(response, "GET", path)
+    await responseScope.acceptHeaders(response)
+    if (!response.ok) {
+      const text = await response.text()
+      responseScope.assertCurrent()
+      parseJsonResponse(response, text, "GET", path)
+    }
     const bytes = await response.blob()
-    if (sessionKey !== getCurrentSessionKey()) throw new CentropyApiError("The authenticated session changed. Download discarded.", 401, false)
-    if (credential && (getCurrentAccessGeneration() !== accessGeneration || getCurrentAccessToken() !== credential))
-      throw new CentropyApiError("Download from an earlier authenticated workspace was discarded", 401, false)
+    responseScope.assertCurrent()
     const href = URL.createObjectURL(bytes)
     const link = document.createElement("a")
     link.href = href
@@ -265,6 +284,7 @@ export async function centropyDownload(path: string, fileName: string, params: R
     throw new CentropyApiError(`Artifact download unavailable: ${errorMessage(error)}`, 503)
   } finally {
     globalThis.clearTimeout(timer)
+    controller.abort()
     publish({ method: "GET", path: `/${path}`, status, ms: Math.round(performance.now() - started), at: Date.now() })
   }
 }

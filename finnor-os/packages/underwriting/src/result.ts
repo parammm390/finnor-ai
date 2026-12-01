@@ -1,5 +1,5 @@
 import { canonicalSerialize, deepFreeze, semanticHash } from "./canonical";
-import { asUnderwritingFailure } from "./errors";
+import { asUnderwritingFailure, fail } from "./errors";
 import {
   UNDERWRITING_ENGINE_VERSION,
   UNDERWRITING_LIMITS,
@@ -12,9 +12,7 @@ import {
   type UnderwritingRunResult,
 } from "./types";
 
-interface FinalizeResultInput {
-  status: "SUCCEEDED" | "FAILED";
-  validity: UnderwritingRunValidity;
+interface FinalizeResultBody {
   modelSemanticHash: string;
   inputSemanticHash: string;
   scenarioSemanticHash?: string;
@@ -24,8 +22,12 @@ interface FinalizeResultInput {
   solverDiagnostics?: SolverDiagnostic[];
   sponsorCashFlows?: SponsorCashFlow[];
   returnSolverTraces?: NativeReturnTrace[];
-  failure?: unknown;
 }
+
+type FinalizeResultInput = FinalizeResultBody & (
+  | { status: "SUCCEEDED"; validity: Extract<UnderwritingRunValidity, "VALID" | "INVALID">; failure?: never }
+  | { status: "FAILED"; validity: Extract<UnderwritingRunValidity, "INCOMPLETE" | "NON_CONVERGENT">; failure: unknown }
+);
 
 export function runResultHash(result: Omit<UnderwritingRunResult, "resultSemanticHash"> | UnderwritingRunResult): string {
   const { resultSemanticHash: _ignored, ...body } = result as UnderwritingRunResult;
@@ -33,6 +35,14 @@ export function runResultHash(result: Omit<UnderwritingRunResult, "resultSemanti
 }
 
 export function finalizeRunResult(input: FinalizeResultInput): Readonly<UnderwritingRunResult> {
+  const failure = input.failure === undefined ? undefined : asUnderwritingFailure(input.failure);
+  const validity = input.status === "SUCCEEDED"
+    ? (input.checks ?? []).some((check) => !check.passed && check.severity === "error") ? "INVALID" : "VALID"
+    : failure?.code === "NON_CONVERGENT" ? "NON_CONVERGENT" : "INCOMPLETE";
+  if ((input.status === "SUCCEEDED" ? failure !== undefined : input.status !== "FAILED" || failure === undefined)
+    || input.validity !== validity) {
+    fail("MODEL_SCHEMA_INVALID", "Run status, validity, checks and failure are inconsistent");
+  }
   const body = {
     status: input.status,
     validity: input.validity,
@@ -46,9 +56,10 @@ export function finalizeRunResult(input: FinalizeResultInput): Readonly<Underwri
     solverDiagnostics: input.solverDiagnostics ?? [],
     ...(input.sponsorCashFlows ? { sponsorCashFlows: input.sponsorCashFlows } : {}),
     ...(input.returnSolverTraces ? { returnSolverTraces: input.returnSolverTraces } : {}),
-    ...(input.failure ? { failure: asUnderwritingFailure(input.failure) } : {}),
+    ...(failure ? { failure } : {}),
   };
-  const bytes = Buffer.byteLength(canonicalSerialize(body));
+  const result = { ...body, resultSemanticHash: semanticHash(body) };
+  const bytes = Buffer.byteLength(canonicalSerialize(result));
   if (bytes > UNDERWRITING_LIMITS.resultBytes) {
     const failure = asUnderwritingFailure(new Error("Canonical Run result exceeds the byte limit"));
     failure.code = "RESULT_LIMIT";
@@ -61,7 +72,11 @@ export function finalizeRunResult(input: FinalizeResultInput): Readonly<Underwri
       ...(input.scenarioSemanticHash ? { scenarioSemanticHash: input.scenarioSemanticHash } : {}),
       values: {}, outputs: {}, checks: [], solverDiagnostics: [], failure,
     };
-    return deepFreeze({ ...limited, resultSemanticHash: semanticHash(limited) });
+    const result = { ...limited, resultSemanticHash: semanticHash(limited) };
+    if (Buffer.byteLength(canonicalSerialize(result)) > UNDERWRITING_LIMITS.resultBytes) {
+      fail("RESULT_LIMIT", "Run identity exceeds the result byte limit");
+    }
+    return deepFreeze(result);
   }
-  return deepFreeze({ ...body, resultSemanticHash: semanticHash(body) }) as Readonly<UnderwritingRunResult>;
+  return deepFreeze(result) as Readonly<UnderwritingRunResult>;
 }

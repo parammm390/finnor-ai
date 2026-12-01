@@ -118,8 +118,7 @@ BEGIN
    OR compiler.input_manifest->'current'->'sourceRevisions' IS DISTINCT FROM origin->'sourceRevisions'
    OR compiler.input_manifest->'current'->>'rightsRevision' IS DISTINCT FROM origin->>'rightsRevision'
    OR origin->>'rightsRevision' IS DISTINCT FROM (SELECT revision::text FROM finnor_os.authority_states WHERE tenant_id=t)
-   OR (SELECT i.id FROM finnor_os.work_inputs i WHERE i.tenant_id=t AND i.work_id=compiler.work_id
-     ORDER BY i.created_at DESC,i.id DESC LIMIT 1) IS DISTINCT FROM compiler.work_input_id
+   OR finnor_os.current_work_input_id(t,compiler.work_id) IS DISTINCT FROM compiler.work_input_id
    OR EXISTS(SELECT 1 FROM finnor_os.x1_compiler_requests newer WHERE newer.tenant_id=t
       AND newer.principal_id=u AND newer.work_id=compiler.work_id AND newer.revision>compiler.revision)
    OR (cert->>'deadlineAt')::timestamptz<=clock_timestamp()

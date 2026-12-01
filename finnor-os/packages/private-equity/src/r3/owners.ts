@@ -206,7 +206,7 @@ export async function assertR3Current(ctx: PeMutationContext, row: R3RequestRow,
     if (row.problem.binding.programTarget)
       await assertR3ProgramTarget(ctx, row.problem.binding.programTarget, binding.work, client, lock);
     if (lock) await client.query('SELECT id FROM finnor_os.works WHERE tenant_id=$1 AND id=$2 FOR SHARE', [row.tenant_id, row.work_id]);
-    const latest = (await client.query('SELECT id::text FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1',
+    const latest = (await client.query('SELECT id::text FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 AND id=finnor_os.current_work_input_id($1,$2)',
       [row.tenant_id, row.work_id])).rows[0];
     if (latest?.id !== row.work_input_id) throw Error('R3_ORIGINAL_WORK_PUBLICATION_FENCED');
     const current = (await client.query('SELECT status,revocation_reason,envelopes FROM finnor_os.s5_reservations WHERE tenant_id=$1 AND reservation_id=$2' + (lock ? ' FOR SHARE' : ''),

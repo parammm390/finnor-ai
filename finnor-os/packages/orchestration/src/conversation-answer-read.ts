@@ -63,9 +63,7 @@ export async function assertPrivateAnswerReadAccess(ctx: TenantContext, value: u
         SELECT i.instruction_text,w.final_outcome
         FROM finnor_os.works w
         JOIN finnor_os.users u ON u.tenant_id=w.tenant_id AND u.id=$2 AND u.status='active'
-        JOIN LATERAL (SELECT latest.* FROM finnor_os.work_inputs latest
-          WHERE latest.tenant_id=w.tenant_id AND latest.work_id=w.id
-          ORDER BY latest.created_at DESC,latest.id DESC LIMIT 1) i ON i.created_by=u.id
+        JOIN finnor_os.work_inputs i ON i.id=finnor_os.current_work_input_id(w.tenant_id,w.id) AND i.created_by=u.id
         JOIN finnor_os.instruction_sessions s ON s.tenant_id=i.tenant_id AND s.id=i.instruction_id
           AND s.work_id=w.id AND s.user_id=u.id
         WHERE w.tenant_id=$1 AND w.id=$3 AND w.status='completed'
@@ -113,11 +111,9 @@ export async function hydrateEmployeeConversationAnswers(
         JOIN finnor_os.works w ON w.tenant_id=m.tenant_id AND w.id=m.work_id AND w.status='completed'
         JOIN finnor_os.work_inputs i ON i.tenant_id=w.tenant_id AND i.work_id=w.id AND i.id=m.work_input_id
           AND i.instruction_id=m.instruction_id AND i.created_by=u.id
+          AND i.id=finnor_os.current_work_input_id(w.tenant_id,w.id)
         JOIN finnor_os.instruction_sessions s ON s.tenant_id=i.tenant_id AND s.id=i.instruction_id
           AND s.work_id=w.id AND s.user_id=u.id
-        JOIN LATERAL (SELECT latest.id FROM finnor_os.work_inputs latest
-          WHERE latest.tenant_id=w.tenant_id AND latest.work_id=w.id
-          ORDER BY latest.created_at DESC,latest.id DESC LIMIT 1) current_input ON current_input.id=i.id
         WHERE m.tenant_id=$1 AND m.thread_id=$2 AND m.owner_employee_id=$3 AND m.id=ANY($4::uuid[])
           AND m.role='assistant' AND (w.created_by=u.id OR w.current_owner_id=u.id OR w.assigned_to=u.id)
           AND octet_length(w.final_outcome #>> '{answer,spokenSummary}') BETWEEN 1 AND 60000

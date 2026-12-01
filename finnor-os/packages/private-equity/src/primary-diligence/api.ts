@@ -41,7 +41,7 @@ export async function submitPrimary(ctx:PeMutationContext,value:unknown){
   await currentActor(ctx,c);await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,72))',[ctx.auth.tenantId+':'+actor(ctx)+':'+intake.idempotencyKey]);
   const existing=(await c.query<Programme>('SELECT * FROM finnor_os.v2_programmes WHERE tenant_id=$1 AND principal_id=$2 AND idempotency_key=$3',[ctx.auth.tenantId,actor(ctx),intake.idempotencyKey])).rows[0];
   if(existing){if(existing.intake_digest!==digest)throw Error('PRIMARY_IDEMPOTENCY_CONFLICT');return {programmeId:existing.id,workId:existing.work_id,ref:programmeRef(existing),status:existing.status,replayed:true};}
-  const work=(await c.query("SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1",[ctx.auth.tenantId,intake.workId])).rows[0];
+  const work=(await c.query("SELECT id::text,to_jsonb(w) body FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 AND w.id=finnor_os.current_work_input_id($1,$2)",[ctx.auth.tenantId,intake.workId])).rows[0];
   if(!work||work.id!==intake.expectedWorkInputId)throw Error('EXPECTED_CURRENT_WORK_INPUT_REQUIRED');
   await assertPrimaryDecisionCurrent(ctx,intake,c);
   const predecessor=await resolveBilateralPredecessor(ctx,intake,c);

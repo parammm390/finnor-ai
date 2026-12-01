@@ -129,7 +129,7 @@ export async function workSnapshot(ctx:PeMutationContext,request:Submit,c?:PoolC
   const row=(await client.query<{id:string;body:{context_snapshot?:{executionProofAcceptedRequestDigest?:string};instruction_text?:string;created_by?:string};status:string;created_by:string}>(
    `SELECT i.id::text,to_jsonb(i) body,w.status,w.created_by::text FROM finnor_os.works w
     JOIN finnor_os.work_inputs i ON i.tenant_id=w.tenant_id AND i.work_id=w.id
-    WHERE w.tenant_id=$1 AND w.id=$2 ORDER BY i.created_at DESC,i.id DESC LIMIT 1`,
+    WHERE w.tenant_id=$1 AND w.id=$2 AND i.id=finnor_os.current_work_input_id($1,$2)`,
    [ctx.auth.tenantId,request.workId])).rows[0];
   if(!row||row.id!==request.workInputId||row.created_by!==principal(ctx)||row.body.created_by!==principal(ctx)||
    row.body.instruction_text!==request.purpose||row.body.context_snapshot?.executionProofAcceptedRequestDigest!==sha(acceptedDefinition(request))||

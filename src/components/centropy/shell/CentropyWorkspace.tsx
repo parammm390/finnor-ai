@@ -130,8 +130,13 @@ function CentropyWorkspaceContent() {
   const [responseWork, setResponseWork] = useState<{ threadId: string; workId: string } | null>(null)
   const { key: mutationScopeKey, isCurrent: mutationIsCurrent, invalidate: invalidateSelection } =
     usePrivateRequestScope(`centropy-selection:${pathname}?${routeQuery}|${threadId ?? "home"}`)
-  const [trace, setTrace] = useState<InstructionTraceSnapshot | null>(null)
+  const [trace, setTrace] = useState<{ scope: string; snapshot: InstructionTraceSnapshot } | null>(null)
   const traceRuntime = useRef<InstructionTraceRuntime | null>(null)
+  const stopTrace = useCallback(() => {
+    const runtime = traceRuntime.current
+    traceRuntime.current = null
+    runtime?.stop()
+  }, [])
   const drawer = useRef<HTMLDialogElement>(null)
   const messagesEnd = useRef<HTMLDivElement>(null)
   const [mobilePane, setMobilePane] = useState<"thread" | "canvas">(worldMode || draftArtifactInUrl || requestedReplayWorkId ? "canvas" : "thread")
@@ -146,8 +151,8 @@ function CentropyWorkspaceContent() {
 
   useEffect(() => {
     setBusy(false); setStopping(false); setPending(null); setSubmissionError(null); setControlNotice(null)
-    traceRuntime.current?.stop(); setTrace(null)
-  }, [mutationScopeKey])
+    stopTrace(); setTrace(null)
+  }, [mutationScopeKey, stopTrace])
 
   useEffect(() => { if (draftArtifactInUrl) setMobilePane("canvas") }, [draftArtifactInUrl])
   useEffect(() => {
@@ -161,7 +166,7 @@ function CentropyWorkspaceContent() {
 
   useEffect(() => {
     if (fromRoute) {
-      if (localThreadId !== fromRoute) { traceRuntime.current?.stop(); setResponseWork(null); setTrace(null); setReplayWorkId(null) }
+      if (localThreadId !== fromRoute) { stopTrace(); setResponseWork(null); setTrace(null); setReplayWorkId(null) }
       setThreadId(fromRoute)
     } else if (worldMode && worldThreadId) setThreadId(worldThreadId)
     else if (pathname === "/centropy") setThreadId(null)
@@ -225,21 +230,24 @@ function CentropyWorkspaceContent() {
   }, [ready, auth.session?.user.id, recentLoading, recentOlderLoading, recentNextCursor, recentOwnerId, mutationScopeKey, mutationIsCurrent])
 
   useEffect(() => { void refreshRecent() }, [refreshRecent])
-  useEffect(() => () => traceRuntime.current?.stop(), [])
+  useEffect(() => stopTrace, [stopTrace])
 
   const startTrace = useCallback((instructionId: string) => {
-    if (traceRuntime.current?.instructionId === instructionId) return
-    traceRuntime.current?.stop()
-    const runtime = new InstructionTraceRuntime(instructionId, setTrace)
+    if (!mutationIsCurrent(mutationScopeKey) || traceRuntime.current?.instructionId === instructionId) return
+    stopTrace()
+    const runtime = new InstructionTraceRuntime(instructionId, snapshot => {
+      if (mutationIsCurrent(mutationScopeKey)) setTrace({ scope: mutationScopeKey, snapshot })
+    })
     traceRuntime.current = runtime
     runtime.start()
-  }, [])
+  }, [mutationIsCurrent, mutationScopeKey, stopTrace])
 
   const messages = useMemo(() => investigation.loaded?.messages ?? [], [investigation.loaded?.messages])
   const latestInstructionMessage = [...messages].reverse().find((message) => message.instructionId)
   const latestInstructionId = latestInstructionMessage?.instructionId ?? null
   const visiblePending = pending?.threadId === threadId ? pending : null
-  const visibleTrace = trace && (trace.instructionId === latestInstructionId || trace.instructionId === visiblePending?.instructionId) ? trace : null
+  const scopedTrace = trace?.scope === mutationScopeKey ? trace.snapshot : null
+  const visibleTrace = scopedTrace && (scopedTrace.instructionId === latestInstructionId || scopedTrace.instructionId === visiblePending?.instructionId) ? scopedTrace : null
   useEffect(() => {
     if (latestInstructionId && !visiblePending) startTrace(latestInstructionId)
   }, [latestInstructionId, visiblePending, startTrace])
@@ -367,7 +375,7 @@ function CentropyWorkspaceContent() {
       if (recoverableWork && currentThreadId && createdThread) selectCreatedThread(currentThreadId)
       const definitivelyRejected = !recoverableWork && cause instanceof CentropyApiError && [400, 401, 403, 404, 422].includes(cause.status)
       if (definitivelyRejected) {
-        traceRuntime.current?.stop()
+        stopTrace()
         setTrace(null)
         setPending(null)
       } else setPending((current) => current?.instructionId === instructionId ? { ...current, failed: true } : current)
@@ -442,7 +450,7 @@ function CentropyWorkspaceContent() {
       if (recoverableWork && currentThreadId && createdThread) selectCreatedThread(currentThreadId)
       const definitivelyRejected = !recoverableWork && cause instanceof CentropyApiError && [400, 401, 403, 404, 409, 422].includes(cause.status)
       if (definitivelyRejected) {
-        traceRuntime.current?.stop()
+        stopTrace()
         setTrace(null)
         setPending(null)
       } else setPending((current) => current?.instructionId === instructionId ? { ...current, failed: true } : current)
@@ -464,7 +472,7 @@ function CentropyWorkspaceContent() {
   function openInvestigation(id: string) {
     invalidateSelection()
     drawer.current?.close()
-    traceRuntime.current?.stop()
+    stopTrace()
     setTrace(null)
     setPending(null)
     setResponseWork(null)
@@ -547,7 +555,7 @@ function CentropyWorkspaceContent() {
 
   return <div className="ct-app" data-mobile-pane={mobilePane} data-density={density}>
     <header className="ct-topbar">
-      <Link className="ct-brand" href="/centropy" onClick={() => { invalidateSelection(); traceRuntime.current?.stop(); setTrace(null); setPending(null); setThreadId(null); setResponseWork(null); setReplayWorkId(null); setExplicitRoot(null); setFocusedObject(null); setMobilePane("thread") }} aria-label="CENTROPY new Investigation"><CentropyPresence state={presenceState} size={26} animated={false} /><strong>CENTROPY</strong></Link>
+      <Link className="ct-brand" href="/centropy" onClick={() => { invalidateSelection(); stopTrace(); setTrace(null); setPending(null); setThreadId(null); setResponseWork(null); setReplayWorkId(null); setExplicitRoot(null); setFocusedObject(null); setMobilePane("thread") }} aria-label="CENTROPY new Investigation"><CentropyPresence state={presenceState} size={26} animated={false} /><strong>CENTROPY</strong></Link>
       <div className="ct-topbar__actions">
         <button type="button" aria-label="Investigations" onClick={() => drawer.current?.showModal()}><History size={16} aria-hidden /><span>Investigations</span></button>
         {worldMode ? <button type="button" aria-label="Open Canvas" onClick={openCanvas}><PanelsTopLeft size={16} aria-hidden /><span>Canvas</span></button>
@@ -560,7 +568,7 @@ function CentropyWorkspaceContent() {
 
     <div className="ct-split">
       <section className="ct-thread" aria-label="CENTROPY conversation">
-        <header className="ct-thread__header"><div><span className="ct-eyebrow">INVESTIGATION</span><h1>{investigation.loaded?.thread.title || (threadId ? "Investigation" : "Start with an objective")}</h1></div><Link href="/centropy" aria-label="New Investigation" onClick={() => { invalidateSelection(); traceRuntime.current?.stop(); setTrace(null); setPending(null); setThreadId(null); setResponseWork(null); setReplayWorkId(null); setExplicitRoot(null); setFocusedObject(null) }}><Plus size={18} /></Link></header>
+        <header className="ct-thread__header"><div><span className="ct-eyebrow">INVESTIGATION</span><h1>{investigation.loaded?.thread.title || (threadId ? "Investigation" : "Start with an objective")}</h1></div><Link href="/centropy" aria-label="New Investigation" onClick={() => { invalidateSelection(); stopTrace(); setTrace(null); setPending(null); setThreadId(null); setResponseWork(null); setReplayWorkId(null); setExplicitRoot(null); setFocusedObject(null) }}><Plus size={18} /></Link></header>
         <div className="ct-thread__scroll">
           {investigation.status === "loading" ? <p className="ct-thread__notice" role="status">Restoring persisted conversation…</p> : null}
           {investigation.error ? <p className="ct-thread__notice ct-thread__notice--error" role="alert">{investigation.error} <button type="button" onClick={() => void investigation.refresh()}>Retry</button></p> : null}

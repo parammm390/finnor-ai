@@ -93,8 +93,7 @@ export async function submitInstitutionHarnessProgram(ctx:PeMutationContext,requ
   if(old){if(old.request_digest!==digest)throw Error('IDEMPOTENCY_REQUEST_CONFLICT');
    return {programId:old.id,workId:old.work_id,workRevision:old.work_input_id,status:old.status,replayed:true};}
   const work=(await c.query<{id:string;body:unknown}>(`SELECT id::text,to_jsonb(w) body
-    FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2
-    ORDER BY created_at DESC,id DESC LIMIT 1`,
+    FROM finnor_os.work_inputs w WHERE tenant_id=$1 AND work_id=$2 AND w.id=finnor_os.current_work_input_id($1,$2)`,
     [ctx.auth.tenantId,request.workId])).rows[0];
   if(work?.id!==request.workInputId)throw Error('EXACT_WORK_REVISION_CHANGED');
   const inputDigest=sha(work.body),id=(await import('node:crypto')).randomUUID();
@@ -132,7 +131,7 @@ export async function submitInstitutionHarnessProgram(ctx:PeMutationContext,requ
   await c.query('SELECT id FROM finnor_os.works WHERE tenant_id=$1 AND id=$2 FOR SHARE',
    [ctx.auth.tenantId,request.workId]);
   const current=(await c.query<{id:string}>(`SELECT id::text FROM finnor_os.work_inputs
-    WHERE tenant_id=$1 AND work_id=$2 ORDER BY created_at DESC,id DESC LIMIT 1`,
+    WHERE tenant_id=$1 AND work_id=$2 AND id=finnor_os.current_work_input_id($1,$2)`,
     [ctx.auth.tenantId,request.workId])).rows[0];
   if(current?.id!==work.id)throw Error('EXACT_WORK_REVISION_CHANGED');
   let carriedHistory:Awaited<ReturnType<typeof readUnaffectedInstitutionHistory>>|null=null;

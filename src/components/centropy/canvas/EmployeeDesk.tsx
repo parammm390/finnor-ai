@@ -17,6 +17,7 @@ const workRecord = z.object({
   id: z.string().uuid(), instruction: z.string(), status: z.string(), updatedAt: z.string().datetime(),
   href: z.string().regex(/^\/centropy\/desk\/work\?workId=[0-9a-f-]{36}$/i),
   evidence: z.array(evidence),
+  evidenceComplete: z.boolean().default(false),
   events: z.array(z.object({ sequence: z.number(), type: z.string(), status: z.string(), createdAt: z.string().datetime() })),
   approvals: z.array(z.object({
     actionId: z.string().uuid(), actionType: z.string(), summary: z.string().nullable(),
@@ -126,7 +127,7 @@ function Activity({ events }: { events: WorkItem["events"] }) {
   </section>
 }
 
-function Change({ items }: { items: Evidence[] }) {
+function Change({ items, complete }: { items: Evidence[]; complete: boolean }) {
   return <section className="ed-detail" aria-label="What changed">
         <span className="ed-detail-icon ed-change-icon"><ArrowUpRight size={17} aria-hidden="true" /></span>
         <div><h3>What changed</h3>
@@ -134,7 +135,8 @@ function Change({ items }: { items: Evidence[] }) {
             <strong>Exhibit · {item.changed ? <>v{item.cited.versionNumber} <span className="ed-version-arrow">→</span> v{item.current.versionNumber}</> : <>v{item.cited.versionNumber}</>}</strong>
             <p>Cited <time dateTime={item.cited.asOf} title={item.cited.asOf}>{utcDate.format(new Date(item.cited.asOf))}</time>
               {item.changed ? <> <span aria-hidden="true">·</span> Latest <time dateTime={item.current.asOf} title={item.current.asOf}>{utcDate.format(new Date(item.current.asOf))}</time></> : " · No newer version recorded"}</p>
-          </li>)}</ul> : <p>No exhibit versions recorded on this Work.</p>}
+          </li>)}</ul> : <p>{complete ? "No cited exhibit versions recorded on this Work." : "The complete cited exhibit history is unavailable."}</p>}
+          {!complete && items.length > 0 ? <p>The cited exhibit history is incomplete; additional sources or invalid records may be omitted.</p> : null}
         </div>
       </section>
 }
@@ -176,7 +178,7 @@ function WorkCard({ work }: { work: WorkItem }) {
   return <article className="ed-card">
     <WorkHeading work={work} />
     <div className="ed-detail-grid">
-      <Change items={work.evidence} />
+      <Change items={work.evidence} complete={work.evidenceComplete} />
       <AffectedReview reviews={work.approvals} />
     </div>
     <div className="ed-card-actions"><Link className="ed-primary" href={work.href}>Open decision brief <ArrowRight size={16} aria-hidden="true" /></Link>
@@ -218,7 +220,7 @@ function DecisionBrief({ work }: { work: WorkItem }) {
   return <article className="ed-card">
     <WorkHeading work={work} />
     <div className="ed-detail-grid">
-      <Change items={work.evidence} />
+      <Change items={work.evidence} complete={work.evidenceComplete} />
       <AffectedReview reviews={work.approvals} brief />
     </div>
     <div className="ed-brief-sections">
@@ -242,7 +244,7 @@ function DecisionBrief({ work }: { work: WorkItem }) {
       </section>
       <section aria-label="Impact">
         <h3>Impact</h3>
-        <p>Financial impact isn’t known from this record. {work.evidence.length ? "Only version identifiers and dates are visible; exhibit content is not shown." : "No exhibit versions are recorded on this Work."}</p>
+        <p>Financial impact isn’t known from this record. {work.evidence.length ? "Only version identifiers and dates are visible; exhibit content is not shown." : work.evidenceComplete ? "No cited exhibit versions are recorded on this Work." : "The complete cited exhibit history is unavailable."}</p>
         {work.evidence.length > 0 && <Provenance items={work.evidence} />}
       </section>
     </div>

@@ -49,7 +49,7 @@ export const CanvasBlockSchema = z.discriminatedUnion("type", [
   BaseBlockSchema.extend({ type: z.literal("ic_governance"), payload: z.object({ caseTitle: z.string(), caseState: z.string(), terminalDecision: z.boolean(), votingEligible: z.boolean(), decisionEligible: z.boolean(), blockers: z.array(z.string()), quorum: z.object({ status: z.string(), actual: z.number(), required: z.number() }).nullable(), questions: z.array(RowSchema), votes: z.number().int().nonnegative(), dissents: z.number().int().nonnegative(), conditions: z.number().int().nonnegative(), decision: z.string().nullable() }).strict() }).strict(),
 ])
 
-export const CanvasLayoutSchema = z.object({ mode: z.literal("document"), blockIds: z.array(z.string().min(1)) }).strict()
+export const CanvasLayoutSchema = z.object({ mode: z.literal("document"), blockIds: z.array(z.string().min(1)).refine((ids) => new Set(ids).size === ids.length, { message: "Canvas layout ids must be unique" }) }).strict()
 export const CanvasRevisionSchema = z.object({ uiRevision: z.number().int().nonnegative(), canonicalSignature: z.string().min(1), builtAt: z.string().datetime() }).strict()
 export const CanvasDocumentSchema = z.object({
   schemaVersion: z.literal(1),
