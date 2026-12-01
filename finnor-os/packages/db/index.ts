@@ -1343,6 +1343,8 @@ export interface TransitionWorkPatch {
   executionModel?: "query" | "atomic_effect" | "objective";
   /** Optional optimistic fence for failures that may only claim a received Work. */
   expectedStatus?: WorkStatus;
+  /** Reconciliation may commit only against the lifecycle it observed. */
+  expectedEventSequence?: number;
   /** Optimistic generation fence for instruction-owned transitions. */
   expectedWorkInputId?: string;
   /** Exact retry identity for instruction writes made after a recovery claim. */
@@ -1481,6 +1483,10 @@ export async function transitionWorkTx(
     throw new WorkTransitionConflictError(`Failed Work ${workId} must enter explicit recovery before transitioning to ${toStatus}`);
   }
   const [latest] = await db.select({ maxSeq: sql<number>`coalesce(max(${schema.workEvents.seq}), 0)::int` }).from(schema.workEvents).where(eq(schema.workEvents.workId, workId));
+  const eventSequence = latest?.maxSeq ?? 0;
+  if (patch.expectedEventSequence !== undefined && patch.expectedEventSequence !== eventSequence) {
+    throw new WorkTransitionConflictError(`Work ${workId} lifecycle changed after event ${patch.expectedEventSequence}`);
+  }
   await db.update(schema.works).set({
     status: toStatus,
     updatedAt: new Date(),
@@ -1493,7 +1499,7 @@ export async function transitionWorkTx(
   await db.insert(schema.workEvents).values({
     tenantId,
     workId,
-    seq: (latest?.maxSeq ?? 0) + 1,
+    seq: eventSequence + 1,
     eventType,
     fromStatus: work.status,
     toStatus,
@@ -2164,7 +2170,7 @@ export async function workExists(tenantId: string, workId: string): Promise<bool
  * executor/workflow transition, so Work never claims completion while a real run is
  * active or an approval is still outstanding. */
 export async function reconcileWorkStatus(tenantId: string, workId: string): Promise<WorkStatus> {
-  const snapshot = await withTenant(tenantId, async (db) => {
+  const snapshot = await withTenantTransaction(tenantId, { isolation: "repeatable read", readOnly: true }, async (db) => {
     // Reconciliation only needs status predicates and counts. Fetching every child
     // row here made one status refresh proportional to the entire Work history and
     // was one of the production paths that could turn append-only tables into an
@@ -2191,7 +2197,11 @@ export async function reconcileWorkStatus(tenantId: string, workId: string): Pro
       .where(and(eq(schema.workProgrammeOccupations.tenantId, tenantId), eq(schema.workProgrammeOccupations.workId, workId)))
       .groupBy(schema.workProgrammeOccupations.status);
     const [objectiveLoop] = await db.select({ id: schema.workObjectiveLoops.id, state: schema.workObjectiveLoops.state }).from(schema.workObjectiveLoops).where(and(eq(schema.workObjectiveLoops.tenantId, tenantId), eq(schema.workObjectiveLoops.workId, workId))).limit(1);
-    const [work] = await db.select().from(schema.works).where(and(eq(schema.works.tenantId, tenantId), eq(schema.works.id, workId))).limit(1);
+    const [work] = await db.select({
+      status: schema.works.status,
+      eventSequence: sql<number>`(SELECT coalesce(max(${schema.workEvents.seq}), 0)::int FROM ${schema.workEvents}
+        WHERE ${schema.workEvents.tenantId} = ${tenantId} AND ${schema.workEvents.workId} = ${workId})`,
+    }).from(schema.works).where(and(eq(schema.works.tenantId, tenantId), eq(schema.works.id, workId))).limit(1);
     const statusGroup = (rows: Array<{ status: string; count: number }>) => ({
       counts: new Map(rows.map((row) => [row.status, Number(row.count)])),
       total: rows.reduce((total, row) => total + Number(row.count), 0),
@@ -2206,11 +2216,34 @@ export async function reconcileWorkStatus(tenantId: string, workId: string): Pro
       work,
     };
   });
-  if (!snapshot.work) throw new Error("Work not found");
+  const { work } = snapshot;
+  if (!work) throw new Error("Work not found");
   // Terminal parent truth is immutable until an explicit continuation/recovery
   // input changes it. Late child evidence may be inspected, but reconciliation
   // must never resurrect or relabel completed, failed, or cancelled Work.
-  if (isImmutableWorkStatus(snapshot.work.status)) return snapshot.work.status;
+  if (isImmutableWorkStatus(work.status)) return work.status;
+  const applyReconciliation = async (
+    status: WorkStatus,
+    eventType: string,
+    payload: Record<string, unknown>,
+    patch: TransitionWorkPatch = {},
+  ) => {
+    if (status === work.status) return status;
+    try {
+      await transitionWork(tenantId, workId, status, eventType, payload, {
+        ...patch, expectedStatus: work.status, expectedEventSequence: work.eventSequence,
+      });
+      return status;
+    } catch (cause) {
+      if (!(cause instanceof WorkTransitionConflictError)) throw cause;
+      return withTenant(tenantId, async (db) => {
+        const [current] = await db.select({ status: schema.works.status }).from(schema.works)
+          .where(and(eq(schema.works.tenantId, tenantId), eq(schema.works.id, workId))).limit(1);
+        if (!current) throw new Error("Work not found");
+        return current.status;
+      });
+    }
+  };
   // Transport completion is not programme completion. The programme owner keeps
   // this generic occupation current; Work does not interpret a V1 seller reply.
   if (snapshot.programmes.total > 0) {
@@ -2220,25 +2253,22 @@ export async function reconcileWorkStatus(tenantId: string, workId: string): Pro
         : hasProgramme(["WAITING"]) ? "waiting"
           : hasProgramme(["BLOCKED"]) ? "blocked" : null;
     if (status) {
-      if (status !== snapshot.work.status) await transitionWork(tenantId, workId, status, "programme_occupation_reconciled", {
+      return applyReconciliation(status, "programme_occupation_reconciled", {
         programmes: Object.fromEntries(snapshot.programmes.counts),
       });
-      return status;
     }
   }
   if (snapshot.objectiveLoop) {
     const status: WorkStatus = snapshot.objectiveLoop.state === "continue"
       ? "executing"
       : snapshot.objectiveLoop.state;
-    if (status !== snapshot.work.status) {
-      await transitionWork(tenantId, workId, status, "objective_loop_reconciled", {
-        objectiveLoopId: snapshot.objectiveLoop.id,
-        objectiveState: snapshot.objectiveLoop.state,
-      }, status === "completed" ? { finalOutcome: { objectiveLoopId: snapshot.objectiveLoop.id, state: "completed" } } : status === "failed" ? { failure: { objectiveLoopId: snapshot.objectiveLoop.id, state: "failed" } } : {});
-    }
-    return status;
+    const outcome = { objectiveLoopId: snapshot.objectiveLoop.id, state: snapshot.objectiveLoop.state };
+    return applyReconciliation(status, "objective_loop_reconciled", {
+      objectiveLoopId: snapshot.objectiveLoop.id,
+      objectiveState: snapshot.objectiveLoop.state,
+    }, status === "completed" ? { finalOutcome: outcome } : status === "failed" ? { failure: outcome } : {});
   }
-  if (snapshot.actions.total === 0 && snapshot.runs.total === 0) return snapshot.work.status;
+  if (snapshot.actions.total === 0 && snapshot.runs.total === 0) return work.status;
 
   const has = (group: { counts: Map<string, number> }, statuses: string[]) => statuses.some((status) => (group.counts.get(status) ?? 0) > 0);
   const all = (group: { counts: Map<string, number>; total: number }, statuses: string[]) =>
@@ -2251,17 +2281,15 @@ export async function reconcileWorkStatus(tenantId: string, workId: string): Pro
   else if (has(snapshot.actions, ["failed", "blocked_integration_unavailable"]) || has(snapshot.runs, ["failed"]) || has(snapshot.operations, ["failed"])) status = "failed";
   else if (snapshot.actions.total > 0 && all(snapshot.actions, ["rejected"]) && all(snapshot.runs, ["cancelled"]) && all(snapshot.operations, ["cancelled"])) status = "cancelled";
   else if (snapshot.actions.total > 0 && all(snapshot.actions, ["completed", "rejected"]) && all(snapshot.runs, ["completed", "compensated", "cancelled"]) && all(snapshot.operations, ["completed", "completed_with_failures", "cancelled"])) status = "completed";
-  else status = snapshot.work.status;
+  else status = work.status;
 
   const counts = {
     actions: Object.fromEntries(snapshot.actions.counts),
     workflows: Object.fromEntries(snapshot.runs.counts),
     operations: Object.fromEntries(snapshot.operations.counts),
   };
-  if (status !== snapshot.work.status) {
-    await transitionWork(tenantId, workId, status, "children_reconciled", counts, status === "completed" || status === "cancelled" ? { finalOutcome: counts } : status === "failed" ? { failure: counts } : {});
-  }
-  return status;
+  return applyReconciliation(status, "children_reconciled", counts,
+    status === "completed" || status === "cancelled" ? { finalOutcome: counts } : status === "failed" ? { failure: counts } : {});
 }
 
 export type WorkAggregate = Record<string, unknown> & {
@@ -2288,7 +2316,7 @@ export type WorkAggregate = Record<string, unknown> & {
 };
 
 export async function workAggregate(tenantId: string, workId: string): Promise<WorkAggregate | null> {
-  return withTenant(tenantId, async (db) => {
+  return withTenantTransaction(tenantId, { isolation: "repeatable read", readOnly: true }, async (db) => {
     const [work] = await db.select().from(schema.works).where(and(eq(schema.works.tenantId, tenantId), eq(schema.works.id, workId))).limit(1);
     if (!work) return null;
     const truncatedTables: string[] = [];

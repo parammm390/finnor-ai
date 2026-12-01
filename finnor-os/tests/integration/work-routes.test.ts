@@ -1,8 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
 import { migrate } from "../../packages/db/migrate";
-import { closePool, receiveWork, tenants, transitionWork, users, works, workAggregate, WorkControlAuthorizationError, withTenant } from "@finnor/db";
+import {
+  closePool, domainActions, lockTenantMaterialCutTx, receiveWork, tenants, transitionWork, transitionWorkTx, users, works,
+  workAggregate, WorkControlAuthorizationError, withTenant, withTenantTransaction,
+} from "@finnor/db";
 import { GET as listWorks } from "../../apps/api/app/api/works/route";
 import { GET as getWork } from "../../apps/api/app/api/works/[id]/route";
 import { GET as getWorkObjective } from "../../apps/api/app/api/works/[id]/objective/route";
@@ -36,6 +42,18 @@ function request(path: string, tenantId = TENANT_ID, init?: RequestInit): Reques
     ...init,
     headers: { "content-type": "application/json", "x-tenant-id": tenantId, "x-user-role": "owner", "x-user-id": RECOVERY_OWNER_ID, ...init?.headers },
   });
+}
+
+async function waitForBlockedReads(observer: pg.Client, blocker: number, queryFragment: string, count: number) {
+  const deadline = Date.now() + 3_000;
+  do {
+    const { rows } = await observer.query<{ blocked: number }>(`SELECT count(*)::int AS blocked
+      FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)) AND position($2 IN query) > 0`,
+    [blocker, queryFragment]);
+    if (rows[0]?.blocked === count) return;
+    await delay(20);
+  } while (Date.now() < deadline);
+  throw new Error(`Expected ${count} Work reads waiting at ${queryFragment}`);
 }
 
 describe.skipIf(!available)("durable Work APIs", () => {
@@ -76,6 +94,123 @@ describe.skipIf(!available)("durable Work APIs", () => {
       events: [expect.objectContaining({ eventType: "received" })],
     });
   });
+
+  it("reads Work, current input and lifecycle events at one database snapshot", async () => {
+    const intake = { tenantId: TENANT_ID, userId: RECOVERY_OWNER_ID, channel: "text" as const };
+    const initial = await receiveWork({ ...intake, instruction: "Review the original material" });
+    await transitionWork(TENANT_ID, initial.workId, "completed", "test_original_completed");
+    const read = async () => {
+      const response = await getWork(request(`/api/works/${initial.workId}`), { params: Promise.resolve({ id: initial.workId }) });
+      expect(response.status).toBe(200);
+      const { work }: { work: {
+        work: { status: string };
+        inputs: { id: string }[];
+        events: { eventType: string; toStatus: string }[];
+      } } = await response.json();
+      const lastEvent = work.events.at(-1);
+      return { status: work.work.status, inputId: work.inputs.at(-1)?.id,
+        lastEvent: lastEvent && { eventType: lastEvent.eventType, toStatus: lastEvent.toStatus } };
+    };
+    const before = await read();
+    expect(before).toMatchObject({ status: "completed", inputId: initial.workInputId, lastEvent: { eventType: "test_original_completed" } });
+    const gate = new pg.Client({ connectionString: DB_URL, statement_timeout: 3_000 });
+    const observer = new pg.Client({ connectionString: DB_URL, statement_timeout: 3_000 });
+    let reading: ReturnType<typeof read> | undefined;
+    try {
+      await gate.connect();
+      await observer.connect();
+      const { rows: [identity] } = await gate.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+      if (!identity) throw new Error("Disposable lock connection PID unavailable");
+      await gate.query("BEGIN");
+      await gate.query("LOCK TABLE finnor_os.work_plan_revisions IN ACCESS EXCLUSIVE MODE");
+      reading = read();
+      await waitForBlockedReads(observer, identity.pid, "work_plan_revisions", 1);
+
+      const next = await receiveWork({ ...intake, workId: initial.workId, instruction: "Review the replacement material" });
+      await transitionWork(TENANT_ID, initial.workId, "understanding", "test_replacement_started", {}, {
+        expectedWorkInputId: next.workInputId,
+      });
+      await gate.query("COMMIT");
+      const spanning = await reading;
+      const after = await read();
+      const evidence = process.env.FINNOR_TEST_EVIDENCE_DIR;
+      if (evidence) {
+        await mkdir(evidence, { recursive: true });
+        await writeFile(resolve(evidence, "work-aggregate-snapshot.json"), JSON.stringify({
+          workId: initial.workId, oldInputId: initial.workInputId, newInputId: next.workInputId,
+          steps: ["Read completed Work", "Block the aggregate after its parent and input reads",
+            "Accept and start a new input through the Work owner", "Release the read and compare with a fresh request"],
+          observed: { blockedReaders: 1, before, spanning, after },
+        }, null, 2) + "\n");
+      }
+      expect(after).toMatchObject({ status: "understanding", inputId: next.workInputId, lastEvent: { eventType: "test_replacement_started" } });
+      expect(spanning).toEqual(before);
+    } finally {
+      await gate.query("ROLLBACK").catch(() => undefined);
+      await reading?.catch(() => undefined);
+      await gate.end();
+      await observer.end();
+    }
+  }, 20_000);
+
+  it.each([
+    { scenario: "commits a single reconciliation when two detail reads observe the same Work", advanceLifecycle: false },
+    { scenario: "discards reconciliations from before a same-status Work event", advanceLifecycle: true },
+  ])("$scenario", async ({ advanceLifecycle }) => {
+    const intake = await receiveWork({
+      tenantId: TENANT_ID, userId: RECOVERY_OWNER_ID, channel: "text", instruction: "Review the completed task",
+    });
+    await withTenant(TENANT_ID, db => db.insert(domainActions).values({
+      tenantId: TENANT_ID, workId: intake.workId, instructionId: intake.instructionId,
+      actionType: "fixture_completed_observation", status: "completed",
+    }));
+    const read = () => getWork(request(`/api/works/${intake.workId}`), { params: Promise.resolve({ id: intake.workId }) });
+    const observer = new pg.Client({ connectionString: DB_URL, statement_timeout: 3_000 });
+    const reads: Promise<Response>[] = [];
+    await observer.connect();
+    try {
+      await withTenantTransaction(TENANT_ID, {}, async (db, client) => {
+        await lockTenantMaterialCutTx(db, TENANT_ID);
+        const { rows: [identity] } = await client.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+        if (!identity) throw new Error("Disposable Work owner PID unavailable");
+        reads.push(read(), read());
+        await waitForBlockedReads(observer, identity.pid, "pg_advisory_xact_lock", 2);
+        if (advanceLifecycle) {
+          await transitionWorkTx(db, TENANT_ID, intake.workId, "received", "test_same_status_observation");
+        }
+      });
+      const responses = await Promise.all(reads);
+      expect(responses.map(response => response.status)).toEqual([200, 200]);
+      const statuses = await Promise.all(responses.map(async response => {
+        const { work }: { work: { work: { status: string } } } = await response.json();
+        return work.work.status;
+      }));
+      const cut = await read();
+      expect(cut.status).toBe(200);
+      const { work }: { work: { work: { status: string }; events: { eventType: string; fromStatus: string; toStatus: string }[] } } = await cut.json();
+      const transitions = work.events.filter(event => event.eventType === "children_reconciled");
+      const evidence = process.env.FINNOR_TEST_EVIDENCE_DIR;
+      if (evidence) {
+        await mkdir(evidence, { recursive: true });
+        const filename = advanceLifecycle ? "work-reconciliation-superseded.json" : "work-reconciliation-once.json";
+        await writeFile(resolve(evidence, filename), JSON.stringify({
+          workId: intake.workId, inputId: intake.workInputId,
+          steps: ["Record a completed action for active Work", "Hold the native tenant writer lock",
+            "Wait for two Work detail reads to attempt reconciliation",
+            ...(advanceLifecycle ? ["Record a canonical Work event that keeps the prior status"] : []),
+            "Release the lock and read the lifecycle events"],
+          observed: { blockedReaders: 2, responseStatuses: responses.map(response => response.status),
+            workStatuses: statuses, status: work.work.status, transitions },
+        }, null, 2) + "\n");
+      }
+      expect(statuses).toEqual(advanceLifecycle ? ["received", "received"] : ["completed", "completed"]);
+      expect(work.work.status).toBe("completed");
+      expect(transitions).toEqual([expect.objectContaining({ fromStatus: "received", toStatus: "completed" })]);
+    } finally {
+      await Promise.allSettled(reads);
+      await observer.end();
+    }
+  }, 20_000);
 
   it("filters every terminal Work before applying the active result limit", async () => {
     const sessionId = `active-work-${randomUUID()}`;
