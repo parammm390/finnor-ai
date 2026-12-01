@@ -216,7 +216,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/index.ts",
-      "sha256": "09050351f39fbf64e36bdc6c68ba85942f825004010766efa9bac879d695ce85"
+      "sha256": "1115b16d8866967cf47f01a157bc79bf834ceb7ce8fbde12569181e37a91fdbf"
     },
     {
       "path": "finnor-os/packages/db/execution-deadline.ts",
@@ -1372,7 +1372,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/conversation-kernel.ts",
-      "sha256": "e567b4709454ff91da054d5c867e84dff2305c3b4ade049a26ba167ee24c6d37"
+      "sha256": "26271e9a1e855960735436e29d9a3df0a44ed1847628b4abfc1da7e29e40dc86"
     },
     {
       "path": "finnor-os/packages/orchestration/src/conversation-memory.ts",
@@ -2304,7 +2304,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "e6729c5387c8986d1ee0ec0e5aeec1225d96db4765bb16dd3e447b527a3ec18a"
+      "sha256": "198b9984666243e9b4690405aab1f8d3a7ba27e2946fc12d706d8205519af0b4"
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -2748,7 +2748,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "7624545e6a06fd1e6e3e630978c9ccf3505e4644a04e420c5c1199b71dcca2bd"
+      "sha256": "5ba4b48af3a9560aadcc042c9fd3418bc365350d88bec34aab9bbb6e3c33aaa8"
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3168,7 +3168,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-manifest.generated.ts",
-      "sha256": "f69b227b6cd1ae630c914b4e45ba63059ae4ea2fae0e3bbc3ed417a38317f500"
+      "sha256": "5fb3608e8670039f3e904190eb83e0cd5625faa199fcd69b645058597cedb9cd"
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-paths.ts",
@@ -6159,5 +6159,5 @@ export default {
       "sha256": "3822c2fda566cb70ba11f472ffe39881ff933120a9a70a750b8337317fb9a19b"
     }
   ],
-  "sourceDigest": "30bcb14597281cb2e9beea6302dea5a97d67a5febf8671b72879813b353541e9"
+  "sourceDigest": "c95f2860335ed2ba9f9d64e6c50e5e798c97f0ec9b6a3ed2257d0ac3d4059c38"
 } as const;
