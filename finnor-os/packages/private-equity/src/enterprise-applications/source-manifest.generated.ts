@@ -152,7 +152,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/index.ts",
-      "sha256": "ffa22a946fd1a29c5edeced752a66eb1296492bd4dae879038821b849b0c4bf3"
+      "sha256": "09050351f39fbf64e36bdc6c68ba85942f825004010766efa9bac879d695ce85"
     },
     {
       "path": "finnor-os/packages/security/src/auth.ts",

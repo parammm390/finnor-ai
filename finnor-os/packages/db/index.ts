@@ -6,7 +6,7 @@
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import * as schema from "./schema";
-import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
 import {connectWithExecutionDeadline,queryWithExecutionDeadline} from "./execution-deadline";
 import { CURRENT_MIGRATION_HEAD } from "./migration-head";
@@ -2171,6 +2171,19 @@ export async function workExists(tenantId: string, workId: string): Promise<bool
  * active or an approval is still outstanding. */
 export async function reconcileWorkStatus(tenantId: string, workId: string): Promise<WorkStatus> {
   const snapshot = await withTenantTransaction(tenantId, { isolation: "repeatable read", readOnly: true }, async (db) => {
+    const [work] = await db.select({
+      status: schema.works.status,
+      eventSequence: sql<number>`(SELECT coalesce(max(${schema.workEvents.seq}), 0)::int FROM ${schema.workEvents}
+        WHERE ${schema.workEvents.tenantId} = ${tenantId} AND ${schema.workEvents.workId} = ${workId})`,
+    }).from(schema.works).where(and(eq(schema.works.tenantId, tenantId), eq(schema.works.id, workId))).limit(1);
+    if (!work) throw new Error("Work not found");
+    if (isImmutableWorkStatus(work.status)) return { kind: "terminal", status: work.status } as const;
+
+    const [currentInput] = await db.select({ id: schema.workInputs.id }).from(schema.workInputs)
+      .where(currentWorkInputMatch(tenantId, workId));
+    // Plan repairs may carry the original instruction ID and a newer planner input.
+    const actionInput = sql<string | null>`coalesce(${schema.workPlanRevisions.workInputId},
+      ${schema.workPlannerAttempts.workInputId}, ${schema.workInputs.id})`;
     // Reconciliation only needs status predicates and counts. Fetching every child
     // row here made one status refresh proportional to the entire Work history and
     // was one of the production paths that could turn append-only tables into an
@@ -2178,7 +2191,15 @@ export async function reconcileWorkStatus(tenantId: string, workId: string): Pro
     // predicates without moving the history across the network.
     const actionStatusRows = await db.select({ status: schema.domainActions.status, count: sql<number>`count(*)::int` })
       .from(schema.domainActions)
-      .where(and(eq(schema.domainActions.tenantId, tenantId), eq(schema.domainActions.workId, workId)))
+      .leftJoin(schema.workPlanRevisions, and(eq(schema.workPlanRevisions.tenantId, tenantId),
+        eq(schema.workPlanRevisions.workId, workId), eq(schema.workPlanRevisions.id, schema.domainActions.planRevisionId)))
+      .leftJoin(schema.workPlannerAttempts, and(eq(schema.workPlannerAttempts.tenantId, tenantId),
+        eq(schema.workPlannerAttempts.workId, workId), eq(schema.workPlannerAttempts.id, schema.domainActions.plannerAttemptId)))
+      .leftJoin(schema.workInputs, and(eq(schema.workInputs.tenantId, tenantId),
+        eq(schema.workInputs.workId, workId), eq(schema.workInputs.instructionId, schema.domainActions.instructionId)))
+      .where(and(eq(schema.domainActions.tenantId, tenantId), eq(schema.domainActions.workId, workId),
+        currentInput ? or(isNull(actionInput), eq(actionInput, currentInput.id),
+          notInArray(schema.domainActions.status, ["completed", "failed", "rejected", "blocked_integration_unavailable"])) : undefined))
       .groupBy(schema.domainActions.status);
     const runStatusRows = await db.select({ status: schema.workflowRuns.status, count: sql<number>`count(*)::int` })
       .from(schema.workflowRuns)
@@ -2197,16 +2218,12 @@ export async function reconcileWorkStatus(tenantId: string, workId: string): Pro
       .where(and(eq(schema.workProgrammeOccupations.tenantId, tenantId), eq(schema.workProgrammeOccupations.workId, workId)))
       .groupBy(schema.workProgrammeOccupations.status);
     const [objectiveLoop] = await db.select({ id: schema.workObjectiveLoops.id, state: schema.workObjectiveLoops.state }).from(schema.workObjectiveLoops).where(and(eq(schema.workObjectiveLoops.tenantId, tenantId), eq(schema.workObjectiveLoops.workId, workId))).limit(1);
-    const [work] = await db.select({
-      status: schema.works.status,
-      eventSequence: sql<number>`(SELECT coalesce(max(${schema.workEvents.seq}), 0)::int FROM ${schema.workEvents}
-        WHERE ${schema.workEvents.tenantId} = ${tenantId} AND ${schema.workEvents.workId} = ${workId})`,
-    }).from(schema.works).where(and(eq(schema.works.tenantId, tenantId), eq(schema.works.id, workId))).limit(1);
     const statusGroup = (rows: Array<{ status: string; count: number }>) => ({
       counts: new Map(rows.map((row) => [row.status, Number(row.count)])),
       total: rows.reduce((total, row) => total + Number(row.count), 0),
     });
     return {
+      kind: "active",
       actions: statusGroup(actionStatusRows),
       runs: statusGroup(runStatusRows),
       repairs: statusGroup(repairStatusRows),
@@ -2214,14 +2231,10 @@ export async function reconcileWorkStatus(tenantId: string, workId: string): Pro
       programmes: statusGroup(programmeStatusRows),
       objectiveLoop,
       work,
-    };
+    } as const;
   });
+  if (snapshot.kind === "terminal") return snapshot.status;
   const { work } = snapshot;
-  if (!work) throw new Error("Work not found");
-  // Terminal parent truth is immutable until an explicit continuation/recovery
-  // input changes it. Late child evidence may be inspected, but reconciliation
-  // must never resurrect or relabel completed, failed, or cancelled Work.
-  if (isImmutableWorkStatus(work.status)) return work.status;
   const applyReconciliation = async (
     status: WorkStatus,
     eventType: string,

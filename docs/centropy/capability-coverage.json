@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-01T01:27:35.366Z",
-  "sourceBaseCommit": "9cc06416d2e490c6ba3cb1c0f27b86d3554afa9c",
+  "generatedAt": "2026-12-01T01:36:29.999Z",
+  "sourceBaseCommit": "1ec0e990d6c3d5d7e61efb34e9e78fb07e877498",
   "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -8935,7 +8935,8 @@
         "finnor-os/tests/integration/water-retirement-forward-head.test.ts",
         "finnor-os/tests/integration/work-cases.test.ts",
         "finnor-os/tests/integration/work-investigation-http.test.ts",
-        "finnor-os/tests/integration/work-kernel.test.ts"
+        "finnor-os/tests/integration/work-kernel.test.ts",
+        "finnor-os/tests/integration/work-routes.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/actions/route.ts",
       "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",

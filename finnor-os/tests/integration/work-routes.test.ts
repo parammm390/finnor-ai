@@ -6,7 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
 import { migrate } from "../../packages/db/migrate";
 import {
-  closePool, domainActions, lockTenantMaterialCutTx, receiveWork, tenants, transitionWork, transitionWorkTx, users, works,
+  beginWorkPlannerAttempt, closePool, domainActions, lockTenantMaterialCutTx, receiveWork, tenants, transitionWork, transitionWorkTx, users, works,
   workAggregate, WorkControlAuthorizationError, withTenant, withTenantTransaction,
 } from "@finnor/db";
 import { GET as listWorks } from "../../apps/api/app/api/works/route";
@@ -211,6 +211,58 @@ describe.skipIf(!available)("durable Work APIs", () => {
       await observer.end();
     }
   }, 20_000);
+
+  it.each([
+    { actionStatus: "completed", workStatus: "completed" },
+    { actionStatus: "rejected", workStatus: "cancelled" },
+    { actionStatus: "failed", workStatus: "failed" },
+    { actionStatus: "blocked_integration_unavailable", workStatus: "failed" },
+  ] as const)("keeps prior $actionStatus actions out of continuation reconciliation", async ({ actionStatus, workStatus }) => {
+    const scope = { tenantId: TENANT_ID, userId: RECOVERY_OWNER_ID, channel: "text" as const };
+    const first = await receiveWork({ ...scope, instruction: "Review the original record" });
+    const [previous] = await withTenant(TENANT_ID, db => db.insert(domainActions).values({
+      tenantId: TENANT_ID, workId: first.workId, instructionId: first.instructionId,
+      actionType: "fixture_original_observation", status: actionStatus,
+    }).returning({ id: domainActions.id }));
+    expect(previous).toBeDefined();
+    await transitionWork(TENANT_ID, first.workId, workStatus, "test_original_settled");
+    const next = await receiveWork({ ...scope, workId: first.workId, instruction: "Review the replacement record" });
+    await transitionWork(TENANT_ID, first.workId, "understanding", "test_replacement_started", {}, {
+      expectedWorkInputId: next.workInputId,
+    });
+    const read = async () => {
+      const response = await getWork(request(`/api/works/${first.workId}`), { params: Promise.resolve({ id: first.workId }) });
+      expect(response.status).toBe(200);
+      const { work }: { work: { work: { status: string }; inputs: { id: string }[]; actions: { id: string }[] } } = await response.json();
+      return { status: work.work.status, inputId: work.inputs.at(-1)?.id, actionIds: work.actions.map(action => action.id) };
+    };
+    const pending = await read();
+    expect(pending).toEqual({ status: "understanding", inputId: next.workInputId, actionIds: [previous?.id] });
+
+    const attempt = await beginWorkPlannerAttempt({
+      tenantId: TENANT_ID, workId: first.workId, workInputId: next.workInputId, attemptKey: `continue:${next.workInputId}`,
+    });
+    const [current] = await withTenant(TENANT_ID, db => db.insert(domainActions).values({
+      tenantId: TENANT_ID, workId: first.workId, instructionId: first.instructionId, plannerAttemptId: attempt.id,
+      actionType: "fixture_repair_observation", status: "completed",
+    }).returning({ id: domainActions.id }));
+    expect(current).toBeDefined();
+    const completed = await read();
+    expect(completed).toEqual({
+      status: "completed", inputId: next.workInputId, actionIds: expect.arrayContaining([previous?.id, current?.id]),
+    });
+    const evidence = process.env.FINNOR_TEST_EVIDENCE_DIR;
+    if (evidence) {
+      await mkdir(evidence, { recursive: true });
+      await writeFile(resolve(evidence, `work-continuation-prior-${actionStatus}.json`), JSON.stringify({
+        workId: first.workId, oldInputId: first.workInputId, newInputId: next.workInputId,
+        steps: ["Settle the original Work with an input-bound action", "Accept and start the next input",
+          "Read through the Work API", "Record a completed action with a current planner attempt and the original instruction reference",
+          "Read the current Work and check retention of both actions"],
+        observed: { pending, completed },
+      }, null, 2) + "\n");
+    }
+  });
 
   it("filters every terminal Work before applying the active result limit", async () => {
     const sessionId = `active-work-${randomUUID()}`;
