@@ -12,6 +12,33 @@ import { userMessage } from "../lib/user-message"
 interface SourceState<T> { data: T | null; status: "idle" | "loading" | "ready" | "error"; error: string | null; key: string | null; scope?: string }
 const idle = <T,>(): SourceState<T> => ({ data: null, status: "idle", error: null, key: null })
 
+const SOURCE_REFRESH_MS = 30_000
+const ACTIVE_WORK_REFRESH_MS = 5_000
+const WORK_RETRY_MS = 10_000
+
+type CanvasReadScope = { signal: AbortSignal; isCurrent: () => boolean }
+
+// Local writes refresh immediately. Serial background reads also observe changes
+// committed by other owners without restarting a slow read on a timer.
+function observeSource(
+  isInScope: () => boolean,
+  read: (scope: CanvasReadScope) => Promise<number | void>,
+) {
+  const controller = new AbortController()
+  const scope = { signal: controller.signal, isCurrent: () => !controller.signal.aborted && isInScope() }
+  let timer: number | undefined
+  const refresh = async () => {
+    if (!scope.isCurrent()) return
+    const delay = await read(scope)
+    if (scope.isCurrent()) timer = window.setTimeout(refresh, delay ?? SOURCE_REFRESH_MS)
+  }
+  void refresh()
+  return () => {
+    controller.abort()
+    window.clearTimeout(timer)
+  }
+}
+
 /** Loads only sources relevant to the selected Investigation. Previous data is never shown for a different identity. */
 export function useCanvasSources(workId: string | null, root: PeWorldRootRef | null, enabled: boolean, revision: number, underwritingRevision = 0, icCaseOverride: string | null = null) {
   const rootType = root?.entityType
@@ -58,69 +85,69 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
 
   useEffect(() => {
     if (!workEnabled || !workId) { setWork(idle()); return }
-    let active = true
-    let timer: number | null = null
     setWork((previous) => ({ data: previous.key === workId && previous.scope === workScopeKey ? previous.data : null, key: workId, scope: workScopeKey, status: "loading", error: null }))
-    const load = () => {
-      void centropyGet<{ work: WorkAggregateView }>(`works/${workId}`).then((result) => {
-        if (!active || !isWorkCurrent(workScopeKey)) return
+    return observeSource(() => isWorkCurrent(workScopeKey), async ({ isCurrent }) => {
+      try {
+        const result = await centropyGet<{ work: WorkAggregateView }>(`works/${workId}`)
+        if (!isCurrent()) return
         if (!result.work || result.work.work.id !== workId) throw new Error("Work response did not match the selected Investigation")
-        setWork({ data: result.work, status: "ready", error: null, key: workId, scope: workScopeKey })
-        if (!["completed", "failed", "cancelled"].includes(result.work.work.status)) timer = window.setTimeout(load, 5000)
-      }).catch((cause) => {
-        if (!active || !isWorkCurrent(workScopeKey)) return
+        const { work } = result
+        setWork({ data: work, status: "ready", error: null, key: workId, scope: workScopeKey })
+        if (!["completed", "failed", "cancelled"].includes(work.work.status)) return ACTIVE_WORK_REFRESH_MS
+      } catch (cause) {
+        if (!isCurrent()) return
         setWork(previous => ({ data: cause instanceof CentropyApiError && cause.retryable
           && previous.key === workId && previous.scope === workScopeKey ? previous.data : null,
           status: "error", error: userMessage(cause, "Work unavailable"), key: workId, scope: workScopeKey }))
-        timer = window.setTimeout(load, 10000)
-      })
-    }
-    load()
-    return () => { active = false; if (timer !== null) window.clearTimeout(timer) }
+        return WORK_RETRY_MS
+      }
+    })
   }, [workEnabled, revision, invalidations.work, workId, workScopeKey, isWorkCurrent])
 
   useEffect(() => {
     if (!graphEnabled || !rootType || !rootId || !rootKey) { setProjection(idle()); return }
-    const controller = new AbortController()
-    const isCurrent = () => !controller.signal.aborted && isGraphCurrent(graphScopeKey)
     setProjection((previous) => ({ data: previous.key === rootKey && previous.scope === graphScopeKey ? previous.data : null, key: rootKey, scope: graphScopeKey, status: "loading", error: null }))
-    void centropyPostRead<CompanyBrainProjection>("company-brain/projection", { root: { entityType: rootType, entityId: rootId } },
-      { signal: controller.signal, isCurrent }).then((result) => {
-      if (!isCurrent()) return
-      if (result.root?.entityType !== rootType || result.root?.entityId !== rootId || !Array.isArray(result.nodes)) throw new Error("Company Brain response did not match the selected context")
-      setProjection({ data: result, status: "ready", error: null, key: rootKey, scope: graphScopeKey })
-    }).catch((cause) => {
-      if (isCurrent()) setProjection({ data: null, status: "error", error: userMessage(cause, "Company Brain unavailable"), key: rootKey, scope: graphScopeKey })
+    return observeSource(() => isGraphCurrent(graphScopeKey), async (scope) => {
+      try {
+        const result = await centropyPostRead<CompanyBrainProjection>("company-brain/projection",
+          { root: { entityType: rootType, entityId: rootId } }, scope)
+        if (!scope.isCurrent()) return
+        if (result.root?.entityType !== rootType || result.root?.entityId !== rootId || !Array.isArray(result.nodes)) throw new Error("Company Brain response did not match the selected context")
+        setProjection({ data: result, status: "ready", error: null, key: rootKey, scope: graphScopeKey })
+      } catch (cause) {
+        if (scope.isCurrent()) setProjection({ data: null, status: "error", error: userMessage(cause, "Company Brain unavailable"), key: rootKey, scope: graphScopeKey })
+      }
     })
-    return () => { controller.abort() }
   }, [graphEnabled, revision, invalidations.companyBrain, rootKey, rootType, rootId, graphScopeKey, isGraphCurrent])
 
   useEffect(() => {
     if (!enabled || !caseId) { setUnderwriting(idle()); return }
-    let active = true
     setUnderwriting((previous) => ({ data: previous.key === caseId && previous.scope === scopeKey ? previous.data : null, key: caseId, scope: scopeKey, status: "loading", error: null }))
-    void centropyGet<UnderwritingWorkspace>(`investment-cases/${caseId}/underwriting`).then((result) => {
-      if (!active || !isCurrent(scopeKey)) return
-      if (result.investmentCase?.id !== caseId || (dealId && result.investmentCase.dealId !== dealId) || result.complete !== true || !Array.isArray(result.runs) || !Array.isArray(result.models)) throw new Error("Underwriting response did not match the selected Deal and Investment Case")
-      setUnderwriting({ data: result, status: "ready", error: null, key: caseId, scope: scopeKey })
-    }).catch((cause) => {
-      if (active && isCurrent(scopeKey)) setUnderwriting({ data: null, status: "error", error: userMessage(cause, "Underwriting unavailable"), key: caseId, scope: scopeKey })
+    return observeSource(() => isCurrent(scopeKey), async (scope) => {
+      try {
+        const result = await centropyGet<UnderwritingWorkspace>(`investment-cases/${caseId}/underwriting`)
+        if (!scope.isCurrent()) return
+        if (result.investmentCase?.id !== caseId || (dealId && result.investmentCase.dealId !== dealId) || result.complete !== true || !Array.isArray(result.runs) || !Array.isArray(result.models)) throw new Error("Underwriting response did not match the selected Deal and Investment Case")
+        setUnderwriting({ data: result, status: "ready", error: null, key: caseId, scope: scopeKey })
+      } catch (cause) {
+        if (scope.isCurrent()) setUnderwriting({ data: null, status: "error", error: userMessage(cause, "Underwriting unavailable"), key: caseId, scope: scopeKey })
+      }
     })
-    return () => { active = false }
   }, [enabled, revision, underwritingRevision, invalidations.underwriting, caseId, dealId, scopeKey, isCurrent])
 
   useEffect(() => {
     if (!enabled || !icCaseId) { setIc(idle()); return }
-    let active = true
     setIc((previous) => ({ data: previous.key === icCaseId && previous.scope === scopeKey ? previous.data : null, key: icCaseId, scope: scopeKey, status: "loading", error: null }))
-    void centropyGet<IcWorkspace>(`private-equity/ic/cases/${icCaseId}`).then((result) => {
-      if (!active || !isCurrent(scopeKey)) return
-      if (result.case?.id !== icCaseId || (dealId && result.case.dealId !== dealId) || !result.readiness || !Array.isArray(result.readiness.blockers) || !Array.isArray(result.questions)) throw new Error("IC response did not match the selected Deal and case")
-      setIc({ data: result, status: "ready", error: null, key: icCaseId, scope: scopeKey })
-    }).catch((cause) => {
-      if (active && isCurrent(scopeKey)) setIc({ data: null, status: "error", error: userMessage(cause, "IC unavailable"), key: icCaseId, scope: scopeKey })
+    return observeSource(() => isCurrent(scopeKey), async (scope) => {
+      try {
+        const result = await centropyGet<IcWorkspace>(`private-equity/ic/cases/${icCaseId}`)
+        if (!scope.isCurrent()) return
+        if (result.case?.id !== icCaseId || (dealId && result.case.dealId !== dealId) || !result.readiness || !Array.isArray(result.readiness.blockers) || !Array.isArray(result.questions)) throw new Error("IC response did not match the selected Deal and case")
+        setIc({ data: result, status: "ready", error: null, key: icCaseId, scope: scopeKey })
+      } catch (cause) {
+        if (scope.isCurrent()) setIc({ data: null, status: "error", error: userMessage(cause, "IC unavailable"), key: icCaseId, scope: scopeKey })
+      }
     })
-    return () => { active = false }
   }, [enabled, revision, invalidations.ic, icCaseId, dealId, scopeKey, isCurrent])
 
   return {

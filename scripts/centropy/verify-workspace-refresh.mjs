@@ -24,7 +24,8 @@ export const useSearchParams=()=>{current();return new URLSearchParams(location.
 export const useRouter=()=>({push:window.__navigate,replace:window.__navigate});`)
 await require('esbuild').build({entryPoints:[join(root,'scripts/centropy/workspace-refresh.fixture.tsx')],
  outdir:join(directory,'assets'),bundle:true,splitting:true,format:'esm',platform:'browser',jsx:'automatic',
- alias:{'@':join(root,'src'),'next/navigation':navigation},nodePaths:[join(root,'node_modules')],
+ alias:{'@':join(root,'src'),'next/navigation':navigation,react:join(root,'node_modules/react'),'react-dom':join(root,'node_modules/react-dom')},
+ nodePaths:[join(root,'node_modules')],
  define:{'process.env':JSON.stringify({NODE_ENV:'production',NEXT_PUBLIC_FINNOR_AUTH_PROVIDER:'workos'})},
  logLevel:'error',plugins:[{name:'pinned-workspace-baseline',setup(build){build.onLoad({filter:/CentropyWorkspace\.tsx$/},
   args=>override&&args.path===join(root,workspace)?{contents:override,loader:'tsx'}:undefined)}}]})
@@ -33,8 +34,8 @@ const rootRef={entityType:'pe_fund',entityId:id(30)},at='2026-11-15T00:00:00.000
 let principal=1,mode='ok',held=[];const calls=[],rows=[]
 const thread=n=>({id:id(n),title:`Authored Investigation ${n}`,summary:null,revision:1,activeWorkId:id(n+10),
  activeObjectiveLoopId:null,lastActivityAt:at,createdAt:at,summaryThroughSequence:0,activeReferences:[],unresolvedReferences:[],outcomeRefs:[]})
-const work=workId=>({work:{id:workId,status:'completed',initialInstruction:'Authored refresh regression Work',executionModel:'objective',
- currentOwnerId:null,assignedTo:null,createdAt:at,updatedAt:at,failure:null,recovery:null,finalOutcome:null},
+const work=workId=>({work:{id:workId,status:mode==='failed'?'failed':'completed',initialInstruction:'Authored refresh regression Work',executionModel:'objective',
+ currentOwnerId:null,assignedTo:null,createdAt:at,updatedAt:at,failure:mode==='failed'?{reason:'Independent Work update'}:null,recovery:null,finalOutcome:null},
  read:{limit:100,complete:true,truncatedTables:[]},planRevisions:[],receipts:[],actions:[],businessEffects:[],objectiveSteps:[],queryExecutions:[],eventWaits:[]})
 const send=(response,status,body)=>{response.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});response.end(JSON.stringify(body))}
 const server=createServer(async(request,response)=>{
@@ -70,7 +71,7 @@ const server=createServer(async(request,response)=>{
  }
  if(path.startsWith('/centropy')){response.writeHead(200,{'content-type':'text/html'});return response.end('<!doctype html><html><link rel="stylesheet" href="/assets/workspace-refresh.fixture.css"><div id="root"></div><script type="module" src="/assets/workspace-refresh.fixture.js"></script></html>')}
  const file=resolve(directory,path.slice(1));if(!file.startsWith(directory+'/'))return send(response,403,{})
- try{response.writeHead(200,{'content-type':path.endsWith('.css')?'text/css':'text/javascript'});response.end(await readFile(file))}catch{return send(response,404,{})}
+ try{const bytes=await readFile(file);response.writeHead(200,{'content-type':path.endsWith('.css')?'text/css':'text/javascript'});response.end(bytes)}catch{return send(response,404,{})}
 })
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
 const origin=`http://127.0.0.1:${server.address().port}`,route=n=>`/centropy/investigations/${id(n)}?root=${encodeURIComponent(JSON.stringify(rootRef))}`
@@ -85,6 +86,7 @@ const open=async()=>{await page.getByRole('navigation',{name:'Canvas instruments
 const refresh=()=>page.getByRole('button',{name:'Refresh Canvas sources',exact:true}).click()
 let stage='INITIAL_WORK'
 try{
+ await page.clock.install()
  await page.goto(origin+route(40));await open()
  rows.push({id:'actual-workspace-private-source-and-application-mount',status:'PASS'})
  const panel=page.locator('.ct-application-semantics');await panel.evaluate(node=>node.dataset.retentionProof='same-instance')
@@ -101,6 +103,15 @@ try{
  stage='HARD_SOURCE_REFUSAL';await control({mode:'404'});await refresh();await panel.waitFor({state:'detached'})
  rows.push({id:'hard-refusal-clears-private-instrument',status:'PASS'})
  await control({mode:'ok'});await refresh();await open()
+ stage='INDEPENDENT_WORK_UPDATE'
+ const workPath='/api/centropy/works/'+id(50)
+ const previousWorkReads=calls.filter(call=>call.path===workPath).length
+ await control({mode:'failed'})
+ await page.clock.fastForward(30_000)
+ await page.getByText(/Failure recorded: .*Independent Work update/).waitFor({timeout:5000})
+ assert.equal(calls.filter(call=>call.path===workPath).length,previousWorkReads+1)
+ assert.equal(page.url(),origin+route(40))
+ rows.push({id:'mounted-canvas-observes-independent-work-update',status:'PASS',virtualMilliseconds:30_000,workReads:1})
  stage='WORK_SWITCH_AND_LATE_OLD_RESPONSE';await control({mode:'hold'});await refresh()
  await page.evaluate(url=>window.__navigate(url),route(41));await panel.waitFor({state:'detached'})
  await control({mode:'ok',release:true});
@@ -120,10 +131,10 @@ finally{
   'src/components/centropy/canvas/CanvasDocument.tsx','src/components/centropy/canvas/ApplicationSemanticsPanel.tsx',
   'scripts/centropy/workspace-refresh.fixture.tsx','scripts/centropy/verify-workspace-refresh.mjs']
  const inputs=Object.fromEntries(await Promise.all(paths.map(async path=>[path,createHash('sha256').update(path===workspace&&override?override:await readFile(join(root,path))).digest('hex')])))
- await writeFile(join(output,'result.json'),JSON.stringify({schema:'finnor.workspace-refresh-e2e.v1',status:rows.length===6&&rows.every(r=>r.status==='PASS')?'PASS':'FAIL',
+ await writeFile(join(output,'result.json'),JSON.stringify({schema:'finnor.workspace-refresh-e2e.v1',status:rows.length===7&&rows.every(r=>r.status==='PASS')?'PASS':'FAIL',
   baseline:baseline??null,rows,inputs,browser:await browser.version(),calls,
   qualification:'ACTUAL_PRODUCTION_WORKSPACE_AUTH_PRIVATE_HOOKS_CANVAS_AND_APPLICATION_PANEL_WITH_AUTHORED_READ_ONLY_HTTP_AND_NEXT_ROUTER_ADAPTER_NOT_NATIVE_Z0_ACCEPTANCE',
   rerun:'FINNOR_TEST_CHROMIUM=<matching local browser> node scripts/centropy/verify-workspace-refresh.mjs <new absolute evidence directory>'},null,2)+'\n')
  await browser.close();for(const entry of held)entry.response.destroy();server.closeAllConnections();await new Promise(resolve=>server.close(resolve))
 }
-assert(rows.length===6&&rows.every(row=>row.status==='PASS'),'Workspace refresh E2E failed; inspect result.json')
+assert(rows.length===7&&rows.every(row=>row.status==='PASS'),'Workspace refresh E2E failed; inspect result.json')
