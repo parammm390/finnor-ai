@@ -3096,7 +3096,11 @@ export async function appendEmployeeConversationMessage(
   if (!text.trim() || Buffer.byteLength(text, "utf8") > 65_536) throw new Error("conversation_message_invalid");
   return withTenant(params.tenantId, async (db) => {
     await db.execute(sql`SELECT id FROM ${schema.employeeConversationThreads} WHERE ${schema.employeeConversationThreads.id}=${params.threadId} AND ${schema.employeeConversationThreads.tenantId}=${params.tenantId} AND ${schema.employeeConversationThreads.ownerEmployeeId}=${params.ownerEmployeeId} FOR UPDATE`);
-    const [thread] = await db.select({ id: schema.employeeConversationThreads.id, title: schema.employeeConversationThreads.title }).from(schema.employeeConversationThreads).where(and(
+    const [thread] = await db.select({
+      id: schema.employeeConversationThreads.id,
+      title: schema.employeeConversationThreads.title,
+      activeWorkId: schema.employeeConversationThreads.activeWorkId,
+    }).from(schema.employeeConversationThreads).where(and(
       eq(schema.employeeConversationThreads.id, params.threadId),
       eq(schema.employeeConversationThreads.tenantId, params.tenantId),
       eq(schema.employeeConversationThreads.ownerEmployeeId, params.ownerEmployeeId),
@@ -3132,9 +3136,11 @@ export async function appendEmployeeConversationMessage(
       outcomeRefs: boundedJson(params.outcomeRefs ?? [], 32_000) as object[],
     }).returning();
     if (!created) throw new Error("Unable to append conversation message");
+    const selectedWork = created.role === "user" && created.workId !== thread.activeWorkId ? created.workId : null;
     const now = new Date();
     await db.update(schema.employeeConversationThreads).set({
       ...(sequence === 1 && params.role === "user" && thread.title === null ? { title: text.replace(/\s+/g, " ").trim().slice(0, 120) } : {}),
+      ...(selectedWork ? { activeWorkId: selectedWork, activeObjectiveLoopId: null } : {}),
       revision: sql`${schema.employeeConversationThreads.revision}+1`,
       lastActivityAt: now,
       updatedAt: now,
@@ -3155,17 +3161,25 @@ export async function updateEmployeeConversationThreadContext(params: {
   summary?: string | null;
   summaryThroughSequence?: number;
   throughSequence?: number;
+  sourceUserMessage?: { id: string } | { instructionId: string };
 }): Promise<void> {
   requireEmployeeOwner(params.ownerEmployeeId);
   await withTenant(params.tenantId, async (db) => {
-    if (params.throughSequence !== undefined) {
-      await db.execute(sql`SELECT id FROM ${schema.employeeConversationThreads} WHERE id=${params.threadId}
+    const source = params.sourceUserMessage;
+    if (params.throughSequence !== undefined || source) {
+      const locked = await db.execute(sql`SELECT id FROM ${schema.employeeConversationThreads} WHERE id=${params.threadId}
         AND tenant_id=${params.tenantId} AND owner_employee_id=${params.ownerEmployeeId} FOR UPDATE`);
-      const [later] = await db.select({ id: schema.employeeConversationMessages.id }).from(schema.employeeConversationMessages).where(and(
+      if (!locked.rows.length) throw new Error("conversation_thread_not_found");
+      const [latest] = await db.select({
+        id: schema.employeeConversationMessages.id,
+        sequence: schema.employeeConversationMessages.sequence,
+        instructionId: schema.employeeConversationMessages.instructionId,
+      }).from(schema.employeeConversationMessages).where(and(
         eq(schema.employeeConversationMessages.threadId, params.threadId),
-        eq(schema.employeeConversationMessages.role, "user"), gt(schema.employeeConversationMessages.sequence, params.throughSequence),
-      )).limit(1);
-      if (later) return;
+        eq(schema.employeeConversationMessages.role, "user"),
+      )).orderBy(desc(schema.employeeConversationMessages.sequence)).limit(1);
+      if (params.throughSequence !== undefined && latest && latest.sequence > params.throughSequence) return;
+      if (source && (!latest || ("id" in source ? latest.id !== source.id : latest.instructionId !== source.instructionId))) return;
     }
     const now = new Date();
     const rows = await db.update(schema.employeeConversationThreads).set({

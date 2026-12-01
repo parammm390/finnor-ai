@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { migrate } from "../../packages/db/migrate";
-import { closePool, tenants, users, withTenant, workAggregate } from "@finnor/db";
+import { appendEmployeeConversationMessage, closePool, createEmployeeConversationThread, loadEmployeeConversationThread, receiveWork, tenants, transitionWork, users, withTenant, workAggregate } from "@finnor/db";
+import { linkEmployeeConversationTurnToWork, persistEmployeeAssistantTurn } from "@finnor/orchestration";
 import { POST as submitAction } from "../../apps/api/app/api/actions/route";
 import { POST as startObjective } from "../../apps/api/app/api/objectives/route";
 
@@ -48,4 +49,45 @@ describe.skipIf(!available)("an instruction is durable before anything can rejec
       expect((aggregate?.inputs as Array<{ instructionText: string }>).map(input => input.instructionText)).toEqual([words]);
     });
   }
+
+  it("retains the latest recoverable Work in an Investigation through replay and a delayed reply", async () => {
+    const owner = { tenantId: TENANT, ownerEmployeeId: OWNER };
+    const thread = await createEmployeeConversationThread(owner);
+    const scope = { ...owner, threadId: thread.id };
+    const append = async (instruction: string) => {
+      const work = await receiveWork({ tenantId: TENANT, userId: OWNER, instruction, channel: "text" });
+      const input = {
+        ...scope, role: "user" as const, channel: "text" as const, originalText: instruction,
+        workId: work.workId, workInputId: work.workInputId, instructionId: work.instructionId,
+        idempotencyKey: `user:${work.instructionId}`,
+      };
+      const { message } = await appendEmployeeConversationMessage(input);
+      return { work, input, message };
+    };
+    const earlier = await append("Coordinate the earlier review until approval");
+    const latest = await append("Coordinate the latest review until approval");
+    await transitionWork(TENANT, latest.work.workId, "failed", "intake_pre_orchestration_failed", { recoverable: true }, {
+      expectedWorkInputId: latest.work.workInputId, expectedStatus: "received",
+    });
+
+    await expect(loadEmployeeConversationThread(scope)).resolves.toMatchObject({ thread: { activeWorkId: latest.work.workId } });
+    await expect(appendEmployeeConversationMessage(earlier.input)).resolves.toMatchObject({ duplicate: true, message: { id: earlier.message.id } });
+    await expect(loadEmployeeConversationThread(scope)).resolves.toMatchObject({ thread: { activeWorkId: latest.work.workId } });
+    await linkEmployeeConversationTurnToWork({
+      tenantId: TENANT, employeeId: OWNER, threadId: thread.id, userMessageId: earlier.message.id,
+      workId: earlier.work.workId, workInputId: earlier.work.workInputId,
+    });
+    await expect(loadEmployeeConversationThread(scope)).resolves.toMatchObject({ thread: { activeWorkId: latest.work.workId } });
+    await persistEmployeeAssistantTurn({
+      tenantId: TENANT, employeeId: OWNER, threadId: thread.id, instructionId: earlier.work.instructionId,
+      workId: earlier.work.workId, workInputId: earlier.work.workInputId, channel: "text",
+      text: "Update for the earlier review.", outcomeRefs: [],
+    });
+
+    const reloaded = await loadEmployeeConversationThread(scope);
+    expect(reloaded?.thread.activeWorkId).toBe(latest.work.workId);
+    expect(reloaded?.messages.map(message => [message.role, message.workId])).toEqual([
+      ["user", earlier.work.workId], ["user", latest.work.workId], ["assistant", earlier.work.workId],
+    ]);
+  });
 });
