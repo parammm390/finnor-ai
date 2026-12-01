@@ -3069,6 +3069,21 @@ export async function loadEmployeeConversationThread(params: {
   }, params.ownerEmployeeId);
 }
 
+function conversationObjectiveForWork(
+  tenantId: string,
+  workId: string | null | typeof schema.employeeConversationThreads.activeWorkId,
+  objectiveLoopId?: string,
+) {
+  const objectiveFilter = objectiveLoopId === undefined ? sql`` : sql`AND ${schema.workObjectiveLoops.id} = ${objectiveLoopId}`;
+  return sql<string | null>`(
+    SELECT ${schema.workObjectiveLoops.id}
+    FROM ${schema.workObjectiveLoops}
+    WHERE ${schema.workObjectiveLoops.tenantId} = ${tenantId}
+      AND ${schema.workObjectiveLoops.workId} = ${workId}
+      ${objectiveFilter}
+  )`;
+}
+
 export interface AppendEmployeeConversationMessageParams {
   tenantId: string;
   ownerEmployeeId: string;
@@ -3099,7 +3114,6 @@ export async function appendEmployeeConversationMessage(
     const [thread] = await db.select({
       id: schema.employeeConversationThreads.id,
       title: schema.employeeConversationThreads.title,
-      activeWorkId: schema.employeeConversationThreads.activeWorkId,
     }).from(schema.employeeConversationThreads).where(and(
       eq(schema.employeeConversationThreads.id, params.threadId),
       eq(schema.employeeConversationThreads.tenantId, params.tenantId),
@@ -3136,11 +3150,11 @@ export async function appendEmployeeConversationMessage(
       outcomeRefs: boundedJson(params.outcomeRefs ?? [], 32_000) as object[],
     }).returning();
     if (!created) throw new Error("Unable to append conversation message");
-    const selectedWork = created.role === "user" && created.workId !== thread.activeWorkId ? created.workId : null;
+    const selectedWork = created.role === "user" ? created.workId : null;
     const now = new Date();
     await db.update(schema.employeeConversationThreads).set({
       ...(sequence === 1 && params.role === "user" && thread.title === null ? { title: text.replace(/\s+/g, " ").trim().slice(0, 120) } : {}),
-      ...(selectedWork ? { activeWorkId: selectedWork, activeObjectiveLoopId: null } : {}),
+      ...(selectedWork ? { activeWorkId: selectedWork, activeObjectiveLoopId: conversationObjectiveForWork(params.tenantId, selectedWork) } : {}),
       revision: sql`${schema.employeeConversationThreads.revision}+1`,
       lastActivityAt: now,
       updatedAt: now,
@@ -3181,12 +3195,16 @@ export async function updateEmployeeConversationThreadContext(params: {
       if (params.throughSequence !== undefined && latest && latest.sequence > params.throughSequence) return;
       if (source && (!latest || ("id" in source ? latest.id !== source.id : latest.instructionId !== source.instructionId))) return;
     }
+    const changesSelection = params.activeWorkId !== undefined || params.activeObjectiveLoopId !== undefined;
+    const selectedWork = params.activeWorkId === undefined ? schema.employeeConversationThreads.activeWorkId : params.activeWorkId;
+    const selectedObjective = params.activeObjectiveLoopId === null ? null
+      : conversationObjectiveForWork(params.tenantId, selectedWork, params.activeObjectiveLoopId);
     const now = new Date();
     const rows = await db.update(schema.employeeConversationThreads).set({
       ...(params.activeReferences ? { activeReferences: boundedJson(params.activeReferences, 64_000) as object[] } : {}),
       ...(params.unresolvedReferences ? { unresolvedReferences: boundedJson(params.unresolvedReferences, 32_000) as object[] } : {}),
       ...(params.activeWorkId !== undefined ? { activeWorkId: params.activeWorkId } : {}),
-      ...(params.activeObjectiveLoopId !== undefined ? { activeObjectiveLoopId: params.activeObjectiveLoopId } : {}),
+      ...(changesSelection ? { activeObjectiveLoopId: selectedObjective } : {}),
       ...(params.outcomeRefs ? { outcomeRefs: boundedJson(params.outcomeRefs, 64_000) as object[] } : {}),
       ...(params.summary !== undefined ? { summary: params.summary?.slice(0, 65_536) ?? null } : {}),
       ...(params.summaryThroughSequence !== undefined ? { summaryThroughSequence: Math.max(0, Math.floor(params.summaryThroughSequence)) } : {}),
