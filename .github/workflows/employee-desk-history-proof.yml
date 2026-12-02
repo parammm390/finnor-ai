@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   proof:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
       postgres:
@@ -29,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 3
+          fetch-depth: 5
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
@@ -89,10 +89,16 @@ jobs:
                  'bytesWithinEnvelope': min(envelope) <= min(large_after['bytes']) <= max(large_after['bytes']) <= max(envelope)})
           (root / 'comparison.json').write_text(json.dumps(result, indent=2) + '\n')
           print(json.dumps(result, indent=2))
+          print('DESK_COMPARISON_JSON ' + json.dumps(result, separators=(',', ':')))
+          print('DESK_EXPECTED_JSON ' + json.dumps({
+              'baseline': {stage: base[stage]['expected'] for stage in ('small', 'large')},
+              'candidate': {stage: candidate[stage]['expected'] for stage in ('small', 'large')},
+              'baselineOverlappingSequences': base['overlappingSequences'],
+              'candidateOverlappingSequences': candidate['overlappingSequences']}, separators=(',', ':')))
           if not all(x['p95WithinCeiling'] and x['bytesWithinEnvelope'] for x in result['assignments']):
               raise SystemExit('Measured ceiling exceeded')
           PY
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d6a0a
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: employee-desk-history-proof
