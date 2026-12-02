@@ -1,8 +1,8 @@
 # CENTROPY completion audit
 
-This audit follows §95 of the original supplied objective. Recorded local integration, compiled UI measurements, and deployment certification are distinct. The linked JSON proofs contain actual inputs, record identities, readbacks, hashes, limitations, and repeat commands.
+This audit follows §95 of the original supplied objective. Use its proof links for the tested owner journeys. For a present employee capability, trace the [employee desk](../../src/components/centropy/canvas/EmployeeDesk.tsx) and verify the role and Work in question. Recorded local integration, compiled UI measurements, and deployment certification are distinct. The linked JSON proofs contain actual inputs, record identities, readbacks, hashes, limitations, and repeat commands.
 
-## Current HEAD / working-tree state
+## Revision and working tree at the time of this audit
 
 The candidate is on `codex/centropy-release-candidate`, based on `6e6de1423862b09134dbd4a277e0f59f1c2e6f50`. The final implementation and evidence are being prepared for PR 106. The exact file inventory is in [change inventory](change-inventory.json); deployment status is recorded separately below.
 

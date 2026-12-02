@@ -1,4 +1,6 @@
-# JARVIS v4 Motion Masterplan - the event-driven cinematic upgrade
+# Historical JARVIS v4 motion plan
+
+These phases describe the JARVIS motion pass. A Centropy interaction should convey a real change in the person’s Work or decision. Verify it on the [appropriate surface](../../README.md).
 
 EXECUTION DOC. Written for a literal-minded executor: follow phases IN ORDER, verify
 each gate in the browser BEFORE the next phase, never improvise data. Every design

@@ -4,10 +4,10 @@ This file records credential locations, never values. The deployment topology au
 
 | Surface | Current purpose | Credential rule |
 | --- | --- | --- |
-| GitHub `production` environment | Runs the one guarded production release | `VERCEL_TOKEN` is a secret; `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` are environment variables used for workload-identity login. |
+| GitHub `production` environment | Runs the guarded deployment when enabled | Vercel uses the protected `VERCEL_TOKEN`. AWS steps assume the deployment role through GitHub OIDC as specified in the [release workflow](.github/workflows/production-release.yml). |
 | Vercel project `api` | API runtime | Infrastructure/shared runtime vars only. Tenant provider credentials must not be stored here. |
 | Vercel project `finnor-agency` | Frontend/marketing runtime | Public/build configuration only unless source explicitly requires a secret. |
-| Azure VM `finnor-jarvis-worker` | Persistent worker with embedded orchestrator | Root-readable `/etc/finnor/jarvis-worker.env` contains existing runtime secrets; `/etc/finnor/release.env` contains non-secret commit-derived release identity. Deployments preserve the secret file. |
+| AWS ECS Fargate | Contracted compute classes, with orchestration in the interactive class | Use the worker secret references, task roles and compute-class definitions in the production contract. Keep runtime configuration scoped to its consumer. |
 | Production database | Tenant credential references and operational state | Tenant integration rows store provider, reference, version, and non-secret metadata only; secret material stays in the referenced secret provider. |
 
 Required release identity on every runtime: `FINNOR_COMMIT_SHA`, `FINNOR_BUILD_ID`, `FINNOR_VERSION`, `FINNOR_ENVIRONMENT`, `FINNOR_RELEASE_SOURCE`.

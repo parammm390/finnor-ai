@@ -1,4 +1,6 @@
-# Durable client factory
+# Historical dealer client factory
+
+The Phase 4 dealer manifest and its stages below document the earlier installation path. The current [backend package](../package.json) has no `factory:client` entry. For a Centropy install, establish the employee, their permitted records and the first verifiable job using the [installation guide](../../AGENTS.md#what-installing-finnor-means).
 
 Phase 4 turns the client manifest into one resumable onboarding path:
 

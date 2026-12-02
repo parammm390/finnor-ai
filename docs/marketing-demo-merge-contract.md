@@ -1,6 +1,6 @@
 # Demo Merge Contract — three demos become one (`/demo` → `/demo/lifecycle`)
 
-Binding spec for M4. Expands `JARVIS-MARKETING-MAESTRO-PLAN.md` §2.5 into implementable detail. Read this before touching `DemoExperience.tsx`, `LifecycleExperience.tsx`, or the two cut routes.
+This is the M4 specification for the historical JARVIS water-treatment demo. Its sample records and visual outcomes describe that demo. Current employee journeys use the [Centropy entry points](../README.md) and need evidence from the signed-in role and owning record.
 
 ## The governing principle
 

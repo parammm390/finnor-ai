@@ -11,4 +11,6 @@ Before staging can deploy, commit a small, separately reviewed machine-readable 
 - staging-only secrets and tenant data;
 - release identity and cross-runtime parity probes.
 
-The staging preflight must reject production database hosts, production Azure resource IDs, and production Vercel projects. Use sandbox provider credentials, real auth, `FINNOR_ENVIRONMENT=staging`, and the same tenant-isolation and dry-run gates as production. Do not add a CI deployment job until every target is authoritative and authenticated.
+The staging preflight must reject production database hosts, production AWS compute resources, and production Vercel projects. Use sandbox provider credentials, real auth, `FINNOR_ENVIRONMENT=staging`, and the same tenant-isolation and dry-run gates as production. Do not add a CI deployment job until every target is authoritative and authenticated.
+
+The [nightly staging load workflow](../../.github/workflows/k6-nightly-lite.yml) probes a configured target. It requires the disposable deal and workstream fixtures before sending traffic. Its configuration and run evidence are documented in the [regression guide](../../docs/release/correctness-regressions.md#scheduled-jobs). A probe does not provision a deployment target.

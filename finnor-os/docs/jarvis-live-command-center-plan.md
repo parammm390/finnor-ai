@@ -1,4 +1,6 @@
-# JARVIS Live Command Center — finnorai.com/jarvis rebuild + ship-state repair
+# Historical JARVIS command-center plan
+
+The single-surface decision below applied to the JARVIS rebuild. Centropy has separate [owner and employee entry points](../../README.md).
 
 **What this is:** the definitive plan to make `finnorai.com/jarvis` THE single product
 surface — a live, immersive, JARVIS-style command center driven by the real Finnor OS

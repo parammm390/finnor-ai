@@ -1,8 +1,10 @@
-# Jarvis realtime release preparation
+# Historical JARVIS realtime release procedure
+
+The migration sequence below describes the JARVIS trace release. Use the [current deployment contract](../infra/deployment/production.contract.json) and [release workflow](../.github/workflows/production-release.yml) before operating on an environment.
 
 The instruction trace contract is now present in source, the migration bundle,
 the backend OpenAPI document, the tenant-scoped proxy routes, and the frontend
-transport. Run the read-only preflight before preparing a release:
+transport at the time of the trace release. The original preflight invocation below is absent from the current root package.
 
 ```sh
 npm run jarvis:realtime:verify

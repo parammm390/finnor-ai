@@ -124,6 +124,20 @@ On a meaningful change of direction, write down what changed, why, and an exampl
 
 Name CI checks for what they verify. Report failures through the behavior affected, the evidence observed, and the scope a person can still rely on. Use the [release regression commands](docs/release/correctness-regressions.md) for existing verification and fixture guidance. Use the [Project Z contract](scope-z/FINNOR-Z-PRD.md) and [W verification workflow](.github/workflows/phase-w-verification.yml) for their own programmes. Technical qualification, successful installation, adoption, verified operational outcome, and attributable profit each have their own proof.
 
+## How to read this repository
+
+Use this guide for product decisions and the [README](README.md) for current entry points. When a document and the application disagree, follow the route from the signed-in person's screen to the code that reads or changes the record. Correct the living guide that sent you down the wrong path.
+
+| When you encounter | How to use it |
+| --- | --- |
+| A customer or founder decision | Carry its actual scope forward. Label the next idea as a recommendation until adopted. Treat the 10% figure as the incremental profit target. Report a customer result only with the reporting entity, period, comparison, costs and recognition evidence. |
+| A phase contract under `scope-*`, or a reference contract beside a runner | Apply its requirements to that phase and its named verification environment. A model mandate in a sealed experiment applies to reproducing that experiment. Employee queries follow the routing rules above. |
+| A dated audit, incident, handoff, generated inventory or signed receipt | Use its revision, environment, denominator and observed result. For a present-tense claim, check the current implementation or a run against the revision in question. Preserve historical evidence and regenerate derived material through its owner. |
+| A JARVIS, Dealer Zero or water-treatment plan | Use it to understand the earlier product or reproduce its fixture. New Centropy work starts at the role-specific entry in the README. Production retirement still follows its own guarded protocol. |
+| A repository skill or imported method | Select by the actual failing behavior. For Work lease or retry ownership, use the [recovery skill](.devin/skills/verify-work-recovery/SKILL.md). For a Z phase or an imported skill, use the [Finnor applicability guide](.factory/skills/project-z-verification/AGENTS.md). |
+
+When reporting to the founder, lead with what a person can do, what you observed and where. For example, “The owner reopened the same Work in a signed browser replay. Employee access and a live customer run are unverified.” If a capability is missing, name the first missing step on that same journey. Give a readiness percentage or delivery date only when you can show the denominator or the dependencies behind it. Work directly unless the founder requests delegation.
+
 ## Engineering guidance for specific tasks
 
 Use the [repository commands](README.md#local-development) and [production release workflow](.github/workflows/production-release.yml) when verifying your change.
@@ -134,13 +148,18 @@ For future FINNOR prompts, carry forward the reviewed R1 approach. Verify facts 
 
 ## Existing testing and regression rules
 
-- Never write unit tests after you write code.
-- Highly prefer end-to-end tests as the sole testing mechanism. Use them to verify complex features work. At the end of each end-to-end test, produce a verifiable and repeatable artifact that records the inputs, steps, observed results, and evidence needed to rerun it.
-- If you must test a system in isolation, first write down all the ways it could fail, then write the code.
+Start with the behavior at risk and the existing check that observes it. Reuse that check when it would fail on the defect. Extend it when the missing case belongs to the same journey. Add a test only for a distinct failure that would otherwise pass unnoticed.
+
+- If the promise crosses the UI, exercise the intended role through sign-in, the action, and the observable result. Use an existing browser journey when possible. Record inputs, outcome, environment and how to repeat it.
+- Put a concurrency or permission check where the real decision happens. For example, use the existing PostgreSQL recovery cases for a race between two retries. Two browser clicks cannot establish which transaction won.
+- Before changing isolated logic that needs a new test, specify the failure and an independently knowable expected result. Assert the result a caller relies on. Mock call order, copied constants and snapshots of prose add little protection.
+- For a documentation-only change, check changed links, commands against their owners, and any affected seals or generators. Keep application tests for changes to application behavior. Preserve the checks already required by CI.
+
+When maintaining tests, keep a case that uniquely catches a real failure. Retire a duplicate once you can point to the surviving check and the same observable failure it catches.
 
 ## Mistakes the repo rejects
 
-Each row is a mistake that recurred here, the check that now fails on it, and the command that runs that check locally and in CI. When a correction repeats, add its check and its row in the same change. Delete a row once its mistake can no longer be written.
+Each row is a mistake that recurred here, the check that now fails on it, and the command that runs that check locally and in CI. When a correction repeats, first try the existing check against the failure. Extend the check and its row only if it misses a real case. Retire a row when its failure is no longer possible.
 
 | Mistake | What fails | Run it |
 |---|---|---|

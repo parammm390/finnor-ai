@@ -1,9 +1,6 @@
 # Policy Matrix — Phase 3, Task 3.1
 
-The committed source of truth for every registered domain action's policy: required
-config fields, the chosen value, risk tier, and confirmation posture. `scripts/seed-tenant-policies.ts`
-is generated from this table (mechanically, not by hand-typing a second copy) — if this
-file and the script ever disagree, the script is wrong, fix it here first.
+This matrix records the former dealer policy seed. The referenced `seed:tenant-policies` command is absent from the [current backend package](../package.json). For a current operation, identify its registered action and check the authenticated actor, target and review required by the actual execution path. The historical defaults below grant no authority over a current customer.
 
 **Confirmation rule applied throughout (fail-closed default, per the pack's risk law):**
 `requiresConfirmation` defaults to **true** for every action. It is relaxed to **false**

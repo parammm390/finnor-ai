@@ -1,4 +1,6 @@
-# Finnor OS → 99% Roadmap (Phases 1-16)
+# Historical JARVIS roadmap for phases 1–16
+
+The percentage in the original roadmap was a planning label for JARVIS. Use each phase’s own evidence below for historical claims and the [current product guide](../../AGENTS.md) for present goals.
 
 **Read this before anything else, so it's impossible to misread what follows:**
 "Phases 1-6 done" means exactly one thing — the specific, bounded task list for
