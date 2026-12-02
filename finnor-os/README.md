@@ -27,7 +27,7 @@
 
 ## Setup
 
-Requirements: Node.js 20+ and the repository’s configured PostgreSQL test environment.
+Use Node.js 22.22.3 to match CI and the frontend. Point the local configuration at an owned disposable PostgreSQL database before migrating or seeding.
 
 ```bash
 cd finnor-os
@@ -49,9 +49,11 @@ npm run dev:worker
 
 ```bash
 npm run typecheck
-npm run test:unit
-npm run test:integration
+npx vitest run tests/integration/employee-desk.test.ts
+npx vitest run tests/integration/employee-work-visibility.test.ts
 ```
+
+Run the desk case for the employee projection and the visibility case for foreign and missing Work. Use the [existing regression commands](../docs/release/correctness-regressions.md) to select other checks. The full suites remain available through `test:unit` and `test:integration`.
 
 The Phase 8 focused suites cover Company Brain contracts, canonical relationships, temporal and epistemic behavior, exact persisted references, evidence and decision lineage, semantic Activity taxonomy and grouping, inspection targets, and cross-tenant denial.
 

@@ -1,9 +1,11 @@
-# FINNOR rebuild: product truth, live-site audit, and positioning decision
+# August 2026 JARVIS water-treatment positioning decision
 
 Date: 2026-08-09  
 Scope: live `finnorai.com`, public marketing and demo routes, signed-out JARVIS routes, repository product code, release evidence, execution contracts, integrations, policies, approvals, recovery, memory, evidence, and product surfaces.
 
-## Decision
+This preserves the August positioning decision. For current Centropy customers, surfaces and product direction, use the [repository overview](../README.md) and [founder’s product guide](../AGENTS.md). The mechanisms below describe the product inspected at the time.
+
+## Decision recorded in August
 
 FINNOR is not best described as voice AI, an answering service, a booking product, household memory, a CRM replacement, or a generic AI operating system.
 

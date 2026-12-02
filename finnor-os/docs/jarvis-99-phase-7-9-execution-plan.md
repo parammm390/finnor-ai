@@ -1,4 +1,6 @@
-# Phases 7–9 Execution Plan (companion to jarvis-99-roadmap.md)
+# Historical JARVIS execution plan for phases 7–9
+
+Paths and sequences below describe that plan’s source layout. Use the [current backend map](../README.md) for live owners and commands.
 
 **Scope note:** "the first three phases" = Phase 7, 8, 9 — the first three of the
 `PHASES 7-16 (NEXT)` continuation block in `jarvis-99-roadmap.md`. Phases 1-6 are
@@ -39,7 +41,7 @@ where the roadmap's description and the code disagree, the code wins.
 
 **1. `scripts/eval-planner.ts` never goes through the orchestrator.** It constructs
 `new LLMPlanner(registry)` and calls `.plan()` directly
-([scripts/eval-planner.ts:159-160](../scripts/eval-planner.ts)) — it never touches
+(`scripts/eval-planner.ts:159-160`) — it never touches
 `FinnorOrchestrator.handleInstruction()`. Phase 7's own acceptance test is "re-run
 `scripts/eval-planner.ts`, report the real before/after delta." **If the repair pass
 is wired only into `FinnorOrchestrator.handleInstruction()`, the eval harness will
@@ -79,7 +81,7 @@ the planner uses it. Phase 9's plan below includes an explicit test that asserts
 new field actually appears in the string sent to the LLM, not just in the type.
 
 **5. `proposals.status` and `quotes.status` are not mirrored 1:1.**
-`applySignatureOutcome()` ([packages/domain-plugins/proposal-signature/index.ts:138-150](../packages/domain-plugins/proposal-signature/index.ts))
+`applySignatureOutcome()` (`packages/domain-plugins/proposal-signature/index.ts:138-150`)
 sets `quotes.status` to the full `accepted | declined | expired` enum, but only ever
 mirrors `proposals.status` to `"accepted"` — never to `"declined"` or `"expired"`.
 Any acceptance-rate query in Phase 9 must read `quotes.status` (or the `business_events`
@@ -140,7 +142,7 @@ fresh run's output, not the roadmap text's number.
 
 **High-confidence hypotheses to verify against the fresh run** (found by cross-referencing
 the roadmap's two named examples against the actual scenario list in
-[scripts/eval-planner.ts](../scripts/eval-planner.ts) — confirm, don't assume):
+`scripts/eval-planner.ts` — confirm, don't assume):
 
 | Scenario name | Instruction | Suspected collision |
 |---|---|---|
@@ -472,7 +474,7 @@ only tiers reasoning depth.
 **Ground truth on what actually triggers the magnitude check:** a repo-wide search
 shows exactly one plugin schema field named `amountUsd` in any LLM-drafted payload —
 `accounting`'s `create_invoice`
-([packages/domain-plugins/accounting/index.ts:23](../packages/domain-plugins/accounting/index.ts)).
+(`packages/domain-plugins/accounting/index.ts:23`).
 Do not assume magnitude-tiering does more than it actually does today — it is a narrow
 signal that currently only fires for invoice creation. **The `compiledGraph.kind ===
 "workflow"` check is the primary lever** for "high stakes" in practice, since it covers
@@ -802,7 +804,7 @@ of user-facing text — never "learning," per the roadmap's own explicit instruc
 
 ### The Phase 8 wiring — patternScore, filled in
 
-`scoreCandidate()`'s `patternScore` parameter ([Phase 8](#new-file-packagesorchestrationsrctieringts))
+`scoreCandidate()`'s `patternScore` parameter ([Phase 8](#reasoning-tier-precisely))
 was left at a hardcoded default of 0. Phase 9's actual follow-up edit — to
 `tiering.ts`'s **call site** in `planner.ts`, not to `scoreCandidate` itself — is: when
 scoring a high-tier candidate whose `actionType === "assign_technician_to_visit"` and

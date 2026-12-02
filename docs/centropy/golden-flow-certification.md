@@ -1,6 +1,6 @@
 # Golden Flow certification ledger
 
-Current release candidate. Local fixtures and deployed production are separate certification states. This ledger supersedes the [historical ledger](historical-certification-ledger.md).
+This ledger records the Centropy candidate identified in the linked proofs and supersedes the [earlier ledger](historical-certification-ledger.md) for those runs. Before using a result for a release decision, match the candidate revision, role, environment and destination to the claim. Current deployment is recorded by the [release workflow](../../.github/workflows/production-release.yml).
 
 | Flow | Requirement | Current evidence status | Evidence | Observed scope |
 |---|---|---|---|---|
@@ -16,7 +16,7 @@ Current release candidate. Local fixtures and deployed production are separate c
 | 10 | Close whole browser and sign in again | LOCAL_INTEGRATION_PASS | [Fresh proof](evidence/release-candidate-atlas-fresh-terminal/) | Fresh Chromium process without saved cookies/session restores exact active Work, Objective, Thread and Canvas. |
 | 11 | 390×844 phone | LOCAL_INTEGRATION_PASS | [Proof directory](evidence/release-candidate-deck-mobile/) | Thread default, Canvas sibling, exact approval, source inspection, readable controls and no horizontal overflow. |
 
-## Release status
+## Release status at the recorded cut
 
 The release branch contains committed implementation and additional audited fixes awaiting the next exact-head CI run. The original Atlas objective and all eleven Golden Flows have local integration proof. The compiled four-viewport sweep and authored large-input renderer measurements have passed. The exact timed demo passes: first verified receipt at 55.145 seconds and full same-Objective terminal success at 143.302 seconds, six verified effects and six finalized receipts. Workflow/Outcome Pack and spreadsheet/source-record interactions pass. All three affected workforce reruns pass after the runtime correction. The final rebuilt four-viewport visual rerun passes. Canonical release gates, deployment, and live-host certification remain open. No LOCAL_INTEGRATION_PASS is a LIVE_CERTIFIED claim. Microsoft publication requires a real registered destination and independently verified provider write/readback.
 

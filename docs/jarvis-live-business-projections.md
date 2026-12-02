@@ -1,4 +1,6 @@
-# JARVIS live business projections
+# JARVIS Upgrade 5 projection design
+
+The routes and polling rules below belong to Upgrade 5. Current Work visibility and source access come from the [backend access boundary](../finnor-os/apps/api/lib/work-access.ts).
 
 Upgrade 5 keeps the backend read models authoritative and makes the `/jarvis` client one tenant/session-scoped projection system.
 

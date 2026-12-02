@@ -1,6 +1,6 @@
 # Correctness regression commands
 
-These checks exercise the five repaired issue groups. Each driver writes inputs, observed results, source identity or qualification limits, and a rerun command to its output folder. Use fresh evidence folders outside the repository. The prior architecture reports describe the pre-repair source; they are retained historical evidence.
+Select the row whose observed result would change if the reported defect returned. If an existing driver already exercises that failure, reuse its result or rerun it at the affected revision. The five groups below cover different failures. Each driver writes inputs, observed results, source identity or qualification limits, and a rerun command to its output folder. Use fresh evidence folders outside the repository. The prior architecture reports describe the pre-repair source; they are retained historical evidence.
 
 | Issue | Command | Verification scope |
 |---|---|---|

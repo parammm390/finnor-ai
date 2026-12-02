@@ -1,4 +1,6 @@
-# JARVIS v3 promoted motion ledger
+# JARVIS v3 motion ledger
+
+This ledger records the JARVIS renderer at its original cut. Locate the component mounted by the [current Centropy host](../src/components/centropy/shell/CentropyHost.tsx) before applying any motion specification.
 
 The complete vocabulary is `MOTION_SPECS` in
 `src/components/jarvis/kernel/choreography.ts`. This ledger records all 18
