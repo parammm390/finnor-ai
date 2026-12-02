@@ -96,3 +96,31 @@ test("checks all sixteen combinations of reverting modified, added and deleted s
     }
   }
 })
+
+test("strict inventory includes a fix that is reachable only through a closed pull-request head", t => {
+  const { repo, git, commit } = fixture(t)
+  const source = join(repo, "src", "work.ts")
+  writeFileSync(source, "export const revision = 0\n")
+  const initial = commit("Initial Work operation")
+  writeFileSync(join(repo, "src", "work.test.ts"), property("Regression: " + initial, "preserves the stored count"))
+  const base = commit("Register the initial property")
+  git("checkout", "-qb", "reviewed")
+  writeFileSync(source, "export const revision = 1\n")
+  const repair = commit("fix(work): keep the stored count on retry")
+  git("update-ref", "refs/finnor-audit/pull/42", repair)
+  git("checkout", "-q", "--detach", base)
+  git("branch", "-D", "reviewed")
+  const auditFrom = (...args) => spawnSync(process.execPath, [audit, "--require-linked-fixes", "--json", ...args],
+    { cwd: repo, encoding: "utf8" })
+  const normal = auditFrom()
+  assert.equal(normal.status, 0, normal.stderr)
+  assert.equal(JSON.parse(normal.stdout).history.some(row => row.commit === repair), false)
+  const inclusive = auditFrom("--github-history")
+  assert.equal(inclusive.status, 1)
+  assert.match(inclusive.stderr, /1 possible fix commits lack a linked behavioral property/)
+  const { summary, history } = JSON.parse(inclusive.stdout)
+  assert.equal(summary.unlinkedDeclaredCodeFixes, 1)
+  const row = history.find(row => row.commit === repair)
+  assert.deepEqual(row.changedFiles, ["src/work.ts"])
+  assert.deepEqual(row.properties, [])
+})
