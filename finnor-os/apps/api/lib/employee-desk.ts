@@ -16,8 +16,6 @@ const versionRecord = z.object({
   sourceId: z.string().uuid(), id: z.string().uuid(), versionNumber: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   contentHash: z.string().regex(evidenceHashPattern), asOf: z.string().datetime(),
 });
-const uuidPattern = z.regexes.uuid().source;
-const timestampPattern = z.regexes.datetime({}).source;
 type Version = Omit<z.infer<typeof versionRecord>, "sourceId">;
 
 export function evidenceFromWorkEvents(events: { type: string; version: unknown }[]) {
@@ -38,61 +36,67 @@ export function evidenceFromWorkEvents(events: { type: string; version: unknown 
   });
 }
 
-/** Bound projected sources, rather than discarding the history that establishes each citation. */
+/** Seek to the first 51 cited sources. The 51st establishes truncation. For
+ *  each returned source, seek to the highest recorded version, breaking ties
+ *  by the first event sequence. */
 export function employeeDeskEvidenceQuery(tenantId: string, workIds: string[]) {
   return sql`
-    WITH projected_history AS (
-      SELECT work_id, seq, event_type, payload->>'sourceId' AS source_id,
-        jsonb_build_object('sourceId', payload->'sourceId', 'id', payload->'id',
-          'versionNumber', payload->'versionNumber', 'contentHash', payload->'contentHash', 'asOf', payload->'asOf') AS version,
-        CASE WHEN jsonb_typeof(payload->'versionNumber') = 'number'
-          THEN (payload->>'versionNumber')::numeric ELSE NULL END AS version_number
-      FROM finnor_os.work_events
-      WHERE tenant_id = ${tenantId}::uuid AND work_id = ANY(ARRAY[${sql.join(workIds.map(id => sql`${id}::uuid`), sql`, `)}]::uuid[])
-        AND event_type IN (${evidenceCited}, ${evidenceObserved})
-    ), history AS MATERIALIZED (
-      SELECT *, (
-        version_number BETWEEN 1 AND ${Number.MAX_SAFE_INTEGER}
-        AND version_number = trunc(version_number)
-        AND source_id COLLATE "C" ~ ${uuidPattern}
-        AND (version->>'id') COLLATE "C" ~ ${uuidPattern}
-        AND (version->>'contentHash') COLLATE "C" ~* ${evidenceHashPattern.source}
-        AND (version->>'asOf') COLLATE "C" ~ ${timestampPattern}
-      ) IS TRUE AS valid
-      FROM projected_history
-    ), latest_citations AS (
-      SELECT DISTINCT ON (work_id, source_id) work_id, source_id, seq, event_type, version
-      FROM history WHERE valid AND event_type = ${evidenceCited}
-      ORDER BY work_id, source_id, seq DESC
-    ), sources AS (
-      SELECT *, count(*) OVER (PARTITION BY work_id) AS source_count,
-        row_number() OVER (PARTITION BY work_id ORDER BY source_id NULLS FIRST) AS source_rank
-      FROM latest_citations
+    WITH RECURSIVE selected_work AS (
+      SELECT unnest(ARRAY[${sql.join(workIds.map(id => sql`${id}::uuid`), sql`, `)}]::uuid[]) AS work_id
+    ), cited_sources AS (
+      SELECT work_id, 0 AS seq, ''::text AS source_id, NULL::jsonb AS payload, 0 AS source_rank
+      FROM selected_work
+      UNION ALL
+      SELECT previous.work_id, citation.seq, citation.source_id, citation.payload, previous.source_rank + 1
+      FROM cited_sources previous
+      CROSS JOIN LATERAL (
+        SELECT seq, desk_evidence_source_id AS source_id, payload
+        FROM finnor_os.work_events
+        WHERE tenant_id = ${tenantId}::uuid AND work_id = previous.work_id
+          AND event_type = 'evidence_version_cited' AND desk_evidence_source_id > previous.source_id
+        ORDER BY desk_evidence_source_id, seq DESC
+        LIMIT 1
+      ) citation
+      WHERE previous.source_rank < 51
     ), selected_sources AS (
-      SELECT * FROM sources WHERE source_rank <= 50
-    ), latest_known AS (
-      SELECT DISTINCT ON (history.work_id, history.source_id) history.*
-      FROM history JOIN selected_sources source ON source.work_id = history.work_id
-        AND source.source_id IS NOT DISTINCT FROM history.source_id
-      WHERE history.valid
-      ORDER BY history.work_id, history.source_id, history.version_number DESC NULLS LAST, history.seq ASC
+      SELECT * FROM cited_sources WHERE source_rank BETWEEN 1 AND 50
+    ), selected_events AS (
+      SELECT source.work_id, source.seq, ${evidenceCited}::text AS type, source.payload
+      FROM selected_sources source
+      UNION ALL
+      SELECT source.work_id, best.seq, ${evidenceObserved}::text, best.payload
+      FROM selected_sources source
+      CROSS JOIN LATERAL (
+        SELECT seq, payload
+        FROM finnor_os.work_events
+        WHERE tenant_id = ${tenantId}::uuid AND work_id = source.work_id
+          AND desk_evidence_source_id = source.source_id
+        ORDER BY desk_evidence_version DESC, seq
+        LIMIT 1
+      ) best
+      UNION ALL
+      SELECT work.work_id, 0, ${evidenceHistoryGap}::text, NULL::jsonb
+      FROM selected_work work
+      LEFT JOIN LATERAL (
+        SELECT true AS found FROM finnor_os.work_events
+        WHERE tenant_id = ${tenantId}::uuid AND work_id = work.work_id
+          AND event_type IN ('evidence_version_cited', 'evidence_version_observed')
+          AND desk_evidence_source_id IS NULL
+        LIMIT 1
+      ) gap ON true
+      WHERE gap.found OR EXISTS (
+        SELECT 1 FROM cited_sources WHERE work_id = work.work_id AND source_rank = 51
+      )
     )
-    SELECT source.work_id::text AS "workId", source.seq AS sequence, source.event_type AS type,
-      source.version, source.source_count::text AS "sourceCount"
-    FROM selected_sources source
-    UNION ALL
-    SELECT known.work_id::text AS "workId", known.seq AS sequence, ${evidenceObserved} AS type,
-      known.version, source.source_count::text AS "sourceCount"
-    FROM latest_known known JOIN selected_sources source ON source.work_id = known.work_id
-      AND source.source_id IS NOT DISTINCT FROM known.source_id
-    UNION ALL
-    SELECT work_id::text AS "workId", 0 AS sequence, ${evidenceHistoryGap} AS type, NULL::jsonb, '0'::text
-    FROM history WHERE NOT valid GROUP BY work_id
+    SELECT work_id::text AS "workId", seq AS sequence, type,
+      jsonb_build_object('sourceId', payload->'sourceId', 'id', payload->'id',
+        'versionNumber', payload->'versionNumber', 'contentHash', payload->'contentHash', 'asOf', payload->'asOf') AS version
+    FROM selected_events
     ORDER BY "workId", sequence
   `;
 }
 
-type EvidenceRow = { workId: string; sequence: number; type: string; version: unknown; sourceCount: string };
+type EvidenceRow = { workId: string; sequence: number; type: string; version: unknown };
 export async function readEmployeeDesk(ctx: TenantContext, workId?: string) {
   const { tenantId } = ctx;
   const employeeId = requestEmployee(ctx);
@@ -190,7 +194,7 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string) {
       events: eventRows.filter(item => item.workId === row.id).map(item => item.event),
       evidence: evidenceFromWorkEvents(evidence),
       evidenceComplete: evidence.every(item =>
-        item.type !== evidenceHistoryGap && Number(item.sourceCount) <= 50 && versionRecord.safeParse(item.version).success),
+        item.type !== evidenceHistoryGap && versionRecord.safeParse(item.version).success),
       approvals: approvals.filter(item => item.workId === row.id).map(item => item.approval),
     };
   });
