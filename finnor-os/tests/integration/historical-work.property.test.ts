@@ -21,6 +21,9 @@ type Scope = { tenantId: string; userId: string };
 
 const file = "tests/integration/historical-work.property.test.ts";
 const previousOptions = fc.readConfigureGlobal();
+const databaseEnvironment = ["NODE_ENV", "AUTH_DEV_BYPASS", "SECRETS_PROVIDER", "FINNOR_TEST_MANAGED_EXTENSIONS",
+  "LOG_LEVEL", "FINNOR_CAPABILITY_WORKER_DATABASE_URL", "FINNOR_CAPABILITY_NATIVE_WORKER_ROLE", "DATABASE_URL"];
+const originalEnvironment = new Map(databaseEnvironment.map(key => [key, process.env[key]]));
 let evidence: string, sourceHash: string, observations: unknown;
 
 beforeAll(async () => {
@@ -28,6 +31,7 @@ beforeAll(async () => {
   await mkdir(directory, { recursive: true });
   evidence = await mkdtemp(join(directory, "historical-work-"));
   sourceHash = createHash("sha256").update(await readFile(file)).digest("hex");
+  delete process.env.FINNOR_CAPABILITY_NATIVE_WORKER_ROLE;
   database = await createNativeOwnerDatabase();
   const replaySeed = process.env.FINNOR_PROPERTY_SEED;
   if (replaySeed !== undefined && !/^-?\d+$/.test(replaySeed)) throw new Error("Expected an integer FINNOR_PROPERTY_SEED");
@@ -50,7 +54,12 @@ beforeEach(({ task, onTestFinished }) => {
 afterAll(async () => {
   fc.configureGlobal(previousOptions);
   if (evidence) console.log("Historical Work property evidence:", evidence);
-  await database?.stop();
+  try { await database?.stop(); } finally {
+    for (const [key, value] of originalEnvironment) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 });
 
 async function newScope(): Promise<Scope> {

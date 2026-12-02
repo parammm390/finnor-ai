@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url"
 
 const audit = fileURLToPath(new URL("../audits/historical-regression-properties.mjs", import.meta.url))
 
-test("historical properties survive renames and are required for each newly declared fix", t => {
+function fixture(t) {
   const repo = mkdtempSync(join(tmpdir(), "finnor-property-history-"))
   t.after(() => rmSync(repo, { recursive: true, force: true }))
   const git = (...args) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim()
@@ -18,11 +18,16 @@ test("historical properties survive renames and are required for each newly decl
     return git("rev-parse", "HEAD")
   }
   const check = base => spawnSync(process.execPath, [audit, "--check-from", base], { cwd: repo, encoding: "utf8" })
-  const property = (marker, title) => ["// " + marker, 'test("' + title + '", () => {});', ""].join("\n")
   git("init", "-q")
   git("config", "user.name", "Property fixture")
   git("config", "user.email", "fixture@example.invalid")
   mkdirSync(join(repo, "src"))
+  return { repo, git, commit, check }
+}
+const property = (marker, title) => ["// " + marker, 'test("' + title + '", () => {});', ""].join("\n")
+
+test("historical properties survive renames and are required for each newly declared fix", t => {
+  const { repo, git, commit, check } = fixture(t)
   const original = join(repo, "src", "work.test.ts")
   writeFileSync(join(repo, "src", "work.ts"), "export const revision = 0\n")
   const initial = commit("Initial Work operation")
@@ -54,4 +59,40 @@ test("historical properties survive renames and are required for each newly decl
   commit("fix(work): preserve responses on retry\n\nRegression-property: " + key + " typo")
   assert.equal(check(established).status, 1)
   assert.match(check(established).stderr, /missing regression property/)
+})
+
+test("checks all sixteen combinations of reverting modified, added and deleted sources", t => {
+  const { repo, commit, check } = fixture(t)
+  const states = [
+    ["a.ts", "export const a = 1", "export const a = 2"],
+    ["b.ts", "export const b = 1", "export const b = 2"],
+    ["added.ts", null, "export const added = true"],
+    ["removed.ts", "export const previous = true", null],
+  ]
+  function setSources(mask) {
+    for (const [index, [file, prior, fixed]] of states.entries()) {
+      const path = join(repo, "src", file)
+      const contents = mask & (1 << index) ? prior : fixed
+      if (contents === null) rmSync(path, { force: true })
+      else writeFileSync(path, contents + "\n")
+    }
+  }
+  setSources(15)
+  commit("Introduce the original implementation")
+  setSources(0)
+  writeFileSync(join(repo, "src", "state.test.ts"), property("Regression property", "preserves the total"))
+  const fixed = commit("fix(state): preserve total\n\nRegression-property: src/state.test.ts#preserves the total")
+  for (let mask = 0; mask < 16; mask++) {
+    setSources(mask)
+    writeFileSync(join(repo, "notes.md"), "trial " + mask)
+    const head = commit("Exercise source configuration " + mask)
+    const audit = check(fixed)
+    assert.equal(audit.status, mask === 15 ? 1 : 0, audit.stderr)
+    if (mask === 15) {
+      assert.match(audit.stderr, /restores the exact pre-fix sources/)
+      writeFileSync(join(repo, "notes.md"), "document the existing state")
+      commit("Change unrelated documentation")
+      assert.equal(check(head).status, 0)
+    }
+  }
 })

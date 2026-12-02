@@ -47,8 +47,12 @@ Run `node scripts/audits/historical-regression-properties.mjs` from the reposito
 | Behavior | Local command |
 |---|---|
 | Work intake, retry, employee visibility, cancellation, queue and cursor ordering | In `finnor-os`, run `npx vitest run tests/integration/historical-work.property.test.ts tests/unit/historical-values.property.test.ts`. The integration suite starts disposable PostgreSQL and records inputs, results and seeds. Set `FINNOR_PROPERTY_SEED` to replay a Work run. |
+| Migration ordering and bundle parity | In `finnor-os`, run `npx vitest run tests/unit/historical-migrations.property.test.ts`. |
+| Financial returns and committee vote cutoffs | In `finnor-os`, run `npx vitest run tests/unit/underwriting-return-domain.test.ts tests/unit/private-equity-p5-ic-aggregation.test.ts`. |
 | Field-test accounting and historical ledger reads | In `finnor-os`, run `npx vitest run tests/integration/field-test-attribution-ledger.e2e.test.ts`. |
 | Instruction delivery, SSE and investigation refresh | From the root, run `npm run test:unit -- src/components/centropy/runtime/instruction-delivery.property.test.ts src/components/centropy/thread/use-investigation.test.ts`. |
 | Source manifests, path portability, CI verdicts and property retention | From the root, run `node --test scripts/guards/*.e2e.test.mjs scripts/release/pr-verdict-policy.test.mjs`. |
 
 Put `// Regression: <fix SHA>` above the named property for an existing fix. For a new fix in the same commit, put `// Regression property` above its test and include a `Regression-property: path/to/file.test.ts#exact test title` trailer in the commit message. CI checks declared code fixes against the merge base and reports removal of a previously linked fix's last property. For renamed trailer-linked tests, link the original fix SHA above the replacement test. The full inventory is attached to the history check.
+
+The inventory also records pre-fix Git blobs for identifiable source repairs. CI flags a change that restores all their old executable files together, including additions and deletions, when that exact state was absent at the merge base. This check catches byte-for-byte rollbacks. Reimplementing the same mistake in different code requires a behavioral property.

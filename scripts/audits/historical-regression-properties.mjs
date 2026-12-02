@@ -14,14 +14,33 @@ const root = git("rev-parse", "--show-toplevel").trim()
 process.chdir(root)
 if (git("rev-parse", "--is-shallow-repository").trim() === "true") throw new Error("Full commit history is required")
 const revision = args["all-refs"] ? "--all" : "HEAD"
-const log = git("log", revision, "--no-renames", "--name-only", "-z", "--format=%x1e%H%x1f%P%x1f%s%x1f%(trailers:key=Regression-property,valueonly,separator=%x1d)")
+const log = git("log", revision, "--raw", "--no-abbrev", "--no-renames", "-z", "--format=%x1e%H%x1f%P%x1f%s%x1f%(trailers:key=Regression-property,valueonly,separator=%x1d)")
 const isTest = path => /(?:\.test\.|\.spec\.|(?:^|\/)test_[^/]+\.py$|(?:^|\/)verification\/)/.test(path)
+// Only executable sources participate. Generated stamps, tests and documentation
+// can change independently of the implementation of a repair.
+function isRuntimeSource(path) {
+  return !isTest(path) && !/(^|\/)(?:docs|tests?|fixtures|e2e|verification|node_modules|evidence|generated)\//.test(path) &&
+    !/(?:^|[./-])generated(?:[./-]|$)/.test(path) &&
+    (/\.(?:[cm]?[jt]sx?|py|sql|sh|rs|go|c|cpp|cs|java|kt|rb|lean)$/.test(path) ||
+      /^\.github\/workflows\/[^/]+\.ya?ml$/.test(path) || /(?:^|\/)Dockerfile(?:\.|$)/.test(path))
+}
+const preFixSources = new Map()
 const history = log.split("\x1e").slice(1).map(record => {
   const [header, ...files] = record.split("\0")
   const [commit, parents, subject, rawTrailers] = header.split("\x1f")
   // Subjects are search hints. Untagged commits and merges can contain repairs.
   const fixSignal = /\b(fix(?:es|ed)?|bugs?|regressions?|repair(?:s|ed)?|incorrect|off.by.one|race|leak|deadlock|deadlocks)\b/i.test(subject)
-  const paths = files.map(f => f.replace(/^\n/, "")).filter(Boolean)
+  // --no-renames makes each raw record exactly one metadata field and one path.
+  const paths = [], previous = []
+  for (let i = 0; i + 1 < files.length; i += 2) {
+    const [, , oldBlob, newBlob] = files[i].trim().split(" ")
+    const path = files[i + 1]
+    paths.push(path)
+    if (oldBlob !== newBlob && isRuntimeSource(path)) {
+      previous.push({ path, blob: /^0+$/.test(oldBlob) ? null : oldBlob })
+    }
+  }
+  if (previous.some(file => file.blob !== null)) preFixSources.set(commit, previous)
   const touchedTests = paths.filter(isTest)
   const declaredFix = !parents.includes(" ") && /^fix(?:\([^)]*\))?!?(?:[:\s]|$)/i.test(subject) &&
     paths.some(p => !isTest(p) && !/^docs\/|\.(?:md|png|webp|webm)$/i.test(p))
@@ -64,11 +83,28 @@ for (const row of history) {
   }
 }
 const linked = history.filter(row => row.properties.length)
+// A whole-source rollback can be recognized even when its behavioral test
+// has yet to be reconstructed. Keep its coverage count independent.
+const fingerprinted = history.filter(row => !row.merge && preFixSources.has(row.commit) &&
+  (row.declaredFix || /^repair(?:[:(\s]|$)/i.test(row.subject) || row.properties.length))
+function treeBlobs(revision) {
+  return new Map(git("ls-tree", "-rz", revision).split("\0").filter(Boolean).map(entry => {
+    const tab = entry.indexOf("\t")
+    return [entry.slice(tab + 1), entry.slice(0, tab).split(" ")[2]]
+  }))
+}
+const headBlobs = treeBlobs("HEAD")
+const exactlyRestored = (sources, tree) => sources.every(({ path, blob }) => (tree.get(path) ?? null) === blob)
+const restored = fingerprinted.filter(row => exactlyRestored(preFixSources.get(row.commit), headBlobs))
+if (args.json) for (const row of fingerprinted) row.preFixSources = preFixSources.get(row.commit)
 const summary = {
   head: git("rev-parse", "HEAD").trim(), scope: revision === "HEAD" ? "ancestors-of-head" : "all-local-refs",
   commits: history.length, linkedCommits: linked.length,
   namedProperties: new Set(linked.flatMap(r => r.properties.map(p => p.file + "#" + p.test))).size,
   unlinked: history.length - linked.length,
+  exactSourceRollbackChecks: fingerprinted.length,
+  alreadyAtPreFixSources: restored.length,
+  unlinkedDeclaredCodeFixes: history.filter(r => !r.properties.length && r.declaredFix).length,
   unlinkedWithFixSignal: history.filter(r => !r.properties.length && r.fixSignal).length,
 }
 if (!summary.namedProperties) throw new Error("No historical properties found")
@@ -77,6 +113,14 @@ console.log(JSON.stringify(args.json ? { summary, history } : summary, null, 2))
 if (args["check-from"]) {
   if (!/^[0-9a-f]{7,40}$/i.test(args["check-from"])) throw new Error("--check-from needs a Git commit SHA")
   const base = git("merge-base", args["check-from"], "HEAD").trim()
+  const baseBlobs = treeBlobs(base)
+  const ancestors = revision === "HEAD" ? commits : new Set(git("rev-list", "HEAD").trim().split("\n"))
+  for (const row of restored) {
+    if (ancestors.has(row.commit) && !exactlyRestored(preFixSources.get(row.commit), baseBlobs)) {
+      console.error("Change restores the exact pre-fix sources of " + row.commit + " (" + row.subject + ")")
+      process.exitCode = 1
+    }
+  }
   const previous = spawnSync("git", ["grep", "-h", "-E", "^[[:space:]]*// Regression: [0-9a-f]", base, "--", ...patterns], { encoding: "utf8" })
   if (previous.status !== 0 && previous.status !== 1) throw new Error(previous.stderr || "Cannot inspect previous property links")
   const origins = new Set(previous.stdout.split(/\r?\n/).filter(Boolean).flatMap(line => line.trim().slice("// Regression: ".length).split(/\s+/)))

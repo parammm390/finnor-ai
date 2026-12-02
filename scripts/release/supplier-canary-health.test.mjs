@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import { readdirSync } from "node:fs"
 import handler from "../../finnor-os/apps/supplier-canary/api/index.mjs"
 import { loadContract } from "./release-policy.mjs"
 
@@ -14,6 +15,7 @@ const managedEnvironment = [
   "FINNOR_ENVIRONMENT",
   "FINNOR_RELEASE_SOURCE",
   "VERCEL_DEPLOYMENT_ID",
+  "VERCEL_GIT_COMMIT_SHA", "VERCEL_ENV", "FINNOR_DEPLOYMENT_ID", "NODE_ENV",
 ]
 
 function response() {
@@ -80,4 +82,30 @@ test("supplier canary health fails closed when portal or release provenance is i
     assert.equal(body.ok, false)
     assert.equal(body.traceable, false)
   })
+})
+
+// Regression: d3271afb 97340f04 d083761d 99dcf9d6 7f128c49 120d1063 ac4df669
+test("canary health reports the actual migration head for every portal and provenance combination", () => {
+  const directory = new URL("../../finnor-os/packages/db/migrations/", import.meta.url)
+  const names = readdirSync(directory).filter(name => name.endsWith(".sql")).sort()
+  const head = names.at(-1)
+  assert(head)
+  assert.equal(loadContract().release.requiredMigrationHead, head)
+  const values = {
+    CANARY_SIGNING_KEY: "test-only", APP_ORIGIN: "https://app.example.invalid", AUTH_ORIGIN: "https://auth.example.invalid",
+    FINNOR_COMMIT_SHA: "a".repeat(40), FINNOR_ENVIRONMENT: "test", FINNOR_RELEASE_SOURCE: "fixture", FINNOR_DEPLOYMENT_ID: "test-build",
+  }
+  const fields = Object.entries(values)
+  for (const role of ["app", "auth"]) for (let mask = 0; mask < 2 ** fields.length; mask++) {
+    const selected = Object.fromEntries(fields.filter((_, i) => (mask & (1 << i)) !== 0))
+    withEnvironment({ PORTAL_ROLE: role, ...selected }, () => {
+      const result = response()
+      handler({ url: "/health", headers: {} }, result)
+      const health = JSON.parse(result.body)
+      const ready = mask === 2 ** fields.length - 1
+      assert.equal(result.statusCode, ready ? 200 : 503)
+      assert.equal(health.ok, ready)
+      assert.equal(health.migrationHead, head)
+    })
+  }
 })
