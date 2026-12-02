@@ -101,6 +101,22 @@ jobs:
           node scripts/guards/machine-local-paths.mjs "$BASE_SHA" "$HEAD_SHA"
           node scripts/guards/keyset-cursors.mjs "$BASE_SHA" "$HEAD_SHA"
           node scripts/guards/pinned-call-order.mjs "$BASE_SHA" "$HEAD_SHA"
+      - name: Check historical regression property links
+        if: ${{ always() }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          args=()
+          if [[ -n "$BASE_SHA" && ! "$BASE_SHA" =~ ^0+$ ]]; then args+=(--check-from "$BASE_SHA"); fi
+          node scripts/audits/historical-regression-properties.mjs "${args[@]}" --json > "$RUNNER_TEMP/historical-regression-properties.json"
+      - name: Retain the historical property inventory
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: historical-regression-properties-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/historical-regression-properties.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Retain redacted complete-history findings
         if: ${{ always() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a

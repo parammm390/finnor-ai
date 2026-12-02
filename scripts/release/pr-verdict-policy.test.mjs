@@ -101,3 +101,30 @@ test("changed-file evidence is lossless even for unusual Git filenames", () => {
   assert.deepEqual(decodeChangedFiles(encodeChangedFiles(files)), files)
   assert.throws(() => decodeChangedFiles(Buffer.from("{}", "utf8").toString("base64")), /invalid/)
 })
+
+// Regression: cc48282b 7f38de45 2dde0d3d 5e860eb3 10c6ea6e
+test("the PR verdict requires every applicable gate for every combination of changed surfaces and failed gates", () => {
+  const paths = [
+    ["docs/review notes.md", []],
+    ["finnor-os/apps/worker/src/queue.ts", ["backend"]],
+    ["src/app/overview.tsx", ["root"]],
+    ["finnor-os/apps/api/app/api/activity/route.ts", ["backend", "root"]],
+    ["package-lock.json", ["backend", "root", "dependencies"]],
+    ["finnor-os/scripts/r3/requirements.lock", ["backend", "dependencies"]],
+  ]
+  const gates = ["classifyResult", "sourceResult", "backendResult", "rootResult", "securityResult", "replayResult", "readinessResult"]
+  for (let mask = 0; mask < 2 ** paths.length; mask++) {
+    const selected = paths.filter((_, i) => mask & (1 << i))
+    const files = selected.map(([file]) => file)
+    const expected = new Set(selected.flatMap(([, applies]) => applies))
+    const scopes = Object.fromEntries(["backend", "root", "dependencies"].map(k => [k, expected.has(k)]))
+    assert.deepEqual(classifyPullRequestFiles(files), scopes)
+    assert.deepEqual(classifyPullRequestFiles([...files].reverse().concat(files)), scopes)
+    const required = [true, scopes.backend || scopes.root, scopes.backend, scopes.root, true, scopes.backend, scopes.backend]
+    for (let failed = 0; failed < 2 ** gates.length; failed++) {
+      const results = Object.fromEntries(gates.map((gate, i) => [gate, failed & (1 << i) ? ["cancelled", "failure", "skipped"][i % 3] : "success"]))
+      const shouldFail = required.some((needed, i) => needed && (failed & (1 << i)))
+      assert.equal(evaluate(files, results).verdict.verdict, shouldFail ? "FAIL" : "PASS")
+    }
+  }
+})
