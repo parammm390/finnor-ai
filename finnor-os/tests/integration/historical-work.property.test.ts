@@ -5,9 +5,9 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
-  appendEmployeeConversationMessage, canReadEmployeeWork, claimWorkRecovery, createEmployeeConversationThread, ExactWorkIntakeConflict,
+  appendEmployeeConversationMessage, beginWorkPlannerAttempt, canReadEmployeeWork, claimWorkRecovery, createEmployeeConversationThread, ExactWorkIntakeConflict,
   getPool, latestWorkInput, loadEmployeeConversationThread, MAX_BACKGROUND_SCAN_BATCH, readableEmployeeWorkIds, receiveWork,
-  transitionWork, workAggregate, WorkTransitionConflictError,
+  transitionWork, workAggregate, WorkRecoveryAuthorizationError, WorkTransitionConflictError,
 } from "@finnor/db";
 import { workCasesPage } from "@finnor/read-models";
 import { linkEmployeeConversationTurnToWork, persistEmployeeAssistantTurn } from "@finnor/orchestration";
@@ -274,6 +274,39 @@ describe("historical Work regressions against disposable PostgreSQL", () => {
       expect(claims.find(c => c.claimed)?.input?.id).toBe(current);
     }), { numRuns: 10, examples: [[[3, 1, 0], 3], [[2, 2], 2]] });
   });
+  // Regression: 17034c60 e9fef538 082260a2
+  it("an expired Work lease belongs to one active current owner and fences every superseded planner start", async () => {
+    await fc.assert(fc.asyncProperty(fc.integer({ min: 2, max: 6 }), fc.boolean(), async (copies, suspendFirst) => {
+      const owner = await newScope(), nextOwner = randomUUID();
+      await database.admin.query("INSERT INTO finnor_os.users (id, tenant_id, role, email, status) VALUES ($1,$2,'dispatcher',$3,$4)",
+        [nextOwner, owner.tenantId, nextOwner + "@example.test", suspendFirst ? "suspended" : "active"]);
+      const received = await receiveWork({ ...owner, instructionId: randomUUID(), channel: "text", instruction: "Review after handoff" });
+      const { workId, workInputId } = received;
+      await transitionWork(owner.tenantId, workId, "failed", "test_review_failed");
+      const claim = (requestedBy: string, attemptKey: string) => claimWorkRecovery({
+        tenantId: owner.tenantId, workId, requestedBy, attemptKey, expectedWorkInputId: workInputId,
+      });
+      const originalKey = "retry:original";
+      expect((await claim(owner.userId, originalKey)).claimed).toBe(true);
+      await database.admin.query(`UPDATE finnor_os.works SET current_owner_id=$2,
+        recovery=jsonb_set(recovery, '{claimedAt}', to_jsonb('2001-01-01T00:00:00.000Z'::text)) WHERE id=$1`, [workId, nextOwner]);
+      await expect(claim(owner.userId, "retry:former-owner")).rejects.toBeInstanceOf(WorkRecoveryAuthorizationError);
+      if (suspendFirst) {
+        await expect(claim(nextOwner, "retry:inactive-owner")).rejects.toBeInstanceOf(WorkRecoveryAuthorizationError);
+        await database.admin.query("UPDATE finnor_os.users SET status='active' WHERE id=$1", [nextOwner]);
+      }
+      const currentKey = "retry:current-owner";
+      expect((await claim(nextOwner, currentKey)).input?.id).toBe(workInputId);
+      const start = (attemptKey: string) => beginWorkPlannerAttempt({ tenantId: owner.tenantId, workId, workInputId, attemptKey });
+      await expect(start(originalKey)).rejects.toBeInstanceOf(WorkTransitionConflictError);
+      const attempts = await Promise.all(Array.from({ length: copies }, () => start(currentKey)));
+      expect(attempts.filter(a => a.claimed)).toHaveLength(1);
+      expect(new Set(attempts.map(a => a.id)).size).toBe(1);
+      const { rows } = await database.admin.query("SELECT attempt_key FROM finnor_os.work_planner_attempts WHERE work_id=$1", [workId]);
+      expect(rows).toEqual([{ attempt_key: currentKey }]);
+    }), { numRuns: 8, examples: [[2, false], [4, true]] });
+  });
+
   // Regression: 893d6f6e 6de8ac0b 66516e58 e4c879df 6b7333d0
   it("projects exactly the active employee's related Work for every combination of creator, owner and assignee", async () => {
     const scope = await newScope();
