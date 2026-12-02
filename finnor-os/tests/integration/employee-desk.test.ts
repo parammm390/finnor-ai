@@ -315,6 +315,13 @@ describe("read-only employee desk pilot", () => {
       await transitionWorkTx(db, tenantId, workId, "ready", "evidence_version_cited", {
         sourceId, ...version(unrecorded), versionNumber: Number.MAX_SAFE_INTEGER + 1,
       });
+      // PostgreSQL renders this JSON number as 64 hex-compatible digits when extracted as text.
+      await transitionWorkTx(db, tenantId, workId, "ready", "evidence_version_observed", {
+        sourceId, ...version(unrecorded), contentHash: 1e63,
+      });
+      await transitionWorkTx(db, tenantId, workId, "ready", "evidence_version_cited", {
+        sourceId, ...version(unrecorded), contentHash: 1e63,
+      });
     });
     const response = await exactWork(approver, workId);
     expect(response.status).toBe(200);
@@ -324,7 +331,7 @@ describe("read-only employee desk pilot", () => {
       workId, valid: { cited: version(cited), observed: version(amended) },
       expected: { complete: false, cited: cited.id, current: amended.id },
       observed: { complete: work.evidenceComplete, evidence: work.evidence },
-      steps: ["record a citation and an observation", "append two malformed entries", "read the exact Work on Employee Desk"],
+      steps: ["record a citation and an observation", "append malformed entries", "read the exact Work on Employee Desk"],
     }, null, 2) + "\n");
     expect(work.evidenceComplete).toBe(false);
     expect(work.evidence).toEqual([{ sourceId, cited: version(cited), current: version(amended), changed: true }]);
