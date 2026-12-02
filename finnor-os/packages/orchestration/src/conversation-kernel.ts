@@ -423,6 +423,7 @@ export async function linkEmployeeConversationTurnToWork(params: {
     threadId: params.threadId,
     activeWorkId: params.workId,
     ...(params.objectiveLoopId ? { activeObjectiveLoopId: params.objectiveLoopId } : {}),
+    sourceUserMessage: { id: params.userMessageId },
   });
 }
 
@@ -462,6 +463,7 @@ export async function persistEmployeeAssistantTurn(params: {
     threadId: params.threadId,
     ...(params.workId ? { activeWorkId: params.workId } : {}),
     outcomeRefs: params.outcomeRefs,
+    sourceUserMessage: { instructionId: params.instructionId },
   });
   await mirrorConversationMessageToZep({
     tenantId: params.tenantId,
