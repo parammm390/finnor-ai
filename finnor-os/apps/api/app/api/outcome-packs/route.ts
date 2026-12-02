@@ -107,25 +107,33 @@ export async function POST(req: Request): Promise<Response> {
     };
     if (parsed.data.threadId) {
       try {
+        const objective = started.pack.objective;
         const prepared = await prepareEmployeeConversationTurn({
           ctx,
           threadId: parsed.data.threadId,
-          instruction: `Start ${binding.objective}`,
+          instruction: objective,
           instructionId: started.instructionId,
+          workId: started.workId,
+          workInputId: started.workInputId,
           idempotencyKey: parsed.data.idempotencyKey,
           channel: parsed.data.channel,
           transportSessionId: parsed.data.sessionId,
           activeContext: parsed.data.activeContext,
         });
         if (prepared.threadId !== parsed.data.threadId) throw new Error("conversation_thread_identity_changed");
+        const message = prepared.userMessage;
+        // Restore the Work selection on the original display turn and preserve its immutable text.
+        const legacyDisplayTurn = prepared.duplicate && message.workInputId === null
+          && (message.workId === null || message.workId === started.workId)
+          && message.instructionId === started.instructionId && message.originalText === `Start ${objective}`;
         try {
           await linkEmployeeConversationTurnToWork({
             tenantId: ctx.tenantId,
             employeeId: prepared.employeeId,
             threadId: prepared.threadId,
-            userMessageId: prepared.userMessage.id,
+            userMessageId: message.id,
             workId: started.workId,
-            workInputId: started.workInputId,
+            workInputId: legacyDisplayTurn ? undefined : started.workInputId,
             objectiveLoopId: started.objectiveLoopId,
           });
         } catch (error) { warn("work link", error); }

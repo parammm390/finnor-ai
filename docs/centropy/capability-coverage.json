@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-02T00:52:18.631Z",
-  "sourceBaseCommit": "4763aaca51505671d5b30f025eb4474387aba422",
+  "generatedAt": "2026-12-02T07:13:10.429Z",
+  "sourceBaseCommit": "bebb9dc6cd74aa1d1ce3693c7bf1ffb60f5cc97e",
   "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -5806,7 +5806,8 @@
       "tests": [
         "e2e/centropy-artifact-controls.spec.ts",
         "e2e/centropy-workflow-outcome.spec.ts",
-        "finnor-os/tests/integration/capability-discovery-http.test.ts"
+        "finnor-os/tests/integration/capability-discovery-http.test.ts",
+        "finnor-os/tests/integration/intake-durability.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/outcome-packs/route.ts",
       "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
@@ -39037,7 +39038,8 @@
       "tests": [
         "e2e/centropy-artifact-controls.spec.ts",
         "e2e/centropy-workflow-outcome.spec.ts",
-        "finnor-os/tests/integration/capability-discovery-http.test.ts"
+        "finnor-os/tests/integration/capability-discovery-http.test.ts",
+        "finnor-os/tests/integration/intake-durability.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/outcome-packs/route.ts",
       "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",

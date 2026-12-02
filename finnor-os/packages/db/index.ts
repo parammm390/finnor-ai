@@ -3069,6 +3069,21 @@ export async function loadEmployeeConversationThread(params: {
   }, params.ownerEmployeeId);
 }
 
+function conversationObjectiveForWork(
+  tenantId: string,
+  workId: string | null | typeof schema.employeeConversationThreads.activeWorkId,
+  objectiveLoopId?: string,
+) {
+  const objectiveFilter = objectiveLoopId === undefined ? sql`` : sql`AND ${schema.workObjectiveLoops.id} = ${objectiveLoopId}`;
+  return sql<string | null>`(
+    SELECT ${schema.workObjectiveLoops.id}
+    FROM ${schema.workObjectiveLoops}
+    WHERE ${schema.workObjectiveLoops.tenantId} = ${tenantId}
+      AND ${schema.workObjectiveLoops.workId} = ${workId}
+      ${objectiveFilter}
+  )`;
+}
+
 export interface AppendEmployeeConversationMessageParams {
   tenantId: string;
   ownerEmployeeId: string;
@@ -3096,7 +3111,10 @@ export async function appendEmployeeConversationMessage(
   if (!text.trim() || Buffer.byteLength(text, "utf8") > 65_536) throw new Error("conversation_message_invalid");
   return withTenant(params.tenantId, async (db) => {
     await db.execute(sql`SELECT id FROM ${schema.employeeConversationThreads} WHERE ${schema.employeeConversationThreads.id}=${params.threadId} AND ${schema.employeeConversationThreads.tenantId}=${params.tenantId} AND ${schema.employeeConversationThreads.ownerEmployeeId}=${params.ownerEmployeeId} FOR UPDATE`);
-    const [thread] = await db.select({ id: schema.employeeConversationThreads.id, title: schema.employeeConversationThreads.title }).from(schema.employeeConversationThreads).where(and(
+    const [thread] = await db.select({
+      id: schema.employeeConversationThreads.id,
+      title: schema.employeeConversationThreads.title,
+    }).from(schema.employeeConversationThreads).where(and(
       eq(schema.employeeConversationThreads.id, params.threadId),
       eq(schema.employeeConversationThreads.tenantId, params.tenantId),
       eq(schema.employeeConversationThreads.ownerEmployeeId, params.ownerEmployeeId),
@@ -3132,9 +3150,11 @@ export async function appendEmployeeConversationMessage(
       outcomeRefs: boundedJson(params.outcomeRefs ?? [], 32_000) as object[],
     }).returning();
     if (!created) throw new Error("Unable to append conversation message");
+    const selectedWork = created.role === "user" ? created.workId : null;
     const now = new Date();
     await db.update(schema.employeeConversationThreads).set({
       ...(sequence === 1 && params.role === "user" && thread.title === null ? { title: text.replace(/\s+/g, " ").trim().slice(0, 120) } : {}),
+      ...(selectedWork ? { activeWorkId: selectedWork, activeObjectiveLoopId: conversationObjectiveForWork(params.tenantId, selectedWork) } : {}),
       revision: sql`${schema.employeeConversationThreads.revision}+1`,
       lastActivityAt: now,
       updatedAt: now,
@@ -3155,24 +3175,36 @@ export async function updateEmployeeConversationThreadContext(params: {
   summary?: string | null;
   summaryThroughSequence?: number;
   throughSequence?: number;
+  sourceUserMessage?: { id: string } | { instructionId: string };
 }): Promise<void> {
   requireEmployeeOwner(params.ownerEmployeeId);
   await withTenant(params.tenantId, async (db) => {
-    if (params.throughSequence !== undefined) {
-      await db.execute(sql`SELECT id FROM ${schema.employeeConversationThreads} WHERE id=${params.threadId}
+    const source = params.sourceUserMessage;
+    if (params.throughSequence !== undefined || source) {
+      const locked = await db.execute(sql`SELECT id FROM ${schema.employeeConversationThreads} WHERE id=${params.threadId}
         AND tenant_id=${params.tenantId} AND owner_employee_id=${params.ownerEmployeeId} FOR UPDATE`);
-      const [later] = await db.select({ id: schema.employeeConversationMessages.id }).from(schema.employeeConversationMessages).where(and(
+      if (!locked.rows.length) throw new Error("conversation_thread_not_found");
+      const [latest] = await db.select({
+        id: schema.employeeConversationMessages.id,
+        sequence: schema.employeeConversationMessages.sequence,
+        instructionId: schema.employeeConversationMessages.instructionId,
+      }).from(schema.employeeConversationMessages).where(and(
         eq(schema.employeeConversationMessages.threadId, params.threadId),
-        eq(schema.employeeConversationMessages.role, "user"), gt(schema.employeeConversationMessages.sequence, params.throughSequence),
-      )).limit(1);
-      if (later) return;
+        eq(schema.employeeConversationMessages.role, "user"),
+      )).orderBy(desc(schema.employeeConversationMessages.sequence)).limit(1);
+      if (params.throughSequence !== undefined && latest && latest.sequence > params.throughSequence) return;
+      if (source && (!latest || ("id" in source ? latest.id !== source.id : latest.instructionId !== source.instructionId))) return;
     }
+    const changesSelection = params.activeWorkId !== undefined || params.activeObjectiveLoopId !== undefined;
+    const selectedWork = params.activeWorkId === undefined ? schema.employeeConversationThreads.activeWorkId : params.activeWorkId;
+    const selectedObjective = params.activeObjectiveLoopId === null ? null
+      : conversationObjectiveForWork(params.tenantId, selectedWork, params.activeObjectiveLoopId);
     const now = new Date();
     const rows = await db.update(schema.employeeConversationThreads).set({
       ...(params.activeReferences ? { activeReferences: boundedJson(params.activeReferences, 64_000) as object[] } : {}),
       ...(params.unresolvedReferences ? { unresolvedReferences: boundedJson(params.unresolvedReferences, 32_000) as object[] } : {}),
       ...(params.activeWorkId !== undefined ? { activeWorkId: params.activeWorkId } : {}),
-      ...(params.activeObjectiveLoopId !== undefined ? { activeObjectiveLoopId: params.activeObjectiveLoopId } : {}),
+      ...(changesSelection ? { activeObjectiveLoopId: selectedObjective } : {}),
       ...(params.outcomeRefs ? { outcomeRefs: boundedJson(params.outcomeRefs, 64_000) as object[] } : {}),
       ...(params.summary !== undefined ? { summary: params.summary?.slice(0, 65_536) ?? null } : {}),
       ...(params.summaryThroughSequence !== undefined ? { summaryThroughSequence: Math.max(0, Math.floor(params.summaryThroughSequence)) } : {}),

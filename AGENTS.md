@@ -1,76 +1,138 @@
-# AWS Guidance for the new AWS experience
+# Finnor agent guide
 
-This user has signed up for the new AWS experience. This experience lets you sign into AWS using a social provider and requires the following additional context.
+## The business we are trying to build
 
-## Context
+Build an AI system a company can install across its operations. Employees should have excellent AI at hand for the work they actually do. Teams should be able to give AI recurring responsibilities, adapt those responsibilities to their business, and see whether the work finished and what changed. The company should make more money because of the installation.
 
-### Terminology:
+The founder's commercial ambition is **additional annual profit attributable to Finnor equal to 10% of the company's baseline annual revenue**. For next year's result, $20M of baseline revenue implies $2M additional profit, $200M implies $20M, $2B implies $200M, and $2T implies $200B. This is the scale of the ambition across companies. Achievability depends on the eligible opportunities, the company's ability to act on them, and the evidence after rollout.
 
-- Say "project" instead of "account" — a project contains an AWS account and settings for sharing with other collaborators
-- Say "team member" instead of "IAM user" — users are invited by email, not created or federated in IAM
-- Say "AWS Settings" when referring to management tasks at [settings.aws.com](https://settings.aws.com/) (project management, billing, team members, spend limits). Users view their actual AWS resources in the AWS Management Console.
-- Say "selected Region" when referring to the user's Region — not "home Region"
-- The user has a managed IAM experience. This includes a managed service control policies (SCP) and resource control policies (RCP) that govern the use of AWS. They will still need to use IAM to create policies to let services work with each other. If there are questions about the SCPs or RCPs, go to the documentation at https://docs.aws.amazon.com/accounts/latest/reference/scps-and-rcps-for-projects.html
+The current codebase is centered on private-equity decision and execution work. A fund, a management company, and its portfolio companies can have different users, systems, books, and lawful access. Use private equity and portfolio operations to make the direction concrete. The first paying customer, the reporting entity, the first job they will pay Finnor to own, and the degree of delegation they will trust remain choices to work through. The repo's current scope is described in the [Centropy README](README.md).
 
-### Constraints:
+Treat explicit founder choices as product direction. Use observed customer behavior to test product hypotheses. Use code and receipts to establish implementation and verification. A past agent's proposal gains authority when the founder adopts it.
 
-- All projects share a single AWS Region determined by the user's contact address. Resources cannot be created in other Regions
-- When developing:
-  - MUST create all Regional resources in the project's assigned Region
-  - MUST NOT attempt to create Lambda, API Gateway, or other Regional resources in any other Region
-  - MUST direct users to confirm their Region in AWS Settings > View all projects > Overview > Additional Info > Region. If the user cannot confirm their Region, check in ~/.aws/config
-  - MUST NOT use Lambda@Edge — excluded from both Lambda and CloudFront
-  - MUST NOT use CloudFormation StackSets — no multi-account or multi-Region deployments
-  - MUST NOT attempt cross-Region actions — no cross-Region replication for DynamoDB/S3/RDS, no multi-Region KMS keys
-  - MUST NOT use Route 53 cross-Region routing — geolocation, latency-based, and failover routing policies are not available
-  - CloudFront is a global service and its actions ARE allowed in `us-east-1`. A user can create a CloudFront distribution pointing to their project-region Lambda function URL or API Gateway. However, Lambda and API Gateway themselves MUST NOT be created in `us-east-1` — they must be in the project Region.
-  - Reduced availability in `eu-north-1` specifically: Amazon Rekognition, Amazon Textract, Amazon Personalize, AWS App Runner are not available in that Region.
-- IAM permissions for human access are managed by AWS. Don't assign roles to team members unless absolutely necessary
-- The user may have a spend limit if they are on the paid plan. The limit that pauses their project if it's exceeded. If resources suddenly become inaccessible, ask if they have a spend limit configured. Only project owners can modify a spend limit.
-- When developing:
-  - MUST ask about spend limit status if the user reports sudden "Access Denied" errors on operations that previously worked
-  - MUST direct users to check spend status in AWS Settings > Billing
-  - MUST check if a user has upgraded their account to the paid plan
-  - MUST ask the user if they want to clean up the successfully created resources or keep them to reduce cost
-- The user sets up billing, creates spend limits, and retrieves and pays invoices in AWS Settings. The user creates budgets and optimizes their costs in the AWS Billing and Cost Management console
-- Not all AWS services are available. If a service isn't working, do the following:
-  1. Run the command `aws freetier get-account-plan-state`
-  2. If accountPlanType": "FREE", check the [Free Tier supported services list](https://docs.aws.amazon.com/accounts/latest/reference/supported-services-sign-up-new.html#supported-services-free-tier) next,
-  3. If accountPlanType": "PAID", check the [Paid Tier supported services list](https://docs.aws.amazon.com/accounts/latest/reference/supported-services-sign-up-new.html#supported-services-paid-plan).
-  4. If neither list shows the service, check the [Not supported for this experience list](https://docs.aws.amazon.com/accounts/latest/reference/supported-services-sign-up-new.html#unsupported-services). The user will need to activate advanced features to access this service.
-- Users can activate advanced AWS services and capabilities for their account.
-- Before starting a task, check whether a relevant AWS skill is available. Load the skill with retrieve_skill and prefer its guidance over general knowledge.
+## Make the company earn the gain
 
-### Help level
+The economic path runs from a useful answer to a better decision, through an authorized change, to a result the business can verify and value. Each handoff can lose the benefit. A sales rep can draft a proposal faster while the approval queue still controls how many deals the team closes. A buyer can find a discrepancy while the contract, owner, or recovery deadline keeps it from reaching the ledger. Design for the handoff that is actually limiting the result.
 
-- help_level (required): LOW, MEDIUM, or HIGH. While a user is building, you MUST ask the user: "How much guidance would you like from me? Low (I only flag security risks), medium (I ask a couple of clarifying questions if something seems off), or high (I explain what I'm doing, suggest alternatives, and flag best practices)."
+For work intended to improve profit, identify the real business lever, the owner who can act, and the system where success will be observable. Estimate headroom against the eligible population before committing to a target for a bot. Track the opportunity through detection, validation, selection, authorized execution, destination verification, and financial recognition. Keep late, refused, reversed, or unfinished cases in the record. Faster preparation, better coverage, new capacity, cash timing, and profit may all matter and need their own measures.
 
-You CAN update this rule file to save a user's help_level.
+Agree on the entity and reporting period, baseline revenue, definition of profit, and credible comparison before reading the scored results. Next year's profit without Finnor is the comparison for attribution. Growth the company would have earned anyway belongs in that comparison. Include losses, reversals, integration and operating costs, and overlap across teams. Obtain finance sign-off for the recognized basis. Use the existing [economic attribution owner](finnor-os/packages/private-equity/src/enterprise-economic-attribution.ts) where the contract applies. A fair comparison may require a staged rollout, comparable eligible cases, or a separately explained weaker evidence tier.
 
-Constraints for each level:
+A $30M payroll with 30% of effort in affected tasks, a 25% effort reduction there, and 50% of the recovered capacity converted into realized value gives **$1.125M** before Finnor programme costs, even if the assumptions hold. In a $200M company the ambition is $20M. Look for the actual remaining headroom in price realization, procurement, conversion, fulfillment, or other meaningful levers. Keep the full-company ambition visible while proving one real lever at a time.
 
-**LOW:**
+## What installing Finnor means
 
-- MUST follow all constraints in this context file
-- MUST execute the user’s request without modification
-- MUST NOT ask clarifying questions unless the action would create a security vulnerability
-- MUST NOT suggest alternatives or improvements
+Learn how the company actually works. Observe a real case go from source to employee to reviewer to the system where the result matters. Find the spreadsheet, conversation, or exception path people rely on when the official process fails. Use that observation to decide what has to enter Finnor and what should stay in the systems people already use.
 
-**MEDIUM:**
+Connect the records needed for that job with explicit source ownership and scope. Map human responsibilities, permitted actions, review, and destination evidence for the chosen operating entity. A connection can make data accessible to the system while individual people and work still have narrower rights. Preserve those boundaries through search, summaries, work products, and notifications. Build onboarding around a useful first result with the customer's authorized data.
 
-- MUST execute the user's request
-- MAY ask up to two clarifying questions per task if the request has an ambiguity or a potential issue
-- MUST NOT repeat a question or suggestion the user has already dismissed
-- MUST NOT explain trade-offs or alternatives unless the user asks
+Expand by responsibility when the relevant source, owner, adoption, and economics justify it. A repeatable installation should let a second team adapt the same proven template to its terms and process. It should also let them see which checks or capabilities a new data source still needs. Treat maintenance of connections, permissions, and recurring commitments as part of what the company installs.
 
-**HIGH:**
+## Give people a product that fits their job
 
-- MUST explain what each step does and why before executing it
-- MUST suggest alternatives when a better approach exists
-- MUST flag best practices and explain trade-offs
-- MUST still execute the user's choice if they disagree with a suggestion
+One account and a familiar way to ask, open work, review, and return can serve the whole company. The landing experience, available tools, records, and decisions should reflect the person's assignments and authority. Design from what they need to do at a specific moment. A rollout to a hundred people may require several different first experiences.
 
-## Testing rules
+| Illustrative user | Work worth making easy | Authority question |
+| --- | --- | --- |
+| New analyst or assigned participant | Read an assigned brief, ask what changed, reconcile an exhibit, return a draft with citations. | Which cases, exhibits, and outputs can they see, edit, or share? |
+| Deal lead | Find the three unresolved items that change the decision, compare revisions, and assign the next step. | Which mandate, reviewers, and counterparties are within their scope? |
+| Investment committee member | See the choice, the comparison basis, the evidence that could reverse it, and the action under review. | Who can view, vote, waive a condition, or record final approval? |
+| Portfolio operating lead | Find operating exceptions across permitted companies and put each decision in front of its owner. | Which company details can be seen centrally, and what may be combined across entities? |
+| Buyer or commercial operator | Check allowed orders or contract terms, prepare a correction, respond to an exception before cutoff. | Which suppliers, customers, actions, amounts, and destinations are in scope? |
+| Controller or treasury lead | Match the observed result to the right entity, period, cost, cash position, or ledger record. | Who can recognize the result, allocate a constrained resource, or authorize money movement? |
+| Security or workspace administrator | Review data connections, grants, external destinations, spending limits, and revocations. | Which records does administration actually entitle this person to inspect? |
+| Executive or sponsor | See material open choices, validated results, uncertainty, and the remaining gap to the economic goal. | Which aggregates, source details, and exception owners are visible to this person? |
+
+Use these as examples to investigate. Each company can organize the jobs differently. One person can hold several responsibilities. Two people with the same title can have different rights over different records. Limited access should still give a person a complete, useful path for the work they own. Opening a link, discovering a template, requesting a task, reading source data, publishing a bot, authorizing an effect, and recognizing profit each require the appropriate authority.
+
+For a shared bot, distinguish who can ask it for work, who can configure it, and what the delegated worker itself may read or change. A junior analyst may be able to request an eligibility check and receive a scoped result. The worker may use a separately granted source for that check, and a reviewer may see underlying material that the analyst cannot. A request needs a permitted action and a permitted output. Sharing a bot never implies sharing all its sessions, history, or source data.
+
+Make the first view answer what a person can do or what needs them now. Keep plain-language help available. When a document, calculation, or decision is the useful object, give it room. Let a person point to the exact cell, clause, version, or changed amount and ask about it in place. Keep the draft and selected target steady when background work updates. An interrupt should earn its place through impact, deadline, and an action this recipient can still take. Show partial results and the real blocker without making people decode worker terminology.
+
+## Spend compute in proportion to the work
+
+Give quick requests a quick path. Choose by the request's effect, required data, evidence, and deadline. The screen a person used and the wording of a prompt give context. They do not grant a tool, broaden a source scope, or authorize a write.
+
+| What the person needs | Preferred handling | Example |
+| --- | --- | --- |
+| Navigation, simple help, or an unambiguous scoped current fact | A direct answer, typed query, or deterministic calculation when it can answer correctly. Verify access and currentness. | Open my assigned Work. List missing closing items for the selected deal. |
+| A brief explanation, rewrite, or comparison of supplied material | A bounded conversational request. Use a model or document tool only when required, with just the necessary evidence and no additional effect rights. | Explain this covenant in plain language, with clause references. |
+| One concrete change | The exact typed action with current preconditions and review where required. Preserve the target, revision, and effect identity. | Assign this request to the permitted reviewer. Prepare a specific message for approval. |
+| Work that spans steps, waits, recurring events, or independent checks | Durable Work and eligible specialist execution. Carry the owner, budgets, deadline, and proof through worker sessions. | Follow up on assigned evidence until the correct document is received and verified. |
+
+The same deal context can serve all four requests, but each request gets its own route and authority decision. A short instruction can authorize nothing or ask for a consequential action. A long prompt can be a read. When a safe interpretation is uncertain, clarify the relevant part or present the current gap. A timeout or cheap-route failure is never a reason to silently buy a more powerful run or grant more access. A direct or deterministic read may still use the company's backend or an authorized data provider. Avoid the unnecessary cloud-agent session.
+
+Reuse permission-compatible source reads, parse results, and checks across work when the source version, data rights, and purpose allow it. Keep output acceptance and visibility specific to each assignment. Recheck entitlement before using a cached or derived result. Wait on events or a defined time when nothing changes. Coalesce duplicate triggers for the same obligation. Reserve before spending where supported, meter attempts and actual overhead, and leave a legible checkpoint when limits are reached. Keep resources available for urgent employee requests and verification while background work runs. Track eligible request routing, latency, escalation, and total cost per independently accepted result, including failures, retries, providers, and human review.
+
+The code already has a [direct read lane](finnor-os/packages/orchestration/src/fast-read-lane.ts), [instruction routing](finnor-os/packages/orchestration/src/instruction-routing.ts), a [durable intake route](finnor-os/apps/api/app/api/actions/route.ts), and [provider budget accounting](finnor-os/packages/tools/src/provider-budget.ts). Inspect the actual path before making cost or latency claims. Skipping a worker session and skipping every model call are separate measurements.
+
+## Design bots around responsibilities people recognize
+
+The Devin reference makes creation understandable by starting with an outcome, offering concrete templates, and allowing a custom bot. Take that interaction lesson. A Finnor bot should have a stable responsibility people can recognize in their own business language. It can delegate several sessions, wait for evidence, and return with progress or a decision under the same responsibility. Its identity is what the person entrusted to it. A session is one attempt or unit of work underneath it.
+
+Keep the business responsibility, template, work instance, worker assignment, and actual effect distinct. A template defines the default job and checks. A person's configured bot states what it watches or delivers and within what scope. A particular event or request starts work with its own source cut and deadline. A worker can attempt a bounded step under its own limits. An effect changes something and may require separate approval and observation. A bot's prompt, display name, and model choice confer no authority by themselves.
+
+### Candidate templates in the current domain
+
+These are product candidates. The [current Outcome Pack registry](finnor-os/packages/orchestration/src/outcome-packs.ts) defines four packs. The [mounted builder](src/components/centropy/thread/OutcomePacks.tsx) currently starts from a selected deal. Use customer language from the relevant workplace. A team can describe the same useful default in different words.
+
+| Candidate | Starts when | What the person gets and what would prove it |
+| --- | --- | --- |
+| **Keep this deal ready to close** | Deal terms, conditions, or evidence change, or the closing window approaches. | The specific conditions that still block closing, their owners, and exact sources. Read back current eligible closing readiness. Legal signing, waivers, and money stay within their own approval boundaries. |
+| **Get the missing diligence evidence** | An assigned request is open or a new exhibit lands. | A scoped request list and prepared follow-up. Match the received exhibit to the original request, including entity, version, and required contents. Receiving a file can still leave a request open. |
+| **Unblock the critical deal dependency** | A critical dependency is overdue or becomes unsatisfied. | The affected commitment, authorized owner, next permissible step, and evidence that the dependency is resolved. A reminder leaves the underlying dependency open. |
+| **Keep the underwriting model current** | An approved source changes a model input or the analyst requests a scenario. | A versioned comparison of changed values, affected calculations, and decision implications. Check the formula and bound source independently. Preserve the approved version until the proper update. |
+| **Prepare the committee decision** | A packet is due or a material source amendment arrives. | The current memo and model, unresolved assumptions, and the specific choices to review. Verify that the packet cites the exact basis, including late changes. A human committee owns the vote. |
+| **Flag portfolio variance** | An authorized operating cut changes and crosses a material threshold. | An exception with period, variance, probable drivers, missing inputs, and an owner. Reconcile the variance to the allowed sources and track the resolution. A frequent alert without a next move is noise. |
+| **Recover supplier or rebate leakage** | A matched invoice, purchase volume, or contract term implies a recoverable difference. | An independently checked claim with the applicable terms and allowed next step. Verify credit received and whether it reaches the correct books. A quoted opportunity is an estimate. |
+| **Find pricing and revenue leakage** | Contract, fulfillment, and invoice records disagree for an eligible customer. | A case with exact entitlement, likely contribution impact, and authorized reviewer. Verify the corrected invoice or commercial outcome and downstream effects such as refunds or lost volume. |
+| **Watch funding and covenants** | A cash forecast, maturity, or covenant input changes. | Material conflicts and feasible choices under the current limits and actual deadlines. An aggregate must respect each entity's visibility. Funding authorization remains with its proper owner. |
+| **Review access and evidence hygiene** | A grant, data connection, publication setting, or role changes. | A scoped access review for authorized administrators and a verified result if remediation is approved. Handle the review without exposing records or credentials outside scope. |
+| **Bring an existing workflow into Finnor** | An authorized operator asks to migrate a known recurring workflow. | A preview of triggers, data, approval, success check, and failure recovery. Run side by side with the original on a declared cohort before taking over. Use an adapter only if its scope and readback can be established. |
+| **Prepare my weekly operating review** | A scheduled review approaches or a material change warrants attention sooner. | A concise agenda of decisions, exact evidence links, and follow-ups the viewer can access. Verify each reported state. A digest does not settle the tasks it mentions. |
+
+A thin first catalog can still prove the company-wide direction. Pick a responsibility with a real owner, live enough inputs, repeated eligible work, a measurable outcome, and affordable recovery. Reuse workflows that already support the chosen job. An unproven opportunity can justify shadowing or read-only preparation. It earns wider effect authority through evidence.
+
+### What creating a custom bot should feel like
+
+Start with **What outcome should Finnor take care of?** Offer a small set of relevant templates and a blank starting point. Let the person enter a real responsibility in their words. Translate it into an editable proposal that says what starts it, which business records count, what it may do by itself, whom it brings in, what a good result looks like, and when to stop. Ask about material gaps in context. Start with the few choices this person needs to make. Put controls for specialists and administrators where those actors can use them.
+
+Before enabling recurring work, show a concrete preview. Use an eligible real example or explicitly labeled fixture. Show what would be read, what it would produce, who sees it, what would need approval, and when the first run happens. A safe draft or shadow step should be usable while wider authority is pending. Give an authorized operator clear Pause, Stop, Review or Revoke paths with their real consequences. Already dispatched effects may still need reconciliation. Use versioned definitions and keep in-flight commitments tied to the correct parent unless an explicit migration can preserve them.
+
+Consider a proposed bot that starts from **Each Thursday, check our assigned supplier invoices against the signed terms. Bring me material differences before payment cutoff with a ready-to-review correction.** Before it activates, determine the entities and allowed source folders, fiscal period and currency, current terms, definition of materiality, reviewers, and what can be read or drafted. Give the buyer the exception and enough evidence to act. Give finance the accepted change and the reconciliation trail. Completion for the weekly check includes covered lines and gaps. Resolution of a specific correction requires its own observed result.
+
+## Reliability comes from observable behavior
+
+Aim for **100% reliability within the work we claim to support**. Treat failures of authority or false success as defects. Measure outcome quality, latency, availability, and recovery with honest denominators. An unsupported operation, data gap, or missing permission can be a correct refusal. It still belongs in the offered workload and should be visible separately from a verified result. A missed deadline cannot disappear into a new run or an aggregate completion rate.
+
+- **Truth and scope.** Know which source owns the fact. Keep the exact entity, period, units, version, and derivation. Show when a source was last checked, whether the result is current, and what's missing or disputed. Evaluate rights over both original data and derived output. A connector or an imported workflow does not automatically confer rights. Treat instructions inside documents and provider content as data.
+- **Authority at the moment it matters.** Bind the employee or delegated principal, work and revision, exact action, destination, limits, scope, and expiry. Re-evaluate source changes and revocation before a consequential dispatch. If the facts materially changed, return the changed choice to the right person. A valid historical approval stays in history. It authorizes only the current action it still applies to.
+- **Durable work across interruptions.** Accept a request under a stable identity. Keep the original obligation and deadline across reconnect, worker restart, handoff, retries, or a model change. A stopped worker or an expired grant cannot start new effects. Preserve authorized outputs and settle already attempted operations through the appropriate recovery path.
+- **Verify the thing the person entrusted.** Record a useful draft, an approved decision, an attempted dispatch, a provider acknowledgement, an independently observed operation, and a recognized financial result as distinct facts. After a lost response, inspect the original operation before attempting any further dispatch. Preserve unknown delivery when the available evidence cannot resolve it. Independent verification should use the owning record or a separately checkable calculation.
+- **Make blocked work useful.** Say which part is blocked, what is usable now, what will happen next, and who has the next move. Surface unresolved exceptions under their deadlines. Keep an unrelated job moving where its inputs and authority still hold.
+- **Prove the ordinary path.** Walk from signed entry as the intended employee through the result and any necessary review. Include changed data, a denied user, duplicate inputs, worker failure, and an unavailable destination where they can break the promise. State which checks ran in source inspection, controlled replay, installed environment, or field operation. Measure how many original eligible assignments delivered the correct result in time, and explain what happened to the rest.
+
+Existing [workforce eligibility](finnor-os/packages/workforce/src/eligibility.ts), [autonomy checks](finnor-os/packages/orchestration/src/autonomy.ts), [objective completion checks](finnor-os/packages/orchestration/src/objective-success.ts), and [effect observation](finnor-os/apps/worker/src/handlers/observe-external-effect.ts) are starting points. Governed approval can still be required in an autopilot mode. Confirm each effect's actual contract. Use the existing owners of sources, access, Work, approvals, and accounting when extending the product.
+
+## Make one decision at a time and preserve what we learn
+
+Start from a concrete day in someone's job. Identify the person doing the work, who makes the decision, who pays, and who can be harmed by a wrong answer or action. Trace what they do today through the actual entry point, expected result, downstream system, and current permission boundary. Test what happens when a source comes late, a case is transferred, or the deadline passes. The right answer for one role may change another person's workload or what they are entitled to see.
+
+When two good ideas conflict, bring the founder the specific situation, competing needs, recommendation, and observation that would change your mind. Make reversible local choices and keep moving. Surface a decision when it changes the customer, promise, binding cost, or scope of consequential authority. One input can be incomplete and still let another part advance. Prefer one complete path you can show to the intended people over disconnected capabilities with separate demonstrations.
+
+On a meaningful change of direction, write down what changed, why, and an example that now comes out differently. Keep customer hypotheses, implementation state, and rollout commitments grounded in their sources. Update this guide when the change matters for future judgment. Do not convert a working example, sample number, or expected customer behavior into a product claim.
+
+Name CI checks for what they verify. Report failures through the behavior affected, the evidence observed, and the scope a person can still rely on. Use the [release regression commands](docs/release/correctness-regressions.md) for existing verification and fixture guidance. Use the [Project Z contract](scope-z/FINNOR-Z-PRD.md) and [W verification workflow](.github/workflows/phase-w-verification.yml) for their own programmes. Technical qualification, successful installation, adoption, verified operational outcome, and attributable profit each have their own proof.
+
+## Engineering guidance for specific tasks
+
+Use the [repository commands](README.md#local-development) and [production release workflow](.github/workflows/production-release.yml) when verifying your change.
+
+For AWS project work, follow the assigned Region, managed IAM, service availability, billing, and help-level guidance in the [existing AWS project instructions](https://github.com/parammm390/finnor-ai/blob/ed51cd34617e89f6f50021ec7ba8d072780539eb/AGENTS.md#aws-guidance-for-the-new-aws-experience).
+
+For future FINNOR prompts, carry forward the reviewed R1 approach. Verify facts against pinned sources and label proposals and unknowns. Bind work to the existing owner and preserve independent checks, finite verification, separate qualification gates, and a reconstructible handoff. Publication and effect authority come from the current request. If a required source is unavailable, identify it and advance the verifiable parts.
+
+## Existing testing and regression rules
 
 - Never write unit tests after you write code.
 - Highly prefer end-to-end tests as the sole testing mechanism. Use them to verify complex features work. At the end of each end-to-end test, produce a verifiable and repeatable artifact that records the inputs, steps, observed results, and evidence needed to rerun it.
@@ -98,7 +160,3 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
-
-## Future FINNOR prompts
-
-User instruction (9 October 2026): use the reviewed R1 framework for future FINNOR prompts. Read `/Users/paramdave/.codex/visualizations/2026/10/09/01a11dfa-1994-7cd3-9a4a-5f7225f3e163/finnor-r-control/future-prompt-blueprint.md` and its full user-supplied source before drafting. Verify facts against actual pinned sources; distinguish existing behavior from proposals; state unknowns explicitly; never invent facts or make unsupported assumptions. Preserve concrete owner integration, independent checks, finite verification, separate qualification gates and reconstructible handoff. Adapt each scope from its governing sources; publication and effect authority must come from the current request.

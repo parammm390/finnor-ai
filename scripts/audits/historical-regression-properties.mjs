@@ -5,7 +5,7 @@ import { resolve } from "node:path"
 import { parseArgs } from "node:util"
 
 const { values: args } = parseArgs({ options: {
-  "all-refs": { type: "boolean" }, json: { type: "boolean" }, "check-from": { type: "string" },
+  "all-refs": { type: "boolean" }, "github-history": { type: "boolean" }, "require-linked-fixes": { type: "boolean" }, json: { type: "boolean" }, "check-from": { type: "string" },
 } })
 function git(...args) {
   return execFileSync("git", args, { encoding: "utf8", maxBuffer: 128 * 1024 * 1024 })
@@ -13,8 +13,14 @@ function git(...args) {
 const root = git("rev-parse", "--show-toplevel").trim()
 process.chdir(root)
 if (git("rev-parse", "--is-shallow-repository").trim() === "true") throw new Error("Full commit history is required")
-const revision = args["all-refs"] ? "--all" : "HEAD"
-const log = git("log", revision, "--raw", "--no-abbrev", "--no-renames", "-z", "--format=%x1e%H%x1f%P%x1f%s%x1f%(trailers:key=Regression-property,valueonly,separator=%x1d)")
+if (args["all-refs"] && args["github-history"]) throw new Error("Choose one history scope")
+const scope = args["github-history"] ? "github-branches-tags-and-pull-requests" : args["all-refs"] ? "all-local-refs" : "ancestors-of-head"
+const revisions = args["github-history"] ? ["HEAD", "--glob=refs/remotes/origin/*", "--tags", "--glob=refs/finnor-audit/pull/*"] :
+  args["all-refs"] ? ["--all"] : ["HEAD"]
+if (args["github-history"] && !git("for-each-ref", "--count=1", "--format=%(refname)", "refs/finnor-audit/pull/").trim()) {
+  throw new Error("Fetch the pull-request heads before using --github-history")
+}
+const log = git("log", ...revisions, "--raw", "--no-abbrev", "--no-renames", "-z", "--format=%x1e%H%x1f%P%x1f%s%x1f%(trailers:key=Regression-property,valueonly,separator=%x1d)")
 const isTest = path => /(?:\.test\.|\.spec\.|(?:^|\/)test_[^/]+\.py$|(?:^|\/)verification\/)/.test(path)
 // Only executable sources participate. Generated stamps, tests and documentation
 // can change independently of the implementation of a repair.
@@ -45,6 +51,7 @@ const history = log.split("\x1e").slice(1).map(record => {
   const declaredFix = !parents.includes(" ") && /^fix(?:\([^)]*\))?!?(?:[:\s]|$)/i.test(subject) &&
     paths.some(p => !isTest(p) && !/^docs\/|\.(?:md|png|webp|webm)$/i.test(p))
   return { commit, merge: parents.includes(" "), subject, fixSignal, declaredFix, touchedTests,
+    ...(fixSignal || declaredFix ? { changedFiles: paths } : {}),
     trailers: rawTrailers.trim().split("\x1d").filter(Boolean), properties: [] }
 })
 const commits = new Map(history.map(row => [row.commit, row]))
@@ -98,7 +105,7 @@ const exactlyRestored = (sources, tree) => sources.every(({ path, blob }) => (tr
 const restored = fingerprinted.filter(row => exactlyRestored(preFixSources.get(row.commit), headBlobs))
 if (args.json) for (const row of fingerprinted) row.preFixSources = preFixSources.get(row.commit)
 const summary = {
-  head: git("rev-parse", "HEAD").trim(), scope: revision === "HEAD" ? "ancestors-of-head" : "all-local-refs",
+  head: git("rev-parse", "HEAD").trim(), scope,
   commits: history.length, linkedCommits: linked.length,
   namedProperties: new Set(linked.flatMap(r => r.properties.map(p => p.file + "#" + p.test))).size,
   unlinked: history.length - linked.length,
@@ -110,11 +117,19 @@ const summary = {
 if (!summary.namedProperties) throw new Error("No historical properties found")
 console.log(JSON.stringify(args.json ? { summary, history } : summary, null, 2))
 
+if (args["require-linked-fixes"]) {
+  const missing = history.filter(row => (row.fixSignal || row.declaredFix) && !row.properties.length)
+  if (missing.length) {
+    console.error(missing.length + " possible fix commits lack a linked behavioral property. See their IDs and changed files in --json.")
+    process.exitCode = 1
+  }
+}
+
 if (args["check-from"]) {
   if (!/^[0-9a-f]{7,40}$/i.test(args["check-from"])) throw new Error("--check-from needs a Git commit SHA")
   const base = git("merge-base", args["check-from"], "HEAD").trim()
   const baseBlobs = treeBlobs(base)
-  const ancestors = revision === "HEAD" ? commits : new Set(git("rev-list", "HEAD").trim().split("\n"))
+  const ancestors = scope === "ancestors-of-head" ? commits : new Set(git("rev-list", "HEAD").trim().split("\n"))
   for (const row of restored) {
     if (ancestors.has(row.commit) && !exactlyRestored(preFixSources.get(row.commit), baseBlobs)) {
       console.error("Change restores the exact pre-fix sources of " + row.commit + " (" + row.subject + ")")

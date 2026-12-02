@@ -5,10 +5,12 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
-  canReadEmployeeWork, claimWorkRecovery, ExactWorkIntakeConflict, getPool, latestWorkInput, MAX_BACKGROUND_SCAN_BATCH, readableEmployeeWorkIds, receiveWork,
+  appendEmployeeConversationMessage, canReadEmployeeWork, claimWorkRecovery, createEmployeeConversationThread, ExactWorkIntakeConflict,
+  getPool, latestWorkInput, loadEmployeeConversationThread, MAX_BACKGROUND_SCAN_BATCH, readableEmployeeWorkIds, receiveWork,
   transitionWork, workAggregate, WorkTransitionConflictError,
 } from "@finnor/db";
 import { workCasesPage } from "@finnor/read-models";
+import { linkEmployeeConversationTurnToWork, persistEmployeeAssistantTurn } from "@finnor/orchestration";
 import { JobQueue } from "../../apps/worker/src/queue";
 import { POST as cancel } from "../../apps/api/app/api/instructions/[id]/cancel/route";
 import { GET as activity } from "../../apps/api/app/api/activity/route";
@@ -206,6 +208,45 @@ describe("historical Work regressions against disposable PostgreSQL", () => {
       await expect(receiveWork({ ...base, instruction: base.instruction + " changed" })).rejects.toBeInstanceOf(ExactWorkIntakeConflict);
       expect((await workAggregate(scope.tenantId, workId))?.inputs).toHaveLength(1);
     }), { numRuns: 12, examples: [[3, "Review", -1]] });
+  });
+
+  // Regression: 0f793323
+  it("an Investigation keeps the last accepted Work across delayed replies, links and replays of earlier turns", async () => {
+    const operation = fc.constantFrom("replay", "link", "reply");
+    await fc.assert(fc.asyncProperty(fc.integer({ min: 2, max: 4 }), fc.array(fc.tuple(operation, fc.nat(3)), { minLength: 1, maxLength: 8 }),
+      async (size, operations) => {
+        const actor = await newScope();
+        const owner = { tenantId: actor.tenantId, ownerEmployeeId: actor.userId };
+        const { id: threadId } = await createEmployeeConversationThread(owner);
+        const turns = [];
+        for (let i = 0; i < size; i++) {
+          const instruction = "Review proposal " + i;
+          const work = await receiveWork({ ...actor, instruction, channel: "text" });
+          const input = { ...owner, threadId, role: "user" as const, channel: "text" as const, originalText: instruction,
+            workId: work.workId, workInputId: work.workInputId, instructionId: work.instructionId, idempotencyKey: "user:" + work.instructionId };
+          const { message } = await appendEmployeeConversationMessage(input);
+          turns.push({ work, input, message });
+        }
+        const current = turns.at(-1)!.work;
+        await transitionWork(actor.tenantId, current.workId, "failed", "intake_pre_orchestration_failed", { recoverable: true },
+          { expectedWorkInputId: current.workInputId, expectedStatus: "received" });
+        for (const [op, selected] of operations) {
+          const { work, input, message } = turns[selected % turns.length]!;
+          const identity = { ...actor, employeeId: actor.userId, threadId, workId: work.workId, workInputId: work.workInputId };
+          if (op === "replay") {
+            const result = await appendEmployeeConversationMessage(input);
+            expect(result.duplicate).toBe(true);
+            expect(result.message.id).toBe(message.id);
+          } else if (op === "link") {
+            await linkEmployeeConversationTurnToWork({ ...identity, userMessageId: message.id });
+          } else {
+            await persistEmployeeAssistantTurn({ ...identity, instructionId: work.instructionId, channel: "text", text: "Reviewed proposal", outcomeRefs: [] });
+          }
+          const state = await loadEmployeeConversationThread({ ...owner, threadId });
+          expect(state?.thread.activeWorkId).toBe(current.workId);
+          expect(state?.messages.filter(m => m.role === "user").map(m => m.id)).toEqual(turns.map(t => t.message.id));
+        }
+      }), { numRuns: 10, examples: [[2, [["replay", 0], ["link", 0], ["reply", 0]]], [3, [["reply", 2], ["reply", 0], ["replay", 1]]]] });
   });
 
   // Regression: 212564a3 6b0dbfd8 082260a2 e9fef538
