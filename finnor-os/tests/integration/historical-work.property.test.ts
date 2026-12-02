@@ -29,7 +29,7 @@ const originalEnvironment = new Map(databaseEnvironment.map(key => [key, process
 let evidence: string, sourceHash: string, observations: unknown;
 
 beforeAll(async () => {
-  const directory = process.env.FINNOR_HISTORICAL_WORK_EVIDENCE_DIR ?? tmpdir();
+  const directory = process.env.FINNOR_HISTORICAL_PROPERTY_EVIDENCE_DIR ?? tmpdir();
   await mkdir(directory, { recursive: true });
   evidence = await mkdtemp(join(directory, "historical-work-"));
   sourceHash = createHash("sha256").update(await readFile(file)).digest("hex");

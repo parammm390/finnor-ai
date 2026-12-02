@@ -33,6 +33,9 @@ function encodeValue(value: unknown, arrayColumns: Set<string> | undefined, colu
 export interface DatabaseDump {
   schemaVersion: 1;
   generatedAt: string;
+  // Existing v1 dumps contain decoded JSON. New dumps carry the original JSON
+  // text so a string, a large number, JSON null and SQL NULL round-trip exactly.
+  jsonEncoding?: "text";
   tables: Record<string, Record<string, unknown>[]>;
 }
 
@@ -43,19 +46,21 @@ async function listFinnorTables(client: pg.Client): Promise<string[]> {
   return rows.map((r) => r.table_name);
 }
 
-async function listFinnorArrayColumns(client: pg.Client): Promise<Map<string, Set<string>>> {
-  const { rows } = await client.query<{ table_name: string; column_name: string }>(
-    `SELECT table_name, column_name
+async function listFinnorSpecialColumns(client: pg.Client) {
+  const { rows } = await client.query<{ table_name: string; column_name: string; data_type: string }>(
+    `SELECT table_name, column_name, data_type
        FROM information_schema.columns
-      WHERE table_schema = 'finnor_os' AND data_type = 'ARRAY'`,
+      WHERE table_schema = 'finnor_os' AND data_type IN ('ARRAY', 'json', 'jsonb')`,
   );
-  const result = new Map<string, Set<string>>();
+  const arrays = new Map<string, Set<string>>();
+  const json = new Map<string, Set<string>>();
   for (const row of rows) {
-    const columns = result.get(row.table_name) ?? new Set<string>();
+    const map = row.data_type === "ARRAY" ? arrays : json;
+    const columns = map.get(row.table_name) ?? new Set<string>();
     columns.add(row.column_name);
-    result.set(row.table_name, columns);
+    map.set(row.table_name, columns);
   }
-  return result;
+  return { arrays, json };
 }
 
 async function listFinnorGeneratedColumns(client: pg.Client): Promise<Map<string, Set<string>>> {
@@ -78,7 +83,17 @@ async function listFinnorGeneratedColumns(client: pg.Client): Promise<Map<string
  *  is the honest scope here; a real production-scale dump would need streaming/paging,
  *  noted as a known limit rather than pretended away. */
 export async function dumpAllTables(databaseUrl: string): Promise<DatabaseDump> {
-  const client = new pg.Client({ connectionString: databaseUrl });
+  const client = new pg.Client({
+    connectionString: databaseUrl,
+    types: {
+      getTypeParser(oid, format = "text") {
+        if (format === "text" && (oid === pg.types.builtins.JSON || oid === pg.types.builtins.JSONB)) {
+          return (value: string) => value;
+        }
+        return pg.types.getTypeParser(oid, format);
+      },
+    },
+  });
   await client.connect();
   try {
     const tableNames = await listFinnorTables(client);
@@ -87,7 +102,7 @@ export async function dumpAllTables(databaseUrl: string): Promise<DatabaseDump> 
       const { rows } = await client.query(`SELECT * FROM finnor_os.${name}`);
       tables[name] = rows;
     }
-    return { schemaVersion: 1, generatedAt: new Date().toISOString(), tables };
+    return { schemaVersion: 1, generatedAt: new Date().toISOString(), jsonEncoding: "text", tables };
   } finally {
     await client.end();
   }
@@ -110,7 +125,7 @@ export async function restoreAllTables(databaseUrl: string, dump: DatabaseDump):
     // as JavaScript arrays. The restore path must distinguish them: JSON needs an
     // explicit JSON string (see below), while a real `uuid[]`/`text[]` must remain a
     // native array for pg to encode as a Postgres array literal.
-    const arrayColumns = await listFinnorArrayColumns(client);
+    const { arrays, json } = await listFinnorSpecialColumns(client);
     const generatedColumns = await listFinnorGeneratedColumns(client);
     // Truncate the complete restore set in one statement. Repeating a CASCADE
     // catalog-lock walk once per table made this round trip exceed Vitest's timeout
@@ -149,14 +164,18 @@ export async function restoreAllTables(databaseUrl: string, dump: DatabaseDump):
         const placeholders = batch.map((_, rowIndex) =>
           `(${columns.map((_, columnIndex) => `$${rowIndex * columns.length + columnIndex + 1}`).join(", ")})`,
         ).join(", ");
-        // node-postgres's implicit array-vs-JSON handling picks the WRONG one for a
-        // jsonb column whose value is a JS array (e.g. decision_receipts.evidence) —
-        // it formats it as a Postgres array literal ("{...}"), not JSON, which Postgres
-        // then rejects as "invalid input syntax for type json". Explicitly
-        // JSON.stringify-ing every plain object/array ourselves sidesteps pg's
-        // ambiguous auto-detection entirely; Dates and primitives pass through as-is
-        // (pg already binds those correctly for timestamp/text/numeric/uuid columns).
-        const values = batch.flatMap((row) => columns.map((column) => encodeValue(row[column], arrayColumns.get(name), column)));
+        // Decode the column kind before binding values. Native arrays use pg's
+        // array encoding. JSON text already has the representation PostgreSQL
+        // expects. Older dumps need their decoded JSON written back as text.
+        const arrayColumns = arrays.get(name);
+        const jsonColumns = json.get(name);
+        const values = batch.flatMap((row) => columns.map((column) => {
+          const value = row[column];
+          if (jsonColumns?.has(column)) {
+            return dump.jsonEncoding === "text" || value == null ? value : JSON.stringify(value);
+          }
+          return encodeValue(value, arrayColumns, column);
+        }));
         await client.query(
           `INSERT INTO finnor_os.${quoteIdentifier(name)} (${columns.map(quoteIdentifier).join(", ")}) VALUES ${placeholders}`,
           values,
