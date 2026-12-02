@@ -1,0 +1,818 @@
+{
+  "benchmark": {
+    "route": "GET /api/works/:id?view=desk",
+    "baselineEventsPerAssignment": 64,
+    "grownEventsPerAssignment": 6400,
+    "concurrentWriters": 4,
+    "timedOpensPerAssignmentPerStage": 300,
+    "warmupsPerAssignmentPerStage": 20,
+    "baselineRevision": "1730a3417a735fb6451a03b77426e2b915e3072e",
+    "candidateRevision": "a8c3388cbbe9a4d78a1b09557803572b182f847c",
+    "workflowRevision": "7d4a41335ad5c4a48b8f5be89ecfb97eb332fa23",
+    "workflowRun": "https://github.com/parammm390/finnor-ai/actions/runs/46840574153"
+  },
+  "settings": [
+    {
+      "name": "effective_cache_size",
+      "setting": "524288",
+      "unit": "8kB"
+    },
+    {
+      "name": "fsync",
+      "setting": "on",
+      "unit": null
+    },
+    {
+      "name": "jit",
+      "setting": "on",
+      "unit": null
+    },
+    {
+      "name": "max_connections",
+      "setting": "100",
+      "unit": null
+    },
+    {
+      "name": "max_parallel_workers_per_gather",
+      "setting": "2",
+      "unit": null
+    },
+    {
+      "name": "server_version",
+      "setting": "16.15 (Debian 16.15-1.pgdg12+2)",
+      "unit": null
+    },
+    {
+      "name": "shared_buffers",
+      "setting": "16384",
+      "unit": "8kB"
+    },
+    {
+      "name": "synchronous_commit",
+      "setting": "on",
+      "unit": null
+    },
+    {
+      "name": "work_mem",
+      "setting": "4096",
+      "unit": "kB"
+    }
+  ],
+  "assignments": [
+    {
+      "assignment": "diligence",
+      "baselineSmall": {
+        "p95Ms": 14.673756999998659,
+        "p95Windows": [
+          14.068143999999847,
+          14.088607000000593,
+          13.910154999999577,
+          14.774505000001227,
+          15.055545000001075
+        ],
+        "bytes": [
+          1525
+        ],
+        "planMs": 0.99,
+        "scans": [
+          {
+            "Node Type": "Seq Scan",
+            "Actual Rows": 31,
+            "Actual Loops": 1,
+            "Rows Removed by Filter": 97,
+            "Shared Hit Blocks": 5,
+            "Shared Read Blocks": 0
+          }
+        ],
+        "hitBlocks": 5,
+        "readBlocks": 0
+      },
+      "baselineLarge": {
+        "p95Ms": 104.91025200000149,
+        "p95Windows": [
+          104.08173700000043,
+          104.91025200000149,
+          106.22717700000794,
+          103.98365300000296,
+          103.10027100000298
+        ],
+        "bytes": [
+          1535
+        ],
+        "planMs": 88.03,
+        "scans": [
+          {
+            "Node Type": "Seq Scan",
+            "Actual Rows": 3199,
+            "Actual Loops": 1,
+            "Rows Removed by Filter": 9601,
+            "Shared Hit Blocks": 436,
+            "Shared Read Blocks": 0
+          }
+        ],
+        "hitBlocks": 436,
+        "readBlocks": 0
+      },
+      "candidateLarge": {
+        "p95Ms": 12.98912100000598,
+        "p95Windows": [
+          13.023125000006985,
+          12.942189000001235,
+          13.178555999991659,
+          12.59723300000769,
+          12.171641000008094
+        ],
+        "bytes": [
+          1535
+        ],
+        "planMs": 0.09,
+        "scans": [
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "work_events_desk_citation_idx",
+            "Index Cond": "((tenant_id = '532f0f46-7381-4cc5-a7b9-d6cb778045a7'::uuid) AND (work_id = previous.work_id) AND (desk_evidence_source_id > previous.source_id))",
+            "Actual Rows": 0,
+            "Actual Loops": 2,
+            "Shared Hit Blocks": 5,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "work_events_desk_current_idx",
+            "Index Cond": "((tenant_id = '532f0f46-7381-4cc5-a7b9-d6cb778045a7'::uuid) AND (work_id = source_1.work_id) AND (desk_evidence_source_id = source_1.source_id))",
+            "Actual Rows": 1,
+            "Actual Loops": 1,
+            "Shared Hit Blocks": 3,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Index Only Scan",
+            "Index Name": "work_events_desk_gap_idx",
+            "Index Cond": "((tenant_id = '532f0f46-7381-4cc5-a7b9-d6cb778045a7'::uuid) AND (work_id = work.work_id))",
+            "Actual Rows": 1,
+            "Actual Loops": 1,
+            "Shared Hit Blocks": 3,
+            "Shared Read Blocks": 0
+          }
+        ],
+        "hitBlocks": 11,
+        "readBlocks": 0
+      },
+      "baselineBytes": [
+        1522,
+        1564
+      ],
+      "p95WithinCeiling": true,
+      "bytesWithinEnvelope": true
+    },
+    {
+      "assignment": "treasury",
+      "baselineSmall": {
+        "p95Ms": 10.444769000001543,
+        "p95Windows": [
+          12.06099600000016,
+          9.93020400000023,
+          10.339590999999928,
+          9.403142000001026,
+          9.723261999999522
+        ],
+        "bytes": [
+          773
+        ],
+        "planMs": 0.074,
+        "scans": [
+          {
+            "Node Type": "Seq Scan",
+            "Actual Rows": 0,
+            "Actual Loops": 1,
+            "Rows Removed by Filter": 128,
+            "Shared Hit Blocks": 5,
+            "Shared Read Blocks": 0
+          }
+        ],
+        "hitBlocks": 5,
+        "readBlocks": 0
+      },
+      "baselineLarge": {
+        "p95Ms": 11.132566000000224,
+        "p95Windows": [
+          11.218202000003657,
+          11.741441999998642,
+          10.232554999995045,
+          11.433162999994238,
+          11.120425000000978
+        ],
+        "bytes": [
+          783
+        ],
+        "planMs": 0.959,
+        "scans": [
+          {
+            "Node Type": "Seq Scan",
+            "Actual Rows": 0,
+            "Actual Loops": 1,
+            "Rows Removed by Filter": 12800,
+            "Shared Hit Blocks": 436,
+            "Shared Read Blocks": 0
+          }
+        ],
+        "hitBlocks": 436,
+        "readBlocks": 0
+      },
+      "candidateLarge": {
+        "p95Ms": 10.00663999999233,
+        "p95Windows": [
+          10.555879999999888,
+          10.054799000005005,
+          9.915838999993866,
+          9.308963999996195,
+          9.160843999998178
+        ],
+        "bytes": [
+          783
+        ],
+        "planMs": 0.059,
+        "scans": [
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "work_events_desk_citation_idx",
+            "Index Cond": "((tenant_id = '532f0f46-7381-4cc5-a7b9-d6cb778045a7'::uuid) AND (work_id = previous.work_id) AND (desk_evidence_source_id > previous.source_id))",
+            "Actual Rows": 0,
+            "Actual Loops": 1,
+            "Shared Hit Blocks": 2,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Index Scan",
+            "Index Name": "work_events_desk_current_idx",
+            "Index Cond": "((tenant_id = '532f0f46-7381-4cc5-a7b9-d6cb778045a7'::uuid) AND (work_id = source_1.work_id) AND (desk_evidence_source_id = source_1.source_id))",
+            "Actual Rows": 0,
+            "Actual Loops": 0,
+            "Shared Hit Blocks": 0,
+            "Shared Read Blocks": 0
+          },
+          {
+            "Node Type": "Index Only Scan",
+            "Index Name": "work_events_desk_gap_idx",
+            "Index Cond": "((tenant_id = '532f0f46-7381-4cc5-a7b9-d6cb778045a7'::uuid) AND (work_id = work.work_id))",
+            "Actual Rows": 0,
+            "Actual Loops": 1,
+            "Shared Hit Blocks": 2,
+            "Shared Read Blocks": 0
+          }
+        ],
+        "hitBlocks": 4,
+        "readBlocks": 0
+      },
+      "baselineBytes": [
+        773,
+        833
+      ],
+      "p95WithinCeiling": true,
+      "bytesWithinEnvelope": true
+    }
+  ],
+  "baselineWrite": {
+    "commits": 12416,
+    "milliseconds": 50151.105811,
+    "p95Ms": 18.258826999997837,
+    "walBytes": 35082584
+  },
+  "candidateWrite": {
+    "commits": 12416,
+    "milliseconds": 51829.835292,
+    "p95Ms": 18.58303999999771,
+    "walBytes": 36420696
+  },
+  "migration": {
+    "applied": [
+      "0207_employee_desk_evidence_indexes.sql"
+    ],
+    "milliseconds": 163.52367500000014
+  },
+  "indexes": [
+    {
+      "indexname": "work_events_desk_citation_idx",
+      "bytes": 270336
+    },
+    {
+      "indexname": "work_events_desk_current_idx",
+      "bytes": 729088
+    },
+    {
+      "indexname": "work_events_desk_gap_idx",
+      "bytes": 32768
+    }
+  ],
+  "recovery": [
+    {
+      "indexname": "work_events_desk_citation_idx",
+      "milliseconds": 9.782880000013392
+    },
+    {
+      "indexname": "work_events_desk_current_idx",
+      "milliseconds": 12.009259999991627
+    },
+    {
+      "indexname": "work_events_desk_gap_idx",
+      "milliseconds": 7.030639000004157
+    }
+  ],
+  "existingBriefsVerified": 2,
+  "baseline": {
+    "small": [
+      {
+        "id": "cbc0aaf8-9d3a-487d-bcf9-733c68fc5bc4",
+        "instruction": "Check Q3 diligence exhibit",
+        "status": "awaiting_approval",
+        "updatedAt": "2026-12-02T08:22:34.680Z",
+        "href": "/centropy/desk/work?workId=cbc0aaf8-9d3a-487d-bcf9-733c68fc5bc4",
+        "evidence": [
+          {
+            "sourceId": "8795c890-e643-45cf-8cf5-0abfd7345630",
+            "cited": {
+              "id": "e08e124b-594b-471d-8142-a096d0a2664b",
+              "versionNumber": 1,
+              "contentHash": "92641b7f0d70f8dba339711a3bf5d9f63b8fcb1d06527a9d31fbc997d4309d3b",
+              "asOf": "2026-11-01T12:00:00.000Z"
+            },
+            "current": {
+              "id": "52757602-7a1b-448b-b968-2a527ad38925",
+              "versionNumber": 2,
+              "contentHash": "7cdcbea9496ca6cb8a919d00ecb4e8feb8f2e9cddcb5611cedb1bea6a0fddb0a",
+              "asOf": "2026-11-02T12:00:00.000Z"
+            },
+            "changed": true
+          }
+        ],
+        "evidenceComplete": false,
+        "approvals": [
+          {
+            "actionId": "ced544a7-86fe-4a28-8ca7-8131f6ee0868",
+            "actionType": "pe_diligence_review",
+            "summary": "Review Q3 recurring revenue",
+            "sequence": 2,
+            "approverCapability": "approve:pe_diligence_review",
+            "actorCanReview": true
+          }
+        ],
+        "events": [
+          {
+            "sequence": 64,
+            "type": "context_resolved",
+            "status": "awaiting_approval",
+            "createdAt": "2026-12-02T08:22:34.661Z"
+          },
+          {
+            "sequence": 63,
+            "type": "context_resolved",
+            "status": "awaiting_approval",
+            "createdAt": "2026-12-02T08:22:34.661Z"
+          },
+          {
+            "sequence": 62,
+            "type": "evidence_version_observed",
+            "status": "awaiting_approval",
+            "createdAt": "2026-12-02T08:22:34.661Z"
+          },
+          {
+            "sequence": 61,
+            "type": "context_resolved",
+            "status": "awaiting_approval",
+            "createdAt": "2026-12-02T08:22:34.661Z"
+          },
+          {
+            "sequence": 60,
+            "type": "evidence_version_observed",
+            "status": "awaiting_approval",
+            "createdAt": "2026-12-02T08:22:34.600Z"
+          }
+        ]
+      },
+      {
+        "id": "34c2eeb9-9f70-4b42-94fe-54cd956a5793",
+        "instruction": "Check closing funds",
+        "status": "ready",
+        "updatedAt": "2026-12-02T08:22:34.701Z",
+        "href": "/centropy/desk/work?workId=34c2eeb9-9f70-4b42-94fe-54cd956a5793",
+        "evidence": [],
+        "evidenceComplete": true,
+        "approvals": [],
+        "events": [
+          {
+            "sequence": 64,
+            "type": "context_resolved",
+            "status": "ready",
+            "createdAt": "2026-12-02T08:22:34.682Z"
+          },
+          {
+            "sequence": 63,
+            "type": "context_resolved",
+            "status": "ready",
+            "createdAt": "2026-12-02T08:22:34.678Z"
+          },
+          {
+            "sequence": 62,
+            "type": "context_resolved",
+            "status": "ready",
+            "createdAt": "2026-12-02T08:22:34.674Z"
+          },
+          {
+            "sequence": 61,
+            "type": "context_resolved",
+            "status": "ready",
+            "createdAt": "2026-12-02T08:22:34.668Z"
+          },
+          {
+            "sequence": 60,
+            "type": "context_resolved",
+            "status": "ready",
+            "createdAt": "2026-12-02T08:22:34.619Z"
+          }
+        ]
+      }
+    ],
+    "large": [
+      {
+        "id": "cbc0aaf8-9d3a-487d-bcf9-733c68fc5bc4",
+        "instruction": "Check Q3 diligence exhibit",
+        "status": "awaiting_approval",
+        "updatedAt": "2026-12-02T08:23:08.014Z",
+        "href": "/centropy/desk/work?workId=cbc0aaf8-9d3a-487d-bcf9-733c68fc5bc4",
+        "evidence": [
+          {
+            "sourceId": "8795c890-e643-45cf-8cf5-0abfd7345630",
+            "cited": {
+              "id": "e08e124b-594b-471d-8142-a096d0a2664b",
+              "versionNumber": 1,
+              "contentHash": "92641b7f0d70f8dba339711a3bf5d9f63b8fcb1d06527a9d31fbc997d4309d3b",
+              "asOf": "2026-11-01T12:00:00.000Z"
+            },
+            "current": {
+              "id": "52757602-7a1b-448b-b968-2a527ad38925",
+              "versionNumber": 2,
+              "contentHash": "7cdcbea9496ca6cb8a919d00ecb4e8feb8f2e9cddcb5611cedb1bea6a0fddb0a",
+              "asOf": "2026-11-02T12:00:00.000Z"
+            },
+            "changed": true
+          }
+        ],
+        "evidenceComplete": false,
+        "approvals": [
+          {
+            "actionId": "ced544a7-86fe-4a28-8ca7-8131f6ee0868",
+            "actionType": "pe_diligence_review",
+            "summary": "Review Q3 recurring revenue",
+            "sequence": 2,
+            "approverCapability": "approve:pe_diligence_review",
+            "actorCanReview": true
+          }
+        ],
+        "events": [
+          {
+            "sequence": 6400,
+            "type": "evidence_version_observed",
+            "status": "awaiting_approval",
+            "createdAt": "2026-12-02T08:23:08.001Z"
+          },
+          {
+            "sequence": 6399,
+            "type": "context_resolved",
+            "status": "awaiting_approval",
+            "createdAt": "2026-12-02T08:23:07.997Z"
+          },
+          {
+            "sequence": 6398,
+            "type": "context_resolved",
+            "status": "awaiting_approval",
+            "createdAt": "2026-12-02T08:23:07.993Z"
+          },
+          {
+            "sequence": 6397,
+            "type": "context_resolved",
+            "status": "awaiting_approval",
+            "createdAt": "2026-12-02T08:23:07.990Z"
+          },
+          {
+            "sequence": 6396,
+            "type": "evidence_version_observed",
+            "status": "awaiting_approval",
+            "createdAt": "2026-12-02T08:23:07.986Z"
+          }
+        ]
+      },
+      {
+        "id": "34c2eeb9-9f70-4b42-94fe-54cd956a5793",
+        "instruction": "Check closing funds",
+        "status": "ready",
+        "updatedAt": "2026-12-02T08:23:32.833Z",
+        "href": "/centropy/desk/work?workId=34c2eeb9-9f70-4b42-94fe-54cd956a5793",
+        "evidence": [],
+        "evidenceComplete": true,
+        "approvals": [],
+        "events": [
+          {
+            "sequence": 6400,
+            "type": "context_resolved",
+            "status": "ready",
+            "createdAt": "2026-12-02T08:23:32.818Z"
+          },
+          {
+            "sequence": 6399,
+            "type": "context_resolved",
+            "status": "ready",
+            "createdAt": "2026-12-02T08:23:32.815Z"
+          },
+          {
+            "sequence": 6398,
+            "type": "context_resolved",
+            "status": "ready",
+            "createdAt": "2026-12-02T08:23:32.811Z"
+          },
+          {
+            "sequence": 6397,
+            "type": "context_resolved",
+            "status": "ready",
+            "createdAt": "2026-12-02T08:23:32.807Z"
+          },
+          {
+            "sequence": 6396,
+            "type": "context_resolved",
+            "status": "ready",
+            "createdAt": "2026-12-02T08:23:32.803Z"
+          }
+        ]
+      }
+    ]
+  },
+  "candidate": {
+    "small": [
+      {
+        "id": "6a0f7104-75aa-48fa-98cd-42446da081ce",
+        "instruction": "Check Q3 diligence exhibit",
+        "status": "awaiting_approval",
+        "updatedAt": "2026-12-02T08:24:13.143Z",
+        "href": "/centropy/desk/work?workId=6a0f7104-75aa-48fa-98cd-42446da081ce",
+        "evidence": [
+          {
+            "sourceId": "6c679943-426b-435e-b50f-2ccb4a4eaa12",
+            "cited": {
+              "id": "ed01386c-65e8-422f-9ebb-16678a9d161f",
+              "versionNumber": 1,
+              "contentHash": "92641b7f0d70f8dba339711a3bf5d9f63b8fcb1d06527a9d31fbc997d4309d3b",
+              "asOf": "2026-11-01T12:00:00.000Z"
+            },
+            "current": {
+              "id": "02d0b335-73b3-477e-bdc7-49c6e3389d0b",
+              "versionNumber": 2,
+              "contentHash": "7cdcbea9496ca6cb8a919d00ecb4e8feb8f2e9cddcb5611cedb1bea6a0fddb0a",
+              "asOf": "2026-11-02T12:00:00.000Z"
+            },
+            "changed": true
+          }
+        ],
+        "evidenceComplete": false,
+        "approvals": [
+          {
+            "actionId": "b6ccecdd-9822-447b-ad99-6817c02a9fb8",
+            "actionType": "pe_diligence_review",
+            "summary": "Review Q3 recurring revenue",
+            "sequence": 2,
+            "approverCapability": "approve:pe_diligence_review",
+            "actorCanReview": true
+          }
+        ],
+        "events": [
+          {
+            "sequence": 64,
+            "type": "context_resolved",
+            "status": "awaiting_approval",
+            "createdAt": "2026-12-02T08:24:13.125Z"
+          },
+          {
+            "sequence": 63,
+            "type": "context_resolved",
+            "status": "awaiting_approval",
+            "createdAt": "2026-12-02T08:24:13.125Z"
+          },
+          {
+            "sequence": 62,
+            "type": "context_resolved",
+            "status": "awaiting_approval",
+            "createdAt": "2026-12-02T08:24:13.125Z"
+          },
+          {
+            "sequence": 61,
+            "type": "evidence_version_observed",
+            "status": "awaiting_approval",
+            "createdAt": "2026-12-02T08:24:13.125Z"
+          },
+          {
+            "sequence": 60,
+            "type": "context_resolved",
+            "status": "awaiting_approval",
+            "createdAt": "2026-12-02T08:24:13.063Z"
+          }
+        ]
+      },
+      {
+        "id": "4de71789-a8ac-4f88-b93b-6508a4bf0b68",
+        "instruction": "Check closing funds",
+        "status": "ready",
+        "updatedAt": "2026-12-02T08:24:13.159Z",
+        "href": "/centropy/desk/work?workId=4de71789-a8ac-4f88-b93b-6508a4bf0b68",
+        "evidence": [],
+        "evidenceComplete": true,
+        "approvals": [],
+        "events": [
+          {
+            "sequence": 64,
+            "type": "context_resolved",
+            "status": "ready",
+            "createdAt": "2026-12-02T08:24:13.146Z"
+          },
+          {
+            "sequence": 63,
+            "type": "context_resolved",
+            "status": "ready",
+            "createdAt": "2026-12-02T08:24:13.140Z"
+          },
+          {
+            "sequence": 62,
+            "type": "context_resolved",
+            "status": "ready",
+            "createdAt": "2026-12-02T08:24:13.135Z"
+          },
+          {
+            "sequence": 61,
+            "type": "context_resolved",
+            "status": "ready",
+            "createdAt": "2026-12-02T08:24:13.130Z"
+          },
+          {
+            "sequence": 60,
+            "type": "context_resolved",
+            "status": "ready",
+            "createdAt": "2026-12-02T08:24:13.083Z"
+          }
+        ]
+      }
+    ],
+    "large": [
+      {
+        "id": "6a0f7104-75aa-48fa-98cd-42446da081ce",
+        "instruction": "Check Q3 diligence exhibit",
+        "status": "awaiting_approval",
+        "updatedAt": "2026-12-02T08:24:47.412Z",
+        "href": "/centropy/desk/work?workId=6a0f7104-75aa-48fa-98cd-42446da081ce",
+        "evidence": [
+          {
+            "sourceId": "6c679943-426b-435e-b50f-2ccb4a4eaa12",
+            "cited": {
+              "id": "ed01386c-65e8-422f-9ebb-16678a9d161f",
+              "versionNumber": 1,
+              "contentHash": "92641b7f0d70f8dba339711a3bf5d9f63b8fcb1d06527a9d31fbc997d4309d3b",
+              "asOf": "2026-11-01T12:00:00.000Z"
+            },
+            "current": {
+              "id": "02d0b335-73b3-477e-bdc7-49c6e3389d0b",
+              "versionNumber": 2,
+              "contentHash": "7cdcbea9496ca6cb8a919d00ecb4e8feb8f2e9cddcb5611cedb1bea6a0fddb0a",
+              "asOf": "2026-11-02T12:00:00.000Z"
+            },
+            "changed": true
+          }
+        ],
+        "evidenceComplete": false,
+        "approvals": [
+          {
+            "actionId": "b6ccecdd-9822-447b-ad99-6817c02a9fb8",
+            "actionType": "pe_diligence_review",
+            "summary": "Review Q3 recurring revenue",
+            "sequence": 2,
+            "approverCapability": "approve:pe_diligence_review",
+            "actorCanReview": true
+          }
+        ],
+        "events": [
+          {
+            "sequence": 6400,
+            "type": "evidence_version_observed",
+            "status": "awaiting_approval",
+            "createdAt": "2026-12-02T08:24:47.399Z"
+          },
+          {
+            "sequence": 6399,
+            "type": "context_resolved",
+            "status": "awaiting_approval",
+            "createdAt": "2026-12-02T08:24:47.394Z"
+          },
+          {
+            "sequence": 6398,
+            "type": "context_resolved",
+            "status": "awaiting_approval",
+            "createdAt": "2026-12-02T08:24:47.390Z"
+          },
+          {
+            "sequence": 6397,
+            "type": "context_resolved",
+            "status": "awaiting_approval",
+            "createdAt": "2026-12-02T08:24:47.386Z"
+          },
+          {
+            "sequence": 6396,
+            "type": "evidence_version_observed",
+            "status": "awaiting_approval",
+            "createdAt": "2026-12-02T08:24:47.382Z"
+          }
+        ]
+      },
+      {
+        "id": "4de71789-a8ac-4f88-b93b-6508a4bf0b68",
+        "instruction": "Check closing funds",
+        "status": "ready",
+        "updatedAt": "2026-12-02T08:25:12.869Z",
+        "href": "/centropy/desk/work?workId=4de71789-a8ac-4f88-b93b-6508a4bf0b68",
+        "evidence": [],
+        "evidenceComplete": true,
+        "approvals": [],
+        "events": [
+          {
+            "sequence": 6400,
+            "type": "context_resolved",
+            "status": "ready",
+            "createdAt": "2026-12-02T08:25:12.856Z"
+          },
+          {
+            "sequence": 6399,
+            "type": "context_resolved",
+            "status": "ready",
+            "createdAt": "2026-12-02T08:25:12.852Z"
+          },
+          {
+            "sequence": 6398,
+            "type": "context_resolved",
+            "status": "ready",
+            "createdAt": "2026-12-02T08:25:12.848Z"
+          },
+          {
+            "sequence": 6397,
+            "type": "context_resolved",
+            "status": "ready",
+            "createdAt": "2026-12-02T08:25:12.844Z"
+          },
+          {
+            "sequence": 6396,
+            "type": "context_resolved",
+            "status": "ready",
+            "createdAt": "2026-12-02T08:25:12.838Z"
+          }
+        ]
+      }
+    ]
+  },
+  "baselineOverlappingSequences": [
+    64,
+    67,
+    68,
+    70,
+    72,
+    75,
+    78,
+    81,
+    84,
+    87,
+    90,
+    93,
+    97,
+    100,
+    103,
+    106,
+    109,
+    113,
+    115,
+    119
+  ],
+  "candidateOverlappingSequences": [
+    64,
+    66,
+    67,
+    70,
+    72,
+    75,
+    78,
+    81,
+    84,
+    87,
+    90,
+    92,
+    95,
+    98,
+    100,
+    103,
+    106,
+    109,
+    111,
+    114
+  ]
+}
