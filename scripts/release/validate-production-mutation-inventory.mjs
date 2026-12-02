@@ -48,6 +48,8 @@ for (const entry of activeMutators.filter((candidate) => candidate.path.endsWith
 }
 
 const workflow = read(".github/workflows/production-release.yml")
+const workflowName = /^name:[ \t]*["']?([^"'\r\n]+)["']?$/m.exec(workflow)?.[1]?.trim()
+requireInvariant(workflowName === contract.release.mutationAuthorization.workflowName, "production workflow name differs from its signed OIDC claim policy")
 requireInvariant(workflow.includes(`group: ${contract.release.concurrencyGroup}`), "production release does not hold the global production mutation lock")
 requireInvariant(!workflow.includes("workflow_dispatch:"), "production release permits arbitrary manual ref dispatch")
 requireInvariant(workflow.includes("post-merge-certification"), "production release lacks exact post-merge certification")

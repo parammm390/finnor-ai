@@ -32,7 +32,7 @@
     "mutationAuthorization": {
       "schema": "finnor-production-mutation-authorization.v1",
       "workflowPath": ".github/workflows/production-release.yml",
-      "workflowName": "production-release",
+      "workflowName": "Release - Verify and deploy merged main",
       "oidcAudience": "finnor-production-mutation.v1",
       "maxAgeSeconds": 7200,
       "certificationJobs": [

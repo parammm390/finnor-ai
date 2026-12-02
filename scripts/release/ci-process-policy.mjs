@@ -113,6 +113,14 @@ export function verifyCiProcess(root) {
   }
   require(/cancel-in-progress: false/.test(production) && !/cancel-in-progress: true/.test(production), "production mutations must not be cancelled by a newer push")
   require(/needs: \[post-merge-certification\]/.test(workflowJob(production, "release")), "production authority must wait for merged-source certification")
+  const delivery = workflowJob(production, "production-delivery")
+  require(delivery.includes("if: ${{ always() }}")
+    && delivery.includes("needs: [post-merge-certification, release]")
+    && delivery.includes("CERTIFICATION_RESULT: ${{ needs.post-merge-certification.result }}")
+    && delivery.includes("DEPLOY_RESULT: ${{ needs.release.result }}"),
+    "production delivery must check certification and deployment even when deployment was skipped")
+  require(delivery.includes('read("/api/release")') && delivery.includes('read("/api/centropy/health")'),
+    "production delivery must read back the public frontend and proxied API")
   require(!/run-p8-production-water-retirement\.mjs|release:scope5:rollout/.test(production), "software release must leave separately protected effects off")
   require(!/^  pull_request:/m.test(workflows["dealer-zero-replay.yml"] ?? ""), "Dealer Zero PR replay must be called by the stable verdict")
   for (const [file, text] of Object.entries(workflows)) {
