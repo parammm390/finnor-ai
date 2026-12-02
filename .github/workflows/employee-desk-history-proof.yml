@@ -1,0 +1,100 @@
+name: Employee Desk Work history proof
+on:
+  push:
+    branches: [codex/employee-desk-history-proof]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16@sha256:7b822b0aac60967beb1ea5e576b8602c94c300a157d187f385ae3e0da199b90a
+        env:
+          POSTGRES_USER: finnor
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: finnor
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://finnor:fixture@127.0.0.1:5432/finnor
+      FINNOR_TEST_MANAGED_EXTENSIONS: omit
+      BASE: 1730a3417a735fb6451a03b77426e2b915e3072e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.22.3
+      - run: npm --prefix finnor-os ci --no-audit --no-fund
+      - name: Measure the original route
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/desk-baseline" "$BASE"
+          ln -s "$PWD/finnor-os/node_modules" "$RUNNER_TEMP/desk-baseline/finnor-os/node_modules"
+          cp finnor-os/tests/integration/employee-desk.test.ts "$RUNNER_TEMP/desk-baseline/finnor-os/tests/integration/employee-desk.test.ts"
+          mkdir -p "$RUNNER_TEMP/desk-proof"
+          cd "$RUNNER_TEMP/desk-baseline/finnor-os"
+          EMPLOYEE_DESK_HISTORY_PROOF_PATH="$RUNNER_TEMP/desk-proof/baseline.json" \
+            ./node_modules/.bin/vitest run tests/integration/employee-desk.test.ts -t '100×'
+      - name: Upgrade the populated database, compare, and measure
+        working-directory: finnor-os
+        run: |
+          node --import=tsx scripts/bundle-migrations.ts --check
+          EMPLOYEE_DESK_PRE_UPGRADE_PROOF_PATH="$RUNNER_TEMP/desk-proof/baseline.json" \
+            EMPLOYEE_DESK_HISTORY_PROOF_PATH="$RUNNER_TEMP/desk-proof/candidate.json" \
+            ./node_modules/.bin/vitest run tests/integration/employee-desk.test.ts
+      - name: Evaluate the original small-history envelope
+        run: |
+          python - <<'PY'
+          import json, math, os, pathlib
+          root = pathlib.Path(os.environ['RUNNER_TEMP']) / 'desk-proof'
+          base = json.loads((root / 'baseline.json').read_text())
+          candidate = json.loads((root / 'candidate.json').read_text())
+          def measurement(item):
+              plan = item['plan']['QUERY PLAN'][0]
+              scans = []
+              def walk(node):
+                  if node.get('Relation Name') == 'work_events':
+                      scans.append({key: node[key] for key in ['Node Type', 'Index Name', 'Index Cond', 'Actual Rows',
+                          'Actual Loops', 'Rows Removed by Filter', 'Shared Hit Blocks', 'Shared Read Blocks'] if key in node})
+                  for child in node.get('Plans', []):
+                      walk(child)
+              walk(plan['Plan'])
+              samples = sorted(value for window in item['windows'] for value in window['latencyMs'])
+              return {'p95Ms': samples[math.ceil(0.95 * len(samples)) - 1],
+                      'p95Windows': [window['p95Ms'] for window in item['windows']],
+                      'bytes': sorted({size for window in item['windows'] for size in window['bytes']}),
+                      'planMs': plan['Execution Time'], 'scans': scans,
+                      'hitBlocks': plan['Plan']['Shared Hit Blocks'], 'readBlocks': plan['Plan']['Shared Read Blocks']}
+          result = {'settings': base['settings'], 'assignments': [],
+                    'baselineWrite': base['appendCost'], 'candidateWrite': candidate['appendCost'],
+                    'migration': candidate['migration'], 'indexes': candidate['indexes'],
+                    'recovery': candidate['recovery'], 'existingBriefsVerified': candidate['existingBriefsVerified']}
+          for i, label in enumerate(('diligence', 'treasury')):
+              small = measurement(base['small']['measurements'][i])
+              large_before = measurement(base['large']['measurements'][i])
+              large_after = measurement(candidate['large']['measurements'][i])
+              envelope = [s['bytes'] for s in base['smallResponseSizes'] if s['workId'] == base['small']['expected'][i]['id']]
+              result['assignments'].append({'assignment': label, 'baselineSmall': small, 'baselineLarge': large_before,
+                 'candidateLarge': large_after, 'baselineBytes': [min(envelope), max(envelope)],
+                 'p95WithinCeiling': large_after['p95Ms'] <= max(small['p95Windows']),
+                 'bytesWithinEnvelope': min(envelope) <= min(large_after['bytes']) <= max(large_after['bytes']) <= max(envelope)})
+          (root / 'comparison.json').write_text(json.dumps(result, indent=2) + '\n')
+          print(json.dumps(result, indent=2))
+          if not all(x['p95WithinCeiling'] and x['bytesWithinEnvelope'] for x in result['assignments']):
+              raise SystemExit('Measured ceiling exceeded')
+          PY
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d6a0a
+        if: always()
+        with:
+          name: employee-desk-history-proof
+          path: ${{ runner.temp }}/desk-proof
+          retention-days: 14
