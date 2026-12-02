@@ -1,4 +1,6 @@
-# JARVIS Cinematic Frontend — the definitive spec for finnorai.com/jarvis
+# Historical JARVIS cinematic frontend specification
+
+Use this specification when reconstructing the JARVIS interface. For work on Centropy, select the [current role-specific entry](../../README.md) and trace its mounted component.
 
 This document is self-contained: an execution session needs THIS file plus the
 existing code it names — nothing else. It supersedes §5 of

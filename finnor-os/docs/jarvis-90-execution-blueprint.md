@@ -1,4 +1,6 @@
-# Finnor 10 → 90 Execution Blueprint
+# Historical JARVIS voice-operator blueprint
+
+This plan describes the voice-led dealer product. Use [Finnor product direction](../../AGENTS.md) when choosing a current customer, interaction or commercial measure.
 
 ## Definition
 

@@ -1,33 +1,10 @@
-# Restricted database-role cutover
+# Database roles for an application cutover
 
-Purpose: move runtime application connections from the owning `postgres` role to
-`finnor_app`, which is subject to RLS. Migrations retain an owner connection through
-`MIGRATIONS_DATABASE_URL`.
+Identify the consuming process first. An authenticated API request, a background worker claim and a release migration have different database authority. Trace the [release preflight](../../../scripts/release/preflight-production.mjs), [worker secret references](../../../infra/deployment/production.contract.json) and the affected connection before changing a binding.
 
-## Preconditions
+1. In an isolated staging environment, verify the application connection resolves to the intended restricted role. Check its actual `current_user`, superuser flag, RLS bypass flag and grants on the affected tables.
+2. Exercise an allowed request and the corresponding denied request from a different tenant. For employee Work, also check an unrelated employee in the same tenant. Use the [existing employee visibility cases](../../tests/integration/employee-work-visibility.test.ts). A successful database login alone cannot establish isolation.
+3. Check worker operations with their own role and grants. Resolve the privileged migration connection through the protected release procedure. Keep the application on its restricted binding.
+4. Record the checked revision, environment, roles and results. If the new binding fails, restore the previous verified restricted binding and rerun the affected probe. An owner connection would invalidate the isolation evidence.
 
-1. Verify `finnor_app` exists and does not have `rolsuper` or `rolbypassrls`.
-2. Verify migrations `0032` and `0036` are applied and `finnor_app` has schema/table
-   grants for `finnor_os` and `finnor_langgraph`.
-3. Store a generated login password only in AWS Secrets Manager; never commit or log it.
-4. Preserve the current owner URL as `MIGRATIONS_DATABASE_URL` on every runtime surface.
-
-## Staging, then production
-
-1. Generate a URL using the existing database host/database/options with
-   `finnor_app:<generated password>` credentials.
-2. `ALTER ROLE finnor_app LOGIN PASSWORD '<generated password>'` through the current
-   owner connection.
-3. Update the AWS-managed `DATABASE_URL` value to the restricted URL; add the preserved
-   owner URL as `MIGRATIONS_DATABASE_URL` only on the canonical Vercel API and Azure worker surfaces.
-4. Restart/deploy staging. Probe `SELECT current_user, rolbypassrls` through the runtime
-   URL and run the tenant-isolation suite. Roll back by restoring the prior managed
-   `DATABASE_URL` value immediately if either fails.
-5. After a staging soak, repeat on production. Probe the same role identity, `/healthz`,
-   and a tenant-A/tenant-B read isolation check.
-
-## Rollback
-
-Restore the previous owner `DATABASE_URL` secret/value and redeploy/restart the affected
-runtime. Do not drop `finnor_app` or revoke grants during rollback; the cutover is only
-the connection string.
+The [original Phase 3 procedure](https://github.com/parammm390/finnor-ai/blob/9141e76ae156e1aa854223240714a0160d2a40e5/finnor-os/docs/runbooks/role-cutover.md) records the earlier deployment topology. Current production changes follow the [guarded release workflow](../../../.github/workflows/production-release.yml).

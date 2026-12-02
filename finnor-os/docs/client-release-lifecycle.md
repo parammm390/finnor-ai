@@ -1,4 +1,6 @@
-# Client release lifecycle
+# Historical dealer client release lifecycle
+
+The commands below describe the Phase 6 dealer factory. Its `client:lifecycle` script is absent from the current [backend package](../package.json). Use the [production workflow](../../.github/workflows/production-release.yml) for current release gates and the result for the intended revision.
 
 Phase 6 governs the existing Phase 1–5 client factory and certification artifacts. It does not add a workflow engine or a client-specific runtime.
 

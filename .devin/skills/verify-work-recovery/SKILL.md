@@ -1,20 +1,22 @@
 ---
 name: verify-work-recovery
-description: Model-check the Work recovery claim (POST /api/works/:id/retry) with TLA+. Use when a change touches claimWorkRecovery, beginWorkPlannerAttemptTx, transitionWork, handoffWork, WORK_RECOVERY_CLAIM_TTL_MS or the retry route, or when a retry, lease or ownership bug is reported.
+description: Model-check the Work recovery claim (POST /api/works/:id/retry) with TLA+. Use when a change touches claimWorkRecovery, beginWorkPlannerAttemptTx, transitionWork, handoffWork, WORK_RECOVERY_CLAIM_TTL_MS or the retry route, or when concurrent retries, stale ownership or an expired recovery lease could start a second planner for the same Work.
 ---
 
 # Verify the Work recovery claim
 
 `finnor-os/verification/work-recovery/WorkRecovery.tla` models one failed Work, three retry requests from two employees, ownership handoffs and the recovery lease expiring while a request is still busy. TLC checks every interleaving of those steps.
 
-## What it proves
+Use this procedure for the employee retrying a failed Work. For a provider acknowledgement lost after dispatch, follow the original effect through provider readback. That failure happens downstream of the claim modeled here.
+
+## Properties in the bounded model
 
 - **SinglePlanner.** At most one request plans a Work at a time. Two planners plan the same instruction twice and can propose or run the same business actions twice.
 - **OwnerOnly.** A recovery starts only for the employee who owns the Work at the moment the claim commits.
 - **UnderstandingKeyHeld.** An understood retry retains the recovery key needed for its Work writes.
 - **PlanningStatusSound.** An active planner keeps Work in planning; a stale context writer cannot replace its status.
 
-These hold for the current code with up to two handoffs, lease expiry and local context retrieval failure. Retry-owned instruction transitions carry `expectedRecoveryAttemptKey`; `transitionWorkTx` compares it under the Work row lock before writing status or events. The claim timer permits takeover while Work remains in recovery; planning is fenced by key rather than a continuously renewed timer. The model does not cover objectives (`controlObjective`), economic replays in the retry route, worker jobs or more than one Work. No fairness or eventual-progress claim is checked.
+The model covers up to two handoffs, lease expiry and local context retrieval failure. For a claim about a revision, match the transitions below to its implementation and record the driver result. Retry-owned instruction transitions carry `expectedRecoveryAttemptKey`; `transitionWorkTx` compares it under the Work row lock before writing status or events. The claim timer permits takeover while Work remains in recovery; planning is fenced by key rather than a continuously renewed timer. The model does not cover objectives (`controlObjective`), economic replays in the retry route, worker jobs or more than one Work. No fairness or eventual-progress claim is checked.
 
 ## Run it
 
@@ -31,7 +33,7 @@ The first command needs Java 11 or later. It downloads tla2tools 1.7.4 once and 
 
 ## Read a result
 
-Read every counterexample and every passing state graph with the `/statechart` skill. A counterexample is a sequence of the steps below, and each step is one transaction or one unlocked read in the code.
+Read the first violated invariant and the sequence of modeled steps printed by the driver. Match the first unexpected step to its production transition below. Report the configuration, invariant and offending sequence. An expected negative configuration is successful when it violates the designated invariant.
 
 | Model step | Code |
 |---|---|
@@ -49,4 +51,4 @@ If `current` fails, compare its counterexample with the code. A trace the code c
 
 ## Keep it in step with the code
 
-The model was aligned during the invariant remediation from base `f06630c92fd870fecaa36c1d35aeac01f308388d`: the current transitions include the recovery-key fence and context failure; the historical configurations retain their original negative traces. When a change touches a file in the table, update the matching step in the same change, run both commands, and move this commit forward only after you have read the code at the new commit and confirmed that every step still describes it.
+The model was aligned during the invariant remediation from base `f06630c92fd870fecaa36c1d35aeac01f308388d`: the current transitions include the recovery-key fence and context failure; the historical configurations retain their original negative traces. When the semantics of a listed transition change, update the matching model step and run both commands. If only wording or unrelated code in the same file changed, check the mapping. Add a configuration only for a distinct interleaving that escapes the current properties or regression cases.

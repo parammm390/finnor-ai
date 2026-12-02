@@ -1,9 +1,6 @@
 # Dealer onboarding pack (Phase 8, §8.5)
 
-**Purpose:** once a real dealer signs up, this document is the entire path from "they
-exist" to "JARVIS is running their business for real" — a sprint, not a project. Every
-step below references real, already-built, already-tested machinery; nothing here is
-aspirational.
+This is the historical onboarding procedure for the water-treatment dealer product. Its tenant manifest, policy seeds, Supabase owner and price book belong to that product. For a Centropy installation, first establish the reporting entity, identity provider, employee roles, authorized data and one job to verify. See the [product installation guide](../../AGENTS.md#what-installing-finnor-means) and [current sign-in options](../../README.md#local-development).
 
 ## 1. Provision the tenant
 
@@ -16,7 +13,7 @@ npm run factory:client -- --command=status --clientKey=acme-water
 ```
 
 See `docs/client-factory.md` for resume, retry, cancellation, and foreground execution.
-The lower-level commands below remain supported Phase 1–3 diagnostics.
+The commands that follow refer to the original Phase 1–3 checkout. The current [backend package](../package.json) omits both `factory:client` and `import:client`.
 
 After the factory is `passed`, run Phase 5 client certification with the PASS core
 artifact plus verified deployment and tenant journey evidence. `ready_for_certification`

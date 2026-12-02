@@ -1,12 +1,18 @@
 # Centropy
 
-Centropy is FINNOR's **Private Equity decision and execution infrastructure**. It connects canonical deal truth, underwriting lineage, IC governance, work planning and execution, evidence and receipts, and a governed AI workforce. The Centropy workspace is the owner operating surface.
+Centropy is FINNOR's **Private Equity decision and execution infrastructure**. It connects canonical deal truth, underwriting lineage, IC governance, work planning and execution, evidence and receipts, and a governed AI workforce. The institutional workspace serves the owner, and the employee desk serves people handling individual assignments.
 
-The current product opens one Investigation workspace:
+Choose the entry point for the person doing the work.
 
-- `/centropy` — employee Thread, context-aware composer and persisted Canvas
-- WORLD — contextual Company Brain, Digital Twin, Work and workforce inspection within that workspace
-- `/centropy/login` — owner sign-in
+| Person and task | Entry point | What opens |
+| --- | --- | --- |
+| Owner investigating a deal | `/centropy` | Thread, composer and persisted Canvas. WORLD opens Company Brain, Digital Twin, Work and workforce inspection in context. |
+| Employee picking up assigned work | `/centropy/desk` | The employee's scoped Work list, with links to individual briefs. |
+| Employee returning to a brief | `/centropy/desk/work?workId=<uuid>` | The current brief and affected review for an accessible Work record. A direct link still requires server-side visibility. |
+| Workforce participant inspecting their contracts | `/centropy/workforce` | The participant workspace under that person's current authority. |
+| Person signing in | `/centropy/login` | The sign-in flow for the configured identity provider. |
+
+The [host](src/components/centropy/shell/CentropyHost.tsx) selects these surfaces. The [product guide](AGENTS.md) explains which employee problems to solve, when to use durable AI work and how Finnor intends to measure additional profit.
 
 The former `/centropy/deals`, `/centropy/work` and `/centropy/agents` URLs redirect into the workspace. They are retained entry links, not separate primary surfaces.
 
@@ -37,16 +43,16 @@ The Company Brain and Semantic Activity Theater are deterministic read projectio
 
 ## Local development
 
-Requirements: Node.js 20.19+ or 22.12+ and npm.
+Use Node.js 22.x and npm. CI pins 22.22.3. Install the root and backend dependencies in their respective directories when working across both.
 
 ```bash
 npm ci
 npm run dev
 ```
 
-The browser needs the configured Supabase public values for authentication. The server proxy uses `FINNOR_OS_API_URL`, falling back to `NEXT_PUBLIC_OS_API_URL`. Secrets remain server-side. See `.env.example` for the current environment contract.
+For Supabase sign-in, configure the public Supabase values. For a WorkOS installation, configure the frontend and API for the same provider and approved identity binding. See the [WorkOS configuration](docs/auth/workos-signin.md). The server proxy uses `FINNOR_OS_API_URL`, falling back to `NEXT_PUBLIC_OS_API_URL`. Secrets remain server-side. See `.env.example` for the current environment contract.
 
-Useful checks:
+Select the existing check for the boundary you changed. The following commands cover the generated workspace, API manifest, forms, TypeScript and browser respectively.
 
 ```bash
 npm run workspace:check
@@ -60,7 +66,7 @@ node scripts/centropy/run-local-e2e.mjs e2e/centropy-browser-sweep.spec.ts --wor
 
 Production deployment is governed by `infra/deployment/production.contract.json` and `.github/workflows/production-release.yml`. The workflow resolves the exact frontend, API, worker, orchestrator, database, release SHA, migration head, protocol, and product-authority state before mutation.
 
-A frontend-only deployment is not a Centropy production release. Final Phase 8 activation must use the existing privileged retirement protocol and must not bypass blockers with application-side updates.
+For a deployment claim, inspect the deploy job on the exact revision and its runtime parity evidence. The workflow gates the deploy job on `FINNOR_LEGACY_DEPLOY_ENABLED`. A successful prerequisite with a skipped deploy establishes a checked revision only. Final Phase 8 activation must use the existing privileged retirement protocol and must not bypass blockers with application-side updates.
 
 ## UI credits
 

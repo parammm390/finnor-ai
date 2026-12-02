@@ -1,4 +1,6 @@
-# F-Track Showcase Map — for main D8 (Showtime)
+# JARVIS F-track showcase map
+
+The entries are choreography for the historical Showtime demo. For a current product walkthrough, demonstrate the signed-in employee’s actual Work and its result. [Current entry points](../README.md).
 
 **Written by:** F12 (The Unforgettable Pass), JARVIS-FRONTEND-MAESTRO-PLAN.md §5.
 **Purpose:** tells D8's Showtime which F-track signature moments to script, with the

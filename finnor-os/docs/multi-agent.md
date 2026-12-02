@@ -1,9 +1,6 @@
-# Multi-agent collaboration — what this is and isn't
+# JARVIS collaboration mechanisms and current workforce scope
 
-This is an honest scope note, not marketing copy. "Multi-agent collaboration" can mean
-anything from "more than one LLM call happens somewhere" to autonomous agents that
-negotiate and delegate tasks among themselves. Finnor is the former, not the latter.
-Three real things exist under this name:
+The three mechanisms below describe the earlier JARVIS planner, voice and execution design. For Centropy, inspect [worker eligibility](../packages/workforce/src/eligibility.ts), the [employee desk](../../src/components/centropy/canvas/EmployeeDesk.tsx) and the [delegated decision replay](release/delegated-decision-replay.md). Determine who requested the work, which worker can act, who reviews it and which record proves completion. A critic call alone answers none of those questions.
 
 ## 1. A verification layer (the critic)
 

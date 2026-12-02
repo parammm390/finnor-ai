@@ -1,4 +1,6 @@
-# FINNOR core and client certification
+# Historical core and dealer client certification
+
+The Phase 6 `release:certify` command below is absent from the current [backend package](../package.json). For a Centropy release decision, inspect the [release workflow](../../.github/workflows/production-release.yml) on the exact revision and identify which jobs ran, skipped or failed. The original PASS, FAIL and BLOCKED_CONFIG definitions follow.
 
 The `release:certify` entry point is the Phase 6 certification layer over the Phase
 1–5 runtime. It does not deploy services or replace the factory/runtime. Phase 5

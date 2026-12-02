@@ -1,6 +1,6 @@
 # WorkOS sign-in
 
-This adapter replaces interactive Supabase authentication. PostgreSQL, FINNOR users,
+A deployment configured for WorkOS uses this adapter for interactive sign-in. The default frontend path uses Supabase. Check the [frontend provider selection](../../src/components/centropy/lib/centropy-auth.tsx) when identifying the path for a particular installation. PostgreSQL, FINNOR users,
 tenant RLS, employee suspension, roles and authority revisions retain their existing owners.
 
 ## Configuration

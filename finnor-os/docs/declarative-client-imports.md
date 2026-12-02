@@ -1,4 +1,6 @@
-# Declarative client data imports
+# Historical dealer data imports
+
+This describes the dealer import format. Its `import:client` script is absent from the [current backend package](../package.json). Before promising an import to a customer, identify the supported source, the authorized destination and a readback of the imported records for that tenant.
 
 FINNOR imports dealer exports through one tenant-scoped pipeline:
 

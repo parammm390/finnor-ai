@@ -1,6 +1,6 @@
 # Correctness regression commands
 
-These checks exercise the five repaired issue groups. Each driver writes inputs, observed results, source identity or qualification limits, and a rerun command to its output folder. Use fresh evidence folders outside the repository. The prior architecture reports describe the pre-repair source; they are retained historical evidence.
+Select the row whose observed result would change if the reported defect returned. If an existing driver already exercises that failure, reuse its result or rerun it at the affected revision. The five groups below cover different failures. Each driver writes inputs, observed results, source identity or qualification limits, and a rerun command to its output folder. Use fresh evidence folders outside the repository. The prior architecture reports describe the pre-repair source; they are retained historical evidence.
 
 | Issue | Command | Verification scope |
 |---|---|---|
@@ -47,6 +47,7 @@ Run `node scripts/audits/historical-regression-properties.mjs` from the reposito
 | Behavior | Local command |
 |---|---|
 | Work intake, retry, employee visibility, cancellation, queue and cursor ordering | In `finnor-os`, run `npx vitest run tests/integration/historical-work.property.test.ts tests/unit/historical-values.property.test.ts`. The integration suite starts disposable PostgreSQL and records inputs, results and seeds. Set `FINNOR_PROPERTY_SEED` to replay a Work run. |
+| Backup JSON and PostgreSQL array fidelity | In `finnor-os`, run `npx vitest run tests/integration/backup-restore.test.ts` against the disposable integration database. The property restores generated records from current and older dumps and checks transaction rollback. |
 | Migration ordering and bundle parity | In `finnor-os`, run `npx vitest run tests/unit/historical-migrations.property.test.ts`. |
 | Financial returns and committee vote cutoffs | In `finnor-os`, run `npx vitest run tests/unit/underwriting-return-domain.test.ts tests/unit/private-equity-p5-ic-aggregation.test.ts`. |
 | Field-test accounting and historical ledger reads | In `finnor-os`, run `npx vitest run tests/integration/field-test-attribution-ledger.e2e.test.ts`. |
