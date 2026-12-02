@@ -1,5 +1,7 @@
 # S2 — Experiment design status
 
+This October status records the original local run. The 2 original evidence paths shown in backticks below are absent from this checkout. The [S2 failure model](scope-evidence/failure-model.md) is available here. Cite the run as historically reported unless its actual artifacts can be recovered and matched to the revision.
+
 **Independent S2 implementation and local qualification completed for
 `s2-finite-v1`. Frozen completion gate: BLOCKED_EXTERNAL.**
 
@@ -21,9 +23,9 @@ was performed. S1's root plan/status/evidence and implementation were preserved.
 | Qualification and preservation | 19/19 S2 E2E challenges; 28/28 existing S1 E2E regression; current typecheck exit 0; saved start-file/index preservation checks | Local installed environment, header auth test seam, disposable PG, supplied synthetic laws and reference telemetry; no production JWT/provider or independent human admission certificate |
 
 The final repeatable evidence is
-[S2 results](scope-evidence/run-2026-10-01T15-14-47-90912524/results.json), with
+S2 results (`scope-evidence/run-2026-10-01T15-14-47-90912524/results.json`), with
 source snapshots, versions, preregistered inputs, observations and rerun command.
-[S1 regression](scope-evidence/s1-regression-2026-10-01T14-30-58-047361ce/results.json)
+S1 regression (`scope-evidence/s1-regression-2026-10-01T14-30-58-047361ce/results.json`)
 was written under S2, leaving S1's original evidence untouched. Failed runs remain.
 The original domain/tolerances/budgets in scope-plan.md were not narrowed or raised.
 

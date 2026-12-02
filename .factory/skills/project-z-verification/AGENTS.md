@@ -11,7 +11,7 @@ Use the [product guide](../../../AGENTS.md) for product choices. The [Project Z 
 
 ## Using the imported methods
 
-The [pinned methods](../../../scope-z/prompts/skills/upstream/) are preserved with their [licenses](../../../scope-z/prompts/skills/licenses/). The [S7 OpenClaw capture](../../../scope-7/scope-evidence/reference-skills/openclaw-test-audit/SKILL.md) is a separate historical reference. Use the relevant technique within the current assignment. Local publication, spending, delegation and effect authority come from the current request and the product's actual grants.
+The [pinned methods](../../../scope-z/prompts/skills/upstream/) are preserved with their [licenses](../../../scope-z/prompts/skills/licenses/). The [S7 OpenClaw capture](../../../scope-7/scope-evidence/reference-skills/openclaw-test-audit/SKILL.md) is a separate historical reference. Use the relevant technique within the current assignment. Some upstream pages link to companion material outside the capture, including the architect red-flags reference and the verification skill's example feature map. Use the locally available method and state which input is missing if the task depends on it. Local publication, spending, delegation and effect authority come from the current request and the product's actual grants.
 
 | Imported method | Apply it when | Finish when |
 | --- | --- | --- |
