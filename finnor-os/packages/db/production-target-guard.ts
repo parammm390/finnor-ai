@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 interface ProductionTargetContract {
   topology: {
-    database: { host: string; supabaseUrl: string };
+    database: { supabaseUrl: string; additionalProtectedSupabaseUrls?: readonly string[] };
   };
 }
 
@@ -25,17 +25,31 @@ export function isLoopbackDatabaseTarget(databaseUrl: string): boolean {
   return host === "localhost" || host === "127.0.0.1" || host === "::1";
 }
 
-export function isCanonicalProductionDatabaseTarget(databaseUrl: string): boolean {
-  const target = contract().topology.database;
+function protectedSupabaseUrls(): readonly string[] {
+  const { supabaseUrl, additionalProtectedSupabaseUrls = [] } = contract().topology.database;
+  return [supabaseUrl, ...additionalProtectedSupabaseUrls];
+}
+
+function matchesProductionProject(databaseUrl: string, supabaseUrls: readonly string[]): boolean {
   const parsed = parsedDatabaseUrl(databaseUrl, "database target");
-  const projectRef = new URL(target.supabaseUrl).hostname.split(".")[0]?.toLowerCase();
   const identity = `${decodeURIComponent(parsed.username)} ${parsed.hostname} ${databaseUrl}`.toLowerCase();
-  return projectRef !== undefined && projectRef.length > 0 && identity.includes(projectRef);
+  return supabaseUrls.some((supabaseUrl) => {
+    const projectRef = new URL(supabaseUrl).hostname.split(".")[0]?.toLowerCase();
+    return projectRef !== undefined && projectRef.length > 0 && identity.includes(projectRef);
+  });
+}
+
+export function isCanonicalProductionDatabaseTarget(databaseUrl: string): boolean {
+  return matchesProductionProject(databaseUrl, [contract().topology.database.supabaseUrl]);
+}
+
+export function isProtectedProductionDatabaseTarget(databaseUrl: string): boolean {
+  return matchesProductionProject(databaseUrl, protectedSupabaseUrls());
 }
 
 export function assertNotProductionDatabaseTarget(databaseUrl: string | undefined, label = "database mutation"): asserts databaseUrl is string {
   if (!databaseUrl) throw new Error(`${label} requires a database URL`);
-  if (isCanonicalProductionDatabaseTarget(databaseUrl)) {
+  if (isProtectedProductionDatabaseTarget(databaseUrl)) {
     throw new Error(`${label} is not an authorized production mutation path; use the certified production release workflow`);
   }
 }
@@ -47,9 +61,8 @@ export function assertDisposableDatabaseTarget(databaseUrl: string | undefined, 
 
 export function assertNotProductionSupabaseTarget(supabaseUrl: string | undefined, label = "Supabase admin mutation"): asserts supabaseUrl is string {
   if (!supabaseUrl) throw new Error(`${label} requires SUPABASE_URL`);
-  const expected = new URL(contract().topology.database.supabaseUrl);
-  const observed = new URL(supabaseUrl);
-  if (observed.origin.toLowerCase() === expected.origin.toLowerCase()) {
+  const observed = new URL(supabaseUrl).origin.toLowerCase();
+  if (protectedSupabaseUrls().some((url) => new URL(url).origin.toLowerCase() === observed)) {
     throw new Error(`${label} is not an authorized production mutation path; use a governed release operation`);
   }
 }

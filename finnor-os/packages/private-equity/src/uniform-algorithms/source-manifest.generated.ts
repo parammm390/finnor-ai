@@ -840,7 +840,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/migrate.ts",
-      "sha256": "796d1ef7088670e00ae11bf5dd5deaf627fe560b3608ad4d2a45cc8cbb251f48"
+      "sha256": "f56534ffd95921d30d0c38c4283d32e005f3faffd9377ae071bd82663a4410d8"
     },
     {
       "path": "finnor-os/packages/db/migration-head.ts",
@@ -860,7 +860,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/production-target-guard.ts",
-      "sha256": "bb92c1ade36f93e7cb12da44aa34fdca9a5a17f5fee0f726ab26591ea08afbb3"
+      "sha256": "c517acc1ae90e4048c15dbaabff38018b94a6fd48b222c7d8a04d51181f92591"
     },
     {
       "path": "finnor-os/packages/db/read-limits.ts",
@@ -4568,7 +4568,7 @@ export default {
     },
     {
       "path": "infra/deployment/production.contract.json",
-      "sha256": "9be60b50e4bdfe602d02f503a4382e36bb80ef8be0a22a71325e4d48e5859009"
+      "sha256": "85ce7b15c137c2028737a0cafe3fe28d199967d4503c57584425962184f3341e"
     },
     {
       "path": "next.config.mjs",
@@ -6159,5 +6159,5 @@ export default {
       "sha256": "3822c2fda566cb70ba11f472ffe39881ff933120a9a70a750b8337317fb9a19b"
     }
   ],
-  "sourceDigest": "96da20ee1e27a3541cc836adf356cfc1c62bfa5190d3a25b3135fe70aac9cd67"
+  "sourceDigest": "a8a50c50d98b5c18a2567549c7ccdcf30cf611977613f549680544ddcfa8c70e"
 } as const;

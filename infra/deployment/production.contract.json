@@ -240,6 +240,9 @@
       "provider": "supabase-postgres",
       "host": "aws-1-ap-northeast-1.pooler.supabase.com",
       "supabaseUrl": "https://kpxrnonhnhexutvdywbh.supabase.co",
+      "additionalProtectedSupabaseUrls": [
+        "https://fvepxktvipxpdvlykuif.supabase.co"
+      ],
       "schema": "finnor_os",
       "migrationTable": "_migrations"
     },
