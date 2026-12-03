@@ -52,7 +52,8 @@ COPY src/components/centropy/canvas/InteractionProtocolPanel.tsx /app/src/compon
 COPY src/lib/centropy/capability-manifest.generated.json /app/src/lib/centropy/capability-manifest.generated.json
 COPY scope-r/r3-incentive-rule-synthesis/verification-plan.json /app/scope-r/r3-incentive-rule-synthesis/verification-plan.json
 
-RUN npm ci --no-audit --no-fund
+# Native npm dependencies use the headers bundled with the pinned Node image.
+RUN npm_config_nodedir=/usr/local npm ci --no-audit --no-fund
 ARG FINNOR_BUILD_ID
 RUN FINNOR_BUILD_ID="$FINNOR_BUILD_ID" NEXT_TELEMETRY_DISABLED=1 NODE_OPTIONS=--max-old-space-size=4096 npm run build --workspace=@finnor/api \
     && rm -rf apps/api/.next/cache
