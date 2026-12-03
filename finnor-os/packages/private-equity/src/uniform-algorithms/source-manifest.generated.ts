@@ -3340,7 +3340,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/security/src/secrets.ts",
-      "sha256": "105b0b9a79510c661539ae73d903c7a5ed796c3e51b2a45c6cc1d6025b39a131"
+      "sha256": "51ca9666359112e8dd51521516010ae169a12c87ccfac4a03ea2127824f159e7"
     },
     {
       "path": "finnor-os/packages/security/src/tenant-credentials.ts",
@@ -6159,5 +6159,5 @@ export default {
       "sha256": "3822c2fda566cb70ba11f472ffe39881ff933120a9a70a750b8337317fb9a19b"
     }
   ],
-  "sourceDigest": "9f601471aa4aeda8ef7f5ec7ce9cb07c89e3d5c9b782cfbdc71dec4c32a5a4ff"
+  "sourceDigest": "f1d2d3f1a9f8c8f0e915b69247b0401d28a4b7e43e55273413477355bad4f1c2"
 } as const;

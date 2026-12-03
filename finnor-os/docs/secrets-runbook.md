@@ -48,7 +48,9 @@ Finnor-owned notifications. Do not add customer-account providers to that list.
 
 ## Process-wide credentials
 
-The [loader](../packages/security/src/secrets.ts) reads infrastructure references from `FINNOR_SECRET_IDS` when `SECRETS_PROVIDER=aws-secrets-manager`. The map must contain entries. An unreadable reference or a missing value fails initialization. In production the environment provider is refused by default. Setting `ALLOW_PLAINTEXT_ENV_SECRETS=1` explicitly opts into the emergency override. Ordinary rollout and rollback use managed references.
+The [loader](../packages/security/src/secrets.ts) reads infrastructure references from `FINNOR_SECRET_IDS`. When `SECRETS_PROVIDER=aws-secrets-manager`, the map values are AWS references. When `SECRETS_PROVIDER=mounted-files`, the values are filenames under `/run/secrets/finnor` or the absolute directory set by `FINNOR_RUNTIME_SECRETS_DIR`. Mount regular files read-only for the API or worker user. Their UTF-8 contents are the exact secret values. A missing or invalid file fails initialization before the bundle is installed.
+
+Production requires a managed provider by default. `ALLOW_PLAINTEXT_ENV_SECRETS=1` opts into the emergency override. The mounted-files provider loads process-wide infrastructure secrets. Tenant credential resolution follows the managed references described above.
 
 Use the [production contract](../../infra/deployment/production.contract.json) for compute classes, AWS roles and worker secret references. The frontend and API have distinct Vercel environments. The [release workflow](../../.github/workflows/production-release.yml) owns protected configuration and deployment. The [credential ledger](../../JARVIS-CREDENTIALS-LEDGER.md) identifies the corresponding surfaces.
 
