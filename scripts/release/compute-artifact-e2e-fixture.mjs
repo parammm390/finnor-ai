@@ -97,7 +97,9 @@ export function createFixture(t, scenario = "valid") {
     GH_TOKEN: "fixture-only-not-a-credential", ACTIONS_ID_TOKEN_REQUEST_TOKEN: "fixture-only",
     AWS_SECRET_ACCESS_KEY: "fixture-only", FINNOR_PROTECTED_DATABASE_ENV: join(root, "database.env"),
   }
-  writeFileSync(env.FINNOR_PROTECTED_DATABASE_ENV, `MIGRATIONS_DATABASE_URL=postgres://postgres.kpxrnonhnhexutvdywbh:fixture-only@${contract.topology.database.host}:5432/postgres\n`)
+  const database = contract.topology.database
+  const projectRef = new URL(database.supabaseUrl).hostname.split(".")[0]
+  writeFileSync(env.FINNOR_PROTECTED_DATABASE_ENV, `MIGRATIONS_DATABASE_URL=postgres://postgres.${projectRef}:fixture-only@${database.host}:5432/postgres\n`)
   const preflight = join(root, "preflight.json")
   writeFileSync(preflight, JSON.stringify({
     ok: true, checkedAt: new Date().toISOString(), commitSha: SHA, remoteMain: SHA,
