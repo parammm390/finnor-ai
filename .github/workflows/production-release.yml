@@ -66,7 +66,7 @@ jobs:
     needs: source-release-gate
     uses: ./.github/workflows/ci.yml
     with:
-      # The release job builds, smokes and publishes one exact local image.
+      # The runtime artifact job builds, smokes and publishes one exact image.
       # Repeating that image build here would test a different Docker instance.
       run_worker_image: false
 
@@ -125,18 +125,17 @@ jobs:
           printf '{"schema":"finnor-post-merge-certification.v1","sha":"%s","runId":"%s","runAttempt":"%s","result":"PASS"}\n' \
             "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"
 
-  release:
-    name: "Deploy verified merged main"
+  runtime-artifact:
+    name: Build and publish the certified API and worker image
     needs: [post-merge-certification]
-    # This job still deploys to Vercel (disabled) and the old AWS project. It stays
-    # off until the deployment contract targets the server that serves production.
-    if: ${{ vars.FINNOR_LEGACY_DEPLOY_ENABLED == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     permissions:
-      actions: read
       contents: read
-      id-token: write
+      packages: write
+    outputs:
+      image_ref: ${{ steps.publish.outputs.image_ref }}
+      image_id: ${{ steps.publish.outputs.image_id }}
     services:
       postgres:
         image: pgvector/pgvector:pg16@sha256:7b822b0aac60967beb1ea5e576b8602c94c300a157d187f385ae3e0da199b90a
@@ -148,6 +147,112 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U finnor" --health-interval 5s
           --health-timeout 5s --health-retries 10
+    env:
+      FINNOR_ENVIRONMENT: production
+      FINNOR_RELEASE_SOURCE: github-actions
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.22.3
+          cache: npm
+          cache-dependency-path: finnor-os/package-lock.json
+
+      - name: Verify exact merged runtime source
+        run: |
+          short="${GITHUB_SHA:0:12}"
+          export FINNOR_COMMIT_SHA="$GITHUB_SHA" FINNOR_BUILD_ID="finnor-$short" FINNOR_VERSION="0.1.0+$short"
+          node scripts/release/verify-release.mjs
+          printf '%s\n' "FINNOR_COMMIT_SHA=$FINNOR_COMMIT_SHA" "FINNOR_BUILD_ID=$FINNOR_BUILD_ID" "FINNOR_VERSION=$FINNOR_VERSION" >> "$GITHUB_ENV"
+
+      - name: Install locked API and worker dependencies
+        run: npm ci --prefix finnor-os --no-audit --no-fund
+
+      - name: Prepare disposable worker smoke database
+        run: |
+          npm run db:bundle
+          git diff --exit-code -- packages/db/migrations-bundle.ts packages/db/migration-head.ts
+          npm run db:migrate
+          npm run setup:langgraph
+        working-directory: finnor-os
+        env:
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
+          ACTIONS_ID_TOKEN_REQUEST_URL: ""
+          DATABASE_URL: postgres://finnor:finnor@127.0.0.1:5432/finnor
+          FINNOR_TEST_MANAGED_EXTENSIONS: omit
+
+      - name: Free runner disk for the image build
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+
+      - name: Set up pinned QEMU for ARM64 image stages
+        uses: docker/setup-qemu-action@96fe6ef7f33517b61c61be40b68a1882f3264fb8
+        with:
+          platforms: arm64
+
+      - name: Set up pinned cached image builder
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+
+      - name: Check Docker build definition before compiling
+        run: docker buildx build --check --file finnor-os/Dockerfile.worker .
+
+      - name: Build exact application-worker image
+        id: worker_image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+        with:
+          context: .
+          file: finnor-os/Dockerfile.worker
+          load: true
+          push: false
+          tags: finnor-worker:${{ env.FINNOR_COMMIT_SHA }}
+          build-args: FINNOR_BUILD_ID=${{ env.FINNOR_BUILD_ID }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.FINNOR_COMMIT_SHA }}
+            ai.finnor.build-id=${{ env.FINNOR_BUILD_ID }}
+          cache-from: type=gha,scope=finnor-worker-${{ runner.arch }}
+          cache-to: type=gha,mode=max,scope=finnor-worker-${{ runner.arch }}
+
+      - name: Build and smoke-test exact worker image without production credentials
+        run: bash scripts/release/smoke-worker-image.sh
+        env:
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
+          ACTIONS_ID_TOKEN_REQUEST_URL: ""
+          FINNOR_WORKER_PREBUILT_IMAGE_ID: ${{ steps.worker_image.outputs.imageid }}
+
+      - name: Retain exact Linux worker smoke evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: production-worker-image-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/finnor-worker-image-smoke/*
+            ${{ runner.temp }}/finnor-worker-image-smoke/linux-r3-runtime/**
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Publish the verified runtime image by digest
+        id: publish
+        run: bash scripts/release/publish-runtime-image.sh
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+
+  release:
+    name: "Deploy verified merged main"
+    needs: [post-merge-certification, runtime-artifact]
+    # This job still deploys to Vercel (disabled) and the old AWS project. It stays
+    # off until the deployment contract targets the server that serves production.
+    if: ${{ vars.FINNOR_LEGACY_DEPLOY_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      packages: read
     environment: production
     env:
       FINNOR_RELEASE_SOURCE: github-actions
@@ -176,7 +281,7 @@ jobs:
           ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
           ACTIONS_ID_TOKEN_REQUEST_URL: ""
 
-      - name: Verify pinned Vercel CLI authentication before image work
+      - name: Verify pinned Vercel CLI authentication before legacy deployment
         run: node scripts/release/vercel-auth.mjs verify-release-access
         env:
           ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
@@ -237,74 +342,28 @@ jobs:
           ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
           ACTIONS_ID_TOKEN_REQUEST_URL: ""
 
-      - name: Prepare disposable worker smoke database
+      - name: Load the certified runtime image by digest
+        env:
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
+          ACTIONS_ID_TOKEN_REQUEST_URL: ""
+          GHCR_TOKEN: ${{ github.token }}
+          RUNTIME_IMAGE: ${{ needs.runtime-artifact.outputs.image_ref }}
+          RUNTIME_IMAGE_ID: ${{ needs.runtime-artifact.outputs.image_id }}
         run: |
-          npm run db:bundle
-          git diff --exit-code -- packages/db/migrations-bundle.ts
-          npm run db:migrate
-          npm run setup:langgraph
-        working-directory: finnor-os
-        env:
-          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
-          ACTIONS_ID_TOKEN_REQUEST_URL: ""
-          DATABASE_URL: postgres://finnor:finnor@127.0.0.1:5432/finnor
-          FINNOR_TEST_MANAGED_EXTENSIONS: omit
-
-      - name: Set up pinned QEMU for ARM64 image stages
-        uses: docker/setup-qemu-action@96fe6ef7f33517b61c61be40b68a1882f3264fb8
-        with:
-          platforms: arm64
-      - name: Set up pinned cached image builder
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
-        env:
-          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
-          ACTIONS_ID_TOKEN_REQUEST_URL: ""
-
-      - name: Check Docker build definition before compiling
-        run: docker buildx build --check --file finnor-os/Dockerfile.worker .
-        env:
-          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
-          ACTIONS_ID_TOKEN_REQUEST_URL: ""
-
-      - name: Build exact application-worker image before production authority
-        id: worker_image
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
-        with:
-          context: .
-          file: finnor-os/Dockerfile.worker
-          load: true
-          push: false
-          tags: finnor-worker:${{ env.FINNOR_COMMIT_SHA }}
-          build-args: FINNOR_BUILD_ID=${{ env.FINNOR_BUILD_ID }}
-          labels: |
-            org.opencontainers.image.revision=${{ env.FINNOR_COMMIT_SHA }}
-            ai.finnor.build-id=${{ env.FINNOR_BUILD_ID }}
-          cache-from: type=gha,scope=finnor-worker-${{ runner.arch }}
-          cache-to: type=gha,mode=max,scope=finnor-worker-${{ runner.arch }}
-        env:
-          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
-          ACTIONS_ID_TOKEN_REQUEST_URL: ""
-
-      - name: Build and smoke-test exact worker image without production credentials
-        run: bash scripts/release/smoke-worker-image.sh
-        env:
-          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
-          ACTIONS_ID_TOKEN_REQUEST_URL: ""
-          FINNOR_WORKER_PREBUILT_IMAGE_ID: ${{ steps.worker_image.outputs.imageid }}
-
-      - name: Retain exact Linux worker smoke evidence
-        if: ${{ always() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: production-worker-image-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/finnor-worker-image-smoke/*
-            ${{ runner.temp }}/finnor-worker-image-smoke/linux-r3-runtime/**
-          if-no-files-found: warn
-          retention-days: 7
-        env:
-          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
-          ACTIONS_ID_TOKEN_REQUEST_URL: ""
+          set -euo pipefail
+          image_prefix="ghcr.io/$GITHUB_REPOSITORY/runtime@"
+          [[ "$RUNTIME_IMAGE" == "$image_prefix"* ]]
+          digest="${RUNTIME_IMAGE#"$image_prefix"}"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ && "$RUNTIME_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          export DOCKER_CONFIG
+          DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/finnor-registry.XXXXXXXX")"
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          unset GHCR_TOKEN
+          docker pull "$RUNTIME_IMAGE"
+          [[ "$(docker image inspect --format '{{.Id}}' "$RUNTIME_IMAGE")" == "$RUNTIME_IMAGE_ID" ]]
+          [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$RUNTIME_IMAGE")" == "$FINNOR_COMMIT_SHA" ]]
+          docker tag "$RUNTIME_IMAGE" "finnor-worker:$FINNOR_COMMIT_SHA"
 
       - name: Verify product-runtime release policy without production credentials
         run: npm run release:p8-zero-resurrection

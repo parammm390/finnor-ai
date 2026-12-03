@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${FINNOR_COMMIT_SHA:?Missing runtime revision}"
+: "${FINNOR_BUILD_ID:?Missing runtime build ID}"
+: "${GHCR_TOKEN:?Missing GitHub registry token}"
+: "${RUNNER_TEMP:?Missing runner directory}"
+: "${GITHUB_OUTPUT:?Missing step output file}"
+
+repository="$(jq -er .canonicalGit.repository infra/deployment/production.contract.json)"
+[[ "$GITHUB_REPOSITORY" == "$repository" && "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" == push ]]
+[[ "$GITHUB_REPOSITORY_ID" == "$(jq -er .canonicalGit.repositoryId infra/deployment/production.contract.json)" ]]
+[[ "$GITHUB_REPOSITORY_OWNER_ID" == "$(jq -er .canonicalGit.repositoryOwnerId infra/deployment/production.contract.json)" ]]
+[[ "$FINNOR_COMMIT_SHA" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" == "$FINNOR_COMMIT_SHA" ]]
+[[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+node scripts/release/verify-release.mjs
+
+smoke="$RUNNER_TEMP/finnor-worker-image-smoke"
+jq -e --arg sha "$FINNOR_COMMIT_SHA" --arg build "$FINNOR_BUILD_ID" '
+  .schema == "finnor.worker-image-smoke.v1" and .status == "PASS" and
+  .commitSha == $sha and .buildId == $build and
+  (.successfulClasses | sort) == ["BACKGROUND", "HEAVY", "INTERACTIVE", "REALTIME"]
+' "$smoke/receipt.json" >/dev/null
+
+image="finnor-worker:$FINNOR_COMMIT_SHA"
+image_id="$(cat "$smoke/image-id.txt")"
+[[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+[[ "$(docker image inspect --format '{{.Id}}' "$image")" == "$image_id" ]]
+
+registry_image="ghcr.io/$repository/runtime"
+tag="$registry_image:$FINNOR_COMMIT_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+export DOCKER_CONFIG
+DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/finnor-registry.XXXXXXXX")"
+trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+unset GHCR_TOKEN
+docker tag "$image" "$tag"
+docker push "$tag"
+
+digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$tag")"
+[[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+image_ref="$registry_image@$digest"
+published_config="$(docker buildx imagetools inspect --raw "$image_ref" | jq -er .config.digest)"
+[[ "$published_config" == "$image_id" ]]
+printf 'image_ref=%s\nimage_id=%s\n' "$image_ref" "$image_id" >> "$GITHUB_OUTPUT"
+printf 'Verified runtime image for `%s`: `%s`\n' "$FINNOR_COMMIT_SHA" "$image_ref" >> "$GITHUB_STEP_SUMMARY"
