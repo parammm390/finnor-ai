@@ -32,6 +32,7 @@ export const workforceSpecialistSourcePaths = [...new Set([
     .map(path => fileURLToPath(new URL("../../governed-execution/native/" + path, import.meta.url))),
   ...["../../tools/src/llm.ts", "../../tools/src/model-context.ts", "../../tools/src/langfuse.ts",
     "../../db/compute-governor.ts", "../../db/execution-deadline.ts", "../../db/migration-order.ts",
+    "../../db/pool.ts", "../../db/product-runtime-authority.ts", "../../db/compute-capacity-error.ts",
     "../../db/migrations/0204_postz_w2_specialist_publication_authority.sql",
     "../../../scripts/postz-w2/specialist-publication-service.mts",
     "../../../scripts/postz-w2/specialist-origin-producers.mts",

@@ -1,5 +1,5 @@
 import {env as runtimeEnvironment} from 'node:process';
-import { SecretsManagerClient, CreateSecretCommand, GetSecretValueCommand, PutSecretValueCommand } from "@aws-sdk/client-secrets-manager";
+import type { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 
 type Provider = "env" | "aws-secrets-manager";
 let initialization: Promise<void> | null = null;
@@ -37,6 +37,7 @@ function versionSelector(version?: string): { VersionId?: string; VersionStage?:
 }
 
 async function readAwsSecretOnce(client: SecretsManagerClient, secretId: string, version?: string): Promise<Record<string, string>> {
+  const { GetSecretValueCommand } = await import("@aws-sdk/client-secrets-manager");
   const response = await client.send(new GetSecretValueCommand({ SecretId: secretId, ...versionSelector(version) }));
   const raw = response.SecretString ?? (response.SecretBinary ? Buffer.from(response.SecretBinary as Uint8Array).toString("utf8") : "");
   if (!raw) throw new Error(`Secret ${secretId} had no value`);
@@ -74,6 +75,7 @@ async function readAwsSecret(client: SecretsManagerClient, secretId: string, ver
  * legacy/system bootstrap for process-wide infrastructure secrets. */
 export async function readAwsSecretReference(secretId: string, version?: string): Promise<Record<string, string>> {
   if (secretReferenceReaderOverride) return secretReferenceReaderOverride(secretId, version);
+  const { SecretsManagerClient } = await import("@aws-sdk/client-secrets-manager");
   const client = new SecretsManagerClient({ region: process.env.AWS_REGION ?? process.env.AWS_BEDROCK_REGION ?? "us-east-1" });
   return readAwsSecret(client, secretId, version);
 }
@@ -93,6 +95,7 @@ export async function writeAwsSecretReference(secretId: string, value: Record<st
     throw new Error("A non-empty managed-secret reference and string bundle are required");
   }
   if (secretWriterOverride) return secretWriterOverride(secretId, value);
+  const { CreateSecretCommand, PutSecretValueCommand, SecretsManagerClient } = await import("@aws-sdk/client-secrets-manager");
   const client = new SecretsManagerClient({ region: process.env.AWS_REGION ?? process.env.AWS_BEDROCK_REGION ?? "us-east-1" });
   const SecretString = JSON.stringify(value);
   try {
@@ -140,6 +143,7 @@ export async function ensureSecretsLoaded(): Promise<void> {
     }
     const map = mappings();
     if (Object.keys(map).length === 0) throw new Error("SECRETS_PROVIDER=aws-secrets-manager requires FINNOR_SECRET_IDS");
+    const { SecretsManagerClient } = await import("@aws-sdk/client-secrets-manager");
     const client = new SecretsManagerClient({ region: process.env.AWS_REGION ?? process.env.AWS_BEDROCK_REGION ?? "us-east-1" });
     for (const [envName, secretId] of Object.entries(map)) {
       const secret = await readAwsSecret(client, secretId);

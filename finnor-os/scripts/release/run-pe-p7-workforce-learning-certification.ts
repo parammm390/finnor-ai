@@ -252,7 +252,7 @@ async function inspectArchitecture(): Promise<Record<string, unknown>> {
     objectiveLoop: "packages/orchestration/src/objective-loop.ts",
     worker: "apps/worker/src/handlers/run-workforce-assignment.ts",
     learningDigest: "apps/worker/src/handlers/learning-digest.ts",
-    workerIndex: "apps/worker/src/index.ts",
+    workerIndex: "apps/worker/src/persistent-worker.ts",
     readModel: "packages/read-models/src/workforce-status.ts",
     attention: "packages/read-models/src/attention-query.ts",
     migration: `packages/db/migrations/${P7_MIGRATION}`,

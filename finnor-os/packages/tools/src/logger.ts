@@ -6,7 +6,7 @@
 // just because Axiom isn't wired up.
 
 import pino from "pino";
-import { redactStructured, redactText } from "@finnor/security";
+import { redactStructured, redactText } from "../../security/src/pii";
 
 const FALLBACK_BUFFER_LIMIT = 200;
 const fallbackBuffer: unknown[][] = [];
@@ -66,6 +66,21 @@ function buildTargets(): pino.TransportTargetOptions[] {
 }
 
 let instance: pino.Logger | null = null;
+
+/** A bounded worker can render its normal stdout logs without a transport thread. */
+export async function getBoundedWorkerLogger(): Promise<pino.Logger> {
+  if (instance || (process.env.AXIOM_TOKEN && process.env.AXIOM_DATASET)) return getLogger();
+  const level = process.env.LOG_LEVEL ?? "info";
+  if (process.env.NODE_ENV === "production") {
+    instance = pino(loggerOptions(level), pino.destination({ dest: 1, sync: true }));
+  } else {
+    const { default: pretty } = await import("pino-pretty");
+    instance ??= pino(loggerOptions(level), pretty({
+      colorize: true, translateTime: "HH:MM:ss", ignore: "pid,hostname", sync: true,
+    }));
+  }
+  return instance;
+}
 
 /** Idempotent, same pattern as initObservability() — safe to import from anywhere;
  *  the pino.transport() worker thread is only spun up once per process. */

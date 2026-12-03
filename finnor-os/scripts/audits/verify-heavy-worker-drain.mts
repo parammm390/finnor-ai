@@ -5,8 +5,9 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
-import { COMPUTE_CUTOVER_EPOCH } from "../../packages/db/compute-contract";
+import { COMPUTE_CUTOVER_EPOCH, PRODUCTION_JOB_CONTRACTS, type WorkloadClass } from "../../packages/db/compute-contract";
 import { seed, SEED_TENANT_ID } from "../../packages/db/seed";
+import { heavyJobLoaders } from "../../apps/worker/src/heavy-job-handlers";
 import { createNativeOwnerDatabase } from "../s7/native-owner-database.mjs";
 
 const argument = process.argv.indexOf("--out");
@@ -15,6 +16,7 @@ assert(argument >= 0 && destination, "--out requires an external evidence direct
 const root = resolve(import.meta.dirname, "../../..");
 const backend = resolve(root, "finnor-os");
 const output = resolve(destination);
+const compiled = process.argv.includes("--compiled");
 const outside = relative(root, output);
 assert(outside.startsWith("../") || isAbsolute(outside), "Evidence directory must be outside the checkout");
 await mkdir(output, { recursive: true });
@@ -24,15 +26,23 @@ const admin: pg.Client = database.admin;
 const children = new Set<ChildProcess>();
 const results: { check: string; observed: unknown }[] = [];
 const release = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
-const sources = ["apps/worker/src/index.ts", "apps/worker/src/queue.ts", "scripts/audits/verify-heavy-worker-drain.mts"];
+const sources = [
+  "apps/worker/src/index.ts", "apps/worker/src/startup.ts", "apps/worker/src/task-identity.ts",
+  "apps/worker/src/heavy-drain.ts", "apps/worker/src/heavy-job-handlers.ts", "apps/worker/src/queue.ts",
+  "apps/worker/src/handlers/purge-retention.ts", "scripts/audits/verify-heavy-worker-drain.mts",
+  "apps/worker/src/bounded-entry.ts", "scripts/release/build-bounded-worker.mjs",
+];
 const hashes = Object.fromEntries(await Promise.all(sources.map(async path =>
   [path, createHash("sha256").update(await readFile(resolve(backend, path))).digest("hex")])));
 let failure: string | undefined;
 
-function worker(label: string, args: string[], workload = "HEAVY") {
+function worker(label: string, args: string[], workload = "HEAVY", preload?: string) {
   const instance = `heavy-drain-proof:` + label;
   const begin = performance.now();
-  const child = spawn(process.execPath, ["--import=tsx", "apps/worker/src/index.ts", ...args], {
+  const child = spawn(process.execPath, [
+    ...(compiled ? [] : ["--import=tsx"]), ...(preload ? ["--import", preload] : []),
+    compiled ? "apps/worker/bounded-runtime/worker.js" : "apps/worker/src/index.ts", ...args,
+  ], {
     cwd: backend,
     stdio: ["ignore", "pipe", "pipe"],
     env: {
@@ -130,6 +140,23 @@ async function signalDuringRetention(label: string, jobKey: string, signal: "SIG
 }
 
 try {
+  assert.deepEqual(heavyJobLoaders.map(([type]) => type).sort(),
+    Object.entries(PRODUCTION_JOB_CONTRACTS)
+      .filter(([, contract]) => contract.allowedClasses.some((workload: WorkloadClass) => workload === "HEAVY"))
+      .map(([type]) => type).sort(), "Bounded registration must cover every HEAVY job");
+  if (compiled) {
+    const bindings = execFileSync(process.execPath, ["-e", `
+      const { heavyJobLoaders } = require("./apps/worker/bounded-runtime/worker.js");
+      Promise.all(heavyJobLoaders.map(async ([type, load]) => [type, typeof await load()]))
+        .then(values => console.log(JSON.stringify(values)))
+        .catch(error => { console.error(error); process.exitCode = 1; });
+    `], {
+      cwd: backend, encoding: "utf8", timeout: 15_000,
+      env: { PATH: process.env.PATH, NODE_ENV: "test", FINNOR_ENVIRONMENT: "staging", SECRETS_PROVIDER: "env" },
+    });
+    assert.deepEqual(JSON.parse(bindings), heavyJobLoaders.map(([type]) => [type, "function"]));
+    results.push({ check: "installed runtime resolves every HEAVY handler binding", observed: JSON.parse(bindings) });
+  }
   await writeFile(resolve(output, "empty.env"), "", { mode: 0o600 });
   await seed(adminUrl);
   const { rows: [metadata] } = await database.db.getPool().query("SELECT current_user AS role,version() AS postgres_version");
@@ -204,6 +231,70 @@ try {
   const after = await jobs(backlog);
   assert(after.every(({ status, fence, outcomes }) => status === "completed" && fence === 1 && outcomes.length === 1 && outcomes[0] === "completed"));
   results.push({ check: "batch limit leaves remaining work durable", observed: { firstRunCompleted: 16, firstRunQueued: 1, nextRunCompleted: 1 } });
+
+  // Hold the real retention module's evaluation after a claim so the test
+  // can expire ownership before its first business query.
+  const loadId = randomUUID();
+  const loading = resolve(output, "retention-loading-" + loadId);
+  const releaseLoad = resolve(output, "release-retention-load-" + loadId);
+  const preload = resolve(output, "hold-retention-import.mjs");
+  const gate = [
+    'const { access, writeFile } = await import("node:fs/promises");',
+    'const { setTimeout: waitForGate } = await import("node:timers/promises");',
+    `await writeFile(${JSON.stringify(loading)}, "");`,
+    'let gateOpened = false;',
+    'for (let attempt = 0; attempt < 400 && !gateOpened; attempt++) {',
+    `  gateOpened = await access(${JSON.stringify(releaseLoad)}).then(() => true, () => false);`,
+    '  if (!gateOpened) await waitForGate(25);',
+    '}',
+    'if (!gateOpened) throw new Error("Retention import gate was never released");',
+  ].join("\n");
+  const compiledGate = `
+    (() => {
+      const { existsSync, writeFileSync } = require("node:fs");
+      writeFileSync(${JSON.stringify(loading)}, "");
+      const waiter = new Int32Array(new SharedArrayBuffer(4));
+      const deadline = performance.now() + 10_000;
+      while (!existsSync(${JSON.stringify(releaseLoad)})) {
+        if (performance.now() >= deadline) throw new Error("Retention import gate was never released");
+        Atomics.wait(waiter, 0, 0, 25);
+      }
+    })();
+  `;
+  await writeFile(preload, `
+    import Module, { registerHooks } from "node:module";
+    const compile = Module.prototype._compile;
+    Module.prototype._compile = function (source, filename, ...args) {
+      if (/\\/bounded-runtime\\/purge-retention-[^/]+\\.js$/.test(filename)) {
+        source = ${JSON.stringify(compiledGate)} + source;
+      }
+      return compile.call(this, source, filename, ...args);
+    };
+    registerHooks({ load(url, context, nextLoad) {
+      const result = nextLoad(url, context);
+      if (!url.endsWith("/handlers/purge-retention.ts")) return result;
+      return { ...result, source: ${JSON.stringify(gate + "\n")} + String(result.source) };
+    } });
+  `);
+  const leftIntact = randomUUID();
+  await admin.query(`INSERT INTO finnor_os.llm_calls(id,tenant_id,purpose,provider,model,status,created_at)
+    VALUES ($1,$2,'fixture','fixture','fixture','completed',now()-interval '365 days')`, [leftIntact, SEED_TENANT_ID]);
+  const lostDuringLoad = await enqueue("purge_retention");
+  const loadingWorker = worker("lost-during-load", drain, "HEAVY", preload);
+  await waitFor(async () => {
+    const ready = await readFile(loading).then(() => true, () => false);
+    return ready && (await job(lostDuringLoad)).worker === loadingWorker.instance;
+  });
+  assert.equal((await admin.query(`UPDATE finnor_os.jobs SET lease_expires_at=clock_timestamp()-interval '1 second'
+    WHERE idempotency_key=$1 AND status='running' AND lease_owner=$2`, [lostDuringLoad, loadingWorker.instance])).rowCount, 1);
+  await writeFile(releaseLoad, "");
+  assert.equal((await loadingWorker.observe()).code, 0);
+  assert.equal((await admin.query("SELECT 1 FROM finnor_os.llm_calls WHERE id=$1", [leftIntact])).rowCount, 1);
+  assert.deepEqual((await job(lostDuringLoad)).outcomes, ["running"]);
+  assert.equal((await worker("recover-load-loss", drain).observe()).code, 0);
+  assert.deepEqual(await job(lostDuringLoad), { status: "queued", fence: 1, worker: null, outcomes: ["lease_lost"] });
+  results.push({ check: "retention never dispatches after ownership expires during module loading",
+    observed: { recordSurvived: true, job: await job(lostDuringLoad) } });
 } catch (error) {
   failure = error instanceof Error ? error.stack ?? error.message : String(error);
   throw error;
@@ -212,6 +303,7 @@ try {
   await database.stop();
   await writeFile(resolve(output, "result.json"), JSON.stringify({
     status: failure ? "FAIL" : "PASS", release, hashes, results, failure,
+    entry: compiled ? "apps/worker/bounded-runtime/worker.js" : "apps/worker/src/index.ts",
     rerun: "From finnor-os: node --import=tsx scripts/audits/verify-heavy-worker-drain.mts --out <external directory>",
     scope: "Production HEAVY worker entrypoint, restricted worker role, disposable PostgreSQL and synthetic retention inputs.",
   }, null, 2) + "\n");

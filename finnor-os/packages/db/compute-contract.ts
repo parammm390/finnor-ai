@@ -37,6 +37,8 @@ export interface ProductionJobContract {
   protocolVersions: readonly number[];
   retrySafety: JobRetrySafety;
   leaseRecovery?: "immediate_after_expiry";
+  /** Handler consumes original physical claim evidence for a specialist execution. */
+  captureOriginalSource?: true;
   defaultClass: WorkloadClass;
   allowedClasses: readonly WorkloadClass[];
   classificationRule: JobClassificationRule;
@@ -87,7 +89,10 @@ export const PRODUCTION_JOB_CONTRACTS = {
   run_shared_work_program_v1: tenantFixed("INTERACTIVE", "locally_idempotent", "Z1 exact shared programme with independent original-Work checking; conserved original S5 parents, no effects or protected authority.", {leaseRecovery:"immediate_after_expiry"}),
   consume_shared_work_projection_v1: tenantFixed("INTERACTIVE", "locally_idempotent", "Z1 admitted original S3/S4 use, transactional native acknowledgement and costs; no executable handoff.", {leaseRecovery:"immediate_after_expiry"}),
   link_institution_components_v1: tenantFixed("INTERACTIVE", "locally_idempotent", "Z5 exact fixed coupled product, independent original-semantics check and S4/S8 declared-contract planning under the original Work and S5 allowance; all old S6 liabilities retained, no effects or protected admission.", {leaseRecovery:"immediate_after_expiry"}),
-  run_workforce_execution_v1: tenantFixed("INTERACTIVE", "reconcilable", "W2 original Work graph, authenticated exact contract events, canonical shared S5 occupation and S6 read-only possible-attempt recovery; no protected delegated-child authority."),
+  run_workforce_execution_v1: {
+    ...tenantFixed("INTERACTIVE", "reconcilable", "W2 original Work graph, authenticated exact contract events, canonical shared S5 occupation and S6 read-only possible-attempt recovery; no protected delegated-child authority."),
+    captureOriginalSource: true,
+  },
   compile_real_world_service_v1: tenantFixed("INTERACTIVE", "locally_idempotent", "W3 original Work service graph construction, independent complete checking and retained S5 compute occupation. No effect or admission grant.", {leaseRecovery:"immediate_after_expiry"}),
   advance_real_world_service_v1: tenantFixed("INTERACTIVE", "reconcilable", "W3 current original-identity coordination through native S5/S6 and independent observations. Possible egress is observed, never blindly repeated."),
   compile_market_operating_program_v1: tenantFixed("INTERACTIVE", "locally_idempotent", "W4 bounded original Work demand-to-business construction and independent checking with canonical S5 occupation; no authority or market-validation grant.", {leaseRecovery:"immediate_after_expiry"}),

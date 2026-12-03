@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { getPool } from "./index";
+import { getPool } from "./pool";
 
 /** A bounded, fenced singleton lease for scheduler, recovery, and telemetry
  * publication.  It is coordination only; durable jobs remain the source of truth. */
