@@ -59,20 +59,26 @@ async function main() {
     throw new Error("Activation requires the exact certified artifacts on the Linux ARM64 release host")
   }
   const { plan, previousReadiness, staged, adminSocket, apiContainer } = await readControlFile("/etc/finnor-release/prepared-activation.json")
+  const contract = loadContract()
   const origins = publicEc2Origins()
   if (plan?.candidate?.commitSha !== commit || staged?.webSha256 !== webSha256 ||
       staged?.imageDigest !== imageDigest || staged?.imageId !== imageId ||
-      plan.migrationHead !== loadContract().release.requiredMigrationHead ||
+      plan.migrationHead !== contract.release.requiredMigrationHead ||
       Object.entries(origins).some(([name, url]) => new URL(url).hostname !== plan.hosts?.[name])) {
     throw new Error("Prepared host slot differs from the exact certified release inputs")
   }
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(apiContainer ?? "")) {
     throw new Error("Prepared host API container is missing")
   }
-  const liveContainer = execFileSync("docker", ["container", "inspect", "--format", "{{.Image}} {{.State.Running}}", apiContainer], {
+  const imageRef = "ghcr.io/" + contract.canonicalGit.repository + "/runtime@" + imageDigest
+  const inspect = (kind, format, target) => execFileSync("docker", [kind, "inspect", "--format", format, target], {
     encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000,
   }).trim()
-  if (liveContainer !== imageId + " true") throw new Error("Prepared API is not using the certified image")
+  const [localId, platform] = inspect("image", "{{.Id}} {{.Os}}/{{.Architecture}}", imageRef).split(" ")
+  if (!/^sha256:[0-9a-f]{64}$/.test(localId) || platform !== "linux/arm64" ||
+      inspect("container", "{{.Image}} {{.State.Running}}", apiContainer) !== localId + " true") {
+    throw new Error("Prepared API is not running the certified Linux ARM64 image")
+  }
   const receipts = "/var/lib/finnor-release/activation"
   await mkdir(receipts, { mode: 0o700, recursive: true })
   const result = await activatePreparedEc2Release({
