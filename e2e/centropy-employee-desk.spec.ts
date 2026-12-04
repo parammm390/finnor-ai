@@ -116,10 +116,7 @@ test("assigned Work, exact exhibit, current review and saved draft from signed e
     if (baseline) {
       await page.goto("/centropy/desk")
       log("Enter route", "Employee desk address", true)
-    } else {
-      await activate(page.getByLabel("Account menu"), "Account menu")
-      await activate(page.getByRole("link", { name: "Your desk", exact: true }), "Your desk")
-    }
+    } else await activate(page.getByRole("link", { name: "Your desk", exact: true }), "Your desk")
     await openBrief()
     if (baseline) {
       await expect(page.getByRole("region", { name: "Affected review" })).toContainText(answer.summary)
@@ -168,8 +165,8 @@ test("assigned Work, exact exhibit, current review and saved draft from signed e
       const effects = page.getByRole("region", { name: "Pending governed effects" })
       await expect(effects.getByText(answer.summary, { exact: true })).toBeFocused({ timeout: 25_000 })
       await expect(effects.getByRole("button", { name: "Confirm", exact: true })).toBeDisabled()
-      await expect(effects.getByRole("button", { name: "Reject", exact: true })).toBeVisible()
-      await expect(effects.getByRole("button", { name: "Escalate", exact: true })).toBeVisible()
+      await expect(effects.getByRole("button", { name: "Reject", exact: true })).toBeEnabled()
+      await expect(effects.getByRole("button", { name: "Escalate", exact: true })).toBeEnabled()
       await expect(effects.getByText(/no verified compiled effect/i)).toBeVisible()
       if (constrained) {
         await page.keyboard.press("Tab")
@@ -199,11 +196,9 @@ test("assigned Work, exact exhibit, current review and saved draft from signed e
       }, draft)
       log("Restore moderator's prior draft URL", "Draft version address", true)
     } else {
-      await page.goBack()
-      log("Browser back", "Prior decision brief")
-      await page.goBack()
-      log("Browser back", "Decision brief")
+      await activate(page.getByRole("link", { name: "Back to decision brief", exact: true }), "Return to the same decision brief")
       await expect(page.getByRole("heading", { name: answer.brief, exact: true })).toBeVisible()
+      await expect(page.getByRole("region", { name: "Next action" }).getByRole("heading")).toBeFocused()
       await activate(page.getByRole("link", { name: new RegExp(`Resume ${draft.title}.*draft v1`) }), "Resume exact Work draft")
     }
     await expect(page.getByRole("heading", { name: "Document structure", exact: true })).toBeVisible({ timeout: 22_000 })
@@ -221,6 +216,9 @@ test("assigned Work, exact exhibit, current review and saved draft from signed e
     if (!baseline) {
       await expect(page).toHaveURL(new RegExp(`selectedWorkId=${draft.workId}`))
       expect(requestLog.slice(logStart).some(request => request.path === `/api/centropy/works/${draft.activeWorkId}`)).toBe(false)
+      await expect(exactVersion.getByRole("link", { name: answer.brief, exact: true })).toHaveAttribute("href", `/centropy/desk/work?workId=${draft.workId}`)
+      await expect(exactVersion.getByRole("heading", { name: `${draft.title}.docx`, exact: true })).toBeFocused()
+      await expect(page.getByRole("heading", { name: "Organization transformation", exact: true })).toHaveCount(0)
     }
     findings.push({ task, result: baseline ? "partial" : "correct",
       observed: `Draft ${draft.versionId} reopened with Work ${reopenedWork}; expected Work ${draft.workId}` })

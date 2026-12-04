@@ -1,7 +1,8 @@
 "use client"
 
 import { DocumentCapabilityDesk } from "./DocumentCapabilityDesk"
-import { useEffect, useMemo, useRef, useState } from "react"
+import Link from "next/link"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ArrowLeft, ArrowRight, Download, FileText, GitCompareArrows, RefreshCw } from "lucide-react"
 import { z } from "zod"
 import { centropyDownload, centropyGet } from "@/components/centropy/lib/api"
@@ -50,7 +51,7 @@ function field(value: unknown, key: string): string | null { const data = value 
 function scalar(value: unknown): string { return typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? String(value) : value == null ? "Not recorded" : "Structured value" }
 const label = (value: string) => value.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replaceAll("_", " ").toLowerCase()
 
-type ArtifactCanvasProps = { documentId: string; initialVersionId: string; pinnedVersionId?: string; pinnedProjection?: Record<string, unknown>; ic?: IcWorkspace | null; icReady?: boolean; onIcRefresh?: () => void; onSelectIcCase?: (id: string) => void; onClose: () => void; onVersionChange?: (versionId: string) => void }
+type ArtifactCanvasProps = { documentId: string; initialVersionId: string; pinnedVersionId?: string; pinnedProjection?: Record<string, unknown>; linkedWork?: { id: string; initialInstruction: string } | null; ic?: IcWorkspace | null; icReady?: boolean; onIcRefresh?: () => void; onSelectIcCase?: (id: string) => void; onClose: () => void; onVersionChange?: (versionId: string) => void }
 
 export function ArtifactCanvas(props: ArtifactCanvasProps) {
   const [selection, setSelection] = useState({ documentId: props.documentId, initialVersionId: props.initialVersionId, versionId: props.initialVersionId })
@@ -62,7 +63,7 @@ export function ArtifactCanvas(props: ArtifactCanvasProps) {
   }} />
 }
 
-function ArtifactVersion({ documentId, pinnedVersionId, pinnedProjection, ic, icReady, onIcRefresh, onSelectIcCase, onClose, versionId, scope, onSelectVersion }: ArtifactCanvasProps & {
+function ArtifactVersion({ documentId, pinnedVersionId, pinnedProjection, linkedWork, ic, icReady, onIcRefresh, onSelectIcCase, onClose, versionId, scope, onSelectVersion }: ArtifactCanvasProps & {
   versionId: string; scope: ReturnType<typeof usePrivateRequestScope>; onSelectVersion: (versionId: string) => void
 }) {
   const [state, setState] = useState<ArtifactState>({ meta: null, ir: null, error: null, loading: true })
@@ -81,6 +82,7 @@ function ArtifactVersion({ documentId, pinnedVersionId, pinnedProjection, ic, ic
 
   const rangeRequest = useRef(0)
   const diffRequest = useRef(0)
+  const focusDraftTitle = useCallback((heading: HTMLHeadingElement | null) => heading?.focus(), [])
   const { key: scopeKey, allowed: scopeAllowed, isCurrent: scopeIsCurrent } = scope
   const isCurrent = () => scopeIsCurrent(scopeKey)
 
@@ -169,7 +171,12 @@ function ArtifactVersion({ documentId, pinnedVersionId, pinnedProjection, ic, ic
     {state.error ? <div className="ct-artifact__error" role="alert"><h2>Artifact content unavailable</h2><p>{state.error}</p><button type="button" onClick={() => scope.invalidate()}>Retry Artifact OS read</button></div> : null}
     {state.error && fallback ? <section className="ct-artifact__fallback"><span className="ct-eyebrow">PINNED IC RECORD · PARTIAL COVERAGE</span><h2>{fallback.documentTitle}</h2><p>The IC service verifies this exact document version. Artifact content, anchors, and editing cannot be shown until the Artifact OS read succeeds.</p><dl><div><dt>Document</dt><dd>{fallback.documentId}</dd></div><div><dt>Version</dt><dd>{fallback.documentVersionId}</dd></div>{fallback.versionOrdinal ? <div><dt>Ordinal</dt><dd>{fallback.versionOrdinal}</dd></div> : null}{fallback.format ? <div><dt>Format</dt><dd>{fallback.format.toUpperCase()}</dd></div> : null}{fallback.parseStatus ? <div><dt>Parse</dt><dd>{label(fallback.parseStatus)}</dd></div> : null}{fallback.fidelityStatus ? <div><dt>Fidelity</dt><dd>{label(fallback.fidelityStatus)}</dd></div> : null}{fallback.calculationStatus ? <div><dt>Calculation</dt><dd>{label(fallback.calculationStatus)}</dd></div> : null}{fallback.reviewState ? <div><dt>Review</dt><dd>{label(fallback.reviewState)}</dd></div> : null}</dl></section> : null}
     {meta && ir && selectedVersionReady ? <>
-      <div className="ct-artifact__intro"><span className="ct-eyebrow">{ir.kind.toUpperCase()} · {meta.semantic.calculationStatus.replaceAll("_", " ")}</span><h2>{meta.document.title}</h2><p>Document {documentId} · version {versionId}</p></div>
+      <div className="ct-artifact__intro">
+        <span className="ct-eyebrow">{ir.kind.toUpperCase()} · {meta.semantic.calculationStatus.replaceAll("_", " ")}</span>
+        <h2 ref={linkedWork ? focusDraftTitle : undefined} tabIndex={linkedWork ? -1 : undefined}>{meta.document.title}</h2>
+        {linkedWork ? <p>Work <Link href={`/centropy/desk/work?workId=${linkedWork.id}`} prefetch={false}>{linkedWork.initialInstruction}</Link></p> : null}
+        <p>Document {documentId} · version {versionId}</p>
+      </div>
       <div className="ct-artifact__meta"><span>{ir.total} semantic nodes</span><span>{meta.versions.length} versions</span><span>{meta.comments.length} comments</span><span>{meta.bindings.length} bindings</span><span>{meta.reviews.length} reviews</span><span>{meta.publications.length} replacement publications</span><span>{meta.providerCreations.length} provider creations</span></div>
       <section className="ct-artifact__section"><div className="ct-artifact__section-head"><h3>Version</h3><select aria-label="Artifact version" value={versionId} onChange={(event) => selectVersion(event.target.value)}>{meta.versions.map((version) => <option key={version.id} value={version.id}>{pinnedVersionId && version.id === pinnedVersionId ? "IC pinned · " : ""}{version.id.slice(0, 8)}{field(version, "createdAt") ? ` · ${new Date(field(version, "createdAt")!).toLocaleDateString()}` : ""}</option>)}</select></div>{pinnedVersionId && versionId !== pinnedVersionId ? <p className="ct-artifact__caveat">You are inspecting another version. The IC case remains pinned to {pinnedVersionId}.</p> : !pinnedVersionId ? <p className="ct-artifact__caveat">This draft is not pinned to an IC decision. The current URL reopens this exact version after refresh.</p> : null}</section>
       {ir.kind === "docx" ? <section className="ct-artifact__section"><h3>Document structure</h3>{paragraphs.length ? <div className="ct-artifact__document">{paragraphs.map((node) => <p key={node.id} data-style={scalar(node.data.style)}>{scalar(node.data.text)}</p>)}</div> : <p>No readable paragraphs are present in the loaded semantic page.</p>}</section> : null}

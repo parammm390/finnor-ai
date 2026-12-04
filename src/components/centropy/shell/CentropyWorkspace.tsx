@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { ArrowRight, Globe2, History, LockKeyhole, LogOut, PanelsTopLeft, Plus, Settings } from "lucide-react"
+import { ArrowLeft, ArrowRight, Globe2, History, LockKeyhole, LogOut, PanelsTopLeft, Plus, Settings } from "lucide-react"
 import { useCentropyAuth } from "@/components/centropy/lib/centropy-auth"
 import { usePrivateRequestScope } from "@/components/centropy/lib/use-private-request-scope"
 import { centropyDownload, centropyGet, centropyPost, CentropyApiError } from "@/components/centropy/lib/api"
@@ -590,10 +590,11 @@ function CentropyWorkspaceContent() {
     <header className="ct-topbar">
       <Link className="ct-brand" href="/centropy" onClick={() => { invalidateSelection(); stopTrace(); setTrace(null); setPending(null); setThreadId(null); setResponseWork(null); setReplayWorkId(null); setExplicitRoot(null); setFocusedObject(null); setMobilePane("thread") }} aria-label="CENTROPY new Investigation"><CentropyPresence state={presenceState} size={26} animated={false} /><strong>CENTROPY</strong></Link>
       <div className="ct-topbar__actions">
+        <Link href="/centropy/desk">Your desk</Link>
         <button type="button" aria-label="Investigations" onClick={() => drawer.current?.showModal()}><History size={16} aria-hidden /><span>Investigations</span></button>
         {worldMode ? <button type="button" aria-label="Open Canvas" onClick={openCanvas}><PanelsTopLeft size={16} aria-hidden /><span>Canvas</span></button>
           : <button type="button" aria-label="Open WORLD" onClick={openWorld}><Globe2 size={16} aria-hidden /><span>WORLD</span></button>}
-        <details className="ct-account"><summary aria-label="Account menu">{auth.session.user.email?.slice(0, 1).toUpperCase() ?? "•"}</summary><div><span>{auth.session.user.email}</span><Link href="/centropy/desk">Your desk</Link><button type="button" onClick={() => setSettingsOpen(true)}><Settings size={15} aria-hidden /> Settings</button><button type="button" onClick={() => void auth.signOut()}><LogOut size={15} aria-hidden /> Sign out</button></div></details>
+        <details className="ct-account"><summary aria-label="Account menu">{auth.session.user.email?.slice(0, 1).toUpperCase() ?? "•"}</summary><div><span>{auth.session.user.email}</span><button type="button" onClick={() => setSettingsOpen(true)}><Settings size={15} aria-hidden /> Settings</button><button type="button" onClick={() => void auth.signOut()}><LogOut size={15} aria-hidden /> Sign out</button></div></details>
       </div>
     </header>
 
@@ -622,6 +623,7 @@ function CentropyWorkspaceContent() {
           {activeWorkId && canvasSources.work.data?.work.id === activeWorkId && pendingActionSignature ? <Suspense fallback={<p className="ct-thread__notice">Reading governed effects…</p>}><PendingEffects key={`${activeWorkId}:${confirmedReviewId ?? ""}`} initialReviewId={confirmedReviewId} aggregate={canvasSources.work.data} current={canvasSources.work.status === "ready" && !investigation.refreshing && !investigation.error} refreshKey={pendingActionSignature} onChanged={() => { setRefreshToken((value) => value + 1); setCanvasRefresh((value) => value + 1) }} /></Suspense> : null}
           {confirmedReviewId && canvasWork && canvasSources.work.status === "ready" && !pendingActionSignature
             ? <p className="ct-thread__notice" role="status">This approval is no longer pending in this Work.</p> : null}
+          {confirmedReviewId && canvasWork ? <Link className="ct-turn__link" href={`/centropy/desk/work?workId=${canvasWork.work.id}`} prefetch={false}><ArrowLeft size={14} aria-hidden="true" /> Back to decision brief</Link> : null}
           {activeWorkId && !answerResult ? <><button type="button" className="ct-workforce-toggle" aria-expanded={assignmentsOpen} onClick={() => setAssignmentsOpen((value) => !value)}>{assignmentsOpen ? "Close specialist assignments" : "Inspect specialist assignments"}</button>{assignmentsOpen ? <Suspense fallback={<p className="ct-thread__notice">Opening specialist assignments…</p>}><WorkforceAssignments key={activeWorkId} workId={activeWorkId} aggregate={canvasSources.work.data?.work.id === activeWorkId ? canvasSources.work.data : null} onChanged={() => { setRefreshToken((value) => value + 1); setCanvasRefresh((value) => value + 1) }} /></Suspense> : null}</> : null}
           {activeWorkId && activeObjectiveId ? <ObjectiveControl key={activeWorkId} workId={activeWorkId} source={canvasSources.work} redirecting={redirecting} onRedirectToggle={() => setRedirecting((value) => !value)} onChanged={() => { setRefreshToken((value) => value + 1); setCanvasRefresh((value) => value + 1) }} /> : null}
           {controlNotice?.scope === noticeScope ? <p className="ct-thread__notice" role="status">{controlNotice.message}</p> : null}
@@ -636,18 +638,18 @@ function CentropyWorkspaceContent() {
           {selectionUnavailable || investigation.status === "error"
             ? <><h2>Selected Work is unavailable</h2><button type="button" onClick={() => selectThreadWork(null, "canvas")}>Open current Investigation</button></>
             : <p role="status">Checking the selected Work…</p>}
-        </section> : answerResult && !worldMode && !replayWorkId && answerWorkDetails !== activeWorkId ? <AnswerCanvas key={activeWorkId} result={answerResult}
+        </section> : answerResult && !draftArtifactInUrl && !worldMode && !replayWorkId && answerWorkDetails !== activeWorkId ? <AnswerCanvas key={activeWorkId} result={answerResult}
           onInspectWork={() => setAnswerWorkDetails(activeWorkId)}
           onDownloadBrief={activeWorkId ? () => centropyDownload(`works/${activeWorkId}`, "finnor-valuation-diligence-brief.md", { export: "valuation-brief" }) : undefined} /> : <>
-        {answerResult && answerWorkDetails === activeWorkId && !worldMode ? <button type="button" className="ct-answer__work-link" onClick={() => setAnswerWorkDetails(null)}>Back to answer</button> : null}
-        {ready && !auth.roleLoading && !replayWorkId && activeWorkId && canvasSources.work.status === "ready"
+        {answerResult && !draftArtifactInUrl && answerWorkDetails === activeWorkId && !worldMode ? <button type="button" className="ct-answer__work-link" onClick={() => setAnswerWorkDetails(null)}>Back to answer</button> : null}
+        {ready && !auth.roleLoading && !draftArtifactInUrl && !replayWorkId && activeWorkId && canvasSources.work.status === "ready"
           && !canvasSources.work.error && canvasSources.work.data?.work.id === activeWorkId
           && canvasSources.work.data.read?.complete === true
           ? <Suspense fallback={<p role="status">Opening organization transformation programme…</p>}>
             <OrganizationTransformationPanel key={`organization:${mutationScopeKey}:${activeWorkId}`} workId={activeWorkId}
               onChanged={() => { setRefreshToken(value => value + 1); setCanvasRefresh(value => value + 1) }} />
           </Suspense> : null}
-        {!worldMode && canvasRoot && focusedObject && canvasSources.projection.data && canvasSources.projection.status !== "error"
+        {!worldMode && !draftArtifactInUrl && canvasRoot && focusedObject && canvasSources.projection.data && canvasSources.projection.status !== "error"
           ? <LiveInstitutionalControl root={canvasRoot} focus={focusedObject} workId={activeWorkId} onChanged={() => setCanvasRefresh(value => value + 1)} /> : null}
         {worldMode ? <WorldExplorer key={`${auth.session.user.id}:${auth.session.access_token}`} root={canvasRoot} projection={canvasSources.projection.data} projectionStatus={canvasSources.projection.status} projectionError={canvasSources.projection.error} initialObject={routeSelectedObject} workId={activeWorkId} onSelectRoot={selectWorldRoot} onSelectObject={selectWorldObject} onAsk={askAboutWorldNode} onRefresh={() => setCanvasRefresh((value) => value + 1)} />
           : threadId ? replayWorkId ? <CausalReplayPanel workId={replayWorkId} onClose={() => selectReplayWorkId(null)} /> : canvasDocument ? <CanvasDocument key={threadId} onSelectProgramWork={(workId) => {invalidateSelection();setResponseWork({threadId,workId});setRefreshToken(value=>value+1);setCanvasRefresh(value=>value+1)}} document={canvasDocument} root={canvasRoot} sourceErrors={canvasErrors} refreshing={canvasLoading} onRefresh={() => setCanvasRefresh((value) => value + 1)} onRefreshUnderwriting={() => setUnderwritingRefresh((value) => value + 1)} work={canvasWork} selectedWorkId={activeWorkId} workReadStatus={canvasSources.work.status} underwriting={canvasSources.underwriting.data} underwritingReady={canvasSources.underwriting.status === "ready"} ic={canvasSources.ic.data} icReady={canvasSources.ic.status === "ready"} onSelectIcCase={selectIcCase} onOpenReplay={selectReplayWorkId} onInspectEntity={(id) => { const node = canvasSources.projection.data?.nodes.find((item) => `${item.ref.type}:${item.ref.id}` === id); if (node && canvasRoot) { invalidateSelection(); setFocusedObject(node.ref); router.push(worldHref(canvasRoot, node.ref)) } }} /> : investigation.status === "loading" || canvasLoading ? <p className="ct-canvas__loading" role="status">Assembling Canvas from persisted records…</p> : <div className="ct-canvas__invalid" role="alert"><h2>Canvas unavailable</h2><p>The typed document could not be composed from the current source records.</p><button type="button" onClick={() => setCanvasRefresh((value) => value + 1)}>Retry from sources</button></div>

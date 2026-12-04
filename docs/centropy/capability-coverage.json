@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-04T19:24:25.470Z",
-  "sourceBaseCommit": "dca4921324fe138b5f44bdf81a7ac208d624aef4",
+  "generatedAt": "2026-12-04T22:03:17.887Z",
+  "sourceBaseCommit": "9e2942ce82b56f12e5c190052388df17b88ce49d",
   "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -174,7 +174,7 @@
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "works/:ref",
       "method": "GET",
-      "line": 641,
+      "line": 643,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -328,35 +328,35 @@
       "file": "src/components/centropy/canvas/ArtifactCanvas.tsx",
       "route": "documents/:ref",
       "method": "GET",
-      "line": 91,
+      "line": 93,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/canvas/ArtifactCanvas.tsx",
       "route": "documents/:ref/artifact",
       "method": "GET",
-      "line": 102,
+      "line": 104,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/canvas/ArtifactCanvas.tsx",
       "route": "documents/:ref/artifact/ir/:ref",
       "method": "GET",
-      "line": 103,
+      "line": 105,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/canvas/ArtifactCanvas.tsx",
       "route": "documents/:ref/artifact/ir/:ref",
       "method": "GET",
-      "line": 141,
+      "line": 143,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/canvas/ArtifactCanvas.tsx",
       "route": "documents/:ref/artifact/diff",
       "method": "GET",
-      "line": 155,
+      "line": 157,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -1155,7 +1155,7 @@
       },
       {
         "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
-        "sha256": "0ed9099205e90fded7bcee4bb39de5b15ebdc7adc5a481dd8681076ef570ac30"
+        "sha256": "463a3243083fa0940fe09c0284460b3cfd87a1ece783777a270c3a9a0c38019e"
       },
       {
         "file": "src/components/centropy/runtime/instruction-events.ts",
@@ -1175,7 +1175,7 @@
       },
       {
         "file": "src/components/centropy/canvas/CanvasDocument.tsx",
-        "sha256": "e110716902d24ebdbc20d10659c8b38b8880e63e9908fa9d34f11c8ed4f204fc"
+        "sha256": "6d18b48ee11f77341a214ba06ca25850e94496d6204fc409c9672f17942da18c"
       },
       {
         "file": "src/components/centropy/product/contracts.ts",
@@ -1475,7 +1475,7 @@
       },
       {
         "file": "src/components/centropy/canvas/ArtifactCanvas.tsx",
-        "sha256": "b8019a6a506ae1183efe0f3ce9a27371ccf564bb3f028c5022d48484e7e3f22d"
+        "sha256": "33058133d48a41671e8b5bd8d4020d82c3dcb7397bab9ce26898b05ef003b790"
       },
       {
         "file": "src/components/centropy/canvas/DocumentCapabilityDesk.tsx",
@@ -3292,7 +3292,7 @@
           "file": "src/components/centropy/canvas/ArtifactCanvas.tsx",
           "route": "documents/:ref",
           "method": "GET",
-          "line": 91,
+          "line": 93,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -3372,7 +3372,7 @@
           "file": "src/components/centropy/canvas/ArtifactCanvas.tsx",
           "route": "documents/:ref/artifact",
           "method": "GET",
-          "line": 102,
+          "line": 104,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -3679,7 +3679,7 @@
           "file": "src/components/centropy/canvas/ArtifactCanvas.tsx",
           "route": "documents/:ref/artifact/diff",
           "method": "GET",
-          "line": 155,
+          "line": 157,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -3745,14 +3745,14 @@
           "file": "src/components/centropy/canvas/ArtifactCanvas.tsx",
           "route": "documents/:ref/artifact/ir/:ref",
           "method": "GET",
-          "line": 103,
+          "line": 105,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
           "file": "src/components/centropy/canvas/ArtifactCanvas.tsx",
           "route": "documents/:ref/artifact/ir/:ref",
           "method": "GET",
-          "line": 141,
+          "line": 143,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -8531,7 +8531,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "works/:ref",
           "method": "GET",
-          "line": 641,
+          "line": 643,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {

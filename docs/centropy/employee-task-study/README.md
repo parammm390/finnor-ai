@@ -38,4 +38,4 @@ For the paired frontend baseline, start a separate frontend checkout at the pinn
 
 ## Observed employee time
 
-Use the [operator task cards and scoring protocol](operator-protocol.md) with the [paired transcript sheet](operator-transcripts.tsv). The [registered checks](verification-plan.json) describe the independent acceptance predicates. The 100× human time and avoidable-interaction targets require observed pairs on equivalent tasks. Scripted evidence covers interaction behavior and exact correctness checks.
+Use the [operator task cards and scoring protocol](operator-protocol.md) with the [paired transcript sheet](operator-transcripts.tsv). The fixture supports separate reviewer identities for the two operator slots. The [registered checks](verification-plan.json) describe the independent acceptance predicates. The 100× human time and avoidable-interaction targets require observed pairs on equivalent tasks. Scripted evidence covers interaction behavior and exact correctness checks.

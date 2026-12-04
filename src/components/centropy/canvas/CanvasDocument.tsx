@@ -175,7 +175,8 @@ export function CanvasDocument({ onSelectProgramWork, document, root, sourceErro
   const draftWorkId = searchParams.get("artifactWorkId")
   const isWorkDraft = (documentId: string) => Boolean(work?.entityLinks?.some(link =>
     link.entityType === "document" && link.entityId === documentId && link.relationship === "result"))
-  const draftAvailable = !draftWorkId || Boolean(draftArtifact && draftWorkId === work?.work.id && isWorkDraft(draftArtifact.documentId))
+  const linkedDraftWork = draftArtifact && work && draftWorkId === work.work.id && isWorkDraft(draftArtifact.documentId) ? work.work : null
+  const draftAvailable = !draftWorkId || linkedDraftWork !== null
   const openArtifact = pinnedArtifact ?? (draftAvailable ? draftArtifact : null)
   function setDraftUrl(documentId: string | null, versionId: string | null) {
     const params = new URLSearchParams(searchParams.toString())
@@ -195,7 +196,14 @@ export function CanvasDocument({ onSelectProgramWork, document, root, sourceErro
       <button type="button" onClick={() => setDraftUrl(null, null)}>Back to Investigation Canvas</button>
     </section>
   }
-  if (openArtifact) return <Suspense fallback={<div className="ct-canvas__invalid" role="status">Opening exact artifact…</div>}><ArtifactCanvas key={`${openArtifact.documentId}:${openArtifact.versionId}`} documentId={openArtifact.documentId} initialVersionId={openArtifact.versionId} pinnedVersionId={openArtifact.pinned ? openArtifact.versionId : undefined} pinnedProjection={openArtifact.projection} ic={openArtifact.pinned ? null : ic} icReady={icReady} onIcRefresh={onRefresh} onSelectIcCase={onSelectIcCase} onClose={() => { if (openArtifact.pinned) setPinnedArtifact(null); else setDraftUrl(null, null) }} onVersionChange={openArtifact.pinned ? undefined : (versionId) => setDraftUrl(openArtifact.documentId, versionId)} /></Suspense>
+  if (openArtifact) return <Suspense fallback={<div className="ct-canvas__invalid" role="status">Opening exact artifact…</div>}>
+    <ArtifactCanvas key={`${openArtifact.documentId}:${openArtifact.versionId}`} documentId={openArtifact.documentId}
+      initialVersionId={openArtifact.versionId} pinnedVersionId={openArtifact.pinned ? openArtifact.versionId : undefined}
+      pinnedProjection={openArtifact.projection} linkedWork={openArtifact.pinned ? null : linkedDraftWork}
+      ic={openArtifact.pinned ? null : ic} icReady={icReady} onIcRefresh={onRefresh} onSelectIcCase={onSelectIcCase}
+      onClose={() => { if (openArtifact.pinned) setPinnedArtifact(null); else setDraftUrl(null, null) }}
+      onVersionChange={openArtifact.pinned ? undefined : (versionId) => setDraftUrl(openArtifact.documentId, versionId)} />
+  </Suspense>
   if (!valid.success) return <div className="ct-canvas__invalid" role="alert"><CircleAlert size={20} /><h2>Canvas cannot be verified</h2><p>The presentation contract failed validation. Canonical Work and source records remain intact.</p><button type="button" onClick={onRefresh}>Reload from sources</button></div>
   const blocks = new Map(valid.data.blocks.flatMap((block) => block && typeof block === "object" && !Array.isArray(block) && typeof (block as Record<string, unknown>).id === "string" ? [[(block as { id: string }).id, block] as const] : []))
   const sections = preferences.order.map((id) => { const parsed = CanvasBlockSchema.safeParse(blocks.get(id)); return { id, title: parsed.success ? parsed.data.title : "Unsupported instrument", type: parsed.success ? parsed.data.type : "unsupported" } })

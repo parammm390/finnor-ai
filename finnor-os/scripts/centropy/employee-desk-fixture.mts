@@ -12,7 +12,11 @@ const issuer = "http://127.0.0.1:4592"
 const out = resolve(process.argv[2] ?? "../test-results/employee-desk-fixture")
 const id = (n: number) => `90000000-0000-4000-8000-${String(n).padStart(12, "0")}`
 const tenant = id(100)
-const reviewer = { id: id(101), email: "reviewer@desk-fixture.invalid", role: "owner" }
+const operatorSlot = process.env.CENTROPY_DESK_OPERATOR_SLOT ?? "1"
+if (operatorSlot !== "1" && operatorSlot !== "2") throw new Error("Choose EmployeeDesk operator slot 1 or 2")
+const reviewer = operatorSlot === "1"
+  ? { id: id(101), email: "reviewer@desk-fixture.invalid", role: "owner" }
+  : { id: id(105), email: "reviewer-2@desk-fixture.invalid", role: "owner" }
 const employee = { id: id(102), email: "employee@desk-fixture.invalid", role: "participant" }
 const other = { id: id(103), email: "other@desk-fixture.invalid", role: "participant" }
 const actors = [reviewer, employee, other]
