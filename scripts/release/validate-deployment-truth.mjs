@@ -34,7 +34,7 @@ for (const [name, role] of [["supplierCanaryApp", "app"], ["supplierCanaryAuth",
 const worker = contract.topology.worker
 required(worker.provider === "aws-ecs-fargate", "worker provider must be AWS ECS Fargate")
 for (const key of ["accountId", "region", "stackName", "vpcId", "clusterName", "serviceName", "taskFamily", "containerName", "ecrRepository", "loadBalancerName", "targetGroupName", "executionRoleName", "taskRoleName", "githubActionsRoleName", "logGroupName", "sseGatewayUrl"]) required(worker[key], `AWS worker contract is missing ${key}`)
-required(worker.accountId === "601804670058" && worker.region === "us-east-1", "AWS worker account or region differs from the canonical target")
+required(worker.accountId === "147192460071" && worker.region === "us-east-1", "AWS worker account or region differs from the canonical target")
 required(worker.containerPort === 8090 && worker.sseGatewayPort === 8090 && worker.sseGatewayEnabled === true, "worker realtime port contract drifted")
 required(worker.sseGatewayUrl === "https://realtime.finnorai.com", "canonical realtime URL drifted")
 required(contract.topology.orchestrator.separateDeployment === false && contract.topology.orchestrator.mode === "embedded-compute-interactive" && contract.topology.orchestrator.releaseIdentity === "computeInteractive", "orchestrator must run only in INTERACTIVE compute")
