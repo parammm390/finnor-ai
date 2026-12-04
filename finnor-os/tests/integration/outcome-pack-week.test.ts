@@ -78,7 +78,11 @@ it.skipIf(!process.env.FINNOR_OUTCOME_WEEK_EVIDENCE)("replays a pinned signed Ou
   const probe = process.env.FINNOR_OUTCOME_WEEK_PROBE === "1";
   const entries: LiveEntry[] = Array.from({ length: probe ? 3 : 120 }, (_, index) => fixture(index));
   const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-  const freeze = { baseline, logicalMonday, hourMs, workerSlots, workerPollMs, cut, budgets, tenant, employee, reviewer, providerName, entries };
+  const freeze = {
+    baseline, logicalMonday, hourMs, workerSlots, workerPollMs, cut, budgets, tenant, employee, reviewer, providerName,
+    deliveryProtocol: "Scheduled inputs retain their clock and commit after earlier source/approval inputs. Transient deliveries replay their original identity.",
+    entries,
+  };
   const freezeText = JSON.stringify(freeze, null, 2) + "\n";
   await mkdir(directory, { recursive: true });
   await writeFile(join(directory, "freeze.json"), freezeText);
@@ -209,8 +213,11 @@ it.skipIf(!process.env.FINNOR_OUTCOME_WEEK_EVIDENCE)("replays a pinned signed Ou
     };
     const at = async (instant: number, stage: string, entry: LiveEntry | undefined, fn: () => Promise<void>) => {
       await delay(Math.max(0, instant - Date.now()));
-      try { await fn(); }
-      catch (error) { faults.push({ stage, workId: entry?.workId, message: error instanceof Error ? error.message : String(error) }); }
+      try { await fn(); return true; }
+      catch (error) {
+        faults.push({ stage, workId: entry?.workId, message: error instanceof Error ? error.message : String(error) });
+        return false;
+      }
     };
     const versionedDocument = async (entry: LiveEntry) => {
       const sourceBytes = Buffer.from(JSON.stringify({ schema: "finnor.week.fixture.v1", subject: entry.resourceId, signed: true, purpose: entry.intent }));
@@ -253,7 +260,7 @@ it.skipIf(!process.env.FINNOR_OUTCOME_WEEK_EVIDENCE)("replays a pinned signed Ou
         if (entry.clearance! < entry.deadline) entry.eligibleAt = entry.clearanceAt;
       }
     };
-    const pending: Promise<void>[] = [];
+    const pending: Promise<boolean>[] = [];
     if (!probe) pending.push(at(time(cut.stopHour), "worker restart", undefined, async () => {
       outage.stopRequestedAt = Date.now();
       workerStop.abort();
@@ -286,15 +293,24 @@ it.skipIf(!process.env.FINNOR_OUTCOME_WEEK_EVIDENCE)("replays a pinned signed Ou
         entry.acceptedAt = Date.now();
       }));
       if (entry.source === null || entry.clearance === null) continue;
-      pending.push(at(time(entry.source), "document", entry, () => versionedDocument(entry)));
-      if (entry.deliverableId) pending.push(at(time(entry.clearance - 0.10), "approval", entry, async () => {
+      const document = at(time(entry.source), "document", entry, () => versionedDocument(entry));
+      pending.push(document);
+      const approval = entry.deliverableId ? at(time(entry.clearance - 0.10), "approval", entry, async () => {
+        if (!await document) throw Error("The approved delivery did not commit");
         if (!entry.documentId) throw Error("The prescribed approval is waiting on document arrival");
         await retry("approved deliverable", entry, () => acceptDeliverable(pe(reviewer), {
           dealId: entry.dealId, deliverableId: entry.deliverableId!, expectedVersion: 2, documentId: entry.documentId,
         }));
+      }) : document;
+      if (approval !== document) pending.push(approval);
+      const clearance = at(time(entry.clearance), "canonical clearance", entry, async () => {
+        if (!await approval) throw Error("The required owner input did not commit");
+        await clear(entry);
+      });
+      pending.push(clearance);
+      if (entry.lane === 0) pending.push(at(time(entry.clearance) + 1_000, "duplicate owner delivery", entry, async () => {
+        if (await clearance) await clear(entry, true);
       }));
-      pending.push(at(time(entry.clearance), "canonical clearance", entry, () => clear(entry)));
-      if (entry.lane === 0) pending.push(at(time(entry.clearance) + 1_000, "duplicate owner delivery", entry, () => clear(entry, true)));
     }
     const stopAt = probe ? time(8) : time(40);
     for (let scheduledAt = epoch; scheduledAt < stopAt; scheduledAt += 500) {

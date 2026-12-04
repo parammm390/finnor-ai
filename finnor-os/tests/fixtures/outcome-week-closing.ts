@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import type pg from "pg";
 import { withTenant } from "@finnor/db";
 import { createDocument, appendDocumentVersion } from "@finnor/data-platform";
@@ -139,8 +140,12 @@ export async function startWeekClosing(admin: pg.Client, databaseUrl: string, di
       if (submitted.status !== 202 || submitted.body.status !== "PROPOSED") throw Error(`Closing fixture intake ${submitted.status} ${JSON.stringify(submitted.body)}`);
       const { programmeId, workId } = submitted.body as { programmeId: string; workId: string };
       const observe = async (fact: ReturnType<typeof observation>) => {
-        const response = await http.request("closing/observe", { programmeId, observation: fact }, "other");
-        if (response.status !== 200 && response.status !== 202) throw Error(`Closing observation ${response.status} ${JSON.stringify(response.body)}`);
+        for (let attempt = 1; ; attempt++) {
+          const response = await http.request("closing/observe", { programmeId, observation: fact }, "other");
+          if (response.status === 200 || response.status === 202) return;
+          if (response.status < 500 || attempt === 8) throw Error(`Closing observation ${response.status} ${JSON.stringify(response.body)}`);
+          await delay(attempt * 120);
+        }
       };
       return {
         programmeId, workId,
