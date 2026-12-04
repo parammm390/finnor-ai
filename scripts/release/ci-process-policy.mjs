@@ -135,6 +135,28 @@ export function verifyCiProcess(root) {
     && imageCheck.includes("needs.project-z-native-assets.outputs.artifact_name")
     && installNativeImageInputs.test(imageCheck) && imageCheck.includes("FINNOR_REQUIRE_Z4_ASSETS=1"),
     "both release and PR images must consume the source-bound Z4 proof binaries without creating bytecode in the checkout")
+  const armWorkflow = workflows["arm64-runtime-build.yml"] ?? ""
+  const armBuilder = workflowJob(armWorkflow, "native-runtime")
+  const armPrWorkflow = workflows["arm64-runtime-qualification.yml"] ?? ""
+  const armPr = workflowJob(armPrWorkflow, "native-runtime")
+  const armRelease = workflowJob(production, "runtime-arm64-artifact")
+  const armOwner = "uses: ./.github/workflows/arm64-runtime-build.yml"
+  const armSmoke = armBuilder.indexOf("bash scripts/release/smoke-worker-image.sh")
+  const armPublish = armBuilder.indexOf("bash scripts/release/publish-runtime-image.sh arm64")
+  require(armBuilder.includes("runs-on: ubuntu-24.04-arm") && armBuilder.includes("platforms: linux/arm64")
+    && armBuilder.includes("FINNOR_WORKER_PREBUILT_IMAGE_ID: ${{ steps.image.outputs.imageid }}")
+    && armBuilder.includes("if: ${{ success() && inputs.publish }}")
+    && armSmoke >= 0 && armPublish > armSmoke
+    && !/environment: production|id-token: write/.test(armBuilder),
+    "ARM64 publication must use the exact native image and pass the compiled owner smoke without production authority")
+  require(armPr.includes(armOwner) && armPr.includes("revision: ${{ github.event.pull_request.head.sha }}")
+    && armPrWorkflow.includes("contents: read") && !/packages: write|publish: true/.test(armPrWorkflow),
+    "ARM64 pull request qualification must use the release builder without registry write authority")
+  require(armRelease.includes(armOwner) && armRelease.includes("needs: [post-merge-certification]")
+    && jobCondition(armRelease) === certified && armRelease.includes("revision: ${{ github.sha }}")
+    && armRelease.includes("publish: true") && armRelease.includes("packages: write")
+    && !/environment: production|id-token: write/.test(armRelease),
+    "release CI must publish the native ARM64 runtime only for certified main")
   const frontendArtifact = workflowJob(production, "frontend-artifact")
   const browserAuthAt = frontendArtifact.indexOf('node scripts/release/verify-production-browser-auth.mjs >> "$GITHUB_ENV"')
   const frontendBuildAt = frontendArtifact.indexOf("bash scripts/release/build-standalone-frontend.sh")

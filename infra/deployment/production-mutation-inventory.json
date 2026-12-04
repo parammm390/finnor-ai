@@ -329,6 +329,7 @@
       "id": "release-certification-workflows",
       "paths": [
         ".github/workflows/ci.yml",
+        ".github/workflows/arm64-runtime-build.yml",
         ".github/workflows/arm64-runtime-qualification.yml",
         ".github/workflows/marketing-ci.yml",
         ".github/workflows/security.yml",
