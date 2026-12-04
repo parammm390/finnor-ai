@@ -8,6 +8,7 @@ import { aggregateIcDecision, icSemanticHash } from "./ic-aggregation";
 import { recordIcMetric, type IcMetric } from "./ic-telemetry";
 import { canReadGeneratedCommitteeMemo } from "./ic-memo-access";
 import { canReadCitedEntryCalculationDocument } from "./cited-entry-underwriting";
+import { requireIcArtifactPacketReview } from "./ic-artifact-packet";
 import {
   IC_CASE_TRANSITIONS,
   IC_CONDITION_TRANSITIONS,
@@ -738,7 +739,7 @@ export async function selectIcMemoVersion(ctx: PeMutationContext, input: {
     }
     await requireMemoDocumentVersionTx(client, process, input.documentId, input.documentVersionId);
     const assembled = input.artifactRole === "DECK"
-      ? await (await import("./ic-artifact-packet")).requireIcArtifactPacketReview(client, bound, process, input)
+      ? await requireIcArtifactPacketReview(client, bound, process, input)
       : undefined;
     const assessment = (await client.query<{ status: "INCOMPLETE" | "CONFLICTING" }>(
       `SELECT payload->>'financialSourceCompleteness' status FROM finnor_os.business_events

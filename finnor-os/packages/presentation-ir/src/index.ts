@@ -175,9 +175,10 @@ function nextSlidePart(pkg: OfficePackage): string {
 
 export function patchPresentation(pkg: OfficePackage, operations: PresentationOperation[]): Buffer {
   const ir = parsePresentation(pkg);
-  const byId = new Map<string, SemanticNode>();
-  for (const item of ir.nodes) if (!byId.has(item.id)) byId.set(item.id, item);
-  const slideXml = new Map<string, XmlNode>();
+  const byId = operations.length > 1 ? new Map<string, SemanticNode>() : null;
+  if (byId) for (const item of ir.nodes) if (!byId.has(item.id)) byId.set(item.id, item);
+  const findAnchor = (id: string) => byId ? byId.get(id) : ir.nodes.find((item) => item.id === id);
+  const slideXml = byId ? new Map<string, XmlNode>() : null;
   const replacements = new Map<string, XmlReplacement[]>();
   const parts = new Map<string, Buffer>();
   const add = (part: string, replacement: XmlReplacement) => {
@@ -189,7 +190,7 @@ export function patchPresentation(pkg: OfficePackage, operations: PresentationOp
 
   for (const operation of operations) {
     if (operation.type === "reorder_slides") {
-      const presentationNode = byId.get("presentation")!;
+      const presentationNode = findAnchor("presentation")!;
       ensure(presentationNode.hash === operation.expectedHash, "STALE_ANCHOR");
       ensure(operation.ids.length === ir.slides.length && new Set(operation.ids).size === operation.ids.length && operation.ids.every((id) => ir.slides.some((slide) => slide.id === id)), "INVALID_SLIDE_ORDER");
       const root = pkg.xml(pkg.mainPart);
@@ -206,7 +207,7 @@ export function patchPresentation(pkg: OfficePackage, operations: PresentationOp
 
     if (operation.type === "duplicate_slide") {
       const sourceSlide = ir.slides.find((item) => item.id === operation.sourceSlideId);
-      const sourceNode = byId.get(`slide:${operation.sourceSlideId}`);
+      const sourceNode = findAnchor(`slide:${operation.sourceSlideId}`);
       ensure(sourceSlide && sourceNode?.hash === operation.expectedHash, "STALE_ANCHOR");
       const sourceRelationships = pkg.relationships(sourceSlide.part);
       ensure(!sourceRelationships.some((item) => item.external || item.type.endsWith("/notesSlide") || item.type.endsWith("/comments")), "SLIDE_DUPLICATION_UNSUPPORTED_RELATIONSHIP");
@@ -232,13 +233,13 @@ export function patchPresentation(pkg: OfficePackage, operations: PresentationOp
       continue;
     }
 
-    const target = byId.get(operation.anchor);
+    const target = findAnchor(operation.anchor);
     ensure(target && target.hash === operation.expectedHash, "STALE_ANCHOR");
     ensure(target.data.editable !== false, "GROUP_SHAPE_WRITE_UNSUPPORTED");
-    let root = slideXml.get(target.part);
+    let root = slideXml?.get(target.part);
     if (!root) {
       root = pkg.xml(target.part);
-      slideXml.set(target.part, root);
+      slideXml?.set(target.part, root);
     }
     const xmlNode = find(root, target.path)!;
     if (operation.type === "replace_image") {

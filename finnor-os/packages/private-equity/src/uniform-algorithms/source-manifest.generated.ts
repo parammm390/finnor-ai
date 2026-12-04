@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "07f9e66e10533b9bd37fb73f9faaed12f4ae0a6730f00183cb9d74d6ae5f4bb3"
+      "sha256": "20f74a85ecaaab899a3ca733b7d391af77ec0f049cc3d1d14814ad4bcef0fb11"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -1604,7 +1604,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/presentation-ir/src/index.ts",
-      "sha256": "f0cc4f964864a516ec686759798e4abc683f8ef5729a8b5d30a1095b77631018"
+      "sha256": "63ab6995ec30df533c3c715d451937383acaabbb8c118780468cdce8aaf658e3"
     },
     {
       "path": "finnor-os/packages/private-equity/src/allocation-proposal.ts",
@@ -2416,7 +2416,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/ic-repository.ts",
-      "sha256": "de5445b2c0a52ab7a7b3b02504cf62ffce54aeade650e7c459a73525031f7f3f"
+      "sha256": "0c3748e10043f5aeae075372383a394d95b1f0ed987aaccfdde63505a2a2f50f"
     },
     {
       "path": "finnor-os/packages/private-equity/src/ic-telemetry.ts",
@@ -3528,7 +3528,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/spreadsheet-ir/src/index.ts",
-      "sha256": "3ef764244a8a091ae08ca74b7852ff866c4a31e9986da008f5ad404a5592021e"
+      "sha256": "23849c339023ce3a25fb380b3377048720b9c8f6d12518c05a5b071a141a0d0e"
     },
     {
       "path": "finnor-os/packages/tools/src/backup-storage-github.ts",
@@ -6160,12 +6160,12 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/ic-artifact-packet.ts",
-      "sha256": "b1dfdecdbad56f611abff73e35d6e380eeb0369faabfc74d4c019a55bf0cfd2f"
+      "sha256": "23d6bf5916aa94506ed5f40a61b05a33c6d5f2762aa5e8ebec46021a163f3517"
     },
     {
       "path": "src/components/centropy/canvas/ArtifactPacketPrep.tsx",
-      "sha256": "a1e57d5c212699c9ad2a767fefb46ab4a741a47e5ab98296c57435c893b10e85"
+      "sha256": "13ef3880cdc849da47a0e8051acd17c92d22c8b2988725a39022b9fa29fd78c7"
     }
   ],
-  "sourceDigest": "5f978aab8ab579d5be9b2a3823248fc65f1fcd2e37de7e4566b37702d43103b5"
+  "sourceDigest": "a3c28f85b2307281218dfb555e538f54f31741755e8d3b7db525d496665476da"
 } as const;

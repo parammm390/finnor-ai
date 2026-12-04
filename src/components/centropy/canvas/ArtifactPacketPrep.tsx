@@ -30,14 +30,13 @@ export function ArtifactPacketPrep({ caseId, caseVersion, documentId, versionId,
   const [packet, setPacket] = useState<z.infer<typeof Packet> | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const path = `private-equity/ic/cases/${caseId}/artifact-packet`
   const selected = queue?.[index]
 
   async function load() {
     setBusy(true)
     setError(null)
     try {
-      const staged = await centropyGet<unknown>(path, { caseVersion: String(caseVersion), deckDocumentId: documentId, deckVersionId: versionId })
+      const staged = await centropyGet<unknown>(`private-equity/ic/cases/${caseId}/artifact-packet`, { caseVersion: String(caseVersion), deckDocumentId: documentId, deckVersionId: versionId })
       setQueue(Queue.parse(staged))
       setIndex(0)
     } catch (cause) { setError(userMessage(cause, "Staged edits could not be loaded")) }
@@ -49,7 +48,7 @@ export function ArtifactPacketPrep({ caseId, caseVersion, documentId, versionId,
     setBusy(true)
     setError(null)
     try {
-      const result = await centropyPost<unknown>(path, { action: "compose", basis: selected.basis, editIds: selected.editIds })
+      const result = await centropyPost<unknown>(`private-equity/ic/cases/${caseId}/artifact-packet`, { action: "compose", basis: selected.basis, editIds: selected.editIds })
       setPacket(Packet.parse(result))
     } catch (cause) { setError(userMessage(cause, "The packet could not be verified")) }
     finally { setBusy(false) }

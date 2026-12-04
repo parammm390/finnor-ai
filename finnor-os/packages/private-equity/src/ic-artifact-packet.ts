@@ -79,8 +79,15 @@ async function requireExactSources(client: Client, tenant: string, caseId: strin
        FROM finnor_os.domain_actions action
        JOIN finnor_os.business_effects effect ON effect.tenant_id=action.tenant_id AND effect.domain_action_id=action.id
        JOIN finnor_os.pe_document_links link ON link.tenant_id=action.tenant_id AND link.id::text=effect.observed_result->'canonicalState'->>'id'
+       JOIN finnor_os.pe_ic_cases ic ON ic.tenant_id=link.tenant_id AND ic.id=link.entity_id
+       JOIN finnor_os.underwriting_runs run ON run.tenant_id=ic.tenant_id AND run.id=ic.primary_underwriting_run_id
       WHERE action.tenant_id=$1 AND action.work_id=$2 AND action.status='completed' AND action.action_type='create_ic_deck_draft'
-        AND effect.status='verified' AND effect.observed_result->'canonicalState'->>'documentVersionId'=$3
+        AND effect.status='verified' AND effect.verification->>'state'='verified'
+        AND effect.observed_result->'canonicalState'->>'documentVersionId'=$3
+        AND effect.observed_result->'canonicalState'->>'sourceUnderwritingRunId'=run.id::text
+        AND run.status='SUCCEEDED' AND run.validity='VALID'
+        AND (effect.observed_result->'canonicalState'->>'sourceMemoId') IS NOT DISTINCT FROM ic.current_memo_id::text
+        AND (effect.observed_result->'canonicalState'->>'sourceRecommendationId') IS NOT DISTINCT FROM ic.current_recommendation_id::text
         AND link.deal_id=$4 AND link.entity_type='pe_ic_case' AND link.entity_id=$5 AND link.document_id=$6 AND link.archived_at IS NULL
         AND EXISTS (SELECT 1 FROM finnor_os.decision_receipts r WHERE r.tenant_id=$1 AND r.domain_action_id=action.id AND r.finalized_at IS NOT NULL AND r.failure IS NULL)
         AND EXISTS (SELECT 1 FROM finnor_os.pe_document_links w WHERE w.tenant_id=$1 AND w.deal_id=$4 AND w.document_id=$7

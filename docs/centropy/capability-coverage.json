@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-04T12:55:10.058Z",
-  "sourceBaseCommit": "da69265f0c2bf42c431e5b8d53fbee33b9fcbb5a",
+  "generatedAt": "2026-12-04T13:36:13.802Z",
+  "sourceBaseCommit": "f50c7102edba0c708e09b115b5542f242756f8cb",
   "manifestSha256": "e297eb96d1081fbeb2b46c51addbe08fd834cfb225ebb95f16b39bf823712eb5",
   "formsSha256": "da97db6baf761e51e1027059dcf25fc01b7b99bb61ed361b5e67f8f8d3047ae3",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -20,16 +20,16 @@
     "classified": 781,
     "classificationCoveragePercent": 100,
     "unclassified": 0,
-    "backendApiWithoutMountedFrontend": 109,
+    "backendApiWithoutMountedFrontend": 107,
     "dynamicFrontendCalls": 89,
-    "unresolvedDynamicCalls": 2,
+    "unresolvedDynamicCalls": 0,
     "disposition": {
       "ACTIVE_TYPED_HUMAN_CONTROL": 69,
       "INTENTIONAL_COMPATIBILITY": 25,
-      "ACTIVE_DIRECT_FRONTEND_PATH": 428,
+      "ACTIVE_DIRECT_FRONTEND_PATH": 430,
       "RESTRICTED_SYSTEM_OR_ADMIN": 63,
       "PROVIDER_PROTOCOL_CALLBACK": 2,
-      "BACKEND_API_NO_MOUNTED_FRONTEND": 109,
+      "BACKEND_API_NO_MOUNTED_FRONTEND": 107,
       "INTENTIONAL_ALTERNATE_CANONICAL_INTAKE": 3,
       "CANONICAL_AGENT_CAPABILITY": 67,
       "HUMAN_ONLY_CANONICAL_DECISION": 11,
@@ -41,7 +41,6 @@
   "unclassifiedCapabilities": [],
   "backendApiWithoutMountedFrontend": [
     "http.get.organization.transformation-programs.continuation",
-    "http.get.private-equity.ic.cases.$id.artifact-packet",
     "http.get.works.$id.objective",
     "http.post.actions.$id.revert",
     "http.post.allocations.assessment",
@@ -146,7 +145,6 @@
     "http.post.organization.transformation-programs.trial-observation",
     "http.post.policies.r1-read",
     "http.post.policies.r1-record",
-    "http.post.private-equity.ic.cases.$id.artifact-packet",
     "http.post.semantic-activity",
     "http.post.workforce.execution-programs.intake"
   ],
@@ -475,23 +473,23 @@
     },
     {
       "file": "src/components/centropy/canvas/ArtifactPacketPrep.tsx",
-      "route": ":ref",
+      "route": "private-equity/ic/cases/:ref/artifact-packet",
       "method": "GET",
-      "line": 40,
+      "line": 39,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/canvas/ArtifactPacketPrep.tsx",
-      "route": ":ref",
+      "route": "private-equity/ic/cases/:ref/artifact-packet",
       "method": "POST",
-      "line": 52,
+      "line": 51,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/canvas/ArtifactPacketPrep.tsx",
       "route": "documents/:ref",
       "method": "GET",
-      "line": 62,
+      "line": 61,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -815,22 +813,7 @@
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     }
   ],
-  "unresolvedDynamicCalls": [
-    {
-      "file": "src/components/centropy/canvas/ArtifactPacketPrep.tsx",
-      "route": ":ref",
-      "method": "GET",
-      "line": 40,
-      "binding": "Canonical API import and finite TypeScript expression; source evidence only"
-    },
-    {
-      "file": "src/components/centropy/canvas/ArtifactPacketPrep.tsx",
-      "route": ":ref",
-      "method": "POST",
-      "line": 52,
-      "binding": "Canonical API import and finite TypeScript expression; source evidence only"
-    }
-  ],
+  "unresolvedDynamicCalls": [],
   "unconfirmedExportedHelpers": [
     "finnor-os/packages/shared-types/src/closing.ts:isClosingProviderAction",
     "src/components/centropy/lib/api.ts:clearCentropyTestKey",
@@ -1214,11 +1197,11 @@
       },
       {
         "file": "src/components/centropy/canvas/CanvasDocument.tsx",
-        "sha256": "a2a5de748e0888e172f3aef222f9e0e25d01f402d6ff4a67ac88b5bcc89cd99e"
+        "sha256": "0fcfb71b427a1a2d16f674351b6b4d31db273ced1006c9bcd8990ac24e3b95e1"
       },
       {
         "file": "src/components/centropy/product/contracts.ts",
-        "sha256": "9dbf916972ed69ef735f6e388228d290447b978a57c91f86517bf3ee0ebc6b7d"
+        "sha256": "52db0a491ce0167e2296790f4a0a572b44bf07d2bd7242a59f214d35c4e1fe81"
       },
       {
         "file": "src/components/centropy/product/source-health.ts",
@@ -1542,7 +1525,7 @@
       },
       {
         "file": "src/components/centropy/canvas/ArtifactPacketPrep.tsx",
-        "sha256": "a1e57d5c212699c9ad2a767fefb46ab4a741a47e5ab98296c57435c893b10e85"
+        "sha256": "13ef3880cdc849da47a0e8051acd17c92d22c8b2988725a39022b9fa29fd78c7"
       },
       {
         "file": "src/components/centropy/canvas/ArtifactPublicationDesk.tsx",
@@ -3343,7 +3326,7 @@
           "file": "src/components/centropy/canvas/ArtifactPacketPrep.tsx",
           "route": "documents/:ref",
           "method": "GET",
-          "line": 62,
+          "line": 61,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -6230,9 +6213,17 @@
       "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/private-equity/ic/cases/[id]/artifact-packet/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "GET /api/private-equity/ic/cases/:id/artifact-packet",
-      "frontendSourceBindings": [],
+      "frontendSourceBindings": [
+        {
+          "file": "src/components/centropy/canvas/ArtifactPacketPrep.tsx",
+          "route": "private-equity/ic/cases/:ref/artifact-packet",
+          "method": "GET",
+          "line": 39,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        }
+      ],
       "humanForms": [],
       "humanRoute": null,
       "agentPath": null,
@@ -40978,9 +40969,17 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/private-equity/ic/cases/[id]/artifact-packet/route.ts",
-      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "POST /api/private-equity/ic/cases/:id/artifact-packet",
-      "frontendSourceBindings": [],
+      "frontendSourceBindings": [
+        {
+          "file": "src/components/centropy/canvas/ArtifactPacketPrep.tsx",
+          "route": "private-equity/ic/cases/:ref/artifact-packet",
+          "method": "POST",
+          "line": 51,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        }
+      ],
       "humanForms": [],
       "humanRoute": null,
       "agentPath": null,

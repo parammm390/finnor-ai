@@ -1830,8 +1830,8 @@
     },
     {
       "file": "packages/presentation-ir/src/index.ts",
-      "bytes": 14577,
-      "sha256": "f0cc4f964864a516ec686759798e4abc683f8ef5729a8b5d30a1095b77631018"
+      "bytes": 14740,
+      "sha256": "63ab6995ec30df533c3c715d451937383acaabbb8c118780468cdce8aaf658e3"
     },
     {
       "file": "packages/private-equity/package.json",
@@ -2700,8 +2700,8 @@
     },
     {
       "file": "packages/private-equity/src/ic-artifact-packet.ts",
-      "bytes": 25003,
-      "sha256": "b1dfdecdbad56f611abff73e35d6e380eeb0369faabfc74d4c019a55bf0cfd2f"
+      "bytes": 25675,
+      "sha256": "23d6bf5916aa94506ed5f40a61b05a33c6d5f2762aa5e8ebec46021a163f3517"
     },
     {
       "file": "packages/private-equity/src/ic-memo-access.ts",
@@ -2710,8 +2710,8 @@
     },
     {
       "file": "packages/private-equity/src/ic-repository.ts",
-      "bytes": 158625,
-      "sha256": "de5445b2c0a52ab7a7b3b02504cf62ffce54aeade650e7c459a73525031f7f3f"
+      "bytes": 158656,
+      "sha256": "0c3748e10043f5aeae075372383a394d95b1f0ed987aaccfdde63505a2a2f50f"
     },
     {
       "file": "packages/private-equity/src/ic-telemetry.ts",
@@ -3671,7 +3671,7 @@
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
       "bytes": 270199,
-      "sha256": "a305bf98af08d84b954cb84ccc495f1a7407ebcc8b0a17d422d16fb04ce890b2"
+      "sha256": "25490f1a0b87ff71b5915654f29c28d970212ef6da60c21b242e14f9ee8b8916"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
@@ -4175,8 +4175,8 @@
     },
     {
       "file": "packages/spreadsheet-ir/src/index.ts",
-      "bytes": 24924,
-      "sha256": "3ef764244a8a091ae08ca74b7852ff866c4a31e9986da008f5ad404a5592021e"
+      "bytes": 25167,
+      "sha256": "23849c339023ce3a25fb380b3377048720b9c8f6d12518c05a5b071a141a0d0e"
     },
     {
       "file": "packages/tools/package.json",
