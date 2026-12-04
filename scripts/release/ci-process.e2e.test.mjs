@@ -61,6 +61,30 @@ test("certified main publishes the same native ARM64 image qualified on pull req
   records.push({ case: "same-arm64-native-builder", releaseCommit: "github.sha", publishesFromPullRequest: false })
 })
 
+test("production delivery accepts one completed deploy and refuses stage-only runs", () => {
+  const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
+  const delivery = workflowJob(workflow, "production-delivery")
+  const guard = delivery.match(/name: Require successful deployment of certified main[\s\S]*?^ {8}run: \|\n((?:^ {10}[^\n]*\n)+)/m)?.[1]
+  assert.ok(guard)
+  const script = guard.replace(/^ {10}/gm, "")
+  const proofs = [
+    ["stage only", "success", "skipped", "success", "skipped", 1],
+    ["Virginia delivered", "success", "skipped", "success", "success", 0],
+    ["legacy delivered", "success", "success", "skipped", "skipped", 0],
+    ["both participants reported success", "success", "success", "success", "success", 1],
+    ["missing certification", "failure", "skipped", "success", "success", 1],
+    ["missing Virginia stage", "success", "skipped", "skipped", "success", 1],
+  ]
+  for (const [name, certification, legacy, stage, activation, status] of proofs) {
+    const run = spawnSync("bash", ["-c", script], { encoding: "utf8", env: {
+      ...process.env, CERTIFICATION_RESULT: certification, DEPLOY_RESULT: legacy,
+      EC2_STAGE_RESULT: stage, EC2_DEPLOY_RESULT: activation,
+    } })
+    assert.equal(run.status, status, name + " " + run.stdout + run.stderr)
+  }
+  records.push({ case: "production-delivery-job-results", checks: proofs.map(([name]) => name) })
+})
+
 test("actual image-owner shell collects independent R4 evidence and fails closed", () => {
   const smoke = readFileSync(join(root, "scripts/release/smoke-worker-image.sh"), "utf8")
   const start = smoke.indexOf("owner_failures=0\n(\n")

@@ -412,6 +412,19 @@ jobs:
           authorization="$RUNNER_TEMP/finnor-ec2-activation-authorization.json"
           node scripts/release/production-mutation-guard.mjs issue --output "$authorization"
           echo "FINNOR_MUTATION_AUTHORIZATION=$authorization" >> "$GITHUB_ENV"
+      - name: Verify both required supplier canaries before switching traffic
+        env:
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
+          ACTIONS_ID_TOKEN_REQUEST_URL: ""
+          VERCEL_SUPPLIER_CANARY_APP_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_SUPPLIER_CANARY_APP_AUTOMATION_BYPASS_SECRET }}
+          VERCEL_SUPPLIER_CANARY_AUTH_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_SUPPLIER_CANARY_AUTH_AUTOMATION_BYPASS_SECRET }}
+        run: |
+          set -euo pipefail
+          short="${GITHUB_SHA:0:12}"
+          for component in supplierCanaryApp supplierCanaryAuth; do
+            url="$(node --input-type=module -e 'import {loadContract} from "./scripts/release/release-policy.mjs"; console.log(loadContract().topology[process.argv[1]].productionUrl)' "$component")"
+            node scripts/release/verify-supplier-canary-release.mjs "$component" "$url" "$GITHUB_SHA" "finnor-$short" "0.1.0+$short"
+          done
       - name: Assume the dedicated Virginia activation role
         uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
         with:
