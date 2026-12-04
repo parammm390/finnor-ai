@@ -17,6 +17,8 @@ const requiredCases = [
   "same-arm64-native-builder",
   "production-target-preflight",
   "virginia-bootstrap-control-file",
+  "virginia-staged-frontend-access",
+  "virginia-api-slot-identity",
   "production-delivery-job-results",
   "virginia-supplier-canary-publication",
   "actual-image-owner-process-collection",
@@ -31,7 +33,7 @@ const startedAt = new Date().toISOString()
 test.after(() => {
   const evidence = process.env.FINNOR_CI_PROCESS_EVIDENCE_DIR
   if (!evidence) return
-  const files = ["scripts/release/ci-process.e2e.test.mjs", "scripts/release/pr-verdict-policy.mjs", "scripts/release/ci-process-policy.mjs", "scripts/release/worktree-state.mjs", "infra/aws/finnor-virginia-origin/control.py", ...readdirSync(join(root, ".github/workflows")).filter(name => /\.ya?ml$/.test(name)).sort().map(name => `.github/workflows/${name}`)]
+  const files = ["scripts/release/ci-process.e2e.test.mjs", "scripts/release/pr-verdict-policy.mjs", "scripts/release/ci-process-policy.mjs", "scripts/release/worktree-state.mjs", "infra/aws/finnor-virginia-origin/compose.yaml", "infra/aws/finnor-virginia-origin/control.py", ...readdirSync(join(root, ".github/workflows")).filter(name => /\.ya?ml$/.test(name)).sort().map(name => `.github/workflows/${name}`)]
   const inputs = Object.fromEntries(files.map(path => [path, createHash("sha256").update(readFileSync(join(root, path))).digest("hex")]))
   const observed = new Set(records.map(record => record.case))
   const complete = records.length === requiredCases.length && requiredCases.every(name => observed.has(name))
@@ -170,6 +172,18 @@ test("Virginia frontend can read the private root-owned staged tree without writ
   assert.match(frontend, /^        read_only: true$/m)
   assert.match(frontend, /^    cap_drop: \[ALL\]$/m)
   assert.match(frontend, /^    security_opt: \[no-new-privileges:true\]$/m)
+  records.push({ case: "virginia-staged-frontend-access", mount: "read-only", uid: 0 })
+})
+
+test("Virginia API keeps slot-specific provenance and hands off one host heartbeat", () => {
+  const compose = readFileSync(join(root, "infra/aws/finnor-virginia-origin/compose.yaml"), "utf8")
+  const api = compose.split("\n  frontend:\n")[0]
+  const lines = api.split("\n")
+  assert.ok(lines.includes('      FINNOR_DEPLOYMENT_ID: "${FINNOR_INSTANCE_ID:?}-${FINNOR_API_CONTAINER:?}"'))
+  assert.ok(lines.includes('      FINNOR_API_INSTANCE_ID: "${FINNOR_INSTANCE_ID:?}-api"'))
+  assert.match(api, /healthcheck:\s+test: .*\/api\/health'/)
+  assert.doesNotMatch(api, /\/api\/ready/)
+  records.push({ case: "virginia-api-slot-identity", deploymentBinding: "host and slot", heartbeatBinding: "host", healthcheck: "liveness only" })
 })
 
 test("production delivery accepts one completed deploy and refuses stage-only runs", () => {

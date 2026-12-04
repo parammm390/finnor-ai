@@ -8,11 +8,14 @@ services:
     env_file:
       - path: ${FINNOR_API_ENV:?}
         format: raw
+    environment:
+      FINNOR_DEPLOYMENT_ID: "${FINNOR_INSTANCE_ID:?}-${FINNOR_API_CONTAINER:?}"
+      FINNOR_API_INSTANCE_ID: "${FINNOR_INSTANCE_ID:?}-api"
     restart: unless-stopped
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     healthcheck:
-      test: [CMD, node, -e, "fetch('http://127.0.0.1:${FINNOR_API_PORT}/api/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:${FINNOR_API_PORT}/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
   frontend:
     image: ${FINNOR_NODE_IMAGE:?}
     platform: linux/arm64
