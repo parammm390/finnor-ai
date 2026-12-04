@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-01T22:57:51.044Z",
-  "sourceBaseCommit": "a2466d785256d7f570298a63915789f8cac7712f",
+  "generatedAt": "2026-12-03T09:16:04.689Z",
+  "sourceBaseCommit": "1b45030b5f2c248324823e42bbaeb2ad5ddfc616",
   "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -7020,6 +7020,7 @@
         "finnor-os/tests/integration/p2-postgres-transient.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/phase5-connection-lifecycle.test.ts",
+        "finnor-os/tests/integration/production-database-admission.test.ts",
         "finnor-os/tests/integration/production-manifest-readonly.test.ts",
         "finnor-os/tests/integration/production-protected-runtime-probe.test.ts",
         "finnor-os/tests/integration/production-query-surface.test.ts",

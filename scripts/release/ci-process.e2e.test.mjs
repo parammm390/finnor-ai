@@ -7,7 +7,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { createHash } from "node:crypto"
 import { changedPullRequestFiles, classifyPullRequestFiles, evaluateRequiredPrVerdict } from "./pr-verdict-policy.mjs"
-import { ownerExportPath, sourceCheckFailures, verifyCiProcess } from "./ci-process-policy.mjs"
+import { ownerExportPath, sourceCheckFailures, verifyCiProcess, workflowJob } from "./ci-process-policy.mjs"
 import { readGit } from "./worktree-state.mjs"
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
@@ -25,6 +25,12 @@ test.after(() => {
 
 test("actual release sessions fit STS and cover CloudFormation ECS replacement handlers", () => {
   const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
+  const runtimeArtifact = workflowJob(workflow, "runtime-artifact")
+  assert.match(runtimeArtifact, /needs: \[post-merge-certification\]/)
+  assert.doesNotMatch(runtimeArtifact, /FINNOR_LEGACY_DEPLOY_ENABLED|VERCEL_TOKEN|configure-aws-credentials|environment: production|id-token: write/)
+  const smoke = runtimeArtifact.indexOf("bash scripts/release/smoke-worker-image.sh")
+  const publish = runtimeArtifact.indexOf("bash scripts/release/publish-runtime-image.sh")
+  assert.ok(smoke >= 0 && publish > smoke, "the exact runtime image must pass the owner smoke before publication")
   const serialized = [...workflow.matchAll(/inline-session-policy: >-\n\s+(\{[^\n]+\})/g)].map(match => match[1])
   assert.equal(serialized.length, 4)
   for (const policy of serialized) assert.ok(policy.length <= 2048, `STS session policy is ${policy.length} characters`)
@@ -150,6 +156,8 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["duplicate-main-trigger", "ci.yml", text => text.replace("  workflow_call:", "  push:\n    branches: [main]\n  workflow_call:")],
     ["unguarded-image-work", "pr-verdict.yml", text => text.replace("needs: [classify, source]", "needs: classify")],
     ["production-misses-security", "production-release.yml", text => text.replace(", security-release-gate", "")],
+    ["delivery-skips-deploy-result", "production-release.yml", text => text.replace("DEPLOY_RESULT: ${{ needs.release.result }}", "DEPLOY_RESULT: success")],
+    ["delivery-skipped-with-deploy", "production-release.yml", text => text.replace("  production-delivery:\n    name: Verify public production delivery\n    if: ${{ always() }}", "  production-delivery:\n    name: Verify public production delivery")],
     ["production-cancelled", "production-release.yml", text => text.replace("cancel-in-progress: false", "cancel-in-progress: true")],
     ["missing-test-shard", "ci.yml", text => text.replace("shard: [1, 2, 3]", "shard: [1, 2]")],
     ["s4-unpinned-interpreter", "ci.yml", text => text.replaceAll("3.12.13", "3.14.4")],

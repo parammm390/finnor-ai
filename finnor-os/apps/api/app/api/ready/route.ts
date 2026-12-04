@@ -25,6 +25,21 @@ export async function GET(): Promise<Response> {
   let fleet: WorkerFleetReadiness | null = null;
 
   try {
+    await ensureSecretsLoaded();
+    const status = secretProviderStatus();
+    checks.secrets = {
+      ok: status.loaded && (process.env.NODE_ENV !== "production" || status.provider !== "env"),
+      detail: status.provider,
+    };
+    if (explicitDeploymentEnvironment() === "production") {
+      const modelRoutes = describeLLMReadiness();
+      checks.modelRoutes = { ok: modelRoutes.configured, detail: modelRoutes };
+    }
+  } catch {
+    checks.secrets = { ok: false, detail: "unavailable" };
+  }
+
+  try {
     authority = await readProductRuntimeAuthoritySnapshot();
     checks.database = { ok: true };
   } catch {
@@ -118,21 +133,6 @@ export async function GET(): Promise<Response> {
       expectedReleaseSha,
     },
   };
-
-  try {
-    await ensureSecretsLoaded();
-    const status = secretProviderStatus();
-    checks.secrets = {
-      ok: process.env.NODE_ENV !== "production" || status.provider === "aws-secrets-manager",
-      detail: status.provider,
-    };
-    if (explicitDeploymentEnvironment() === "production") {
-      const modelRoutes = describeLLMReadiness();
-      checks.modelRoutes = { ok: modelRoutes.configured, detail: modelRoutes };
-    }
-  } catch {
-    checks.secrets = { ok: false, detail: "unavailable" };
-  }
 
   const ok = Object.values(checks).every((check) => check.ok);
   return Response.json(

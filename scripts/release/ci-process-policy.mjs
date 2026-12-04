@@ -112,7 +112,26 @@ export function verifyCiProcess(root) {
     require(certificationNeeds.includes(name) && certification.includes(`needs.${name}.result`), `production certification must require ${name}`)
   }
   require(/cancel-in-progress: false/.test(production) && !/cancel-in-progress: true/.test(production), "production mutations must not be cancelled by a newer push")
-  require(/needs: \[post-merge-certification\]/.test(workflowJob(production, "release")), "production authority must wait for merged-source certification")
+  const runtimeArtifact = workflowJob(production, "runtime-artifact")
+  const smokeAt = runtimeArtifact.indexOf("bash scripts/release/smoke-worker-image.sh")
+  const publishAt = runtimeArtifact.indexOf("bash scripts/release/publish-runtime-image.sh")
+  require(runtimeArtifact.includes("needs: [post-merge-certification]") && !/^ {4}if:/m.test(runtimeArtifact)
+    && !/FINNOR_LEGACY_DEPLOY_ENABLED|VERCEL_TOKEN|configure-aws-credentials|environment: production|id-token: write/.test(runtimeArtifact)
+    && smokeAt >= 0 && publishAt > smokeAt,
+    "the certified runtime image must build, pass the owner smoke, and publish without production credentials or a deployment target")
+  const deployment = workflowJob(production, "release")
+  require(deployment.includes("needs: [post-merge-certification, runtime-artifact]")
+    && deployment.includes("RUNTIME_IMAGE: ${{ needs.runtime-artifact.outputs.image_ref }}")
+    && deployment.includes('docker pull "$RUNTIME_IMAGE"'),
+    "production authority must wait for certification and consume the verified runtime image by digest")
+  const delivery = workflowJob(production, "production-delivery")
+  require(delivery.includes("if: ${{ always() }}")
+    && delivery.includes("needs: [post-merge-certification, release]")
+    && delivery.includes("CERTIFICATION_RESULT: ${{ needs.post-merge-certification.result }}")
+    && delivery.includes("DEPLOY_RESULT: ${{ needs.release.result }}"),
+    "production delivery must check certification and deployment even when deployment was skipped")
+  require(delivery.includes('read("/api/release")') && delivery.includes('read("/api/centropy/health")'),
+    "production delivery must read back the public frontend and proxied API")
   require(!/run-p8-production-water-retirement\.mjs|release:scope5:rollout/.test(production), "software release must leave separately protected effects off")
   require(!/^  pull_request:/m.test(workflows["dealer-zero-replay.yml"] ?? ""), "Dealer Zero PR replay must be called by the stable verdict")
   for (const [file, text] of Object.entries(workflows)) {

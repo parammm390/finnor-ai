@@ -32,7 +32,7 @@
     "mutationAuthorization": {
       "schema": "finnor-production-mutation-authorization.v1",
       "workflowPath": ".github/workflows/production-release.yml",
-      "workflowName": "production-release",
+      "workflowName": "Release - Verify and deploy merged main",
       "oidcAudience": "finnor-production-mutation.v1",
       "maxAgeSeconds": 7200,
       "certificationJobs": [
@@ -238,8 +238,11 @@
     },
     "database": {
       "provider": "supabase-postgres",
-      "host": "aws-1-ap-northeast-1.pooler.supabase.com",
-      "supabaseUrl": "https://kpxrnonhnhexutvdywbh.supabase.co",
+      "host": "aws-1-us-east-1.pooler.supabase.com",
+      "supabaseUrl": "https://fvepxktvipxpdvlykuif.supabase.co",
+      "additionalProtectedSupabaseUrls": [
+        "https://kpxrnonhnhexutvdywbh.supabase.co"
+      ],
       "schema": "finnor_os",
       "migrationTable": "_migrations"
     },

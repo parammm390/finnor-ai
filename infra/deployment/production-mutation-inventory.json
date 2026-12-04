@@ -195,6 +195,23 @@
       "reason": "These scripts write only repository evidence or disposable/local certification databases; scripts that accept external live targets use the production target guard and are inventoried separately."
     },
     {
+      "id": "certified-runtime-image-publication",
+      "path": "scripts/release/publish-runtime-image.sh",
+      "classification": "READ_ONLY",
+      "state": "ACTIVE",
+      "reason": "Publishes a run-specific GitHub package after certification and worker smoke. Production activation requires its own deployment authorization."
+    },
+    {
+      "id": "standalone-frontend-artifact",
+      "paths": [
+        "scripts/release/build-standalone-frontend.sh",
+        "scripts/release/verify-production-browser-auth.mjs"
+      ],
+      "classification": "READ_ONLY",
+      "state": "ACTIVE",
+      "reason": "Checks public authentication configuration and packages the frontend for the protected release workflow."
+    },
+    {
       "id": "production-preflight-and-verification",
       "paths": [
         "scripts/release/preflight-production.mjs",

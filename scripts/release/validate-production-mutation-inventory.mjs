@@ -48,6 +48,8 @@ for (const entry of activeMutators.filter((candidate) => candidate.path.endsWith
 }
 
 const workflow = read(".github/workflows/production-release.yml")
+const workflowName = /^name:[ \t]*["']?([^"'\r\n]+)["']?$/m.exec(workflow)?.[1]?.trim()
+requireInvariant(workflowName === contract.release.mutationAuthorization.workflowName, "production workflow name differs from its signed OIDC claim policy")
 requireInvariant(workflow.includes(`group: ${contract.release.concurrencyGroup}`), "production release does not hold the global production mutation lock")
 requireInvariant(!workflow.includes("workflow_dispatch:"), "production release permits arbitrary manual ref dispatch")
 requireInvariant(workflow.includes("post-merge-certification"), "production release lacks exact post-merge certification")
@@ -75,7 +77,8 @@ requireInvariant(!vercelDeploy.includes('withoutSecrets(env, ["VERCEL_TOKEN"])')
 requireInvariant(workflow.includes("vercel-auth.mjs pull --yes --environment=production") && !/vercel pull[^\\n]*--token/.test(workflow), "protected database configuration pull must use the private CLI credential broker")
 const vercelAuth = read("scripts/release/vercel-auth.mjs")
 requireInvariant(vercelAuth.includes('"--global-config", privateConfig') && vercelAuth.includes('mode: 0o600') && vercelAuth.includes('chmodSync(privateConfig, 0o700)') && vercelAuth.includes('finally {') && vercelAuth.includes('cleanup()'), "Vercel CLI credentials lack private ephemeral configuration and deterministic cleanup")
-requireInvariant(workflow.indexOf("Verify pinned Vercel CLI authentication before image work") > 0 && workflow.indexOf("Verify pinned Vercel CLI authentication before image work") < workflow.indexOf("Build exact application-worker image before production authority"), "Vercel credential recognition is not checked before expensive image work")
+const vercelAuthenticatesAt = workflow.indexOf("Verify pinned Vercel CLI authentication before legacy deployment")
+requireInvariant(vercelAuthenticatesAt > 0 && vercelAuthenticatesAt < workflow.indexOf("Load the certified runtime image by digest"), "Vercel credential recognition is not checked before legacy rollout preparation")
 requireInvariant(vercelDeploy.includes('sanitizeVercelBuildEnvironment(join(pullDir, ".vercel", ".env.production.local")') && vercelDeploy.includes('cpSync(join(pullDir, ".vercel"), join(buildDir, ".vercel"), { recursive: true })'), "Vercel build configuration is copied before production secrets are sanitized")
 requireInvariant(workflow.includes('docker logout "$registry"'), "ECR registry credentials are not removed before unrelated release steps")
 requireInvariant((workflow.match(/inline-session-policy:/g) ?? []).length === 4, "AWS ECR, two read-only preflights, and compute mutation sessions are not independently scoped")
