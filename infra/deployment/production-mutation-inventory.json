@@ -266,6 +266,7 @@
         "scripts/release/smoke-worker-image.sh",
         "scripts/release/vercel-build-context.mjs",
         "scripts/release/validate-deployment-truth.mjs",
+        "scripts/release/release-action-pin.mjs",
         "scripts/release/release-policy.mjs",
         "scripts/release/vercel-protection.mjs",
         "scripts/release/vercel-protection.d.mts",
