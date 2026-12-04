@@ -16,6 +16,7 @@ import type {
 } from "@finnor/shared-types";
 import {
   MAX_HIGH_EGRESS_ROWS,
+  PE_PREREQUISITE_SOURCE,
   currentWorkInputMatch,
   businessEffects,
   businessOperations,
@@ -323,8 +324,8 @@ export interface ObjectiveSuccessInspection {
   businessEffects: EffectInspection[];
   delegations: Array<{ id: string; status: string; acknowledgedAt?: string | null; acceptedAt?: string | null; completedAt?: string | null }>;
   computerRuns: Array<{ id: string; status: string; evidence?: unknown[] }>;
-  eventWaits: Array<{ id: string; status: string; expectedEventType: string; matchedEventId?: string | null }>;
-  integrationEvents: Array<{ id: string; eventType: string; status: string; workId?: string | null }>;
+  eventWaits: Array<{ id: string; status: string; expectedEventType: string; matchedEventId?: string | null; planRevisionId?: string | null }>;
+  integrationEvents: Array<{ id: string; eventType: string; status: string; workId?: string | null; source?: string; trustClass?: string }>;
 }
 
 /** Reload the narrow evidence surface at the completion boundary. The planner's
@@ -386,6 +387,7 @@ export async function inspectCurrentObjectiveSuccessState(
       status: workEventWaits.status,
       expectedEventType: workEventWaits.expectedEventType,
       matchedEventId: workEventWaits.matchedEventId,
+      planRevisionId: workEventWaits.planRevisionId,
     }).from(workEventWaits).where(and(
       eq(workEventWaits.tenantId, tenantId),
       eq(workEventWaits.objectiveLoopId, objectiveLoopId),
@@ -399,6 +401,8 @@ export async function inspectCurrentObjectiveSuccessState(
       eventType: integrationEvents.eventType,
       status: integrationEvents.status,
       workId: integrationEvents.workId,
+      source: integrationEvents.source,
+      trustClass: integrationEvents.trustClass,
     }).from(integrationEvents).where(and(eq(integrationEvents.tenantId, tenantId), eventScope)).orderBy(asc(integrationEvents.receivedAt), asc(integrationEvents.id)).limit(MAX_HIGH_EGRESS_ROWS + 1));
     return {
       actions,
@@ -915,11 +919,22 @@ export async function evaluateObjectiveSuccessCondition(params: {
     ? portfolioRebateReadback(params.inspection.businessEffects, params)
     : undefined;
   const rebateEffectId = rebateReadback?.code === "portfolio_rebate_readback_verified" ? rebateReadback.effectId : undefined;
-  const evidence = rebateEffectId
+  let evidence = rebateEffectId
     && params.condition.criteria.some((criterion) => criterion.kind === "decision_evidence" && criterion.accepted.includes("business_effect"))
     && !params.evidence.some((item) => item.kind === "business_effect" && item.businessEffectId === rebateEffectId)
     ? [...params.evidence, { kind: "business_effect" as const, businessEffectId: rebateEffectId }]
     : params.evidence;
+  if (params.planRevisionId && params.condition.criteria.some(criterion =>
+    criterion.kind === "decision_evidence" && criterion.accepted.includes("matched_event"))) {
+    const matched = new Set(params.inspection.eventWaits.filter(wait =>
+      wait.planRevisionId === params.planRevisionId && wait.status === "satisfied",
+    ).map(wait => wait.matchedEventId));
+    const cited = new Set(evidence.flatMap(item => item.kind === "matched_event" ? [item.integrationEventId] : []));
+    evidence = [...evidence, ...params.inspection.integrationEvents
+      .filter(event => event.source === PE_PREREQUISITE_SOURCE && event.trustClass === "trusted_runtime"
+        && matched.has(event.id) && !cited.has(event.id))
+      .map(event => ({ kind: "matched_event" as const, integrationEventId: event.id }))];
+  }
 
   const validateEvidence = async (item: ObjectiveCompletionEvidence, index: number): Promise<ObjectiveSuccessCriterionResult> => {
     if (item.kind === "canonical_query") {

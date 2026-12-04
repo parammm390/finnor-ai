@@ -10,6 +10,7 @@ import { hostname } from "node:os";
 import type { PoolClient } from "pg";
 import { RETIRED_WATER_JOB_TYPES, RetiredVerticalError, isRetiredWaterJob } from "@finnor/shared-types";
 import { startJobHeartbeat, type HeartbeatLease } from "./job-heartbeat";
+import { listenForReadyObjectiveJobs } from "./ready-job-hints";
 
 export type JobRetrySafety = "pure" | "locally_idempotent" | "durably_effect_guarded" | "reconcilable" | "unsafe_legacy";
 
@@ -143,6 +144,8 @@ export class JobQueue {
   private authorityCheck: Promise<void> | null = null;
   private claimGate: Promise<void> = Promise.resolve();
   private emptyUntil = 0;
+  private readyVersion = 0;
+  private readonly idle = new Set<() => void>();
   readonly tenantInflightLimit: number;
   readonly priorityAgingSeconds: number;
 
@@ -360,6 +363,7 @@ export class JobQueue {
       releaseClaim();
       return false;
     }
+    const checkedVersion = this.readyVersion;
     let client: PoolClient | null = null;
     let job: ClaimedJob | null = null;
     try {
@@ -409,7 +413,7 @@ export class JobQueue {
             [compatibilityJson],
           );
         if (rows.length === 0) {
-          this.emptyUntil = Date.now() + 2_000;
+          if (checkedVersion === this.readyVersion) this.emptyUntil = Date.now() + 2_000;
           await client.query("COMMIT");
           return false;
         }
@@ -734,18 +738,42 @@ export class JobQueue {
   async runLoop(pollMs = 2000, signal?: AbortSignal, concurrency = workerConcurrency()): Promise<void> {
     // Each slot claims through FOR UPDATE SKIP LOCKED. The cap prevents one process
     // from turning an outage into an unbounded set of in-flight provider calls.
-    await Promise.all(Array.from({ length: concurrency }, () => this.runSlot(pollMs, signal)));
+    const wantsHints = ["run_objective_iteration", "run_workforce_assignment", "advance_closing_programme_v1"]
+      .some(type => this.handlers.has(type));
+    const unlisten = wantsHints ? listenForReadyObjectiveJobs(() => {
+      this.readyVersion++;
+      this.emptyUntil = 0;
+      for (const wake of this.idle) wake();
+    }) : undefined;
+    try {
+      await Promise.all(Array.from({ length: concurrency }, () => this.runSlot(pollMs, signal)));
+    } finally {
+      await unlisten?.();
+    }
   }
 
   private async runSlot(pollMs: number, signal?: AbortSignal): Promise<void> {
     while (!signal?.aborted) {
+      const version = this.readyVersion;
       let worked = false;
       try {
         worked = await this.tick(signal);
       } catch (err) {
         console.error("[worker] tick failed:", err);
       }
-      if (!worked && !signal?.aborted) await new Promise((r) => setTimeout(r, pollMs));
+      if (!worked && !signal?.aborted && version === this.readyVersion) {
+        await new Promise<void>(resolve => {
+          const finish = () => {
+            clearTimeout(timer);
+            signal?.removeEventListener("abort", finish);
+            this.idle.delete(finish);
+            resolve();
+          };
+          const timer = setTimeout(finish, pollMs);
+          this.idle.add(finish);
+          signal?.addEventListener("abort", finish, { once: true });
+        });
+      }
     }
   }
 }

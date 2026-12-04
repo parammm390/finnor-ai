@@ -9,6 +9,7 @@ import { closingEvent } from "./store";
 import { closingTx as tx } from "../owner-context";
 import { withS5PortfolioTransaction } from "../allocation-store";
 import { recordWorkforceClosingPaymentsTx } from "../workforce-compensation-closing";
+import { ingestIntegrationEventTx, PE_PREREQUISITE_SOURCE } from "@finnor/db";
 
 /** The controller supplies identities only. Checker credentials and receipt
  * insertion authority are absent from the API and worker. */
@@ -53,13 +54,24 @@ export async function refreshIndependentClosingCheck(ctx: PeMutationContext, q: 
   }
   try {
   const receipt = await requestIndependentClosingCheck(q.tenant_id, q.id);
-  await tx(ctx, async c => {
+  await tx(ctx, async (c, db) => {
     const row = (await c.query(
-      "SELECT id FROM finnor_os.pe_closing_checks WHERE tenant_id=$1 AND id=$2 AND programme_id=$3 AND spec_digest=$4 AND observation_cut_digest=$5 AND checker_digest=$6 AND valid_until>clock_timestamp()",
+      "SELECT id,accepted,observation_basis_digest FROM finnor_os.pe_closing_checks WHERE tenant_id=$1 AND id=$2 AND programme_id=$3 AND spec_digest=$4 AND observation_cut_digest=$5 AND checker_digest=$6 AND valid_until>clock_timestamp()",
       [q.tenant_id, receipt.id, q.id, q.spec_digest, receipt.observationCutDigest, receipt.checkerDigest],
     )).rows[0];
     if (!row) throw new ClosingError("CLOSING_INDEPENDENT_RECEIPT_NOT_CANONICALLY_BOUND");
     await c.query("UPDATE finnor_os.pe_closing_programmes SET last_check_id=$3,updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2", [q.tenant_id, q.id, receipt.id]);
+    if (row.accepted && (await c.query<{ eligible: boolean }>(
+      "SELECT (finnor_os.pe_evaluate_deal_close_eligibility($1,$2)->>'eligible')::boolean AS eligible",
+      [q.tenant_id, q.transaction_id],
+    )).rows[0]?.eligible) {
+      await ingestIntegrationEventTx(db, {
+        tenantId: q.tenant_id, source: PE_PREREQUISITE_SOURCE,
+        sourceEventId: `closing-ready:${q.id}:${row.observation_basis_digest}`,
+        eventType: "pe_deal_closing_ready", resource: { type: "pe_deal", id: q.transaction_id },
+        trustClass: "trusted_runtime", evidenceRefs: [{ type: "pe_closing_check", id: receipt.id }],
+      });
+    }
   });
   q.last_check_id = receipt.id;
   if (q.spec.fundsFlows.some(flow => flow.workforceCompensation)) {

@@ -933,7 +933,10 @@ export async function attachWorkEntity(
   workId: string,
   entity: AttachWorkEntityInput,
 ): Promise<void> {
-  await withTenant(tenantId, (db) => attachWorkEntityTx(db, { tenantId, workId, entity }));
+  await withTenant(tenantId, async (db) => {
+    await lockTenantMaterialCutTx(db, tenantId);
+    await attachWorkEntityTx(db, { tenantId, workId, entity });
+  });
 }
 
 /** The load-bearing intake claim. A Work and its first input are committed before
