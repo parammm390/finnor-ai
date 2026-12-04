@@ -69,9 +69,23 @@ jobs:
             finnor-os/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm ci --prefix finnor-os --no-audit --no-fund
-      - run: npx --no-install playwright install --with-deps chromium
+      - name: Install and verify Chromium for the mounted transport test
+        timeout-minutes: 7
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/project-z-browsers
+        run: |
+          timeout --kill-after=10s 3m npx --no-install playwright install chromium
+          verify_chromium() {
+            node --input-type=module <<'NODE'
+            import { chromium } from "playwright"
+            const browser = await chromium.launch({ executablePath: chromium.executablePath(), timeout: 30_000 })
+            await browser.close()
+            NODE
+          }
+          if ! verify_chromium; then
+            timeout --kill-after=10s 3m npx --no-install playwright install-deps chromium
+            verify_chromium
+          fi
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: ${{ needs.project-z-native-assets.outputs.artifact_name }}
