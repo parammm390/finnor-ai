@@ -83,9 +83,9 @@ test("production target preflight fails before builds when the deployment is unc
   const script = preflight.match(/^ {8}run: \|\n([\s\S]*)/m)?.[1].replace(/^ {10}/gm, "")
   assert.ok(script)
   const bindings = {
-    FINNOR_EC2_STAGE_ROLE_ARN: "stage-role",
-    FINNOR_EC2_ACTIVATE_ROLE_ARN: "activate-role",
-    FINNOR_EC2_STAGE_ACCOUNT: "236550433442",
+    FINNOR_EC2_STAGE_ROLE_ARN: "arn:aws:iam::147192460071:role/stage-role",
+    FINNOR_EC2_ACTIVATE_ROLE_ARN: "arn:aws:iam::147192460071:role/release/activate-role",
+    FINNOR_EC2_STAGE_ACCOUNT: "147192460071",
     FINNOR_EC2_STAGE_INSTANCE: "i-00000000000000001",
     FINNOR_EC2_STAGE_BUCKET: "finnor-fixture",
     FINNOR_EC2_STAGE_DOCUMENT_VERSION: "1",
@@ -99,6 +99,12 @@ test("production target preflight fails before builds when the deployment is unc
     { name: "legacy enabled", bindings: empty, legacy: "true", target: "legacy" },
     { name: "conflicting targets", bindings, legacy: "true" },
     ...keys.map(key => ({ name: `missing ${key}`, bindings: { ...bindings, [key]: "" }, missing: [key] })),
+    { name: "old Virginia account", bindings: { ...bindings, FINNOR_EC2_STAGE_ACCOUNT: "236550433442" }, invalid: "FINNOR_EC2_STAGE_ACCOUNT" },
+    ...["FINNOR_EC2_STAGE_ROLE_ARN", "FINNOR_EC2_ACTIVATE_ROLE_ARN"].map(key => ({
+      name: `old account in ${key}`,
+      bindings: { ...bindings, [key]: bindings[key].replace("147192460071", "236550433442") },
+      invalid: key,
+    })),
   ]
   const directory = mkdtempSync(join(tmpdir(), "finnor-target-preflight-"))
   try {
@@ -111,6 +117,7 @@ test("production target preflight fails before builds when the deployment is unc
       assert.equal(result.status, fixture.target ? 0 : 1, fixture.name + " " + result.stdout + result.stderr)
       assert.equal(readFileSync(output, "utf8"), fixture.target ? `target=${fixture.target}\n` : "", fixture.name)
       for (const missing of fixture.missing ?? []) assert.ok(result.stdout.includes(missing), fixture.name)
+      if (fixture.invalid) assert.ok(result.stdout.includes(fixture.invalid), fixture.name)
     }
   } finally { rmSync(directory, { recursive: true, force: true }) }
   records.push({ case: "production-target-preflight", checks: cases.map(({ name, target }) => ({ name, target: target ?? null })) })
