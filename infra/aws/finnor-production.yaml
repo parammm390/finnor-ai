@@ -6,8 +6,8 @@ Metadata:
   AWSAgentToolkit: aws-cloudformation@2
 
 Parameters:
- GlmModel: {Type: String}
- MistralModel: {Type: String}
+ ErgoModel: {Type: String}
+ SonnetModel: {Type: String}
  DeepseekModel: {Type: String}
  VpcId:
   Type: AWS::EC2::VPC::Id
@@ -714,8 +714,8 @@ Resources:
          - {Name: SUPABASE_URL, Value: !Ref SupabaseUrl}
          - {Name: FINNOR_WORKER_DEPLOYMENT_ID, Value: !Sub 'ecs:${AWS::StackName}:interactive:${ReleaseCommitSha}'}
          - {Name: FINNOR_WORKLOAD_CLASS, Value: INTERACTIVE}
-         - {Name: AWS_BEDROCK_GLM_MODEL_ID, Value: !Ref GlmModel}
-         - {Name: AWS_BEDROCK_MISTRAL_MODEL_ID, Value: !Ref MistralModel}
+         - {Name: AWS_BEDROCK_ERGO_MODEL_ID, Value: !Ref ErgoModel}
+         - {Name: AWS_BEDROCK_SONNET_MODEL_ID, Value: !Ref SonnetModel}
          - {Name: AWS_BEDROCK_DEEPSEEK_MODEL_ID, Value: !Ref DeepseekModel}
          - {Name: AWS_BEDROCK_AUTH_MODE, Value: iam}
          - {Name: FINNOR_WORKER_CAPABILITIES, Value: 'jobs,orchestration,event-wake,workflow'}
@@ -773,8 +773,8 @@ Resources:
          - {Name: SUPABASE_URL, Value: !Ref SupabaseUrl}
          - {Name: FINNOR_WORKER_DEPLOYMENT_ID, Value: !Sub 'ecs:${AWS::StackName}:background:${ReleaseCommitSha}'}
          - {Name: FINNOR_WORKLOAD_CLASS, Value: BACKGROUND}
-         - {Name: AWS_BEDROCK_GLM_MODEL_ID, Value: !Ref GlmModel}
-         - {Name: AWS_BEDROCK_MISTRAL_MODEL_ID, Value: !Ref MistralModel}
+         - {Name: AWS_BEDROCK_ERGO_MODEL_ID, Value: !Ref ErgoModel}
+         - {Name: AWS_BEDROCK_SONNET_MODEL_ID, Value: !Ref SonnetModel}
          - {Name: AWS_BEDROCK_DEEPSEEK_MODEL_ID, Value: !Ref DeepseekModel}
          - {Name: AWS_BEDROCK_AUTH_MODE, Value: iam}
          - {Name: FINNOR_WORKER_CAPABILITIES, Value: 'jobs,recovery,connection-health,scheduled-scans'}
@@ -832,8 +832,8 @@ Resources:
          - {Name: SUPABASE_URL, Value: !Ref SupabaseUrl}
          - {Name: FINNOR_WORKER_DEPLOYMENT_ID, Value: !Sub 'ecs:${AWS::StackName}:heavy:${ReleaseCommitSha}'}
          - {Name: FINNOR_WORKLOAD_CLASS, Value: HEAVY}
-         - {Name: AWS_BEDROCK_GLM_MODEL_ID, Value: !Ref GlmModel}
-         - {Name: AWS_BEDROCK_MISTRAL_MODEL_ID, Value: !Ref MistralModel}
+         - {Name: AWS_BEDROCK_ERGO_MODEL_ID, Value: !Ref ErgoModel}
+         - {Name: AWS_BEDROCK_SONNET_MODEL_ID, Value: !Ref SonnetModel}
          - {Name: AWS_BEDROCK_DEEPSEEK_MODEL_ID, Value: !Ref DeepseekModel}
          - {Name: AWS_BEDROCK_AUTH_MODE, Value: iam}
          - {Name: FINNOR_WORKER_CAPABILITIES, Value: 'jobs,computer,artifact'}
