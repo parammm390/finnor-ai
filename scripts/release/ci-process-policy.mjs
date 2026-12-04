@@ -117,21 +117,24 @@ export function verifyCiProcess(root) {
   const certified = "!cancelled() && needs.post-merge-certification.result == 'success'"
   const jobCondition = job => job.match(/^    if: \$\{\{ (.+) \}\}$/m)?.[1]
   const runtimeArtifact = workflowJob(production, "runtime-artifact")
+  const installNativeImageInputs = /^ +(?:run: )?python3 -B finnor-os\/scripts\/project-z\/z4\/ci-native\.py install [^\n]* --image-context$/m
+  const verifyAfterNativeInstall = runtimeArtifact.lastIndexOf("node scripts/release/verify-release.mjs")
   const smokeAt = runtimeArtifact.indexOf("bash scripts/release/smoke-worker-image.sh")
   const publishAt = runtimeArtifact.indexOf("bash scripts/release/publish-runtime-image.sh")
   require(runtimeArtifact.includes("needs: [post-merge-certification, backend-release-gate]")
     && jobCondition(runtimeArtifact) === `${certified} && needs.backend-release-gate.result == 'success'`
     && runtimeArtifact.includes("needs.backend-release-gate.outputs.z4_native_artifact")
-    && runtimeArtifact.includes("--image-context")
+    && installNativeImageInputs.test(runtimeArtifact)
+    && verifyAfterNativeInstall > runtimeArtifact.search(installNativeImageInputs) && verifyAfterNativeInstall < smokeAt
     && runtimeArtifact.includes("FINNOR_REQUIRE_Z4_ASSETS=1")
     && !/FINNOR_LEGACY_DEPLOY_ENABLED|VERCEL_TOKEN|configure-aws-credentials|environment: production|id-token: write/.test(runtimeArtifact)
     && smokeAt >= 0 && publishAt > smokeAt,
-    "the certified runtime image must build, pass the owner smoke, and publish without production credentials or a deployment target")
+    "the certified runtime image must verify clean source after native installation, pass the owner smoke, and publish without production credentials")
   require(ci.includes("value: ${{ jobs.project-z-native-assets.outputs.artifact_name }}")
     && imageCheck.includes("needs: project-z-native-assets")
     && imageCheck.includes("needs.project-z-native-assets.outputs.artifact_name")
-    && imageCheck.includes("--image-context") && imageCheck.includes("FINNOR_REQUIRE_Z4_ASSETS=1"),
-    "both release and PR images must consume the source-bound Z4 proof binaries")
+    && installNativeImageInputs.test(imageCheck) && imageCheck.includes("FINNOR_REQUIRE_Z4_ASSETS=1"),
+    "both release and PR images must consume the source-bound Z4 proof binaries without creating bytecode in the checkout")
   const frontendArtifact = workflowJob(production, "frontend-artifact")
   const browserAuthAt = frontendArtifact.indexOf('node scripts/release/verify-production-browser-auth.mjs >> "$GITHUB_ENV"')
   const frontendBuildAt = frontendArtifact.indexOf("bash scripts/release/build-standalone-frontend.sh")

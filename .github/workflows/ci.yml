@@ -296,7 +296,7 @@ jobs:
           name: ${{ needs.project-z-native-assets.outputs.artifact_name }}
           path: ${{ runner.temp }}/z4-image-assets
       - name: Bind proof binaries to the source before the image build
-        run: python3 finnor-os/scripts/project-z/z4/ci-native.py install --repository "$GITHUB_WORKSPACE" --expected-sha "$FINNOR_COMMIT_SHA" --artifact "$RUNNER_TEMP/z4-image-assets" --image-context
+        run: python3 -B finnor-os/scripts/project-z/z4/ci-native.py install --repository "$GITHUB_WORKSPACE" --expected-sha "$FINNOR_COMMIT_SHA" --artifact "$RUNNER_TEMP/z4-image-assets" --image-context
 
       - name: Free runner disk for the image build
         # A private-repository runner has about 14 GB free, which the image
