@@ -1,0 +1,325 @@
+{
+  "schema": "finnor.post-write-rollback-evidence.v1",
+  "controllerAndRehearsalGit": "ff8dc4f18c25779549d5d7682fa655634edf6a15",
+  "runnerSha256": "2429721c0aaecda40f740d42435a0d2061eebb24682fe21bbfa09f31d3673d0d",
+  "runtime": {
+    "architecture": "linux-x86_64",
+    "node": "22.22.3",
+    "caddy": "2.10.2",
+    "database": "same disposable PostgreSQL database",
+    "authentication": "GoTrue password sessions and mounted Chromium frontend",
+    "workerConcurrency": 1,
+    "workerNodeOldSpaceLimitMiB": 768,
+    "workersPerClassPerFleet": 1
+  },
+  "trial": {
+    "mode": "paired",
+    "previousSha": "4f250aea7a886cb780cafbee7f6d37cfd80f662b",
+    "candidateSha": "da69265f0c2bf42c431e5b8d53fbee33b9fcbb5a",
+    "activationSha": "78cc5ae40b49eade837a016c96c391aec197d927",
+    "migrationHead": "postz_zzzzzz_work_input_order.sql",
+    "trace": [
+      {
+        "event": "previous-serving",
+        "elapsedMs": 63469.5,
+        "browser": true,
+        "approval": "19bf8518-8348-4ac9-9ead-9481c5bee898",
+        "cursor": "76564a77-080a-43e1-9e15-dbff87434feb:17"
+      },
+      {
+        "event": "candidate-serving",
+        "elapsedMs": 150949.6
+      },
+      {
+        "event": "candidate-provider-outcome-committed",
+        "elapsedMs": 154983.2,
+        "workId": "4c577f10-5af8-40d3-a146-cefe220697fd",
+        "objectiveId": "269dfe2c-4e89-43b1-bab3-c4c8d3b495c4",
+        "providerOutcome": {
+          "inputSha256": "4fe3190ea4c73675812a395f6421bbb81d5cb520dd062337deaf2d1ec89fefee",
+          "outputSha256": "e495c9d3c58ab39402c57b45c161de2b67cc4affce6c4d32d0e08bf6ca854906",
+          "deadlineAt": "2026-12-04T13:17:42.104Z",
+          "workId": "4c577f10-5af8-40d3-a146-cefe220697fd",
+          "eventType": "deadline.reached",
+          "model": "mistral-small-latest"
+        }
+      },
+      {
+        "event": "populated-migration-no-op-with-both-fleets",
+        "elapsedMs": 170773.5,
+        "workRows": 5,
+        "migrations": 276
+      },
+      {
+        "event": "candidate-writes-committed",
+        "elapsedMs": 170911.9,
+        "workId": "18ff0b49-fa16-4416-af0e-857917fad363",
+        "objectiveId": "26d4d508-3f36-499d-80b4-7e01b13e632f",
+        "jobId": "5962b4a9-0588-4e3c-9330-e3a78d818e1b",
+        "deadlineAt": "2026-12-04T13:17:42.104Z",
+        "cursor": "76564a77-080a-43e1-9e15-dbff87434feb:47",
+        "documentId": "e5e5a309-d60b-4338-98bc-d67a43794e5c",
+        "versionId": "fe0732ff-c05e-4f7c-bcfa-2152b6240e94"
+      },
+      {
+        "event": "readiness-failure-detected",
+        "elapsedMs": 172865.9,
+        "checks": [
+          "workerFleet",
+          "runtimeRelease"
+        ]
+      },
+      {
+        "event": "in-flight-draft-saved",
+        "elapsedMs": 172876.9,
+        "draftKey": "7c885d70-58f3-43ab-bf1b-3531ed009fd9:a315e2bb-201a-44dd-aaef-8c6ed8fc0dd7"
+      },
+      {
+        "event": "baseline-still-serving-failed-release",
+        "elapsedMs": 172934.2,
+        "observedMs": 68.4
+      },
+      {
+        "event": "candidate-workers-drained",
+        "elapsedMs": 175896.2,
+        "lastCursor": "76564a77-080a-43e1-9e15-dbff87434feb:51"
+      },
+      {
+        "event": "previous-production-ready",
+        "elapsedMs": 263302.1
+      },
+      {
+        "event": "previous-routed",
+        "elapsedMs": 263374.3
+      },
+      {
+        "event": "previous-signed-work-verified",
+        "elapsedMs": 264019.7,
+        "browser": true
+      },
+      {
+        "event": "accepted-writes-verified",
+        "elapsedMs": 264567.7
+      },
+      {
+        "event": "stream-cursor-resumed",
+        "elapsedMs": 264814.7,
+        "observedEvents": 26
+      },
+      {
+        "event": "worker-jobs-verified",
+        "elapsedMs": 266093.9,
+        "jobs": [
+          {
+            "id": "5962b4a9-0588-4e3c-9330-e3a78d818e1b",
+            "status": "completed",
+            "workload_class": "INTERACTIVE",
+            "worker_id": "ecs:arn:aws:ecs:us-east-1:111111111111:task/finnor-disposable/previous-INTERACTIVE",
+            "outcome": "completed"
+          },
+          {
+            "id": "9a49768b-6c86-4a47-aa68-612eaaaa2634",
+            "status": "completed",
+            "workload_class": "REALTIME",
+            "worker_id": "ecs:arn:aws:ecs:us-east-1:111111111111:task/finnor-disposable/previous-REALTIME",
+            "outcome": "completed"
+          },
+          {
+            "id": "feabadfb-37e7-4034-b354-c054dcb2801e",
+            "status": "completed",
+            "workload_class": "BACKGROUND",
+            "worker_id": "ecs:arn:aws:ecs:us-east-1:111111111111:task/finnor-disposable/previous-BACKGROUND",
+            "outcome": "completed"
+          },
+          {
+            "id": "d9796183-457a-407a-99d5-a3b58f464c2a",
+            "status": "completed",
+            "workload_class": "HEAVY",
+            "worker_id": "ecs:arn:aws:ecs:us-east-1:111111111111:task/finnor-disposable/previous-HEAVY",
+            "outcome": "completed"
+          }
+        ]
+      },
+      {
+        "event": "full-workload-passed",
+        "elapsedMs": 266227.2,
+        "recoveryMs": 93361.5,
+        "workerClasses": [
+          "REALTIME",
+          "INTERACTIVE",
+          "BACKGROUND",
+          "HEAVY"
+        ],
+        "providerCalls": 2
+      },
+      {
+        "event": "sustained-under-load",
+        "elapsedMs": 269907.9,
+        "requests": 18,
+        "p95Ms": 178.1
+      }
+    ],
+    "caddyAdmin": "loopback TCP",
+    "result": "PASS_DISPOSABLE",
+    "baseline": {
+      "result": "NO_SAFE_POST_ACTIVE_ROLLBACK",
+      "observedMs": 68.4
+    },
+    "recoveryMs": 93361.5,
+    "routeRecoveryMs": 90508.6,
+    "provider": [
+      {
+        "inputSha256": "4fe3190ea4c73675812a395f6421bbb81d5cb520dd062337deaf2d1ec89fefee",
+        "outputSha256": "e495c9d3c58ab39402c57b45c161de2b67cc4affce6c4d32d0e08bf6ca854906",
+        "deadlineAt": "2026-12-04T13:17:42.104Z",
+        "workId": "4c577f10-5af8-40d3-a146-cefe220697fd",
+        "eventType": "deadline.reached",
+        "model": "mistral-small-latest"
+      },
+      {
+        "inputSha256": "32d5904a835cea03c8a0a06db7d41dccdd486530711e9e843623166566f954c2",
+        "outputSha256": "e495c9d3c58ab39402c57b45c161de2b67cc4affce6c4d32d0e08bf6ca854906",
+        "deadlineAt": "2026-12-04T13:17:42.104Z",
+        "workId": "18ff0b49-fa16-4416-af0e-857917fad363",
+        "eventType": "deadline.reached",
+        "model": "mistral-small-latest"
+      }
+    ],
+    "underLoad": {
+      "requests": 18,
+      "p95Ms": 178.1
+    },
+    "sustainedMs": 97042.2
+  },
+  "finalTrafficReceipt": {
+    "schema": "finnor.ec2-traffic-receipt.v1",
+    "planDigest": "7f9c9782a1fea793dc2b988f901b0837e6977d23a61b93d1354e78f377efa6a3",
+    "state": "reverted",
+    "commitSha": "4f250aea7a886cb780cafbee7f6d37cfd80f662b",
+    "migrationHead": "postz_zzzzzz_work_input_order.sql"
+  },
+  "independentReadOnlyDatabaseReadback": {
+    "work": [
+      {
+        "id": "18ff0b49-fa16-4416-af0e-857917fad363",
+        "status": "waiting",
+        "objective_id": "26d4d508-3f36-499d-80b4-7e01b13e632f",
+        "deadline_at": "2026-12-04T13:17:42.104Z",
+        "input_count": 1,
+        "effect_count": 0,
+        "wait_count": 1
+      },
+      {
+        "id": "4c577f10-5af8-40d3-a146-cefe220697fd",
+        "status": "waiting",
+        "objective_id": "269dfe2c-4e89-43b1-bab3-c4c8d3b495c4",
+        "deadline_at": "2026-12-04T13:17:42.104Z",
+        "input_count": 1,
+        "effect_count": 0,
+        "wait_count": 1
+      }
+    ],
+    "approvals": [
+      {
+        "id": "233fd32f-3067-4f6b-b7f0-b2f749ecbd7e",
+        "status": "pending",
+        "domain_action_id": "19bf8518-8348-4ac9-9ead-9481c5bee898"
+      }
+    ],
+    "workbook": {
+      "id": "fe0732ff-c05e-4f7c-bcfa-2152b6240e94",
+      "byte_sha256": "64d1098aff49e0d7547740ef5ca88b878d2f68a284cf28dbcca36f0c3fa39506",
+      "size_bytes": 2003
+    },
+    "drafts": [
+      {
+        "head_key": "7c885d70-58f3-43ab-bf1b-3531ed009fd9:a315e2bb-201a-44dd-aaef-8c6ed8fc0dd7",
+        "version_id": "fe0732ff-c05e-4f7c-bcfa-2152b6240e94"
+      }
+    ],
+    "retainedCursor": "76564a77-080a-43e1-9e15-dbff87434feb:51",
+    "replaySequences": [
+      {
+        "seq": "51"
+      },
+      {
+        "seq": "52"
+      },
+      {
+        "seq": "53"
+      },
+      {
+        "seq": "54"
+      },
+      {
+        "seq": "55"
+      },
+      {
+        "seq": "56"
+      },
+      {
+        "seq": "57"
+      },
+      {
+        "seq": "58"
+      },
+      {
+        "seq": "59"
+      },
+      {
+        "seq": "60"
+      },
+      {
+        "seq": "61"
+      },
+      {
+        "seq": "62"
+      },
+      {
+        "seq": "63"
+      },
+      {
+        "seq": "64"
+      },
+      {
+        "seq": "65"
+      },
+      {
+        "seq": "66"
+      },
+      {
+        "seq": "67"
+      },
+      {
+        "seq": "68"
+      },
+      {
+        "seq": "69"
+      },
+      {
+        "seq": "70"
+      },
+      {
+        "seq": "71"
+      },
+      {
+        "seq": "72"
+      },
+      {
+        "seq": "73"
+      },
+      {
+        "seq": "74"
+      },
+      {
+        "seq": "75"
+      },
+      {
+        "seq": "76"
+      },
+      {
+        "seq": "77"
+      }
+    ]
+  }
+}

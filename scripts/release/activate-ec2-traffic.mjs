@@ -126,7 +126,7 @@ async function readJournal(path) {
   }
 }
 
-async function writeJournal(path, value) {
+export async function writeReleaseRecord(path, value) {
   const temporary = path + "." + randomUUID()
   try {
     const file = await open(temporary, "wx", 0o600)
@@ -142,23 +142,61 @@ async function writeJournal(path, value) {
   }
 }
 
-/** The host release owner serializes this transaction with its
- * activation lock. It supplies the verified live head and prepared slot
- * checks. The traffic owner never advances a schema or starts workers. */
-export async function activateEc2Traffic({ adminSocket, journalPath, plan, verifyPrepared, verifyPublic }) {
+async function openTransaction(adminSocket, journalPath, plan) {
   validatePlan(plan, adminSocket, journalPath)
   const { previous, candidate, migrationHead } = plan
   const planDigest = createHash("sha256").update(canonicalJson(plan)).digest("hex")
   const recorded = await readJournal(journalPath)
-  if (recorded && (recorded.schema !== journalSchema || recorded.planDigest !== planDigest
-      || !["prepared", "active", "rolling-back", "reverted"].includes(recorded.state))) {
-    throw new Error("Existing traffic transaction does not match this release")
+  if (recorded) {
+    const revisions = new Map([
+      ["prepared", previous.commitSha],
+      ["active", candidate.commitSha],
+      ["rolling-back", candidate.commitSha],
+      ["reverted", previous.commitSha],
+    ])
+    if (recorded.schema !== journalSchema || recorded.planDigest !== planDigest ||
+        recorded.migrationHead !== migrationHead || !revisions.has(recorded.state) ||
+        recorded.commitSha !== revisions.get(recorded.state)) {
+      throw new Error("Existing traffic transaction does not match this release")
+    }
   }
   const persist = async (state, slot) => {
     const receipt = { schema: journalSchema, planDigest, state, commitSha: slot.commitSha, migrationHead }
-    await writeJournal(journalPath, receipt)
+    await writeReleaseRecord(journalPath, receipt)
     return receipt
   }
+  return { recorded, persist }
+}
+
+/** Called with the host activation lock after a readiness failure has been
+ * detected. Recover the recorded routes on the same database and queue. */
+export async function rollbackEc2Traffic({ adminSocket, journalPath, plan, verifyPrepared, verifyPublic }) {
+  const { recorded, persist } = await openTransaction(adminSocket, journalPath, plan)
+  if (!["active", "rolling-back", "reverted"].includes(recorded?.state)) {
+    throw new Error("Rollback requires a recorded activation")
+  }
+  const { previous, candidate } = plan
+  const current = await snapshot(adminSocket, plan)
+  if (pointsTo(current, candidate) && recorded.state !== "reverted") {
+    await verifyPrepared(previous)
+    if (recorded.state === "active") await persist("rolling-back", candidate)
+    await changeRoutes(adminSocket, plan, current, previous)
+  } else if (!pointsTo(current, previous) || recorded.state === "active") {
+    throw new Error("A different release now owns routing")
+  }
+  await verifyPublic(previous)
+  if (!pointsTo(await snapshot(adminSocket, plan), previous)) {
+    throw new Error("Rollback lost ownership of live routing")
+  }
+  return recorded.state === "reverted" ? recorded : persist("reverted", previous)
+}
+
+/** The host release owner serializes this transaction with its
+ * activation lock. It supplies the verified live head and prepared slot
+ * checks. The traffic owner never advances a schema or starts workers. */
+export async function activateEc2Traffic({ adminSocket, journalPath, plan, verifyPrepared, verifyRollback = verifyPrepared, verifyPublic }) {
+  const { previous, candidate } = plan
+  const { recorded, persist } = await openTransaction(adminSocket, journalPath, plan)
   const current = await snapshot(adminSocket, plan)
   if (recorded?.state === "active") {
     if (!pointsTo(current, candidate)) throw new Error("Recorded activation no longer owns live routing")
@@ -168,7 +206,7 @@ export async function activateEc2Traffic({ adminSocket, journalPath, plan, verif
   if (recorded?.state === "reverted") throw new Error("This traffic transaction was already reverted")
 
   async function revert() {
-    await verifyPrepared(previous)
+    await verifyRollback(previous)
     const live = await snapshot(adminSocket, plan)
     if (pointsTo(live, candidate)) await changeRoutes(adminSocket, plan, live, previous)
     else if (!pointsTo(live, previous)) throw new Error("A different release now owns routing")
