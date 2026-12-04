@@ -313,6 +313,7 @@ const humanOnlyPatterns = [
   /^private-equity\/ic\/committee-configurations$/,
   /^private-equity\/ic\/cases\/:id\/(votes|dissents|finalize)$/,
   /^private-equity\/ic\/cases\/:id\/reviewed-deck-link$/,
+  /^private-equity\/ic\/cases\/:id\/artifact-packet$/,
   /^private-equity\/ic\/cases\/:id\/voting\/(open|close)$/,
   /^private-equity\/ic\/cases\/:id\/questions\/:questionId\/waive$/,
   /^private-equity\/ic\/cases\/:id\/conditions\/:conditionId\/waive$/,

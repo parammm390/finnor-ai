@@ -7,6 +7,7 @@ import { finalizeReceiptTx, openReceiptTx } from "@finnor/workflow-runtime/recei
 import { aggregateIcDecision, icSemanticHash } from "./ic-aggregation";
 import { recordIcMetric, type IcMetric } from "./ic-telemetry";
 import { canReadGeneratedCommitteeMemo } from "./ic-memo-access";
+import { canReadCitedEntryCalculationDocument } from "./cited-entry-underwriting";
 import {
   IC_CASE_TRANSITIONS,
   IC_CONDITION_TRANSITIONS,
@@ -698,6 +699,7 @@ export async function selectIcMemoVersion(ctx: PeMutationContext, input: {
   artifactRole: "MEMO" | "DECK";
   documentId: string;
   documentVersionId: string;
+  artifactReviewId?: string;
   underwritingRunId?: string;
   evidenceCutoffAt: string;
   sourceCompleteness: "COMPLETE" | "INCOMPLETE" | "CONFLICTING" | "UNKNOWN";
@@ -715,12 +717,14 @@ export async function selectIcMemoVersion(ctx: PeMutationContext, input: {
   return peTransaction(bound, async (_db, client) => {
     const existing = (await client.query<SqlRow>("SELECT * FROM finnor_os.pe_ic_memos WHERE tenant_id=$1 AND idempotency_key=$2", [bound.auth.tenantId, input.idempotencyKey])).rows[0];
     if (existing) {
+      const packetReviewId = asRecord(asRecord(existing.semantic_checks).artifactPacket).artifactReviewId;
       if (existing.ic_case_id !== input.icCaseId || existing.document_id !== input.documentId
         || existing.document_version_id !== input.documentVersionId || existing.artifact_role !== input.artifactRole
         || !sameOptionalId(existing.underwriting_run_id, input.underwritingRunId)
         || !sameInstant(existing.evidence_cutoff_at, input.evidenceCutoffAt)
         || existing.source_completeness !== input.sourceCompleteness
         || (input.changeClassification !== undefined && existing.change_classification !== input.changeClassification)
+        || (packetReviewId !== undefined && packetReviewId !== input.artifactReviewId)
         || (input.semanticChecks !== undefined && icSemanticHash(existing.semantic_checks) !== icSemanticHash(input.semanticChecks))) {
         throw new PeDomainError("IC_IDEMPOTENCY_CONFLICT", "IC Memo idempotency key has different immutable input");
       }
@@ -733,6 +737,9 @@ export async function selectIcMemoVersion(ctx: PeMutationContext, input: {
       throw new PeDomainError("IC_TERMINAL", "An exact memo or deck version cannot be selected into a terminal IC case");
     }
     await requireMemoDocumentVersionTx(client, process, input.documentId, input.documentVersionId);
+    const assembled = input.artifactRole === "DECK"
+      ? await (await import("./ic-artifact-packet")).requireIcArtifactPacketReview(client, bound, process, input)
+      : undefined;
     const assessment = (await client.query<{ status: "INCOMPLETE" | "CONFLICTING" }>(
       `SELECT payload->>'financialSourceCompleteness' status FROM finnor_os.business_events
         WHERE tenant_id=$1 AND entity_type='document' AND entity_id=$2
@@ -750,6 +757,11 @@ export async function selectIcMemoVersion(ctx: PeMutationContext, input: {
       `SELECT id::text,revision FROM finnor_os.pe_ic_memos WHERE tenant_id=$1 AND ic_case_id=$2 AND artifact_role=$3 ORDER BY revision DESC LIMIT 1`,
       [bound.auth.tenantId, input.icCaseId, input.artifactRole],
     )).rows[0];
+    const change = assembled ? (prior ? "MATERIAL" : "INITIAL") : (input.changeClassification ?? (prior ? "MANUAL_REVIEW_REQUIRED" : "INITIAL"));
+    const checks = assembled ? { ...input.semanticChecks, artifactPacket: {
+      caseVersion: assembled.basis.caseVersion, workId: assembled.basis.workId,
+      workbook: assembled.workbook, deck: assembled.deck, artifactReviewId: input.artifactReviewId,
+    } } : (input.semanticChecks ?? {});
     const now = new Date();
     const created = (await client.query<SqlRow>(
       `INSERT INTO finnor_os.pe_ic_memos(
@@ -760,12 +772,12 @@ export async function selectIcMemoVersion(ctx: PeMutationContext, input: {
       [id, bound.auth.tenantId, process.deal_id, process.investment_case_id, process.id, input.artifactRole,
         input.documentId, input.documentVersionId, input.underwritingRunId ?? process.primary_underwriting_run_id,
         new Date(input.evidenceCutoffAt), input.sourceCompleteness,
-        input.changeClassification ?? (prior ? "MANUAL_REVIEW_REQUIRED" : "INITIAL"), JSON.stringify(input.semanticChecks ?? {}),
+        change, JSON.stringify(checks),
         (prior?.revision ?? 0) + 1, prior?.id ?? null, input.idempotencyKey, actorId, now],
     )).rows[0]!;
     const basisField = input.artifactRole === "MEMO" ? "current_memo_id" : "current_deck_id";
     const invalidate = ["VOTING", "CONDITIONS_PENDING"].includes(process.state)
-      || (input.artifactRole === "MEMO" && process.state === "READY_FOR_VOTE");
+      || ((input.artifactRole === "MEMO" || assembled) && process.state === "READY_FOR_VOTE");
     const updated = (await client.query<SqlRow>(
       `UPDATE finnor_os.pe_ic_cases SET ${basisField}=$3,
          current_recommendation_id=CASE WHEN $4 THEN NULL ELSE current_recommendation_id END,
@@ -2557,6 +2569,16 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
       ? await artifactProjection(currentMemo) : null;
     const deckArtifact = currentDeck && await canReadGeneratedCommitteeMemo(ctx, String(currentDeck.documentId), client)
       ? await artifactProjection(currentDeck) : null;
+    const packetWorkbook = deckArtifact && asRecord(currentDeck?.semanticChecks).artifactPacket
+      ? (await client.query<SqlRow>(
+        `SELECT workbook_document_id::text document_id, workbook_version_id::text document_version_id
+           FROM finnor_os.pe_ic_artifact_packets
+          WHERE tenant_id=$1 AND ic_case_id=$2 AND deck_version_id=$3 AND prepared_at<=$4`,
+        [ctx.auth.tenantId, input.icCaseId, deckArtifact.documentVersionId, queryAt],
+      )).rows[0] : null;
+    const workbookArtifact = packetWorkbook && await canReadGeneratedCommitteeMemo(ctx, String(packetWorkbook.document_id), client)
+      && await canReadCitedEntryCalculationDocument(ctx, String(packetWorkbook.document_id))
+      ? await artifactProjection(shapePeRow(packetWorkbook)) : null;
 
     const policySnapshot = parseIcPolicySnapshot(configRaw.policy_snapshot);
     const memberSnapshots: IcCommitteeMemberSnapshot[] = memberRaw.map((row) => ({
@@ -2685,7 +2707,7 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
       committee: { config: shapePeRow(configRaw), members: memberRaw.map(shapePeRow) },
       memo: currentMemo,
       deck: currentDeck,
-      artifacts: { memo: memoArtifact, deck: deckArtifact },
+      artifacts: { memo: memoArtifact, deck: deckArtifact, ...(workbookArtifact ? { workbook: workbookArtifact } : {}) },
       underwriting,
       questions,
       recommendations,
