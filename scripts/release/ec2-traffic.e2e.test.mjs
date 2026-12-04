@@ -7,12 +7,14 @@ import { join } from "node:path"
 import { setTimeout as wait } from "node:timers/promises"
 import { test } from "node:test"
 import { activateEc2Traffic } from "./activate-ec2-traffic.mjs"
+import { verifyEc2Origins } from "./verify-ec2-origins.mjs"
 
 const caddy = process.env.FINNOR_CADDY_BINARY
 const oldSha = "1".repeat(40)
 const nextSha = "2".repeat(40)
 const head = "postz_zzzzzz_work_input_order.sql"
 const hosts = { frontend: "finnor.test", realtime: "realtime.finnor.test", unrelated: "unrelated.finnor.test" }
+const provenance = (service, commitSha) => ({ service, environment: "production", traceable: true, commitSha })
 
 function admin(socketPath, method = "GET", path = "/config/apps/http/servers", headers = {}, body) {
   return new Promise((resolve, reject) => {
@@ -42,22 +44,30 @@ async function listen(t, handler, path) {
   return server
 }
 
-async function backend(t, commitSha, role) {
+async function backend(t, commitSha, role, gatewaySha = commitSha) {
   const server = await listen(t, (req, res) => {
     if (role === "realtime") {
+      if (req.url === "/healthz") {
+        res.setHeader("Content-Type", "application/json")
+        res.end(JSON.stringify({ ok: true, realtime: true, release: provenance("finnor-worker", gatewaySha) }))
+        return
+      }
       res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" })
       res.write("event: release\ndata: " + commitSha + "\n\n")
       setTimeout(() => res.end("event: complete\ndata: " + commitSha + "\n\n"), 15)
       return
     }
     const service = req.url === "/api/centropy/health" ? "finnor-api" : role === "frontend" ? "finnor-frontend" : "unrelated"
+    const release = provenance(service, commitSha)
     res.writeHead(200, { "Content-Type": "application/json" })
-    res.end(JSON.stringify({ service, commitSha }))
+    res.end(JSON.stringify(service === "finnor-api"
+      ? { ok: true, service, environment: "production", release: commitSha, provenance: release }
+      : release))
   })
   return "127.0.0.1:" + server.address().port
 }
 
-async function fixture(t) {
+async function fixture(t, { candidateGatewaySha = nextSha } = {}) {
   // Keep Unix socket names below the OS pathname limit.
   const directory = await mkdtemp(join(tmpdir(), "fcaddy-"))
   t.after(() => rm(directory, { recursive: true, force: true }))
@@ -66,7 +76,7 @@ async function fixture(t) {
   const publicPort = sentinel.address().port
   await new Promise(resolve => sentinel.close(resolve))
   const previous = { commitSha: oldSha, migrationHead: head, frontend: await backend(t, oldSha, "frontend"), realtime: await backend(t, oldSha, "realtime") }
-  const candidate = { commitSha: nextSha, migrationHead: head, frontend: await backend(t, nextSha, "frontend"), realtime: await backend(t, nextSha, "realtime") }
+  const candidate = { commitSha: nextSha, migrationHead: head, frontend: await backend(t, nextSha, "frontend"), realtime: await backend(t, nextSha, "realtime", candidateGatewaySha) }
   const unrelated = await backend(t, "untouched", "unrelated")
   const ids = { frontend: "finnor-production-frontend", realtime: "finnor-production-realtime" }
   const route = (host, id, dial) => ({
@@ -138,13 +148,8 @@ async function fixture(t) {
     return response
   }
   async function verifyPublic(revision) {
-    const [website, api, events] = await Promise.all([
-      readPublic(hosts.frontend, "/api/release").then(result => result.json()),
-      readPublic(hosts.frontend, "/api/centropy/health").then(result => result.json()),
-      readPublic(hosts.realtime, "/stream").then(result => result.text()),
-    ])
-    assert.deepEqual(website, { service: "finnor-frontend", commitSha: revision })
-    assert.deepEqual(api, { service: "finnor-api", commitSha: revision })
+    await verifyEc2Origins(revision, (origin, path) => readPublic(hosts[origin], path).then(result => result.json()))
+    const events = await readPublic(hosts.realtime, "/stream").then(result => result.text())
     assert.equal(events, "event: release\ndata: " + revision + "\n\nevent: complete\ndata: " + revision + "\n\n")
   }
   async function verifyPrepared(slot) {
@@ -184,6 +189,16 @@ test("failed public verification restores both previous origins and records the 
   const receipt = JSON.parse(await readFile(fixtureState.journalPath))
   assert.equal(receipt.state, "reverted")
   await assert.rejects(() => activateEc2Traffic(fixtureState.inputs), /reverted/)
+  await fixtureState.verifyPublic(oldSha)
+})
+
+test("a stale realtime release read through real Caddy reverts the two production routes", { skip: !caddy }, async t => {
+  const fixtureState = await fixture(t, { candidateGatewaySha: oldSha })
+  await assert.rejects(() => activateEc2Traffic(fixtureState.inputs), error => {
+    assert.match(error.message, /reverted/)
+    assert.match(error.cause.message, /realtime/)
+    return true
+  })
   await fixtureState.verifyPublic(oldSha)
 })
 

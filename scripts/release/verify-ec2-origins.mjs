@@ -1,0 +1,54 @@
+import { pathToFileURL } from "node:url"
+import { loadContract } from "./release-policy.mjs"
+
+const checks = [
+  { origin: "frontend", path: "/api/release", service: "finnor-frontend", provenance: body => body },
+  { origin: "frontend", path: "/api/centropy/health", service: "finnor-api",
+    provenance: body => body?.ok === true && body.release === body.provenance?.commitSha && body.provenance },
+  { origin: "realtime", path: "/healthz", service: "finnor-worker",
+    provenance: body => body?.ok === true && body.realtime === true && body.release },
+]
+
+export async function verifyEc2Origins(expectedSha, readJson) {
+  if (!/^[0-9a-f]{40}$/.test(expectedSha ?? "")) throw new Error("Missing exact merged release revision")
+  const results = await Promise.allSettled(checks.map(async check => {
+    const release = check.provenance(await readJson(check.origin, check.path))
+    if (release?.service !== check.service || release.environment !== "production" ||
+        release.traceable !== true || release.commitSha !== expectedSha) {
+      throw new Error(`${check.service} did not report the certified revision ${expectedSha}`)
+    }
+  }))
+  const failures = results.flatMap((result, index) => {
+    if (result.status === "fulfilled") return []
+    const { origin, path } = checks[index]
+    return [`${origin}${path}: ${result.reason.message}`]
+  })
+  if (failures.length) throw new Error(failures.join("; "))
+  return { commitSha: expectedSha, origins: checks.map(({ origin, path }) => origin + path) }
+}
+
+export function readEc2OriginJson(origins) {
+  return async (name, path) => {
+    const response = await fetch(new URL(path, origins[name]), {
+      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(20_000),
+    }).catch(error => {
+      throw new Error(error.cause?.code ?? error.message)
+    })
+    if (!response.ok) throw new Error(`returned HTTP ${response.status}`)
+    return response.json()
+  }
+}
+
+export function publicEc2Origins() {
+  const { topology } = loadContract()
+  return { frontend: topology.frontend.productionUrl, realtime: topology.worker.sseGatewayUrl }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  await verifyEc2Origins(process.argv[2], readEc2OriginJson(publicEc2Origins()))
+    .then(receipt => console.log(JSON.stringify(receipt)))
+    .catch(error => {
+      console.error(error.message)
+      process.exitCode = 1
+    })
+}

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { createReadStream, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { appendFileSync, createReadStream, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { setTimeout } from "node:timers/promises"
 import { authorizeProductionMutation, canonicalJson } from "./production-mutation-guard.mjs"
@@ -162,12 +162,14 @@ async function main() {
         ArtifactSha256: [archiveHash], ArtifactBytes: [String(contentLength)],
         ContractSha256: [manifest.contractSha256],
       }))
-    const receipt = await waitForStage(region, instance, Command.CommandId)
+    const commandId = requireMatch(Command?.CommandId, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, "SSM command ID")
+    const receipt = await waitForStage(region, instance, commandId)
     if (receipt.state !== "STAGED" || receipt.commitSha !== commitSha || receipt.artifactSha256 !== archiveHash ||
         receipt.contractSha256 !== manifest.contractSha256 || receipt.artifactBytes !== contentLength) {
       throw new Error("Systems Manager returned a different staging receipt")
     }
-    console.log(JSON.stringify({ ...receipt, instance, commandId: Command.CommandId }))
+    if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `command_id=${commandId}\nweb_sha256=${archiveHash}\n`)
+    console.log(JSON.stringify({ ...receipt, instance, commandId }))
   } finally {
     rmSync(temporary, { recursive: true, force: true })
   }

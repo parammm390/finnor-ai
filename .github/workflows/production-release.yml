@@ -310,6 +310,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
+    outputs:
+      command_id: ${{ steps.stage.outputs.command_id }}
+      web_sha256: ${{ steps.stage.outputs.web_sha256 }}
     permissions:
       contents: read
       actions: read
@@ -353,6 +356,7 @@ jobs:
           aws-region: us-east-1
           unset-current-credentials: true
       - name: Upload and verify the release on the running EC2 host
+        id: stage
         env:
           GH_TOKEN: ${{ github.token }}
           FINNOR_EC2_STAGE_ACCOUNT: ${{ vars.FINNOR_EC2_STAGE_ACCOUNT }}
