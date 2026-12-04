@@ -98,35 +98,28 @@ const DEFAULT_PRIORITY_AGING_SECONDS: Record<WorkloadClass, number> = {
 
 /** Shared verbatim by execution and the disposable 100k-row query-plan proof. */
 export const CLASS_CLAIM_SQL = `
-  WITH eligible_tenants AS MATERIALIZED (
-    -- Historical fairness rows remain durable; only tenants with a compatible
-    -- due job in this statement's snapshot need the per-tenant candidate scan.
-    SELECT DISTINCT queued.tenant_key
-      FROM jobs queued
-     WHERE queued.workload_class=$2 AND queued.status='queued' AND queued.run_at<=now()
+  WITH tenant_candidates AS MATERIALIZED (
+    -- Preserve each tenant's first eligible job using only scheduling columns.
+    -- Scoped claims restrict this candidate set before DISTINCT ON is applied.
+    SELECT DISTINCT ON (eligible.tenant_key)
+           eligible.id,eligible.tenant_key,eligible.run_at,eligible.priority
+      FROM jobs eligible
+     WHERE eligible.workload_class=$2
+       AND eligible.status='queued' AND eligible.run_at<=now()
        AND EXISTS (
          SELECT 1 FROM jsonb_to_recordset($1::jsonb) AS supported(type text,"protocolVersion" integer)
-          WHERE supported.type=queued.type AND supported."protocolVersion"=queued.protocol_version
+          WHERE supported.type=eligible.type AND supported."protocolVersion"=eligible.protocol_version
        )
-  )
-  SELECT j.id,j.tenant_id AS "tenantId",j.type,j.payload,j.attempts,
-         j.max_attempts AS "maxAttempts",j.protocol_version AS "protocolVersion",
-         j.workload_class AS "workloadClass",j.tenant_key AS "tenantKey"
+     ORDER BY eligible.tenant_key,
+              CASE WHEN eligible.run_at<=now()-($3::int || ' seconds')::interval THEN 0 ELSE 1 END,
+              CASE WHEN eligible.run_at<=now()-($3::int || ' seconds')::interval THEN eligible.run_at END,
+              eligible.priority DESC,eligible.run_at,eligible.id
+  ), selected_candidate AS MATERIALIZED (
+    -- The fairness decision and state-row lock stay together. The full job is
+    -- returned below from the same statement snapshot after this selection.
+    SELECT j.id
     FROM compute_tenant_claim_state s
-    JOIN eligible_tenants ready ON ready.tenant_key=s.tenant_key
-    JOIN LATERAL (
-      SELECT eligible.* FROM jobs eligible
-       WHERE eligible.workload_class=$2 AND eligible.tenant_key=s.tenant_key
-         AND eligible.status='queued' AND eligible.run_at<=now()
-         AND EXISTS (
-           SELECT 1 FROM jsonb_to_recordset($1::jsonb) AS supported(type text,"protocolVersion" integer)
-            WHERE supported.type=eligible.type AND supported."protocolVersion"=eligible.protocol_version
-         )
-       ORDER BY CASE WHEN eligible.run_at<=now()-($3::int || ' seconds')::interval THEN 0 ELSE 1 END,
-                CASE WHEN eligible.run_at<=now()-($3::int || ' seconds')::interval THEN eligible.run_at END,
-                eligible.priority DESC,eligible.run_at,eligible.id
-       LIMIT 1
-    ) j ON true
+    JOIN tenant_candidates j ON j.tenant_key=s.tenant_key
    WHERE s.workload_class=$2
      AND (SELECT count(*) FROM jobs active
            WHERE active.workload_class=$2 AND active.tenant_key=s.tenant_key
@@ -140,7 +133,13 @@ export const CLASS_CLAIM_SQL = `
                  THEN CASE WHEN j.priority>=100 THEN 0 WHEN j.priority>=50 THEN 1 ELSE 2 END END,
             s.last_claimed_at NULLS FIRST,s.tenant_key
    FOR UPDATE OF s SKIP LOCKED
-   LIMIT 1`;
+   LIMIT 1
+  )
+  SELECT j.id,j.tenant_id AS "tenantId",j.type,j.payload,j.attempts,
+         j.max_attempts AS "maxAttempts",j.protocol_version AS "protocolVersion",
+         j.workload_class AS "workloadClass",j.tenant_key AS "tenantKey"
+    FROM selected_candidate selected
+    JOIN jobs j ON j.id=selected.id`;
 
 function boundedPositive(value: string | undefined, fallback: number, max: number): number {
   const parsed = Number.parseInt(value ?? "", 10);

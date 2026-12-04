@@ -97,10 +97,16 @@ def load_run(directory):
         start = starts[point["id"]]["atMs"]
         result = {"pointId": point["id"], "offersPerSecond": point["offersPerSecond"],
                   "pointStartMs": start, "arrivalDurationMs": point["durationMs"],
+                  "actualRateLimitPhaseMs": starts[point["id"]]["actualRateLimitPhaseMs"],
                   "drainMs": recorded[point["id"]]["drainMs"],
+                  **{key: recorded[point["id"]][key] for key in (
+                      "elapsedThroughCensorMs", "goodputPerElapsedMinute", "arrivalWindowUnfinishedCount",
+                      "activeJobsAtCensor", "pendingHttpAtCensor", "initialBacklog", "finalBacklog")},
                   **rows_summary(rows, start, point["durationMs"]),
+                  "interactive": rows_summary([r for r in rows if r["workClass"] in CLASSES[:2]], start, point["durationMs"]),
                   "byClass": {c: rows_summary([r for r in rows if r["workClass"] == c], start, point["durationMs"]) for c in CLASSES},
                   "byTenant": {t: rows_summary([r for r in rows if r["tenantLabel"] == t], start, point["durationMs"]) for t in ("heavy", "small", "scheduled-obligation")},
+                  "byTenantAndClass": {t: {c: rows_summary([r for r in rows if r["tenantLabel"] == t and r["workClass"] == c], start, point["durationMs"]) for c in CLASSES} for t in ("heavy", "small", "scheduled-obligation")},
                   "fairness": recorded[point["id"]]["fairness"]}
         raw_counts = {key: sum(r["outcome"] == key for r in raw_ledger if r["pointId"] == point["id"]) for key in OUTCOMES}
         assert raw_counts == recorded[point["id"]]["outcomes"], "raw curve/ledger disagreement"
@@ -135,6 +141,7 @@ def load_run(directory):
         key = point["pointId"]
         point["clientSpanDurationMs"] = {f"{process}:{category}": distribution(values)
                                        for (p, process, category), values in durations.items() if p == key}
+        point["clientSpanSampling"] = "Completion timestamp inside arrival window; operations completing during drain are excluded. SQL elapsed is not exclusive CPU or exact lock duration."
         point["observedLockWaitSamples"] = lock_samples[key]
         point["maximumSampledDatabaseBackendsIncludingObserver"] = max(
             (len(pids) + 1 for (p, _trace), pids in connection_samples.items() if p == key), default=None)

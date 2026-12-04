@@ -775,6 +775,51 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
     expect(first.rows).toEqual([{ idempotency_key: high }]);
   });
 
+  it("claims only the original scoped job even when higher-priority neighbors are eligible", async () => {
+    const producer = queueFor("BACKGROUND");
+    const requestedKey = `scope3:${randomUUID()}`;
+    const neighborKey = `scope3:${randomUUID()}`;
+    const otherTenantKey = `scope3:${randomUUID()}`;
+    const keys = [requestedKey, neighborKey, otherTenantKey];
+    await producer.enqueue("learning_digest", { tenantId: SEED_TENANT_ID }, requestedKey, "batch", 0);
+    await producer.enqueue("learning_digest", { tenantId: SEED_TENANT_ID }, neighborKey, "batch", 100);
+    await producer.enqueue("learning_digest", { tenantId: OTHER_TENANT_ID }, otherTenantKey, "batch", 100);
+    const requested = await getPool().query<{ id: string }>(
+      "SELECT id FROM jobs WHERE idempotency_key=$1", [requestedKey],
+    );
+    expect(requested.rows).toHaveLength(1);
+    const jobId = requested.rows[0]!.id;
+    const observed: Array<{ jobId: string; tenantId: string | null }> = [];
+    const previousEnvironment = process.env.FINNOR_ENVIRONMENT;
+    process.env.FINNOR_ENVIRONMENT = "staging";
+    try {
+      const scoped = new JobQueue(`scope3:scoped:${randomUUID()}`, 3, "BACKGROUND", {
+        tenantId: SEED_TENANT_ID, jobId,
+      });
+      scoped.register("learning_digest", async (_payload, context) => {
+        if (!context) throw new Error("Scoped claim did not supply its execution context");
+        observed.push({ jobId: context.jobId, tenantId: context.tenantId });
+      }, PRODUCTION_JOB_CONTRACTS.learning_digest);
+      expect(await scoped.tick()).toBe(true);
+      // The two compatible due neighbors must not replace the original job,
+      // either during tenant selection or after the scoped obligation finishes.
+      expect(await scoped.tick()).toBe(false);
+      expect(observed).toEqual([{ jobId, tenantId: SEED_TENANT_ID }]);
+      const outcomes = await getPool().query<{ idempotency_key: string; status: string; attempts: number }>(
+        "SELECT idempotency_key,status,attempts FROM jobs WHERE idempotency_key=ANY($1::text[])", [keys],
+      );
+      expect(outcomes.rows).toHaveLength(3);
+      expect(outcomes.rows).toEqual(expect.arrayContaining([
+        { idempotency_key: requestedKey, status: "completed", attempts: 1 },
+        { idempotency_key: neighborKey, status: "queued", attempts: 0 },
+        { idempotency_key: otherTenantKey, status: "queued", attempts: 0 },
+      ]));
+    } finally {
+      if (previousEnvironment === undefined) delete process.env.FINNOR_ENVIRONMENT;
+      else process.env.FINNOR_ENVIRONMENT = previousEnvironment;
+    }
+  });
+
   it("keeps global jobs in an explicit fair bucket independent of tenant backlog", async () => {
     const tenantProducer = queueFor("BACKGROUND");
     for (let i = 0; i < 20; i += 1) {
