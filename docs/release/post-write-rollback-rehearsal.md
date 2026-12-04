@@ -1,5 +1,26 @@
 # FINNOR post-write rollback
 
+## Observed recovery
+
+The original activation owner rejected the late readiness failure and left the candidate routed after it had committed valid work. There is no verified baseline recovery time for this failure. The paired replay then used the new controller on the same data, signed sessions, open stream, running processes, and resource limits.
+
+| Event | Time from detection |
+| --- | ---: |
+| Candidate returned HTTP 503 after losing its HEAVY worker | 0 ms |
+| In-flight workbook draft committed | 11.0 ms |
+| Original controller returned with the failed candidate still routed | 68.4 ms |
+| Candidate workers drained | 3,030.3 ms |
+| Previous release first passed the production readiness gate | 90,436.2 ms |
+| Previous frontend, API and gateway independently verified through Caddy | 90,508.6 ms |
+| Full Work, Objective, approval, artifact, SSE, worker and provider checks passed | **93,361.5 ms** |
+| Continued signed Work reads and public revision verification passed | **97,042.2 ms** |
+
+The previous release's readiness wait dominated the transition. The failed candidate's API had registered a heartbeat on the readiness probe. The unchanged read gate checks the previous 90 seconds of runtime heartbeats for one exact release. After readiness passed, the controller and its public route checks took 72.2 ms.
+
+All 18 signed reads sampled after routing succeeded. Their p95 was 178.1 ms against the existing 2,500 ms read-only bound. Both accepted Objectives kept their Work IDs and deadlines, and each had one input, one waiting event and one fixture-provider receipt. The existing approval was still pending. The workbook had one content version and one draft head, its persisted bytes matched the stored SHA-256, and the signed SSE stream resumed from sequence 51 and returned 26 later events. All four previous-release worker classes completed their supported jobs. The stored Work had zero business effects, and the fixture-provider outcome committed by the candidate matched the independent receipt after recovery.
+
+The historical upgrade and idempotent rerun passed. During overlap the candidate migrator reported that all 276 migrations were already applied, and both slots read the populated database. The existing artifact publication replay separately verified exact provider readback and a single fixture replacement. [Transition trace and readback](evidence/post-write-rollback-2026-12-04.json) · [Existing latency bounds](load-test-results.md)
+
 ## Pinned revisions
 
 | Role | Git revision | Hosted evidence |
