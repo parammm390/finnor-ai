@@ -85,7 +85,7 @@ test("production target preflight fails before builds when the deployment is unc
   const bindings = {
     FINNOR_EC2_STAGE_ROLE_ARN: "stage-role",
     FINNOR_EC2_ACTIVATE_ROLE_ARN: "activate-role",
-    FINNOR_EC2_STAGE_ACCOUNT: "236550433442",
+    FINNOR_EC2_STAGE_ACCOUNT: "147192460071",
     FINNOR_EC2_STAGE_INSTANCE: "i-00000000000000001",
     FINNOR_EC2_STAGE_BUCKET: "finnor-fixture",
     FINNOR_EC2_STAGE_DOCUMENT_VERSION: "1",

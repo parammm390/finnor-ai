@@ -75,7 +75,7 @@
     },
     "worker": {
       "provider": "aws-ecs-fargate",
-      "accountId": "601804670058",
+      "accountId": "147192460071",
       "region": "us-east-1",
       "stackName": "finnor-production",
       "vpcId": "vpc-0d7e56436d2d05193",
