@@ -128,8 +128,10 @@ jobs:
   frontend-artifact:
     name: Build the certified standalone frontend
     needs: [post-merge-certification]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 35
+    outputs:
+      artifact_name: standalone-frontend-arm64-${{ github.sha }}-${{ github.run_attempt }}
     permissions:
       contents: read
     env:
@@ -155,6 +157,7 @@ jobs:
       - name: Package the standalone server and its static assets
         run: |
           set -euo pipefail
+          test "$(uname -m)" = aarch64
           bash scripts/release/build-standalone-frontend.sh "$RUNNER_TEMP/finnor-frontend"
           cd "$RUNNER_TEMP"
           tar -C finnor-frontend -czf "frontend-$GITHUB_SHA.tar.gz" .
@@ -162,7 +165,7 @@ jobs:
       - name: Retain the frontend bundle for release deployment
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: standalone-frontend-${{ github.sha }}
+          name: standalone-frontend-arm64-${{ github.sha }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/frontend-${{ github.sha }}.tar.gz
             ${{ runner.temp }}/frontend-${{ github.sha }}.sha256
@@ -284,6 +287,63 @@ jobs:
         run: bash scripts/release/publish-runtime-image.sh
         env:
           GHCR_TOKEN: ${{ github.token }}
+
+  ec2-stage:
+    name: Stage the certified ARM64 web release on Virginia EC2
+    needs: [post-merge-certification, frontend-artifact]
+    if: ${{ vars.FINNOR_EC2_STAGE_ROLE_ARN != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      FINNOR_RELEASE_SOURCE: github-actions
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+        env:
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
+          ACTIONS_ID_TOKEN_REQUEST_URL: ""
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.22.3
+        env:
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
+          ACTIONS_ID_TOKEN_REQUEST_URL: ""
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.frontend-artifact.outputs.artifact_name }}
+          path: ${{ runner.temp }}/finnor-arm64-frontend
+        env:
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
+          ACTIONS_ID_TOKEN_REQUEST_URL: ""
+      - name: Authorize the staged release from current protected main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          authorization="$RUNNER_TEMP/finnor-ec2-stage-authorization.json"
+          node scripts/release/production-mutation-guard.mjs issue --output "$authorization"
+          echo "FINNOR_MUTATION_AUTHORIZATION=$authorization" >> "$GITHUB_ENV"
+      - name: Assume the dedicated EC2 staging role
+        uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
+        with:
+          role-to-assume: ${{ vars.FINNOR_EC2_STAGE_ROLE_ARN }}
+          allowed-account-ids: ${{ vars.FINNOR_EC2_STAGE_ACCOUNT }}
+          aws-region: us-east-1
+          unset-current-credentials: true
+      - name: Upload and verify the release on the running EC2 host
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FINNOR_EC2_STAGE_ACCOUNT: ${{ vars.FINNOR_EC2_STAGE_ACCOUNT }}
+          FINNOR_EC2_STAGE_INSTANCE: ${{ vars.FINNOR_EC2_STAGE_INSTANCE }}
+          FINNOR_EC2_STAGE_BUCKET: ${{ vars.FINNOR_EC2_STAGE_BUCKET }}
+          FINNOR_EC2_STAGE_DOCUMENT_VERSION: ${{ vars.FINNOR_EC2_STAGE_DOCUMENT_VERSION }}
+        run: node scripts/release/stage-ec2-release.mjs >> "$GITHUB_STEP_SUMMARY"
 
   release:
     name: "Deploy verified merged main"
@@ -712,7 +772,7 @@ jobs:
   production-delivery:
     name: Verify public production delivery
     if: ${{ always() }}
-    needs: [post-merge-certification, release]
+    needs: [post-merge-certification, release, ec2-stage]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions: {}
@@ -721,9 +781,10 @@ jobs:
         env:
           CERTIFICATION_RESULT: ${{ needs.post-merge-certification.result }}
           DEPLOY_RESULT: ${{ needs.release.result }}
+          EC2_STAGE_RESULT: ${{ needs.ec2-stage.result }}
         run: |
           if [[ "$CERTIFICATION_RESULT" != success || "$DEPLOY_RESULT" != success ]]; then
-            printf '::error::Production delivery blocked. Certification=%s deployment=%s\n' "$CERTIFICATION_RESULT" "$DEPLOY_RESULT"
+            printf '::error::Production delivery blocked. Certification=%s deployment=%s EC2 stage=%s\n' "$CERTIFICATION_RESULT" "$DEPLOY_RESULT" "$EC2_STAGE_RESULT"
             exit 1
           fi
 

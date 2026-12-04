@@ -10,6 +10,7 @@
       "state": "ACTIVE",
       "operations": [
         "ecr-publish",
+        "ec2-stage-certified-web",
         "vercel-environment-update",
         "vercel-production-deploy",
         "database-migrate",
@@ -59,6 +60,19 @@
       "state": "ACTIVE",
       "operations": [
         "database-migrate"
+      ],
+      "authorization": "finnor-production-mutation-authorization.v1"
+    },
+    {
+      "id": "aws-ec2-web-staging",
+      "path": "scripts/release/stage-ec2-release.mjs",
+      "supportingPaths": [
+        "infra/aws/finnor-ec2-stage.json"
+      ],
+      "classification": "PRODUCTION_MUTATOR",
+      "state": "ACTIVE",
+      "operations": [
+        "ec2-stage-certified-web"
       ],
       "authorization": "finnor-production-mutation-authorization.v1"
     },

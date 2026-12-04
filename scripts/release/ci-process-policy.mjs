@@ -119,6 +119,18 @@ export function verifyCiProcess(root) {
     && !/FINNOR_LEGACY_DEPLOY_ENABLED|VERCEL_TOKEN|configure-aws-credentials|environment: production|id-token: write/.test(runtimeArtifact)
     && smokeAt >= 0 && publishAt > smokeAt,
     "the certified runtime image must build, pass the owner smoke, and publish without production credentials or a deployment target")
+  const frontendArtifact = workflowJob(production, "frontend-artifact")
+  require(frontendArtifact.includes("runs-on: ubuntu-24.04-arm")
+    && frontendArtifact.includes("needs: [post-merge-certification]")
+    && !/environment: production|id-token: write/.test(frontendArtifact),
+    "EC2 frontend bytes must come from the certified ARM64 builder without production credentials")
+  const ec2Stage = workflowJob(production, "ec2-stage")
+  require(ec2Stage.includes("needs: [post-merge-certification, frontend-artifact]")
+    && ec2Stage.includes("environment: production")
+    && ec2Stage.includes("production-mutation-guard.mjs issue")
+    && ec2Stage.includes("scripts/release/stage-ec2-release.mjs")
+    && ec2Stage.includes("needs.frontend-artifact.outputs.artifact_name"),
+    "EC2 staging must use protected main authorization and the certified frontend archive")
   const deployment = workflowJob(production, "release")
   require(deployment.includes("needs: [post-merge-certification, runtime-artifact]")
     && deployment.includes("RUNTIME_IMAGE: ${{ needs.runtime-artifact.outputs.image_ref }}")
@@ -126,7 +138,7 @@ export function verifyCiProcess(root) {
     "production authority must wait for certification and consume the verified runtime image by digest")
   const delivery = workflowJob(production, "production-delivery")
   require(delivery.includes("if: ${{ always() }}")
-    && delivery.includes("needs: [post-merge-certification, release]")
+    && delivery.includes("needs: [post-merge-certification, release, ec2-stage]")
     && delivery.includes("CERTIFICATION_RESULT: ${{ needs.post-merge-certification.result }}")
     && delivery.includes("DEPLOY_RESULT: ${{ needs.release.result }}"),
     "production delivery must check certification and deployment even when deployment was skipped")
