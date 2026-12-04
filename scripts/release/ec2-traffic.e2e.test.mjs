@@ -156,6 +156,7 @@ async function fixture(t, { candidateGatewaySha = nextSha, candidateReady = read
     const response = await new Promise((resolve, reject) => {
       const call = request({
         host: "127.0.0.1", port: publicPort, path,
+        agent: false,
         headers: { Host: host, "Cache-Control": "no-cache" },
         signal: AbortSignal.timeout(3000),
       }, response => {

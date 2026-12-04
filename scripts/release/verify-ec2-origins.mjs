@@ -30,6 +30,8 @@ export async function verifyEc2Origins(expectedSha, readJson) {
 export function readEc2OriginJson(origins) {
   return async (name, path) => {
     const response = await fetch(new URL(path, origins[name]), {
+      // The routing change can close idle connections as readback starts.
+      headers: { connection: "close" },
       cache: "no-store", redirect: "error", signal: AbortSignal.timeout(20_000),
     }).catch(error => {
       throw new Error(error.cause?.code ?? error.message)
