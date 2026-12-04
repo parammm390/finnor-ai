@@ -1,0 +1,56 @@
+name: Verify release job conditions on Actions
+on:
+  push:
+    branches: [codex/verify-release-dependencies-20261204]
+permissions: {}
+jobs:
+  optional:
+    runs-on: ubuntu-latest
+    if: ${{ false }}
+    steps:
+      - run: exit 1
+  post-merge-certification:
+    runs-on: ubuntu-latest
+    needs: optional
+    if: ${{ always() && needs.optional.result == 'skipped' }}
+    steps:
+      - run: echo 'The release profile permits skipping the optional gate.'
+  previous-artifact:
+    runs-on: ubuntu-latest
+    needs: [post-merge-certification]
+    steps:
+      - run: echo 'Default success condition'
+  corrected-artifact:
+    runs-on: ubuntu-latest
+    needs: [post-merge-certification]
+    if: ${{ !cancelled() && needs.post-merge-certification.result == 'success' }}
+    steps:
+      - run: echo 'Certified artifact producer ran.'
+  corrected-stage:
+    runs-on: ubuntu-latest
+    needs: [post-merge-certification, corrected-artifact]
+    if: ${{ !cancelled() && needs.post-merge-certification.result == 'success' && needs.corrected-artifact.result == 'success' }}
+    steps:
+      - run: echo 'Certified stage ran after its artifact.'
+  disallowed-stage:
+    runs-on: ubuntu-latest
+    needs: [post-merge-certification, optional]
+    if: ${{ !cancelled() && needs.post-merge-certification.result == 'success' && needs.optional.result == 'success' }}
+    steps:
+      - run: exit 1
+  verify:
+    runs-on: ubuntu-latest
+    needs: [optional, post-merge-certification, previous-artifact, corrected-artifact, corrected-stage, disallowed-stage]
+    if: ${{ always() }}
+    env:
+      BEFORE: ${{ needs.previous-artifact.result }}
+      AFTER: ${{ needs.corrected-artifact.result }}
+      STAGE: ${{ needs.corrected-stage.result }}
+      DISALLOWED: ${{ needs.disallowed-stage.result }}
+    steps:
+      - run: |
+          test "$BEFORE" = skipped
+          test "$AFTER" = success
+          test "$STAGE" = success
+          test "$DISALLOWED" = skipped
+          printf 'Default=%s Explicit=%s Stage=%s Missing artifact=%s\n' "$BEFORE" "$AFTER" "$STAGE" "$DISALLOWED"
