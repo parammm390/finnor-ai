@@ -77,6 +77,13 @@
       "authorization": "finnor-production-mutation-authorization.v1"
     },
     {
+      "id": "aws-ec2-traffic-activation",
+      "path": "scripts/release/activate-ec2-traffic.mjs",
+      "classification": "PRODUCTION_MUTATOR",
+      "state": "PRODUCTION_BLOCKED",
+      "reason": "The route transaction is exercised on disposable Caddy. Production requires an authorized pinned host caller, qualified runtimes and a rollback slot on the live schema head."
+    },
+    {
       "id": "aws-compute-plane-deployment",
       "path": "scripts/release/deploy-aws-compute-plane.mjs",
       "supportingPaths": [
@@ -292,6 +299,7 @@
         "scripts/release/compute-plane-policy.test.mjs",
         "scripts/release/pr-verdict-policy.test.mjs",
         "scripts/release/ci-process.e2e.test.mjs",
+        "scripts/release/ec2-traffic.e2e.test.mjs",
         "scripts/release/postgres-connection.test.mjs",
         "scripts/release/production-mutation-guard.test.mjs",
         "scripts/release/protected-env.test.mjs",
