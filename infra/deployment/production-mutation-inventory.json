@@ -202,6 +202,16 @@
       "reason": "Publishes a run-specific GitHub package after certification and worker smoke. Production activation requires its own deployment authorization."
     },
     {
+      "id": "standalone-frontend-artifact",
+      "paths": [
+        "scripts/release/build-standalone-frontend.sh",
+        "scripts/release/verify-production-browser-auth.mjs"
+      ],
+      "classification": "READ_ONLY",
+      "state": "ACTIVE",
+      "reason": "Checks public authentication configuration and packages the frontend for the protected release workflow."
+    },
+    {
       "id": "production-preflight-and-verification",
       "paths": [
         "scripts/release/preflight-production.mjs",
