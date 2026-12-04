@@ -55,6 +55,17 @@ jobs:
             printf '::error::Virginia EC2 deployment requires repository Actions variables: %s\n' "${missing[*]}"
             exit 1
           fi
+          account=147192460071
+          if [[ "$FINNOR_EC2_STAGE_ACCOUNT" != "$account" ]]; then
+            printf '::error::FINNOR_EC2_STAGE_ACCOUNT must be %s.\n' "$account"
+            exit 1
+          fi
+          for name in FINNOR_EC2_STAGE_ROLE_ARN FINNOR_EC2_ACTIVATE_ROLE_ARN; do
+            if [[ ! "${!name}" =~ ^arn:aws:iam::${account}:role/([^[:space:]]*/)?[a-zA-Z0-9+=,.@_-]+$ ]]; then
+              printf '::error::%s must be an IAM role ARN in account %s.\n' "$name" "$account"
+              exit 1
+            fi
+          done
           echo 'target=ec2' >> "$GITHUB_OUTPUT"
 
   release-profile:
