@@ -1,0 +1,107 @@
+{
+  "schemaVersion": "2.2",
+  "description": "Activate the verified FINNOR release on the prepared Virginia origin and record its live readback.",
+  "parameters": {
+    "CommitSha": {
+      "type": "String",
+      "interpolationType": "ENV_VAR",
+      "allowedPattern": "^[0-9a-f]{40}$"
+    },
+    "ArtifactSha256": {
+      "type": "String",
+      "interpolationType": "ENV_VAR",
+      "allowedPattern": "^[0-9a-f]{64}$"
+    },
+    "ImageDigest": {
+      "type": "String",
+      "interpolationType": "ENV_VAR",
+      "allowedPattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "ImageId": {
+      "type": "String",
+      "interpolationType": "ENV_VAR",
+      "allowedPattern": "^sha256:[0-9a-f]{64}$"
+    }
+  },
+  "mainSteps": [
+    {
+      "action": "aws:runShellScript",
+      "name": "activateCertifiedRelease",
+      "precondition": {
+        "StringEquals": [
+          "platformType",
+          "Linux"
+        ]
+      },
+      "inputs": {
+        "timeoutSeconds": "150",
+        "runCommand": [
+          "set -eu",
+          "export PATH=/usr/local/bin:/usr/bin:/bin",
+          "python3 - <<'PY'",
+          "import fcntl",
+          "import hashlib",
+          "import json",
+          "import os",
+          "import re",
+          "import subprocess",
+          "import tarfile",
+          "import tempfile",
+          "from pathlib import Path",
+          "",
+          "def parameter(name, pattern):",
+          "    value = os.environ.get('SSM_' + name, '')",
+          "    if not re.fullmatch(pattern, value):",
+          "        raise SystemExit('Invalid activation parameter: ' + name)",
+          "    return value",
+          "",
+          "commit = parameter('CommitSha', '[0-9a-f]{40}')",
+          "archive_hash = parameter('ArtifactSha256', '[0-9a-f]{64}')",
+          "image_digest = parameter('ImageDigest', 'sha256:[0-9a-f]{64}')",
+          "image_id = parameter('ImageId', 'sha256:[0-9a-f]{64}')",
+          "staging = Path('/var/lib/finnor-release')",
+          "files = {'infra/deployment/production.contract.json'} | {'scripts/release/' + name + '.mjs' for name in (",
+          "    'activate-prepared-ec2-release', 'activate-ec2-traffic', 'verify-ec2-origins',",
+          "    'production-readiness-policy', 'compute-plane-policy', 'production-mutation-guard',",
+          "    'release-policy', 'worktree-state',",
+          ")}",
+          "",
+          "with (staging / 'stage.lock').open('r+') as lock:",
+          "    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)",
+          "    with (staging / 'staged-web.tar').open('rb') as staged:",
+          "        checksum = hashlib.sha256()",
+          "        for block in iter(lambda: staged.read(1024 * 1024), b''):",
+          "            checksum.update(block)",
+          "        if checksum.hexdigest() != archive_hash:",
+          "            raise SystemExit('The staged release archive changed before activation')",
+          "        staged.seek(0)",
+          "        with tarfile.open(fileobj=staged, mode='r:') as bundle:",
+          "            manifest = json.load(bundle.extractfile('release.json'))",
+          "            if manifest.get('schema') != 'finnor.ec2-web-bundle.v1' or manifest.get('commitSha') != commit:",
+          "                raise SystemExit('The staged release has a different revision')",
+          "            with tempfile.TemporaryDirectory(prefix='activate-', dir=staging) as work:",
+          "                root = Path(work)",
+          "                remaining = set(files)",
+          "                with bundle.extractfile('source.tar.gz') as archive:",
+          "                    with tarfile.open(fileobj=archive, mode='r|gz') as sources:",
+          "                        for member in sources:",
+          "                            if member.name not in files:",
+          "                                continue",
+          "                            if member.name not in remaining or not member.isfile() or member.size > 131072:",
+          "                                raise SystemExit('Invalid staged release source entry')",
+          "                            destination = root / member.name",
+          "                            destination.parent.mkdir(parents=True, exist_ok=True)",
+          "                            destination.write_bytes(sources.extractfile(member).read())",
+          "                            remaining.remove(member.name)",
+          "                if remaining:",
+          "                    raise SystemExit('Activation source is missing from the staged release')",
+          "                subprocess.run([",
+          "                    'node', str(root / 'scripts/release/activate-prepared-ec2-release.mjs'),",
+          "                    commit, archive_hash, image_digest, image_id,",
+          "                ], check=True, cwd=root)",
+          "PY"
+        ]
+      }
+    }
+  ]
+}

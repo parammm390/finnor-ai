@@ -365,12 +365,67 @@ jobs:
           FINNOR_EC2_STAGE_DOCUMENT_VERSION: ${{ vars.FINNOR_EC2_STAGE_DOCUMENT_VERSION }}
         run: node scripts/release/stage-ec2-release.mjs >> "$GITHUB_STEP_SUMMARY"
 
+  ec2-deploy:
+    name: Activate the certified release on the Virginia origin
+    needs: [post-merge-certification, runtime-arm64-artifact, ec2-stage]
+    if: ${{ !cancelled() && needs.post-merge-certification.result == 'success' && needs.runtime-arm64-artifact.result == 'success' && needs.ec2-stage.result == 'success' && vars.FINNOR_EC2_ACTIVATE_ROLE_ARN != '' && vars.FINNOR_LEGACY_DEPLOY_ENABLED != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      FINNOR_ENVIRONMENT: production
+      FINNOR_RELEASE_SOURCE: github-actions
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+        env:
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
+          ACTIONS_ID_TOKEN_REQUEST_URL: ""
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.22.3
+        env:
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
+          ACTIONS_ID_TOKEN_REQUEST_URL: ""
+      - name: Authorize activation of the exact certified main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          authorization="$RUNNER_TEMP/finnor-ec2-activation-authorization.json"
+          node scripts/release/production-mutation-guard.mjs issue --output "$authorization"
+          echo "FINNOR_MUTATION_AUTHORIZATION=$authorization" >> "$GITHUB_ENV"
+      - name: Assume the dedicated Virginia activation role
+        uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
+        with:
+          role-to-assume: ${{ vars.FINNOR_EC2_ACTIVATE_ROLE_ARN }}
+          allowed-account-ids: "236550433442"
+          aws-region: us-east-1
+          unset-current-credentials: true
+      - name: Switch the prepared frontend and realtime origins and verify release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FINNOR_EC2_STAGE_ACCOUNT: ${{ vars.FINNOR_EC2_STAGE_ACCOUNT }}
+          FINNOR_EC2_STAGE_INSTANCE: ${{ vars.FINNOR_EC2_STAGE_INSTANCE }}
+          FINNOR_EC2_STAGE_DOCUMENT_VERSION: ${{ vars.FINNOR_EC2_STAGE_DOCUMENT_VERSION }}
+          FINNOR_EC2_ACTIVATE_DOCUMENT_VERSION: ${{ vars.FINNOR_EC2_ACTIVATE_DOCUMENT_VERSION }}
+          FINNOR_EC2_STAGE_COMMAND_ID: ${{ needs.ec2-stage.outputs.command_id }}
+          FINNOR_EC2_WEB_SHA256: ${{ needs.ec2-stage.outputs.web_sha256 }}
+          FINNOR_RUNTIME_IMAGE_REF: ${{ needs.runtime-arm64-artifact.outputs.image_ref }}
+          FINNOR_RUNTIME_IMAGE_ID: ${{ needs.runtime-arm64-artifact.outputs.image_id }}
+        run: node scripts/release/activate-ec2-release.mjs >> "$GITHUB_STEP_SUMMARY"
+
   release:
     name: "Deploy verified merged main"
     needs: [post-merge-certification, runtime-artifact]
     # This job still deploys to Vercel (disabled) and the old AWS project. It stays
     # off until the deployment contract targets the server that serves production.
-    if: ${{ !cancelled() && needs.post-merge-certification.result == 'success' && needs.runtime-artifact.result == 'success' && vars.FINNOR_LEGACY_DEPLOY_ENABLED == 'true' }}
+    if: ${{ !cancelled() && needs.post-merge-certification.result == 'success' && needs.runtime-artifact.result == 'success' && vars.FINNOR_LEGACY_DEPLOY_ENABLED == 'true' && vars.FINNOR_EC2_ACTIVATE_ROLE_ARN == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -792,7 +847,7 @@ jobs:
   production-delivery:
     name: Verify public production delivery
     if: ${{ always() }}
-    needs: [post-merge-certification, release, ec2-stage]
+    needs: [post-merge-certification, release, ec2-stage, ec2-deploy]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions: {}
@@ -802,9 +857,13 @@ jobs:
           CERTIFICATION_RESULT: ${{ needs.post-merge-certification.result }}
           DEPLOY_RESULT: ${{ needs.release.result }}
           EC2_STAGE_RESULT: ${{ needs.ec2-stage.result }}
+          EC2_DEPLOY_RESULT: ${{ needs.ec2-deploy.result }}
         run: |
-          if [[ "$CERTIFICATION_RESULT" != success || "$DEPLOY_RESULT" != success ]]; then
-            printf '::error::Production delivery blocked. Certification=%s deployment=%s EC2 stage=%s\n' "$CERTIFICATION_RESULT" "$DEPLOY_RESULT" "$EC2_STAGE_RESULT"
+          if [[ "$CERTIFICATION_RESULT" == success && "$DEPLOY_RESULT" == success && "$EC2_DEPLOY_RESULT" == skipped ]]; then
+            exit 0
+          fi
+          if [[ "$CERTIFICATION_RESULT" != success || "$EC2_STAGE_RESULT" != success || "$EC2_DEPLOY_RESULT" != success || "$DEPLOY_RESULT" != skipped ]]; then
+            printf '::error::Production delivery blocked. Certification=%s legacy=%s EC2 stage=%s EC2 activation=%s\n' "$CERTIFICATION_RESULT" "$DEPLOY_RESULT" "$EC2_STAGE_RESULT" "$EC2_DEPLOY_RESULT"
             exit 1
           fi
 

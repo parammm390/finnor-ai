@@ -151,19 +151,34 @@ export function verifyCiProcess(root) {
     && /^ {6}FINNOR_ENVIRONMENT: production$/m.test(ec2Stage)
     && ec2Stage.includes("production-mutation-guard.mjs issue")
     && ec2Stage.includes("scripts/release/stage-ec2-release.mjs")
+    && ec2Stage.includes("command_id: ${{ steps.stage.outputs.command_id }}")
+    && ec2Stage.includes("web_sha256: ${{ steps.stage.outputs.web_sha256 }}")
     && ec2Stage.includes("needs.frontend-artifact.outputs.artifact_name"),
     "EC2 staging must use protected main authorization and the certified frontend archive")
+  const ec2Deploy = workflowJob(production, "ec2-deploy")
+  require(ec2Deploy.includes("needs: [post-merge-certification, runtime-arm64-artifact, ec2-stage]")
+    && jobCondition(ec2Deploy) === `${certified} && needs.runtime-arm64-artifact.result == 'success' && needs.ec2-stage.result == 'success' && vars.FINNOR_EC2_ACTIVATE_ROLE_ARN != '' && vars.FINNOR_LEGACY_DEPLOY_ENABLED != 'true'`
+    && /^ {4}environment: production$/m.test(ec2Deploy)
+    && /^ {6}FINNOR_ENVIRONMENT: production$/m.test(ec2Deploy)
+    && ec2Deploy.includes("production-mutation-guard.mjs issue")
+    && ec2Deploy.includes("scripts/release/activate-ec2-release.mjs")
+    && ec2Deploy.includes("${{ needs.ec2-stage.outputs.command_id }}")
+    && ec2Deploy.includes("${{ needs.ec2-stage.outputs.web_sha256 }}")
+    && ec2Deploy.includes("${{ needs.runtime-arm64-artifact.outputs.image_ref }}")
+    && ec2Deploy.includes("${{ needs.runtime-arm64-artifact.outputs.image_id }}"),
+    "Virginia activation must consume the verified stage command and exact certified ARM64 runtime in protected CI")
   const deployment = workflowJob(production, "release")
   require(deployment.includes("needs: [post-merge-certification, runtime-artifact]")
-    && jobCondition(deployment) === `${certified} && needs.runtime-artifact.result == 'success' && vars.FINNOR_LEGACY_DEPLOY_ENABLED == 'true'`
+    && jobCondition(deployment) === `${certified} && needs.runtime-artifact.result == 'success' && vars.FINNOR_LEGACY_DEPLOY_ENABLED == 'true' && vars.FINNOR_EC2_ACTIVATE_ROLE_ARN == ''`
     && deployment.includes("RUNTIME_IMAGE: ${{ needs.runtime-artifact.outputs.image_ref }}")
     && deployment.includes('docker pull "$RUNTIME_IMAGE"'),
     "production authority must wait for certification and consume the verified runtime image by digest")
   const delivery = workflowJob(production, "production-delivery")
   require(delivery.includes("if: ${{ always() }}")
-    && delivery.includes("needs: [post-merge-certification, release, ec2-stage]")
+    && delivery.includes("needs: [post-merge-certification, release, ec2-stage, ec2-deploy]")
     && delivery.includes("CERTIFICATION_RESULT: ${{ needs.post-merge-certification.result }}")
-    && delivery.includes("DEPLOY_RESULT: ${{ needs.release.result }}"),
+    && delivery.includes("DEPLOY_RESULT: ${{ needs.release.result }}")
+    && delivery.includes("EC2_DEPLOY_RESULT: ${{ needs.ec2-deploy.result }}"),
     "production delivery must check certification and deployment even when deployment was skipped")
   require(delivery.includes('read("/api/release")') && delivery.includes('read("/api/centropy/health")'),
     "production delivery must read back the public frontend and proxied API")

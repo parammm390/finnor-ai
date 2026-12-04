@@ -7,6 +7,7 @@ import { join } from "node:path"
 import { setTimeout as wait } from "node:timers/promises"
 import { test } from "node:test"
 import { activateEc2Traffic } from "./activate-ec2-traffic.mjs"
+import { activatePreparedEc2Release } from "./activate-prepared-ec2-release.mjs"
 import { verifyEc2Origins } from "./verify-ec2-origins.mjs"
 
 const caddy = process.env.FINNOR_CADDY_BINARY
@@ -67,7 +68,25 @@ async function backend(t, commitSha, role, gatewaySha = commitSha) {
   return "127.0.0.1:" + server.address().port
 }
 
-async function fixture(t, { candidateGatewaySha = nextSha } = {}) {
+function readiness(commitSha, migrationHead) {
+  return {
+    ok: true,
+    provenance: provenance("finnor-api", commitSha),
+    checks: {
+      migrations: { ok: true, detail: migrationHead },
+      productAuthority: { ok: true, detail: {
+        state: "water_retired", activeProductVertical: "private_equity", finalPeGateRequired: true,
+      } },
+      runtimeEpoch: { ok: true },
+      runtimeRelease: { ok: true, detail: { expectedReleaseSha: commitSha } },
+      workerFleet: { ok: true, detail: { computeClassCounts: { REALTIME: 1, INTERACTIVE: 1, BACKGROUND: 1, HEAVY: 1 } } },
+      secrets: { ok: true, detail: "mounted-files" },
+      modelRoutes: { ok: true, detail: { configured: true } },
+    },
+  }
+}
+
+async function fixture(t, { candidateGatewaySha = nextSha, candidateReady = readiness(nextSha, head) } = {}) {
   // Keep Unix socket names below the OS pathname limit.
   const directory = await mkdtemp(join(tmpdir(), "fcaddy-"))
   t.after(() => rm(directory, { recursive: true, force: true }))
@@ -77,6 +96,12 @@ async function fixture(t, { candidateGatewaySha = nextSha } = {}) {
   await new Promise(resolve => sentinel.close(resolve))
   const previous = { commitSha: oldSha, migrationHead: head, frontend: await backend(t, oldSha, "frontend"), realtime: await backend(t, oldSha, "realtime") }
   const candidate = { commitSha: nextSha, migrationHead: head, frontend: await backend(t, nextSha, "frontend"), realtime: await backend(t, nextSha, "realtime", candidateGatewaySha) }
+  const api = await listen(t, (req, res) => {
+    res.statusCode = req.url === "/api/ready" ? 200 : 404
+    res.setHeader("Content-Type", "application/json")
+    res.end(JSON.stringify(candidateReady))
+  })
+  candidate.api = "127.0.0.1:" + api.address().port
   const unrelated = await backend(t, "untouched", "unrelated")
   const ids = { frontend: "finnor-production-frontend", realtime: "finnor-production-realtime" }
   const route = (host, id, dial) => ({
@@ -199,6 +224,32 @@ test("a stale realtime release read through real Caddy reverts the two productio
     assert.match(error.cause.message, /realtime/)
     return true
   })
+  await fixtureState.verifyPublic(oldSha)
+})
+
+test("the host caller reads runtime readiness before real Caddy accepts the staged release", { skip: !caddy }, async t => {
+  const fixtureState = await fixture(t)
+  const { plan, journalPath, socket, readPublic } = fixtureState
+  const receipt = await activatePreparedEc2Release({
+    plan, journalPath, adminSocket: socket,
+    previousReadiness: readiness(oldSha, head),
+    readPublic: (origin, path) => readPublic(hosts[origin], path).then(result => result.json()),
+  })
+  assert.equal(receipt.state, "active")
+  assert.equal(receipt.commitSha, nextSha)
+  await fixtureState.verifyPublic(nextSha)
+})
+
+test("the host caller keeps the real Caddy routes when a candidate worker class is absent", { skip: !caddy }, async t => {
+  const candidateReady = readiness(nextSha, head)
+  candidateReady.checks.workerFleet.detail.computeClassCounts.HEAVY = 0
+  const fixtureState = await fixture(t, { candidateReady })
+  const { plan, journalPath, socket, readPublic } = fixtureState
+  await assert.rejects(() => activatePreparedEc2Release({
+    plan, journalPath, adminSocket: socket,
+    previousReadiness: readiness(oldSha, head),
+    readPublic: (origin, path) => readPublic(hosts[origin], path).then(result => result.json()),
+  }), /workerFleet/)
   await fixtureState.verifyPublic(oldSha)
 })
 

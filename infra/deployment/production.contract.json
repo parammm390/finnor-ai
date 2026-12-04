@@ -41,6 +41,7 @@
       "allowedOperations": [
         "ecr-publish",
         "ec2-stage-certified-web",
+        "ec2-activate-certified-release",
         "vercel-environment-update",
         "vercel-production-deploy",
         "database-migrate",

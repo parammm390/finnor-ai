@@ -161,7 +161,7 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["w3-finite-outcome-omitted", "w3-owning-episode.yml", text => text.replace("name: Retain a finite W3 outcome", "name: Hide the W3 outcome")],
     ["duplicate-main-trigger", "ci.yml", text => text.replace("  workflow_call:", "  push:\n    branches: [main]\n  workflow_call:")],
     ["unguarded-image-work", "pr-verdict.yml", text => text.replace("needs: [classify, source]", "needs: classify")],
-    ...["frontend-artifact", "runtime-artifact", "ec2-stage", "release"].map(job => [
+    ...["frontend-artifact", "runtime-artifact", "ec2-stage", "ec2-deploy", "release"].map(job => [
       `skip-certified-${job}`, "production-release.yml", text => {
         const block = workflowJob(text, job)
         return text.replace(block, block.replace("!cancelled()", "success()"))
@@ -179,6 +179,9 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["frontend-build-omits-verified-production-auth", "production-release.yml", text =>
       text.replace('node scripts/release/verify-production-browser-auth.mjs >> "$GITHUB_ENV"', "true")],
     ["ec2-stage-counted-as-deploy", "production-release.yml", text => text.replace("DEPLOY_RESULT: ${{ needs.release.result }}", "DEPLOY_RESULT: ${{ needs.ec2-stage.result }}")],
+    ["ec2-stage-counted-as-activation", "production-release.yml", text => text.replace("EC2_DEPLOY_RESULT: ${{ needs.ec2-deploy.result }}", "EC2_DEPLOY_RESULT: ${{ needs.ec2-stage.result }}")],
+    ["ec2-activation-without-staging", "production-release.yml", text => text.replace("needs.ec2-stage.result == 'success'", "true")],
+    ["ec2-activation-uses-amd64", "production-release.yml", text => text.replace("FINNOR_RUNTIME_IMAGE_ID: ${{ needs.runtime-arm64-artifact.outputs.image_id }}", "FINNOR_RUNTIME_IMAGE_ID: ${{ needs.runtime-artifact.outputs.image_id }}")],
     ["release-omits-validated-z4-artifact", "production-release.yml", text => text.replace("needs.backend-release-gate.outputs.z4_native_artifact", "github.run_attempt")],
     ["release-native-installer-dirties-the-checkout", "production-release.yml", text =>
       text.replace("python3 -B finnor-os/scripts/project-z/z4/ci-native.py install", "python3 finnor-os/scripts/project-z/z4/ci-native.py install")],

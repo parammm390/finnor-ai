@@ -11,6 +11,7 @@
       "operations": [
         "ecr-publish",
         "ec2-stage-certified-web",
+        "ec2-activate-certified-release",
         "vercel-environment-update",
         "vercel-production-deploy",
         "database-migrate",
@@ -78,11 +79,17 @@
     },
     {
       "id": "aws-ec2-traffic-activation",
-      "path": "scripts/release/activate-ec2-traffic.mjs",
-      "supportingPaths": ["scripts/release/verify-ec2-origins.mjs"],
+      "path": "scripts/release/activate-ec2-release.mjs",
+      "supportingPaths": [
+        "infra/aws/finnor-ec2-activate.json",
+        "scripts/release/activate-ec2-traffic.mjs",
+        "scripts/release/activate-prepared-ec2-release.mjs",
+        "scripts/release/verify-ec2-origins.mjs"
+      ],
       "classification": "PRODUCTION_MUTATOR",
-      "state": "PRODUCTION_BLOCKED",
-      "reason": "The route transaction is exercised on disposable Caddy. Production requires an authorized pinned host caller, qualified runtimes and a rollback slot on the live schema head."
+      "state": "ACTIVE",
+      "operations": ["ec2-activate-certified-release"],
+      "authorization": "finnor-production-mutation-authorization.v1"
     },
     {
       "id": "aws-compute-plane-deployment",
