@@ -1,0 +1,46 @@
+services:
+  api:
+    image: ${FINNOR_RUNTIME_IMAGE:?}
+    platform: linux/arm64
+    container_name: ${FINNOR_API_CONTAINER:?}
+    command: [node_modules/.bin/next, start, apps/api, --hostname, 127.0.0.1, --port, "${FINNOR_API_PORT:?}"]
+    network_mode: host
+    env_file:
+      - path: ${FINNOR_API_ENV:?}
+        format: raw
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:${FINNOR_API_PORT}/api/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+  frontend:
+    image: ${FINNOR_NODE_IMAGE:?}
+    platform: linux/arm64
+    container_name: ${FINNOR_FRONTEND_CONTAINER:?}
+    user: "1000:1000"
+    command: [node, server.js]
+    working_dir: /app
+    network_mode: host
+    env_file:
+      - path: ${FINNOR_FRONTEND_ENV:?}
+        format: raw
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 127.0.0.1
+      PORT: "${FINNOR_FRONTEND_PORT:?}"
+      FINNOR_ENVIRONMENT: production
+      FINNOR_RELEASE_SOURCE: "${FINNOR_RELEASE_SOURCE:?}"
+      FINNOR_COMMIT_SHA: "${FINNOR_COMMIT_SHA:?}"
+      FINNOR_BUILD_ID: "${FINNOR_BUILD_ID:?}"
+      FINNOR_VERSION: "${FINNOR_VERSION:?}"
+      FINNOR_DEPLOYMENT_ID: "${FINNOR_INSTANCE_ID:?}-frontend"
+      FINNOR_OS_API_URL: "http://127.0.0.1:${FINNOR_API_PORT:?}"
+    volumes:
+      - type: bind
+        source: ${FINNOR_FRONTEND_DIRECTORY:?}
+        target: /app
+        read_only: true
+        bind: {create_host_path: false}
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
