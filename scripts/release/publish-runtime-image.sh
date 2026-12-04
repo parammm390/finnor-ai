@@ -41,6 +41,11 @@ digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$tag
 [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
 image_ref="$registry_image@$digest"
 published_config="$(docker buildx imagetools inspect --raw "$image_ref" | jq -er .config.digest)"
-[[ "$published_config" == "$image_id" ]]
+[[ "$published_config" =~ ^sha256:[0-9a-f]{64}$ ]]
+# Docker's containerd store can report the manifest digest as the local ID.
+if [[ "$image_id" != "$digest" && "$image_id" != "$published_config" ]]; then
+  printf 'Published runtime %s does not identify the smoke-tested image %s\n' "$image_ref" "$image_id" >&2
+  exit 1
+fi
 printf 'image_ref=%s\nimage_id=%s\n' "$image_ref" "$image_id" >> "$GITHUB_OUTPUT"
 printf 'Verified runtime image for `%s`: `%s`\n' "$FINNOR_COMMIT_SHA" "$image_ref" >> "$GITHUB_STEP_SUMMARY"

@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "1c663f447a5bce22466918e16960fb6179d71ff58f3bb567ff7008fb38741e91"
+      "sha256": "cf24588a9c76154e8497d08a24c13378ce493ab7ea1200a4ad37c72aba4030fa"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -544,7 +544,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/heartbeat.ts",
-      "sha256": "a913ee3ca9f4a1ffbada4689826b132b99704f66b2c82a52d739c1a9230c150b"
+      "sha256": "88e61f5aa1fa888928c2847889cce90059e879fff958ba719dfc852cc2edcd20"
     },
     {
       "path": "finnor-os/apps/worker/src/job-contracts.ts",
@@ -6159,5 +6159,5 @@ export default {
       "sha256": "3822c2fda566cb70ba11f472ffe39881ff933120a9a70a750b8337317fb9a19b"
     }
   ],
-  "sourceDigest": "767ce2a38ab720e7526fa4143e9ca0890cd9d830f8a76f03410c4d976a2545a3"
+  "sourceDigest": "7cd3725dead00714facdc4e1dc8bd5873d6ea3ca1b5e6611838053ec64a1fe9b"
 } as const;
