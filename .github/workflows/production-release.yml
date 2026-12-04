@@ -128,6 +128,7 @@ jobs:
   frontend-artifact:
     name: Build the certified standalone frontend
     needs: [post-merge-certification]
+    if: ${{ !cancelled() && needs.post-merge-certification.result == 'success' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 35
     outputs:
@@ -176,6 +177,7 @@ jobs:
   runtime-artifact:
     name: Build and publish the certified API and worker image
     needs: [post-merge-certification]
+    if: ${{ !cancelled() && needs.post-merge-certification.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -291,7 +293,7 @@ jobs:
   ec2-stage:
     name: Stage the certified ARM64 web release on Virginia EC2
     needs: [post-merge-certification, frontend-artifact]
-    if: ${{ vars.FINNOR_EC2_STAGE_ROLE_ARN != '' }}
+    if: ${{ !cancelled() && needs.post-merge-certification.result == 'success' && needs.frontend-artifact.result == 'success' && vars.FINNOR_EC2_STAGE_ROLE_ARN != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
@@ -350,7 +352,7 @@ jobs:
     needs: [post-merge-certification, runtime-artifact]
     # This job still deploys to Vercel (disabled) and the old AWS project. It stays
     # off until the deployment contract targets the server that serves production.
-    if: ${{ vars.FINNOR_LEGACY_DEPLOY_ENABLED == 'true' }}
+    if: ${{ !cancelled() && needs.post-merge-certification.result == 'success' && needs.runtime-artifact.result == 'success' && vars.FINNOR_LEGACY_DEPLOY_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:

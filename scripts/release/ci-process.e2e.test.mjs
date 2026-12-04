@@ -155,6 +155,14 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["w3-finite-outcome-omitted", "w3-owning-episode.yml", text => text.replace("name: Retain a finite W3 outcome", "name: Hide the W3 outcome")],
     ["duplicate-main-trigger", "ci.yml", text => text.replace("  workflow_call:", "  push:\n    branches: [main]\n  workflow_call:")],
     ["unguarded-image-work", "pr-verdict.yml", text => text.replace("needs: [classify, source]", "needs: classify")],
+    ...["frontend-artifact", "runtime-artifact", "ec2-stage", "release"].map(job => [
+      `skip-certified-${job}`, "production-release.yml", text => {
+        const block = workflowJob(text, job)
+        return text.replace(block, block.replace("!cancelled()", "success()"))
+      },
+    ]),
+    ["stage-without-successful-frontend", "production-release.yml", text => text.replace("needs.frontend-artifact.result == 'success'", "true")],
+    ["deploy-without-successful-runtime", "production-release.yml", text => text.replace("needs.runtime-artifact.result == 'success'", "true")],
     ["ec2-stage-uses-x64-build", "production-release.yml", text => text.replace("runs-on: ubuntu-24.04-arm", "runs-on: ubuntu-latest")],
     ["ec2-stage-skips-certification", "production-release.yml", text => text.replace("needs: [post-merge-certification, frontend-artifact]", "needs: [frontend-artifact]")],
     ["ec2-stage-misses-protected-environment", "production-release.yml", text => text.replace("timeout-minutes: 15\n    environment: production", "timeout-minutes: 15")],

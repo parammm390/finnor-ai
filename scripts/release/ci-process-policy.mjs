@@ -112,20 +112,25 @@ export function verifyCiProcess(root) {
     require(certificationNeeds.includes(name) && certification.includes(`needs.${name}.result`), `production certification must require ${name}`)
   }
   require(/cancel-in-progress: false/.test(production) && !/cancel-in-progress: true/.test(production), "production mutations must not be cancelled by a newer push")
+  // A skipped optional ancestor otherwise makes Actions skip a certified release.
+  const certified = "!cancelled() && needs.post-merge-certification.result == 'success'"
+  const jobCondition = job => job.match(/^    if: \$\{\{ (.+) \}\}$/m)?.[1]
   const runtimeArtifact = workflowJob(production, "runtime-artifact")
   const smokeAt = runtimeArtifact.indexOf("bash scripts/release/smoke-worker-image.sh")
   const publishAt = runtimeArtifact.indexOf("bash scripts/release/publish-runtime-image.sh")
-  require(runtimeArtifact.includes("needs: [post-merge-certification]") && !/^ {4}if:/m.test(runtimeArtifact)
+  require(runtimeArtifact.includes("needs: [post-merge-certification]") && jobCondition(runtimeArtifact) === certified
     && !/FINNOR_LEGACY_DEPLOY_ENABLED|VERCEL_TOKEN|configure-aws-credentials|environment: production|id-token: write/.test(runtimeArtifact)
     && smokeAt >= 0 && publishAt > smokeAt,
     "the certified runtime image must build, pass the owner smoke, and publish without production credentials or a deployment target")
   const frontendArtifact = workflowJob(production, "frontend-artifact")
   require(frontendArtifact.includes("runs-on: ubuntu-24.04-arm")
+    && jobCondition(frontendArtifact) === certified
     && frontendArtifact.includes("needs: [post-merge-certification]")
     && !/environment: production|id-token: write/.test(frontendArtifact),
     "EC2 frontend bytes must come from the certified ARM64 builder without production credentials")
   const ec2Stage = workflowJob(production, "ec2-stage")
   require(ec2Stage.includes("needs: [post-merge-certification, frontend-artifact]")
+    && jobCondition(ec2Stage) === `${certified} && needs.frontend-artifact.result == 'success' && vars.FINNOR_EC2_STAGE_ROLE_ARN != ''`
     && ec2Stage.includes("environment: production")
     && ec2Stage.includes("production-mutation-guard.mjs issue")
     && ec2Stage.includes("scripts/release/stage-ec2-release.mjs")
@@ -133,6 +138,7 @@ export function verifyCiProcess(root) {
     "EC2 staging must use protected main authorization and the certified frontend archive")
   const deployment = workflowJob(production, "release")
   require(deployment.includes("needs: [post-merge-certification, runtime-artifact]")
+    && jobCondition(deployment) === `${certified} && needs.runtime-artifact.result == 'success' && vars.FINNOR_LEGACY_DEPLOY_ENABLED == 'true'`
     && deployment.includes("RUNTIME_IMAGE: ${{ needs.runtime-artifact.outputs.image_ref }}")
     && deployment.includes('docker pull "$RUNTIME_IMAGE"'),
     "production authority must wait for certification and consume the verified runtime image by digest")
