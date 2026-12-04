@@ -176,6 +176,8 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
       const job = workflowJob(text, "ec2-stage")
       return text.replace(job, job.replace("FINNOR_ENVIRONMENT: production", "FINNOR_ENVIRONMENT: preview"))
     }],
+    ["frontend-build-omits-verified-production-auth", "production-release.yml", text =>
+      text.replace('node scripts/release/verify-production-browser-auth.mjs >> "$GITHUB_ENV"', "true")],
     ["ec2-stage-counted-as-deploy", "production-release.yml", text => text.replace("DEPLOY_RESULT: ${{ needs.release.result }}", "DEPLOY_RESULT: ${{ needs.ec2-stage.result }}")],
     ["release-omits-validated-z4-artifact", "production-release.yml", text => text.replace("needs.backend-release-gate.outputs.z4_native_artifact", "github.run_attempt")],
     ["worker-omits-validated-z4-artifact", "ci.yml", text => {

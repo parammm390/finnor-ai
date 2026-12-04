@@ -149,7 +149,7 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             finnor-os/package-lock.json
-      - name: Verify the browser key against the production Supabase project
+      - name: Verify the live WorkOS redirect and production Supabase project
         run: node scripts/release/verify-production-browser-auth.mjs >> "$GITHUB_ENV"
       - name: Install locked frontend and workspace dependencies
         run: |

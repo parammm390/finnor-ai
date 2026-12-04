@@ -133,11 +133,14 @@ export function verifyCiProcess(root) {
     && imageCheck.includes("--image-context") && imageCheck.includes("FINNOR_REQUIRE_Z4_ASSETS=1"),
     "both release and PR images must consume the source-bound Z4 proof binaries")
   const frontendArtifact = workflowJob(production, "frontend-artifact")
+  const browserAuthAt = frontendArtifact.indexOf('node scripts/release/verify-production-browser-auth.mjs >> "$GITHUB_ENV"')
+  const frontendBuildAt = frontendArtifact.indexOf("bash scripts/release/build-standalone-frontend.sh")
   require(frontendArtifact.includes("runs-on: ubuntu-24.04-arm")
     && jobCondition(frontendArtifact) === certified
     && frontendArtifact.includes("needs: [post-merge-certification]")
+    && browserAuthAt >= 0 && frontendBuildAt > browserAuthAt
     && !/environment: production|id-token: write/.test(frontendArtifact),
-    "EC2 frontend bytes must come from the certified ARM64 builder without production credentials")
+    "EC2 frontend must build on the certified ARM64 runner with the verified browser authentication settings and without production credentials")
   const ec2Stage = workflowJob(production, "ec2-stage")
   require(ec2Stage.includes("needs: [post-merge-certification, frontend-artifact]")
     && jobCondition(ec2Stage) === `${certified} && needs.frontend-artifact.result == 'success' && vars.FINNOR_EC2_STAGE_ROLE_ARN != ''`
