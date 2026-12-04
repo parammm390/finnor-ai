@@ -10,7 +10,8 @@ import { setTimeout as delay } from "node:timers/promises"
 import { verifyEc2Origins } from "./verify-ec2-origins.mjs"
 
 const [mode, previousRoot, candidateRoot, baselineRoot, state, authBinary, caddy] = process.argv.slice(2)
-assert.ok(["baseline", "rollback"].includes(mode) && [previousRoot, candidateRoot, baselineRoot, state, authBinary, caddy].every(path => path && isAbsolute(path)))
+assert.ok(["baseline", "rollback", "paired"].includes(mode) &&
+  [previousRoot, candidateRoot, baselineRoot, state, authBinary, caddy].every(path => path && isAbsolute(path)))
 assert.ok(!existsSync(state), "Rehearsal state must be new")
 const previousSha = "4f250aea7a886cb780cafbee7f6d37cfd80f662b"
 const candidateSha = "da69265f0c2bf42c431e5b8d53fbee33b9fcbb5a"
@@ -18,10 +19,9 @@ const activationSha = "78cc5ae40b49eade837a016c96c391aec197d927"
 for (const [root, sha] of [[previousRoot, previousSha], [candidateRoot, candidateSha], [baselineRoot, activationSha]]) {
   assert.equal(execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim(), sha)
 }
-const implementation = await import(mode === "baseline"
-  ? join(baselineRoot, "scripts/release/activate-prepared-ec2-release.mjs")
-  : "./activate-prepared-ec2-release.mjs")
-const { activatePreparedEc2Release, rollbackPreparedEc2Release } = implementation
+const baseline = await import(join(baselineRoot, "scripts/release/activate-prepared-ec2-release.mjs"))
+const implementation = await import("./activate-prepared-ec2-release.mjs")
+const activate = mode === "rollback" ? implementation.activatePreparedEc2Release : baseline.activatePreparedEc2Release
 const migrationHead = "postz_zzzzzz_work_input_order.sql"
 const adminSocket = join(state, "admin.sock")
 const tcpAdmin = process.env.FINNOR_REHEARSAL_CADDY_TCP === "1"
@@ -176,7 +176,7 @@ try {
       ...supports.map((criterionId, index) => ({ key: "check_" + index, kind: "check", criterionId, dependsOn: ["wait_at_checkpoint"] })),
     ] }] }
     const output = JSON.stringify(proposal)
-    providerCalls.push({ inputSha256: digest(input), outputSha256: digest(output), deadlineAt,
+    providerCalls.push({ inputSha256: digest(input), outputSha256: digest(output), deadlineAt, workId: prompt.goal.workId,
       eventType: "deadline.reached", model: call.model })
     res.setHeader("content-type", "application/json")
     res.end(JSON.stringify({ choices: [{ message: { content: output } }],
@@ -198,6 +198,13 @@ try {
   const fixed = await jsonFile(deskPath)
   db = await database(authEnv.DATABASE_URL)
   const q = (sql, args) => db.query(sql, args).then(result => result.rows)
+  const configurationRole = randomUUID()
+  await q(`INSERT INTO finnor_os.employee_roles(id,tenant_id,key,name)
+    VALUES($1,$2,'rehearsal-configurer','Rehearsal workforce configurer')`, [configurationRole, fixed.tenantId])
+  await q(`INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope)
+    VALUES($1,$2,$3,'{"kind":"tenant"}'::jsonb)`, [fixed.tenantId, fixed.approver, configurationRole])
+  await q(`INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required)
+    VALUES($1,$2,'workforce:configure_agent','agent_profile','allow','medium',false)`, [fixed.tenantId, configurationRole])
   const appPassword = randomBytes(24).toString("hex")
   const workerPassword = randomBytes(24).toString("hex")
   // Disposable fixture role provisioning and authoritative compute snapshot.
@@ -299,6 +306,10 @@ try {
     assert.deepEqual(peer, fixed.observations.destination.foreign)
   }
   await identities()
+  await json("/api/centropy/workforce/profiles", { token: actors.approver.token, expected: 201,
+    body: { key: "rollback-checkpoint-worker", name: "Rollback checkpoint worker", maxConcurrentAssignments: 2,
+      capabilityGrants: [{ kind: "wait", capability: "wait:event" }, { kind: "check", capability: "check:objective_success" }],
+      autonomyLimits: { maxActions: 1, maxQueries: 1, maxWallClockMs: 600_000 } } })
   let openInBrowser = async () => {}
   if (process.env.FINNOR_REHEARSAL_CHROMIUM) {
     browser = await playwright.chromium.launch({ executablePath: process.env.FINNOR_REHEARSAL_CHROMIUM, args: ["--no-sandbox"] })
@@ -344,7 +355,7 @@ try {
     ["--import", "tsx", "apps/worker/src/sse-server.ts"])
   await poll("previous gateway", () => json("/healthz", { origin: url(previous.startPort) }))
   await poll("candidate production readiness", () => ready(candidate), 110_000, 500)
-  assert.equal((await activatePreparedEc2Release(controls)).state, "active")
+  assert.equal((await activate(controls)).state, "active")
   await verifyEc2Origins(candidateSha, readPublic)
   await identities()
   await openInBrowser()
@@ -352,13 +363,38 @@ try {
   const token = actors.approver.token
   const connected = await stream(token, initialCursor)
   initialStream.response.destroy()
-  candidate.workers[1].kill("SIGSTOP")
   const deadlineAt = new Date(Date.now() + 600_000).toISOString()
-  const objectiveBody = { objective: objectiveInstruction, idempotencyKey: "rollback-" + randomUUID(),
+  const startObjective = () => ({ objective: objectiveInstruction, idempotencyKey: "rollback-" + randomUUID(),
     successCondition: { version: 1, mode: "all", source: "explicit", statement: objectiveInstruction,
       criteria: [{ kind: "matched_wait", minimumCount: 1 }] },
-    budgets: { deadlineAt, maxSteps: 2, maxActions: 0, maxQueries: 1, maxPlannerFailures: 1 } }
-  const { objective } = await json("/api/centropy/objectives", { body: objectiveBody, token, expected: 202 })
+    budgets: { deadlineAt, maxSteps: 2, maxActions: 0, maxQueries: 1, maxPlannerFailures: 1 } })
+  const submitted = body => json("/api/centropy/objectives", { body, token, expected: 202 })
+  const waitRows = objectiveId => q(`SELECT status,expected_event_type,deadline_at FROM finnor_os.work_event_waits
+    WHERE objective_loop_id=$1`, [objectiveId])
+  const firstBody = startObjective()
+  const { objective: firstObjective } = await submitted(firstBody)
+  const providerOutcome = await poll("candidate provider outcome", async () => {
+    const observed = await json("/receipt", { origin: providerOrigin })
+    const [{ state: objectiveState }] = await q("SELECT state FROM finnor_os.work_objective_loops WHERE id=$1", [firstObjective.objectiveLoopId])
+    if (objectiveState === "failed" || objectiveState === "blocked") {
+      const attempts = await q("SELECT status,failure FROM finnor_os.work_objective_planner_attempts WHERE objective_loop_id=$1", [firstObjective.objectiveLoopId])
+      throw new Error("The candidate fixture did not reach its wait: " + JSON.stringify(attempts))
+    }
+    return observed.length === 1 && objectiveState === "waiting" && observed[0]
+  })
+  assert.equal(providerOutcome.workId, firstObjective.workId)
+  assert.deepEqual(await waitRows(firstObjective.objectiveLoopId),
+    [{ status: "waiting", expected_event_type: providerOutcome.eventType, deadline_at: new Date(deadlineAt) }])
+  const candidateJob = await poll("candidate job acknowledgement", async () => (await q(`SELECT a.outcome,a.worker_id
+    FROM finnor_os.job_delivery_attempts a JOIN finnor_os.jobs j ON j.id=a.job_id WHERE j.type='run_objective_iteration'
+    AND j.payload->>'objectiveLoopId'=$1 AND a.outcome='completed'`, [firstObjective.objectiveLoopId]))[0])
+  assert.match(candidateJob.worker_id, /\/candidate-INTERACTIVE$/)
+  assert.equal(candidateJob.outcome, "completed")
+  mark("candidate-provider-outcome-committed", { workId: firstObjective.workId, objectiveId: firstObjective.objectiveLoopId, providerOutcome })
+
+  candidate.workers[1].kill("SIGSTOP")
+  const objectiveBody = startObjective()
+  const { objective } = await submitted(objectiveBody)
   const job = (await q(`SELECT id,status FROM finnor_os.jobs WHERE type='run_objective_iteration'
     AND payload->>'objectiveLoopId'=$1`, [objective.objectiveLoopId]))[0]
   assert.equal(job?.status, "queued")
@@ -394,29 +430,34 @@ try {
   await stop(candidate.workers[3])
   const fault = await json("/api/ready", { origin: url(candidate.api), expected: 503 })
   assert.equal(fault.checks.workerFleet.detail.computeClassCounts.HEAVY, 0)
+  assert.ok(!connected.response.destroyed)
   const detected = performance.now()
-  mark("readiness-failure-detected")
+  mark("readiness-failure-detected", { checks: Object.keys(fault.checks).filter(name => !fault.checks[name].ok) })
   await documentLock.query("COMMIT")
   const draft = await saving
   mark("in-flight-draft-saved", { draftKey: draft.draftKey })
 
-  if (mode === "baseline") {
-    await assert.rejects(() => activatePreparedEc2Release(controls), /\/api\/ready|HTTP 503/)
+  if (mode !== "rollback") {
+    await assert.rejects(() => baseline.activatePreparedEc2Release(controls), /\/api\/ready|HTTP 503/)
     await verifyEc2Origins(candidateSha, readPublic)
     assert.equal((await jsonFile(controls.journalPath)).state, "active")
-    mark("baseline-still-serving-failed-release", { observedMs: +(performance.now() - detected).toFixed(1) })
-    report.result = "NO_SAFE_POST_ACTIVE_ROLLBACK"
-  } else {
+    const observedMs = +(performance.now() - detected).toFixed(1)
+    mark("baseline-still-serving-failed-release", { observedMs })
+    report.baseline = { result: "NO_SAFE_POST_ACTIVE_ROLLBACK", observedMs }
+  }
+  if (mode === "baseline") report.result = report.baseline.result
+  else {
     // No application writer is replayed or substituted. SIGTERM drains the
     // candidate fleet through its existing claim fences and releases its beats.
     for (const worker of candidate.workers) worker.kill("SIGTERM")
     candidate.workers[1].kill("SIGCONT")
     await Promise.all(candidate.workers.map(stop))
-    mark("candidate-workers-drained")
+    const cursor = connected.events.at(-1)?.id ?? candidateEvent.id
+    mark("candidate-workers-drained", { lastCursor: cursor })
     await jobLock.query("COMMIT")
     await poll("previous production readiness after candidate failure", () => ready(previous), 110_000, 500)
     mark("previous-production-ready")
-    assert.equal((await rollbackPreparedEc2Release(controls)).state, "reverted")
+    assert.equal((await implementation.rollbackPreparedEc2Release(controls)).state, "reverted")
     const routed = performance.now()
     mark("previous-routed")
     await verifyEc2Origins(previousSha, readPublic)
@@ -429,15 +470,16 @@ try {
     const exactReplay = await json("/api/centropy/objectives", { body: objectiveBody, token })
     assert.equal(exactReplay.objective.workId, objective.workId)
     assert.equal(exactReplay.objective.duplicate, true)
+    assert.equal((await json("/api/centropy/objectives", { body: firstBody, token })).objective.workId, firstObjective.workId)
     assert.equal((await json("/api/centropy/documents/" + artifact.documentId + "/artifact", { token })).version.id, artifact.version.id)
     const storedDraft = await q("SELECT version_id FROM finnor_os.document_version_heads WHERE document_id=$1 AND head_key=$2", [artifact.documentId, draft.draftKey])
     assert.deepEqual(storedDraft, [{ version_id: draft.versionId }])
     assert.equal((await q("SELECT count(*)::int AS n FROM finnor_os.document_version_heads WHERE document_id=$1 AND kind='draft'", [artifact.documentId]))[0].n, 1)
     mark("accepted-writes-verified")
-    const replayed = await stream(token, candidateEvent.id)
+    const replayed = await stream(token, cursor)
     await poll("SSE resumed after candidate cursor", () => replayed.events.find(event => event.workId === objective.workId))
-    assert.ok(replayed.events.every(event => event.id.split(":")[0] === candidateEvent.id.split(":")[0] &&
-      BigInt(event.id.split(":")[1]) > BigInt(candidateEvent.id.split(":")[1])))
+    assert.ok(replayed.events.every(event => event.id.split(":")[0] === cursor.split(":")[0] &&
+      BigInt(event.id.split(":")[1]) > BigInt(cursor.split(":")[1])))
     assert.equal(new Set(replayed.events.map(event => event.id)).size, replayed.events.length)
     mark("stream-cursor-resumed", { observedEvents: replayed.events.length })
 
@@ -464,16 +506,19 @@ try {
     }
     mark("worker-jobs-verified", { jobs: executed })
     const fixtureReceipt = await json("/receipt", { origin: providerOrigin })
-    assert.equal(fixtureReceipt.length, 1)
-    assert.equal(fixtureReceipt[0].deadlineAt, deadlineAt)
-    assert.match(fixtureReceipt[0].outputSha256, /^[0-9a-f]{64}$/)
-    const waits = await q(`SELECT status,expected_event_type,deadline_at FROM finnor_os.work_event_waits
-      WHERE objective_loop_id=$1`, [objective.objectiveLoopId])
-    assert.deepEqual(waits, [{ status: "waiting", expected_event_type: fixtureReceipt[0].eventType, deadline_at: new Date(deadlineAt) }])
+    assert.equal(fixtureReceipt.length, 2)
+    assert.deepEqual(fixtureReceipt[0], providerOutcome)
+    assert.deepEqual(fixtureReceipt.map(receipt => receipt.workId), [firstObjective.workId, objective.workId])
+    for (const [index, id] of [firstObjective.objectiveLoopId, objective.objectiveLoopId].entries()) {
+      assert.equal(fixtureReceipt[index].deadlineAt, deadlineAt)
+      assert.match(fixtureReceipt[index].outputSha256, /^[0-9a-f]{64}$/)
+      assert.deepEqual(await waitRows(id), [{ status: "waiting", expected_event_type: fixtureReceipt[index].eventType, deadline_at: new Date(deadlineAt) }])
+    }
     const guard = await json(objectivePath, { token })
     assert.equal(guard.objective.state, "waiting")
     report.recoveryMs = +(performance.now() - detected).toFixed(1)
     report.routeRecoveryMs = +(routed - detected).toFixed(1)
+    report.provider = fixtureReceipt
     mark("full-workload-passed", { recoveryMs: report.recoveryMs, workerClasses: classes, providerCalls: fixtureReceipt.length })
     for (let i = 0; i < 3; i++) {
       await delay(1000)
@@ -486,6 +531,7 @@ try {
     report.underLoad = { requests: load.length, p95Ms: +times[Math.ceil(times.length * .95) - 1].toFixed(1) }
     assert.ok(report.underLoad.p95Ms < 2500)
     report.result = "PASS_DISPOSABLE"
+    report.sustainedMs = +(performance.now() - detected).toFixed(1)
     mark("sustained-under-load", report.underLoad)
   }
 } catch (error) {

@@ -23,7 +23,7 @@ A is the previous release and B is the candidate. Both use the same populated da
 | A and B slots alive together | A and B listeners and fleets alive together | Shared application code, payload contracts, migration SQL and class claim fences. Exact production readiness refuses mixed fresh runtime SHAs. An ingress activation may point the frontend and realtime routes to one qualified slot. |
 | A mounted before cutover | New requests reaching API B or REALTIME B | Application sources are identical across the pair. The ingress receipt verifies serving frontend, proxied API and gateway identity independently. Incoming SSE reconnects carry the shared durable `Last-Event-ID`. |
 | A frontend or API with the other slot's gateway as a rollout target | Split ingress revision | Refused by same-SHA public identity checks. Both routes are installed in one conditional Caddy change. |
-| A or B API | A or B workers with mismatched database head | Refused by the route plan, API readiness and worker-fleet admission. This rehearsal adds no schema head and admits no contract migration while A can serve. |
+| A or B API | A or B workers with mismatched database head | Refused by the route plan, API readiness and worker-fleet admission. Keep the shared migration head throughout this pair's rollback window. |
 | Either release's `release_probe` | Both REALTIME worker revisions able to claim | The handler checks its own SHA against the payload. Run this operational probe with one eligible revision. Its wire schema is shared, its requested release identity is specific. |
 
 The partition in PostgreSQL readiness is by exact worker SHA for the class counts. The final production readiness check also requires a single SHA across all fresh listed services. Workers remove their release heartbeat on graceful drain. The exact API route records its heartbeat on readiness reads. An API heartbeat remains eligible for 90 seconds, so the previous fleet can be ready to accept its shared-schema jobs before the final release gate becomes green.
@@ -34,7 +34,7 @@ The original controller accepts a recorded active activation on repeat only if B
 
 Forward activation retains the authenticated release controller and plan under the existing host lock. The recovery command can run with a failed candidate image or a different staged archive. It uses the retained controller and plan scoped to the candidate SHA. Both releases serve the same writable database and its durable queue.
 
-On the authorized ARM64 host, use the same staging lock for the retained operator entry point. Supply the exact candidate SHA and ensure that the previous fleet passes the release gate.
+On the authorized ARM64 host, use the same staging lock for the retained operator entry point. Retain the previous slot and its access to the shared database for the full rollback window. Drain the failed fleet through its normal lease handling, stop polling its readiness, and wait for the previous fleet to pass the same release gate.
 
 ```bash
 release_state=/var/lib/finnor-release
@@ -50,8 +50,13 @@ Prepare three Git worktrees at the exact SHAs above. Install the locked dependen
 ```bash
 for slot in "$previous" "$candidate"; do
   sha="$(git -C "$slot" rev-parse HEAD)"
-  (cd "$slot/finnor-os" && \
-    FINNOR_BUILD_ID="finnor-${sha:0:12}" npm run build --workspace=@finnor/api)
+  (
+    cd "$slot/finnor-os/apps/api"
+    for stamp in x3 x5 x4 y2; do
+      node --import tsx "../../scripts/$stamp/stamp-source.mts" || exit
+    done
+    FINNOR_BUILD_ID="finnor-${sha:0:12}" node ../../node_modules/next/dist/bin/next build
+  )
 done
 
 (cd finnor-os && FINNOR_TEST_MANAGED_EXTENSIONS=omit node --import tsx \
@@ -59,9 +64,11 @@ done
 
 export FINNOR_REHEARSAL_CHROMIUM="$chromium"
 node scripts/release/rehearse-post-write-rollback.mjs \
-  baseline "$previous" "$candidate" "$activation_baseline" "$output/baseline" "$gotrue" "$caddy"
-node scripts/release/rehearse-post-write-rollback.mjs \
-  rollback "$previous" "$candidate" "$activation_baseline" "$output/rollback" "$gotrue" "$caddy"
+  paired "$previous" "$candidate" "$activation_baseline" "$output/paired" "$gotrue" "$caddy"
 ```
 
-Use the pinned GoTrue archive and installer in `scripts/project-z`, with its extracted binary at `$gotrue`. The output parent and inputs are absolute paths. The two trial directories must be fresh. Caddy 2.10.2 is the tested version. Set `FINNOR_REHEARSAL_CADDY_TCP=1` if the disposable runner denies Unix sockets. The timing clock starts when the candidate returns failure for readiness after an accepted and committed Objective and workbook creation. Each trial keeps signed Work reads going and leaves an Objective job queued while the candidate workbook draft is blocked on its database write. The fixture provider exposes its own receipt separately from the API and job tables. Check `report.json` for the dated transition trace and qualification state.
+Use the pinned GoTrue archive and installer in `scripts/project-z`, with its extracted binary at `$gotrue`. The output parent and inputs are absolute paths. Use a fresh trial directory and run one trial at a time. Caddy 2.10.2 is the tested version. Set `FINNOR_REHEARSAL_CADDY_TCP=1` if the disposable runner denies Unix sockets.
+
+The clock starts when candidate readiness returns HTTP 503 after accepted and committed Work and workbook creation. A first Objective reaches its durable wait through a candidate worker. A second Objective stays queued while a workbook draft is blocked on its database write. Signed Work reads and the candidate's stream continue during the fault.
+
+The paired mode invokes the unmodified activation owner against the failed active candidate before running the new rollback against the same database, job queue, stream and processes. The outcome of that first invocation is included in the recovery clock. The fixture provider exposes its own receipt separately from the API and job tables. Check `report.json` for the transition trace and qualification state. The `baseline` and `rollback` modes can also be run in fresh directories.
