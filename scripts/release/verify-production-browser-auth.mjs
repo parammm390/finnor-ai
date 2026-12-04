@@ -1,6 +1,7 @@
 import { loadContract } from "./release-policy.mjs"
 
-const origin = loadContract().topology.database.supabaseUrl
+const { database, frontend } = loadContract().topology
+const origin = database.supabaseUrl
 if (!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(origin)) {
   throw new Error("The production contract must identify a canonical Supabase origin")
 }
@@ -23,4 +24,25 @@ if (!settings?.external || typeof settings.external !== "object") {
   throw new Error("The production Supabase project did not return Auth settings")
 }
 
+const callback = new URL("/api/auth/callback", frontend.productionUrl)
+const signIn = new URL("/api/auth/sign-in", frontend.productionUrl)
+signIn.searchParams.set("returnTo", "/centropy")
+const redirect = await fetch(signIn, {
+  cache: "no-store",
+  redirect: "manual",
+  signal: AbortSignal.timeout(10_000),
+})
+const authorize = URL.parse(redirect.headers.get("location") ?? "")
+const query = authorize?.searchParams
+if (![302, 303, 307].includes(redirect.status) || authorize?.origin !== "https://api.workos.com"
+    || authorize.pathname !== "/user_management/authorize"
+    || authorize.username || authorize.password || authorize.hash
+    || query.getAll("redirect_uri").length !== 1 || query.get("redirect_uri") !== callback.href
+    || query.get("provider") !== "authkit" || query.get("response_type") !== "code"
+    || !/^client_[A-Za-z0-9]+$/.test(query.get("client_id") ?? "")) {
+  throw new Error("Live FINNOR sign-in did not confirm the WorkOS provider and production callback")
+}
+
 console.log(`NEXT_PUBLIC_SUPABASE_URL=${origin}`)
+console.log("NEXT_PUBLIC_FINNOR_AUTH_PROVIDER=workos")
+console.log(`NEXT_PUBLIC_WORKOS_REDIRECT_URI=${callback.href}`)

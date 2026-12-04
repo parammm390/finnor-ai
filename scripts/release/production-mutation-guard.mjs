@@ -45,7 +45,7 @@ function jwtJson(segment, label) {
   }
 }
 
-function expectedSubject(contract) {
+export function expectedProductionOidcSubject(contract) {
   const [owner, repository] = contract.canonicalGit.repository.split("/")
   return `repo:${owner}@${contract.canonicalGit.repositoryOwnerId}/${repository}@${contract.canonicalGit.repositoryId}:environment:production`
 }
@@ -61,7 +61,7 @@ export function validateGitHubOidcClaims({ claims, context, contract, now = Date
     throw new Error("GitHub OIDC token is stale or outside its validity window")
   }
   const exact = [
-    [claims.sub, expectedSubject(contract), "subject"],
+    [claims.sub, expectedProductionOidcSubject(contract), "subject"],
     [claims.repository, context.repository, "repository"],
     [String(claims.repository_id), String(context.repositoryId), "repository id"],
     [String(claims.repository_owner_id), String(context.repositoryOwnerId), "repository owner id"],

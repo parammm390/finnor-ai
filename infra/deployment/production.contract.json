@@ -40,6 +40,7 @@
       ],
       "allowedOperations": [
         "ecr-publish",
+        "ec2-stage-certified-web",
         "vercel-environment-update",
         "vercel-production-deploy",
         "database-migrate",

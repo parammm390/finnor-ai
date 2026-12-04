@@ -2748,7 +2748,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "048d019ba3bbb8715793b4ca6bf41ccfa1e1a71861cc6ec57a8bb20028bc8ff2"
+      "sha256": "f8560e3199f5733ade1018c71ae80b46306528b32f54fcfd845bbfe0d2632e06"
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3168,7 +3168,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-manifest.generated.ts",
-      "sha256": "01346f2e6689b1318cd2832a9f1505d4bfad2a902d6cf32cb1cafe99dce30227"
+      "sha256": "bc2d60704c7dd2bef4d80778920bfd33311ded738a9d023a4fc1f2ed9043dbff"
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-paths.ts",
@@ -3860,7 +3860,7 @@ export default {
     },
     {
       "path": "scripts/release/production-mutation-guard.mjs",
-      "sha256": "ebc53f8489c2c1768afba250225cef23802ebc947331c5a0bab4c9bde2f77452"
+      "sha256": "c30f05d3e72fcb222e208d340b3ffa95f72cdc615a7709f39d1ddaef4feaca4e"
     },
     {
       "path": "scripts/release/release-policy.mjs",
@@ -4568,7 +4568,7 @@ export default {
     },
     {
       "path": "infra/deployment/production.contract.json",
-      "sha256": "dcb0c472528455f4a02f4f18801d870ae57f8906d102ad07d33b97c8c82813c8"
+      "sha256": "455249c9b955c9bb60fca02914170de76b07b7fb1b032025dab3c6bd12f41e56"
     },
     {
       "path": "next.config.mjs",
@@ -6159,5 +6159,5 @@ export default {
       "sha256": "3822c2fda566cb70ba11f472ffe39881ff933120a9a70a750b8337317fb9a19b"
     }
   ],
-  "sourceDigest": "605f6c9d2dca7378748128b432005149f0629d431779b6f5717671aded48c25d"
+  "sourceDigest": "767ce2a38ab720e7526fa4143e9ca0890cd9d830f8a76f03410c4d976a2545a3"
 } as const;

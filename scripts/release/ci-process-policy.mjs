@@ -50,6 +50,7 @@ export function verifyCiProcess(root) {
   const projectZ4 = workflowJob(ci, "project-z-public-z4")
   const projectZAssets = workflowJob(ci, "project-z-native-assets")
   const projectZOwner = workflowJob(ci, "project-z-owner-smoke")
+  const imageCheck = workflowJob(ci, "worker-image")
   require(projectZOwner.includes("node scripts/project-z/run-native-ci.mjs")
     && projectZOwner.length > 0 && !/^ {4}if:/m.test(projectZOwner)
     && !/AUTH_DEV_BYPASS/.test(projectZOwner),
@@ -68,7 +69,7 @@ export function verifyCiProcess(root) {
       && job.includes("ci-native.py install") && job.includes('--expected-sha "$SOURCE_SHA"'),
       `${name}: native consumers must verify and install the successful producer artifact`)
   }
-  for (const job of [projectZAssets, projectZOwner, projectZ4]) {
+  for (const job of [projectZAssets, projectZOwner, projectZ4, imageCheck]) {
     require(job.includes("ref: ${{ github.event.pull_request.head.sha || github.sha }}"),
       "Native producer and consumers must use the same exact current source")
   }
@@ -112,21 +113,52 @@ export function verifyCiProcess(root) {
     require(certificationNeeds.includes(name) && certification.includes(`needs.${name}.result`), `production certification must require ${name}`)
   }
   require(/cancel-in-progress: false/.test(production) && !/cancel-in-progress: true/.test(production), "production mutations must not be cancelled by a newer push")
+  // A skipped optional ancestor otherwise makes Actions skip a certified release.
+  const certified = "!cancelled() && needs.post-merge-certification.result == 'success'"
+  const jobCondition = job => job.match(/^    if: \$\{\{ (.+) \}\}$/m)?.[1]
   const runtimeArtifact = workflowJob(production, "runtime-artifact")
   const smokeAt = runtimeArtifact.indexOf("bash scripts/release/smoke-worker-image.sh")
   const publishAt = runtimeArtifact.indexOf("bash scripts/release/publish-runtime-image.sh")
-  require(runtimeArtifact.includes("needs: [post-merge-certification]") && !/^ {4}if:/m.test(runtimeArtifact)
+  require(runtimeArtifact.includes("needs: [post-merge-certification, backend-release-gate]")
+    && jobCondition(runtimeArtifact) === `${certified} && needs.backend-release-gate.result == 'success'`
+    && runtimeArtifact.includes("needs.backend-release-gate.outputs.z4_native_artifact")
+    && runtimeArtifact.includes("--image-context")
+    && runtimeArtifact.includes("FINNOR_REQUIRE_Z4_ASSETS=1")
     && !/FINNOR_LEGACY_DEPLOY_ENABLED|VERCEL_TOKEN|configure-aws-credentials|environment: production|id-token: write/.test(runtimeArtifact)
     && smokeAt >= 0 && publishAt > smokeAt,
     "the certified runtime image must build, pass the owner smoke, and publish without production credentials or a deployment target")
+  require(ci.includes("value: ${{ jobs.project-z-native-assets.outputs.artifact_name }}")
+    && imageCheck.includes("needs: project-z-native-assets")
+    && imageCheck.includes("needs.project-z-native-assets.outputs.artifact_name")
+    && imageCheck.includes("--image-context") && imageCheck.includes("FINNOR_REQUIRE_Z4_ASSETS=1"),
+    "both release and PR images must consume the source-bound Z4 proof binaries")
+  const frontendArtifact = workflowJob(production, "frontend-artifact")
+  const browserAuthAt = frontendArtifact.indexOf('node scripts/release/verify-production-browser-auth.mjs >> "$GITHUB_ENV"')
+  const frontendBuildAt = frontendArtifact.indexOf("bash scripts/release/build-standalone-frontend.sh")
+  require(frontendArtifact.includes("runs-on: ubuntu-24.04-arm")
+    && jobCondition(frontendArtifact) === certified
+    && frontendArtifact.includes("needs: [post-merge-certification]")
+    && browserAuthAt >= 0 && frontendBuildAt > browserAuthAt
+    && !/environment: production|id-token: write/.test(frontendArtifact),
+    "EC2 frontend must build on the certified ARM64 runner with the verified browser authentication settings and without production credentials")
+  const ec2Stage = workflowJob(production, "ec2-stage")
+  require(ec2Stage.includes("needs: [post-merge-certification, frontend-artifact]")
+    && jobCondition(ec2Stage) === `${certified} && needs.frontend-artifact.result == 'success' && vars.FINNOR_EC2_STAGE_ROLE_ARN != ''`
+    && /^ {4}environment: production$/m.test(ec2Stage)
+    && /^ {6}FINNOR_ENVIRONMENT: production$/m.test(ec2Stage)
+    && ec2Stage.includes("production-mutation-guard.mjs issue")
+    && ec2Stage.includes("scripts/release/stage-ec2-release.mjs")
+    && ec2Stage.includes("needs.frontend-artifact.outputs.artifact_name"),
+    "EC2 staging must use protected main authorization and the certified frontend archive")
   const deployment = workflowJob(production, "release")
   require(deployment.includes("needs: [post-merge-certification, runtime-artifact]")
+    && jobCondition(deployment) === `${certified} && needs.runtime-artifact.result == 'success' && vars.FINNOR_LEGACY_DEPLOY_ENABLED == 'true'`
     && deployment.includes("RUNTIME_IMAGE: ${{ needs.runtime-artifact.outputs.image_ref }}")
     && deployment.includes('docker pull "$RUNTIME_IMAGE"'),
     "production authority must wait for certification and consume the verified runtime image by digest")
   const delivery = workflowJob(production, "production-delivery")
   require(delivery.includes("if: ${{ always() }}")
-    && delivery.includes("needs: [post-merge-certification, release]")
+    && delivery.includes("needs: [post-merge-certification, release, ec2-stage]")
     && delivery.includes("CERTIFICATION_RESULT: ${{ needs.post-merge-certification.result }}")
     && delivery.includes("DEPLOY_RESULT: ${{ needs.release.result }}"),
     "production delivery must check certification and deployment even when deployment was skipped")

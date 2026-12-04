@@ -10,6 +10,7 @@
       "state": "ACTIVE",
       "operations": [
         "ecr-publish",
+        "ec2-stage-certified-web",
         "vercel-environment-update",
         "vercel-production-deploy",
         "database-migrate",
@@ -59,6 +60,19 @@
       "state": "ACTIVE",
       "operations": [
         "database-migrate"
+      ],
+      "authorization": "finnor-production-mutation-authorization.v1"
+    },
+    {
+      "id": "aws-ec2-web-staging",
+      "path": "scripts/release/stage-ec2-release.mjs",
+      "supportingPaths": [
+        "infra/aws/finnor-ec2-stage.json"
+      ],
+      "classification": "PRODUCTION_MUTATOR",
+      "state": "ACTIVE",
+      "operations": [
+        "ec2-stage-certified-web"
       ],
       "authorization": "finnor-production-mutation-authorization.v1"
     },
@@ -200,6 +214,16 @@
       "classification": "READ_ONLY",
       "state": "ACTIVE",
       "reason": "Publishes a run-specific GitHub package after certification and worker smoke. Production activation requires its own deployment authorization."
+    },
+    {
+      "id": "ec2-staging-template",
+      "paths": [
+        "scripts/release/render-ec2-stage-stack.mjs",
+        "infra/aws/finnor-ec2-stage-bootstrap.guard"
+      ],
+      "classification": "READ_ONLY",
+      "state": "ACTIVE",
+      "reason": "Renders and checks the EC2 staging template locally. The renderer makes no AWS API calls."
     },
     {
       "id": "standalone-frontend-artifact",

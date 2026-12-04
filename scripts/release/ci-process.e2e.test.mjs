@@ -26,7 +26,7 @@ test.after(() => {
 test("actual release sessions fit STS and cover CloudFormation ECS replacement handlers", () => {
   const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
   const runtimeArtifact = workflowJob(workflow, "runtime-artifact")
-  assert.match(runtimeArtifact, /needs: \[post-merge-certification\]/)
+  assert.match(runtimeArtifact, /needs: \[post-merge-certification, backend-release-gate\]/)
   assert.doesNotMatch(runtimeArtifact, /FINNOR_LEGACY_DEPLOY_ENABLED|VERCEL_TOKEN|configure-aws-credentials|environment: production|id-token: write/)
   const smoke = runtimeArtifact.indexOf("bash scripts/release/smoke-worker-image.sh")
   const publish = runtimeArtifact.indexOf("bash scripts/release/publish-runtime-image.sh")
@@ -139,6 +139,12 @@ test("release Git reads succeed, refuse invalid repositories, and stop delayed s
 
 test("actual process graph passes and damaged workflow copies are rejected", () => {
   assert.deepEqual(verifyCiProcess(root).failures, [])
+  const ci = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8")
+  const chromiumSetup = workflowJob(ci, "project-z-owner-smoke")
+    .match(/name: Install and verify Chromium for the mounted transport test[\s\S]*?^        run: \|\n((?:^ {10}[^\n]*\n)+)/m)?.[1]
+  assert.ok(chromiumSetup, "mounted transport requires a browser setup script")
+  const syntax = spawnSync("bash", ["-n"], { input: chromiumSetup.replace(/^ {10}/gm, ""), encoding: "utf8" })
+  assert.equal(syntax.status, 0, syntax.stderr)
   const mutations = [
     ["unreadable-workflow-title", "ci.yml", text => text.replace(/^name:.*$/m, "name: backend-ci")],
     ["unnamed-workflow-job", "ci.yml", text => text.replace(/^    name:.*\n/m, "")],
@@ -155,6 +161,33 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["w3-finite-outcome-omitted", "w3-owning-episode.yml", text => text.replace("name: Retain a finite W3 outcome", "name: Hide the W3 outcome")],
     ["duplicate-main-trigger", "ci.yml", text => text.replace("  workflow_call:", "  push:\n    branches: [main]\n  workflow_call:")],
     ["unguarded-image-work", "pr-verdict.yml", text => text.replace("needs: [classify, source]", "needs: classify")],
+    ...["frontend-artifact", "runtime-artifact", "ec2-stage", "release"].map(job => [
+      `skip-certified-${job}`, "production-release.yml", text => {
+        const block = workflowJob(text, job)
+        return text.replace(block, block.replace("!cancelled()", "success()"))
+      },
+    ]),
+    ["stage-without-successful-frontend", "production-release.yml", text => text.replace("needs.frontend-artifact.result == 'success'", "true")],
+    ["deploy-without-successful-runtime", "production-release.yml", text => text.replace("needs.runtime-artifact.result == 'success'", "true")],
+    ["ec2-stage-uses-x64-build", "production-release.yml", text => text.replace("runs-on: ubuntu-24.04-arm", "runs-on: ubuntu-latest")],
+    ["ec2-stage-skips-certification", "production-release.yml", text => text.replace("needs: [post-merge-certification, frontend-artifact]", "needs: [frontend-artifact]")],
+    ["ec2-stage-misses-protected-environment", "production-release.yml", text => text.replace("timeout-minutes: 15\n    environment: production", "timeout-minutes: 15")],
+    ["ec2-stage-misses-guard-environment", "production-release.yml", text => {
+      const job = workflowJob(text, "ec2-stage")
+      return text.replace(job, job.replace("FINNOR_ENVIRONMENT: production", "FINNOR_ENVIRONMENT: preview"))
+    }],
+    ["frontend-build-omits-verified-production-auth", "production-release.yml", text =>
+      text.replace('node scripts/release/verify-production-browser-auth.mjs >> "$GITHUB_ENV"', "true")],
+    ["ec2-stage-counted-as-deploy", "production-release.yml", text => text.replace("DEPLOY_RESULT: ${{ needs.release.result }}", "DEPLOY_RESULT: ${{ needs.ec2-stage.result }}")],
+    ["release-omits-validated-z4-artifact", "production-release.yml", text => text.replace("needs.backend-release-gate.outputs.z4_native_artifact", "github.run_attempt")],
+    ["worker-omits-validated-z4-artifact", "ci.yml", text => {
+      const job = workflowJob(text, "worker-image")
+      return text.replace(job, job.replace("needs.project-z-native-assets.outputs.artifact_name", "github.run_attempt"))
+    }],
+    ["worker-builds-the-pr-merge-instead-of-the-native-source", "ci.yml", text => {
+      const job = workflowJob(text, "worker-image")
+      return text.replace(job, job.replace("ref: ${{ github.event.pull_request.head.sha || github.sha }}", "ref: ${{ github.sha }}"))
+    }],
     ["production-misses-security", "production-release.yml", text => text.replace(", security-release-gate", "")],
     ["delivery-skips-deploy-result", "production-release.yml", text => text.replace("DEPLOY_RESULT: ${{ needs.release.result }}", "DEPLOY_RESULT: success")],
     ["delivery-skipped-with-deploy", "production-release.yml", text => text.replace("  production-delivery:\n    name: Verify public production delivery\n    if: ${{ always() }}", "  production-delivery:\n    name: Verify public production delivery")],
