@@ -46,6 +46,21 @@ test("actual release sessions fit STS and cover CloudFormation ECS replacement h
   records.push({ case: "actual-release-session-handler-closure", sessionLengths: serialized.map(policy => policy.length), requiredActions: required, directDeregistrationNotGranted: true, actualCloudFormationExecutionProven: false })
 })
 
+test("certified main publishes the same native ARM64 image qualified on pull requests", () => {
+  const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
+  const qualification = readFileSync(join(root, ".github/workflows/arm64-runtime-qualification.yml"), "utf8")
+  const release = workflowJob(workflow, "runtime-arm64-artifact")
+  const pr = workflowJob(qualification, "native-runtime")
+  const owner = "./.github/workflows/arm64-runtime-build.yml"
+  assert.ok(release.includes("uses: " + owner))
+  assert.ok(pr.includes("uses: " + owner))
+  assert.match(release, /revision: \$\{\{ github.sha \}\}/)
+  assert.match(release, /publish: true/)
+  assert.doesNotMatch(qualification, /packages: write|publish: true/)
+  assert.deepEqual(verifyCiProcess(root).failures, [])
+  records.push({ case: "same-arm64-native-builder", releaseCommit: "github.sha", publishesFromPullRequest: false })
+})
+
 test("actual image-owner shell collects independent R4 evidence and fails closed", () => {
   const smoke = readFileSync(join(root, "scripts/release/smoke-worker-image.sh"), "utf8")
   const start = smoke.indexOf("owner_failures=0\n(\n")
@@ -168,6 +183,12 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
       },
     ]),
     ["stage-without-successful-frontend", "production-release.yml", text => text.replace("needs.frontend-artifact.result == 'success'", "true")],
+    ["arm64-release-without-certification", "production-release.yml", text => {
+      const job = workflowJob(text, "runtime-arm64-artifact")
+      return text.replace(job, job.replace("needs.post-merge-certification.result == 'success'", "true"))
+    }],
+    ["arm64-publish-without-smoke", "arm64-runtime-build.yml", text => text.replace("bash scripts/release/smoke-worker-image.sh", "true")],
+    ["arm64-publish-from-pr", "arm64-runtime-qualification.yml", text => text.replace("contents: read", "packages: write")],
     ["deploy-without-successful-runtime", "production-release.yml", text => text.replace("needs.runtime-artifact.result == 'success'", "true")],
     ["ec2-stage-uses-x64-build", "production-release.yml", text => text.replace("runs-on: ubuntu-24.04-arm", "runs-on: ubuntu-latest")],
     ["ec2-stage-skips-certification", "production-release.yml", text => text.replace("needs: [post-merge-certification, frontend-artifact]", "needs: [frontend-artifact]")],

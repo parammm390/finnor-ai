@@ -43,6 +43,19 @@ REGISTRATION = "scope-z/phase-evidence/z4/public-cases.pre-code.json"
 REGISTRATION_SHA256 = "3992c3111ed0ba6fb700ae99095720780e713f7b55b1b9e938a6534004514d94"
 NPM_ROOTS = ["tsx", "typescript", "zod", "@types/node"]
 REPLAY_EXIT = 78
+DEFAULT_RUST_TARGET = "x86_64-unknown-linux-gnu"
+RUST_TARGETS = {
+    DEFAULT_RUST_TARGET: ("rust", 62),
+    "aarch64-unknown-linux-gnu": ("rustArm64", 183),
+}
+
+
+def pinned_rust(path, target):
+    key, _machine = RUST_TARGETS[target]
+    pins = json.loads(path.read_text())[key]
+    if pins["target"] != target or pins["version"] != "1.92.0":
+        raise ValueError("Z4_CI_COMPILER_TARGET_MISMATCH")
+    return pins
 
 
 def digest_bytes(b):
@@ -109,13 +122,20 @@ def native_source_digest(native):
     return digest_bytes(canonical(native_source_files(native)))
 
 
-def native_build_identity(native, proof, diagnostic, rustc):
+def native_build_identity(native, proof, diagnostic, rustc, target=DEFAULT_RUST_TARGET):
     """One identity format for isolated reconstruction and CI preparation."""
+    _, machine = RUST_TARGETS[target]
+    for path in (proof, diagnostic):
+        with path.open("rb") as stream:
+            header = stream.read(64)
+        if (len(header) != 64 or header[:6] != b"\x7fELF\x02\x01"
+                or int.from_bytes(header[18:20], "little") != machine):
+            raise ValueError("Z4_CI_BINARY_TARGET_MISMATCH")
     return {"schema": "finnor.z4.native-build.v1", "profile": PROFILE, "backend": BACKEND,
             "binarySha256": digest_file(proof), "binaryBytes": proof.stat().st_size,
             "sourceFiles": native_source_files(native), "sourceDigest": native_source_digest(native),
             "cargoLockSha256": digest_file(native / "Cargo.lock"), "rustc": rustc,
-            "target": "x86_64-unknown-linux-gnu", "diagnosticBinarySha256": digest_file(diagnostic)}
+            "target": target, "diagnosticBinarySha256": digest_file(diagnostic)}
 
 
 def cmd_inventory(a):

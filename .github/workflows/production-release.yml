@@ -303,6 +303,18 @@ jobs:
         env:
           GHCR_TOKEN: ${{ github.token }}
 
+  runtime-arm64-artifact:
+    name: Build and publish the certified ARM64 API and worker image
+    needs: [post-merge-certification]
+    if: ${{ !cancelled() && needs.post-merge-certification.result == 'success' }}
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/arm64-runtime-build.yml
+    with:
+      revision: ${{ github.sha }}
+      publish: true
+
   ec2-stage:
     name: Stage the certified ARM64 web release on Virginia EC2
     needs: [post-merge-certification, frontend-artifact]

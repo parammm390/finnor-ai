@@ -102,7 +102,7 @@ RUN cc -std=c11 -O2 -Wall -Wextra -Werror -fstack-protector-strong -D_FORTIFY_SO
 FROM ghcr.io/astral-sh/uv:0.10.9@sha256:10902f58a1606787602f303954cea099626a4adb02acbac4c69920fe9d278f82 AS r3-installer
 
 # A translated x64 supervisor may run on an arm64 kernel. Its ordinary M3
-# callee must use the native syscall ABI. Scientific suppliers stay x64.
+# callee must use the native syscall ABI.
 FROM --platform=${FINNOR_S6_NATIVE_PLATFORM} node:22.22.3-bookworm-slim@sha256:e21fc383b50d5347dc7a9f1cae45b8f4e2f0d39f7ade28e4eef7d2934522b752 AS s6-native-callee
 RUN test "$(uname -m)" = aarch64 \
     && apt-get update \
@@ -115,22 +115,46 @@ RUN cc -std=c11 -O2 -Wall -Wextra -Werror -fstack-protector-strong -D_FORTIFY_SO
     && node /app/finnor-os/scripts/r3/package-linux-jail.mjs /usr/local/bin/node /opt/linux-launcher /opt/finnor-s6-jail-arm64 stage
 
 FROM node-runtime AS r3-scientific
+ARG TARGETARCH
 COPY --from=r3-installer /uv /usr/local/bin/uv
-COPY finnor-os/scripts/r3/requirements.lock finnor-os/scripts/r3/upstream-requirements.lock /locks/
+COPY finnor-os/scripts/r3/requirements.lock finnor-os/scripts/r3/upstream-requirements.lock finnor-os/scripts/r3/arm64-wheel-build.lock /locks/
+COPY finnor-os/scripts/r3/build-arm64-wheel.sh /opt/finnor-build-arm64-wheel.sh
 ENV UV_PYTHON_INSTALL_DIR=/opt/r3-python UV_NO_CACHE=1
 RUN uv python install 3.11.15 3.12.13 \
     && uv venv --python 3.11.15 /opt/r3-runtime \
-    && uv pip sync --require-hashes --only-binary :all: --python /opt/r3-runtime/bin/python /locks/requirements.lock \
+    && if [ "$TARGETARCH" = arm64 ]; then \
+         apt-get update \
+         && apt-get install --yes --no-install-recommends ca-certificates curl g++ libgfortran5 make patchelf unzip \
+         && rm -rf /var/lib/apt/lists/* \
+         && bash /opt/finnor-build-arm64-wheel.sh; \
+       else \
+         uv pip sync --require-hashes --only-binary :all: --python /opt/r3-runtime/bin/python /locks/requirements.lock; \
+       fi \
     && uv venv --python 3.12.13 /opt/r3-upstream-runtime \
     && uv pip sync --require-hashes --only-binary :all: --python /opt/r3-upstream-runtime/bin/python /locks/upstream-requirements.lock \
     && /opt/r3-upstream-runtime/bin/python -I -m compileall -q -j 3 /opt/r3-upstream-runtime
 
 FROM python:3.11.15-slim-bookworm@sha256:d29f48a31a8b408ed19272ca1e7b10ebae13b240a27e862d3d4217c528e2e0c3 AS capability-scientific
-COPY finnor-os/packages/tools/src/capabilities/python/requirements-linux-cpu.lock.txt /tmp/finnor-capability-requirements.lock
+ARG TARGETARCH
+COPY finnor-os/packages/tools/src/capabilities/python/requirements-linux-cpu.lock.txt /tmp/finnor-capability-requirements-amd64.lock
+COPY finnor-os/packages/tools/src/capabilities/python/requirements-linux-arm64-cpu.lock.txt /tmp/finnor-capability-requirements-arm64.lock
+COPY finnor-os/packages/tools/src/capabilities/python/econml-arm64-build.lock /tmp/econml-arm64-build.lock
+COPY finnor-os/packages/tools/src/capabilities/python/install-linux-arm64-capabilities.sh /tmp/install-linux-arm64-capabilities.sh
 COPY finnor-os/packages/tools/src/capabilities/python/provision_docling_models.py /tmp/provision-capability-models.py
 COPY finnor-os/packages/tools/src/capabilities/python/docling-models.manifest.json /tmp/docling-models.manifest.json
+COPY --from=r3-installer /uv /usr/local/bin/uv
 RUN python3 -m venv /opt/finnor-capabilities \
-    && /opt/finnor-capabilities/bin/pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu -r /tmp/finnor-capability-requirements.lock \
+    && if [ "$TARGETARCH" = arm64 ]; then \
+         apt-get update \
+         && apt-get install --yes --no-install-recommends ca-certificates curl gcc libc6-dev \
+         && rm -rf /var/lib/apt/lists/* \
+         && bash /tmp/install-linux-arm64-capabilities.sh /opt/finnor-capabilities/bin/python \
+            /tmp/finnor-capability-requirements-arm64.lock /tmp/econml-arm64-build.lock; \
+       else \
+         /opt/finnor-capabilities/bin/pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu \
+            -r "/tmp/finnor-capability-requirements-${TARGETARCH}.lock"; \
+       fi \
+    && /opt/finnor-capabilities/bin/python -I -B -c 'from econml.policy._forest import _criterion' \
     && timeout 600s /opt/finnor-capabilities/bin/python -I -B /tmp/provision-capability-models.py /opt/finnor-models/docling \
     && chmod -R a-w /opt/finnor-models/docling
 
