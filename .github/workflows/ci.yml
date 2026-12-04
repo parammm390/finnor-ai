@@ -76,11 +76,11 @@ jobs:
         run: |
           timeout --kill-after=10s 3m npx --no-install playwright install chromium
           verify_chromium() {
-            node --input-type=module <<'NODE'
-            import { chromium } from "playwright"
-            const browser = await chromium.launch({ executablePath: chromium.executablePath(), timeout: 30_000 })
-            await browser.close()
-            NODE
+            node --input-type=module -e '
+              import { chromium } from "playwright"
+              const browser = await chromium.launch({ executablePath: chromium.executablePath(), timeout: 30_000 })
+              await browser.close()
+            '
           }
           if ! verify_chromium; then
             timeout --kill-after=10s 3m npx --no-install playwright install-deps chromium

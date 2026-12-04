@@ -139,6 +139,12 @@ test("release Git reads succeed, refuse invalid repositories, and stop delayed s
 
 test("actual process graph passes and damaged workflow copies are rejected", () => {
   assert.deepEqual(verifyCiProcess(root).failures, [])
+  const ci = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8")
+  const chromiumSetup = workflowJob(ci, "project-z-owner-smoke")
+    .match(/name: Install and verify Chromium for the mounted transport test[\s\S]*?^        run: \|\n((?:^ {10}[^\n]*\n)+)/m)?.[1]
+  assert.ok(chromiumSetup, "mounted transport requires a browser setup script")
+  const syntax = spawnSync("bash", ["-n"], { input: chromiumSetup.replace(/^ {10}/gm, ""), encoding: "utf8" })
+  assert.equal(syntax.status, 0, syntax.stderr)
   const mutations = [
     ["unreadable-workflow-title", "ci.yml", text => text.replace(/^name:.*$/m, "name: backend-ci")],
     ["unnamed-workflow-job", "ci.yml", text => text.replace(/^    name:.*\n/m, "")],
