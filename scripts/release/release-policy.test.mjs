@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { worktreeStatus } from "./worktree-state.mjs"
 import test from "node:test"
+import { requireReleaseActionPin } from "./release-action-pin.mjs"
 import {
   assertAlbTargetsHealthy,
   assertAwsTarget,
@@ -109,10 +110,23 @@ test("worker health and heartbeat guards bind the exact certified P7 release", (
   assert.throws(() => assertWorkerHeartbeat({ ...heartbeat, deploymentId: "azure:old" }, expected, contract.release.requiredMigrationHead), /heartbeat/)
 })
 
+test("release action references follow the toolchain pin without allowing mutable or mixed refs", () => {
+  const uses = "aws-actions/configure-aws-credentials"
+  const bumpedSha = "b".repeat(40)
+  const toolchain = { actions: [{ uses, sha: bumpedSha }] }
+  const workflow = `    - uses: "${uses}@${bumpedSha}" # v6.3.0\n`
+  assert.equal(requireReleaseActionPin(workflow, uses, toolchain), 0)
+  for (const ref of ["v6.3.0", "a".repeat(40), bumpedSha + "c"]) {
+    assert.throws(() => requireReleaseActionPin(`${workflow}    - uses: ${uses}@${ref}\n`, uses, toolchain), /must use/)
+  }
+  assert.throws(() => requireReleaseActionPin(`# - uses: ${uses}@${bumpedSha}\n`, uses, toolchain), /must use/)
+  assert.throws(() => requireReleaseActionPin(workflow, uses, { actions: [{ uses, sha: "v6.3.0" }] }), /full commit SHA/)
+})
+
 test("active release workflow uses the governed four-class AWS compute cutover", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/production-release.yml", import.meta.url), "utf8")
   assert.doesNotMatch(workflow, /azure\/login|AZURE_|deploy-azure|RunCommand|cloudapp\.azure/i)
-  assert.match(workflow, /aws-actions\/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c/)
+  assert.ok(requireReleaseActionPin(workflow, "aws-actions/configure-aws-credentials") >= 0)
   const smoke = readFileSync(new URL("./smoke-worker-image.sh", import.meta.url), "utf8")
   assert.match(workflow, /bash scripts\/release\/smoke-worker-image\.sh/)
   assert.match(smoke, /docker build/)
