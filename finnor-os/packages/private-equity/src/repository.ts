@@ -345,10 +345,14 @@ async function transitionTx(params: {
 }
 
 async function transition(params: Omit<Parameters<typeof transitionTx>[0], "client">): Promise<PeMutationResult> {
+  const publishesPrerequisite = pePrerequisiteResource(`pe_${params.lifecycle}_${params.targetState}`) !== undefined;
   return peTransaction(params.ctx, async (db, client) => {
-    if (pePrerequisiteResource(`pe_${params.lifecycle}_${params.targetState}`)) await lockTenantMaterialCutTx(db, params.ctx.auth.tenantId);
+    if (publishesPrerequisite) await lockTenantMaterialCutTx(db, params.ctx.auth.tenantId);
     return transitionTx({ ...params, client });
-  });
+  // Take the tenant fence and then read the row at its actual commit version.
+  // A snapshot taken while waiting for the fence causes unrelated Deal writes
+  // to exhaust retries on the tenant's audit cursor.
+  }, publishesPrerequisite ? { isolation: "read committed" } : {});
 }
 
 async function createChild(
@@ -833,7 +837,7 @@ export async function removeDependency(ctx: PeMutationContext, input: {
     if (!updated) throw new PeDomainError("PE_STALE_VERSION", "Dependency changed concurrently");
     await publishPrerequisiteChange(db, ctx.auth.tenantId, "pe_dependency", "pe_dependency_removed", updated);
     return { row: shapePeRow(updated), changed: true, idempotent: false };
-  });
+  }, { isolation: "read committed" });
 }
 
 export async function createMilestone(ctx: PeMutationContext, input: {

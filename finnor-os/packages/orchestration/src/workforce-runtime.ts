@@ -9,6 +9,7 @@ import {
   jobs,
   learningObservations,
   learningRevisions,
+  outcomePackRuns,
   workforceAssignments,
   workEventWaits,
   workObjectiveLoops,
@@ -299,9 +300,15 @@ export async function requestWorkforceAssignment(params: {
     await db.execute(sql`SELECT id FROM ${workObjectiveLoops} WHERE ${workObjectiveLoops.tenantId}=${params.tenantId} AND ${workObjectiveLoops.id}=${params.objectiveLoop.id} FOR SHARE`);
     await db.execute(sql`SELECT id FROM ${workPlanRevisions} WHERE ${workPlanRevisions.tenantId}=${params.tenantId} AND ${workPlanRevisions.id}=${params.planRevisionId} FOR SHARE`);
     await db.execute(sql`SELECT id FROM ${workObjectiveSteps} WHERE ${workObjectiveSteps.tenantId}=${params.tenantId} AND ${workObjectiveSteps.id}=${params.objectiveStepId} FOR UPDATE`);
-    const [currentLoop] = await db.select().from(workObjectiveLoops).where(and(
+    const [objective] = await db.select({
+      loop: workObjectiveLoops,
+      dealOutcomePack: sql<boolean>`EXISTS (SELECT 1 FROM ${outcomePackRuns}
+        WHERE ${outcomePackRuns.tenantId}=${params.tenantId} AND ${outcomePackRuns.workId}=${params.workId}
+          AND ${outcomePackRuns.packId} IN ('deal_request_resolution','critical_deal_dependency_resolution','deal_to_verified_closing_readiness'))`,
+    }).from(workObjectiveLoops).where(and(
       eq(workObjectiveLoops.tenantId, params.tenantId), eq(workObjectiveLoops.workId, params.workId), eq(workObjectiveLoops.id, params.objectiveLoop.id),
     )).limit(1);
+    const currentLoop = objective?.loop;
     if (!currentLoop || currentLoop.revision !== params.objectiveLoop.revision || ["blocked", "completed", "failed", "cancelled"].includes(currentLoop.state)) {
       return { status: "blocked", reason: "The Objective generation is no longer schedulable.", ineligibility: { objective: ["OBJECTIVE_REVISION_STALE"] } as Record<string, string[]> };
     }
@@ -550,7 +557,9 @@ export async function requestWorkforceAssignment(params: {
       },
       idempotencyKey: `workforce:${assignment.id}:attempt:1`,
       lane: "interactive",
-      priority: 20,
+      // The checks and waits of these Outcome Packs are continuations of the
+      // original interactive controller. New planning cannot jump that queue.
+      priority: objective?.dealOutcomePack && params.node.kind !== "action" ? 100 : 20,
     }).onConflictDoNothing();
     return { status: "assigned", assignment, score: winner.score, created: true };
   });
