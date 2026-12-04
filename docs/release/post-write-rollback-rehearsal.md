@@ -32,7 +32,7 @@ The partition in PostgreSQL readiness is by exact worker SHA for the class count
 
 The original controller accepts a recorded active activation on repeat only if B still verifies. A later failure leaves B routed and the receipt active. The new owner consumes the same receipt and retained plan for explicit rollback. It checks the live A frontend, proxied API, gateway and exact four-class readiness, durably records rollback intent, conditionally points both Caddy handlers at A, and reads public identity and readiness back before recording completion. If verification is interrupted after the route switch, retry checks the installed routes and finishes verification.
 
-Forward activation retains the authenticated release controller and plan under the existing host lock. The recovery command can run with a failed candidate image or a different staged archive. It uses the retained release controller and plans scoped to the candidate SHA. It neither reads nor restores a database backup during this transition.
+Forward activation retains the authenticated release controller and plan under the existing host lock. The recovery command can run with a failed candidate image or a different staged archive. It uses the retained controller and plan scoped to the candidate SHA. Both releases serve the same writable database and its durable queue.
 
 On the authorized ARM64 host, use the same staging lock for the retained operator entry point. Supply the exact candidate SHA and ensure that the previous fleet passes the release gate.
 

@@ -40,7 +40,7 @@ const classes = ["REALTIME", "INTERACTIVE", "BACKGROUND", "HEAVY"]
 const hosts = { frontend: "127.0.0.1", realtime: "127.0.0.2" }
 const loopback = "127.0.0.1"
 const surface = "http://127.0.0.1:3001"
-const fixtureDecision = { kind: "block", reason: "Fixture requires human evidence", recovery: "Provide the missing evidence" }
+const objectiveInstruction = "Wait for the rehearsal checkpoint"
 const digest = value => createHash("sha256").update(value).digest("hex")
 const clean = { PATH: process.env.PATH, LANG: "C.UTF-8", NEXT_TELEMETRY_DISABLED: "1", NO_PROXY: "*", GOMAXPROCS: "2" }
 const require = createRequire(join(previousRoot, "finnor-os/package.json"))
@@ -51,6 +51,7 @@ const trace = []
 const children = new Set()
 const openStreams = new Set()
 const services = []
+const dbClients = []
 await mkdir(state, { mode: 0o700 })
 const report = { mode, previousSha, candidateSha, activationSha, migrationHead, trace, caddyAdmin: tcpAdmin ? "loopback TCP" : "Unix socket", result: "INCOMPLETE" }
 const mark = (event, detail = {}) => {
@@ -142,6 +143,13 @@ const slots = [
 const url = port => "http://127.0.0.1:" + port
 const endpoint = port => "127.0.0.1:" + port
 let db, browser, runningReader, readerLoop, auth
+async function database(connectionString) {
+  const client = new Client({ connectionString })
+  client.on("error", error => console.error("Rehearsal PostgreSQL connection:", error.code ?? error.message))
+  await client.connect()
+  dbClients.push(client)
+  return client
+}
 try {
   const providerCalls = []
   const provider = createServer(async (req, res) => {
@@ -156,10 +164,22 @@ try {
     if (req.method !== "POST" || req.url !== "/v1/chat/completions") return res.writeHead(404).end()
     let input = ""
     for await (const chunk of req) input += chunk
-    providerCalls.push({ inputSha256: digest(input), outputSha256: digest(JSON.stringify(fixtureDecision)),
-      objective: input.includes("Recover the rehearsal exception"), model: JSON.parse(input).model })
+    const call = JSON.parse(input)
+    const prompt = JSON.parse(call.messages.find(message => message.role === "user").content)
+    if (prompt.instruction !== objectiveInstruction || !prompt.goal?.criteria?.length || !prompt.constraints?.deadlineAt) {
+      return res.writeHead(422).end("Unexpected fixture request")
+    }
+    const deadlineAt = prompt.constraints.deadlineAt
+    const supports = prompt.goal.criteria.map(criterion => criterion.id)
+    const proposal = { candidates: [{ version: 1, candidateKey: "rehearsal-checkpoint", nodes: [
+      { key: "wait_at_checkpoint", kind: "wait", waitFor: { eventType: "deadline.reached" }, deadlineAt, supports },
+      ...supports.map((criterionId, index) => ({ key: "check_" + index, kind: "check", criterionId, dependsOn: ["wait_at_checkpoint"] })),
+    ] }] }
+    const output = JSON.stringify(proposal)
+    providerCalls.push({ inputSha256: digest(input), outputSha256: digest(output), deadlineAt,
+      eventType: "deadline.reached", model: call.model })
     res.setHeader("content-type", "application/json")
-    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(fixtureDecision) } }],
+    res.end(JSON.stringify({ choices: [{ message: { content: output } }],
       usage: { prompt_tokens: 100, completion_tokens: 20 } }))
   })
   await new Promise(done => provider.listen(0, loopback, done))
@@ -176,8 +196,7 @@ try {
   await step("desk-seed", join(previousRoot, "finnor-os"), { ...dbEnv, NODE_ENV: "test", EMPLOYEE_DESK_ARTIFACT_PATH: deskPath },
     ["node_modules/vitest/vitest.mjs", "run", "tests/integration/employee-desk.test.ts", "-t", "shows the amended exhibit"])
   const fixed = await jsonFile(deskPath)
-  db = new Client({ connectionString: authEnv.DATABASE_URL })
-  await db.connect()
+  db = await database(authEnv.DATABASE_URL)
   const q = (sql, args) => db.query(sql, args).then(result => result.rows)
   const appPassword = randomBytes(24).toString("hex")
   const workerPassword = randomBytes(24).toString("hex")
@@ -215,6 +234,7 @@ try {
     SUPABASE_URL: authEnv.SUPABASE_URL, SUPABASE_ANON_KEY: authEnv.SUPABASE_ANON_KEY, FINNOR_AUTH_PROVIDER: "supabase",
     SECRETS_PROVIDER: "mounted-files", FINNOR_SECRET_IDS: JSON.stringify(secretMap), FINNOR_RUNTIME_SECRETS_DIR: mounted,
     MISTRAL_API_BASE_URL: providerOrigin + "/v1", CENTROPY_SSE_ALLOWED_ORIGINS: surface, WORKER_CONCURRENCY: "1",
+    FINNOR_LLM_CONTEXT_WINDOWS: JSON.stringify({ ["openai-compatible:mistral:" + digest(providerOrigin + "/v1/chat/completions") + ":mistral-small-latest"]: 128_000 }),
     RATE_LIMIT_PER_MINUTE: "1200", RATE_LIMIT_IP_PER_MINUTE: "1200" }
 
   await Promise.all(slots.map(async slot => {
@@ -334,7 +354,9 @@ try {
   initialStream.response.destroy()
   candidate.workers[1].kill("SIGSTOP")
   const deadlineAt = new Date(Date.now() + 600_000).toISOString()
-  const objectiveBody = { objective: "Recover the rehearsal exception", idempotencyKey: "rollback-" + randomUUID(),
+  const objectiveBody = { objective: objectiveInstruction, idempotencyKey: "rollback-" + randomUUID(),
+    successCondition: { version: 1, mode: "all", source: "explicit", statement: objectiveInstruction,
+      criteria: [{ kind: "matched_wait", minimumCount: 1 }] },
     budgets: { deadlineAt, maxSteps: 2, maxActions: 0, maxQueries: 1, maxPlannerFailures: 1 } }
   const { objective } = await json("/api/centropy/objectives", { body: objectiveBody, token, expected: 202 })
   const job = (await q(`SELECT id,status FROM finnor_os.jobs WHERE type='run_objective_iteration'
@@ -342,11 +364,10 @@ try {
   assert.equal(job?.status, "queued")
   const candidateEvent = await poll("candidate Work cursor", () => connected.events.find(event => event.workId === objective.workId))
   const artifact = await json("/api/centropy/artifacts", { body: { kind: "xlsx", title: "Rollback rehearsal workbook" }, token, expected: 201 })
-  const jobLock = new Client({ connectionString: authEnv.DATABASE_URL })
-  await jobLock.connect()
-  services.push({ close: done => jobLock.end().then(done) })
+  const jobLock = await database(authEnv.DATABASE_URL)
   await jobLock.query("BEGIN")
   await jobLock.query("SELECT id FROM finnor_os.jobs WHERE id=$1 FOR UPDATE", [job.id])
+  candidate.workers[1].kill("SIGCONT")
   await stop(previous.gateway)
   await startFleet(previous, "standby")
   const populatedCount = (await q("SELECT count(*)::int AS n FROM finnor_os.works"))[0].n
@@ -361,9 +382,7 @@ try {
   assert.equal(preRollbackObjective.objective.deadlineAt, deadlineAt)
   mark("populated-migration-no-op-with-both-fleets", { workRows: populatedCount, migrations: before.length })
   const draftPath = "/api/centropy/documents/" + artifact.documentId + "/artifact/drafts"
-  const documentLock = new Client({ connectionString: authEnv.DATABASE_URL })
-  await documentLock.connect()
-  services.push({ close: done => documentLock.end().then(done), closeAllConnections: () => {} })
+  const documentLock = await database(authEnv.DATABASE_URL)
   await documentLock.query("BEGIN")
   await documentLock.query("LOCK TABLE finnor_os.document_version_heads IN SHARE MODE")
   const saving = json(draftPath, { body: { baseVersionId: artifact.version.id }, token, expected: 201 })
@@ -403,6 +422,7 @@ try {
     await verifyEc2Origins(previousSha, readPublic)
     await identities()
     await openInBrowser()
+    mark("previous-signed-work-verified", { browser: Boolean(browser) })
     const recovered = await json(objectivePath, { token })
     assert.equal(recovered.objective.id, objective.objectiveLoopId)
     assert.equal(recovered.objective.deadlineAt, deadlineAt)
@@ -412,11 +432,14 @@ try {
     assert.equal((await json("/api/centropy/documents/" + artifact.documentId + "/artifact", { token })).version.id, artifact.version.id)
     const storedDraft = await q("SELECT version_id FROM finnor_os.document_version_heads WHERE document_id=$1 AND head_key=$2", [artifact.documentId, draft.draftKey])
     assert.deepEqual(storedDraft, [{ version_id: draft.versionId }])
+    assert.equal((await q("SELECT count(*)::int AS n FROM finnor_os.document_version_heads WHERE document_id=$1 AND kind='draft'", [artifact.documentId]))[0].n, 1)
+    mark("accepted-writes-verified")
     const replayed = await stream(token, candidateEvent.id)
     await poll("SSE resumed after candidate cursor", () => replayed.events.find(event => event.workId === objective.workId))
     assert.ok(replayed.events.every(event => event.id.split(":")[0] === candidateEvent.id.split(":")[0] &&
       BigInt(event.id.split(":")[1]) > BigInt(candidateEvent.id.split(":")[1])))
     assert.equal(new Set(replayed.events.map(event => event.id)).size, replayed.events.length)
+    mark("stream-cursor-resumed", { observedEvents: replayed.events.length })
 
     const jobs = [[job.id, "INTERACTIVE"]]
     for (const [name, type, payload] of [
@@ -439,11 +462,16 @@ try {
       assert.equal(observed.workload_class, name)
       assert.match(observed.worker_id, new RegExp("/previous-" + name + "$"))
     }
-    const fixtureReceipt = (await json("/receipt", { origin: providerOrigin })).filter(call => call.objective)
+    mark("worker-jobs-verified", { jobs: executed })
+    const fixtureReceipt = await json("/receipt", { origin: providerOrigin })
     assert.equal(fixtureReceipt.length, 1)
-    assert.equal(fixtureReceipt[0].outputSha256, digest(JSON.stringify(fixtureDecision)))
+    assert.equal(fixtureReceipt[0].deadlineAt, deadlineAt)
+    assert.match(fixtureReceipt[0].outputSha256, /^[0-9a-f]{64}$/)
+    const waits = await q(`SELECT status,expected_event_type,deadline_at FROM finnor_os.work_event_waits
+      WHERE objective_loop_id=$1`, [objective.objectiveLoopId])
+    assert.deepEqual(waits, [{ status: "waiting", expected_event_type: fixtureReceipt[0].eventType, deadline_at: new Date(deadlineAt) }])
     const guard = await json(objectivePath, { token })
-    assert.equal(guard.objective.state, "blocked")
+    assert.equal(guard.objective.state, "waiting")
     report.recoveryMs = +(performance.now() - detected).toFixed(1)
     report.routeRecoveryMs = +(routed - detected).toFixed(1)
     mark("full-workload-passed", { recoveryMs: report.recoveryMs, workerClasses: classes, providerCalls: fixtureReceipt.length })
@@ -460,6 +488,9 @@ try {
     report.result = "PASS_DISPOSABLE"
     mark("sustained-under-load", report.underLoad)
   }
+} catch (error) {
+  mark("verification-error", { message: error.message })
+  throw error
 } finally {
   await writeFile(join(state, "report.json"), JSON.stringify(report, null, 2) + "\n", { mode: 0o600 })
   runningReader = false
@@ -468,7 +499,7 @@ try {
   await browser?.close()
   for (const proc of children) if (proc !== auth) proc.kill("SIGCONT")
   await Promise.all([...children].filter(proc => proc !== auth).map(stop))
-  await db?.end().catch(() => {})
+  await Promise.all(dbClients.map(client => client.end().catch(() => {})))
   if (auth) await stop(auth)
   await Promise.all(services.map(server => new Promise(done => { server.closeAllConnections?.(); server.close(done) })))
 }

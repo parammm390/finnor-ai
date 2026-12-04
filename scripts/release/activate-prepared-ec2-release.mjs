@@ -79,7 +79,7 @@ async function main() {
       !/^[0-9a-f]{40}$/.test(commit ?? "") || (rollback ? args.length !== 2 : args.length !== 4 ||
       !/^[0-9a-f]{64}$/.test(webSha256 ?? "") ||
       ![imageDigest, imageId].every(value => /^sha256:[0-9a-f]{64}$/.test(value ?? "")))) {
-    throw new Error("Activation requires the exact certified artifacts on the Linux ARM64 release host")
+    throw new Error("The release controller requires root on the Linux ARM64 host and exact release identifiers")
   }
   const receipts = "/var/lib/finnor-release/activation"
   const controlPath = receipts + "/" + commit + ".plan.json"
