@@ -50,6 +50,7 @@ export function verifyCiProcess(root) {
   const projectZ4 = workflowJob(ci, "project-z-public-z4")
   const projectZAssets = workflowJob(ci, "project-z-native-assets")
   const projectZOwner = workflowJob(ci, "project-z-owner-smoke")
+  const imageCheck = workflowJob(ci, "worker-image")
   require(projectZOwner.includes("node scripts/project-z/run-native-ci.mjs")
     && projectZOwner.length > 0 && !/^ {4}if:/m.test(projectZOwner)
     && !/AUTH_DEV_BYPASS/.test(projectZOwner),
@@ -68,7 +69,7 @@ export function verifyCiProcess(root) {
       && job.includes("ci-native.py install") && job.includes('--expected-sha "$SOURCE_SHA"'),
       `${name}: native consumers must verify and install the successful producer artifact`)
   }
-  for (const job of [projectZAssets, projectZOwner, projectZ4]) {
+  for (const job of [projectZAssets, projectZOwner, projectZ4, imageCheck]) {
     require(job.includes("ref: ${{ github.event.pull_request.head.sha || github.sha }}"),
       "Native producer and consumers must use the same exact current source")
   }
@@ -126,7 +127,6 @@ export function verifyCiProcess(root) {
     && !/FINNOR_LEGACY_DEPLOY_ENABLED|VERCEL_TOKEN|configure-aws-credentials|environment: production|id-token: write/.test(runtimeArtifact)
     && smokeAt >= 0 && publishAt > smokeAt,
     "the certified runtime image must build, pass the owner smoke, and publish without production credentials or a deployment target")
-  const imageCheck = workflowJob(ci, "worker-image")
   require(ci.includes("value: ${{ jobs.project-z-native-assets.outputs.artifact_name }}")
     && imageCheck.includes("needs: project-z-native-assets")
     && imageCheck.includes("needs.project-z-native-assets.outputs.artifact_name")

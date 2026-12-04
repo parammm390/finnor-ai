@@ -178,6 +178,10 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
       const job = workflowJob(text, "worker-image")
       return text.replace(job, job.replace("needs.project-z-native-assets.outputs.artifact_name", "github.run_attempt"))
     }],
+    ["worker-builds-the-pr-merge-instead-of-the-native-source", "ci.yml", text => {
+      const job = workflowJob(text, "worker-image")
+      return text.replace(job, job.replace("ref: ${{ github.event.pull_request.head.sha || github.sha }}", "ref: ${{ github.sha }}"))
+    }],
     ["production-misses-security", "production-release.yml", text => text.replace(", security-release-gate", "")],
     ["delivery-skips-deploy-result", "production-release.yml", text => text.replace("DEPLOY_RESULT: ${{ needs.release.result }}", "DEPLOY_RESULT: success")],
     ["delivery-skipped-with-deploy", "production-release.yml", text => text.replace("  production-delivery:\n    name: Verify public production delivery\n    if: ${{ always() }}", "  production-delivery:\n    name: Verify public production delivery")],
