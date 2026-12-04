@@ -102,7 +102,7 @@ const pePrerequisiteStates: Readonly<Record<string, readonly string[]>> = {
   pe_dependency: ["removed"],
   pe_deal: ["closing_ready"],
 };
-const pePrerequisiteResources = new Map(Object.entries(pePrerequisiteStates).flatMap(([type, states]) =>
+const pePrerequisiteResources = new Map<string, string>(Object.entries(pePrerequisiteStates).flatMap(([type, states]) =>
   states.map(state => [`${type}_${state}`, type] as const),
 ));
 

@@ -11,7 +11,7 @@ import { createDocument, appendDocumentVersion } from "@finnor/data-platform";
 import {
   addDealParty, createClosingItem, createDeal, createDeliverable, createDependency, createMilestone, createRequest,
   createWorkstream, executePrivateEquityOperationalQuery, fulfillRequest, markClosingItemReady, receiveDeliverable,
-  acceptDeliverable, removeDependency, verifyClosingItem, type PeMutationContext,
+  acceptDeliverable, removeDependency, verifyClosingItem, type PeMutationContext, type PrivateEquityOperationalQueryResult,
 } from "@finnor/private-equity";
 import { configureAgentProfile } from "../../packages/orchestration/src/workforce-runtime";
 import { createDefaultPluginRegistry } from "../../packages/orchestration/src/plugin-registry";
@@ -342,7 +342,8 @@ it.skipIf(!process.env.FINNOR_OUTCOME_WEEK_EVIDENCE)("replays a pinned signed Ou
           FROM finnor_os.works w JOIN finnor_os.work_objective_loops l ON l.work_id=w.id
           JOIN finnor_os.outcome_pack_runs p ON p.work_id=w.id WHERE w.id=$1`, [entry.workId]),
         signed.read(`works/${entry.workId}/objective`),
-        executePrivateEquityOperationalQuery(tenant, { intent: entry.intent, dealId: entry.dealId }, { userId: employee, employeeId: employee }),
+        executePrivateEquityOperationalQuery(tenant, { intent: entry.intent, dealId: entry.dealId },
+          { userId: employee, employeeId: employee }) as Promise<PrivateEquityOperationalQueryResult>,
       ]);
       const truth = canonical.intent === "closing_readiness" ? canonical.eligible : "rows" in canonical && canonical.rows.length === 0;
       const native = entry.native ? (await admin.query(`SELECT q.id,q.work_id,q.status,q.reason,
