@@ -140,9 +140,16 @@ COPY finnor-os/packages/tools/src/capabilities/python/requirements-linux-cpu.loc
 COPY finnor-os/packages/tools/src/capabilities/python/requirements-linux-arm64-cpu.lock.txt /tmp/finnor-capability-requirements-arm64.lock
 COPY finnor-os/packages/tools/src/capabilities/python/provision_docling_models.py /tmp/provision-capability-models.py
 COPY finnor-os/packages/tools/src/capabilities/python/docling-models.manifest.json /tmp/docling-models.manifest.json
-RUN python3 -m venv /opt/finnor-capabilities \
+# EconML 0.17.0 builds its C extensions from the locked source on Linux ARM64.
+RUN if [ "$TARGETARCH" = arm64 ]; then \
+        apt-get update \
+        && apt-get install --yes --no-install-recommends gcc libc6-dev \
+        && rm -rf /var/lib/apt/lists/*; \
+    fi \
+    && python3 -m venv /opt/finnor-capabilities \
     && /opt/finnor-capabilities/bin/pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu \
        -r "/tmp/finnor-capability-requirements-${TARGETARCH}.lock" \
+    && /opt/finnor-capabilities/bin/python -I -B -c 'from econml.policy._forest import _criterion' \
     && timeout 600s /opt/finnor-capabilities/bin/python -I -B /tmp/provision-capability-models.py /opt/finnor-models/docling \
     && chmod -R a-w /opt/finnor-models/docling
 
