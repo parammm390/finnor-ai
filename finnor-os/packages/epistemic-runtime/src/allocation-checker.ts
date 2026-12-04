@@ -13,7 +13,8 @@ type Q = ExperimentRational;
 type Schedule = Map<string,Q[]>;
 interface Prepared {
   problem: CanonicalAllocationProblem; baseline: Schedule; minimumBaseline: Schedule;
-  paths: Array<{ id:string; demands:Map<string,Schedule> }>;
+  policies: Map<string,CanonicalAllocationProblem['policies'][number]>;
+  paths: Array<{ id:string; demands:Map<string,Schedule>; nodePaths:Map<string,string[]>; scenario:CanonicalAllocationProblem['jointModel']['scenarios'][number] }>;
   initialReasons: string[];
 }
 const zeroes = (n:number):Q[] => Array.from({length:n},()=>ER_ZERO);
@@ -27,7 +28,7 @@ function resourceUsage(kind:string,values:Q[],t:number):Q {
 function schedule(problem:CanonicalAllocationProblem):Schedule {
   return new Map(problem.resources.map(r=>[r.resourceId,zeroes(problem.mandate.horizon.periods+1)]));
 }
-function prepare(problem:CanonicalAllocationProblem):Prepared {
+function prepare(problem:CanonicalAllocationProblem, selected?:ReadonlySet<string>):Prepared {
   assertAllocationProblem(problem);
   const p=problem,h=p.mandate.horizon.periods;
   const temporal=Date.parse(p.jointModel.knowledgeAt)>Date.parse(p.knowledgeAt)||Date.parse(p.jointModel.validUntil)<=Date.parse(p.knowledgeAt)||p.policies.some(policy=>Date.parse(policy.knowledgeAt)>Date.parse(p.knowledgeAt)||Date.parse(policy.validUntil)<=Date.parse(p.knowledgeAt));
@@ -36,12 +37,20 @@ function prepare(problem:CanonicalAllocationProblem):Prepared {
   if(p.mandate.utility.tail.terminalLiability!==0){const ids=new Set(p.funding.map(f=>f.terminalLiabilityResourceId));
     if(ids.size!==1||ids.has(null))initialReasons.push('MANDATE_TERMINAL_LIABILITY_FUNDING_UNRESOLVED');}
   const paths:Prepared['paths']=[];
+  const policies=new Map(p.policies.map(policy=>[policy.ref.id,policy]));
+  const fundingByPolicy=new Map(p.funding.map(f=>[f.policyRef.id,f]));
+  const demandsByPolicy=new Map<string,CanonicalAllocationProblem['demandBindings']>();
+  for(const binding of p.demandBindings){
+    const list=demandsByPolicy.get(binding.policyRef.id)??[];
+    list.push(binding);demandsByPolicy.set(binding.policyRef.id,list);
+  }
   // This reconstruction reads original S4 action meaning, not backend rows or
   // producer-derived demand totals. Identity/topology was checked above.
   for(const scenario of p.jointModel.scenarios){const demands=new Map<string,Schedule>();
-    for(const policy of p.policies){const raw=schedule(p),path=scenario.policyPaths.find(s=>s.policyRef.id===policy.ref.id)!,funding=p.funding.find(f=>f.policyRef.id===policy.ref.id)!;
-      for(const nodeId of path.nodeIds){const node=policy.nodes.find(n=>n.id===nodeId)!,action=policy.problem.actions.find(a=>a.id===node.actionId)!;
-        for(const binding of p.demandBindings.filter(b=>b.policyRef.id===policy.ref.id)){const amounts=raw.get(binding.resourceId)!;
+    const nodePaths=new Map(scenario.policyPaths.map(path=>[path.policyRef.id,path.nodeIds]));
+    for(const policy of p.policies){if(selected&&!selected.has(policy.ref.id))continue;const raw=schedule(p),nodeIds=nodePaths.get(policy.ref.id)!,funding=fundingByPolicy.get(policy.ref.id)!;
+      for(const nodeId of nodeIds){const node=policy.nodes.find(n=>n.id===nodeId)!,action=policy.problem.actions.find(a=>a.id===node.actionId)!;
+        for(const binding of (demandsByPolicy.get(policy.ref.id)??[])){const amounts=raw.get(binding.resourceId)!;
           if(binding.component==='TOTAL')amounts[node.period]=amounts[node.period]!.add((exactPolicyActionQuantity(policy,action,'resources',binding.dimensionId)??number(action.resources[binding.dimensionId]!)));
           else for(let t=node.period;t<Math.min(h+1,node.period+action.occupationPeriods);t++)amounts[t]=amounts[t]!.add((exactPolicyActionQuantity(policy,action,'occupancy',binding.dimensionId)??number(action.occupancy[binding.dimensionId]!)));
         }
@@ -51,13 +60,13 @@ function prepare(problem:CanonicalAllocationProblem):Prepared {
       }
       if(funding.operatingCash){const values=raw.get(funding.operatingCash.resourceId)!,cash=operatingCashDemand(p,scenario,policy);for(let t=0;t<=h;t++)values[t]=values[t]!.add(cash[t]!);}
       demands.set(policy.ref.id,raw);
-    }paths.push({id:scenario.id,demands});
+    }paths.push({id:scenario.id,demands,nodePaths,scenario});
   }
-  return {problem:p,baseline,minimumBaseline,paths,initialReasons};
+  return {problem:p,baseline,minimumBaseline,paths,initialReasons,policies};
 }
 function evaluate(prepared:Prepared,selected:string[],withWitnesses=true):AllocationCheck {
   const {problem:p,baseline,minimumBaseline,paths}=prepared,h=p.mandate.horizon.periods,chosen=new Set(selected),reasons=[...prepared.initialReasons];
-  if(chosen.size!==selected.length||selected.some(id=>!p.policies.some(policy=>policy.ref.id===id)))reasons.push('SELECTED_POLICY_IDENTITY_INVALID');
+  if(chosen.size!==selected.length||selected.some(id=>!prepared.policies.has(id)))reasons.push('SELECTED_POLICY_IDENTITY_INVALID');
   if(p.outstanding.some(o=>o.policyRefs.some(policy=>chosen.has(policy.id))))reasons.push('POLICY_ALREADY_DURABLY_COMMITTED');
   const witnesses:AllocationCheck['witnesses']=[],scenarioValues:AllocationCheck['scenarioValues']=[],increments:Schedule[]=[];
   for(const constraint of p.jointModel.choiceConstraints){const count=constraint.policyIds.filter(id=>chosen.has(id)).length;if(count<constraint.minimum||count>constraint.maximum)reasons.push(`JOINT_CHOICE_CONSTRAINT:${constraint.id}`);}
@@ -74,14 +83,14 @@ function evaluate(prepared:Prepared,selected:string[],withWitnesses=true):Alloca
     // The authorized S4 envelope is also a portfolio constraint. It is never
     // widened because a separate resource registry permits a larger amount.
     const dimensions=new Map(p.mandate.resources.dimensions.map(d=>[d.id,{spent:ER_ZERO,occupied:zeroes(h+1)}]));let humanSeconds=ER_ZERO;
-    for(const id of chosen){const policy=p.policies.find(policy=>policy.ref.id===id);if(!policy)continue;const nodes=p.jointModel.scenarios.find(s=>s.id===path.id)!.policyPaths.find(q=>q.policyRef.id===id)!.nodeIds;
+    for(const id of chosen){const policy=prepared.policies.get(id);if(!policy)continue;const nodes=path.nodePaths.get(id)!;
       for(const nodeId of nodes){const node=policy.nodes.find(n=>n.id===nodeId)!,action=policy.problem.actions.find(a=>a.id===node.actionId)!;humanSeconds=humanSeconds.add((exactPolicyActionQuantity(policy,action,'humanSeconds')??number(action.humanSeconds)));
         for(const d of p.mandate.resources.dimensions){const usage=dimensions.get(d.id)!;usage.spent=usage.spent.add((exactPolicyActionQuantity(policy,action,'resources',d.id)??number(action.resources[d.id]!)));for(let t=node.period;t<Math.min(h+1,node.period+action.occupationPeriods);t++)usage.occupied[t]=usage.occupied[t]!.add((exactPolicyActionQuantity(policy,action,'occupancy',d.id)??number(action.occupancy[d.id]!)));}}
     }
     for(const d of p.mandate.resources.dimensions){const v=dimensions.get(d.id)!;if(v.spent.compare(number(d.totalLimit))>0||v.occupied.some(q=>q.compare(number(d.capacity))>0))reasons.push(`MANDATE_RESOURCE_ENVELOPE:${d.id}:${path.id}`);}
     if(humanSeconds.compare(number(p.mandate.search.maxHumanSeconds))>0)reasons.push(`MANDATE_HUMAN_BUDGET:${path.id}`);
     for(const c of p.mandate.resources.couplings)for(let t=0;t<=h;t++){const used=Object.entries(c.weights).reduce((v,[id,weight])=>v.add(number(weight).mul(dimensions.get(id)!.occupied[t]!)),ER_ZERO);if(used.compare(number(c.maxPerPeriod))>0)reasons.push(`MANDATE_COUPLING:${c.id}:${path.id}:${t}`);}
-    const scenario=p.jointModel.scenarios.find(s=>s.id===path.id)!;
+    const scenario=path.scenario;
     const value=scenario.terms.reduce((v,term)=>term.policyIds.every(id=>chosen.has(id))?v.add(allocationQuantity(term.value)):v,allocationQuantity(scenario.baseValue));
     scenarioValues.push({scenarioId:path.id,value:decimal(value)});if(value.compare(number(p.mandate.risk.minimumUtility))<0)reasons.push(`FULL_HORIZON_RISK_FLOOR:${path.id}`);increments.push(incremental);
   }
@@ -91,7 +100,7 @@ function evaluate(prepared:Prepared,selected:string[],withWitnesses=true):Alloca
   return {schema:'finnor.allocation-check.v1',problemRef:p.ref,selectedPolicyIds:[...selected].sort(),feasible,reasons:[...new Set(reasons)],objective,scenarioValues,envelopes,witnesses,numericalSemantics:rationalLedger?'EXACT_RATIONAL_LEDGER_V1_ZERO_FEASIBILITY_TOLERANCE':'EXACT_DECIMAL_RATIONAL_ZERO_FEASIBILITY_TOLERANCE',executionAuthorityGranted:false};
 }
 export function verifyCanonicalAllocation(problem:CanonicalAllocationProblem,selectedPolicyIds:string[]):AllocationCheck {
-  return immutableControl(evaluate(prepare(problem),selectedPolicyIds));
+  return immutableControl(evaluate(prepare(problem,new Set(selectedPolicyIds)),selectedPolicyIds));
 }
 /** Invocation-local original-space oracle. Snapshot once; omit only diagnostic
  * witnesses, never constraints, exact objectives or infeasibility reasons. */
@@ -127,7 +136,7 @@ function canonicalLinearModel(prepared:Prepared) {
   const tailResource=p.mandate.utility.tail.terminalLiability!==0?p.funding[0]!.terminalLiabilityResourceId:null;
   const fixed=(r:CanonicalAllocationProblem['resources'][number],t:number,negative=false)=>resourceUsage(r.kind,(negative?prepared.minimumBaseline:prepared.baseline).get(r.resourceId)!,t).add(tailResource===r.resourceId&&t===h?operatingFinancialQuantity(p,p.mandate.utility.tail.terminalLiability):ER_ZERO);
   const objectives=new Map<string,{a:Map<string,Q>;base:Q}>();
-  for(const path of prepared.paths){const s=p.jointModel.scenarios.find(q=>q.id===path.id)!;
+  for(const path of prepared.paths){const s=path.scenario;
     for(const r of p.resources)for(let t=0;t<=h;t++)add(`resource:${r.resourceId}:${s.id}:${t}`,coeff(id=>resourceUsage(r.kind,path.demands.get(id)!.get(r.resourceId)!,t)),quantity(r.availability[t]!.amount!).sub(quantity(r.safetyMargin)).sub(fixed(r,t)));
     for(const c of new Map(p.resources.flatMap(r=>r.covenants).map(c=>[c.id,c])).values())for(const t of c.periods){let b=quantity(c.maximum).sub(quantity(c.safetyMargin));const a=coeff(()=>ER_ZERO);
       for(const term of c.terms){const r=p.resources.find(r=>r.resourceId===term.resourceId)!,q=quantity(term.coefficient);b=b.sub(q.mul(fixed(r,t,q.n<0n)));for(const id of ids)a.set(`x:${id}`,a.get(`x:${id}`)!.add(q.mul(resourceUsage(r.kind,path.demands.get(id)!.get(r.resourceId)!,t))));}
@@ -135,7 +144,7 @@ function canonicalLinearModel(prepared:Prepared) {
     }
     const totals=new Map<string,Map<string,Q>>(),occupied=new Map<string,Map<string,Q[]>>();const human=coeff(()=>ER_ZERO);
     for(const d of p.mandate.resources.dimensions){totals.set(d.id,coeff(()=>ER_ZERO));occupied.set(d.id,new Map(ids.map(id=>[id,zeroes(h+1)])));}
-    for(const policy of p.policies)for(const nodeId of s.policyPaths.find(q=>q.policyRef.id===policy.ref.id)!.nodeIds){const node=policy.nodes.find(q=>q.id===nodeId)!,action=policy.problem.actions.find(q=>q.id===node.actionId)!,id=policy.ref.id;
+    for(const policy of p.policies)for(const nodeId of path.nodePaths.get(policy.ref.id)!){const node=policy.nodes.find(q=>q.id===nodeId)!,action=policy.problem.actions.find(q=>q.id===node.actionId)!,id=policy.ref.id;
       human.set(`x:${id}`,human.get(`x:${id}`)!.add((exactPolicyActionQuantity(policy,action,'humanSeconds')??number(action.humanSeconds))));
       for(const d of p.mandate.resources.dimensions){const a=totals.get(d.id)!;a.set(`x:${id}`,a.get(`x:${id}`)!.add((exactPolicyActionQuantity(policy,action,'resources',d.id)??number(action.resources[d.id]!))));const v=occupied.get(d.id)!.get(id)!;for(let t=node.period;t<Math.min(h+1,node.period+action.occupationPeriods);t++)v[t]=v[t]!.add((exactPolicyActionQuantity(policy,action,'occupancy',d.id)??number(action.occupancy[d.id]!)));}
     }
@@ -218,10 +227,12 @@ const exactOptimizationReadCache=new Map<string,AllocationOptimizationCertificat
  * an agreement with a second solver cannot substitute for these checks. */
 export function verifyAllocationCertificate(problem:CanonicalAllocationProblem,certificate:AllocationCertificate,deadlineMs=30000):AllocationCheck {
   const {ref,...body}=certificate;
-  const selected=problem.policies.filter(p=>certificate.check.selectedPolicyIds.includes(p.ref.id));
+  const selectedIds=new Set(certificate.check.selectedPolicyIds);
+  const selected=problem.policies.filter(p=>selectedIds.has(p.ref.id));
   if(!sameAllocationRef(ref,allocationRef('S5','allocation-certificate',body))||certificate.schema!=='finnor.allocation-certificate.v1'||certificate.semanticOwner!=='S5'||certificate.version!==problem.methodVersion||certificate.tenantId!==problem.tenantId||certificate.principalId!==problem.principalId||certificate.episodeId!==problem.episodeId||!sameAllocationRef(certificate.problemRef,problem.ref)||!sameAllocationRef(certificate.mandateRef,problem.mandate.ref)||certificate.rightsRef!==problem.mandate.rightsRef||!sameAllocationRef(certificate.jointModelRef,problem.jointModel.ref)||!sameAllocationRef(certificate.resourceRefs,problem.resources.map(r=>r.ref))||certificate.snapshotDigest!==problem.snapshotDigest||!sameAllocationRef(certificate.policyBindings,selected.map(p=>({policyRef:p.ref,demandDigest:p.demand.contentDigest})))||certificate.validFrom!==problem.knowledgeAt||certificate.validUntil!==problem.validUntil||!sameAllocationRef(certificate.admission,ALLOCATION_ADMISSION)||certificate.compute.semanticOwner!=='S5'||!sameAllocationRef(certificate.compute.inputRef,problem.ref))throw new AllocationContractError('INVALID_CANDIDATE','Certificate original identity, authority or dependency binding differs');
   if(certificate.obligationsDigest!==epistemicHash({outstanding:problem.outstanding,existingUse:problem.resources.map(r=>({resourceRef:r.ref,existingUse:r.existingUse})),policyObligations:problem.policies.map(p=>p.problem.obligations)})||certificate.compute.tenantId!==problem.tenantId||certificate.compute.principalId!==problem.principalId||certificate.compute.rightsRef!==problem.mandate.rightsRef||!sameAllocationRef(certificate.compute.admission,{status:'BLOCKED_EXTERNAL',receipt:null})||certificate.compute.backend.deterministicReplayClaimed!==false)throw new AllocationContractError('INVALID_CANDIDATE','Certificate obligations or compute provenance differs');
-  const check=verifyCanonicalAllocation(problem,certificate.check.selectedPolicyIds);
+  const prepared=prepare(problem,certificate.optimization.strength==='EXACT_CANONICAL_LAGRANGIAN_BOUND'?undefined:selectedIds);
+  const check=evaluate(prepared,certificate.check.selectedPolicyIds);
   if(!check.feasible||!sameAllocationRef(check,certificate.check)||certificate.optimization.incumbent!==check.objective||certificate.optimization.objectiveUnit!==problem.mandate.utility.unit||certificate.optimization.normalization!==decimal(number(problem.mandate.scoring.normalization)))throw new AllocationContractError('INVALID_CANDIDATE','Certificate canonical feasibility or objective witness differs');
   const claimed=certificate.optimization;
   if(!sameAllocationRef(claimed.opportunityCosts.map(c=>c.policyId).sort(),check.selectedPolicyIds)||claimed.solverUpperBoundEstimate!==null&&!Number.isFinite(claimed.solverUpperBoundEstimate))throw new AllocationContractError('INVALID_CANDIDATE','Optimization identity or numerical estimate differs');
@@ -239,10 +250,10 @@ export function verifyAllocationCertificate(problem:CanonicalAllocationProblem,c
   if(claimed.strength==='EXACT_COMPLETE_SUBSET_CHECK'&&(!known?.completeSearch||claimed.checkedSubsets!==known!.checkedSubsets||claimed.upperBound!==known!.upperBound||!sameAllocationRef([...claimed.opportunityCosts].sort((a,b)=>a.policyId.localeCompare(b.policyId)),[...known!.opportunityCosts].sort((a,b)=>a.policyId.localeCompare(b.policyId)))))throw new AllocationContractError('INVALID_CANDIDATE','False exact optimization or opportunity-cost certificate');
   if(claimed.strength==='EXACT_ANALYTIC_RELAXATION_BOUND'&&claimed.upperBound!==analyticAllocationUpperBound(problem))throw new AllocationContractError('INVALID_CANDIDATE','Unsupported analytic upper bound');
   if(claimed.strength==='EXACT_CANONICAL_LAGRANGIAN_BOUND'){
-    if(!claimed.boundProof||!sameAllocationRef(canonicalLagrangianBound(prepare(problem),claimed.boundProof.proposal),claimed.boundProof)||claimed.upperBound!==claimed.boundProof.roundedUpper)throw new AllocationContractError('INVALID_CANDIDATE','False canonical Lagrangian bound');
+    if(!claimed.boundProof||!sameAllocationRef(canonicalLagrangianBound(prepared,claimed.boundProof.proposal),claimed.boundProof)||claimed.upperBound!==claimed.boundProof.roundedUpper)throw new AllocationContractError('INVALID_CANDIDATE','False canonical Lagrangian bound');
   }
   if(claimed.strength!=='EXACT_COMPLETE_SUBSET_CHECK'&&(claimed.opportunityCosts.some(c=>c.basis!=='UNKNOWN'||c.exclusionValue!==null||c.displacement!==null)||claimed.checkedSubsets<0||claimed.checkedSubsets>2**Math.min(14,problem.policies.length)))throw new AllocationContractError('INVALID_CANDIDATE','Unsupported displacement or search accounting');
   const upper=quantity(claimed.upperBound),incumbent=quantity(claimed.incumbent),gap=upper.sub(incumbent);
   if(gap.n<0n||claimed.gapUpperBound!==decimal(gap)||claimed.normalizedGapUpperBound!==allocationRatioUpper(gap,number(problem.mandate.scoring.normalization))||claimed.uncertaintyGap!=='UNKNOWN'||claimed.identificationGap!=='UNKNOWN'||claimed.omittedModelGap!=='UNKNOWN'||claimed.fieldEconomicValue!=='UNKNOWN')throw new AllocationContractError('INVALID_CANDIDATE','False gap or unsupported economic/scientific qualification');
-  return check;
+  return immutableControl(check);
 }

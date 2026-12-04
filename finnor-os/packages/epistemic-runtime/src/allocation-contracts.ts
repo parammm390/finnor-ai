@@ -1,8 +1,9 @@
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { AllocationResource, AllocationResourceInput, CanonicalAllocationProblem, JointAllocationModel, S5ExperienceEvent, EconomicMandate, ExperimentRef } from '@finnor/shared-types';
 import { ExperimentRefSchema } from './experiments';
 import { parseEconomicMandate, assertContingentPolicy, immutableControl } from './control-contracts';
-import { epistemicHash } from './source-precedence';
+import { canonicalJson, epistemicHash } from './source-precedence';
 import { ExperimentRational, ER_ZERO } from './experiment-numerics';
 import { assertOperatingCashCorrespondence } from './operating-profit-allocation';
 import { originalPortfolioPopulation } from './project-z/z1-shared-work/portfolio-population';
@@ -12,6 +13,9 @@ export class AllocationContractError extends Error {
     super(message); this.name = 'AllocationContractError';
   }
 }
+export const S5_INLINE_POLICIES = 32;
+export const S5_MAX_POLICIES = 4096;
+export const S5_MAX_POLICY_BYTES = 64 * 1024 * 1024;
 export const S5_VERSION = 's5-joint-finite-v1' as const;
 export const ALLOCATION_ADMISSION = Object.freeze({executionAuthorityGranted:false as const, appendAuthorityGranted:false as const, protectedReceipt:null, methodAdmitted:false as const});
 const text = z.string().min(1).max(256), time = z.string().datetime({offset:true});
@@ -33,14 +37,34 @@ export const AllocationFundingSchema = z.object({policyRef:ExperimentRefSchema,a
 const jointModelSchema = z.object({schema:z.enum(['finnor.joint-allocation-model.v1','finnor.joint-allocation-model.exact.v2']),ref:ExperimentRefSchema,tenantId:z.string().uuid(),principalId:z.string().uuid(),mandateRef:ExperimentRefSchema,rightsRef:text,
   sourceRefs:z.array(ExperimentRefSchema).min(1).max(128),knowledgeAt:time,validUntil:time,qualification:z.literal('SUPPLIED_JOINT_FINITE_SCENARIOS_UNADMITTED'),ambiguity:z.literal('FIXED_COMPLETE_JOINT_PATHS_NO_PROBABILITIES'),
   completeness:z.literal('ALL_MATERIAL_INTERFERENCE_AND_COMPATIBILITY_DECLARED'),assumptions:z.array(z.string().min(1).max(2048)).min(1).max(64),omittedModelGap:z.literal('UNKNOWN'),identificationGap:z.literal('UNKNOWN'),
-  scenarios:z.array(z.object({id:text,sharedMechanismRef:ExperimentRefSchema,operatingWorldId:z.string().min(1).max(512).optional(),policyPaths:z.array(z.object({policyRef:ExperimentRefSchema,nodeIds:z.array(text).min(1).max(24)}).strict()).min(1).max(32),
-    baseValue:quantity,terms:z.array(z.object({policyIds:z.array(text).min(1).max(32),value:quantity,evidenceRef:ExperimentRefSchema}).strict()).max(512)}).strict()).min(1).max(32),
-  choiceConstraints:z.array(z.object({id:text,policyIds:z.array(text).min(1).max(32),minimum:z.number().int().nonnegative().max(32),maximum:z.number().int().nonnegative().max(32),sourceRef:ExperimentRefSchema}).strict()).max(128)}).strict();
+  scenarios:z.array(z.object({id:text,sharedMechanismRef:ExperimentRefSchema,operatingWorldId:z.string().min(1).max(512).optional(),policyPaths:z.array(z.object({policyRef:ExperimentRefSchema,nodeIds:z.array(text).min(1).max(24)}).strict()).min(1).max(S5_MAX_POLICIES),
+    baseValue:quantity,terms:z.array(z.object({policyIds:z.array(text).min(1).max(32),value:quantity,evidenceRef:ExperimentRefSchema}).strict()).max(S5_MAX_POLICIES + 512)}).strict()).min(1).max(32),
+  choiceConstraints:z.array(z.object({id:text,policyIds:z.array(text).min(1).max(S5_MAX_POLICIES),minimum:z.number().int().nonnegative().max(32),maximum:z.number().int().nonnegative().max(32),sourceRef:ExperimentRefSchema}).strict()).max(128)}).strict();
 
 export const sameAllocationRef = (a:unknown,b:unknown):boolean => epistemicHash(a) === epistemicHash(b);
 function observationKeyMatches(key:string,observations:unknown):boolean {try{return sameAllocationRef(JSON.parse(key),observations);}catch{return false;}}
 export function allocationRef(owner:string,prefix:string,body:unknown,version:string=S5_VERSION):ExperimentRef {
   const digest=epistemicHash(body);return {owner,id:`${prefix}:${digest}`,version,contentDigest:digest};
+}
+// Byte-for-byte canonical JSON without creating a portfolio-sized hash preimage string.
+export function allocationProblemRef(body: Omit<CanonicalAllocationProblem, 'ref'>): ExperimentRef {
+  if (body.policies.length <= S5_INLINE_POLICIES) return allocationRef('S5','allocation-problem',body);
+  const hash=createHash('sha256');hash.update('{');
+  let first=true;
+  for(const [key,value] of Object.entries(body).filter(([,value])=>value!==undefined).sort(([a],[b])=>a.localeCompare(b))){
+    if(!first)hash.update(',');
+    first=false;
+    hash.update(JSON.stringify(key)+':');
+    if(key!=='policies'){hash.update(canonicalJson(value));continue;}
+    hash.update('[');
+    for(const [index,policy] of body.policies.entries()){
+      if(index)hash.update(',');
+      hash.update(canonicalJson(policy));
+    }
+    hash.update(']');
+  }
+  const contentDigest=hash.update('}').digest('hex');
+  return {owner:'S5',id:`allocation-problem:${contentDigest}`,version:S5_VERSION,contentDigest};
 }
 export function allocationQuantity(s:string):ExperimentRational {
   if(typeof s==='string'&&s.startsWith('r3q:'))return allocationRationalLedgerQuantity(s);
@@ -114,21 +138,39 @@ export function parseJointAllocationModel(value:unknown):JointAllocationModel {
   for(const c of m.choiceConstraints){unique(c.policyIds,'Duplicate choice policy');if(c.minimum>c.maximum||c.maximum>c.policyIds.length)throw new AllocationContractError('INVALID_REQUEST','Unsupported choice cardinality');}
   return immutableControl(m);
 }
+const verifiedProblems = new WeakSet<CanonicalAllocationProblem>();
+export function isImmutableAllocationProblem(problem: CanonicalAllocationProblem): boolean {
+  return verifiedProblems.has(problem);
+}
+/** Reuse structural verification only for this deeply immutable preimage in
+ * this process. Worker and durable readbacks still verify their own preimages. */
+export function immutableAllocationProblem(body: Omit<CanonicalAllocationProblem, 'ref'>): CanonicalAllocationProblem {
+  const problem=immutableControl({...body,ref:allocationProblemRef(body)});
+  assertAllocationProblem(problem);
+  verifiedProblems.add(problem);
+  return problem;
+}
+
 export function assertAllocationProblem(p:CanonicalAllocationProblem):void {
-  const {ref,...body}=p;if(p.schema!=='finnor.allocation-problem.v1'||p.methodVersion!==S5_VERSION||!sameAllocationRef(ref,allocationRef('S5','allocation-problem',body)))throw new AllocationContractError('INVALID_REQUEST','Canonical problem commitment differs');
+  if(verifiedProblems.has(p))return;
+  const {ref,...body}=p;if(p.schema!=='finnor.allocation-problem.v1'||p.methodVersion!==S5_VERSION||!sameAllocationRef(ref,allocationProblemRef(body)))throw new AllocationContractError('INVALID_REQUEST','Canonical problem commitment differs');
   const m=parseEconomicMandate(p.mandate,{operatingProfit:true}),joint=parseJointAllocationModel(p.jointModel);
   const needsExact=p.policies.some(policy=>policy.exactProfile)||joint.schema==='finnor.joint-allocation-model.exact.v2'||p.outstanding.some(row=>row.envelopes.some(e=>[...e.quantities,...e.minimumQuantities].some(q=>q.includes('/'))));
   if(needsExact&&p.quantityEncoding!=='DECIMAL_OR_RATIONAL_V2'||p.quantityEncoding!==undefined&&p.quantityEncoding!=='DECIMAL_OR_RATIONAL_V2')throw new AllocationContractError('INVALID_REQUEST','Canonical exact quantities require the versioned rational encoding binding');
   if(p.snapshotDigest!==epistemicHash({resources:p.resources,outstanding:p.outstanding})||!Number.isFinite(Date.parse(p.knowledgeAt))||!Number.isFinite(Date.parse(p.validUntil))||Date.parse(p.knowledgeAt)<Date.parse(m.knowledgeAt)||Date.parse(p.validUntil)>Date.parse(m.validUntil))throw new AllocationContractError('INVALID_REQUEST','Original resource snapshot or mandate knowledge cut differs');
   if(p.tenantId!==m.tenantId||p.principalId!==m.principalId||p.episodeId!==m.episodeId||!sameAllocationRef(joint.mandateRef,m.ref)||joint.tenantId!==p.tenantId||joint.principalId!==p.principalId||joint.rightsRef!==m.rightsRef||m.ambiguity.kind!=='ROBUST_FIXED_JOINT_SCENARIOS')throw new AllocationContractError('INVALID_REQUEST','Joint mandate, identity or uncertainty semantics differ');
-  if(!p.policies.length||p.policies.length>32||!p.resources.length||p.resources.length>16||!originalPortfolioPopulation(p.outstanding).valid)throw new AllocationContractError('LIMIT_EXCEEDED','Canonical clearing cardinality exceeded');
+  if(!p.policies.length||p.policies.length>S5_MAX_POLICIES||!p.resources.length||p.resources.length>16||!originalPortfolioPopulation(p.outstanding).valid)throw new AllocationContractError('LIMIT_EXCEEDED','Canonical clearing cardinality exceeded');
   unique(p.policies.map(x=>x.ref.id),'Duplicate policy');unique(p.resources.map(x=>x.resourceId),'Duplicate resource');
   const policies=new Map(p.policies.map(x=>[x.ref.id,x])),resources=new Map(p.resources.map(x=>[x.resourceId,x]));
   for(const r of p.resources){const {ref:rr,revision,priorRef,...input}=r;parseAllocationResource(input);
     if(rr.owner!=='S5'||rr.version!==S5_VERSION||rr.contentDigest!==epistemicHash({...input,revision,priorRef})||rr.id!==`allocation-resource:${r.resourceId}:${revision}:${rr.contentDigest}`||r.tenantId!==p.tenantId||r.rightsRef!==m.rightsRef||!sameAllocationRef(r.horizon,m.horizon))throw new AllocationContractError('INVALID_REQUEST','Resource revision, rights, owner or horizon differs');
     for(const c of r.covenants)for(const t of c.terms){const named=resources.get(t.resourceId);if(!named||t.coefficientUnit!==`${c.unit}/${named.unit}`)throw new AllocationContractError('INVALID_REQUEST','Covenant references unavailable resource or incompatible coefficient unit');}
   }
+  const nodesByPolicy=new Map(p.policies.map(policy=>[policy.ref.id,new Map(policy.nodes.map(node=>[node.id,node]))]));
   for(const policy of p.policies){assertContingentPolicy(policy);
+    const nodes=nodesByPolicy.get(policy.ref.id)!;
+    const demands=new Map([...policy.demand.branches].reverse().map(branch=>[branch.nodeId,branch]));
+    const actions=new Map(policy.problem.actions.map(action=>[action.id,action]));
     if(policy.nodes.length>joint.scenarios.length*m.horizon.periods)throw new AllocationContractError('LIMIT_EXCEEDED','Complete common-path domain cannot cover this policy tree');
     if(policy.tenantId!==p.tenantId||policy.principalId!==p.principalId||!sameAllocationRef(policy.mandateRef,m.ref)||policy.bindings.rightsRef!==m.rightsRef||policy.resultState!=='POLICY_AVAILABLE')throw new AllocationContractError('INVALID_REQUEST','Policy is not a current qualified mutually consistent mandate');
     const {contentDigest,...demand}=policy.demand;if(epistemicHash(demand)!==contentDigest||!sameAllocationRef(demand.existingObligations,policy.problem.obligations)||!sameAllocationRef(demand.dimensions,m.resources.dimensions)||!sameAllocationRef(demand.couplings,m.resources.couplings))throw new AllocationContractError('INVALID_REQUEST','Demand commitment differs from original S4 policy');
@@ -137,43 +179,50 @@ export function assertAllocationProblem(p:CanonicalAllocationProblem):void {
     unique(policy.nodes.map(n=>n.id),'Duplicate policy node');
     if(policy.nodes.length>50000||policy.demand.branches.length!==policy.nodes.length)throw new AllocationContractError('LIMIT_EXCEEDED','Policy demand topology incomplete or unbounded');
     const parentCounts=new Map<string,number>();
-    for(const node of policy.nodes){const action=policy.problem.actions.find(a=>a.id===node.actionId),d=policy.demand.branches.find(b=>b.nodeId===node.id);
+    for(const node of policy.nodes){const action=actions.get(node.actionId),d=demands.get(node.id);
       if(!action||!d||d.actionId!==node.actionId||d.period!==node.period||!sameAllocationRef(d.total,action.resources)||!sameAllocationRef(d.occupancy,action.occupancy)||d.occupationPeriods!==action.occupationPeriods||node.actionHistory.length!==node.period||node.observations.some(o=>o.availablePeriod>node.period))throw new AllocationContractError('INVALID_REQUEST','Original S4 action/demand or lawful observation binding differs');
       if(node.period<action.earliestPeriod||node.period>action.lastPeriod||node.period>=m.horizon.periods)throw new AllocationContractError('INVALID_REQUEST','Policy action outside exact authorized time');
       for(const observation of node.observations){const instrument=policy.problem.observations.find(i=>i.id===observation.instrumentId),inquiry=policy.problem.actions.find(a=>a.protocolRef?.id===observation.instrumentId);
         const delay=instrument?.delayPeriods??inquiry?.informationDelayPeriods;
         if(delay===undefined||observation.availablePeriod<delay||!node.actionHistory[observation.availablePeriod-delay]||instrument&&(!instrument.afterActionIds.includes(node.actionHistory[observation.availablePeriod-delay]!)||!(instrument.exact?.tokens.includes(observation.token)??instrument.bins.some(b=>b.category===observation.token)))||inquiry&&node.actionHistory[observation.availablePeriod-delay]!==inquiry.id)throw new AllocationContractError('INVALID_REQUEST','Policy contingency sees unregistered or premature private information');}
-      for(const branch of node.branches){const child=policy.nodes.find(n=>n.id===branch.childId);parentCounts.set(branch.childId,(parentCounts.get(branch.childId)??0)+1);
+      for(const branch of node.branches){const child=nodes.get(branch.childId);parentCounts.set(branch.childId,(parentCounts.get(branch.childId)??0)+1);
         if(!child||child.period!==node.period+1||!sameAllocationRef(child.actionHistory,[...node.actionHistory,node.actionId])||!observationKeyMatches(branch.observationKey,child.observations)||!child.observations.every(o=>o.availablePeriod<=child.period)||!policy.demand.branches.some(d=>d.nodeId===child.id&&d.parentNodeId===node.id))throw new AllocationContractError('INVALID_REQUEST','Policy branch uses unsupported history or topology');}
       if((node.period===m.horizon.periods-1)!==(node.branches.length===0))throw new AllocationContractError('INVALID_REQUEST','Policy omits a full consequence horizon');
     }
     if(!policy.nodes.some(n=>n.id===policy.rootNodeId&&n.period===0)||policy.nodes.some(n=>n.id===policy.rootNodeId?parentCounts.has(n.id):parentCounts.get(n.id)!==1))throw new AllocationContractError('INVALID_REQUEST','Policy root or unique branch ownership differs');
   }
-  unique(p.demandBindings.map(b=>`${b.policyRef.id}|${b.dimensionId}|${b.component}`),'Duplicate resource demand binding');
+  const bindingKeys=p.demandBindings.map(b=>`${b.policyRef.id}|${b.dimensionId}|${b.component}`);
+  unique(bindingKeys,'Duplicate resource demand binding');
+  const boundDemand=new Set(bindingKeys);
   for(const b of p.demandBindings){const policy=policies.get(b.policyRef.id),resource=resources.get(b.resourceId),dimension=m.resources.dimensions.find(d=>d.id===b.dimensionId);
     if(!policy||!sameAllocationRef(b.policyRef,policy.ref)||!resource||!dimension||dimension.unit!==resource.unit||!dimension.resourceClass||dimension.resourceClass!==resource.resourceClass||b.conversion!=='IDENTICAL_UNIT_NO_CONVERSION'||(b.component==='OCCUPANCY')!==['OCCUPANCY','EXPOSURE'].includes(resource.kind))throw new AllocationContractError('INVALID_REQUEST','Demand identity, semantic class, stock/occupancy or exact unit binding differs');
     if(!policy.bindings.beliefPins.length||policy.bindings.beliefPins.some(pin=>!resource.permittedRoots.some(root=>sameAllocationRef(root,pin.root))))throw new AllocationContractError('INVALID_REQUEST','Policy entity is outside the explicit permitted resource scope');}
   unique(p.funding.map(f=>f.policyRef.id),'Duplicate policy funding');
+  const funding=new Map(p.funding.map(f=>[f.policyRef.id,f]));
   if(p.funding.length!==p.policies.length)throw new AllocationContractError('INVALID_REQUEST','Every policy requires explicit cost/tail/human funding semantics');
-  for(const policy of p.policies){const f=p.funding.find(f=>sameAllocationRef(f.policyRef,policy.ref));if(!f)throw new AllocationContractError('INVALID_REQUEST','Funding policy differs');
+  for(const policy of p.policies){const f=funding.get(policy.ref.id);if(!f||!sameAllocationRef(f.policyRef,policy.ref))throw new AllocationContractError('INVALID_REQUEST','Funding policy differs');
     const fundingPairs:Array<[string|null,string,number[]]>= [[f.actionCostResourceId,m.utility.unit,m.utility.operatingProfit?[]:policy.problem.actions.map(a=>a.cost)],[f.terminalLiabilityResourceId,m.utility.operatingProfit?.currency??m.utility.unit,[m.utility.tail.terminalLiability,...policy.problem.actions.map(a=>a.tailLiability)]],[f.humanSecondsResourceId,'seconds',policy.problem.actions.map(a=>a.humanSeconds)]];
     for(const [id,unit,amounts]of fundingPairs){if(amounts.some(x=>x!==0)&&id===null)throw new AllocationContractError('INVALID_REQUEST','Positive cost, terminal liability or attention has no funding binding');
       if(id!==null){const r=resources.get(id);if(!r||r.unit!==unit||!['STOCK','FLOW','CUMULATIVE_EXPENDITURE'].includes(r.kind)||r.resourceClass!==(unit==='seconds'?'HUMAN_ATTENTION':'CASH')||policy.bindings.beliefPins.some(pin=>!r.permittedRoots.some(root=>sameAllocationRef(root,pin.root))))throw new AllocationContractError('INVALID_REQUEST','Explicit funding resource kind, entity scope or unit differs');}}
-    for(const dimension of m.resources.dimensions)for(const component of ['TOTAL','OCCUPANCY'] as const){if(policy.nodes.some(n=>{const a=policy.problem.actions.find(a=>a.id===n.actionId)!;return (component==='TOTAL'?a.resources:a.occupancy)[dimension.id]!==0;})&&!p.demandBindings.some(b=>b.policyRef.id===policy.ref.id&&b.dimensionId===dimension.id&&b.component===component))throw new AllocationContractError('INVALID_REQUEST','Material S4 demand omitted from canonical clearing');}
+    for(const dimension of m.resources.dimensions)for(const component of ['TOTAL','OCCUPANCY'] as const){if(policy.nodes.some(n=>{const a=policy.problem.actions.find(a=>a.id===n.actionId)!;return (component==='TOTAL'?a.resources:a.occupancy)[dimension.id]!==0;})&&!boundDemand.has(`${policy.ref.id}|${dimension.id}|${component}`))throw new AllocationContractError('INVALID_REQUEST','Material S4 demand omitted from canonical clearing');}
   }
+  const coveredNodes=new Map(p.policies.map(policy=>[policy.ref.id,new Set<string>()]));
   for(const s of joint.scenarios){if(s.policyPaths.length!==p.policies.length)throw new AllocationContractError('INVALID_REQUEST','Joint path omits a simultaneous policy');
     const sharedObservations=new Map<string,string>();
     for(const path of s.policyPaths){const policy=policies.get(path.policyRef.id);if(!policy||!sameAllocationRef(path.policyRef,policy.ref)||path.nodeIds.length!==m.horizon.periods||path.nodeIds[0]!==policy.rootNodeId)throw new AllocationContractError('INVALID_REQUEST','Scenario does not bind an exact full S4 path');
-      for(let t=0;t<path.nodeIds.length;t++){const node=policy.nodes.find(n=>n.id===path.nodeIds[t]);if(!node||node.period!==t||t>0&&!policy.nodes.find(n=>n.id===path.nodeIds[t-1])!.branches.some(b=>b.childId===node.id))throw new AllocationContractError('INVALID_REQUEST','Scenario path is not a lawful observable S4 branch');
+      const nodes=nodesByPolicy.get(policy.ref.id)!,covered=coveredNodes.get(policy.ref.id)!;
+      for(let t=0;t<path.nodeIds.length;t++){const node=nodes.get(path.nodeIds[t]!);if(!node||node.period!==t||t>0&&!nodes.get(path.nodeIds[t-1]!)!.branches.some(b=>b.childId===node.id))throw new AllocationContractError('INVALID_REQUEST','Scenario path is not a lawful observable S4 branch');
+        covered.add(node.id);
         for(const observation of node.observations){const instrument=policy.problem.observations.find(i=>i.id===observation.instrumentId),source=instrument?.sourceRef??policy.bindings.protocolRefs.find(i=>i.id===observation.instrumentId)!;
           const key=`${epistemicHash(source)}|${observation.instrumentId}|${observation.availablePeriod}`,prior=sharedObservations.get(key);
           if(prior!==undefined&&prior!==observation.token)throw new AllocationContractError('INVALID_REQUEST','Common scenario contains incompatible shared observations');sharedObservations.set(key,observation.token);}
       }}
     if(s.terms.some(t=>t.policyIds.some(id=>!policies.has(id))))throw new AllocationContractError('INVALID_REQUEST','Joint value term references a foreign policy');
   }
-  for(const policy of p.policies)if(policy.nodes.some(n=>!joint.scenarios.some(s=>s.policyPaths.find(q=>q.policyRef.id===policy.ref.id)!.nodeIds.includes(n.id))))throw new AllocationContractError('INVALID_REQUEST','Supplied joint model omits a reachable S4 contingency');
+  for(const policy of p.policies)if(coveredNodes.get(policy.ref.id)!.size!==policy.nodes.length)throw new AllocationContractError('INVALID_REQUEST','Supplied joint model omits a reachable S4 contingency');
   if(joint.choiceConstraints.some(c=>c.policyIds.some(id=>!policies.has(id))))throw new AllocationContractError('INVALID_REQUEST','Choice constraint references a foreign policy');
-  if(p.policies.some(policy=>!joint.sourceRefs.some(ref=>sameAllocationRef(ref,policy.bindings.modelRef))))throw new AllocationContractError('INVALID_REQUEST','Joint model omits qualified S3 policy model references');
+  const sources=new Set(joint.sourceRefs.map(epistemicHash));
+  if(p.policies.some(policy=>!sources.has(epistemicHash(policy.bindings.modelRef))))throw new AllocationContractError('INVALID_REQUEST','Joint model omits qualified S3 policy model references');
   assertOperatingCashCorrespondence(p);
   for(const r of p.resources)for(const c of r.covenants)for(const other of p.resources.flatMap(x=>x.covenants).filter(o=>o.id===c.id))if(!sameAllocationRef(c,other))throw new AllocationContractError('INVALID_REQUEST','Conflicting canonical shared covenant definitions');
 }
@@ -188,7 +237,7 @@ const allocationReferenceRequest=z.object({allocationRef:ExperimentRefSchema}).s
 export const AllocationOperationSchemas={
  resource:z.object({resource:AllocationResourceInputSchema,expectedRef:ExperimentRefSchema.nullable().optional()}).strict(),
  resources:z.object({}).strict(),
- clear:z.object({mandate:z.unknown().describe('Exact EconomicMandate v1; validated by the S4 owner contract'),policyRefs:z.array(ExperimentRefSchema).min(1).max(32),resourceRefs:z.array(ExperimentRefSchema).min(1).max(16),jointModel:jointModelSchema,demandBindings:z.array(AllocationDemandBindingSchema).max(1024),funding:z.array(AllocationFundingSchema).min(1).max(32),idempotencyKey:text}).strict(),
+ clear:z.object({mandate:z.unknown().describe('Exact EconomicMandate v1; validated by the S4 owner contract'),policyRefs:z.array(ExperimentRefSchema).min(1).max(S5_MAX_POLICIES),resourceRefs:z.array(ExperimentRefSchema).min(1).max(16),jointModel:jointModelSchema,demandBindings:z.array(AllocationDemandBindingSchema).max(32768),funding:z.array(AllocationFundingSchema).min(1).max(S5_MAX_POLICIES),idempotencyKey:text}).strict(),
  read:allocationReferenceRequest,validate:allocationReferenceRequest,reconcile:allocationReferenceRequest,
  settle:allocationReferenceRequest.extend({consumptionRef:ExperimentRefSchema,settlementEventId:z.string().regex(/^s6-event:[a-f0-9]{64}$/)}),
  consume:allocationReferenceRequest.extend({policyRef:ExperimentRefSchema,decision:z.unknown().describe('Exact current ControlDecisionInput; validated by S4'),measurements:z.array(z.object({protocol:z.unknown(),events:z.array(z.unknown()).max(4096)}).strict()).max(8).optional(),idempotencyKey:text}),

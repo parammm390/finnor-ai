@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { NextRequest } from "next/server"
 
@@ -72,6 +73,24 @@ describe("Phase 9 CENTROPY proxy boundary", () => {
       method: "POST", body: JSON.stringify(body),
       headers: expect.objectContaining({ authorization: "Bearer caller-token" }),
     }))
+  })
+
+  it("forwards a bounded gzip allocation body with the signed caller", async () => {
+    const path = "allocations/clear"
+    const data = gzipSync(JSON.stringify({ idempotencyKey: "portfolio" }))
+    const send = (body: Uint8Array<ArrayBuffer>) => POST(new NextRequest(`http://localhost/api/centropy/${path}`, {
+      method: "POST",
+      headers: { ...AUTH, "content-type": "application/json", "content-encoding": "gzip" },
+      body,
+    }), params(path))
+
+    expect((await send(new Uint8Array(data))).status).toBe(200)
+    const init = fetchMock.mock.calls.at(-1)?.[1]
+    expect(init?.headers).toMatchObject({ ...AUTH, "content-encoding": "gzip" })
+    expect(Buffer.from(init?.body as ArrayBuffer)).toEqual(data)
+    fetchMock.mockClear()
+    expect((await send(new Uint8Array(2 * 1024 * 1024 + 1))).status).toBe(413)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it("requires caller authentication for admitted delegated owners", async () => {

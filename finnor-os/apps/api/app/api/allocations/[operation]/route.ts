@@ -1,3 +1,6 @@
+import { gunzip } from 'node:zlib';
+import { promisify } from 'node:util';
+import { archiveAllocationProblem, S5_EXPANDED_CLEAR_BYTES } from '../../../../../../packages/epistemic-runtime/src/allocation-evidence-archive';
 import {readEnterpriseExactAllocation,validateEnterpriseExactAllocation,reconcileEnterpriseExactAllocation,releaseEnterpriseExactAllocation} from '../../../../../../packages/private-equity/src/r7/accounting';
 import {R7Error} from '../../../../../../packages/private-equity/src/r7/contracts';
 import { z } from 'zod';
@@ -36,15 +39,33 @@ function response(value:unknown,status=200):Response {
   const body=JSON.stringify(value);if(Buffer.byteLength(body)>8*1024*1024)throw new AllocationContractError('LIMIT_EXCEEDED','S5 response exceeds 8 MiB');
   return new Response(body,{status,headers:{'content-type':'application/json','cache-control':'private, no-store'}});
 }
-async function boundedJson(req:Request):Promise<unknown> {
-  const limit=2*1024*1024;if(Number(req.headers.get('content-length')??0)>limit){await req.body?.cancel().catch(()=>undefined);throw new AllocationContractError('LIMIT_EXCEEDED','S5 request exceeds 2 MiB');}
+const inflate = promisify(gunzip);
+async function boundedJson(req:Request,operation:string):Promise<unknown> {
+  const encoding=req.headers.get('content-encoding')?.toLowerCase();
+  if(encoding&&encoding!=='identity'&&!(operation==='clear'&&encoding==='gzip'))
+    throw new AllocationContractError('INVALID_REQUEST','Unsupported S5 request encoding');
+  const compressed=encoding==='gzip',limit=2*1024*1024;
+  if(Number(req.headers.get('content-length')??0)>limit){await req.body?.cancel().catch(()=>undefined);throw new AllocationContractError('LIMIT_EXCEEDED','S5 request exceeds 2 MiB');}
   if(!req.body)throw new AllocationContractError('INVALID_REQUEST','S5 requires JSON');
-  const reader=req.body.getReader(),bytes=Buffer.alloc(limit);let size=0;
-  try {while(true){const chunk=await reader.read();if(chunk.done)break;if(chunk.value.byteLength>limit-size){await reader.cancel().catch(()=>undefined);throw new AllocationContractError('LIMIT_EXCEEDED','S5 request exceeds 2 MiB');}bytes.set(chunk.value,size);size+=chunk.value.byteLength;}return JSON.parse(bytes.subarray(0,size).toString('utf8'));}
-  catch(e){if(e instanceof AllocationContractError)throw e;throw new AllocationContractError('INVALID_REQUEST','S5 requires bounded JSON');}finally{reader.releaseLock();}
+  const reader=req.body.getReader(),chunks:Uint8Array[]=[];let size=0;
+  try {
+    while(true){
+      const chunk=await reader.read();if(chunk.done)break;
+      if(chunk.value.byteLength>limit-size){await reader.cancel().catch(()=>undefined);throw new AllocationContractError('LIMIT_EXCEEDED','S5 request exceeds 2 MiB');}
+      chunks.push(chunk.value);size+=chunk.value.byteLength;
+    }
+    const input=Buffer.concat(chunks,size);
+    const json=compressed?await inflate(input,{maxOutputLength:S5_EXPANDED_CLEAR_BYTES}):input;
+    return JSON.parse(json.toString('utf8'));
+  }catch(e){
+    if(e instanceof AllocationContractError)throw e;
+    if((e as NodeJS.ErrnoException)?.code==='ERR_BUFFER_TOO_LARGE')
+      throw new AllocationContractError('LIMIT_EXCEEDED','S5 expanded clear request exceeds 12 MiB');
+    throw new AllocationContractError('INVALID_REQUEST','S5 requires bounded JSON');
+  }finally{reader.releaseLock();}
 }
 export async function POST(req:Request,{params}:{params:Promise<{operation:string}>}):Promise<Response> {
-  try {const [auth,route]=await Promise.all([requireContext(req),params]),ctx={auth},body=await boundedJson(req);
+  try {const [auth,route]=await Promise.all([requireContext(req),params]),ctx={auth},body=await boundedJson(req,route.operation);
     switch(route.operation){
       case 'coalition-clear':return response(await clearEnterpriseCoalitionAllocation(ctx,coalitionClear.parse(body)));
       case 'coalition-read':return response(await readEnterpriseCoalitionAllocation(ctx,coalitionRead.parse(body).allocationRef));
@@ -55,7 +76,14 @@ export async function POST(req:Request,{params}:{params:Promise<{operation:strin
       case 'clear':{const p=clearing.parse(body);return response(await clearEnterprisePortfolio(ctx,{...p,mandate:p.mandate,jointModel:p.jointModel}));}
       case 'clear-mechanism':{const p=R3OwnerOperationSchemas.allocations['clear-mechanism'].parse(body);
         return response(await clearEnterprisePortfolio(ctx,{schema:'finnor.s5.r3-clearing-request.v1',...p}));}
-      case 'read':{const ref=reference.parse(body).allocationRef;return response(ref.version==='r7-exact-affine-v1'?await readEnterpriseExactAllocation(ctx,ref):await readEnterpriseAllocation(ctx,ref));}
+      case 'read':{
+        const ref=reference.parse(body).allocationRef;
+        if(ref.version==='r7-exact-affine-v1')return response(await readEnterpriseExactAllocation(ctx,ref));
+        if(ref.version==='s5-r3-contingent-v1')return response(await readEnterpriseAllocation(ctx,{...ref,version:'s5-r3-contingent-v1'}));
+        const issued=await readEnterpriseAllocation(ctx,ref);
+        if(issued.kind!=='finite_allocation_v1')return response(issued);
+        return response({...issued,problem:archiveAllocationProblem(issued.problem)});
+      }
       case 'validate':{const ref=reference.parse(body).allocationRef;return response(ref.version==='r7-exact-affine-v1'?await validateEnterpriseExactAllocation(ctx,ref):await validateEnterpriseAllocation(ctx,ref));}
       case 'consume':return response(await consumeEnterpriseAllocation(ctx,consumption.parse(body)));
       case 'consume-mechanism':{const p=R3OwnerOperationSchemas.allocations['consume-mechanism'].parse(body);

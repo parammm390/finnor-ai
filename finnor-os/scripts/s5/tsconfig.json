@@ -1,5 +1,6 @@
 {
   "extends": "../../tsconfig.json",
+  "compilerOptions": { "lib": ["ES2022", "DOM", "DOM.Iterable"] },
   "include": ["./*.mts"],
   "exclude": ["../../node_modules", "../../apps/**/.next"]
 }

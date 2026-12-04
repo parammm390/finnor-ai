@@ -1,3 +1,4 @@
+import { restoreAllocationProblem, type StoredAllocationProblem } from '../../../epistemic-runtime/src/allocation-evidence-archive';
 import { createPublicKey, randomUUID, verify } from "node:crypto";
 import type { PoolClient } from "pg";
 import type { CapitalFormationView } from "@finnor/shared-types";
@@ -33,7 +34,8 @@ export async function validateCapitalBudgetTx(ctx: PeMutationContext, mandate: F
     || !row.certificate.check.feasible || !row.certificate.policyBindings.some((p: any) => capitalDigest(p.policyRef) === capitalDigest(mandate.approvedProgrammeRef))) {
     throw new CapitalFormationError("EXACT_CURRENT_S5_EPISODE_GRANT_REQUIRED");
   }
-  const originalProgramme = row.problem.policies?.find((p: any) => capitalDigest(p.ref) === capitalDigest(mandate.approvedProgrammeRef));
+  const portfolio = 'evidenceArchive' in row.problem ? restoreAllocationProblem(row.problem as StoredAllocationProblem) : row.problem;
+  const originalProgramme = portfolio.policies?.find((p: any) => capitalDigest(p.ref) === capitalDigest(mandate.approvedProgrammeRef));
   if (!originalProgramme || capitalDigest(originalProgramme.problem) !== mandate.approvedTermsDigest) {
     throw new CapitalFormationError("EXACT_APPROVED_S4_PROGRAMME_TERMS_REQUIRED");
   }
