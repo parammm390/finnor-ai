@@ -98,10 +98,22 @@ const DEFAULT_PRIORITY_AGING_SECONDS: Record<WorkloadClass, number> = {
 
 /** Shared verbatim by execution and the disposable 100k-row query-plan proof. */
 export const CLASS_CLAIM_SQL = `
+  WITH eligible_tenants AS MATERIALIZED (
+    -- Historical fairness rows remain durable; only tenants with a compatible
+    -- due job in this statement's snapshot need the per-tenant candidate scan.
+    SELECT DISTINCT queued.tenant_key
+      FROM jobs queued
+     WHERE queued.workload_class=$2 AND queued.status='queued' AND queued.run_at<=now()
+       AND EXISTS (
+         SELECT 1 FROM jsonb_to_recordset($1::jsonb) AS supported(type text,"protocolVersion" integer)
+          WHERE supported.type=queued.type AND supported."protocolVersion"=queued.protocol_version
+       )
+  )
   SELECT j.id,j.tenant_id AS "tenantId",j.type,j.payload,j.attempts,
          j.max_attempts AS "maxAttempts",j.protocol_version AS "protocolVersion",
          j.workload_class AS "workloadClass",j.tenant_key AS "tenantKey"
     FROM compute_tenant_claim_state s
+    JOIN eligible_tenants ready ON ready.tenant_key=s.tenant_key
     JOIN LATERAL (
       SELECT eligible.* FROM jobs eligible
        WHERE eligible.workload_class=$2 AND eligible.tenant_key=s.tenant_key
@@ -143,6 +155,7 @@ export class JobQueue {
   private authorityCheck: Promise<void> | null = null;
   private claimGate: Promise<void> = Promise.resolve();
   private emptyUntil = 0;
+  private availabilityGeneration = 0;
   readonly tenantInflightLimit: number;
   readonly priorityAgingSeconds: number;
 
@@ -171,6 +184,11 @@ export class JobQueue {
     await this.authorityCheck;
   }
 
+  private invalidateEmptyCache(): void {
+    this.availabilityGeneration += 1;
+    this.emptyUntil = 0;
+  }
+
   register(
     type: string,
     handler: JobHandler,
@@ -189,6 +207,7 @@ export class JobQueue {
       handler,
       contract: { ...contract, protocolVersions: [...new Set(contract.protocolVersions)].sort((a, b) => a - b) },
     });
+    this.invalidateEmptyCache();
   }
 
   registeredTypes(): string[] {
@@ -213,12 +232,13 @@ export class JobQueue {
     if (classification.tenantScope === "tenant" && !tenantId) throw new Error(`${type} requires durable tenant identity`);
     if (isProductionJobType(type) && classification.tenantScope === "global" && tenantId) throw new Error(`${type} is global and cannot carry tenant identity`);
     if (tenantId) await resolveTenantVertical(tenantId);
-    await getPool().query(
+    const inserted = await getPool().query(
       `INSERT INTO jobs (tenant_id,type,payload,idempotency_key,lane,priority,protocol_version,retry_safety)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
        ON CONFLICT (idempotency_key) DO NOTHING`,
       [tenantId, type, JSON.stringify(payload), idempotencyKey ?? null, lane, priority, protocolVersion, registration?.contract.retrySafety ?? "unsafe_legacy"],
     );
+    if (inserted.rowCount) this.invalidateEmptyCache();
   }
 
   /**
@@ -281,6 +301,7 @@ export class JobQueue {
       const ids = candidates.rows.map((row) => row.id);
       if (ids.length === 0) {
         await client.query("COMMIT");
+        if (retiredIds.length) this.invalidateEmptyCache();
         return 0;
       }
       await client.query(
@@ -325,6 +346,7 @@ export class JobQueue {
         [ids, RETIRED_WATER_JOB_TYPES, JSON.stringify(immediateRecovery)],
       );
       await client.query("COMMIT");
+      if (recovered.rowCount || retiredIds.length) this.invalidateEmptyCache();
       return recovered.rowCount ?? 0;
     } catch (error) {
       await client.query("ROLLBACK").catch(() => undefined);
@@ -334,11 +356,14 @@ export class JobQueue {
     }
   }
 
-  /** Claim and run one due job. Returns false when the queue is empty. */
+  /** Claim and run one due job. False also covers temporarily ineligible work. */
   async tick(signal?: AbortSignal): Promise<boolean> {
     if (signal?.aborted) return false;
     await this.checkProductAuthority();
     if (signal?.aborted) return false;
+    // Capture before compatibility and the claim gate: registration, enqueue or
+    // settlement can make this probe stale while it waits for another claimant.
+    const observedGeneration = this.availabilityGeneration;
     // A queue instance may intentionally host only a subset of handlers (tests,
     // lane-specific workers, rolling deploys). It must never claim and poison a job
     // it cannot execute; leave that row queued for a capable worker instead.
@@ -378,7 +403,7 @@ export class JobQueue {
             "SELECT state FROM compute_plane_cutover WHERE singleton=true FOR SHARE",
           );
           if (cutover.rows[0]?.state !== "authoritative") {
-            this.emptyUntil = Date.now() + 2_000;
+            if (observedGeneration === this.availabilityGeneration) this.emptyUntil = Date.now() + 2_000;
             await client.query("COMMIT");
             return false;
           }
@@ -409,7 +434,7 @@ export class JobQueue {
             [compatibilityJson],
           );
         if (rows.length === 0) {
-          this.emptyUntil = Date.now() + 2_000;
+          if (observedGeneration === this.availabilityGeneration) this.emptyUntil = Date.now() + 2_000;
           await client.query("COMMIT");
           return false;
         }
@@ -726,7 +751,12 @@ export class JobQueue {
           err instanceof Error ? err.message : String(err), job.deliveryAttemptId],
       );
     } finally {
-      await heartbeat.stop();
+      try { await heartbeat.stop(); }
+      finally {
+        // An empty claim can mean that every eligible tenant is at its inflight
+        // limit. A settled handler frees a slot even if it deferred or failed.
+        this.invalidateEmptyCache();
+      }
     }
     return true;
   }
