@@ -32,10 +32,12 @@ async function readQueue(filter: "pending" | "blocked"): Promise<{ actions: Pend
   return { actions, complete: false }
 }
 
-export function PendingEffects({ aggregate, current, refreshKey, onChanged }: { aggregate: WorkAggregateView; current: boolean; refreshKey: string; onChanged: () => void }) {
+export function PendingEffects({ aggregate, current, refreshKey, onChanged, initialReviewId }: {
+  aggregate: WorkAggregateView; current: boolean; refreshKey: string; onChanged: () => void; initialReviewId?: string | null;
+}) {
   const [queue, setQueue] = useState<QueueState>({ actions: [], status: "loading", error: null, complete: false })
   const [reload, setReload] = useState(0)
-  const [reviewId, setReviewId] = useState<string | null>(null)
+  const [reviewId, setReviewId] = useState<string | null>(initialReviewId ?? null)
   const [decision, setDecision] = useState<Decision | null>(null)
   const [note, setNote] = useState("")
   const [acknowledged, setAcknowledged] = useState(false)
@@ -43,6 +45,15 @@ export function PendingEffects({ aggregate, current, refreshKey, onChanged }: { 
   const [messages, setMessages] = useState<Record<string, string>>({})
   const [settledIds, setSettledIds] = useState<Set<string>>(() => new Set())
   const writeLock = useRef(false)
+  const exactHeading = useRef<HTMLElement>(null)
+  const didFocus = useRef(false)
+  const initialReviewReady = queue.status === "ready" && queue.actions.some(action => action.id === initialReviewId)
+  useEffect(() => {
+    if (initialReviewReady && !didFocus.current && exactHeading.current) {
+      exactHeading.current.focus()
+      didFocus.current = true
+    }
+  }, [initialReviewReady])
   const workId = aggregate.work.id
   const unresolvedPending = aggregate.actions.some((action) =>
     (action.status === "pending" || action.status === "needs_human_review") && !settledIds.has(action.id))
@@ -107,12 +118,13 @@ export function PendingEffects({ aggregate, current, refreshKey, onChanged }: { 
     {queue.status === "ready" && !queue.actions.length && queue.complete && unresolvedPending ? <p role="alert" className="ct-effects__error">Work records an action at a human boundary, but the approval queue did not return its exact effect. Decisions are unavailable until the sources agree. <button type="button" onClick={() => { setReload((value) => value + 1); onChanged() }}>Refresh sources</button></p> : null}
     {queue.status === "ready" && !queue.actions.length && queue.complete && !unresolvedPending && settledIds.size > 0 ? <p role="status">Decision recorded. Refreshing the Work outcome…</p> : null}
     {!queue.complete && queue.status === "ready" ? <p className="ct-effects__caveat">The queue has more pages. This Work may have additional pending actions outside the loaded range.</p> : null}
+    {initialReviewId && queue.status === "ready" && !initialReviewReady ? <p role="status">The linked review is unavailable in the current approval queue.</p> : null}
     {queue.actions.map((action) => {
       const review = pendingEffectReview(action, aggregate)
       const open = reviewId === action.id
       const settled = settledIds.has(action.id)
       return <article key={action.id} className="ct-effects__card">
-        <div className="ct-effects__card-head"><span>{humanize(action.actionType)}</span><strong>{action.summary || review.effect?.operation || "Governed action"}</strong><small>{humanize(action.status)} · {action.id.slice(0, 8)}</small></div>
+        <div className="ct-effects__card-head"><span>{humanize(action.actionType)}</span><strong ref={action.id === initialReviewId ? exactHeading : undefined} tabIndex={action.id === initialReviewId ? -1 : undefined}>{action.summary || review.effect?.operation || "Governed action"}</strong><small>{humanize(action.status)} · {action.id.slice(0, 8)}</small></div>
         {!open ? <button type="button" onClick={() => choose(action.id, null)}>Review exact effect <ArrowRight size={14} /></button> : <>
           <div className="ct-effects__proof">
             {review.effect ? <><dl><div><dt>Operation</dt><dd>{review.effect.operation}</dd></div><div><dt>Change</dt><dd>{humanize(review.effect.change)}</dd></div><div><dt>Authority</dt><dd>{review.effect.authority ? humanize(review.effect.authority) : "Not recorded"}</dd></div><div><dt>Risk</dt><dd>{review.effect.risk ? humanize(review.effect.risk) : "Not recorded"}</dd></div><div><dt>Approval basis</dt><dd>{review.effect.approvalSummary ?? "Not recorded"}</dd></div><div><dt>Reversibility</dt><dd>{review.effect.reversibility ? humanize(review.effect.reversibility) : "Not recorded"}</dd></div><div><dt>Expected observation</dt><dd>{review.effect.expectedObservation ? humanize(review.effect.expectedObservation) : "Not recorded"}</dd></div></dl>

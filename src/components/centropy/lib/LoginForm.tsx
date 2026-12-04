@@ -13,7 +13,8 @@ import { waitForCentropySignOut } from "./centropy-auth"
 import { userMessage } from "./user-message"
 import "../centropy-theme.css"
 
-export function LoginForm() {
+export function LoginForm({ desk = false }: { desk?: boolean }) {
+  const destination = desk ? "/centropy/desk" : "/centropy"
   const router = useRouter()
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -49,7 +50,7 @@ export function LoginForm() {
       const supabaseBrowser = await getSupabaseBrowser()
       const { error: signInError } = await supabaseBrowser.auth.signInWithPassword({ email: submittedEmail, password: submittedPassword })
       if (signInError) throw signInError
-      router.push("/centropy")
+      router.push(destination)
     } catch (cause) {
       setError(userMessage(cause, "CENTROPY sign-in is unavailable."))
     } finally {
@@ -63,7 +64,7 @@ export function LoginForm() {
         <div className="w-full max-w-[430px] rounded-[24px] border border-[#25425a] bg-[#091420] px-8 py-9">
           <h1 className="text-2xl font-semibold">Sign in to CENTROPY</h1>
           <p className="mt-3 text-sm leading-6 text-[#9baabb]">Continue to your private workspace.</p>
-          <a href="/api/auth/sign-in?returnTo=/centropy" className="mt-7 block rounded-xl bg-[#62d8ff] px-5 py-3 text-center font-semibold text-[#04111c]">Continue to sign in</a>
+          <a href={`/api/auth/sign-in?returnTo=${encodeURIComponent(destination)}`} className="mt-7 block rounded-xl bg-[#62d8ff] px-5 py-3 text-center font-semibold text-[#04111c]">Continue to sign in</a>
         </div>
       </main>
     )

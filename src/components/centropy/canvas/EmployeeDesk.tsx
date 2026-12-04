@@ -1,8 +1,8 @@
 "use client"
 
 import Link from "next/link"
-import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, Copy, FileText, History, Inbox, ListChecks, LockKeyhole, LogOut, RefreshCw } from "lucide-react"
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
+import { ArrowLeft, ArrowRight, ChevronDown, Copy, Inbox, LogOut, RefreshCw } from "lucide-react"
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react"
 import { z } from "zod"
 import { centropyGet } from "../lib/api"
 import { useCentropyAuth } from "../lib/centropy-auth"
@@ -16,6 +16,14 @@ const evidence = z.object({ sourceId: z.string().uuid(), changed: z.boolean(), c
 const workRecord = z.object({
   id: z.string().uuid(), instruction: z.string(), status: z.string(), updatedAt: z.string().datetime(),
   href: z.string().regex(/^\/centropy\/desk\/work\?workId=[0-9a-f-]{36}$/i),
+  investigationId: z.string().uuid().optional(),
+  drafts: z.array(z.object({
+    documentId: z.string().uuid(), versionId: z.string().uuid(), title: z.string(), ordinal: z.number().int(),
+  })).optional(),
+  exhibit: z.object({
+    title: z.string(), current: z.boolean(),
+    versions: z.array(z.object({ id: z.string().uuid(), content: z.string() })),
+  }).optional(),
   evidence: z.array(evidence),
   evidenceComplete: z.boolean().default(false),
   events: z.array(z.object({ sequence: z.number(), type: z.string(), status: z.string(), createdAt: z.string().datetime() })),
@@ -29,13 +37,13 @@ const desk = z.object({ works: z.array(workRecord) })
 const subscribeToMount = () => () => {}
 const clientMounted = () => true
 const serverMounted = () => false
-const utcDate = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" })
 const utcTime = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })
-const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto", style: "short" })
 
-type WorkItem = z.infer<typeof desk>["works"][number]
+type WorkItem = z.infer<typeof workRecord>
 type Evidence = z.infer<typeof evidence>
+type Version = z.infer<typeof version>
 type Review = WorkItem["approvals"][number]
+export type ExhibitSelection = { sourceId: string; versionId: string; compare: boolean }
 
 function label(value: string) {
   const text = value.replaceAll("_", " ")
@@ -49,14 +57,13 @@ function DeskFrame({ title, role, actions, children, back = false }: {
     <header className="ed-bar">
       <div className="ed-bar-inner">
         <div className="ed-brand"><span className="ed-brand-mark" aria-hidden="true" />CENTROPY<span className="ed-bar-divider" /> <span>Employee workspace</span></div>
-        <span className="ed-pilot"><span aria-hidden="true" />Pilot · synthetic data</span>
+        <span className="ed-pilot">Read-only pilot</span>
       </div>
     </header>
     <div className="ed-content">
       {back && <Link className="ed-back" href="/centropy/desk"><ArrowLeft size={16} aria-hidden="true" /> Back to desk</Link>}
       <div className="ed-intro">
-        <div><p className="ct-eyebrow">{back ? "READ-ONLY WORK" : "PERSONAL WORKSPACE"}</p><h1>{title}</h1>
-          <p className="ed-muted">{role ? `${label(role)} · ` : ""}{back ? "Review context from this Work only" : "Work assigned to or owned by you"}</p></div>
+        <div><h1>{title}</h1><p className="ed-muted">{role && `${label(role)} · `}{back ? "Assigned Work" : "Work assigned to or owned by you"}</p></div>
         {actions && <div className="ed-actions">{actions}</div>}
       </div>
       {children}
@@ -66,23 +73,8 @@ function DeskFrame({ title, role, actions, children, back = false }: {
 
 function Skeleton({ message }: { message: string }) {
   return <div className="ed-card ed-skeleton" role="status">
-    <span className="ct-visually-hidden">{message}</span>
-    <i aria-hidden="true" /><i aria-hidden="true" /><i aria-hidden="true" />
+    <span>{message}</span><i aria-hidden="true" /><i aria-hidden="true" />
   </div>
-}
-
-function Status({ status }: { status: string }) {
-  return <span className="ed-status" data-status={status}><i aria-hidden="true" />{label(status)}</span>
-}
-
-function Updated({ value }: { value: string }) {
-  const delta = new Date(value).getTime() - Date.now()
-  const minutes = Math.trunc(delta / 60_000)
-  const days = Math.trunc(minutes / 1440)
-  const hours = Math.trunc(minutes / 60)
-  const text = days ? relative.format(days, "day") : hours ? relative.format(hours, "hour")
-    : minutes ? relative.format(minutes, "minute") : "just now"
-  return <time className="ed-muted" dateTime={value} title={value}>Updated {text}</time>
 }
 
 function CopyField({ name, value }: { name: string; value: string }) {
@@ -90,177 +82,185 @@ function CopyField({ name, value }: { name: string; value: string }) {
   async function copy() {
     try {
       await navigator.clipboard.writeText(value)
-      setFeedback("Copied")
+      setFeedback(`Copied ${name}`)
     } catch {
-      setFeedback("Couldn’t copy")
+      setFeedback("Clipboard unavailable. Select and copy the value.")
     }
   }
-  return <div className="ed-copy"><span>{name}</span><code title={value}>{value}</code>
+  return <div className="ed-copy"><span>{name}</span><code>{value}</code>
     <button type="button" className="ed-copy-action" onClick={() => void copy()} aria-label={`Copy ${name}`}><Copy size={14} aria-hidden="true" /></button>
-    <span role="status" className={feedback ? "ed-copy-feedback" : "ct-visually-hidden"}>{feedback && `${feedback}: ${name}`}</span>
+    <span role="status" className={feedback ? "ed-copy-feedback" : "ct-visually-hidden"}>{feedback}</span>
   </div>
 }
 
-function Provenance({ items }: { items: Evidence[] }) {
-  return <details className="ed-disclosure">
-    <summary><FileText size={15} aria-hidden="true" /> Provenance <ChevronDown className="ed-chevron" size={15} aria-hidden="true" /></summary>
-    <div className="ed-provenance">{items.map(item => <div className="ed-provenance-source" key={item.sourceId}>
-      <CopyField name="Source ID" value={item.sourceId} />
-      <CopyField name="Cited version ID" value={item.cited.id} />
-      <CopyField name="Cited hash" value={item.cited.contentHash} />
-      {item.changed && <><CopyField name="Latest version ID" value={item.current.id} /><CopyField name="Latest hash" value={item.current.contentHash} /></>}
-    </div>)}</div>
+function Activity({ events }: { events: WorkItem["events"] }) {
+  if (!events.length) return null
+  return <details className="ed-activity ed-disclosure">
+    <summary>Recent activity <ChevronDown className="ed-chevron" size={15} aria-hidden="true" /></summary>
+    <ol>{events.map(event => <li key={event.sequence}>
+      <span>{label(event.type)}</span><time dateTime={event.createdAt}>{utcTime.format(new Date(event.createdAt))} UTC</time>
+    </li>)}</ol>
   </details>
 }
 
-function Activity({ events }: { events: WorkItem["events"] }) {
-  const lines = (rows: WorkItem["events"]) => rows.map(event => <li key={event.sequence}>
-    <span>{label(event.type)}</span><time dateTime={event.createdAt} title={event.createdAt}>{utcTime.format(new Date(event.createdAt))} UTC</time>
-  </li>)
-  return <section className="ed-activity" aria-label="Recent activity">
-    <h3><History size={16} aria-hidden="true" /> Recent activity</h3>
-    {events.length ? <><ol>{lines(events.slice(0, 3))}</ol>
-      {events.length > 3 && <details className="ed-disclosure">
-        <summary>{events.length - 3} earlier {events.length === 4 ? "event" : "events"}<ChevronDown className="ed-chevron" size={15} aria-hidden="true" /></summary>
-        <ol start={4}>{lines(events.slice(3))}</ol>
-      </details>}</> : <p className="ed-muted">No Work events recorded yet.</p>}
-  </section>
-}
-
-function Change({ items, complete }: { items: Evidence[]; complete: boolean }) {
-  return <section className="ed-detail" aria-label="What changed">
-        <span className="ed-detail-icon ed-change-icon"><ArrowUpRight size={17} aria-hidden="true" /></span>
-        <div><h3>What changed</h3>
-          {items.length ? <ul>{items.map(item => <li key={item.sourceId}>
-            <strong>Exhibit · {item.changed ? <>v{item.cited.versionNumber} <span className="ed-version-arrow">→</span> v{item.current.versionNumber}</> : <>v{item.cited.versionNumber}</>}</strong>
-            <p>Cited <time dateTime={item.cited.asOf} title={item.cited.asOf}>{utcDate.format(new Date(item.cited.asOf))}</time>
-              {item.changed ? <> <span aria-hidden="true">·</span> Latest <time dateTime={item.current.asOf} title={item.current.asOf}>{utcDate.format(new Date(item.current.asOf))}</time></> : " · No newer version recorded"}</p>
-          </li>)}</ul> : <p>{complete ? "No cited exhibit versions recorded on this Work." : "The complete cited exhibit history is unavailable."}</p>}
-          {!complete && items.length > 0 ? <p>The cited exhibit history is incomplete; additional sources or invalid records may be omitted.</p> : null}
-        </div>
-      </section>
+function WorkHeading({ work }: { work: WorkItem }) {
+  return <header className="ed-card-head">
+    <h2>{work.instruction}</h2>
+    <div className="ed-card-meta">
+      <span className="ed-status" data-status={work.status}><i aria-hidden="true" />{label(work.status)}</span>
+      <time className="ed-muted" dateTime={work.updatedAt}>Updated {utcTime.format(new Date(work.updatedAt))} UTC</time>
+    </div>
+  </header>
 }
 
 function reviewTitle(review: Review) {
   return review.summary || label(review.actionType)
 }
 
-function isDiligenceReview(review: Review) {
-  return review.approverCapability === "approve:pe_diligence_review"
+function reviewerName(review: Review) {
+  return review.approverCapability === "approve:pe_diligence_review" ? "the diligence reviewer" : "an eligible reviewer"
 }
 
-function waitingOn(review: Review) {
-  return isDiligenceReview(review) ? "You’re waiting on the diligence reviewer." : "You’re waiting on an eligible reviewer."
+function investigationHref(work: WorkItem, review?: Review) {
+  if (!work.investigationId) return null
+  const query = new URLSearchParams({ selectedWorkId: work.id })
+  if (review) query.set("reviewActionId", review.actionId)
+  return `/centropy/investigations/${work.investigationId}?${query}`
 }
 
-function AffectedReview({ reviews, brief = false }: { reviews: Review[]; brief?: boolean }) {
-  return <section className="ed-detail" aria-label="Affected review">
-        <span className="ed-detail-icon ed-review-icon"><ListChecks size={17} aria-hidden="true" /></span>
-        <div><h3>Affected review</h3>
-          {reviews.length ? <ul>{reviews.map(review => <li key={review.actionId}>
-            <strong>{reviewTitle(review)}</strong>
-            <p>{review.sequence === null ? "Direct approval · Awaiting review" : `Step ${review.sequence} · Awaiting review`}</p>
-            {!brief && <p className={review.actorCanReview ? "ed-can-review" : undefined}>
-              {review.actorCanReview ? "You can review this in the approval flow." : waitingOn(review)}
-            </p>}
-          </li>)}</ul> : <p>No pending review step is recorded for this Work.</p>}
-        </div>
-      </section>
+function NextActions({ work, headingRef }: { work: WorkItem; headingRef?: Ref<HTMLHeadingElement> }) {
+  return <section className="ed-next" aria-labelledby="desk-next-action">
+    <h3 id="desk-next-action" ref={headingRef} tabIndex={-1}>Next action</h3>
+    {work.approvals.length ? <ul>{work.approvals.map(review => {
+      const reviewHref = review.actorCanReview ? investigationHref(work, review) : null
+      return <li key={review.actionId}>
+        <strong>{reviewTitle(review)}</strong>
+        <p>{review.sequence === null ? "Direct approval" : `Step ${review.sequence}`} · Awaiting review</p>
+        {reviewHref ? <Link className="ed-link" href={reviewHref} prefetch={false}>Open approval review <ArrowRight size={14} aria-hidden="true" /></Link>
+          : <p>{review.actorCanReview ? "You’re eligible to review. This Work has no approval link on the desk." : `Waiting for ${reviewerName(review)}.`}</p>}
+      </li>
+    })}</ul> : <p>{work.status === "awaiting_approval" ? "Work is awaiting approval. The next review step is unavailable." : "No pending review is recorded."}</p>}
+  </section>
 }
 
-function WorkHeading({ work }: { work: WorkItem }) {
-  return <header className="ed-card-head"><div><span className="ed-caption">WORK ITEM</span><h2>{work.instruction}</h2></div>
-    <div className="ed-card-meta"><Status status={work.status} /><Updated value={work.updatedAt} /></div>
-  </header>
+function ResumeWork({ work }: { work: WorkItem }) {
+  const href = investigationHref(work)
+  if (!href) return null
+  return <section className="ed-exhibits" aria-labelledby="desk-resume">
+    <h3 id="desk-resume">Continue Work</h3>
+    {work.drafts?.length ? <ul>{work.drafts.map(draft => {
+      const query = new URLSearchParams({ artifactMode: "draft", artifactDocumentId: draft.documentId,
+        artifactVersionId: draft.versionId, artifactWorkId: work.id })
+      return <li key={draft.versionId}><Link className="ed-link" prefetch={false}
+        href={`${href}&${query}`}>Resume {draft.title} · draft v{draft.ordinal} <ArrowRight size={14} aria-hidden="true" /></Link></li>
+    })}</ul> : null}
+    <Link className="ed-link" href={href} prefetch={false}>Resume Investigation <ArrowRight size={14} aria-hidden="true" /></Link>
+  </section>
+}
+
+function exhibitHref(work: WorkItem, item: Evidence, exact: Version, compare = false) {
+  const query = new URLSearchParams({ sourceId: item.sourceId, versionId: exact.id })
+  if (compare) query.set("compare", "1")
+  return `${work.href}&${query}`
+}
+
+function Exhibits({ work }: { work: WorkItem }) {
+  return <section className="ed-exhibits" aria-labelledby="desk-exhibits">
+    <h3 id="desk-exhibits">Sources and changes</h3>
+    {work.evidence.length > 0 && <ul>{work.evidence.map((item, index) => <li key={item.sourceId}>
+      <strong>{`Exhibit ${item.sourceId.slice(0, 8)}`}</strong>
+      <div className="ed-links">
+        <Link id={`desk-cited-${item.sourceId}`} className="ed-link" href={exhibitHref(work, item, item.cited)} prefetch={false}
+          aria-label={`Open cited version ${item.cited.versionNumber} for exhibit ${index + 1}`}>Cited v{item.cited.versionNumber}</Link>
+        {item.changed && <Link id={`desk-change-${item.sourceId}`} className="ed-link" href={exhibitHref(work, item, item.current, true)} prefetch={false}
+          aria-label={`Compare cited version ${item.cited.versionNumber} with latest recorded version ${item.current.versionNumber} for exhibit ${index + 1}`}>
+          Compare v{item.cited.versionNumber} → v{item.current.versionNumber}
+        </Link>}
+      </div>
+    </li>)}</ul>}
+    {!work.evidenceComplete ? <p className="ed-muted">The brief has incomplete source history.</p>
+      : !work.evidence.length && <p className="ed-muted">This Work has no recorded citations.</p>}
+  </section>
+}
+
+function Exhibit({ work, selection, headingRef }: {
+  work: WorkItem; selection: ExhibitSelection; headingRef: Ref<HTMLHeadingElement>;
+}) {
+  const record = work.evidence.find(item => item.sourceId === selection.sourceId)
+  const cited = record?.cited.id === selection.versionId
+  const valid = record && (selection.compare ? record.changed && record.current.id === selection.versionId
+    : cited || record.current.id === selection.versionId)
+  const versions = valid && record ? selection.compare ? [record.cited, record.current] : [cited ? record.cited : record.current] : []
+  const returnFocus = `desk-${selection.compare ? "change" : "cited"}-${selection.sourceId}`
+  return <section className="ed-exhibits ed-exhibit" aria-labelledby="desk-exhibit">
+    <h3 id="desk-exhibit" ref={headingRef} tabIndex={-1}>{selection.compare ? "Compare exhibit versions" : "Exact exhibit version"}</h3>
+    {valid && record ? <>
+      {work.exhibit && <p className="ed-exhibit-title">{work.exhibit.title}</p>}
+      {selection.compare && <p role="status">{work.exhibit?.current === true ? "Latest source version checked. Review the change against the cited version."
+        : work.exhibit ? "A newer source version exists. Reconcile this brief before making a decision."
+          : "Current source version could not be checked with the available access."}</p>}
+      <div className="ed-versions">{versions.map(exact => {
+        const current = work.exhibit?.current === true && exact.id === selection.versionId
+        const name = exact.id === record.cited.id ? `Cited version ${exact.versionNumber}`
+          : `${current ? "Current source" : "Latest recorded"} version ${exact.versionNumber}`
+        const content = work.exhibit?.versions.find(item => item.id === exact.id)?.content
+        return <section key={exact.id} className="ed-version" aria-label={name}>
+          <h4>{name}</h4>
+          <p className="ed-muted">As of <time dateTime={exact.asOf}>{utcTime.format(new Date(exact.asOf))} UTC</time></p>
+          {content ? <p className="ed-exhibit-text">{content}</p> : <p>Exact source content is unavailable for this brief.</p>}
+          <details className="ed-disclosure"><summary>Version identifiers <ChevronDown className="ed-chevron" size={15} aria-hidden="true" /></summary>
+            <CopyField name="Source ID" value={record.sourceId} />
+            <CopyField name="Version ID" value={exact.id} />
+            <CopyField name="Content hash" value={exact.contentHash} />
+          </details>
+        </section>
+      })}</div>
+      {selection.compare && <p className="ed-muted">Materiality and approval are reviewer decisions.</p>}
+    </> : <p role="alert">This version is unavailable in the current brief. Choose a recorded version.</p>}
+    <Link href={`${work.href}&focus=${returnFocus}`} className="ed-link" prefetch={false}><ArrowLeft size={14} aria-hidden="true" /> Back to brief</Link>
+  </section>
 }
 
 function WorkCard({ work }: { work: WorkItem }) {
-  return <article className="ed-card">
+  const actionable = work.approvals.filter(review => review.actorCanReview)
+  const waiting = work.approvals.filter(review => !review.actorCanReview)
+  const changed = work.evidence.filter(item => item.changed).length
+  return <article className="ed-card" aria-label={work.instruction}>
     <WorkHeading work={work} />
-    <div className="ed-detail-grid">
-      <Change items={work.evidence} complete={work.evidenceComplete} />
-      <AffectedReview reviews={work.approvals} />
+    <div className="ed-card-actions">
+      <Link className="ed-primary" href={work.href} prefetch={false}>Open decision brief <ArrowRight size={16} aria-hidden="true" /></Link>
+      <p className="ed-muted">
+        {actionable.length > 0 ? `${actionable.length} for your review` : waiting.length ? `Waiting for ${reviewerName(waiting[0])}` : work.status === "awaiting_approval" ? "Review step unavailable" : "No pending review recorded"}
+        {changed > 0 ? ` · ${changed} changed ${changed === 1 ? "exhibit" : "exhibits"}` : ""}
+      </p>
     </div>
-    <div className="ed-card-actions"><Link className="ed-primary" href={work.href}>Open decision brief <ArrowRight size={16} aria-hidden="true" /></Link>
-      {work.evidence.length > 0 && <Provenance items={work.evidence} />}
-    </div>
-    <Activity events={work.events} />
   </article>
 }
 
 function DeskItems({ works }: { works: WorkItem[] }) {
-  const changed = works.filter(work => work.evidence.some(item => item.changed)).length
-  const reviews = works.flatMap(work => work.approvals)
-  const actionable = reviews.filter(review => review.actorCanReview).length
   const groups = [
     { title: "You can act", works: works.filter(work => work.approvals.some(review => review.actorCanReview)) },
     { title: "Waiting on someone else", works: works.filter(work => work.approvals.length > 0 && !work.approvals.some(review => review.actorCanReview)) },
-    { title: "No pending review", works: works.filter(work => !work.approvals.length) },
+    { title: "Other Work", works: works.filter(work => !work.approvals.length) },
   ]
-  return <>
-    <section className="ed-summary" aria-label="Review status"><span className="ed-summary-mark" aria-hidden="true" />
-      <h2>Review status</h2>
-      <p>{changed} {changed === 1 ? "item" : "items"} changed</p>
-      <p><strong>{actionable}</strong> you can act on</p>
-      <p><strong>{reviews.length - actionable}</strong> waiting on someone else</p>
-    </section>
-    <section className="ed-items" aria-label="Your Work">
-      {works.length ? groups.filter(group => group.works.length).map(group => <section className="ed-items ed-review-group" aria-label={group.title} key={group.title}>
-        <h3>{group.title}</h3>{group.works.map(work => <WorkCard key={work.id} work={work} />)}
-      </section>) :
-        <div className="ed-card ed-empty"><span className="ed-detail-icon"><Inbox size={21} aria-hidden="true" /></span>
-          <h2>No Work on your desk yet</h2><p>Work will show up here when it’s assigned to you or you become its owner.</p>
-        </div>}
-    </section>
-    <p className="ed-boundary"><LockKeyhole size={14} aria-hidden="true" /> Exhibit content opens under your existing authority.</p>
-  </>
-}
-
-function DecisionBrief({ work }: { work: WorkItem }) {
-  return <article className="ed-card">
-    <WorkHeading work={work} />
-    <div className="ed-detail-grid">
-      <Change items={work.evidence} complete={work.evidenceComplete} />
-      <AffectedReview reviews={work.approvals} brief />
-    </div>
-    <div className="ed-brief-sections">
-      <section aria-label="Who acts next">
-        <h3>Who acts next</h3>
-        {work.approvals.length ? work.approvals.map(review => <div key={review.actionId}>
-          {work.approvals.length > 1 && <strong>{reviewTitle(review)}</strong>}
-          <p>{isDiligenceReview(review) ? "Diligence reviewer" : "Reviewer holding the required capability"} <code>{review.approverCapability}</code></p>
-          <p className="ed-muted">Reviewer not yet assigned in this record.</p>
-        </div>) : <p>Next responsible role is not recorded.</p>}
-      </section>
-      <section aria-label="What you can do">
-        <h3>What you can do</h3>
-        {work.approvals.map(review => <div key={review.actionId}>
-          {work.approvals.length > 1 && <strong>{reviewTitle(review)}</strong>}
-          <p className={review.actorCanReview ? "ed-can-review" : undefined}>
-            {review.actorCanReview ? "You can review this in the approval flow." : waitingOn(review)}
-          </p>
-        </div>)}
-        <p className="ed-muted">{work.evidence.length ? "Read this Work and inspect the recorded versions in Provenance." : "Read this Work and its recent activity."} No approval is submitted from this brief.</p>
-      </section>
-      <section aria-label="Impact">
-        <h3>Impact</h3>
-        <p>Financial impact isn’t known from this record. {work.evidence.length ? "Only version identifiers and dates are visible; exhibit content is not shown." : work.evidenceComplete ? "No cited exhibit versions are recorded on this Work." : "The complete cited exhibit history is unavailable."}</p>
-        {work.evidence.length > 0 && <Provenance items={work.evidence} />}
-      </section>
-    </div>
-    <Activity events={work.events} />
-  </article>
+  return <section className="ed-items" aria-label="Your Work">
+    {works.length ? groups.filter(group => group.works.length).map(group => <section className="ed-items ed-review-group" aria-label={group.title} key={group.title}>
+      <h2>{group.title}</h2>{group.works.map(work => <WorkCard key={work.id} work={work} />)}
+    </section>) : <div className="ed-card ed-empty"><Inbox size={21} aria-hidden="true" />
+      <h2>No Work on your desk yet</h2><p>Work will show up here when it’s assigned to you or you become its owner.</p>
+    </div>}
+  </section>
 }
 
 export function EmployeeDesk() {
   const mounted = useSyncExternalStore(subscribeToMount, clientMounted, serverMounted)
   const auth = useCentropyAuth()
-  const scope = usePrivateRequestScope("employee-desk", "WORKFORCE_PARTICIPANT")
-  const { allowed, key, isCurrent } = scope
+  const { allowed, available, key, isCurrent, invalidate } = usePrivateRequestScope("employee-desk", "WORKFORCE_PARTICIPANT")
   const [read, setRead] = useState<{ key: string; data: z.infer<typeof desk> | null } | null>(null)
   useEffect(() => {
+    if (!allowed) return
     const controller = new AbortController()
-    if (allowed) void centropyGet("me/desk", undefined, controller.signal).then(value => {
+    void centropyGet("me/desk", undefined, controller.signal).then(value => {
       const data = desk.parse(value)
       if (!controller.signal.aborted && isCurrent(key)) setRead({ key, data })
     }).catch(() => {
@@ -268,29 +268,41 @@ export function EmployeeDesk() {
     })
     return () => controller.abort()
   }, [allowed, key, isCurrent])
-  const current = scope.allowed && read?.key === scope.key ? read : null
+  const current = allowed && read?.key === key ? read : null
   const loading = !mounted || auth.loading || auth.roleLoading
   return <DeskFrame title="Your desk" role={mounted ? auth.role : null} actions={mounted && (auth.session ? <>
-    <button type="button" disabled={!allowed} onClick={scope.invalidate}><RefreshCw size={16} aria-hidden="true" /> Refresh</button>
+    <button type="button" disabled={!allowed} onClick={invalidate}><RefreshCw size={16} aria-hidden="true" /> Refresh</button>
     <button type="button" onClick={() => void auth.signOut()}><LogOut size={16} aria-hidden="true" /> Sign out</button>
-  </> : !auth.loading && <Link href="/centropy/login">Sign in</Link>)}>
+  </> : !auth.loading && <Link href="/centropy/login?desk=1">Sign in</Link>)}>
     {loading || (allowed && !current) ? <Skeleton message="Loading your employee desk…" /> :
       !allowed ? <p className="ed-card ed-message" role="status">{auth.roleError ?? auth.authError ??
-        (!scope.available ? "Your desk is unavailable while offline or in the background." : auth.session ? "Your desk is unavailable." : "Sign in to see your desk.")}</p> :
-      current?.data ? <DeskItems key={key} works={current.data.works} /> :
+        (!available ? "Your desk is unavailable while offline or in the background." : auth.session ? "Your desk is unavailable." : "Sign in to see your desk.")}</p> :
+      current?.data ? <DeskItems works={current.data.works} /> :
       <p className="ed-card ed-message" role="alert">Your desk is unavailable. Try refreshing.</p>}
   </DeskFrame>
 }
 
-export function EmployeeDeskWork({ workId }: { workId: string | null }) {
+export function EmployeeDeskWork({ workId, selection, returnFocus }: { workId: string | null; selection: ExhibitSelection | null; returnFocus?: string }) {
   const mounted = useSyncExternalStore(subscribeToMount, clientMounted, serverMounted)
   const auth = useCentropyAuth()
-  const { allowed, key, isCurrent } = usePrivateRequestScope("employee-desk-work:" + workId, "WORKFORCE_PARTICIPANT")
-  const [read, setRead] = useState<{ key: string; work: z.infer<typeof workRecord> | null } | null>(null)
+  const sourceId = selection?.sourceId
+  const versionId = selection?.versionId
+  const compare = selection?.compare
+  const identity = JSON.stringify([workId, sourceId, versionId, compare, returnFocus])
+  const { allowed, available, key, isCurrent, invalidate } = usePrivateRequestScope(`employee-desk-work:${identity}`, "WORKFORCE_PARTICIPANT")
+  const [read, setRead] = useState<{ key: string; work: WorkItem | null } | null>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const focused = useRef<string | null>(null)
   useEffect(() => {
     if (!allowed || !workId) return
     const controller = new AbortController()
-    void centropyGet(`works/${workId}`, { view: "desk" }, controller.signal).then(value => {
+    const params: Record<string, string> = { view: "desk" }
+    if (sourceId && versionId) {
+      params.sourceId = sourceId
+      params.versionId = versionId
+      if (compare) params.compare = "1"
+    }
+    void centropyGet(`works/${workId}`, params, controller.signal).then(value => {
       const { work } = z.object({ work: workRecord }).parse(value)
       if (work.id !== workId) throw new Error("Work ID did not match")
       if (!controller.signal.aborted && isCurrent(key)) setRead({ key, work })
@@ -298,16 +310,32 @@ export function EmployeeDeskWork({ workId }: { workId: string | null }) {
       if (!controller.signal.aborted && isCurrent(key)) setRead({ key, work: null })
     })
     return () => controller.abort()
-  }, [allowed, key, isCurrent, workId])
+  }, [allowed, key, isCurrent, workId, sourceId, versionId, compare])
   const current = allowed && read?.key === key ? read : null
+  const ready = Boolean(current?.work)
+  useEffect(() => {
+    if (!ready || focused.current === identity) return
+    const returnTarget = returnFocus ? document.getElementById(returnFocus) : null
+    const target = returnTarget ?? heading.current
+    target?.focus()
+    focused.current = identity
+  }, [identity, ready, returnFocus])
   const loading = !mounted || auth.loading || auth.roleLoading
-  return <DeskFrame title="Decision brief" role={mounted ? auth.role : null} back>
+  return <DeskFrame title="Decision brief" role={mounted ? auth.role : null} back actions={mounted && auth.session ? <button
+    type="button" disabled={!allowed || !workId} onClick={invalidate}><RefreshCw size={16} aria-hidden="true" /> Refresh brief</button> : undefined}>
     {loading ? <Skeleton message="Loading your decision brief…" />
       : !workId ? <p className="ed-card ed-message" role="alert">Work not found or unavailable.</p>
       : !allowed ? <p className="ed-card ed-message" role="status">{auth.roleError ?? auth.authError ??
-        (auth.session ? "Your Work record is unavailable." : <Link href="/centropy/login">Sign in to view Work</Link>)}</p>
+        (!available ? "Your brief is unavailable while offline or in the background." : auth.session ? "Your Work record is unavailable." : <Link href="/centropy/login?desk=1">Sign in to view Work</Link>)}</p>
       : !current ? <Skeleton message="Loading your decision brief…" />
-      : !current.work ? <p className="ed-card ed-message" role="alert">Work not found or unavailable.</p>
-      : <DecisionBrief key={key} work={current.work} />}
+      : !current.work ? <p className="ed-card ed-message" role="alert">Work not found or unavailable. You can refresh the brief.</p>
+      : <article className="ed-card">
+        <WorkHeading work={current.work} />
+        {selection ? <Exhibit work={current.work} selection={selection} headingRef={heading} /> : <NextActions work={current.work} headingRef={heading} />}
+        {selection && <NextActions work={current.work} />}
+        <Exhibits work={current.work} />
+        {!selection && <ResumeWork work={current.work} />}
+        <Activity events={current.work.events} />
+      </article>}
   </DeskFrame>
 }

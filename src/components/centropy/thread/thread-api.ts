@@ -29,11 +29,12 @@ export async function createInvestigation(title?: string): Promise<ConversationT
 
 export async function loadInvestigation(
   threadId: string,
-  options: { limit?: number; beforeSequence?: number } = {},
+  options: { limit?: number; beforeSequence?: number; selectedWorkId?: string | null; signal?: AbortSignal } = {},
 ): Promise<LoadedConversationThread> {
   const params: Record<string, string> = { limit: String(options.limit ?? 100) }
   if (options.beforeSequence) params.beforeSequence = String(options.beforeSequence)
-  const response = await centropyGet<unknown>(`threads/${threadId}`, params)
+  if (options.selectedWorkId) params.selectedWorkId = options.selectedWorkId
+  const response = await centropyGet<unknown>(`threads/${threadId}`, params, options.signal)
   const loaded = LoadedConversationThreadSchema.parse(response)
   if (loaded.thread.id !== threadId) throw new Error("Conversation response did not match the requested Investigation.")
   return loaded
