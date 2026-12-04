@@ -27,13 +27,13 @@ import {
   type PartyRef,
 } from "@finnor/shared-types";
 import { buildPrivateEquityEpistemicSnapshot } from "./epistemic";
-import { evaluateDealCloseEligibility, loadDealExecutionGraph } from "./repository";
+import { loadDealExecutionGraph, loadDealExecutionGraphWithCloseEligibility } from "./repository";
 import { loadPrivateEquityWorldState } from "./world-state";
 import { loadSemanticActivity } from "./semantic-activity";
 import { loadTemporalBasisComparison } from "./temporal-basis";
 import { isPositiveDependencyResolution } from "./state-machines";
 import { loadPrivateEquityAssertions } from "./source-mapping";
-import { PeDomainError, type DealCloseEligibility, type DealExecutionGraph, type PeMutationContext } from "./types";
+import { PeDomainError, type DealExecutionGraph, type PeMutationContext } from "./types";
 import { readVerifiedClosing } from "./closing/store";
 
 async function closingProjection(ctx: PeMutationContext, dealId: string) {
@@ -184,15 +184,6 @@ function authContext(tenantId: string, options: OperationalQueryOptions): PeMuta
     },
     provenance: { sourceSystem: "operational_query:private_equity", createdBy: options.userId ?? options.employeeId ?? tenantId },
   };
-}
-
-async function consistentDealRead(ctx: PeMutationContext, dealId: string, now: Date): Promise<{ graph: DealExecutionGraph; eligibility: DealCloseEligibility }> {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const graph = await loadDealExecutionGraph(ctx, dealId, now);
-    const eligibility = await evaluateDealCloseEligibility(ctx, dealId);
-    if (Number(graph.deal.graphVersion) === eligibility.graphVersion) return { graph, eligibility };
-  }
-  throw new PeDomainError("PE_GRAPH_CHANGED_DURING_READ", "Deal graph changed during the bounded read; retry the query");
 }
 
 function entityState(graph: DealExecutionGraph): Map<string, string> {
@@ -439,7 +430,9 @@ async function runQuery(
         : {}),
     };
   }
-  const { graph, eligibility } = await consistentDealRead(ctx, request.dealId, now);
+  const { graph, eligibility } = request.intent === "closing_readiness"
+    ? await loadDealExecutionGraphWithCloseEligibility(ctx, request.dealId, now)
+    : { graph: await loadDealExecutionGraph(ctx, request.dealId, now), eligibility: null };
   const graphVersion = Number(graph.deal.graphVersion);
   const asOf = now.toISOString();
 
@@ -511,6 +504,7 @@ async function runQuery(
       epistemicWarnings: epistemic.warnings.slice(0, MAX_ROWS),
     };
   }
+  if (!eligibility) throw new Error("Closing readiness requires the canonical eligibility snapshot");
   const critical = dependencyRows(graph, false).slice(0, MAX_ROWS);
   const relevantFindings = findings(graph, epistemic?.warnings ?? []).slice(0, MAX_ROWS);
   const relevantDealRisks = risks(graph, epistemic?.warnings ?? []).slice(0, MAX_ROWS);

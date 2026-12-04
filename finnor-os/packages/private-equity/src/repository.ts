@@ -1054,14 +1054,16 @@ function eligibilityShape(value: unknown): DealCloseEligibility {
   return result;
 }
 
+async function evaluateDealCloseEligibilityTx(client: Client, tenantId: string, dealId: string): Promise<DealCloseEligibility> {
+  const result = await client.query<{ eligibility: unknown }>(
+    "SELECT finnor_os.pe_evaluate_deal_close_eligibility($1::uuid,$2::uuid) AS eligibility",
+    [tenantId, dealId],
+  );
+  return eligibilityShape(result.rows[0]?.eligibility);
+}
+
 export async function evaluateDealCloseEligibility(ctx: PeMutationContext, dealId: string): Promise<DealCloseEligibility> {
-  return peTransaction(ctx, async (_db, client) => {
-    const result = await client.query<{ eligibility: unknown }>(
-      "SELECT finnor_os.pe_evaluate_deal_close_eligibility($1::uuid,$2::uuid) AS eligibility",
-      [ctx.auth.tenantId, dealId],
-    );
-    return eligibilityShape(result.rows[0]?.eligibility);
-  }, { readOnly: true });
+  return peClientTransaction(ctx, client => evaluateDealCloseEligibilityTx(client, ctx.auth.tenantId, dealId), { readOnly: true });
 }
 
 export async function declareDealClosed(ctx: PeMutationContext, input: {
@@ -1159,8 +1161,7 @@ async function getPeEntity(ctx: PeMutationContext, table: string, id: string): P
 
 export const getDeal = (ctx: PeMutationContext, dealId: string) => getPeEntity(ctx, "pe_deals", dealId);
 
-export async function loadDealExecutionGraph(ctx: PeMutationContext, dealId: string, now = new Date()): Promise<DealExecutionGraph> {
-  return peTransaction(ctx, async (_db, client) => {
+async function loadDealExecutionGraphTx(client: Client, ctx: PeMutationContext, dealId: string, now: Date): Promise<DealExecutionGraph> {
     const dealResult = await client.query<SqlRow>("SELECT * FROM finnor_os.pe_deals WHERE tenant_id=$1 AND id=$2", [ctx.auth.tenantId, dealId]);
     const deal = dealResult.rows[0];
     if (!deal) throw new PeDomainError("PE_DEAL_NOT_FOUND", "Deal was not found in the authenticated tenant");
@@ -1269,7 +1270,17 @@ export async function loadDealExecutionGraph(ctx: PeMutationContext, dealId: str
       decisionReceipts: decisionReceipts.rows.map(shapePeRow),
       asOf: (clock.rows[0]?.as_of ?? now).toISOString(),
     };
-  }, { readOnly: true });
+}
+
+export function loadDealExecutionGraph(ctx: PeMutationContext, dealId: string, now = new Date()): Promise<DealExecutionGraph> {
+  return peClientTransaction(ctx, client => loadDealExecutionGraphTx(client, ctx, dealId, now), { readOnly: true });
+}
+
+export function loadDealExecutionGraphWithCloseEligibility(ctx: PeMutationContext, dealId: string, now: Date) {
+  return peClientTransaction(ctx, async client => ({
+    graph: await loadDealExecutionGraphTx(client, ctx, dealId, now),
+    eligibility: await evaluateDealCloseEligibilityTx(client, ctx.auth.tenantId, dealId),
+  }), { readOnly: true, isolation: "repeatable read" });
 }
 
 export async function listDealHistory(ctx: PeMutationContext, dealId: string): Promise<Record<string, unknown>[]> {
