@@ -172,6 +172,10 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["ec2-stage-uses-x64-build", "production-release.yml", text => text.replace("runs-on: ubuntu-24.04-arm", "runs-on: ubuntu-latest")],
     ["ec2-stage-skips-certification", "production-release.yml", text => text.replace("needs: [post-merge-certification, frontend-artifact]", "needs: [frontend-artifact]")],
     ["ec2-stage-misses-protected-environment", "production-release.yml", text => text.replace("timeout-minutes: 15\n    environment: production", "timeout-minutes: 15")],
+    ["ec2-stage-misses-guard-environment", "production-release.yml", text => {
+      const job = workflowJob(text, "ec2-stage")
+      return text.replace(job, job.replace("FINNOR_ENVIRONMENT: production", "FINNOR_ENVIRONMENT: preview"))
+    }],
     ["ec2-stage-counted-as-deploy", "production-release.yml", text => text.replace("DEPLOY_RESULT: ${{ needs.release.result }}", "DEPLOY_RESULT: ${{ needs.ec2-stage.result }}")],
     ["release-omits-validated-z4-artifact", "production-release.yml", text => text.replace("needs.backend-release-gate.outputs.z4_native_artifact", "github.run_attempt")],
     ["worker-omits-validated-z4-artifact", "ci.yml", text => {

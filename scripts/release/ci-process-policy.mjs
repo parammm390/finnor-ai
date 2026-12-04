@@ -141,7 +141,8 @@ export function verifyCiProcess(root) {
   const ec2Stage = workflowJob(production, "ec2-stage")
   require(ec2Stage.includes("needs: [post-merge-certification, frontend-artifact]")
     && jobCondition(ec2Stage) === `${certified} && needs.frontend-artifact.result == 'success' && vars.FINNOR_EC2_STAGE_ROLE_ARN != ''`
-    && ec2Stage.includes("environment: production")
+    && /^ {4}environment: production$/m.test(ec2Stage)
+    && /^ {6}FINNOR_ENVIRONMENT: production$/m.test(ec2Stage)
     && ec2Stage.includes("production-mutation-guard.mjs issue")
     && ec2Stage.includes("scripts/release/stage-ec2-release.mjs")
     && ec2Stage.includes("needs.frontend-artifact.outputs.artifact_name"),
