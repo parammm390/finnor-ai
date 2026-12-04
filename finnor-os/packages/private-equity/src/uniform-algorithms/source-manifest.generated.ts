@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "1c663f447a5bce22466918e16960fb6179d71ff58f3bb567ff7008fb38741e91"
+      "sha256": "67b9e20b32992c752a14c900d7f5294645f105ba4e49f16889d2c85106af2d14"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -6159,5 +6159,5 @@ export default {
       "sha256": "3822c2fda566cb70ba11f472ffe39881ff933120a9a70a750b8337317fb9a19b"
     }
   ],
-  "sourceDigest": "79feb074751f0b176916a9cc9e4b60fc488a04abdaf73f7a98f11f952c969877"
+  "sourceDigest": "3aff363d33b7529eb74795275d93318542cc8f1a1c8515e260e3a350d24fafc4"
 } as const;

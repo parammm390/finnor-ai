@@ -178,15 +178,21 @@ export function verifyCiProcess(root) {
     && ec2Stage.includes("needs.frontend-artifact.outputs.artifact_name"),
     "EC2 staging must use protected main authorization and the certified frontend archive")
   const ec2Deploy = workflowJob(production, "ec2-deploy")
+  const canaryPlanAt = ec2Deploy.indexOf("node scripts/release/verify-supplier-canary-team.mjs")
+  const canaryPrepareAt = ec2Deploy.indexOf('node scripts/release/deploy-production.mjs "$component" --prepare-only')
+  const canaryPublishAt = ec2Deploy.indexOf('node scripts/release/deploy-production.mjs "$component" --deploy-only')
   const canaryVerifyAt = ec2Deploy.indexOf("verify-supplier-canary-release.mjs")
+  const switchAt = ec2Deploy.indexOf("scripts/release/activate-ec2-release.mjs")
   require(ec2Deploy.includes("needs: [post-merge-certification, runtime-arm64-artifact, ec2-stage]")
     && jobCondition(ec2Deploy) === `${certified} && needs.runtime-arm64-artifact.result == 'success' && needs.ec2-stage.result == 'success' && vars.FINNOR_EC2_ACTIVATE_ROLE_ARN != '' && vars.FINNOR_LEGACY_DEPLOY_ENABLED != 'true'`
     && /^ {4}environment: production$/m.test(ec2Deploy)
     && /^ {6}FINNOR_ENVIRONMENT: production$/m.test(ec2Deploy)
     && ec2Deploy.includes("production-mutation-guard.mjs issue")
     && ec2Deploy.includes("for component in supplierCanaryApp supplierCanaryAuth")
-    && canaryVerifyAt >= 0 && canaryVerifyAt < ec2Deploy.indexOf("scripts/release/activate-ec2-release.mjs")
-    && ec2Deploy.includes("scripts/release/activate-ec2-release.mjs")
+    && canaryVerifyAt >= 0 && canaryPlanAt > canaryVerifyAt && canaryPrepareAt > canaryPlanAt
+    && canaryPublishAt > canaryPrepareAt && switchAt > canaryPublishAt
+    && ec2Deploy.includes('verify_canary "$component" "$url"')
+    && ec2Deploy.includes('verify_canary "$component" "$alias"')
     && ec2Deploy.includes("${{ needs.ec2-stage.outputs.command_id }}")
     && ec2Deploy.includes("${{ needs.ec2-stage.outputs.web_sha256 }}")
     && ec2Deploy.includes("${{ needs.runtime-arm64-artifact.outputs.image_ref }}")

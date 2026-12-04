@@ -382,7 +382,7 @@ jobs:
     needs: [post-merge-certification, runtime-arm64-artifact, ec2-stage]
     if: ${{ !cancelled() && needs.post-merge-certification.result == 'success' && needs.runtime-arm64-artifact.result == 'success' && needs.ec2-stage.result == 'success' && vars.FINNOR_EC2_ACTIVATE_ROLE_ARN != '' && vars.FINNOR_LEGACY_DEPLOY_ENABLED != 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     environment: production
     permissions:
       contents: read
@@ -412,18 +412,62 @@ jobs:
           authorization="$RUNNER_TEMP/finnor-ec2-activation-authorization.json"
           node scripts/release/production-mutation-guard.mjs issue --output "$authorization"
           echo "FINNOR_MUTATION_AUTHORIZATION=$authorization" >> "$GITHUB_ENV"
-      - name: Verify both required supplier canaries before switching traffic
+      - name: Install pinned Vercel CLI for supplier canaries
+        run: npm install --global vercel@50.15.1
         env:
           ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
           ACTIONS_ID_TOKEN_REQUEST_URL: ""
+      - name: Publish and verify the certified supplier canaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_SUPPLIER_CANARY_APP_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_SUPPLIER_CANARY_APP_AUTOMATION_BYPASS_SECRET }}
           VERCEL_SUPPLIER_CANARY_AUTH_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_SUPPLIER_CANARY_AUTH_AUTOMATION_BYPASS_SECRET }}
         run: |
           set -euo pipefail
+          umask 077
           short="${GITHUB_SHA:0:12}"
+          public_url() {
+            node --input-type=module -e 'import {loadContract} from "./scripts/release/release-policy.mjs"; console.log(loadContract().topology[process.argv[1]].productionUrl)' "$1"
+          }
+          deployed_url() {
+            node --input-type=module - "$1" "$2" <<'JS'
+          import { readFileSync } from "node:fs"
+          const [, , receipt, component] = process.argv
+          const release = JSON.parse(readFileSync(receipt, "utf8"))
+          const url = new URL(release.deploymentUrl)
+          if (release.app !== component || release.commitSha !== process.env.GITHUB_SHA ||
+              url.protocol !== "https:" || !url.hostname.endsWith(".vercel.app")) {
+            throw new Error("Unexpected supplier canary deployment receipt")
+          }
+          console.log(url.origin)
+          JS
+          }
+          verify_canary() {
+            node scripts/release/verify-supplier-canary-release.mjs "$1" "$2" "$GITHUB_SHA" "finnor-$short" "0.1.0+$short"
+          }
+          missing=()
           for component in supplierCanaryApp supplierCanaryAuth; do
-            url="$(node --input-type=module -e 'import {loadContract} from "./scripts/release/release-policy.mjs"; console.log(loadContract().topology[process.argv[1]].productionUrl)' "$component")"
-            node scripts/release/verify-supplier-canary-release.mjs "$component" "$url" "$GITHUB_SHA" "finnor-$short" "0.1.0+$short"
+            alias="$(public_url "$component")"
+            if ! verify_canary "$component" "$alias"; then
+              missing+=("$component")
+            fi
+          done
+          if [[ -n "${missing[0]-}" ]]; then
+            node scripts/release/verify-supplier-canary-team.mjs
+            for component in "${missing[@]}"; do
+              node scripts/release/deploy-production.mjs "$component" --prepare-only
+            done
+            for component in "${missing[@]}"; do
+              receipt="$RUNNER_TEMP/finnor-$component.json"
+              node scripts/release/deploy-production.mjs "$component" --deploy-only --output-file "$receipt"
+              url="$(deployed_url "$receipt" "$component")"
+              verify_canary "$component" "$url"
+            done
+          fi
+          for component in supplierCanaryApp supplierCanaryAuth; do
+            alias="$(public_url "$component")"
+            verify_canary "$component" "$alias"
           done
       - name: Assume the dedicated Virginia activation role
         uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c

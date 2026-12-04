@@ -12,13 +12,28 @@ import { readGit } from "./worktree-state.mjs"
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
 const records = []
+const requiredCases = [
+  "actual-release-session-handler-closure",
+  "same-arm64-native-builder",
+  "production-delivery-job-results",
+  "virginia-supplier-canary-publication",
+  "actual-image-owner-process-collection",
+  "real-git-diff",
+  "stable-verdict",
+  "git-process-deadline",
+  "actual-workflow-graph",
+  "source-diagnostics-aggregate",
+  "real-owner-export-containment",
+]
 const startedAt = new Date().toISOString()
 test.after(() => {
   const evidence = process.env.FINNOR_CI_PROCESS_EVIDENCE_DIR
   if (!evidence) return
   const files = ["scripts/release/ci-process.e2e.test.mjs", "scripts/release/pr-verdict-policy.mjs", "scripts/release/ci-process-policy.mjs", "scripts/release/worktree-state.mjs", ...readdirSync(join(root, ".github/workflows")).filter(name => /\.ya?ml$/.test(name)).sort().map(name => `.github/workflows/${name}`)]
   const inputs = Object.fromEntries(files.map(path => [path, createHash("sha256").update(readFileSync(join(root, path))).digest("hex")]))
-  const receipt = { schema: "finnor.ci-process-e2e.v1", status: records.length === 8 ? "PASS" : "FAIL", startedAt, finishedAt: new Date().toISOString(), inputs, records, rerun: "FINNOR_CI_PROCESS_EVIDENCE_DIR=/absolute/new/evidence node --test scripts/release/ci-process.e2e.test.mjs", applicationTestsExecuted: false }
+  const observed = new Set(records.map(record => record.case))
+  const complete = records.length === requiredCases.length && requiredCases.every(name => observed.has(name))
+  const receipt = { schema: "finnor.ci-process-e2e.v1", status: complete ? "PASS" : "FAIL", startedAt, finishedAt: new Date().toISOString(), inputs, records, rerun: "FINNOR_CI_PROCESS_EVIDENCE_DIR=/absolute/new/evidence node --test scripts/release/ci-process.e2e.test.mjs", applicationTestsExecuted: false }
   mkdirSync(evidence, { recursive: true })
   writeFileSync(join(evidence, "process-e2e.json"), `${JSON.stringify(receipt, null, 2)}\n`)
 })
@@ -83,6 +98,67 @@ test("production delivery accepts one completed deploy and refuses stage-only ru
     assert.equal(run.status, status, name + " " + run.stdout + run.stderr)
   }
   records.push({ case: "production-delivery-job-results", checks: proofs.map(([name]) => name) })
+})
+
+test("Virginia release prepares both missing supplier canaries before publishing on the verified free plan", () => {
+  const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
+  const deploy = workflowJob(workflow, "ec2-deploy")
+  const step = deploy.match(/name: Publish and verify the certified supplier canaries[\s\S]*?^ {8}run: \|\n((?:^ {10}[^\n]*\n)+)/m)?.[1]
+  assert.ok(step, "Virginia must publish the same canary releases it requires before switching traffic")
+  const script = step.replace(/^ {10}/gm, "")
+  const provider = String.raw`node() {
+  case "$1" in
+    scripts/release/verify-supplier-canary-team.mjs)
+      printf 'plan\n' >> "$TRACE"
+      test "$SCENARIO" != 'paid-plan'
+      ;;
+    scripts/release/deploy-production.mjs)
+      printf '%s %s\n' "$2" "$3" >> "$TRACE"
+      if [ "$3" = '--prepare-only' ]; then
+        [ "$SCENARIO/$2" != 'failed-prepare/supplierCanaryAuth' ]
+      else
+        printf '{"app":"%s","commitSha":"%s","deploymentUrl":"https://%s-fixture.vercel.app"}\n' "$2" "$GITHUB_SHA" "$2" > "$5"
+      fi
+      ;;
+    scripts/release/verify-supplier-canary-release.mjs)
+      printf 'verify %s %s %s\n' "$2" "$3" "$4" >> "$TRACE"
+      [ "$SCENARIO" = 'already-current' ] || [ -s "$RUNNER_TEMP/finnor-$2.json" ]
+      ;;
+    *) "$REAL_NODE" "$@" ;;
+  esac
+}
+`
+  const sha = "a".repeat(40)
+  const observations = []
+  for (const scenario of ["already-current", "paid-plan", "failed-prepare", "publish-both"]) {
+    const directory = mkdtempSync(join(tmpdir(), "finnor-supplier-canary-release-"))
+    try {
+      const trace = join(directory, "trace")
+      const result = spawnSync("bash", ["-c", provider + script], {
+        cwd: root, encoding: "utf8", timeout: 20_000,
+        env: { ...process.env, REAL_NODE: process.execPath, SCENARIO: scenario, GITHUB_SHA: sha, RUNNER_TEMP: directory, TRACE: trace },
+      })
+      const commands = readFileSync(trace, "utf8").trim().split("\n")
+      const plan = commands.indexOf("plan")
+      const mutations = commands.filter(command => /--(?:prepare|deploy)-only$/.test(command))
+      assert.equal(result.status, ["already-current", "publish-both"].includes(scenario) ? 0 : 1, result.stderr)
+      if (scenario === "already-current") assert.equal(plan, -1)
+      else assert.ok(plan >= 0)
+      if (scenario === "failed-prepare" || scenario === "publish-both") {
+        assert.deepEqual(mutations.slice(0, 2), ["supplierCanaryApp --prepare-only", "supplierCanaryAuth --prepare-only"])
+        assert.ok(plan < commands.indexOf(mutations[0]))
+      } else assert.deepEqual(mutations, [])
+      if (scenario === "publish-both") {
+        assert.deepEqual(mutations.slice(2), ["supplierCanaryApp --deploy-only", "supplierCanaryAuth --deploy-only"])
+        for (const component of ["supplierCanaryApp", "supplierCanaryAuth"]) {
+          assert.ok(commands.includes(`verify ${component} https://${component.toLowerCase()}-fixture.vercel.app ${sha}`))
+        }
+        assert.equal(commands.filter(command => command.startsWith("verify ")).length, 6)
+      } else assert.ok(mutations.every(command => command.endsWith("--prepare-only")))
+      observations.push({ scenario, status: result.status, commands })
+    } finally { rmSync(directory, { recursive: true, force: true }) }
+  }
+  records.push({ case: "virginia-supplier-canary-publication", observations, providerTransport: "fixture" })
 })
 
 test("actual image-owner shell collects independent R4 evidence and fails closed", () => {
@@ -226,6 +302,8 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["ec2-stage-counted-as-deploy", "production-release.yml", text => text.replace("DEPLOY_RESULT: ${{ needs.release.result }}", "DEPLOY_RESULT: ${{ needs.ec2-stage.result }}")],
     ["ec2-stage-counted-as-activation", "production-release.yml", text => text.replace("EC2_DEPLOY_RESULT: ${{ needs.ec2-deploy.result }}", "EC2_DEPLOY_RESULT: ${{ needs.ec2-stage.result }}")],
     ["ec2-activation-without-staging", "production-release.yml", text => text.replace("needs.ec2-stage.result == 'success'", "true")],
+    ["ec2-activation-cannot-publish-missing-supplier-canaries", "production-release.yml", text =>
+      text.replace('node scripts/release/deploy-production.mjs "$component" --deploy-only', 'node scripts/release/deploy-production.mjs "$component" --prepare-only')],
     ["ec2-activation-uses-amd64", "production-release.yml", text => text.replace("FINNOR_RUNTIME_IMAGE_ID: ${{ needs.runtime-arm64-artifact.outputs.image_id }}", "FINNOR_RUNTIME_IMAGE_ID: ${{ needs.runtime-artifact.outputs.image_id }}")],
     ["release-omits-validated-z4-artifact", "production-release.yml", text => text.replace("needs.backend-release-gate.outputs.z4_native_artifact", "github.run_attempt")],
     ["release-native-installer-dirties-the-checkout", "production-release.yml", text =>
