@@ -431,7 +431,7 @@ try {
   await writeFile(join(output, "resource-envelope.json"), JSON.stringify({ ...initialResource, workers: workerReady }, null, 2));
 
   for (const point of manifest.points) {
-    const carryIn = (await admin.query("SELECT id,type,workload_class,status,tenant_id,accepted_at FROM finnor_os.jobs WHERE status IN ('queued','running') ORDER BY accepted_at,id")).rows;
+    const carryIn: unknown[] = (await admin.query("SELECT id,type,workload_class,status,tenant_id,accepted_at FROM finnor_os.jobs WHERE status IN ('queued','running') ORDER BY accepted_at,id")).rows;
     append("point-boundaries.jsonl", { pointId: point.id, phase: "before", atMs: Date.now(), pendingHttp: pendingHttp.size, activeJobs: carryIn });
     assert.equal(pendingHttp.size, 0, "prior_point_http_still_active_cannot_claim_isolated_load_point");
     assert.equal(carryIn.length, 0, "prior_point_jobs_still_active_cannot_claim_isolated_load_point");

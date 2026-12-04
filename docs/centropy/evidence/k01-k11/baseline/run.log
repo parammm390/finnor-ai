@@ -1,0 +1,27 @@
+(node:5) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:5) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+{"event":"K01_K11_DATABASE_STARTING","label":"baseline","scheduleSha256":"a44d4bc2a2e2e04bc4af8bc59e03ffeb3719847c62a608a9fb755c9a9f295cdd"}
+{"event":"K01_K11_SEEDING","pointId":"r0.5"}
+{"event":"K01_K11_SEEDING","pointId":"r2"}
+{"event":"K01_K11_SEEDING","pointId":"r8"}
+{"event":"K01_K11_SEEDING","pointId":"r32"}
+{"event":"K01_K11_SEEDING","pointId":"r128"}
+{"event":"K01_K11_ALIGNING","pointId":"r0.5","waitMs":36135}
+{"event":"K01_K11_POINT_STARTED","pointId":"r0.5","offers":30,"atMs":1796412661001}
+{"event":"K01_K11_POINT_FINISHED","pointId":"r0.5","offers":30,"outcomes":{"correct_on_time":30,"late":0,"incorrect":0,"expired":0,"rejected":0,"unfinished":0},"reconciled":true,"correctOnTimePerMinute":30,"correctOnTimeFraction":1,"verifiedLatencyMs":{"sampleCount":30,"p50":157,"p95":1905,"p99":2236,"max":2236},"deadlineMissOrNotVerifiedCount":0,"timeToClaimMs":{"sampleCount":9,"p95":1790,"p99":1790,"max":1790},"driverLagMs":{"p95":4,"max":9},"api429":0}
+{"event":"K01_K11_ALIGNING","pointId":"r2","waitMs":59769}
+{"event":"K01_K11_POINT_STARTED","pointId":"r2","offers":120,"atMs":1796412781004}
+{"event":"K01_K11_POINT_FINISHED","pointId":"r2","offers":120,"outcomes":{"correct_on_time":120,"late":0,"incorrect":0,"expired":0,"rejected":0,"unfinished":0},"reconciled":true,"correctOnTimePerMinute":120,"correctOnTimeFraction":1,"verifiedLatencyMs":{"sampleCount":120,"p50":117,"p95":2037,"p99":2534,"max":3471},"deadlineMissOrNotVerifiedCount":0,"timeToClaimMs":{"sampleCount":36,"p95":2013,"p99":2875,"max":2875},"driverLagMs":{"p95":203,"max":366},"api429":0}
+{"event":"K01_K11_ALIGNING","pointId":"r8","waitMs":59981}
+{"event":"K01_K11_POINT_STARTED","pointId":"r8","offers":480,"atMs":1796412901001}
+{"event":"K01_K11_POINT_FINISHED","pointId":"r8","offers":480,"outcomes":{"correct_on_time":260,"late":0,"incorrect":0,"expired":0,"rejected":220,"unfinished":0},"reconciled":true,"correctOnTimePerMinute":260,"correctOnTimeFraction":0.5416666666666666,"verifiedLatencyMs":{"sampleCount":260,"p50":137,"p95":1942,"p99":2106,"max":2346},"deadlineMissOrNotVerifiedCount":220,"timeToClaimMs":{"sampleCount":116,"p95":1914,"p99":2005,"max":2044},"driverLagMs":{"p95":3,"max":65},"api429":220}
+{"event":"K01_K11_ALIGNING","pointId":"r32","waitMs":58268}
+{"event":"K01_K11_POINT_STARTED","pointId":"r32","offers":1920,"atMs":1796413021002}
+(node:5) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+{"event":"K01_K11_POINT_FINISHED","pointId":"r32","offers":1920,"outcomes":{"correct_on_time":650,"late":0,"incorrect":0,"expired":0,"rejected":1270,"unfinished":0},"reconciled":true,"correctOnTimePerMinute":650,"correctOnTimeFraction":0.3385416666666667,"verifiedLatencyMs":{"sampleCount":650,"p50":1560,"p95":12830,"p99":13816.25,"max":18942.5},"deadlineMissOrNotVerifiedCount":1270,"timeToClaimMs":{"sampleCount":416,"p95":4398.75,"p99":12612,"max":18360.5},"driverLagMs":{"p95":226.25,"max":819},"api429":1270}
+{"event":"K01_K11_ALIGNING","pointId":"r128","waitMs":56968}
+{"event":"K01_K11_POINT_STARTED","pointId":"r128","offers":7680,"atMs":1796413141004}
+{"event":"K01_K11_POINT_FINISHED","pointId":"r128","offers":7680,"outcomes":{"correct_on_time":920,"late":404,"incorrect":14,"expired":522,"rejected":4825,"unfinished":995},"reconciled":true,"correctOnTimePerMinute":920,"correctOnTimeFraction":0.11979166666666667,"verifiedLatencyMs":{"sampleCount":1324,"p50":36036.5625,"p95":99849.0625,"p99":113188.4375,"max":118762.5625},"deadlineMissOrNotVerifiedCount":6760,"timeToClaimMs":{"sampleCount":1088,"p95":103758.9375,"p99":113925.6875,"max":118625.5625},"driverLagMs":{"p95":123.9375,"max":320.125},"api429":4825}
+{"event":"K01_K11_COMPLETE","schema":"finnor.k01-k11.complete.v1","label":"baseline","completed":true,"qualifiedFor100xClaim":false,"offers":10230,"ledgerRows":10230,"scheduleSha256":"a44d4bc2a2e2e04bc4af8bc59e03ffeb3719847c62a608a9fb755c9a9f295cdd","unexpectedExternalFetches":0,"workerMessages":138382,"reason":"controlled local real-handler curve; original production SLO/resource/provider contract unavailable","completedAt":"2026-12-04T19:41:02.376Z"}

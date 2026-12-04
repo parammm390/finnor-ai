@@ -152,3 +152,22 @@ overlapping handler CPU windows must not be summed as exclusive work.
 The observer's work consumes the same fixed envelope in both revisions and its
 SQL is labeled. Observation latency is included in verification time. These
 limits must remain visible in any report based on the files.
+
+## Recorded delivery provenance
+
+The baseline, first candidate and final candidate were executed with the same
+six harness files. Their exact bytes and SHA-256 values are preserved in
+[executed-harness](../../../../docs/centropy/evidence/k01-k11/executed-harness/SHA256.json).
+The delivered source subsequently adds an explicit `unknown[]` annotation to
+`carryIn` so the standalone benchmark TypeScript check passes. Installed esbuild
+emits identical JavaScript before and after that annotation; the
+[type-only cleanup receipt](../../../../docs/centropy/evidence/k01-k11/harness-type-only-cleanup.json)
+records both source hashes, compiler version/options and the emitted-code hash.
+For exact historical source-hash reproduction, copy the preserved six files into
+this directory in each measured checkout before running.
+
+Large raw streams may be losslessly compressed after measurement. The analyzer
+accepts either `spans.jsonl` or `spans.jsonl.gz`; raw outcome ledgers remain plain
+JSONL. The final report, every curve, source audits, complete outcome ledgers and
+resource receipts are under
+[the evidence directory](../../../../docs/centropy/evidence/k01-k11/REPORT.md).

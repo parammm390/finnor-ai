@@ -1,0 +1,39 @@
+{
+  "schema": "finnor.k01-k11.publication-packaging.v1",
+  "baseCommit": "26741ef6d19ff81d3a2a8f091f2620ecc058ff82",
+  "scope": "Publication packaging only; no new measurement or outcome reclassification.",
+  "reason": "The derived combined CSV exceeds the GitHub connector 16 MiB request-body ceiling. This publication tree substitutes a lossless gzip copy.",
+  "connectorRequestBodyCeilingBytes": 16777216,
+  "originalPath": "all-revisions-outcome-ledger.csv",
+  "publicationPath": "all-revisions-outcome-ledger.csv.gz",
+  "originalBytes": 20023954,
+  "originalSha256": "202b8baea854af5dbeb87f7325f0685700800cc55dd8e8f1f7d795bed26d2bbd",
+  "decompressedBytes": 20023954,
+  "decompressedSha256": "202b8baea854af5dbeb87f7325f0685700800cc55dd8e8f1f7d795bed26d2bbd",
+  "gzipBytes": 2428580,
+  "gzipSha256": "33a3fa9d87051ecf6a1cddfcac3da22ab20fd9af50340d6eb2228c5e10f5d537",
+  "gzipSettings": {
+    "compressionLevel": 9,
+    "mtime": 0,
+    "storedFilename": ""
+  },
+  "verification": {
+    "decompressionByteIdenticalToOriginal": true,
+    "repeatedCompressionByteIdentical": true,
+    "gzipHeaderMtimeZero": true
+  },
+  "unchanged": [
+    "Measurements, reported outcome counts, timings, budgets and resource observations",
+    "All original per-revision outcome-ledger.jsonl files and other raw evidence",
+    "Application source, executed harness, analysis scripts and historical evidence receipts",
+    "Existing delivery archive and the original candidate worktree"
+  ],
+  "changedPublicationFiles": [
+    "ARTIFACTS.json",
+    "REPORT.md",
+    "PUBLICATION_PACKAGING.json",
+    "all-revisions-outcome-ledger.csv",
+    "all-revisions-outcome-ledger.csv.gz"
+  ],
+  "unpackCommand": "gzip -dc all-revisions-outcome-ledger.csv.gz > all-revisions-outcome-ledger.csv"
+}

@@ -190,7 +190,7 @@ def main():
                 output.write(json.dumps(row, separators=(",", ":")) + "\n")
     fields = ["variant", "pointId", "offerId", "workClass", "tenantLabel", "tenantId", "offsetMs", "offeredAtMs", "deadlineAtMs", "dispatchAtMs", "driverLagMs", "acceptedAtMs", "claimedAtMs", "handlerStartedAtMs", "handlerEndedAtMs", "verifiedAtMs", "terminalAtMs", "outcome", "rawOutcome", "statusCode", "latencyMs", "queueAgeMs", "timeToClaimMs", "jobId", "runId", "oracle", "failure", "gradingReason"]
     with (args.out / "outcome-ledger.csv").open("w", newline="") as output:
-        writer = csv.DictWriter(output, fields, extrasaction="ignore")
+        writer = csv.DictWriter(output, fields, extrasaction="ignore", lineterminator="\n")
         writer.writeheader()
         for label, rows in (("baseline", base_rows), ("candidate", candidate_rows)):
             writer.writerows({"variant": label, **row} for row in rows)
@@ -232,7 +232,9 @@ def main():
     axes[0, 1].set_ylim(0, 105)
     fig.suptitle("FINNOR / Centropy · controlled real-handler replay\nSame schedule and recorded local limits; original production SLO and provider capacity unqualified", fontsize=13)
     fig.savefig(args.out / "saturation-curves.png", dpi=170)
-    fig.savefig(args.out / "saturation-curves.svg")
+    svg = args.out / "saturation-curves.svg"
+    fig.savefig(svg)
+    svg.write_text("\n".join(line.rstrip() for line in svg.read_text().splitlines()) + "\n")
     print(json.dumps({"reconciled": True, "baselineOffers": len(base_rows), "candidateOffers": len(candidate_rows), "qualifiedFor100xClaim": False}))
 
 

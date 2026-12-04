@@ -1,0 +1,24 @@
+{
+  "schema": "finnor.k01-k11.additional-source-audit.v1",
+  "baselineRevision": "dca4921324fe138b5f44bdf81a7ac208d624aef4",
+  "files": {
+    "finnor-os/apps/worker/src/queue.ts": {
+      "baselineSha256": "744b416e2c7a092b3656881626e2292afa633874acca7a25329f0ab687e3f616",
+      "candidateSha256BeforeReplay": "9aa70a27d6c9c2f67207367f012cb11304b477c32a9e53a2551db352c472d0d0",
+      "candidateSha256AfterReplay": "9aa70a27d6c9c2f67207367f012cb11304b477c32a9e53a2551db352c472d0d0"
+    },
+    "finnor-os/packages/db/index.ts": {
+      "baselineSha256": "6d15d1c6678817cc95be5217849e5ce19b59be99579f877b6d806aaafb715920",
+      "candidateSha256BeforeReplay": "d49284aa9a5dac5a07e2f1a26ce64bda32a22a1164c38a7144a5ae8feca7485e",
+      "candidateSha256AfterReplay": "d49284aa9a5dac5a07e2f1a26ce64bda32a22a1164c38a7144a5ae8feca7485e"
+    },
+    "finnor-os/packages/db/compute-governor.ts": {
+      "baselineSha256": "47f2270ffc3c2b11df43bdf0f4bdb8dd22a7bbfcecd830a3af53449e2a696edd",
+      "candidateSha256BeforeReplay": "47f2270ffc3c2b11df43bdf0f4bdb8dd22a7bbfcecd830a3af53449e2a696edd",
+      "candidateSha256AfterReplay": "47f2270ffc3c2b11df43bdf0f4bdb8dd22a7bbfcecd830a3af53449e2a696edd"
+    }
+  },
+  "reason": "The frozen harness already hashes queue and governor; this independent audit additionally binds the measured database-owner change without altering the replay between revisions.",
+  "candidateMeasuredRevision": "80f7f6ce621e3160cc2c6de7eb5f5c3f7738df6a",
+  "candidateAfterReplayMatchesBefore": true
+}

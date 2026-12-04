@@ -1,0 +1,1879 @@
+{
+  "schema": "finnor.k01-k11.curve.v1",
+  "label": "candidate",
+  "scheduleSha256": "a44d4bc2a2e2e04bc4af8bc59e03ffeb3719847c62a608a9fb755c9a9f295cdd",
+  "qualificationGaps": [
+    "Original interactive p95 budget, production arrival trace, production resource allocation, and external provider quota were not supplied or recoverable from repository evidence.",
+    "This supported local mix uses no model: signed read, signed explicit action rejection, deterministic digest, and native DuckDB. External model/provider saturation and compute-governor permit saturation are not qualified.",
+    "There is no physical cgroup memory ceiling available; identical 512MiB V8 old-space caps do not establish identical physical memory consumption.",
+    "Digest obligations use distinct tenants to avoid counting same-tenant/day duplicates as new work. Tenant topology is frozen but is not a measured production distribution.",
+    "Local signed auth uses the existing HMAC-verifying disposable Supabase transport with AUTH_DEV_BYPASS=0, actual business handlers and RLS. It is not production Supabase latency."
+  ],
+  "points": [
+    {
+      "pointId": "r0.5",
+      "pointStartMs": 1796414221001,
+      "offersPerSecond": 0.5,
+      "arrivalDurationMs": 60000,
+      "actualArrivalWindowEndedAtMs": 1796414281001,
+      "drainMs": 6,
+      "offers": 30,
+      "outcomes": {
+        "correct_on_time": 30,
+        "late": 0,
+        "incorrect": 0,
+        "expired": 0,
+        "rejected": 0,
+        "unfinished": 0
+      },
+      "reconciled": true,
+      "correctOnTimePerMinute": 30,
+      "correctOnTimeFraction": 1,
+      "verifiedLatencyMs": {
+        "sampleCount": 30,
+        "p50": 84,
+        "p95": 1571,
+        "p99": 1694,
+        "max": 1694
+      },
+      "deadlineMissOrNotVerifiedCount": 0,
+      "timeToClaimMs": {
+        "sampleCount": 9,
+        "p95": 1464,
+        "p99": 1464,
+        "max": 1464
+      },
+      "driverLagMs": {
+        "p95": 8,
+        "max": 14
+      },
+      "byClass": {
+        "signed_thread_read": {
+          "offers": 12,
+          "outcomes": {
+            "correct_on_time": 12,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 0,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 12,
+          "correctOnTimeFraction": 1,
+          "verifiedLatencyMs": {
+            "sampleCount": 12,
+            "p50": 22,
+            "p95": 63,
+            "p99": 63,
+            "max": 63
+          },
+          "deadlineMissOrNotVerifiedCount": 0,
+          "timeToClaimMs": {
+            "sampleCount": 0,
+            "p95": null,
+            "p99": null,
+            "max": null
+          },
+          "driverLagMs": {
+            "p95": 3,
+            "max": 3
+          }
+        },
+        "signed_action_reject": {
+          "offers": 9,
+          "outcomes": {
+            "correct_on_time": 9,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 0,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 9,
+          "correctOnTimeFraction": 1,
+          "verifiedLatencyMs": {
+            "sampleCount": 9,
+            "p50": 99,
+            "p95": 253,
+            "p99": 253,
+            "max": 253
+          },
+          "deadlineMissOrNotVerifiedCount": 0,
+          "timeToClaimMs": {
+            "sampleCount": 0,
+            "p95": null,
+            "p99": null,
+            "max": null
+          },
+          "driverLagMs": {
+            "p95": 4,
+            "max": 4
+          }
+        },
+        "scheduled_learning_digest": {
+          "offers": 6,
+          "outcomes": {
+            "correct_on_time": 6,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 0,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 6,
+          "correctOnTimeFraction": 1,
+          "verifiedLatencyMs": {
+            "sampleCount": 6,
+            "p50": 1373,
+            "p95": 1571,
+            "p99": 1571,
+            "max": 1571
+          },
+          "deadlineMissOrNotVerifiedCount": 0,
+          "timeToClaimMs": {
+            "sampleCount": 6,
+            "p95": 1464,
+            "p99": 1464,
+            "max": 1464
+          },
+          "driverLagMs": {
+            "p95": 1,
+            "max": 1
+          }
+        },
+        "capability_duckdb": {
+          "offers": 3,
+          "outcomes": {
+            "correct_on_time": 3,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 0,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 3,
+          "correctOnTimeFraction": 1,
+          "verifiedLatencyMs": {
+            "sampleCount": 3,
+            "p50": 1215,
+            "p95": 1694,
+            "p99": 1694,
+            "max": 1694
+          },
+          "deadlineMissOrNotVerifiedCount": 0,
+          "timeToClaimMs": {
+            "sampleCount": 3,
+            "p95": 1329,
+            "p99": 1329,
+            "max": 1329
+          },
+          "driverLagMs": {
+            "p95": 14,
+            "max": 14
+          }
+        }
+      },
+      "byTenant": {
+        "heavy": {
+          "offers": 20,
+          "outcomes": {
+            "correct_on_time": 20,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 0,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 20,
+          "correctOnTimeFraction": 1,
+          "verifiedLatencyMs": {
+            "sampleCount": 20,
+            "p50": 63,
+            "p95": 1026,
+            "p99": 1694,
+            "max": 1694
+          },
+          "deadlineMissOrNotVerifiedCount": 0,
+          "timeToClaimMs": {
+            "sampleCount": 2,
+            "p95": 1329,
+            "p99": 1329,
+            "max": 1329
+          },
+          "driverLagMs": {
+            "p95": 3,
+            "max": 14
+          }
+        },
+        "small": {
+          "offers": 4,
+          "outcomes": {
+            "correct_on_time": 4,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 0,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 4,
+          "correctOnTimeFraction": 1,
+          "verifiedLatencyMs": {
+            "sampleCount": 4,
+            "p50": 32,
+            "p95": 1215,
+            "p99": 1215,
+            "max": 1215
+          },
+          "deadlineMissOrNotVerifiedCount": 0,
+          "timeToClaimMs": {
+            "sampleCount": 1,
+            "p95": 934,
+            "p99": 934,
+            "max": 934
+          },
+          "driverLagMs": {
+            "p95": 8,
+            "max": 8
+          }
+        },
+        "scheduled-obligation": {
+          "offers": 6,
+          "outcomes": {
+            "correct_on_time": 6,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 0,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 6,
+          "correctOnTimeFraction": 1,
+          "verifiedLatencyMs": {
+            "sampleCount": 6,
+            "p50": 1373,
+            "p95": 1571,
+            "p99": 1571,
+            "max": 1571
+          },
+          "deadlineMissOrNotVerifiedCount": 0,
+          "timeToClaimMs": {
+            "sampleCount": 6,
+            "p95": 1464,
+            "p99": 1464,
+            "max": 1464
+          },
+          "driverLagMs": {
+            "p95": 1,
+            "max": 1
+          }
+        }
+      },
+      "fairness": {
+        "initialBurst": [
+          {
+            "offerId": "4516ff83-abda-4b4e-8852-7aa65580c689",
+            "tenant": "heavy",
+            "offsetMs": 0,
+            "acceptedAtMs": 1796414221213,
+            "claimedAtMs": 1796414221346,
+            "handlerStartedAtMs": 1796414221370,
+            "handlerEndedAtMs": 1796414221935,
+            "verifiedAtMs": 1796414222027,
+            "outcome": "correct_on_time"
+          },
+          {
+            "offerId": "8e2a3610-aa2b-4d02-8e94-1cc93af9ec3b",
+            "tenant": "small",
+            "offsetMs": 10,
+            "acceptedAtMs": 1796414221218,
+            "claimedAtMs": 1796414221945,
+            "handlerStartedAtMs": 1796414221947,
+            "handlerEndedAtMs": 1796414222160,
+            "verifiedAtMs": 1796414222226,
+            "outcome": "correct_on_time"
+          }
+        ],
+        "smallAcceptedBeforeHeavyHandlerEnd": true,
+        "smallWaitingWhileHeavyActive": true,
+        "smallTenantServed": true,
+        "smallCapabilityServed": true,
+        "originalFairnessBudget": null,
+        "originalFairnessPreserved": null
+      },
+      "originalInteractiveP95Ms": null,
+      "originalP95Preserved": null,
+      "throughputInterpretation": "correctOnTimePerMinute is finite-cohort goodput normalized by arrival duration; it is not automatically sustainable capacity",
+      "verifiedWithinArrivalWindowCount": 30,
+      "verifiedWithinArrivalWindowPerMinute": 30,
+      "verifiedDuringDrainCount": 0,
+      "elapsedThroughCensorMs": 60006,
+      "goodputPerElapsedMinute": 29.997000299970004,
+      "arrivalWindowUnfinishedCount": 0,
+      "initialBacklog": {
+        "signed_thread_read": {
+          "samples": 149,
+          "meanAwaitingVerification": 0.006711409395973154,
+          "meanQueuedCount": 0,
+          "meanOldestOfferedAgeMs": 0,
+          "maxOldestOfferedAgeMs": 0
+        },
+        "signed_action_reject": {
+          "samples": 149,
+          "meanAwaitingVerification": 0.020134228187919462,
+          "meanQueuedCount": 0,
+          "meanOldestOfferedAgeMs": 0,
+          "maxOldestOfferedAgeMs": 0
+        },
+        "scheduled_learning_digest": {
+          "samples": 149,
+          "meanAwaitingVerification": 0.15436241610738255,
+          "meanQueuedCount": 0.14093959731543623,
+          "meanOldestOfferedAgeMs": 75.91275167785236,
+          "maxOldestOfferedAgeMs": 1050
+        },
+        "capability_duckdb": {
+          "samples": 149,
+          "meanAwaitingVerification": 0.1342281879194631,
+          "meanQueuedCount": 0.06711409395973154,
+          "meanOldestOfferedAgeMs": 30.42953020134228,
+          "maxOldestOfferedAgeMs": 914
+        }
+      },
+      "finalBacklog": {
+        "signed_thread_read": {
+          "samples": 149,
+          "meanAwaitingVerification": 0,
+          "meanQueuedCount": 0,
+          "meanOldestOfferedAgeMs": 0,
+          "maxOldestOfferedAgeMs": 0
+        },
+        "signed_action_reject": {
+          "samples": 149,
+          "meanAwaitingVerification": 0.020134228187919462,
+          "meanQueuedCount": 0,
+          "meanOldestOfferedAgeMs": 0,
+          "maxOldestOfferedAgeMs": 0
+        },
+        "scheduled_learning_digest": {
+          "samples": 149,
+          "meanAwaitingVerification": 0.19463087248322147,
+          "meanQueuedCount": 0.18791946308724833,
+          "meanOldestOfferedAgeMs": 131.4295302013423,
+          "maxOldestOfferedAgeMs": 1369
+        },
+        "capability_duckdb": {
+          "samples": 149,
+          "meanAwaitingVerification": 0,
+          "meanQueuedCount": 0,
+          "meanOldestOfferedAgeMs": 0,
+          "maxOldestOfferedAgeMs": 0
+        }
+      },
+      "pendingHttpAtCensor": 0,
+      "activeJobsAtCensor": 0,
+      "loadPointIsolation": "requires_zero_pending_http_and_active_jobs_before_next_point",
+      "qualifiedFor100xClaim": false,
+      "observedApi429": 0,
+      "unexpectedExternalFetches": 0
+    },
+    {
+      "pointId": "r2",
+      "pointStartMs": 1796414341001,
+      "offersPerSecond": 2,
+      "arrivalDurationMs": 60000,
+      "actualArrivalWindowEndedAtMs": 1796414401001,
+      "drainMs": 402,
+      "offers": 120,
+      "outcomes": {
+        "correct_on_time": 120,
+        "late": 0,
+        "incorrect": 0,
+        "expired": 0,
+        "rejected": 0,
+        "unfinished": 0
+      },
+      "reconciled": true,
+      "correctOnTimePerMinute": 120,
+      "correctOnTimeFraction": 1,
+      "verifiedLatencyMs": {
+        "sampleCount": 120,
+        "p50": 59,
+        "p95": 1836,
+        "p99": 2418,
+        "max": 2712
+      },
+      "deadlineMissOrNotVerifiedCount": 0,
+      "timeToClaimMs": {
+        "sampleCount": 36,
+        "p95": 2019,
+        "p99": 2326,
+        "max": 2326
+      },
+      "driverLagMs": {
+        "p95": 2,
+        "max": 9
+      },
+      "byClass": {
+        "signed_thread_read": {
+          "offers": 48,
+          "outcomes": {
+            "correct_on_time": 48,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 0,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 48,
+          "correctOnTimeFraction": 1,
+          "verifiedLatencyMs": {
+            "sampleCount": 48,
+            "p50": 18,
+            "p95": 32,
+            "p99": 57,
+            "max": 57
+          },
+          "deadlineMissOrNotVerifiedCount": 0,
+          "timeToClaimMs": {
+            "sampleCount": 0,
+            "p95": null,
+            "p99": null,
+            "max": null
+          },
+          "driverLagMs": {
+            "p95": 2,
+            "max": 9
+          }
+        },
+        "signed_action_reject": {
+          "offers": 36,
+          "outcomes": {
+            "correct_on_time": 36,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 0,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 36,
+          "correctOnTimeFraction": 1,
+          "verifiedLatencyMs": {
+            "sampleCount": 36,
+            "p50": 63,
+            "p95": 168,
+            "p99": 256,
+            "max": 256
+          },
+          "deadlineMissOrNotVerifiedCount": 0,
+          "timeToClaimMs": {
+            "sampleCount": 0,
+            "p95": null,
+            "p99": null,
+            "max": null
+          },
+          "driverLagMs": {
+            "p95": 1,
+            "max": 2
+          }
+        },
+        "scheduled_learning_digest": {
+          "offers": 24,
+          "outcomes": {
+            "correct_on_time": 24,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 0,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 24,
+          "correctOnTimeFraction": 1,
+          "verifiedLatencyMs": {
+            "sampleCount": 24,
+            "p50": 869,
+            "p95": 1883,
+            "p99": 1889,
+            "max": 1889
+          },
+          "deadlineMissOrNotVerifiedCount": 0,
+          "timeToClaimMs": {
+            "sampleCount": 24,
+            "p95": 1807,
+            "p99": 1835,
+            "max": 1835
+          },
+          "driverLagMs": {
+            "p95": 5,
+            "max": 6
+          }
+        },
+        "capability_duckdb": {
+          "offers": 12,
+          "outcomes": {
+            "correct_on_time": 12,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 0,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 12,
+          "correctOnTimeFraction": 1,
+          "verifiedLatencyMs": {
+            "sampleCount": 12,
+            "p50": 1167,
+            "p95": 2712,
+            "p99": 2712,
+            "max": 2712
+          },
+          "deadlineMissOrNotVerifiedCount": 0,
+          "timeToClaimMs": {
+            "sampleCount": 12,
+            "p95": 2326,
+            "p99": 2326,
+            "max": 2326
+          },
+          "driverLagMs": {
+            "p95": 2,
+            "max": 2
+          }
+        }
+      },
+      "byTenant": {
+        "heavy": {
+          "offers": 85,
+          "outcomes": {
+            "correct_on_time": 85,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 0,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 85,
+          "correctOnTimeFraction": 1,
+          "verifiedLatencyMs": {
+            "sampleCount": 85,
+            "p50": 47,
+            "p95": 1460,
+            "p99": 2418,
+            "max": 2418
+          },
+          "deadlineMissOrNotVerifiedCount": 0,
+          "timeToClaimMs": {
+            "sampleCount": 10,
+            "p95": 2019,
+            "p99": 2019,
+            "max": 2019
+          },
+          "driverLagMs": {
+            "p95": 2,
+            "max": 9
+          }
+        },
+        "small": {
+          "offers": 11,
+          "outcomes": {
+            "correct_on_time": 11,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 0,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 11,
+          "correctOnTimeFraction": 1,
+          "verifiedLatencyMs": {
+            "sampleCount": 11,
+            "p50": 57,
+            "p95": 2712,
+            "p99": 2712,
+            "max": 2712
+          },
+          "deadlineMissOrNotVerifiedCount": 0,
+          "timeToClaimMs": {
+            "sampleCount": 2,
+            "p95": 2326,
+            "p99": 2326,
+            "max": 2326
+          },
+          "driverLagMs": {
+            "p95": 2,
+            "max": 2
+          }
+        },
+        "scheduled-obligation": {
+          "offers": 24,
+          "outcomes": {
+            "correct_on_time": 24,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 0,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 24,
+          "correctOnTimeFraction": 1,
+          "verifiedLatencyMs": {
+            "sampleCount": 24,
+            "p50": 869,
+            "p95": 1883,
+            "p99": 1889,
+            "max": 1889
+          },
+          "deadlineMissOrNotVerifiedCount": 0,
+          "timeToClaimMs": {
+            "sampleCount": 24,
+            "p95": 1807,
+            "p99": 1835,
+            "max": 1835
+          },
+          "driverLagMs": {
+            "p95": 5,
+            "max": 6
+          }
+        }
+      },
+      "fairness": {
+        "initialBurst": [
+          {
+            "offerId": "aef2dfd3-1afc-4472-8ec6-c32eeb4d144d",
+            "tenant": "heavy",
+            "offsetMs": 0,
+            "acceptedAtMs": 1796414341127,
+            "claimedAtMs": 1796414343020,
+            "handlerStartedAtMs": 1796414343023,
+            "handlerEndedAtMs": 1796414343328,
+            "verifiedAtMs": 1796414343419,
+            "outcome": "correct_on_time"
+          },
+          {
+            "offerId": "d96b0217-9241-4688-8253-191f29dcb934",
+            "tenant": "small",
+            "offsetMs": 10,
+            "acceptedAtMs": 1796414341131,
+            "claimedAtMs": 1796414343337,
+            "handlerStartedAtMs": 1796414343342,
+            "handlerEndedAtMs": 1796414343647,
+            "verifiedAtMs": 1796414343723,
+            "outcome": "correct_on_time"
+          }
+        ],
+        "smallAcceptedBeforeHeavyHandlerEnd": true,
+        "smallWaitingWhileHeavyActive": true,
+        "smallTenantServed": true,
+        "smallCapabilityServed": true,
+        "originalFairnessBudget": null,
+        "originalFairnessPreserved": null
+      },
+      "originalInteractiveP95Ms": null,
+      "originalP95Preserved": null,
+      "throughputInterpretation": "correctOnTimePerMinute is finite-cohort goodput normalized by arrival duration; it is not automatically sustainable capacity",
+      "verifiedWithinArrivalWindowCount": 119,
+      "verifiedWithinArrivalWindowPerMinute": 119,
+      "verifiedDuringDrainCount": 1,
+      "elapsedThroughCensorMs": 60402,
+      "goodputPerElapsedMinute": 119.20135094864409,
+      "arrivalWindowUnfinishedCount": 1,
+      "initialBacklog": {
+        "signed_thread_read": {
+          "samples": 149,
+          "meanAwaitingVerification": 0.026845637583892617,
+          "meanQueuedCount": 0,
+          "meanOldestOfferedAgeMs": 0,
+          "maxOldestOfferedAgeMs": 0
+        },
+        "signed_action_reject": {
+          "samples": 149,
+          "meanAwaitingVerification": 0.087248322147651,
+          "meanQueuedCount": 0.013422818791946308,
+          "meanOldestOfferedAgeMs": 2.8322147651006713,
+          "maxOldestOfferedAgeMs": 255
+        },
+        "scheduled_learning_digest": {
+          "samples": 149,
+          "meanAwaitingVerification": 0.2214765100671141,
+          "meanQueuedCount": 0.2080536912751678,
+          "meanOldestOfferedAgeMs": 104.53020134228188,
+          "maxOldestOfferedAgeMs": 1161
+        },
+        "capability_duckdb": {
+          "samples": 149,
+          "meanAwaitingVerification": 0.40268456375838924,
+          "meanQueuedCount": 0.3221476510067114,
+          "meanOldestOfferedAgeMs": 202.60402684563758,
+          "maxOldestOfferedAgeMs": 2302
+        }
+      },
+      "finalBacklog": {
+        "signed_thread_read": {
+          "samples": 150,
+          "meanAwaitingVerification": 0,
+          "meanQueuedCount": 0,
+          "meanOldestOfferedAgeMs": 0,
+          "maxOldestOfferedAgeMs": 0
+        },
+        "signed_action_reject": {
+          "samples": 150,
+          "meanAwaitingVerification": 0.02,
+          "meanQueuedCount": 0,
+          "meanOldestOfferedAgeMs": 0,
+          "maxOldestOfferedAgeMs": 0
+        },
+        "scheduled_learning_digest": {
+          "samples": 150,
+          "meanAwaitingVerification": 0.56,
+          "meanQueuedCount": 0.5533333333333333,
+          "meanOldestOfferedAgeMs": 427.2133333333333,
+          "maxOldestOfferedAgeMs": 1782
+        },
+        "capability_duckdb": {
+          "samples": 150,
+          "meanAwaitingVerification": 0.28,
+          "meanQueuedCount": 0.22666666666666666,
+          "meanOldestOfferedAgeMs": 166.72,
+          "maxOldestOfferedAgeMs": 1847
+        }
+      },
+      "pendingHttpAtCensor": 0,
+      "activeJobsAtCensor": 0,
+      "loadPointIsolation": "requires_zero_pending_http_and_active_jobs_before_next_point",
+      "qualifiedFor100xClaim": false,
+      "observedApi429": 0,
+      "unexpectedExternalFetches": 0
+    },
+    {
+      "pointId": "r8",
+      "pointStartMs": 1796414461001,
+      "offersPerSecond": 8,
+      "arrivalDurationMs": 60000,
+      "actualArrivalWindowEndedAtMs": 1796414521001,
+      "drainMs": 1241,
+      "offers": 480,
+      "outcomes": {
+        "correct_on_time": 260,
+        "late": 0,
+        "incorrect": 0,
+        "expired": 0,
+        "rejected": 220,
+        "unfinished": 0
+      },
+      "reconciled": true,
+      "correctOnTimePerMinute": 260,
+      "correctOnTimeFraction": 0.5416666666666666,
+      "verifiedLatencyMs": {
+        "sampleCount": 260,
+        "p50": 106,
+        "p95": 2024,
+        "p99": 2167,
+        "max": 2373
+      },
+      "deadlineMissOrNotVerifiedCount": 220,
+      "timeToClaimMs": {
+        "sampleCount": 116,
+        "p95": 1991,
+        "p99": 2071,
+        "max": 2078
+      },
+      "driverLagMs": {
+        "p95": 2,
+        "max": 97
+      },
+      "byClass": {
+        "signed_thread_read": {
+          "offers": 192,
+          "outcomes": {
+            "correct_on_time": 82,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 110,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 82,
+          "correctOnTimeFraction": 0.4270833333333333,
+          "verifiedLatencyMs": {
+            "sampleCount": 82,
+            "p50": 19,
+            "p95": 51,
+            "p99": 133,
+            "max": 133
+          },
+          "deadlineMissOrNotVerifiedCount": 110,
+          "timeToClaimMs": {
+            "sampleCount": 0,
+            "p95": null,
+            "p99": null,
+            "max": null
+          },
+          "driverLagMs": {
+            "p95": 3,
+            "max": 31
+          }
+        },
+        "signed_action_reject": {
+          "offers": 144,
+          "outcomes": {
+            "correct_on_time": 62,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 82,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 62,
+          "correctOnTimeFraction": 0.4305555555555556,
+          "verifiedLatencyMs": {
+            "sampleCount": 62,
+            "p50": 71,
+            "p95": 155,
+            "p99": 246,
+            "max": 246
+          },
+          "deadlineMissOrNotVerifiedCount": 82,
+          "timeToClaimMs": {
+            "sampleCount": 0,
+            "p95": null,
+            "p99": null,
+            "max": null
+          },
+          "driverLagMs": {
+            "p95": 2,
+            "max": 97
+          }
+        },
+        "scheduled_learning_digest": {
+          "offers": 96,
+          "outcomes": {
+            "correct_on_time": 96,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 0,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 96,
+          "correctOnTimeFraction": 1,
+          "verifiedLatencyMs": {
+            "sampleCount": 96,
+            "p50": 1222,
+            "p95": 2083,
+            "p99": 2186,
+            "max": 2186
+          },
+          "deadlineMissOrNotVerifiedCount": 0,
+          "timeToClaimMs": {
+            "sampleCount": 96,
+            "p95": 2017,
+            "p99": 2078,
+            "max": 2078
+          },
+          "driverLagMs": {
+            "p95": 1,
+            "max": 10
+          }
+        },
+        "capability_duckdb": {
+          "offers": 48,
+          "outcomes": {
+            "correct_on_time": 20,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 28,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 20,
+          "correctOnTimeFraction": 0.4166666666666667,
+          "verifiedLatencyMs": {
+            "sampleCount": 20,
+            "p50": 1247,
+            "p95": 2165,
+            "p99": 2373,
+            "max": 2373
+          },
+          "deadlineMissOrNotVerifiedCount": 28,
+          "timeToClaimMs": {
+            "sampleCount": 20,
+            "p95": 1734,
+            "p99": 1899,
+            "max": 1899
+          },
+          "driverLagMs": {
+            "p95": 2,
+            "max": 5
+          }
+        }
+      },
+      "byTenant": {
+        "heavy": {
+          "offers": 344,
+          "outcomes": {
+            "correct_on_time": 124,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 220,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 124,
+          "correctOnTimeFraction": 0.36046511627906974,
+          "verifiedLatencyMs": {
+            "sampleCount": 124,
+            "p50": 56,
+            "p95": 1345,
+            "p99": 2165,
+            "max": 2373
+          },
+          "deadlineMissOrNotVerifiedCount": 220,
+          "timeToClaimMs": {
+            "sampleCount": 15,
+            "p95": 1899,
+            "p99": 1899,
+            "max": 1899
+          },
+          "driverLagMs": {
+            "p95": 3,
+            "max": 97
+          }
+        },
+        "small": {
+          "offers": 40,
+          "outcomes": {
+            "correct_on_time": 40,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 0,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 40,
+          "correctOnTimeFraction": 1,
+          "verifiedLatencyMs": {
+            "sampleCount": 40,
+            "p50": 33,
+            "p95": 1247,
+            "p99": 1430,
+            "max": 1430
+          },
+          "deadlineMissOrNotVerifiedCount": 0,
+          "timeToClaimMs": {
+            "sampleCount": 5,
+            "p95": 1140,
+            "p99": 1140,
+            "max": 1140
+          },
+          "driverLagMs": {
+            "p95": 1,
+            "max": 9
+          }
+        },
+        "scheduled-obligation": {
+          "offers": 96,
+          "outcomes": {
+            "correct_on_time": 96,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 0,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 96,
+          "correctOnTimeFraction": 1,
+          "verifiedLatencyMs": {
+            "sampleCount": 96,
+            "p50": 1222,
+            "p95": 2083,
+            "p99": 2186,
+            "max": 2186
+          },
+          "deadlineMissOrNotVerifiedCount": 0,
+          "timeToClaimMs": {
+            "sampleCount": 96,
+            "p95": 2017,
+            "p99": 2078,
+            "max": 2078
+          },
+          "driverLagMs": {
+            "p95": 1,
+            "max": 10
+          }
+        }
+      },
+      "fairness": {
+        "initialBurst": [
+          {
+            "offerId": "be189af2-2121-4e38-8e6f-c6fcbedc875b",
+            "tenant": "heavy",
+            "offsetMs": 0,
+            "acceptedAtMs": 1796414461167,
+            "claimedAtMs": 1796414461194,
+            "handlerStartedAtMs": 1796414461197,
+            "handlerEndedAtMs": 1796414461698,
+            "verifiedAtMs": 1796414461726,
+            "outcome": "correct_on_time"
+          },
+          {
+            "offerId": "d77a7882-c0ef-4291-86c2-4f51fbd4de8f",
+            "tenant": "small",
+            "offsetMs": 10,
+            "acceptedAtMs": 1796414461172,
+            "claimedAtMs": 1796414461715,
+            "handlerStartedAtMs": 1796414461718,
+            "handlerEndedAtMs": 1796414462048,
+            "verifiedAtMs": 1796414462118,
+            "outcome": "correct_on_time"
+          }
+        ],
+        "smallAcceptedBeforeHeavyHandlerEnd": true,
+        "smallWaitingWhileHeavyActive": true,
+        "smallTenantServed": true,
+        "smallCapabilityServed": true,
+        "originalFairnessBudget": null,
+        "originalFairnessPreserved": null
+      },
+      "originalInteractiveP95Ms": null,
+      "originalP95Preserved": null,
+      "throughputInterpretation": "correctOnTimePerMinute is finite-cohort goodput normalized by arrival duration; it is not automatically sustainable capacity",
+      "verifiedWithinArrivalWindowCount": 258,
+      "verifiedWithinArrivalWindowPerMinute": 258,
+      "verifiedDuringDrainCount": 2,
+      "elapsedThroughCensorMs": 61241,
+      "goodputPerElapsedMinute": 254.7313074574223,
+      "arrivalWindowUnfinishedCount": 2,
+      "initialBacklog": {
+        "signed_thread_read": {
+          "samples": 148,
+          "meanAwaitingVerification": 0.06756756756756757,
+          "meanQueuedCount": 0,
+          "meanOldestOfferedAgeMs": 0,
+          "maxOldestOfferedAgeMs": 0
+        },
+        "signed_action_reject": {
+          "samples": 148,
+          "meanAwaitingVerification": 0.22297297297297297,
+          "meanQueuedCount": 0.006756756756756757,
+          "meanOldestOfferedAgeMs": 1.0405405405405406,
+          "maxOldestOfferedAgeMs": 154
+        },
+        "scheduled_learning_digest": {
+          "samples": 148,
+          "meanAwaitingVerification": 1.6013513513513513,
+          "meanQueuedCount": 1.5067567567567568,
+          "meanOldestOfferedAgeMs": 668.277027027027,
+          "maxOldestOfferedAgeMs": 1790
+        },
+        "capability_duckdb": {
+          "samples": 148,
+          "meanAwaitingVerification": 1.0337837837837838,
+          "meanQueuedCount": 0.7432432432432432,
+          "meanOldestOfferedAgeMs": 487.2027027027027,
+          "maxOldestOfferedAgeMs": 1867
+        }
+      },
+      "finalBacklog": {
+        "signed_thread_read": {
+          "samples": 147,
+          "meanAwaitingVerification": 0.02040816326530612,
+          "meanQueuedCount": 0,
+          "meanOldestOfferedAgeMs": 0,
+          "maxOldestOfferedAgeMs": 0
+        },
+        "signed_action_reject": {
+          "samples": 147,
+          "meanAwaitingVerification": 0.061224489795918366,
+          "meanQueuedCount": 0,
+          "meanOldestOfferedAgeMs": 0,
+          "maxOldestOfferedAgeMs": 0
+        },
+        "scheduled_learning_digest": {
+          "samples": 147,
+          "meanAwaitingVerification": 1.9047619047619047,
+          "meanQueuedCount": 1.8503401360544218,
+          "meanOldestOfferedAgeMs": 856.2108843537414,
+          "maxOldestOfferedAgeMs": 2029
+        },
+        "capability_duckdb": {
+          "samples": 147,
+          "meanAwaitingVerification": 0.08843537414965986,
+          "meanQueuedCount": 0.05442176870748299,
+          "meanOldestOfferedAgeMs": 21.163265306122447,
+          "maxOldestOfferedAgeMs": 739
+        }
+      },
+      "pendingHttpAtCensor": 0,
+      "activeJobsAtCensor": 0,
+      "loadPointIsolation": "requires_zero_pending_http_and_active_jobs_before_next_point",
+      "qualifiedFor100xClaim": false,
+      "observedApi429": 220,
+      "unexpectedExternalFetches": 0
+    },
+    {
+      "pointId": "r32",
+      "pointStartMs": 1796414581001,
+      "offersPerSecond": 32,
+      "arrivalDurationMs": 60000,
+      "actualArrivalWindowEndedAtMs": 1796414641002,
+      "drainMs": 1619,
+      "offers": 1920,
+      "outcomes": {
+        "correct_on_time": 650,
+        "late": 0,
+        "incorrect": 0,
+        "expired": 0,
+        "rejected": 1270,
+        "unfinished": 0
+      },
+      "reconciled": true,
+      "correctOnTimePerMinute": 650,
+      "correctOnTimeFraction": 0.3385416666666667,
+      "verifiedLatencyMs": {
+        "sampleCount": 650,
+        "p50": 1110.75,
+        "p95": 3266.25,
+        "p99": 5486.5,
+        "max": 6028.5
+      },
+      "deadlineMissOrNotVerifiedCount": 1270,
+      "timeToClaimMs": {
+        "sampleCount": 417,
+        "p95": 2181.75,
+        "p99": 5253,
+        "max": 5660
+      },
+      "driverLagMs": {
+        "p95": 9.5,
+        "max": 154.5
+      },
+      "byClass": {
+        "signed_thread_read": {
+          "offers": 768,
+          "outcomes": {
+            "correct_on_time": 133,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 635,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 133,
+          "correctOnTimeFraction": 0.17317708333333334,
+          "verifiedLatencyMs": {
+            "sampleCount": 133,
+            "p50": 280.5,
+            "p95": 1611.5,
+            "p99": 1688,
+            "max": 1727.25
+          },
+          "deadlineMissOrNotVerifiedCount": 635,
+          "timeToClaimMs": {
+            "sampleCount": 0,
+            "p95": null,
+            "p99": null,
+            "max": null
+          },
+          "driverLagMs": {
+            "p95": 10.75,
+            "max": 124.25
+          }
+        },
+        "signed_action_reject": {
+          "offers": 576,
+          "outcomes": {
+            "correct_on_time": 100,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 476,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 100,
+          "correctOnTimeFraction": 0.1736111111111111,
+          "verifiedLatencyMs": {
+            "sampleCount": 100,
+            "p50": 1262.75,
+            "p95": 3552.25,
+            "p99": 3581.75,
+            "max": 3587
+          },
+          "deadlineMissOrNotVerifiedCount": 476,
+          "timeToClaimMs": {
+            "sampleCount": 0,
+            "p95": null,
+            "p99": null,
+            "max": null
+          },
+          "driverLagMs": {
+            "p95": 10,
+            "max": 154.5
+          }
+        },
+        "scheduled_learning_digest": {
+          "offers": 384,
+          "outcomes": {
+            "correct_on_time": 384,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 0,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 384,
+          "correctOnTimeFraction": 1,
+          "verifiedLatencyMs": {
+            "sampleCount": 384,
+            "p50": 1109.75,
+            "p95": 2193.25,
+            "p99": 2374.25,
+            "max": 2769.75
+          },
+          "deadlineMissOrNotVerifiedCount": 0,
+          "timeToClaimMs": {
+            "sampleCount": 384,
+            "p95": 2086.25,
+            "p99": 2223.75,
+            "max": 2609.75
+          },
+          "driverLagMs": {
+            "p95": 8.25,
+            "max": 29.75
+          }
+        },
+        "capability_duckdb": {
+          "offers": 192,
+          "outcomes": {
+            "correct_on_time": 33,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 159,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 33,
+          "correctOnTimeFraction": 0.171875,
+          "verifiedLatencyMs": {
+            "sampleCount": 33,
+            "p50": 2464,
+            "p95": 6025,
+            "p99": 6028.5,
+            "max": 6028.5
+          },
+          "deadlineMissOrNotVerifiedCount": 159,
+          "timeToClaimMs": {
+            "sampleCount": 33,
+            "p95": 5642.5,
+            "p99": 5660,
+            "max": 5660
+          },
+          "driverLagMs": {
+            "p95": 9.5,
+            "max": 94
+          }
+        }
+      },
+      "byTenant": {
+        "heavy": {
+          "offers": 1381,
+          "outcomes": {
+            "correct_on_time": 143,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 1238,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 143,
+          "correctOnTimeFraction": 0.10354815351194786,
+          "verifiedLatencyMs": {
+            "sampleCount": 143,
+            "p50": 1570.5,
+            "p95": 5401,
+            "p99": 6025,
+            "max": 6028.5
+          },
+          "deadlineMissOrNotVerifiedCount": 1238,
+          "timeToClaimMs": {
+            "sampleCount": 17,
+            "p95": 5660,
+            "p99": 5660,
+            "max": 5660
+          },
+          "driverLagMs": {
+            "p95": 10,
+            "max": 154.5
+          }
+        },
+        "small": {
+          "offers": 155,
+          "outcomes": {
+            "correct_on_time": 123,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 32,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 123,
+          "correctOnTimeFraction": 0.7935483870967742,
+          "verifiedLatencyMs": {
+            "sampleCount": 123,
+            "p50": 75.75,
+            "p95": 2346.5,
+            "p99": 2984.5,
+            "max": 3281.75
+          },
+          "deadlineMissOrNotVerifiedCount": 32,
+          "timeToClaimMs": {
+            "sampleCount": 16,
+            "p95": 2287,
+            "p99": 2287,
+            "max": 2287
+          },
+          "driverLagMs": {
+            "p95": 10.75,
+            "max": 38
+          }
+        },
+        "scheduled-obligation": {
+          "offers": 384,
+          "outcomes": {
+            "correct_on_time": 384,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 0,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 384,
+          "correctOnTimeFraction": 1,
+          "verifiedLatencyMs": {
+            "sampleCount": 384,
+            "p50": 1109.75,
+            "p95": 2193.25,
+            "p99": 2374.25,
+            "max": 2769.75
+          },
+          "deadlineMissOrNotVerifiedCount": 0,
+          "timeToClaimMs": {
+            "sampleCount": 384,
+            "p95": 2086.25,
+            "p99": 2223.75,
+            "max": 2609.75
+          },
+          "driverLagMs": {
+            "p95": 8.25,
+            "max": 29.75
+          }
+        }
+      },
+      "fairness": {
+        "initialBurst": [
+          {
+            "offerId": "3cbc06f3-4902-445a-8441-ad3a42ad74c9",
+            "tenant": "heavy",
+            "offsetMs": 0,
+            "acceptedAtMs": 1796414581468,
+            "claimedAtMs": 1796414581698,
+            "handlerStartedAtMs": 1796414581700,
+            "handlerEndedAtMs": 1796414583288,
+            "verifiedAtMs": 1796414583465,
+            "outcome": "correct_on_time"
+          },
+          {
+            "offerId": "9f07906c-fd84-435b-8600-5d656194a9eb",
+            "tenant": "small",
+            "offsetMs": 10,
+            "acceptedAtMs": 1796414581467,
+            "claimedAtMs": 1796414583298,
+            "handlerStartedAtMs": 1796414583299,
+            "handlerEndedAtMs": 1796414583765,
+            "verifiedAtMs": 1796414583810,
+            "outcome": "correct_on_time"
+          }
+        ],
+        "smallAcceptedBeforeHeavyHandlerEnd": true,
+        "smallWaitingWhileHeavyActive": true,
+        "smallTenantServed": true,
+        "smallCapabilityServed": true,
+        "originalFairnessBudget": null,
+        "originalFairnessPreserved": null
+      },
+      "originalInteractiveP95Ms": null,
+      "originalP95Preserved": null,
+      "throughputInterpretation": "correctOnTimePerMinute is finite-cohort goodput normalized by arrival duration; it is not automatically sustainable capacity",
+      "verifiedWithinArrivalWindowCount": 642,
+      "verifiedWithinArrivalWindowPerMinute": 642,
+      "verifiedDuringDrainCount": 8,
+      "elapsedThroughCensorMs": 61620,
+      "goodputPerElapsedMinute": 632.9113924050633,
+      "arrivalWindowUnfinishedCount": 8,
+      "initialBacklog": {
+        "signed_thread_read": {
+          "samples": 136,
+          "meanAwaitingVerification": 5.345588235294118,
+          "meanQueuedCount": 0,
+          "meanOldestOfferedAgeMs": 0,
+          "maxOldestOfferedAgeMs": 0
+        },
+        "signed_action_reject": {
+          "samples": 136,
+          "meanAwaitingVerification": 10.117647058823529,
+          "meanQueuedCount": 0.022058823529411766,
+          "meanOldestOfferedAgeMs": 56.685661764705884,
+          "maxOldestOfferedAgeMs": 3541.5
+        },
+        "scheduled_learning_digest": {
+          "samples": 136,
+          "meanAwaitingVerification": 6.610294117647059,
+          "meanQueuedCount": 6.022058823529412,
+          "meanOldestOfferedAgeMs": 1053.6433823529412,
+          "maxOldestOfferedAgeMs": 2497.75
+        },
+        "capability_duckdb": {
+          "samples": 136,
+          "meanAwaitingVerification": 5.514705882352941,
+          "meanQueuedCount": 2.9779411764705883,
+          "meanOldestOfferedAgeMs": 2383.0404411764707,
+          "maxOldestOfferedAgeMs": 5625.5
+        }
+      },
+      "finalBacklog": {
+        "signed_thread_read": {
+          "samples": 148,
+          "meanAwaitingVerification": 0.0945945945945946,
+          "meanQueuedCount": 0,
+          "meanOldestOfferedAgeMs": 0,
+          "maxOldestOfferedAgeMs": 0
+        },
+        "signed_action_reject": {
+          "samples": 148,
+          "meanAwaitingVerification": 0.12162162162162163,
+          "meanQueuedCount": 0,
+          "meanOldestOfferedAgeMs": 0,
+          "maxOldestOfferedAgeMs": 0
+        },
+        "scheduled_learning_digest": {
+          "samples": 148,
+          "meanAwaitingVerification": 6.75,
+          "meanQueuedCount": 6.412162162162162,
+          "meanOldestOfferedAgeMs": 1047.5405405405406,
+          "maxOldestOfferedAgeMs": 2299.25
+        },
+        "capability_duckdb": {
+          "samples": 148,
+          "meanAwaitingVerification": 0.1554054054054054,
+          "meanQueuedCount": 0.12162162162162163,
+          "meanOldestOfferedAgeMs": 30.39527027027027,
+          "maxOldestOfferedAgeMs": 886.5
+        }
+      },
+      "pendingHttpAtCensor": 0,
+      "activeJobsAtCensor": 0,
+      "loadPointIsolation": "requires_zero_pending_http_and_active_jobs_before_next_point",
+      "qualifiedFor100xClaim": false,
+      "observedApi429": 1270,
+      "unexpectedExternalFetches": 0
+    },
+    {
+      "pointId": "r128",
+      "pointStartMs": 1796414701000,
+      "offersPerSecond": 128,
+      "arrivalDurationMs": 60000,
+      "actualArrivalWindowEndedAtMs": 1796414761012,
+      "drainMs": 27658,
+      "offers": 7680,
+      "outcomes": {
+        "correct_on_time": 1682,
+        "late": 197,
+        "incorrect": 0,
+        "expired": 0,
+        "rejected": 5801,
+        "unfinished": 0
+      },
+      "reconciled": true,
+      "correctOnTimePerMinute": 1682,
+      "correctOnTimeFraction": 0.21901041666666668,
+      "verifiedLatencyMs": {
+        "sampleCount": 1879,
+        "p50": 11155.375,
+        "p95": 69915.9375,
+        "p99": 81069.0625,
+        "max": 87144.6875
+      },
+      "deadlineMissOrNotVerifiedCount": 5998,
+      "timeToClaimMs": {
+        "sampleCount": 1578,
+        "p95": 71348.0625,
+        "p99": 81704.8125,
+        "max": 86897.6875
+      },
+      "driverLagMs": {
+        "p95": 31.4375,
+        "max": 207.5
+      },
+      "byClass": {
+        "signed_thread_read": {
+          "offers": 3072,
+          "outcomes": {
+            "correct_on_time": 172,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 2900,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 172,
+          "correctOnTimeFraction": 0.055989583333333336,
+          "verifiedLatencyMs": {
+            "sampleCount": 172,
+            "p50": 3966.875,
+            "p95": 11588.0625,
+            "p99": 12564.3125,
+            "max": 12621
+          },
+          "deadlineMissOrNotVerifiedCount": 2900,
+          "timeToClaimMs": {
+            "sampleCount": 0,
+            "p95": null,
+            "p99": null,
+            "max": null
+          },
+          "driverLagMs": {
+            "p95": 30.3125,
+            "max": 207.5
+          }
+        },
+        "signed_action_reject": {
+          "offers": 2304,
+          "outcomes": {
+            "correct_on_time": 129,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 2175,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 129,
+          "correctOnTimeFraction": 0.055989583333333336,
+          "verifiedLatencyMs": {
+            "sampleCount": 129,
+            "p50": 12591,
+            "p95": 17787.3125,
+            "p99": 18017.4375,
+            "max": 18035.0625
+          },
+          "deadlineMissOrNotVerifiedCount": 2175,
+          "timeToClaimMs": {
+            "sampleCount": 0,
+            "p95": null,
+            "p99": null,
+            "max": null
+          },
+          "driverLagMs": {
+            "p95": 31.625,
+            "max": 199.6875
+          }
+        },
+        "scheduled_learning_digest": {
+          "offers": 1536,
+          "outcomes": {
+            "correct_on_time": 1339,
+            "late": 197,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 0,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 1339,
+          "correctOnTimeFraction": 0.8717447916666666,
+          "verifiedLatencyMs": {
+            "sampleCount": 1536,
+            "p50": 16500.8125,
+            "p95": 71611.8125,
+            "p99": 81797.8125,
+            "max": 87144.6875
+          },
+          "deadlineMissOrNotVerifiedCount": 197,
+          "timeToClaimMs": {
+            "sampleCount": 1536,
+            "p95": 71497.8125,
+            "p99": 81704.8125,
+            "max": 86897.6875
+          },
+          "driverLagMs": {
+            "p95": 32.9375,
+            "max": 199.0625
+          }
+        },
+        "capability_duckdb": {
+          "offers": 768,
+          "outcomes": {
+            "correct_on_time": 42,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 726,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 42,
+          "correctOnTimeFraction": 0.0546875,
+          "verifiedLatencyMs": {
+            "sampleCount": 42,
+            "p50": 9936.125,
+            "p95": 15717.125,
+            "p99": 15760.875,
+            "max": 15760.875
+          },
+          "deadlineMissOrNotVerifiedCount": 726,
+          "timeToClaimMs": {
+            "sampleCount": 42,
+            "p95": 14866.125,
+            "p99": 15306.875,
+            "max": 15306.875
+          },
+          "driverLagMs": {
+            "p95": 32,
+            "max": 175.625
+          }
+        }
+      },
+      "byTenant": {
+        "heavy": {
+          "offers": 5528,
+          "outcomes": {
+            "correct_on_time": 212,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 5316,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 212,
+          "correctOnTimeFraction": 0.03835021707670044,
+          "verifiedLatencyMs": {
+            "sampleCount": 212,
+            "p50": 4865.5625,
+            "p95": 16584.5625,
+            "p99": 17839.1875,
+            "max": 18035.0625
+          },
+          "deadlineMissOrNotVerifiedCount": 5316,
+          "timeToClaimMs": {
+            "sampleCount": 26,
+            "p95": 12890.25,
+            "p99": 14866.125,
+            "max": 14866.125
+          },
+          "driverLagMs": {
+            "p95": 31.4375,
+            "max": 207.5
+          }
+        },
+        "small": {
+          "offers": 616,
+          "outcomes": {
+            "correct_on_time": 131,
+            "late": 0,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 485,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 131,
+          "correctOnTimeFraction": 0.21266233766233766,
+          "verifiedLatencyMs": {
+            "sampleCount": 131,
+            "p50": 11209.5,
+            "p95": 17019.375,
+            "p99": 17954.25,
+            "max": 18017.4375
+          },
+          "deadlineMissOrNotVerifiedCount": 485,
+          "timeToClaimMs": {
+            "sampleCount": 16,
+            "p95": 15306.875,
+            "p99": 15306.875,
+            "max": 15306.875
+          },
+          "driverLagMs": {
+            "p95": 26.6875,
+            "max": 145.375
+          }
+        },
+        "scheduled-obligation": {
+          "offers": 1536,
+          "outcomes": {
+            "correct_on_time": 1339,
+            "late": 197,
+            "incorrect": 0,
+            "expired": 0,
+            "rejected": 0,
+            "unfinished": 0
+          },
+          "reconciled": true,
+          "correctOnTimePerMinute": 1339,
+          "correctOnTimeFraction": 0.8717447916666666,
+          "verifiedLatencyMs": {
+            "sampleCount": 1536,
+            "p50": 16500.8125,
+            "p95": 71611.8125,
+            "p99": 81797.8125,
+            "max": 87144.6875
+          },
+          "deadlineMissOrNotVerifiedCount": 197,
+          "timeToClaimMs": {
+            "sampleCount": 1536,
+            "p95": 71497.8125,
+            "p99": 81704.8125,
+            "max": 86897.6875
+          },
+          "driverLagMs": {
+            "p95": 32.9375,
+            "max": 199.0625
+          }
+        }
+      },
+      "fairness": {
+        "initialBurst": [
+          {
+            "offerId": "416024f5-bd2f-4693-8965-1c11b8845c7a",
+            "tenant": "heavy",
+            "offsetMs": 0,
+            "acceptedAtMs": 1796414702265,
+            "claimedAtMs": 1796414702763,
+            "handlerStartedAtMs": 1796414702765,
+            "handlerEndedAtMs": 1796414703750,
+            "verifiedAtMs": 1796414703970,
+            "outcome": "correct_on_time"
+          },
+          {
+            "offerId": "411bb038-73a6-45c6-83cb-6937e65a8185",
+            "tenant": "small",
+            "offsetMs": 10,
+            "acceptedAtMs": 1796414701773,
+            "claimedAtMs": 1796414703789,
+            "handlerStartedAtMs": 1796414703793,
+            "handlerEndedAtMs": 1796414704501,
+            "verifiedAtMs": 1796414704739,
+            "outcome": "correct_on_time"
+          }
+        ],
+        "smallAcceptedBeforeHeavyHandlerEnd": true,
+        "smallWaitingWhileHeavyActive": true,
+        "smallTenantServed": true,
+        "smallCapabilityServed": true,
+        "originalFairnessBudget": null,
+        "originalFairnessPreserved": null
+      },
+      "originalInteractiveP95Ms": null,
+      "originalP95Preserved": null,
+      "throughputInterpretation": "correctOnTimePerMinute is finite-cohort goodput normalized by arrival duration; it is not automatically sustainable capacity",
+      "verifiedWithinArrivalWindowCount": 982,
+      "verifiedWithinArrivalWindowPerMinute": 982,
+      "verifiedDuringDrainCount": 897,
+      "elapsedThroughCensorMs": 87670,
+      "goodputPerElapsedMinute": 1151.1349378350633,
+      "arrivalWindowUnfinishedCount": 897,
+      "initialBacklog": {
+        "signed_thread_read": {
+          "samples": 28,
+          "meanAwaitingVerification": 86.60714285714286,
+          "meanQueuedCount": 0,
+          "meanOldestOfferedAgeMs": 0,
+          "maxOldestOfferedAgeMs": 0
+        },
+        "signed_action_reject": {
+          "samples": 28,
+          "meanAwaitingVerification": 79.32142857142857,
+          "meanQueuedCount": 0,
+          "meanOldestOfferedAgeMs": 0,
+          "maxOldestOfferedAgeMs": 0
+        },
+        "scheduled_learning_digest": {
+          "samples": 28,
+          "meanAwaitingVerification": 59.07142857142857,
+          "meanQueuedCount": 50.82142857142857,
+          "meanOldestOfferedAgeMs": 3701.598214285714,
+          "maxOldestOfferedAgeMs": 14849.5625
+        },
+        "capability_duckdb": {
+          "samples": 28,
+          "meanAwaitingVerification": 25.607142857142858,
+          "meanQueuedCount": 1.5,
+          "meanOldestOfferedAgeMs": 2997.848214285714,
+          "maxOldestOfferedAgeMs": 13701.125
+        }
+      },
+      "finalBacklog": {
+        "signed_thread_read": {
+          "samples": 141,
+          "meanAwaitingVerification": 1.1134751773049645,
+          "meanQueuedCount": 0,
+          "meanOldestOfferedAgeMs": 0,
+          "maxOldestOfferedAgeMs": 0
+        },
+        "signed_action_reject": {
+          "samples": 141,
+          "meanAwaitingVerification": 1,
+          "meanQueuedCount": 0,
+          "meanOldestOfferedAgeMs": 0,
+          "maxOldestOfferedAgeMs": 0
+        },
+        "scheduled_learning_digest": {
+          "samples": 141,
+          "meanAwaitingVerification": 756.1914893617021,
+          "meanQueuedCount": 755.0212765957447,
+          "meanOldestOfferedAgeMs": 52246.05895390071,
+          "maxOldestOfferedAgeMs": 59891.5625
+        },
+        "capability_duckdb": {
+          "samples": 141,
+          "meanAwaitingVerification": 0.3475177304964539,
+          "meanQueuedCount": 0,
+          "meanOldestOfferedAgeMs": 0,
+          "maxOldestOfferedAgeMs": 0
+        }
+      },
+      "pendingHttpAtCensor": 0,
+      "activeJobsAtCensor": 0,
+      "loadPointIsolation": "requires_zero_pending_http_and_active_jobs_before_next_point",
+      "qualifiedFor100xClaim": false,
+      "observedApi429": 5801,
+      "unexpectedExternalFetches": 0
+    }
+  ]
+}

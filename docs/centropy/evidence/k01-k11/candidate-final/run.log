@@ -1,0 +1,35 @@
+(node:5) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+{"event":"K01_K11_DATABASE_STARTING","label":"candidate-final","scheduleSha256":"a44d4bc2a2e2e04bc4af8bc59e03ffeb3719847c62a608a9fb755c9a9f295cdd"}
+{"event":"K01_K11_SEEDING","pointId":"r0.5"}
+{"event":"K01_K11_SEEDING","pointId":"r2"}
+{"event":"K01_K11_SEEDING","pointId":"r8"}
+{"event":"K01_K11_SEEDING","pointId":"r32"}
+{"event":"K01_K11_SEEDING","pointId":"r128"}
+{"event":"K01_K11_ALIGNING","pointId":"r0.5","waitMs":7419}
+{"event":"K01_K11_POINT_STARTED","pointId":"r0.5","offers":30,"atMs":1796415361001}
+{"event":"K01_K11_POINT_FINISHED","pointId":"r0.5","offers":30,"outcomes":{"correct_on_time":30,"late":0,"incorrect":0,"expired":0,"rejected":0,"unfinished":0},"reconciled":true,"correctOnTimePerMinute":30,"correctOnTimeFraction":1,"verifiedLatencyMs":{"sampleCount":30,"p50":73,"p95":2018,"p99":2060,"max":2060},"deadlineMissOrNotVerifiedCount":0,"timeToClaimMs":{"sampleCount":9,"p95":1899,"p99":1899,"max":1899},"driverLagMs":{"p95":5,"max":7},"api429":0}
+{"event":"K01_K11_ALIGNING","pointId":"r2","waitMs":59974}
+{"event":"K01_K11_POINT_STARTED","pointId":"r2","offers":120,"atMs":1796415481002}
+{"event":"K01_K11_POINT_FINISHED","pointId":"r2","offers":120,"outcomes":{"correct_on_time":120,"late":0,"incorrect":0,"expired":0,"rejected":0,"unfinished":0},"reconciled":true,"correctOnTimePerMinute":120,"correctOnTimeFraction":1,"verifiedLatencyMs":{"sampleCount":120,"p50":63,"p95":1799,"p99":1984,"max":2090},"deadlineMissOrNotVerifiedCount":0,"timeToClaimMs":{"sampleCount":36,"p95":1958,"p99":1980,"max":1980},"driverLagMs":{"p95":2,"max":13},"api429":0}
+{"event":"K01_K11_ALIGNING","pointId":"r8","waitMs":59981}
+{"event":"K01_K11_POINT_STARTED","pointId":"r8","offers":480,"atMs":1796415601002}
+{"event":"K01_K11_POINT_FINISHED","pointId":"r8","offers":480,"outcomes":{"correct_on_time":260,"late":0,"incorrect":0,"expired":0,"rejected":220,"unfinished":0},"reconciled":true,"correctOnTimePerMinute":260,"correctOnTimeFraction":0.5416666666666666,"verifiedLatencyMs":{"sampleCount":260,"p50":82,"p95":1971,"p99":2219,"max":2915},"deadlineMissOrNotVerifiedCount":220,"timeToClaimMs":{"sampleCount":116,"p95":2006,"p99":2090,"max":2482},"driverLagMs":{"p95":2,"max":45},"api429":220}
+{"event":"K01_K11_ALIGNING","pointId":"r32","waitMs":58678}
+{"event":"K01_K11_POINT_STARTED","pointId":"r32","offers":1920,"atMs":1796415721001}
+(node:5) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+{"event":"K01_K11_POINT_FINISHED","pointId":"r32","offers":1920,"outcomes":{"correct_on_time":650,"late":0,"incorrect":0,"expired":0,"rejected":1270,"unfinished":0},"reconciled":true,"correctOnTimePerMinute":650,"correctOnTimeFraction":0.3385416666666667,"verifiedLatencyMs":{"sampleCount":650,"p50":829.5,"p95":2272.75,"p99":4401.5,"max":4796.5},"deadlineMissOrNotVerifiedCount":1270,"timeToClaimMs":{"sampleCount":417,"p95":2272.75,"p99":4142,"max":4444.5},"driverLagMs":{"p95":16.75,"max":347.75},"api429":1270}
+{"event":"K01_K11_ALIGNING","pointId":"r128","waitMs":58125}
+{"event":"K01_K11_POINT_STARTED","pointId":"r128","offers":7680,"atMs":1796415841000}
+{"event":"K01_K11_POINT_FINISHED","pointId":"r128","offers":7680,"outcomes":{"correct_on_time":1878,"late":0,"incorrect":0,"expired":0,"rejected":5802,"unfinished":0},"reconciled":true,"correctOnTimePerMinute":1878,"correctOnTimeFraction":0.24453125,"verifiedLatencyMs":{"sampleCount":1878,"p50":1395.5625,"p95":8697.625,"p99":12249.875,"max":17885.25},"deadlineMissOrNotVerifiedCount":5802,"timeToClaimMs":{"sampleCount":1578,"p95":4086,"p99":10038.875,"max":17413.25},"driverLagMs":{"p95":24.375,"max":145.5},"api429":5802}
+[db] idle pooled connection error (non-fatal, connection recycled): terminating connection due to administrator command
+[db] idle pooled connection error (non-fatal, connection recycled): terminating connection due to administrator command
+[db] idle pooled connection error (non-fatal, connection recycled): terminating connection due to administrator command
+[db] idle pooled connection error (non-fatal, connection recycled): terminating connection due to administrator command
+[db] idle pooled connection error (non-fatal, connection recycled): terminating connection due to administrator command
+[db] idle pooled connection error (non-fatal, connection recycled): terminating connection due to administrator command
+[db] idle pooled connection error (non-fatal, connection recycled): terminating connection due to administrator command
+[db] idle pooled connection error (non-fatal, connection recycled): terminating connection due to administrator command
+[db] idle pooled connection error (non-fatal, connection recycled): terminating connection due to administrator command
+[db] idle pooled connection error (non-fatal, connection recycled): terminating connection due to administrator command
+{"event":"K01_K11_COMPLETE","schema":"finnor.k01-k11.complete.v1","label":"candidate-final","completed":true,"qualifiedFor100xClaim":false,"offers":10230,"ledgerRows":10230,"scheduleSha256":"a44d4bc2a2e2e04bc4af8bc59e03ffeb3719847c62a608a9fb755c9a9f295cdd","unexpectedExternalFetches":0,"workerMessages":144460,"reason":"controlled local real-handler curve; original production SLO/resource/provider contract unavailable","completedAt":"2026-12-04T20:25:06.281Z"}

@@ -1,0 +1,314 @@
+{
+  "parent": {
+    "processLabel": "api-harness",
+    "pid": 5,
+    "timeOriginMs": 1796412445491.38,
+    "elapsedMs": 816935.88807,
+    "events": 119973,
+    "retained": 0,
+    "overwrittenRetainedEvents": 0,
+    "sinkFailures": 0,
+    "pendingQueries": 0,
+    "openTransactions": 0,
+    "kindCounts": {
+      "probe.installed": 1,
+      "process.resource_interval": 793,
+      "pg.query": 63561,
+      "pg.transaction": 4193,
+      "pg.pool.acquire": 14449,
+      "http.request.start": 7629,
+      "pg.wait_sample": 21718,
+      "http.request.end": 7629
+    },
+    "queryDurations": {
+      "other": {
+        "count": 255,
+        "totalMs": 3892.140158,
+        "minimumMs": 0.3215840000002572,
+        "maximumMs": 257.073273
+      },
+      "transaction.begin": {
+        "count": 4193,
+        "totalMs": 68077.84132899504,
+        "minimumMs": 0.08159299998078495,
+        "maximumMs": 634.9053679999197
+      },
+      "application.read": {
+        "count": 21624,
+        "totalMs": 482808.4837280065,
+        "minimumMs": 0.11162899999180809,
+        "maximumMs": 1063.3691080000717
+      },
+      "transaction.commit": {
+        "count": 4193,
+        "totalMs": 71553.13717699758,
+        "minimumMs": 0.10296400001971051,
+        "maximumMs": 615.0797980000498
+      },
+      "application.write": {
+        "count": 15430,
+        "totalMs": 316235.42058601166,
+        "minimumMs": 0.21135700000013458,
+        "maximumMs": 9194.07580000002
+      },
+      "transaction.setup": {
+        "count": 12826,
+        "totalMs": 217358.0407910028,
+        "minimumMs": 0.060142000031191856,
+        "maximumMs": 700.352006000001
+      },
+      "queue.delivery_or_finish": {
+        "count": 2192,
+        "totalMs": 33616.21932399926,
+        "minimumMs": 0.8490529999835417,
+        "maximumMs": 644.9655739999725
+      },
+      "governor.allocate": {
+        "count": 1,
+        "totalMs": 60.86678999999913,
+        "minimumMs": 60.86678999999913,
+        "maximumMs": 60.86678999999913
+      },
+      "governor.fence_update": {
+        "count": 11,
+        "totalMs": 472.09602300000006,
+        "minimumMs": 24.10157099999924,
+        "maximumMs": 83.04034000000138
+      },
+      "observer.activity_sample": {
+        "count": 2833,
+        "totalMs": 22014.2214729993,
+        "minimumMs": 0.7060670000500977,
+        "maximumMs": 714.0015510000521
+      },
+      "governor.policy_lock": {
+        "count": 2,
+        "totalMs": 138.559025999999,
+        "minimumMs": 40.89177500000005,
+        "maximumMs": 97.66725099999894
+      },
+      "queue.cutover": {
+        "count": 1,
+        "totalMs": 2.260804999999891,
+        "minimumMs": 2.260804999999891,
+        "maximumMs": 2.260804999999891
+      }
+    },
+    "processCpuMicros": {
+      "user": 123737548,
+      "system": 12902489
+    },
+    "memory": {
+      "rss": 659222528,
+      "heapTotal": 393318400,
+      "heapUsed": 297452320,
+      "external": 58359927,
+      "arrayBuffers": 17231582
+    }
+  },
+  "workers": [
+    {
+      "processLabel": "background",
+      "pid": 80,
+      "timeOriginMs": 1796412605880.697,
+      "elapsedMs": 655574.361606,
+      "events": 120788,
+      "retained": 0,
+      "overwrittenRetainedEvents": 0,
+      "sinkFailures": 0,
+      "pendingQueries": 0,
+      "openTransactions": 0,
+      "kindCounts": {
+        "probe.installed": 1,
+        "process.resource_interval": 651,
+        "pg.pool.acquire": 17794,
+        "pg.query": 89151,
+        "pg.transaction": 10076,
+        "handler.start": 1557,
+        "handler.end": 1557,
+        "worker.stopped": 1
+      },
+      "queryDurations": {
+        "application.read": {
+          "count": 28937,
+          "totalMs": 88948.32498599682,
+          "minimumMs": 0.10402500000782311,
+          "maximumMs": 464.6109320000396
+        },
+        "transaction.begin": {
+          "count": 10076,
+          "totalMs": 19406.48006200591,
+          "minimumMs": 0.06666600005701184,
+          "maximumMs": 448.95125300000655
+        },
+        "queue.cutover": {
+          "count": 1802,
+          "totalMs": 3198.323080998807,
+          "minimumMs": 0.1732160000829026,
+          "maximumMs": 361.4314739999827
+        },
+        "transaction.setup": {
+          "count": 26624,
+          "totalMs": 34477.20379699508,
+          "minimumMs": 0.05663600005209446,
+          "maximumMs": 377.9586400000262
+        },
+        "queue.claim.select": {
+          "count": 1802,
+          "totalMs": 102638.60128899984,
+          "minimumMs": 1.3635790000007546,
+          "maximumMs": 1509.403808999923
+        },
+        "transaction.commit": {
+          "count": 10075,
+          "totalMs": 17642.84067700006,
+          "minimumMs": 0.08058200002415106,
+          "maximumMs": 195.23270400002366
+        },
+        "application.write": {
+          "count": 3603,
+          "totalMs": 16885.653921003017,
+          "minimumMs": 0.4152499999618158,
+          "maximumMs": 183.51058799994644
+        },
+        "queue.claim.update": {
+          "count": 3115,
+          "totalMs": 15034.597776001836,
+          "minimumMs": 0.8480340000241995,
+          "maximumMs": 310.9307039999985
+        },
+        "queue.fair_cursor": {
+          "count": 1558,
+          "totalMs": 4839.607011999127,
+          "minimumMs": 0.27971599996089935,
+          "maximumMs": 445.77138099999866
+        },
+        "queue.delivery_or_finish": {
+          "count": 1558,
+          "totalMs": 3337.0742419996022,
+          "minimumMs": 0.3539249999448657,
+          "maximumMs": 160.03794700000435
+        },
+        "transaction.rollback": {
+          "count": 1,
+          "totalMs": 0.26173099991865456,
+          "minimumMs": 0.26173099991865456,
+          "maximumMs": 0.26173099991865456
+        }
+      },
+      "processCpuMicros": {
+        "user": 54162312,
+        "system": 4628417
+      },
+      "memory": {
+        "rss": 219533312,
+        "heapTotal": 138842112,
+        "heapUsed": 79779456,
+        "external": 8641061,
+        "arrayBuffers": 8826988
+      }
+    },
+    {
+      "processLabel": "heavy",
+      "pid": 100,
+      "timeOriginMs": 1796412610531.758,
+      "elapsedMs": 652696.221577,
+      "events": 12272,
+      "retained": 0,
+      "overwrittenRetainedEvents": 0,
+      "sinkFailures": 0,
+      "pendingQueries": 0,
+      "openTransactions": 0,
+      "kindCounts": {
+        "probe.installed": 1,
+        "process.resource_interval": 639,
+        "pg.pool.acquire": 1091,
+        "pg.query": 9357,
+        "pg.transaction": 955,
+        "handler.start": 114,
+        "handler.end": 114,
+        "worker.stopped": 1
+      },
+      "queryDurations": {
+        "application.read": {
+          "count": 2872,
+          "totalMs": 5766.427090998699,
+          "minimumMs": 0.11317199992481619,
+          "maximumMs": 166.52717099999427
+        },
+        "transaction.begin": {
+          "count": 955,
+          "totalMs": 1600.1120400006257,
+          "minimumMs": 0.08654200006276369,
+          "maximumMs": 89.18364699999802
+        },
+        "queue.cutover": {
+          "count": 385,
+          "totalMs": 565.4911170004634,
+          "minimumMs": 0.1870519999647513,
+          "maximumMs": 58.82254599999578
+        },
+        "transaction.setup": {
+          "count": 2551,
+          "totalMs": 2628.4202949980936,
+          "minimumMs": 0.05956199998036027,
+          "maximumMs": 368.26676199998474
+        },
+        "queue.claim.select": {
+          "count": 385,
+          "totalMs": 1859.2113550002196,
+          "minimumMs": 1.3079649999854155,
+          "maximumMs": 141.06320000000414
+        },
+        "transaction.commit": {
+          "count": 955,
+          "totalMs": 1629.064889000194,
+          "minimumMs": 0.1133329999865964,
+          "maximumMs": 105.87664600000062
+        },
+        "queue.claim.update": {
+          "count": 228,
+          "totalMs": 807.960991999993,
+          "minimumMs": 0.9053490000078455,
+          "maximumMs": 21.940825000056066
+        },
+        "queue.fair_cursor": {
+          "count": 114,
+          "totalMs": 283.39697399961005,
+          "minimumMs": 0.3035529999760911,
+          "maximumMs": 29.770773999975063
+        },
+        "queue.delivery_or_finish": {
+          "count": 114,
+          "totalMs": 151.46815199992852,
+          "minimumMs": 0.37467400007881224,
+          "maximumMs": 7.373463000054471
+        },
+        "application.write": {
+          "count": 684,
+          "totalMs": 16461.67041600073,
+          "minimumMs": 0.5079360000090674,
+          "maximumMs": 939.9877880000276
+        },
+        "other": {
+          "count": 114,
+          "totalMs": 68.29025099932915,
+          "minimumMs": 0.08268600003793836,
+          "maximumMs": 11.730550999986008
+        }
+      },
+      "processCpuMicros": {
+        "user": 22264580,
+        "system": 4028639
+      },
+      "memory": {
+        "rss": 490180608,
+        "heapTotal": 300384256,
+        "heapUsed": 258021808,
+        "external": 73122054,
+        "arrayBuffers": 73269269
+      }
+    }
+  ],
+  "workerFailures": []
+}

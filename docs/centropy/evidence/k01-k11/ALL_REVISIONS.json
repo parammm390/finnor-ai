@@ -1,0 +1,72 @@
+{
+  "schema": "finnor.k01-k11.all-revisions.v1",
+  "observations": 30690,
+  "logicalOffersPerRevision": 10230,
+  "sameSchedule": true,
+  "revisions": {
+    "baseline": {
+      "sourceRevision": "dca4921324fe138b5f44bdf81a7ac208d624aef4",
+      "offers": 10230,
+      "outcomes": {
+        "correct_on_time": 1980,
+        "late": 404,
+        "incorrect": 0,
+        "expired": 522,
+        "rejected": 6315,
+        "unfinished": 1009
+      },
+      "rawOutcomes": {
+        "correct_on_time": 1980,
+        "late": 404,
+        "incorrect": 14,
+        "expired": 522,
+        "rejected": 6315,
+        "unfinished": 995
+      },
+      "rawLedgerSha256": "ebe6cbdd0b1c9fdebfc6d8af32cd5df4c71e685f796818f4f9c65fc70dd072da"
+    },
+    "iteration-1": {
+      "sourceRevision": "80f7f6ce621e3160cc2c6de7eb5f5c3f7738df6a",
+      "offers": 10230,
+      "outcomes": {
+        "correct_on_time": 2742,
+        "late": 197,
+        "incorrect": 0,
+        "expired": 0,
+        "rejected": 7291,
+        "unfinished": 0
+      },
+      "rawOutcomes": {
+        "correct_on_time": 2742,
+        "late": 197,
+        "incorrect": 0,
+        "expired": 0,
+        "rejected": 7291,
+        "unfinished": 0
+      },
+      "rawLedgerSha256": "bbbbbc1cb16759a9910dc48492611222287feb5307e0ca7b2ae96c6116a334ec"
+    },
+    "final": {
+      "sourceRevision": "5c179da3616ce5e11438d018d7b1184a0fd5a697",
+      "offers": 10230,
+      "outcomes": {
+        "correct_on_time": 2938,
+        "late": 0,
+        "incorrect": 0,
+        "expired": 0,
+        "rejected": 7292,
+        "unfinished": 0
+      },
+      "rawOutcomes": {
+        "correct_on_time": 2938,
+        "late": 0,
+        "incorrect": 0,
+        "expired": 0,
+        "rejected": 7292,
+        "unfinished": 0
+      },
+      "rawLedgerSha256": "31cfae1e7e18aa26d464b82e931510d1685cfb851649c1f302ae9a7a51323f9b"
+    }
+  },
+  "description": "Combined CSV retains rawOutcome and gradingReason; original JSONL files are unchanged."
+}
