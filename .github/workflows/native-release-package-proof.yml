@@ -1,0 +1,38 @@
+name: Verify native assets in the release API image
+on:
+  push:
+    branches: [codex/verify-z4-release-package-20261204]
+permissions:
+  contents: read
+jobs:
+  packaged-proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: f7e0382650fc988336fdcdc35ec9263e1c6d4b2c
+          persist-credentials: false
+      - name: Build, bind and install the exact proof inputs
+        env:
+          EXPECTED_SHA: f7e0382650fc988336fdcdc35ec9263e1c6d4b2c
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python3 finnor-os/scripts/project-z/z4/ci-native.py prepare --repository "$GITHUB_WORKSPACE" --expected-sha "$EXPECTED_SHA" --output "$RUNNER_TEMP/native-assets" --work "$RUNNER_TEMP/native-build"
+          python3 finnor-os/scripts/project-z/z4/ci-native.py install --repository "$GITHUB_WORKSPACE" --expected-sha "$EXPECTED_SHA" --artifact "$RUNNER_TEMP/native-assets" --image-context
+          test -z "$(git status --porcelain)"
+      - name: Build the actual release API stage
+        env:
+          EXPECTED_SHA: f7e0382650fc988336fdcdc35ec9263e1c6d4b2c
+        run: |
+          docker buildx build --load --platform linux/amd64 --target dependencies --file finnor-os/Dockerfile.worker --build-arg "FINNOR_BUILD_ID=finnor-${EXPECTED_SHA:0:12}" --build-arg FINNOR_REQUIRE_Z4_ASSETS=1 --tag finnor-native-release-proof .
+      - name: Run the packaged proof process as the production UID without a network
+        run: |
+          docker run --rm --network none --user 1000:1000 --entrypoint node finnor-native-release-proof --import tsx --input-type=module -e '
+            import { runNative } from "./packages/epistemic-runtime/src/project-z/z4-execution-proof/native.ts"
+            const receipt = await runNative("identity", {}, {
+              deadlineAt: new Date(Date.now() + 10_000).toISOString(),
+              maxMemoryBytes: 256 * 1024 * 1024,
+            })
+            console.log(JSON.stringify(receipt))
+          '
