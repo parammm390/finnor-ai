@@ -430,17 +430,16 @@ async function runQuery(
         : {}),
     };
   }
-  const { graph, eligibility } = request.intent === "closing_readiness"
-    ? await loadDealExecutionGraphWithCloseEligibility(ctx, request.dealId, now)
-    : { graph: await loadDealExecutionGraph(ctx, request.dealId, now), eligibility: null };
-  const graphVersion = Number(graph.deal.graphVersion);
-  const asOf = now.toISOString();
-
   const needsEpistemic = request.intent === "deal_context"
     || request.intent === "open_findings"
     || request.intent === "open_deal_risks"
     || request.intent === "closing_readiness";
-  const epistemic = needsEpistemic
+  const { graph, eligibility } = needsEpistemic
+    ? await loadDealExecutionGraphWithCloseEligibility(ctx, request.dealId, now)
+    : { graph: await loadDealExecutionGraph(ctx, request.dealId, now), eligibility: null };
+  const graphVersion = Number(graph.deal.graphVersion);
+  const asOf = now.toISOString();
+  const epistemic = eligibility
     ? buildPrivateEquityEpistemicSnapshot({
         tenantId,
         principalId: options.employeeId ?? options.userId ?? tenantId,
