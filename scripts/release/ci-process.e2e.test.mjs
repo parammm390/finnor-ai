@@ -163,6 +163,15 @@ with TemporaryDirectory() as directory:
   records.push({ case: "virginia-bootstrap-control-file", schema: control.plan.schema })
 })
 
+test("Virginia frontend can read the private root-owned staged tree without write access", () => {
+  const compose = readFileSync(join(root, "infra/aws/finnor-virginia-origin/compose.yaml"), "utf8")
+  const frontend = compose.split("\n  frontend:\n")[1]
+  assert.match(frontend, /^    user: "0:0"$/m)
+  assert.match(frontend, /^        read_only: true$/m)
+  assert.match(frontend, /^    cap_drop: \[ALL\]$/m)
+  assert.match(frontend, /^    security_opt: \[no-new-privileges:true\]$/m)
+})
+
 test("production delivery accepts one completed deploy and refuses stage-only runs", () => {
   const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
   const delivery = workflowJob(workflow, "production-delivery")

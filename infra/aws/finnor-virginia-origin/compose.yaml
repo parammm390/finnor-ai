@@ -17,7 +17,7 @@ services:
     image: ${FINNOR_NODE_IMAGE:?}
     platform: linux/arm64
     container_name: ${FINNOR_FRONTEND_CONTAINER:?}
-    user: "1000:1000"
+    user: "0:0"
     command: [node, server.js]
     working_dir: /app
     network_mode: host
