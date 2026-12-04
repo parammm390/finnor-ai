@@ -1,11 +1,16 @@
 import { execFileSync } from "node:child_process"
 import { constants } from "node:fs"
 import { mkdir, open } from "node:fs/promises"
+import { setTimeout } from "node:timers/promises"
 import { pathToFileURL } from "node:url"
 import { activateEc2Traffic } from "./activate-ec2-traffic.mjs"
 import { evaluateProductionReadiness } from "./production-readiness-policy.mjs"
 import { loadContract } from "./release-policy.mjs"
-import { publicEc2Origins, readEc2OriginJson, verifyEc2Origins } from "./verify-ec2-origins.mjs"
+import { publicEc2Origins, readEc2OriginJson, requestEc2Origin, verifyEc2Origins } from "./verify-ec2-origins.mjs"
+
+// The database considers a heartbeat fresh for 90 seconds.
+const heartbeatDrainMs = 100_000
+const readinessPollMs = 2_000
 
 function loopback(address) {
   const port = /^127\.0\.0\.1:([1-9][0-9]{0,4})$/.exec(address ?? "")?.[1]
@@ -13,25 +18,40 @@ function loopback(address) {
   return "http://" + address
 }
 
-function assertReady(body, slot) {
-  const result = evaluateProductionReadiness({ responseOk: true, status: 200, body, expectedSha: slot.commitSha })
+function assessSlotReadiness(body, slot, { ok, status } = { ok: true, status: 200 }) {
+  return evaluateProductionReadiness({
+    responseOk: ok, status, body, expectedSha: slot.commitSha, expectedMigrationHead: slot.migrationHead,
+  })
+}
+
+function assertReady(result, slot) {
   const failures = Object.keys(result.checks).filter(name => !result.checks[name])
-  if (body?.checks?.migrations?.detail !== slot.migrationHead) failures.push("observed migration head")
   if (failures.length) throw new Error("Release " + slot.commitSha + " failed readiness: " + failures.join(", "))
 }
 
 export async function activatePreparedEc2Release({ plan, adminSocket, journalPath, previousReadiness, readPublic }) {
-  const verifyReady = async slot => {
-    const read = readEc2OriginJson({ api: loopback(slot.api) })
-    assertReady(await read("api", "/api/ready"), slot)
+  const verifyReady = async (slot, waitForHeartbeatDrain = false) => {
+    const origin = loopback(slot.api)
+    const deadline = performance.now() + (waitForHeartbeatDrain ? heartbeatDrainMs : 20_000)
+    const read = async () => {
+      const remaining = Math.max(1, Math.ceil(deadline - performance.now()))
+      const response = await requestEc2Origin(origin, "/api/ready", Math.min(20_000, remaining))
+      return assessSlotReadiness(await response.json().catch(() => null), slot, response)
+    }
+    let result = await read()
+    while (waitForHeartbeatDrain && result.retryable && deadline - performance.now() > readinessPollMs) {
+      await setTimeout(readinessPollMs)
+      result = await read()
+    }
+    assertReady(result, slot)
   }
   return activateEc2Traffic({
     plan, adminSocket, journalPath,
     verifyPrepared: async slot => {
       const read = readEc2OriginJson({ frontend: loopback(slot.frontend), realtime: loopback(slot.realtime) })
       await verifyEc2Origins(slot.commitSha, read)
-      if (slot === plan.previous) assertReady(previousReadiness, slot)
-      else await verifyReady(slot)
+      if (slot === plan.previous) assertReady(assessSlotReadiness(previousReadiness, slot), slot)
+      else await verifyReady(slot, true)
     },
     verifyPublic: async slot => {
       await verifyEc2Origins(slot.commitSha, readPublic)

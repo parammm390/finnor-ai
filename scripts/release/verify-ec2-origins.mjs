@@ -27,15 +27,19 @@ export async function verifyEc2Origins(expectedSha, readJson) {
   return { commitSha: expectedSha, origins: checks.map(({ origin, path }) => origin + path) }
 }
 
+export function requestEc2Origin(origin, path, timeoutMs = 20_000) {
+  return fetch(new URL(path, origin), {
+    // The routing change can close idle connections as readback starts.
+    headers: { connection: "close" },
+    cache: "no-store", redirect: "error", signal: AbortSignal.timeout(timeoutMs),
+  }).catch(error => {
+    throw new Error(error.cause?.code ?? error.message)
+  })
+}
+
 export function readEc2OriginJson(origins) {
   return async (name, path) => {
-    const response = await fetch(new URL(path, origins[name]), {
-      // The routing change can close idle connections as readback starts.
-      headers: { connection: "close" },
-      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(20_000),
-    }).catch(error => {
-      throw new Error(error.cause?.code ?? error.message)
-    })
+    const response = await requestEc2Origin(origins[name], path)
     if (!response.ok) throw new Error(`returned HTTP ${response.status}`)
     return response.json()
   }

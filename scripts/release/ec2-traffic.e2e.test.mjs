@@ -96,10 +96,15 @@ async function fixture(t, { candidateGatewaySha = nextSha, candidateReady = read
   await new Promise(resolve => sentinel.close(resolve))
   const previous = { commitSha: oldSha, migrationHead: head, frontend: await backend(t, oldSha, "frontend"), realtime: await backend(t, oldSha, "realtime") }
   const candidate = { commitSha: nextSha, migrationHead: head, frontend: await backend(t, nextSha, "frontend"), realtime: await backend(t, nextSha, "realtime", candidateGatewaySha) }
-  const api = await listen(t, (req, res) => {
-    res.statusCode = req.url === "/api/ready" ? 200 : 404
+  const api = await listen(t, async (req, res) => {
+    if (req.url !== "/api/ready") {
+      res.writeHead(404).end()
+      return
+    }
+    const body = typeof candidateReady === "function" ? await candidateReady() : candidateReady
+    res.statusCode = body.ok === true ? 200 : 503
     res.setHeader("Content-Type", "application/json")
-    res.end(JSON.stringify(candidateReady))
+    res.end(JSON.stringify(body))
   })
   candidate.api = "127.0.0.1:" + api.address().port
   const unrelated = await backend(t, "untouched", "unrelated")
@@ -238,6 +243,31 @@ test("the host caller reads runtime readiness before real Caddy accepts the stag
   })
   assert.equal(receipt.state, "active")
   assert.equal(receipt.commitSha, nextSha)
+  await fixtureState.verifyPublic(nextSha)
+})
+
+test("real Caddy stays on the previous origins while the matching candidate waits for old heartbeats to expire", { skip: !caddy }, async t => {
+  const mixed = readiness(nextSha, head)
+  mixed.ok = false
+  mixed.checks.runtimeRelease = {
+    ok: false,
+    detail: { expectedReleaseSha: nextSha, releaseShas: [oldSha, nextSha], mixedRuntimes: 4, mixedMigrationRuntimes: 0, incompatibleProtocolRuntimes: 0 },
+  }
+  let probes = 0
+  const fixtureState = await fixture(t, { candidateReady: async () => {
+    probes++
+    if (probes === 1) return mixed
+    if (probes === 2) await fixtureState.verifyPublic(oldSha)
+    return readiness(nextSha, head)
+  } })
+  const { plan, journalPath, socket, readPublic } = fixtureState
+  const receipt = await activatePreparedEc2Release({
+    plan, journalPath, adminSocket: socket,
+    previousReadiness: readiness(oldSha, head),
+    readPublic: (origin, path) => readPublic(hosts[origin], path).then(result => result.json()),
+  })
+  assert.equal(receipt.state, "active")
+  assert.ok(probes >= 3)
   await fixtureState.verifyPublic(nextSha)
 })
 
