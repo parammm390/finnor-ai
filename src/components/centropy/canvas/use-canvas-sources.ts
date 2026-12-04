@@ -125,7 +125,7 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
     setUnderwriting((previous) => ({ data: previous.key === caseId && previous.scope === scopeKey ? previous.data : null, key: caseId, scope: scopeKey, status: "loading", error: null }))
     return observeSource(() => isCurrent(scopeKey), async (scope) => {
       try {
-        const result = await centropyGet<UnderwritingWorkspace>(`investment-cases/${caseId}/underwriting`)
+        const result = await centropyGet<UnderwritingWorkspace>(`investment-cases/${caseId}/underwriting`, { view: "canvas" })
         if (!scope.isCurrent()) return
         if (result.investmentCase?.id !== caseId || (dealId && result.investmentCase.dealId !== dealId) || result.complete !== true || !Array.isArray(result.runs) || !Array.isArray(result.models)) throw new Error("Underwriting response did not match the selected Deal and Investment Case")
         setUnderwriting({ data: result, status: "ready", error: null, key: caseId, scope: scopeKey })

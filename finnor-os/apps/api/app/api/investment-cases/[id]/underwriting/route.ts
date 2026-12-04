@@ -7,7 +7,8 @@ export const runtime = "nodejs";
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   try {
     const [auth, route] = await Promise.all([requireContext(req), params]);
-    return underwritingJson(await listUnderwritingWorkspace(underwritingContext(auth), UnderwritingUuidSchema.parse(route.id)));
+    const view = new URL(req.url).searchParams.get("view") === "canvas" ? "canvas" : "all";
+    return underwritingJson(await listUnderwritingWorkspace(underwritingContext(auth), UnderwritingUuidSchema.parse(route.id), view));
   } catch (error) {
     return underwritingErrorResponse(error);
   }

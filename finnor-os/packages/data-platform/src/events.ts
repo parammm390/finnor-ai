@@ -16,21 +16,28 @@ export interface RecordEventParams {
   source?: string;
 }
 
-export async function recordBusinessEvent(db: Db, params: RecordEventParams): Promise<void> {
-  if (CANONICAL_ENTITY_TYPES.includes(params.entityType as CanonicalEntityType)) {
-    const resolved = await db.execute<{ tenant_id: string | null }>(sql`
-      SELECT finnor_os.canonical_entity_tenant(${params.entityType}, ${params.entityId}::uuid)::text AS tenant_id
-    `);
-    if (resolved.rows[0]?.tenant_id !== params.tenantId) {
-      throw new Error("Business event canonical entity does not belong to tenant");
+export async function recordBusinessEvent(db: Db, event: RecordEventParams): Promise<void> {
+  await recordBusinessEvents(db, [event]);
+}
+
+export async function recordBusinessEvents(db: Db, events: readonly RecordEventParams[]): Promise<void> {
+  if (!events.length) return;
+  for (const event of events) {
+    if (CANONICAL_ENTITY_TYPES.includes(event.entityType as CanonicalEntityType)) {
+      const resolved = await db.execute<{ tenant_id: string | null }>(sql`
+        SELECT finnor_os.canonical_entity_tenant(${event.entityType}, ${event.entityId}::uuid)::text AS tenant_id
+      `);
+      if (resolved.rows[0]?.tenant_id !== event.tenantId) {
+        throw new Error("Business event canonical entity does not belong to tenant");
+      }
     }
   }
-  await db.insert(businessEvents).values({
-    tenantId: params.tenantId,
-    entityType: params.entityType,
-    entityId: params.entityId,
-    eventType: params.eventType,
-    payload: params.payload ?? {},
-    source: params.source ?? null,
-  });
+  await db.insert(businessEvents).values(events.map((event) => ({
+    tenantId: event.tenantId,
+    entityType: event.entityType,
+    entityId: event.entityId,
+    eventType: event.eventType,
+    payload: event.payload ?? {},
+    source: event.source ?? null,
+  })));
 }
