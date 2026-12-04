@@ -2748,7 +2748,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "f8560e3199f5733ade1018c71ae80b46306528b32f54fcfd845bbfe0d2632e06"
+      "sha256": "77dccde5d36a7404109512a63cc18aa693f1084063585de692a48e8011db4a0b"
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3168,7 +3168,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-manifest.generated.ts",
-      "sha256": "bc2d60704c7dd2bef4d80778920bfd33311ded738a9d023a4fc1f2ed9043dbff"
+      "sha256": "5468e34a800ed72239187c676f84dc006abf19e8e857a15aa044325196cf6a32"
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-paths.ts",
@@ -5616,7 +5616,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/project-z/z4-execution-proof/native.ts",
-      "sha256": "7f18bf9c5b6d66f679833645bba57d1492030c7fdad4689f48335b5c047d03d7"
+      "sha256": "6ef56d267f809d96d3ba30ad74b5fe2eae85c3b9ecb3a01eb34f76217efbca95"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/project-z/z4-execution-proof/original.ts",
@@ -5972,7 +5972,7 @@ export default {
     },
     {
       "path": "finnor-os/scripts/project-z/z4/reconstruct.py",
-      "sha256": "b362ef923c2ff6f787d2c8e0c269c858b50f4293031ed4e499f4e863d8040bea"
+      "sha256": "095b0e722af6aba579d89a088136c3ddeab09c41b22951468956f9ee90514bca"
     },
     {
       "path": "finnor-os/scripts/project-z/z4/supplementary-positive.v3.json",
@@ -6159,5 +6159,5 @@ export default {
       "sha256": "3822c2fda566cb70ba11f472ffe39881ff933120a9a70a750b8337317fb9a19b"
     }
   ],
-  "sourceDigest": "767ce2a38ab720e7526fa4143e9ca0890cd9d830f8a76f03410c4d976a2545a3"
+  "sourceDigest": "f3d0c008c542e625b5d8154040d24e4fd39b5a54f89986ac191a02a9702e70ca"
 } as const;

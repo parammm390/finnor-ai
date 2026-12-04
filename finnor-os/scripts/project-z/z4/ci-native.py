@@ -12,8 +12,8 @@ import subprocess
 import sys
 import tempfile
 
-from reconstruct import (canonical, digest_bytes, digest_file, git,
-                         native_build_identity, native_source_files)
+from reconstruct import (DEFAULT_RUST_TARGET, RUST_TARGETS, canonical, digest_bytes,
+                         digest_file, git, native_build_identity, native_source_files, pinned_rust)
 
 NATIVE = "finnor-os/packages/epistemic-runtime/native/z4-execution-proof"
 RECIPE = "finnor-os/scripts/project-z/z4"
@@ -73,11 +73,11 @@ def prepare(a):
     a.work.mkdir(mode=0o700, parents=True)
     a.output.mkdir(mode=0o700, parents=True)
     native = a.repository / NATIVE
-    pins = read_json(a.repository / RECIPE / "toolchain-pins.json")["rust"]
+    pins = pinned_rust(a.repository / RECIPE / "toolchain-pins.json", a.target)
     toolchain = a.toolchain_root or a.work / "rust"
     if not a.toolchain_root:
-        subprocess.run([sys.executable, str(a.repository / RECIPE / "install-rust.py"),
-                        "--prefix", str(toolchain)], check=True, timeout=1200)
+        subprocess.run([sys.executable, "-B", str(a.repository / RECIPE / "install-rust.py"),
+                        "--prefix", str(toolchain), "--target", a.target], check=True, timeout=1200)
     toolchain_receipt = read_json(toolchain / "receipt.json")
     require(toolchain_receipt["version"] == pins["version"]
             and toolchain_receipt["target"] == pins["target"]
@@ -93,8 +93,10 @@ def prepare(a):
            "CARGO_HOME": str(a.work / "cargo-home"), "CARGO_NET_GIT_FETCH_WITH_CLI": "true",
            "CARGO_BUILD_JOBS": "2", "RAYON_NUM_THREADS": "2", "LANG": "C.UTF-8",
            "RUSTFLAGS": f"--remap-path-prefix={native}=/finnor-z4-reconstruction"}
-    rustc = subprocess.run([str(compiler / "rustc"), "--version"], env=env,
-                           check=True, capture_output=True, text=True).stdout.strip()
+    compiler_info = subprocess.run([str(compiler / "rustc"), "--version", "--verbose"], env=env,
+                                   check=True, capture_output=True, text=True).stdout.splitlines()
+    require(f"host: {a.target}" in compiler_info, "Z4_CI_COMPILER_TARGET_MISMATCH")
+    rustc = compiler_info[0]
     require(rustc.startswith(f"rustc {pins['version']} "), "Z4_CI_COMPILER_VERSION_MISMATCH")
     vendor = a.work / "vendor"
     config = a.work / "vendor.toml"
@@ -115,7 +117,7 @@ def prepare(a):
     require(source_identity(a.repository, a.expected_sha) == source, "Z4_CI_BUILD_SOURCE_MOVED")
     proof = a.work / "target/release/finnor-z4-execution-proof"
     diagnostic = a.work / "target/release/z4-field-falsifier"
-    identity = native_build_identity(native, proof, diagnostic, rustc)
+    identity = native_build_identity(native, proof, diagnostic, rustc, a.target)
     for name, path in (("z4-proof", proof), ("z4-field-falsifier", diagnostic)):
         require(0 < path.stat().st_size <= 64 * 1024**2, "Z4_CI_BINARY_BOUND")
         atomic_file(a.output / name, path.read_bytes(), 0o500)
@@ -149,10 +151,10 @@ def install(a):
     require(all(receipt[key] == value for key, value in source.items()), "Z4_CI_ARTIFACT_SOURCE_MISMATCH")
     require(digest_file(a.artifact / "build-identity.json") == receipt["identitySha256"],
             "Z4_CI_ARTIFACT_IDENTITY_CHANGED")
-    pins = read_json(a.repository / RECIPE / "toolchain-pins.json")["rust"]
+    pins = pinned_rust(a.repository / RECIPE / "toolchain-pins.json", a.target)
     require(identity["rustc"].startswith(f"rustc {pins['version']} "), "Z4_CI_COMPILER_VERSION_MISMATCH")
     expected = native_build_identity(a.repository / NATIVE, a.artifact / "z4-proof",
-                                     a.artifact / "z4-field-falsifier", identity["rustc"])
+                                     a.artifact / "z4-field-falsifier", identity["rustc"], a.target)
     require(identity == expected and receipt["binarySha256"] == identity["binarySha256"]
             and receipt["diagnosticBinarySha256"] == identity["diagnosticBinarySha256"],
             "Z4_CI_ARTIFACT_NATIVE_IDENTITY_MISMATCH")
@@ -182,6 +184,7 @@ def main():
         command = commands.add_parser(name)
         command.add_argument("--repository", type=Path, required=True)
         command.add_argument("--expected-sha", required=True)
+        command.add_argument("--target", choices=RUST_TARGETS, default=DEFAULT_RUST_TARGET)
         if name == "prepare":
             command.add_argument("--output", type=Path, required=True)
             command.add_argument("--work", type=Path, required=True)
