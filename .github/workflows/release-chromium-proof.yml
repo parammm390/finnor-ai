@@ -1,0 +1,37 @@
+name: Verify Chromium setup on Actions
+on:
+  push:
+    branches: [codex/verify-release-dependencies-20261204]
+permissions:
+  contents: read
+jobs:
+  chromium-setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 40549535675fc1d9a6dc653c407c22137914f519
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.22.3
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Install and verify Chromium for the mounted transport test
+        timeout-minutes: 7
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/project-z-browsers
+        run: |
+          timeout --kill-after=10s 3m npx --no-install playwright install chromium
+          verify_chromium() {
+            node --input-type=module -e '
+              import { chromium } from "playwright"
+              const browser = await chromium.launch({ executablePath: chromium.executablePath(), timeout: 30_000 })
+              await browser.close()
+            '
+          }
+          if ! verify_chromium; then
+            timeout --kill-after=10s 3m npx --no-install playwright install-deps chromium
+            verify_chromium
+          fi
