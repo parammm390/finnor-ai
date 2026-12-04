@@ -11,6 +11,7 @@
       "operations": [
         "ecr-publish",
         "ec2-stage-certified-web",
+        "ec2-activate-certified-release",
         "vercel-environment-update",
         "vercel-production-deploy",
         "database-migrate",
@@ -74,6 +75,20 @@
       "operations": [
         "ec2-stage-certified-web"
       ],
+      "authorization": "finnor-production-mutation-authorization.v1"
+    },
+    {
+      "id": "aws-ec2-traffic-activation",
+      "path": "scripts/release/activate-ec2-release.mjs",
+      "supportingPaths": [
+        "infra/aws/finnor-ec2-activate.json",
+        "scripts/release/activate-ec2-traffic.mjs",
+        "scripts/release/activate-prepared-ec2-release.mjs",
+        "scripts/release/verify-ec2-origins.mjs"
+      ],
+      "classification": "PRODUCTION_MUTATOR",
+      "state": "ACTIVE",
+      "operations": ["ec2-activate-certified-release"],
       "authorization": "finnor-production-mutation-authorization.v1"
     },
     {
@@ -245,6 +260,7 @@
         "scripts/release/production-readiness-policy.mjs",
         "scripts/release/production-readiness-policy.test.mjs",
         "scripts/release/verify-supplier-canary-release.mjs",
+        "scripts/release/verify-supplier-canary-team.mjs",
         "scripts/release/verify-p8-zero-resurrection.mjs",
         "scripts/release/verify-release.mjs",
         "scripts/release/smoke-worker-image.sh",
@@ -292,6 +308,7 @@
         "scripts/release/compute-plane-policy.test.mjs",
         "scripts/release/pr-verdict-policy.test.mjs",
         "scripts/release/ci-process.e2e.test.mjs",
+        "scripts/release/ec2-traffic.e2e.test.mjs",
         "scripts/release/postgres-connection.test.mjs",
         "scripts/release/production-mutation-guard.test.mjs",
         "scripts/release/protected-env.test.mjs",
@@ -329,6 +346,8 @@
       "id": "release-certification-workflows",
       "paths": [
         ".github/workflows/ci.yml",
+        ".github/workflows/arm64-runtime-build.yml",
+        ".github/workflows/arm64-runtime-qualification.yml",
         ".github/workflows/marketing-ci.yml",
         ".github/workflows/security.yml",
         ".github/workflows/pr-verdict.yml",

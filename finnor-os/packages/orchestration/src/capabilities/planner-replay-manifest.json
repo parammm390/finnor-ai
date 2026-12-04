@@ -950,8 +950,8 @@
     },
     {
       "file": "packages/epistemic-runtime/src/project-z/z4-execution-proof/native.ts",
-      "bytes": 9796,
-      "sha256": "7f18bf9c5b6d66f679833645bba57d1492030c7fdad4689f48335b5c047d03d7"
+      "bytes": 10489,
+      "sha256": "6ef56d267f809d96d3ba30ad74b5fe2eae85c3b9ecb3a01eb34f76217efbca95"
     },
     {
       "file": "packages/epistemic-runtime/src/project-z/z4-execution-proof/original.ts",
@@ -3051,7 +3051,7 @@
     {
       "file": "packages/private-equity/src/policy-learning/source-manifest.generated.ts",
       "bytes": 13772,
-      "sha256": "f8560e3199f5733ade1018c71ae80b46306528b32f54fcfd845bbfe0d2632e06"
+      "sha256": "c58ce7bac75174c396e5d0b0bd1f9585811f163acaf01468e2b463bd8da8e180"
     },
     {
       "file": "packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3606,7 +3606,7 @@
     {
       "file": "packages/private-equity/src/system-identification/source-manifest.generated.ts",
       "bytes": 19716,
-      "sha256": "bc2d60704c7dd2bef4d80778920bfd33311ded738a9d023a4fc1f2ed9043dbff"
+      "sha256": "c7585522092a2eca88f78999c08e25fee5fab19ea4310363e577e7a55e2f5a74"
     },
     {
       "file": "packages/private-equity/src/system-identification/source-paths.ts",
@@ -3666,7 +3666,7 @@
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
       "bytes": 269859,
-      "sha256": "779aec3a84c60a03e9bddb831db16c58989d9e575a6c1d941cdab01029892537"
+      "sha256": "579f26b3dc87ab8dcf998291092577b6fbd248c46877615154e6c546294be74e"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
@@ -4204,6 +4204,11 @@
       "sha256": "d1bdb83de5665d5d5b9f83393678bc17379e4d4a8e2c78e81c4d79f6aad28822"
     },
     {
+      "file": "packages/tools/src/capabilities/python/requirements-linux-arm64-cpu.lock.txt",
+      "bytes": 398014,
+      "sha256": "dfbeb71ac9c74a2c1df884031870400bb9a1a05503c6ab26efa7046c00f1f0f7"
+    },
+    {
       "file": "packages/tools/src/capabilities/python/requirements-linux-cpu.lock.txt",
       "bytes": 30344,
       "sha256": "507864d2d38678739646cf23acb3a7f58314d6308857c9b4dfd3a6c34d37fb82"
@@ -4610,8 +4615,8 @@
     },
     {
       "file": "scripts/release/generate-planner-replay-manifest.mts",
-      "bytes": 4231,
-      "sha256": "847b29b673f7d237804fa8a3ee80c6499d7055ffddbb569a455c9a21fce0e4b1"
+      "bytes": 4313,
+      "sha256": "b600c480afd0a40d9b3631cbc5203f855860a9b039ecbe8998254ddeccfe0282"
     },
     {
       "file": "tsconfig.base.json",

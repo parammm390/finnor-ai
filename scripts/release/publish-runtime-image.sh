@@ -7,6 +7,13 @@ set -euo pipefail
 : "${RUNNER_TEMP:?Missing runner directory}"
 : "${GITHUB_OUTPUT:?Missing step output file}"
 
+platform="${1:-amd64}"
+case "$platform" in
+  amd64) tag_suffix="" ;;
+  arm64) tag_suffix="-arm64" ;;
+  *) printf 'Unsupported runtime platform %s\n' "$platform" >&2; exit 1 ;;
+esac
+
 repository="$(jq -er .canonicalGit.repository infra/deployment/production.contract.json)"
 [[ "$GITHUB_REPOSITORY" == "$repository" && "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" == push ]]
 [[ "$GITHUB_REPOSITORY_ID" == "$(jq -er .canonicalGit.repositoryId infra/deployment/production.contract.json)" ]]
@@ -25,10 +32,10 @@ jq -e --arg sha "$FINNOR_COMMIT_SHA" --arg build "$FINNOR_BUILD_ID" '
 image="finnor-worker:$FINNOR_COMMIT_SHA"
 image_id="$(cat "$smoke/image-id.txt")"
 [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
-[[ "$(docker image inspect --format '{{.Id}}' "$image")" == "$image_id" ]]
+[[ "$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image")" == "$image_id linux/$platform" ]]
 
 registry_image="ghcr.io/$repository/runtime"
-tag="$registry_image:$FINNOR_COMMIT_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+tag="$registry_image:$FINNOR_COMMIT_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT$tag_suffix"
 export DOCKER_CONFIG
 DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/finnor-registry.XXXXXXXX")"
 trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT

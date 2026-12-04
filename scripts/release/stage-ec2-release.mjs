@@ -1,21 +1,36 @@
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { createReadStream, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { appendFileSync, createReadStream, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { setTimeout } from "node:timers/promises"
+import { pathToFileURL } from "node:url"
 import { authorizeProductionMutation, canonicalJson } from "./production-mutation-guard.mjs"
 import { CONTRACT_PATH, expectedRelease, loadContract } from "./release-policy.mjs"
 
 const fullSha = /^[0-9a-f]{64}$/
-const documentName = "Finnor-Stage-Certified-Web"
+export const stageDocument = {
+  name: "Finnor-Stage-Certified-Web",
+  source: new URL("../../infra/aws/finnor-ec2-stage.json", import.meta.url),
+}
 const operation = "ec2-stage-certified-web"
 
-function requireMatch(value, pattern, label) {
+export function requireMatch(value, pattern, label) {
   if (typeof value !== "string" || !pattern.test(value)) throw new Error("Invalid " + label)
   return value
 }
 
-function aws(region, ...args) {
+export function requireFrontendSlot(receipt, commitSha) {
+  const slot = receipt?.frontendSlot
+  const artifactSha = requireMatch(slot?.sha256, fullSha, "materialized frontend checksum")
+  requireMatch(slot?.treeSha256, fullSha, "materialized frontend tree checksum")
+  if (slot.commitSha !== commitSha || slot.buildId !== expectedRelease(commitSha).buildId ||
+      slot.relativeDirectory !== `frontend-slots/${commitSha}-${artifactSha}/standalone`) {
+    throw new Error("The staged standalone frontend differs from the certified release")
+  }
+  return slot
+}
+
+export function aws(region, ...args) {
   return JSON.parse(execFileSync("aws", [
     "--region", region, "--no-cli-pager", "--cli-connect-timeout", "8",
     "--cli-read-timeout", "45", "--output", "json", ...args,
@@ -24,13 +39,13 @@ function aws(region, ...args) {
   } }))
 }
 
-async function digest(path) {
+export async function digest(path) {
   const hash = createHash("sha256")
   for await (const bytes of createReadStream(path)) hash.update(bytes)
   return hash.digest("hex")
 }
 
-function requireHealthyTarget(region, account, instance) {
+export function requireHealthyTarget(region, account, instance) {
   const identity = aws(region, "sts", "get-caller-identity")
   if (identity.Account !== account) throw new Error("AWS session belongs to a different production project")
   const plan = aws(region, "freetier", "get-account-plan-state")
@@ -50,21 +65,21 @@ function requireHealthyTarget(region, account, instance) {
   }
 }
 
-function pinnedDocument(region, version) {
-  const description = aws(region, "ssm", "describe-document", "--name", documentName,
+export function pinnedDocument(region, version, { name, source }) {
+  const description = aws(region, "ssm", "describe-document", "--name", name,
     "--document-version", version).Document
-  const document = aws(region, "ssm", "get-document", "--name", documentName,
+  const document = aws(region, "ssm", "get-document", "--name", name,
     "--document-version", version, "--document-format", "JSON")
-  const expected = JSON.parse(readFileSync(new URL("../../infra/aws/finnor-ec2-stage.json", import.meta.url), "utf8"))
+  const expected = JSON.parse(readFileSync(source, "utf8"))
   if (description.Status !== "Active" || description.HashType !== "Sha256" ||
       description.DocumentVersion !== version || document.DocumentVersion !== version ||
       canonicalJson(JSON.parse(document.Content)) !== canonicalJson(expected)) {
-    throw new Error("The installed EC2 stage document differs from the certified source")
+    throw new Error("The installed " + name + " document differs from the certified source")
   }
   return requireMatch(description.Hash, fullSha, "SSM document hash")
 }
 
-async function waitForStage(region, instance, commandId) {
+export async function waitForCommand(region, instance, commandId, documentName, documentVersion) {
   const deadline = Date.now() + 7 * 60_000
   while (Date.now() < deadline) {
     await setTimeout(5_000)
@@ -77,13 +92,17 @@ async function waitForStage(region, instance, commandId) {
       continue
     }
     if (invocation.Status === "Success" && invocation.ResponseCode === 0) {
+      if (invocation.InstanceId !== instance || invocation.CommandId !== commandId ||
+          invocation.DocumentName !== documentName || invocation.DocumentVersion !== documentVersion) {
+        throw new Error("Systems Manager returned a different command invocation")
+      }
       return JSON.parse(invocation.StandardOutputContent)
     }
     if (!["Pending", "InProgress", "Delayed"].includes(invocation.Status)) {
-      throw new Error("EC2 staging command failed with status " + invocation.Status)
+      throw new Error(documentName + " failed with status " + invocation.Status)
     }
   }
-  throw new Error("EC2 staging did not return a receipt before the deadline")
+  throw new Error(documentName + " did not return a receipt before the deadline")
 }
 
 async function main() {
@@ -110,7 +129,7 @@ async function main() {
   const location = aws(region, "s3api", "get-bucket-location", "--bucket", bucket,
     "--expected-bucket-owner", account)
   if (location.LocationConstraint !== null) throw new Error("The artifact bucket is outside the production Region")
-  const documentHash = pinnedDocument(region, version)
+  const documentHash = pinnedDocument(region, version, stageDocument)
   const frontendName = "frontend-" + commitSha + ".tar.gz"
   const frontendPath = join(frontendDirectory, frontendName)
   const checksumRecord = readFileSync(join(frontendDirectory, "frontend-" + commitSha + ".sha256"), "utf8").trim()
@@ -155,25 +174,32 @@ async function main() {
       throw new Error("The stored release archive differs from the verified build")
     }
     await authorizeProductionMutation(operation)
-    const { Command } = aws(region, "ssm", "send-command", "--document-name", documentName,
+    const { Command } = aws(region, "ssm", "send-command", "--document-name", stageDocument.name,
       "--document-version", version, "--document-hash", documentHash, "--document-hash-type", "Sha256",
       "--instance-ids", instance, "--timeout-seconds", "120", "--parameters", JSON.stringify({
         Account: [account], Bucket: [bucket], CommitSha: [commitSha],
         ArtifactSha256: [archiveHash], ArtifactBytes: [String(contentLength)],
         ContractSha256: [manifest.contractSha256],
       }))
-    const receipt = await waitForStage(region, instance, Command.CommandId)
+    const commandId = requireMatch(Command?.CommandId, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, "SSM command ID")
+    const receipt = await waitForCommand(region, instance, commandId, stageDocument.name, version)
     if (receipt.state !== "STAGED" || receipt.commitSha !== commitSha || receipt.artifactSha256 !== archiveHash ||
         receipt.contractSha256 !== manifest.contractSha256 || receipt.artifactBytes !== contentLength) {
       throw new Error("Systems Manager returned a different staging receipt")
     }
-    console.log(JSON.stringify({ ...receipt, instance, commandId: Command.CommandId }))
+    if (requireFrontendSlot(receipt, commitSha).sha256 !== frontendHash) {
+      throw new Error("Systems Manager materialized a different standalone archive")
+    }
+    if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `command_id=${commandId}\nweb_sha256=${archiveHash}\n`)
+    console.log(JSON.stringify({ ...receipt, instance, commandId }))
   } finally {
     rmSync(temporary, { recursive: true, force: true })
   }
 }
 
-main().catch(error => {
-  console.error(error instanceof Error ? error.message : String(error))
-  process.exitCode = 1
-})
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  await main().catch(error => {
+    console.error(error instanceof Error ? error.message : String(error))
+    process.exitCode = 1
+  })
+}

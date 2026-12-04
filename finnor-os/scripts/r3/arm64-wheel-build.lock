@@ -1,0 +1,7 @@
+# Build tools for the source-pinned Linux ARM64 PySCIPOpt wheel.
+auditwheel==6.5.0 --hash=sha256:e08d2eede0259be6feff597d041c06175026e93248a1a97143acc52c57714d80
+cython==3.1.6 --hash=sha256:1cfeb04d43464f5ff8398b499ba46c6eef22093da0e74b25f972576e768880e7
+packaging==25.0 --hash=sha256:29572ef2b1f17581046b3a2227d5c611fb25ec70ca1ba8554b24b0e69331a484
+pyelftools==0.32 --hash=sha256:013df952a006db5e138b1edf6d8a68ecc50630adbd0d83a2d41e7f846163d738
+setuptools==80.9.0 --hash=sha256:062d34222ad13e0cc312a4c02d73f059e86a4acbfbdea8f8f76b28c99f306922
+wheel==0.45.1 --hash=sha256:708e7481cc80179af0e556bbf0cc00b8444c7321e2700b8d8580231d13017248
