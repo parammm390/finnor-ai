@@ -180,6 +180,8 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
       text.replace('node scripts/release/verify-production-browser-auth.mjs >> "$GITHUB_ENV"', "true")],
     ["ec2-stage-counted-as-deploy", "production-release.yml", text => text.replace("DEPLOY_RESULT: ${{ needs.release.result }}", "DEPLOY_RESULT: ${{ needs.ec2-stage.result }}")],
     ["release-omits-validated-z4-artifact", "production-release.yml", text => text.replace("needs.backend-release-gate.outputs.z4_native_artifact", "github.run_attempt")],
+    ["release-native-installer-dirties-the-checkout", "production-release.yml", text =>
+      text.replace("python3 -B finnor-os/scripts/project-z/z4/ci-native.py install", "python3 finnor-os/scripts/project-z/z4/ci-native.py install")],
     ["worker-omits-validated-z4-artifact", "ci.yml", text => {
       const job = workflowJob(text, "worker-image")
       return text.replace(job, job.replace("needs.project-z-native-assets.outputs.artifact_name", "github.run_attempt"))
