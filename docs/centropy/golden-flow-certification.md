@@ -1,6 +1,6 @@
 # Golden Flow certification ledger
 
-This ledger records the Centropy candidate identified in the linked proofs and supersedes the [earlier ledger](historical-certification-ledger.md) for those runs. Before using a result for a release decision, match the candidate revision, role, environment and destination to the claim. Current deployment is recorded by the [release workflow](../../.github/workflows/production-release.yml).
+This ledger records the Centropy candidate identified in the linked proofs and supersedes the [earlier ledger](https://github.com/parammm390/finnor-ai/blob/1730a3417a735fb6451a03b77426e2b915e3072e/docs/centropy/historical-certification-ledger.md) for those runs. Before using a result for a release decision, match the candidate revision, role, environment and destination to the claim. Current deployment is recorded by the [release workflow](../../.github/workflows/production-release.yml).
 
 | Flow | Requirement | Current evidence status | Evidence | Observed scope |
 |---|---|---|---|---|

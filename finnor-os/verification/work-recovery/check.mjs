@@ -62,6 +62,6 @@ for (const { variant, expect, means } of CASES) {
   if (!matches) console.log(result.output.split("\n").slice(-40).join("\n"))
 }
 if (failed) {
-  console.error("The model no longer matches the code or a property broke. Read the counterexample with /statechart, then see .devin/skills/verify-work-recovery/SKILL.md.")
+  console.error("Match the first unexpected step in WorkRecovery.tla to the retry route, claimWorkRecovery, transitionWorkTx or beginWorkPlannerAttemptTx. Reproduce the behavior with tests/integration/work-kernel.test.ts in finnor-os.")
   process.exit(1)
 }

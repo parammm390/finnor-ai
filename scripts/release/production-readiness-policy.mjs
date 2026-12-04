@@ -1,3 +1,7 @@
+function isHeartbeatCount(value) {
+  return Number.isSafeInteger(value) && value >= 0
+}
+
 export function evaluateProductionReadiness({ responseOk, status, body, expectedSha }) {
   const authority = body?.checks?.productAuthority?.detail
   const release = body?.checks?.runtimeRelease?.detail
@@ -30,16 +34,17 @@ export function evaluateProductionReadiness({ responseOk, status, body, expected
     checks.workerFleet,
   ]
   const releaseShas = Array.isArray(release?.releaseShas) ? release.releaseShas : []
-  const mixedReleaseRuntimes = Number(release?.mixedRuntimes ?? 0)
-  const mixedMigrationRuntimes = Number(release?.mixedMigrationRuntimes ?? 0)
-  const incompatibleProtocolRuntimes = Number(release?.incompatibleProtocolRuntimes ?? 0)
+  const mixedReleaseRuntimes = release?.mixedRuntimes
+  const mixedMigrationRuntimes = release?.mixedMigrationRuntimes
   const retryable = !ok
     && status === 503
     && stableChecks.every(Boolean)
     && checks.runtimeRelease === false
     && releaseShas.includes(expectedSha)
+    && isHeartbeatCount(mixedReleaseRuntimes)
+    && isHeartbeatCount(mixedMigrationRuntimes)
     && (mixedReleaseRuntimes > 0 || mixedMigrationRuntimes > 0)
-    && incompatibleProtocolRuntimes === 0
+    && release?.incompatibleProtocolRuntimes === 0
 
   return { ok, retryable, checks, authority, release, provenance }
 }

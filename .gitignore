@@ -79,3 +79,8 @@ vercel_output.txt
 /finnor-os/.w3-venv/
 /finnor-os/.w3-s5-venv/
 /finnor-os/dist-w3/
+
+# Sealed prompts restored on demand for Project Z replay.
+/scope-z/prompts/seeds/z[0-5].seed.md
+/scope-z/orchestration/roles/coordinator.seed.md
+/scope-z/orchestration/roles/prompt-engineer.seed.md

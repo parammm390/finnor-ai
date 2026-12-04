@@ -56,6 +56,8 @@ jobs:
           node --test scripts/release/ci-process.e2e.test.mjs
           node scripts/release/project-z-ci.e2e.mjs
           node scripts/release/supplier-canary-http.e2e.mjs
+      - name: Restore and verify the sealed Project Z replay prompts
+        run: python3 scripts/project-z/restore-replay-pack.py
       - name: Retain governance evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a

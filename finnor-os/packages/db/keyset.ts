@@ -18,7 +18,8 @@ export class InvalidKeysetCursorError extends Error {
   }
 }
 
-const EXACT_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
+const EXACT_INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d\.\d{6}Z$/;
+const DAYS_PER_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /** Select this next to every paged row and build the next cursor from it. */
@@ -27,7 +28,18 @@ export function exactInstant(column: AnyColumn | SQL): SQL<ExactInstant> {
 }
 
 export function parseExactInstant(value: unknown): ExactInstant | null {
-  return typeof value === "string" && EXACT_INSTANT.test(value) && Number.isFinite(Date.parse(value)) ? value as ExactInstant : null;
+  if (typeof value !== "string" || value.length !== 27) return null;
+  const match = EXACT_INSTANT.exec(value);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (year === 0 || day === 0) return null;
+
+  const leapYear = month === 2 && year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const lastDay = leapYear ? 29 : DAYS_PER_MONTH[month - 1] ?? 0;
+  return day <= lastDay ? value as ExactInstant : null;
 }
 
 /** The rows after `position` when the page is ordered by `column DESC, id DESC`. */
