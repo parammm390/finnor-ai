@@ -6,8 +6,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setTimeout as wait } from "node:timers/promises"
 import { test } from "node:test"
-import { activateEc2Traffic } from "./activate-ec2-traffic.mjs"
-import { activatePreparedEc2Release } from "./activate-prepared-ec2-release.mjs"
+import { activateEc2Traffic, rollbackEc2Traffic } from "./activate-ec2-traffic.mjs"
+import { activatePreparedEc2Release, rollbackPreparedEc2Release } from "./activate-prepared-ec2-release.mjs"
 import { verifyEc2Origins } from "./verify-ec2-origins.mjs"
 
 const caddy = process.env.FINNOR_CADDY_BINARY
@@ -96,12 +96,15 @@ async function fixture(t, { candidateGatewaySha = nextSha, candidateReady = read
   await new Promise(resolve => sentinel.close(resolve))
   const previous = { commitSha: oldSha, migrationHead: head, frontend: await backend(t, oldSha, "frontend"), realtime: await backend(t, oldSha, "realtime") }
   const candidate = { commitSha: nextSha, migrationHead: head, frontend: await backend(t, nextSha, "frontend"), realtime: await backend(t, nextSha, "realtime", candidateGatewaySha) }
-  const api = await listen(t, (req, res) => {
-    res.statusCode = req.url === "/api/ready" ? 200 : 404
-    res.setHeader("Content-Type", "application/json")
-    res.end(JSON.stringify(candidateReady))
-  })
-  candidate.api = "127.0.0.1:" + api.address().port
+  const previousReady = readiness(oldSha, head)
+  for (const [slot, body] of [[previous, previousReady], [candidate, candidateReady]]) {
+    const api = await listen(t, (req, res) => {
+      res.statusCode = req.url === "/api/ready" ? 200 : 404
+      res.setHeader("Content-Type", "application/json")
+      res.end(JSON.stringify(body))
+    })
+    slot.api = "127.0.0.1:" + api.address().port
+  }
   const unrelated = await backend(t, "untouched", "unrelated")
   const ids = { frontend: "finnor-production-frontend", realtime: "finnor-production-realtime" }
   const route = (host, id, dial) => ({
@@ -184,7 +187,7 @@ async function fixture(t, { candidateGatewaySha = nextSha, candidateReady = read
     assert.match(await events.text(), new RegExp(slot.commitSha))
   }
   const inputs = { adminSocket: socket, journalPath, plan, verifyPrepared, verifyPublic: slot => verifyPublic(slot.commitSha) }
-  return { inputs, directory, socket, plan, verifyPrepared, verifyPublic, readPublic, journalPath,
+  return { inputs, directory, socket, plan, verifyPrepared, verifyPublic, readPublic, journalPath, previousReady,
     restart: async () => { await stop(); await runCaddy(["--resume"]) } }
 }
 
@@ -304,4 +307,45 @@ test("a schema head mismatch refuses traffic activation before touching Caddy", 
   const after = await admin(fixtureState.socket)
   assert.equal(after.headers.etag, before.headers.etag)
   await fixtureState.verifyPublic(oldSha)
+})
+
+test("a later readiness failure leaves the active receipt intact until explicit rollback", { skip: !caddy }, async t => {
+  const candidateReady = readiness(nextSha, head)
+  const { inputs, readPublic, verifyPublic, previousReady, journalPath } = await fixture(t, { candidateReady })
+  const activate = {
+    ...inputs,
+    previousReadiness: structuredClone(previousReady),
+    readPublic: (origin, path) => readPublic(hosts[origin], path).then(response => response.json()),
+  }
+  await activatePreparedEc2Release(activate)
+  candidateReady.checks.workerFleet.detail.computeClassCounts.HEAVY = 0
+  await assert.rejects(() => activatePreparedEc2Release(activate), /failed readiness.*workerFleet/)
+  await verifyPublic(nextSha)
+  assert.equal(JSON.parse(await readFile(journalPath)).state, "active")
+
+  // The historic previous-readiness receipt is still healthy. The live fleet
+  // has lost a class, so it must not receive production traffic yet.
+  previousReady.checks.workerFleet.detail.computeClassCounts.BACKGROUND = 0
+  await assert.rejects(() => rollbackPreparedEc2Release(activate), /failed readiness.*workerFleet/)
+  await verifyPublic(nextSha)
+  assert.equal(JSON.parse(await readFile(journalPath)).state, "active")
+  previousReady.checks.workerFleet.detail.computeClassCounts.BACKGROUND = 1
+  const recovered = await rollbackPreparedEc2Release(activate)
+  assert.equal(recovered.state, "reverted")
+  assert.equal(recovered.commitSha, oldSha)
+  assert.deepEqual(await rollbackPreparedEc2Release(activate), recovered)
+  await verifyPublic(oldSha)
+})
+
+test("rollback resumes verification after a route switch without performing a second switch", { skip: !caddy }, async t => {
+  const { inputs, socket, journalPath, verifyPublic } = await fixture(t)
+  await activateEc2Traffic(inputs)
+  await assert.rejects(() => rollbackEc2Traffic({
+    ...inputs, verifyPublic: async () => { throw new Error("interrupted public verification") },
+  }), /interrupted public verification/)
+  assert.equal(JSON.parse(await readFile(journalPath)).state, "rolling-back")
+  await verifyPublic(oldSha)
+  const before = await admin(socket)
+  assert.equal((await rollbackEc2Traffic(inputs)).state, "reverted")
+  assert.equal((await admin(socket)).headers.etag, before.headers.etag)
 })

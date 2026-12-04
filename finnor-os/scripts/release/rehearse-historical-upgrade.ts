@@ -195,13 +195,18 @@ async function main() {
     // check below pins the bytes either way.
     const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
     const path = `finnor-os/packages/db/migrations/${name}`;
-    const response = token
-      ? await fetch(`https://api.github.com/repos/parammm390/finnor-ai/contents/${path}?ref=${commit}`, {
-        headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github.raw+json", "x-github-api-version": "2022-11-28" },
-        signal: AbortSignal.timeout(30_000) })
-      : await fetch(`https://raw.githubusercontent.com/parammm390/finnor-ai/${commit}/${path}`, { signal: AbortSignal.timeout(30_000) });
-    if (!response.ok) throw new Error(`Historical migration ${name}: HTTP ${response.status}`);
-    const sql = await response.text();
+    let sql: string;
+    if (process.argv.includes("--local-history")) {
+      sql = execFileSync("git", ["show", `${commit}:${path}`], { encoding: "utf8", timeout: 30_000 });
+    } else {
+      const response = token
+        ? await fetch(`https://api.github.com/repos/parammm390/finnor-ai/contents/${path}?ref=${commit}`, {
+          headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github.raw+json", "x-github-api-version": "2022-11-28" },
+          signal: AbortSignal.timeout(30_000) })
+        : await fetch(`https://raw.githubusercontent.com/parammm390/finnor-ai/${commit}/${path}`, { signal: AbortSignal.timeout(30_000) });
+      if (!response.ok) throw new Error(`Historical migration ${name}: HTTP ${response.status}`);
+      sql = await response.text();
+    }
     assert.equal(createHash("sha256").update(sql).digest("hex"), sha256, `Historical migration ${name} digest changed`);
     return { name, sql };
   }));
@@ -212,6 +217,7 @@ async function main() {
   const embedded = new EmbeddedPostgres({
     databaseDir: await mkdtemp(join(tmpdir(), "finnor-historical-upgrade-")),
     user: "finnor", password: "finnor", port, persistent: false,
+    postgresFlags: ["-c", "listen_addresses=127.0.0.1", "-c", "unix_socket_directories="],
     onLog: () => undefined, onError: () => undefined,
   });
   try {

@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process"
 import { constants } from "node:fs"
 import { mkdir, open } from "node:fs/promises"
 import { pathToFileURL } from "node:url"
-import { activateEc2Traffic } from "./activate-ec2-traffic.mjs"
+import { isDeepStrictEqual } from "node:util"
+import { activateEc2Traffic, rollbackEc2Traffic, writeReleaseRecord } from "./activate-ec2-traffic.mjs"
 import { evaluateProductionReadiness } from "./production-readiness-policy.mjs"
 import { loadContract } from "./release-policy.mjs"
 import { publicEc2Origins, readEc2OriginJson, verifyEc2Origins } from "./verify-ec2-origins.mjs"
@@ -20,23 +21,42 @@ function assertReady(body, slot) {
   if (failures.length) throw new Error("Release " + slot.commitSha + " failed readiness: " + failures.join(", "))
 }
 
+async function verifyReady(slot) {
+  const read = readEc2OriginJson({ api: loopback(slot.api) })
+  assertReady(await read("api", "/api/ready"), slot)
+}
+
+function verifyLocalOrigins(slot) {
+  const read = readEc2OriginJson({ frontend: loopback(slot.frontend), realtime: loopback(slot.realtime) })
+  return verifyEc2Origins(slot.commitSha, read)
+}
+
+function verifyServing(slot, read) {
+  return Promise.all([verifyEc2Origins(slot.commitSha, read), verifyReady(slot)])
+}
+
+function verifyRollbackSlot(slot) {
+  return Promise.all([verifyLocalOrigins(slot), verifyReady(slot)])
+}
+
 export async function activatePreparedEc2Release({ plan, adminSocket, journalPath, previousReadiness, readPublic }) {
-  const verifyReady = async slot => {
-    const read = readEc2OriginJson({ api: loopback(slot.api) })
-    assertReady(await read("api", "/api/ready"), slot)
-  }
   return activateEc2Traffic({
     plan, adminSocket, journalPath,
     verifyPrepared: async slot => {
-      const read = readEc2OriginJson({ frontend: loopback(slot.frontend), realtime: loopback(slot.realtime) })
-      await verifyEc2Origins(slot.commitSha, read)
-      if (slot === plan.previous) assertReady(previousReadiness, slot)
-      else await verifyReady(slot)
+      if (slot !== plan.previous) return verifyRollbackSlot(slot)
+      assertReady(previousReadiness, slot)
+      return verifyLocalOrigins(slot)
     },
-    verifyPublic: async slot => {
-      await verifyEc2Origins(slot.commitSha, readPublic)
-      await verifyReady(slot)
-    },
+    verifyRollback: verifyRollbackSlot,
+    verifyPublic: slot => verifyServing(slot, readPublic),
+  })
+}
+
+export async function rollbackPreparedEc2Release({ plan, adminSocket, journalPath, readPublic }) {
+  return rollbackEc2Traffic({
+    plan, adminSocket, journalPath,
+    verifyPrepared: verifyRollbackSlot,
+    verifyPublic: slot => verifyServing(slot, readPublic),
   })
 }
 
@@ -52,19 +72,35 @@ async function readControlFile(path) {
 }
 
 async function main() {
-  const [commit, webSha256, imageDigest, imageId] = process.argv.slice(2)
+  const args = process.argv.slice(2)
+  const rollback = args[0] === "--rollback"
+  const [commit, webSha256, imageDigest, imageId] = rollback ? args.slice(1) : args
   if (process.platform !== "linux" || process.arch !== "arm64" || process.getuid() !== 0 ||
-      !/^[0-9a-f]{40}$/.test(commit ?? "") || !/^[0-9a-f]{64}$/.test(webSha256 ?? "") ||
-      ![imageDigest, imageId].every(value => /^sha256:[0-9a-f]{64}$/.test(value ?? ""))) {
+      !/^[0-9a-f]{40}$/.test(commit ?? "") || (rollback ? args.length !== 2 : args.length !== 4 ||
+      !/^[0-9a-f]{64}$/.test(webSha256 ?? "") ||
+      ![imageDigest, imageId].every(value => /^sha256:[0-9a-f]{64}$/.test(value ?? "")))) {
     throw new Error("Activation requires the exact certified artifacts on the Linux ARM64 release host")
   }
-  const { plan, previousReadiness, staged, adminSocket, apiContainer } = await readControlFile("/etc/finnor-release/prepared-activation.json")
+  const receipts = "/var/lib/finnor-release/activation"
+  const controlPath = receipts + "/" + commit + ".plan.json"
+  const journalPath = receipts + "/" + commit + ".json"
+  const { plan, previousReadiness, staged, adminSocket, apiContainer } = await readControlFile(
+    rollback ? controlPath : "/etc/finnor-release/prepared-activation.json",
+  )
   const contract = loadContract()
   const origins = publicEc2Origins()
-  if (plan?.candidate?.commitSha !== commit || staged?.webSha256 !== webSha256 ||
-      staged?.imageDigest !== imageDigest || staged?.imageId !== imageId ||
+  if (plan?.candidate?.commitSha !== commit ||
       plan.migrationHead !== contract.release.requiredMigrationHead ||
       Object.entries(origins).some(([name, url]) => new URL(url).hostname !== plan.hosts?.[name])) {
+    throw new Error("Prepared host slot differs from the exact certified release inputs")
+  }
+  const readPublic = readEc2OriginJson(origins)
+  if (rollback) {
+    const result = await rollbackPreparedEc2Release({ plan, adminSocket, journalPath, readPublic })
+    console.log(JSON.stringify(result))
+    return
+  }
+  if (staged?.webSha256 !== webSha256 || staged?.imageDigest !== imageDigest || staged?.imageId !== imageId) {
     throw new Error("Prepared host slot differs from the exact certified release inputs")
   }
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(apiContainer ?? "")) {
@@ -79,11 +115,16 @@ async function main() {
       inspect("container", "{{.Image}} {{.State.Running}}", apiContainer) !== localId + " true") {
     throw new Error("Prepared API is not running the certified Linux ARM64 image")
   }
-  const receipts = "/var/lib/finnor-release/activation"
   await mkdir(receipts, { mode: 0o700, recursive: true })
+  const control = { plan, adminSocket }
+  const retained = await readControlFile(controlPath).catch(error => {
+    if (error.code === "ENOENT") return null
+    throw error
+  })
+  if (retained === null) await writeReleaseRecord(controlPath, control)
+  else if (!isDeepStrictEqual(retained, control)) throw new Error("The retained activation control record differs from this plan")
   const result = await activatePreparedEc2Release({
-    plan, adminSocket, previousReadiness, journalPath: receipts + "/" + commit + ".json",
-    readPublic: readEc2OriginJson(origins),
+    plan, adminSocket, previousReadiness, journalPath, readPublic,
   })
   console.log(JSON.stringify({ ...result, webSha256, imageDigest, imageId }))
 }
