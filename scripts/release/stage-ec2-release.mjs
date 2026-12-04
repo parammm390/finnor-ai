@@ -19,6 +19,17 @@ export function requireMatch(value, pattern, label) {
   return value
 }
 
+export function requireFrontendSlot(receipt, commitSha) {
+  const slot = receipt?.frontendSlot
+  const artifactSha = requireMatch(slot?.sha256, fullSha, "materialized frontend checksum")
+  requireMatch(slot?.treeSha256, fullSha, "materialized frontend tree checksum")
+  if (slot.commitSha !== commitSha || slot.buildId !== expectedRelease(commitSha).buildId ||
+      slot.relativeDirectory !== `frontend-slots/${commitSha}-${artifactSha}/standalone`) {
+    throw new Error("The staged standalone frontend differs from the certified release")
+  }
+  return slot
+}
+
 export function aws(region, ...args) {
   return JSON.parse(execFileSync("aws", [
     "--region", region, "--no-cli-pager", "--cli-connect-timeout", "8",
@@ -175,6 +186,9 @@ async function main() {
     if (receipt.state !== "STAGED" || receipt.commitSha !== commitSha || receipt.artifactSha256 !== archiveHash ||
         receipt.contractSha256 !== manifest.contractSha256 || receipt.artifactBytes !== contentLength) {
       throw new Error("Systems Manager returned a different staging receipt")
+    }
+    if (requireFrontendSlot(receipt, commitSha).sha256 !== frontendHash) {
+      throw new Error("Systems Manager materialized a different standalone archive")
     }
     if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `command_id=${commandId}\nweb_sha256=${archiveHash}\n`)
     console.log(JSON.stringify({ ...receipt, instance, commandId }))

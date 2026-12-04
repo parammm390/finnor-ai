@@ -12,6 +12,16 @@
       "interpolationType": "ENV_VAR",
       "allowedPattern": "^[0-9a-f]{64}$"
     },
+    "FrontendSha256": {
+      "type": "String",
+      "interpolationType": "ENV_VAR",
+      "allowedPattern": "^[0-9a-f]{64}$"
+    },
+    "FrontendTreeSha256": {
+      "type": "String",
+      "interpolationType": "ENV_VAR",
+      "allowedPattern": "^[0-9a-f]{64}$"
+    },
     "ImageDigest": {
       "type": "String",
       "interpolationType": "ENV_VAR",
@@ -57,6 +67,8 @@
           "",
           "commit = parameter('CommitSha', '[0-9a-f]{40}')",
           "archive_hash = parameter('ArtifactSha256', '[0-9a-f]{64}')",
+          "frontend_hash = parameter('FrontendSha256', '[0-9a-f]{64}')",
+          "frontend_tree_hash = parameter('FrontendTreeSha256', '[0-9a-f]{64}')",
           "image_digest = parameter('ImageDigest', 'sha256:[0-9a-f]{64}')",
           "image_id = parameter('ImageId', 'sha256:[0-9a-f]{64}')",
           "staging = Path('/var/lib/finnor-release')",
@@ -77,7 +89,8 @@
           "        staged.seek(0)",
           "        with tarfile.open(fileobj=staged, mode='r:') as bundle:",
           "            manifest = json.load(bundle.extractfile('release.json'))",
-          "            if manifest.get('schema') != 'finnor.ec2-web-bundle.v1' or manifest.get('commitSha') != commit:",
+          "            if (manifest.get('schema') != 'finnor.ec2-web-bundle.v1' or manifest.get('commitSha') != commit",
+          "                    or manifest.get('frontendSha256') != frontend_hash):",
           "                raise SystemExit('The staged release has a different revision')",
           "            with tempfile.TemporaryDirectory(prefix='activate-', dir=staging) as work:",
           "                root = Path(work)",
@@ -97,7 +110,7 @@
           "                    raise SystemExit('Activation source is missing from the staged release')",
           "                subprocess.run([",
           "                    'node', str(root / 'scripts/release/activate-prepared-ec2-release.mjs'),",
-          "                    commit, archive_hash, image_digest, image_id,",
+          "                    commit, archive_hash, image_digest, image_id, frontend_hash, frontend_tree_hash,",
           "                ], check=True, cwd=root)",
           "PY"
         ]

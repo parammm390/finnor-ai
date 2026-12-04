@@ -1,6 +1,6 @@
 import { authorizeProductionMutation } from "./production-mutation-guard.mjs"
 import { CONTRACT_PATH, loadContract } from "./release-policy.mjs"
-import { aws, digest, pinnedDocument, requireHealthyTarget, requireMatch, stageDocument, waitForCommand } from "./stage-ec2-release.mjs"
+import { aws, digest, pinnedDocument, requireFrontendSlot, requireHealthyTarget, requireMatch, stageDocument, waitForCommand } from "./stage-ec2-release.mjs"
 import { publicEc2Origins, readEc2OriginJson, verifyEc2Origins } from "./verify-ec2-origins.mjs"
 
 const operation = "ec2-activate-certified-release"
@@ -34,18 +34,21 @@ async function main() {
       stage.artifactSha256 !== webSha256 || stage.contractSha256 !== contractSha256) {
     throw new Error("The host did not stage the certified web release from this run")
   }
+  const frontendSlot = requireFrontendSlot(stage, commitSha)
   const documentHash = pinnedDocument(region, version, activationDocument)
   await authorizeProductionMutation(operation)
   const { Command } = aws(region, "ssm", "send-command", "--document-name", activationDocument.name,
     "--document-version", version, "--document-hash", documentHash, "--document-hash-type", "Sha256",
     "--instance-ids", instance, "--timeout-seconds", "120", "--parameters", JSON.stringify({
       CommitSha: [commitSha], ArtifactSha256: [webSha256], ImageDigest: [imageDigest], ImageId: [imageId],
+      FrontendSha256: [frontendSlot.sha256], FrontendTreeSha256: [frontendSlot.treeSha256],
     }))
   const commandId = requireMatch(Command?.CommandId, commandPattern, "activation command ID")
   const receipt = await waitForCommand(region, instance, commandId, activationDocument.name, version)
   if (receipt?.schema !== "finnor.ec2-traffic-receipt.v1" || receipt.state !== "active" ||
       receipt.commitSha !== commitSha || receipt.webSha256 !== webSha256 ||
       receipt.imageDigest !== imageDigest || receipt.imageId !== imageId ||
+      receipt.frontendTreeSha256 !== frontendSlot.treeSha256 ||
       receipt.migrationHead !== loadContract().release.requiredMigrationHead) {
     throw new Error("The host did not activate the same certified release and schema")
   }

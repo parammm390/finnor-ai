@@ -52,13 +52,22 @@ async function readControlFile(path) {
 }
 
 async function main() {
-  const [commit, webSha256, imageDigest, imageId] = process.argv.slice(2)
+  const [commit, webSha256, imageDigest, imageId, frontendSha256, frontendTreeSha256] = process.argv.slice(2)
   if (process.platform !== "linux" || process.arch !== "arm64" || process.getuid() !== 0 ||
-      !/^[0-9a-f]{40}$/.test(commit ?? "") || !/^[0-9a-f]{64}$/.test(webSha256 ?? "") ||
+      !/^[0-9a-f]{40}$/.test(commit ?? "") ||
+      ![webSha256, frontendSha256, frontendTreeSha256].every(value => /^[0-9a-f]{64}$/.test(value ?? "")) ||
       ![imageDigest, imageId].every(value => /^sha256:[0-9a-f]{64}$/.test(value ?? ""))) {
     throw new Error("Activation requires the exact certified artifacts on the Linux ARM64 release host")
   }
   const { plan, previousReadiness, staged, adminSocket, apiContainer } = await readControlFile("/etc/finnor-release/prepared-activation.json")
+  const directory = `frontend-slots/${commit}-${frontendSha256}`
+  const frontend = await readControlFile(`/var/lib/finnor-release/${directory}/receipt.json`)
+  if (frontend.commitSha !== commit || frontend.sha256 !== frontendSha256 || frontend.treeSha256 !== frontendTreeSha256 ||
+      frontend.relativeDirectory !== `${directory}/standalone` ||
+      staged?.frontendSlot?.relativeDirectory !== frontend.relativeDirectory ||
+      staged?.frontendSlot?.treeSha256 !== frontendTreeSha256) {
+    throw new Error("Prepared frontend does not reference the verified standalone slot")
+  }
   const contract = loadContract()
   const origins = publicEc2Origins()
   if (plan?.candidate?.commitSha !== commit || staged?.webSha256 !== webSha256 ||
@@ -85,7 +94,7 @@ async function main() {
     plan, adminSocket, previousReadiness, journalPath: receipts + "/" + commit + ".json",
     readPublic: readEc2OriginJson(origins),
   })
-  console.log(JSON.stringify({ ...result, webSha256, imageDigest, imageId }))
+  console.log(JSON.stringify({ ...result, webSha256, imageDigest, imageId, frontendTreeSha256 }))
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
