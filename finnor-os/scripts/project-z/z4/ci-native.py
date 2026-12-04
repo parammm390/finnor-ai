@@ -160,7 +160,8 @@ def install(a):
     require(not native.is_symlink() and not (native / "bin").is_symlink(), "Z4_CI_INSTALL_SYMLINK")
     destinations = [(a.artifact / name, native / "bin" / name, 0o500)
                     for name in ("z4-proof", "z4-field-falsifier")]
-    destinations.append((a.artifact / "build-identity.json", native / "build-identity.json", 0o600))
+    identity_dir = native / "bin" if a.image_context else native
+    destinations.append((a.artifact / "build-identity.json", identity_dir / "build-identity.json", 0o600))
     # Preparation is allowed only in a fresh checkout, or idempotently for this exact build.
     for src, dst, _ in destinations:
         require(not dst.is_symlink(), "Z4_CI_INSTALL_SYMLINK")
@@ -187,6 +188,8 @@ def main():
             command.add_argument("--toolchain-root", type=Path)
         else:
             command.add_argument("--artifact", type=Path, required=True)
+            command.add_argument("--image-context", action="store_true",
+                                 help="place the identity with the binaries in the ignored image inputs")
     args = parser.parse_args()
     require(args.repository.is_absolute(), "Z4_CI_ABSOLUTE_REPOSITORY_REQUIRED")
     (prepare if args.command == "prepare" else install)(args)

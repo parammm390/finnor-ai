@@ -118,10 +118,20 @@ export function verifyCiProcess(root) {
   const runtimeArtifact = workflowJob(production, "runtime-artifact")
   const smokeAt = runtimeArtifact.indexOf("bash scripts/release/smoke-worker-image.sh")
   const publishAt = runtimeArtifact.indexOf("bash scripts/release/publish-runtime-image.sh")
-  require(runtimeArtifact.includes("needs: [post-merge-certification]") && jobCondition(runtimeArtifact) === certified
+  require(runtimeArtifact.includes("needs: [post-merge-certification, backend-release-gate]")
+    && jobCondition(runtimeArtifact) === `${certified} && needs.backend-release-gate.result == 'success'`
+    && runtimeArtifact.includes("needs.backend-release-gate.outputs.z4_native_artifact")
+    && runtimeArtifact.includes("--image-context")
+    && runtimeArtifact.includes("FINNOR_REQUIRE_Z4_ASSETS=1")
     && !/FINNOR_LEGACY_DEPLOY_ENABLED|VERCEL_TOKEN|configure-aws-credentials|environment: production|id-token: write/.test(runtimeArtifact)
     && smokeAt >= 0 && publishAt > smokeAt,
     "the certified runtime image must build, pass the owner smoke, and publish without production credentials or a deployment target")
+  const imageCheck = workflowJob(ci, "worker-image")
+  require(ci.includes("value: ${{ jobs.project-z-native-assets.outputs.artifact_name }}")
+    && imageCheck.includes("needs: project-z-native-assets")
+    && imageCheck.includes("needs.project-z-native-assets.outputs.artifact_name")
+    && imageCheck.includes("--image-context") && imageCheck.includes("FINNOR_REQUIRE_Z4_ASSETS=1"),
+    "both release and PR images must consume the source-bound Z4 proof binaries")
   const frontendArtifact = workflowJob(production, "frontend-artifact")
   require(frontendArtifact.includes("runs-on: ubuntu-24.04-arm")
     && jobCondition(frontendArtifact) === certified

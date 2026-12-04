@@ -115,6 +115,16 @@ else
   docker build --file finnor-os/Dockerfile.worker --tag "$image" . --build-arg "FINNOR_BUILD_ID=$FINNOR_BUILD_ID"
 fi
 docker image inspect --format '{{.Id}}' "$image" > "$evidence/image-id.txt"
+if [[ "${FINNOR_REQUIRE_Z4_ASSETS:-0}" == 1 ]]; then
+  docker run --rm --network none --entrypoint node "$image" --import tsx --input-type=module -e '
+    import { runNative } from "./packages/epistemic-runtime/src/project-z/z4-execution-proof/native.ts"
+    const receipt = await runNative("identity", {}, {
+      deadlineAt: new Date(Date.now() + 10_000).toISOString(),
+      maxMemoryBytes: 256 * 1024 * 1024,
+    })
+    console.log(JSON.stringify(receipt))
+  ' > "$evidence/z4-native-identity.json"
+fi
 for attempt in $(seq 1 30); do
   pg_isready --host 127.0.0.1 --port 5432 --username finnor --dbname finnor && break
   sleep 2

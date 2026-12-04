@@ -54,6 +54,14 @@ COPY scope-r/r3-incentive-rule-synthesis/verification-plan.json /app/scope-r/r3-
 
 # Native npm dependencies use the headers bundled with the pinned Node image.
 RUN npm_config_nodedir=/usr/local npm ci --no-audit --no-fund
+ARG FINNOR_REQUIRE_Z4_ASSETS=0
+RUN if [ "$FINNOR_REQUIRE_Z4_ASSETS" = 1 ]; then \
+      native=packages/epistemic-runtime/native/z4-execution-proof; \
+      test -x "$native/bin/z4-proof" && test -x "$native/bin/z4-field-falsifier" \
+      && install -m 0444 "$native/bin/build-identity.json" "$native/build-identity.json" \
+      && rm "$native/bin/build-identity.json" \
+      && chmod 0555 "$native/bin" "$native/bin/z4-proof" "$native/bin/z4-field-falsifier"; \
+    fi
 ARG FINNOR_BUILD_ID
 RUN FINNOR_BUILD_ID="$FINNOR_BUILD_ID" NEXT_TELEMETRY_DISABLED=1 NODE_OPTIONS=--max-old-space-size=4096 npm run build --workspace=@finnor/api \
     && rm -rf apps/api/.next/cache

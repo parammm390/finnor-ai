@@ -26,7 +26,7 @@ test.after(() => {
 test("actual release sessions fit STS and cover CloudFormation ECS replacement handlers", () => {
   const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
   const runtimeArtifact = workflowJob(workflow, "runtime-artifact")
-  assert.match(runtimeArtifact, /needs: \[post-merge-certification\]/)
+  assert.match(runtimeArtifact, /needs: \[post-merge-certification, backend-release-gate\]/)
   assert.doesNotMatch(runtimeArtifact, /FINNOR_LEGACY_DEPLOY_ENABLED|VERCEL_TOKEN|configure-aws-credentials|environment: production|id-token: write/)
   const smoke = runtimeArtifact.indexOf("bash scripts/release/smoke-worker-image.sh")
   const publish = runtimeArtifact.indexOf("bash scripts/release/publish-runtime-image.sh")
@@ -173,6 +173,11 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["ec2-stage-skips-certification", "production-release.yml", text => text.replace("needs: [post-merge-certification, frontend-artifact]", "needs: [frontend-artifact]")],
     ["ec2-stage-misses-protected-environment", "production-release.yml", text => text.replace("timeout-minutes: 15\n    environment: production", "timeout-minutes: 15")],
     ["ec2-stage-counted-as-deploy", "production-release.yml", text => text.replace("DEPLOY_RESULT: ${{ needs.release.result }}", "DEPLOY_RESULT: ${{ needs.ec2-stage.result }}")],
+    ["release-omits-validated-z4-artifact", "production-release.yml", text => text.replace("needs.backend-release-gate.outputs.z4_native_artifact", "github.run_attempt")],
+    ["worker-omits-validated-z4-artifact", "ci.yml", text => {
+      const job = workflowJob(text, "worker-image")
+      return text.replace(job, job.replace("needs.project-z-native-assets.outputs.artifact_name", "github.run_attempt"))
+    }],
     ["production-misses-security", "production-release.yml", text => text.replace(", security-release-gate", "")],
     ["delivery-skips-deploy-result", "production-release.yml", text => text.replace("DEPLOY_RESULT: ${{ needs.release.result }}", "DEPLOY_RESULT: success")],
     ["delivery-skipped-with-deploy", "production-release.yml", text => text.replace("  production-delivery:\n    name: Verify public production delivery\n    if: ${{ always() }}", "  production-delivery:\n    name: Verify public production delivery")],

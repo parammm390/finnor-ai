@@ -4,6 +4,10 @@
 name: "Backend - Build, tests and Z compiler checks"
 on:
   workflow_call:
+    outputs:
+      z4_native_artifact:
+        description: Verified native proof bytes for this exact backend source
+        value: ${{ jobs.project-z-native-assets.outputs.artifact_name }}
     inputs:
       run_worker_image:
         description: Production builds and smokes its publishable image in the release job
@@ -235,6 +239,7 @@ jobs:
 
   worker-image:
     name: "Worker - Build and smoke-test Docker image"
+    needs: project-z-native-assets
     if: ${{ inputs.run_worker_image }}
     runs-on: ubuntu-latest
     # First pinned exact native compilation is preparation, not a 30-second
@@ -282,6 +287,14 @@ jobs:
         run: node --test scripts/release/worker-image-layout.e2e.test.mjs
         env:
           FINNOR_WORKER_LAYOUT_EVIDENCE_DIR: ${{ runner.temp }}/finnor-worker-layout
+      - name: Retrieve the exact native proof build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.project-z-native-assets.outputs.artifact_name }}
+          path: ${{ runner.temp }}/z4-image-assets
+      - name: Bind proof binaries to the source before the image build
+        run: python3 finnor-os/scripts/project-z/z4/ci-native.py install --repository "$GITHUB_WORKSPACE" --expected-sha "$FINNOR_COMMIT_SHA" --artifact "$RUNNER_TEMP/z4-image-assets" --image-context
+
       - name: Free runner disk for the image build
         # A private-repository runner has about 14 GB free, which the image
         # layers, their cache export and the loaded image exhaust. Remove
@@ -307,7 +320,9 @@ jobs:
           load: true
           push: false
           tags: finnor-worker:${{ env.FINNOR_COMMIT_SHA }}
-          build-args: FINNOR_BUILD_ID=${{ env.FINNOR_BUILD_ID }}
+          build-args: |
+            FINNOR_BUILD_ID=${{ env.FINNOR_BUILD_ID }}
+            FINNOR_REQUIRE_Z4_ASSETS=1
           labels: |
             org.opencontainers.image.revision=${{ env.FINNOR_COMMIT_SHA }}
             ai.finnor.build-id=${{ env.FINNOR_BUILD_ID }}
@@ -316,6 +331,7 @@ jobs:
       - name: Build and smoke-test exact worker image without production credentials
         run: bash scripts/release/smoke-worker-image.sh
         env:
+          FINNOR_REQUIRE_Z4_ASSETS: "1"
           FINNOR_WORKER_PREBUILT_IMAGE_ID: ${{ steps.worker_image.outputs.imageid }}
       - name: Retain exact Linux worker smoke evidence
         if: ${{ always() }}
