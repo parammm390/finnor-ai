@@ -203,7 +203,10 @@ export function verifyCiProcess(root) {
   const canaryPrepareAt = ec2Deploy.indexOf('node scripts/release/deploy-production.mjs "$component" --prepare-only')
   const canaryPublishAt = ec2Deploy.indexOf('node scripts/release/deploy-production.mjs "$component" --deploy-only')
   const canaryVerifyAt = ec2Deploy.indexOf("verify-supplier-canary-release.mjs")
-  const switchAt = ec2Deploy.indexOf("scripts/release/activate-ec2-release.mjs")
+  const ec2PreflightAt = ec2Deploy.indexOf("activate-ec2-release.mjs --preflight-only")
+  const ec2SecretAt = ec2Deploy.indexOf("--secret-id finnor/prod/migrations-database-url")
+  const ec2MigrationAt = ec2Deploy.indexOf("npm run release:migrate:production -- --ec2")
+  const switchAt = ec2Deploy.indexOf('scripts/release/activate-ec2-release.mjs >>')
   require(ec2Deploy.includes("needs: [release-target, post-merge-certification, runtime-arm64-artifact, ec2-stage]")
     && jobCondition(ec2Deploy) === `${certifiedFor("ec2")} && needs.runtime-arm64-artifact.result == 'success' && needs.ec2-stage.result == 'success'`
     && ec2Deploy.includes("role-to-assume: ${{ vars.FINNOR_EC2_ACTIVATE_ROLE_ARN }}")
@@ -212,14 +215,18 @@ export function verifyCiProcess(root) {
     && ec2Deploy.includes("production-mutation-guard.mjs issue")
     && ec2Deploy.includes("for component in supplierCanaryApp supplierCanaryAuth")
     && canaryVerifyAt >= 0 && canaryPlanAt > canaryVerifyAt && canaryPrepareAt > canaryPlanAt
-    && canaryPublishAt > canaryPrepareAt && switchAt > canaryPublishAt
+    && canaryPublishAt > canaryPrepareAt && ec2PreflightAt > canaryPublishAt
+    && ec2SecretAt > ec2PreflightAt && ec2MigrationAt > ec2SecretAt && switchAt > ec2MigrationAt
+    && ec2Deploy.includes("role-to-assume: ${{ vars.FINNOR_EC2_STAGE_ROLE_ARN }}")
+    && ec2Deploy.includes("FINNOR_PREFLIGHT_EVIDENCE=$evidence")
+    && !ec2Deploy.includes("continue-on-error:")
     && ec2Deploy.includes('verify_canary "$component" "$url"')
     && ec2Deploy.includes('verify_canary "$component" "$alias"')
     && ec2Deploy.includes("${{ needs.ec2-stage.outputs.command_id }}")
     && ec2Deploy.includes("${{ needs.ec2-stage.outputs.web_sha256 }}")
     && ec2Deploy.includes("${{ needs.runtime-arm64-artifact.outputs.image_ref }}")
     && ec2Deploy.includes("${{ needs.runtime-arm64-artifact.outputs.image_id }}"),
-    "Virginia activation must consume the verified stage command and exact certified ARM64 runtime in protected CI")
+    "Virginia activation must consume the verified stage command and exact certified ARM64 runtime, preflight, and migrate in protected CI")
   const deployment = workflowJob(production, "release")
   require(deployment.includes("needs: [release-target, post-merge-certification, runtime-artifact]")
     && jobCondition(deployment) === `${certifiedFor("legacy")} && needs.runtime-artifact.result == 'success'`

@@ -302,4 +302,17 @@ stack.Resources.ActivationRole = {
 stack.Outputs.ActivationRoleArn = { Value: { "Fn::GetAtt": ["ActivationRole", "Arn"] } }
 stack.Outputs.ActivationDocumentName = { Value: ref("ActivationDocument") }
 
+stageRole.Policies.push({
+  PolicyName: "ReadProductionMigrationConnection",
+  PolicyDocument: {
+    Version: "2012-10-17",
+    Statement: [{
+      Effect: "Allow",
+      Action: "secretsmanager:GetSecretValue",
+      Resource: sub("arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:finnor/prod/migrations-database-url-??????"),
+      Condition: requestedRegion,
+    }],
+  },
+})
+
 process.stdout.write(JSON.stringify(stack, null, 2) + "\n")

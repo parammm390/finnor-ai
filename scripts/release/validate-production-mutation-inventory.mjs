@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { verifyCiProcess } from "./ci-process-policy.mjs"
+import { verifyCiProcess, workflowJob } from "./ci-process-policy.mjs"
 
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const read = (path) => readFileSync(resolve(repoRoot, path), "utf8")
@@ -81,7 +81,8 @@ const vercelAuthenticatesAt = workflow.indexOf("Verify pinned Vercel CLI authent
 requireInvariant(vercelAuthenticatesAt > 0 && vercelAuthenticatesAt < workflow.indexOf("Load the certified runtime image by digest"), "Vercel credential recognition is not checked before legacy rollout preparation")
 requireInvariant(vercelDeploy.includes('sanitizeVercelBuildEnvironment(join(pullDir, ".vercel", ".env.production.local")') && vercelDeploy.includes('cpSync(join(pullDir, ".vercel"), join(buildDir, ".vercel"), { recursive: true })'), "Vercel build configuration is copied before production secrets are sanitized")
 requireInvariant(workflow.includes('docker logout "$registry"'), "ECR registry credentials are not removed before unrelated release steps")
-requireInvariant((workflow.match(/inline-session-policy:/g) ?? []).length === 4, "AWS ECR, two read-only preflights, and compute mutation sessions are not independently scoped")
+requireInvariant((workflowJob(workflow, "release").match(/inline-session-policy:/g) ?? []).length === 4, "AWS ECR, two read-only preflights, and compute mutation sessions are not independently scoped")
+requireInvariant((workflowJob(workflow, "ec2-deploy").match(/inline-session-policy:/g) ?? []).length === 2, "EC2 preflight and owner secret retrieval are not independently scoped")
 const preflightSessionAt = workflow.indexOf("Authenticate exact AWS project with GitHub OIDC for preflight")
 const preflightStepAt = workflow.indexOf("Preflight every AWS, Vercel, and database production target", preflightSessionAt)
 const preflightSession = workflow.slice(preflightSessionAt, preflightStepAt)
