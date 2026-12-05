@@ -4,12 +4,14 @@ import {canExerciseAuthorityTx} from '@finnor/authority';
 import type {LearnedPolicyCapsule,VReference} from '@finnor/shared-types';
 import type {PeMutationContext} from '../types';
 import {authorize,unavailable} from '../owner-context';
+import {materialWrite} from '../scoped-material-cut';
 import {applicationTx,workCutTx,recordTx as nativeRecordTx,assertAuthorityTemporalBoundsTx} from '../enterprise-applications/store';
 import {currentLearningConsentTx,resolveAcceptedLearningExperienceTx} from '../../../capability-evolution/src/learning-experience';
 import {affectedClosure} from '../live-recompilation/contracts';
 import {ConsentBodySchema,ConsentRevokeSchema,SubmitSchema,ReadSchema,ListSchema,ExecuteSchema,EvaluateSchema,ControlSchema,RetrainSchema,RollbackSchema,parse,sha,fail,unknown,FEATURE_ORDER} from './contracts';
 import {currentLearningEnvironment} from './source-cut';
-import {tx,principal,newId,compilationTx,releaseTx,assertAllocation,assertWorkTx,assertReleaseCurrentTx,eventTx,enqueueTx,rootOf,type CompilationRow} from './store';
+import {tx,principal,newId,compilationTx,releaseTx,assertAllocation,assertWorkTx,assertReleaseCurrentTx,eventTx,enqueueTx,rootOf,
+ consentAccess,compilationAccess,allocationAccess,experienceAccess,type CompilationRow} from './store';
 import type {LearningRelease} from './types';
 import {assertUseAssignmentTx} from './assignments';
 
@@ -17,45 +19,49 @@ export async function grantTrainingRights(ctx:PeMutationContext,value:unknown){
  const input=parse(ConsentBodySchema,value);
  if(Date.parse(input.validUntil)<=Date.now())fail('X5_CONSENT_EXPIRY_INVALID',400);
  if(Date.parse(input.knowledgeCut)>Date.now()||Date.parse(input.knowledgeCut)>Date.parse(input.validUntil))fail('X5_CONSENT_KNOWLEDGE_CUT_INVALID',400);
+ const id=newId();
  return tx(ctx,async c=>{
-  const a=await applicationTx(ctx,c,input.applicationId,'action:grant_learning_rights');
+  const a=await applicationTx(ctx,c,input.applicationId,'action:grant_learning_rights',undefined,'SHARE');
   if(a.owner_id!==principal(ctx))fail('X5_DATA_OWNER_CONSENT_REQUIRED',403);
   if(Date.parse(input.validUntil)>a.deadline_at.getTime())fail('X5_CONSENT_EXCEEDS_SOURCE_ALLOCATION');
   const prior=(await c.query('SELECT id,body_digest FROM finnor_os.x5_training_rights WHERE tenant_id=$1 AND owner_id=$2 AND body->>\'idempotencyKey\'=$3',[a.tenant_id,principal(ctx),input.idempotencyKey])).rows[0];
   if(prior){if(prior.body_digest!==sha(input))fail('X5_IDEMPOTENCY_CONFLICT');return {consentId:prior.id,ref:{owner:'X5_RIGHTS',id:prior.id,revision:'1',contentDigest:prior.body_digest},replayed:true};}
-  const id=newId();
   await c.query('INSERT INTO finnor_os.x5_training_rights(tenant_id,id,application_id,owner_id,body,body_digest) VALUES($1,$2,$3,$4,$5::jsonb,$6)',[a.tenant_id,id,a.id,principal(ctx),JSON.stringify(input),sha(input)]);
   await assertAuthorityTemporalBoundsTx(c,[input.validUntil,a.deadline_at.toISOString()]);
   return {consentId:id,ref:{owner:'X5_RIGHTS',id,revision:'1',contentDigest:sha(input)},replayed:false,protectedAuthority:false};
- });
+ },[consentAccess(id,true),materialWrite('x5-consent-request',principal(ctx).toLowerCase(),input.idempotencyKey)]);
 }
 export async function revokeTrainingRights(ctx:PeMutationContext,value:unknown){
  const input=parse(ConsentRevokeSchema,value);
  return tx(ctx,async c=>{
   const row=(await c.query<{application_id:string;owner_id:string}>('SELECT application_id,owner_id FROM finnor_os.x5_training_rights WHERE tenant_id=$1 AND id=$2',[ctx.auth.tenantId,input.consentId])).rows[0];
   if(!row||row.owner_id!==principal(ctx))throw unavailable();
-  await applicationTx(ctx,c,row.application_id,'action:grant_learning_rights');
+  await applicationTx(ctx,c,row.application_id,'action:grant_learning_rights',undefined,'SHARE');
   const prior=(await c.query('SELECT * FROM finnor_os.x5_rights_revocations WHERE tenant_id=$1 AND consent_id=$2',[ctx.auth.tenantId,input.consentId])).rows[0];
   if(prior&&(prior.reason!==input.reason||prior.idempotency_key!==input.idempotencyKey))fail('X5_IDEMPOTENCY_CONFLICT');
   if(!prior)await c.query('INSERT INTO finnor_os.x5_rights_revocations(tenant_id,consent_id,actor_id,reason,idempotency_key) VALUES($1,$2,$3,$4,$5)',[ctx.auth.tenantId,input.consentId,principal(ctx),input.reason,input.idempotencyKey]);
   return {consentId:input.consentId,revoked:true,derivedUseRevoked:true,weightsUnlearned:false,historyRetained:true};
- });
+ },[consentAccess(input.consentId,true)]);
 }
 export async function inspectLearningExperience(ctx:PeMutationContext,value:unknown){
  const input=parse(SubmitSchema.pick({experience:true,knowledgeCut:true}),value);
  return tx(ctx,async c=>{
   const cut=await resolveAcceptedLearningExperienceTx(ctx,c,input.experience,input.knowledgeCut);
   return {...cut,samples:undefined,sampleCount:cut.samples.length};
- });
+ },experienceAccess(input.experience));
 }
 export async function submitLearning(ctx:PeMutationContext,value:unknown){
  const input=parse(SubmitSchema,value),environment=await currentLearningEnvironment();
  if(Date.parse(input.knowledgeCut)>Date.now())fail('X5_KNOWLEDGE_CUT_INVALID',400);
- await tx(ctx,async c=>{
+ const sourceAccess=experienceAccess(input.experience);
+ const authorizeIntake=async(c:import('pg').PoolClient,temporalBounds?:string[])=>{
   await authorize(ctx,input.root,[],[],c);
   if(!await canExerciseAuthorityTx(ctx.auth,{operation:'action',capability:'action:compile_learned_policy',resource:{type:input.root.entityType,id:input.root.entityId},risk:'low'},c))throw unavailable();
-  for(const s of input.experience)await currentLearningConsentTx(ctx,c,s.consentId,s.applicationId);
- });
+  for(const s of input.experience)await currentLearningConsentTx(ctx,c,s.consentId,s.applicationId,s.applicationId,temporalBounds);
+ };
+ // Intake of new canonical Work is a separate legacy mutation. Authorize it
+ // before creating Work, then recheck the consent predicate at allocation.
+ if(!input.workId)await tx(ctx,c=>authorizeIntake(c),sourceAccess);
  const work=input.workId?{workId:input.workId,workInputId:input.workInputId}:await receiveWork({
   tenantId:ctx.auth.tenantId,userId:principal(ctx),channel:'console',
   instruction:'Compile a bounded learned reconciliation policy from current independently accepted consented experience. Development only; no protected promotion or external effects.',
@@ -63,24 +69,27 @@ export async function submitLearning(ctx:PeMutationContext,value:unknown){
   activeContext:{entityRefs:[input.root],experienceSelectionDigest:sha(input.experience)},
   entityAttachments:[{...input.root,source:'X5:accepted-experience-compilation'}],
  });
+ const id=newId();
  return tx(ctx,async c=>{
-  await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['x5-submit:'+ctx.auth.tenantId+':'+principal(ctx)+':'+input.idempotencyKey]);
+  const temporalBounds:string[]=[];
+  await authorizeIntake(c,temporalBounds);
   await authorize(ctx,input.root,[{type:'work',id:work.workId}],[],c);
-  if(!await canExerciseAuthorityTx(ctx.auth,{operation:'action',capability:'action:compile_learned_policy',resource:{type:input.root.entityType,id:input.root.entityId},risk:'low'},c))throw unavailable();
   const prior=(await c.query<CompilationRow>('SELECT * FROM finnor_os.x5_compilations WHERE tenant_id=$1 AND owner_id=$2 AND idempotency_key=$3',[ctx.auth.tenantId,principal(ctx),input.idempotencyKey])).rows[0];
   if(prior){if(prior.request_digest!==sha(input))fail('X5_IDEMPOTENCY_CONFLICT');return {compilationId:prior.id,workId:prior.work_id,status:prior.status,replayed:true};}
   if((await c.query('SELECT id FROM finnor_os.x5_compilations WHERE tenant_id=$1 AND work_id=$2 LIMIT 1',[ctx.auth.tenantId,work.workId])).rowCount)
    fail('X5_ORIGINAL_WORK_ALREADY_ALLOCATED');
   const current=await workCutTx(c,{tenant_id:ctx.auth.tenantId,work_id:work.workId});
   if(work.workInputId&&work.workInputId!==current.id)fail('X5_WORK_INPUT_CHANGED');
-  const id=newId(),a=(await c.query<CompilationRow>(`INSERT INTO finnor_os.x5_compilations
+  const a=(await c.query<CompilationRow>(`INSERT INTO finnor_os.x5_compilations
    (tenant_id,id,owner_id,root_type,root_id,work_id,work_input_id,work_input_digest,request,request_digest,environment,deadline_at,max_attempts,max_uses,idempotency_key)
    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11::jsonb,$12,$13,$14,$15) RETURNING *`,
    [ctx.auth.tenantId,id,principal(ctx),input.root.entityType,input.root.entityId,work.workId,current.id,current.digest,JSON.stringify(input),sha(input),JSON.stringify(environment),new Date(Date.now()+input.limits.deadlineMs),input.limits.maxAttempts,input.limits.maxUses,input.idempotencyKey])).rows[0]!;
   const jobId=await enqueueTx(c,{stage:'TRAIN',tenantId:a.tenant_id,principalId:a.owner_id,compilationId:id,generation:1},'x5-train:'+id+':1');
   const result={compilationId:id,workId:a.work_id,workInputId:current.id,jobId,status:'QUEUED',replayed:false};
-  await eventTx(c,a,principal(ctx),'SUBMITTED','submit',result);return result;
- });
+  await eventTx(c,a,principal(ctx),'SUBMITTED','submit',result);
+  await assertAuthorityTemporalBoundsTx(c,temporalBounds);
+  return result;
+ },[...sourceAccess,allocationAccess(work.workId,true),compilationAccess(id),materialWrite('x5-submit-request',principal(ctx).toLowerCase(),input.idempotencyKey)]);
 }
 export async function submitLearningUse(ctx:PeMutationContext,value:unknown){
  const input=parse(ExecuteSchema,value);
@@ -210,8 +219,10 @@ export async function listLearning(ctx:PeMutationContext,value:unknown){
  return tx(ctx,async c=>{
   await authorize(ctx,input.root,[{type:'work',id:input.workId}],[],c);
   if(!await canExerciseAuthorityTx(ctx.auth,{operation:'query',capability:'query:learned_policy',resource:{type:input.root.entityType,id:input.root.entityId},risk:'low'},c))throw unavailable();
-  return {compilations:(await c.query('SELECT id,status,head_release_id FROM finnor_os.x5_compilations WHERE tenant_id=$1 AND root_type=$2 AND root_id=$3 AND work_id=$4 ORDER BY created_at DESC,id DESC LIMIT 64',[ctx.auth.tenantId,input.root.entityType,input.root.entityId,input.workId])).rows};
- });
+  // The Work key covers a missing allocation. Once allocated, the row share
+  // lock also excludes a control mutation of the displayed status.
+  return {compilations:(await c.query('SELECT id,status,head_release_id FROM finnor_os.x5_compilations WHERE tenant_id=$1 AND root_type=$2 AND root_id=$3 AND work_id=$4 ORDER BY created_at DESC,id DESC LIMIT 64 FOR SHARE',[ctx.auth.tenantId,input.root.entityType,input.root.entityId,input.workId])).rows};
+ },[allocationAccess(input.workId)]);
 }
 export async function controlLearning(ctx:PeMutationContext,value:unknown,operation:'CANCEL'|'INVALIDATE'|'RETRY'){
  const input=parse(ControlSchema,value);
@@ -230,7 +241,7 @@ export async function controlLearning(ctx:PeMutationContext,value:unknown,operat
   await eventTx(c,a,principal(ctx),operation,key,result);
   if(operation==='RETRY')await enqueueTx(c,{stage:'TRAIN',tenantId:a.tenant_id,principalId:a.owner_id,compilationId:a.id,generation:a.generation+1},'x5-train:'+a.id+':'+(a.generation+1));
   return result;
- });
+ },[compilationAccess(input.compilationId)]);
 }
 export async function rollbackLearning(ctx:PeMutationContext,value:unknown){
  const input=parse(RollbackSchema,value);

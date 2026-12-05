@@ -1,14 +1,15 @@
 import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {transactionDb,retainIdentificationEvidenceTx,isImmutableWorkStatus,type WorkStatus,type Db} from '@finnor/db';
-import {employeeAuthoritySnapshotTx,canExerciseAuthorityTx} from '@finnor/authority';
+import {withEmployeeAuthorityWindowTx,canExerciseAuthorityTx} from '@finnor/authority';
 import {createEvidenceSourceTx,appendEvidenceVersionTx} from '@finnor/memory';
 import type {VReference,DigitalIdentificationCheckInput,IdentifiedSystemRelease} from '@finnor/shared-types';
 import type {PeMutationContext} from '../types';
 import {closingTx,authorize,unavailable,assertDependencies} from '../owner-context';
+import {materialRead,materialWrite,scopedMaterialTx,type MaterialPlan} from '../scoped-material-cut';
 import {workCutTx,assertAuthorityTemporalBoundsTx} from '../enterprise-applications/store';
 import {lockPeDeal,requireActivePeDeal,shapePeRow} from '../repository';
-import {digitalProviderTarget,requireDisposableIdentification} from '../../../tools/src/identification-provider';
+import {digitalProviderCut,requireDisposableIdentification} from '../../../tools/src/identification-provider';
 import {sha,ConsentSchema,fail,type IdentificationRow,type ExperimentRow,type InstrumentRow,type FamilyRow,type ModelRow,type IdentificationJob} from './contracts';
 import {currentIdentificationEnvironment} from './source-cut';
 export {principal} from '../owner-context';
@@ -18,12 +19,24 @@ export const rootOf=(a:IdentificationRow)=>({entityType:'pe_deal' as const,entit
 export const vref=(owner:string,id:string,contentDigest:string,revision='1'):VReference=>({owner,id,revision,contentDigest});
 export const allocationRef=(a:IdentificationRow)=>vref('S5_ORIGINAL_IDENTIFICATION_ALLOCATION',a.id,sha({requestDigest:a.request_digest,deadlineAt:a.deadline_at.toISOString(),limits:a.request.limits}));
 export const snapshot=(value:unknown)=>JSON.parse(JSON.stringify(value));
-export function tx<T>(ctx:PeMutationContext,fn:(c:PoolClient,db:Db)=>Promise<T>):Promise<T>{
- return closingTx(ctx,async(c,db)=>{
-  const authority=await employeeAuthoritySnapshotTx(ctx.auth,c),result=await fn(c,db);
-  if(authority.validUntil)await assertAuthorityTemporalBoundsTx(c,[authority.validUntil]);
+export function tx<T>(ctx:PeMutationContext,fn:(c:PoolClient,db:Db)=>Promise<T>,plan?:MaterialPlan):Promise<T>{
+ const authorized=(c:PoolClient,db:Db)=>withEmployeeAuthorityWindowTx(ctx.auth,c,plan!==undefined,async validUntil=>{
+  const result=await fn(c,db);
+  if(validUntil)await assertAuthorityTemporalBoundsTx(c,[validUntil]);
   return result;
  });
+ return plan===undefined?closingTx(ctx,authorized):scopedMaterialTx(ctx,plan,authorized);
+}
+export const consentAccess=(id:string,write=false)=>(write?materialWrite:materialRead)('x4-consent',id.toLowerCase());
+
+export function identificationAccess(ctx:PeMutationContext,id:string):MaterialPlan{
+ return async c=>{
+  // Creation uses the legacy exclusive gate and the original consent binding
+  // cannot be amended. Only this immutable link is used to discover keys.
+  const row=(await c.query<{consent_id:string}>('SELECT consent_id FROM finnor_os.x4_identifications WHERE tenant_id=$1 AND id=$2',
+   [ctx.auth.tenantId,id])).rows[0];
+  return [...(row?[consentAccess(row.consent_id)]:[]),materialWrite('x4-identification',id.toLowerCase())];
+ };
 }
 export async function capabilityTx(ctx:PeMutationContext,c:PoolClient,root:ReturnType<typeof rootOf>,capability:string,resources:Array<{type:string;id:string}>=[]){
  await authorize(ctx,root,resources,[],c);
@@ -65,8 +78,9 @@ export async function assertRunCurrentTx(ctx:PeMutationContext,c:PoolClient,a:Id
  const current=await environment;
  if(sha(current)!==sha(a.environment))fail('X4_DEPENDENCY_OR_RUNTIME_CHANGED');
  const targets=[];
+ const getTarget=await digitalProviderCut({tenantId:a.tenant_id,rootId:a.root_id}).catch(()=>{throw unavailable();});
  for(const targetId of [a.request.sourceTargetId,a.request.replicationTargetId]){
-  let b;try{b=await digitalProviderTarget({tenantId:a.tenant_id,rootId:a.root_id,targetId});}catch{throw unavailable();}
+  let b;try{b=getTarget(targetId);}catch{throw unavailable();}
   if(b.bindingDigest!==a.target_digests[targetId]||b.role!==a.request.domain.role||b.applicationVersion!==a.request.domain.applicationVersion)fail('X4_APPLICATION_ROLE_VERSION_OR_CREDENTIAL_CHANGED');
   targets.push(b);
  }

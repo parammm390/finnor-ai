@@ -1,8 +1,9 @@
 import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
-import {canExerciseAuthorityTx,employeeAuthoritySnapshotTx} from '@finnor/authority';
+import {canExerciseAuthorityTx,withEmployeeAuthorityWindowTx} from '@finnor/authority';
 import type {PeMutationContext,PeWorldRootRef} from '../types';
 import {authorize,closingTx,principal,unavailable} from '../owner-context';
+import {materialRead,materialWrite,scopedMaterialTx,type MaterialPlan} from '../scoped-material-cut';
 import {workCutTx,assertAuthorityTemporalBoundsTx} from '../enterprise-applications/store';
 import {sha,fail,SubmitSchema,ExecuteSchema,EvaluateSchema,type LearningJob} from './contracts';
 import type {z} from 'zod';
@@ -14,14 +15,18 @@ import {loadController} from './controller';
 import {PolicySchema} from './contracts';
 /** A role lock cannot stop wall-clock expiry during a long native walk. The
  * authenticated caller's boundary applies to every X5 read/write transaction. */
-export function tx<T>(ctx:PeMutationContext,body:(c:PoolClient)=>Promise<T>):Promise<T>{
- return closingTx(ctx,async c=>{
-  const authority=await employeeAuthoritySnapshotTx(ctx.auth,c);
+export function tx<T>(ctx:PeMutationContext,body:(c:PoolClient)=>Promise<T>,plan?:MaterialPlan):Promise<T>{
+ const authorized=(c:PoolClient)=>withEmployeeAuthorityWindowTx(ctx.auth,c,plan!==undefined,async validUntil=>{
   const result=await body(c);
-  if(authority.validUntil)await assertAuthorityTemporalBoundsTx(c,[authority.validUntil]);
+  if(validUntil)await assertAuthorityTemporalBoundsTx(c,[validUntil]);
   return result;
  });
+ return plan===undefined?closingTx(ctx,authorized):scopedMaterialTx(ctx,plan,authorized);
 }
+export const consentAccess=(id:string,write=false)=>(write?materialWrite:materialRead)('x5-consent',id.toLowerCase());
+export const compilationAccess=(id:string)=>materialWrite('x5-compilation',id.toLowerCase());
+export const allocationAccess=(workId:string,write=false)=>(write?materialWrite:materialRead)('x5-work-allocation',workId.toLowerCase());
+export const experienceAccess=(sources:readonly {consentId:string}[])=>sources.map(source=>consentAccess(source.consentId));
 export {principal};
 export const newId=()=>randomUUID();
 export interface CompilationRow{

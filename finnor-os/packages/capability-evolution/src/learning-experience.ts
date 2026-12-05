@@ -1,6 +1,7 @@
 /** Nonfinancial native operational evidence. No success labels, causal rewards,
  * financial-history widening or protected-custody claim. */
 import type {PoolClient} from 'pg';
+import {hasSharedTenantMaterialCut} from '@finnor/db';
 import type {PeMutationContext} from '../../private-equity/src/types';
 import {applicationTx,releaseTx,recordReference,workCutTx,valueSetsFactsTx,approverAuthoritiesTx,authorityTx,actionLiterals,assertAuthorityTemporalBoundsTx,type RecordRow} from '../../private-equity/src/enterprise-applications/store';
 import {applicationCanonical,type ApplicationValues} from '../../private-equity/src/enterprise-applications/contracts';
@@ -10,11 +11,11 @@ import type {AcceptedExperienceCut,ExperienceRecordCut,NativeCommandEvent} from 
 import {currentApplicationEnvironment,assertApplicationEnvironment} from '../../private-equity/src/enterprise-applications/source-cut';
 
 export async function currentLearningConsentTx(ctx:PeMutationContext,c:PoolClient,consentId:string,applicationId:string,targetApplicationId=applicationId,temporalBounds?:string[]){
- // Immutable rights need no UPDATE privilege for row locking. Callers hold the
- // same tenant material-cut transaction lock as the revocation owner.
+ // Callers hold either the exclusive tenant gate or a shared gate and the
+ // exact consent key. This includes a consent with no revocation row yet.
  const r=(await c.query<{id:string;owner_id:string;application_id:string;body:unknown;body_digest:string;created_at:Date}>('SELECT * FROM finnor_os.x5_training_rights WHERE tenant_id=$1 AND id=$2',[ctx.auth.tenantId,consentId])).rows[0];
  if(!r||r.application_id!==applicationId||sha(r.body)!==r.body_digest)fail('X5_TRAINING_CONSENT_REQUIRED',403);
- const body=ConsentBodySchema.parse(r.body),a=await applicationTx(ctx,c,applicationId);
+ const body=ConsentBodySchema.parse(r.body),a=await applicationTx(ctx,c,applicationId,undefined,undefined,hasSharedTenantMaterialCut(c)?'SHARE':'UPDATE');
  if(a.owner_id!==r.owner_id||a.status==='CANCELLED'||a.deadline_at.getTime()<=Date.now()||Date.parse(body.validUntil)<=Date.now())fail('X5_TRAINING_RIGHTS_EXPIRED_OR_OWNER_CHANGED',403);
  const revoked=(await c.query('SELECT consent_id FROM finnor_os.x5_rights_revocations WHERE tenant_id=$1 AND consent_id=$2',[ctx.auth.tenantId,consentId])).rowCount;
  if(revoked||targetApplicationId!==applicationId&&body.transfer!=='SAME_TENANT_COMPATIBLE_APPLICATIONS')fail('X5_TRAINING_OR_REUSE_RIGHTS_REVOKED',403);
@@ -45,7 +46,7 @@ export async function resolveAcceptedLearningExperienceTx(ctx:PeMutationContext,
  const records:ExperienceRecordCut[]=[],samples:StructuralSample[]=[];
  const nativeEnvironment=await currentApplicationEnvironment();
  for(const selection of selections){
-  const a=await applicationTx(ctx,c,selection.applicationId),release=await releaseTx(c,a),work=await workCutTx(c,a);
+  const a=await applicationTx(ctx,c,selection.applicationId,undefined,undefined,hasSharedTenantMaterialCut(c)?'SHARE':'UPDATE'),release=await releaseTx(c,a),work=await workCutTx(c,a);
   assertApplicationEnvironment(release.environment,nativeEnvironment);
   if(work.id!==release.package.work.revision||work.digest!==release.package.work.inputDigest)fail('X5_EXPERIENCE_WORK_CHANGED');
   const consent=await currentLearningConsentTx(ctx,c,selection.consentId,a.id,a.id,bounds);

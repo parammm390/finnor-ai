@@ -1,5 +1,5 @@
 import type { PoolClient } from "pg";
-import { lockTenantMaterialCutTx, withTenantTransaction, DatabaseExecutionDeadlineError, type Db } from "@finnor/db";
+import { hasSharedTenantMaterialCut, lockTenantMaterialCutTx, withTenantTransaction, DatabaseExecutionDeadlineError, type Db } from "@finnor/db";
 import type { EvidenceDependency } from "@finnor/shared-types";
 import { authorizeBeliefResources, authorizeBeliefSourceScopes } from "./enterprise-beliefs";
 import { PeDomainError, type PeMutationContext, type PeWorldRootRef } from "./types";
@@ -30,12 +30,16 @@ export async function authorize(ctx: PeMutationContext, root: PeWorldRootRef,
 export async function revisions(ctx: PeMutationContext, keys: string[], client?: PoolClient, lock = false): Promise<EvidenceDependency[]> {
   const unique = [...new Set(keys)].sort();
   const read = async (c: PoolClient) => {
-    if (lock) await c.query(
+    // The P4 owner trigger fences every revision write, including inserts that
+    // replace logical revision zero. Under the shared tenant gate, a placeholder
+    // insert would upgrade that gate without strengthening the revision read.
+    const lockRows = lock && !hasSharedTenantMaterialCut(c);
+    if (lockRows) await c.query(
       "INSERT INTO finnor_os.p4_source_revisions(tenant_id,key,revision) SELECT $1,k,0 FROM unnest($2::text[]) k ON CONFLICT DO NOTHING",
       [ctx.auth.tenantId, unique],
     );
     const rows = (await c.query<{ key: string; revision: string }>(
-      "SELECT key,revision::text FROM finnor_os.p4_source_revisions WHERE tenant_id=$1 AND key=ANY($2::text[]) ORDER BY key" + (lock ? " FOR UPDATE" : ""),
+      "SELECT key,revision::text FROM finnor_os.p4_source_revisions WHERE tenant_id=$1 AND key=ANY($2::text[]) ORDER BY key" + (lockRows ? " FOR UPDATE" : ""),
       [ctx.auth.tenantId, unique],
     )).rows;
     const byKey = new Map(rows.map(r => [r.key, Number(r.revision)]));

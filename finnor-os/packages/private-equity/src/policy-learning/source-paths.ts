@@ -38,6 +38,7 @@ export const LEARNING_SOURCE_PATHS=[...new Set([
  'finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts',
  'finnor-os/packages/authority/src/index.ts',
  'finnor-os/packages/private-equity/src/owner-context.ts',
+ 'finnor-os/packages/private-equity/src/scoped-material-cut.ts',
  'finnor-os/apps/worker/src/index.ts',
  'finnor-os/apps/worker/src/queue.ts',
  'finnor-os/apps/api/app/api/company-brain/[operation]/route.ts',

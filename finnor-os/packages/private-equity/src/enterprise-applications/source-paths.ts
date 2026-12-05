@@ -6,6 +6,7 @@ export const APPLICATION_SOURCE_PATHS=own.map(n=>'finnor-os/packages/private-equ
  'finnor-os/packages/private-equity/src/owner-context.ts','finnor-os/packages/private-equity/src/enterprise-beliefs.ts',
  'finnor-os/packages/db/compute-contract.ts','finnor-os/packages/db/compute-governor.ts','finnor-os/packages/db/execution-deadline.ts',
  'finnor-os/packages/db/migration-head.ts','finnor-os/packages/db/migrations/'+X3_MIGRATION_HEAD,
+ 'finnor-os/packages/db/migrations/postz_zzzzzz_x45_material_source_fence.sql',
  'finnor-os/apps/api/app/api/company-brain/[operation]/route.ts','finnor-os/apps/api/lib/auth.ts',
  'finnor-os/apps/worker/src/index.ts','finnor-os/apps/worker/src/queue.ts',
  'finnor-os/packages/private-equity/src/live-recompilation/contracts.ts','finnor-os/package-lock.json',

@@ -2,15 +2,16 @@ import {receiveWork,reserveIdentificationResourceTx} from '@finnor/db';
 import {evaluateAuthorityTx} from '@finnor/authority';
 import type {PeMutationContext} from '../types';
 import {authorize,revisions,unavailable} from '../owner-context';
+import {materialWrite} from '../scoped-material-cut';
 import {workCutTx,assertAuthorityTemporalBoundsTx} from '../enterprise-applications/store';
-import {digitalProviderBindings,digitalProviderBinding,digitalProviderTarget,publicDigitalBinding,requireDisposableIdentification} from '../../../tools/src/identification-provider';
+import {digitalProviderBindings,digitalProviderBinding,digitalProviderCut,digitalProviderTarget,publicDigitalBinding,requireDisposableIdentification} from '../../../tools/src/identification-provider';
 import {affectedClosure} from '../live-recompilation/contracts';
 import type {IdentificationEnvelope,IdentifiedSystemModel,IdentifiedSystemRelease} from '@finnor/shared-types';
 import {ConsentSchema,RevokeSchema,SubmitSchema,ReplicateSchema,UseSchema,ReadSchema,HistorySchema,ListSchema,TargetSchema,ControlSchema,InvalidateSchema,ExperimentReadSchema,
  parse,sha,fail,assertDomain,unknown,type IdentificationRow} from './contracts';
 import {currentIdentificationEnvironment} from './source-cut';
 import {commitIdentificationDecisionTx} from './consumer';
-import {tx,principal,newId,rootOf,capabilityTx,consentTx,identificationTx,assertAllocation,assertRunCurrentTx,assertModelCurrentTx,modelTx,experimentsTx,eventTx,enqueueTx,vref,allocationRef} from './store';
+import {tx,principal,newId,rootOf,capabilityTx,consentTx,identificationTx,assertAllocation,assertRunCurrentTx,assertModelCurrentTx,modelTx,experimentsTx,eventTx,enqueueTx,vref,allocationRef,consentAccess,identificationAccess} from './store';
 export const IDENTIFICATION_GRAPH=[
  {id:'domain',dependsOn:[]},{id:'rights',dependsOn:[]},{id:'work',dependsOn:[]},{id:'runtime',dependsOn:[]},{id:'checker',dependsOn:[]},
  {id:'hypotheses',dependsOn:['domain','runtime']},{id:'instrument',dependsOn:['rights','runtime']},
@@ -21,29 +22,29 @@ export const IDENTIFICATION_GRAPH=[
 export async function identificationTargets(ctx:PeMutationContext,value:unknown){
  const input=parse(TargetSchema,value);
  return tx(ctx,async c=>{await capabilityTx(ctx,c,input.root,'query:identified_system');return {targets:(await digitalProviderBindings({tenantId:ctx.auth.tenantId,rootId:input.root.entityId,principalId:principal(ctx)})).map(publicDigitalBinding),
-  replicaSelection:'EXACT_CONSENTED_TARGET_ID_FROM_INDEPENDENT_ADMINISTRATOR',productionSupported:false};});
+  replicaSelection:'EXACT_CONSENTED_TARGET_ID_FROM_INDEPENDENT_ADMINISTRATOR',productionSupported:false};},[]);
 }
 export async function grantIdentificationRights(ctx:PeMutationContext,value:unknown){
  requireDisposableIdentification();
  const input=parse(ConsentSchema,value);assertDomain(input.domain);
  if(new Set(input.targetIds).size!==input.targetIds.length||new Set(input.actorIds).size!==input.actorIds.length||
   !input.actorIds.includes(principal(ctx))||Date.parse(input.validUntil)<=Date.now()||Date.parse(input.validUntil)>Date.now()+3600000)fail('X4_FINITE_CONSENT_SCOPE_REQUIRED',400);
+ const id=newId();
  return tx(ctx,async c=>{
   await capabilityTx(ctx,c,input.root,'action:grant_identification_rights');
   const actors=(await c.query("SELECT id FROM finnor_os.users WHERE tenant_id=$1 AND id=ANY($2::uuid[]) AND status='active'",[ctx.auth.tenantId,input.actorIds])).rows;
   if(actors.length!==input.actorIds.length)throw unavailable();
+  const getTarget=await digitalProviderCut({tenantId:ctx.auth.tenantId,rootId:input.root.entityId});
   for(const targetId of input.targetIds){
-   const target=await digitalProviderTarget({tenantId:ctx.auth.tenantId,rootId:input.root.entityId,targetId});
+   const target=getTarget(targetId);
    if(target.role!==input.domain.role||target.applicationVersion!==input.domain.applicationVersion)fail('X4_CONSENT_APPLICATION_DOMAIN_MISMATCH');
   }
-  await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['x4-consent:'+ctx.auth.tenantId+':'+principal(ctx)+':'+input.idempotencyKey]);
   const prior=(await c.query('SELECT id,body_digest FROM finnor_os.x4_consents WHERE tenant_id=$1 AND owner_id=$2 AND body->>\'idempotencyKey\'=$3',[ctx.auth.tenantId,principal(ctx),input.idempotencyKey])).rows[0];
   if(prior){if(prior.body_digest!==sha(input))fail('X4_IDEMPOTENCY_CONFLICT');return {consentId:prior.id,ref:vref('X4_RIGHTS',prior.id,prior.body_digest),replayed:true};}
-  const id=newId();
   await c.query('INSERT INTO finnor_os.x4_consents(tenant_id,id,owner_id,root_id,body,body_digest) VALUES($1,$2,$3,$4,$5::jsonb,$6)',[ctx.auth.tenantId,id,principal(ctx),input.root.entityId,JSON.stringify(input),sha(input)]);
   await assertAuthorityTemporalBoundsTx(c,[input.validUntil]);
   return {consentId:id,ref:vref('X4_RIGHTS',id,sha(input)),replayed:false,protectedAuthority:false};
- });
+ },[consentAccess(id,true),materialWrite('x4-consent-request',principal(ctx).toLowerCase(),input.idempotencyKey)]);
 }
 export async function submitIdentification(ctx:PeMutationContext,value:unknown){
  requireDisposableIdentification();
@@ -57,7 +58,7 @@ export async function submitIdentification(ctx:PeMutationContext,value:unknown){
    replica=await digitalProviderTarget({tenantId:ctx.auth.tenantId,rootId:input.root.entityId,targetId:input.replicationTargetId});
   if(source.instanceId===replica.instanceId||source.role!==input.domain.role||replica.role!==input.domain.role||source.applicationVersion!==input.domain.applicationVersion||replica.applicationVersion!==input.domain.applicationVersion)fail('X4_REPLICATION_INSTANCE_OR_DOMAIN_INVALID');
   return {targetDigests:{[source.id]:source.bindingDigest,[replica.id]:replica.bindingDigest}};
- });
+ },[consentAccess(input.consentId)]);
  const work=input.workId?{workId:input.workId,workInputId:input.workInputId}:await receiveWork({
   tenantId:ctx.auth.tenantId,userId:principal(ctx),channel:'console',instruction:input.question.text+'\nTarget: '+input.question.target+'\nAffected decision: '+input.question.affectedDecision+'\nRequested claim: '+input.question.requestedClaimClass+'\nDevelopment digital experiments only.',
   idempotencyKey:'x4-work:'+principal(ctx)+':'+input.idempotencyKey,requireExactIntake:true,
@@ -114,7 +115,7 @@ export async function submitIdentificationReplication(ctx:PeMutationContext,valu
   const jobId=await enqueueTx(c,{stage:'REPLICATE',tenantId:a.tenant_id,principalId:principal(ctx),identificationId:a.id,generation:a.generation,assignmentId:id},'x4-replicate:'+id);
   await eventTx(c,a,principal(ctx),'INDEPENDENT_REPLICATION_ASSIGNED','replica:'+id,{assignmentId:id,jobId,targetId:a.request.replicationTargetId,principalId:principal(ctx),expectedModelId:input.expectedModelId,predictions:'IMMUTABLE_BEFORE_DISPATCH'});
   return {assignmentId:id,jobId,status:'QUEUED',replayed:false};
- });
+ },identificationAccess(ctx,input.identificationId));
 }
 export async function submitIdentificationUse(ctx:PeMutationContext,value:unknown){
  const input=parse(UseSchema,value);
@@ -208,11 +209,11 @@ export async function identificationHistory(ctx:PeMutationContext,value:unknown)
  return tx(ctx,async c=>{
   const a=await identificationTx(ctx,c,input.identificationId),rows=(await c.query('SELECT id::text,kind,actor_id,body,created_at FROM finnor_os.x4_events WHERE tenant_id=$1 AND identification_id=$2 AND ($3::bigint IS NULL OR id<$3::bigint) ORDER BY id DESC LIMIT $4',[a.tenant_id,a.id,input.before??null,input.limit+1])).rows;
   return {events:rows.slice(0,input.limit),next:rows.length>input.limit?rows[input.limit-1]!.id:null};
- });
+ },identificationAccess(ctx,input.identificationId));
 }
 export async function readIdentificationExperiment(ctx:PeMutationContext,value:unknown){
  const input=parse(ExperimentReadSchema,value);
- return tx(ctx,async c=>{const a=await identificationTx(ctx,c,input.identificationId),e=(await c.query('SELECT * FROM finnor_os.x4_experiments WHERE tenant_id=$1 AND identification_id=$2 AND id=$3',[a.tenant_id,a.id,input.experimentId])).rows[0];if(!e)throw unavailable();return e;});
+ return tx(ctx,async c=>{const a=await identificationTx(ctx,c,input.identificationId),e=(await c.query('SELECT * FROM finnor_os.x4_experiments WHERE tenant_id=$1 AND identification_id=$2 AND id=$3',[a.tenant_id,a.id,input.experimentId])).rows[0];if(!e)throw unavailable();return e;},identificationAccess(ctx,input.identificationId));
 }
 export async function controlIdentification(ctx:PeMutationContext,value:unknown,mode:'CANCEL'|'INVALIDATE'|'RETRY'){
  const input=mode==='INVALIDATE'?parse(InvalidateSchema,value):parse(ControlSchema,value);
@@ -238,7 +239,7 @@ export async function controlIdentification(ctx:PeMutationContext,value:unknown,
   const result={identificationId:a.id,status:mode==='CANCEL'?'CANCELLED':'INVALIDATED',requestDigest:sha(input),reason:input.reason,
    affectedNodes:closure.affectedNodes.map(n=>n.id),keptNodes:closure.keptNodes.map(n=>n.id),externalEffectsUndone:false,historyRetained:true,resourcesReplenished:false};
   await eventTx(c,a,principal(ctx),mode==='CANCEL'?'CANCELLED':'P7_DEPENDENCY_CLOSURE_INVALIDATED',key,result);return result;
- });
+ },identificationAccess(ctx,input.identificationId));
 }
 export async function revokeIdentificationRights(ctx:PeMutationContext,value:unknown){
  const input=parse(RevokeSchema,value);
@@ -255,5 +256,5 @@ export async function revokeIdentificationRights(ctx:PeMutationContext,value:unk
    await eventTx(c,a,principal(ctx),'RIGHTS_REVOKED','rights-revoked:'+input.consentId,{consentId:input.consentId,reason:input.reason,externalEffectsUndone:false,auditHistoryRetained:true,futureModelUse:false});
   }
   return {consentId:input.consentId,revoked:true,futureUseRevoked:true,externalEffectsUndone:false,historyRetained:true};
- });
+ },[consentAccess(input.consentId,true)]);
 }
