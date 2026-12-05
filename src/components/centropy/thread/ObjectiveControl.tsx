@@ -5,6 +5,7 @@ import { Pause, Play, RotateCcw } from "lucide-react"
 import { centropyPost } from "@/components/centropy/lib/api"
 import type { WorkAggregateView } from "../product/contracts"
 import { userMessage } from "../lib/user-message"
+import { useWorkspaceOperation, useWorkspaceSettlements } from "../shell/workspace-interaction"
 
 export function ObjectiveControl({ workId, source, redirecting, onRedirectToggle, onChanged }: {
   workId: string
@@ -14,17 +15,20 @@ export function ObjectiveControl({ workId, source, redirecting, onRedirectToggle
   onChanged: () => void
 }) {
   const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  useWorkspaceSettlements("objective:control", onChanged)
+  const operation = useWorkspaceOperation("objective:control", workId, { kind: "work", target: workId })
+  const busy = Boolean(operation.pending)
 
   async function control(command: "interrupt" | "continue") {
     if (busy) return
-    setBusy(true); setError(null)
+    const request = operation.begin(command)
+    if (!request) return
+    setError(null)
     try {
       const response = await centropyPost<{ objective: NonNullable<WorkAggregateView["objectiveLoop"]> }>(`works/${workId}/objective`, { command })
       if (!response.objective || response.objective.workId !== workId) throw new Error("Objective control returned a different Work")
-      onChanged()
     } catch (cause) { setError(userMessage(cause, "Objective control failed")) }
-    finally { setBusy(false) }
+    finally { operation.finish(request) }
   }
 
   if (source.status === "loading" || source.status === "idle") return <p className="ct-objective__loading" role="status">Reading Objective control state…</p>

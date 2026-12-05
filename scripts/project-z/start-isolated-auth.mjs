@@ -1,13 +1,14 @@
 import assert from "node:assert/strict"
-import { createHmac, createHash, randomBytes } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import { spawn, spawnSync } from "node:child_process"
 import { createRequire } from "node:module"
 import { createServer, request } from "node:http"
 import { createServer as createSocket } from "node:net"
-import { closeSync, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, realpathSync, statfsSync, writeFileSync } from "node:fs"
+import { closeSync, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, realpathSync, statfsSync, statSync, writeFileSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { setTimeout as delay } from "node:timers/promises"
+import { createDisposableAuthSigner, validateDisposableAuthSigner } from "./disposable-auth-signer.mjs"
 
 // Real local Supabase Auth and PostgreSQL, never inherited hosted credentials.
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
@@ -18,6 +19,7 @@ const pins = JSON.parse(readFileSync(join(root, "infra/deployment/project-z-veri
 const option = name => process.argv.find(value => value.startsWith(`--${name}=`))?.slice(name.length + 3)
 const selected = option("state")
 const binary = option("auth-binary")
+const reuseSigner = option("reuse-signer")
 assert.ok(selected && binary && isAbsolute(selected) && isAbsolute(binary), "Absolute --state and --auth-binary are required")
 const state = resolve(selected)
 assert.equal(realpathSync(dirname(state)), dirname(state), "State parent must not use symlinks")
@@ -42,20 +44,27 @@ try {
 }
 mkdirSync(state, { mode: 0o700 })
 const privateLog = createWriteStream(join(state, "postgres.private.log"), { flags: "wx", mode: 0o600 })
-const secret = randomBytes(48).toString("base64url")
 const password = randomBytes(32).toString("base64url")
 const email = "project-z-owner@verification.invalid"
 const database = `postgres://finnor:finnor@127.0.0.1:${pins.ports.database}/finnor`
 const authDatabase = `postgres://finnor:finnor@127.0.0.1:${pins.ports.database}/finnor_auth`
 const authOrigin = `http://127.0.0.1:${pins.ports.authGateway}`
 const frontend = `http://127.0.0.1:${pins.ports.frontend}`
-function jwt(role) {
-  const encode = body => Buffer.from(JSON.stringify(body)).toString("base64url")
-  const value = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ iss: "supabase", role, iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 86400 })}`
-  return `${value}.${createHmac("sha256", secret).update(value).digest("base64url")}`
+let signer
+if (reuseSigner) {
+  assert.ok(isAbsolute(reuseSigner) && realpathSync(reuseSigner) === resolve(reuseSigner), "Signer reuse requires an exact absolute private file")
+  const information = statSync(reuseSigner)
+  assert.ok(information.isFile() && (information.mode & 0o777) === 0o600, "Retained signer file must have mode 0600")
+  signer = validateDisposableAuthSigner(JSON.parse(readFileSync(reuseSigner, "utf8")), { authOrigin, frontendOrigin: frontend })
+} else {
+  signer = createDisposableAuthSigner({ authOrigin, frontendOrigin: frontend })
 }
-const service = jwt("service_role")
-const anon = jwt("anon")
+validateDisposableAuthSigner(signer, { authOrigin, frontendOrigin: frontend })
+const secret = signer.signingSecret, service = signer.serviceRoleKey, anon = signer.anonKey
+// This secret is deliberately separate from environment.private.json so the
+// application's token-verification configuration does not change. A future
+// explicitly requested fresh-state recovery must validate both existing JWTs.
+writeFileSync(join(state, "signer.private.json"), JSON.stringify(signer) + "\n", { flag: "wx", mode: 0o600 })
 const minimal = {
   PATH: dirname(process.execPath) + ":/usr/bin:/bin", HOME: state, TMPDIR: state,
   LANG: "C.UTF-8", CI: "1", NEXT_TELEMETRY_DISABLED: "1",
@@ -84,7 +93,8 @@ let gateway
 let stopping = false
 const receipt = { schema: "finnor.project-z.isolated-auth.v1", status: "STARTING",
   startedAt: new Date().toISOString(), source: pins.supabaseAuth, ports: pins.ports,
-  authBypass: false, inheritedCredentials: false, productionAccess: false, phasesAccepted: [],
+  authBypass: false, inheritedCredentials: Boolean(reuseSigner), productionAccess: false, phasesAccepted: [],
+  signer: { persistedPrivately: true, explicitlyReused: Boolean(reuseSigner), integrationJwtSignaturesVerified: true },
   authentication: "NOT_RUN", application: "NOT_STARTED", state }
 function save() {
   writeFileSync(join(state, "state.json"), JSON.stringify(receipt, null, 2) + "\n", { mode: 0o600 })

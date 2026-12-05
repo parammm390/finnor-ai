@@ -2,26 +2,21 @@
 
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react"
 import { ArrowRight, Globe2, History, LockKeyhole, LogOut, PanelsTopLeft, Plus, Settings } from "lucide-react"
 import { useCentropyAuth } from "@/components/centropy/lib/centropy-auth"
 import { usePrivateRequestScope } from "@/components/centropy/lib/use-private-request-scope"
-import { centropyDownload, centropyGet, centropyPost, CentropyApiError } from "@/components/centropy/lib/api"
+import { centropyGet, centropyPost, CentropyApiError } from "@/components/centropy/lib/api"
 import { readPeOperatingContext } from "@/components/centropy/pe/context-routing"
 import { isPeWorldRootRef, type CompanyBrainNode, type CompanyBrainObjectRef, type PeWorldRootRef } from "@/components/centropy/pe/contracts"
 import { InstructionTraceRuntime, type InstructionTraceSnapshot } from "../runtime/instruction-events"
 import { presenceFromRuntime } from "../runtime/presence-state"
-import { CanvasDocument, type CanvasSourceError } from "../canvas/CanvasDocument"
-import { AnswerCanvas } from "../canvas/AnswerCanvas"
+import type { CanvasSourceError } from "../canvas/CanvasDocument"
 import { readAnswerResult } from "../canvas/answer-result"
-import { CausalReplayPanel } from "../canvas/CausalReplayPanel"
-import { composeCanvasDocument } from "../canvas/canvas-compose"
 import { useCanvasSources } from "../canvas/use-canvas-sources"
-import { WorldExplorer } from "../world/WorldExplorer"
-import { LiveInstitutionalControl } from "../controls/LiveInstitutionalControl"
 import { canonicalWorldFocus, operatingSelection } from "../world/world-context"
 import { createInvestigation, listInvestigationPage } from "../thread/thread-api"
-import type { ConversationThreadSummary } from "../thread/thread-contract"
+import { earliestMessageSequence, type ConversationThreadSummary } from "../thread/thread-contract"
 import { useInvestigation } from "../thread/use-investigation"
 import { Composer } from "../thread/Composer"
 import { readStoredModelSelection, writeStoredModelSelection, type ModelSelection } from "../thread/model-catalog"
@@ -29,18 +24,19 @@ import { ExecutionObject } from "../thread/ExecutionObject"
 import { ObjectiveControl } from "../thread/ObjectiveControl"
 import { VerifiedIcOutcome } from "../thread/VerifiedIcOutcome"
 import { VerifiedUnderwritingOutcome } from "../thread/VerifiedUnderwritingOutcome"
-import { HomeCanvas } from "./HomeCanvas"
 import { CentropyPresence } from "./CentropyPresence"
+import { useWorkspaceControl, useWorkspaceInteraction, useWorkspacePane, useWorkspaceRecord, useWorkspaceTargets, useWorkspaceThread } from "./workspace-interaction"
+import type { WorkspaceCanvasProps } from "./workspace-canvas-contract"
+import { selectedReplayWorkId } from "./workspace-selection"
 import { userMessage } from "../lib/user-message"
+import "./centropy-base.css"
 import "./centropy.css"
 
 const WorkRecovery = lazy(() => import("../thread/WorkRecovery").then((module) => ({ default: module.WorkRecovery })))
 const PendingEffects = lazy(() => import("../thread/PendingEffects").then((module) => ({ default: module.PendingEffects })))
 const WorkforceAssignments = lazy(() => import("../thread/WorkforceAssignments").then((module) => ({ default: module.WorkforceAssignments })))
-const OrganizationTransformationPanel = lazy(() => import("../canvas/OrganizationTransformationPanel").then((module) => ({ default: module.OrganizationTransformationPanel })))
 const OutcomePacks = lazy(() => import("../thread/OutcomePacks").then((module) => ({ default: module.OutcomePacks })))
 const SettingsDialog = lazy(() => import("../controls/SettingsDialog").then((module) => ({ default: module.SettingsDialog })))
-const StandaloneArtifactCanvas = lazy(() => import("../canvas/ArtifactCanvas").then((module) => ({ default: module.ArtifactCanvas })))
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
@@ -63,15 +59,21 @@ function formatDate(value: string): string {
   return new Date(value).toLocaleDateString([], { month: "short", day: "numeric" })
 }
 
-export function CentropyWorkspace() {
+export function CentropyWorkspace({ Canvas }: { Canvas: ComponentType<WorkspaceCanvasProps> }) {
   const scope = usePrivateRequestScope("centropy-workspace")
   const auth = useCentropyAuth()
+  const [hydrated, setHydrated] = useState(false)
+  useEffect(() => { setHydrated(true) }, [])
+  // Auth can resolve outside a streamed route before this boundary hydrates.
+  // Keep its first client output identical to the closed server shell; the
+  // availability store's server snapshot is not an observed offline event.
+  if (!hydrated) return <div className="ct-auth-state" role="status">Restoring your private workspace…</div>
   if (auth.session && auth.role === "owner" && !scope.available)
     return <div className="ct-auth-state" data-private-workspace-state="unavailable" role="status">Offline or hidden view. Private workspace content is cleared. Reconnecting requires fresh authorized reads.</div>
-  return <CentropyWorkspaceContent key={scope.key} />
+  return <CentropyWorkspaceContent key={scope.key} Canvas={Canvas} />
 }
 
-function CentropyWorkspaceContent() {
+function CentropyWorkspaceContent({ Canvas }: { Canvas: ComponentType<WorkspaceCanvasProps> }) {
   const pathname = usePathname()
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -86,6 +88,7 @@ function CentropyWorkspaceContent() {
   // URL identity wins during navigation. A render must never pair the previous
   // Investigation's cached Work or conversation with the next route.
   const threadId = fromRoute ?? (worldMode ? worldThreadId : pathname === "/centropy" ? null : localThreadId)
+  const sameThreadSelection = useWorkspaceThread(threadId)
   const selectionScope = threadId ?? (worldMode ? "world" : "home")
   const routeQuery = searchParams.toString()
   const selectionKey = `${selectionScope}|${routeQuery}`
@@ -95,7 +98,8 @@ function CentropyWorkspaceContent() {
   const [refreshToken, setRefreshToken] = useState(0)
   const [canvasRefresh, setCanvasRefresh] = useState(0)
   const [underwritingRefresh, setUnderwritingRefresh] = useState(0)
-  const [replayWork, setReplayWork] = useState<{ threadId: string; workId: string } | null>(null)
+  const [storedReplayWork, setReplayWork] = useWorkspaceControl("replayWork")
+  const replayWork = sameThreadSelection ? storedReplayWork : null
   const setReplayWorkId = (workId: string | null) => setReplayWork(workId && threadId ? { threadId, workId } : null)
   const selectReplayWorkId = (workId: string | null) => {
     if (!threadId || (workId && !UUID.test(workId))) return
@@ -116,25 +120,32 @@ function CentropyWorkspaceContent() {
   const [recentOwnerId, setRecentOwnerId] = useState<string | null>(null)
   // Never display one employee's cached thread titles under another session.
   const recentVisible = recentOwnerId && recentOwnerId === auth.session?.user.id ? recent : []
-  const [answerWorkDetails, setAnswerWorkDetails] = useState<string | null>(null)
+  const [answerWorkDetails, setAnswerWorkDetails] = useWorkspaceControl("answerWorkDetails")
   const recentGeneration = useRef(0)
   const [busy, setBusy] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [pending, setPending] = useState<PendingTurn | null>(null)
   const [submissionError, setSubmissionError] = useState<{ scope: string; message: string } | null>(null)
   const [controlNotice, setControlNotice] = useState<{ scope: string; message: string } | null>(null)
-  const [redirecting, setRedirecting] = useState(false)
+  const [redirectTarget, setRedirectTarget] = useWorkspaceControl("redirect")
+  const redirecting = Boolean(redirectTarget)
   const [voiceListening, setVoiceListening] = useState(false)
-  const [modelSelection, setModelSelection] = useState<ModelSelection>("auto")
-  useEffect(() => { setModelSelection(readStoredModelSelection()) }, [])
+  const [storedModelSelection, setModelSelection] = useWorkspaceControl("modelSelection")
+  const modelSelection = storedModelSelection ?? "auto"
+  useEffect(() => {
+    if (storedModelSelection === null) setModelSelection(readStoredModelSelection())
+  }, [storedModelSelection, setModelSelection])
   function selectModel(next: ModelSelection) {
     setModelSelection(next)
     writeStoredModelSelection(next)
   }
-  const [assignmentsOpen, setAssignmentsOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  const [density, setDensity] = useState<"comfortable" | "compact">("comfortable")
-  const [responseWork, setResponseWork] = useState<{ threadId: string; workId: string } | null>(null)
+  const [assignmentsOpen, setAssignmentsOpen] = useWorkspaceControl("assignmentsOpen")
+  const [settingsOpen, setSettingsOpen] = useWorkspaceControl("settingsOpen")
+  const [drawerOpen, setDrawerOpen] = useWorkspaceControl("drawerOpen")
+  const [accountOpen, setAccountOpen] = useWorkspaceControl("accountOpen")
+  const [density, setDensity] = useWorkspaceControl("density")
+  const [storedResponseWork, setResponseWork] = useWorkspaceControl("responseWork")
+  const responseWork = sameThreadSelection ? storedResponseWork : null
   const { key: mutationScopeKey, isCurrent: mutationIsCurrent, invalidate: invalidateSelection } =
     usePrivateRequestScope(`centropy-selection:${pathname}?${routeQuery}|${threadId ?? "home"}`)
   const [trace, setTrace] = useState<{ scope: string; snapshot: InstructionTraceSnapshot } | null>(null)
@@ -146,7 +157,20 @@ function CentropyWorkspaceContent() {
   }, [])
   const drawer = useRef<HTMLDialogElement>(null)
   const messagesEnd = useRef<HTMLDivElement>(null)
-  const [mobilePane, setMobilePane] = useState<"thread" | "canvas">(worldMode || draftArtifactInUrl || requestedReplayWorkId ? "canvas" : "thread")
+  const threadScroll = useRef<HTMLDivElement>(null)
+  const interaction = useWorkspaceInteraction()
+  const workspaceElement = useRef<HTMLDivElement>(null)
+  const [mobilePane, setMobilePane] = useWorkspacePane(worldMode || draftArtifactInUrl || requestedReplayWorkId ? "canvas" : "thread")
+  useLayoutEffect(() => {
+    const element = workspaceElement.current
+    return () => interaction.captureFocus(element)
+  }, [interaction, ready])
+  useEffect(() => { if (ready) interaction.restoreFocus(workspaceElement.current) }, [interaction, ready, pathname, settingsOpen, drawerOpen])
+  useLayoutEffect(() => {
+    if (!ready) return
+    if (drawerOpen && !drawer.current?.open) drawer.current?.showModal()
+    else if (!drawerOpen && drawer.current?.open) drawer.current.close()
+  }, [ready, drawerOpen])
   const [rootSelection, setRootSelection] = useState<{ key: string; value: PeWorldRootRef | null; explicit: boolean }>(() => ({ key: selectionKey, value: routeSelection.root, explicit: Boolean(routeSelection.root) || routeClearsContext }))
   const [objectSelection, setObjectSelection] = useState<{ key: string; value: CompanyBrainObjectRef | null }>(() => ({ key: selectionKey, value: worldMode ? routeSelection.selectedObject : null }))
   const explicitRoot = rootSelection.key === selectionKey ? rootSelection.value : routeSelection.root
@@ -161,7 +185,7 @@ function CentropyWorkspaceContent() {
     stopTrace(); setTrace(null)
   }, [mutationScopeKey, stopTrace])
 
-  useEffect(() => { if (draftArtifactInUrl) setMobilePane("canvas") }, [draftArtifactInUrl])
+  useEffect(() => { if (draftArtifactInUrl) setMobilePane("canvas") }, [draftArtifactInUrl, setMobilePane])
   useEffect(() => {
     if (!ready) return
     let active = true
@@ -169,7 +193,7 @@ function CentropyWorkspaceContent() {
       if (active && ["comfortable", "compact"].includes(result.prefs.density)) setDensity(result.prefs.density as "comfortable" | "compact")
     }).catch(() => undefined)
     return () => { active = false }
-  }, [ready, refreshToken])
+  }, [ready, refreshToken, setDensity])
 
   useEffect(() => {
     if (fromRoute) {
@@ -250,6 +274,26 @@ function CentropyWorkspaceContent() {
   }, [mutationIsCurrent, mutationScopeKey, stopTrace])
 
   const messages = useMemo(() => investigation.loaded?.messages ?? [], [investigation.loaded?.messages])
+  const [threadView] = useWorkspaceRecord("thread:view", threadId ?? "home", { kind: "thread", target: threadId },
+    () => ({ scrollTop: null as number | null, oldestSequence: null as number | null }))
+  const restoringView = useMemo(() => ({ done: false, threadId }), [threadId])
+  const loadedViewport = useRef({ loaded: false, oldestSequence: null as number | null })
+  loadedViewport.current = { loaded: Boolean(investigation.loaded) || !threadId, oldestSequence: earliestMessageSequence(messages) }
+  useLayoutEffect(() => {
+    const element = threadScroll.current
+    return () => {
+      if (!element || !loadedViewport.current.loaded) return
+      interaction.updateRecord("thread:view", threadId ?? "home", { kind: "thread", target: threadId },
+        { scrollTop: null as number | null, oldestSequence: null as number | null },
+        { scrollTop: element.scrollTop, oldestSequence: loadedViewport.current.oldestSequence })
+    }
+  }, [interaction, ready, threadId])
+  useEffect(() => {
+    if (restoringView.done || threadView.oldestSequence === null || !investigation.loaded) return
+    const earliest = earliestMessageSequence(messages)
+    if (earliest !== null && earliest > threadView.oldestSequence && investigation.hasOlder && !investigation.olderLoading && !investigation.olderError)
+      void investigation.loadOlder()
+  }, [restoringView, threadView.oldestSequence, investigation, messages])
   const latestInstructionMessage = [...messages].reverse().find((message) => message.instructionId)
   const latestInstructionId = latestInstructionMessage?.instructionId ?? null
   const visiblePending = pending?.threadId === threadId ? pending : null
@@ -261,12 +305,47 @@ function CentropyWorkspaceContent() {
   useEffect(() => {
     if (visiblePending && messages.some((message) => message.instructionId === visiblePending.instructionId && message.role === "user")) setPending(null)
   }, [messages, visiblePending])
-  useEffect(() => { messagesEnd.current?.scrollIntoView({ block: "end" }) }, [messages.length, visiblePending?.instructionId])
+  useEffect(() => {
+    if (!ready || threadId && !investigation.loaded) return
+    if (!restoringView.done && threadView.scrollTop !== null) {
+      const earliest = earliestMessageSequence(messages)
+      if (threadView.oldestSequence !== null && earliest !== null && earliest > threadView.oldestSequence
+        && investigation.hasOlder && !investigation.olderError) return
+      const element = threadScroll.current
+      if (!element) return
+      const top = threadView.scrollTop
+      const boundary = element.closest(".ct-thread") ?? element
+      const stop = () => {
+        observer.disconnect()
+        boundary.removeEventListener("wheel", interrupted)
+        boundary.removeEventListener("pointerdown", interrupted)
+        boundary.removeEventListener("keydown", interrupted)
+      }
+      const interrupted = () => { restoringView.done = true; stop() }
+      const restore = () => {
+        element.scrollTop = top
+        if (Math.abs(element.scrollTop - top) < 1) { restoringView.done = true; stop() }
+      }
+      // Lazy controls may grow the thread after its canonical messages return.
+      // Restore until the saved offset exists, or the user takes control.
+      const observer = new MutationObserver(restore)
+      observer.observe(element, { childList: true, subtree: true, characterData: true })
+      boundary.addEventListener("wheel", interrupted, { passive: true })
+      boundary.addEventListener("pointerdown", interrupted)
+      boundary.addEventListener("keydown", interrupted)
+      restore()
+      return stop
+    }
+    restoringView.done = true
+    messagesEnd.current?.scrollIntoView({ block: "end" })
+    // Preserve the existing new-turn scroll while restoring a remounted view once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, threadId, messages.length, visiblePending?.instructionId, investigation.olderError])
 
   const activeWorkId = responseWork?.threadId === threadId ? responseWork.workId
     : investigation.loaded?.thread.activeWorkId ?? (worldMode && routeSelection.workId && UUID.test(routeSelection.workId) ? routeSelection.workId : null)
   // Restored replay must belong to this Investigation's selected canonical Work.
-  const replayWorkId = requestedReplayWorkId === activeWorkId ? requestedReplayWorkId : replayWork?.threadId === threadId ? replayWork.workId : null
+  const replayWorkId = selectedReplayWorkId(requestedReplayWorkId, activeWorkId, threadId, replayWork)
   const selectedRootFromThread = useMemo(() => {
     const ref = investigation.loaded?.thread.activeReferences.find(isPeWorldRootRef)
     return ref && isPeWorldRootRef(ref) ? ref : null
@@ -277,6 +356,11 @@ function CentropyWorkspaceContent() {
     : selectedRootFromThread
   const canvasRoot = rootSelection.key === selectionKey && rootSelection.explicit
     ? rootSelection.value : routeClearsContext ? null : explicitRoot ?? persistedRoot
+  const workIdentityKnown = !threadId || responseWork?.threadId === threadId || investigation.loaded?.thread.id === threadId
+  const rootIdentityKnown = rootSelection.key === selectionKey && rootSelection.explicit
+    || routeClearsContext || (activeWorkId ? restoredBusinessRoot?.key === workScopeKey : workIdentityKnown)
+  useWorkspaceTargets(workIdentityKnown ? activeWorkId : undefined,
+    rootIdentityKnown ? canvasRoot ? `${canvasRoot.entityType}:${canvasRoot.entityId}` : null : undefined)
   const routeSelectedObject = routeSelection.selectedObject
   const selectedIcCaseId = UUID.test(searchParams.get("icCaseId") ?? "") ? searchParams.get("icCaseId") : null
   const canvasSources = useCanvasSources(activeWorkId, canvasRoot, ready && Boolean(threadId || worldMode || canvasRoot), canvasRefresh + refreshToken, underwritingRefresh, selectedIcCaseId)
@@ -287,6 +371,14 @@ function CentropyWorkspaceContent() {
   const activeObjectiveId = canvasSources.work.data?.work.id === activeWorkId
     ? canvasSources.work.data.objectiveLoop?.id ?? null
     : investigation.loaded?.thread.activeWorkId === activeWorkId ? investigation.loaded.thread.activeObjectiveLoopId : null
+  const redirectTargetCurrent = Boolean(redirectTarget && redirectTarget.threadId === threadId
+    && redirectTarget.workId === activeWorkId && redirectTarget.objectiveId === activeObjectiveId)
+  function setRedirecting(update: boolean | ((previous: boolean) => boolean)) {
+    const next = typeof update === "function" ? update(redirecting) : update
+    if (!next) setRedirectTarget(null)
+    else if (threadId && activeWorkId && activeObjectiveId)
+      setRedirectTarget({ threadId, workId: activeWorkId, objectiveId: activeObjectiveId })
+  }
   useEffect(() => {
     const work = canvasSources.work
     if (!activeWorkId || work.status !== "ready" || work.data?.work.id !== activeWorkId || work.data.read?.complete === false) return
@@ -306,11 +398,6 @@ function CentropyWorkspaceContent() {
     setMobilePane("canvas")
     setCanvasRefresh((value) => value + 1)
   }
-  const canvasDocument = useMemo(() => {
-    if (!investigation.loaded) return null
-    try { return composeCanvasDocument({ thread: investigation.loaded.thread, work: canvasWork, projection: canvasSources.projection.data, underwriting: canvasSources.underwriting.data, ic: canvasSources.ic.data }) }
-    catch { return null }
-  }, [investigation.loaded, canvasWork, canvasSources.projection.data, canvasSources.underwriting.data, canvasSources.ic.data])
   const answerResult = canvasSources.work.status === "ready" && canvasSources.work.data?.work.id === activeWorkId ? readAnswerResult(canvasSources.work.data) : null
   const canvasErrors: CanvasSourceError[] = [
     ...(canvasSources.work.error ? [{ kind: "work" as const, message: canvasSources.work.error, retained: Boolean(canvasSources.work.data) }] : []),
@@ -336,6 +423,7 @@ function CentropyWorkspaceContent() {
     let createdThread = false
     try {
       if (redirecting) {
+        if (!redirectTargetCurrent) throw new Error("This draft targets a different Objective. Return to that Work or leave redirect mode before sending.")
         if (!activeWorkId || !activeObjectiveId) throw new Error("No durable Objective is selected for redirection")
         const changed = await centropyPost<{ objective: { workId: string; state: string; revision: number } }>(`works/${activeWorkId}/objective`, { command: "redirect", objective: instruction, channel, instructionId, idempotencyKey: instructionId })
         if (!current()) return
@@ -399,6 +487,8 @@ function CentropyWorkspaceContent() {
     const carried = new URLSearchParams()
     if (canvasRoot) carried.set("root", JSON.stringify(canvasRoot))
     if (focusedObject && canvasRoot) carried.set("object", JSON.stringify(focusedObject))
+    interaction.adoptCreatedThread(id)
+    interaction.requestFocus({ target: "composer" })
     setThreadId(id)
     router.replace(`/centropy/investigations/${id}${carried.size ? `?${carried.toString()}` : ""}`)
   }
@@ -479,6 +569,8 @@ function CentropyWorkspaceContent() {
 
   function openInvestigation(id: string) {
     invalidateSelection()
+    if (drawer.current?.open) interaction.requestFocus({ target: "investigations" })
+    setDrawerOpen(false)
     drawer.current?.close()
     stopTrace()
     setTrace(null)
@@ -495,6 +587,7 @@ function CentropyWorkspaceContent() {
 
   function openWorld() {
     invalidateSelection()
+    interaction.requestFocus({ target: "mode" })
     setMobilePane("canvas")
     const params = new URLSearchParams()
     if (threadId) params.set("threadId", threadId)
@@ -506,6 +599,7 @@ function CentropyWorkspaceContent() {
 
   function openCanvas() {
     invalidateSelection()
+    interaction.requestFocus({ target: "mode" })
     setMobilePane("canvas")
     setReplayWorkId(null)
     if (!threadId) { router.push("/centropy"); return }
@@ -561,14 +655,14 @@ function CentropyWorkspaceContent() {
   if (!auth.session) return <div className="ct-auth-state"><LockKeyhole size={25} /><h1>Your investment context stays private.</h1><p>Sign in to open your Investigations and verified work.</p><Link href="/centropy/login">Sign in <ArrowRight size={16} /></Link></div>
   if (auth.role !== "owner") return <div className="ct-auth-state"><h1>Participant workspace</h1><p>The institutional workspace is owner-only. Your assignments require their own current authority.</p><Link href="/centropy/workforce">Open your workforce contracts</Link><button type="button" onClick={() => void auth.signOut()}>Sign out</button></div>
 
-  return <div className="ct-app" data-mobile-pane={mobilePane} data-density={density}>
+  return <div className="ct-app" ref={workspaceElement} data-mobile-pane={mobilePane} data-density={density}>
     <header className="ct-topbar">
-      <Link className="ct-brand" href="/centropy" onClick={() => { invalidateSelection(); stopTrace(); setTrace(null); setPending(null); setThreadId(null); setResponseWork(null); setReplayWorkId(null); setExplicitRoot(null); setFocusedObject(null); setMobilePane("thread") }} aria-label="CENTROPY new Investigation"><CentropyPresence state={presenceState} size={26} animated={false} /><strong>CENTROPY</strong></Link>
+      <Link className="ct-brand" data-workspace-focus="brand" href="/centropy" onClick={() => { interaction.requestFocus({ target: "brand" }); invalidateSelection(); stopTrace(); setTrace(null); setPending(null); setThreadId(null); setResponseWork(null); setReplayWorkId(null); setExplicitRoot(null); setFocusedObject(null); setMobilePane("thread") }} aria-label="CENTROPY new Investigation"><CentropyPresence state={presenceState} size={26} animated={false} /><strong>CENTROPY</strong></Link>
       <div className="ct-topbar__actions">
-        <button type="button" aria-label="Investigations" onClick={() => drawer.current?.showModal()}><History size={16} aria-hidden /><span>Investigations</span></button>
-        {worldMode ? <button type="button" aria-label="Open Canvas" onClick={openCanvas}><PanelsTopLeft size={16} aria-hidden /><span>Canvas</span></button>
-          : <button type="button" aria-label="Open WORLD" onClick={openWorld}><Globe2 size={16} aria-hidden /><span>WORLD</span></button>}
-        <details className="ct-account"><summary aria-label="Account menu">{auth.session.user.email?.slice(0, 1).toUpperCase() ?? "•"}</summary><div><span>{auth.session.user.email}</span><button type="button" onClick={() => setSettingsOpen(true)}><Settings size={15} aria-hidden /> Settings</button><button type="button" onClick={() => void auth.signOut()}><LogOut size={15} aria-hidden /> Sign out</button></div></details>
+        <button type="button" data-workspace-focus="investigations" aria-label="Investigations" onClick={() => setDrawerOpen(true)}><History size={16} aria-hidden /><span>Investigations</span></button>
+        {worldMode ? <button type="button" data-workspace-focus="mode" aria-label="Open Canvas" onClick={openCanvas}><PanelsTopLeft size={16} aria-hidden /><span>Canvas</span></button>
+          : <button type="button" data-workspace-focus="mode" aria-label="Open WORLD" onClick={openWorld}><Globe2 size={16} aria-hidden /><span>WORLD</span></button>}
+        <details className="ct-account" data-workspace-control="workspace-account" open={accountOpen} onToggle={event => { if (event.currentTarget.open !== accountOpen) setAccountOpen(event.currentTarget.open) }}><summary data-workspace-field="summary" aria-label="Account menu">{auth.session.user.email?.slice(0, 1).toUpperCase() ?? "•"}</summary><div><span>{auth.session.user.email}</span><button data-workspace-field="settings" type="button" onClick={() => setSettingsOpen(true)}><Settings size={15} aria-hidden /> Settings</button><button data-workspace-field="sign-out" type="button" onClick={() => void auth.signOut()}><LogOut size={15} aria-hidden /> Sign out</button></div></details>
       </div>
     </header>
 
@@ -577,7 +671,7 @@ function CentropyWorkspaceContent() {
     <div className="ct-split">
       <section className="ct-thread" aria-label="CENTROPY conversation">
         <header className="ct-thread__header"><div><span className="ct-eyebrow">INVESTIGATION</span><h1>{investigation.loaded?.thread.title || (threadId ? "Investigation" : "Start with an objective")}</h1></div><Link href="/centropy" aria-label="New Investigation" onClick={() => { invalidateSelection(); stopTrace(); setTrace(null); setPending(null); setThreadId(null); setResponseWork(null); setReplayWorkId(null); setExplicitRoot(null); setFocusedObject(null) }}><Plus size={18} /></Link></header>
-        <div className="ct-thread__scroll">
+        <div className="ct-thread__scroll" ref={threadScroll}>
           {investigation.status === "loading" ? <p className="ct-thread__notice" role="status">Restoring persisted conversation…</p> : null}
           {investigation.error ? <p className="ct-thread__notice ct-thread__notice--error" role="alert">{investigation.error} <button type="button" onClick={() => void investigation.refresh()}>Retry</button></p> : null}
           {investigation.hasOlder ? <button className="ct-thread__older" type="button" onClick={() => void investigation.loadOlder()} disabled={investigation.olderLoading}>{investigation.olderLoading ? "Loading earlier turns…" : "Load earlier turns"}</button> : null}
@@ -591,38 +685,59 @@ function CentropyWorkspaceContent() {
           {!answerResult && (canvasRoot?.entityType === "pe_deal" || canvasSources.work.data?.outcomePack) ? <Suspense fallback={<p className="ct-thread__notice">Reading bounded missions…</p>}><OutcomePacks root={canvasRoot} run={canvasSources.work.data?.work.id === activeWorkId ? canvasSources.work.data.outcomePack : null} onStart={startOutcomePack} /></Suspense> : null}
           {activeWorkId && canvasSources.work.data?.work.id === activeWorkId && ["failed", "recovery"].includes(canvasSources.work.data.work.status) ? <Suspense fallback={<p className="ct-thread__notice">Reading Work recovery…</p>}><WorkRecovery key={activeWorkId} aggregate={canvasSources.work.data} current={canvasSources.work.status === "ready"} onChanged={() => { setRefreshToken((value) => value + 1); setCanvasRefresh((value) => value + 1) }} /></Suspense> : null}
           {activeWorkId && canvasSources.work.data?.work.id === activeWorkId && pendingActionSignature ? <Suspense fallback={<p className="ct-thread__notice">Reading governed effects…</p>}><PendingEffects key={activeWorkId} aggregate={canvasSources.work.data} current={canvasSources.work.status === "ready"} refreshKey={pendingActionSignature} onChanged={() => { setRefreshToken((value) => value + 1); setCanvasRefresh((value) => value + 1) }} /></Suspense> : null}
-          {activeWorkId && !answerResult ? <><button type="button" className="ct-workforce-toggle" aria-expanded={assignmentsOpen} onClick={() => setAssignmentsOpen((value) => !value)}>{assignmentsOpen ? "Close specialist assignments" : "Inspect specialist assignments"}</button>{assignmentsOpen ? <Suspense fallback={<p className="ct-thread__notice">Opening specialist assignments…</p>}><WorkforceAssignments key={activeWorkId} workId={activeWorkId} aggregate={canvasSources.work.data?.work.id === activeWorkId ? canvasSources.work.data : null} onChanged={() => { setRefreshToken((value) => value + 1); setCanvasRefresh((value) => value + 1) }} /></Suspense> : null}</> : null}
+          {activeWorkId && !answerResult ? <><button type="button" className="ct-workforce-toggle" aria-expanded={assignmentsOpen} onClick={() => { if (assignmentsOpen) interaction.clearRecordGroup("workforce:"); setAssignmentsOpen((value) => !value) }}>{assignmentsOpen ? "Close specialist assignments" : "Inspect specialist assignments"}</button>{assignmentsOpen ? <Suspense fallback={<p className="ct-thread__notice">Opening specialist assignments…</p>}><WorkforceAssignments key={activeWorkId} workId={activeWorkId} aggregate={canvasSources.work.data?.work.id === activeWorkId ? canvasSources.work.data : null} onChanged={() => { setRefreshToken((value) => value + 1); setCanvasRefresh((value) => value + 1) }} /></Suspense> : null}</> : null}
           {activeWorkId && activeObjectiveId ? <ObjectiveControl key={activeWorkId} workId={activeWorkId} source={canvasSources.work} redirecting={redirecting} onRedirectToggle={() => setRedirecting((value) => !value)} onChanged={() => { setRefreshToken((value) => value + 1); setCanvasRefresh((value) => value + 1) }} /> : null}
           {controlNotice?.scope === noticeScope ? <p className="ct-thread__notice" role="status">{controlNotice.message}</p> : null}
           {submissionError?.scope === noticeScope ? <p className="ct-thread__notice ct-thread__notice--error" role="alert">{submissionError.message}</p> : null}
           <div ref={messagesEnd} />
         </div>
-        <Composer onSubmit={submit} busy={busy} contextLabel={focusedObject && canonicalWorldFocus(focusedObject) ? `${focusedObject.type.replaceAll("_", " ")} · ${focusedObject.id.slice(0, 8)}` : contextLabel} onClearContext={focusedObject || canvasRoot ? clearOperatingContext : undefined} redirecting={redirecting} onRedirectToggle={activeWorkId && activeObjectiveId ? () => setRedirecting((value) => !value) : undefined} suggestion={composerSuggestion} onVoiceListeningChange={setVoiceListening} modelSelection={modelSelection} onModelSelectionChange={selectModel} />
+        <Composer onSubmit={submit} busy={busy} contextLabel={focusedObject && canonicalWorldFocus(focusedObject) ? `${focusedObject.type.replaceAll("_", " ")} · ${focusedObject.id.slice(0, 8)}` : contextLabel} onClearContext={focusedObject || canvasRoot ? clearOperatingContext : undefined} redirecting={redirecting} onRedirectToggle={redirecting || activeWorkId && activeObjectiveId ? () => setRedirecting((value) => !value) : undefined} suggestion={composerSuggestion} onVoiceListeningChange={setVoiceListening} modelSelection={modelSelection} onModelSelectionChange={selectModel} />
       </section>
 
       <main className="ct-canvas" aria-label={worldMode ? "WORLD explorer" : "Investigation Canvas"}>
-        {answerResult && !worldMode && !replayWorkId && answerWorkDetails !== activeWorkId ? <AnswerCanvas key={activeWorkId} result={answerResult}
-          onInspectWork={() => setAnswerWorkDetails(activeWorkId)}
-          onDownloadBrief={activeWorkId ? () => centropyDownload(`works/${activeWorkId}`, "finnor-valuation-diligence-brief.md", { export: "valuation-brief" }) : undefined} /> : <>
-        {answerResult && answerWorkDetails === activeWorkId && !worldMode ? <button type="button" className="ct-answer__work-link" onClick={() => setAnswerWorkDetails(null)}>Back to answer</button> : null}
-        {ready && !auth.roleLoading && !replayWorkId && activeWorkId && canvasSources.work.status === "ready"
-          && !canvasSources.work.error && canvasSources.work.data?.work.id === activeWorkId
-          && canvasSources.work.data.read?.complete === true
-          ? <Suspense fallback={<p role="status">Opening organization transformation programme…</p>}>
-            <OrganizationTransformationPanel key={`organization:${mutationScopeKey}:${activeWorkId}`} workId={activeWorkId}
-              onChanged={() => { setRefreshToken(value => value + 1); setCanvasRefresh(value => value + 1) }} />
-          </Suspense> : null}
-        {!worldMode && canvasRoot && focusedObject && canvasSources.projection.data && canvasSources.projection.status !== "error"
-          ? <LiveInstitutionalControl root={canvasRoot} focus={focusedObject} workId={activeWorkId} onChanged={() => setCanvasRefresh(value => value + 1)} /> : null}
-        {worldMode ? <WorldExplorer key={`${auth.session.user.id}:${auth.session.access_token}`} root={canvasRoot} projection={canvasSources.projection.data} projectionStatus={canvasSources.projection.status} projectionError={canvasSources.projection.error} initialObject={routeSelectedObject} workId={activeWorkId} onSelectRoot={selectWorldRoot} onSelectObject={selectWorldObject} onAsk={askAboutWorldNode} onRefresh={() => setCanvasRefresh((value) => value + 1)} />
-          : threadId ? replayWorkId ? <CausalReplayPanel workId={replayWorkId} onClose={() => selectReplayWorkId(null)} /> : canvasDocument ? <CanvasDocument key={threadId} onSelectProgramWork={(workId) => {invalidateSelection();setResponseWork({threadId,workId});setRefreshToken(value=>value+1);setCanvasRefresh(value=>value+1)}} document={canvasDocument} root={canvasRoot} sourceErrors={canvasErrors} refreshing={canvasLoading} onRefresh={() => setCanvasRefresh((value) => value + 1)} onRefreshUnderwriting={() => setUnderwritingRefresh((value) => value + 1)} work={canvasWork} underwriting={canvasSources.underwriting.data} underwritingReady={canvasSources.underwriting.status === "ready"} ic={canvasSources.ic.data} icReady={canvasSources.ic.status === "ready"} onSelectIcCase={selectIcCase} onOpenReplay={selectReplayWorkId} onInspectEntity={(id) => { const node = canvasSources.projection.data?.nodes.find((item) => `${item.ref.type}:${item.ref.id}` === id); if (node && canvasRoot) { invalidateSelection(); setFocusedObject(node.ref); router.push(worldHref(canvasRoot, node.ref)) } }} /> : investigation.status === "loading" || canvasLoading ? <p className="ct-canvas__loading" role="status">Assembling Canvas from persisted records…</p> : <div className="ct-canvas__invalid" role="alert"><h2>Canvas unavailable</h2><p>The typed document could not be composed from the current source records.</p><button type="button" onClick={() => setCanvasRefresh((value) => value + 1)}>Retry from sources</button></div>
-          : draftArtifactInUrl ? <Suspense fallback={<p role="status">Reading the exact artifact draft…</p>}><StandaloneArtifactCanvas key={`${searchParams.get("artifactDocumentId")}:${searchParams.get("artifactVersionId")}`} documentId={searchParams.get("artifactDocumentId")!} initialVersionId={searchParams.get("artifactVersionId")!} onClose={() => { invalidateSelection(); const query = new URLSearchParams(routeQuery); for (const key of ["artifactMode", "artifactDocumentId", "artifactVersionId"]) query.delete(key); router.replace(`${pathname}${query.size ? `?${query}` : ""}`, { scroll: false }) }} onVersionChange={(id) => { if (!UUID.test(id)) return; invalidateSelection(); const query = new URLSearchParams(routeQuery); query.set("artifactVersionId", id); router.replace(`${pathname}?${query}`, { scroll: false }) }} /></Suspense>
-          : <HomeCanvas recent={recentVisible} recentError={recentError} recentLoading={recentLoading} onOpenInvestigation={openInvestigation} />}
-        </>}
+        <Canvas
+          selection={{ scopeKey: mutationScopeKey, threadId, workId: activeWorkId, replayWorkId,
+            root: canvasRoot, focusedObject, routeObject: routeSelectedObject,
+            artifact: draftArtifactInUrl ? { documentId: searchParams.get("artifactDocumentId")!, versionId: searchParams.get("artifactVersionId")! } : null }}
+          ready={ready} investigation={investigation} sources={canvasSources} work={canvasWork}
+          errors={canvasErrors} loading={canvasLoading}
+          answer={{ result: answerResult, expanded: answerWorkDetails === activeWorkId }}
+          recent={{ threads: recentVisible, error: recentError, loading: recentLoading }}
+          actions={{
+            refresh: () => setCanvasRefresh(value => value + 1),
+            changed: () => { setRefreshToken(value => value + 1); setCanvasRefresh(value => value + 1) },
+            refreshUnderwriting: () => setUnderwritingRefresh(value => value + 1),
+            inspectAnswer: expanded => setAnswerWorkDetails(expanded ? activeWorkId : null),
+            selectProgramWork: workId => {
+              if (!threadId) return
+              invalidateSelection(); setResponseWork({ threadId, workId })
+              setRefreshToken(value => value + 1); setCanvasRefresh(value => value + 1)
+            },
+            selectIcCase, openReplay: selectReplayWorkId,
+            inspectEntity: id => {
+              const node = canvasSources.projection.data?.nodes.find(item => `${item.ref.type}:${item.ref.id}` === id)
+              if (node && canvasRoot) { invalidateSelection(); setFocusedObject(node.ref); router.push(worldHref(canvasRoot, node.ref)) }
+            },
+            selectRoot: selectWorldRoot, selectObject: selectWorldObject, ask: askAboutWorldNode,
+            openInvestigation,
+            closeArtifact: () => {
+              invalidateSelection()
+              const query = new URLSearchParams(routeQuery)
+              for (const key of ["artifactMode", "artifactDocumentId", "artifactVersionId"]) query.delete(key)
+              router.replace(`${pathname}${query.size ? `?${query}` : ""}`, { scroll: false })
+            },
+            artifactVersion: id => {
+              if (!UUID.test(id)) return
+              invalidateSelection()
+              const query = new URLSearchParams(routeQuery)
+              query.set("artifactVersionId", id)
+              router.replace(`${pathname}?${query}`, { scroll: false })
+            },
+          }} />
       </main>
     </div>
-    {settingsOpen ? <Suspense fallback={<p role="status">Opening Settings…</p>}><SettingsDialog onClose={() => setSettingsOpen(false)} onChanged={() => { setCanvasRefresh((value) => value + 1); setRefreshToken((value) => value + 1) }} /></Suspense> : null}
+    {settingsOpen ? <Suspense fallback={<p role="status">Opening Settings…</p>}><SettingsDialog onClose={() => { interaction.clearRecordGroup("settings:"); interaction.requestFocus({ target: "control", control: "workspace-account", field: "settings" }); setSettingsOpen(false) }} onChanged={() => { setCanvasRefresh((value) => value + 1); setRefreshToken((value) => value + 1) }} /></Suspense> : null}
 
-    <dialog className="ct-investigations" ref={drawer} aria-label="Recent Investigations"><header><div><span className="ct-eyebrow">CONTINUE WORK</span><h2>Investigations</h2></div><button type="button" onClick={() => drawer.current?.close()} aria-label="Close Investigations">×</button></header><button type="button" className="ct-investigations__new" onClick={() => { invalidateSelection(); drawer.current?.close(); setThreadId(null); router.push("/centropy") }}><Plus size={17} aria-hidden /> New Investigation</button>{recentLoading ? <p role="status">Loading your Investigations…</p> : recentError ? <p role="alert">{recentError}</p> : null}<ol>{recentVisible.map((item) => <li key={item.id}><button type="button" onClick={() => openInvestigation(item.id)}><strong>{item.title || "Untitled Investigation"}</strong><span>{item.activeWorkId ? "Active Work · " : ""}{formatDate(item.lastActivityAt)}</span></button></li>)}</ol>{recentNextCursor && recentOwnerId === auth.session.user.id ? <button type="button" className="ct-investigations__more" onClick={() => void loadOlderRecent()} disabled={recentOlderLoading}>{recentOlderLoading ? "Loading older Investigations…" : "Load older Investigations"}</button> : null}{recentOlderError ? <p role="alert">{recentOlderError} <button type="button" onClick={() => void loadOlderRecent()}>Retry</button></p> : null}</dialog>
+    <dialog className="ct-investigations" data-workspace-control="investigations-dialog" ref={drawer} aria-label="Recent Investigations" onCancel={event => { event.preventDefault(); interaction.requestFocus({ target: "investigations" }); setDrawerOpen(false) }} onClose={() => setDrawerOpen(false)}><header><div><span className="ct-eyebrow">CONTINUE WORK</span><h2>Investigations</h2></div><button type="button" data-workspace-field="close" onClick={() => { interaction.requestFocus({ target: "investigations" }); setDrawerOpen(false) }} aria-label="Close Investigations">×</button></header><button type="button" className="ct-investigations__new" data-workspace-field="new" onClick={() => { invalidateSelection(); setDrawerOpen(false); drawer.current?.close(); setThreadId(null); router.push("/centropy") }}><Plus size={17} aria-hidden /> New Investigation</button>{recentLoading ? <p role="status">Loading your Investigations…</p> : recentError ? <p role="alert">{recentError}</p> : null}<ol>{recentVisible.map((item) => <li key={item.id}><button type="button" data-workspace-field={`investigation:${item.id}`} onClick={() => openInvestigation(item.id)}><strong>{item.title || "Untitled Investigation"}</strong><span>{item.activeWorkId ? "Active Work · " : ""}{formatDate(item.lastActivityAt)}</span></button></li>)}</ol>{recentNextCursor && recentOwnerId === auth.session.user.id ? <button type="button" className="ct-investigations__more" onClick={() => void loadOlderRecent()} disabled={recentOlderLoading}>{recentOlderLoading ? "Loading older Investigations…" : "Load older Investigations"}</button> : null}{recentOlderError ? <p role="alert">{recentOlderError} <button type="button" onClick={() => void loadOlderRecent()}>Retry</button></p> : null}</dialog>
   </div>
 }

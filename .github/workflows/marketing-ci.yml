@@ -61,7 +61,13 @@ jobs:
       # Committed, reproducible WCAG contrast audit of the actual palette pairs.
       - run: node scripts/contrast-audit.mjs
       - name: Build a standalone frontend from the checked-out revision
+        env:
+          # Inspect emitted module membership in this diagnostic CI build.
+          # Ordinary production release builds keep browser source maps off.
+          CENTROPY_ROUTE_CHUNK_PROOF: "1"
         run: bash scripts/release/build-standalone-frontend.sh "$RUNNER_TEMP/finnor-frontend"
+      - name: Verify route-owned renderer boundaries in compiled chunks
+        run: npm run centropy:chunks:test && npm run centropy:chunks:check
       - run: npx playwright install --with-deps chromium
       # The public browser gate runs the standalone bundle outside the checkout.
       # The selected product-contract file runs its public shell, redirect and
@@ -155,5 +161,6 @@ jobs:
             server.log
             lighthouse-gate.log
             playwright.log
+            artifacts/route-chunks.json
           if-no-files-found: warn
           retention-days: 7

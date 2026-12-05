@@ -7,6 +7,7 @@ const project = resolve(import.meta.dirname, "../..")
 const apiRoot = join(project, "finnor-os/apps/api/app/api")
 const output = join(project, "src/lib/centropy/capability-manifest.generated.json")
 const projectionOutput = join(project, "src/lib/centropy/capability-projection-tags.generated.ts")
+const browserOutput = join(project, "src/lib/centropy/browser-capability-contract.generated.json")
 const require = createRequire(import.meta.url)
 const ts = require(require.resolve("typescript", { paths: [project, join(project, "finnor-os")] }))
 
@@ -465,7 +466,32 @@ const projectionDocument = [
   ...projectionTags.map(tag => `  | ${JSON.stringify(tag)}`),
   "",
 ].join("\n")
-for (const [path, contents] of [[output, document], [projectionOutput, projectionDocument]]) {
+// The browser only needs read classification, invalidation tags and the human
+// decision label. The server's full allowlist and authority metadata stay owned
+// by the complete manifest above. Preserve its first-match order within each
+// method/depth bucket; this is a projection, not a second route registry.
+const browserTagSets = []
+const browserTagIds = new Map()
+const browserRoutes = {}
+for (const entry of capabilities) {
+  if (entry.transport !== "http" || !entry.userProduct || !entry.method || !entry.routePattern) continue
+  const key = JSON.stringify(entry.invalidationTags)
+  if (!browserTagIds.has(key)) {
+    browserTagIds.set(key, browserTagSets.length)
+    browserTagSets.push(entry.invalidationTags)
+  }
+  const parts = entry.routePattern.split("/")
+  const bucket = `${entry.method}:${parts.length}`
+  ;(browserRoutes[bucket] ??= []).push([parts, entry.classification, browserTagIds.get(key)])
+}
+const browserDocument = JSON.stringify({
+  schemaVersion: 1,
+  tagSets: browserTagSets,
+  routes: browserRoutes,
+  humanOnlyPlannerActions: capabilities.filter(entry => entry.transport === "planner" && entry.humanOnly)
+    .map(entry => entry.capabilityId.slice("planner.".length)),
+}) + "\n"
+for (const [path, contents] of [[output, document], [projectionOutput, projectionDocument], [browserOutput, browserDocument]]) {
   if (process.argv.includes("--check")) {
     if (!existsSync(path) || readFileSync(path, "utf8") !== contents) {
       throw new Error(`CENTROPY capability manifest is stale (${relative(project, path)}); run npm run centropy:manifest`)
