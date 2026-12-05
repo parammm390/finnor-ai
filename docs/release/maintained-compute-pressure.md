@@ -15,6 +15,11 @@ floor. The four workload classes retain their configured targets and task bounds
 
 ## Measured acceptance status
 
+The current source selects **four stripes, a plain one-pass bootstrap, and named
+control programs with a post-lock renewal-expiry proof** for a new qualification
+run. This selection is experimental; its full paired CPU and native-claim gates
+are pending. The previously measured eight-stripe cohort remains immutable below.
+
 The complete eight-stripe protocol-v3 result **does not meet the requested
 100x total-cost or native-claim p99 gates**. All 11,520 historical paired
 publications match exactly, and the million-row current-time safety checks
@@ -135,6 +140,30 @@ so its gain is not substituted into the main ledger. Complete outcomes and
 scope are in the
 [`control-query-reuse packet`](../../finnor-os/verification/compute-telemetry/supplemental/control-query-reuse/README.md).
 
+The full million-row bootstrap screen then measured six fresh cohorts. Plain
+one-pass initialization used 9.982 CPU seconds including the index and settling
+checkpoint, compared with 13.578 seconds for the unchanged migration. The initial
+aggregation itself fell from 4.311 to 1.605 seconds; all thirty canonical,
+generation and settings checks passed. Added statistics and a reordered time
+index did not establish a total-cost improvement and are not selected. This was
+one sequential component screen, not a repeated latency qualification. Its
+complete charged costs and exact source variants are in the
+[`bootstrap-screen packet`](../../finnor-os/verification/compute-telemetry/bootstrap-screen-checkpoint/README.md).
+
+A subsequent real leadership test exposed a case outside the control screen:
+a renewal began while valid, waited on an unchanged locked lease row past its
+old expiry, then resumed with the same fence. This established expired-gap
+resumption, not simultaneous publishers. The production renewal now materializes
+and locks the exact owner row before evaluating its old expiry; heartbeat and
+new TTL are assigned only after that proof. Cold and warmed-generic regressions
+reject the blocked expired renewal, retain absent authority, admit a successor
+with a higher fence, and preserve a renewal that completes while still valid.
+The named query identifier hashes these final SQL bytes. The before-failure
+receipt and after-fix results are retained in the
+[`renewal-expiry packet`](../../finnor-os/verification/compute-telemetry/supplemental/renewal-expiry-lock-wait/README.md).
+The earlier control component savings are not substituted for a measurement of
+this changed renewal program.
+
 ## Exact inputs and time
 
 | Input | Preserved predicate |
@@ -159,8 +188,12 @@ same publication tick; exhausted retries retain degraded pressure.
 
 Migration `0207_compute_telemetry_aggregate.sql` installs contribution rows keyed
 by class, stable UUID shard, job type, protocol version and required compute epoch.
-Eight lock stripes per class allow independent transition writers while bounding
-each dimension's timed count and minimum refreshes to eight contribution rows.
+Four lock stripes per class allow independent transition writers while bounding
+each dimension's timed count and minimum refreshes to four contribution rows.
+Initial migration scans all four workload classes in one atomic grouping pass.
+It requires all sixteen fresh stripes to be uninitialized at generation zero,
+validates transition capture under the source lock, and installs one common cut
+at generation one. Runtime reconciliation remains class-scoped.
 Statement transition triggers apply grouped old/new contributions in the same
 transaction as INSERT, UPDATE or DELETE. Lease-only heartbeats and other updates
 that do not affect a contribution leave the counters unchanged. Rollback removes
@@ -245,7 +278,11 @@ owner, token, fence and a live database expiry. The writer locks the lease row
 and checks expiry after any wait. It checks again after a publication-row
 conflict wait. A successor cannot take over while that publication transaction
 holds the lease lock. Local leadership also has a monotonic expiry; a hanging
-renewal cannot preserve authority indefinitely.
+renewal cannot preserve authority indefinitely. Renewal itself obtains the exact
+owner row lock before checking its existing expiry, so a lock wait cannot revive
+an already expired ownership interval. Its new heartbeat and TTL are computed
+after that check. Publication and renewal use SQL-hash-named prepared programs;
+acquisition retains its original fencing semantics.
 
 The existing canonical connection scalar excludes old or draining workers. The
 new safety guard preserves that scalar for exact comparisons but refuses a low
@@ -288,8 +325,31 @@ node --import=tsx scripts/compute-telemetry/verify-collector.mts
 node --import=tsx scripts/compute-telemetry/verify-storage.mts
 node --import=tsx scripts/compute-telemetry/verify-live-boundaries.mts
 node node_modules/vitest/vitest.mjs run tests/unit/compute-control-leadership.test.ts tests/unit/compute-telemetry-sse-drain.test.ts
-node --import=tsx scripts/compute-telemetry/paired-pressure-cost.mts
+node --import=tsx scripts/compute-telemetry/verify-candidate-contracts.mts --output=verification/compute-telemetry/local-contract-receipt
 ```
+
+The original protocol-v3 cost program is retained with its executed source in
+the bootstrap-profile archive. Its legacy inline control extraction deliberately
+fails early against the new module-level descriptors. Reproduce the current
+contender against the immutable baseline with the versioned successor runner:
+
+```bash
+node --import=tsx scripts/compute-telemetry/paired-candidate-cost.mts \
+  --output=verification/compute-telemetry/local-candidate \
+  --baseline-ledger=verification/compute-telemetry/paired-ledger.json.gz \
+  --baseline-sha256=0eaa3115d2ae8d30466d79a78cf9a442fab7c0a194e3523cd3310156441d3ff3 \
+  --label=four-stripe-one-pass-post-lock-renewal
+```
+
+Use new output names. The successor preserves the original canonical cost and
+native-tail receipts as historical comparisons, checks their exact bytes and
+protocol, and runs a fresh physical canonical oracle for every new candidate
+publication. It executes the actual fixed control helpers on the four class
+backends and their four cold takeover backends. Exact control invocation counts,
+prepared-plan generations and per-process CPU conservation are audited. The
+original source-phase allocation and strict no-credit bound stay comparable;
+additional candidate source-backend counters are supplementary. This is not a
+new contemporaneous randomized canonical/candidate comparison.
 
 The scripts create and remove disposable local PostgreSQL instances. The
 publication-fencing integration test additionally accepts a disposable
@@ -377,8 +437,18 @@ rather than asymptotic complexity, decides the CPU and claim-tail gates.
 
 ## Correctness evidence
 
+The selected four-stripe source passed the sealed
+[`candidate contract gate`](../../finnor-os/verification/compute-telemetry/candidate-four-contracts-sealed/summary.json):
+47 assertions across the seven test files, including the new real PostgreSQL
+renewal-lock-wait regression. Its 18 transition groups, seven collector cases
+and three storage groups also pass, including 1,004 canonical storage comparisons.
+All 277 bundled migration entries equal their SQL files byte-for-byte. The
+receipt binds 29 direct production, test and fixture sources at both ends of the
+run; a pre-existing output directory is refused. These functional results do
+not substitute for the pending full performance qualification.
+
 `finnor-os/verification/compute-telemetry/verification-receipt.json` identifies the
-source tree and hashes the fresh result files. The current eight-stripe candidate
+source tree and hashes the original eight-stripe result files. That candidate
 has 46 passing tests across seven files: 22 existing full-schema compute-plane
 integration cases, six real publication-fencing cases, three existing pressure
 contract cases, 13 lease/publisher/real-HTTP drain cases, and two full-schema
@@ -413,9 +483,10 @@ that clean output does not turn the failed aggregate CI job into a pass.
 
 The seven affected inventories and source manifests were regenerated through
 their existing owners. The private review packet's `source-generators.json`
-records passing evidence for all
-17 source-input checks, including two loader-related failures in the initial
-local check and their successful retries with the repository's pinned loader.
+records the official migration bundler, six source generators and all
+17 unchanged source-input checks passing with the pinned Node 22.22.3 and
+tsx 4.23.13 loader: 24 successful commands. The stale bundle caught after the
+new SQL selection and its correction remain in that private receipt.
 No generator or guard was weakened. GitHub automatic approval review rejected
 publishing the X3 manifest as a broad source-metadata disclosure, including after
 verification that its paths were already public and only two existing hashes

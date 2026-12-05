@@ -1,0 +1,29 @@
+{
+  "schema": "finnor.compute-telemetry.artifact-checksums.v1",
+  "artifacts": {
+    "README.md": {
+      "bytes": 4564,
+      "sha256": "5c492c741613d8657755635ed9789f920f1c84551885a9a1a8869eeff84b3f01"
+    },
+    "after-tests.json": {
+      "bytes": 9759,
+      "sha256": "c8be29fe687a1c545df7d128a711b4092dc89ff902fe1c321284b70e28e5b656"
+    },
+    "before-observation.json.gz": {
+      "bytes": 2595,
+      "sha256": "06b8eeec9c137aebc587f1f1fea16886ba4155a210facd3981a46fdc9fc8d94e",
+      "uncompressedBytes": 12885,
+      "uncompressedSha256": "0f4b1cebda679b27577b15d0ebf240a120b28526b5a1d643b57331279d2a40af"
+    },
+    "sources.json.gz": {
+      "bytes": 15540,
+      "sha256": "02732212dc1b29131acec8890152017dd545df685d9e31e20314d42465530576",
+      "uncompressedBytes": 75072,
+      "uncompressedSha256": "b28f553a160e43c6a88a0a8076eae9c749fbf8e420556c7dd552fa2f3bde079f"
+    },
+    "summary.json": {
+      "bytes": 6807,
+      "sha256": "e440d8f647bc641c3916571b8e44f1c7da9c8290e965e15130af113dead7564c"
+    }
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "numTotalTestSuites": 2,
+  "numPassedTestSuites": 2,
+  "numFailedTestSuites": 0,
+  "numPendingTestSuites": 0,
+  "numTotalTests": 2,
+  "numPassedTests": 2,
+  "numFailedTests": 0,
+  "numPendingTests": 0,
+  "numTodoTests": 0,
+  "snapshot": {
+    "added": 0,
+    "failure": false,
+    "filesAdded": 0,
+    "filesRemoved": 0,
+    "filesRemovedList": [],
+    "filesUnmatched": 0,
+    "filesUpdated": 0,
+    "matched": 0,
+    "total": 0,
+    "unchecked": 0,
+    "uncheckedKeysByFile": [],
+    "unmatched": 0,
+    "updated": 0,
+    "didUpdate": false
+  },
+  "startTime": 1796485222863,
+  "success": true,
+  "testResults": [
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [
+            "compute telemetry under full-schema runtime roles"
+          ],
+          "fullName": "compute telemetry under full-schema runtime roles revokes inherited default function authority and direct projection writes",
+          "status": "passed",
+          "title": "revokes inherited default function authority and direct projection writes",
+          "duration": 14.729708999999275,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute telemetry under full-schema runtime roles"
+          ],
+          "fullName": "compute telemetry under full-schema runtime roles captures an application enqueue and serves exact worker inputs through the real RLS boundary",
+          "status": "passed",
+          "title": "captures an application enqueue and serves exact worker inputs through the real RLS boundary",
+          "duration": 43.511178999999174,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        }
+      ],
+      "startTime": 1796485230155,
+      "endTime": 1796485230213.5112,
+      "status": "passed",
+      "message": "",
+      "name": "tests/integration/compute-telemetry-runtime-roles.test.ts"
+    }
+  ]
+}

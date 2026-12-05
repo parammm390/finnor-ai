@@ -1,0 +1,132 @@
+{
+  "schema": "finnor.compute-telemetry.renewal-expiry-lock-wait.v1",
+  "status": "FIXED_FOCUSED_REGRESSIONS_PASSED",
+  "before": {
+    "rawBytes": 12885,
+    "rawSha256": "0f4b1cebda679b27577b15d0ebf240a120b28526b5a1d643b57331279d2a40af",
+    "scriptSha256": "ed3ec6d2aa69f65dde2b8d088747af979c154069bc333bc1d717e338d339ad72",
+    "ownerSha256": {
+      "unchanged": "b0c9c10d75ec528a101f8f3e2fc9f71ecd169e91a6be076849007c921cd3bf38",
+      "named": "f95527bd8fee2e41c65e28a1c3cba6aec2df78455f5725d07ce2dc4bea1e490f"
+    },
+    "postgres": {
+      "version": "PostgreSQL 18.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit",
+      "settings": {
+        "autovacuum": "off",
+        "block_size": "8192",
+        "fsync": "on",
+        "max_connections": "32",
+        "max_parallel_maintenance_workers": "0",
+        "max_parallel_workers_per_gather": "0",
+        "max_wal_size": "256",
+        "shared_buffers": "16384",
+        "synchronous_commit": "on",
+        "track_io_timing": "on",
+        "process_cpu_affinity": "8",
+        "available_parallelism": "1",
+        "postgres_cpu_affinity": "0-3"
+      }
+    },
+    "observedCases": [
+      {
+        "mode": "unchanged",
+        "renewalUpdatedAfterOldExpiry": true,
+        "oldLocalAuthorityExpired": true,
+        "localAuthorityResumedWithoutNewAcquisition": true,
+        "renewalRequestWallMs": 10117.452066999998,
+        "predicateRecheckedToRejectExpiredRow": false,
+        "initialFence": 1,
+        "localAuthorityDuringExpiredWait": false,
+        "localAuthorityAfterRenewal": true,
+        "renewalRowCount": 1,
+        "preparedPlansBeforeWait": []
+      },
+      {
+        "mode": "named",
+        "renewalUpdatedAfterOldExpiry": true,
+        "oldLocalAuthorityExpired": true,
+        "localAuthorityResumedWithoutNewAcquisition": true,
+        "renewalRequestWallMs": 10108.632516000001,
+        "predicateRecheckedToRejectExpiredRow": false,
+        "initialFence": 1,
+        "localAuthorityDuringExpiredWait": false,
+        "localAuthorityAfterRenewal": true,
+        "renewalRowCount": 1,
+        "preparedPlansBeforeWait": [
+          {
+            "name": "fct_78df295161254b306c3145fdf73294134010bf88a2ce0d512f1b4520",
+            "statement": "UPDATE compute_control_leases\n        SET heartbeat_at=clock_timestamp(),expires_at=clock_timestamp()+($5::int || ' seconds')::interval\n      WHERE lease_name=$1 AND owner_id=$2 AND lease_token=$3 AND fence=$4\n        AND expires_at>clock_timestamp()",
+            "generic_plans": "1",
+            "custom_plans": "5"
+          }
+        ]
+      }
+    ],
+    "verificationCpu": {
+      "cpuMs": 766.391026,
+      "exitedProcessIds": [],
+      "scope": "Observation and clock/lock polling; not a production control-cost estimate"
+    },
+    "wallMs": 16490.885477,
+    "scope": "Actual PostgreSQL and actual leadership timer. Both owners were manually renewed six times; named mode had a generic plan. Observed expired-gap resumption without new acquisition; simultaneous owners or an unsafe scale-pressure output were not demonstrated."
+  },
+  "after": {
+    "rawVitestBytes": 7368,
+    "rawVitestSha256": "627c3d9dfb51955429050ae15dfa26b0e6f86f004572fe0ebbc09854ccdb7158",
+    "normalizedReceipt": "after-tests.json",
+    "normalization": "Only testResults[].name changed from host-absolute filenames to project-relative paths. Assertion names, outcomes, counts, timings and metadata are unchanged.",
+    "normalizedFields": [
+      {
+        "field": "testResults[].name",
+        "normalizedValue": "tests/integration/compute-telemetry-publication.test.ts"
+      },
+      {
+        "field": "testResults[].name",
+        "normalizedValue": "tests/unit/compute-control-leadership.test.ts"
+      },
+      {
+        "field": "testResults[].name",
+        "normalizedValue": "tests/unit/compute-telemetry-publisher.test.ts"
+      }
+    ],
+    "passedTests": 16,
+    "testFiles": 3,
+    "testFileCounts": {
+      "tests/integration/compute-telemetry-publication.test.ts": 7,
+      "tests/unit/compute-control-leadership.test.ts": 6,
+      "tests/unit/compute-telemetry-publisher.test.ts": 3
+    },
+    "newActualPostgresModes": [
+      "cold named statement",
+      "six actual successful renewals; automatic plan selection uses a generic plan"
+    ],
+    "verifiedOutcomes": [
+      "valid-at-start renewal enters a genuine unchanged-tuple row-lock wait",
+      "old database expiry passes and local authority becomes false while still blocked",
+      "after unlock the actual renewal returns rowCount0 without error, expiry remains unchanged, and local authority stays false",
+      "successor acquisition increments the fence and stale-owner renewal is rejected",
+      "a still-live renewal waits, succeeds, and assigns heartbeat and full TTL after lock acquisition"
+    ],
+    "sourceSha256": {
+      "after/verify-renewal-fix.mts": "67c7fea7655f85cfc63254de1378c7006ed93b5990d1509056e3300cb4c017f3",
+      "after/packages/db/compute-control.ts": "23a0c7dbc2e7c4710dfe68fe137d9ca772123538a825d159211a8e4cfec25494",
+      "after/tests/integration/compute-telemetry-publication.test.ts": "abe557aad721090d9e3217d5823e8f3381ba8379b51d6a676d535da769dd8289",
+      "after/tests/unit/compute-control-leadership.test.ts": "8c52a5f17926603bad0ab07f67aea361d109cfe1403c25bb25e1399bb5d87b62",
+      "after/tests/unit/compute-telemetry-publisher.test.ts": "ce574fc1104a19fcb48b6815f9441ccb5eca2519551164eb721746965e18ad88"
+    },
+    "renewalSqlSha256": "ef873ae52135b3bb403d0d6c90ab46a8d41787807fd7e7f849566065621d741d",
+    "publicationSqlSha256": "1bb5079211e7768b9209ad9bc8accdfe758490053869526785d929b7fc8ab5a7",
+    "acquisitionFunctionByteIdentical": true,
+    "productionControlApiChanged": false,
+    "command": "taskset -c 6-7 node --import=tsx verify-renewal-fix.mts",
+    "postgresTeardownCompleted": true,
+    "verificationScope": "Focused behavior regression with PostgreSQL18.4; six existing local-authority unit cases, three existing publisher proof unit cases, and seven real PostgreSQL publication/control cases. One new PostgreSQL case exercises both cold and generic modes."
+  },
+  "sourceBundle": {
+    "artifact": "sources.json.gz",
+    "uncompressedBytes": 75072,
+    "uncompressedSha256": "b28f553a160e43c6a88a0a8076eae9c749fbf8e420556c7dd552fa2f3bde079f",
+    "scope": "Exact observed before probe/owner source and exact passing after owner/test/wrapper source. Dependency installation and the complete repository are not embedded."
+  },
+  "performanceScope": "This is a safety regression, not a control cost remeasurement. The earlier control-query-reuse component screen used the old renewal SQL and remains separately preserved. New query performance must be established by the successor actual-helper ledger."
+}

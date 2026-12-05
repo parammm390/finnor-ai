@@ -1,0 +1,250 @@
+{
+  "numTotalTestSuites": 6,
+  "numPassedTestSuites": 6,
+  "numFailedTestSuites": 0,
+  "numPendingTestSuites": 0,
+  "numTotalTests": 16,
+  "numPassedTests": 16,
+  "numFailedTests": 0,
+  "numPendingTests": 0,
+  "numTodoTests": 0,
+  "snapshot": {
+    "added": 0,
+    "failure": false,
+    "filesAdded": 0,
+    "filesRemoved": 0,
+    "filesRemovedList": [],
+    "filesUnmatched": 0,
+    "filesUpdated": 0,
+    "matched": 0,
+    "total": 0,
+    "unchecked": 0,
+    "uncheckedKeysByFile": [],
+    "unmatched": 0,
+    "updated": 0,
+    "didUpdate": false
+  },
+  "startTime": 1796484800563,
+  "success": true,
+  "testResults": [
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [
+            "compute telemetry publication on real PostgreSQL"
+          ],
+          "fullName": "compute telemetry publication on real PostgreSQL persists a current owner's exact snapshot and replaces it with explicit degraded evidence",
+          "status": "passed",
+          "title": "persists a current owner's exact snapshot and replaces it with explicit degraded evidence",
+          "duration": 30.601922999999942,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute telemetry publication on real PostgreSQL"
+          ],
+          "fullName": "compute telemetry publication on real PostgreSQL rejects healthy publication without a current source proof, while allowing degraded evidence",
+          "status": "passed",
+          "title": "rejects healthy publication without a current source proof, while allowing degraded evidence",
+          "duration": 7.115945000000011,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute telemetry publication on real PostgreSQL"
+          ],
+          "fullName": "compute telemetry publication on real PostgreSQL rejects both healthy and degraded writes by an expired owner after publisher takeover",
+          "status": "passed",
+          "title": "rejects both healthy and degraded writes by an expired owner after publisher takeover",
+          "duration": 8.007694000000015,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute telemetry publication on real PostgreSQL"
+          ],
+          "fullName": "compute telemetry publication on real PostgreSQL checks lease expiry after a genuine row lock wait even when the locked row is unchanged",
+          "status": "passed",
+          "title": "checks lease expiry after a genuine row lock wait even when the locked row is unchanged",
+          "duration": 568.7408069999999,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute telemetry publication on real PostgreSQL"
+          ],
+          "fullName": "compute telemetry publication on real PostgreSQL does not revive expired local leadership after a valid renewal waits on an unchanged row, cold or generic",
+          "status": "passed",
+          "title": "does not revive expired local leadership after a valid renewal waits on an unchanged row, cold or generic",
+          "duration": 15069.266228,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute telemetry publication on real PostgreSQL"
+          ],
+          "fullName": "compute telemetry publication on real PostgreSQL does not overwrite a current publication with a proof that expired while waiting on its row",
+          "status": "passed",
+          "title": "does not overwrite a current publication with a proof that expired while waiting on its row",
+          "duration": 522.8487789999981,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute telemetry publication on real PostgreSQL"
+          ],
+          "fullName": "compute telemetry publication on real PostgreSQL keeps publisher takeover behind the transaction that owns a publication",
+          "status": "passed",
+          "title": "keeps publisher takeover behind the transaction that owns a publication",
+          "duration": 511.18918399999893,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        }
+      ],
+      "startTime": 1796484801244,
+      "endTime": 1796484817963.1892,
+      "status": "passed",
+      "message": "",
+      "name": "tests/integration/compute-telemetry-publication.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [
+            "compute control leadership has bounded local authority"
+          ],
+          "fullName": "compute control leadership has bounded local authority expires leadership while its renewal request hangs",
+          "status": "passed",
+          "title": "expires leadership while its renewal request hangs",
+          "duration": 7.661445000000015,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute control leadership has bounded local authority"
+          ],
+          "fullName": "compute control leadership has bounded local authority does not extend acquisition authority by the response latency",
+          "status": "passed",
+          "title": "does not extend acquisition authority by the response latency",
+          "duration": 2.0885230000000092,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute control leadership has bounded local authority"
+          ],
+          "fullName": "compute control leadership has bounded local authority bounds a delayed renewal from its request start",
+          "status": "passed",
+          "title": "bounds a delayed renewal from its request start",
+          "duration": 1.2206189999999992,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute control leadership has bounded local authority"
+          ],
+          "fullName": "compute control leadership has bounded local authority discards and releases a grant arriving after its local deadline",
+          "status": "passed",
+          "title": "discards and releases a grant arriving after its local deadline",
+          "duration": 1.4104260000000295,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute control leadership has bounded local authority"
+          ],
+          "fullName": "compute control leadership has bounded local authority does not resurrect leadership when acquisition finishes after abort",
+          "status": "passed",
+          "title": "does not resurrect leadership when acquisition finishes after abort",
+          "duration": 1.0012950000000274,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute control leadership has bounded local authority"
+          ],
+          "fullName": "compute control leadership has bounded local authority returns a defensive copy of the current lease",
+          "status": "passed",
+          "title": "returns a defensive copy of the current lease",
+          "duration": 1.5533750000000168,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        }
+      ],
+      "startTime": 1796484818645,
+      "endTime": 1796484818660.5535,
+      "status": "passed",
+      "message": "",
+      "name": "tests/unit/compute-control-leadership.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [
+            "compute publisher emits only a current source proof"
+          ],
+          "fullName": "compute publisher emits only a current source proof publishes the fresh count in the same tick when COMMIT crosses the first proof's boundary",
+          "status": "passed",
+          "title": "publishes the fresh count in the same tick when COMMIT crosses the first proof's boundary",
+          "duration": 9.138526000000013,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute publisher emits only a current source proof"
+          ],
+          "fullName": "compute publisher emits only a current source proof finishes the tick with the unsafe scale-in floor when every fresh proof expires",
+          "status": "passed",
+          "title": "finishes the tick with the unsafe scale-in floor when every fresh proof expires",
+          "duration": 2.502521999999999,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute publisher emits only a current source proof"
+          ],
+          "fullName": "compute publisher emits only a current source proof does not emit a predecessor's committed observation after ownership changes",
+          "status": "passed",
+          "title": "does not emit a predecessor's committed observation after ownership changes",
+          "duration": 1.08507400000002,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        }
+      ],
+      "startTime": 1796484818275,
+      "endTime": 1796484818288.085,
+      "status": "passed",
+      "message": "",
+      "name": "tests/unit/compute-telemetry-publisher.test.ts"
+    }
+  ]
+}

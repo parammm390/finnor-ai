@@ -1,0 +1,442 @@
+{
+  "numTotalTestSuites": 6,
+  "numPassedTestSuites": 6,
+  "numFailedTestSuites": 0,
+  "numPendingTestSuites": 0,
+  "numTotalTests": 32,
+  "numPassedTests": 32,
+  "numFailedTests": 0,
+  "numPendingTests": 0,
+  "numTodoTests": 0,
+  "snapshot": {
+    "added": 0,
+    "failure": false,
+    "filesAdded": 0,
+    "filesRemoved": 0,
+    "filesRemovedList": [],
+    "filesUnmatched": 0,
+    "filesUpdated": 0,
+    "matched": 0,
+    "total": 0,
+    "unchecked": 0,
+    "uncheckedKeysByFile": [],
+    "unmatched": 0,
+    "updated": 0,
+    "didUpdate": false
+  },
+  "startTime": 1796485180522,
+  "success": true,
+  "testResults": [
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [
+            "compute telemetry publication on real PostgreSQL"
+          ],
+          "fullName": "compute telemetry publication on real PostgreSQL persists a current owner's exact snapshot and replaces it with explicit degraded evidence",
+          "status": "passed",
+          "title": "persists a current owner's exact snapshot and replaces it with explicit degraded evidence",
+          "duration": 22.22314799999998,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute telemetry publication on real PostgreSQL"
+          ],
+          "fullName": "compute telemetry publication on real PostgreSQL rejects healthy publication without a current source proof, while allowing degraded evidence",
+          "status": "passed",
+          "title": "rejects healthy publication without a current source proof, while allowing degraded evidence",
+          "duration": 7.002409,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute telemetry publication on real PostgreSQL"
+          ],
+          "fullName": "compute telemetry publication on real PostgreSQL rejects both healthy and degraded writes by an expired owner after publisher takeover",
+          "status": "passed",
+          "title": "rejects both healthy and degraded writes by an expired owner after publisher takeover",
+          "duration": 8.895558999999992,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute telemetry publication on real PostgreSQL"
+          ],
+          "fullName": "compute telemetry publication on real PostgreSQL checks lease expiry after a genuine row lock wait even when the locked row is unchanged",
+          "status": "passed",
+          "title": "checks lease expiry after a genuine row lock wait even when the locked row is unchanged",
+          "duration": 521.321991,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute telemetry publication on real PostgreSQL"
+          ],
+          "fullName": "compute telemetry publication on real PostgreSQL does not revive expired local leadership after a valid renewal waits on an unchanged row, cold or generic",
+          "status": "passed",
+          "title": "does not revive expired local leadership after a valid renewal waits on an unchanged row, cold or generic",
+          "duration": 15168.803128,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute telemetry publication on real PostgreSQL"
+          ],
+          "fullName": "compute telemetry publication on real PostgreSQL does not overwrite a current publication with a proof that expired while waiting on its row",
+          "status": "passed",
+          "title": "does not overwrite a current publication with a proof that expired while waiting on its row",
+          "duration": 519.441753000001,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute telemetry publication on real PostgreSQL"
+          ],
+          "fullName": "compute telemetry publication on real PostgreSQL keeps publisher takeover behind the transaction that owns a publication",
+          "status": "passed",
+          "title": "keeps publisher takeover behind the transaction that owns a publication",
+          "duration": 512.0354880000014,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        }
+      ],
+      "startTime": 1796485202334,
+      "endTime": 1796485219095.0354,
+      "status": "passed",
+      "message": "",
+      "name": "tests/integration/compute-telemetry-publication.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [
+            "Scope-3 real PostgreSQL compute plane"
+          ],
+          "fullName": "Scope-3 real PostgreSQL compute plane persists trusted instance classification and rejects forged class or unknown type",
+          "status": "passed",
+          "title": "persists trusted instance classification and rejects forged class or unknown type",
+          "duration": 31.054408000001786,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "Scope-3 real PostgreSQL compute plane"
+          ],
+          "fullName": "Scope-3 real PostgreSQL compute plane allows legacy draining before cutover, then fences classless and old-epoch claims",
+          "status": "passed",
+          "title": "allows legacy draining before cutover, then fences classless and old-epoch claims",
+          "duration": 194.8855739999999,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "Scope-3 real PostgreSQL compute plane"
+          ],
+          "fullName": "Scope-3 real PostgreSQL compute plane claims each of four classes only with its corresponding class service",
+          "status": "passed",
+          "title": "claims each of four classes only with its corresponding class service",
+          "duration": 87.51102899999933,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "Scope-3 real PostgreSQL compute plane"
+          ],
+          "fullName": "Scope-3 real PostgreSQL compute plane stops new claims on shutdown and leaves queued Work for a live class worker",
+          "status": "passed",
+          "title": "stops new claims on shutdown and leaves queued Work for a live class worker",
+          "duration": 17.83628200000021,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "Scope-3 real PostgreSQL compute plane"
+          ],
+          "fullName": "Scope-3 real PostgreSQL compute plane handles actual SIGTERM by finishing in-flight Work without claiming the next job",
+          "status": "passed",
+          "title": "handles actual SIGTERM by finishing in-flight Work without claiming the next job",
+          "duration": 2035.5707120000006,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "Scope-3 real PostgreSQL compute plane"
+          ],
+          "fullName": "Scope-3 real PostgreSQL compute plane enforces the local slot cap while concurrent handlers execute",
+          "status": "passed",
+          "title": "enforces the local slot cap while concurrent handlers execute",
+          "duration": 226.26623499999914,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "Scope-3 real PostgreSQL compute plane"
+          ],
+          "fullName": "Scope-3 real PostgreSQL compute plane rolls back a claim when shutdown arrives during the cutover lock wait",
+          "status": "passed",
+          "title": "rolls back a claim when shutdown arrives during the cutover lock wait",
+          "duration": 33.374745000000985,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "Scope-3 real PostgreSQL compute plane"
+          ],
+          "fullName": "Scope-3 real PostgreSQL compute plane returns a committed but undispatched claim when draining wins the dispatch race",
+          "status": "passed",
+          "title": "returns a committed but undispatched claim when draining wins the dispatch race",
+          "duration": 22.648364000000583,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "Scope-3 real PostgreSQL compute plane"
+          ],
+          "fullName": "Scope-3 real PostgreSQL compute plane bounds four physical task processes to four DB sessions and releases a crashed holder",
+          "status": "passed",
+          "title": "bounds four physical task processes to four DB sessions and releases a crashed holder",
+          "duration": 2413.9542459999993,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "Scope-3 real PostgreSQL compute plane"
+          ],
+          "fullName": "Scope-3 real PostgreSQL compute plane fails saturated DB pool waits within a bounded deadline without opening extra sessions",
+          "status": "passed",
+          "title": "fails saturated DB pool waits within a bounded deadline without opening extra sessions",
+          "duration": 267.1301889999995,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "Scope-3 real PostgreSQL compute plane"
+          ],
+          "fullName": "Scope-3 real PostgreSQL compute plane keeps 100 simultaneously contending class workers inside their claim boundary",
+          "status": "passed",
+          "title": "keeps 100 simultaneously contending class workers inside their claim boundary",
+          "duration": 919.2810950000003,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "Scope-3 real PostgreSQL compute plane"
+          ],
+          "fullName": "Scope-3 real PostgreSQL compute plane uses a durable fair cursor so a tenant flood cannot bury another tenant",
+          "status": "passed",
+          "title": "uses a durable fair cursor so a tenant flood cannot bury another tenant",
+          "duration": 183.0008880000005,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "Scope-3 real PostgreSQL compute plane"
+          ],
+          "fullName": "Scope-3 real PostgreSQL compute plane preserves deterministic priority order inside one fresh tenant class",
+          "status": "passed",
+          "title": "preserves deterministic priority order inside one fresh tenant class",
+          "duration": 62.70901000000049,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "Scope-3 real PostgreSQL compute plane"
+          ],
+          "fullName": "Scope-3 real PostgreSQL compute plane keeps global jobs in an explicit fair bucket independent of tenant backlog",
+          "status": "passed",
+          "title": "keeps global jobs in an explicit fair bucket independent of tenant backlog",
+          "duration": 69.0951499999992,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "Scope-3 real PostgreSQL compute plane"
+          ],
+          "fullName": "Scope-3 real PostgreSQL compute plane excludes future and incompatible jobs from canonical eligible backlog and age",
+          "status": "passed",
+          "title": "excludes future and incompatible jobs from canonical eligible backlog and age",
+          "duration": 17.184870000000956,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "Scope-3 real PostgreSQL compute plane"
+          ],
+          "fullName": "Scope-3 real PostgreSQL compute plane defers physical capacity contention without burning the logical attempt",
+          "status": "passed",
+          "title": "defers physical capacity contention without burning the logical attempt",
+          "duration": 13.82427800000005,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "Scope-3 real PostgreSQL compute plane"
+          ],
+          "fullName": "Scope-3 real PostgreSQL compute plane globally fences configured provider permits and recovers a crashed holder after expiry",
+          "status": "passed",
+          "title": "globally fences configured provider permits and recovers a crashed holder after expiry",
+          "duration": 16.91976699999941,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "Scope-3 real PostgreSQL compute plane"
+          ],
+          "fullName": "Scope-3 real PostgreSQL compute plane isolates a saturated provider from another configured provider",
+          "status": "passed",
+          "title": "isolates a saturated provider from another configured provider",
+          "duration": 11.483980999999403,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "Scope-3 real PostgreSQL compute plane"
+          ],
+          "fullName": "Scope-3 real PostgreSQL compute plane aborts a provider invocation when owned permit renewal loses its fence",
+          "status": "passed",
+          "title": "aborts a provider invocation when owned permit renewal loses its fence",
+          "duration": 5022.955259,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "Scope-3 real PostgreSQL compute plane"
+          ],
+          "fullName": "Scope-3 real PostgreSQL compute plane reserves model capacity for foreground and enforces per-tenant limits",
+          "status": "passed",
+          "title": "reserves model capacity for foreground and enforces per-tenant limits",
+          "duration": 13.95600999999806,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "Scope-3 real PostgreSQL compute plane"
+          ],
+          "fullName": "Scope-3 real PostgreSQL compute plane writes truthful per-class heartbeat roles and removes them on drain",
+          "status": "passed",
+          "title": "writes truthful per-class heartbeat roles and removes them on drain",
+          "duration": 146.96816899999976,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "Scope-3 real PostgreSQL compute plane"
+          ],
+          "fullName": "Scope-3 real PostgreSQL compute plane elects one fenced scheduler owner and transfers only after expiry",
+          "status": "passed",
+          "title": "elects one fenced scheduler owner and transfers only after expiry",
+          "duration": 6.582281999999395,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        }
+      ],
+      "startTime": 1796485190251,
+      "endTime": 1796485202067.5823,
+      "status": "passed",
+      "message": "",
+      "name": "tests/integration/scope3-compute-plane.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [
+            "Scope-3 executable contract"
+          ],
+          "fullName": "Scope-3 executable contract classifies from trusted type and lane only; payload-shaped promotion is inert",
+          "status": "passed",
+          "title": "classifies from trusted type and lane only; payload-shaped promotion is inert",
+          "duration": 7.5572049999996125,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "Scope-3 executable contract"
+          ],
+          "fullName": "Scope-3 executable contract defines four independent bounded task, slot, resource, role, and ingress envelopes",
+          "status": "passed",
+          "title": "defines four independent bounded task, slot, resource, role, and ingress envelopes",
+          "duration": 1.910769000000073,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "Scope-3 executable contract"
+          ],
+          "fullName": "Scope-3 executable contract treats zero healthy capacity and active work as scale pressure, never zero",
+          "status": "passed",
+          "title": "treats zero healthy capacity and active work as scale pressure, never zero",
+          "duration": 0.4841690000002927,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        }
+      ],
+      "startTime": 1796485221330,
+      "endTime": 1796485221340.4841,
+      "status": "passed",
+      "message": "",
+      "name": "tests/unit/scope3-compute-contract.test.ts"
+    }
+  ]
+}

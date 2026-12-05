@@ -1,7 +1,45 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type pg from "pg";
 import { getPool } from "./index";
 import type { WorkloadClass } from "./compute-contract";
+
+function preparedControlQuery(text: string) {
+  return Object.freeze({ name: "fct_" + createHash("sha256").update(text).digest("hex").slice(0, 56), text });
+}
+
+/** The old expiry must be tested after its row lock is acquired. A plain UPDATE
+ * can evaluate its volatile WHERE before waiting on an unchanged tuple, then
+ * revive an expired lease. The materialized owner row supplies a post-lock proof
+ * before the new heartbeat/TTL expressions are evaluated. */
+export const COMPUTE_CONTROL_RENEW_QUERY = preparedControlQuery(`
+    WITH owned AS MATERIALIZED (
+      SELECT lease_name,expires_at FROM compute_control_leases
+       WHERE lease_name=$1 AND owner_id=$2 AND lease_token=$3 AND fence=$4
+       FOR UPDATE
+    )
+    UPDATE compute_control_leases AS renewed
+       SET heartbeat_at=clock_timestamp(),expires_at=clock_timestamp()+($5::int || ' seconds')::interval
+      FROM owned
+     WHERE renewed.lease_name=owned.lease_name
+       AND renewed.lease_name=$1 AND renewed.owner_id=$2 AND renewed.lease_token=$3 AND renewed.fence=$4
+       AND owned.expires_at>clock_timestamp()`);
+
+export const COMPUTE_TELEMETRY_PUBLICATION_QUERY = preparedControlQuery(`
+    WITH owned AS MATERIALIZED (
+      SELECT expires_at FROM compute_control_leases
+       WHERE lease_name=$1 AND owner_id=$2 AND lease_token=$3 AND fence=$4
+       FOR UPDATE
+    )
+    INSERT INTO compute_telemetry_publications(publisher_id,release_sha,status,snapshot,published_at,error)
+    SELECT $5,$6,$7,$8::jsonb,clock_timestamp(),$9
+      FROM owned WHERE expires_at>clock_timestamp()
+        AND ($7<>'healthy' OR $10::timestamptz>clock_timestamp())
+    ON CONFLICT(publisher_id) DO UPDATE
+      SET release_sha=EXCLUDED.release_sha,status=EXCLUDED.status,snapshot=EXCLUDED.snapshot,
+          published_at=EXCLUDED.published_at,error=EXCLUDED.error
+      WHERE (SELECT expires_at FROM owned)>clock_timestamp()
+        AND ($7<>'healthy' OR $10::timestamptz>clock_timestamp())
+    RETURNING publisher_id`);
 
 /** A bounded, fenced singleton lease for scheduler, recovery, and telemetry
  * publication.  It is coordination only; durable jobs remain the source of truth. */
@@ -36,13 +74,9 @@ export async function acquireComputeControlLease(
 }
 
 export async function renewComputeControlLease(lease: ComputeControlLease, ttlSeconds = 90): Promise<boolean> {
-  const result = await getPool().query(
-    `UPDATE compute_control_leases
-        SET heartbeat_at=clock_timestamp(),expires_at=clock_timestamp()+($5::int || ' seconds')::interval
-      WHERE lease_name=$1 AND owner_id=$2 AND lease_token=$3 AND fence=$4
-        AND expires_at>clock_timestamp()`,
-    [lease.leaseName, lease.ownerId, lease.token, lease.fence, ttlSeconds],
-  );
+  const result = await getPool().query({ ...COMPUTE_CONTROL_RENEW_QUERY,
+    values: [lease.leaseName, lease.ownerId, lease.token, lease.fence, ttlSeconds],
+  });
   return result.rowCount === 1;
 }
 
@@ -93,28 +127,13 @@ export async function writeComputeTelemetryPublication(
     throw new Error("Compute telemetry publication requires its class publisher lease");
   }
   if (publication.status === "healthy" && !publication.validUntil) return false;
-  const result = await client.query(`
-    WITH owned AS MATERIALIZED (
-      SELECT expires_at FROM compute_control_leases
-       WHERE lease_name=$1 AND owner_id=$2 AND lease_token=$3 AND fence=$4
-       FOR UPDATE
-    )
-    INSERT INTO compute_telemetry_publications(publisher_id,release_sha,status,snapshot,published_at,error)
-    SELECT $5,$6,$7,$8::jsonb,clock_timestamp(),$9
-      FROM owned WHERE expires_at>clock_timestamp()
-        AND ($7<>'healthy' OR $10::timestamptz>clock_timestamp())
-    ON CONFLICT(publisher_id) DO UPDATE
-      SET release_sha=EXCLUDED.release_sha,status=EXCLUDED.status,snapshot=EXCLUDED.snapshot,
-          published_at=EXCLUDED.published_at,error=EXCLUDED.error
-      WHERE (SELECT expires_at FROM owned)>clock_timestamp()
-        AND ($7<>'healthy' OR $10::timestamptz>clock_timestamp())
-    RETURNING publisher_id`, [
+  const result = await client.query({ ...COMPUTE_TELEMETRY_PUBLICATION_QUERY, values: [
     lease.leaseName, lease.ownerId, lease.token, lease.fence,
     `${publication.workloadClass}:${lease.ownerId}`, publication.releaseSha,
     publication.status, JSON.stringify(publication.snapshot),
     publication.status === "healthy" ? null : (publication.error ?? "Compute telemetry unavailable").slice(0, 1_000),
     publication.validUntil ?? null,
-  ]);
+  ] });
   return result.rowCount === 1;
 }
 

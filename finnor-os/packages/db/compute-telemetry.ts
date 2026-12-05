@@ -132,7 +132,7 @@ export const MAINTAINED_COMPUTE_TELEMETRY_SQL = `
            THEN (w.meta->>'activeSseConnections')::numeric>0 ELSE false END
        AND NOT EXISTS (SELECT 1 FROM capacity c WHERE c.id=w.id)
   ), continuity AS (
-    SELECT count(*)=8 AND bool_and(initialized AND format_version=1 AND eligible_through=$6::timestamptz)
+    SELECT count(*)=4 AND bool_and(initialized AND format_version=1 AND eligible_through=$6::timestamptz)
              AND min(generation)=max(generation) AS proven,
            min(generation)::text AS generation
       FROM compute_telemetry_shards WHERE workload_class=$1

@@ -1,19 +1,25 @@
 import { randomUUID } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { assertDisposableDatabaseTarget } from "../../packages/db/production-target-guard";
 
-const database = vi.hoisted(() => ({ pool: null as unknown as pg.Pool }));
-vi.mock("../../packages/db/index", () => ({ getPool: () => database.pool }));
+const database = vi.hoisted(() => ({ pool: null as unknown as pg.Pool,
+  context: null as AsyncLocalStorage<pg.Pool> | null }));
+vi.mock("../../packages/db/index", () => ({ getPool: () => database.context?.getStore() ?? database.pool }));
 
 import {
   acquireComputeControlLease,
+  COMPUTE_CONTROL_RENEW_QUERY,
+  renewComputeControlLease,
+  startComputeControlLeadership,
   writeComputeTelemetryPublication,
   type ComputeControlLease,
   type ComputeTelemetryPublication,
 } from "../../packages/db/compute-control";
+database.context = new AsyncLocalStorage<pg.Pool>();
 
 const databaseUrl = process.env.DATABASE_URL;
 const schema = `telemetry_publication_${randomUUID().replaceAll("-", "")}`;
@@ -90,8 +96,8 @@ describe.skipIf(!databaseUrl)("compute telemetry publication on real PostgreSQL"
     throw new Error("Expected real PostgreSQL row lock wait was not observed");
   }
 
-  async function waitUntil(instant: string): Promise<void> {
-    const deadline = performance.now() + 2_000;
+  async function waitUntil(instant: string, timeoutMs = 2_000): Promise<void> {
+    const deadline = performance.now() + timeoutMs;
     while (performance.now() < deadline) {
       const result = await admin.query<{ expired: boolean }>("SELECT clock_timestamp()>=$1::timestamptz AS expired", [instant]);
       if (result.rows[0]?.expired) return;
@@ -158,6 +164,103 @@ describe.skipIf(!databaseUrl)("compute telemetry publication on real PostgreSQL"
       holder.release();
     }
   });
+
+  it("does not revive expired local leadership after a valid renewal waits on an unchanged row, cold or generic", async () => {
+    const outcomes = await Promise.allSettled((["cold", "generic"] as const).map(async mode => {
+      const ownerPool = new pg.Pool({ connectionString: databaseUrl, max: 1, idleTimeoutMillis: 0,
+        options: `-c search_path=${schema},pg_catalog -c statement_timeout=20000`,
+        application_name: `${schema}:renewal-${mode}` });
+      const errors: Error[] = []; ownerPool.on("error", error => errors.push(error));
+      let warming = false, tracked = false;
+      let automaticStarted!: (at: number) => void;
+      const started = new Promise<number>(resolve => { automaticStarted = resolve; });
+      let automaticFinished!: (result: { rowCount?: number | null; error?: unknown }) => void;
+      const finished = new Promise<{ rowCount?: number | null; error?: unknown }>(resolve => { automaticFinished = resolve; });
+      // Observe the real query result. No lease response or timing is mocked.
+      const queryable = new Proxy(ownerPool, { get(target, property) {
+        if (property === "query") return (input: string | pg.QueryConfig, values?: unknown[]) => {
+          const text = typeof input === "string" ? input : input.text;
+          const observe = text === COMPUTE_CONTROL_RENEW_QUERY.text && !warming && !tracked;
+          if (observe) { tracked = true; automaticStarted(performance.now()); }
+          return target.query(input as pg.QueryConfig, values as never).then(result => {
+            if (observe) automaticFinished({ rowCount: result.rowCount });
+            return result;
+          }, error => { if (observe) automaticFinished({ error }); throw error; });
+        };
+        const value = Reflect.get(target, property); return typeof value === "function" ? value.bind(target) : value;
+      } });
+      await database.context!.run(queryable, async () => {
+        const leaseName = mode === "cold" ? "telemetry:REALTIME" : "telemetry:INTERACTIVE";
+        const holder = await database.pool.connect();
+        let acquired!: () => void; const acquisition = new Promise<void>(resolve => { acquired = resolve; });
+        const leader = startComputeControlLeadership(leaseName, `renewal-${mode}`, undefined, acquired, 15);
+        let timely: Promise<boolean> | undefined;
+        try {
+          await Promise.race([acquisition, delay(3_000).then(() => { throw new Error("Initial lease was not acquired"); })]);
+          const lease = leader.currentLease()!; expect(lease).not.toBeNull();
+          if (mode === "generic") {
+            warming = true;
+            for (let n = 0; n < 6; n++) expect(await renewComputeControlLease(lease, 15)).toBe(true);
+            warming = false;
+          }
+          const plans = (await ownerPool.query(`SELECT generic_plans::int,custom_plans::int
+            FROM pg_prepared_statements WHERE name=$1`, [COMPUTE_CONTROL_RENEW_QUERY.name])).rows;
+          if (mode === "cold") expect(plans).toHaveLength(0);
+          else {
+            expect(plans).toHaveLength(1);
+            expect(plans[0].generic_plans + plans[0].custom_plans).toBe(6);
+            expect(plans[0].generic_plans).toBeGreaterThan(0);
+          }
+          const pid = Number((await ownerPool.query("SELECT pg_backend_pid() pid")).rows[0]!.pid);
+          await holder.query("BEGIN");
+          const before = (await holder.query(`SELECT xmin::text xmin,ctid::text ctid,expires_at::text expires_at,
+            expires_at>clock_timestamp() current FROM compute_control_leases WHERE lease_name=$1 FOR UPDATE`, [leaseName])).rows[0]!;
+          expect(before.current).toBe(true); expect(leader.isLeader()).toBe(true);
+          const renewalStarted = await Promise.race([started,
+            delay(7_000).then(() => { throw new Error("Scheduled renewal did not start"); })]);
+          await waitForBlocked(pid);
+          expect((await holder.query("SELECT expires_at>clock_timestamp() current FROM compute_control_leases WHERE lease_name=$1", [leaseName])).rows[0]!.current).toBe(true);
+          await waitUntil(before.expires_at, 17_000);
+          expect(leader.isLeader()).toBe(false);
+          const unchanged = (await holder.query(`SELECT xmin::text xmin,ctid::text ctid,expires_at::text expires_at
+            FROM compute_control_leases WHERE lease_name=$1`, [leaseName])).rows[0]!;
+          expect(unchanged).toEqual({ xmin: before.xmin, ctid: before.ctid, expires_at: before.expires_at });
+          expect(performance.now() - renewalStarted).toBeLessThan(15_000);
+          await holder.query("COMMIT");
+          const renewal = await finished;
+          expect(renewal.error).toBeUndefined(); expect(renewal.rowCount).toBe(0);
+          await delay(10);
+          expect(leader.isLeader()).toBe(false); expect(leader.currentLease()).toBeNull();
+          leader.stop();
+          expect((await ownerPool.query("SELECT expires_at::text expires_at FROM compute_control_leases WHERE lease_name=$1", [leaseName])).rows[0]!.expires_at).toBe(before.expires_at);
+          const successor = await acquireComputeControlLease(leaseName, `successor-${mode}`, 15);
+          expect(successor?.fence).toBe(lease.fence + 1);
+          expect(await renewComputeControlLease(lease, 15)).toBe(false);
+
+          // A still-live renewal waits too, then assigns its TTL from the clock
+          // after the proof/lock, rather than from before that lock wait.
+          await holder.query("BEGIN");
+          await holder.query("SELECT lease_name FROM compute_control_leases WHERE lease_name=$1 FOR UPDATE", [leaseName]);
+          timely = renewComputeControlLease(successor!, 15);
+          await waitForBlocked(pid);
+          const unlockingAt = (await holder.query("SELECT clock_timestamp()::text at")).rows[0]!.at;
+          await holder.query("COMMIT"); expect(await timely).toBe(true);
+          expect((await ownerPool.query(`SELECT heartbeat_at>=$2::timestamptz after_proof,
+            expires_at>=$2::timestamptz+interval '15 seconds' fresh_ttl
+            FROM compute_control_leases WHERE lease_name=$1`, [leaseName, unlockingAt])).rows[0])
+            .toEqual({ after_proof: true, fresh_ttl: true });
+          expect(errors).toEqual([]);
+        } finally {
+          await holder.query("ROLLBACK").catch(() => undefined);
+          await timely?.catch(() => undefined);
+          leader.stop();
+          await ownerPool.query("SELECT 1").catch(() => undefined);
+          holder.release(); await ownerPool.end();
+        }
+      });
+    }));
+    for (const outcome of outcomes) if (outcome.status === "rejected") throw outcome.reason;
+  }, 25_000);
 
   it("does not overwrite a current publication with a proof that expired while waiting on its row", async () => {
     const lease = await grant();

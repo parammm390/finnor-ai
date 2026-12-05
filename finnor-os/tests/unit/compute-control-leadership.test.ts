@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const database = vi.hoisted(() => ({ acquire: vi.fn(), renew: vi.fn(), released: [] as string[] }));
 vi.mock("../../packages/db/index", () => ({ getPool: () => ({
-  query: async (sql: string, values: unknown[]) => {
+  query: async (input: string | { text: string; values?: unknown[] }, parameters?: unknown[]) => {
+    const sql = typeof input === "string" ? input : input.text;
+    const values = parameters ?? (typeof input === "string" ? [] : input.values ?? []);
     if (sql.startsWith("INSERT INTO compute_control_leases")) return database.acquire(values);
     if (sql.includes("SET expires_at=GREATEST")) {
       database.released.push(String(values[2]));

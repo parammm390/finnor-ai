@@ -1,0 +1,74 @@
+{
+  "status": "passed",
+  "sourceSha256": {
+    "packages/db/compute-control.ts": "23a0c7dbc2e7c4710dfe68fe137d9ca772123538a825d159211a8e4cfec25494",
+    "packages/db/compute-telemetry.ts": "a4c829377c3dfba23d95a30d5b8a97a3efc96b2bb5df9a12cec9e9bfb6283ba1",
+    "packages/db/migrations/0207_compute_telemetry_aggregate.sql": "93ddf8d5a2323909d8bf85fe132425299c7d71615c5421e42a4d2095d857c500",
+    "packages/db/migrations-bundle.ts": "7dc042fcada6b3c586a667f74e4e4135a22fce99df6f5ea9a8b00b70a274e8b3",
+    "packages/db/migrate.ts": "f56534ffd95921d30d0c38c4283d32e005f3faffd9377ae071bd82663a4410d8",
+    "packages/db/migration-order.ts": "606d065ffbedd812cc9452a44b8af9b0c7af3d83c0494a416eff3348dd4ebf5f",
+    "packages/db/production-target-guard.ts": "c517acc1ae90e4048c15dbaabff38018b94a6fd48b222c7d8a04d51181f92591",
+    "packages/db/seed.ts": "8ab8ce244288c8e2207a0ea8639d328259033554493474ab7f511b1230e3f41c",
+    "packages/db/index.ts": "d6260fec16e2d3bfeaeb82cc181183fdfb3011c3f1c73140cc2d090cf385da55",
+    "packages/db/compute-contract.ts": "309516386973cffd1685e3385ea720969d4a7f22be125c48a48a9b3d66d539f9",
+    "apps/worker/src/telemetry.ts": "f0d1b9c0e0554e8c3627b0e4ae7fa041b95ce96158883d124333bdf154d0b929",
+    "apps/worker/src/sse-server.ts": "e904d5c01b9825518d2d6c9f0170d553bccf345b2c1e5dcddd5a03a902f02bb4",
+    "apps/worker/src/heartbeat.ts": "41ddfab896b8d71622151b5c16a57326b8efc3d78a3827872159cffaa0374893",
+    "apps/worker/src/sse/gateway.ts": "f346734c918bdad1356081f6c2371becc98870fa0bb223ebee78fbc65b6c881e",
+    "apps/worker/src/queue.ts": "744b416e2c7a092b3656881626e2292afa633874acca7a25329f0ab687e3f616",
+    "apps/api/lib/backpressure.ts": "7a417e61e03de067d384a787aa98954e312f8870cd71ff5d1440d630fa4fdd0c",
+    "scripts/compute-telemetry/verify-candidate-contracts.mts": "a02bc647f4ccad497b11fe9f1afccf5d4cbde22805f9419903b9594aa45e0bf1",
+    "scripts/compute-telemetry/fixture.mts": "08b85b424184124ba3a7927799bcf5d019e6cacb004dea55d87bc947aedce026",
+    "scripts/compute-telemetry/local-postgres.mts": "a39797a47a977b096e6b4d9c5ed7ff6fbe8b85e68f1755e65ec9752c83225a62",
+    "scripts/compute-telemetry/verify.mts": "94509e9d1e149d96a91b3b4abbc3d1d8c0283be6cb267b299603c912029a84ad",
+    "scripts/compute-telemetry/verify-collector.mts": "aedb542150b90b52c1eeae3dc998809afc3338e466cc64f58853a956dd52ae59",
+    "scripts/compute-telemetry/verify-storage.mts": "5fd5abe195cd5cb7b0ce4de312cf518834dfdffb00db94437feb28f43d140c7d",
+    "tests/unit/compute-control-leadership.test.ts": "8c52a5f17926603bad0ab07f67aea361d109cfe1403c25bb25e1399bb5d87b62",
+    "tests/unit/compute-telemetry-publisher.test.ts": "ce574fc1104a19fcb48b6815f9441ccb5eca2519551164eb721746965e18ad88",
+    "tests/unit/compute-telemetry-sse-drain.test.ts": "fbd1719d14bc6a551277dec9014e48f2e9bdad6ca2ba7748df9206f197085c3f",
+    "tests/unit/scope3-compute-contract.test.ts": "86509e115c02c6de4693a99e455d1f6f005b1cb37a1a1ee897260e500d9d5dab",
+    "tests/integration/scope3-compute-plane.test.ts": "958a626adf1f1f0dd2f64a36fa6060741bd9ec5753182f43b97df1d1665cd879",
+    "tests/integration/compute-telemetry-publication.test.ts": "abe557aad721090d9e3217d5823e8f3381ba8379b51d6a676d535da769dd8289",
+    "tests/integration/compute-telemetry-runtime-roles.test.ts": "aeeda34b2f3379a4a046792f32404e9e5a4e3d9bf81d8cd371efd8f7de54b837"
+  },
+  "migrationLineage": {
+    "files": 277,
+    "orderedSourceSha256": "d17a9fcacdd02fe9858065ec01dd1aae1c06fa74a73dd3237a4a86d7dc7b5623",
+    "bundleMatchesEverySource": true
+  },
+  "nodeVersion": "v24.22.3",
+  "stages": [
+    {
+      "stage": "transitions",
+      "passed": 18,
+      "receipt": "transitions.json"
+    },
+    {
+      "stage": "collector",
+      "passed": 7,
+      "receipt": "collector.json"
+    },
+    {
+      "stage": "storage",
+      "passed": 3,
+      "receipt": "storage.json"
+    },
+    {
+      "stage": "publisher-unit",
+      "passed": 13,
+      "receipt": "publisher-unit.json"
+    },
+    {
+      "stage": "full-schema-contracts",
+      "passed": 32,
+      "receipt": "full-schema-contracts.json"
+    },
+    {
+      "stage": "runtime-roles",
+      "passed": 2,
+      "receipt": "runtime-roles.json"
+    }
+  ],
+  "totalVitestAssertions": 47,
+  "scope": "Functional, source-transition, collector, full-schema, actual runtime-role and selected publisher regression gates; performance measured separately."
+}

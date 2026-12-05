@@ -109,13 +109,15 @@ export async function postgresCpuCounters(postmasterPid: number): Promise<Map<nu
 export function cpuCounterDelta(before: Map<number,bigint>, after: Map<number,bigint>, excluded: ReadonlySet<number> = new Set()) {
   let ns = 0n;
   const exited: number[] = [];
+  const cpuByProcessIdNs: Record<string,string> = {};
   for (const [pid,value] of after) if (!excluded.has(pid)) {
     const delta=value-(before.get(pid)??0n);
     if(delta<0n) throw new Error("PostgreSQL CPU counter reversed or its process identity changed");
+    cpuByProcessIdNs[String(pid)]=String(delta);
     ns+=delta;
   }
   for (const pid of before.keys()) if (!after.has(pid) && !excluded.has(pid)) exited.push(pid);
-  return { cpuMs: Number(ns) / 1e6, exitedProcessIds: exited };
+  return { cpuMs: Number(ns) / 1e6, exitedProcessIds: exited,cpuByProcessIdNs };
 }
 
 export async function measured<T>(pid: number, run: () => Promise<T>): Promise<{ result: T; cpuMs: number; wallMs: number }> {
@@ -140,7 +142,7 @@ export async function measuredDatabase<T>(db:DisposablePostgres,run:()=>Promise<
   const after=await postgresCpuCounters(db.postmasterPid);
   const delta=cpuCounterDelta(before,after);
   if(delta.exitedProcessIds.length) throw new Error("A PostgreSQL process exited inside a CPU phase; refusing an incomplete CPU ledger");
-  return { result,cpuMs:delta.cpuMs,wallMs };
+  return { result,cpuMs:delta.cpuMs,wallMs,cpuByProcessIdNs:delta.cpuByProcessIdNs };
 }
 
 export function percentile(samples: readonly number[], p: number) {

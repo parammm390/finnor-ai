@@ -3,7 +3,7 @@
 -- supplies the next due/minimum row. Compatibility, cutover, readiness and authority stay with
 -- their existing owners. Nothing here claims a job or changes its disposition.
 --
--- A job transition and its contributions commit together. The 8 shard locks
+-- A job transition and its contributions commit together. The 4 shard locks
 -- serialize only colliding transitions and the short publication advance. A
 -- publisher advances every shard to one source cut before reading its rollups.
 -- No sequence allocated before commit is used as a continuity watermark.
@@ -14,12 +14,12 @@ CREATE FUNCTION finnor_os.compute_telemetry_shard(p_id uuid) RETURNS smallint
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
   -- The final UUID byte stays well distributed for both random and time-ordered
   -- UUIDs and, unlike a server hash function, has no major-version dependency.
-  SELECT (pg_catalog.get_byte(pg_catalog.uuid_send(p_id),15) OPERATOR(pg_catalog.&) 7)::pg_catalog.int2
+  SELECT (pg_catalog.get_byte(pg_catalog.uuid_send(p_id),15) OPERATOR(pg_catalog.&) 3)::pg_catalog.int2
 $$;
 
 CREATE TABLE finnor_os.compute_telemetry_shards (
   workload_class text NOT NULL CHECK (workload_class IN ('REALTIME','INTERACTIVE','BACKGROUND','HEAVY')),
-  shard smallint NOT NULL CHECK (shard BETWEEN 0 AND 7),
+  shard smallint NOT NULL CHECK (shard BETWEEN 0 AND 3),
   format_version integer NOT NULL DEFAULT 1 CHECK (format_version=1),
   eligible_through timestamptz NOT NULL DEFAULT '-infinity',
   initialized boolean NOT NULL DEFAULT false,
@@ -31,7 +31,7 @@ CREATE TABLE finnor_os.compute_telemetry_shards (
 
 INSERT INTO finnor_os.compute_telemetry_shards(workload_class,shard)
 SELECT c,s FROM unnest(ARRAY['REALTIME','INTERACTIVE','BACKGROUND','HEAVY']) c
-CROSS JOIN generate_series(0,7) s;
+CROSS JOIN generate_series(0,3) s;
 
 CREATE TABLE finnor_os.compute_telemetry_job_rollups (
   workload_class text NOT NULL,
@@ -249,7 +249,7 @@ BEGIN
   SELECT count(*),bool_and(initialized AND format_version=1),max(eligible_through),min(eligible_through)
     INTO shard_count,valid,latest_cut,earliest_cut FROM finnor_os.compute_telemetry_shards
    WHERE workload_class=p_workload_class;
-  IF shard_count<>8 OR valid IS DISTINCT FROM true OR latest_cut IS DISTINCT FROM earliest_cut THEN
+  IF shard_count<>4 OR valid IS DISTINCT FROM true OR latest_cut IS DISTINCT FROM earliest_cut THEN
     RAISE EXCEPTION 'COMPUTE_TELEMETRY_CONTINUITY: canonical reconciliation is required';
   END IF;
   IF latest_cut>p_cut THEN
@@ -315,7 +315,7 @@ BEGIN
   LOCK TABLE finnor_os.jobs IN SHARE MODE;
   PERFORM finnor_os.assert_compute_telemetry_transition_contract();
   INSERT INTO finnor_os.compute_telemetry_shards(workload_class,shard)
-  SELECT p_workload_class,s FROM generate_series(0,7) s ON CONFLICT DO NOTHING;
+  SELECT p_workload_class,s FROM generate_series(0,3) s ON CONFLICT DO NOTHING;
   PERFORM shard FROM finnor_os.compute_telemetry_shards
    WHERE workload_class=p_workload_class ORDER BY shard FOR UPDATE;
   SELECT coalesce(max(generation),0)+1 INTO next_generation
@@ -339,8 +339,44 @@ END $$;
 
 -- Bootstrap is atomic with transition capture installation. Migration/repair
 -- CPU belongs in the paired ledger; it is not hidden as a free warm cache.
-SELECT finnor_os.reconcile_compute_telemetry(c,transaction_timestamp())
-FROM unnest(ARRAY['REALTIME','INTERACTIVE','BACKGROUND','HEAVY']) c;
+-- Fresh installation only. Runtime repair remains its original class-scoped
+-- owner function; this block adds no callable maintenance API or privileges.
+DO $bootstrap_compute_telemetry$
+DECLARE
+  p_cut timestamptz := pg_catalog.transaction_timestamp();
+BEGIN
+  IF pg_catalog.current_setting('transaction_isolation')<>'read committed' THEN
+    RAISE EXCEPTION 'COMPUTE_TELEMETRY_ISOLATION: READ COMMITTED is required';
+  END IF;
+  IF NOT pg_catalog.isfinite(p_cut) OR p_cut>pg_catalog.clock_timestamp() THEN
+    RAISE EXCEPTION 'Invalid compute telemetry bootstrap envelope';
+  END IF;
+  -- The migration already holds the stronger SHARE ROW EXCLUSIVE source lock.
+  -- Keep source-before-shards order explicit and preserve capture validation.
+  LOCK TABLE finnor_os.jobs IN SHARE MODE;
+  PERFORM finnor_os.assert_compute_telemetry_transition_contract();
+  PERFORM shard FROM finnor_os.compute_telemetry_shards
+   ORDER BY workload_class,shard FOR UPDATE;
+  IF (SELECT count(*) FROM finnor_os.compute_telemetry_shards)<>16
+     OR EXISTS(SELECT 1 FROM finnor_os.compute_telemetry_shards
+       WHERE initialized OR format_version<>1 OR generation<>0
+         OR eligible_through<>'-infinity'::timestamptz)
+     OR EXISTS(SELECT 1 FROM finnor_os.compute_telemetry_job_rollups) THEN
+    RAISE EXCEPTION 'COMPUTE_TELEMETRY_BOOTSTRAP: a new empty projection is required';
+  END IF;
+  INSERT INTO finnor_os.compute_telemetry_job_rollups
+    (workload_class,shard,job_type,protocol_version,required_compute_epoch,eligible_queued,running_jobs,oldest_run_at,next_due_at)
+  SELECT workload_class,finnor_os.compute_telemetry_shard(id),type,protocol_version,required_compute_epoch,
+         count(*) FILTER(WHERE status='queued' AND tenant_key<>'__missing_tenant__' AND run_at<=p_cut),
+         count(*) FILTER(WHERE status='running'),
+         min(run_at) FILTER(WHERE status='queued' AND tenant_key<>'__missing_tenant__' AND run_at<=p_cut),
+         min(run_at) FILTER(WHERE status='queued' AND tenant_key<>'__missing_tenant__' AND run_at>p_cut)
+    FROM finnor_os.jobs WHERE status IN ('queued','running')
+   GROUP BY workload_class,finnor_os.compute_telemetry_shard(id),type,protocol_version,required_compute_epoch;
+  UPDATE finnor_os.compute_telemetry_shards
+     SET initialized=true,format_version=1,eligible_through=p_cut,generation=1,
+         reconciled_at=pg_catalog.clock_timestamp(),invalidation_reason=NULL;
+END $bootstrap_compute_telemetry$;
 
 REVOKE ALL ON finnor_os.compute_telemetry_shards,finnor_os.compute_telemetry_job_rollups FROM PUBLIC;
 REVOKE ALL ON FUNCTION finnor_os.compute_telemetry_shard(uuid),

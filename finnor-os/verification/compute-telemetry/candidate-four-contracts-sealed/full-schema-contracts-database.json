@@ -1,0 +1,18 @@
+{
+  "postgres": "PostgreSQL 18.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit",
+  "settings": {
+    "autovacuum": "off",
+    "block_size": "8192",
+    "fsync": "on",
+    "max_connections": "32",
+    "max_parallel_maintenance_workers": "0",
+    "max_parallel_workers_per_gather": "0",
+    "max_wal_size": "256",
+    "shared_buffers": "16384",
+    "synchronous_commit": "on",
+    "track_io_timing": "on",
+    "process_cpu_affinity": "0-8",
+    "available_parallelism": "9",
+    "postgres_cpu_affinity": "6-7"
+  }
+}

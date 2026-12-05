@@ -1,0 +1,50 @@
+{
+  "schema": "finnor.compute-telemetry.candidate-contract-checksums.v1",
+  "files": [
+    {
+      "path": "collector.json",
+      "bytes": 860,
+      "sha256": "0e70b8030c53f564b71f6af71d64cb62da45cf8ba86e2bd4448f6d7f580dfa11"
+    },
+    {
+      "path": "full-schema-contracts-database.json",
+      "bytes": 552,
+      "sha256": "2a3283530fbe41ae83fdd68418a460fd9b09d028f86e4ead1e2b20af61eabb80"
+    },
+    {
+      "path": "full-schema-contracts.json",
+      "bytes": 17550,
+      "sha256": "6da67c5bdcebeb737258cd7a2f0de61075837ed8d48396d9f258a641fe3b1671"
+    },
+    {
+      "path": "publisher-unit.json",
+      "bytes": 8070,
+      "sha256": "51a6d71cad05844162fcdf0b0a7798f44ce7c678f798c4bae8c9a53b49cc6756"
+    },
+    {
+      "path": "runtime-roles-database.json",
+      "bytes": 552,
+      "sha256": "2a3283530fbe41ae83fdd68418a460fd9b09d028f86e4ead1e2b20af61eabb80"
+    },
+    {
+      "path": "runtime-roles.json",
+      "bytes": 1946,
+      "sha256": "dc3bb19fd77a6afd4aa663771f9913ea113b2b67be333d0b4dcb6b84a9732ab5"
+    },
+    {
+      "path": "storage.json",
+      "bytes": 2312,
+      "sha256": "8d3bec0d7579c57bb94a2f47a88f6acac30be7632fc6f33ee4bfc649b2e39a32"
+    },
+    {
+      "path": "summary.json",
+      "bytes": 4362,
+      "sha256": "58f9430e173b9fab15c9e9bbf4f9de2f2e77ec8d72b84da44436bb66c2ab55c7"
+    },
+    {
+      "path": "transitions.json",
+      "bytes": 30880,
+      "sha256": "3f706f81c71c067c6700b78324bdfa36d76be45424444fc3cca32f32ce32a325"
+    }
+  ]
+}
