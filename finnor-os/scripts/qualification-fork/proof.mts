@@ -71,7 +71,7 @@ function original(facts: Facts, fixture: Fixture) {
     assert.equal(version.byte_sha256, sha);
     const contents = facts.document_version_contents.find(row => row.version_id === id);
     assert(contents?.bytes.startsWith("\\x") && contents.storage_backend === "postgres");
-    assert.equal(digest(Buffer.from(contents.bytes.slice(2), "hex")), sha);
+    assert.equal(digest(Buffer.from(contents!.bytes.slice(2), "hex")), sha);
   }
   const head = facts.document_version_heads.find(row =>
     row.document_id === fixture.source.document && row.kind === "current" && row.head_key === "default");

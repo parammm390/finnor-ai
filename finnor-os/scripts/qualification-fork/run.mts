@@ -88,7 +88,7 @@ async function runnerSource() {
 }
 const runnerFiles = await runnerSource();
 const commonEnvironment = {
-  ...process.env, FINNOR_ENVIRONMENT: "ordinary_disposable", NODE_ENV: "test",
+  ...process.env, FINNOR_ENVIRONMENT: "ordinary_disposable", NODE_ENV: "test" as const,
   AUTH_DEV_BYPASS: "0", SECRETS_PROVIDER: "env", FINNOR_TEST_MANAGED_EXTENSIONS: "omit",
   LOG_LEVEL: "silent", FINNOR_COMMIT_SHA: revision, FINNOR_DB_POOL_MAX: "4",
   FINNOR_DISPOSABLE_SOURCING_PROVIDER_ORIGIN: origin(providerPort),
