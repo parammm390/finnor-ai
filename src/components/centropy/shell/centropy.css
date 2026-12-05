@@ -1,30 +1,3 @@
-.ct-app {
-  --ct-bg: #03070c;
-  --ct-thread: #070c13;
-  --ct-raised: #0c1420;
-  --ct-text: #f2f7fd;
-  --ct-muted: #9baabb;
-  --ct-faint: #708195;
-  --ct-line: rgba(184, 211, 237, .11);
-  --ct-accent: #62d8ff;
-  --ct-amber: #eabd6d;
-  --ct-red: #f18888;
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  display: grid;
-  grid-template-rows: 58px minmax(0, 1fr);
-  background: var(--ct-bg);
-  color: var(--ct-text);
-  font: 14px/1.5 Inter, Geist, ui-sans-serif, system-ui, sans-serif;
-}
-
-.ct-app *, .ct-app *::before, .ct-app *::after { box-sizing: border-box; }
-.ct-app button, .ct-app textarea { font: inherit; }
-.ct-app button { cursor: pointer; }
-.ct-app button:disabled { cursor: not-allowed; opacity: .48; }
-.ct-app :focus-visible { outline: 2px solid var(--ct-accent); outline-offset: 3px; }
-.ct-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
 .ct-topbar { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--ct-line); padding: 0 25px; background: #050a10; min-width: 0; }
 .ct-brand { display: inline-flex; align-items: center; gap: 11px; text-decoration: none; color: var(--ct-text); letter-spacing: .14em; font-size: 13px; }
@@ -53,7 +26,6 @@
 .ct-split { display: grid; grid-template-columns: clamp(420px, 36%, 520px) minmax(0, 1fr); min-height: 0; min-width: 0; }
 .ct-thread { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; min-width: 0; background: var(--ct-thread); border-right: 1px solid var(--ct-line); }
 .ct-thread__header { display: flex; align-items: flex-start; justify-content: space-between; gap: 15px; padding: 29px 30px 18px; border-bottom: 1px solid rgba(184, 211, 237, .07); }
-.ct-eyebrow { display: block; color: var(--ct-accent); font-size: 11px; font-weight: 700; line-height: 1.4; letter-spacing: .14em; }
 .ct-thread__header h1 { margin: 6px 0 0; max-width: 370px; font-size: clamp(19px, 2vw, 24px); line-height: 1.25; font-weight: 620; letter-spacing: -.025em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ct-thread__header > a { display: grid; place-items: center; width: 34px; height: 34px; color: var(--ct-muted); text-decoration: none; border: 1px solid var(--ct-line); border-radius: 8px; flex: 0 0 auto; }
 .ct-thread__header > a:hover { color: var(--ct-text); background: var(--ct-raised); }
@@ -877,11 +849,6 @@
   .ct-record-values > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .ct-human-controls select, .ct-record-form input:not([type="checkbox"]), .ct-record-form select, .ct-record-form textarea { font-size: 16px; }
 }
-.ct-auth-state { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; background: var(--ct-bg, #03070c); color: #f2f7fd; text-align: center; font: 15px/1.5 Inter, system-ui, sans-serif; }
-.ct-auth-state svg { color: #62d8ff; }
-.ct-auth-state h1 { font-size: 30px; margin: 0; }
-.ct-auth-state p { max-width: 420px; color: #9baabb; margin: 0; }
-.ct-auth-state a, .ct-auth-state button { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; padding: 10px 15px; border: 1px solid rgba(98,216,255,.35); border-radius: 8px; color: #62d8ff; background: rgba(98,216,255,.09); text-decoration: none; }
 .ct-mobile-switch { display: none; }
 
 @media (max-width: 1099px) and (min-width: 781px) { .ct-split { grid-template-columns: minmax(370px, 43%) minmax(0,1fr); } .ct-thread__header, .ct-thread__scroll { padding-left: 24px; padding-right: 24px; } .ct-canvas { padding: 35px; } }
@@ -937,7 +904,6 @@
   .ct-replay__moments > div { grid-template-columns: 1fr; gap: 4px; }
 }
 
-@media (prefers-reduced-motion: reduce) { .ct-app *, .ct-app *::before, .ct-app *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
 
 .ct-recorded-value { overflow-wrap: anywhere; }
 .ct-recorded-value dl { margin: 0; }

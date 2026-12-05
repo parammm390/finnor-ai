@@ -8,6 +8,7 @@ import type { PeWorldRootRef } from "@/components/centropy/pe/contracts"
 import type { WorkAggregateView } from "@/components/centropy/product/contracts"
 import { buildGeneralDealMissionInput, type DealMissionCheck } from "./outcome-pack-model"
 import { userMessage } from "../lib/user-message"
+import { useWorkspaceOperation, useWorkspaceRecord } from "../shell/workspace-interaction"
 
 const PackId = z.enum([
   "deal_to_verified_closing_readiness",
@@ -49,16 +50,16 @@ export function OutcomePacks({ root, run, onStart }: {
   run: WorkAggregateView["outcomePack"]
   onStart: (packId: PackIdValue, mode: PackMode, title: string, input: Record<string, unknown>) => Promise<void>
 }) {
-  const [open, setOpen] = useState(false)
+  const dealId = root?.entityType === "pe_deal" ? root.entityId : null
+  const [draft, setDraft, submission] = useWorkspaceRecord("missions:draft", dealId ?? "none",
+    { kind: "root", target: dealId ? `pe_deal:${dealId}` : null }, () => ({ open: false, selected: null as PackIdValue | null,
+      mode: "approval" as PackMode, generalObjective: "", generalCheck: "closing_readiness" as DealMissionCheck }))
+  const { open, selected, mode, generalObjective, generalCheck } = draft
   const [catalog, setCatalog] = useState<OutcomePack[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [selected, setSelected] = useState<PackIdValue | null>(null)
-  const [mode, setMode] = useState<PackMode>("approval")
-  const [busy, setBusy] = useState(false)
+  const operation = useWorkspaceOperation("missions:start", dealId ?? "none", { kind: "root", target: dealId ? `pe_deal:${dealId}` : null })
+  const busy = Boolean(operation.pending)
   const [reload, setReload] = useState(0)
-  const [generalObjective, setGeneralObjective] = useState("")
-  const [generalCheck, setGeneralCheck] = useState<DealMissionCheck>("closing_readiness")
-  const dealId = root?.entityType === "pe_deal" ? root.entityId : null
 
   useEffect(() => {
     if (!open) return
@@ -75,30 +76,26 @@ export function OutcomePacks({ root, run, onStart }: {
     return () => { active = false }
   }, [open, reload])
 
-  useEffect(() => {
-    setSelected(null)
-    setGeneralObjective("")
-  }, [dealId])
-
   async function start(pack: OutcomePack) {
     if (!dealId || busy) return
-    setBusy(true)
+    const request = operation.begin()
+    if (!request) return
     setError(null)
+    const completion = submission.capture()
     try {
       const general = pack.definition.id === "general_operator_objective"
       const input = general
         ? buildGeneralDealMissionInput({ dealId, mode, objective: generalObjective, check: generalCheck })
         : { dealId, mode }
       await onStart(pack.definition.id, mode, general ? generalObjective.trim() : pack.definition.title, input)
-      setSelected(null)
-      setOpen(false)
+      submission.complete(completion, previous => ({ ...previous, selected: null, open: false }))
     } catch (cause) {
       setError(userMessage(cause, "The mission was not accepted"))
-    } finally { setBusy(false) }
+    } finally { operation.finish(request) }
   }
 
   if (!dealId && !run) return null
-  return <section className="ct-missions" aria-label="Outcome Pack missions">
+  return <section className="ct-missions" aria-label="Outcome Pack missions" data-workspace-control={`missions:${dealId}`}>
     {run ? <div className="ct-missions__current">
       <span className="ct-eyebrow">BOUND MISSION · {words(run.mode)}</span>
       <strong>{run.objective}</strong>
@@ -112,13 +109,13 @@ export function OutcomePacks({ root, run, onStart }: {
       {run.latestAutonomyDecision?.reasonCodes.length ? <p className="ct-missions__caveat">Authority reasons: {run.latestAutonomyDecision.reasonCodes.map(words).join(", ")}</p> : null}
       <small>Progress and verification are read from this Work and its persisted Outcome Pack run.</small>
     </div> : null}
-    {dealId ? <button type="button" className="ct-missions__toggle" aria-expanded={open} onClick={() => setOpen((value) => !value)}><ShieldCheck size={15} aria-hidden /> {open ? "Close bounded missions" : "Explore bounded missions"} <ArrowRight size={14} aria-hidden /></button> : null}
+    {dealId ? <button type="button" data-workspace-field="toggle" className="ct-missions__toggle" aria-expanded={open} onClick={() => setDraft(previous => ({ ...previous, open: !previous.open }))}><ShieldCheck size={15} aria-hidden /> {open ? "Close bounded missions" : "Explore bounded missions"} <ArrowRight size={14} aria-hidden /></button> : null}
     {open ? <div className="ct-missions__catalog">
       <p>Deal missions bind one exact Deal to durable Work, an explicit success condition, and recorded evidence. Starting one changes the active Work in this Investigation.</p>
       {!catalog && !error ? <p role="status">Reading mission readiness…</p> : null}
       {error ? <p className="ct-missions__error" role="alert">{error} <button type="button" onClick={() => { setError(null); setReload((value) => value + 1) }}>Retry</button></p> : null}
       {catalog?.map((pack) => <article key={pack.definition.id}>
-        <button type="button" className="ct-missions__pack" aria-expanded={selected === pack.definition.id} onClick={() => { setSelected(selected === pack.definition.id ? null : pack.definition.id); setMode(["APPROVAL_CERTIFIED", "AUTOPILOT_ELIGIBLE"].includes(pack.readiness.state) ? "approval" : "shadow") }}><span><strong>{pack.definition.title}</strong><small>{pack.readiness.state.replaceAll("_", " ")} · {pack.setting.enabled ? "enabled" : "disabled"}</small></span><ArrowRight size={15} aria-hidden /></button>
+        <button type="button" data-workspace-field={`pack:${pack.definition.id}`} className="ct-missions__pack" aria-expanded={selected === pack.definition.id} onClick={() => setDraft(previous => ({ ...previous, selected: previous.selected === pack.definition.id ? null : pack.definition.id, mode: ["APPROVAL_CERTIFIED", "AUTOPILOT_ELIGIBLE"].includes(pack.readiness.state) ? "approval" : "shadow" }))}><span><strong>{pack.definition.title}</strong><small>{pack.readiness.state.replaceAll("_", " ")} · {pack.setting.enabled ? "enabled" : "disabled"}</small></span><ArrowRight size={15} aria-hidden /></button>
         {selected === pack.definition.id ? <div className="ct-missions__review">
           <p>Evidence: {pack.definition.evidenceRequirements.join(" · ")}</p>
           <p>Human boundaries: {pack.definition.approvalBoundaries.join(" · ")}</p>
@@ -127,11 +124,11 @@ export function OutcomePacks({ root, run, onStart }: {
           {pack.readiness.gates.some((gate) => !gate.passed) ? <p className="ct-missions__caveat"><CircleAlert size={13} aria-hidden /> Autopilot gates unmet: {pack.readiness.gates.filter((gate) => !gate.passed).map((gate) => words(gate.code)).join(", ")}.</p> : null}
           {pack.definition.id === "general_operator_objective" ? <>
             <p>This builder binds the general mission to the selected Deal. State the exact objective and choose the canonical condition that must pass.</p>
-            <label>Objective <textarea value={generalObjective} maxLength={10_000} onChange={(event) => setGeneralObjective(event.target.value)} placeholder="State the bounded outcome for this Deal" /></label>
-            <label>Completion check <select value={generalCheck} onChange={(event) => setGeneralCheck(event.target.value as DealMissionCheck)}><option value="closing_readiness">Closing readiness is eligible</option><option value="open_requests">No open Deal requests</option><option value="critical_dependencies">No unresolved critical dependencies</option></select></label>
+            <label>Objective <textarea data-workspace-field="objective" value={generalObjective} maxLength={10_000} onChange={(event) => setDraft(previous => ({ ...previous, generalObjective: event.target.value }))} placeholder="State the bounded outcome for this Deal" /></label>
+            <label>Completion check <select data-workspace-field="completion-check" value={generalCheck} onChange={(event) => setDraft(previous => ({ ...previous, generalCheck: event.target.value as DealMissionCheck }))}><option value="closing_readiness">Closing readiness is eligible</option><option value="open_requests">No open Deal requests</option><option value="critical_dependencies">No unresolved critical dependencies</option></select></label>
           </> : null}
           <>
-            <label>Execution mode <select value={mode} onChange={(event) => setMode(Mode.parse(event.target.value))}><option value="shadow">Shadow: hypothetical effects</option><option value="approval" disabled={!(["APPROVAL_CERTIFIED", "AUTOPILOT_ELIGIBLE"].includes(pack.readiness.state))}>Approval: human gates</option><option value="autopilot" disabled={!pack.readiness.eligible}>Autopilot: eligible grant required</option></select></label>
+            <label>Execution mode <select data-workspace-field="mode" value={mode} onChange={(event) => setDraft(previous => ({ ...previous, mode: Mode.parse(event.target.value) }))}><option value="shadow">Shadow: hypothetical effects</option><option value="approval" disabled={!(["APPROVAL_CERTIFIED", "AUTOPILOT_ELIGIBLE"].includes(pack.readiness.state))}>Approval: human gates</option><option value="autopilot" disabled={!pack.readiness.eligible}>Autopilot: eligible grant required</option></select></label>
             <button type="button" className="ct-missions__start" disabled={busy || !pack.setting.enabled || !dealId || (pack.definition.id === "general_operator_objective" && !generalObjective.trim()) || (mode === "autopilot" && !pack.readiness.eligible)} onClick={() => void start(pack)}>{busy ? "Starting…" : `Start for Deal ${dealId?.slice(0, 8)}`} <ArrowRight size={14} aria-hidden /></button>
           </>
           <small>Current readiness is a catalog evaluation. The runtime still checks policy and authority for each effect.</small>

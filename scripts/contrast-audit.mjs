@@ -44,7 +44,7 @@ function check(label, foreground, background) {
   checks.push({ label, ratio: Math.round(ratio * 100) / 100, minimum: 4.5, pass: ratio >= 4.5 })
 }
 
-const workstationPath = "src/components/centropy/shell/centropy.css"
+const workstationPath = "src/components/centropy/shell/centropy-base.css"
 const workstation = read(workstationPath)
 const surfaces = ["ct-bg", "ct-thread", "ct-raised"]
 const textColors = ["ct-text", "ct-muted", "ct-faint", "ct-accent", "ct-amber", "ct-red"]

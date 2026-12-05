@@ -1,24 +1,10 @@
 "use client"
 
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from "react"
 import { ArrowUp, CornerDownLeft, Mic, RotateCcw, Sparkles, X } from "lucide-react"
-import { userMessage } from "../lib/user-message"
+import { useWorkspaceDraft } from "../shell/workspace-interaction"
+import { createWorkspaceVoiceRuntime, IDLE_VOICE } from "../shell/workspace-voice"
 import { MODEL_OPTIONS, isModelSelection, modelOptionById, type ModelSelection } from "./model-catalog"
-
-interface RecognitionResultLike { 0: { transcript: string }; isFinal: boolean }
-interface RecognitionEventLike { results: ArrayLike<RecognitionResultLike> }
-interface RecognitionLike {
-  continuous: boolean; interimResults: boolean; lang: string
-  start: () => void; stop: () => void; abort?: () => void
-  onstart: (() => void) | null; onresult: ((event: RecognitionEventLike) => void) | null
-  onend: (() => void) | null; onerror: ((event: { error?: string }) => void) | null
-}
-type RecognitionConstructor = new () => RecognitionLike
-function browserRecognition(): RecognitionConstructor | null {
-  if (typeof window === "undefined") return null
-  const voice = window as typeof window & { SpeechRecognition?: RecognitionConstructor; webkitSpeechRecognition?: RecognitionConstructor }
-  return voice.SpeechRecognition ?? voice.webkitSpeechRecognition ?? null
-}
 
 export function Composer({ onSubmit, busy, contextLabel, onClearContext, redirecting, onRedirectToggle, suggestion, onVoiceListeningChange, modelSelection = "auto", onModelSelectionChange }: {
   onSubmit: (instruction: string, channel: "text" | "voice", modelSelection: ModelSelection) => Promise<void>
@@ -33,80 +19,35 @@ export function Composer({ onSubmit, busy, contextLabel, onClearContext, redirec
   onModelSelectionChange?: (selection: ModelSelection) => void
 }) {
   const selectedModel = modelOptionById(modelSelection)
-  const [value, setValue] = useState("")
-  const [channel, setChannel] = useState<"text" | "voice">("text")
+  const { value, setValue, channel, interaction } = useWorkspaceDraft()
+  const voice = interaction.getVoiceRuntime(() => createWorkspaceVoiceRuntime(interaction))
+  const { phase: voiceState, partial, error: voiceError } = useSyncExternalStore(voice.subscribe, voice.readSnapshot, () => IDLE_VOICE)
   const [voiceSupported, setVoiceSupported] = useState(false)
-  const [voiceState, setVoiceState] = useState<"idle" | "starting" | "listening" | "stopping" | "final" | "error">("idle")
-  const [partial, setPartial] = useState("")
-  const [voiceError, setVoiceError] = useState<string | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
-  const recognition = useRef<RecognitionLike | null>(null)
-  const voiceHadError = useRef(false)
-  const voiceBase = useRef("")
-  const voiceBaseChannel = useRef<"text" | "voice">("text")
+  const mounted = useRef(false)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   useEffect(() => { onVoiceListeningChange?.(voiceState === "starting" || voiceState === "listening") }, [onVoiceListeningChange, voiceState])
-  useEffect(() => { setVoiceSupported(Boolean(browserRecognition())) }, [])
-  useEffect(() => () => recognition.current?.abort?.(), [])
-  useEffect(() => { if (suggestion) { setValue(suggestion.text); input.current?.focus() } }, [suggestion])
-
-  function toggleVoice() {
-    if (voiceState === "starting" || voiceState === "listening") {
-      setVoiceState("stopping")
-      recognition.current?.stop()
-      return
-    }
-    if (voiceState === "stopping") return
-    const Constructor = browserRecognition()
-    if (!Constructor) { setVoiceState("error"); setVoiceError("Voice recognition is unavailable in this browser."); return }
-    recognition.current?.abort?.()
-    const next = new Constructor()
-    const base = value.trim()
-    voiceBase.current = value
-    voiceBaseChannel.current = channel
-    voiceHadError.current = false
-    next.continuous = true
-    next.interimResults = true
-    next.lang = navigator.language || "en-US"
-    next.onstart = () => { if (recognition.current !== next) return; setVoiceState("listening"); setVoiceError(null) }
-    next.onresult = (event) => {
-      if (recognition.current !== next) return
-      const results = Array.from(event.results)
-      const final = results.filter((result) => result.isFinal).map((result) => result[0]?.transcript?.trim() ?? "").filter(Boolean).join(" ")
-      const interim = results.filter((result) => !result.isFinal).map((result) => result[0]?.transcript?.trim() ?? "").filter(Boolean).join(" ")
-      setValue([base, final].filter(Boolean).join(" "))
-      setPartial(interim)
-      if (final) setChannel("voice")
-    }
-    next.onerror = (event) => { if (recognition.current !== next) return; voiceHadError.current = true; setVoiceState("error"); setVoiceError(event.error ? `Voice stopped: ${event.error.replaceAll("-", " ")}.` : "Voice recognition failed."); setPartial("") }
-    next.onend = () => { if (recognition.current !== next) return; recognition.current = null; setPartial(""); if (!voiceHadError.current) setVoiceState((current) => current === "stopping" || current === "listening" || current === "starting" ? "final" : current) }
-    recognition.current = next
-    setVoiceError(null)
-    setPartial("")
-    setVoiceState("starting")
-    try { next.start() } catch (cause) { recognition.current = null; setVoiceState("error"); setVoiceError(userMessage(cause, "Microphone could not start.")) }
-  }
+  useEffect(() => { setVoiceSupported(voice.supported()) }, [voice])
+  useEffect(() => { if (suggestion) { setValue(suggestion.text); input.current?.focus() } }, [suggestion, setValue])
 
   function interruptVoice() {
-    const current = recognition.current
-    recognition.current = null
-    voiceHadError.current = true
-    try { if (current?.abort) current.abort(); else current?.stop() } catch { /* The captured draft remains restorable. */ }
-    setValue(voiceBase.current)
-    setChannel(voiceBaseChannel.current)
-    setPartial("")
-    setVoiceError(null)
-    setVoiceState("idle")
+    voice.interrupt()
     input.current?.focus()
   }
 
   async function submit(event?: FormEvent) {
     event?.preventDefault()
-    const instruction = value.trim()
-    if (!instruction || busy || voiceState === "listening" || voiceState === "starting" || voiceState === "stopping") return
-    setValue("")
-    try { await onSubmit(instruction, channel, modelSelection); setChannel("text"); setVoiceState("idle"); setVoiceError(null) }
-    catch { setValue(instruction) }
-    input.current?.focus()
+    if (busy || ["starting", "listening", "stopping"].includes(voice.readSnapshot().phase)) return
+    const submission = interaction.beginDraftSubmission()
+    if (!submission) return
+    let applied = false
+    try {
+      await onSubmit(submission.instruction, submission.channel, modelSelection)
+      applied = interaction.finishDraftSubmission(submission, "accepted", mounted.current)
+    } catch {
+      applied = interaction.finishDraftSubmission(submission, "failed", mounted.current)
+    }
+    if (applied && mounted.current) input.current?.focus()
   }
 
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -121,7 +62,7 @@ export function Composer({ onSubmit, busy, contextLabel, onClearContext, redirec
     }
   }
 
-  return <form className="ct-composer" onSubmit={(event) => void submit(event)}>
+  return <form className="ct-composer" data-workspace-control="composer" onSubmit={(event) => void submit(event)}>
     {contextLabel ? <div className="ct-composer__context"><span>Context: {contextLabel}</span>{onClearContext ? <button type="button" onClick={onClearContext} aria-label="Clear selected context">×</button> : null}</div> : null}
     {redirecting ? <p className="ct-composer__mode">Redirecting the current Objective through its durable control route.</p> : null}
     <label className="ct-visually-hidden" htmlFor="centropy-instruction">Message CENTROPY</label>
@@ -138,6 +79,7 @@ export function Composer({ onSubmit, busy, contextLabel, onClearContext, redirec
           <span className="ct-visually-hidden">Intelligence model</span>
           <select
             aria-label="Intelligence model"
+            data-workspace-field="model"
             value={modelSelection}
             disabled={busy}
             onChange={(event) => {
@@ -150,7 +92,7 @@ export function Composer({ onSubmit, busy, contextLabel, onClearContext, redirec
           </select>
         </label>
         {onRedirectToggle ? <button type="button" onClick={onRedirectToggle} aria-pressed={redirecting} title="Redirect active Objective"><RotateCcw size={14} aria-hidden /> Redirect</button> : null}
-        <button type="button" onClick={toggleVoice} disabled={busy || !voiceSupported} aria-pressed={voiceState === "starting" || voiceState === "listening"} title={voiceSupported ? voiceState === "listening" ? "Stop listening" : "Dictate into this Thread" : "Voice recognition is unavailable in this browser"} aria-label={voiceState === "listening" ? "Stop voice input" : "Start voice input"}><Mic size={15} aria-hidden /><span>{voiceState === "listening" ? "Listening" : voiceState === "starting" ? "Starting" : voiceState === "stopping" ? "Stopping" : channel === "voice" ? "Voice draft" : "Voice"}</span></button>
+        <button type="button" onClick={voice.toggle} disabled={busy || !voiceSupported} aria-pressed={voiceState === "starting" || voiceState === "listening"} title={voiceSupported ? voiceState === "listening" ? "Stop listening" : "Dictate into this Thread" : "Voice recognition is unavailable in this browser"} aria-label={voiceState === "listening" ? "Stop voice input" : "Start voice input"}><Mic size={15} aria-hidden /><span>{voiceState === "listening" ? "Listening" : voiceState === "starting" ? "Starting" : voiceState === "stopping" ? "Stopping" : channel === "voice" ? "Voice draft" : "Voice"}</span></button>
         {["starting", "listening", "stopping"].includes(voiceState) ? <button type="button" onClick={interruptVoice} aria-label="Cancel voice input and restore draft" title="Cancel voice input"><X size={14} aria-hidden /> Cancel</button> : null}
       </div>
       <button className="ct-composer__send" type="submit" disabled={busy || !value.trim() || voiceState === "starting" || voiceState === "listening" || voiceState === "stopping"} aria-label="Send instruction"><ArrowUp size={17} aria-hidden /></button>

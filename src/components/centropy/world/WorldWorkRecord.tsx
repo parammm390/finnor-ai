@@ -1,10 +1,9 @@
 "use client"
 
-import { useEffect, useState, type ReactNode } from "react"
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
 import { ArrowRight, RefreshCw, ShieldCheck } from "lucide-react"
 import { centropyGet } from "@/components/centropy/lib/api"
 import type { WorkAggregateView } from "@/components/centropy/product/contracts"
-import { CausalReplayPanel } from "../canvas/CausalReplayPanel"
 import { PendingEffects } from "../thread/PendingEffects"
 import { HumanControlDesk } from "../controls/HumanControlDesk"
 import { ClosingProgrammePanel } from "../closing/ClosingProgrammePanel"
@@ -23,6 +22,8 @@ import { InstitutionCompositionPanel } from "./InstitutionCompositionPanel"
 import { RealWorldServicePanel } from "./RealWorldServicePanel"
 import { GrowthOperatingProgramPanel } from "./GrowthOperatingProgramPanel"
 import { userMessage } from "../lib/user-message"
+
+const CausalReplayPanel = lazy(() => import("../canvas/CausalReplayPanel").then(module => ({ default: module.CausalReplayPanel })))
 
 const label = (value: string) => value.replaceAll("_", " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase()
 const record = (value: unknown): Record<string, unknown> | null => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null
@@ -72,7 +73,7 @@ export function WorldWorkRecord({ workId, root, onChanged }: { workId: string; r
     return () => { active = false }
   }, [workId, revision, scope.key, scope.allowed, scope.isCurrent])
 
-  if (replay && aggregate) return <CausalReplayPanel key={scope.key} workId={workId} onClose={() => setReplay(false)} returnLabel="Work record" />
+  if (replay && aggregate) return <Suspense fallback={<p role="status">Reading the durable causal projection…</p>}><CausalReplayPanel key={scope.key} workId={workId} onClose={() => setReplay(false)} returnLabel="Work record" /></Suspense>
   const finalized = aggregate?.receipts.filter((item) => Boolean(item.finalizedAt)) ?? []
   const verified = aggregate?.businessEffects.filter((item) => item.status === "verified") ?? []
   const serviceWork = record(aggregate?.inputs?.[0]?.contextSnapshot)?.compiler === "POSTZ.W3"

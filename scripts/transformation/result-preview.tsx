@@ -3,6 +3,7 @@ import { useEffect, useState } from "react"
 import { z } from "zod"
 import { AnswerCanvas } from "../../src/components/centropy/canvas/AnswerCanvas"
 import { readAnswerResult, type AnswerResult } from "../../src/components/centropy/canvas/answer-result"
+import "../../src/components/centropy/shell/centropy-base.css"
 import "../../src/components/centropy/shell/centropy.css"
 
 const SavedWork = z.object({

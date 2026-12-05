@@ -1,4 +1,7 @@
+"use client"
+
 import type { IcWorkspace, WorkAggregateView } from "@/components/centropy/product/contracts"
+import { useWorkspaceRecord } from "../shell/workspace-interaction"
 import { verifiedWorkIcCase } from "../canvas/work-deck-model"
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -39,6 +42,7 @@ export function VerifiedIcOutcome({ work, ic, dealId, onOpenCanvas }: {
   dealId: string | null
   onOpenCanvas: () => void
 }) {
+  const [view, setView] = useWorkspaceRecord("verified-ic:references", work?.work.id ?? "none", { kind: "work", target: work?.work.id ?? null }, () => ({ open: false }))
   const result = verifiedReview(work, dealId)
   if (!result) return null
   const exactCase = ic?.case.id === result.caseId && ic.case.dealId === dealId ? ic : null
@@ -54,7 +58,7 @@ export function VerifiedIcOutcome({ work, ic, dealId, onOpenCanvas }: {
       {selectedMemo ? <p>Selected memo is recorded on this IC case.</p> : null}
       <button type="button" onClick={onOpenCanvas}>Inspect case and sources in Canvas</button>
     </div> : <p className="ct-verified-outcome__pending">Loading the exact Work-linked IC case…</p>}
-    <details><summary>Verification references</summary><dl>
+    <details data-workspace-control={`verified-ic:${work?.work.id}`} open={view.open} onToggle={event => { const open = event.currentTarget.open; if (open !== view.open) setView({ open }) }}><summary data-workspace-field="references">Verification references</summary><dl>
       <div><dt>Work</dt><dd>{work?.work.id}</dd></div>
       <div><dt>Objective</dt><dd>{result.objectiveLoopId}</dd></div>
       <div><dt>Review Business Effect</dt><dd>{result.effectId}</dd></div>

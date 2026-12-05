@@ -1540,5 +1540,12 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/runtime/instruction-stream.ts",
   "src/lib/centropy/capability-projection-tags.generated.ts",
   "src/components/centropy/thread/model-catalog.ts",
-  "scripts/release/release-policy.d.mts"
+  "scripts/release/release-policy.d.mts",
+  "src/components/centropy/shell/centropy-base.css",
+  "src/components/centropy/shell/workspace-canvas-contract.ts",
+  "src/components/centropy/shell/workspace-interaction.tsx",
+  "src/components/centropy/shell/workspace-selection.ts",
+  "src/components/centropy/shell/workspace-voice.ts",
+  "src/lib/centropy/browser-capability-contract.generated.json",
+  "src/lib/centropy/browser-capability-contract.ts"
 ] as const;

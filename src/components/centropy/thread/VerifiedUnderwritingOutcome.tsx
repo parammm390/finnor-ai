@@ -1,4 +1,7 @@
+"use client"
+
 import type { UnderwritingWorkspace, WorkAggregateView } from "@/components/centropy/product/contracts"
+import { useWorkspaceRecord } from "../shell/workspace-interaction"
 
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null
@@ -10,6 +13,7 @@ export function VerifiedUnderwritingOutcome({ work, underwriting, dealId, onOpen
   dealId: string | null
   onOpenCanvas: () => void
 }) {
+  const [view, setView] = useWorkspaceRecord("verified-underwriting:references", work?.work.id ?? "none", { kind: "work", target: work?.work.id ?? null }, () => ({ open: false }))
   if (!work || !underwriting || !dealId || work.work.status !== "completed" || underwriting.investmentCase.dealId !== dealId) return null
   const outcome = record(work.work.finalOutcome)
   const verification = record(outcome?.successVerification)
@@ -57,7 +61,7 @@ export function VerifiedUnderwritingOutcome({ work, underwriting, dealId, onOpen
       <p>Exit multiple: {baseExit}x → {branchExit}x</p>
       <button type="button" onClick={onOpenCanvas}>Inspect base, branch, and lineage in Canvas</button>
     </div>
-    <details><summary>Verification references</summary><dl>
+    <details data-workspace-control={`verified-underwriting:${work?.work.id}`} open={view.open} onToggle={event => { const open = event.currentTarget.open; if (open !== view.open) setView({ open }) }}><summary data-workspace-field="references">Verification references</summary><dl>
       <div><dt>Base Run</dt><dd>{baseId}</dd></div>
       <div><dt>Scenario</dt><dd>{scenarioId}</dd></div>
       <div><dt>Work-linked Run</dt><dd>{branchId}</dd></div>
