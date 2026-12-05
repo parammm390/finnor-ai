@@ -69,6 +69,7 @@ export async function submitLearning(ctx:PeMutationContext,value:unknown){
   activeContext:{entityRefs:[input.root],experienceSelectionDigest:sha(input.experience)},
   entityAttachments:[{...input.root,source:'X5:accepted-experience-compilation'}],
  });
+ const id=newId();
  return tx(ctx,async c=>{
   const temporalBounds:string[]=[];
   await authorizeIntake(c,temporalBounds);
@@ -79,7 +80,7 @@ export async function submitLearning(ctx:PeMutationContext,value:unknown){
    fail('X5_ORIGINAL_WORK_ALREADY_ALLOCATED');
   const current=await workCutTx(c,{tenant_id:ctx.auth.tenantId,work_id:work.workId});
   if(work.workInputId&&work.workInputId!==current.id)fail('X5_WORK_INPUT_CHANGED');
-  const id=newId(),a=(await c.query<CompilationRow>(`INSERT INTO finnor_os.x5_compilations
+  const a=(await c.query<CompilationRow>(`INSERT INTO finnor_os.x5_compilations
    (tenant_id,id,owner_id,root_type,root_id,work_id,work_input_id,work_input_digest,request,request_digest,environment,deadline_at,max_attempts,max_uses,idempotency_key)
    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11::jsonb,$12,$13,$14,$15) RETURNING *`,
    [ctx.auth.tenantId,id,principal(ctx),input.root.entityType,input.root.entityId,work.workId,current.id,current.digest,JSON.stringify(input),sha(input),JSON.stringify(environment),new Date(Date.now()+input.limits.deadlineMs),input.limits.maxAttempts,input.limits.maxUses,input.idempotencyKey])).rows[0]!;
@@ -88,7 +89,7 @@ export async function submitLearning(ctx:PeMutationContext,value:unknown){
   await eventTx(c,a,principal(ctx),'SUBMITTED','submit',result);
   await assertAuthorityTemporalBoundsTx(c,temporalBounds);
   return result;
- },[...sourceAccess,allocationAccess(work.workId,true),materialWrite('x5-submit-request',principal(ctx).toLowerCase(),input.idempotencyKey)]);
+ },[...sourceAccess,allocationAccess(work.workId,true),compilationAccess(id),materialWrite('x5-submit-request',principal(ctx).toLowerCase(),input.idempotencyKey)]);
 }
 export async function submitLearningUse(ctx:PeMutationContext,value:unknown){
  const input=parse(ExecuteSchema,value);
@@ -218,7 +219,9 @@ export async function listLearning(ctx:PeMutationContext,value:unknown){
  return tx(ctx,async c=>{
   await authorize(ctx,input.root,[{type:'work',id:input.workId}],[],c);
   if(!await canExerciseAuthorityTx(ctx.auth,{operation:'query',capability:'query:learned_policy',resource:{type:input.root.entityType,id:input.root.entityId},risk:'low'},c))throw unavailable();
-  return {compilations:(await c.query('SELECT id,status,head_release_id FROM finnor_os.x5_compilations WHERE tenant_id=$1 AND root_type=$2 AND root_id=$3 AND work_id=$4 ORDER BY created_at DESC,id DESC LIMIT 64',[ctx.auth.tenantId,input.root.entityType,input.root.entityId,input.workId])).rows};
+  // The Work key covers a missing allocation. Once allocated, the row share
+  // lock also excludes a control mutation of the displayed status.
+  return {compilations:(await c.query('SELECT id,status,head_release_id FROM finnor_os.x5_compilations WHERE tenant_id=$1 AND root_type=$2 AND root_id=$3 AND work_id=$4 ORDER BY created_at DESC,id DESC LIMIT 64 FOR SHARE',[ctx.auth.tenantId,input.root.entityType,input.root.entityId,input.workId])).rows};
  },[allocationAccess(input.workId)]);
 }
 export async function controlLearning(ctx:PeMutationContext,value:unknown,operation:'CANCEL'|'INVALIDATE'|'RETRY'){

@@ -28,7 +28,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-paths.ts",
-      "sha256": "e3caf32d398492a5726ea2571a8c604b054b9dffb739d64625eeeaf8ae118f91"
+      "sha256": "5763f4dc770bc3cb4cec9e3171150e8c607a2867f7d6878cff104ad971fcaf07"
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/store.ts",
@@ -76,7 +76,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/owner-context.ts",
-      "sha256": "06b7f7f25dc51fc6be1ac3536244660a605bb409dfbe01fd5fac5db9f1271bd1"
+      "sha256": "391bbee6e39b3a59e3c2037f8ae53150ce75a8d945860caf0de875dcad555a4c"
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-beliefs.ts",
@@ -96,11 +96,15 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/migration-head.ts",
-      "sha256": "e96513beb227b5072d9a44eda7b9d4e9c8a0288b3b6a08dda76b2288188a2135"
+      "sha256": "a103e530b6e422ef4485f7b371c8fb920d02fadbe86a567c94a964428d487270"
     },
     {
       "path": "finnor-os/packages/db/migrations/0189_x3_enterprise_applications.sql",
       "sha256": "6174f736cfbd5b27f700078507a51be2811e66a71218b81581d9d217bab66ff4"
+    },
+    {
+      "path": "finnor-os/packages/db/migrations/postz_zzzzzz_x45_material_source_fence.sql",
+      "sha256": "504768c4e350c600ce95dbc950bf4d1598026789b8ad1afc11965ff9622ac8f0"
     },
     {
       "path": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
@@ -152,7 +156,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/index.ts",
-      "sha256": "027a27f1110797f09194b0cb83ca43c4f5c5794405e3bf00dbe8e93e836b68cf"
+      "sha256": "89a773812f7beca5b6a02a9648d351df7f5aa4ee408f4d446cf407d3d0bf1610"
     },
     {
       "path": "finnor-os/packages/security/src/auth.ts",

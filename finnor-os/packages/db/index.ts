@@ -200,6 +200,10 @@ export async function withTenantTransaction<T>(
 /** Real transaction-local ORM on first use, including reflection and freeze.
  * No scoped client, owner evidence or relational database instance is cached. */
 const scopedOrmClients = new WeakMap<Db, pg.PoolClient>();
+const sharedMaterialClients = new WeakSet<pg.PoolClient>();
+export function hasSharedTenantMaterialCut(client: pg.PoolClient): boolean {
+  return sharedMaterialClients.has(client);
+}
 /** A same-transaction owner port. Never open another pooled transaction here. */
 export function transactionClient(db: Db): pg.PoolClient {
   const client = scopedOrmClients.get(db);
@@ -208,11 +212,16 @@ export function transactionClient(db: Db): pg.PoolClient {
 }
 /** Mutation owners acquire this same-client fence before row or delta locks. */
 export async function lockTenantMaterialCutTx(db: Db, tenantId: string, mode: "exclusive" | "shared" = "exclusive"): Promise<void> {
+  const client = transactionClient(db);
+  if (mode === "exclusive" && hasSharedTenantMaterialCut(client)) {
+    throw new Error("A shared material-cut transaction cannot acquire the exclusive tenant fence");
+  }
   const lock = mode === "shared" ? "pg_advisory_xact_lock_shared" : "pg_advisory_xact_lock";
-  await transactionClient(db).query(
+  await client.query(
     `SELECT ${lock}(hashtextextended('v3-material-cut:' || $1::uuid::text,0))`,
     [tenantId],
   );
+  if (mode === "shared") sharedMaterialClients.add(client);
 }
 export function transactionDb(client: pg.PoolClient): Db {
   const target = {} as Db;
@@ -270,6 +279,7 @@ export async function withTenantClientTransaction<T>(
     await client.query("ROLLBACK").catch(() => undefined);
     throw err;
   } finally {
+    sharedMaterialClients.delete(client);
     client.release();
   }
 }

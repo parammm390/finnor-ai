@@ -7,11 +7,6 @@ import type { PeMutationContext } from "./types";
 type Key = readonly [owner: string, ...identity: string[]];
 export type MaterialAccess = { key: Key; mode: "read" | "write" };
 export type MaterialPlan = readonly MaterialAccess[] | ((client: PoolClient) => Promise<readonly MaterialAccess[]>);
-const sharedMaterialClients = new WeakSet<PoolClient>();
-
-export function hasSharedMaterialFence(client: PoolClient): boolean {
-  return sharedMaterialClients.has(client);
-}
 
 export function materialRead(owner: string, ...identity: string[]): MaterialAccess {
   return { key: [owner, ...identity], mode: "read" };
@@ -45,11 +40,6 @@ export function scopedMaterialTx<T>(ctx: PeMutationContext, plan: MaterialPlan, 
                   ELSE pg_advisory_xact_lock_shared(high,low) END
       FROM unnest($1::int[], $2::int[], $3::boolean[]) AS locks(high,low,wants_write)
       ORDER BY high,low`, [ordered.map(lock => lock.high), ordered.map(lock => lock.low), ordered.map(lock => lock.write)]);
-    sharedMaterialClients.add(client);
-    try {
-      return await body(client, db);
-    } finally {
-      sharedMaterialClients.delete(client);
-    }
+    return body(client, db);
   });
 }

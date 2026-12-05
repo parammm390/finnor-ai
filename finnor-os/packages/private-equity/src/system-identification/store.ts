@@ -6,7 +6,7 @@ import {createEvidenceSourceTx,appendEvidenceVersionTx} from '@finnor/memory';
 import type {VReference,DigitalIdentificationCheckInput,IdentifiedSystemRelease} from '@finnor/shared-types';
 import type {PeMutationContext} from '../types';
 import {closingTx,authorize,unavailable,assertDependencies} from '../owner-context';
-import {hasSharedMaterialFence,materialRead,materialWrite,scopedMaterialTx,type MaterialPlan} from '../scoped-material-cut';
+import {materialRead,materialWrite,scopedMaterialTx,type MaterialPlan} from '../scoped-material-cut';
 import {workCutTx,assertAuthorityTemporalBoundsTx} from '../enterprise-applications/store';
 import {lockPeDeal,requireActivePeDeal,shapePeRow} from '../repository';
 import {digitalProviderCut,requireDisposableIdentification} from '../../../tools/src/identification-provider';
@@ -74,10 +74,7 @@ export async function assertRunCurrentTx(ctx:PeMutationContext,c:PoolClient,a:Id
  if(work.id!==a.work_input_id||work.digest!==a.work_input_digest)fail('X4_WORK_INPUT_CHANGED');
  const rights=await consentTx(ctx,c,a.consent_id,a.root_id);
  if(sha(rights.body.domain)!==sha(a.request.domain)||!rights.body.targetIds.includes(a.request.sourceTargetId)||!rights.body.targetIds.includes(a.request.replicationTargetId))fail('X4_EXACT_CONSENT_SCOPE_CHANGED');
- // Every P4 revision writer acquires the exclusive tenant fence in the
- // database. The shared gate protects even a missing revision (logical zero).
- // Scoped readers must not try to insert zero rows and upgrade that gate.
- await assertDependencies(ctx,a.dependencies,c,!hasSharedMaterialFence(c));
+ await assertDependencies(ctx,a.dependencies,c,true);
  const current=await environment;
  if(sha(current)!==sha(a.environment))fail('X4_DEPENDENCY_OR_RUNTIME_CHANGED');
  const targets=[];

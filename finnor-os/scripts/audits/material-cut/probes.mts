@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
+import { withTenantTransaction } from "@finnor/db";
 import { appendEvidenceVersion, createEvidenceSource } from "@finnor/memory";
+import { persistProviderObservationTx } from "../../../packages/data-platform/src/provider-observations";
+import { sourceTruthHash } from "../../../packages/data-platform/src/source-truth";
 import { quantity } from "../../x3/business-fixtures.mts";
 import { artifact } from "../../x3/environment.mts";
 import { accept, type Fixture } from "./fixture.mts";
@@ -72,7 +75,7 @@ async function scopedOverlap(f: Fixture, legacy: boolean) {
   }
 }
 
-async function sharedEvidence(f: Fixture) {
+async function sharedEvidence(f: Fixture, legacy: boolean) {
   // These releases are installed by the ordinary X3 worker and stock signed
   // submit routes. There are no invented completed application or learning rows.
   await f.installApplications();
@@ -117,14 +120,36 @@ async function sharedEvidence(f: Fixture) {
     await blocked.db.query("SELECT id FROM finnor_os.x3_applications WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [f.tenant, f.scopes[1]!.applicationId]);
     const read = f.api(0, "learning-experience", input);
     const [owner] = await waiters(f, blocked.pid);
+    const disjoint = legacy ? null : accept(await f.api(2, "learning-consent", f.consent("learning", 2, "disjoint-from-evidence")));
+    if (disjoint) assert.equal((await f.admin.query("SELECT 1 FROM finnor_os.x5_training_rights WHERE tenant_id=$1 AND id=$2",
+      [f.tenant, disjoint.consentId])).rowCount, 1);
     const revocation = f.api(0, "learning-revoke-consent", revokeBody(firstRight, "Withdraw training authority"));
-    const revokeWaitsForRead = await waiters(f, owner.pid);
+    const [revoker] = await waiters(f, owner.pid);
+    const correction = appendEvidenceVersion(f.tenant, bookEvidence.sourceId, {
+      content: "Corrected development book", snapshot: { fixture: true }, asOf: new Date("2026-03-07T00:00:00Z"),
+    });
+    const corrector = await waitFor(async () => (await f.admin.query(`SELECT pid,wait_event,pg_blocking_pids(pid) blockers
+      FROM pg_stat_activity WHERE datname=current_database() AND pid<>$2 AND $1=ANY(pg_blocking_pids(pid))
+        AND query ~ 'insert into "finnor_os"\\."evidence_source_versions"'`, [owner.pid, revoker.pid])).rows[0] ?? null);
     const graph = await snapshotLocks(f);
+    const readerLocks = graph.filter(lock => lock.pid === owner.pid && lock.granted);
+    const revokeWait = graph.find(lock => lock.pid === revoker.pid && !lock.granted);
+    const correctionWait = graph.find(lock => lock.pid === corrector.pid && !lock.granted);
+    const matchesReader = (wait: typeof revokeWait, mode: string) => readerLocks.some(lock =>
+      lock.objsubid === wait?.objsubid && lock.classid === wait.classid && lock.objid === wait.objid && lock.mode === mode);
+    assert.equal(revokeWait?.objsubid, legacy ? 1 : 2);
+    assert.equal(revokeWait?.mode, "ExclusiveLock");
+    assert(matchesReader(revokeWait, legacy ? "ExclusiveLock" : "ShareLock"), JSON.stringify(graph));
+    assert.equal(correctionWait?.objsubid, 1);
+    assert.equal(correctionWait?.mode, "ExclusiveLock");
+    assert(matchesReader(correctionWait, legacy ? "ExclusiveLock" : "ShareLock"), JSON.stringify(graph));
+    assert.equal(readerLocks.some(lock => lock.objsubid === 1 && lock.mode === "ExclusiveLock"), legacy, JSON.stringify(graph));
     const before = (await f.admin.query("SELECT 1 FROM finnor_os.x5_rights_revocations WHERE tenant_id=$1 AND consent_id=$2", [f.tenant, firstRight])).rowCount;
     assert.equal(before, 0);
     await blocked.db.query("COMMIT");
     const view = accept(await read);
     const revoke = accept(await revocation);
+    const updatedSource = await correction;
     assert.equal(view.acceptedCount, 1, JSON.stringify(view.records));
     assert.deepEqual(view.records.map((record: {recordId:string; reason:string; consentRef:{id:string}}) =>
       [record.recordId, record.reason, record.consentRef.id]), selections.map((selection,index) => [selection.recordIds[0],
@@ -148,7 +173,67 @@ async function sharedEvidence(f: Fixture) {
     const after = await f.api(0, "learning-experience", input);
     assert.equal(after.status, 403);
     assert.equal(after.body.code, "X5_TRAINING_OR_REUSE_RIGHTS_REVOKED");
-    return { input, view, revoke, graph, revokeWaitsForRead, independent, nativeHistory, after };
+    const restored = accept(await f.api(0, "learning-consent", {...f.consent("learning",0,"evidence-regranted"),knowledgeCut}));
+    const restoredInput = {
+      ...input, experience: [{...selections[0],consentId:restored.consentId},selections[1]],
+    };
+    const readAfterCorrection = accept(await f.api(0, "learning-experience", restoredInput));
+    assert.equal(readAfterCorrection.acceptedCount, 0);
+    assert.equal(readAfterCorrection.records[0].reason,"X5_ACCEPTED_SOURCE_CORRECTED_OR_STALE");
+    const sourceHeads = (await f.admin.query(`SELECT id,content_hash,version_number,pg_xact_commit_timestamp(xmin) committed_at
+      FROM finnor_os.evidence_source_versions WHERE tenant_id=$1 AND source_id=$2 ORDER BY version_number`,
+      [f.tenant,bookEvidence.sourceId])).rows;
+    assert.deepEqual(sourceHeads.map(row=>[row.id,row.content_hash]),[
+      [bookEvidence.versionId,bookEvidence.contentDigest],[updatedSource.versionId,updatedSource.contentHash],
+    ]);
+    const integration = randomUUID(), scope = randomUUID();
+    await f.admin.query(`INSERT INTO finnor_os.tenant_integrations(id,tenant_id,capability,binding,mode)
+      VALUES($1,$2,'private_equity_source','microsoft_graph','emulator')`, [integration,f.tenant]);
+    await f.admin.query(`INSERT INTO finnor_os.integration_source_scopes(id,tenant_id,integration_id,provider,
+      source_kind,provider_scope_type,provider_resource_id,scope_key,sync_strategy,recovery_strategy,
+      required_permissions,effective_permissions,configured_by)
+      VALUES($1,$2,$3,'microsoft_graph','sharepoint_drive','drive','material-drive','material-evidence',
+      'delta','EXACT_DELTA',ARRAY['Files.Read.All'],'{}',$4)`, [scope,f.tenant,integration,f.employees[0]!.id]);
+    await blocked.db.query("BEGIN");
+    await blocked.db.query("SELECT id FROM finnor_os.x3_applications WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [f.tenant,f.scopes[1]!.applicationId]);
+    const readBeforeLink = f.api(0, "learning-experience", restoredInput);
+    const [linkReader] = await waiters(f,blocked.pid);
+    const retrievedAt = new Date().toISOString(), payload = {fixture: true};
+    const pendingLink = withTenantTransaction(f.tenant,{userId:f.employees[0]!.id},db=>persistProviderObservationTx(db,{
+      observation: {tenantId:f.tenant,integrationId:integration,sourceScopeId:scope,provider:"microsoft_graph",resourceKind:"sharepoint_drive",
+        externalObjectType:"drive_item",externalObjectId:"material-disposable-export",observedAt:retrievedAt,retrievedAt,
+        deleted:false,payload,payloadHash:sourceTruthHash(payload),providerParentRefs:[],providerMetadata:{},ingestionMode:"exact_read",traceId:randomUUID()},
+      evidenceSourceId:bankEvidence.sourceId,evidenceVersionId:bankEvidence.versionId,rootMappingStatus:"unresolved",
+    }));
+    let linkGraph: Awaited<ReturnType<typeof snapshotLocks>> = [];
+    if (legacy) {
+      // The old V3 fence has no edge to the provider observation owner.
+      await pendingLink;
+    } else {
+      const [linkWriter] = await waiters(f,linkReader.pid);
+      linkGraph = await snapshotLocks(f);
+      const linkWait = linkGraph.find(lock=>lock.pid===linkWriter.pid&&!lock.granted);
+      assert.equal(linkWait?.objsubid,1);
+      assert.equal(linkWait?.mode,"ExclusiveLock");
+      assert(linkGraph.some(lock=>lock.pid===linkReader.pid&&lock.granted&&lock.mode==="ShareLock"&&
+        lock.classid===linkWait.classid&&lock.objid===linkWait.objid&&lock.objsubid===1));
+    }
+    const visibleDuringCut = (await f.admin.query(`SELECT id FROM finnor_os.external_ref_observations
+      WHERE tenant_id=$1 AND source_scope_id=$2`, [f.tenant,scope])).rows;
+    assert.equal(visibleDuringCut.length,legacy?1:0);
+    await blocked.db.query("COMMIT");
+    const previousAccess = accept(await readBeforeLink);
+    assert.equal(previousAccess.records[0].reason,"X5_ACCEPTED_SOURCE_CORRECTED_OR_STALE");
+    const link = await pendingLink;
+    const afterLink = accept(await f.api(0,"learning-experience",restoredInput));
+    assert.equal(afterLink.records[0].reason,"Evidence resource is unavailable in the authenticated scope");
+    const linked = (await f.admin.query(`SELECT o.id,o.evidence_source_id,o.evidence_version_id,s.required_permissions,s.effective_permissions
+      FROM finnor_os.external_ref_observations o JOIN finnor_os.integration_source_scopes s ON (s.tenant_id,s.id)=(o.tenant_id,o.source_scope_id)
+      WHERE o.tenant_id=$1 AND o.id=$2`,[f.tenant,link.observationId])).rows;
+    assert.deepEqual(linked,[{id:link.observationId,evidence_source_id:bankEvidence.sourceId,evidence_version_id:bankEvidence.versionId,
+      required_permissions:["Files.Read.All"],effective_permissions:[]}]);
+    return { input, view, revoke, graph, disjoint, revokeWait, correctionWait, independent, nativeHistory,
+      after, sourceHeads, updatedSource, readAfterCorrection, providerScope: {linkGraph, visibleDuringCut, previousAccess, link, afterLink, linked} };
   } finally { await blocked.db.query("ROLLBACK").catch(() => undefined); await blocked.db.end(); }
 }
 
@@ -257,7 +342,7 @@ async function temporalAuthority(f: Fixture) {
 export async function verifyRaces(f: Fixture, output: string, legacy: boolean) {
   const passed:string[]=[];
   for (const [key, test] of [
-    ["disjoint-and-legacy", () => scopedOverlap(f, legacy)], ["shared-evidence", () => sharedEvidence(f)],
+    ["disjoint-and-legacy", () => scopedOverlap(f, legacy)], ["shared-evidence", () => sharedEvidence(f, legacy)],
     ["identification-cohort", () => identificationCohort(f)], ["authority-expiry", () => temporalAuthority(f)],
     ["unsafe-firm-wide-upgrade", () => forbiddenUpgrade(f)],
   ] as const) {
