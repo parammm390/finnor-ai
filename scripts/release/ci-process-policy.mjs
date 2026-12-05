@@ -51,6 +51,17 @@ export function verifyCiProcess(root) {
   const projectZAssets = workflowJob(ci, "project-z-native-assets")
   const projectZOwner = workflowJob(ci, "project-z-owner-smoke")
   const imageCheck = workflowJob(ci, "worker-image")
+  const workerCacheWorkflow = workflows["worker-build-cache.yml"] ?? ""
+  const workerCache = workflowJob(workerCacheWorkflow, "warm-worker-cache")
+  require(/cache-from: \|\n {12}type=gha,scope=finnor-worker-\$\{\{ runner\.arch \}\}\n {12}type=gha,scope=finnor-worker-r2-\$\{\{ runner\.arch \}\}/.test(imageCheck)
+    && imageCheck.includes("cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=max,scope=finnor-worker-{0}', runner.arch) || '' }}"),
+    "the worker smoke must read shared build caches without exporting a cache on pull requests")
+  require(/^  push:\n    branches: \[main\]\n    paths:\n      - \.github\/workflows\/worker-build-cache\.yml\n      - \.dockerignore\n      - finnor-os\/Dockerfile\.worker\n      - finnor-os\/scripts\/r2\/build-native\.py$/m.test(workerCacheWorkflow)
+    && workerCache.includes("if: ${{ github.ref == 'refs/heads/main' }}")
+    && workerCache.includes("runs-on: ubuntu-latest") && imageCheck.includes("runs-on: ubuntu-latest")
+    && workerCache.includes("target: r2-scientific-build") && workerCache.includes("outputs: type=cacheonly")
+    && workerCache.includes("cache-to: type=gha,mode=max,scope=finnor-worker-r2-${{ runner.arch }}"),
+    "main must warm the shared native worker cache without waiting on release or publishing an image")
   require(projectZOwner.includes("node scripts/project-z/run-native-ci.mjs")
     && projectZOwner.length > 0 && !/^ {4}if:/m.test(projectZOwner)
     && !/AUTH_DEV_BYPASS/.test(projectZOwner),
@@ -143,12 +154,18 @@ export function verifyCiProcess(root) {
   const certifiedFor = target => `!cancelled() && needs.release-target.outputs.target == '${target}' && needs.post-merge-certification.result == 'success'`
   const jobCondition = job => job.match(/^    if: \$\{\{ (.+) \}\}$/m)?.[1]
   const target = workflowJob(production, "release-target")
+  const canonicalRef = "github.ref == 'refs/heads/main'"
+  require(/^on:\n  push:\n    branches: \[main\]\n  workflow_dispatch:\n\n/m.test(production),
+    "production release must trigger on main pushes and allow manual dispatch without inputs")
   require(target.includes("permissions: {}") && !/environment:|secrets\./.test(target)
+    && jobCondition(target) === canonicalRef
     && workflowJob(production, "release-profile").includes("needs: release-target")
     && workflowJob(production, "source-release-gate").includes("needs: release-target")
     && certificationNeeds.includes("release-target")
     && jobCondition(certification) === "!cancelled() && needs.release-target.result == 'success'",
     "production configuration must be checked before source checks or certification without production authority")
+  require(workflowJob(production, "security-release-gate").includes("run_dependency_scan: true"),
+    "manually dispatched production releases must run the same dependency scan as pushes")
   const runtimeArtifact = workflowJob(production, "runtime-artifact")
   const installNativeImageInputs = /^ +(?:run: )?python3 -B finnor-os\/scripts\/project-z\/z4\/ci-native\.py install [^\n]* --image-context$/m
   const verifyAfterNativeInstall = runtimeArtifact.lastIndexOf("node scripts/release/verify-release.mjs")
@@ -217,7 +234,10 @@ export function verifyCiProcess(root) {
   const canaryPrepareAt = ec2Deploy.indexOf('node scripts/release/deploy-production.mjs "$component" --prepare-only')
   const canaryPublishAt = ec2Deploy.indexOf('node scripts/release/deploy-production.mjs "$component" --deploy-only')
   const canaryVerifyAt = ec2Deploy.indexOf("verify-supplier-canary-release.mjs")
-  const switchAt = ec2Deploy.indexOf("scripts/release/activate-ec2-release.mjs")
+  const ec2PreflightAt = ec2Deploy.indexOf("activate-ec2-release.mjs --preflight-only")
+  const ec2SecretAt = ec2Deploy.indexOf("--secret-id finnor/prod/migrations-database-url")
+  const ec2MigrationAt = ec2Deploy.indexOf("npm run release:migrate:production -- --ec2")
+  const switchAt = ec2Deploy.indexOf('scripts/release/activate-ec2-release.mjs >>')
   require(ec2Deploy.includes("needs: [release-target, post-merge-certification, runtime-arm64-artifact, ec2-stage]")
     && jobCondition(ec2Deploy) === `${certifiedFor("ec2")} && needs.runtime-arm64-artifact.result == 'success' && needs.ec2-stage.result == 'success'`
     && ec2Deploy.includes("role-to-assume: ${{ vars.FINNOR_EC2_ACTIVATE_ROLE_ARN }}")
@@ -226,14 +246,18 @@ export function verifyCiProcess(root) {
     && ec2Deploy.includes("production-mutation-guard.mjs issue")
     && ec2Deploy.includes("for component in supplierCanaryApp supplierCanaryAuth")
     && canaryVerifyAt >= 0 && canaryPlanAt > canaryVerifyAt && canaryPrepareAt > canaryPlanAt
-    && canaryPublishAt > canaryPrepareAt && switchAt > canaryPublishAt
+    && canaryPublishAt > canaryPrepareAt && ec2PreflightAt > canaryPublishAt
+    && ec2SecretAt > ec2PreflightAt && ec2MigrationAt > ec2SecretAt && switchAt > ec2MigrationAt
+    && ec2Deploy.includes("role-to-assume: ${{ vars.FINNOR_EC2_STAGE_ROLE_ARN }}")
+    && ec2Deploy.includes("FINNOR_PREFLIGHT_EVIDENCE=$evidence")
+    && !ec2Deploy.includes("continue-on-error:")
     && ec2Deploy.includes('verify_canary "$component" "$url"')
     && ec2Deploy.includes('verify_canary "$component" "$alias"')
     && ec2Deploy.includes("${{ needs.ec2-stage.outputs.command_id }}")
     && ec2Deploy.includes("${{ needs.ec2-stage.outputs.web_sha256 }}")
     && ec2Deploy.includes("FINNOR_RUNTIME_IMAGE_REF: ${{ needs.runtime-arm64-artifact.outputs.image_ref }}")
     && ec2Deploy.includes("FINNOR_RUNTIME_IMAGE_ID: ${{ needs.runtime-arm64-artifact.outputs.image_id }}"),
-    "Virginia activation must consume the verified stage command and exact certified ARM64 runtime in protected CI")
+    "Virginia activation must consume the verified stage command and exact certified ARM64 runtime, preflight, and migrate in protected CI")
   const deployment = workflowJob(production, "release")
   require(deployment.includes("needs: [release-target, post-merge-certification, runtime-artifact]")
     && jobCondition(deployment) === `${certifiedFor("legacy")} && needs.runtime-artifact.result == 'success'`
@@ -241,7 +265,7 @@ export function verifyCiProcess(root) {
     && deployment.includes('docker pull "$RUNTIME_IMAGE"'),
     "production authority must wait for certification and consume the verified runtime image by digest")
   const delivery = workflowJob(production, "production-delivery")
-  require(delivery.includes("if: ${{ always() }}")
+  require(jobCondition(delivery) === `always() && ${canonicalRef}`
     && delivery.includes("needs: [release-target, post-merge-certification, release, ec2-stage, ec2-deploy]")
     && delivery.includes("TARGET_RESULT: ${{ needs.release-target.result }}")
     && delivery.includes("CERTIFICATION_RESULT: ${{ needs.post-merge-certification.result }}")

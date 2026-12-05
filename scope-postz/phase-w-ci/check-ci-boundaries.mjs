@@ -49,7 +49,9 @@ await check("release-strict-gate-is-required-by-certification", () => {
   assert(workflow.jobs["post-merge-certification"].needs.includes("phase-w-release-gate"));
   assert(workflow.jobs["phase-w-release-gate"].if.includes("PHASE_W_FULL_PRD"));
 });
-const certification = workflow.jobs["post-merge-certification"].steps[0].run;
+const certification = workflow.jobs["post-merge-certification"].steps
+  .find(step => step.name === "Certify the exact merged SHA before production authority exists")?.run;
+assert.equal(typeof certification, "string", "Exact-SHA certification shell step is required");
 const base = { READINESS_RESULT: "success", ROOT_RESULT: "success", SOURCE_RESULT: "success",
   BACKEND_RESULT: "success", SECURITY_RESULT: "success", PROFILE_SELECTION_RESULT: "success",
   SELECTED_SOURCE_SHA: sha, RELEASE_PROFILE: "LEGACY_VERIFIED_MARKER_ABSENT", PHASE_W_RESULT: "skipped",

@@ -9,6 +9,27 @@ useDefault = true
 id = "generic-api-key"
 # Other attributes inherit the pinned scanner's default generic-api-key rule.
 
+[[rules.allowlists]]
+description = "Exact disposable API build ID"
+condition = "AND"
+paths = ['''(^|/)docs/release/evidence/incremental-certification/disposable-readback-copy-initial-pass\.json$''']
+regexTarget = "match"
+regexes = ['''^apiBuildId": "finnor\-e85a17d4f682"$''']
+
+[[rules.allowlists]]
+description = "Exact disposable API build ID"
+condition = "AND"
+paths = ['''(^|/)docs/release/evidence/incremental-certification/disposable-readback-initial-pass\.json$''']
+regexTarget = "match"
+regexes = ['''^apiBuildId": "finnor\-e85a17d4f682"$''']
+
+[[rules.allowlists]]
+description = "Exact disposable API build ID"
+condition = "AND"
+paths = ['''(^|/)docs/release/evidence/incremental-certification/disposable-readback\.json$''']
+regexTarget = "match"
+regexes = ['''^apiBuildId": "finnor\-e85a17d4f682"$''']
+
 # The complete Z history contains these five reviewed public metadata shapes.
 # Every path, detector match and fixed value is exact; adjacent secrets and
 # different values remain covered by the default rule and policy fixtures.

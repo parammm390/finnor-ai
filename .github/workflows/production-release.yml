@@ -3,9 +3,10 @@ name: "Release - Verify and deploy merged main"
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
-  group: finnor-production-release
+  group: ${{ github.ref == 'refs/heads/main' && 'finnor-production-release' || format('finnor-production-release-{0}', github.ref) }}
   cancel-in-progress: false
 
 permissions:
@@ -14,6 +15,7 @@ permissions:
 jobs:
   release-target:
     name: Check production deployment configuration
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}
@@ -139,6 +141,8 @@ jobs:
       contents: read
       security-events: write
     uses: ./.github/workflows/security.yml
+    with:
+      run_dependency_scan: true
 
   readiness-release-gate:
     name: "Release prerequisite - Readiness checks"
@@ -522,6 +526,15 @@ jobs:
     env:
       FINNOR_ENVIRONMENT: production
       FINNOR_RELEASE_SOURCE: github-actions
+      FINNOR_COMMIT_SHA: ${{ github.sha }}
+      FINNOR_EC2_STAGE_ACCOUNT: ${{ vars.FINNOR_EC2_STAGE_ACCOUNT }}
+      FINNOR_EC2_STAGE_INSTANCE: ${{ vars.FINNOR_EC2_STAGE_INSTANCE }}
+      FINNOR_EC2_STAGE_DOCUMENT_VERSION: ${{ vars.FINNOR_EC2_STAGE_DOCUMENT_VERSION }}
+      FINNOR_EC2_ACTIVATE_DOCUMENT_VERSION: ${{ vars.FINNOR_EC2_ACTIVATE_DOCUMENT_VERSION }}
+      FINNOR_EC2_STAGE_COMMAND_ID: ${{ needs.ec2-stage.outputs.command_id }}
+      FINNOR_EC2_WEB_SHA256: ${{ needs.ec2-stage.outputs.web_sha256 }}
+      FINNOR_RUNTIME_IMAGE_REF: ${{ needs.runtime-arm64-artifact.outputs.image_ref }}
+      FINNOR_RUNTIME_IMAGE_ID: ${{ needs.runtime-arm64-artifact.outputs.image_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -566,6 +579,11 @@ jobs:
           authorization="$RUNNER_TEMP/finnor-ec2-activation-authorization.json"
           node scripts/release/production-mutation-guard.mjs issue --output "$authorization"
           echo "FINNOR_MUTATION_AUTHORIZATION=$authorization" >> "$GITHUB_ENV"
+      - name: Install production migration dependencies
+        run: npm ci --prefix finnor-os --no-audit --no-fund
+        env:
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
+          ACTIONS_ID_TOKEN_REQUEST_URL: ""
       - name: Install pinned Vercel CLI for supplier canaries
         run: npm install --global vercel@50.15.1
         env:
@@ -623,6 +641,47 @@ jobs:
             alias="$(public_url "$component")"
             verify_canary "$component" "$alias"
           done
+      - name: Assume the Virginia activation role for read-only preflight
+        uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
+        with:
+          role-to-assume: ${{ vars.FINNOR_EC2_ACTIVATE_ROLE_ARN }}
+          allowed-account-ids: "147192460071"
+          aws-region: us-east-1
+          unset-current-credentials: true
+          inline-session-policy: >-
+            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["freetier:GetAccountPlanState","ec2:DescribeInstances","ssm:DescribeInstanceInformation","ssm:GetCommandInvocation","ssm:DescribeDocument","ssm:GetDocument"],"Resource":"*"}]}
+      - name: Preflight the staged Virginia release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/finnor-ec2-preflight.json"
+          node scripts/release/activate-ec2-release.mjs --preflight-only "$evidence"
+          echo "FINNOR_PREFLIGHT_EVIDENCE=$evidence" >> "$GITHUB_ENV"
+      - name: Assume the Virginia stage role for the migration connection only
+        uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
+        with:
+          role-to-assume: ${{ vars.FINNOR_EC2_STAGE_ROLE_ARN }}
+          allowed-account-ids: "147192460071"
+          aws-region: us-east-1
+          unset-current-credentials: true
+          inline-session-policy: >-
+            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"secretsmanager:GetSecretValue","Resource":"arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/migrations-database-url-??????"}]}
+      - name: Migrate production database
+        working-directory: finnor-os
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          url="$(aws --region us-east-1 secretsmanager get-secret-value \
+            --secret-id finnor/prod/migrations-database-url --query SecretString --output text)"
+          if [[ -z "$url" || "$url" == None || "$url" == *$'\n'* || "$url" == *$'\r'* ]]; then
+            echo '::error::The production migration secret must contain a single database URL.'
+            exit 1
+          fi
+          printf '::add-mask::%s\n' "${url//%/%25}"
+          AWS_ACCESS_KEY_ID= AWS_SECRET_ACCESS_KEY= AWS_SESSION_TOKEN= MIGRATIONS_DATABASE_URL="$url" \
+            npm run release:migrate:production -- --ec2
       - name: Assume the dedicated Virginia activation role
         uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
         with:
@@ -633,14 +692,6 @@ jobs:
       - name: Switch the prepared frontend and realtime origins and verify release
         env:
           GH_TOKEN: ${{ github.token }}
-          FINNOR_EC2_STAGE_ACCOUNT: ${{ vars.FINNOR_EC2_STAGE_ACCOUNT }}
-          FINNOR_EC2_STAGE_INSTANCE: ${{ vars.FINNOR_EC2_STAGE_INSTANCE }}
-          FINNOR_EC2_STAGE_DOCUMENT_VERSION: ${{ vars.FINNOR_EC2_STAGE_DOCUMENT_VERSION }}
-          FINNOR_EC2_ACTIVATE_DOCUMENT_VERSION: ${{ vars.FINNOR_EC2_ACTIVATE_DOCUMENT_VERSION }}
-          FINNOR_EC2_STAGE_COMMAND_ID: ${{ needs.ec2-stage.outputs.command_id }}
-          FINNOR_EC2_WEB_SHA256: ${{ needs.ec2-stage.outputs.web_sha256 }}
-          FINNOR_RUNTIME_IMAGE_REF: ${{ needs.runtime-arm64-artifact.outputs.image_ref }}
-          FINNOR_RUNTIME_IMAGE_ID: ${{ needs.runtime-arm64-artifact.outputs.image_id }}
         run: node scripts/release/activate-ec2-release.mjs >> "$GITHUB_STEP_SUMMARY"
 
   release:
@@ -1093,7 +1144,7 @@ jobs:
 
   production-delivery:
     name: Verify public production delivery
-    if: ${{ always() }}
+    if: ${{ always() && github.ref == 'refs/heads/main' }}
     needs: [release-target, post-merge-certification, release, ec2-stage, ec2-deploy]
     runs-on: ubuntu-latest
     timeout-minutes: 3
