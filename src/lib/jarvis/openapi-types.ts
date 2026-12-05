@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 661c6c51b1dabd45fb31659ed706a5f9a2b819d6b3823aa0398294570310bda3.
+// Generated from finnor-os/openapi.json, SHA-256 13212632c1a17c8bb547c92744dbb512643c7c041d2e3d2704ca8ac4e71d731b.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -7034,6 +7034,7 @@ export interface paths {
                         expectedCaseVersion: number;
                         expectedVoteSetVersion: number;
                         idempotencyKey: string;
+                        expectedEvidenceRevision?: string;
                     };
                 };
             };
@@ -7105,6 +7106,7 @@ export interface paths {
                         /** Format: uuid */
                         decisionProposalId: string;
                         expectedCaseVersion: number;
+                        expectedEvidenceRevision?: string;
                         title: string;
                         rationale: string;
                         idempotencyKey: string;

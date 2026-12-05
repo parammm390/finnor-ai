@@ -8,10 +8,10 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-05T13:40:28.296Z",
-  "sourceBaseCommit": "96643cf1a98ab40096c9158bcb5fda51a9aaf7d7",
+  "generatedAt": "2026-12-05T13:54:41.870Z",
+  "sourceBaseCommit": "68d92bce0efcc8cae888cdc827f3c0c248f6ca28",
   "manifestSha256": "fccce3b59f0341aeef68c11c32438cf8024a0efebb5afb88e236f1d14b165cb1",
-  "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
+  "formsSha256": "31c7796d2d92a8414aaae90e9651888ca211a8447759fc786c7fd4e8ec8a41b2",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
   "counts": {
     "total": 780,
@@ -1172,7 +1172,7 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/canvas-cut.ts",
-        "sha256": "c96374e746fbb0a92d07bd0b6c6d639c1e59709491817ce97b53527c2adccf03"
+        "sha256": "1f0f98804d2f5fa5b9ade85d6b175394f5dbc6b88fc7f1bf3d3bbc20a1aa0aba"
       },
       {
         "file": "src/components/centropy/product/source-health.ts",
@@ -1328,7 +1328,7 @@
       },
       {
         "file": "src/lib/jarvis/openapi-types.ts",
-        "sha256": "abf66d525367b7653fea179c92d8fdea901fc5c189b498b27fca79c85ef3ad92"
+        "sha256": "235151c6bfac00f6177bfad47ea9fd1863ce9e9eb46b7a8934d1815d90949f39"
       },
       {
         "file": "src/components/centropy/canvas/ProgramSynthesisPanel.tsx",
@@ -1448,7 +1448,7 @@
       },
       {
         "file": "src/components/centropy/controls/IcHumanControls.tsx",
-        "sha256": "35db1846c69fed25b54d912df4496f7dddff9160e614ac01138889b2820ee92e"
+        "sha256": "2e2f80bb6dcc6ae6d9b95cd74d7b86dac76366d895dafff48b49e75ecbf70e30"
       },
       {
         "file": "src/components/centropy/controls/HumanControlDesk.tsx",
@@ -1456,7 +1456,7 @@
       },
       {
         "file": "src/lib/centropy/human-forms.generated.json",
-        "sha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e"
+        "sha256": "31c7796d2d92a8414aaae90e9651888ca211a8447759fc786c7fd4e8ec8a41b2"
       },
       {
         "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
@@ -1564,7 +1564,7 @@
       },
       {
         "file": "src/components/centropy/canvas/canvas-read-cut.ts",
-        "sha256": "a9dc3e3f8e9378173b7eb191bbcae5465a81d646d18195bcfa00e14b1e761d47"
+        "sha256": "0b569a4adc5291f9d1e5a0e5a77c4fd879ef06bfca7d157316f2bd40830f5fec"
       },
       {
         "file": "src/components/centropy/world/WorldExplorer.tsx",

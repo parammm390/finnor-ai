@@ -1278,6 +1278,24 @@ export async function openIcVoting(ctx: PeMutationContext, input: {
   return result;
 }
 
+async function verifyPresentedIcEvidenceTx(ctx: PeMutationContext, client: PeClient, process: IcCaseRow, revision: string) {
+  const evidence = process.current_memo_id && process.current_recommendation_id && process.primary_underwriting_run_id
+    ? await readIcCanvasEvidenceTx(client, ctx.auth.tenantId, {
+      caseId: process.id, memoId: process.current_memo_id, recommendationId: process.current_recommendation_id,
+      runId: process.primary_underwriting_run_id,
+    }) : null;
+  if (!evidence || evidence.revision !== revision) {
+    throw new PeDomainError("IC_STALE_PRECONDITION", "Committee evidence changed since review. Review the current cut before recording this change.");
+  }
+  const root = { entityType: "pe_deal" as const, entityId: process.deal_id };
+  await authorizeBeliefResources(ctx, [{ type: "tenant", id: ctx.auth.tenantId },
+    { type: root.entityType, id: root.entityId }, { type: "pe_ic_case", id: process.id },
+    ...evidence.documents.map(ref => ({ type: "document", id: ref.documentId })),
+    ...evidence.evidence.map(ref => ({ type: "evidence_source", id: ref.sourceId })),
+  ], client);
+  await authorizeBeliefSourceScopes(ctx, root, evidence.evidence.map(ref => ref.sourceId), client);
+}
+
 export async function recordIcVote(ctx: PeMutationContext, input: {
   id?: string;
   icCaseId: string;
@@ -1321,19 +1339,7 @@ export async function recordIcVote(ctx: PeMutationContext, input: {
       throw new PeDomainError("IC_BASIS_MISMATCH", "Vote does not pin the exact currently-open Recommendation/Memo/UnderwritingRun basis");
     }
     if (input.expectedEvidenceRevision) {
-      const evidence = await readIcCanvasEvidenceTx(client, bound.auth.tenantId, {
-        caseId: input.icCaseId, memoId: input.memoId, recommendationId: input.recommendationId, runId: input.underwritingRunId,
-      });
-      if (!evidence || evidence.revision !== input.expectedEvidenceRevision) {
-        throw new PeDomainError("IC_STALE_PRECONDITION", "Committee evidence changed since review. Review the current cut before recording your vote.");
-      }
-      const root = { entityType: "pe_deal" as const, entityId: process.deal_id };
-      await authorizeBeliefResources(bound, [{ type: "tenant", id: bound.auth.tenantId },
-        { type: root.entityType, id: root.entityId }, { type: "pe_ic_case", id: process.id },
-        ...evidence.documents.map(ref => ({ type: "document", id: ref.documentId })),
-        ...evidence.evidence.map(ref => ({ type: "evidence_source", id: ref.sourceId })),
-      ], client);
-      await authorizeBeliefSourceScopes(bound, root, evidence.evidence.map(ref => ref.sourceId), client);
+      await verifyPresentedIcEvidenceTx(bound, client, process, input.expectedEvidenceRevision);
       await requireVotingBasisTx(client, process, input);
     }
     const recordedAt = new Date();
@@ -1912,6 +1918,7 @@ export async function closeIcVoting(ctx: PeMutationContext, input: {
   icCaseId: string;
   expectedCaseVersion: number;
   expectedVoteSetVersion: number;
+  expectedEvidenceRevision?: string;
   idempotencyKey: string;
 }): Promise<{ case: Record<string, unknown>; proposal: Record<string, unknown>; receiptId: string; aggregation: IcAggregationResult; idempotent: boolean }> {
   const bound = actorBoundContext(ctx);
@@ -1921,6 +1928,7 @@ export async function closeIcVoting(ctx: PeMutationContext, input: {
   const persistedProposalKey = proposalIdempotencyKey("close", input.idempotencyKey);
   try {
     return await peTransaction(bound, async (db, client) => {
+    if (input.expectedEvidenceRevision) await lockTenantMaterialCutTx(db, bound.auth.tenantId);
     let process = await loadCaseForUpdate(client, bound.auth.tenantId, input.icCaseId);
     if (process.voting_close_idempotency_key === input.idempotencyKey && ["CONDITIONS_PENDING", "DECIDED", "SUPERSEDED"].includes(process.state)) {
       const proposal = (await client.query<SqlRow>(
@@ -1934,7 +1942,8 @@ export async function closeIcVoting(ctx: PeMutationContext, input: {
       )).rows[0];
       const proposed = record(receipt?.proposed_action);
       if (Number(proposed.expectedCaseVersion) !== input.expectedCaseVersion
-        || Number(proposed.expectedVoteSetVersion) !== input.expectedVoteSetVersion) {
+        || Number(proposed.expectedVoteSetVersion) !== input.expectedVoteSetVersion
+        || proposed.expectedEvidenceRevision !== input.expectedEvidenceRevision) {
         throw new PeDomainError("IC_IDEMPOTENCY_CONFLICT", "Voting was closed by a different immutable request");
       }
       return {
@@ -1947,6 +1956,7 @@ export async function closeIcVoting(ctx: PeMutationContext, input: {
       throw new PeDomainError("IC_STALE_PRECONDITION", "IC Vote set changed since it was read", { expectedVoteSetVersion: input.expectedVoteSetVersion, actualVoteSetVersion: process.vote_set_version });
     }
     if (process.state !== "VOTING") throw new PeDomainError("IC_VOTING_NOT_OPEN", `Voting can close only from VOTING, found ${process.state}`);
+    if (input.expectedEvidenceRevision) await verifyPresentedIcEvidenceTx(bound, client, process, input.expectedEvidenceRevision);
     const at = new Date();
     const material = await buildProposalMaterialTx(client, process, at);
     if (material.aggregation.process.status !== "PROCESS_ELIGIBLE") {
@@ -1974,7 +1984,9 @@ export async function closeIcVoting(ctx: PeMutationContext, input: {
         { source: "authority_decision", ref: authorityDecision.id, timestamp: at.toISOString() },
       ],
       policy: { id: material.policy.id, version: material.policy.version },
-      proposedAction: { action: "close_ic_voting", icCaseId: process.id, expectedCaseVersion: input.expectedCaseVersion, expectedVoteSetVersion: input.expectedVoteSetVersion, idempotencyKey: input.idempotencyKey },
+      proposedAction: { action: "close_ic_voting", icCaseId: process.id, expectedCaseVersion: input.expectedCaseVersion,
+        expectedVoteSetVersion: input.expectedVoteSetVersion, ...(input.expectedEvidenceRevision ? { expectedEvidenceRevision: input.expectedEvidenceRevision } : {}),
+        idempotencyKey: input.idempotencyKey },
       actualResult: actual,
       correlationId: bound.auth.correlationId,
     });
@@ -1995,7 +2007,7 @@ export async function closeIcVoting(ctx: PeMutationContext, input: {
       case: shapePeRow(process), proposal: shapePeRow(inserted.row), receiptId,
       aggregation: inserted.row.aggregation as IcAggregationResult, idempotent: false,
     };
-    });
+    }, { isolation: input.expectedEvidenceRevision ? "read committed" : undefined });
   } catch (error) {
     if (error instanceof PeDomainError && error.code === "IC_DECISION_BLOCKED") {
       const details = record(error.details);
@@ -2026,6 +2038,7 @@ export async function finalizeIcDecision(ctx: PeMutationContext, input: {
   icCaseId: string;
   decisionProposalId: string;
   expectedCaseVersion: number;
+  expectedEvidenceRevision?: string;
   title: string;
   rationale: string;
   idempotencyKey: string;
@@ -2049,6 +2062,7 @@ export async function finalizeIcDecision(ctx: PeMutationContext, input: {
   const authorityDecision = await authority(bound, "ic:finalize_decision", input.icCaseId);
   try {
     const result = await peTransaction(bound, async (db, client) => {
+    if (input.expectedEvidenceRevision) await lockTenantMaterialCutTx(db, bound.auth.tenantId);
     let process = await loadCaseForUpdate(client, bound.auth.tenantId, input.icCaseId);
     const existing = (await client.query<SqlRow>(
       `SELECT relation.*,decision.state decision_state,decision.decision,decision.title decision_title,
@@ -2067,6 +2081,7 @@ export async function finalizeIcDecision(ctx: PeMutationContext, input: {
       const proposed = record(existing.receipt_proposed_action);
       if (proposed.idempotencyKey !== input.idempotencyKey
         || Number(proposed.expectedCaseVersion) !== input.expectedCaseVersion
+        || proposed.expectedEvidenceRevision !== input.expectedEvidenceRevision
         || existing.decision_title !== input.title.trim()
         || existing.decision_rationale !== input.rationale.trim()) {
         throw new PeDomainError("IC_IDEMPOTENCY_CONFLICT", "ICCase was finalized by a different immutable request");
@@ -2081,6 +2096,7 @@ export async function finalizeIcDecision(ctx: PeMutationContext, input: {
     }
     expectedVersion(Number(process.version), input.expectedCaseVersion, "ICCase");
     if (process.state !== "CONDITIONS_PENDING") throw new PeDomainError("IC_INVALID_TRANSITION", `Final Decision requires CONDITIONS_PENDING, found ${process.state}`);
+    if (input.expectedEvidenceRevision) await verifyPresentedIcEvidenceTx(bound, client, process, input.expectedEvidenceRevision);
     const proposal = (await client.query<SqlRow>(
       "SELECT * FROM finnor_os.pe_ic_decision_proposals WHERE tenant_id=$1 AND ic_case_id=$2 AND id=$3",
       [bound.auth.tenantId, process.id, input.decisionProposalId],
@@ -2125,6 +2141,7 @@ export async function finalizeIcDecision(ctx: PeMutationContext, input: {
       proposedAction: {
         action: "finalize_ic_decision", icCaseId: process.id, decisionProposalId: proposal.id,
         expectedCaseVersion: input.expectedCaseVersion, title: input.title.trim(), rationale: input.rationale.trim(),
+        ...(input.expectedEvidenceRevision ? { expectedEvidenceRevision: input.expectedEvidenceRevision } : {}),
         idempotencyKey: input.idempotencyKey,
       },
       actualResult: {
@@ -2204,7 +2221,7 @@ export async function finalizeIcDecision(ctx: PeMutationContext, input: {
       decisionLink: shapePeRow(decisionLink), receiptId, authorityDecisionId: authorityDecision.id,
       idempotent: false,
     };
-    });
+    }, { isolation: input.expectedEvidenceRevision ? "read committed" : undefined });
     if (!result.idempotent) emitIcMetric(bound, "ic_decision_finalizations", {
       icCaseId: input.icCaseId, entityId: String(result.decision.id), state: "DECIDED", result: "success",
     });

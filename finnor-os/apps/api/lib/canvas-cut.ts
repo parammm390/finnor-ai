@@ -54,11 +54,14 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
         : work ? (await client.query<{ seq: number }>(
           "SELECT seq FROM finnor_os.work_events WHERE work_id=$1 ORDER BY seq DESC LIMIT 1", [work.work.id],
         )).rows[0]?.seq ?? null : null;
-      if (!root) return { work, workHead, checkedAt, graph: null, decision: null };
+      const workReview = work ? await withReadSavepoint(client, () => readWorkDocumentReview(auth, work, signal, false, { db, client }))
+        .catch(() => ({ documentReview: { status: "unavailable" as const }, documents: undefined, verifyAccess: undefined })) : null;
+      const workRead = { work, workHead, workReview, checkedAt };
+      if (!root) return { ...workRead, graph: null, decision: null };
       signal.throwIfAborted();
       const graph = await withReadSavepoint(client, () => withPeReadClient(ctx, client, () =>
         readCompanyBrainCanvasCut(ctx, root, { db, client, work }))).catch(error => withheld("projection", error));
-      if (!graph) return { work, workHead, checkedAt, graph, decision: null };
+      if (!graph) return { ...workRead, graph, decision: null };
 
       const dealId = root.entityType === "pe_deal" ? root.entityId : null;
       const workCase = verifiedWorkIcCase(work, dealId) ?? verifiedWorkDeck(work, dealId)?.caseId ?? null;
@@ -122,20 +125,24 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
       if (!icId && graph.projection.sourceStatus.some(source => source.owner === "P5 IC" && source.status !== "complete")) {
         withheld("ic");
       }
-      return { work, workHead, checkedAt, graph, decision: { workCase, committee: incompatible ? null : committee, underwriting, underwritingVersion: versions.underwriting } };
+      return { ...workRead, graph, decision: { workCase, committee: incompatible ? null : committee, underwriting, underwritingVersion: versions.underwriting } };
     });
 
   // Recheck permissions on fresh authority state before exposing any snapshot.
   // Changes to the business heads themselves can wait for the next read cut.
   signal.throwIfAborted();
   let work = snapshot.work;
+  let workReview = snapshot.workReview;
   if (work) {
     try {
       await requireVisibleWork(auth, work.work.id);
       await authorizeWorkAnswer(auth, work.work.id, work);
-      const { documentReview } = await readWorkDocumentReview(auth, work, signal);
-      if (documentReview) work = { ...work, documentReview };
     } catch (error) { work = withheld("work", error); }
+  }
+  if (work && workReview?.documentReview) {
+    try { await workReview.verifyAccess?.(); }
+    catch { workReview = { documentReview: { status: "unavailable" } }; }
+    work = { ...work, documentReview: workReview.documentReview };
   }
   let graph = snapshot.graph;
   try { await graph?.verifyAccess(); }
@@ -157,6 +164,7 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
       work: work ? {
         payloadHash: hash(work), id: work.work.id, eventSequence: snapshot.workHead,
         planRevision: work.planRevisions.at(-1)?.revision ?? null, committeeCaseId: graph ? snapshot.decision?.workCase ?? null : null,
+        ...(workReview?.documents ? { reviewDocuments: workReview.documents } : {}),
       } : null,
       projection: graph ? {
         payloadHash: hash(projection), authorityRevision: projection?.beliefView?.rights.revision,

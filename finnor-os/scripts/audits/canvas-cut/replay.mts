@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { channel } from "node:diagnostics_channel";
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { chromium, type Page } from "playwright";
+import { chromium, type Page, type Request as BrowserRequest } from "playwright";
 import pg from "pg";
 import { createBlankArtifactBytes, ingestArtifact } from "@finnor/artifacts";
 import { closePool, createEmployeeConversationThread, updateEmployeeConversationThreadContext } from "@finnor/db";
-import { attachCanonicalDocument, closeIcVoting, createDeal, finalizeIcDecision, recordIcVote } from "@finnor/private-equity";
+import { attachCanonicalDocument, createDeal, recordIcVote } from "@finnor/private-equity";
 import { OfficePackage, writeZip } from "@finnor/ooxml";
 import { affectsCanvas, stageCanvasCut, type CanvasSelection } from "../../../../src/components/centropy/canvas/canvas-read-cut";
 import type { CanvasCutManifest } from "../../../packages/shared-types/src/canvas-cut";
@@ -20,6 +20,11 @@ const output = resolve(process.argv[2] ?? "canvas-cut-evidence");
 const rounds = Number(process.env.CANVAS_CUT_ROUNDS ?? 24);
 const frontend = "http://127.0.0.1:4697";
 const rootDir = resolve(import.meta.dirname, "../../../..");
+const legacyFrontend = process.env.CANVAS_LEGACY_FRONTEND;
+const budgetPath = process.env.CANVAS_ORIGINAL_BUDGET;
+type PaintSample = { signature: string; eligible: boolean; historical: boolean; decision: boolean };
+const frontendRoot = legacyFrontend ? resolve(legacyFrontend) : rootDir;
+const frontendRevision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: frontendRoot, encoding: "utf8" }).trim();
 await mkdir(output, { recursive: true, mode: 0o700 });
 const traffic: Array<{ path?: string; method?: string; status?: number; ms?: number; signed?: boolean }> = [];
 const trace: unknown[] = [];
@@ -32,13 +37,14 @@ Object.assign(process.env, {
   AUTH_DEV_BYPASS: "0", FINNOR_DB_POOL_MAX: "1", RATE_LIMIT_IP_PER_MINUTE: "10000", RATE_LIMIT_PER_MINUTE: "10000",
 });
 const next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "--webpack", "--hostname", "127.0.0.1", "--port", "4697"], {
-  cwd: rootDir, stdio: ["ignore", "inherit", "inherit"], env: {
+  cwd: frontendRoot, stdio: ["ignore", "inherit", "inherit"], env: {
     ...process.env, NODE_ENV: "development", NEXT_TELEMETRY_DISABLED: "1",
     FINNOR_OS_API_URL: api.origin, NEXT_PUBLIC_OS_API_URL: api.origin,
     NEXT_PUBLIC_SUPABASE_URL: identity.origin, NEXT_PUBLIC_SUPABASE_ANON_KEY: "local-canvas-audit",
   },
 });
 const evidence: Record<string, unknown> = { profile: "signed loopback identity, mounted Canvas, canonical owner routes and PostgreSQL",
+  frontendRevision, legacyFrontend: Boolean(legacyFrontend),
   rounds, resources: { localAppPoolMaximum: 10, postgresMaxConnections: 18, postgresSharedBuffers: "64MB", browsers: 1, loadWriters: 1 },
   buckets: [], failures: [] };
 
@@ -90,11 +96,40 @@ async function run(multiplier: number, browser: Awaited<ReturnType<typeof chromi
   const traceStart = trace.length;
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const page = await context.newPage();
-  const envelopes = new Map<string, { manifest: CanvasCutManifest; sources: Record<string, any>; raw: any; at: number }>();
+  await page.addInitScript(() => {
+    const captures: PaintSample[] = [];
+    Object.defineProperty(window, "canvasAuditFrames", { value: captures });
+    let scheduled = false;
+    new MutationObserver(() => {
+      if (scheduled) return;
+      scheduled = true;
+      requestAnimationFrame(() => {
+        scheduled = false;
+        const canvas = document.querySelector<HTMLElement>("[data-canvas-cut]");
+        const signature = canvas?.dataset.canvasCut;
+        const ic = canvas?.querySelector<HTMLElement>('[data-type="ic_governance"]');
+        if (!signature || !ic?.querySelector(".ct-ic-summary")) return;
+        const capture = { signature, eligible: Boolean(ic.querySelector(".ct-ic-vote select")),
+          historical: ic.innerText.includes("pinned to earlier evidence"), decision: /persisted decision/i.test(ic.innerText) };
+        if (JSON.stringify(capture) !== JSON.stringify(captures.at(-1))) captures.push(capture);
+      });
+    }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-canvas-cut"] });
+  });
+  const envelopes = new Map<string, { manifest: CanvasCutManifest; sources: Record<string, any>; raw: any; requestedAt: number; at: number }>();
+  const requested = new WeakMap<BrowserRequest, number>();
+  const commits: Array<{ entityId: string; version: number; selected: boolean; at: number }> = [];
+  const browserFailures: string[] = [];
+  page.on("request", request => requested.set(request, performance.now()));
+  page.on("requestfailed", request => {
+    if (request.url().endsWith("/company-brain/canvas-cut")) browserFailures.push(request.failure()?.errorText ?? "unknown");
+  });
   page.on("response", async response => {
     if (!response.url().endsWith("/company-brain/canvas-cut") || response.status() !== 200) return;
     const raw = await response.json().catch(() => null);
-    if (raw?.signature) envelopes.set(raw.signature, { manifest: raw.manifest, sources: raw.sources, raw, at: performance.now() });
+    if (raw?.signature) envelopes.set(raw.signature, {
+      manifest: raw.manifest, sources: raw.sources, raw,
+      requestedAt: requested.get(response.request()) ?? performance.now(), at: performance.now(),
+    });
   });
   let writer: pg.Client | undefined;
   try {
@@ -149,7 +184,9 @@ async function run(multiplier: number, browser: Awaited<ReturnType<typeof chromi
         [auth.tenantId, id, updated.rows[0].graph_version],
       );
       assert.equal(current.rowCount, 1, "Deal graph advance must create durable source history");
-      return { version: current.rows[0]!.version, committedAt };
+      const version = current.rows[0]!.version;
+      commits.push({ entityId: id, version, selected: id === root.entityId, at: committedAt });
+      return { version, committedAt };
     };
 
     await page.goto(frontend + "/centropy/login", { timeout: 120_000 });
@@ -162,9 +199,45 @@ async function run(multiplier: number, browser: Awaited<ReturnType<typeof chromi
     await page.locator('[data-type="underwriting_summary"]').scrollIntoViewIfNeeded({ timeout: 60_000 });
     await page.locator('[data-type="ic_governance"]').scrollIntoViewIfNeeded({ timeout: 60_000 });
 
+    if (legacyFrontend) {
+      await page.getByLabel("Your choice").waitFor();
+      const refresh = page.getByRole("button", { name: "Refresh Canvas sources" });
+      const freshness: number[] = [], readyToAct: number[] = [];
+      for (let round = 0; round < rounds; round++) {
+        await refresh.waitFor();
+        await waitFor(async () => refresh.isEnabled());
+        const committed = await advance(root.entityId);
+        const responses = [
+          "/company-brain/projection", "/works/" + fixture.workId,
+          "/investment-cases/" + fixture.investmentCaseId + "/underwriting", "/private-equity/ic/cases/" + fixture.icCaseId,
+        ].map(path => page.waitForResponse(reply => new URL(reply.url()).pathname === "/api/centropy" + path && reply.status() === 200));
+        const noise = advance(unrelated[round % unrelated.length]!);
+        const started = performance.now();
+        await refresh.click();
+        const [brain, work, model, committee] = await Promise.all(responses.map(async pending => (await pending).json()));
+        assert.equal(brain.root.entityId, root.entityId);
+        assert.equal(work.work.work.id, fixture.workId);
+        assert.equal(model.investmentCase.id, fixture.investmentCaseId);
+        assert.equal(committee.case.id, fixture.icCaseId);
+        await waitFor(async () => await refresh.isEnabled() && await page.getByLabel("Your choice").isVisible());
+        const ready = performance.now();
+        freshness.push(ready - committed.committedAt);
+        readyToAct.push(ready - started);
+        frames.push({ round, expectedDealHistoryVersion: committed.version, freshnessMs: freshness.at(-1), readyToActMs: readyToAct.at(-1),
+          sourceVersions: { workUpdatedAt: work.work.work.updatedAt, companyBrainAsOf: brain.asOf,
+            underwritingRun: model.runs[0]?.id, icCaseVersion: committee.case.version },
+          display: await drawState(page) });
+        await noise;
+      }
+      return { multiplier, selectedCommits: rounds, unrelatedCommits: rounds, frames: frames.length,
+        p99Ms: { freshness: p99(freshness), readyToAct: p99(readyToAct) },
+        samplesMs: { freshness, readyToAct } };
+    }
+
     let previous: string | null = null;
     let headVersion = original.version.id;
     let voteCount = 0;
+    let decisionId: string | null = null;
     const frame = async (label: string, minimumVersion: number) => {
       const rendered = await waitFor(async () => {
         const display = await drawState(page);
@@ -173,8 +246,7 @@ async function run(multiplier: number, browser: Awaited<ReturnType<typeof chromi
         const rootVersion = envelope?.manifest.versions.projection?.records.find(record => record.entityId === root.entityId);
         const workbookHead = envelope?.manifest.versions.projection?.documents.find(doc => doc.documentId === original.documentId);
         if (!envelope || !rootVersion || rootVersion.entityVersion < minimumVersion || workbookHead?.versionId !== headVersion) return false;
-        if (voteCount === 0 && !display.officialVoteAvailable) return false;
-        if (envelope.sources.ic.votes.length !== voteCount || (voteCount === 3 && !envelope.sources.ic.decision)) return false;
+        if (envelope.sources.ic.votes.length !== voteCount || (envelope.sources.ic.decision?.id ?? null) !== decisionId) return false;
         return { display, envelope, rootVersion, paintedAt: performance.now() };
       });
       const { manifest, sources } = rendered.envelope;
@@ -230,18 +302,23 @@ async function run(multiplier: number, browser: Awaited<ReturnType<typeof chromi
       if (eligible) assert(rendered.display.committee.includes(ic.pinnedRun.id) && rendered.display.committee.includes(ic.memoId!));
       if (liveIc.final_decision_id) assert(/persisted decision/i.test(rendered.display.committee), rendered.display.committee);
       previous = rendered.display.signature;
-      const evidenceEntry = { label, display: rendered.display, manifest, expected: {
+      const overlapping = commits.filter(commit => commit.at >= rendered.envelope.requestedAt && commit.at <= rendered.envelope.at);
+      const overlap = { selected: overlapping.filter(commit => commit.selected).length,
+        unrelated: overlapping.filter(commit => !commit.selected).length };
+      const evidenceEntry = { label, display: rendered.display, manifest, overlap,
+        timeMs: { request: rendered.envelope.requestedAt, response: rendered.envelope.at, paint: rendered.paintedAt }, expected: {
         dealVersion: rendered.rootVersion.entityVersion, dealHash: world.rows[0].snapshot_hash, workEvent: workEvent.rows[0].seq,
         run: { id: ic.pinnedRun.id, resultHash: liveRun.result_hash, exact }, verifiedGraphRecordCount: linkedVersions.rows[0].matched, committee: liveIc, evidence: recordedPin, eligible, votes: voteCount,
       } };
       frames.push(evidenceEntry);
-      return { ...rendered.envelope, paintedAt: rendered.paintedAt };
+      return { ...rendered.envelope, paintedAt: rendered.paintedAt, overlap };
     };
 
     const first = await frame("signed initial review", 1);
     const initial = await stageCanvasCut(first.raw, selection);
-    const unrelatedFanout = unrelated.filter(id => affectsCanvas(selection, initial, "deals/" + id + "/changes")).length;
     const selectedFanout = affectsCanvas(selection, initial, "documents/" + original.documentId + "/versions");
+    const unrelatedSet = new Set(unrelated.filter(id => affectsCanvas(selection, initial, "deals/" + id + "/changes")));
+    const commitFanout = { selected: 0, unrelated: 0 };
 
     const request = async (path: string, body?: unknown) => {
       const result = await fetch(frontend + "/api/centropy/" + path, { method: body ? "POST" : "GET",
@@ -264,23 +341,29 @@ async function run(multiplier: number, browser: Awaited<ReturnType<typeof chromi
     const refresh = page.getByRole("button", { name: "Refresh Canvas sources" });
     const freshness: number[] = [];
     const readyToAct: number[] = [];
-    let selectedCommits = 0, unrelatedCommits = 0;
+    let selectedCommits = 0, unrelatedCommits = 0, selectedOverlap = 0, unrelatedOverlap = 0;
     for (let round = 0; round < rounds; round++) {
       const { version, committedAt } = await advance(root.entityId);
       selectedCommits++;
-      const writes = (async () => {
+      if (affectsCanvas(selection, initial, "deals/" + root.entityId + "/changes")) commitFanout.selected++;
+      const writes = page.waitForRequest(request => request.url().endsWith("/company-brain/canvas-cut")).then(async () => {
         for (let i = 0; i < multiplier; i++) {
-          await advance(unrelated[i % unrelated.length]!);
+          const unrelatedId = unrelated[i % unrelated.length]!;
+          await advance(unrelatedId);
           unrelatedCommits++;
+          if (unrelatedSet.has(unrelatedId)) commitFanout.unrelated++;
           if (i + 1 < multiplier) {
             await advance(root.entityId);
             selectedCommits++;
+            if (affectsCanvas(selection, initial, "deals/" + root.entityId + "/changes")) commitFanout.selected++;
           }
         }
-      })();
+      });
       const started = performance.now();
       await refresh.click();
-      const { paintedAt } = await frame("interleaved source commits " + round, version);
+      const { paintedAt, overlap } = await frame("interleaved source commits " + round, version);
+      selectedOverlap += overlap.selected;
+      unrelatedOverlap += overlap.unrelated;
       readyToAct.push(paintedAt - started);
       freshness.push(paintedAt - committedAt);
       await writes;
@@ -312,11 +395,15 @@ async function run(multiplier: number, browser: Awaited<ReturnType<typeof chromi
     });
     const replies = await Promise.all(pending);
     const mixed = { ...first.raw, sources: { ...first.raw.sources } };
+    const stagedReversed: string[] = [];
     for (const reply of replies.sort((a, b) => b.index - a.index)) {
       delivered.push(reply.owner);
       mixed.sources[reply.owner] = reply.value;
+      try { await stageCanvasCut(mixed, selection); stagedReversed.push(reply.owner); }
+      catch (error) { assert.match(String(error), /could not be verified/); }
     }
-    await assert.rejects(stageCanvasCut(mixed, selection), /could not be verified/);
+    assert(!stagedReversed.includes(delivered.at(-1)!));
+    assert.equal((await drawState(page))?.signature, reviewed.signature);
     await refresh.click();
     await frame("new workbook during review", 1);
     assert.equal(await page.getByRole("button", { name: "Record my vote" }).count(), 0);
@@ -337,25 +424,89 @@ async function run(multiplier: number, browser: Awaited<ReturnType<typeof chromi
       });
     }
     voteCount = 3;
-    const current = (await db.admin.query("SELECT version,vote_set_version FROM finnor_os.pe_ic_cases WHERE tenant_id=$1 AND id=$2", [auth.tenantId, fixture.icCaseId])).rows[0];
-    const closed = await closeIcVoting(actor, { icCaseId: fixture.icCaseId, expectedCaseVersion: current.version,
-      expectedVoteSetVersion: current.vote_set_version, idempotencyKey: randomUUID() });
-    const final = await finalizeIcDecision(actor, { icCaseId: fixture.icCaseId, decisionProposalId: String(closed.proposal.id),
-      expectedCaseVersion: Number(closed.case.version), title: "Pinned committee decision", rationale: "Both matched profiles retained the originally reviewed basis.", idempotencyKey: randomUUID() });
+    await waitFor(async () => refresh.isEnabled());
+    await refresh.click();
+    const voted = await frame("current close-voting basis", 1);
+    assert(voted.sources.ic.controls.closeVoting);
+    const closePath = "private-equity/ic/cases/" + fixture.icCaseId + "/voting/close";
+    const closeBody = { expectedCaseVersion: voted.manifest.versions.ic!.caseVersion,
+      expectedVoteSetVersion: voted.manifest.versions.ic!.voteSetVersion, idempotencyKey: randomUUID() };
+    const staleClose = await request(closePath, { ...closeBody, expectedEvidenceRevision: reviewed.evidence!.revision });
+    assert.equal(staleClose.status, 409, JSON.stringify(staleClose.body));
+    const closed = await request(closePath, { ...closeBody, expectedEvidenceRevision: voted.manifest.versions.ic!.evidence!.revision });
+    assert.equal(closed.status, 200, JSON.stringify(closed.body));
+    await refresh.click();
+    const proposal = await frame("frozen proposal and finalize eligibility", 1);
+    assert(proposal.sources.ic.controls.finalizeDecision);
+    const finalizePath = "private-equity/ic/cases/" + fixture.icCaseId + "/finalize";
+    const finalizeBody = { decisionProposalId: closed.body.proposal.id, expectedCaseVersion: closed.body.case.version,
+      title: "Pinned committee decision", rationale: "Both matched profiles retained the originally reviewed basis.", idempotencyKey: randomUUID() };
+    const third = await ingestArtifact(auth, { documentId: original.documentId, title: "Signed review.xlsx",
+      bytes: workbook(145), origin: "manual_upload", expectedHead: second.version.id, parentVersionId: second.version.id });
+    headVersion = third.version.id;
+    const staleFinalize = await request(finalizePath, { ...finalizeBody, expectedEvidenceRevision: proposal.manifest.versions.ic!.evidence!.revision });
+    assert.equal(staleFinalize.status, 409, JSON.stringify(staleFinalize.body));
+    await refresh.click();
+    const refreshedProposal = await frame("current finalize basis after workbook advance", 1);
+    const final = await request(finalizePath, { ...finalizeBody, expectedEvidenceRevision: refreshedProposal.manifest.versions.ic!.evidence!.revision });
+    assert.equal(final.status, 200, JSON.stringify(final.body));
+    decisionId = final.body.decision.id;
     await refresh.click();
     const historical = await frame("historical approval retains its original version", 1);
-    assert.equal(historical.manifest.versions.ic?.decisionId, final.decision.id);
+    assert.equal(historical.manifest.versions.ic?.decisionId, decisionId);
+    const fourth = await ingestArtifact(auth, { documentId: original.documentId, title: "Signed review.xlsx",
+      bytes: workbook(170), origin: "manual_upload", expectedHead: third.version.id, parentVersionId: third.version.id });
+    headVersion = fourth.version.id;
+    await waitFor(async () => refresh.isEnabled());
+    await refresh.click();
+    const retained = await frame("approval remains historical after a later workbook commit", 1);
+    assert.equal(retained.manifest.versions.ic?.decisionId, historical.manifest.versions.ic?.decisionId);
+    const missingSelection = { ...selection, icCaseId: randomUUID() };
+    const partialRead = await request("company-brain/canvas-cut", missingSelection);
+    assert.equal(partialRead.status, 200);
+    const partial = await stageCanvasCut(partialRead.body, missingSelection);
+    assert(partial.work && partial.projection && partial.underwriting && !partial.ic);
+    assert.deepEqual(partial.manifest.unavailable, ["ic"]);
+    assert.deepEqual(commitFanout, { selected: selectedCommits, unrelated: 0 });
+    assert(selectedFanout);
+    if (multiplier > 1) assert(selectedOverlap > 0 && unrelatedOverlap > 0, "Both deal scopes must commit while the signed reads are in flight");
+    const paint = await waitFor(async () => {
+      const captured = await page.evaluate(() => (window as unknown as { canvasAuditFrames: PaintSample[] }).canvasAuditFrames);
+      return captured.at(-1)?.signature === retained.raw.signature && captured;
+    });
+    for (const observed of paint) {
+      const envelope = envelopes.get(observed.signature);
+      const ref = envelope?.manifest.versions.ic;
+      assert(ref && envelope && await stageCanvasCut(envelope.raw, selection));
+      const { rows: [stored] } = await db.admin.query(`SELECT snapshot,snapshot_hash FROM finnor_os.canonical_entity_versions
+        WHERE tenant_id=$1 AND entity_type='pe_ic_case' AND entity_id=$2 AND entity_version=$3`,
+        [auth.tenantId, ref.caseId, ref.caseRecordVersion]);
+      assert.equal(stored?.snapshot_hash, ref.caseRecordHash);
+      const ownVoteIds = envelope.sources.ic.votes.filter((vote: { employeeId: string }) => vote.employeeId === auth.userId)
+        .map((vote: { id: string }) => vote.id);
+      const recorded = await db.admin.query(`SELECT id FROM finnor_os.pe_ic_votes
+        WHERE tenant_id=$1 AND ic_case_id=$2 AND employee_id=$3 AND id=ANY($4::uuid[])`, [auth.tenantId, ref.caseId, auth.userId, ownVoteIds]);
+      assert.equal(recorded.rowCount, ownVoteIds.length);
+      assert.equal(observed.eligible, stored.snapshot.state === "VOTING" && recorded.rowCount === 0);
+      assert.equal(observed.historical, Boolean(ref.evidence?.historical));
+      assert.equal(observed.decision, Boolean(stored.snapshot.final_decision_id));
+    }
+    await writeFile(resolve(output, "paint-" + multiplier + "x.json"), JSON.stringify(paint, null, 2) + "\n");
     await page.getByText("Persisted Decision", { exact: true }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: resolve(output, "historical-" + multiplier + "x.png") });
     return {
-      multiplier, selectedCommits, unrelatedCommits, frames: frames.length, incompatible: 0, missingEligible: 0,
-      reversedComponentDelivery: delivered, staleVoteHttp: stale.status,
+      multiplier, selectedCommits, unrelatedCommits, overlappingCommits: { selected: selectedOverlap, unrelated: unrelatedOverlap },
+      frames: frames.length, observedPaints: paint.length, incompatible: 0, missingEligible: 0, partialUnavailable: partial.manifest.unavailable,
+      reversedComponentDelivery: delivered, reversedAcceptedStages: stagedReversed, staleVoteHttp: stale.status,
+      staleCloseHttp: staleClose.status, staleFinalizeHttp: staleFinalize.status,
       outcome: historical.sources.ic.decision.decision, votes: voteCount,
       p99Ms: { freshness: p99(freshness), readyToAct: p99(readyToAct), ordinaryLegacyReadPath: legacy.length ? p99(legacy) : null },
       samplesMs: { freshness, readyToAct, legacy },
-      invalidation: { unrelatedEligibleSignals: unrelatedFanout, selectedDocumentSignal: selectedFanout },
+      invalidation: { commitFanout, selectedDocumentSignal: selectedFanout },
       cutAttempts: traffic.slice(requestStart).filter(row => row.path?.endsWith("/company-brain/canvas-cut")).length,
-      cutRetriesFromTransportFailure: traffic.slice(requestStart).filter(row => row.path?.endsWith("/company-brain/canvas-cut") && row.status! >= 500).length,
+      cutRetriesFromTransportFailure: traffic.slice(requestStart).filter(row => row.path?.endsWith("/company-brain/canvas-cut") && row.status! >= 500).length
+        + browserFailures.filter(error => error !== "net::ERR_ABORTED").length,
+      browserFailures,
       ownerTrace: trace.slice(traceStart),
     };
   } finally {
@@ -368,6 +519,7 @@ async function run(multiplier: number, browser: Awaited<ReturnType<typeof chromi
       }, null, 2));
     }
     await writeFile(frameFile, JSON.stringify(frames) + "\n");
+    await writeFile(resolve(output, "commits-" + multiplier + "x.json"), JSON.stringify(commits) + "\n");
     await context.close();
     await closePool();
     await db.close();
@@ -377,8 +529,8 @@ async function run(multiplier: number, browser: Awaited<ReturnType<typeof chromi
 async function frameAfterLocalReview(page: Page, envelopes: Map<string, { manifest: CanvasCutManifest }>) {
   const painted = await drawState(page);
   const basis = painted && envelopes.get(painted.signature)?.manifest.versions.ic;
-  assert(basis?.evidence?.revision);
-  return basis;
+  assert(painted && basis?.evidence?.revision);
+  return { ...basis, signature: painted.signature };
 }
 
 try {
@@ -386,10 +538,21 @@ try {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CANVAS_CHROMIUM,
     args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"] });
   try {
-    for (const load of [1, 100]) {
+    for (const load of legacyFrontend ? [1] : [1, 100]) {
       console.log("Running", load + "x", "with", rounds, "measured rounds");
       (evidence.buckets as unknown[]).push(await run(load, browser));
       await writeFile(resolve(output, "summary.json"), JSON.stringify(evidence, null, 2) + "\n");
+    }
+    if (!legacyFrontend && budgetPath) {
+      const original = JSON.parse(await readFile(budgetPath, "utf8"));
+      const budget = original.buckets[0].p99Ms;
+      evidence.originalP99BudgetMs = budget;
+      assert.equal(original.rounds, rounds);
+      assert.deepEqual(original.resources, evidence.resources);
+      for (const result of evidence.buckets as Array<{ multiplier: number; p99Ms: { freshness: number; readyToAct: number } }>) {
+        assert(result.p99Ms.freshness <= budget.freshness, `${result.multiplier}x exceeds the original freshness p99`);
+        assert(result.p99Ms.readyToAct <= budget.readyToAct, `${result.multiplier}x exceeds the original ready-to-act p99`);
+      }
     }
   } finally { await browser.close(); }
 } catch (error) {

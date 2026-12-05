@@ -2395,8 +2395,8 @@
     },
     {
       "file": "packages/private-equity/src/document-financial-review.ts",
-      "bytes": 12792,
-      "sha256": "51b99d01b9c27fb0df2c94ea03729163f834e1dd4eab414202258b34dcda6d48"
+      "bytes": 13622,
+      "sha256": "c596e7bf6ad47aa7177c59f77ded07a226bfb2682c4037ed99e26cfebd6c4b11"
     },
     {
       "file": "packages/private-equity/src/economic-action-theory/contracts.ts",
@@ -2710,8 +2710,8 @@
     },
     {
       "file": "packages/private-equity/src/ic-repository.ts",
-      "bytes": 158752,
-      "sha256": "1f6c40b1b79449dd145726401d374da4a145021f9b8b7fd40fe6e97eee36669d"
+      "bytes": 160128,
+      "sha256": "beca375fbe53c97467fce550cc93573264e022261614b5585e02b9e3ded8b579"
     },
     {
       "file": "packages/private-equity/src/ic-telemetry.ts",

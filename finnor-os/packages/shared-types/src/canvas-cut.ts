@@ -29,7 +29,7 @@ export const CanvasCutManifestSchema = z.object({
   versions: z.object({
     work: revision.extend({
       id: z.string(), eventSequence: z.number().nullable(), planRevision: z.number().nullable(),
-      committeeCaseId: z.string().nullable(),
+      committeeCaseId: z.string().nullable(), reviewDocuments: z.array(documentHead).optional(),
     }).nullable(),
     projection: revision.extend({
       authorityRevision: z.number(),

@@ -40770,6 +40770,10 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 240
+                  },
+                  "expectedEvidenceRevision": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
                   }
                 },
                 "required": [
@@ -40834,6 +40838,10 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 9007199254740991
+                  },
+                  "expectedEvidenceRevision": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
                   },
                   "title": {
                     "type": "string",

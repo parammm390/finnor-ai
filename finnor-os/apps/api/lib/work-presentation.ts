@@ -48,14 +48,19 @@ export async function readWorkOutcomePack(db: Db, tenantId: string, id: string) 
   return { ...run, latestAutonomyDecision: evaluation ?? null };
 }
 
-export async function readWorkDocumentReview(ctx: TenantContext, work: WorkAggregate, signal: AbortSignal, exportBrief = false): Promise<{ documentReview?: FinancialDocumentReview; brief?: string }> {
+export async function readWorkDocumentReview(ctx: TenantContext, work: WorkAggregate, signal: AbortSignal, exportBrief = false, snapshot?: { db: Db; client: PoolClient }): Promise<{
+  documentReview?: FinancialDocumentReview;
+  documents?: Array<{ documentId: string; versionId: string | null; contentHash: string | null }>;
+  verifyAccess?: () => Promise<void>;
+  brief?: string;
+}> {
   let documentReview: FinancialDocumentReview | undefined;
   const saved = ReviewWork.safeParse(work.work);
   if (saved.success && saved.data.createdBy === (ctx.employeeId ?? ctx.userId)) {
     const receipt = saved.data.finalOutcome.answer.documentReviewReceipt;
     try {
       const { reviewFinancialDocuments } = await import("@finnor/private-equity/src/document-financial-review");
-      const current = await reviewFinancialDocuments({ auth: ctx }, receipt.root, signal, null, receipt.valuation?.forecast);
+      const current = await reviewFinancialDocuments({ auth: ctx }, receipt.root, signal, null, receipt.valuation?.forecast, snapshot);
       if (current.digest !== receipt.digest) {
         documentReview = { status: "stale" };
       } else {
@@ -70,7 +75,9 @@ export async function readWorkDocumentReview(ctx: TenantContext, work: WorkAggre
           }
         }
       }
-    } catch {
+      return { documentReview, documents: current.documents, verifyAccess: current.verifyAccess };
+    } catch (error) {
+      if (snapshot) throw error;
       documentReview = { status: "unavailable" };
     }
   }

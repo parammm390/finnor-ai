@@ -46,15 +46,35 @@ export async function stageCanvasCut(raw: unknown, selection: CanvasSelection): 
     && projection.root.entityId === selection.root?.entityId && Array.isArray(projection.nodes))
   if (underwriting) check(projection && underwriting.complete === true && Array.isArray(underwriting.runs)
     && underwriting.investmentCase.id === versions.underwriting?.investmentCaseId
-    && underwriting.investmentCase.version === versions.underwriting?.investmentCaseVersion)
+    && underwriting.investmentCase.version === versions.underwriting.investmentCaseVersion
+    && underwriting.runs.length === versions.underwriting.runs.length
+    && underwriting.runs.every((run, i) => matchesRun(versions.underwriting!.runs[i], run)))
   if (ic) check(projection && ic.case.id === versions.ic?.caseId && ic.case.version === versions.ic.caseVersion
     && ic.case.voteSetVersion === versions.ic.voteSetVersion && ic.investmentCase.id === versions.ic.investmentCaseId
     && ic.investmentCase.version === versions.ic.investmentCaseVersion && Array.isArray(ic.questions)
+    && ic.case.votingBasisVersion === versions.ic.votingBasisVersion && ic.committee.config.id === versions.ic.configId
+    && ic.case.currentMemoId === versions.ic.memoId && ic.case.currentRecommendationId === versions.ic.recommendationId
+    && (ic.decision?.id ?? null) === versions.ic.decisionId
+    && (!versions.ic.pinnedRun || (ic.case.primaryUnderwritingRunId === versions.ic.pinnedRun.id
+      && ic.underwriting && matchesRun(versions.ic.pinnedRun, ic.underwriting.run)))
     && (selection.root?.entityType !== "pe_deal" || ic.case.dealId === selection.root.entityId)
     && (selection.root?.entityType !== "pe_deal" || !selection.icCaseId || ic.case.id === selection.icCaseId)
     && (!underwriting || (underwriting.investmentCase.id === ic.investmentCase.id
       && underwriting.investmentCase.version === ic.investmentCase.version)))
+  const documents = new Map(versions.projection?.documents.map(ref => [ref.documentId, ref]))
+  const matchesHead = (id: string, version: string | null, contentHash: string | null) => {
+    const head = documents.get(id)
+    return !head || (head.versionId === version && head.contentHash === contentHash)
+  }
+  check((versions.work?.reviewDocuments ?? []).every(ref => matchesHead(ref.documentId, ref.versionId, ref.contentHash))
+    && (versions.ic?.evidence?.documents ?? []).every(ref => matchesHead(ref.documentId, ref.currentVersionId, ref.currentContentHash)))
   return { signature, manifest, work, projection, underwriting, ic: ic ? { ...ic, canvasEvidence: versions.ic?.evidence ?? null } : null }
+}
+
+function matchesRun(ref: NonNullable<CanvasCutManifest["versions"]["ic"]>["pinnedRun"] | undefined,
+  run: { id?: unknown; modelVersionId?: unknown; inputHash?: unknown; resultHash?: unknown }) {
+  return ref && ref.id === run.id && ref.modelVersionId === run.modelVersionId
+    && ref.inputHash === run.inputHash && ref.resultHash === run.resultHash
 }
 
 const scopedPath = /^(works|deals|investment-cases|private-equity\/ic\/cases|documents)\/([0-9a-f-]{36})(?:\/|$)/i
@@ -72,10 +92,12 @@ export function affectsCanvas(selection: CanvasSelection, cut: CanvasCut | null,
   }
   if (resource === "works") return id === selection.workId || graph.visibleWorkIds.includes(id)
   if (resource === "documents") return graph.documents.some(ref => ref.documentId === id)
+    || Boolean(cut.manifest.versions.work?.reviewDocuments?.some(ref => ref.documentId === id))
     || Boolean(cut.manifest.versions.ic?.evidence?.documents.some(ref => ref.documentId === id))
     || Boolean(cut.underwriting?.artifactBindings?.some(ref => ref.documentId === id))
     || Boolean(cut.underwriting?.modelInputBindings?.some(ref => ref.documentId === id))
   return id === selection.root?.entityId || id === selection.icCaseId
+    || id === cut.manifest.versions.underwriting?.investmentCaseId || id === cut.manifest.versions.ic?.caseId
     || graph.records.some(record => record.entityType === types[resource] && record.entityId === id)
 }
 
