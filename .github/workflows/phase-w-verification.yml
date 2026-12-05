@@ -31,6 +31,9 @@ concurrency:
 jobs:
   source-checks:
     name: "Verify integrated source contracts"
+    permissions:
+      actions: read
+      contents: read
     uses: ./.github/workflows/source-checks.yml
   ci-boundary-controls:
     name: "Reject damaged verification boundaries"

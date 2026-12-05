@@ -1,0 +1,109 @@
+{
+  "schema": "finnor.disposable-release-readback.v1",
+  "sha": "e85a17d4f682bc63976907057e4c1f566996ce3e",
+  "tree": "b6cbd68930b8ced70d417e07dd97aca09da3d8ae",
+  "status": "PASS",
+  "startedAt": "2026-12-04T23:46:08.824Z",
+  "environment": "ordinary_disposable",
+  "builtFrontend": true,
+  "builtApi": true,
+  "originalWorkerQueueAndHandler": true,
+  "providerDeploymentProof": false,
+  "certifiedRelease": false,
+  "externalAuthUsed": false,
+  "externalProviderCallsRequested": false,
+  "probes": [
+    {
+      "service": "finnor-frontend",
+      "path": "/api/release",
+      "status": 200,
+      "body": {
+        "service": "finnor-frontend",
+        "commitSha": "e85a17d4f682bc63976907057e4c1f566996ce3e",
+        "buildId": "finnor-e85a17d4f682",
+        "deploymentId": "disposable-2fedc974-e7e2-4578-864c-403934e557c9",
+        "environment": "ordinary_disposable",
+        "version": "0.1.0+e85a17d4f682",
+        "source": "disposable-certification",
+        "projectId": null,
+        "coreCertificationId": null,
+        "traceable": true
+      }
+    },
+    {
+      "service": "finnor-api",
+      "path": "/api/release",
+      "status": 200,
+      "body": {
+        "service": "finnor-api",
+        "commitSha": "e85a17d4f682bc63976907057e4c1f566996ce3e",
+        "buildId": "finnor-e85a17d4f682",
+        "deploymentId": "disposable-2fedc974-e7e2-4578-864c-403934e557c9",
+        "environment": "ordinary_disposable",
+        "version": "0.1.0+e85a17d4f682",
+        "source": "disposable-certification",
+        "projectId": null,
+        "coreCertificationId": null,
+        "traceable": true
+      }
+    },
+    {
+      "service": "finnor-frontend-page",
+      "path": "/centropy",
+      "status": 200,
+      "sha256": "9d18f23b4641fd93e5a2ba848f17375036257e9954ac25fbe50e12ce3c5bde9e",
+      "bytes": 21510
+    },
+    {
+      "service": "finnor-worker",
+      "nonce": "638ae054-ff35-4503-992f-41aaf8930784",
+      "release": {
+        "service": "finnor-worker",
+        "commitSha": "e85a17d4f682bc63976907057e4c1f566996ce3e",
+        "buildId": "finnor-e85a17d4f682",
+        "version": "0.1.0+e85a17d4f682",
+        "environment": "ordinary_disposable",
+        "source": "disposable-certification",
+        "traceable": true
+      },
+      "job": {
+        "id": "d54c84d6-e7f3-404c-ab93-70d23cc8dbc3",
+        "status": "completed",
+        "payload": {
+          "commitSha": "e85a17d4f682bc63976907057e4c1f566996ce3e"
+        },
+        "attempts": 1,
+        "claim_fence": "1",
+        "workload_class": "REALTIME",
+        "outcome": "completed",
+        "worker_id": "disposable-certification-worker",
+        "protocol_version": 1
+      },
+      "wrongShaRefused": true,
+      "negative": {
+        "status": "queued",
+        "attempts": 1
+      }
+    }
+  ],
+  "cleanup": {
+    "childrenStopped": true,
+    "postgresStopped": true,
+    "scratchRemoved": true
+  },
+  "frontendContent": {
+    "sha256": "0c1a785667bd1aef903d932dd4a36cbe235c0371ca135690577a02b280750eb8",
+    "files": 2443
+  },
+  "apiContent": {
+    "sha256": "a7a56d1028cbbf8ea88272d808ae85023064a3ceedb8186467eafda2d8b05bb9",
+    "files": 1096
+  },
+  "lockDigests": {
+    "frontend": "3666e05fa3213b5800d2b8ea23bedc79f34516a4b7cba2baf9be640e7e2d3b88",
+    "backend": "54d518c742cfceaf67693c8bd08a78efdb795391cb15e30aa83f8ca57925d9f0"
+  },
+  "apiBuildId": "finnor-e85a17d4f682",
+  "stage": "COMPLETED",
+  "finishedAt": "2026-12-04T23:46:50.012Z"
+}

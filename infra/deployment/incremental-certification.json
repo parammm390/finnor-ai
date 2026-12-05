@@ -1,0 +1,33 @@
+{
+  "schema": "finnor.incremental-certification-policy.v1",
+  "trustedWorkflow": ".github/workflows/production-release.yml",
+  "trustedRef": "refs/heads/main",
+  "maximumCertificateAgeSeconds": 86400,
+  "workspaceRecipeSha256": "42e795b6d45261b2eaa6840745744d3699f1d8b13d3cf4993c8435ca50c36ee4",
+  "workspaceInputs": [
+    "scripts/generate-workspace-contract.mjs",
+    "finnor-os/apps/api/lib/workspace-config.ts",
+    "scripts/generated/workspace-contract.ts"
+  ],
+  "requiredFreshGates": [
+    "source-release-gate",
+    "backend-release-gate",
+    "security-release-gate",
+    "readiness-release-gate",
+    "root-release-gate",
+    "release-profile"
+  ],
+  "components": [
+    {"id": "workflow-governance", "kind": "check", "closure": "whole-tree", "reason": "The workflow and release regression processes inspect repository-wide policy and Git history; their complete external input closure is unproven."},
+    {"id": "workspace-contract", "kind": "check", "closure": "audited-workspace-reader", "reason": "The sealed generator uses only Node builtins and reads the two explicitly named source/output files; executable bytes, loaded libraries, configuration and sanitized environment are bound."},
+    {"id": "source-types-generated", "kind": "check", "closure": "whole-tree", "reason": "Generated schemas, dependency locks, fixtures, TypeScript configuration and both workspaces are bound conservatively; generator/executable read closures remain unproven."},
+    {"id": "backend-tests", "kind": "check", "closure": "whole-tree", "reason": "Integration tests, fixtures, providers and service state do not yet have a verified reusable closure."},
+    {"id": "frontend-tests", "kind": "check", "closure": "whole-tree", "reason": "Root tests import workspace contracts and browser/service state; path filtering alone cannot establish a reusable closure."},
+    {"id": "z4-native", "kind": "build", "closure": "native-repository", "reason": "Repository inputs, Cargo locks, compiler pins and settings are bound, but system linker/libraries and dependency build-script reads remain unproven."},
+    {"id": "frontend-package", "kind": "package", "closure": "whole-tree", "releaseBound": true, "reason": "The standalone bundle embeds the release SHA and production browser configuration; a new exact-SHA package is required."},
+    {"id": "runtime-package", "kind": "package", "closure": "whole-tree", "releaseBound": true, "reason": "The API/worker image embeds the release SHA and includes native/runtime inputs; a new exact-SHA package is required."},
+    {"id": "security", "kind": "check", "closure": "whole-tree", "freshnessBound": true, "reason": "Vulnerability intelligence, history scanning and security policy must be checked in the current release run."},
+    {"id": "readiness", "kind": "check", "closure": "whole-tree", "freshnessBound": true, "reason": "Current migration rehearsals, provider/environment readiness and release qualifications must run for the exact release."},
+    {"id": "deployment-readback", "kind": "check", "closure": "whole-tree", "freshnessBound": true, "reason": "Website, API and durable worker outcome must be read from the actual newly deployed origin and match the exact release SHA."}
+  ]
+}

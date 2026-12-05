@@ -103,11 +103,21 @@ export function verifyCiProcess(root) {
   const certificates = workflowJob(readiness, "phase5-readiness")
   require(certificates.includes("certification: [scope4, scope5]") && certificates.includes("fail-fast: false") && certificates.includes("${{ matrix.certification }}"), "independent readiness certifications must run in two complete, isolated matrix jobs")
   const sourceWorkflow = workflows["source-checks.yml"] ?? ""
+  require(workflowJob(sourceWorkflow, "validate").includes('incremental-certification.mjs plan --sha "$GITHUB_SHA"')
+    && workflowJob(sourceWorkflow, "governance").includes("node --test scripts/release/incremental-certification.test.mjs")
+    && workflowJob(sourceWorkflow, "governance").includes("node --test scripts/release/certification-benchmark.test.mjs")
+    && workflowJob(sourceWorkflow, "governance").includes("python3 -B finnor-os/scripts/project-z/z4/test_ci_native.py"),
+    "source checks must resolve exact-source closures and exercise evidence rejection controls")
   for (const name of ["source", "governance"]) {
     require(/needs: validate\b/.test(workflowJob(sourceWorkflow, name)), `${name}: workflow validation must precede parallel source/governance work`)
   }
   require(workflowJob(sourceWorkflow, "governance").includes("npm run test:release") && !workflowJob(sourceWorkflow, "source").includes("npm run test:release"), "governance fixtures must run once in parallel with source checks")
   const source = workflowJob(sourceWorkflow, "source")
+  require(source.includes('incremental-certification.mjs run-check --component workspace-contract --sha "$GITHUB_SHA"')
+    && source.includes("name: component-workspace-contract-${{ github.run_id }}-${{ github.run_attempt }}")
+    && source.includes("if-no-files-found: error")
+    && sourceWorkflow.includes("value: ${{ jobs.source.outputs.workspace_evidence_artifact }}"),
+    "the reusable workspace check must retain its verified output and exact-source inclusion")
   require(source.includes('import { sourceCheckFailures } from "./scripts/release/ci-process-policy.mjs"') && source.includes("const failures = sourceCheckFailures(") && source.includes("id: aggregate") && source.includes("if: ${{ always() }}"), "independent source diagnostics must end in a fail-closed aggregate")
   require(source.includes("npm run build:inputs:check || status=1"), "source gate must verify generated build stamps and replay custody before image work")
   for (const name of ["shards", "workspace", "backend", "types", "inventory", "lint", "drift"]) {
@@ -122,6 +132,21 @@ export function verifyCiProcess(root) {
   const certificationNeeds = certification.match(/needs:\s*\[([^\]]+)\]/)?.[1].split(",").map(value => value.trim()) ?? []
   for (const name of ["source-release-gate", "backend-release-gate", "security-release-gate", "root-release-gate", "readiness-release-gate"]) {
     require(certificationNeeds.includes(name) && certification.includes(`needs.${name}.result`), `production certification must require ${name}`)
+  }
+  const certifyAt = certification.indexOf('test "$SELECTED_SOURCE_SHA" = "$GITHUB_SHA"')
+  const assembleAt = certification.indexOf('incremental-certification.mjs assemble --sha "$GITHUB_SHA" --needs-json "$NEEDS_JSON"')
+  require(certification.includes("ref: ${{ github.sha }}")
+    && certification.includes("NEEDS_JSON: ${{ toJSON(needs) }}")
+    && certification.includes("name: ${{ needs.source-release-gate.outputs.workspace_evidence_artifact }}")
+    && certification.includes('--components-dir "$RUNNER_TEMP/certification-components"')
+    && certifyAt >= 0 && assembleAt > certifyAt
+    && certification.includes("name: release-certification-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}")
+    && certification.includes("if-no-files-found: error")
+    && !certification.includes("continue-on-error: true"),
+    "post-merge certification must assemble and retain a fresh exact-SHA certificate after all original gates pass")
+  for (const name of ["security-release-gate", "readiness-release-gate"]) {
+    const gate = workflowJob(production, name)
+    require(!/^ {4}if:/m.test(gate), `${name}: freshness-bound release checks cannot be skipped by a component cache`)
   }
   require(/cancel-in-progress: false/.test(production) && !/cancel-in-progress: true/.test(production), "production mutations must not be cancelled by a newer push")
   // A skipped optional ancestor otherwise makes Actions skip a certified release.
@@ -230,8 +255,8 @@ export function verifyCiProcess(root) {
     && ec2Deploy.includes('verify_canary "$component" "$alias"')
     && ec2Deploy.includes("${{ needs.ec2-stage.outputs.command_id }}")
     && ec2Deploy.includes("${{ needs.ec2-stage.outputs.web_sha256 }}")
-    && ec2Deploy.includes("${{ needs.runtime-arm64-artifact.outputs.image_ref }}")
-    && ec2Deploy.includes("${{ needs.runtime-arm64-artifact.outputs.image_id }}"),
+    && ec2Deploy.includes("FINNOR_RUNTIME_IMAGE_REF: ${{ needs.runtime-arm64-artifact.outputs.image_ref }}")
+    && ec2Deploy.includes("FINNOR_RUNTIME_IMAGE_ID: ${{ needs.runtime-arm64-artifact.outputs.image_id }}"),
     "Virginia activation must consume the verified stage command and exact certified ARM64 runtime, preflight, and migrate in protected CI")
   const deployment = workflowJob(production, "release")
   require(deployment.includes("needs: [release-target, post-merge-certification, runtime-artifact]")
@@ -249,6 +274,32 @@ export function verifyCiProcess(root) {
     "production delivery must check certification and deployment even when deployment was skipped")
   require(delivery.includes('read("/api/release")') && delivery.includes('read("/api/centropy/health")'),
     "production delivery must read back the public frontend and proxied API")
+  const commandLine = (job, command) => job.split("\n").find(line => line.includes(`incremental-certification.mjs ${command} `)) ?? ""
+  for (const [name, job, build, architecture] of [
+    ["frontend package", frontendArtifact, "bash scripts/release/build-standalone-frontend.sh", "linux-arm64"],
+    ["runtime package", runtimeArtifact, "bash scripts/release/smoke-worker-image.sh", "linux-x64"],
+    ["ARM64 runtime package", armBuilder, "bash scripts/release/smoke-worker-image.sh", "linux-arm64"],
+  ]) {
+    const verification = commandLine(job, "verify-certificate"), binding = commandLine(job, "bind-package")
+    require(verification.includes("--require-github-context") && binding.includes("--require-github-context")
+      && binding.includes(`--architecture ${architecture}`)
+      && job.indexOf(verification) < job.indexOf(build) && job.indexOf(binding) > job.indexOf(build),
+      `${name}: verify the current run's certificate before building and seal the exact output afterward`)
+  }
+  for (const [name, job, architecture] of [
+    ["EC2 staging", ec2Stage, "linux-arm64"], ["EC2 activation", ec2Deploy, "linux-arm64"], ["legacy release", deployment, "linux-x64"],
+  ]) {
+    const verification = commandLine(job, "verify-package")
+    require(verification.includes("--require-github-context") && verification.includes(`--architecture ${architecture}`)
+      && job.includes("name: ${{ needs.post-merge-certification.outputs.certificate_artifact }}")
+      && job.indexOf(verification) < job.indexOf("production-mutation-guard.mjs issue"),
+      `${name}: verify the precise package seal before obtaining deployment authority`)
+  }
+  require(armRelease.includes("certification_artifact: ${{ needs.post-merge-certification.outputs.certificate_artifact }}")
+    && armBuilder.includes('test "$CERTIFICATION_ARTIFACT" = "release-certification-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"')
+    && ec2Deploy.includes("name: ${{ needs.runtime-arm64-artifact.outputs.certification_artifact }}")
+    && deployment.includes("name: ${{ needs.runtime-artifact.outputs.certification_artifact }}"),
+    "published runtime packages and deployment must share the current exact-SHA certificate custody")
   require(!/run-p8-production-water-retirement\.mjs|release:scope5:rollout/.test(production), "software release must leave separately protected effects off")
   require(!/^  pull_request:/m.test(workflows["dealer-zero-replay.yml"] ?? ""), "Dealer Zero PR replay must be called by the stable verdict")
   for (const [file, text] of Object.entries(workflows)) {

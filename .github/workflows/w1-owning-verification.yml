@@ -18,6 +18,9 @@ concurrency:
 jobs:
   source-checks:
     name: "W1 - Source and CI rules"
+    permissions:
+      actions: read
+      contents: read
     uses: ./.github/workflows/source-checks.yml
   native-positive:
     name: "W1 - Native orchestration journey"

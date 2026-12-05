@@ -224,6 +224,37 @@
       "reason": "These scripts write only repository evidence or disposable/local certification databases; scripts that accept external live targets use the production target guard and are inventoried separately."
     },
     {
+      "id": "incremental-release-evidence",
+      "paths": [
+        "scripts/release/incremental-certification.mjs",
+        "infra/deployment/incremental-certification.json"
+      ],
+      "classification": "READ_ONLY",
+      "state": "ACTIVE",
+      "reason": "Reads committed sources and authenticated GitHub evidence, runs the bounded workspace contract check, and writes local component, release and package evidence. It grants no independent production deployment, product-authority or business-effect permission."
+    },
+    {
+      "id": "release-cost-accounting",
+      "path": "scripts/release/certification-benchmark.mjs",
+      "classification": "READ_ONLY",
+      "state": "ACTIVE",
+      "reason": "Meters caller-supplied commands and runner CPU counters and validates the completeness of cost ledgers. The command wrapper grants no production authority; each invoked command retains its own existing authorization and target guards. Package verification consumes the existing certification verifier."
+    },
+    {
+      "id": "disposable-release-readback",
+      "path": "scripts/release/certification-disposable.mjs",
+      "classification": "READ_ONLY",
+      "state": "PRODUCTION_BLOCKED",
+      "reason": "Starts built web and API servers plus the original worker against a newly generated loopback-only PostgreSQL instance, reads the exact release SHA, and records local evidence. It rejects production credential inputs and environment files and accepts no external database or deployment target."
+    },
+    {
+      "id": "release-closure-invalidation",
+      "path": "scripts/release/certification-invalidation.mjs",
+      "classification": "READ_ONLY",
+      "state": "TEST_ONLY",
+      "reason": "Creates synthetic source changes in an isolated Git object database and temporary index to test component invalidation. It does not change the original checkout, branch, index or object database and grants no release authority."
+    },
+    {
       "id": "certified-runtime-image-publication",
       "path": "scripts/release/publish-runtime-image.sh",
       "classification": "READ_ONLY",
@@ -306,6 +337,8 @@
     {
       "id": "release-harness-tests",
       "paths": [
+        "scripts/release/incremental-certification.test.mjs",
+        "scripts/release/certification-benchmark.test.mjs",
         "scripts/release/p8-water-retirement-policy.test.mjs",
         "scripts/release/compute-plane-policy.test.mjs",
         "scripts/release/pr-verdict-policy.test.mjs",

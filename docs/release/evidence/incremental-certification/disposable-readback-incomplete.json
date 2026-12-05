@@ -1,0 +1,20 @@
+{
+  "schema": "finnor.disposable-release-readback.v1",
+  "sha": "e85a17d4f682bc63976907057e4c1f566996ce3e",
+  "tree": "b6cbd68930b8ced70d417e07dd97aca09da3d8ae",
+  "status": "FAIL",
+  "startedAt": "2026-12-04T23:44:07.238Z",
+  "environment": "ordinary_disposable",
+  "builtFrontend": true,
+  "builtApi": true,
+  "originalWorkerQueueAndHandler": false,
+  "providerDeploymentProof": false,
+  "certifiedRelease": false,
+  "externalAuthUsed": false,
+  "externalProviderCallsRequested": false,
+  "probes": [],
+  "cleanup": {
+    "childrenStopped": false,
+    "postgresStopped": false
+  }
+}

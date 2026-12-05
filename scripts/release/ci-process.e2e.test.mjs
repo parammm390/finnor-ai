@@ -538,6 +538,31 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
       return text.replace(job, job.replace("ref: ${{ github.event.pull_request.head.sha || github.sha }}", "ref: ${{ github.sha }}"))
     }],
     ["production-misses-security", "production-release.yml", text => text.replace(", security-release-gate", "")],
+    ["certification-omits-fresh-assembly", "production-release.yml", text => text.replace("incremental-certification.mjs assemble", "incremental-certification.mjs plan")],
+    ["certification-substitutes-release-sha", "production-release.yml", text => text.replace('assemble --sha "$GITHUB_SHA"', 'assemble --sha "$BASELINE_SHA"')],
+    ["certification-omits-gate-results", "production-release.yml", text => text.replace("NEEDS_JSON: ${{ toJSON(needs) }}", 'NEEDS_JSON: "{}"')],
+    ["certification-omits-included-component", "production-release.yml", text => text.replace("needs.source-release-gate.outputs.workspace_evidence_artifact", "github.run_attempt")],
+    ["certification-allows-missing-artifact", "production-release.yml", text => {
+      const job = workflowJob(text, "post-merge-certification")
+      return text.replace(job, job.replace("if-no-files-found: error", "if-no-files-found: warn"))
+    }],
+    ...["security-release-gate", "readiness-release-gate"].map(name => [
+      `${name}-cache-skips-fresh-checks`, "production-release.yml", text => text.replace(`  ${name}:\n`, `  ${name}:\n    if: false\n`),
+    ]),
+    ...["frontend-artifact", "runtime-artifact"].map(name => [
+      `${name}-omits-package-binding`, "production-release.yml", text => {
+        const job = workflowJob(text, name)
+        return text.replace(job, job.replace("incremental-certification.mjs bind-package", "incremental-certification.mjs omitted"))
+      },
+    ]),
+    ...["ec2-stage", "ec2-deploy", "release"].map(name => [
+      `${name}-omits-package-verification`, "production-release.yml", text => {
+        const job = workflowJob(text, name)
+        return text.replace(job, job.replace("incremental-certification.mjs verify-package", "incremental-certification.mjs omitted"))
+      },
+    ]),
+    ["arm64-runtime-omits-package-binding", "arm64-runtime-build.yml", text => text.replace("incremental-certification.mjs bind-package", "incremental-certification.mjs omitted")],
+    ["arm64-runtime-accepts-cross-run-certificate", "arm64-runtime-build.yml", text => text.replaceAll("--require-github-context", "")],
     ["delivery-skips-deploy-result", "production-release.yml", text => text.replace("DEPLOY_RESULT: ${{ needs.release.result }}", "DEPLOY_RESULT: success")],
     ["delivery-skipped-with-deploy", "production-release.yml", text => text.replace("  production-delivery:\n    name: Verify public production delivery\n    if: ${{ always() && github.ref == 'refs/heads/main' }}", "  production-delivery:\n    name: Verify public production delivery")],
     ["delivery-dispatch-off-main", "production-release.yml", text => text.replace("always() && github.ref == 'refs/heads/main'", "always()")],
@@ -554,6 +579,11 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["missing-z4-install-validation", "ci.yml", text => text.replaceAll("ci-native.py install", "ci-native.py unchecked")],
     ["missing-public-z4", "ci.yml", text => text.replace("--phase=z4", "--phase=z3")],
     ["source-bypasses-workflow-validation", "source-checks.yml", text => text.replace("needs: validate", "needs: []")],
+    ["source-omits-input-closure-plan", "source-checks.yml", text => text.replace("incremental-certification.mjs plan", "incremental-certification.mjs omitted")],
+    ["source-omits-evidence-rejection-controls", "source-checks.yml", text => text.replace("node --test scripts/release/incremental-certification.test.mjs", "true")],
+    ["source-omits-cost-acceptance-controls", "source-checks.yml", text => text.replace("node --test scripts/release/certification-benchmark.test.mjs", "true")],
+    ["source-omits-native-inclusion-controls", "source-checks.yml", text => text.replace("python3 -B finnor-os/scripts/project-z/z4/test_ci_native.py", "true")],
+    ["source-accepts-unverified-workspace-component", "source-checks.yml", text => text.replace("incremental-certification.mjs run-check", "incremental-certification.mjs plan")],
     ["missing-readiness-certification", "release-readiness.yml", text => text.replace("certification: [scope4, scope5]", "certification: [scope4]")],
     ["missing-source-aggregate", "source-checks.yml", text => text.replace("sourceCheckFailures", "ignoredSourceFailures")],
   ]
