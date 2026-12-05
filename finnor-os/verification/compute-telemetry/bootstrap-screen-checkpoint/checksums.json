@@ -1,0 +1,22 @@
+{
+  "schema": "finnor.compute-telemetry.bootstrap-screen-checkpoint.v1",
+  "archiveMemberCount": 60,
+  "nestedEvidenceMembers": 58,
+  "files": {
+    "source-and-results.tar.gz": {
+      "bytes": 213304,
+      "sha256": "a1859ff040189c8cbbab3044e03201f03ff0d2271e66bc0874e6fabd65825749"
+    },
+    "summary.json": {
+      "bytes": 3827,
+      "sha256": "ec587c5a086e0fa0475e33881d58bf28bbcfa074fa68249790ec596be41179af"
+    },
+    "README.md": {
+      "bytes": 2672,
+      "sha256": "685a549e268e4238e1d534c86cf1ce84dedbbfa6fec58ce15824286203b872a9"
+    }
+  },
+  "originalInnerManifestSha256": "464360ee97f5b092ebfc71bd47f52c72c4b261121438aa37d1e96ff06382fc42",
+  "publicNormalizedInnerManifestSha256": "c3de128f46cc91c0a48094734bb423ce9d0f872e0e409331fb856dcbd8706da7",
+  "normalization": "Metadata only: remove the execution-workspace prefix from manifest.files[].originalPath, yielding task-relative paths. All58 compressed artifacts and all decompressed source/protocol/measurement/result bytes remain unchanged."
+}

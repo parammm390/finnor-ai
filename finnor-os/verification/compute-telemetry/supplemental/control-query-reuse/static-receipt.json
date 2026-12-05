@@ -1,0 +1,29 @@
+{
+  "schema": "finnor.compute-telemetry.named-control-static-receipt.v1",
+  "status": "PREPARED_STATIC_ONLY",
+  "databaseExecutionPerformed": false,
+  "productionSourceChanges": false,
+  "manifestSha256": "dcacc5a958c4d73f5313b3034640c05631be2595a359c7d776485551b36c66c1",
+  "driverSha256": "49fdb9d4bde341fc49fde0ee36274d3b2a2a734bd19442bec32aacba0982232d",
+  "checks": [
+    {
+      "command": "node --check run-probe.mts",
+      "exitCode": 0,
+      "scope": "Syntax only; no module or database execution"
+    },
+    {
+      "command": "python3 prepare_variants.py --repo ../../finnor-ai --verify",
+      "exitCode": 0,
+      "scope": "Frozen hashes, complete inverse edit, exact SQL/value-expression bytes and artifact/plan seals"
+    },
+    {
+      "command": "node --import=tsx run-probe.mts --repo ../../finnor-ai --verify-only",
+      "exitCode": 0,
+      "scope": "Runner gate and source seals; exits before helper imports or PostgreSQL startup"
+    }
+  ],
+  "semanticAndCostChecks": "Not executed; requires runtime full-cohort/tail/hook completion and root authorization",
+  "ownerSha256": "b0c9c10d75ec528a101f8f3e2fc9f71ecd169e91a6be076849007c921cd3bf38",
+  "semanticPreconditioning": "Six actual writes and renewals per cohort, separately metered, generic/custom counts observed before and after faults. Authorized before measurement.",
+  "performanceFunctionBytesUnchanged": true
+}

@@ -112,7 +112,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/index.ts",
-      "sha256": "26621382574fe275d75c9fbf007a8110ecd016cc25bd4995bf6f99c78ef04fc4"
+      "sha256": "138d5f12740541d42401a39afe3500bb6b66e488304fd0ae6d00f9835c5ea914"
     },
     {
       "path": "finnor-os/apps/worker/src/queue.ts",
@@ -152,7 +152,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/index.ts",
-      "sha256": "6d15d1c6678817cc95be5217849e5ce19b59be99579f877b6d806aaafb715920"
+      "sha256": "d6260fec16e2d3bfeaeb82cc181183fdfb3011c3f1c73140cc2d090cf385da55"
     },
     {
       "path": "finnor-os/packages/security/src/auth.ts",

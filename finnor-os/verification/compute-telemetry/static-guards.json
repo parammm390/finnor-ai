@@ -1,0 +1,47 @@
+{
+  "schema": "finnor.compute-telemetry.static-guards.v1",
+  "generatedAt": "2026-12-05T14:23:25.573001+00:00",
+  "node": "v24.22.3",
+  "typescript": {
+    "version": "5.9.3",
+    "isolatedCollector": {
+      "command": "taskset -c 6-7 node node_modules/typescript/bin/tsc --noEmit --strict --noUncheckedIndexedAccess --target ES2022 --module ESNext --moduleResolution Bundler --esModuleInterop --skipLibCheck --types node --listFiles packages/db/compute-telemetry.ts",
+      "cwd": "finnor-os",
+      "exitCode": 0,
+      "diagnostics": [],
+      "checkedRepositoryFiles": [
+        "finnor-os/packages/db/compute-contract.ts",
+        "finnor-os/packages/db/compute-telemetry.ts"
+      ],
+      "scope": "Strict source typecheck with actual pg/node declarations. skipLibCheck excludes declaration-file internals; worker publisher, control helper, gateway and the full product are not this isolated check.",
+      "priorCommandProvenance": "The recovered verification receipt records a prior isolated pass but does not retain its command. This explicit fresh command and source hashes replace that missing command provenance."
+    },
+    "wholeProject": "Not run by this receipt. The prior local whole-project process was killed with exit137; the separate subsequent remote CI run must be interpreted from its own job evidence."
+  },
+  "sourceSha256": {
+    "finnor-os/packages/db/compute-telemetry.ts": "ceb6cbd73def6bdc0039d68c74cff85e4f85dc901dc4d186dbb3e685fb4515cc",
+    "finnor-os/packages/db/compute-contract.ts": "309516386973cffd1685e3385ea720969d4a7f22be125c48a48a9b3d66d539f9",
+    "finnor-os/packages/db/compute-control.ts": "b0c9c10d75ec528a101f8f3e2fc9f71ecd169e91a6be076849007c921cd3bf38",
+    "finnor-os/packages/db/migrations/0207_compute_telemetry_aggregate.sql": "c77ae52987605ca824c40fbdaf3e7b4f01388a276cbd30f588801afe6af8418e",
+    "finnor-os/packages/db/migrations-bundle.ts": "771b26332d2a0d0168cab33b8c0f8259bd76da0495663a751175ea7344add6d5",
+    "finnor-os/packages/db/migration-head.ts": "e96513beb227b5072d9a44eda7b9d4e9c8a0288b3b6a08dda76b2288188a2135",
+    "scripts/release/compute-plane-policy.test.mjs": "d80b99841fe94814b3d31702b6a9281779e7af9a728fb4468d19a9404b8508d9",
+    "scripts/release/compute-plane-policy.mjs": "23686086ec5b16f098a783215ae1e02c34e6d39c06b87f635c4e87d68d67f576"
+  },
+  "releasePolicy": {
+    "command": "taskset -c 6-7 node --test scripts/release/compute-plane-policy.test.mjs",
+    "cwd": ".",
+    "exitCode": 0,
+    "passed": 5,
+    "failed": 0,
+    "output": "✔ all four classes require one-to-one healthy ECS task and current durable release evidence (3.513968ms)\n✔ a heartbeat from another task cannot stand in for a missing class task (0.641224ms)\n✔ wrong digest, revision, or class capability blocks release convergence (0.406784ms)\n✔ legacy infrastructure is removed only after a separate routing stage (0.569951ms)\n✔ normal rollouts may change only all four class task definitions and services (0.585739ms)\nℹ tests 5\nℹ suites 0\nℹ pass 5\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 353.847115\n"
+  },
+  "migrationBundle": {
+    "command": "taskset -c 6-7 node --import=tsx scripts/bundle-migrations.ts --check",
+    "cwd": "finnor-os",
+    "exitCode": 0,
+    "migrations": 277,
+    "output": "bundled 277 migrations\n"
+  },
+  "productionChanges": "None; unchanged eight-stripe source."
+}

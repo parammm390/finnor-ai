@@ -1,0 +1,1097 @@
+{
+  "passed": 18,
+  "cases": [
+    {
+      "case": "empty publication at an exact cut",
+      "status": "passed"
+    },
+    {
+      "case": "exact microsecond due boundary and duplicate time multiset",
+      "status": "passed"
+    },
+    {
+      "case": "minimum removal, running lease expiry and terminal transition",
+      "status": "passed"
+    },
+    {
+      "case": "retry rescheduling and rollback preserve the committed aggregate",
+      "status": "passed"
+    },
+    {
+      "case": "lease-only heartbeat changes neither count nor earliest time",
+      "status": "passed"
+    },
+    {
+      "case": "incompatible protocol and future epoch remain excluded; running remains a floor",
+      "status": "passed"
+    },
+    {
+      "case": "replicated legacy missing-tenant jobs remain excluded and transition capture stays active",
+      "status": "passed"
+    },
+    {
+      "case": "cutover state remains authoritative for queue eligibility",
+      "status": "passed"
+    },
+    {
+      "case": "readiness expires at strict 45 seconds from either heartbeat",
+      "status": "passed"
+    },
+    {
+      "case": "old draining realtime worker cannot grant scale-in",
+      "status": "passed"
+    },
+    {
+      "case": "reconnect burst has exact connection counts and the same scale-in floor",
+      "status": "passed"
+    },
+    {
+      "case": "bounded timer failure changes no committed source cut, repair agrees with jobs",
+      "status": "passed"
+    },
+    {
+      "case": "missing continuity refuses a publication until canonical repair",
+      "status": "passed"
+    },
+    {
+      "case": "publisher takeover uses durable state without replaying old timer work",
+      "status": "passed"
+    },
+    {
+      "case": "repair serializes a concurrent job transition without losing its commit",
+      "status": "passed"
+    },
+    {
+      "case": "database interruption rolls back both transition and aggregate",
+      "status": "passed"
+    },
+    {
+      "case": "publication includes a due insert that commits while it waits for a shard",
+      "status": "passed"
+    },
+    {
+      "case": "truncate invalidates continuity; empty reconciliation cannot retain old counts",
+      "status": "passed"
+    }
+  ],
+  "publications": [
+    {
+      "canonical": {
+        "queued": "0",
+        "oldest_age": "0",
+        "running": "0",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "INTERACTIVE",
+        "eligibleQueued": 0,
+        "oldestEligibleAgeSeconds": 0,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 0,
+        "scalePressure": 0,
+        "observedAt": "2026-12-03T13:58:06.029040Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:58:11.029040Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 0,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "2",
+        "oldest_age": "0.000001",
+        "running": "0",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "INTERACTIVE",
+        "eligibleQueued": 2,
+        "oldestEligibleAgeSeconds": 0.000001,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 2,
+        "scalePressure": 2,
+        "observedAt": "2026-12-03T13:58:06.029040Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:58:06.029041Z",
+          "validForMs": 0.001,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 2,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "3",
+        "oldest_age": "0.000002",
+        "running": "0",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "INTERACTIVE",
+        "eligibleQueued": 3,
+        "oldestEligibleAgeSeconds": 0.000002,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 3,
+        "scalePressure": 2,
+        "observedAt": "2026-12-03T13:58:06.029041Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:58:11.029041Z",
+          "validForMs": 5000,
+          "promotedJobRows": 1,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 2,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "3",
+        "oldest_age": "0.000002",
+        "running": "0",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "INTERACTIVE",
+        "eligibleQueued": 3,
+        "oldestEligibleAgeSeconds": 0.000002,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 3,
+        "scalePressure": 2,
+        "observedAt": "2026-12-03T13:58:06.029041Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:58:11.029041Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 2,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "2",
+        "oldest_age": "0.000003",
+        "running": "1",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "INTERACTIVE",
+        "eligibleQueued": 2,
+        "oldestEligibleAgeSeconds": 0.000003,
+        "runningJobs": 1,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 2,
+        "scalePressure": 2,
+        "observedAt": "2026-12-03T13:58:06.029042Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:58:11.029042Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 2,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "1",
+        "oldest_age": "0.000002",
+        "running": "1",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "INTERACTIVE",
+        "eligibleQueued": 1,
+        "oldestEligibleAgeSeconds": 0.000002,
+        "runningJobs": 1,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 1,
+        "scalePressure": 2,
+        "observedAt": "2026-12-03T13:58:06.029043Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:58:11.029043Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 2,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "1",
+        "oldest_age": "0.000003",
+        "running": "0",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "INTERACTIVE",
+        "eligibleQueued": 1,
+        "oldestEligibleAgeSeconds": 0.000003,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 1,
+        "scalePressure": 2,
+        "observedAt": "2026-12-03T13:58:06.029044Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:58:11.029044Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 2,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "1",
+        "oldest_age": "0.000004",
+        "running": "0",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "INTERACTIVE",
+        "eligibleQueued": 1,
+        "oldestEligibleAgeSeconds": 0.000004,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 1,
+        "scalePressure": 2,
+        "observedAt": "2026-12-03T13:58:06.029045Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:58:11.029045Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 2,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "0",
+        "oldest_age": "0",
+        "running": "0",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "INTERACTIVE",
+        "eligibleQueued": 0,
+        "oldestEligibleAgeSeconds": 0,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 0,
+        "scalePressure": 0,
+        "observedAt": "2026-12-03T13:58:06.029046Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:58:06.029140Z",
+          "validForMs": 0.094,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 0,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "1",
+        "oldest_age": "0",
+        "running": "0",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "INTERACTIVE",
+        "eligibleQueued": 1,
+        "oldestEligibleAgeSeconds": 0,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 1,
+        "scalePressure": 2,
+        "observedAt": "2026-12-03T13:58:06.029140Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:58:11.029140Z",
+          "validForMs": 5000,
+          "promotedJobRows": 1,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 2,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "1",
+        "oldest_age": "0.000001",
+        "running": "0",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "INTERACTIVE",
+        "eligibleQueued": 1,
+        "oldestEligibleAgeSeconds": 0.000001,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 1,
+        "scalePressure": 2,
+        "observedAt": "2026-12-03T13:58:06.029141Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:58:11.029141Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 2,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "1",
+        "oldest_age": "0.000002",
+        "running": "1",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "INTERACTIVE",
+        "eligibleQueued": 1,
+        "oldestEligibleAgeSeconds": 0.000002,
+        "runningJobs": 1,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 1,
+        "scalePressure": 2,
+        "observedAt": "2026-12-03T13:58:06.029142Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:58:11.029142Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 2,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "1",
+        "oldest_age": "0.000003",
+        "running": "0",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "INTERACTIVE",
+        "eligibleQueued": 1,
+        "oldestEligibleAgeSeconds": 0.000003,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 1,
+        "scalePressure": 2,
+        "observedAt": "2026-12-03T13:58:06.029143Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:58:11.029143Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 2,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "0",
+        "oldest_age": "0",
+        "running": "0",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "INTERACTIVE",
+        "eligibleQueued": 0,
+        "oldestEligibleAgeSeconds": 0,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 0,
+        "scalePressure": 0,
+        "observedAt": "2026-12-03T13:58:06.029144Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:58:11.029144Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 0,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "1",
+        "oldest_age": "0.000005",
+        "running": "0",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "INTERACTIVE",
+        "eligibleQueued": 1,
+        "oldestEligibleAgeSeconds": 0.000005,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 1,
+        "scalePressure": 2,
+        "observedAt": "2026-12-03T13:58:06.029145Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:58:11.029145Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 2,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "0",
+        "oldest_age": "0",
+        "running": "0",
+        "task_count": "1",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "HEAVY",
+        "eligibleQueued": 0,
+        "oldestEligibleAgeSeconds": 0,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 1,
+        "backlogPerTask": 0,
+        "scalePressure": 0,
+        "observedAt": "2026-12-03T13:58:51.029239Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:58:51.029240Z",
+          "validForMs": 0.001,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 0,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "0",
+        "oldest_age": "0",
+        "running": "0",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "HEAVY",
+        "eligibleQueued": 0,
+        "oldestEligibleAgeSeconds": 0,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 0,
+        "scalePressure": 0,
+        "observedAt": "2026-12-03T13:58:51.029240Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:58:56.029240Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 0,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "0",
+        "oldest_age": "0",
+        "running": "0",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "HEAVY",
+        "eligibleQueued": 0,
+        "oldestEligibleAgeSeconds": 0,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 0,
+        "scalePressure": 0,
+        "observedAt": "2026-12-03T13:58:56.029040Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:59:01.029040Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 0,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "0",
+        "oldest_age": "0",
+        "running": "0",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "REALTIME",
+        "eligibleQueued": 0,
+        "oldestEligibleAgeSeconds": 0,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 0,
+        "scalePressure": 0,
+        "observedAt": "2026-12-03T13:58:06.030040Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:58:11.030040Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 7
+        }
+      },
+      "status": "degraded",
+      "permittedScalePressure": 1,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "0",
+        "oldest_age": "0",
+        "running": "0",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "REALTIME",
+        "eligibleQueued": 0,
+        "oldestEligibleAgeSeconds": 0,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 0,
+        "scalePressure": 0,
+        "observedAt": "2026-12-03T13:58:06.030040Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:58:11.030040Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 0,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "0",
+        "oldest_age": "0",
+        "running": "0",
+        "task_count": "1",
+        "active_connections": "1"
+      },
+      "maintained": {
+        "workloadClass": "REALTIME",
+        "eligibleQueued": 0,
+        "oldestEligibleAgeSeconds": 0,
+        "runningJobs": 0,
+        "activeSseConnections": 1,
+        "freshRunningTasks": 1,
+        "backlogPerTask": 0,
+        "scalePressure": 1,
+        "observedAt": "2026-12-03T13:58:06.033040Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:58:11.033040Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 1,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "0",
+        "oldest_age": "0",
+        "running": "0",
+        "task_count": "1",
+        "active_connections": "1000"
+      },
+      "maintained": {
+        "workloadClass": "REALTIME",
+        "eligibleQueued": 0,
+        "oldestEligibleAgeSeconds": 0,
+        "runningJobs": 0,
+        "activeSseConnections": 1000,
+        "freshRunningTasks": 1,
+        "backlogPerTask": 0,
+        "scalePressure": 1,
+        "observedAt": "2026-12-03T13:58:06.033040Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:58:11.033040Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 1,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "0",
+        "oldest_age": "0",
+        "running": "0",
+        "task_count": "1",
+        "active_connections": "2"
+      },
+      "maintained": {
+        "workloadClass": "REALTIME",
+        "eligibleQueued": 0,
+        "oldestEligibleAgeSeconds": 0,
+        "runningJobs": 0,
+        "activeSseConnections": 2,
+        "freshRunningTasks": 1,
+        "backlogPerTask": 0,
+        "scalePressure": 1,
+        "observedAt": "2026-12-03T13:58:06.033040Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:58:11.033040Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 1,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "0",
+        "oldest_age": "0",
+        "running": "0",
+        "task_count": "1",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "REALTIME",
+        "eligibleQueued": 0,
+        "oldestEligibleAgeSeconds": 0,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 1,
+        "backlogPerTask": 0,
+        "scalePressure": 0,
+        "observedAt": "2026-12-03T13:58:06.033040Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "2",
+          "validUntil": "2026-12-03T13:58:11.033040Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 0,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "3",
+        "oldest_age": "0.010000",
+        "running": "0",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "BACKGROUND",
+        "eligibleQueued": 3,
+        "oldestEligibleAgeSeconds": 0.01,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 3,
+        "scalePressure": 2,
+        "observedAt": "2026-12-03T13:58:06.049040Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "3",
+          "validUntil": "2026-12-03T13:58:11.049040Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 2,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "1",
+        "oldest_age": "0.029900",
+        "running": "0",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "INTERACTIVE",
+        "eligibleQueued": 1,
+        "oldestEligibleAgeSeconds": 0.0299,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 1,
+        "scalePressure": 2,
+        "observedAt": "2026-12-03T13:58:06.059040Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "3",
+          "validUntil": "2026-12-03T13:58:11.059040Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 2,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "1",
+        "oldest_age": "0.029901",
+        "running": "0",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "INTERACTIVE",
+        "eligibleQueued": 1,
+        "oldestEligibleAgeSeconds": 0.029901,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 1,
+        "scalePressure": 2,
+        "observedAt": "2026-12-03T13:58:06.059041Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "3",
+          "validUntil": "2026-12-03T13:58:11.059041Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 2,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "2",
+        "oldest_age": "0.040001",
+        "running": "0",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "INTERACTIVE",
+        "eligibleQueued": 2,
+        "oldestEligibleAgeSeconds": 0.040001,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 2,
+        "scalePressure": 2,
+        "observedAt": "2026-12-03T13:58:06.069041Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "4",
+          "validUntil": "2026-12-03T13:58:11.069041Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 2,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "2",
+        "oldest_age": "0.040002",
+        "running": "0",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "INTERACTIVE",
+        "eligibleQueued": 2,
+        "oldestEligibleAgeSeconds": 0.040002,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 2,
+        "scalePressure": 2,
+        "observedAt": "2026-12-03T13:58:06.069042Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "4",
+          "validUntil": "2026-12-03T13:58:11.069042Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 2,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "3",
+        "oldest_age": "0.040003",
+        "running": "0",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "INTERACTIVE",
+        "eligibleQueued": 3,
+        "oldestEligibleAgeSeconds": 0.040003,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 3,
+        "scalePressure": 2,
+        "observedAt": "2026-12-03T13:58:06.069043Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "4",
+          "validUntil": "2026-12-03T13:58:11.069043Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 2,
+      "exactScalarMatch": true
+    },
+    {
+      "canonical": {
+        "queued": "0",
+        "oldest_age": "0",
+        "running": "0",
+        "task_count": "0",
+        "active_connections": "0"
+      },
+      "maintained": {
+        "workloadClass": "INTERACTIVE",
+        "eligibleQueued": 0,
+        "oldestEligibleAgeSeconds": 0,
+        "runningJobs": 0,
+        "activeSseConnections": 0,
+        "freshRunningTasks": 0,
+        "backlogPerTask": 0,
+        "scalePressure": 0,
+        "observedAt": "2026-12-03T13:58:06.079040Z",
+        "proof": {
+          "version": 1,
+          "source": "maintained",
+          "generation": "5",
+          "validUntil": "2026-12-03T13:58:11.079040Z",
+          "validForMs": 5000,
+          "promotedJobRows": 0,
+          "unqualifiedSseConnections": 0
+        }
+      },
+      "status": "healthy",
+      "permittedScalePressure": 0,
+      "exactScalarMatch": true
+    }
+  ],
+  "setup": {
+    "kind": "focused-source-owner-schema",
+    "scope3SourceSha256": "235c68d70045cfb5b0f4c3a4b81fbc1818b09b75018477dd83151f9049505261",
+    "heartbeatSourceSha256": "abe40c2ca45f98b8dca7fbc96416cd18f70c718a9195ebcc7100806434cd71fe",
+    "omitted": [
+      "unrelated business tables and triggers",
+      "application handlers",
+      "managed AWS deployment"
+    ]
+  },
+  "postgres": "PostgreSQL 18.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit",
+  "settings": {
+    "autovacuum": "off",
+    "block_size": "8192",
+    "fsync": "on",
+    "max_connections": "32",
+    "max_parallel_maintenance_workers": "0",
+    "max_parallel_workers_per_gather": "0",
+    "max_wal_size": "256",
+    "shared_buffers": "16384",
+    "synchronous_commit": "on",
+    "track_io_timing": "on",
+    "process_cpu_affinity": "4-5",
+    "available_parallelism": "2",
+    "postgres_cpu_affinity": "4-5"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "schema": "finnor.compute-telemetry.candidate-four-preflight-checksums.v1",
+  "members": 19,
+  "files": {
+    "source-and-receipts.tar.gz": {
+      "bytes": 298235,
+      "sha256": "9cb8481f19ffb2154b73893d77dbce019f670b7d19ae4480f46bfe33c266f08e"
+    },
+    "summary.json": {
+      "bytes": 1064,
+      "sha256": "e60a0e3cebc4511efadb247aae19ed248d68929b7399d25233513f4ffa75cbbf"
+    },
+    "README.md": {
+      "bytes": 1703,
+      "sha256": "fc8d3cb98f003a75f534d0411f1fb409447f56778ed1f7273042bc6d0936d1c5"
+    }
+  }
+}

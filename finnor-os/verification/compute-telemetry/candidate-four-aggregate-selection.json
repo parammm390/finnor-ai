@@ -1,0 +1,27 @@
+{
+  "schema": "finnor.compute-telemetry.aggregate-contender-selection.v1",
+  "status": "EXPERIMENTAL_PENDING_FULL_QUALIFICATION",
+  "originalEightStripeMigrationSha256": "c77ae52987605ca824c40fbdaf3e7b4f01388a276cbd30f588801afe6af8418e",
+  "originalEightStripeCollectorSha256": "ceb6cbd73def6bdc0039d68c74cff85e4f85dc901dc4d186dbb3e685fb4515cc",
+  "sealedFourStripeMigrationSha256": "1ccee03a66acfb9add030661e1667279e0250ae1511e8bb8ae8d3690fdc63c6b",
+  "sealedOnePassBlockSha256": "94b297d1277e6283d9d6dd8018aff08fb1d6824972b5e175876667094b1c7062",
+  "selectedBootstrapBlockSha256": "96ac9b8bf76d8a057aff3be206b72d6c0de075f6803fd97a4a8b400fb50f20bb",
+  "selectedMigrationSha256": "93ddf8d5a2323909d8bf85fe132425299c7d71615c5421e42a4d2095d857c500",
+  "selectedCollectorSha256": "a4c829377c3dfba23d95a30d5b8a97a3efc96b2bb5df9a12cec9e9bfb6283ba1",
+  "changes": [
+    "Four stripes from the exact sealed variant; canonical and claim SQL unchanged.",
+    "Plain one-pass bootstrap from the sealed component variant; fresh projection guard changed from32 total stripes to16.",
+    "No extra statistics, planner-setting override or reordered time-index keys."
+  ],
+  "evidence": [
+    "supplemental/stripe-screen/manifest.json",
+    "bootstrap-screen-checkpoint/checksums.json"
+  ],
+  "safetyOwnerSelection": "Post-lock expiry proof for renewal and SQL-hash-named control descriptors verified with cold and generic prepared plans; actual acquisition unchanged.",
+  "performanceQualified": false,
+  "safeControlOwnerSha256": "23a0c7dbc2e7c4710dfe68fe137d9ca772123538a825d159211a8e4cfec25494",
+  "safeControlRenewalSqlSha256": "ef873ae52135b3bb403d0d6c90ab46a8d41787807fd7e7f849566065621d741d",
+  "functionalQualification": "Passed: 47 Vitest assertions plus 18 transition, 7 collector and 3 storage scenario groups. Performance remains pending.",
+  "functionalReceipt": "candidate-four-contracts-sealed/summary.json",
+  "bundledMigrationSha256": "7dc042fcada6b3c586a667f74e4e4135a22fce99df6f5ea9a8b00b70a274e8b3"
+}

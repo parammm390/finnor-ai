@@ -1,0 +1,38 @@
+{
+  "schema": "finnor.paired-artifact-checkpoint.v1",
+  "completeRevision": true,
+  "artifacts": [
+    {
+      "path": "paired-10000-canonical-revision.json.gz",
+      "rawName": "paired-10000-canonical-revision.json",
+      "rawBytes": 2216893,
+      "compressedBytes": 147965,
+      "rawSha256": "7ae5621c511beac66fefc0255e46f5e5c1c210e4e784cbca3368bd6c8a7c06cf",
+      "compressedSha256": "7186fa44b585cf3717df32c97d8edbf79d07b48db2c8fb138fe0d38c35357f23"
+    },
+    {
+      "path": "paired-10000-canonical-publications.jsonl.gz",
+      "rawName": "paired-10000-canonical-publications.jsonl",
+      "rawBytes": 4161386,
+      "compressedBytes": 180439,
+      "rawSha256": "5258f81fc52dbda8f3efcc13e90db6cf16a6122d1699039ffbfd47df522ae993",
+      "compressedSha256": "928e8634910942d4e8d0fdb7de04618175af3a4a23b9a12f188d4ed6522d6d53"
+    },
+    {
+      "path": "paired-10000-canonical-native-tail.json.gz",
+      "rawName": "paired-10000-canonical-native-tail.json",
+      "rawBytes": 11936,
+      "compressedBytes": 4432,
+      "rawSha256": "59d92acc148663061f3229f8f638b58d9e5010af4cf7562d06607738295951cb",
+      "compressedSha256": "644163722216acf3f7432571edd9746205129b9733d11c474297b1923cc210c7"
+    },
+    {
+      "path": "paired-10000-source-trace.json.gz",
+      "rawName": "paired-10000-source-trace.json",
+      "rawBytes": 249182,
+      "compressedBytes": 41717,
+      "rawSha256": "ed17de71da5d01314a417628149c4e3b2941a9bd1344bd339044fd3ea2b1789c",
+      "compressedSha256": "83bd544664c3e6194b9996cf61a41d9581c61b187fa5ffb77a64948c7e9265a6"
+    }
+  ]
+}

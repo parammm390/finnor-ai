@@ -1,0 +1,23 @@
+# The runner writes full histories locally; committed copies are lossless gzip
+# artifacts with raw-byte checksums and an independent integrity audit.
+/paired-*-revision.json
+/paired-*-publications.jsonl
+/paired-*-native-tail.json
+/paired-*-pressure.json
+/paired-*-source-trace.json
+/paired-*-progress.json
+/paired-ledger.json
+/paired-partial.json
+/paired-run.log
+/redo-smoke*
+/attempt-*/
+/runtime-role-run.log
+/current-time-smoke*-current-time.json
+/current-time-smoke*-current-time-faults.json
+/current-time-smoke*.log
+/paired-*-current-time.json
+/paired-*-current-time-faults.json
+/paired-live-million.json
+# Console transcripts contain local execution paths; durable JSON receipts and
+# their lossless archives carry the reviewable outcomes and checksums.
+/*.log

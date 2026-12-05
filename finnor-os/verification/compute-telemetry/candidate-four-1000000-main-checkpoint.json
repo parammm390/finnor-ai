@@ -1,0 +1,91 @@
+{
+  "schema": "finnor.compute-telemetry.current-four-main-cost-checkpoint.v1",
+  "status": "HISTORICAL_COST_COMPLETE_BOTH_100X_GATES_FAILED_NATIVE_AND_LIVE_PENDING",
+  "sourceRevisionFile": "candidate-four-1000000-maintained-revision.json",
+  "sourceRevisionBytes": 3091058,
+  "sourceRevisionSha256": "d65f54bbd9ef91b02fbe5d3d147786701aa4fecf8b90981c7283ad99cfd88130",
+  "baselineLedgerRawSha256": "0eaa3115d2ae8d30466d79a78cf9a442fab7c0a194e3523cd3310156441d3ff3",
+  "retained": {
+    "revision": "maintained",
+    "population": 1000000,
+    "ticks": 1440,
+    "publications": 5760,
+    "bootstrapCpuMs": 10937.7777,
+    "migrationSha256": "93ddf8d5a2323909d8bf85fe132425299c7d71615c5421e42a4d2095d857c500",
+    "publicationCpuMs": 22596.544613999995,
+    "transitionAndHeartbeatCpuMs": 11230.647229999993,
+    "repairCpuMs": 5519.081343,
+    "vacuumCpuMs": 1062.197655,
+    "takeoverCpuMs": 36.584185,
+    "promotedJobRows": 501087,
+    "historicalReadExceededProofBudget": 111,
+    "publicationP99Ms": 25.696345999953337,
+    "sourceTransitionP99Ms": 36.60992299998179,
+    "backgroundAndUnclassifiedCpuMs": 997.8216590000229,
+    "pressureSha256": "63fed1f21ed035b63e2252bcee57edcf524e03b2fb0dcbff626acaeb762f4e3f",
+    "journalSha256": "03ab322d6457d284150451ec75e2f96f6b9a795347d618dcca68658344a646a8",
+    "source": {
+      "canonicalQuerySha256": "44c92a6706f16c0c6baf00d4493040b5034060ed1d343aed8f29e820c56f8beb",
+      "maintainedQuerySha256": "8f8df6b174e2bea98ac7d9049ac5da96775ce1d9868d9146d768abcdb53ea070"
+    },
+    "clusterCpu": {
+      "cpuMs": 44270.534331,
+      "exitedProcessIds": [],
+      "cpuByProcessIdNs": {
+        "42": "2213077",
+        "43": "1709709290",
+        "44": "3066987747",
+        "45": "1576138210",
+        "46": "225452956",
+        "47": "522882293",
+        "49": "230478430",
+        "50": "652076",
+        "60": "138358",
+        "97": "271456",
+        "122": "16453611434",
+        "123": "53570",
+        "125": "3716509448",
+        "126": "3975639878",
+        "127": "3681948759",
+        "128": "3742496707",
+        "134": "1329613119",
+        "135": "1401968565",
+        "136": "1298755434",
+        "137": "1335013524"
+      }
+    },
+    "control": {
+      "leaseAcquisitionCpuMs": 13.424876,
+      "durablePublicationCpuMs": 1113.268032,
+      "leaseRenewalCpuMs": 1700.964737,
+      "leaseAcquisitions": 4,
+      "publicationWrites": 5760,
+      "leaseRenewals": 11520,
+      "fenceSqlSha256": "1bb5079211e7768b9209ad9bc8accdfe758490053869526785d929b7fc8ab5a7",
+      "renewalSqlSha256": "ef873ae52135b3bb403d0d6c90ab46a8d41787807fd7e7f849566065621d741d",
+      "ownerSourceSha256": "23a0c7dbc2e7c4710dfe68fe137d9ca772123538a825d159211a8e4cfec25494",
+      "callbackSha256": "eca71898356b425cf48373210f6b63de97eaf51758108f7b62b17c90cd56e4d3",
+      "diagnosticQueriesCharged": {
+        "acquisitionPhase": 12,
+        "renewalPhase": 8
+      },
+      "scope": "Actual exported acquire/write/renew functions, all owner SQL and parameters, per-class initial and cold takeover plan caches. Cost-only fresh envelopes over unchanged historical payloads; no historical row is emitted as a current metric. Four acquisitions, one durable write and two renewals per publication; actual lease takeover/expiry faults are qualified separately. Phase CPU conservatively includes twenty diagnostic/expiry reads."
+    }
+  },
+  "fullyChargedAttributedCpuMs": {
+    "canonical": 3886779.219134,
+    "maintained": 46954.10579000002,
+    "reduction": 82.7782608941044,
+    "requiredMaximum": 38867.79219134,
+    "targetMet": false
+  },
+  "strictAllDatabaseCpuMs": {
+    "canonical": 3895033.425375,
+    "maintained": 55208.312031,
+    "reduction": 70.55157605955968,
+    "requiredMaximum": 38950.33425375,
+    "targetMet": false
+  },
+  "freshPhysicalOracleReadCpuMsDiagnosticOnly": 3255299.027888003,
+  "scope": "Complete 1,440 minute ticks and 5,760 exact publications against the frozen earlier scored canonical cost baseline; every candidate publication also matched a fresh physically separate canonical snapshot. The physical oracle has different CPU placement and query envelope, so its CPU is diagnostic and is not substituted into the primary score. Native claim tail and live/fault qualifier were still active at this checkpoint. Historical proof-budget shortfalls are not live healthy emissions. No production qualification is claimed."
+}

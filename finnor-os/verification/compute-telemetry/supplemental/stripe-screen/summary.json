@@ -1,0 +1,956 @@
+{
+  "status": "COMPLETE_SCREEN_ONLY",
+  "wallMs": 96150.565791,
+  "setupWallMs": 20749.562020999994,
+  "sha256": "9d0475d229d2a41e3cc42b44a1d4e21c6309a7619ece2b83e25581b43b8c05f4",
+  "comparisons": [
+    {
+      "repetition": 1,
+      "stripes": 8,
+      "publicationCpuMs": 302.51835300000005,
+      "publicationCpuRatioTo8": 1,
+      "addedSourceCpuMs": 866.5161550000003,
+      "chargedAddedSourceCpuMs": 866.5161550000003,
+      "addedMaintenanceCpuMs": 204.718035000001,
+      "chargedAddedMaintenanceCpuMs": 204.718035000001,
+      "bootstrapCpuMs": 578.527073,
+      "nativeContentionCpuMs": 5737.236175,
+      "allProcessCpuMs": 11520.705877,
+      "claimP99Ms": 222.80165099999795,
+      "canonicalClaimP99Ms": 177.41104300000006,
+      "eightClaimP99Ms": 222.80165099999795,
+      "claimP99HeldWithinThisScreen": false,
+      "healthyCurrentPublications": 48,
+      "offeredCurrentPublications": 48,
+      "fullCostGateQualified": false,
+      "finalNativeGateQualified": false,
+      "scope": "Bounded synthetic component comparison; do not extrapolate into the frozen 10k/1M acceptance gates"
+    },
+    {
+      "repetition": 1,
+      "stripes": 4,
+      "publicationCpuMs": 254.03641400000006,
+      "publicationCpuRatioTo8": 0.8397388504888496,
+      "addedSourceCpuMs": 717.182713,
+      "chargedAddedSourceCpuMs": 717.182713,
+      "addedMaintenanceCpuMs": 197.6796309999986,
+      "chargedAddedMaintenanceCpuMs": 197.6796309999986,
+      "bootstrapCpuMs": 668.314482,
+      "nativeContentionCpuMs": 5410.579516,
+      "allProcessCpuMs": 11130.170639,
+      "claimP99Ms": 199.67575999999826,
+      "canonicalClaimP99Ms": 177.41104300000006,
+      "eightClaimP99Ms": 222.80165099999795,
+      "claimP99HeldWithinThisScreen": false,
+      "healthyCurrentPublications": 48,
+      "offeredCurrentPublications": 48,
+      "fullCostGateQualified": false,
+      "finalNativeGateQualified": false,
+      "scope": "Bounded synthetic component comparison; do not extrapolate into the frozen 10k/1M acceptance gates"
+    },
+    {
+      "repetition": 1,
+      "stripes": 2,
+      "publicationCpuMs": 257.18999800000006,
+      "publicationCpuRatioTo8": 0.8501632891013393,
+      "addedSourceCpuMs": 681.9550140000001,
+      "chargedAddedSourceCpuMs": 681.9550140000001,
+      "addedMaintenanceCpuMs": 477.2405909999991,
+      "chargedAddedMaintenanceCpuMs": 477.2405909999991,
+      "bootstrapCpuMs": 568.829215,
+      "nativeContentionCpuMs": 6273.650701,
+      "allProcessCpuMs": 12278.500122,
+      "claimP99Ms": 190.76662800000486,
+      "canonicalClaimP99Ms": 177.41104300000006,
+      "eightClaimP99Ms": 222.80165099999795,
+      "claimP99HeldWithinThisScreen": false,
+      "healthyCurrentPublications": 48,
+      "offeredCurrentPublications": 48,
+      "fullCostGateQualified": false,
+      "finalNativeGateQualified": false,
+      "scope": "Bounded synthetic component comparison; do not extrapolate into the frozen 10k/1M acceptance gates"
+    },
+    {
+      "repetition": 2,
+      "stripes": 8,
+      "publicationCpuMs": 284.9400350000001,
+      "publicationCpuRatioTo8": 1,
+      "addedSourceCpuMs": 1011.4234469999998,
+      "chargedAddedSourceCpuMs": 1011.4234469999998,
+      "addedMaintenanceCpuMs": 124.71584599999937,
+      "chargedAddedMaintenanceCpuMs": 124.71584599999937,
+      "bootstrapCpuMs": 642.204241,
+      "nativeContentionCpuMs": 6147.845624,
+      "allProcessCpuMs": 12423.152827,
+      "claimP99Ms": 236.21929100000125,
+      "canonicalClaimP99Ms": 233.40644399999292,
+      "eightClaimP99Ms": 236.21929100000125,
+      "claimP99HeldWithinThisScreen": false,
+      "healthyCurrentPublications": 48,
+      "offeredCurrentPublications": 48,
+      "fullCostGateQualified": false,
+      "finalNativeGateQualified": false,
+      "scope": "Bounded synthetic component comparison; do not extrapolate into the frozen 10k/1M acceptance gates"
+    },
+    {
+      "repetition": 2,
+      "stripes": 4,
+      "publicationCpuMs": 236.872959,
+      "publicationCpuRatioTo8": 0.8313080996147134,
+      "addedSourceCpuMs": 617.1309160000001,
+      "chargedAddedSourceCpuMs": 617.1309160000001,
+      "addedMaintenanceCpuMs": 97.69620999999802,
+      "chargedAddedMaintenanceCpuMs": 97.69620999999802,
+      "bootstrapCpuMs": 559.854148,
+      "nativeContentionCpuMs": 5798.458929,
+      "allProcessCpuMs": 11258.448293,
+      "claimP99Ms": 172.7681639999937,
+      "canonicalClaimP99Ms": 233.40644399999292,
+      "eightClaimP99Ms": 236.21929100000125,
+      "claimP99HeldWithinThisScreen": true,
+      "healthyCurrentPublications": 48,
+      "offeredCurrentPublications": 48,
+      "fullCostGateQualified": false,
+      "finalNativeGateQualified": false,
+      "scope": "Bounded synthetic component comparison; do not extrapolate into the frozen 10k/1M acceptance gates"
+    },
+    {
+      "repetition": 2,
+      "stripes": 2,
+      "publicationCpuMs": 275.043368,
+      "publicationCpuRatioTo8": 0.9652675448011365,
+      "addedSourceCpuMs": 736.018795,
+      "chargedAddedSourceCpuMs": 736.018795,
+      "addedMaintenanceCpuMs": -42.23149399999943,
+      "chargedAddedMaintenanceCpuMs": 0,
+      "bootstrapCpuMs": 787.963115,
+      "nativeContentionCpuMs": 5584.728142,
+      "allProcessCpuMs": 11637.632352,
+      "claimP99Ms": 204.2208410000021,
+      "canonicalClaimP99Ms": 233.40644399999292,
+      "eightClaimP99Ms": 236.21929100000125,
+      "claimP99HeldWithinThisScreen": true,
+      "healthyCurrentPublications": 48,
+      "offeredCurrentPublications": 48,
+      "fullCostGateQualified": false,
+      "finalNativeGateQualified": false,
+      "scope": "Bounded synthetic component comparison; do not extrapolate into the frozen 10k/1M acceptance gates"
+    }
+  ],
+  "blocks": [
+    {
+      "repetition": 1,
+      "cohort": "canonical",
+      "status": "COMPLETE",
+      "workWallMs": 8848.267832999998,
+      "historicalExact": 96,
+      "native": {
+        "offered": 240,
+        "claimed": 207,
+        "empty": 33,
+        "failed": 0,
+        "allAttempts": {
+          "p50Ms": 52.97788199999923,
+          "p95Ms": 127.38484599999902,
+          "p99Ms": 177.41104300000006,
+          "maxMs": 233.02668999999878,
+          "samples": 240
+        },
+        "successfulClaims": {
+          "p50Ms": 53.62144799999987,
+          "p95Ms": 127.39809400000013,
+          "p99Ms": 177.41104300000006,
+          "maxMs": 233.02668999999878,
+          "samples": 207
+        },
+        "poolWait": {
+          "p50Ms": 1.4466730000003736,
+          "p95Ms": 71.66804100000081,
+          "p99Ms": 128.38316999999915,
+          "maxMs": 162.70753100000002,
+          "samples": 240
+        },
+        "publication": {
+          "p50Ms": 85.30203399999846,
+          "p95Ms": 195.80837799999972,
+          "p99Ms": 268.26185899999837,
+          "maxMs": 268.26185899999837,
+          "samples": 48
+        },
+        "healthy": 48,
+        "degraded": 0,
+        "silent": 0,
+        "oracleComparisons": 48,
+        "repairOverlapObserved": false,
+        "repairWallMs": null,
+        "repairError": null,
+        "perClass": {
+          "REALTIME": {
+            "p50Ms": 55.37804200000028,
+            "p95Ms": 97.71232000000055,
+            "p99Ms": 140.1297999999988,
+            "maxMs": 140.1297999999988,
+            "samples": 60
+          },
+          "INTERACTIVE": {
+            "p50Ms": 68.19914699999936,
+            "p95Ms": 118.7854499999994,
+            "p99Ms": 219.86062499999935,
+            "maxMs": 219.86062499999935,
+            "samples": 60
+          },
+          "BACKGROUND": {
+            "p50Ms": 48.188459000000876,
+            "p95Ms": 148.56939800000146,
+            "p99Ms": 233.02668999999878,
+            "maxMs": 233.02668999999878,
+            "samples": 60
+          },
+          "HEAVY": {
+            "p50Ms": 38.20256100000006,
+            "p95Ms": 74.19640699999945,
+            "p99Ms": 127.38484599999902,
+            "maxMs": 127.38484599999902,
+            "samples": 60
+          }
+        }
+      },
+      "cpu": {
+        "cpuMs": 10298.435225,
+        "exitedProcessIds": [],
+        "phaseCpuMs": 10230.842228999998,
+        "backgroundAndUnclassifiedCpuMs": 67.59299600000122,
+        "byCategory": {
+          "fixtureAlignment": 1342.326351,
+          "control": 187.286436,
+          "sourceHeartbeat": 95.914584,
+          "publication": 637.712453,
+          "capture": 1241.363386,
+          "noOpHeartbeat": 68.432371,
+          "verification": 89.58374900000001,
+          "nativeContention": 5513.270098,
+          "maintenance": 1054.952801
+        }
+      },
+      "freshCutAttempts": 48,
+      "transactions": 48,
+      "expiredFencedWrites": 0,
+      "postCommitDiscards": 0,
+      "minSlackMs": 4731.757287999999,
+      "errors": []
+    },
+    {
+      "repetition": 1,
+      "cohort": "maintained-8",
+      "status": "COMPLETE",
+      "workWallMs": 9291.553347999998,
+      "historicalExact": 96,
+      "native": {
+        "offered": 240,
+        "claimed": 199,
+        "empty": 41,
+        "failed": 0,
+        "allAttempts": {
+          "p50Ms": 60.15560999999798,
+          "p95Ms": 158.1132550000002,
+          "p99Ms": 222.80165099999795,
+          "maxMs": 260.2251849999993,
+          "samples": 240
+        },
+        "successfulClaims": {
+          "p50Ms": 60.88329000000158,
+          "p95Ms": 168.50660300000163,
+          "p99Ms": 246.96669399999882,
+          "maxMs": 260.2251849999993,
+          "samples": 199
+        },
+        "poolWait": {
+          "p50Ms": 4.085339999997814,
+          "p95Ms": 82.09385899999688,
+          "p99Ms": 168.52144100000078,
+          "maxMs": 177.80445300000065,
+          "samples": 240
+        },
+        "publication": {
+          "p50Ms": 79.68348799999876,
+          "p95Ms": 223.1963020000003,
+          "p99Ms": 349.1957239999974,
+          "maxMs": 349.1957239999974,
+          "samples": 48
+        },
+        "healthy": 48,
+        "degraded": 0,
+        "silent": 0,
+        "oracleComparisons": 48,
+        "repairOverlapObserved": true,
+        "repairWallMs": 57.63421799999924,
+        "repairError": null,
+        "perClass": {
+          "REALTIME": {
+            "p50Ms": 59.84098900000026,
+            "p95Ms": 168.50660300000163,
+            "p99Ms": 222.80165099999795,
+            "maxMs": 222.80165099999795,
+            "samples": 60
+          },
+          "INTERACTIVE": {
+            "p50Ms": 83.56271699999706,
+            "p95Ms": 134.63583199999994,
+            "p99Ms": 184.04313099999854,
+            "maxMs": 184.04313099999854,
+            "samples": 60
+          },
+          "BACKGROUND": {
+            "p50Ms": 60.0872649999983,
+            "p95Ms": 177.7876720000022,
+            "p99Ms": 260.2251849999993,
+            "maxMs": 260.2251849999993,
+            "samples": 60
+          },
+          "HEAVY": {
+            "p50Ms": 42.72817099999884,
+            "p95Ms": 95.22364499999821,
+            "p99Ms": 218.97352500000125,
+            "maxMs": 218.97352500000125,
+            "samples": 60
+          }
+        }
+      },
+      "cpu": {
+        "cpuMs": 11520.705877,
+        "exitedProcessIds": [],
+        "phaseCpuMs": 11450.449325999998,
+        "backgroundAndUnclassifiedCpuMs": 70.25655100000222,
+        "byCategory": {
+          "bootstrap": 578.527073,
+          "fixtureAlignment": 1017.850424,
+          "control": 213.134608,
+          "sourceHeartbeat": 90.102623,
+          "publication": 302.51835300000005,
+          "capture": 2107.457314,
+          "noOpHeartbeat": 74.666559,
+          "verification": 71.948916,
+          "nativeContention": 5737.236175,
+          "maintenance": 1257.007281
+        }
+      },
+      "freshCutAttempts": 48,
+      "transactions": 48,
+      "expiredFencedWrites": 0,
+      "postCommitDiscards": 0,
+      "minSlackMs": 4650.817740999999,
+      "errors": []
+    },
+    {
+      "repetition": 1,
+      "cohort": "maintained-4",
+      "status": "COMPLETE",
+      "workWallMs": 8504.818926,
+      "historicalExact": 96,
+      "native": {
+        "offered": 240,
+        "claimed": 205,
+        "empty": 35,
+        "failed": 0,
+        "allAttempts": {
+          "p50Ms": 49.05591899999854,
+          "p95Ms": 146.37384899999597,
+          "p99Ms": 199.67575999999826,
+          "maxMs": 236.66206899999816,
+          "samples": 240
+        },
+        "successfulClaims": {
+          "p50Ms": 55.129313999997976,
+          "p95Ms": 152.3646299999964,
+          "p99Ms": 199.67575999999826,
+          "maxMs": 236.66206899999816,
+          "samples": 205
+        },
+        "poolWait": {
+          "p50Ms": 1.8538599999956205,
+          "p95Ms": 69.71884199999477,
+          "p99Ms": 144.15905299999577,
+          "maxMs": 173.904939,
+          "samples": 240
+        },
+        "publication": {
+          "p50Ms": 54.4662890000036,
+          "p95Ms": 195.50999600000068,
+          "p99Ms": 266.9277890000012,
+          "maxMs": 266.9277890000012,
+          "samples": 48
+        },
+        "healthy": 48,
+        "degraded": 0,
+        "silent": 0,
+        "oracleComparisons": 48,
+        "repairOverlapObserved": true,
+        "repairWallMs": 37.25351600000431,
+        "repairError": null,
+        "perClass": {
+          "REALTIME": {
+            "p50Ms": 34.78365899999335,
+            "p95Ms": 103.15269000000262,
+            "p99Ms": 187.72815000000264,
+            "maxMs": 187.72815000000264,
+            "samples": 60
+          },
+          "INTERACTIVE": {
+            "p50Ms": 75.10796700000355,
+            "p95Ms": 158.01463599999988,
+            "p99Ms": 205.66499500000646,
+            "maxMs": 205.66499500000646,
+            "samples": 60
+          },
+          "BACKGROUND": {
+            "p50Ms": 55.90096600000106,
+            "p95Ms": 173.88494000000355,
+            "p99Ms": 236.66206899999816,
+            "maxMs": 236.66206899999816,
+            "samples": 60
+          },
+          "HEAVY": {
+            "p50Ms": 39.091631999996025,
+            "p95Ms": 75.52397000000201,
+            "p99Ms": 176.01017200000206,
+            "maxMs": 176.01017200000206,
+            "samples": 60
+          }
+        }
+      },
+      "cpu": {
+        "cpuMs": 11130.170639,
+        "exitedProcessIds": [],
+        "phaseCpuMs": 11049.824923,
+        "backgroundAndUnclassifiedCpuMs": 80.34571599999981,
+        "byCategory": {
+          "bootstrap": 668.314482,
+          "fixtureAlignment": 1071.031447,
+          "control": 188.52778999999998,
+          "sourceHeartbeat": 95.26473200000001,
+          "publication": 254.03641400000006,
+          "capture": 1960.58481,
+          "noOpHeartbeat": 67.043512,
+          "verification": 94.562508,
+          "nativeContention": 5410.579516,
+          "maintenance": 1239.879712
+        }
+      },
+      "freshCutAttempts": 48,
+      "transactions": 48,
+      "expiredFencedWrites": 0,
+      "postCommitDiscards": 0,
+      "minSlackMs": 4733.080015,
+      "errors": []
+    },
+    {
+      "repetition": 1,
+      "cohort": "maintained-2",
+      "status": "COMPLETE",
+      "workWallMs": 8723.52162,
+      "historicalExact": 96,
+      "native": {
+        "offered": 240,
+        "claimed": 203,
+        "empty": 37,
+        "failed": 0,
+        "allAttempts": {
+          "p50Ms": 60.01180899999599,
+          "p95Ms": 130.16562700000213,
+          "p99Ms": 190.76662800000486,
+          "maxMs": 214.4599689999959,
+          "samples": 240
+        },
+        "successfulClaims": {
+          "p50Ms": 63.13649399999849,
+          "p95Ms": 144.55146200000308,
+          "p99Ms": 190.76662800000486,
+          "maxMs": 214.4599689999959,
+          "samples": 203
+        },
+        "poolWait": {
+          "p50Ms": 2.6805979999990086,
+          "p95Ms": 69.62478499999997,
+          "p99Ms": 130.18593500000134,
+          "maxMs": 145.56084700000065,
+          "samples": 240
+        },
+        "publication": {
+          "p50Ms": 76.17362400000275,
+          "p95Ms": 192.02773400000297,
+          "p99Ms": 235.96796899999754,
+          "maxMs": 235.96796899999754,
+          "samples": 48
+        },
+        "healthy": 48,
+        "degraded": 0,
+        "silent": 0,
+        "oracleComparisons": 48,
+        "repairOverlapObserved": true,
+        "repairWallMs": 50.607136000005994,
+        "repairError": null,
+        "perClass": {
+          "REALTIME": {
+            "p50Ms": 47.67014400000335,
+            "p95Ms": 93.05391999999847,
+            "p99Ms": 117.53724299999885,
+            "maxMs": 117.53724299999885,
+            "samples": 60
+          },
+          "INTERACTIVE": {
+            "p50Ms": 94.01879799999733,
+            "p95Ms": 177.01490000000194,
+            "p99Ms": 198.17131700000027,
+            "maxMs": 198.17131700000027,
+            "samples": 60
+          },
+          "BACKGROUND": {
+            "p50Ms": 71.18618200000492,
+            "p95Ms": 133.87593999999808,
+            "p99Ms": 214.4599689999959,
+            "maxMs": 214.4599689999959,
+            "samples": 60
+          },
+          "HEAVY": {
+            "p50Ms": 47.07571000000462,
+            "p95Ms": 78.00762200000463,
+            "p99Ms": 171.88115400000243,
+            "maxMs": 171.88115400000243,
+            "samples": 60
+          }
+        }
+      },
+      "cpu": {
+        "cpuMs": 12278.500122,
+        "exitedProcessIds": [],
+        "phaseCpuMs": 12215.162432,
+        "backgroundAndUnclassifiedCpuMs": 63.33769000000029,
+        "byCategory": {
+          "bootstrap": 568.829215,
+          "fixtureAlignment": 1200.080244,
+          "control": 196.81938499999998,
+          "sourceHeartbeat": 110.970939,
+          "publication": 257.18999800000006,
+          "capture": 1902.926686,
+          "noOpHeartbeat": 73.76773,
+          "verification": 94.478836,
+          "nativeContention": 6273.650701,
+          "maintenance": 1536.448698
+        }
+      },
+      "freshCutAttempts": 48,
+      "transactions": 48,
+      "expiredFencedWrites": 0,
+      "postCommitDiscards": 0,
+      "minSlackMs": 4764.055183999997,
+      "errors": []
+    },
+    {
+      "repetition": 2,
+      "cohort": "maintained-2",
+      "status": "COMPLETE",
+      "workWallMs": 8615.289829999994,
+      "historicalExact": 96,
+      "native": {
+        "offered": 240,
+        "claimed": 206,
+        "empty": 34,
+        "failed": 0,
+        "allAttempts": {
+          "p50Ms": 64.72487199999887,
+          "p95Ms": 159.77915499999654,
+          "p99Ms": 204.2208410000021,
+          "maxMs": 245.10260999999446,
+          "samples": 240
+        },
+        "successfulClaims": {
+          "p50Ms": 66.2043760000015,
+          "p95Ms": 161.83871699999872,
+          "p99Ms": 204.2208410000021,
+          "maxMs": 245.10260999999446,
+          "samples": 206
+        },
+        "poolWait": {
+          "p50Ms": 2.620851000006951,
+          "p95Ms": 87.02203900000313,
+          "p99Ms": 125.74348900000041,
+          "maxMs": 161.65321799999947,
+          "samples": 240
+        },
+        "publication": {
+          "p50Ms": 69.93706600000587,
+          "p95Ms": 204.12535200000275,
+          "p99Ms": 216.97063799999887,
+          "maxMs": 216.97063799999887,
+          "samples": 48
+        },
+        "healthy": 48,
+        "degraded": 0,
+        "silent": 0,
+        "oracleComparisons": 48,
+        "repairOverlapObserved": true,
+        "repairWallMs": 39.63626900000236,
+        "repairError": null,
+        "perClass": {
+          "REALTIME": {
+            "p50Ms": 58.54663100000471,
+            "p95Ms": 105.37515200000053,
+            "p99Ms": 155.2040860000052,
+            "maxMs": 155.2040860000052,
+            "samples": 60
+          },
+          "INTERACTIVE": {
+            "p50Ms": 94.76440000000002,
+            "p95Ms": 173.49620400000276,
+            "p99Ms": 245.10260999999446,
+            "maxMs": 245.10260999999446,
+            "samples": 60
+          },
+          "BACKGROUND": {
+            "p50Ms": 67.55182600000262,
+            "p95Ms": 171.692922000002,
+            "p99Ms": 204.2208410000021,
+            "maxMs": 204.2208410000021,
+            "samples": 60
+          },
+          "HEAVY": {
+            "p50Ms": 45.61515199999849,
+            "p95Ms": 82.6370620000016,
+            "p99Ms": 205.74331900000107,
+            "maxMs": 205.74331900000107,
+            "samples": 60
+          }
+        }
+      },
+      "cpu": {
+        "cpuMs": 11637.632352,
+        "exitedProcessIds": [],
+        "phaseCpuMs": 11574.738653,
+        "backgroundAndUnclassifiedCpuMs": 62.8936990000002,
+        "byCategory": {
+          "bootstrap": 787.963115,
+          "fixtureAlignment": 1248.261515,
+          "control": 236.640041,
+          "sourceHeartbeat": 92.317237,
+          "publication": 275.043368,
+          "capture": 2068.211382,
+          "noOpHeartbeat": 78.303932,
+          "verification": 69.665645,
+          "nativeContention": 5584.728142,
+          "maintenance": 1133.604276
+        }
+      },
+      "freshCutAttempts": 48,
+      "transactions": 48,
+      "expiredFencedWrites": 0,
+      "postCommitDiscards": 0,
+      "minSlackMs": 4783.037487000001,
+      "errors": []
+    },
+    {
+      "repetition": 2,
+      "cohort": "maintained-4",
+      "status": "COMPLETE",
+      "workWallMs": 8328.988853000003,
+      "historicalExact": 96,
+      "native": {
+        "offered": 240,
+        "claimed": 202,
+        "empty": 38,
+        "failed": 0,
+        "allAttempts": {
+          "p50Ms": 56.028200999993715,
+          "p95Ms": 122.8861329999927,
+          "p99Ms": 172.7681639999937,
+          "maxMs": 205.87283500000194,
+          "samples": 240
+        },
+        "successfulClaims": {
+          "p50Ms": 60.1121659999917,
+          "p95Ms": 123.95469899999443,
+          "p99Ms": 172.7681639999937,
+          "maxMs": 205.87283500000194,
+          "samples": 202
+        },
+        "poolWait": {
+          "p50Ms": 2.126951000012923,
+          "p95Ms": 80.35867699999653,
+          "p99Ms": 106.41094800000428,
+          "maxMs": 121.02680900000269,
+          "samples": 240
+        },
+        "publication": {
+          "p50Ms": 87.11286200000905,
+          "p95Ms": 233.87992400000803,
+          "p99Ms": 247.583295000004,
+          "maxMs": 247.583295000004,
+          "samples": 48
+        },
+        "healthy": 48,
+        "degraded": 0,
+        "silent": 0,
+        "oracleComparisons": 48,
+        "repairOverlapObserved": true,
+        "repairWallMs": 46.86054100000183,
+        "repairError": null,
+        "perClass": {
+          "REALTIME": {
+            "p50Ms": 44.43388000001141,
+            "p95Ms": 101.16818000000785,
+            "p99Ms": 129.87406400000327,
+            "maxMs": 129.87406400000327,
+            "samples": 60
+          },
+          "INTERACTIVE": {
+            "p50Ms": 73.50888899998972,
+            "p95Ms": 157.32808300000033,
+            "p99Ms": 205.87283500000194,
+            "maxMs": 205.87283500000194,
+            "samples": 60
+          },
+          "BACKGROUND": {
+            "p50Ms": 62.262779999990016,
+            "p95Ms": 122.8861329999927,
+            "p99Ms": 172.7681639999937,
+            "maxMs": 172.7681639999937,
+            "samples": 60
+          },
+          "HEAVY": {
+            "p50Ms": 44.23558400000911,
+            "p95Ms": 94.59725900000194,
+            "p99Ms": 130.52969500000472,
+            "maxMs": 130.52969500000472,
+            "samples": 60
+          }
+        }
+      },
+      "cpu": {
+        "cpuMs": 11258.448293,
+        "exitedProcessIds": [],
+        "phaseCpuMs": 11187.627219000002,
+        "backgroundAndUnclassifiedCpuMs": 70.82107399999768,
+        "byCategory": {
+          "bootstrap": 559.854148,
+          "fixtureAlignment": 961.738344,
+          "control": 171.357228,
+          "sourceHeartbeat": 83.26521399999999,
+          "publication": 236.872959,
+          "capture": 1953.934443,
+          "noOpHeartbeat": 82.745015,
+          "verification": 73.796334,
+          "nativeContention": 5798.458929,
+          "maintenance": 1265.604605
+        }
+      },
+      "freshCutAttempts": 48,
+      "transactions": 48,
+      "expiredFencedWrites": 0,
+      "postCommitDiscards": 0,
+      "minSlackMs": 4752.4267529999925,
+      "errors": []
+    },
+    {
+      "repetition": 2,
+      "cohort": "maintained-8",
+      "status": "COMPLETE",
+      "workWallMs": 9712.455484000006,
+      "historicalExact": 96,
+      "native": {
+        "offered": 240,
+        "claimed": 205,
+        "empty": 35,
+        "failed": 0,
+        "allAttempts": {
+          "p50Ms": 58.32693000001018,
+          "p95Ms": 174.33512400000473,
+          "p99Ms": 236.21929100000125,
+          "maxMs": 255.96133499999996,
+          "samples": 240
+        },
+        "successfulClaims": {
+          "p50Ms": 60.51805799998692,
+          "p95Ms": 177.06331800000044,
+          "p99Ms": 236.21929100000125,
+          "maxMs": 255.96133499999996,
+          "samples": 205
+        },
+        "poolWait": {
+          "p50Ms": 3.761782999994466,
+          "p95Ms": 82.03818399999,
+          "p99Ms": 167.43623099999968,
+          "maxMs": 182.92728099999658,
+          "samples": 240
+        },
+        "publication": {
+          "p50Ms": 71.4452200000087,
+          "p95Ms": 222.55566300000646,
+          "p99Ms": 287.0758510000014,
+          "maxMs": 287.0758510000014,
+          "samples": 48
+        },
+        "healthy": 48,
+        "degraded": 0,
+        "silent": 0,
+        "oracleComparisons": 48,
+        "repairOverlapObserved": true,
+        "repairWallMs": 36.838432000004104,
+        "repairError": null,
+        "perClass": {
+          "REALTIME": {
+            "p50Ms": 47.95786500000395,
+            "p95Ms": 88.68886500000372,
+            "p99Ms": 173.4402379999956,
+            "maxMs": 173.4402379999956,
+            "samples": 60
+          },
+          "INTERACTIVE": {
+            "p50Ms": 93.20390199999383,
+            "p95Ms": 216.24526899999182,
+            "p99Ms": 255.96133499999996,
+            "maxMs": 255.96133499999996,
+            "samples": 60
+          },
+          "BACKGROUND": {
+            "p50Ms": 59.39363299999968,
+            "p95Ms": 167.68005200001062,
+            "p99Ms": 211.30810599999677,
+            "maxMs": 211.30810599999677,
+            "samples": 60
+          },
+          "HEAVY": {
+            "p50Ms": 50.37616800000251,
+            "p95Ms": 96.79503399999521,
+            "p99Ms": 172.96309299999848,
+            "maxMs": 172.96309299999848,
+            "samples": 60
+          }
+        }
+      },
+      "cpu": {
+        "cpuMs": 12423.152827,
+        "exitedProcessIds": [],
+        "phaseCpuMs": 12350.597073,
+        "backgroundAndUnclassifiedCpuMs": 72.55575399999907,
+        "byCategory": {
+          "bootstrap": 642.204241,
+          "fixtureAlignment": 1194.71399,
+          "control": 204.082625,
+          "sourceHeartbeat": 99.29067700000002,
+          "publication": 284.9400350000001,
+          "capture": 2313.980749,
+          "noOpHeartbeat": 100.965777,
+          "verification": 71.683794,
+          "nativeContention": 6147.845624,
+          "maintenance": 1290.889561
+        }
+      },
+      "freshCutAttempts": 48,
+      "transactions": 48,
+      "expiredFencedWrites": 0,
+      "postCommitDiscards": 0,
+      "minSlackMs": 4712.933926999991,
+      "errors": []
+    },
+    {
+      "repetition": 2,
+      "cohort": "canonical",
+      "status": "COMPLETE",
+      "workWallMs": 9229.783368999997,
+      "historicalExact": 96,
+      "native": {
+        "offered": 240,
+        "claimed": 200,
+        "empty": 40,
+        "failed": 0,
+        "allAttempts": {
+          "p50Ms": 63.323815000010654,
+          "p95Ms": 158.56554399999732,
+          "p99Ms": 233.40644399999292,
+          "maxMs": 272.7776060000033,
+          "samples": 240
+        },
+        "successfulClaims": {
+          "p50Ms": 63.323815000010654,
+          "p95Ms": 166.84636100000353,
+          "p99Ms": 233.40644399999292,
+          "maxMs": 272.7776060000033,
+          "samples": 200
+        },
+        "poolWait": {
+          "p50Ms": 2.345853000006173,
+          "p95Ms": 87.46644200000446,
+          "p99Ms": 134.79776299999503,
+          "maxMs": 147.81843899999512,
+          "samples": 240
+        },
+        "publication": {
+          "p50Ms": 99.4262110000127,
+          "p95Ms": 250.95927900000243,
+          "p99Ms": 298.43097499999567,
+          "maxMs": 298.43097499999567,
+          "samples": 48
+        },
+        "healthy": 48,
+        "degraded": 0,
+        "silent": 0,
+        "oracleComparisons": 48,
+        "repairOverlapObserved": false,
+        "repairWallMs": null,
+        "repairError": null,
+        "perClass": {
+          "REALTIME": {
+            "p50Ms": 64.75982800000929,
+            "p95Ms": 152.76829500000167,
+            "p99Ms": 216.4932039999985,
+            "maxMs": 216.4932039999985,
+            "samples": 60
+          },
+          "INTERACTIVE": {
+            "p50Ms": 63.323815000010654,
+            "p95Ms": 169.41433100000722,
+            "p99Ms": 237.81317599999602,
+            "maxMs": 237.81317599999602,
+            "samples": 60
+          },
+          "BACKGROUND": {
+            "p50Ms": 71.22011999999813,
+            "p95Ms": 166.84636100000353,
+            "p99Ms": 272.7776060000033,
+            "maxMs": 272.7776060000033,
+            "samples": 60
+          },
+          "HEAVY": {
+            "p50Ms": 47.68496299999242,
+            "p95Ms": 115.65010499999335,
+            "p99Ms": 139.22357999999076,
+            "maxMs": 139.22357999999076,
+            "samples": 60
+          }
+        }
+      },
+      "cpu": {
+        "cpuMs": 11975.413805,
+        "exitedProcessIds": [],
+        "phaseCpuMs": 11898.420098,
+        "backgroundAndUnclassifiedCpuMs": 76.99370699999963,
+        "byCategory": {
+          "fixtureAlignment": 1040.024269,
+          "control": 209.06166499999998,
+          "sourceHeartbeat": 107.183932,
+          "publication": 796.154273,
+          "capture": 1328.09213,
+          "noOpHeartbeat": 67.537694,
+          "verification": 84.622409,
+          "nativeContention": 7104.007964,
+          "maintenance": 1161.735762
+        }
+      },
+      "freshCutAttempts": 48,
+      "transactions": 48,
+      "expiredFencedWrites": 0,
+      "postCommitDiscards": 0,
+      "minSlackMs": 4701.580296,
+      "errors": []
+    }
+  ]
+}

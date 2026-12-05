@@ -1,0 +1,128 @@
+--- a/finnor-os/packages/db/migrations/0207_compute_telemetry_aggregate.sql
++++ b/finnor-os/packages/db/migrations/0207_compute_telemetry_aggregate.sql
+@@ -75,8 +75,10 @@
+ DECLARE
+   operation text;
+   delta_sql text;
++  single_row_sql text;
+ BEGIN
+   FOREACH operation IN ARRAY ARRAY['INSERT','DELETE','UPDATE'] LOOP
++  single_row_sql:='';
+   IF operation='INSERT' THEN
+     delta_sql := $q$
+       SELECT n.workload_class,finnor_os.compute_telemetry_shard(n.id) AS shard,
+@@ -121,10 +123,105 @@
+         FROM changed WHERE new_id IS NOT NULL AND new_status IN ('queued','running')
+     $q$;
+   END IF;
++  IF operation='UPDATE' THEN
++    single_row_sql:=$single_transition$
++  -- Inspect at most two narrow rows from each transition relation. This avoids
++  -- copying payloads and keeps a warmed single-row plan harmless for bulk work.
++  DECLARE
++    single_change record;
++    source_cut timestamptz;
++    source_initialized boolean;
++    removed_eligible boolean;
++    removed_future boolean;
++  BEGIN
++    WITH old_rows AS MATERIALIZED (
++      SELECT id,workload_class,type,protocol_version,required_compute_epoch,
++             run_at,status,tenant_key FROM telemetry_old_jobs LIMIT 2
++    ), new_rows AS MATERIALIZED (
++      SELECT id,workload_class,type,protocol_version,required_compute_epoch,
++             run_at,status,tenant_key FROM telemetry_new_jobs LIMIT 2
++    )
++    SELECT o.workload_class,finnor_os.compute_telemetry_shard(o.id) AS shard,
++           o.type AS job_type,o.protocol_version,o.required_compute_epoch,
++           o.run_at,o.tenant_key,o.status AS old_status,n.status AS new_status,
++           ROW(o.workload_class,o.type,o.protocol_version,o.required_compute_epoch,o.run_at,o.tenant_key)
++             IS NOT DISTINCT FROM
++           ROW(n.workload_class,n.type,n.protocol_version,n.required_compute_epoch,n.run_at,n.tenant_key)
++             AS same_key
++      INTO single_change
++      FROM old_rows o JOIN new_rows n ON n.id=o.id
++     WHERE (SELECT count(*) FROM old_rows)=1 AND (SELECT count(*) FROM new_rows)=1;
++
++    IF FOUND AND single_change.same_key THEN
++      -- A lease heartbeat or payload-only change contributes no queue delta.
++      IF single_change.old_status=single_change.new_status THEN RETURN NULL; END IF;
++      IF (single_change.old_status='queued' AND single_change.new_status='running')
++         OR (single_change.old_status='running' AND single_change.new_status='completed') THEN
++        SELECT initialized,eligible_through INTO source_initialized,source_cut
++          FROM finnor_os.compute_telemetry_shards
++         WHERE workload_class=single_change.workload_class AND shard=single_change.shard
++         FOR UPDATE;
++        -- Match the existing capture contract: source writes continue while a
++        -- stripe is missing or invalid; the publisher must first reconcile it.
++        IF NOT FOUND OR NOT source_initialized THEN RETURN NULL; END IF;
++
++        IF single_change.old_status='running' THEN
++          UPDATE finnor_os.compute_telemetry_job_rollups r
++             SET running_jobs=r.running_jobs-1
++           WHERE (r.workload_class,r.shard,r.job_type,r.protocol_version,r.required_compute_epoch)
++               =(single_change.workload_class,single_change.shard,single_change.job_type,
++                 single_change.protocol_version,single_change.required_compute_epoch)
++             AND r.running_jobs>0;
++        ELSE
++          removed_eligible:=coalesce(single_change.tenant_key<>'__missing_tenant__'
++            AND single_change.run_at<=source_cut,false);
++          removed_future:=coalesce(single_change.tenant_key<>'__missing_tenant__'
++            AND single_change.run_at>source_cut,false);
++          UPDATE finnor_os.compute_telemetry_job_rollups r
++             SET eligible_queued=r.eligible_queued-removed_eligible::integer,
++                 running_jobs=r.running_jobs+1,
++                 oldest_run_at=CASE
++                   WHEN removed_eligible AND r.eligible_queued=1 THEN NULL
++                   WHEN removed_eligible AND r.oldest_run_at=single_change.run_at THEN (
++                     SELECT j.run_at FROM finnor_os.jobs j
++                      WHERE (j.workload_class,finnor_os.compute_telemetry_shard(j.id),j.type,j.protocol_version,j.required_compute_epoch)
++                          =(single_change.workload_class,single_change.shard,single_change.job_type,
++                            single_change.protocol_version,single_change.required_compute_epoch)
++                        AND j.status='queued' AND j.tenant_key<>'__missing_tenant__' AND j.run_at<=source_cut
++                      ORDER BY j.run_at LIMIT 1)
++                   ELSE r.oldest_run_at END,
++                 next_due_at=CASE WHEN removed_future AND r.next_due_at=single_change.run_at THEN (
++                   SELECT j.run_at FROM finnor_os.jobs j
++                    WHERE (j.workload_class,finnor_os.compute_telemetry_shard(j.id),j.type,j.protocol_version,j.required_compute_epoch)
++                        =(single_change.workload_class,single_change.shard,single_change.job_type,
++                          single_change.protocol_version,single_change.required_compute_epoch)
++                      AND j.status='queued' AND j.tenant_key<>'__missing_tenant__' AND j.run_at>source_cut
++                    ORDER BY j.run_at LIMIT 1)
++                   ELSE r.next_due_at END
++           WHERE (r.workload_class,r.shard,r.job_type,r.protocol_version,r.required_compute_epoch)
++               =(single_change.workload_class,single_change.shard,single_change.job_type,
++                 single_change.protocol_version,single_change.required_compute_epoch)
++             AND ((NOT removed_eligible AND NOT removed_future)
++               OR (removed_eligible AND r.eligible_queued>0 AND r.oldest_run_at<=single_change.run_at)
++               OR (removed_future AND r.next_due_at<=single_change.run_at));
++        END IF;
++        IF FOUND THEN RETURN NULL; END IF;
++        -- An initialized stripe must already own this queued/running job's key.
++        -- Never synthesize a partial counter from just the finishing transition.
++        UPDATE finnor_os.compute_telemetry_shards
++           SET initialized=false,invalidation_reason='transition_rollup_unproven'
++         WHERE workload_class=single_change.workload_class AND shard=single_change.shard;
++        RETURN NULL;
++      END IF;
++    END IF;
++  END;
++$single_transition$;
++  END IF;
+     EXECUTE format($generated_function$
+ CREATE FUNCTION finnor_os.%I() RETURNS trigger
+ LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,finnor_os AS $body$
+ BEGIN
++%s
+   IF NOT EXISTS(SELECT 1 FROM (%s) d) THEN RETURN NULL; END IF;
+   -- Identical deterministic lock order for writers, timers and publication.
+   -- Invalidated shards stay unproven while ordinary jobs continue to commit.
+@@ -176,7 +273,7 @@
+   RETURN NULL;
+ END $body$
+ $generated_function$,
+-      'apply_compute_telemetry_job_'||lower(operation),delta_sql,delta_sql,delta_sql);
++      'apply_compute_telemetry_job_'||lower(operation),single_row_sql,delta_sql,delta_sql,delta_sql);
+   END LOOP;
+ END $install_transition_functions$;
+ 

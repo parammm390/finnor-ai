@@ -1,0 +1,14 @@
+{
+  "passed": 7,
+  "cases": [
+    "ordinary production collector matches canonical values at its exact database source cut",
+    "automatic reconciliation includes durable transitions committed while invalidated",
+    "publication rejection rolls back the publication and eligibility advance together",
+    "writer commit during the collector lock wait is included exactly once",
+    "a due boundary crossed before publication retries a fresh cut without canonical repair",
+    "unresolved realtime evidence blocks low publication without an unnecessary queue repair; observed zero resolves it",
+    "an unavailable transition owner cannot produce a healthy aggregate"
+  ],
+  "postgres": "PostgreSQL 18.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit",
+  "scope": "production collector with focused source-owner schema"
+}

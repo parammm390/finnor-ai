@@ -10,7 +10,7 @@ import { describeLLMReadiness, getLogger, getRuntimeReleaseMetadata } from "@fin
 import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { workerConcurrency } from "./queue";
-import { activeSseConnectionCount } from "./sse/gateway";
+import { activeSseConnectionCount, drainSseConnections } from "./sse/gateway";
 
 export let WORKER_HEARTBEAT_ID = process.env.FINNOR_WORKER_INSTANCE_ID?.trim()
   || `worker:${hostname()}:${process.pid}`;
@@ -185,8 +185,19 @@ export function startHeartbeat(
   const handle = setInterval(tick, intervalMs);
   const markDraining = (): Promise<void> => {
     clearInterval(handle);
+    if (drain) return drain;
+    // Close realtime admission immediately, including authentication/readback
+    // already in flight. A final zero is recorded only after socket cleanup has
+    // observed it; the existing process drain deadline bounds a stalled close.
+    const realtimeClosed = options.workloadClass === "REALTIME" ? drainSseConnections() : null;
     // A live beat that is already writing release evidence must settle before revocation.
-    drain ??= (pendingBeat ?? Promise.resolve()).then(() => beat(options, true)).catch((error) => {
+    drain = (pendingBeat ?? Promise.resolve()).then(async () => {
+      await beat(options, true);
+      if (realtimeClosed) {
+        await realtimeClosed;
+        await beat(options, true);
+      }
+    }).catch((error) => {
       drain = undefined;
       throw error;
     });

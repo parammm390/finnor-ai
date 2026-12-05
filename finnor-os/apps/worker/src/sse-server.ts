@@ -26,11 +26,14 @@ export async function startSseServer(port: number, signal?: AbortSignal): Promis
   // respond" in staging even though the process itself was confirmed alive via a real
   // job completing). Binding "0.0.0.0" explicitly is the documented fix.
   await new Promise<void>((resolve) => server.listen(port, "0.0.0.0", resolve));
-  signal?.addEventListener("abort", () => {
-    drainSseConnections();
+  const stop = () => {
+    // Heartbeat owns recording the observed final zero after this drain settles.
+    void drainSseConnections();
     server.close();
     void stopCentropyEventListener();
-  });
+  };
+  if (signal?.aborted) stop();
+  else signal?.addEventListener("abort", stop, { once: true });
   return server;
 }
 

@@ -1,0 +1,82 @@
+{
+  "passed": 3,
+  "cases": [
+    {
+      "case": "seeded mixed transitions preserve every canonical dimension and minimum",
+      "status": "passed",
+      "detail": {
+        "seed": 17431,
+        "offeredJobs": 300,
+        "transitions": 250,
+        "canonicalComparisons": 1004
+      }
+    },
+    {
+      "case": "cached individual-transition plans remain bounded for a 10k bulk update",
+      "status": "passed",
+      "detail": {
+        "rows": 10000,
+        "timeoutMs": 10000,
+        "cpuMs": 559.384019,
+        "wallMs": 573.3166499999998
+      }
+    },
+    {
+      "case": "app enqueue survives index permissions; aggregate writes and unsafe maintenance are refused",
+      "status": "passed",
+      "detail": {
+        "appAggregateRead": "denied",
+        "appMaintenance": "denied",
+        "workerRawMutation": "denied",
+        "workerMaintenance": "allowed",
+        "futureSourceCut": "denied",
+        "repeatableReadMaintenance": "denied"
+      }
+    }
+  ],
+  "setup": {
+    "kind": "focused-source-owner-schema",
+    "scope3SourceSha256": "235c68d70045cfb5b0f4c3a4b81fbc1818b09b75018477dd83151f9049505261",
+    "heartbeatSourceSha256": "abe40c2ca45f98b8dca7fbc96416cd18f70c718a9195ebcc7100806434cd71fe",
+    "omitted": [
+      "unrelated business tables and triggers",
+      "application handlers",
+      "managed AWS deployment"
+    ]
+  },
+  "migrationSha256": "93ddf8d5a2323909d8bf85fe132425299c7d71615c5421e42a4d2095d857c500",
+  "lockStripesPerClass": [
+    {
+      "workload_class": "BACKGROUND",
+      "stripes": 4
+    },
+    {
+      "workload_class": "HEAVY",
+      "stripes": 4
+    },
+    {
+      "workload_class": "INTERACTIVE",
+      "stripes": 4
+    },
+    {
+      "workload_class": "REALTIME",
+      "stripes": 4
+    }
+  ],
+  "postgres": "PostgreSQL 18.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit",
+  "settings": {
+    "autovacuum": "off",
+    "block_size": "8192",
+    "fsync": "on",
+    "max_connections": "32",
+    "max_parallel_maintenance_workers": "0",
+    "max_parallel_workers_per_gather": "0",
+    "max_wal_size": "256",
+    "shared_buffers": "16384",
+    "synchronous_commit": "on",
+    "track_io_timing": "on",
+    "process_cpu_affinity": "0-8",
+    "available_parallelism": "9",
+    "postgres_cpu_affinity": "0-8"
+  }
+}

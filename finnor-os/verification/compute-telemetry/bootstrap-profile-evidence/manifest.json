@@ -1,0 +1,94 @@
+{
+  "schema": "finnor.compute-telemetry.bootstrap-profile.archive.v1",
+  "scope": "Complete original eight-stripe bootstrap profile, exact source inputs and plans; no smoke or log duplication. Raw bytes are reconstructed by gzip decompression.",
+  "artifacts": [
+    {
+      "artifact": "protocol.json.gz",
+      "rawSource": "verification/compute-telemetry/bootstrap-profile-protocol.json",
+      "rawBytes": 1663,
+      "rawSha256": "112f5002f23ca3c6eb5609415d6960e2b029073fcab57d1ddebf7cd515fda7ff",
+      "gzipBytes": 993,
+      "gzipSha256": "ae3ed2e15b0784d18a9f58aea28979d0191a26143c8cbbc5f8b8bcfb67285db4"
+    },
+    {
+      "artifact": "measurement.json.gz",
+      "rawSource": "verification/compute-telemetry/bootstrap-profile-measurement.json",
+      "rawBytes": 133108,
+      "rawSha256": "b155eedac3d360281329853c6f0b643b4a4436f0eb587d24ec805d1fc0d2a9af",
+      "gzipBytes": 12063,
+      "gzipSha256": "357a19bcfb2a05a224dd871bcc8ea887ed92085f98439f1f261038439fd618a4"
+    },
+    {
+      "artifact": "result.json.gz",
+      "rawSource": "verification/compute-telemetry/bootstrap-profile.json",
+      "rawBytes": 303079,
+      "rawSha256": "a9ae09f933c587ffc7328dc6af3ba724b66425ee41dead29ef3bfce81d84f0db",
+      "gzipBytes": 30443,
+      "gzipSha256": "fd779ad88e4386ca673ee77509a954585687f4cde167475de5b2ebe61a687a43"
+    },
+    {
+      "artifact": "profiler.mts.gz",
+      "rawSource": "scripts/compute-telemetry/profile-bootstrap.mts",
+      "rawBytes": 21767,
+      "rawSha256": "b944eeddc8d153586640d3c2adb919d7155dedd536848f671ef15a36c4576612",
+      "gzipBytes": 7074,
+      "gzipSha256": "ba9cd2857a02f4a7fb08e873ffef345fb49fd0866724cc75c5312454f87e2ef2"
+    },
+    {
+      "artifact": "original-migration.sql.gz",
+      "rawSource": "packages/db/migrations/0207_compute_telemetry_aggregate.sql",
+      "rawBytes": 23485,
+      "rawSha256": "c77ae52987605ca824c40fbdaf3e7b4f01388a276cbd30f588801afe6af8418e",
+      "gzipBytes": 5936,
+      "gzipSha256": "cfabfd39da6eb5b9736c8cd1385570b2af47dd970eb9fe5c8fb5374a6cb28c0e"
+    },
+    {
+      "artifact": "original-runner.mts.gz",
+      "rawSource": "scripts/compute-telemetry/paired-pressure-cost.mts",
+      "rawBytes": 42990,
+      "rawSha256": "9f50a443b91ece581718d2043876522e7da30f8ffb6db0223292f9e41203c730",
+      "gzipBytes": 12193,
+      "gzipSha256": "8ba0ac612b8ffb252270035122cf23bb23f34faf4e374e9dffd0db7aa5269ad0"
+    },
+    {
+      "artifact": "fixture.mts.gz",
+      "rawSource": "scripts/compute-telemetry/fixture.mts",
+      "rawBytes": 7374,
+      "rawSha256": "08b85b424184124ba3a7927799bcf5d019e6cacb004dea55d87bc947aedce026",
+      "gzipBytes": 2818,
+      "gzipSha256": "b1b6a68999d3d9e4cc7a99867d24ac889dab6f9ef35e3d558a095781e94ff26b"
+    },
+    {
+      "artifact": "local-postgres.mts.gz",
+      "rawSource": "scripts/compute-telemetry/local-postgres.mts",
+      "rawBytes": 8395,
+      "rawSha256": "b4abde16ce5f848150f78f13ee22f0178b015c31d0a983a0d14317996f9dc1f8",
+      "gzipBytes": 3191,
+      "gzipSha256": "599f934c9b1b523325e465ad6b1640a8c4c3191338d953055e33478ff96db037"
+    },
+    {
+      "artifact": "canonical-query.sql.gz",
+      "rawSource": "verification/compute-telemetry/bootstrap-profile-evidence/canonical-query.sql",
+      "rawBytes": 1722,
+      "rawSha256": "44c92a6706f16c0c6baf00d4493040b5034060ed1d343aed8f29e820c56f8beb",
+      "gzipBytes": 751,
+      "gzipSha256": "fe8faf9da665b49dc7c47f28df8c60f50a6f6a5bc0f904cc2be61335277c006a"
+    },
+    {
+      "artifact": "maintained-query.sql.gz",
+      "rawSource": "verification/compute-telemetry/bootstrap-profile-evidence/maintained-query.sql",
+      "rawBytes": 3325,
+      "rawSha256": "ef8d087a830195e03457d415004e5e24b293e767c89bd81fa5ea6a13fe56be66",
+      "gzipBytes": 1155,
+      "gzipSha256": "84bd940d49a3e669558d34b76274ebf79bb6ffe90868bb68e0f5d1c3ca7e33dc"
+    },
+    {
+      "artifact": "original-claim.sql.gz",
+      "rawSource": "verification/compute-telemetry/bootstrap-profile-evidence/original-claim.sql",
+      "rawBytes": 1851,
+      "rawSha256": "7bef8bdf7ec1a54ade71ffe71a6e0ab66c55dc78a1b206a8e9f7028ee54072a4",
+      "gzipBytes": 677,
+      "gzipSha256": "a850ec9ebfbf25b98f1893506ae5bda4e0677665a718ed95bdeedc1c85e950db"
+    }
+  ]
+}

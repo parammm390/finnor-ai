@@ -1,0 +1,23 @@
+{
+  "schema": "finnor.current-time-smoke-artifacts.v1",
+  "population": 1000,
+  "scope": "Smoke validation of the supplemental current-time harness, including its real publisher-expiry/takeover/backend-interruption phases. This is not the million-row performance acceptance result.",
+  "artifacts": [
+    {
+      "path": "current-time-smoke-v2-1000-current-time.json.gz",
+      "rawName": "current-time-smoke-v2-1000-current-time.json",
+      "rawBytes": 452100,
+      "compressedBytes": 30260,
+      "rawSha256": "6a0740d58e8d7fff949cdb7465b07ee26a61995bee99e43435526538d55f7a5e",
+      "compressedSha256": "49377ff02dadbb56995ddcff88ab2461d82c26050db53294bd895c9684f8ab09"
+    },
+    {
+      "path": "current-time-smoke-v2-1000-current-time-faults.json.gz",
+      "rawName": "current-time-smoke-v2-1000-current-time-faults.json",
+      "rawBytes": 10421,
+      "compressedBytes": 2048,
+      "rawSha256": "03bb8607cb53877f0418b15483ef564f02b0b1e60b84beae2cc5271832b8104f",
+      "compressedSha256": "1d85ab2ab1bb8e7f1c4f6b6571871d52a7ed193eff113e6258812682fb38274d"
+    }
+  ]
+}

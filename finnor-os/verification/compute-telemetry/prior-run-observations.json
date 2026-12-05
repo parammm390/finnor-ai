@@ -1,0 +1,109 @@
+{
+  "schema": "finnor.compute-telemetry.retained-observations.v1",
+  "qualification": "These numbers were observed in completed tool output before an execution-host reset. Original raw pressure arrays, process counters and logs were lost. This is an incident record, not reconstructed raw evidence or a completed million-row certificate.",
+  "baseCommit": "df81c1dbc073de7e28fd7e02e628c6b218d3e02c",
+  "recoveredCoreCommit": "198fd1fa5c8d47e34e00aec29d540deebde7dbfe",
+  "initialMigrationSha256": "337ebede8e31fd96ae9b5e5d9526a801c47f4b48adb04aef2bdda97198b1041d",
+  "originalProtocol": {
+    "version": 2,
+    "stripes": 64,
+    "populations": [
+      10000,
+      1000000
+    ],
+    "ticks": 1440,
+    "classPublicationsPerTick": 4,
+    "eligibleFraction": 0.5,
+    "delayedHorizonSeconds": 86400,
+    "tenantCount": 64,
+    "sourceTransitionsPerTick": 4,
+    "heartbeatPairsPerTick": 4,
+    "claimTailSamples": 240,
+    "measuredCpuAffinity": "0-3",
+    "oracle": "independent canonical queries in separate phases on the same PostgreSQL cluster"
+  },
+  "completed10000": {
+    "exactPairedPublications": 5760,
+    "canonicalTelemetryCpuMs": 43484.464352,
+    "maintainedTelemetryCpuMs": 25766.03996,
+    "reportedTotalTelemetryCpuSpeedup": 1.6876658,
+    "canonicalReadCpuMs": 39426.651651,
+    "maintainedReadCpuMs": 15196.4728,
+    "canonicalClaimP99Ms": 60.285252,
+    "maintainedClaimP99Ms": 125.911475,
+    "claimP99Held": false,
+    "canonicalClaimMaxMs": 121.043371,
+    "maintainedClaimMaxMs": 279.506204,
+    "canonicalPublicationP99Ms": 28.122934,
+    "maintainedPublicationP99Ms": 25.820396,
+    "repairObservedBlockedWriter": true,
+    "repairWallMs": 34.431,
+    "historicalReadsPastProofBudget": 40,
+    "rawEvidenceAvailable": false
+  },
+  "interrupted1000000": {
+    "canonicalTicksCompleted": 1440,
+    "canonicalSnapshotsCompared": 5760,
+    "canonicalReadCpuMs": 3683387.669416,
+    "maintainedLastConfirmedTick": 1320,
+    "maintainedLastConfirmedSnapshotsCompared": 5280,
+    "maintainedReadCpuMsAtLastCheckpoint": 32133.840326,
+    "maintainedSourceCpuMsAtLastCheckpoint": 11575.141624,
+    "observedScalarMismatches": 0,
+    "fullMaintainedScheduleConfirmed": false,
+    "completeTotalCpuAvailable": false,
+    "claimTailAvailable": false,
+    "rawEvidenceAvailable": false
+  },
+  "retainedLiveSafety": {
+    "scenarioGroups": 8,
+    "opportunities": 139,
+    "healthy": 136,
+    "degradedFloorOne": 2,
+    "expiredOwnerSilence": 1,
+    "sameStatementCanonicalComparisons": 153,
+    "expiredFencedWritesRejected": 12,
+    "postCommitExpiryDiscards": 2,
+    "healthyDeadlineViolations": 0,
+    "denseWindowHealthy": 121,
+    "denseWindowOffered": 121,
+    "denseWindowP99Ms": 45.22,
+    "rawEvidenceAvailable": false,
+    "scope": "10000mixed rows,172800microsecond near-term arrival spacing; actual production collector and fence with a recorded getPool test adapter; not a million-row CPU result"
+  },
+  "retainedTests": {
+    "vitestCasesPassed": 46,
+    "vitestFiles": 7,
+    "fullSchemaMigrations": 277,
+    "transitionCasesPassed": 18,
+    "sameStatementScenarioComparisons": 31,
+    "collectorCasesPassed": 7,
+    "seededStorageComparisons": 1004,
+    "releasePolicyCasesPassed": 5,
+    "fullProjectTypecheck": "Killed(exit137) before diagnostics; incomplete",
+    "rawEvidenceAvailable": false
+  },
+  "diagnosticEightStripeCandidate": {
+    "publicationBackendCpuMsFor120Median64": 503.12,
+    "publicationBackendCpuMsFor120Median8": 196.67,
+    "samePromotedRows": 10416,
+    "nativeSixClaimantP99Ms64": 359.65,
+    "nativeSixClaimantP99Ms8": 370.86,
+    "scope": "Component diagnostic,not totalcostorclaimgate certification; original raw lost"
+  },
+  "limitations": [
+    "The shared oracle could warm or evict the measured cluster buffer cache.",
+    "Subtracting complete oracle phases could also subtract coincident delayed WAL/checkpointer/background-writer work.",
+    "The original heartbeat trace offered one pair/class/minute; production heartbeat cadence is30seconds.",
+    "Historical exact comparisons did not charge all live deadline retries.",
+    "One process-exit attempt was rejected; catalogautovacuum was suspected but its process identity was not captured.",
+    "Affinity did not establish host isolation; unexplained executor stalls and repeated candidateclaim p99 failures were observed."
+  ],
+  "nextProtocolRequirements": [
+    "Independent oracle postmaster; continuously meter measured PostgreSQL CPU including background work.",
+    "Actual30second heartbeat work and live deadline qualification are explicit.",
+    "Append pressure rows durably and checkpoint each revision before tail phases.",
+    "Keep all charge categories and strict claim-p99 gate.",
+    "Publish checkpoints before long-running phases to survive local-host replacement."
+  ]
+}

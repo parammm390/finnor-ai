@@ -1,0 +1,89 @@
+{
+  "postgres": "PostgreSQL 18.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit",
+  "settings": {
+    "autovacuum": "off",
+    "block_size": "8192",
+    "fsync": "on",
+    "max_connections": "32",
+    "max_parallel_maintenance_workers": "0",
+    "max_parallel_workers_per_gather": "0",
+    "max_wal_size": "256",
+    "shared_buffers": "16384",
+    "synchronous_commit": "on",
+    "track_io_timing": "on",
+    "process_cpu_affinity": "8",
+    "available_parallelism": "1",
+    "postgres_cpu_affinity": "8"
+  },
+  "sourceClaimQuerySha256": "7bef8bdf7ec1a54ade71ffe71a6e0ab66c55dc78a1b206a8e9f7028ee54072a4",
+  "observations": [
+    {
+      "mode": "original8",
+      "sourceSha256": "c77ae52987605ca824c40fbdaf3e7b4f01388a276cbd30f588801afe6af8418e",
+      "passed": 8,
+      "cases": [
+        "Earlier insertion, eligible-to-future reschedule, future-head reschedule and non-head deletion preserve minima",
+        "Duplicate future heads and protocol-key moves preserve both source and destination contributions",
+        "Non-head eligible claim and running completion preserve both cached minima",
+        "Duplicate oldest timestamps and removal of the final duplicate retain exact multiset minimum",
+        "Wall-clock-due job still future relative to durable source cut does not decrement eligibility",
+        "No-op lease heartbeat and rolled-back last-eligible claim preserve the committed aggregate",
+        "Verbatim native claim selection, stock claim/fairness write, completion and time advance remain exact",
+        "Missing rollup preserves existing counter-constraint rollback and canonical repair behavior"
+      ],
+      "canonicalComparisons": 30,
+      "transitionMicro": {
+        "transitions": 2000,
+        "cpuMs": 1648.502699,
+        "wallMs": 2037.7565419999996,
+        "claimP50Ms": 1.0247229999999945,
+        "claimP95Ms": 1.3501440000000002,
+        "claimP99Ms": 3.5122910000000047,
+        "completionP50Ms": 0.93993300000011,
+        "completionP99Ms": 3.320110999999997,
+        "scope": "Serving-backend CPU and stock UPDATE statement latency. Native selection/fairness is exercised separately above and excluded from this component cost."
+      },
+      "noOpHeartbeatMicro": {
+        "updates": 200,
+        "cpuMs": 61.166127,
+        "wallMs": 99.93454900000052
+      }
+    },
+    {
+      "mode": "selective8",
+      "sourceSha256": "415780ceb81bb5c9a53f6ef231174b2f65952ed353f38d3f66c52c041af14de5",
+      "passed": 8,
+      "cases": [
+        "Earlier insertion, eligible-to-future reschedule, future-head reschedule and non-head deletion preserve minima",
+        "Duplicate future heads and protocol-key moves preserve both source and destination contributions",
+        "Non-head eligible claim and running completion preserve both cached minima",
+        "Duplicate oldest timestamps and removal of the final duplicate retain exact multiset minimum",
+        "Wall-clock-due job still future relative to durable source cut does not decrement eligibility",
+        "No-op lease heartbeat and rolled-back last-eligible claim preserve the committed aggregate",
+        "Verbatim native claim selection, stock claim/fairness write, completion and time advance remain exact",
+        "Missing rollup preserves existing counter-constraint rollback and canonical repair behavior"
+      ],
+      "canonicalComparisons": 30,
+      "transitionMicro": {
+        "transitions": 2000,
+        "cpuMs": 1826.570321,
+        "wallMs": 2253.045419,
+        "claimP50Ms": 1.1345489999994243,
+        "claimP95Ms": 1.3591910000004646,
+        "claimP99Ms": 4.198540000000321,
+        "completionP50Ms": 0.9871120000007068,
+        "completionP99Ms": 5.061749999999847,
+        "scope": "Serving-backend CPU and stock UPDATE statement latency. Native selection/fairness is exercised separately above and excluded from this component cost."
+      },
+      "noOpHeartbeatMicro": {
+        "updates": 200,
+        "cpuMs": 70.948708,
+        "wallMs": 101.05715099999998
+      }
+    }
+  ],
+  "startedAt": "2026-12-05T14:20:57.411Z",
+  "finishedAt": "2026-12-05T14:21:04.127Z",
+  "totalWallMs": 6716.089049,
+  "overlap": "Authorized small scratch probe on CPU8 while the scored million-row canonical cost phase was running; no native-tail phase overlap. This component result is not the final claim p99 or all-cost gate."
+}

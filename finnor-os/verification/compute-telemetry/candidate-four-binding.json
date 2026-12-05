@@ -1,0 +1,57 @@
+{
+  "schema": "finnor.compute-telemetry.candidate-binding.v1",
+  "candidateLabel": "four-stripes-onepass-safe-named-control",
+  "protocolSha256": "ba13cdd2e214969c8d5f27025bb89e3596dee035ba4f6deb4f703fabb31f4886",
+  "baselineReference": {
+    "ledgerPath": "paired-ledger.json",
+    "ledgerSha256": "0eaa3115d2ae8d30466d79a78cf9a442fab7c0a194e3523cd3310156441d3ff3",
+    "protocolSha256": "18bbc3959b881a3025e4a809227a404df7d6a7809e6eb5163a8955aa4df86c1a",
+    "readOnlyHistoricalComparison": true
+  },
+  "sourceSha256": {
+    "scripts/compute-telemetry/paired-candidate-cost.mts": "c15f6246dc708120b577f538e756c26d09437017505f34541fd1a8dd6df94e87",
+    "scripts/compute-telemetry/paired-pressure-cost.mts": "d025546d5943e0cf8ed4a0adac85b2052ff8a6434ed61e07d8f4cf28ff225b09",
+    "scripts/compute-telemetry/local-postgres.mts": "a39797a47a977b096e6b4d9c5ed7ff6fbe8b85e68f1755e65ec9752c83225a62",
+    "scripts/compute-telemetry/fixture.mts": "08b85b424184124ba3a7927799bcf5d019e6cacb004dea55d87bc947aedce026",
+    "scripts/compute-telemetry/audit-ledger.mts": "08427b01fb1fea84edd690a6bf63ffff121026a2551cd5aaad8266cbc75deed2",
+    "scripts/compute-telemetry/control-owner-adapter.mts": "a53bffdabdd7bd2ddd08e82c897c93a401f4b0cb95b65e73dfb1a353744faa56",
+    "packages/db/migrations/0207_compute_telemetry_aggregate.sql": "93ddf8d5a2323909d8bf85fe132425299c7d71615c5421e42a4d2095d857c500",
+    "packages/db/migrations/0138_scope3_compute_plane.sql": "235c68d70045cfb5b0f4c3a4b81fbc1818b09b75018477dd83151f9049505261",
+    "packages/db/migrations/0090_phase5_production_connection_reliability.sql": "abe40c2ca45f98b8dca7fbc96416cd18f70c718a9195ebcc7100806434cd71fe",
+    "packages/db/compute-telemetry.ts": "a4c829377c3dfba23d95a30d5b8a97a3efc96b2bb5df9a12cec9e9bfb6283ba1",
+    "packages/db/compute-contract.ts": "309516386973cffd1685e3385ea720969d4a7f22be125c48a48a9b3d66d539f9",
+    "packages/db/compute-control.ts": "23a0c7dbc2e7c4710dfe68fe137d9ca772123538a825d159211a8e4cfec25494",
+    "scripts/compute-telemetry/actual-control-costs.mts": "eca71898356b425cf48373210f6b63de97eaf51758108f7b62b17c90cd56e4d3",
+    "scripts/compute-telemetry/qualify-current-time.mts": "95dcffa7e269ad682862d2f2eb748bf393eb24f9e8b7749501f8285b78a73f3e",
+    "apps/worker/src/queue.ts": "744b416e2c7a092b3656881626e2292afa633874acca7a25329f0ab687e3f616",
+    "apps/worker/src/telemetry.ts": "f0d1b9c0e0554e8c3627b0e4ae7fa041b95ce96158883d124333bdf154d0b929",
+    "../infra/aws/finnor-production.yaml": "4277d76f726d25214ccb51a075e80188e4b3aad17bcbe063921c1d343aef2081"
+  },
+  "unchangedOfferedFunctionSha256": {
+    "publication": "4ffc10db6993a7b06dcf453af67fa85459b45738acc5d2a58f4ab866ff268728",
+    "seed": "be4e18d7d98fdfda0f290be9097fd5e1f0b242f7d07dd5cf9de0e46be8ebd004",
+    "beats": "28fef43e508265c895fd59d5b8bb62a0a3d289a938ba7ab748285999880a69f0",
+    "claim": "2c4497b52953ca194f8b1ba4ea848dfa46888b4b6fc6af17b05d431ea3e1af34",
+    "transitions": "f9a06ff89f7af312e630ce0ed7c6ed1815f4301ff49c40c6fec96199db87831a",
+    "vacuumAll": "2f6970835e61ef8bdd207da3ce527577c243b1a2cf0859facd0aa9a8577f83eb",
+    "claimTail": "2e4d528195293676faa22b5b56806dc8d938ce21ac51255c776bc124afbc33f0"
+  },
+  "archivedRunnerSha256": "9f50a443b91ece581718d2043876522e7da30f8ffb6db0223292f9e41203c730",
+  "archivedFixtureSha256": "08b85b424184124ba3a7927799bcf5d019e6cacb004dea55d87bc947aedce026",
+  "canonicalQuerySha256": "44c92a6706f16c0c6baf00d4493040b5034060ed1d343aed8f29e820c56f8beb",
+  "maintainedQuerySha256": "8f8df6b174e2bea98ac7d9049ac5da96775ce1d9868d9146d768abcdb53ea070",
+  "nativeClaimQuerySha256": "7bef8bdf7ec1a54ade71ffe71a6e0ab66c55dc78a1b206a8e9f7028ee54072a4",
+  "coldNamedControlPlans": {
+    "classes": 4,
+    "backendGenerations": 2,
+    "takeoverTick": 1080,
+    "originalAndSuccessorReaderBackendsCharged": true
+  },
+  "offeredPerPopulation": {
+    "publications": 5760,
+    "leaseAcquisitions": 4,
+    "durableControlWrites": 5760,
+    "leaseRenewals": 11520,
+    "nativeClaimSamples": 240
+  }
+}

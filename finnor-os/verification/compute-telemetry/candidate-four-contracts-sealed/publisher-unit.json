@@ -1,0 +1,214 @@
+{
+  "numTotalTestSuites": 6,
+  "numPassedTestSuites": 6,
+  "numFailedTestSuites": 0,
+  "numPendingTestSuites": 0,
+  "numTotalTests": 13,
+  "numPassedTests": 13,
+  "numFailedTests": 0,
+  "numPendingTests": 0,
+  "numTodoTests": 0,
+  "snapshot": {
+    "added": 0,
+    "failure": false,
+    "filesAdded": 0,
+    "filesRemoved": 0,
+    "filesRemovedList": [],
+    "filesUnmatched": 0,
+    "filesUpdated": 0,
+    "matched": 0,
+    "total": 0,
+    "unchecked": 0,
+    "uncheckedKeysByFile": [],
+    "unmatched": 0,
+    "updated": 0,
+    "didUpdate": false
+  },
+  "startTime": 1796485178249,
+  "success": true,
+  "testResults": [
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [
+            "compute control leadership has bounded local authority"
+          ],
+          "fullName": "compute control leadership has bounded local authority expires leadership while its renewal request hangs",
+          "status": "passed",
+          "title": "expires leadership while its renewal request hangs",
+          "duration": 7.618900999999994,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute control leadership has bounded local authority"
+          ],
+          "fullName": "compute control leadership has bounded local authority does not extend acquisition authority by the response latency",
+          "status": "passed",
+          "title": "does not extend acquisition authority by the response latency",
+          "duration": 1.2240589999999827,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute control leadership has bounded local authority"
+          ],
+          "fullName": "compute control leadership has bounded local authority bounds a delayed renewal from its request start",
+          "status": "passed",
+          "title": "bounds a delayed renewal from its request start",
+          "duration": 1.2251909999999953,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute control leadership has bounded local authority"
+          ],
+          "fullName": "compute control leadership has bounded local authority discards and releases a grant arriving after its local deadline",
+          "status": "passed",
+          "title": "discards and releases a grant arriving after its local deadline",
+          "duration": 1.314329000000015,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute control leadership has bounded local authority"
+          ],
+          "fullName": "compute control leadership has bounded local authority does not resurrect leadership when acquisition finishes after abort",
+          "status": "passed",
+          "title": "does not resurrect leadership when acquisition finishes after abort",
+          "duration": 0.858902999999998,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute control leadership has bounded local authority"
+          ],
+          "fullName": "compute control leadership has bounded local authority returns a defensive copy of the current lease",
+          "status": "passed",
+          "title": "returns a defensive copy of the current lease",
+          "duration": 1.208330000000018,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        }
+      ],
+      "startTime": 1796485179056,
+      "endTime": 1796485179070.2083,
+      "status": "passed",
+      "message": "",
+      "name": "tests/unit/compute-control-leadership.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [
+            "compute publisher emits only a current source proof"
+          ],
+          "fullName": "compute publisher emits only a current source proof publishes the fresh count in the same tick when COMMIT crosses the first proof's boundary",
+          "status": "passed",
+          "title": "publishes the fresh count in the same tick when COMMIT crosses the first proof's boundary",
+          "duration": 10.368824999999987,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute publisher emits only a current source proof"
+          ],
+          "fullName": "compute publisher emits only a current source proof finishes the tick with the unsafe scale-in floor when every fresh proof expires",
+          "status": "passed",
+          "title": "finishes the tick with the unsafe scale-in floor when every fresh proof expires",
+          "duration": 2.7244369999999947,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute publisher emits only a current source proof"
+          ],
+          "fullName": "compute publisher emits only a current source proof does not emit a predecessor's committed observation after ownership changes",
+          "status": "passed",
+          "title": "does not emit a predecessor's committed observation after ownership changes",
+          "duration": 1.509715,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        }
+      ],
+      "startTime": 1796485179322,
+      "endTime": 1796485179336.5098,
+      "status": "passed",
+      "message": "",
+      "name": "tests/unit/compute-telemetry-publisher.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [
+            "realtime drain preserves connection evidence until actual close"
+          ],
+          "fullName": "realtime drain preserves connection evidence until actual close sends reconnect, cleans up subscriptions, and closes new admission and health",
+          "status": "passed",
+          "title": "sends reconnect, cleans up subscriptions, and closes new admission and health",
+          "duration": 28.27609000000001,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "realtime drain preserves connection evidence until actual close"
+          ],
+          "fullName": "realtime drain preserves connection evidence until actual close rejects authentication that completes after drain starts",
+          "status": "passed",
+          "title": "rejects authentication that completes after drain starts",
+          "duration": 5.87245999999999,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "realtime drain preserves connection evidence until actual close"
+          ],
+          "fullName": "realtime drain preserves connection evidence until actual close rejects initial replay that completes after drain starts",
+          "status": "passed",
+          "title": "rejects initial replay that completes after drain starts",
+          "duration": 3.9818590000000427,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "realtime drain preserves connection evidence until actual close"
+          ],
+          "fullName": "realtime drain preserves connection evidence until actual close records positive draining evidence before a stalled real response closes, then a final zero",
+          "status": "passed",
+          "title": "records positive draining evidence before a stalled real response closes, then a final zero",
+          "duration": 109.76067699999999,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        }
+      ],
+      "startTime": 1796485178662,
+      "endTime": 1796485178809.7607,
+      "status": "passed",
+      "message": "",
+      "name": "tests/unit/compute-telemetry-sse-drain.test.ts"
+    }
+  ]
+}

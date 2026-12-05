@@ -1,0 +1,117 @@
+{
+  "schema": "finnor.compute-telemetry.named-control-proposal.v1",
+  "status": "PREPARED_ONLY_NOT_EXECUTED",
+  "productionSourceChanges": false,
+  "databaseExecutionPerformed": false,
+  "baselineGuardedSha256": {
+    "finnor-os/packages/db/compute-control.ts": "b0c9c10d75ec528a101f8f3e2fc9f71ecd169e91a6be076849007c921cd3bf38",
+    "finnor-os/packages/db/compute-telemetry.ts": "ceb6cbd73def6bdc0039d68c74cff85e4f85dc901dc4d186dbb3e685fb4515cc",
+    "finnor-os/packages/db/migrations/0138_scope3_compute_plane.sql": "235c68d70045cfb5b0f4c3a4b81fbc1818b09b75018477dd83151f9049505261",
+    "finnor-os/packages/db/migrations/0207_compute_telemetry_aggregate.sql": "c77ae52987605ca824c40fbdaf3e7b4f01388a276cbd30f588801afe6af8418e",
+    "finnor-os/scripts/compute-telemetry/paired-pressure-cost.mts": "9f50a443b91ece581718d2043876522e7da30f8ffb6db0223292f9e41203c730",
+    "finnor-os/scripts/compute-telemetry/local-postgres.mts": "b4abde16ce5f848150f78f13ee22f0178b015c31d0a983a0d14317996f9dc1f8"
+  },
+  "queries": {
+    "acquire": {
+      "sql": "INSERT INTO compute_control_leases(lease_name,owner_id,lease_token,fence,expires_at)\n     VALUES($1,$2,$3,1,clock_timestamp()+($4::int || ' seconds')::interval)\n     ON CONFLICT(lease_name) DO UPDATE\n       SET owner_id=EXCLUDED.owner_id,lease_token=EXCLUDED.lease_token,\n           fence=compute_control_leases.fence+1,\n           acquired_at=clock_timestamp(),heartbeat_at=clock_timestamp(),\n           expires_at=EXCLUDED.expires_at\n     WHERE compute_control_leases.expires_at<=clock_timestamp()\n     RETURNING lease_token,fence",
+      "sqlSha256": "da44dc5d8e862d52484d39647067e4a8789a5f219255ce52f4a96c61b9888253",
+      "valuesSource": "[leaseName, ownerId, token, ttlSeconds]",
+      "valuesSourceSha256": "4ba33a54c4a0822e39b1e09c58740178670e17347024e1c14405a6d5fc6334ec"
+    },
+    "renew": {
+      "sql": "UPDATE compute_control_leases\n        SET heartbeat_at=clock_timestamp(),expires_at=clock_timestamp()+($5::int || ' seconds')::interval\n      WHERE lease_name=$1 AND owner_id=$2 AND lease_token=$3 AND fence=$4\n        AND expires_at>clock_timestamp()",
+      "sqlSha256": "78df295161254b306c3145fdf73294134010bf88a2ce0d512f1b4520a94f23d6",
+      "valuesSource": "[lease.leaseName, lease.ownerId, lease.token, lease.fence, ttlSeconds]",
+      "valuesSourceSha256": "ee1929aefc71aaeeeb3020bb5f76aceeaa06d6a427189e357842481c6b84044d"
+    },
+    "publication": {
+      "sql": "\n    WITH owned AS MATERIALIZED (\n      SELECT expires_at FROM compute_control_leases\n       WHERE lease_name=$1 AND owner_id=$2 AND lease_token=$3 AND fence=$4\n       FOR UPDATE\n    )\n    INSERT INTO compute_telemetry_publications(publisher_id,release_sha,status,snapshot,published_at,error)\n    SELECT $5,$6,$7,$8::jsonb,clock_timestamp(),$9\n      FROM owned WHERE expires_at>clock_timestamp()\n        AND ($7<>'healthy' OR $10::timestamptz>clock_timestamp())\n    ON CONFLICT(publisher_id) DO UPDATE\n      SET release_sha=EXCLUDED.release_sha,status=EXCLUDED.status,snapshot=EXCLUDED.snapshot,\n          published_at=EXCLUDED.published_at,error=EXCLUDED.error\n      WHERE (SELECT expires_at FROM owned)>clock_timestamp()\n        AND ($7<>'healthy' OR $10::timestamptz>clock_timestamp())\n    RETURNING publisher_id",
+      "sqlSha256": "1bb5079211e7768b9209ad9bc8accdfe758490053869526785d929b7fc8ab5a7",
+      "valuesSource": "[\n    lease.leaseName, lease.ownerId, lease.token, lease.fence,\n    `${publication.workloadClass}:${lease.ownerId}`, publication.releaseSha,\n    publication.status, JSON.stringify(publication.snapshot),\n    publication.status === \"healthy\" ? null : (publication.error ?? \"Compute telemetry unavailable\").slice(0, 1_000),\n    publication.validUntil ?? null,\n  ]",
+      "valuesSourceSha256": "2f0701f2b3b90fb8dd6f70344d902cae13786a6e57e4cff82f96bd6843f5146e"
+    }
+  },
+  "variants": [
+    {
+      "mode": "publication",
+      "source": "publication/compute-control.ts",
+      "sourceSha256": "ec134f4102d01389650110ece11ae842b322640c0e1afe848fc442b7075eba69",
+      "patch": "publication/variant.patch",
+      "patchSha256": "59d52ef8f56699a6e7b4d20f62a2dbd5e358b7223d1eec9c1b719b2652f80dfa",
+      "namedQueries": [
+        {
+          "key": "publication",
+          "descriptor": "COMPUTE_TELEMETRY_PUBLICATION_QUERY",
+          "name": "fct_1bb5079211e7768b9209ad9bc8accdfe758490053869526785d929b7",
+          "sqlSha256": "1bb5079211e7768b9209ad9bc8accdfe758490053869526785d929b7fc8ab5a7",
+          "valuesSourceSha256": "2f0701f2b3b90fb8dd6f70344d902cae13786a6e57e4cff82f96bd6843f5146e"
+        }
+      ],
+      "sqlAndParametersUnchanged": true,
+      "acquireUnchanged": true,
+      "fullReverseToOwnerBytesVerified": true
+    },
+    {
+      "mode": "publication-renew",
+      "source": "publication-renew/compute-control.ts",
+      "sourceSha256": "f95527bd8fee2e41c65e28a1c3cba6aec2df78455f5725d07ce2dc4bea1e490f",
+      "patch": "publication-renew/variant.patch",
+      "patchSha256": "06761f6f2dec3706dadfcc7fddf2aaea04563f89c199c2044d9694ea19497538",
+      "namedQueries": [
+        {
+          "key": "publication",
+          "descriptor": "COMPUTE_TELEMETRY_PUBLICATION_QUERY",
+          "name": "fct_1bb5079211e7768b9209ad9bc8accdfe758490053869526785d929b7",
+          "sqlSha256": "1bb5079211e7768b9209ad9bc8accdfe758490053869526785d929b7fc8ab5a7",
+          "valuesSourceSha256": "2f0701f2b3b90fb8dd6f70344d902cae13786a6e57e4cff82f96bd6843f5146e"
+        },
+        {
+          "key": "renew",
+          "descriptor": "COMPUTE_CONTROL_RENEW_QUERY",
+          "name": "fct_78df295161254b306c3145fdf73294134010bf88a2ce0d512f1b4520",
+          "sqlSha256": "78df295161254b306c3145fdf73294134010bf88a2ce0d512f1b4520a94f23d6",
+          "valuesSourceSha256": "ee1929aefc71aaeeeb3020bb5f76aceeaa06d6a427189e357842481c6b84044d"
+        }
+      ],
+      "sqlAndParametersUnchanged": true,
+      "acquireUnchanged": true,
+      "fullReverseToOwnerBytesVerified": true
+    }
+  ],
+  "artifactSha256": {
+    "baseline/compute-control.ts": "b0c9c10d75ec528a101f8f3e2fc9f71ecd169e91a6be076849007c921cd3bf38",
+    "publication/compute-control.ts": "ec134f4102d01389650110ece11ae842b322640c0e1afe848fc442b7075eba69",
+    "publication/variant.patch": "59d52ef8f56699a6e7b4d20f62a2dbd5e358b7223d1eec9c1b719b2652f80dfa",
+    "publication-renew/compute-control.ts": "f95527bd8fee2e41c65e28a1c3cba6aec2df78455f5725d07ce2dc4bea1e490f",
+    "publication-renew/variant.patch": "06761f6f2dec3706dadfcc7fddf2aaea04563f89c199c2044d9694ea19497538"
+  },
+  "preparationFileSha256": {
+    "prepare_variants.py": "5f1e056b37604ca4f7a2e7491311d678cd717433b83e952226874e49da67293b",
+    "run-probe.mts": "49fdb9d4bde341fc49fde0ee36274d3b2a2a734bd19442bec32aacba0982232d",
+    "PROBE_PLAN.md": "76d399d6b25f52b0bef8a630bcdf4ea9de5dc1c9febf0e2d8ffcd6804a19688f",
+    "probe-plan.json": "55750cc29756bc021a9c2a1ba703c4fac6e5c60958d547c102c3b63128992161"
+  },
+  "checks": [
+    "frozen owner hash",
+    "exact query and value-expression bytes",
+    "same validation and return logic",
+    "reversible descriptor-only source change",
+    "acquisition remains unchanged",
+    "SQL-derived names",
+    "production guard hashes unchanged"
+  ],
+  "harnessIntegrationWarning": "The frozen paired harness extracts the inline publication literal by regex. A promoted descriptor source requires an explicit harness adapter to the actual exported helper/query descriptor; rerun the complete pair. This proposal does not change that harness.",
+  "preMeasurementRevisions": [
+    {
+      "priorManifestSha256": "bec922ad42daaff86348dfb76d930c22fa544dc48b6a3b3d3d420ffab792f986",
+      "reason": "Retain measured CPU intervals on failed or incomplete offered work; no PostgreSQL execution has occurred."
+    },
+    {
+      "priorManifestSha256": "8739cf8f17e09599b6fcfa698b8f9a436d5982e84e71b36e9c3d905119009517",
+      "reason": "Root authorized six actual writes/renewals before semantic faults, with separately measured preconditioning CPU and observed generic/custom counts. No PG execution has occurred.",
+      "performanceProtocolUnchanged": true,
+      "performanceFunctionBytesUnchanged": true,
+      "performanceFunctionSha256": "733b20b29db1aa0e1fd9986fd5265237915eef1f2c0c9a689361d2eb68df6267"
+    }
+  ]
+}

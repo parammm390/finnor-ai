@@ -1,0 +1,81 @@
+{
+  "scope": "Complete migration lineage and actual application/worker roles",
+  "postgres": "PostgreSQL 18.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit",
+  "settings": {
+    "autovacuum": "off",
+    "block_size": "8192",
+    "fsync": "on",
+    "max_connections": "32",
+    "max_parallel_maintenance_workers": "0",
+    "max_parallel_workers_per_gather": "0",
+    "max_wal_size": "256",
+    "shared_buffers": "16384",
+    "synchronous_commit": "on",
+    "track_io_timing": "on",
+    "process_cpu_affinity": "4-5",
+    "available_parallelism": "2",
+    "postgres_cpu_affinity": "4-5"
+  },
+  "numTotalTestSuites": 2,
+  "numPassedTestSuites": 2,
+  "numFailedTestSuites": 0,
+  "numPendingTestSuites": 0,
+  "numTotalTests": 2,
+  "numPassedTests": 2,
+  "numFailedTests": 0,
+  "numPendingTests": 0,
+  "numTodoTests": 0,
+  "snapshot": {
+    "added": 0,
+    "failure": false,
+    "filesAdded": 0,
+    "filesRemoved": 0,
+    "filesRemovedList": [],
+    "filesUnmatched": 0,
+    "filesUpdated": 0,
+    "matched": 0,
+    "total": 0,
+    "unchecked": 0,
+    "uncheckedKeysByFile": [],
+    "unmatched": 0,
+    "updated": 0,
+    "didUpdate": false
+  },
+  "startTime": 1796479090128,
+  "success": true,
+  "testResults": [
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": [
+            "compute telemetry under full-schema runtime roles"
+          ],
+          "fullName": "compute telemetry under full-schema runtime roles revokes inherited default function authority and direct projection writes",
+          "status": "passed",
+          "title": "revokes inherited default function authority and direct projection writes",
+          "duration": 18.1319110000004,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        },
+        {
+          "ancestorTitles": [
+            "compute telemetry under full-schema runtime roles"
+          ],
+          "fullName": "compute telemetry under full-schema runtime roles captures an application enqueue and serves exact worker inputs through the real RLS boundary",
+          "status": "passed",
+          "title": "captures an application enqueue and serves exact worker inputs through the real RLS boundary",
+          "duration": 78.65613299999859,
+          "failureMessages": [],
+          "meta": {},
+          "tags": []
+        }
+      ],
+      "startTime": 1796479098480,
+      "endTime": 1796479098576.6562,
+      "status": "passed",
+      "message": "",
+      "name": "tests/integration/compute-telemetry-runtime-roles.test.ts"
+    }
+  ]
+}
