@@ -1,0 +1,100 @@
+{
+  "schema": "finnor.transcript-source-recovery.v1",
+  "qualification": "TRANSCRIPT_RECOVERY_ONLY_NOT_FRESH_TEST_EVIDENCE",
+  "repository": "parammm390/finnor-ai",
+  "baseCommit": "b62a3bebfdfe4af0ba299c17b49b4ab32eadba69",
+  "baseTree": "258621d520890fde0cecc4edb7f00bfae8159619",
+  "branch": "codex/budget-ledger-recovery-tests",
+  "recoveredSources": [
+    {
+      "path": "finnor-os/verification/budget-ledger/provider-migration-lock.mts",
+      "sha256": "8708c5dde18ffaf73c472a93b8c4d79a1c2a94a9976bf6b75d54f88fafdc1ef3",
+      "recovery": "Restored from source-writing tool call; byte hash matches the hash printed in the prior successful migration result.",
+      "priorPrintedSha256": "8708c5dde18ffaf73c472a93b8c4d79a1c2a94a9976bf6b75d54f88fafdc1ef3"
+    },
+    {
+      "path": "finnor-os/verification/budget-ledger/reconcile-signed-faults.py",
+      "sha256": "42ba9d628ce7b4a2d1b87c901665c8a4a075f13e192b2221580d0f8d9c853ad9",
+      "recovery": "Restored from complete source-writing tool call; Python syntax parsed. No prior printed source hash was available for comparison."
+    }
+  ],
+  "lostRawReceipts": [
+    "Provider migration lock observations",
+    "Complete signed-fault database exports and provider journal",
+    "Independent signed-fault CSV/JSON ledger and input hashes",
+    "LLM Vitest JSON, console logs and manifest bundles"
+  ],
+  "rerunRequired": true,
+  "historicalObservationsFromTranscript": {
+    "migration": {
+      "recordedStatus": "PASS",
+      "recordedChecks": 8,
+      "recordedExitCode": 0,
+      "startedAt": "2026-12-05T11:22:40.260Z",
+      "finishedAt": "2026-12-05T11:22:45.795Z",
+      "sourceRevision": "efd8930dc8988bf1870a5b39c06f9fb30583fc66",
+      "migrationSha256": "8d9bab190bd5b4a1321a7ec3f44f23e19dcf7a8e0c1c4511d791b2028d1ef5ea",
+      "bundleSha256": "2a2115931d359ced86a1b951cc2f1cd9ea76d0d9b69964fb4e5d2055f5570edb",
+      "migratorSha256": "f56534ffd95921d30d0c38c4283d32e005f3faffd9377ae071bd82663a4410d8",
+      "prerequisiteMigrationCount": 277,
+      "observedOpeningQuantity": 2,
+      "observedAggregateCount": 2,
+      "observedMarkerCount": 2,
+      "queuedWriterProvisionalCount": 3,
+      "queuedWriterDisposition": "ROLLED_BACK",
+      "releaseTriggerEnabled": "O",
+      "limitation": "The migration lock does not prevent an old binary writing after commit. Legacy binaries must be drained."
+    },
+    "signedFaultReconciliation": {
+      "recordedStatus": "PASS",
+      "physicalWirePosts": 2,
+      "providerReads": 3,
+      "providerAcceptedRemoteIds": 2,
+      "durableAdmissionRows": 4,
+      "liveHandlerAdmissionRows": 3,
+      "rehydratedPriorDayRows": 1,
+      "submissionDebits": 4,
+      "settledSubmissions": 2,
+      "unresolvedHeldSubmissions": 2,
+      "releasedSubmissions": 0,
+      "unusedGrantCapacity": 0,
+      "durableSettlementRows": 2,
+      "deliveryAttempts": 6,
+      "recoveryDeliveries": 2,
+      "leaseLostDeliveries": 2,
+      "repeatedProviderCreates": 0,
+      "deadlineSuccesses": 1,
+      "offeredFaultCases": 4,
+      "runStates": {
+        "UNKNOWN": 3,
+        "SUCCEEDED": 1
+      },
+      "debitsByAcceptedUtcDay": {
+        "2026-12-05": 3,
+        "2026-12-04": 1
+      },
+      "actualMoney": null,
+      "moneyKnownRows": 0,
+      "moneyUnknownRows": 4,
+      "tokens": null,
+      "limitations": [
+        "Local provider fixture, no live billing.",
+        "One prior-day cut was explicitly rehydrated; no actual midnight passage claimed.",
+        "Business run UNKNOWN is distinct from settled provider consumption.",
+        "Counter and opening-balance exports were absent from this fault bundle."
+      ]
+    },
+    "llmTests": {
+      "recordedFocusedPassed": 15,
+      "recordedFocusedSkipped": 0,
+      "recordedExistingRoutingRegressionPassed": 14,
+      "recordedExistingRoutingRegressionSkipped": 0,
+      "qualification": "Counts retained in the conversation summary only; original result bundles are unavailable and must be regenerated."
+    }
+  },
+  "declarations": [
+    "No raw receipts, request IDs, lock snapshots, or source hashes were invented to replace lost files.",
+    "No production code changed on this evidence branch.",
+    "No full qualification or performance claim attaches to source recovery."
+  ]
+}
