@@ -56,8 +56,10 @@ ownership of the sealed files after the same byte checks.
 In a multi-case fork, the original application and worker remain suspended
 without database connections until the first suffix's restored cut is checked.
 They reconnect under their original SQL roles and run only that suffix. Other
-suffixes start fresh application and worker processes. A single-case replay
-also starts fresh processes so it can verify the checkpoint independently.
+suffixes start fresh application and worker processes. If the suspended
+runtimes still hold PostgreSQL connections, the launcher shuts them down and
+checks the cut again before starting fresh processes for every suffix. A
+single-case replay also starts fresh processes.
 
 Each case verifies the original provider record through independent GET
 readback, the persisted operation, the finalized receipt, its original

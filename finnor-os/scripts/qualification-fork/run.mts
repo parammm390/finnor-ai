@@ -421,7 +421,8 @@ async function qualify(mode: "full" | "fork", registeredInputs: RegisteredInputs
       results.prefixCpuSeconds = cut - start;
       // Keep the original runtime for one continuation of its own prefix.
       // Only the sealed PostgreSQL and provider files can reach other suffixes.
-      if (cases.length > 1) {
+      let canContinue = cases.length > 1;
+      if (canContinue) {
         await prefix.app.call("suspend");
         await prefix.worker.call("suspend");
         await prefix.provider.close();
@@ -429,7 +430,11 @@ async function qualify(mode: "full" | "fork", registeredInputs: RegisteredInputs
       } else {
         await closeProcesses(prefix);
       }
-      const boundary = await verifyCommitBoundary(prefix.db.admin);
+      const boundary = await verifyCommitBoundary(prefix.db.admin, canContinue ? async () => {
+        stage("closing suspended runtimes with open connections at the cut");
+        canContinue = false;
+        await closeProcesses(prefix);
+      } : undefined);
       const state = seal(await persisted(prefix.db.admin, tenant));
       assert.equal(state, seal(cutFacts), "Durable facts changed while fencing the cut");
       await closeDatabase(prefix);
@@ -439,7 +444,7 @@ async function qualify(mode: "full" | "fork", registeredInputs: RegisteredInputs
       await durableJson(join(output!, "checkpoint.json"), { ...snapshot, prefix: prefixFrames });
       peak();
       results.snapshotCpuSeconds = cpu() - cut;
-      if (cases.length > 1) {
+      if (canContinue) {
         continuation = { app: prefix.app, worker: prefix.worker };
         delete (prefix as Partial<Services>).app;
         delete (prefix as Partial<Services>).worker;

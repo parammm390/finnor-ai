@@ -155,7 +155,7 @@ export async function databaseIdentity(admin: pg.Client) {
 }
 
 /** The driver has already fenced input and drained both app processes. */
-export async function verifyCommitBoundary(admin: pg.Client) {
+export async function verifyCommitBoundary(admin: pg.Client, closeSuspendedRuntimes?: () => Promise<void>) {
   const status = () => admin.query(`SELECT
     clock_timestamp() AS observed_at,
     (SELECT count(*)::int FROM pg_stat_activity WHERE pid<>pg_backend_pid()
@@ -165,13 +165,22 @@ export async function verifyCommitBoundary(admin: pg.Client) {
     current_setting('synchronous_commit') AS sync_commit`);
   // A pool's close confirms the client socket closed. PostgreSQL may still be
   // removing that backend from pg_stat_activity.
-  const deadline = performance.now() + 3_000;
-  let { rows: [row] } = await status();
-  let drainChecks = 1;
-  while (row.other_clients !== 0 && performance.now() < deadline) {
-    await delay(10);
-    ({ rows: [row] } = await status());
+  let drainChecks = 0;
+  async function waitForClients() {
+    const deadline = performance.now() + 3_000;
+    let { rows: [row] } = await status();
     drainChecks++;
+    while (row.other_clients !== 0 && performance.now() < deadline) {
+      await delay(10);
+      ({ rows: [row] } = await status());
+      drainChecks++;
+    }
+    return row;
+  }
+  let row = await waitForClients();
+  if (row.other_clients !== 0 && closeSuspendedRuntimes) {
+    await closeSuspendedRuntimes();
+    row = await waitForClients();
   }
   assert.equal(row.other_clients, 0, "Open product connection at the cut");
   assert.equal(row.prepared, 0, "Prepared transaction spans the cut");
