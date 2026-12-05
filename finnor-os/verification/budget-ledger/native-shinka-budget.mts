@@ -60,7 +60,7 @@ const originalQuery = pg.Client.prototype.query as any;
   const values = Array.isArray(args[1]) ? args[1] : args[0]?.values ?? [];
   const budgetQuery = /provider_budget_|provider_budget_dispatch/i.test(query)
     || values.some((value: unknown) => typeof value === "string" && /^(budget:|budget-reservation:|provider-debit:)/.test(value));
-  const boundary = /^(BEGIN|COMMIT|ROLLBACK)(?:\s|$)/i.test(query);
+  const boundary = /^(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE SAVEPOINT)(?:\s|$)/i.test(query);
   const record = tapEnabled && (budgetQuery || boundary || phase === "reclamation") ? { ordinal: queryJournal.length, phase, backendPid: this.processID,
     startedAt: new Date().toISOString(), query, values, completedAt: null as string | null, result: null as unknown, error: null as unknown } : null;
   if (record) queryJournal.push(record);
@@ -233,6 +233,7 @@ try {
   assert.equal(successfulRun.deadlineAt, success.originalDeadline);
   const result = successfulRun.result;
   assert.equal(result.optimizer.backend.commit, expectedCommit); assert.equal(result.optimizer.backend.name, "ShinkaEvolve");
+  assert.equal(result.proposalCalls, 1); assert.equal(modelJournal.filter(row => row.phase === "success").length, 1);
   assert.equal(result.evaluations.length, 4); assert.equal(result.evaluations.filter((value: any) => value.split === "holdout").length, 2);
   assert.equal(result.holdoutAvailableToEvolution, false); assert.equal(result.holdout.allFeasible, true); assert(result.holdout.candidate > result.holdout.baseline);
   assert.equal(result.admission.status, "BLOCKED_EXTERNAL"); assert.equal(result.executionAuthorityGranted, false);
