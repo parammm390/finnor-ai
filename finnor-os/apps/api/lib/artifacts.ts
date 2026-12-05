@@ -1,4 +1,5 @@
 import { ArtifactError, type ArtifactActor } from "@finnor/artifacts";
+import { lockSourceDispositionTx, transactionClient, withTenantTransaction, type Db } from "@finnor/db";
 import { canReadCitedEntryCalculationDocument } from "../../../packages/private-equity/src/cited-entry-underwriting";
 import { canReadGeneratedCommitteeMemo } from "../../../packages/private-equity/src/ic-memo-access";
 import { MicrosoftGraphError } from "@finnor/provider-microsoft365";
@@ -18,13 +19,32 @@ export function artifactActor(ctx: TenantContext): ArtifactActor {
   };
 }
 
-export async function requireReadableArtifact(ctx: TenantContext, documentId: string): Promise<void> {
+export async function requireReadableArtifact(ctx: TenantContext, documentId: string, db?: Db): Promise<void> {
   const readContext = {
     auth: ctx,
     provenance: { sourceSystem: "api:document-read", createdBy: ctx.userId },
   };
-  if (!await canReadGeneratedCommitteeMemo(readContext, documentId)
-    || !await canReadCitedEntryCalculationDocument(readContext, documentId)) throw new ArtifactError("DOCUMENT_NOT_FOUND");
+  if (!await canReadGeneratedCommitteeMemo(readContext, documentId, db ? transactionClient(db) : undefined)
+    || !await canReadCitedEntryCalculationDocument(readContext, documentId, db)) throw new ArtifactError("DOCUMENT_NOT_FOUND");
+}
+
+/** Bind current read authority and the selected native bytes to one disposition
+ * interval. Authentication before this transaction cannot authorize a later read
+ * after suspension or a source/grant revocation has committed. The existing
+ * specialized artifact owners retain their own checks while this fence is held. */
+export async function readAuthorizedArtifact<T>(
+  ctx: TenantContext, documentId: string, read: (db: Db, current: TenantContext) => Promise<T>,
+): Promise<T> {
+  const employeeId = ctx.employeeId ?? ctx.userId;
+  return withTenantTransaction(ctx.tenantId, { userId: employeeId, isolation: "read committed", readOnly: true }, async (db, client) => {
+    await lockSourceDispositionTx(client, ctx.tenantId);
+    const active = await client.query<{ id: string; role: TenantContext["role"] }>(`SELECT id,role FROM finnor_os.users
+      WHERE tenant_id=$1 AND id=$2 AND status='active' AND role IN('owner','participant')`, [ctx.tenantId, employeeId]);
+    if (active.rowCount !== 1) throw new ArtifactError("DOCUMENT_NOT_FOUND");
+    const current = { ...ctx, employeeId: active.rows[0]!.id, role: active.rows[0]!.role };
+    await requireReadableArtifact(current, documentId, db);
+    return read(db, current);
+  });
 }
 
 export async function boundedJson(req: Request, maxBytes = 1_048_576): Promise<Record<string, unknown>> {

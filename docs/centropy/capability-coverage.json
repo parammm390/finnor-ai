@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-04T22:44:03.623Z",
-  "sourceBaseCommit": "45657e109d850b3414c19e041bad52cbcf942d52",
+  "generatedAt": "2026-12-05T21:06:58.304Z",
+  "sourceBaseCommit": "273ca49b93198eaa49d3ebe85e5f5214c6536563",
   "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1180,7 +1180,7 @@
       },
       {
         "file": "src/components/centropy/product/contracts.ts",
-        "sha256": "9dbf916972ed69ef735f6e388228d290447b978a57c91f86517bf3ee0ebc6b7d"
+        "sha256": "21264317fb6147fb7b9caa483514c0b92edd24669301a1dfe1131b426e8c251f"
       },
       {
         "file": "src/components/centropy/product/source-health.ts",
@@ -1536,7 +1536,7 @@
       },
       {
         "file": "src/components/centropy/canvas/AnswerCanvas.tsx",
-        "sha256": "5ffdba4b65ce3e426b35717cee2981863746951cdd4a1d16cde7a0b868853539"
+        "sha256": "ad86092912fb00184975441cf34ccc6089837a39c7855055619bb45cf176d294"
       },
       {
         "file": "finnor-os/packages/shared-types/src/document-financial-review.ts",
@@ -1544,7 +1544,7 @@
       },
       {
         "file": "src/components/centropy/canvas/answer-result.ts",
-        "sha256": "15bde35c8671bd42d852501f345bf1e10787ba82b8922c9ac8612095bebba001"
+        "sha256": "8975ac4897d57d99a3682aad97e69237c242d872358fb40529507ad6a34c62e1"
       },
       {
         "file": "finnor-os/packages/shared-types/src/financial-explanation.ts",
@@ -2320,6 +2320,7 @@
         "finnor-os/tests/integration/phase6-plan-graph-runtime.test.ts",
         "finnor-os/tests/integration/private-equity-phase3.test.ts",
         "finnor-os/tests/integration/scope3-compute-plane.test.ts",
+        "finnor-os/tests/integration/source-disposition.test.ts",
         "finnor-os/tests/integration/user-prefs-route.test.ts",
         "finnor-os/tests/integration/work-investigation-http.test.ts",
         "finnor-os/tests/integration/work-routes.test.ts"
@@ -4237,6 +4238,7 @@
         "finnor-os/tests/integration/artifact-os.test.ts",
         "finnor-os/tests/integration/audit-immutability.test.ts",
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
+        "finnor-os/tests/integration/data-retention.test.ts",
         "finnor-os/tests/integration/employee-desk.test.ts",
         "finnor-os/tests/integration/employee-work-visibility.test.ts",
         "finnor-os/tests/integration/external-effect-observation.test.ts",
@@ -4260,6 +4262,7 @@
         "finnor-os/tests/integration/retired-water-webhook-quarantine.test.ts",
         "finnor-os/tests/integration/scope1-orchestration-concurrency.test.ts",
         "finnor-os/tests/integration/scope3-compute-load.test.ts",
+        "finnor-os/tests/integration/source-disposition.test.ts",
         "finnor-os/tests/integration/sse-gateway.test.ts",
         "finnor-os/tests/integration/stream-route.test.ts",
         "finnor-os/tests/integration/universal-action-fabric.test.ts",
@@ -5232,7 +5235,9 @@
       ],
       "invalidationTags": [],
       "timeoutClass": "READ",
-      "tests": [],
+      "tests": [
+        "finnor-os/tests/integration/source-disposition.test.ts"
+      ],
       "source": "finnor-os/apps/api/app/api/operational-deltas/route.ts",
       "disposition": "INTENTIONAL_COMPATIBILITY",
       "actualRouteOrTool": "GET /api/operational-deltas",
@@ -6765,6 +6770,7 @@
         "finnor-os/tests/integration/employee-desk.test.ts",
         "finnor-os/tests/integration/external-effect-observation.test.ts",
         "finnor-os/tests/integration/external-operations-idempotency.test.ts",
+        "finnor-os/tests/integration/financial-source-disposition.test.ts",
         "finnor-os/tests/integration/instruction-trace.test.ts",
         "finnor-os/tests/integration/learning-digest.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
@@ -6859,6 +6865,7 @@
         "e2e/phase9-institutional-workstation.spec.ts",
         "finnor-os/tests/integration/actions-pending-receipts.test.ts",
         "finnor-os/tests/integration/decision-receipts.test.ts",
+        "finnor-os/tests/integration/financial-source-disposition.test.ts",
         "finnor-os/tests/integration/marketing-webhook-auth.test.ts",
         "finnor-os/tests/integration/payment-webhook-auth.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
@@ -6872,6 +6879,7 @@
         "finnor-os/tests/integration/scan-watchdog.test.ts",
         "finnor-os/tests/integration/scope2-crash-matrix.test.ts",
         "finnor-os/tests/integration/single-action-runtime-bridge.test.ts",
+        "finnor-os/tests/integration/source-disposition.test.ts",
         "finnor-os/tests/integration/step-receipts.test.ts",
         "finnor-os/tests/integration/universal-actions-upgrade.test.ts",
         "finnor-os/tests/integration/vapi-status-update-notify.test.ts",
@@ -7022,6 +7030,9 @@
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
         "finnor-os/tests/integration/clarification-request.test.ts",
         "finnor-os/tests/integration/computer-execution-fabric.test.ts",
+        "finnor-os/tests/integration/data-retention.test.ts",
+        "finnor-os/tests/integration/encrypted-source-recovery.test.ts",
+        "finnor-os/tests/integration/financial-source-disposition.test.ts",
         "finnor-os/tests/integration/heartbeat.test.ts",
         "finnor-os/tests/integration/p2-postgres-transient.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
@@ -7037,6 +7048,7 @@
         "finnor-os/tests/integration/scope3-compute-load.test.ts",
         "finnor-os/tests/integration/scope3-compute-plane.test.ts",
         "finnor-os/tests/integration/single-action-runtime-bridge.test.ts",
+        "finnor-os/tests/integration/source-disposition.test.ts",
         "finnor-os/tests/integration/stream-route.test.ts",
         "finnor-os/tests/integration/vapi-status-update-notify.test.ts",
         "finnor-os/tests/integration/vitals-route.test.ts",
@@ -8413,9 +8425,12 @@
         "e2e/private-equity-product-contract.spec.ts",
         "finnor-os/tests/integration/artifact-os.test.ts",
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
+        "finnor-os/tests/integration/computer-execution-fabric.test.ts",
+        "finnor-os/tests/integration/data-retention.test.ts",
         "finnor-os/tests/integration/economic-constructor-process.test.ts",
         "finnor-os/tests/integration/employee-desk.test.ts",
         "finnor-os/tests/integration/employee-work-visibility.test.ts",
+        "finnor-os/tests/integration/financial-source-disposition.test.ts",
         "finnor-os/tests/integration/instructions-routes.test.ts",
         "finnor-os/tests/integration/keyset-pagination.test.ts",
         "finnor-os/tests/integration/microsoft365-pe-mapping.test.ts",
@@ -8439,6 +8454,7 @@
         "finnor-os/tests/integration/private-equity-upgrade.test.ts",
         "finnor-os/tests/integration/run-controls.test.ts",
         "finnor-os/tests/integration/scope1-orchestration-concurrency.test.ts",
+        "finnor-os/tests/integration/source-disposition.test.ts",
         "finnor-os/tests/integration/tenant-isolation.test.ts",
         "finnor-os/tests/integration/universal-action-fabric.test.ts",
         "finnor-os/tests/integration/universal-actions-upgrade.test.ts",
@@ -8912,6 +8928,7 @@
         "finnor-os/tests/integration/computer-execution-fabric.test.ts",
         "finnor-os/tests/integration/employee-desk.test.ts",
         "finnor-os/tests/integration/employee-work-visibility.test.ts",
+        "finnor-os/tests/integration/financial-source-disposition.test.ts",
         "finnor-os/tests/integration/intake-durability.test.ts",
         "finnor-os/tests/integration/intake-idempotency.test.ts",
         "finnor-os/tests/integration/keyset-pagination.test.ts",
@@ -8937,6 +8954,7 @@
         "finnor-os/tests/integration/retired-water-webhook-quarantine.test.ts",
         "finnor-os/tests/integration/scope1-orchestration-concurrency.test.ts",
         "finnor-os/tests/integration/single-action-runtime-bridge.test.ts",
+        "finnor-os/tests/integration/source-disposition.test.ts",
         "finnor-os/tests/integration/sse-gateway.test.ts",
         "finnor-os/tests/integration/universal-action-fabric.test.ts",
         "finnor-os/tests/integration/universal-actions-upgrade.test.ts",
@@ -10477,10 +10495,14 @@
         "e2e/phase9-institutional-workstation.spec.ts",
         "finnor-os/tests/integration/artifact-os.test.ts",
         "finnor-os/tests/integration/computer-execution-fabric.test.ts",
+        "finnor-os/tests/integration/data-retention.test.ts",
+        "finnor-os/tests/integration/encrypted-source-recovery.test.ts",
+        "finnor-os/tests/integration/financial-source-disposition.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/private-equity-p4-underwriting.test.ts",
         "finnor-os/tests/integration/private-equity-p4-upgrade.test.ts",
         "finnor-os/tests/integration/scope1-orchestration-concurrency.test.ts",
+        "finnor-os/tests/integration/source-disposition.test.ts",
         "finnor-os/tests/integration/work-kernel.test.ts",
         "finnor-os/tests/integration/workflow-runtime.test.ts"
       ],
@@ -10614,7 +10636,9 @@
         "branch-fabric"
       ],
       "timeoutClass": "WRITE",
-      "tests": [],
+      "tests": [
+        "finnor-os/tests/integration/encrypted-source-recovery.test.ts"
+      ],
       "source": "finnor-os/apps/api/app/api/branches/[operation]/route.ts",
       "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "POST /api/branches/checkpoint",
@@ -10680,7 +10704,9 @@
         "branch-fabric"
       ],
       "timeoutClass": "WRITE",
-      "tests": [],
+      "tests": [
+        "finnor-os/tests/integration/encrypted-source-recovery.test.ts"
+      ],
       "source": "finnor-os/apps/api/app/api/branches/[operation]/route.ts",
       "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "POST /api/branches/checkpoint-purge",
@@ -10746,7 +10772,9 @@
         "branch-fabric"
       ],
       "timeoutClass": "WRITE",
-      "tests": [],
+      "tests": [
+        "finnor-os/tests/integration/encrypted-source-recovery.test.ts"
+      ],
       "source": "finnor-os/apps/api/app/api/branches/[operation]/route.ts",
       "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "POST /api/branches/checkpoint-revoke",
@@ -11064,7 +11092,9 @@
         "branch-fabric"
       ],
       "timeoutClass": "WRITE",
-      "tests": [],
+      "tests": [
+        "finnor-os/tests/integration/encrypted-source-recovery.test.ts"
+      ],
       "source": "finnor-os/apps/api/app/api/branches/[operation]/route.ts",
       "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "POST /api/branches/prepare",
@@ -11127,7 +11157,9 @@
       ],
       "invalidationTags": [],
       "timeoutClass": "READ",
-      "tests": [],
+      "tests": [
+        "finnor-os/tests/integration/encrypted-source-recovery.test.ts"
+      ],
       "source": "finnor-os/apps/api/app/api/branches/[operation]/route.ts",
       "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
       "actualRouteOrTool": "POST /api/branches/read",
@@ -11183,7 +11215,9 @@
         "branch-fabric"
       ],
       "timeoutClass": "WRITE",
-      "tests": [],
+      "tests": [
+        "finnor-os/tests/integration/encrypted-source-recovery.test.ts"
+      ],
       "source": "finnor-os/apps/api/app/api/branches/[operation]/route.ts",
       "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "POST /api/branches/resume",
@@ -11249,7 +11283,9 @@
         "branch-fabric"
       ],
       "timeoutClass": "WRITE",
-      "tests": [],
+      "tests": [
+        "finnor-os/tests/integration/encrypted-source-recovery.test.ts"
+      ],
       "source": "finnor-os/apps/api/app/api/branches/[operation]/route.ts",
       "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
       "actualRouteOrTool": "POST /api/branches/submit",
@@ -52084,6 +52120,7 @@
         "e2e/centropy-parallel-deal-recheck.spec.ts",
         "e2e/centropy-temporal-question.spec.ts",
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
+        "finnor-os/tests/integration/financial-source-disposition.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/private-equity-p1-world-truth.test.ts",
         "finnor-os/tests/integration/private-equity-p4-underwriting.test.ts"

@@ -1,10 +1,7 @@
-// A4.T4 restore drill (production-path mechanism): downloads the LATEST real backup
-// from the GitHub backups repo, restores it into a throwaway database, runs a smoke
-// check, prints a pass/fail verdict, cleans up. This is the drill that actually proves
-// the real backup_db job's output is restorable — scripts/backup-restore-drill.ts
-// remains the separate pg_dump-based drill for a machine with Postgres client tools
-// (it dumps live rather than downloading, so it can't prove the GitHub artifact itself
-// round-trips).
+// Logical restore drill: downloads the latest configured GitHub backup asset,
+// admits it against independent current source/rights authority, restores into a
+// throwaway database, and checks the result. The backup_db worker was retired;
+// this script does not establish that any production backup pipeline is active.
 //
 // Usage: npx tsx scripts/restore-drill-from-backup.ts
 // Requires: BACKUP_GITHUB_TOKEN, BACKUP_GITHUB_REPO, DATABASE_URL (target Postgres
@@ -56,7 +53,7 @@ async function main(): Promise<void> {
   console.log(`[restore-drill] downloading latest backup from ${cfg.repo}`);
   const gzipped = await downloadLatestBackup(cfg);
   if (!gzipped) {
-    console.error("[restore-drill] no backup releases found in the repo yet — run the backup_db job at least once first.");
+    console.error("[restore-drill] no backup releases found in the configured repository.");
     process.exit(1);
   }
   const dump = JSON.parse(gunzipSync(gzipped).toString("utf-8")) as DatabaseDump;
@@ -72,7 +69,9 @@ async function main(): Promise<void> {
     await migrate(targetUrl(DRILL_DB));
 
     console.log(`[restore-drill] restoring ${Object.keys(dump.tables).length} tables into ${DRILL_DB}`);
-    const { restoredTables, restoredRows } = await restoreAllTables(targetUrl(DRILL_DB), dump);
+    const { restoredTables, restoredRows } = await restoreAllTables(targetUrl(DRILL_DB), dump, {
+      sourceAuthorityDatabaseUrl: process.env.RETENTION_AUTHORITY_DATABASE_URL ?? SOURCE_URL,
+    });
     console.log(`[restore-drill] restored ${restoredTables} tables, ${restoredRows} rows`);
 
     const verdict = await smokeCheck(targetUrl(DRILL_DB));

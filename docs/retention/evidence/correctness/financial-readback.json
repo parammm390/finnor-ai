@@ -1,0 +1,357 @@
+{
+  "schema": "finnor.financial-source-readback.v1",
+  "tenantId": "5620b368-0c4d-49a4-979e-92ebaf8ec5e6",
+  "scope": "Actual financial comparison owner, signed Work and native artifact routes, memory retrieval, and current authorization races. Only reached assertions are recorded; overall status is in the separate Vitest receipt.",
+  "observed": {
+    "initialSources": [
+      {
+        "documentId": "8f022cd0-820d-49de-9762-af4a8f9edb46",
+        "versionId": "f5a99da1-9a02-4b86-b3f9-007daece16e9",
+        "byteSha256": "4dd7d6952892a1a61d918f4b4edc0965b0a6e563adcc463325ab4a967ba4fd65",
+        "value": "20000000"
+      },
+      {
+        "documentId": "2b7f8c2c-fef4-4c67-a04b-d62d9647aa2a",
+        "versionId": "cfa13af5-0b17-4663-89bd-7f8f103f42df",
+        "byteSha256": "5425d056f1f7745feea3c2962adc5b981272d4289d03cf707e8cf1daf6b4045b",
+        "value": "18000000"
+      },
+      {
+        "documentId": "c4ad736f-7c46-419e-be98-9b2b7120f392",
+        "versionId": "c64fa010-a982-4fc3-b938-fcd9eb801a50",
+        "byteSha256": "b275af178f38f3b03fc4e1e35bb4d4063c17278fedf3521021a365790d02689c",
+        "value": "19000000"
+      }
+    ],
+    "initialComparison": {
+      "digest": "df59ad3b38d0e9a5df80cb88a655f065b4dbe443697074643a77b35d1448b8bc",
+      "review": {
+        "status": "reviewed",
+        "coverage": "registered_sources",
+        "documentsReviewed": 3,
+        "comparableGroups": 1,
+        "gaps": [],
+        "findings": [
+          {
+            "metric": "EBITDA",
+            "periodStart": "2025-01-01T00:00:00.000Z",
+            "periodEnd": "2025-12-31T00:00:00.000Z",
+            "currency": "USD",
+            "unit": "currency",
+            "frequency": "annual",
+            "calendar": "OWNER_RECORDED",
+            "consolidation": "OWNER_SUBJECT_ONLY",
+            "instrument": "UNSPECIFIED",
+            "spread": "2000000",
+            "assertions": [
+              {
+                "value": "18000000",
+                "source": {
+                  "documentId": "2b7f8c2c-fef4-4c67-a04b-d62d9647aa2a",
+                  "versionId": "cfa13af5-0b17-4663-89bd-7f8f103f42df",
+                  "sha256": "5425d056f1f7745feea3c2962adc5b981272d4289d03cf707e8cf1daf6b4045b",
+                  "title": "Retained diligence.xlsx",
+                  "anchor": {
+                    "sheet": "Financials",
+                    "cell": "C2"
+                  }
+                }
+              },
+              {
+                "value": "19000000",
+                "source": {
+                  "documentId": "c4ad736f-7c46-419e-be98-9b2b7120f392",
+                  "versionId": "c64fa010-a982-4fc3-b938-fcd9eb801a50",
+                  "sha256": "b275af178f38f3b03fc4e1e35bb4d4063c17278fedf3521021a365790d02689c",
+                  "title": "Retained reconciled.xlsx",
+                  "anchor": {
+                    "sheet": "Financials",
+                    "cell": "C2"
+                  }
+                }
+              },
+              {
+                "value": "20000000",
+                "source": {
+                  "documentId": "8f022cd0-820d-49de-9762-af4a8f9edb46",
+                  "versionId": "f5a99da1-9a02-4b86-b3f9-007daece16e9",
+                  "sha256": "4dd7d6952892a1a61d918f4b4edc0965b0a6e563adcc463325ab4a967ba4fd65",
+                  "title": "Withdrawn management.xlsx",
+                  "anchor": {
+                    "sheet": "Financials",
+                    "cell": "C2"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "recomputedComparison": {
+      "withdrawnDocumentId": "8f022cd0-820d-49de-9762-af4a8f9edb46",
+      "digest": "39fb89e0b53337c0f42e2d5c1c3c6fad3d2562cae7acc0d20ddef446e18bb866",
+      "review": {
+        "status": "reviewed",
+        "coverage": "registered_sources",
+        "documentsReviewed": 2,
+        "comparableGroups": 1,
+        "gaps": [],
+        "findings": [
+          {
+            "metric": "EBITDA",
+            "periodStart": "2025-01-01T00:00:00.000Z",
+            "periodEnd": "2025-12-31T00:00:00.000Z",
+            "currency": "USD",
+            "unit": "currency",
+            "frequency": "annual",
+            "calendar": "OWNER_RECORDED",
+            "consolidation": "OWNER_SUBJECT_ONLY",
+            "instrument": "UNSPECIFIED",
+            "spread": "1000000",
+            "assertions": [
+              {
+                "value": "18000000",
+                "source": {
+                  "documentId": "2b7f8c2c-fef4-4c67-a04b-d62d9647aa2a",
+                  "versionId": "cfa13af5-0b17-4663-89bd-7f8f103f42df",
+                  "sha256": "5425d056f1f7745feea3c2962adc5b981272d4289d03cf707e8cf1daf6b4045b",
+                  "title": "Retained diligence.xlsx",
+                  "anchor": {
+                    "sheet": "Financials",
+                    "cell": "C2"
+                  }
+                }
+              },
+              {
+                "value": "19000000",
+                "source": {
+                  "documentId": "c4ad736f-7c46-419e-be98-9b2b7120f392",
+                  "versionId": "c64fa010-a982-4fc3-b938-fcd9eb801a50",
+                  "sha256": "b275af178f38f3b03fc4e1e35bb4d4063c17278fedf3521021a365790d02689c",
+                  "title": "Retained reconciled.xlsx",
+                  "anchor": {
+                    "sheet": "Financials",
+                    "cell": "C2"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "parsesByExactVersion": {
+        "cfa13af5-0b17-4663-89bd-7f8f103f42df": 1,
+        "f5a99da1-9a02-4b86-b3f9-007daece16e9": 1,
+        "c64fa010-a982-4fc3-b938-fcd9eb801a50": 1
+      },
+      "independentlyRepeatedOwnerReadEqual": true
+    },
+    "signedWorkRead": {
+      "workId": "26cef2d9-fdd8-43e3-9443-055940fee301",
+      "status": 200,
+      "documentReview": {
+        "status": "stale"
+      },
+      "currentDocumentReview": {
+        "status": "reviewed",
+        "coverage": "registered_sources",
+        "documentsReviewed": 2,
+        "comparableGroups": 1,
+        "gaps": [],
+        "findings": [
+          {
+            "metric": "EBITDA",
+            "periodStart": "2025-01-01T00:00:00.000Z",
+            "periodEnd": "2025-12-31T00:00:00.000Z",
+            "currency": "USD",
+            "unit": "currency",
+            "frequency": "annual",
+            "calendar": "OWNER_RECORDED",
+            "consolidation": "OWNER_SUBJECT_ONLY",
+            "instrument": "UNSPECIFIED",
+            "spread": "1000000",
+            "assertions": [
+              {
+                "value": "18000000",
+                "source": {
+                  "documentId": "2b7f8c2c-fef4-4c67-a04b-d62d9647aa2a",
+                  "versionId": "cfa13af5-0b17-4663-89bd-7f8f103f42df",
+                  "sha256": "5425d056f1f7745feea3c2962adc5b981272d4289d03cf707e8cf1daf6b4045b",
+                  "title": "Retained diligence.xlsx",
+                  "anchor": {
+                    "sheet": "Financials",
+                    "cell": "C2"
+                  }
+                }
+              },
+              {
+                "value": "19000000",
+                "source": {
+                  "documentId": "c4ad736f-7c46-419e-be98-9b2b7120f392",
+                  "versionId": "c64fa010-a982-4fc3-b938-fcd9eb801a50",
+                  "sha256": "b275af178f38f3b03fc4e1e35bb4d4063c17278fedf3521021a365790d02689c",
+                  "title": "Retained reconciled.xlsx",
+                  "anchor": {
+                    "sheet": "Financials",
+                    "cell": "C2"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "savedFinalOutcome": {
+        "kind": "answer",
+        "route": "conversation",
+        "answer": {
+          "asOf": "2026-12-05T18:21:49.211Z",
+          "kind": "answer",
+          "intent": "conversation",
+          "display": {
+            "facts": [],
+            "title": "Financial source review"
+          },
+          "evidence": [],
+          "readOnly": true,
+          "freshness": {
+            "status": "unknown",
+            "observedAt": "2026-12-05T18:21:49.211Z"
+          },
+          "spokenSummary": "Open the Canvas to see the valuation impact, assumptions and supporting source versions.",
+          "documentReviewReceipt": {
+            "root": {
+              "entityId": "e1a64701-bb67-475c-938e-22344bd2982c",
+              "entityType": "external_organization"
+            },
+            "digest": "df59ad3b38d0e9a5df80cb88a655f065b4dbe443697074643a77b35d1448b8bc",
+            "version": 1,
+            "valuation": {
+              "entryMultiple": "8"
+            }
+          }
+        },
+        "spokenSummary": "Open the Canvas to see the valuation impact, assumptions and supporting source versions."
+      },
+      "savedFinalOutcomeUnchanged": true,
+      "canvasCurrentDocumentReview": {
+        "status": "reviewed",
+        "coverage": "registered_sources",
+        "documentsReviewed": 2,
+        "comparableGroups": 1,
+        "gaps": [],
+        "findings": [
+          {
+            "metric": "EBITDA",
+            "periodStart": "2025-01-01T00:00:00.000Z",
+            "periodEnd": "2025-12-31T00:00:00.000Z",
+            "currency": "USD",
+            "unit": "currency",
+            "frequency": "annual",
+            "calendar": "OWNER_RECORDED",
+            "consolidation": "OWNER_SUBJECT_ONLY",
+            "instrument": "UNSPECIFIED",
+            "spread": "1000000",
+            "assertions": [
+              {
+                "value": "18000000",
+                "source": {
+                  "documentId": "2b7f8c2c-fef4-4c67-a04b-d62d9647aa2a",
+                  "versionId": "cfa13af5-0b17-4663-89bd-7f8f103f42df",
+                  "sha256": "5425d056f1f7745feea3c2962adc5b981272d4289d03cf707e8cf1daf6b4045b",
+                  "title": "Retained diligence.xlsx",
+                  "anchor": {
+                    "sheet": "Financials",
+                    "cell": "C2"
+                  }
+                }
+              },
+              {
+                "value": "19000000",
+                "source": {
+                  "documentId": "c4ad736f-7c46-419e-be98-9b2b7120f392",
+                  "versionId": "c64fa010-a982-4fc3-b938-fcd9eb801a50",
+                  "sha256": "b275af178f38f3b03fc4e1e35bb4d4063c17278fedf3521021a365790d02689c",
+                  "title": "Retained reconciled.xlsx",
+                  "anchor": {
+                    "sheet": "Financials",
+                    "cell": "C2"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "foreignEmployeeStatus": 404,
+      "staleValuationExportStatus": 409,
+      "staleValuationExportBody": {
+        "error": "The source versions or coverage changed. Run the valuation again before exporting."
+      }
+    },
+    "exactHistoricalArtifact": {
+      "documentId": "8f022cd0-820d-49de-9762-af4a8f9edb46",
+      "versionId": "f5a99da1-9a02-4b86-b3f9-007daece16e9",
+      "byteSha256": "4dd7d6952892a1a61d918f4b4edc0965b0a6e563adcc463325ab4a967ba4fd65",
+      "originalNativeBytesEqual": true
+    },
+    "sameContentAlternate": {
+      "withdrawnDocumentId": "b93fb5d8-8155-49ba-8682-4c84a6e8e630",
+      "retainedDocumentId": "2b7f8c2c-fef4-4c67-a04b-d62d9647aa2a",
+      "retainedVersionId": "cfa13af5-0b17-4663-89bd-7f8f103f42df",
+      "contentHash": "79796169ca5b557e2a118c40411ecc2c9f4b7b21b674477d5e4cef8eac2f101a",
+      "refreshedChunkIds": [
+        "5d63b677-415c-4ae3-a748-97ea6477134c"
+      ],
+      "independentlyReadChunkIds": [
+        "5d63b677-415c-4ae3-a748-97ea6477134c"
+      ]
+    },
+    "nativeReadSuspension": {
+      "status": 404,
+      "body": {
+        "error": "DOCUMENT_NOT_FOUND",
+        "code": "DOCUMENT_NOT_FOUND"
+      }
+    },
+    "signedHistoricalDownload": {
+      "status": 200,
+      "documentId": "8f022cd0-820d-49de-9762-af4a8f9edb46",
+      "versionId": "f5a99da1-9a02-4b86-b3f9-007daece16e9",
+      "byteSha256": "4dd7d6952892a1a61d918f4b4edc0965b0a6e563adcc463325ab4a967ba4fd65",
+      "originalNativeBytesEqual": true
+    },
+    "fullPoolAuthorizedReads": {
+      "configuredPoolSize": 10,
+      "completedStatuses": [
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200
+      ],
+      "sourceDocumentId": "8f022cd0-820d-49de-9762-af4a8f9edb46",
+      "sourceVersionId": "f5a99da1-9a02-4b86-b3f9-007daece16e9",
+      "nativeBytesEqual": true,
+      "metadataVersionEqual": true,
+      "irCell": "cell:1!C2",
+      "irValue": "20000000"
+    },
+    "workReadSuspension": {
+      "status": 404,
+      "body": {
+        "error": "Work not found"
+      },
+      "workBodyAbsent": true
+    },
+    "currentAuthorityDenial": {
+      "code": "PE_ENTITY_NOT_FOUND"
+    }
+  }
+}

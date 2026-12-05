@@ -1,0 +1,947 @@
+{
+  "schema": "finnor.retention-consumer-cost.v1",
+  "tag": "retention_consumers_all_1",
+  "status": "PASS",
+  "durationMs": 19495.174059,
+  "clusterWalBytes": "275776",
+  "testRunStartedAt": "2026-12-05T20:00:44.729Z",
+  "vitestCounts": {
+    "passed": 1,
+    "failed": 0,
+    "pending": 0
+  },
+  "originalVitestReceiptSha256": "b83b92e984fac27c541867f38d2312eb213e20bf922afae822f4b287aeb4ef48",
+  "mutationRows": 699,
+  "tableStats": [
+    {
+      "relname": "_migrations",
+      "seq_scan": "1",
+      "seq_tup_read": "281",
+      "idx_scan": "0",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "action_log",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "agent_profiles",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "2",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "api_rate_limits",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "47",
+      "idx_tup_fetch": "42",
+      "n_tup_ins": "5",
+      "n_tup_upd": "32",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "approval_chain_steps",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "2",
+      "idx_tup_fetch": "1",
+      "n_tup_ins": "1",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "approval_chains",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "14",
+      "idx_tup_fetch": "13",
+      "n_tup_ins": "1",
+      "n_tup_upd": "1",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "artifact_anchor_remaps",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "3",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "artifact_bindings",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "59",
+      "idx_tup_fetch": "171",
+      "n_tup_ins": "3",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "artifact_comments",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "3",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "artifact_ir_snapshots",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "21",
+      "idx_tup_fetch": "55",
+      "n_tup_ins": "4",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "artifact_lineage_edges",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "3",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "artifact_provider_creations",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "3",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "artifact_publications",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "3",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "artifact_reviews",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "3",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "authority_decisions",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "authority_states",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "326",
+      "idx_tup_fetch": "325",
+      "n_tup_ins": "1",
+      "n_tup_upd": "45",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "autonomy_grants",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "45",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "business_events",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "6",
+      "n_tup_ins": "8",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "business_operations",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "4",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "canonical_entity_versions",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "10",
+      "idx_tup_fetch": "11",
+      "n_tup_ins": "2",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "canonical_history_coverage",
+      "seq_scan": "1",
+      "seq_tup_read": "49",
+      "idx_scan": "0",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "canonical_truth_registry",
+      "seq_scan": "33",
+      "seq_tup_read": "618",
+      "idx_scan": "2",
+      "idx_tup_fetch": "2",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "compute_plane_cutover",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "2",
+      "idx_tup_fetch": "2",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "compute_resource_leases",
+      "seq_scan": "1",
+      "seq_tup_read": "0",
+      "idx_scan": "0",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "compute_resource_policies",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "1",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "compute_telemetry_publications",
+      "seq_scan": "1",
+      "seq_tup_read": "0",
+      "idx_scan": "0",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "decision_receipts",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "4",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "document_version_contents",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "40",
+      "idx_tup_fetch": "40",
+      "n_tup_ins": "4",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "document_version_heads",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "71",
+      "idx_tup_fetch": "114",
+      "n_tup_ins": "4",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "document_versions",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "188",
+      "idx_tup_fetch": "259",
+      "n_tup_ins": "4",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "documents",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "85",
+      "idx_tup_fetch": "140",
+      "n_tup_ins": "4",
+      "n_tup_upd": "2",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "domain_actions",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "4",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "embedding_cache",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "8",
+      "idx_tup_fetch": "6",
+      "n_tup_ins": "1",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "embeddings",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "14",
+      "idx_tup_fetch": "12",
+      "n_tup_ins": "2",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "employee_conversation_checkpoints",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "employee_conversation_messages",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "17",
+      "idx_tup_fetch": "18",
+      "n_tup_ins": "2",
+      "n_tup_upd": "4",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "employee_conversation_threads",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "23",
+      "idx_tup_fetch": "21",
+      "n_tup_ins": "1",
+      "n_tup_upd": "6",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "employee_personal_memories",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "employee_role_assignments",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "362",
+      "idx_tup_fetch": "716",
+      "n_tup_ins": "3",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "employee_roles",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "362",
+      "idx_tup_fetch": "359",
+      "n_tup_ins": "4",
+      "n_tup_upd": "3",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "epistemic_runtime_controls",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "2",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "external_organizations",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "28",
+      "idx_tup_fetch": "28",
+      "n_tup_ins": "1",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "external_ref_observations",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "instruction_events",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "8",
+      "idx_tup_fetch": "13",
+      "n_tup_ins": "6",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "instruction_sessions",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "15",
+      "idx_tup_fetch": "14",
+      "n_tup_ins": "1",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "integration_events",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "12",
+      "idx_tup_fetch": "10",
+      "n_tup_ins": "4",
+      "n_tup_upd": "4",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "integration_source_scopes",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "57",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "jobs",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "m3_queries",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "95",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "operational_deltas",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "0",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "23",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "outcome_pack_runs",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "3",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "p4_queries",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "232",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "p4_source_revisions",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "232",
+      "idx_tup_fetch": "218",
+      "n_tup_ins": "14",
+      "n_tup_upd": "218",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "plan_repairs",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "4",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "product_runtime_authority",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "410",
+      "idx_tup_fetch": "410",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "r3_requests",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "232",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "r4_runs",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "232",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "role_authority_grants",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "342",
+      "idx_tup_fetch": "7885",
+      "n_tup_ins": "28",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "scan_findings",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "service_release_heartbeats",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "source_disposition_epochs",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "13",
+      "idx_tup_fetch": "12",
+      "n_tup_ins": "1",
+      "n_tup_upd": "5",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "source_disposition_events",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "0",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "6",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "source_rights_epochs",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "182",
+      "idx_tup_fetch": "181",
+      "n_tup_ins": "1",
+      "n_tup_upd": "174",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "source_version_consumers",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "15",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "15",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "tasks",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "tenant_operational_delta_cursors",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "23",
+      "idx_tup_fetch": "22",
+      "n_tup_ins": "1",
+      "n_tup_upd": "22",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "tenant_vertical_assignments",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "26",
+      "idx_tup_fetch": "25",
+      "n_tup_ins": "1",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "tenants",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "536",
+      "idx_tup_fetch": "536",
+      "n_tup_ins": "1",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "users",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "348",
+      "idx_tup_fetch": "349",
+      "n_tup_ins": "2",
+      "n_tup_upd": "4",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "v1_dependencies",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "232",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "v2_dependencies",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "232",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "vertical_definitions",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "1",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "work_entity_links",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "5",
+      "idx_tup_fetch": "4",
+      "n_tup_ins": "1",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "work_event_waits",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "8",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "work_events",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "34",
+      "idx_tup_fetch": "175",
+      "n_tup_ins": "7",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "work_input_responses",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "2",
+      "idx_tup_fetch": "1",
+      "n_tup_ins": "1",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "work_inputs",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "62",
+      "idx_tup_fetch": "56",
+      "n_tup_ins": "1",
+      "n_tup_upd": "1",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "work_objective_loops",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "8",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "work_plan_revisions",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "4",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "work_planner_attempts",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "8",
+      "idx_tup_fetch": "5",
+      "n_tup_ins": "1",
+      "n_tup_upd": "1",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "work_query_executions",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "4",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "work_recovery_decisions",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "4",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "work_wake_claims",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "4",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "workflow_runs",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "4",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "workforce_assignments",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "4",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "works",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "128",
+      "idx_tup_fetch": "88",
+      "n_tup_ins": "1",
+      "n_tup_upd": "6",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "x1_compiler_requests",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "29",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "y1_requests",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "46",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "y2_models",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "46",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "y3_requests",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "46",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "z1_requests",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "46",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "z5_link_requests",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    }
+  ],
+  "tests": [
+    {
+      "fullName": "mixed financial result survives source withdrawal regroups eligible exact assertions after an in-flight archive and parses each unchanged source once",
+      "status": "passed",
+      "durationMs": 12236.092528
+    }
+  ],
+  "testFile": "tests/integration/financial-source-disposition.test.ts",
+  "testSha256": "a203284a33427702ce6ccd41bae398f6c1d4f5bc0ed81204f00b0222219541da",
+  "accounting": "Whole signed regression, including fixture ingestion, native source parsing, rights changes, mixed-result recomputation, memory cache recovery and independent reads. All app/admin/worker sessions carry the measured tag. Timing includes test startup and logging; WAL is cluster-wide. Native parse assertion during archive race requires exactly three real parses, once per unchanged exact source. This is not a 1x/100x baseline/candidate cost comparison."
+}

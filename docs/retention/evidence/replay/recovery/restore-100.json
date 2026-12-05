@@ -1,0 +1,110 @@
+{
+  "schema": "finnor.retention-restore-cost.v1",
+  "scale": 100,
+  "affected": {
+    "id": "5459b4bf-8d3c-4693-bd06-681143fb633e",
+    "document_id": "02c9787f-5ad5-4c7f-9666-84ce5155dd5f"
+  },
+  "retained": {
+    "id": "6303671d-13d4-4028-a913-cd8b169b4e9a",
+    "document_id": "bc3252c5-8277-43d3-86b3-27c95b221132"
+  },
+  "snapshotRows": 300687,
+  "snapshotBytes": 194650540,
+  "snapshotMs": 6027.586520000001,
+  "restoreMs": 23605.522762,
+  "result": {
+    "restoredTables": 624,
+    "restoredRows": 300687,
+    "disposition": {
+      "authorityRowsRead": 302,
+      "targetSchemaRowsRead": 281,
+      "eventsReplayed": 2,
+      "tombstonesApplied": 16,
+      "sourceRowsUpdated": 1,
+      "realtimeCursorsReset": 1,
+      "operationalDeltasDeleted": 0
+    }
+  },
+  "mutationRows": "300724",
+  "walBytes": "224617480",
+  "before": {
+    "lsn": "0/4349B5B0",
+    "bytes": "54843071"
+  },
+  "after": {
+    "lsn": "0/50AD19B8",
+    "bytes": "210441919",
+    "index_bytes": "58580992"
+  },
+  "purgeResult": {
+    "callsScrubbed": 0,
+    "messagesDeleted": 0,
+    "jobsDeleted": 8,
+    "computerArtifactContentsScrubbed": 8,
+    "modelRecordsDeleted": 0,
+    "operationalDeltasDeleted": 0,
+    "retentionDays": 90,
+    "dataClassDays": {
+      "messages": 90,
+      "job_payloads": 90,
+      "computer_artifact_content": 90,
+      "model_records": 90
+    },
+    "dispositionRevision": "2",
+    "cutoffAt": "2026-12-05T19:59:09.649Z"
+  },
+  "expected": {
+    "counts": {
+      "jobs": 100001,
+      "artifacts": 100008,
+      "versions": 2,
+      "chunks": 11,
+      "holds": 1,
+      "receipts": 0,
+      "documents": 2
+    },
+    "digests": {
+      "jobs": "dd4d40b578324da4137bfd1e11cda2b288da7740913a139cb48dfa9d5aab76a5",
+      "artifacts": "409e45eefbd54c8704cecd61b96d5e86003eb970133116f6cb86959f9c16e8a8",
+      "versions": "12e467e179f90d906bdf3fdfbbb357943c4efae71ffd8f3bd4586bb7a2c279d0",
+      "chunks": "f50927d3d03af6dcf56f669f3c51b6f7e7e04ca0107dece5d0e549006b5470d9",
+      "holds": "f4a2ad1c753a2cfb14894ae41858b08dec02f9d13fb8cb74f3b328ac58e2bb51",
+      "receipts": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "documents": "ad562ddc35b052e2a0d8bfa444a853a70dacc4222adc60cb577c208651347651"
+    },
+    "rowsRead": 200025,
+    "ms": 1952.5554620000003
+  },
+  "actual": {
+    "counts": {
+      "jobs": 100001,
+      "artifacts": 100008,
+      "versions": 2,
+      "chunks": 11,
+      "holds": 1,
+      "receipts": 0,
+      "documents": 2
+    },
+    "digests": {
+      "jobs": "dd4d40b578324da4137bfd1e11cda2b288da7740913a139cb48dfa9d5aab76a5",
+      "artifacts": "409e45eefbd54c8704cecd61b96d5e86003eb970133116f6cb86959f9c16e8a8",
+      "versions": "12e467e179f90d906bdf3fdfbbb357943c4efae71ffd8f3bd4586bb7a2c279d0",
+      "chunks": "f50927d3d03af6dcf56f669f3c51b6f7e7e04ca0107dece5d0e549006b5470d9",
+      "holds": "f4a2ad1c753a2cfb14894ae41858b08dec02f9d13fb8cb74f3b328ac58e2bb51",
+      "receipts": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "documents": "ad562ddc35b052e2a0d8bfa444a853a70dacc4222adc60cb577c208651347651"
+    },
+    "rowsRead": 200025,
+    "ms": 1869.3935500000007
+  },
+  "readback": {
+    "currentVersionIds": [
+      "6303671d-13d4-4028-a913-cd8b169b4e9a"
+    ],
+    "historicalVersionIds": [
+      "5459b4bf-8d3c-4693-bd06-681143fb633e"
+    ]
+  },
+  "accounting": "Snapshot row scans, serialization and seal hashing; full restoredRows; actual target mutation rows/index bytes/WAL; authority/filter EXPLAIN traces; exhaustive retained source and target readback are all separate charged components. No behavior-equivalent pre-change baseline recovery exists."
+}

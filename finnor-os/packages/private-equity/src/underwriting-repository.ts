@@ -863,14 +863,15 @@ export async function createUnderwritingRun(ctx: PeMutationContext, input: Creat
   return persisted;
 }
 
-export async function getUnderwritingRun(ctx: PeMutationContext, runId: string): Promise<Record<string, unknown>> {
+export async function getUnderwritingRun(ctx: PeMutationContext, runId: string, client?: PeClient): Promise<Record<string, unknown>> {
   assertPeUuid(runId, "runId");
-  return peTransaction(ctx, async (_db, client) => {
+  const read = async (client: PeClient) => {
     const row = (await client.query<StoredRunIntegrity & Record<string, unknown>>("SELECT * FROM finnor_os.underwriting_runs WHERE tenant_id=$1 AND id=$2", [ctx.auth.tenantId, runId])).rows[0];
     if (!row) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "Underwriting Run was not found in the authenticated tenant");
     await assertStoredRunIntegrity(ctx.auth.tenantId, row,ctx,client);
     return recordShape(row);
-  }, { readOnly: true });
+  };
+  return client ? read(client) : peTransaction(ctx, (_db, scoped) => read(scoped), { readOnly: true });
 }
 
 export async function assertCommitteeMemoRunsCurrent(ctx: PeMutationContext, input: {

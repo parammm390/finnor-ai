@@ -1,13 +1,14 @@
 import { createHash } from "node:crypto";
 import { loadArtifactIRSnapshot } from "@finnor/artifacts";
 import { loadDocumentVersion } from "@finnor/data-platform";
-import { withTenantTransaction } from "@finnor/db";
+import { lockSourceDispositionTx, withTenantTransaction } from "@finnor/db";
 import type { SemanticIR } from "@finnor/ooxml";
 import type { DocumentForecastSelection, FinancialDocumentReviewRoot, ReviewedFinancialDocuments } from "@finnor/shared-types";
 import { authorize, principal, unavailable } from "./owner-context";
 import { parseRegisteredFinancialDocument } from "./evidence-execution/documents-parser";
 import { exactBinary, exactCompare } from "./evidence-execution/exact";
 import { readPdfForecast } from "./evidence-execution/pdf-forecast";
+import { authorizeBeliefSourceScopes } from "./enterprise-beliefs";
 import type { PeMutationContext } from "./types";
 
 const MAX_DOCUMENTS = 6;
@@ -28,20 +29,26 @@ interface CatalogEntry {
 
 function currentDocumentCut(ctx: PeMutationContext, root: FinancialDocumentReviewRoot, includeBytes: boolean, committeeCaseId: string | null, forecastTitle?: string) {
   const tenant = ctx.auth.tenantId;
-  return withTenantTransaction(tenant, { userId: principal(ctx), isolation: "repeatable read", readOnly: true }, async (db, client) => {
-    await authorize(ctx, root, committeeCaseId ? [{ type: "pe_ic_case", id: committeeCaseId }] : [], [], client);
-    const company = root.entityType === "pe_deal"
-      ? await client.query<{ id: string; name: string }>("SELECT target_organization_id::text AS id, name FROM finnor_os.pe_deals WHERE tenant_id=$1 AND id=$2", [tenant, root.entityId])
-      : await client.query<{ id: string; name: string }>("SELECT id::text, name FROM finnor_os.external_organizations WHERE tenant_id=$1 AND id=$2", [tenant, root.entityId]);
-    const target = company.rows[0];
-    if (!target) throw unavailable();
-    const { id: companyId, name: scopeName } = target;
-    const subject = { entityType: "external_organization", entityId: companyId } as const;
-    const catalog = (await client.query<CatalogEntry>(`
-      WITH committee_documents AS (
+  return withTenantTransaction(tenant, { userId: principal(ctx), isolation: "read committed", readOnly: true }, async (db, client) => {
+    // An MVCC snapshot established before waiting for the disposition writer can
+    // still see the withdrawn document. Acquire the shared fence first and let
+    // subsequent READ COMMITTED statements observe that writer's committed cut.
+    await lockSourceDispositionTx(client, tenant);
+    const initialRights = await authorize(ctx, root, committeeCaseId ? [{ type: "pe_ic_case", id: committeeCaseId }] : [], [], client);
+    // Root resolution, bindings, committee membership and current versions all
+    // come from one SQL snapshot. They must not be assembled from a Deal target
+    // read before a concurrent relink and a document catalog read after it.
+    const target = (await client.query<{ id: string; name: string; catalog: CatalogEntry[] }>(`
+      WITH subject AS (
+        SELECT target_organization_id AS id,name FROM finnor_os.pe_deals
+          WHERE tenant_id=$1 AND id=$3 AND $2='pe_deal'
+        UNION ALL
+        SELECT id,name FROM finnor_os.external_organizations
+          WHERE tenant_id=$1 AND id=$3 AND $2='external_organization'
+      ), committee_documents AS (
         SELECT DISTINCT document_id
         FROM finnor_os.pe_document_links
-        WHERE tenant_id=$1 AND deal_id=$3 AND entity_type='pe_ic_case' AND entity_id=$6::uuid
+        WHERE tenant_id=$1 AND deal_id=$3 AND entity_type='pe_ic_case' AND entity_id=$5::uuid
           AND link_role='governing' AND archived_at IS NULL
       ), bindings AS (
         SELECT DISTINCT bound.document_id, binding.version_id
@@ -49,12 +56,12 @@ function currentDocumentCut(ctx: PeMutationContext, root: FinancialDocumentRevie
         JOIN finnor_os.document_versions bound
           ON bound.tenant_id=binding.tenant_id AND bound.id=binding.version_id
         WHERE binding.tenant_id=$1 AND binding.target_kind='canonical_entity'
-          AND (($6::uuid IS NULL AND ((binding.target_entity_type=$2 AND binding.target_id=$3)
-            OR (binding.target_entity_type='external_organization' AND binding.target_id=$4)))
-            OR ($6::uuid IS NOT NULL AND binding.target_entity_type='pe_ic_case' AND binding.target_id=$6
+          AND (($5::uuid IS NULL AND ((binding.target_entity_type=$2 AND binding.target_id=$3)
+            OR (binding.target_entity_type='external_organization' AND binding.target_id IN (SELECT id FROM subject))))
+            OR ($5::uuid IS NOT NULL AND binding.target_entity_type='pe_ic_case' AND binding.target_id=$5
               AND bound.document_id IN (SELECT document_id FROM committee_documents)))
-      )
-      SELECT document.id::text, document.title, version.id::text AS "versionId",
+      ), catalog AS (
+       SELECT document.id::text, document.title, version.id::text AS "versionId",
         version.format, version.origin, version.byte_sha256 AS sha256, version.size_bytes::int AS size,
         EXISTS(SELECT 1 FROM bindings WHERE document_id=document.id AND version_id=version.id) AS "currentVersionBound"
       FROM (SELECT document_id FROM bindings UNION SELECT document_id FROM committee_documents) linked
@@ -64,9 +71,31 @@ function currentDocumentCut(ctx: PeMutationContext, root: FinancialDocumentRevie
       LEFT JOIN finnor_os.document_versions version ON version.tenant_id=$1 AND version.id=head.version_id
         AND version.document_id=document.id
       WHERE document.archived_at IS NULL
-      ORDER BY document.id LIMIT $5
-    `, [tenant, root.entityType, root.entityId, companyId, MAX_DOCUMENTS + 1, committeeCaseId])).rows;
-    await authorize(ctx, subject, catalog.map(row => ({ type: "document", id: row.id })), [], client);
+      ORDER BY document.id LIMIT $4
+      )
+      SELECT subject.id::text,subject.name,
+        coalesce((SELECT jsonb_agg(catalog ORDER BY catalog.id) FROM catalog),'[]'::jsonb) AS catalog
+      FROM subject
+    `, [tenant, root.entityType, root.entityId, MAX_DOCUMENTS + 1, committeeCaseId])).rows[0];
+    if (!target) throw unavailable();
+    const { id: companyId, name: scopeName } = target;
+    // Keep the receipt's existing serialization order: jsonb object key order is
+    // different from the prior SELECT row shape and must not stale an unchanged
+    // historical digest merely because this read is now one statement.
+    const catalog = target.catalog.map(row => ({
+      id: row.id, title: row.title, versionId: row.versionId, format: row.format,
+      origin: row.origin, sha256: row.sha256, size: row.size, currentVersionBound: row.currentVersionBound,
+    }));
+    const subject = { entityType: "external_organization", entityId: companyId } as const;
+    // Reauthorize the original root together with every selected resource. Root
+    // authorization from before catalog assembly cannot stand in for this check.
+    const currentRights = await authorize(ctx, root, [
+      { type: subject.entityType, id: subject.entityId },
+      ...(committeeCaseId ? [{ type: "pe_ic_case", id: committeeCaseId }] : []),
+      ...catalog.map(row => ({ type: "document", id: row.id })),
+    ], [], client);
+    if (initialRights.revision !== currentRights.revision) throw unavailable();
+    await authorizeBeliefSourceScopes(ctx, subject, [], client);
     const files: Array<{
       id: string; title: string; versionId: string; sha256: string; format: "xlsx" | "pdf"; bytes: Buffer; ir?: SemanticIR;
     }> = [];
@@ -114,15 +143,24 @@ export async function reviewFinancialDocuments(
   committeeCaseId: string | null = null,
   forecast?: DocumentForecastSelection,
 ) {
-  signal?.throwIfAborted();
-  const cut = await currentDocumentCut(ctx, root, true, committeeCaseId, forecast?.title);
-  const review = forecast ? reviewForecast(cut, forecast) : await reviewRegisteredFinancialTables(cut, signal);
-  signal?.throwIfAborted();
-  const current = await currentDocumentCut(ctx, root, false, committeeCaseId);
-  const membership = JSON.stringify({ subject: cut.subject, catalog: cut.catalog });
-  if (membership !== JSON.stringify({ subject: current.subject, catalog: current.catalog })) throw unavailable();
-  const digest = createHash("sha256").update(membership).update(JSON.stringify(review)).digest("hex");
-  return { review, digest, scopeName: current.scopeName };
+  // Reuse only exact per-source parsing inside this one authorized invocation.
+  // A changed catalog must regroup all surviving assertions; deleting one entire
+  // mixed result would unnecessarily discard the other eligible documents.
+  const extractions = new Map<string, ReturnType<typeof parseRegisteredFinancialDocument>>();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    signal?.throwIfAborted();
+    const cut = await currentDocumentCut(ctx, root, true, committeeCaseId, forecast?.title);
+    const review = forecast ? reviewForecast(cut, forecast) : await reviewRegisteredFinancialTables(cut, signal, extractions);
+    signal?.throwIfAborted();
+    const current = await currentDocumentCut(ctx, root, false, committeeCaseId);
+    const membership = JSON.stringify({ subject: cut.subject, catalog: cut.catalog });
+    if (membership !== JSON.stringify({ subject: current.subject, catalog: current.catalog })) continue;
+    const digest = createHash("sha256").update(membership).update(JSON.stringify(review)).digest("hex");
+    return { review, digest, scopeName: current.scopeName };
+  }
+  // A continuously changing source set is not a verified result. Retries remain
+  // bounded and inherit the caller's cancellation/deadline signal.
+  throw unavailable();
 }
 
 type DocumentCut = Awaited<ReturnType<typeof currentDocumentCut>>;
@@ -168,16 +206,24 @@ function reviewForecast(cut: DocumentCut, selection: DocumentForecastSelection):
   return review;
 }
 
-async function reviewRegisteredFinancialTables(cut: DocumentCut, signal?: AbortSignal): Promise<ReviewedFinancialDocuments> {
+async function reviewRegisteredFinancialTables(cut: DocumentCut, signal?: AbortSignal,
+  extractions = new Map<string, ReturnType<typeof parseRegisteredFinancialDocument>>(),
+): Promise<ReviewedFinancialDocuments> {
   const groups = new Map<string, { key: ComparisonKey; assertions: SourceAssertion[] }>();
   let documentsReviewed = 0;
   for (const file of cut.files) {
     signal?.throwIfAborted();
     let extraction: Awaited<ReturnType<typeof parseRegisteredFinancialDocument>>;
     try {
-      extraction = await parseRegisteredFinancialDocument({
-        bytes: file.bytes, digest: file.sha256, version: file.versionId, documentId: file.id, subject: cut.subject, format: file.format,
-      });
+      const key = JSON.stringify([cut.subject, file.id, file.versionId, file.sha256, file.format]);
+      let pending = extractions.get(key);
+      if (!pending) {
+        pending = parseRegisteredFinancialDocument({
+          bytes: file.bytes, digest: file.sha256, version: file.versionId, documentId: file.id, subject: cut.subject, format: file.format,
+        });
+        extractions.set(key, pending);
+      }
+      extraction = await pending;
     } catch {
       cut.gaps.add("Some documents do not have a readable registered financial table.");
       continue;

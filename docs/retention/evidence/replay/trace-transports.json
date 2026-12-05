@@ -1,0 +1,40 @@
+{
+  "schema": "finnor.fresh-plan-transports.v1",
+  "encoding": "Files ending.gz.b64 are ASCII base64 of the exact generated gzip; decode base64, verify gzip SHA256, decompress, then verify JSONL SHA256. They are genuine fresh captures, not replacements for lost original bytes.",
+  "traces": [
+    {
+      "phase": "paired",
+      "decodedJsonlBytes": 1170204,
+      "decodedJsonlSha256": "9674ade8fc0661ef2bcbbcbe77b6ba5df8883059b4ae031b9d46667f121a2604",
+      "planCount": 738,
+      "transportFile": "plan-traces.jsonl",
+      "transportBytes": 1170204,
+      "transportSha256": "9674ade8fc0661ef2bcbbcbe77b6ba5df8883059b4ae031b9d46667f121a2604",
+      "transportGitBlobSha": "72749b7bceb4cb26b692ecf23bb821e6fbcfd017"
+    },
+    {
+      "phase": "recovery",
+      "decodedJsonlBytes": 113273161,
+      "decodedJsonlSha256": "2bf549d41b3e96a3ea2e6e93c70241782bba585f6701e3515effab860556ccfc",
+      "planCount": 102716,
+      "gzipBytes": 928071,
+      "gzipSha256": "f5a8a2d080c963974bd8eb19333d4b61747e2abdf0a8018efaf2de93ea451df5",
+      "transportFile": "plan-traces.jsonl.gz.b64",
+      "transportBytes": 1253710,
+      "transportSha256": "2b2c09104e0e2b88120ab74909f2de615c75b7a8d7105e6ece6eca0b2229000a",
+      "transportGitBlobSha": "23e3b8564ecb620498fe972beae0f385f3940255"
+    },
+    {
+      "phase": "consumers",
+      "decodedJsonlBytes": 17506401,
+      "decodedJsonlSha256": "f30ec0229b485c25d1310554e41aded53b516aa33580401c99ef2d951a874936",
+      "planCount": 7160,
+      "gzipBytes": 1150017,
+      "gzipSha256": "348553e4635973cbe761f026f18bf5cfdc1ea389542c45f1b652c153a45a294d",
+      "transportFile": "plan-traces.jsonl.gz.b64",
+      "transportBytes": 1553532,
+      "transportSha256": "60e6734f3f38edacebad720c05bce485a55b262a9bb62ad859354d9aa61d4c47",
+      "transportGitBlobSha": "d3b80b6cf26507eb8fd1f0a398c557585d37a22f"
+    }
+  ]
+}

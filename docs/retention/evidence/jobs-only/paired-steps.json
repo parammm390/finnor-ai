@@ -1,0 +1,52 @@
+[
+  {
+    "name": "seed-migration-1",
+    "code": 0,
+    "ms": 4943.148596
+  },
+  {
+    "name": "seed-1",
+    "code": 0,
+    "ms": 4222.211332
+  },
+  {
+    "name": "candidate-migration-1",
+    "code": 0,
+    "ms": 1250.035554
+  },
+  {
+    "name": "baseline-1",
+    "code": 0,
+    "ms": 3211.893931999999
+  },
+  {
+    "name": "candidate-1",
+    "code": 0,
+    "ms": 3182.9062620000004
+  },
+  {
+    "name": "seed-migration-100",
+    "code": 0,
+    "ms": 5825.572368999998
+  },
+  {
+    "name": "seed-100",
+    "code": 0,
+    "ms": 13112.186188
+  },
+  {
+    "name": "candidate-migration-100",
+    "code": 0,
+    "ms": 1469.5584919999965
+  },
+  {
+    "name": "baseline-100",
+    "code": 0,
+    "ms": 3257.073857000003
+  },
+  {
+    "name": "candidate-100",
+    "code": 0,
+    "ms": 3171.5611869999993
+  }
+]

@@ -305,14 +305,15 @@ function publicationRow(row: Record<string, unknown>) {
   };
 }
 
-export async function readArtifactPublication(actor: ArtifactActor, documentId: string, publicationId: string) {
-  return withTenant(actor.tenantId, async (db) => {
+export async function readArtifactPublication(actor: ArtifactActor, documentId: string, publicationId: string, db?: Db) {
+  const read = async (db: Db) => {
     const result = await db.execute(sql`
       SELECT * FROM finnor_os.artifact_publications
       WHERE tenant_id=${actor.tenantId}::uuid AND document_id=${documentId}::uuid AND id=${publicationId}::uuid
     `);
     return result.rows[0] ? publicationRow(result.rows[0]) : null;
-  });
+  };
+  return db ? read(db) : withTenant(actor.tenantId, read);
 }
 
 async function updatePublication(db: Db, actor: ArtifactActor, publicationId: string, input: {

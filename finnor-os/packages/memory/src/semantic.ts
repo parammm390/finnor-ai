@@ -2,10 +2,10 @@
 // that namespace (§10). Tenant isolation is enforced by RLS AND the explicit predicate.
 
 import { createHash } from "node:crypto";
-import { withTenant, getPool, embeddingCache } from "@finnor/db";
+import { withTenant, getPool, embeddingCache, lockSourceDispositionTx, transactionClient, type Db } from "@finnor/db";
 import { embeddings } from "@finnor/db";
 import { PLACEHOLDER_NEEDS_REAL_VALUE } from "@finnor/shared-types";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 
 export interface SemanticHit {
   id?: string;
@@ -311,6 +311,60 @@ export interface WriteSemanticChunk {
   provenance?: Record<string, unknown>;
 }
 
+/** A source may be withdrawn while remote embedding is in flight. Check before
+ * spending on embeddings and again in the publication transaction. The shared
+ * disposition fence is acquired before any source read, matching the archive/head
+ * mutation owner; taking a document row lock first would invert that lock order. */
+async function eligibleDocumentChunks<T extends WriteSemanticChunk>(db: Db, tenantId: string, chunks: T[]): Promise<T[]> {
+  const client = transactionClient(db);
+  await lockSourceDispositionTx(client, tenantId);
+  const ids = [...new Set(chunks.flatMap(chunk => chunk.documentId ? [chunk.documentId] : []))];
+  if (!ids.length) return chunks;
+  const { rows } = await client.query<{ id: string }>(
+    "SELECT id::text FROM finnor_os.documents WHERE tenant_id=$1 AND id=ANY($2::uuid[]) AND archived_at IS NULL",
+    [tenantId, ids],
+  );
+  const eligible = new Set(rows.map(row => row.id));
+  return chunks.filter(chunk => !chunk.documentId || eligible.has(chunk.documentId));
+}
+
+interface ActiveSemanticChunk {
+  id: string;
+  sourceDocId: string;
+  contentHash: string;
+  documentVersionId: string | null;
+  embedding?: unknown;
+}
+
+function semanticSourceKey(sourceDocId: string, documentVersionId?: string | null): string {
+  return JSON.stringify([sourceDocId, documentVersionId ?? null]);
+}
+
+function semanticChunkKey(sourceDocId: string, contentHash: string, documentVersionId?: string | null): string {
+  return JSON.stringify([sourceDocId, contentHash, documentVersionId ?? null]);
+}
+
+/** A replay of one immutable version must not supersede the chunks belonging to
+ * a newer version. Current-head selection is the owner of cross-version visibility. */
+async function readActiveSemanticChunks(
+  db: Db, tenantId: string,
+  sources: Array<{ effectiveSourceDocId: string; documentVersionId?: string }>,
+  includeEmbedding = false,
+): Promise<ActiveSemanticChunk[]> {
+  const namespaces = [...new Map(sources.map(chunk => [semanticSourceKey(chunk.effectiveSourceDocId, chunk.documentVersionId), {
+    source_doc_id: chunk.effectiveSourceDocId, document_version_id: chunk.documentVersionId ?? null,
+  }])).values()];
+  const { rows } = await transactionClient(db).query<ActiveSemanticChunk>(`
+    SELECT e.id::text,e.source_doc_id AS "sourceDocId",e.content_hash AS "contentHash",
+      e.document_version_id::text AS "documentVersionId"${includeEmbedding ? ",e.embedding" : ""}
+    FROM finnor_os.embeddings e
+    JOIN jsonb_to_recordset($2::jsonb) incoming(source_doc_id text,document_version_id uuid)
+      ON incoming.source_doc_id=e.source_doc_id
+        AND incoming.document_version_id IS NOT DISTINCT FROM e.document_version_id
+    WHERE e.tenant_id=$1 AND e.superseded_at IS NULL`, [tenantId, JSON.stringify(namespaces)]);
+  return rows;
+}
+
 export async function writeSemantic(
   tenantId: string,
   sourceDocId: string,
@@ -323,7 +377,7 @@ export async function writeSemantic(
     .filter((chunk) => chunk.chunk.length > 0);
   if (chunks.length === 0) return 0;
 
-  const prepared = chunks.map((chunk) => {
+  const proposed = chunks.map((chunk) => {
     const effectiveSourceDocId = chunk.sourceDocId ?? sourceDocId;
     return {
       ...chunk,
@@ -337,36 +391,43 @@ export async function writeSemantic(
       },
     };
   });
-  const sourceIds = [...new Set(prepared.map((chunk) => chunk.effectiveSourceDocId))];
+  const { prepared, activeBefore } = await withTenant(tenantId, async db => {
+    const prepared = await eligibleDocumentChunks(db, tenantId, proposed);
+    return { prepared, activeBefore: prepared.length ? await readActiveSemanticChunks(db, tenantId, prepared, true) : [] };
+  });
+  if (!prepared.length) return 0;
 
   // Read before embedding so an unchanged source is genuinely idempotent: the
   // content-hash cache avoids provider cost, while this check also avoids creating
   // duplicate memory rows and misleading duplicate citations.
-  const activeBefore = await withTenant(tenantId, (db) =>
-    db
-      .select({ id: embeddings.id, sourceDocId: embeddings.sourceDocId, contentHash: embeddings.contentHash, documentVersionId: embeddings.documentVersionId })
-      .from(embeddings)
-      .where(and(eq(embeddings.tenantId, tenantId), inArray(embeddings.sourceDocId, sourceIds), isNull(embeddings.supersededAt))),
-  );
-  const activeKeys = new Set(activeBefore.map((row) => `${row.sourceDocId}:${row.contentHash}:${row.documentVersionId ?? ""}`));
-  const candidates = prepared.filter((chunk) => !activeKeys.has(`${chunk.effectiveSourceDocId}:${chunk.contentHash}:${chunk.documentVersionId ?? ""}`));
+  const activeKeys = new Set(activeBefore.map(row => semanticChunkKey(row.sourceDocId, row.contentHash, row.documentVersionId)));
+  const candidates = prepared.filter(chunk => !activeKeys.has(semanticChunkKey(chunk.effectiveSourceDocId, chunk.contentHash, chunk.documentVersionId)));
   const vectors = await embedManyCached(tenantId, candidates.map((chunk) => chunk.chunk), embedder);
+  // Retain already-computed vectors across a racing ingestion. A row that was
+  // active at preflight may be superseded before our source lock is acquired.
+  const byKey = new Map(activeBefore.map(row => [semanticChunkKey(row.sourceDocId, row.contentHash, row.documentVersionId),
+    (typeof row.embedding === "string" ? JSON.parse(row.embedding) : row.embedding) as number[]]));
+  candidates.forEach((chunk, index) => byKey.set(semanticChunkKey(chunk.effectiveSourceDocId, chunk.contentHash, chunk.documentVersionId), vectors[index]!));
 
   return withTenant(tenantId, async (db) => {
+    const eligible = await eligibleDocumentChunks(db, tenantId, prepared);
+    if (!eligible.length) return 0;
+    const sourceKeys = [...new Set(eligible.map(chunk => semanticSourceKey(chunk.effectiveSourceDocId, chunk.documentVersionId)))].sort();
+    for (const key of sourceKeys) {
+      await transactionClient(db).query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`semantic-ingestion:${tenantId}:${key}`]);
+    }
     // Re-read inside the write transaction to close the race between the initial
     // idempotency check and insertion. The partial unique index remains the final
     // concurrency guard.
-    const active = await db
-      .select({ id: embeddings.id, sourceDocId: embeddings.sourceDocId, contentHash: embeddings.contentHash, documentVersionId: embeddings.documentVersionId })
-      .from(embeddings)
-      .where(and(eq(embeddings.tenantId, tenantId), inArray(embeddings.sourceDocId, sourceIds), isNull(embeddings.supersededAt)));
+    const active = await readActiveSemanticChunks(db, tenantId, eligible);
     const incomingBySource = new Map<string, Set<string>>();
-    for (const chunk of prepared) {
-      const hashes = incomingBySource.get(chunk.effectiveSourceDocId) ?? new Set<string>();
-      hashes.add(`${chunk.contentHash}:${chunk.documentVersionId ?? ""}`);
-      incomingBySource.set(chunk.effectiveSourceDocId, hashes);
+    for (const chunk of eligible) {
+      const key = semanticSourceKey(chunk.effectiveSourceDocId, chunk.documentVersionId);
+      const hashes = incomingBySource.get(key) ?? new Set<string>();
+      hashes.add(chunk.contentHash);
+      incomingBySource.set(key, hashes);
     }
-    const obsolete = active.filter((row) => !incomingBySource.get(row.sourceDocId)?.has(`${row.contentHash}:${row.documentVersionId ?? ""}`));
+    const obsolete = active.filter(row => !incomingBySource.get(semanticSourceKey(row.sourceDocId, row.documentVersionId))?.has(row.contentHash));
     if (obsolete.length > 0) {
       await db
         .update(embeddings)
@@ -374,31 +435,31 @@ export async function writeSemantic(
         .where(inArray(embeddings.id, obsolete.map((row) => row.id)));
     }
 
-    const stillActiveKeys = new Set(active.filter((row) => !obsolete.some((old) => old.id === row.id)).map((row) => `${row.sourceDocId}:${row.contentHash}:${row.documentVersionId ?? ""}`));
+    const obsoleteIds = new Set(obsolete.map(row => row.id));
+    const stillActiveKeys = new Set(active.filter(row => !obsoleteIds.has(row.id)).map(row => semanticChunkKey(row.sourceDocId, row.contentHash, row.documentVersionId)));
     const linkedSources = new Set<string>();
-    const values = candidates
-      .map((chunk, i) => ({ chunk, vector: vectors[i]! }))
-      .filter(({ chunk }) => !stillActiveKeys.has(`${chunk.effectiveSourceDocId}:${chunk.contentHash}:${chunk.documentVersionId ?? ""}`))
-      .map(({ chunk, vector }) => {
-        const prior = linkedSources.has(chunk.effectiveSourceDocId)
+    const values = eligible
+      .filter(chunk => !stillActiveKeys.has(semanticChunkKey(chunk.effectiveSourceDocId, chunk.contentHash, chunk.documentVersionId)))
+      .map(chunk => {
+        const key = semanticSourceKey(chunk.effectiveSourceDocId, chunk.documentVersionId);
+        const prior = linkedSources.has(key)
           ? undefined
-          : obsolete.find((row) => row.sourceDocId === chunk.effectiveSourceDocId);
-        linkedSources.add(chunk.effectiveSourceDocId);
+          : obsolete.find(row => semanticSourceKey(row.sourceDocId, row.documentVersionId) === key);
+        linkedSources.add(key);
         return {
           tenantId,
           sourceDocId: chunk.effectiveSourceDocId,
           documentId: chunk.documentId ?? null,
           documentVersionId: chunk.documentVersionId ?? null,
           chunk: chunk.chunk,
-          embedding: vector,
+          embedding: byKey.get(semanticChunkKey(chunk.effectiveSourceDocId, chunk.contentHash, chunk.documentVersionId))!,
           entityRefs: chunk.entityRefs ?? [],
           occurredAt: chunk.occurredAt ?? new Date(),
           contentHash: chunk.contentHash,
           sourceKind: chunk.sourceKind,
           provenance: chunk.provenance,
-          // A source revision may replace several old chunks. Link the first new
-          // chunk for EACH source to that source's prior row; every old row also
-          // retains superseded_at for complete history.
+          // Keep chunk-replacement history within the exact source version.
+          // DocumentVersion lineage owns changes between artifact versions.
           supersedesId: prior?.id ?? null,
         };
       });
@@ -409,6 +470,75 @@ export async function writeSemantic(
 }
 
 const MIN_SEMANTIC_SIMILARITY = 0.2;
+
+/** Archive withdraws current use while exact historical evidence stays retained.
+ * Keep this predicate shared by retrieval and final mixed-result revalidation. */
+const CURRENT_SEMANTIC_SOURCE_SQL = `e.superseded_at IS NULL
+  AND (e.document_id IS NULL OR EXISTS (
+    SELECT 1 FROM finnor_os.documents d
+    WHERE d.tenant_id=e.tenant_id AND d.id=e.document_id AND d.archived_at IS NULL
+  ))
+  AND (e.document_version_id IS NULL OR EXISTS (
+    SELECT 1 FROM finnor_os.document_version_heads h
+    WHERE h.tenant_id=e.tenant_id AND h.document_id=e.document_id
+      AND h.kind='current' AND h.head_key='default' AND h.version_id=e.document_version_id
+  ))`;
+
+/** Recheck only the PostgreSQL members of a mixed memory result after its other
+ * providers finish. The source identity must still match exactly; a withdrawn
+ * member cannot invalidate an unrelated eligible member. Employee-scoped external
+ * facts have no PostgreSQL embedding id and retain their own provider boundary. */
+export async function revalidateSemanticHits(tenantId: string, hits: SemanticHit[]): Promise<SemanticHit[]> {
+  const ids = [...new Set(hits.flatMap(hit => hit.id ? [hit.id] : []))];
+  if (!ids.length) return hits;
+  return withTenant(tenantId, async db => {
+    const client = transactionClient(db);
+    await lockSourceDispositionTx(client, tenantId);
+    const { rows } = await client.query<{
+      id: string; source_doc_id: string; document_id: string | null;
+      document_version_id: string | null; content_hash: string;
+    }>(`SELECT e.id::text,e.source_doc_id,e.document_id::text,e.document_version_id::text,e.content_hash
+        FROM finnor_os.embeddings e WHERE e.tenant_id=$1 AND e.id=ANY($2::uuid[])
+          AND ${CURRENT_SEMANTIC_SOURCE_SQL}`, [tenantId, ids]);
+    const current = new Map(rows.map(row => [row.id, row]));
+    return hits.filter(hit => {
+      if (!hit.id) return true;
+      const row = current.get(hit.id);
+      return row !== undefined && row.source_doc_id === hit.sourceDocId
+        && row.content_hash === hit.contentHash
+        && row.document_id === (hit.documentId ?? null)
+        && row.document_version_id === (hit.documentVersionId ?? null);
+    });
+  });
+}
+
+/** Refill a changed current result through its retrieval owner before hash
+ * deduplication. A still-eligible duplicate can otherwise disappear when its
+ * previously selected source is withdrawn during the caller's other work.
+ * External employee facts keep their independent provider scope. */
+export async function refreshCurrentSemanticHits(
+  tenantId: string, query: string | undefined, hits: SemanticHit[], limit: number,
+  embedder: EmbeddingProvider = defaultEmbedder(),
+): Promise<SemanticHit[]> {
+  let current = await revalidateSemanticHits(tenantId, hits);
+  if (query && current.length < hits.length) {
+    try {
+      const replacement = await querySemantic(tenantId, query, limit, embedder);
+      current = [...replacement, ...current.filter(hit => !hit.id)];
+    } catch {
+      // The just-validated retained members are still a useful read. A failed
+      // refill cannot put the withdrawn candidates back into the result.
+    }
+  }
+  const seen = new Set<string>();
+  return current.sort((a, b) => (b.relevanceScore ?? b.similarity) - (a.relevanceScore ?? a.similarity))
+    .filter(hit => {
+      const key = hit.contentHash ?? `${hit.sourceDocId ?? "unknown"}:${hit.chunk.trim().toLowerCase()}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, Math.max(0, limit));
+}
 
 function rankSemanticHit(hit: SemanticHit, nowMs: number): SemanticHit {
   const occurredMs = hit.occurredAt ? new Date(hit.occurredAt).getTime() : Number.NaN;
@@ -430,6 +560,7 @@ export async function querySemantic(
     await client.query("SET LOCAL search_path = finnor_os, public");
     await client.query("SET LOCAL statement_timeout = 10000");
     await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
+    await lockSourceDispositionTx(client, tenantId);
     const { rows: ext } = await client.query(
       `SELECT 1 FROM pg_extension WHERE extname = 'vector'`,
     );
@@ -440,11 +571,7 @@ export async function querySemantic(
         `SELECT e.id,e.chunk,e.source_doc_id,e.document_id,e.document_version_id,e.content_hash,e.source_kind,e.provenance,
                 e.entity_refs,e.occurred_at,1-(e.embedding <=> $2::vector) AS similarity
          FROM embeddings e
-         WHERE e.tenant_id=$1 AND e.embedding IS NOT NULL AND e.superseded_at IS NULL
-           AND (e.document_version_id IS NULL OR EXISTS (
-             SELECT 1 FROM document_version_heads h WHERE h.tenant_id=e.tenant_id AND h.document_id=e.document_id
-               AND h.kind='current' AND h.head_key='default' AND h.version_id=e.document_version_id
-           ))
+         WHERE e.tenant_id=$1 AND e.embedding IS NOT NULL AND ${CURRENT_SEMANTIC_SOURCE_SQL}
          ORDER BY embedding <=> $2::vector
          LIMIT $3`,
         [tenantId, JSON.stringify(qvec), Math.max(limit * 3, limit)],
@@ -468,11 +595,7 @@ export async function querySemantic(
       const { rows } = await client.query(
         `SELECT e.id,e.chunk,e.source_doc_id,e.document_id,e.document_version_id,e.content_hash,e.source_kind,e.provenance,
                 e.entity_refs,e.occurred_at,e.embedding FROM embeddings e
-         WHERE e.tenant_id=$1 AND e.embedding IS NOT NULL AND e.superseded_at IS NULL
-           AND (e.document_version_id IS NULL OR EXISTS (
-             SELECT 1 FROM document_version_heads h WHERE h.tenant_id=e.tenant_id AND h.document_id=e.document_id
-               AND h.kind='current' AND h.head_key='default' AND h.version_id=e.document_version_id
-           ))`,
+         WHERE e.tenant_id=$1 AND e.embedding IS NOT NULL AND ${CURRENT_SEMANTIC_SOURCE_SQL}`,
         [tenantId],
       );
       hits = rows
@@ -527,6 +650,7 @@ export async function querySemanticDocumentVersion(
     await client.query("SET LOCAL search_path = finnor_os, public");
     await client.query("SET LOCAL statement_timeout = 10000");
     await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
+    await lockSourceDispositionTx(client, tenantId);
     const { rows: ext } = await client.query(`SELECT 1 FROM pg_extension WHERE extname='vector'`);
     const params = [tenantId, JSON.stringify(qvec), documentId, documentVersionId, Math.max(limit * 3, limit)];
     const { rows } = ext.length > 0

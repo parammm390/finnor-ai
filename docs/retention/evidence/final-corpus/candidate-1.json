@@ -1,0 +1,452 @@
+{
+  "schema": "finnor.retention-cost.v1",
+  "phase": "run",
+  "scale": 1,
+  "tenantId": "11111111-3333-4333-8333-111111111111",
+  "tag": "retention_separate_candidate_1",
+  "postgres": {
+    "server_version": "18.4"
+  },
+  "measurementRole": {
+    "name": "finnor",
+    "superuser": true,
+    "bypass_rls": true
+  },
+  "result": {
+    "callsScrubbed": 0,
+    "messagesDeleted": 0,
+    "jobsDeleted": 8,
+    "computerArtifactContentsScrubbed": 8,
+    "modelRecordsDeleted": 0,
+    "operationalDeltasDeleted": 0,
+    "retentionDays": 90,
+    "dataClassDays": {
+      "messages": 90,
+      "job_payloads": 90,
+      "computer_artifact_content": 90,
+      "model_records": 90
+    },
+    "dispositionRevision": "1",
+    "cutoffAt": "2026-12-05T17:56:20.284Z"
+  },
+  "purgeMs": 80.81116199999997,
+  "before": {
+    "wal_lsn": "0/B1FEF420",
+    "database_bytes": "57751231",
+    "index_bytes": "16277504"
+  },
+  "after": {
+    "wal_lsn": "0/B1FF3D88",
+    "database_bytes": "57808575",
+    "index_bytes": "16310272"
+  },
+  "purgeWalBytes": "18792",
+  "purgeTableStats": [
+    {
+      "relname": "calls",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "capability_runs",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "17",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "compute_resource_leases",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "17",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "computer_artifacts",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "8",
+      "n_tup_ins": "0",
+      "n_tup_upd": "8",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "computer_runs",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "4",
+      "idx_tup_fetch": "4",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "data_retention_holds",
+      "seq_scan": "10",
+      "seq_tup_read": "10",
+      "idx_scan": "0",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "job_delivery_attempts",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "17",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "jobs",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "58",
+      "idx_tup_fetch": "18",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "8"
+    },
+    {
+      "relname": "legacy_provider_job_retirement_dispositions",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "17",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "llm_calls",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "messages",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "operational_deltas",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "p3_requests",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "17",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "p3_resource_intents",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "17",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "product_runtime_authority",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "16",
+      "idx_tup_fetch": "16",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "retention_disposition_tombstones",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "16",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "16",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "source_disposition_epochs",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "1",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "source_disposition_events",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "32",
+      "idx_tup_fetch": "32",
+      "n_tup_ins": "1",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "tenant_data_retention_policies",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "tenant_retention_policies",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "tenants",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "2",
+      "idx_tup_fetch": "2",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "work_wake_claims",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "17",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    }
+  ],
+  "retained": {
+    "rowsRead": 2023,
+    "artifacts": {
+      "rows": 1008,
+      "digest": "be71b4970191e2df1957018c98063a702d8faadc49856a66026cfcb67358aaf1",
+      "affected": [
+        {
+          "id": "1691e6f4-98fe-231d-a5e9-fcc58d7a189d",
+          "run_id": "5f4acd47-9e02-887f-0b68-92fc5fc0f7c6",
+          "kind": "download",
+          "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "size_bytes": 18079,
+          "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27",
+          "storage_ref": null,
+          "content": null,
+          "metadata": {
+            "corpus": "affected",
+            "ordinal": 1,
+            "documentId": "aa20b98d-5fc3-465c-bee2-1d92eec359ac",
+            "documentVersionId": "a14cb7b3-dff2-4273-af14-8247a1494071"
+          },
+          "created_at": "2026-08-07 17:55:30.854937+00"
+        },
+        {
+          "id": "1a35649d-6693-e55e-8449-6d04c22ae6a5",
+          "run_id": "5f4acd47-9e02-887f-0b68-92fc5fc0f7c6",
+          "kind": "download",
+          "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "size_bytes": 18079,
+          "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27",
+          "storage_ref": null,
+          "content": null,
+          "metadata": {
+            "corpus": "affected",
+            "ordinal": 8,
+            "documentId": "aa20b98d-5fc3-465c-bee2-1d92eec359ac",
+            "documentVersionId": "a14cb7b3-dff2-4273-af14-8247a1494071"
+          },
+          "created_at": "2026-08-07 17:55:30.858987+00"
+        },
+        {
+          "id": "1d175dec-b4d9-9e5e-f51c-933a398fc5b3",
+          "run_id": "5f4acd47-9e02-887f-0b68-92fc5fc0f7c6",
+          "kind": "download",
+          "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "size_bytes": 18079,
+          "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27",
+          "storage_ref": null,
+          "content": null,
+          "metadata": {
+            "corpus": "affected",
+            "ordinal": 2,
+            "documentId": "aa20b98d-5fc3-465c-bee2-1d92eec359ac",
+            "documentVersionId": "a14cb7b3-dff2-4273-af14-8247a1494071"
+          },
+          "created_at": "2026-08-07 17:55:30.855996+00"
+        },
+        {
+          "id": "1f7840a8-c272-fdb8-def2-410de06b8e8f",
+          "run_id": "5f4acd47-9e02-887f-0b68-92fc5fc0f7c6",
+          "kind": "download",
+          "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "size_bytes": 18079,
+          "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27",
+          "storage_ref": null,
+          "content": null,
+          "metadata": {
+            "corpus": "affected",
+            "ordinal": 6,
+            "documentId": "aa20b98d-5fc3-465c-bee2-1d92eec359ac",
+            "documentVersionId": "a14cb7b3-dff2-4273-af14-8247a1494071"
+          },
+          "created_at": "2026-08-07 17:55:30.858054+00"
+        },
+        {
+          "id": "42d58509-a5d8-34e8-1e8c-6142cec6b129",
+          "run_id": "5f4acd47-9e02-887f-0b68-92fc5fc0f7c6",
+          "kind": "download",
+          "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "size_bytes": 18079,
+          "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27",
+          "storage_ref": null,
+          "content": null,
+          "metadata": {
+            "corpus": "affected",
+            "ordinal": 4,
+            "documentId": "aa20b98d-5fc3-465c-bee2-1d92eec359ac",
+            "documentVersionId": "a14cb7b3-dff2-4273-af14-8247a1494071"
+          },
+          "created_at": "2026-08-07 17:55:30.857039+00"
+        },
+        {
+          "id": "9d7e0018-ff95-316a-abb2-20180a6f0bda",
+          "run_id": "5f4acd47-9e02-887f-0b68-92fc5fc0f7c6",
+          "kind": "download",
+          "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "size_bytes": 18079,
+          "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27",
+          "storage_ref": null,
+          "content": null,
+          "metadata": {
+            "corpus": "affected",
+            "ordinal": 7,
+            "documentId": "aa20b98d-5fc3-465c-bee2-1d92eec359ac",
+            "documentVersionId": "a14cb7b3-dff2-4273-af14-8247a1494071"
+          },
+          "created_at": "2026-08-07 17:55:30.858527+00"
+        },
+        {
+          "id": "a34e99ed-776c-adfe-3296-46f083fd3f30",
+          "run_id": "5f4acd47-9e02-887f-0b68-92fc5fc0f7c6",
+          "kind": "download",
+          "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "size_bytes": 18079,
+          "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27",
+          "storage_ref": null,
+          "content": null,
+          "metadata": {
+            "corpus": "affected",
+            "ordinal": 5,
+            "documentId": "aa20b98d-5fc3-465c-bee2-1d92eec359ac",
+            "documentVersionId": "a14cb7b3-dff2-4273-af14-8247a1494071"
+          },
+          "created_at": "2026-08-07 17:55:30.857579+00"
+        },
+        {
+          "id": "dc491986-6087-665a-487e-4d3eaf544a51",
+          "run_id": "5f4acd47-9e02-887f-0b68-92fc5fc0f7c6",
+          "kind": "download",
+          "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "size_bytes": 18079,
+          "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27",
+          "storage_ref": null,
+          "content": null,
+          "metadata": {
+            "corpus": "affected",
+            "ordinal": 3,
+            "documentId": "aa20b98d-5fc3-465c-bee2-1d92eec359ac",
+            "documentVersionId": "a14cb7b3-dff2-4273-af14-8247a1494071"
+          },
+          "created_at": "2026-08-07 17:55:30.856569+00"
+        }
+      ]
+    },
+    "jobs": {
+      "rows": 1001,
+      "digest": "ddba06356005fe1a6f432018edc6d79481b3d0927814519d32ea41105802f4ff",
+      "affected": [
+        {
+          "id": "96577af7-b0e7-6848-b938-7a15d9e54d84",
+          "payload": {
+            "corpus": "affected",
+            "ordinal": 9,
+            "tenantId": "11111111-3333-4333-8333-111111111111",
+            "sourceVersionId": "dd6e9034-b869-4388-95ea-97b0f2bedfba"
+          },
+          "status": "completed",
+          "completed_at": "2026-08-07 17:55:26.759885+00"
+        }
+      ]
+    },
+    "held": [
+      {
+        "resource_type": "job",
+        "resource_id": "96577af7-b0e7-6848-b938-7a15d9e54d84",
+        "reason": "Active source investigation",
+        "released_at": null
+      }
+    ],
+    "sourceDigest": "ce51e5022fba7398835c2cabc7ae13540e07663fa5d82066dce2201304531431",
+    "sourceVersions": [
+      {
+        "id": "a14cb7b3-dff2-4273-af14-8247a1494071",
+        "document_id": "aa20b98d-5fc3-465c-bee2-1d92eec359ac",
+        "byte_sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27"
+      },
+      {
+        "id": "dd6e9034-b869-4388-95ea-97b0f2bedfba",
+        "document_id": "02746637-2b1c-4071-b61d-b8851ee6e129",
+        "byte_sha256": "fba1c76b66ff30982e5281941ca1111eaeaeb092abb6dfbe1730bed3774f40b6"
+      }
+    ],
+    "chunkDigest": "aeea1126f2fb15aa2ff408e2c2f24004c6d1c66a10652e6f09d2d8986169ee83",
+    "chunkRows": 11,
+    "ms": 27.587623999999778
+  }
+}

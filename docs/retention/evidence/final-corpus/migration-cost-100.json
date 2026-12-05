@@ -1,0 +1,13 @@
+{
+  "before": {
+    "lsn": "0/C58BEA40",
+    "bytes": "207738559",
+    "index_bytes": "49700864"
+  },
+  "after": {
+    "lsn": "0/C62CC3A8",
+    "bytes": "216790719",
+    "index_bytes": "58540032"
+  },
+  "walBytes": "10541416"
+}

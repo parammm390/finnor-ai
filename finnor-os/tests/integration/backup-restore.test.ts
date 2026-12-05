@@ -1,8 +1,5 @@
-// A4.T4 acceptance: packages/db/backup.ts's pure-JS dump/restore round-trip against a
-// REAL throwaway Postgres database (created via plain SQL `CREATE DATABASE`, no pg_dump/
-// createdb CLI needed) — this is the mechanism that actually runs inside the Railway
-// worker process; scripts/backup-restore-drill.ts remains the separate pg_dump-based
-// drill for a dev machine/CI image that has Postgres client tools on PATH.
+// Logical dump/restore round trip against a real throwaway PostgreSQL database.
+// It exercises the recovery helper, not a deployed production backup pipeline.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import pg from "pg";
@@ -72,7 +69,7 @@ describe.skipIf(!available)("backup/restore round-trip (A4.T4, no pg_dump depend
     expect(Object.keys(dump.tables).length).toBeGreaterThan(30); // real table count, not a stub
     expect(dump.tables.tenants!.length).toBeGreaterThan(0); // real seeded data present
 
-    const result = await restoreAllTables(targetUrl(targetDb), dump);
+    const result = await restoreAllTables(targetUrl(targetDb), dump, { sourceAuthorityDatabaseUrl: SOURCE_URL });
     expect(result.restoredTables).toBe(Object.keys(dump.tables).length);
 
     const target = new pg.Client({ connectionString: targetUrl(targetDb) });

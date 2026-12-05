@@ -9,6 +9,41 @@ useDefault = true
 id = "generic-api-key"
 # Other attributes inherit the pinned scanner's default generic-api-key rule.
 
+[[rules.allowlists]]
+description = "Exact retention Work access source digest"
+condition = "AND"
+paths = ['''(^|/)docs/retention/evidence/replay/source-provenance\.json$''']
+regexTarget = "match"
+regexes = ['''^work-access\.ts": "cba5da516dc7caddaa4d695a09ecd17d557773b7e69ba598edba0a81c5e23a92"$''']
+
+[[rules.allowlists]]
+description = "Exact retention Work access source digest"
+condition = "AND"
+paths = ['''(^|/)docs/retention/evidence/replay/final-source-check\.json$''']
+regexTarget = "match"
+regexes = ['''^work-access\.ts": "cba5da516dc7caddaa4d695a09ecd17d557773b7e69ba598edba0a81c5e23a92"$''']
+
+[[rules.allowlists]]
+description = "Exact retention Work access source digest"
+condition = "AND"
+paths = ['''(^|/)docs/retention/evidence/correctness/candidate-files\.json$''']
+regexTarget = "match"
+regexes = ['''^work-access\.ts": "cba5da516dc7caddaa4d695a09ecd17d557773b7e69ba598edba0a81c5e23a92"$''']
+
+[[rules.allowlists]]
+description = "Exact retention opaque archived part identifier"
+condition = "AND"
+paths = ['''(^|/)docs/retention/evidence/correctness/surface-readback\.json$''']
+regexTarget = "match"
+regexes = ['''^part_key": "6257b6dd-9dcd-4b58-90b7-132ae5cc187c"$''']
+
+[[rules.allowlists]]
+description = "Exact retention disposable fixture filename"
+condition = "AND"
+paths = ['''(^|/)finnor-os/tests/integration/encrypted-source-recovery\.test\.ts$''']
+regexTarget = "match"
+regexes = ['''^keys", "disposable-v1\.key"$''']
+
 # The complete Z history contains these five reviewed public metadata shapes.
 # Every path, detector match and fixed value is exact; adjacent secrets and
 # different values remain covered by the default rule and policy fixtures.

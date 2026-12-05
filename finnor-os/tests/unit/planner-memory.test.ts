@@ -36,4 +36,13 @@ describe("planner memory boundary", () => {
     expect(JSON.stringify(plannerShortTermContext("Do the same for the second deal", shortTerm))).not.toContain("Secret prose");
     expect(plannerShortTermContext("Open a new legal diligence request for deal 2", shortTerm)).toBeNull();
   });
+
+  it("keeps the exact source version beside a bounded semantic excerpt", () => {
+    const source = { id: "memory-row", sourceDocId: "artifact:document", documentId: "document",
+      documentVersionId: "immutable-version", contentHash: "a".repeat(64) };
+    const context = plannerMemoryContext(snapshot({ semantic: [{ ...source, chunk: "known value ".repeat(1000), similarity: 1 }] }), true);
+    expect(context.semanticSources).toEqual([{ index: 0, ...source }]);
+    expect((context.semantic as string[])[0]!.split(/\s+/).length).toBeLessThanOrEqual(1500);
+    expect((context.semanticSources as object[])[0]).not.toHaveProperty("chunk");
+  });
 });

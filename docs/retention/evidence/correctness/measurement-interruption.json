@@ -1,0 +1,80 @@
+{
+  "schema": "finnor.retention-measurement-interruption.v1",
+  "status": "ABANDONED_MEASUREMENT_NOT_COUNTED",
+  "reason": "ENOSPC during the 100x target load and synchronous PostgreSQL log append; the disposable launcher exited before a complete measurement was produced.",
+  "completedSmallRestore": true,
+  "completedLargeRestore": false,
+  "partialRawLogBytes": 170827776,
+  "partialRawLogSha256": "0a342bae4536b273efea3dc172e369807b2b4471175e1b86ec53fd59990e15ea",
+  "handling": "The mixed partial receipts were archived outside the repository and were not summarized as a completed pair. Both sizes were replayed from fresh clones of the same preserved frozen seeds after capacity recovery.",
+  "capacityRecovery": {
+    "losslessLogArchives": [
+      {
+        "original": "postgres.log",
+        "archive": "postgres.log.gz",
+        "uncompressedBytes": 391010400,
+        "compressedBytes": 49826364,
+        "uncompressedSha256": "f602bb1d1fba99a99b65b0f73f8f1efde213dc8c0e7de998c444a0b64a110caa",
+        "verifiedLossless": true
+      },
+      {
+        "original": "measurement-postgres.log",
+        "archive": "measurement-postgres.log.gz",
+        "uncompressedBytes": 391006590,
+        "compressedBytes": 49825303,
+        "uncompressedSha256": "c0789fb0b6f5fbd1eb48dbe8940b8388f2bd48829cfb804aedcda582448d582e",
+        "verifiedLossless": true
+      },
+      {
+        "original": "ordered-recovery-postgres.log",
+        "archive": "ordered-recovery-postgres.log.gz",
+        "uncompressedBytes": 213906492,
+        "compressedBytes": 18477433,
+        "uncompressedSha256": "7e55e6c99d7321f87cea1f5cd8e327cf55fd4edebafb66c15c37a0729de3c102",
+        "verifiedLossless": true
+      },
+      {
+        "original": "consumer-postgres.log",
+        "archive": "consumer-postgres.log.gz",
+        "uncompressedBytes": 213906881,
+        "compressedBytes": 18477514,
+        "uncompressedSha256": "2b59e948c8c7bbb6d7fcbab8ebe6bda197dfc3fb17c0eefd084ab462f4932cd8",
+        "verifiedLossless": true
+      },
+      {
+        "original": "postgres-ordered.log",
+        "archive": "postgres-ordered.log.gz",
+        "uncompressedBytes": 428169449,
+        "compressedBytes": 37085195,
+        "uncompressedSha256": "885195d9dae4bd08ac90a7d4b98cd0c8c76fc3780a7253b9417a552bd23e865f",
+        "verifiedLossless": true
+      },
+      {
+        "original": "final-recovery-postgres.log",
+        "archive": "final-recovery-postgres.log.gz",
+        "uncompressedBytes": 181874389,
+        "compressedBytes": 15333445,
+        "uncompressedSha256": "663e94ca5dbaf589ea5926337f8784f82ebe867147c13a6043329c47fad61437",
+        "verifiedLossless": true
+      },
+      {
+        "original": "final-consumer-postgres.log",
+        "archive": "final-consumer-postgres.log.gz",
+        "uncompressedBytes": 32376843,
+        "compressedBytes": 3274421,
+        "uncompressedSha256": "8d0863d03290469a5118e97081c428926eff682270f107a34918c56ab98acf0d",
+        "verifiedLossless": true
+      }
+    ],
+    "obsoleteOwnedDatabasesRemoved": 16,
+    "removedPriorDatabaseBytes": 1854251248,
+    "preservedFrozenSeeds": [
+      "finnor_retention_cost_separate_seed_1",
+      "finnor_retention_cost_separate_seed_100"
+    ],
+    "freeSpaceBeforeCleanReplay": "3.3 GiB (reported by df); no other task data was removed"
+  },
+  "replacementCompleteLedger": "../recovery/paired-row-visits.json",
+  "replacementRawLogSha256": "ef2eab5d1b5645260420bcfbbdadd7bc378f30317cc86b8259dd3e5a8cf2a7e2",
+  "qualification": "This was an observed local capacity interruption, not a successful restore, a product throughput result, or a resolved native teardown failure. No partial plans from it contribute to final row-visit totals."
+}
