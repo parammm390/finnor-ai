@@ -26,6 +26,52 @@ export { countPromptTokensUpperBound, resolveLLMContextBudget, LLMContextBudgetE
 
 export type LLMPurpose = "planning" | "critic" | "repair" | "classification" | "answer";
 export type LLMChannel = "voice" | "text" | "console" | "background";
+export type LLMSelectableProvider = "ergo" | "sonnet" | "deepseek";
+export type LLMModelSelection = "auto" | LLMSelectableProvider;
+
+export interface LLMModelCatalogEntry {
+  id: LLMModelSelection;
+  label: string;
+  tier: "auto" | "frontier" | "balanced" | "fast";
+  provider: LLMSelectableProvider | null;
+  defaultModelId: string | null;
+  description: string;
+}
+
+export const LLM_MODEL_CATALOG: readonly LLMModelCatalogEntry[] = Object.freeze([
+  {
+    id: "auto",
+    label: "Auto",
+    tier: "auto",
+    provider: null,
+    defaultModelId: null,
+    description: "Route by task: Ergo 1.0 for frontier planning/review, Sonnet 5.5 for balanced answers, DeepSeek V3.2 for fast classification.",
+  },
+  {
+    id: "ergo",
+    label: "Amazon Ergo 1.0",
+    tier: "frontier",
+    provider: "ergo",
+    defaultModelId: "amazon.ergo-1.0",
+    description: "Frontier intelligence for complex reasoning, planning, and verification.",
+  },
+  {
+    id: "sonnet",
+    label: "Claude Sonnet 5.5",
+    tier: "balanced",
+    provider: "sonnet",
+    defaultModelId: "anthropic.claude-sonnet-5-5",
+    description: "Balanced medium tier for interactive analysis and everyday execution.",
+  },
+  {
+    id: "deepseek",
+    label: "DeepSeek V3.2",
+    tier: "fast",
+    provider: "deepseek",
+    defaultModelId: "deepseek.v3.2",
+    description: "Fast, low-cost model for lightweight tasks and rapid iteration.",
+  },
+]);
 export interface LLMCallOptions {
   system: string;
   user: string;
@@ -889,11 +935,12 @@ export class GroqProvider implements LLMProvider {
 
 const BEDROCK_QWEN_PLANNING_MODEL_ID = () => process.env.AWS_BEDROCK_QWEN_PLANNING_MODEL_ID ?? "qwen.qwen3-235b-a22b-2507-v1:0";
 const BEDROCK_QWEN_FAST_MODEL_ID = () => process.env.AWS_BEDROCK_QWEN_FAST_MODEL_ID ?? "qwen.qwen3-32b-v1:0";
-// These are the Bedrock model IDs for the single-key CENTROPY provider chain. Each
+// These are the Bedrock model IDs for the active CENTROPY provider chain. Each
 // can be overridden when an account pins a different active model revision.
-const BEDROCK_GLM_MODEL_ID = () => process.env.AWS_BEDROCK_GLM_MODEL_ID ?? (process.env.AWS_BEDROCK_AUTH_MODE === "iam" ? "zai.glm-5" : "zai.glm-4.7");
-const BEDROCK_MISTRAL_MODEL_ID = () => process.env.AWS_BEDROCK_MISTRAL_MODEL_ID ?? (process.env.AWS_BEDROCK_AUTH_MODE === "iam" ? "mistral.mistral-large-3-675b-instruct" : "mistral.mistral-small-2402-v1:0");
+const BEDROCK_ERGO_MODEL_ID = () => process.env.AWS_BEDROCK_ERGO_MODEL_ID ?? "amazon.ergo-1.0";
+const BEDROCK_SONNET_MODEL_ID = () => process.env.AWS_BEDROCK_SONNET_MODEL_ID ?? "anthropic.claude-sonnet-5-5";
 const BEDROCK_DEEPSEEK_MODEL_ID = () => process.env.AWS_BEDROCK_DEEPSEEK_MODEL_ID ?? "deepseek.v3.2";
+const BEDROCK_MISTRAL_MODEL_ID = () => process.env.AWS_BEDROCK_MISTRAL_MODEL_ID ?? (process.env.AWS_BEDROCK_AUTH_MODE === "iam" ? "mistral.mistral-large-3-675b-instruct" : "mistral.mistral-small-2402-v1:0");
 const BEDROCK_OPENAI_OSS_MODEL_ID = () => process.env.AWS_BEDROCK_OPENAI_OSS_MODEL_ID ?? "openai.gpt-oss-120b-1:0";
 const BEDROCK_NOVA_MICRO_MODEL_ID = () => process.env.AWS_BEDROCK_NOVA_MICRO_MODEL_ID ?? "amazon.nova-micro-v1:0";
 // Qwen 235B is not served from us-east-1. Keep a separate override so the rest of
@@ -932,11 +979,12 @@ const singleKeyBedrockProvider = (modelId: string, name: string) => new BedrockC
 // Prefer the one configured Bedrock credential when present. Direct vendor keys
 // remain a compatibility fallback for explicitly separate deployments, but a
 // Bedrock-configured deployment never silently leaves the approved provider path.
-addProvider("glm", () => singleKeyBedrockProvider(BEDROCK_GLM_MODEL_ID(), "glm"), bedrockConfigured);
-addProvider("mistral", () => bedrockConfigured() ? singleKeyBedrockProvider(BEDROCK_MISTRAL_MODEL_ID(), "mistral") : new MistralProvider(), singleKeyMistralConfigured);
+addProvider("ergo", () => singleKeyBedrockProvider(BEDROCK_ERGO_MODEL_ID(), "ergo"), bedrockConfigured);
+addProvider("sonnet", () => singleKeyBedrockProvider(BEDROCK_SONNET_MODEL_ID(), "sonnet"), bedrockConfigured);
 addProvider("deepseek", () => bedrockConfigured() ? singleKeyBedrockProvider(BEDROCK_DEEPSEEK_MODEL_ID(), "deepseek") : new DeepSeekProvider(), deepseekConfigured);
-// Legacy providers remain available only when named explicitly or selected by an
-// explicit route override. None is a default fallback in the CENTROPY route table.
+// Legacy/explicit providers remain available only when named explicitly or selected by an
+// explicit route override. None is a default fallback in the CENTROPY Bedrock route table.
+addProvider("mistral", () => bedrockConfigured() ? singleKeyBedrockProvider(BEDROCK_MISTRAL_MODEL_ID(), "mistral") : new MistralProvider(), singleKeyMistralConfigured);
 addProvider("groq", () => new GroqProvider(), groqConfigured);
 addProvider("bedrock-qwen-planning", () => new BedrockConverseProvider(BEDROCK_QWEN_PLANNING_MODEL_ID(), undefined, BEDROCK_QWEN_PLANNING_REGION(), "bedrock-qwen-planning"), bedrockConfigured);
 addProvider("bedrock-qwen-fast", () => new BedrockConverseProvider(BEDROCK_QWEN_FAST_MODEL_ID(), undefined, undefined, "bedrock-qwen-fast"), bedrockConfigured);
@@ -1027,11 +1075,15 @@ function withObservability(provider: LLMProvider): LLMProvider {
   return wrapped;
 }
 
-export function resolveProvider(name?: string): LLMProvider {
+function resolveRawProvider(name?: string): LLMProvider {
   if (!name) throw new LLMProviderSelectionError("No LLM provider selected; use resolveProviderForPurpose() or provide an explicit provider name");
   const registration = providers.get(name);
   if (!registration) throw new LLMProviderSelectionError(`Unknown LLM provider "${name}"`);
-  return withObservability(registration.factory());
+  return registration.factory();
+}
+
+export function resolveProvider(name?: string): LLMProvider {
+  return withObservability(resolveRawProvider(name));
 }
 
 export interface LLMRouteRequest {
@@ -1054,34 +1106,34 @@ export interface LLMRouteDescription {
 
 const DEFAULT_ROUTE_ORDER: Record<LLMPurpose, Record<LLMChannel, string[]>> = {
   planning: {
-    voice: ["mistral", "deepseek", "glm"],
-    text: ["mistral", "deepseek", "glm"],
-    console: ["mistral", "deepseek", "glm"],
-    background: ["deepseek", "mistral", "glm"],
+    voice: ["sonnet", "deepseek", "ergo"],
+    text: ["ergo", "sonnet", "deepseek"],
+    console: ["ergo", "sonnet", "deepseek"],
+    background: ["ergo", "sonnet", "deepseek"],
   },
   critic: {
-    voice: ["deepseek", "mistral", "glm"],
-    text: ["deepseek", "mistral", "glm"],
-    console: ["deepseek", "mistral", "glm"],
-    background: ["deepseek", "mistral", "glm"],
+    voice: ["ergo", "sonnet", "deepseek"],
+    text: ["ergo", "sonnet", "deepseek"],
+    console: ["ergo", "sonnet", "deepseek"],
+    background: ["ergo", "sonnet", "deepseek"],
   },
   repair: {
-    voice: ["deepseek", "mistral", "glm"],
-    text: ["deepseek", "mistral", "glm"],
-    console: ["deepseek", "mistral", "glm"],
-    background: ["deepseek", "mistral", "glm"],
+    voice: ["ergo", "sonnet", "deepseek"],
+    text: ["ergo", "sonnet", "deepseek"],
+    console: ["ergo", "sonnet", "deepseek"],
+    background: ["ergo", "sonnet", "deepseek"],
   },
   classification: {
-    voice: ["mistral", "deepseek", "glm"],
-    text: ["mistral", "deepseek", "glm"],
-    console: ["mistral", "deepseek", "glm"],
-    background: ["mistral", "deepseek", "glm"],
+    voice: ["deepseek", "sonnet", "ergo"],
+    text: ["deepseek", "sonnet", "ergo"],
+    console: ["deepseek", "sonnet", "ergo"],
+    background: ["deepseek", "sonnet", "ergo"],
   },
   answer: {
-    voice: ["mistral", "deepseek", "glm"],
-    text: ["mistral", "deepseek", "glm"],
-    console: ["mistral", "deepseek", "glm"],
-    background: ["deepseek", "mistral", "glm"],
+    voice: ["sonnet", "deepseek", "ergo"],
+    text: ["sonnet", "ergo", "deepseek"],
+    console: ["sonnet", "ergo", "deepseek"],
+    background: ["ergo", "sonnet", "deepseek"],
   },
 };
 
@@ -1141,7 +1193,9 @@ export function describeLLMReadiness(): { configured: boolean; unavailableRoutes
 
 export function resolveProviderForRequest(request: LLMRouteRequest): LLMProvider {
   const channel = request.channel ?? "text";
-  if (request.provider) return resolveProvider(request.provider);
+  if (request.provider && request.provider !== "auto") {
+    return withObservability(bindProviderToRequest(resolveRawProvider(request.provider), request));
+  }
   const names = routeNames(request.purpose, channel);
   if (names.length === 0) {
     return withObservability(new UnavailableProvider(`route:${request.purpose}:${channel}`, "no configured provider matched the safe route"));

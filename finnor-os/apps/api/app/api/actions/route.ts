@@ -356,6 +356,7 @@ export async function POST(req: Request): Promise<Response> {
         workInputId: received.workInputId,
         idempotencyKey: body.data.idempotencyKey,
         channel: body.data.channel,
+        modelSelection: body.data.modelSelection,
         reviewBeforeExecution: body.data.reviewBeforeExecution,
         activeContext,
         conversationContext: prepared.context,

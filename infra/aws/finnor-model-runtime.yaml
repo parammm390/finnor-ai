@@ -16,8 +16,8 @@ Resources:
           - Effect: Allow
             Action: bedrock:InvokeModel
             Resource:
-              - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/zai.glm-5'
-              - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/mistral.mistral-large-3-675b-instruct'
+              - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/amazon.ergo-1.0'
+              - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/anthropic.claude-sonnet-5-5'
               - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/deepseek.v3.2'
             Condition: { StringEquals: { 'aws:RequestedRegion': !Ref 'AWS::Region' } }
 
@@ -84,4 +84,4 @@ Outputs:
   ModelPolicyArn:
     Value: !Ref ModelRuntimePolicy
   ModelIds:
-    Value: zai.glm-5,mistral.mistral-large-3-675b-instruct,deepseek.v3.2
+    Value: amazon.ergo-1.0,anthropic.claude-sonnet-5-5,deepseek.v3.2
