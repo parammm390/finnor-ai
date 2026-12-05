@@ -4,9 +4,9 @@
 
 The implementation adds exact source-version dependencies, a current-read
 disposition boundary, mixed-source recomputation, and admission/filtering for the
-repository's logical recovery owner. The recurring-purge subtest exceeds a
+repository's logical recovery owner. The original locally measured recurring-purge subtest exceeded a
 100× reduction at 100× unrelated history: **100,274 → 318 measured
-executor-visible scan visits, or 315.33× fewer**. Exact retained readback matches
+executor-visible scan visits, or 315.33× fewer**. Its exact retained readback matched
 the pinned baseline at both corpus sizes.
 
 **The all-inclusive 100× objective is not established.** Whole-snapshot capture,
@@ -20,8 +20,32 @@ mounted-browser validation or universal disaster-recovery guarantee is claimed.
 The discovery baseline is
 `df81c1dbc073de7e28fd7e02e628c6b218d3e02c`. The
 [architecture](README.md) and [policy inventory](../verification/source-disposition-policy.md)
-explain each existing owner and its allowed mutations. Raw receipts and complete
-captured execution-plan trees accompany the numbers below.
+explain each existing owner and its allowed mutations. Original receipts and
+readbacks accompany the numbers below; four complete original execution-plan
+captures are unavailable after the publication incident described next.
+
+## Publication incident and evidence status
+
+The original local measurement executions, plan parsing and retained-result
+validation completed before publication. Two GitHub blob creator calls remained
+pending for 3,705.7 seconds and 3,869.7 seconds before interruption without a
+response. During publication, executor scratch storage reset; the resumed agents
+found the original raw files and their temporary payload stores absent. Blob
+lookups using the four known original Git SHA-1 values returned 404 Not Found.
+
+The [evidence availability record](evidence/README.md) and
+[incident inventory](evidence/correctness/publication-transfer-incident.json)
+identify the missing captures by path, byte count and known hash. **The original
+row-visit aggregates cannot now be independently recomputed from their complete
+execution-plan trees.** Their numeric receipts, source IDs, historical manifests,
+readbacks and tests are preserved without rewriting them as fresh measurements.
+An identical reconstructed Git tree identifier describes metadata only and does
+not recover missing blob contents. No synthetic replacement traces were created.
+
+A separately labeled fresh paired replay is separate work. This report asserts
+no passing outcome from it and does not combine its future measurements with the
+historical results below. A new replay cannot retroactively supply the original
+raw captures.
 
 ## Corpus and measurement identity
 
@@ -88,7 +112,7 @@ query-exclusive bytes. Single instrumented timing samples are not latency
 distributions and the smaller candidate sample is slower.
 
 Sources: [scan summary](evidence/final-corpus/paired-row-visits.json),
-[complete plans](evidence/final-corpus/plan-traces.jsonl),
+[original plan availability](evidence/README.md#unavailable-original-captures),
 [baseline 1×](evidence/final-corpus/baseline-1.json),
 [candidate 1×](evidence/final-corpus/candidate-1.json),
 [baseline 100×](evidence/final-corpus/baseline-100.json), and
@@ -251,7 +275,7 @@ cache or reduced read freshness.
 
 Sources: [consumer receipt](evidence/consumers/consumers-1.json),
 [consumer scan summary](evidence/consumers/paired-row-visits.json), and
-[complete compressed plans](evidence/consumers/plan-traces.jsonl.gz).
+[original consumer-plan availability](evidence/README.md#unavailable-original-captures).
 
 ### Recovery and verification
 
@@ -259,7 +283,7 @@ Recovery's final measured ledger and independent source/target digests are in
 [1× recovery](evidence/recovery/restore-1.json),
 [100× recovery](evidence/recovery/restore-100.json),
 [phase scan accounting](evidence/recovery/paired-row-visits.json), and
-[complete compressed plans](evidence/recovery/plan-traces.jsonl.gz).
+[original recovery-plan availability](evidence/README.md#unavailable-original-captures).
 The costs include capture, serialization/seal hashing, current authority reads,
 schema coverage, all restored rows, disposition replay, target mutation/index
 work and exhaustive readback. They must all remain visible in any performance
@@ -297,9 +321,13 @@ An earlier capture ran out of space during the large target load. That incomplet
 measurement was rejected. Owned raw logs were losslessly compressed and obsolete
 disposable replay databases removed while preserving the frozen seeds. The table
 above comes entirely from the subsequent complete replay, with both sizes
-recreated and their retained readbacks verified. Its full raw capture is
+recreated and their retained readbacks verified. That local run recorded a full raw capture of
 181,680,950 bytes with SHA-256
 `ef2eab5d1b5645260420bcfbbdadd7bc378f30317cc86b8259dd3e5a8cf2a7e2`.
+These are retained historical capture metadata, not a claim that the original
+plans remain available. The later publication loss is separate from the earlier
+disk-space interruption; the full original plan capture cannot now be used to
+independently recompute the recovery aggregates in this report.
 
 Restore uses independent live authority and preserves its read fences until
 target commit. Protected recovery owners have a restore-only NOWAIT table-lock
@@ -378,6 +406,9 @@ deletion and pgvector/HNSW recall were not verified by these fixtures. The real
 encrypted drill exercises P3; no independently executed M4 or external M1
 recovery drill is claimed.
 
-The recurring-purge improvement is reviewable and reproducible. The broader
+The original recurring-purge receipts and implementation remain reviewable.
+Independent recomputation of the original row-visit aggregates from their full
+plans is unavailable. A fresh replay must publish separate evidence and cannot
+replace the missing historical bytes. The broader
 all-inclusive 100× performance gate remains unqualified and must not be presented
 as passed by this change.

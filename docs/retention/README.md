@@ -12,6 +12,14 @@ the existing owners and their preservation rules. The
 accounting and remaining qualification limits. Implementation and a passing
 isolated check are not interchangeable with that evidence.
 
+The [evidence availability record](evidence/README.md) and
+[publication incident](evidence/correctness/publication-transfer-incident.json)
+identify four original raw plan captures lost during interrupted publication.
+Their original aggregate receipts and readbacks remain, but the complete original
+plans are unavailable. Those row-visit aggregates cannot now be independently
+recomputed from the full plans. Any fresh paired replay is separately labeled;
+this document does not claim that replay has passed.
+
 ## What a disposition means
 
 | Change | Current-use result | Historical and held material |
@@ -241,3 +249,9 @@ eligible mutations and the active hold. Raw nested execution plans, mutation
 counts, WAL and index storage must accompany any row-visit result. The earlier
 jobs-only negative experiment is retained because the pinned baseline already
 had an effective completion-time index.
+
+The original publication does not currently satisfy that complete-plan evidence
+requirement: its four unavailable captures are listed in the
+[evidence status](evidence/README.md#unavailable-original-captures). These commands
+identify reproduction owners, not a way to reconstruct missing historical bytes.
+A new run must preserve and publish its own plans and report its own measurements.
