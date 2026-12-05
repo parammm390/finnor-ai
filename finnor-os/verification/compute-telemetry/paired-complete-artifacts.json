@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "scope": "Complete immutable eight-stripe protocol v3 cost, native claim tail, current-time acceptance and real lease/backend fault evidence. Synthetic disposable PostgreSQL fixture; no credentials or customer records.",
+  "sourceHeadBeforeEvidence": "04bb25cce9874b21c859a19763b41b03eed5b570",
+  "historicalExactPairs": 11520,
+  "localIntegrityPassed": true,
+  "acceptanceGates": {
+    "million100xAllChargedCost": false,
+    "millionNativeClaimP99Held": false,
+    "millionLiveCanonicalAndSafety": true
+  },
+  "auditPath": "paired-integrity.json",
+  "auditSha256": "2bce1a302e0227a9837710e75d9e7d35a0bf810be270d9db1fb25632b8d09886",
+  "artifacts": [
+    {
+      "path": "paired-1000000-maintained-native-tail.json",
+      "bytes": 12077,
+      "sha256": "813bacc89e910cfe563afa6bb1f22f905b477adc49b1537f1cbd178ca431753e",
+      "gzipPath": "paired-1000000-maintained-native-tail.json.gz",
+      "gzipBytes": 4986,
+      "gzipSha256": "e9824c686ca7a8cd1ae1df29c099d2a1132db5db0c7cd255149d561257d81a9b"
+    },
+    {
+      "path": "paired-1000000-pressure.json",
+      "bytes": 1968734,
+      "sha256": "8ebd94d4149916a05eddc89562ad925e41b1564dbc4d9a8411d203c888dc6651",
+      "gzipPath": "paired-1000000-pressure.json.gz",
+      "gzipBytes": 111577,
+      "gzipSha256": "747244632ff75964f0cb860601ced8743aa5834dccad233b5ba051f3184eb73c"
+    },
+    {
+      "path": "paired-ledger.json",
+      "bytes": 1887077,
+      "sha256": "0eaa3115d2ae8d30466d79a78cf9a442fab7c0a194e3523cd3310156441d3ff3",
+      "gzipPath": "paired-ledger.json.gz",
+      "gzipBytes": 302999,
+      "gzipSha256": "940ee1ed8652fa36cd9ecc0f32ab38fe536449196db6492a2b233285fb390783"
+    },
+    {
+      "path": "paired-live-million.json",
+      "bytes": 481174,
+      "sha256": "215a6f6dfffcbb5a43a962cc7ac58c3953d9da62136c7fb55d9c272ac51a3b47",
+      "gzipPath": "paired-live-million.json.gz",
+      "gzipBytes": 30990,
+      "gzipSha256": "fba75ee4eb6626a36065f714962d9617eb2a2ec37619bfcfb27219b704ccbaca"
+    },
+    {
+      "path": "paired-1000000-current-time.json",
+      "bytes": 453855,
+      "sha256": "3fcd882df13bdbf20966bb7b44094b254b1a69e42832b2ef0474dcd1d1525ad5",
+      "gzipPath": "paired-1000000-current-time.json.gz",
+      "gzipBytes": 30475,
+      "gzipSha256": "ee02da9b4af7af29438e8c46c670df45568b88f19f3c00ddb03e778c4aa88899"
+    },
+    {
+      "path": "paired-1000000-current-time-faults.json",
+      "bytes": 10368,
+      "sha256": "7bcd6bce1fdb5fec0c713b784316dba512ffe4248648ab401aa0b96293b28a8e",
+      "gzipPath": "paired-1000000-current-time-faults.json.gz",
+      "gzipBytes": 2009,
+      "gzipSha256": "ad44a43c41e5899f050ef045e45c075511eb6adc7014a391db6738a4879bb0ca"
+    }
+  ]
+}
