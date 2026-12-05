@@ -2177,7 +2177,7 @@ async function finishIteration(params: {
         conditionSummary: params.durableWait.conditionSummary,
         earliestAt,
         deadlineAt: params.durableWait.deadlineAt,
-      });
+      }, { materialCutHeld: true });
       wakeClaimedDuringWaitCreation = Boolean(created.wakeClaimId);
       const [reloaded] = await db.select().from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, params.tenantId), eq(workObjectiveLoops.id, current.id))).limit(1);
       if (!reloaded) throw new Error("Objective Loop disappeared after its durable wait was created");
