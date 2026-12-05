@@ -1,6 +1,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import {
   CompositeProvider,
+  LLM_MODEL_CATALOG,
   MistralProvider,
   describeLLMRoute,
   LLMProviderSelectionError,
@@ -8,7 +9,9 @@ import {
   resetProviderHealth,
   resolveProvider,
   resolveProviderForPurpose,
+  resolveProviderForRequest,
 } from "@finnor/tools";
+import { SubmitInstructionSchema } from "@finnor/policy-schema";
 
 describe("Centropy model routing", () => {
   beforeEach(() => {
@@ -103,5 +106,22 @@ describe("Centropy model routing", () => {
 
     await expect(new CompositeProvider([slow, fast]).complete({ system: "s", user: "u", channel: "voice" })).resolves.toBe("fast");
     expect(calls).toEqual(["fast"]);
+  });
+
+  it("supports explicit user model selection from the Ergo/Sonnet/DeepSeek catalog and rejects unapproved models", () => {
+    vi.stubEnv("AWS_BEDROCK_API_KEY", "unit-test-only");
+
+    expect(LLM_MODEL_CATALOG.map((entry) => entry.id)).toEqual(["auto", "ergo", "sonnet", "deepseek"]);
+    expect(resolveProviderForRequest({ purpose: "answer", channel: "text", provider: "ergo" }).name).toBe("ergo");
+    expect(resolveProviderForRequest({ purpose: "planning", channel: "console", provider: "sonnet" }).name).toBe("sonnet");
+    expect(resolveProviderForRequest({ purpose: "planning", channel: "console", provider: "deepseek" }).name).toBe("deepseek");
+    expect(resolveProviderForRequest({ purpose: "planning", channel: "console", provider: "auto" }).name).toBe("composite");
+    expect(describeLLMRoute("planning", "console").providerNames).toEqual(["ergo", "sonnet", "deepseek"]);
+    expect(() => resolveProvider("glm")).toThrow(LLMProviderSelectionError);
+
+    expect(SubmitInstructionSchema.safeParse({ instruction: "Analyze Q4 margin", modelSelection: "ergo" }).success).toBe(true);
+    expect(SubmitInstructionSchema.safeParse({ instruction: "Analyze Q4 margin", modelSelection: "auto" }).success).toBe(true);
+    expect(SubmitInstructionSchema.safeParse({ instruction: "Analyze Q4 margin", modelSelection: "glm" }).success).toBe(false);
+    expect(SubmitInstructionSchema.safeParse({ instruction: "Analyze Q4 margin", modelSelection: "openai" }).success).toBe(false);
   });
 });
