@@ -13,6 +13,94 @@ scale-in requires ten consecutive datapoints below 0.2, and missing datapoints
 are non-breaching. Pressure 1 therefore preserves the existing unsafe-scale-in
 floor. The four workload classes retain their configured targets and task bounds.
 
+## Measured acceptance status
+
+The complete eight-stripe protocol-v3 result **does not meet the requested
+100x total-cost or native-claim p99 gates**. All 11,520 historical paired
+publications match exactly, and the million-row current-time safety checks
+pass. This remains a draft implementation pending performance qualification
+and the generated-input publication blocker described below. The source,
+pressure journals, raw process counters, native samples and fault outcomes are
+retained even where they fail a gate.
+
+| Gate or measurement | 10,000 jobs | 1,000,000 jobs |
+| --- | ---: | ---: |
+| Exact paired historical publications | 5,760 / 5,760 | 5,760 / 5,760 |
+| Fully charged attributed telemetry CPU, canonical → maintained | 52.318 s → 22.693 s | 3,886.779 s → 54.453 s |
+| Attributed CPU reduction | 2.305x | **71.378x — fails 100x** |
+| Strict all-database CPU, with no source-work credit | 59.582 s → 29.957 s | 3,895.033 s → 62.707 s |
+| Strict CPU reduction | 1.989x | **62.114x — fails 100x** |
+| Native claim p99, canonical → maintained | 23.767 ms → 45.719 ms | 2,232.073 ms → 2,294.760 ms |
+| Native claim p99 held | **No** | **No; +2.81%** |
+| Main aggregate-read p99, canonical → maintained | 29.028 ms → 21.213 ms | 1,412.122 ms → 26.766 ms |
+| Aggregate-read p99 during native claims | 17.188 ms → 32.356 ms | 1,089.885 ms → 11.972 ms |
+| Historical reads exceeding their recorded proof budget | 40 | 108 |
+
+The last row is retained explicitly: historical exact-cut replay is not a
+claim that every observation could have been emitted as a live healthy metric.
+The separate real-time acceptance path rejects or retries expired evidence.
+Neither the faster read alone nor the runner's older incremental-maintenance
+metric is the total-cost acceptance result.
+
+### Million-row CPU ledger
+
+CPU is summed scheduled PostgreSQL process time, not elapsed wall time. These
+are the complete recorded phases of the original eight-stripe run; seconds are
+rounded here, with nanosecond counters and full precision in the artifacts.
+
+| Charged component | Canonical CPU seconds | Maintained CPU seconds |
+| --- | ---: | ---: |
+| Queue read and timed eligibility | 3,881.720 | 24.685 |
+| Full migration, added index and initial aggregation | 0 | 14.683 |
+| Forced canonical repair and verification | 0 | 4.946 |
+| Added source-transition and heartbeat phase allocation | 0 | 3.626 |
+| Full vacuum, analyze and checkpoint | 1.285 | 0.974 |
+| Durable publication writes | 1.170 | 2.089 |
+| Lease renewals | 2.370 | 2.445 |
+| Lease acquisition and cold publisher takeover | 0.056 | 0.058 |
+| Other/background process CPU | 0.178 | 0.947 |
+| **Fully charged attributed telemetry total** | **3,886.779** | **54.453** |
+| Common source-phase allocation, restored for the strict bound | 8.254 | 8.254 |
+| **Strict all-database total** | **3,895.033** | **62.707** |
+
+The actual maintained source-transition/heartbeat phase used 11.880 CPU seconds;
+subtracting at most the paired baseline phase's 8.254 seconds leaves 3.626 seconds
+of charged added work. This is a disclosed phase allocation, with the limitation
+explained in the accounting method below. The strict result takes no such credit.
+
+### Current-time safety and additional cost
+
+The million-row live qualifier retained 1,001,474 physical jobs. Across 133 core
+opportunities it accepted 132 healthy results and produced one expected degraded
+pressure-1 result for positive old-worker connection evidence. All 153 collected
+snapshots matched the physically independent canonical oracle. Five expired
+fenced writes and 15 expired postcommit results were rejected; no healthy result
+was accepted beyond its database or conservative monotonic deadline.
+
+All 121 dense opportunities were accepted healthy. Their complete acceptance
+p99 was 59.091 ms; all core opportunities had p99 159.904 ms. Nineteen additional
+transactions and their extra final checks cost 56.144 CPU ms. Projecting that
+measured retry rate onto the fixed 5,760-publication schedule adds 2.673 CPU
+seconds, giving 68.039x attributed reduction or 59.575x under the strict bound.
+That is a labeled stress-rate projection, not another measured 24-hour schedule.
+
+The additional natural-lease-expiry, successor and real backend-interruption
+phase produced three healthy results, one degraded pressure-1 result and one
+expired-owner silence. Its four collected snapshots matched canonical state.
+Both stale healthy and stale degraded writes were rejected, and recovery used a
+different PostgreSQL backend. The terminated backend's unreadable CPU tail is
+bounded explicitly: fault CPU lies between 65.865 and 975.889 ms. The entire core
+live interval used 1,206.119 CPU ms. These supplemental costs remain separate
+from the historical ledger and can be added without double-counting nested
+retry measurements. They do not turn a failing cost gate into a pass.
+
+The complete audit is
+[`paired-integrity.json`](../../finnor-os/verification/compute-telemetry/paired-integrity.json).
+[`paired-complete-artifacts.json`](../../finnor-os/verification/compute-telemetry/paired-complete-artifacts.json)
+binds the raw and compressed ledgers, pressure rows, native tail and live/fault
+receipts by SHA-256. Bootstrap, smaller stripe counts and control-query reuse
+are being evaluated separately; none is part of these immutable measurements.
+
 ## Exact inputs and time
 
 | Input | Preserved predicate |
@@ -290,14 +378,16 @@ source-input checks. The wrapper does not print a standalone compiler exit code;
 that clean output does not turn the failed aggregate CI job into a pass.
 
 The seven affected inventories and source manifests were regenerated through
-their existing owners. `source-generators.json` records passing evidence for all
+their existing owners. The private review packet's `source-generators.json`
+records passing evidence for all
 17 source-input checks, including two loader-related failures in the initial
 local check and their successful retries with the repository's pinned loader.
 No generator or guard was weakened. GitHub automatic approval review rejected
 publishing the X3 manifest as a broad source-metadata disclosure, including after
 verification that its paths were already public and only two existing hashes
 changed. The complete generated fix is prepared locally; the dependent generated
-chain remains unpublished. The draft PR's required source checks therefore
+chain remains unpublished. The complete seven-file patch and its checksums are
+preserved in the private generated-input review packet. The draft PR's required source checks therefore
 remain blocked, independently of the performance qualification.
 
 ## Earlier attempts and recovery
