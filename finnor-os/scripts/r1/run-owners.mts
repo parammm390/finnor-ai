@@ -88,7 +88,20 @@ campaign: try{
    const catalogSql="SELECT column_name,data_type,is_nullable,column_default FROM information_schema.columns WHERE table_schema='finnor_os' AND table_name='jobs' ORDER BY ordinal_position",before=(await c.query(catalogSql)).rows;
    const upgrade=await migrate(adminUrl,files),replay=await migrate(adminUrl,files),after=(await c.query(catalogSql)).rows,preserved=(await c.query('SELECT * FROM finnor_os.jobs WHERE id=$1',[old.id])).rows[0];
    await artifact('migration-upgrade-replay.json',{priorApplied,upgrade,replay,old,preserved,before,after,migrations:files.map(f=>({name:f.name,sha256:sha(f.sql)})),ordinaryDisposable:true});
-   assert.deepEqual(priorApplied,prior.map(p=>p.name));assert.deepEqual(upgrade,successors);assert.deepEqual(replay,[]);assert.deepEqual(preserved,old);assert.deepEqual(after,before);migrationCount=priorApplied.length+upgrade.length;
+   assert.deepEqual(priorApplied,prior.map(p=>p.name));assert.deepEqual(upgrade,successors);assert.deepEqual(replay,[]);// Preserve every historical column and value. The later execution-contract
+   // migration is additive: old obligations must remain explicitly unqualified
+   // until independently adopted, never silently receive a new execution contract.
+   const executionMigration='postz_zzzzzzz_work_execution_contracts.sql';
+   const addedColumns=files.some(f=>f.name===executionMigration)?{
+    execution_contract_id:null,execution_contract_set_id:null,original_work_id:null,
+    accepted_payload_digest:null,contract_provenance:'legacy_unknown',execution_adoption_receipt:null,
+   }:{};
+   assert.deepEqual(preserved,{...old,...addedColumns});
+   assert.deepEqual(after.slice(0,before.length),before);
+   const expectedAdditions=Object.entries(addedColumns).map(([column_name,value])=>({
+    column_name,is_nullable:value===null?'YES':'NO',
+   }));
+   assert.deepEqual(after.slice(before.length).map(({column_name,is_nullable})=>({column_name,is_nullable})),expectedAdditions);migrationCount=priorApplied.length+upgrade.length;
   }finally{await c.end();}
   if(selected==='runtime-migrations'){
    results.push({id:'runtime-migration-upgrade-replay',status:'PASS',observed:{migrationCount}});
