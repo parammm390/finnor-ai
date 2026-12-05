@@ -70,9 +70,11 @@ const nextConfig = {
     config.cache = { type: "memory", maxGenerations: 1 }
     return config
   },
-  ...(ownedFrontendInstall ? {
+  ...(ownedFrontendInstall || process.env.FINNOR_FRONTEND_STANDALONE === "1" ? {
     output: "standalone",
     outputFileTracingRoot: dependencyRoot,
+  } : {}),
+  ...(ownedFrontendInstall ? {
     distDir: process.env.FINNOR_W2_FRONTEND_INSTALL === "1" ? ".next-w2-install" : process.env.FINNOR_Z1_FRONTEND_INSTALL === "1" ? ".next-z1-install" : ".next-x1-install",
   } : {}),
   turbopack: { root: dependencyRoot },

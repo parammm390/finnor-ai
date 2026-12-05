@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { worktreeStatus } from "./worktree-state.mjs"
 import test from "node:test"
+import { requireReleaseActionPin } from "./release-action-pin.mjs"
 import {
   assertAlbTargetsHealthy,
   assertAwsTarget,
@@ -24,6 +25,28 @@ import {
 const contract = loadContract()
 const sha = "a".repeat(40)
 const expected = expectedRelease(sha)
+
+test("the protected stage role can read only the production migration connection", () => {
+  const template = JSON.parse(execFileSync(process.execPath, [
+    new URL("render-ec2-stage-stack.mjs", import.meta.url).pathname,
+  ], { encoding: "utf8" }))
+  const { StageRole, ActivationRole } = template.Resources
+  const [trust] = StageRole.Properties.AssumeRolePolicyDocument.Statement
+  assert.deepEqual(trust.Condition.StringEquals, {
+    "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+    "token.actions.githubusercontent.com:sub": "repo:parammm390@221117685/finnor-ai@1306076635:environment:production",
+  })
+  const secretPermissions = role => role.Properties.Policies
+    .flatMap(policy => policy.PolicyDocument.Statement)
+    .filter(statement => JSON.stringify(statement.Action).includes("secretsmanager:"))
+  assert.deepEqual(secretPermissions(StageRole), [{
+    Effect: "Allow",
+    Action: "secretsmanager:GetSecretValue",
+    Resource: { "Fn::Sub": "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:finnor/prod/migrations-database-url-??????" },
+    Condition: { StringEquals: { "aws:RequestedRegion": { Ref: "AWS::Region" } } },
+  }])
+  assert.deepEqual(secretPermissions(ActivationRole), [])
+})
 
 test("source checks ignore timestamp-only build changes but reject real edits and untracked directories", () => {
   const directory = mkdtempSync(join(tmpdir(), "finnor-git-regression-"))
@@ -61,7 +84,7 @@ test("production history is accepted only with forward repair; unknown and newer
 test("the Phase 8 production contract adds four independently required compute services without dropping either PE supplier canary", () => {
   const worker = contract.topology.worker
   assert.equal(worker.provider, "aws-ecs-fargate")
-  assert.equal(worker.accountId, "601804670058")
+  assert.equal(worker.accountId, "147192460071")
   assert.equal(worker.region, "us-east-1")
   assert.equal(worker.clusterName, "finnor-production")
   assert.equal(worker.serviceName, "finnor-worker")
@@ -81,7 +104,7 @@ test("the Phase 8 production contract adds four independently required compute s
 
 test("canonical release and AWS target guards fail closed", () => {
   assert.throws(() => assertCanonicalRelease({ head: sha, remoteMain: "b".repeat(40), dirty: "" }), /canonical remote main/)
-  const target = { accountId: "601804670058", region: "us-east-1", clusterName: "finnor-production", serviceName: "finnor-worker", taskFamily: "finnor-worker", ecrRepository: "finnor-worker" }
+  const target = { accountId: "147192460071", region: "us-east-1", clusterName: "finnor-production", serviceName: "finnor-worker", taskFamily: "finnor-worker", ecrRepository: "finnor-worker" }
   assert.doesNotThrow(() => assertAwsTarget(contract, target))
   assert.throws(() => assertAwsTarget(contract, { ...target, region: "eu-west-1" }), /AWS region/)
 })
@@ -93,7 +116,7 @@ test("ECR, freshness, ECS, and ALB guards reject unsafe evidence", () => {
   const evidence = { ok: true, checkedAt: new Date(1_000).toISOString(), commitSha: sha, remoteMain: sha, contractSha256: "hash" }
   assert.equal(assertFreshAwsPreflight(evidence, { commitSha: sha, contractHash: "hash", now: 2_000 }), 1_000)
   assert.throws(() => assertFreshAwsPreflight({ ...evidence, contractSha256: "wrong" }, { commitSha: sha, contractHash: "hash", now: 2_000 }), /fresh/)
-  const arn = "arn:aws:ecs:us-east-1:601804670058:task-definition/finnor-worker:2"
+  const arn = "arn:aws:ecs:us-east-1:147192460071:task-definition/finnor-worker:2"
   assert.doesNotThrow(() => assertEcsDeploymentStable({ desiredCount: 1, runningCount: 1, pendingCount: 0, deployments: [{ status: "PRIMARY", taskDefinition: arn }] }, arn, 1))
   assert.throws(() => assertEcsDeploymentStable({ desiredCount: 1, runningCount: 1, pendingCount: 0, deployments: [] }, arn, 1), /stable/)
   assert.doesNotThrow(() => assertAlbTargetsHealthy([{ TargetHealth: { State: "healthy" } }]))
@@ -109,10 +132,29 @@ test("worker health and heartbeat guards bind the exact certified P7 release", (
   assert.throws(() => assertWorkerHeartbeat({ ...heartbeat, deploymentId: "azure:old" }, expected, contract.release.requiredMigrationHead), /heartbeat/)
 })
 
+test("release action references follow the toolchain pin without allowing mutable or mixed refs", () => {
+  const uses = "aws-actions/configure-aws-credentials"
+  const bumpedSha = "b".repeat(40)
+  const toolchain = { actions: [{ uses, sha: bumpedSha }] }
+  const workflow = `    - uses: "${uses}@${bumpedSha}" # v6.3.0\n`
+  assert.equal(requireReleaseActionPin(workflow, uses, toolchain), 0)
+  for (const ref of ["v6.3.0", "a".repeat(40), bumpedSha + "c"]) {
+    assert.throws(() => requireReleaseActionPin(`${workflow}    - uses: ${uses}@${ref}\n`, uses, toolchain), /must use/)
+  }
+  assert.throws(() => requireReleaseActionPin(`# - uses: ${uses}@${bumpedSha}\n`, uses, toolchain), /must use/)
+  assert.throws(() => requireReleaseActionPin(workflow, uses, { actions: [{ uses, sha: "v6.3.0" }] }), /full commit SHA/)
+})
+
+test("production release accepts a no-input dispatch through the canonical main gate", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/production-release.yml", import.meta.url), "utf8")
+  assert.match(workflow, /^on:\n  push:\n    branches: \[main\]\n  workflow_dispatch:\n\n/m)
+  assert.match(workflow, /^  release-target:\n    name: [^\n]+\n    if: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}$/m)
+})
+
 test("active release workflow uses the governed four-class AWS compute cutover", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/production-release.yml", import.meta.url), "utf8")
   assert.doesNotMatch(workflow, /azure\/login|AZURE_|deploy-azure|RunCommand|cloudapp\.azure/i)
-  assert.match(workflow, /aws-actions\/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c/)
+  assert.ok(requireReleaseActionPin(workflow, "aws-actions/configure-aws-credentials") >= 0)
   const smoke = readFileSync(new URL("./smoke-worker-image.sh", import.meta.url), "utf8")
   assert.match(workflow, /bash scripts\/release\/smoke-worker-image\.sh/)
   assert.match(smoke, /docker build/)
@@ -136,16 +178,16 @@ test("active release workflow uses the governed four-class AWS compute cutover",
   }
   const computeResources = computeStatements.flatMap((statement) => Array.isArray(statement.Resource) ? statement.Resource : [statement.Resource])
   assert.ok(computeResources.some((resource) => resource?.endsWith(":stack/finnor-production/*")), "CloudFormation is restricted to the production stack")
-  assert.match(JSON.stringify(computePolicy), /"ecs:cluster":"arn:aws:ecs:us-east-1:601804670058:cluster\/finnor-production"/, "task listing is restricted to the production cluster")
-  assert.ok(computeResources.includes("arn:aws:ecs:us-east-1:601804670058:*finnor-*"), "compact session retains the exact ECS project, Region and FINNOR namespace; exact resource-type/cluster restrictions remain in the base role")
-  const rolePolicy = JSON.parse(readFileSync(new URL("../../docs/release/evidence/ci-process-repair-2026-10-16/cfn-dependency-read-role-policy.json", import.meta.url), "utf8"))
+  assert.match(JSON.stringify(computePolicy), /"ecs:cluster":"arn:aws:ecs:us-east-1:147192460071:cluster\/finnor-production"/, "task listing is restricted to the production cluster")
+  assert.ok(computeResources.includes("arn:aws:ecs:us-east-1:147192460071:*finnor-*"), "compact session retains the exact ECS project, Region and FINNOR namespace; exact resource-type/cluster restrictions remain in the base role")
+  const historicalRolePolicy = JSON.parse(readFileSync(new URL("../../docs/release/evidence/ci-process-repair-2026-10-16/cfn-dependency-read-role-policy.json", import.meta.url), "utf8"))
   const scopedEcsResources = new Set([
     "arn:aws:ecs:us-east-1:601804670058:service/finnor-production/finnor-*",
     "arn:aws:ecs:us-east-1:601804670058:task-definition/finnor-*:*",
     "arn:aws:ecs:us-east-1:601804670058:service-deployment/finnor-production/finnor-*/*",
     "arn:aws:ecs:us-east-1:601804670058:task/finnor-production/*",
   ])
-  for (const entry of rolePolicy.Statement) {
+  for (const entry of historicalRolePolicy.Statement) {
     const writes = [entry.Action].flat().filter(action => action.startsWith("ecs:") && !/:(?:Describe|List)/.test(action))
     if (!writes.length || writes.every(action => action === "ecs:DeregisterTaskDefinition")) continue
     assert.ok([entry.Resource].flat().every(resource => scopedEcsResources.has(resource)), "the base role keeps every ECS write in the original exact cluster/resource-type scopes")
@@ -156,20 +198,20 @@ test("active release workflow uses the governed four-class AWS compute cutover",
   }
   const iamActions = computeActions.filter((action) => action.startsWith("iam:"))
   assert.ok(iamActions.every((action) => action === "iam:PassRole" || action === "iam:GetRole"), "the deployment session can only look up/pass ECS task roles, not mutate IAM")
-  assert.ok(computeStatements.filter(entry => [entry.Action].flat().includes("iam:GetRole")).every(entry => [entry.Resource].flat().includes("arn:aws:iam::601804670058:role/finnor-*")), "role lookup intersects the exact approved base-policy task and deployment metadata roles; PassRole remains separate")
+  assert.ok(computeStatements.filter(entry => [entry.Action].flat().includes("iam:GetRole")).every(entry => [entry.Resource].flat().includes("arn:aws:iam::147192460071:role/finnor-*")), "role lookup intersects the exact approved base-policy task and deployment metadata roles; PassRole remains separate")
   const changeRead = computeStatements.find(entry => [entry.Action].flat().includes("cloudformation:DescribeChangeSet"))
-  assert.ok(changeRead && !changeRead.Condition && [changeRead.Resource].flat().includes("arn:aws:cloudformation:us-east-1:601804670058:stack/finnor-production/*"), "change-set inspection is an independently stack-scoped read")
+  assert.ok(changeRead && !changeRead.Condition && [changeRead.Resource].flat().includes("arn:aws:cloudformation:us-east-1:147192460071:stack/finnor-production/*"), "change-set inspection is an independently stack-scoped read")
   for (const action of ["cloudformation:CreateChangeSet", "cloudformation:ExecuteChangeSet"]) {
     const entry = computeStatements.find(statement => [statement.Action].flat().includes(action))
-    assert.deepEqual(entry.Condition, { StringLike: { "cloudformation:ChangeSetName": ["finnor-compute-*", "arn:aws:cloudformation:us-east-1:601804670058:changeSet/finnor-compute-*/*"] } })
-    assert.equal(entry.Resource, "arn:aws:cloudformation:us-east-1:601804670058:stack/finnor-production/*")
+    assert.deepEqual(entry.Condition, { StringLike: { "cloudformation:ChangeSetName": ["finnor-compute-*", "arn:aws:cloudformation:us-east-1:147192460071:changeSet/finnor-compute-*/*"] } })
+    assert.equal(entry.Resource, "arn:aws:cloudformation:us-east-1:147192460071:stack/finnor-production/*")
   }
   const ecrSessionPolicy = workflow.match(/- name: Authenticate exact AWS project with GitHub OIDC for ECR[\s\S]*?inline-session-policy: >-\s*([^\n]+)/)?.[1]
   assert.ok(ecrSessionPolicy, "worker image publication must use a scoped AWS session")
   const ecrPolicy = JSON.parse(ecrSessionPolicy)
   assert.ok(ecrSessionPolicy.length <= 2048)
   assert.ok(ecrPolicy.Statement.some((statement) => statement.Action === "ecr:GetAuthorizationToken" && statement.Resource === "*"))
-  assert.ok(ecrPolicy.Statement.some((statement) => Array.isArray(statement.Action) && statement.Action.includes("ecr:PutImage") && statement.Resource === "arn:aws:ecr:us-east-1:601804670058:repository/finnor-worker"))
+  assert.ok(ecrPolicy.Statement.some((statement) => Array.isArray(statement.Action) && statement.Action.includes("ecr:PutImage") && statement.Resource === "arn:aws:ecr:us-east-1:147192460071:repository/finnor-worker"))
   const computeTemplate = readFileSync(new URL("../../infra/aws/finnor-production.yaml", import.meta.url), "utf8")
   assert.match(computeTemplate, /Sid: LogGroupLookup, Effect: Allow, Action: logs:DescribeLogGroups, Resource: '\*'/)
   assert.match(computeTemplate, /Sid: ComputeScalingTags[\s\S]{0,240}application-autoscaling:TagResource[\s\S]{0,120}application-autoscaling:UntagResource[\s\S]{0,180}scalable-target\/\*/)
@@ -221,7 +263,8 @@ test("Vercel release authentication is explicit and redacted", () => {
   assert.doesNotMatch(deployScript, /--token/)
   assert.match(workflow, /vercel-auth\.mjs pull --yes --environment=production/)
   assert.doesNotMatch(workflow, /vercel pull[^\n]*--token/)
-  assert.ok(workflow.indexOf("Verify pinned Vercel CLI authentication before image work") < workflow.indexOf("Build exact application-worker image before production authority"))
+  const legacyAuthentication = workflow.indexOf("Verify pinned Vercel CLI authentication before legacy deployment")
+  assert.ok(legacyAuthentication > 0 && legacyAuthentication < workflow.indexOf("Load the certified runtime image by digest"))
   assert.match(workflow, /deploy-production\.mjs supplierCanaryApp --prepare-only/)
   assert.match(workflow, /deploy-production\.mjs supplierCanaryAuth --prepare-only/)
 })

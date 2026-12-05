@@ -18,12 +18,14 @@ evidence="$RUNNER_TEMP/finnor-worker-image-smoke"
 mkdir -p "$evidence"
 image="finnor-worker:${FINNOR_COMMIT_SHA}"
 container_id=""
+secrets_directory="$(mktemp -d "$RUNNER_TEMP/finnor-runtime-secrets.XXXXXXXX")"
 cleanup() {
   status=$?
   if [[ -n "$container_id" ]]; then
     docker logs "$container_id" > "$evidence/container-failure.log" 2>&1 || true
     docker rm -f "$container_id" >/dev/null 2>&1 || true
   fi
+  rm -rf -- "$secrets_directory"
   # Owner stores intentionally use private/read-only modes. Give the disposable
   # evidence back to its host owner without weakening those production modes.
   if [[ -d "$evidence/linux-r1-runtime" ]]; then
@@ -113,6 +115,16 @@ else
   docker build --file finnor-os/Dockerfile.worker --tag "$image" . --build-arg "FINNOR_BUILD_ID=$FINNOR_BUILD_ID"
 fi
 docker image inspect --format '{{.Id}}' "$image" > "$evidence/image-id.txt"
+if [[ "${FINNOR_REQUIRE_Z4_ASSETS:-0}" == 1 ]]; then
+  docker run --rm --network none --entrypoint node "$image" --import tsx --input-type=module -e '
+    import { runNative } from "./packages/epistemic-runtime/src/project-z/z4-execution-proof/native.ts"
+    const receipt = await runNative("identity", {}, {
+      deadlineAt: new Date(Date.now() + 10_000).toISOString(),
+      maxMemoryBytes: 256 * 1024 * 1024,
+    })
+    console.log(JSON.stringify(receipt))
+  ' > "$evidence/z4-native-identity.json"
+fi
 for attempt in $(seq 1 30); do
   pg_isready --host 127.0.0.1 --port 5432 --username finnor --dbname finnor && break
   sleep 2
@@ -120,6 +132,9 @@ done
 
 pg_isready --host 127.0.0.1 --port 5432 --username finnor --dbname finnor
 supabase_url="$(node -p "require('./infra/deployment/production.contract.json').topology.database.supabaseUrl")"
+printf '%s' 'postgres://finnor:finnor@127.0.0.1:5432/finnor' > "$secrets_directory/postgres"
+chmod 0755 "$secrets_directory"
+chmod 0444 "$secrets_directory/postgres"
 
 for workload_class in REALTIME INTERACTIVE BACKGROUND HEAVY; do
   model_environment=()
@@ -135,6 +150,7 @@ for workload_class in REALTIME INTERACTIVE BACKGROUND HEAVY; do
     HEAVY) capabilities=jobs,computer,artifact ;;
   esac
   container_id="$(docker run --detach --network host \
+    --mount "type=bind,source=$secrets_directory,target=/run/secrets/finnor,readonly" \
     "${model_environment[@]}" \
     --env NODE_ENV=test \
     --env FINNOR_ENVIRONMENT=production \
@@ -145,9 +161,8 @@ for workload_class in REALTIME INTERACTIVE BACKGROUND HEAVY; do
     --env FINNOR_WORKER_DEPLOYMENT_ID=ecs:container-smoke \
     --env FINNOR_WORKLOAD_CLASS="$workload_class" \
     --env FINNOR_WORKER_CAPABILITIES="$capabilities" \
-    --env SECRETS_PROVIDER=env \
-    --env DATABASE_URL=postgres://finnor:finnor@127.0.0.1:5432/finnor \
-    --env POSTGRES_URL_NON_POOLING=postgres://finnor:finnor@127.0.0.1:5432/finnor \
+    --env SECRETS_PROVIDER=mounted-files \
+    --env 'FINNOR_SECRET_IDS={"DATABASE_URL":"postgres","POSTGRES_URL_NON_POOLING":"postgres"}' \
     --env SUPABASE_URL="$supabase_url" \
     --env CENTROPY_SSE_ALLOWED_ORIGINS=https://finnorai.com \
     --env WORKER_CONCURRENCY=2 \

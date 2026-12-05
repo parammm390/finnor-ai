@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { verifyCiProcess } from "./ci-process-policy.mjs"
+import { verifyCiProcess, workflowJob } from "./ci-process-policy.mjs"
 
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)))
 const read = (path) => readFileSync(resolve(repoRoot, path), "utf8")
@@ -40,7 +40,7 @@ for (const path of auditRoots.flatMap((root) => filesUnder(resolve(repoRoot, roo
 }
 
 const activeMutators = inventory.entries.filter((entry) => entry.classification === "PRODUCTION_MUTATOR" && entry.state === "ACTIVE")
-requireInvariant(activeMutators.length === 7, "active production writer inventory changed; classify and authorize the new mechanism")
+requireInvariant(activeMutators.length === 9, "active production writer inventory changed; classify and authorize the new mechanism")
 for (const entry of activeMutators.filter((candidate) => candidate.path.endsWith(".mjs") || candidate.path.endsWith(".ts"))) {
   const source = read(entry.path)
   requireInvariant(source.includes("authorizeProductionMutation"), `${entry.path} does not consume the common production mutation guard`)
@@ -48,8 +48,9 @@ for (const entry of activeMutators.filter((candidate) => candidate.path.endsWith
 }
 
 const workflow = read(".github/workflows/production-release.yml")
-requireInvariant(workflow.includes(`group: ${contract.release.concurrencyGroup}`), "production release does not hold the global production mutation lock")
-requireInvariant(!workflow.includes("workflow_dispatch:"), "production release permits arbitrary manual ref dispatch")
+const workflowName = /^name:[ \t]*["']?([^"'\r\n]+)["']?$/m.exec(workflow)?.[1]?.trim()
+requireInvariant(workflowName === contract.release.mutationAuthorization.workflowName, "production workflow name differs from its signed OIDC claim policy")
+requireInvariant(workflow.includes(`group: \${{ github.ref == 'refs/heads/main' && '${contract.release.concurrencyGroup}' || format('${contract.release.concurrencyGroup}-{0}', github.ref) }}`), "production release must hold the global production mutation lock only on main")
 requireInvariant(workflow.includes("post-merge-certification"), "production release lacks exact post-merge certification")
 requireInvariant(workflow.includes("production-mutation-guard.mjs issue"), "production release does not issue common mutation authorization")
 const mutationGuard = read("scripts/release/production-mutation-guard.mjs")
@@ -75,10 +76,12 @@ requireInvariant(!vercelDeploy.includes('withoutSecrets(env, ["VERCEL_TOKEN"])')
 requireInvariant(workflow.includes("vercel-auth.mjs pull --yes --environment=production") && !/vercel pull[^\\n]*--token/.test(workflow), "protected database configuration pull must use the private CLI credential broker")
 const vercelAuth = read("scripts/release/vercel-auth.mjs")
 requireInvariant(vercelAuth.includes('"--global-config", privateConfig') && vercelAuth.includes('mode: 0o600') && vercelAuth.includes('chmodSync(privateConfig, 0o700)') && vercelAuth.includes('finally {') && vercelAuth.includes('cleanup()'), "Vercel CLI credentials lack private ephemeral configuration and deterministic cleanup")
-requireInvariant(workflow.indexOf("Verify pinned Vercel CLI authentication before image work") > 0 && workflow.indexOf("Verify pinned Vercel CLI authentication before image work") < workflow.indexOf("Build exact application-worker image before production authority"), "Vercel credential recognition is not checked before expensive image work")
+const vercelAuthenticatesAt = workflow.indexOf("Verify pinned Vercel CLI authentication before legacy deployment")
+requireInvariant(vercelAuthenticatesAt > 0 && vercelAuthenticatesAt < workflow.indexOf("Load the certified runtime image by digest"), "Vercel credential recognition is not checked before legacy rollout preparation")
 requireInvariant(vercelDeploy.includes('sanitizeVercelBuildEnvironment(join(pullDir, ".vercel", ".env.production.local")') && vercelDeploy.includes('cpSync(join(pullDir, ".vercel"), join(buildDir, ".vercel"), { recursive: true })'), "Vercel build configuration is copied before production secrets are sanitized")
 requireInvariant(workflow.includes('docker logout "$registry"'), "ECR registry credentials are not removed before unrelated release steps")
-requireInvariant((workflow.match(/inline-session-policy:/g) ?? []).length === 4, "AWS ECR, two read-only preflights, and compute mutation sessions are not independently scoped")
+requireInvariant((workflowJob(workflow, "release").match(/inline-session-policy:/g) ?? []).length === 4, "AWS ECR, two read-only preflights, and compute mutation sessions are not independently scoped")
+requireInvariant((workflowJob(workflow, "ec2-deploy").match(/inline-session-policy:/g) ?? []).length === 2, "EC2 preflight and owner secret retrieval are not independently scoped")
 const preflightSessionAt = workflow.indexOf("Authenticate exact AWS project with GitHub OIDC for preflight")
 const preflightStepAt = workflow.indexOf("Preflight every AWS, Vercel, and database production target", preflightSessionAt)
 const preflightSession = workflow.slice(preflightSessionAt, preflightStepAt)

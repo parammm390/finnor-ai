@@ -2,6 +2,10 @@
 
 The [correctness regression job](../../.github/workflows/ci.yml) has the runnable fixture commands. Its artifacts record inputs, observations and how to repeat each check. Use fresh output directories and the disposable Redis, PostgreSQL and provider fixtures required by each driver.
 
+| New verification in the current base | Command | Scope |
+|---|---|---|
+| On-demand HEAVY worker | From `finnor-os`: `node --import=tsx scripts/audits/verify-heavy-worker-drain.mts --out <directory>` | The regular worker command with `--drain-heavy` runs the registered retention handler under the restricted worker role. Covers empty exit, class and due-time isolation, bounded admission, process death inside the handler and durable recovery. |
+
 ## Scheduled jobs
 
 `planner-live-evals.yml` invokes `eval:planner:live` with an explicit Groq route, pacing, and the `GROQ_API_KEY` Actions secret. It evaluates current Core/Private Equity candidate plans through the actual planner and compiler, requiring all 41 labeled cases and a provider call per case. It performs no business execution or database seeding. A local fixture pass establishes that the evaluator detects wrong or rejected output. The provider-backed score comes from the configured live job.

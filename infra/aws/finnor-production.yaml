@@ -6,18 +6,18 @@ Metadata:
   AWSAgentToolkit: aws-cloudformation@2
 
 Parameters:
- GlmModel: {Type: String}
- MistralModel: {Type: String}
+ ErgoModel: {Type: String}
+ SonnetModel: {Type: String}
  DeepseekModel: {Type: String}
  VpcId:
   Type: AWS::EC2::VPC::Id
-  Default: vpc-0d7e56436d2d05193
+  Default: vpc-0df199e5706e72052
  PublicSubnet1:
   Type: AWS::EC2::Subnet::Id
-  Default: subnet-014251451583c1b79
+  Default: subnet-02a46e8912acb3a9d
  PublicSubnet2:
   Type: AWS::EC2::Subnet::Id
-  Default: subnet-07c14e3fee9606ce0
+  Default: subnet-05df1c03370e94c29
  CertificateArn:
   Type: String
  GitHubOidcProviderArn:
@@ -337,10 +337,10 @@ Resources:
              Effect: Allow
              Action: [cloudformation:CreateChangeSet, cloudformation:DescribeChangeSet, cloudformation:DescribeStacks, cloudformation:ExecuteChangeSet]
              Resource: '*'
-           - {"Effect":"Allow","Action":["kms:Decrypt"],"Resource":["arn:aws:kms:us-east-1:601804670058:key/*"],"Condition":{"StringEquals":{"kms:ViaService":["secretsmanager.us-east-1.amazonaws.com"]},"StringLike":{"kms:EncryptionContext:aws:secretsmanager:arn":["arn:aws:secretsmanager:us-east-1:601804670058:secret:finnor/prod/database-url-??????","arn:aws:secretsmanager:us-east-1:601804670058:secret:finnor/prod/worker-database-url-??????"]}}}
-           - {"Effect":"Allow","Action":["secretsmanager:GetSecretValue"],"Resource":["arn:aws:secretsmanager:us-east-1:601804670058:secret:finnor/prod/database-url-??????","arn:aws:secretsmanager:us-east-1:601804670058:secret:finnor/prod/worker-database-url-??????"]}
-           - {"Effect":"Allow","Action":["secretsmanager:GetResourcePolicy","secretsmanager:PutResourcePolicy"],"Resource":["arn:aws:secretsmanager:us-east-1:601804670058:secret:finnor/prod/worker-database-url-??????"]}
-           - {"Effect":"Allow","Action":["cloudformation:GetTemplate"],"Resource":["arn:aws:cloudformation:us-east-1:601804670058:stack/finnor-production/*"]}
+           - {"Effect":"Allow","Action":["kms:Decrypt"],"Resource":["arn:aws:kms:us-east-1:147192460071:key/*"],"Condition":{"StringEquals":{"kms:ViaService":["secretsmanager.us-east-1.amazonaws.com"]},"StringLike":{"kms:EncryptionContext:aws:secretsmanager:arn":["arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/database-url-??????","arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/worker-database-url-??????"]}}}
+           - {"Effect":"Allow","Action":["secretsmanager:GetSecretValue"],"Resource":["arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/database-url-??????","arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/worker-database-url-??????"]}
+           - {"Effect":"Allow","Action":["secretsmanager:GetResourcePolicy","secretsmanager:PutResourcePolicy"],"Resource":["arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/worker-database-url-??????"]}
+           - {"Effect":"Allow","Action":["cloudformation:GetTemplate"],"Resource":["arn:aws:cloudformation:us-east-1:147192460071:stack/finnor-production/*"]}
            - Sid: ComputeScaling
              Effect: Allow
              Action: [application-autoscaling:RegisterScalableTarget, application-autoscaling:DeregisterScalableTarget, application-autoscaling:PutScalingPolicy, application-autoscaling:DeleteScalingPolicy, application-autoscaling:DescribeScalableTargets, application-autoscaling:DescribeScalingPolicies, application-autoscaling:DescribeScheduledActions]
@@ -714,8 +714,8 @@ Resources:
          - {Name: SUPABASE_URL, Value: !Ref SupabaseUrl}
          - {Name: FINNOR_WORKER_DEPLOYMENT_ID, Value: !Sub 'ecs:${AWS::StackName}:interactive:${ReleaseCommitSha}'}
          - {Name: FINNOR_WORKLOAD_CLASS, Value: INTERACTIVE}
-         - {Name: AWS_BEDROCK_GLM_MODEL_ID, Value: !Ref GlmModel}
-         - {Name: AWS_BEDROCK_MISTRAL_MODEL_ID, Value: !Ref MistralModel}
+         - {Name: AWS_BEDROCK_ERGO_MODEL_ID, Value: !Ref ErgoModel}
+         - {Name: AWS_BEDROCK_SONNET_MODEL_ID, Value: !Ref SonnetModel}
          - {Name: AWS_BEDROCK_DEEPSEEK_MODEL_ID, Value: !Ref DeepseekModel}
          - {Name: AWS_BEDROCK_AUTH_MODE, Value: iam}
          - {Name: FINNOR_WORKER_CAPABILITIES, Value: 'jobs,orchestration,event-wake,workflow'}
@@ -773,8 +773,8 @@ Resources:
          - {Name: SUPABASE_URL, Value: !Ref SupabaseUrl}
          - {Name: FINNOR_WORKER_DEPLOYMENT_ID, Value: !Sub 'ecs:${AWS::StackName}:background:${ReleaseCommitSha}'}
          - {Name: FINNOR_WORKLOAD_CLASS, Value: BACKGROUND}
-         - {Name: AWS_BEDROCK_GLM_MODEL_ID, Value: !Ref GlmModel}
-         - {Name: AWS_BEDROCK_MISTRAL_MODEL_ID, Value: !Ref MistralModel}
+         - {Name: AWS_BEDROCK_ERGO_MODEL_ID, Value: !Ref ErgoModel}
+         - {Name: AWS_BEDROCK_SONNET_MODEL_ID, Value: !Ref SonnetModel}
          - {Name: AWS_BEDROCK_DEEPSEEK_MODEL_ID, Value: !Ref DeepseekModel}
          - {Name: AWS_BEDROCK_AUTH_MODE, Value: iam}
          - {Name: FINNOR_WORKER_CAPABILITIES, Value: 'jobs,recovery,connection-health,scheduled-scans'}
@@ -832,8 +832,8 @@ Resources:
          - {Name: SUPABASE_URL, Value: !Ref SupabaseUrl}
          - {Name: FINNOR_WORKER_DEPLOYMENT_ID, Value: !Sub 'ecs:${AWS::StackName}:heavy:${ReleaseCommitSha}'}
          - {Name: FINNOR_WORKLOAD_CLASS, Value: HEAVY}
-         - {Name: AWS_BEDROCK_GLM_MODEL_ID, Value: !Ref GlmModel}
-         - {Name: AWS_BEDROCK_MISTRAL_MODEL_ID, Value: !Ref MistralModel}
+         - {Name: AWS_BEDROCK_ERGO_MODEL_ID, Value: !Ref ErgoModel}
+         - {Name: AWS_BEDROCK_SONNET_MODEL_ID, Value: !Ref SonnetModel}
          - {Name: AWS_BEDROCK_DEEPSEEK_MODEL_ID, Value: !Ref DeepseekModel}
          - {Name: AWS_BEDROCK_AUTH_MODE, Value: iam}
          - {Name: FINNOR_WORKER_CAPABILITIES, Value: 'jobs,computer,artifact'}
