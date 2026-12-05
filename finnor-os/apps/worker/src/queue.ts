@@ -334,6 +334,16 @@ export class JobQueue {
     }
   }
 
+  /** A committed wake may invalidate an empty probe. It grants no authority
+   * to claim and does not bypass the ordinary SQL, compatibility or cutover checks. */
+  observeCommittedWake(): void {
+    this.emptyUntil = 0;
+  }
+
+  async warmAuthority(): Promise<void> {
+    await this.checkProductAuthority();
+  }
+
   /** Claim and run one due job. Returns false when the queue is empty. */
   async tick(signal?: AbortSignal): Promise<boolean> {
     if (signal?.aborted) return false;
