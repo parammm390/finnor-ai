@@ -4,6 +4,10 @@
 name: "Backend - Build, tests and Z compiler checks"
 on:
   workflow_call:
+    outputs:
+      z4_native_artifact:
+        description: Verified native proof bytes for this exact backend source
+        value: ${{ jobs.project-z-native-assets.outputs.artifact_name }}
     inputs:
       run_worker_image:
         description: Production builds and smokes its publishable image in the release job
@@ -69,9 +73,23 @@ jobs:
             finnor-os/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm ci --prefix finnor-os --no-audit --no-fund
-      - run: npx --no-install playwright install --with-deps chromium
+      - name: Install and verify Chromium for the mounted transport test
+        timeout-minutes: 7
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/project-z-browsers
+        run: |
+          timeout --kill-after=10s 3m npx --no-install playwright install chromium
+          verify_chromium() {
+            node --input-type=module -e '
+              import { chromium } from "playwright"
+              const browser = await chromium.launch({ executablePath: chromium.executablePath(), timeout: 30_000 })
+              await browser.close()
+            '
+          }
+          if ! verify_chromium; then
+            timeout --kill-after=10s 3m npx --no-install playwright install-deps chromium
+            verify_chromium
+          fi
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: ${{ needs.project-z-native-assets.outputs.artifact_name }}
@@ -221,6 +239,7 @@ jobs:
 
   worker-image:
     name: "Worker - Build and smoke-test Docker image"
+    needs: project-z-native-assets
     if: ${{ inputs.run_worker_image }}
     runs-on: ubuntu-latest
     # First pinned exact native compilation is preparation, not a 30-second
@@ -242,6 +261,9 @@ jobs:
           --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: 22.22.3
@@ -268,6 +290,14 @@ jobs:
         run: node --test scripts/release/worker-image-layout.e2e.test.mjs
         env:
           FINNOR_WORKER_LAYOUT_EVIDENCE_DIR: ${{ runner.temp }}/finnor-worker-layout
+      - name: Retrieve the exact native proof build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.project-z-native-assets.outputs.artifact_name }}
+          path: ${{ runner.temp }}/z4-image-assets
+      - name: Bind proof binaries to the source before the image build
+        run: python3 -B finnor-os/scripts/project-z/z4/ci-native.py install --repository "$GITHUB_WORKSPACE" --expected-sha "$FINNOR_COMMIT_SHA" --artifact "$RUNNER_TEMP/z4-image-assets" --image-context
+
       - name: Free runner disk for the image build
         # A private-repository runner has about 14 GB free, which the image
         # layers, their cache export and the loaded image exhaust. Remove
@@ -293,15 +323,20 @@ jobs:
           load: true
           push: false
           tags: finnor-worker:${{ env.FINNOR_COMMIT_SHA }}
-          build-args: FINNOR_BUILD_ID=${{ env.FINNOR_BUILD_ID }}
+          build-args: |
+            FINNOR_BUILD_ID=${{ env.FINNOR_BUILD_ID }}
+            FINNOR_REQUIRE_Z4_ASSETS=1
           labels: |
             org.opencontainers.image.revision=${{ env.FINNOR_COMMIT_SHA }}
             ai.finnor.build-id=${{ env.FINNOR_BUILD_ID }}
-          cache-from: type=gha,scope=finnor-worker-${{ runner.arch }}
-          cache-to: type=gha,mode=max,scope=finnor-worker-${{ runner.arch }}
+          cache-from: |
+            type=gha,scope=finnor-worker-${{ runner.arch }}
+            type=gha,scope=finnor-worker-r2-${{ runner.arch }}
+          cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=max,scope=finnor-worker-{0}', runner.arch) || '' }}
       - name: Build and smoke-test exact worker image without production credentials
         run: bash scripts/release/smoke-worker-image.sh
         env:
+          FINNOR_REQUIRE_Z4_ASSETS: "1"
           FINNOR_WORKER_PREBUILT_IMAGE_ID: ${{ steps.worker_image.outputs.imageid }}
       - name: Retain exact Linux worker smoke evidence
         if: ${{ always() }}
@@ -575,6 +610,9 @@ jobs:
           FINNOR_TEST_REDIS_DISPOSABLE: "1"
         run: npm --prefix finnor-os run verify:memory -- --out "$RUNNER_TEMP/correctness/memory"
       - run: npm --prefix finnor-os run verify:job-heartbeats -- --out "$RUNNER_TEMP/correctness/leases"
+      - name: Verify bounded HEAVY worker and expired lease recovery
+        working-directory: finnor-os
+        run: node --import=tsx scripts/audits/verify-heavy-worker-drain.mts --out "$RUNNER_TEMP/correctness/heavy-drain"
       - run: npm --prefix finnor-os run verify:tenant-probe -- --out "$RUNNER_TEMP/correctness/tenant"
       - run: npm --prefix finnor-os run verify:planner-eval -- --out "$RUNNER_TEMP/correctness/planner"
       - run: node scripts/audits/verify-capability-proxy.mjs --out "$RUNNER_TEMP"

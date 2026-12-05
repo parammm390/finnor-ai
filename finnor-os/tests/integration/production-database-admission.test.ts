@@ -5,6 +5,7 @@ import { createServer } from "node:net";
 import EmbeddedPostgres from "embedded-postgres";
 import pg from "pg";
 import { expect, it } from "vitest";
+import productionContract from "../../../infra/deployment/production.contract.json";
 import {
   assertProductionDatabaseTarget,
   verifyRestrictedApplicationRole,
@@ -30,6 +31,24 @@ it("rejects a different project on the same pooler and admits only exact owner/a
     url("postgres", "kpxrnonhnhexutvdywbh", 5432, "other"),
   ]) expect(() => assertProductionDatabaseTarget(invalid, target, "owner")).toThrow("Canonical production database target required");
   expect(() => assertProductionDatabaseTarget(url("postgres", "kpxrnonhnhexutvdywbh"), target, "application"))
+    .toThrow("Canonical production database target required");
+});
+
+it("admits the live production database for the release and refuses the former project", () => {
+  const database = productionContract.topology.database;
+  const liveProject = "fvepxktvipxpdvlykuif";
+  const livePooler = "aws-1-us-east-1.pooler.supabase.com";
+  for (const [kind, role] of [
+    ["owner", "postgres"],
+    ["application", "finnor_app"],
+    ["worker", "finnor_worker"],
+  ] as const) {
+    const liveUrl = `postgresql://${role}.${liveProject}:fixture@${livePooler}:5432/postgres`;
+    expect(assertProductionDatabaseTarget(liveUrl, database, kind))
+      .toMatchObject({ projectRef: liveProject, host: livePooler, role });
+  }
+  const formerUrl = "postgresql://postgres.kpxrnonhnhexutvdywbh:fixture@aws-1-ap-northeast-1.pooler.supabase.com:5432/postgres";
+  expect(() => assertProductionDatabaseTarget(formerUrl, database, "owner"))
     .toThrow("Canonical production database target required");
 });
 

@@ -7,7 +7,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { pgConnectionConfig } from "./index";
-import { isCanonicalProductionDatabaseTarget } from "./production-target-guard";
+import { isProtectedProductionDatabaseTarget } from "./production-target-guard";
 import { HISTORICAL_PRODUCTION_MIGRATIONS } from "./historical-migration-lineage";
 import {
   assertProductionMutationCapability,
@@ -68,9 +68,9 @@ export async function migrate(
 ): Promise<string[]> {
   if (!databaseUrl) throw new Error("DATABASE_URL is not set");
   const omitManagedPlatformExtensions = process.env.FINNOR_TEST_MANAGED_EXTENSIONS === "omit";
-  const production = isCanonicalProductionDatabaseTarget(databaseUrl);
+  const production = isProtectedProductionDatabaseTarget(databaseUrl);
   if (omitManagedPlatformExtensions && production) {
-    throw new Error("FINNOR_TEST_MANAGED_EXTENSIONS cannot be used against the canonical production database");
+    throw new Error("FINNOR_TEST_MANAGED_EXTENSIONS cannot be used against a protected production database");
   }
   if (production) {
     const capability = productionMutationCapability ?? await authorizeProductionMutation("database-migrate");

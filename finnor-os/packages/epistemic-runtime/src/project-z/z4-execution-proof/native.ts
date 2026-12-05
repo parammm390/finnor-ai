@@ -10,11 +10,12 @@ import {runtimePath} from './runtime-paths';
 
 const nativeDirectory=runtimePath(import.meta.url,'../../../native/z4-execution-proof',
  'finnor-os/packages/epistemic-runtime/native/z4-execution-proof');
+const linuxTargets=z.enum(['x86_64-unknown-linux-gnu','aarch64-unknown-linux-gnu']);
 const identitySchema=z.object({
  schema:z.literal('finnor.z4.native-build.v1'),profile:z.literal(PROFILE),backend:z.literal(BACKEND),
  binarySha256:digestSchema,binaryBytes:z.number().int().positive(),
  sourceFiles:z.array(z.object({path:z.string(),sha256:digestSchema}).strict()).min(5).max(128),
- sourceDigest:digestSchema,cargoLockSha256:digestSchema,rustc:z.string(),target:z.literal('x86_64-unknown-linux-gnu'),
+ sourceDigest:digestSchema,cargoLockSha256:digestSchema,rustc:z.string(),target:linuxTargets,
  diagnosticBinarySha256:digestSchema,
 }).strict();
 async function bytes(path:string,max:number):Promise<Buffer>{
@@ -23,6 +24,11 @@ async function bytes(path:string,max:number):Promise<Buffer>{
  finally{await f.close();}
 }
 const hashBytes=(b:Buffer)=>createHash('sha256').update(b).digest('hex');
+function hasTarget(binary:Buffer,target:z.infer<typeof linuxTargets>):boolean{
+ const machine=target==='x86_64-unknown-linux-gnu'?62:183;
+ return binary.length>=64&&binary.subarray(0,6).equals(Buffer.from([0x7f,0x45,0x4c,0x46,2,1]))
+  &&binary.readUInt16LE(18)===machine;
+}
 // Keep the ordinary worker lifecycle independent of the replay IPC controller.
 // runpy preserves the supervisor's implementation, limits and child meters.
 const parentBoundPython=`
@@ -58,7 +64,9 @@ export async function nativeIdentity(){
  const i=identitySchema.parse(JSON.parse((await bytes(resolve(base,'build-identity.json'),65536)).toString('utf8')));
  const binary=await bytes(resolve(base,'bin/z4-proof'),64*1024*1024);
  if(binary.length!==i.binaryBytes||hashBytes(binary)!==i.binarySha256)fail('Z4_INSTALLED_BINARY_CHANGED');
- if(hashBytes(await bytes(resolve(base,'bin/z4-field-falsifier'),64*1024*1024))!==i.diagnosticBinarySha256)fail('Z4_DIAGNOSTIC_BINARY_CHANGED');
+ const diagnostic=await bytes(resolve(base,'bin/z4-field-falsifier'),64*1024*1024);
+ if(hashBytes(diagnostic)!==i.diagnosticBinarySha256)fail('Z4_DIAGNOSTIC_BINARY_CHANGED');
+ if(!hasTarget(binary,i.target)||!hasTarget(diagnostic,i.target))fail('Z4_INSTALLED_BINARY_TARGET_MISMATCH');
  const seen=new Set<string>();
  for(const item of i.sourceFiles){
   if(!/^(?:src\/[a-z_-]+\.rs|Cargo\.(?:toml|lock)|rust-toolchain\.toml|supervise\.py)$/.test(item.path)||seen.has(item.path))fail('Z4_NATIVE_SOURCE_SET');
@@ -88,6 +96,8 @@ export async function runNative<T=unknown>(operation:'identity'|'plan'|'commit'|
  if(!Number.isSafeInteger(limits.maxMemoryBytes)||limits.maxMemoryBytes<128*1024*1024||limits.maxMemoryBytes>2*1024*1024*1024)fail('Z4_PROCESS_MEMORY_BOUND');
  if(limits.signal?.aborted||limits.current&&!await limits.current())fail('Z4_JOB_OR_REQUEST_FENCED');
  const identity=await nativeIdentity(),payload=Buffer.from(canonical(input));
+ const target=process.arch==='x64'?'x86_64-unknown-linux-gnu':process.arch==='arm64'?'aarch64-unknown-linux-gnu':null;
+ if(process.platform!=='linux'||identity.target!==target)fail('Z4_NATIVE_RUNTIME_TARGET_MISMATCH');
  if(payload.length>8*1024*1024)fail('Z4_PROCESS_INPUT_BOUND');
  const cpuSeconds=(typeof limits.cpuSeconds==='function'?limits.cpuSeconds(operation):limits.cpuSeconds)??Math.min(900,Math.ceil(remaining/1000));
  if(!Number.isSafeInteger(cpuSeconds)||cpuSeconds<1||cpuSeconds>900)fail('Z4_PROCESS_CPU_BOUND');
