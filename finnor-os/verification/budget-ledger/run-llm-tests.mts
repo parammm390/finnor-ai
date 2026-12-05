@@ -37,21 +37,29 @@ try {
     "--reporter=json", "--outputFile=" + join(output, "vitest.json")];
   const startedAt = new Date().toISOString();
   const child = spawn(process.execPath, args, { cwd: root, env: { ...process.env, NODE_ENV: "test",
-    DATABASE_URL: `postgres://finnor_app:finnor_app@127.0.0.1:${port}/llm_ledger_tests`, LEDGER_TEST_ADMIN_DATABASE_URL: adminUrl },
+    DATABASE_URL: `postgres://finnor_app:finnor_app@127.0.0.1:${port}/llm_ledger_tests`, LEDGER_TEST_ADMIN_DATABASE_URL: adminUrl,
+    LEDGER_TEST_EVIDENCE_DIR: join(output, "rollover-provider-evidence") },
     stdio: ["ignore", "pipe", "pipe"] });
   let consoleOutput = ""; child.stdout.on("data", data => { consoleOutput += data; }); child.stderr.on("data", data => { consoleOutput += data; });
   const code = await new Promise<number | null>((resolveExit, reject) => { child.once("error", reject); child.once("exit", resolveExit); });
   await writeFile(join(output, "console.log"), consoleOutput);
   const result = JSON.parse(await readFile(join(output, "vitest.json"), "utf8"));
   const sourceAfter = await sourceCut(), sourcesUnchanged = JSON.stringify(sourceBefore) === JSON.stringify(sourceAfter);
-  exitCode = code === 0 && result.success && result.numTotalTests > 0 && result.numPendingTests === 0 && sourcesUnchanged ? 0 : 1;
+  const rolloverEvidence: Array<{ path: string; sha256: string }> = [];
+  const missingRolloverEvidence: string[] = [];
+  for (const variant of ["normal", "settlement-fallback"]) for (const name of ["case", "provider-journal", "handler-journal", "snapshots"]) {
+    const path = `rollover-provider-evidence/${variant}/${name}.json`;
+    try { rolloverEvidence.push({ path, sha256: createHash("sha256").update(await readFile(join(output, path))).digest("hex") }); }
+    catch { missingRolloverEvidence.push(path); }
+  }
+  exitCode = code === 0 && result.success && result.numTotalTests > 0 && result.numPendingTests === 0 && sourcesUnchanged && !missingRolloverEvidence.length ? 0 : 1;
   await writeFile(join(output, "manifest.json"), JSON.stringify({ schema: "finnor.llm-ledger-tests.v1", startedAt,
     finishedAt: new Date().toISOString(), exitCode, childExitCode: code, total: result.numTotalTests,
     passed: result.numPassedTests, failed: result.numFailedTests, skipped: result.numPendingTests,
     qualification: "REAL_POSTGRES_APP_ROLE_NATIVE_HTTP_AND_PROCESS_EXIT_FIXTURES_NO_LIVE_BILLING",
     rolloverQualification: "CONTROLLED_PRIOR_DAY_ADMISSION_WALL_CLOCK_THROUGH_REAL_COMPLETE_AND_HTTP_NOT_REAL_TIME_MIDNIGHT_PASSAGE",
     revision: execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim(), node: process.version,
-    sourcesUnchanged, sourceBefore, sourceAfter, files: sourceAfter }, null, 2) + "\n");
+    sourcesUnchanged, sourceBefore, sourceAfter, files: sourceAfter, rolloverEvidence, missingRolloverEvidence }, null, 2) + "\n");
   console.log(JSON.stringify({ exitCode, total: result.numTotalTests, passed: result.numPassedTests, failed: result.numFailedTests, skipped: result.numPendingTests }));
 } catch (error) {
   exitCode = 1; console.error(error);

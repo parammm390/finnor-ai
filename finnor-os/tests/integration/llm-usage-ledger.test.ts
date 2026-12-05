@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import pg from "pg";
 import { closePool, withTenantClientTransaction } from "@finnor/db";
 import { migrate } from "../../packages/db/migrate";
@@ -32,7 +34,8 @@ async function server(handler: (body: Record<string, unknown>, res: ServerRespon
   const instance = createServer(async (req, res) => {
     try {
       const chunks: Buffer[] = []; for await (const chunk of req) chunks.push(Buffer.from(chunk));
-      await handler(JSON.parse(Buffer.concat(chunks).toString("utf8")), res, req);
+      const body = Buffer.concat(chunks).toString("utf8");
+      await handler(body ? JSON.parse(body) : {}, res, req);
     } catch (error) { res.writeHead(500); res.end(String(error)); }
   });
   await new Promise<void>(resolve => instance.listen(0, "127.0.0.1", resolve));
@@ -213,14 +216,50 @@ describe.skipIf(!available)("LLM indexed accounting through native and compatibi
     const RealDate = Date, completionDay = new RealDate().toISOString().slice(0, 10);
     const acceptedAt = new RealDate(new RealDate(`${completionDay}T00:00:00.000Z`).getTime() - 1);
     const acceptedDay = acceptedAt.toISOString().slice(0, 10), deadlineAt = RealDate.now() + 10_000;
+    const variant = fallback ? "settlement-fallback" : "normal", unknownRequestId = `rollover-${variant}-1`;
+    const providerJournal: Array<Record<string, any>> = [], handlerJournal: Array<Record<string, unknown>> = [];
+    const snapshots: Array<Record<string, unknown>> = [];
+    const observedTables = ["tenant_llm_budgets", "llm_invocation_runs", "llm_usage_attempts", "llm_usage_settlements", "llm_calls", "llm_usage_daily"];
+    const mark = (event: string, detail: Record<string, unknown> = {}) => handlerJournal.push({ ordinal: handlerJournal.length,
+      event, at: new RealDate().toISOString(), ...detail });
+    const snapshot = async (stage: string) => {
+      snapshots.push(await withTenantClientTransaction(id, {}, async client => {
+        const observation = (await client.query("SELECT current_user AS database_role,clock_timestamp() AS observed_at")).rows[0];
+        const tables: Record<string, unknown[]> = {};
+        for (const table of observedTables) tables[table] = (await client.query(`SELECT * FROM finnor_os.${table} WHERE tenant_id=$1`, [id])).rows;
+        return { stage, ...observation, tables };
+      }));
+    };
     let accepted!: () => void, release!: () => void;
     const observed = new Promise<void>(resolve => { accepted = resolve; });
     const response = new Promise<void>(resolve => { release = resolve; });
-    const provider = native(await server(async (_body, res) => {
+    // The fixture keeps provider facts independently of database rows. The
+    // original response omits usage; the separate readback reveals it later.
+    const providerUsage = new Map<string, { request_id: string; usage: { prompt_tokens: number; completion_tokens: number }; charge_usd: null }>();
+    const baseUrl = await server(async (body, res, request) => {
+      const record: Record<string, any> = { ordinal: providerJournal.length, method: request.method, path: request.url,
+        receivedAt: new RealDate().toISOString(), requestBody: body };
+      providerJournal.push(record);
+      if (request.method === "GET") {
+        const requestId = decodeURIComponent(request.url?.split("/").at(-1) ?? ""), readback = providerUsage.get(requestId);
+        expect(request.url).toBe(`/v1/usage/${unknownRequestId}`); expect(readback).toBeDefined();
+        record.providerRequestId = requestId; record.responseBody = readback; record.responseStatus = 200;
+        res.setHeader("content-type", "application/json"); res.end(JSON.stringify(readback));
+        record.respondedAt = new RealDate().toISOString(); return;
+      }
+      expect(request.method).toBe("POST"); expect(request.url).toBe("/v1/chat/completions");
       requests++;
-      if (requests === 1) { accepted(); await response; reply(res, null, null, "rollover-unknown-usage"); }
-      else reply(res, 2, 1);
-    }));
+      const requestId = `rollover-${variant}-${requests}`, unknown = requests === 1;
+      record.providerRequestId = requestId;
+      providerUsage.set(requestId, { request_id: requestId, usage: { prompt_tokens: unknown ? 12 : 2, completion_tokens: unknown ? 6 : 1 }, charge_usd: null });
+      if (unknown) { accepted(); await response; }
+      const responseBody = { model: "fixture-model", choices: [{ message: { content: "ok" } }],
+        usage: { prompt_tokens: unknown ? null : 2, completion_tokens: unknown ? null : 1 } };
+      record.responseBody = responseBody; record.responseStatus = 200;
+      res.setHeader("content-type", "application/json"); res.setHeader("x-request-id", requestId); res.end(JSON.stringify(responseBody));
+      record.respondedAt = new RealDate().toISOString();
+    });
+    const provider = native(baseUrl);
     // Control only the admission's wall-clock construction. Date.now(), timers,
     // the absolute transport deadline, PostgreSQL and the HTTP transport stay
     // real. Restore the clock before the unknown response is released. This
@@ -231,15 +270,18 @@ describe.skipIf(!available)("LLM indexed accounting through native and compatibi
     let complete: Promise<string> | undefined, held: Record<string, any> | undefined;
     try {
       vi.stubGlobal("Date", admissionClock);
+      mark("complete-enter", { invocation: "prior-day-unknown", urgent: false, deadlineAt });
       complete = provider.complete({ ...opts(id), deadlineAt });
       await Promise.race([observed, complete.then(() => { throw new Error("Provider returned before the held response"); })]);
       [held] = await rows(id, "llm_usage_attempts");
       expect(held).toMatchObject({ disposition: "RESERVED", applicable_token_cap: "50", input_tokens: null, money_usd: null });
       expect(held!.accepted_at.toISOString()).toBe(acceptedAt.toISOString());
+      await snapshot("after-reservation-before-response");
       vi.unstubAllGlobals();
       if (fallback) await admin.query("REVOKE INSERT ON finnor_os.llm_usage_settlements FROM finnor_app");
       release();
       await expect(complete).resolves.toBe("ok");
+      mark("complete-return", { invocation: "prior-day-unknown", result: "ok" });
     } finally {
       vi.unstubAllGlobals(); release();
       if (fallback) await admin.query("GRANT INSERT ON finnor_os.llm_usage_settlements TO finnor_app");
@@ -253,12 +295,30 @@ describe.skipIf(!available)("LLM indexed accounting through native and compatibi
     expect((await rows(id, "llm_usage_attempts"))[0]).toMatchObject({ id: held!.id, disposition: fallback ? "RESERVED" : "COMPLETED", money_usd: null });
     expect(await readLlmAdmission(id, acceptedAt)).toMatchObject({ used: 0, unknown: 0 });
     expect(await readLlmAdmission(id)).toMatchObject({ used: 0, unknown: 1 });
-    await expect(provider.complete(opts(id))).rejects.toBeInstanceOf(LLMBudgetUnknownUsageError);
+    await snapshot("after-unknown-completion");
+    mark("complete-enter", { invocation: "unknown-gate-refusal", urgent: false });
+    await provider.complete(opts(id)).then(() => { throw new Error("Unknown usage should defer nonurgent work"); }, error => {
+      expect(error).toBeInstanceOf(LLMBudgetUnknownUsageError);
+      mark("complete-refusal", { invocation: "unknown-gate-refusal", name: error.name, message: error.message });
+    });
     expect(requests).toBe(1);
+    await snapshot("after-nonurgent-refusal");
+    mark("complete-enter", { invocation: "urgent-bypass", urgent: true });
     await expect(provider.complete({ ...opts(id), urgent: true })).resolves.toBe("ok");
+    mark("complete-return", { invocation: "urgent-bypass", result: "ok" });
     expect(requests).toBe(2);
-    await settleLlmAttempt(id, String(held!.id), { key: "provider-late-usage", disposition: "COMPLETED", inputTokens: 12, outputTokens: 6,
-      providerRequestId: "rollover-unknown-usage", evidence: { source: "independent-late-provider-usage" } });
+    await snapshot("after-urgent-completion");
+    const usageResponse = await fetch(`${baseUrl}/usage/${encodeURIComponent(unknownRequestId)}`);
+    const usageReadback = await usageResponse.json() as { request_id: string; usage: { prompt_tokens: number; completion_tokens: number }; charge_usd: null };
+    expect(usageResponse.status).toBe(200); expect(usageReadback.request_id).toBe(unknownRequestId);
+    await snapshot("after-provider-readback-before-settlement");
+    const evidence = { key: "provider-late-usage", disposition: "COMPLETED" as const,
+      inputTokens: usageReadback.usage.prompt_tokens, outputTokens: usageReadback.usage.completion_tokens,
+      providerRequestId: usageReadback.request_id, moneyUsd: usageReadback.charge_usd,
+      evidence: { source: "CONTROLLED_HTTP_PROVIDER_USAGE_READBACK", providerReadback: usageReadback } };
+    mark("settlement-enter", { attemptId: held!.id, evidenceKey: evidence.key });
+    await settleLlmAttempt(id, String(held!.id), evidence);
+    mark("settlement-return", { attemptId: held!.id, evidenceKey: evidence.key });
     const filled = (await rows(id, "llm_calls")).find(row => row.id === logical.id)!;
     expect(filled.created_at.toISOString()).toBe(logical.created_at.toISOString());
     expect(await readLlmAdmission(id)).toMatchObject({ used: 21, unknown: 0 });
@@ -266,8 +326,26 @@ describe.skipIf(!available)("LLM indexed accounting through native and compatibi
     const original = (await rows(id, "llm_usage_attempts")).find(row => row.id === held!.id)!;
     expect(original.accepted_at.toISOString().slice(0, 10)).toBe(acceptedDay);
     expect(original.applicable_token_cap).toBe("50");
+    await snapshot("after-late-settlement");
+    mark("complete-enter", { invocation: "resumed-nonurgent", urgent: false });
     await expect(provider.complete(opts(id))).resolves.toBe("ok");
+    mark("complete-return", { invocation: "resumed-nonurgent", result: "ok" });
     expect(requests).toBe(3);
+    await snapshot("after-resumed-nonurgent-completion");
+    // Export only actual routed dispatches. The following unselected-negative
+    // subcase deliberately invokes ledger primitives and is outside this cut.
+    if (process.env.LEDGER_TEST_EVIDENCE_DIR) {
+      const directory = join(process.env.LEDGER_TEST_EVIDENCE_DIR, variant); await mkdir(directory, { recursive: true });
+      for (const [name, value] of Object.entries({
+        "case": { schema: "finnor.controlled-llm-rollover.v1", variant, tenantId: id, applicableTokenCap: 50,
+          acceptedAt: acceptedAt.toISOString(), acceptedDay, completionDay, originalDeadlineAt: deadlineAt,
+          firstAttemptId: held!.id, firstLogicalCallId: logical.id, unknownProviderRequestId: unknownRequestId,
+          qualification: "CONTROLLED_PRIOR_DAY_ADMISSION_THROUGH_REAL_COMPLETE_HTTP_APP_ROLE_POSTGRES_NOT_WALL_CLOCK_MIDNIGHT",
+          physicalModelDispatches: requests, usageReadbacks: providerJournal.filter(row => row.method === "GET").length,
+          directUnselectedNegativeSubcaseExcluded: true },
+        "provider-journal": providerJournal, "handler-journal": handlerJournal, "snapshots": snapshots,
+      })) await writeFile(join(directory, `${name}.json`), JSON.stringify(value, null, 2) + "\n");
+    }
     const unselected = await reserve(id, acceptedAt);
     await settleLlmAttempt(id, unselected.id, { key: "unselected-provider-evidence", disposition: "COMPLETED", inputTokens: 10, outputTokens: 2,
       evidence: { providerAccepted: true } });
