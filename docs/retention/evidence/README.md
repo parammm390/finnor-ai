@@ -13,6 +13,10 @@ subsequent availability checks. The [original run report](../run-report.md)
 preserves the measured numbers and their scope. It does not claim that the
 all-inclusive 100× performance objective passed.
 
+The [fresh replay report](../replay-report.md) records separately executed purge,
+recovery and signed consumer measurements with their own identities and available
+plan captures. It does not replace the original records or recover missing bytes.
+
 ## Unavailable original captures
 
 The paths below identify missing original files; they are deliberately plain text

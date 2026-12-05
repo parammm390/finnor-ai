@@ -1,0 +1,23 @@
+{
+  "schema": "finnor.fresh-retention-runtime.v1",
+  "platform": "Linux",
+  "architecture": "x86_64",
+  "packages": {
+    "pg": "8.23.0",
+    "tsx": "4.23.13",
+    "drizzle-orm": "0.45.2",
+    "embedded-postgres": "18.4.0-beta.17",
+    "@embedded-postgres/linux-x64": "18.4.0-beta.17",
+    "fs-ext": "2.1.1",
+    "vitest": "4.1.12",
+    "zod": "4.6.7"
+  },
+  "lockfileSha256": {
+    "package-lock.json": "3666e05fa3213b5800d2b8ea23bedc79f34516a4b7cba2baf9be640e7e2d3b88",
+    "finnor-os/package-lock.json": "54d518c742cfceaf67693c8bd08a78efdb795391cb15e30aa83f8ca57925d9f0"
+  },
+  "install": "Separate offline npm ci from existing cache for pinned baseline and candidate; Node 22.22.3 installed in this replay-owned directory. Native fs-ext loaded successfully.",
+  "rootRendererDependency": "Root zod resolves the exact 4.6.7 version from its lockfile via a local ignored symlink to the candidate backend package. No runtime source was changed.",
+  "isolation": "One new owned PostgreSQL cluster. All measured phases run sequentially. No other task database or checkout was mutated. WAL values remain cluster-wide, including background PostgreSQL activity.",
+  "qualification": "Explicit FINNOR_TEST_MANAGED_EXTENSIONS=omit; deterministic local test embedder and JSON-vector fallback, not pgvector recall or production model quality."
+}

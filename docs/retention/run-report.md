@@ -1,5 +1,9 @@
 # Source disposition verification report
 
+The separately labeled [fresh replay report](replay-report.md) records new purge,
+recovery and signed consumer executions with their own corpus and captured plans.
+The measurements and identities in this report remain the original historical run.
+
 ## Result and acceptance boundary
 
 The implementation adds exact source-version dependencies, a current-read
