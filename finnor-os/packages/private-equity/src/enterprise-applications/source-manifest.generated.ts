@@ -116,7 +116,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/queue.ts",
-      "sha256": "744b416e2c7a092b3656881626e2292afa633874acca7a25329f0ab687e3f616"
+      "sha256": "908db10947406a49e122e238e8714df8911a60866b425b36b2c820dd9b5c1c0c"
     },
     {
       "path": "finnor-os/packages/private-equity/src/live-recompilation/contracts.ts",

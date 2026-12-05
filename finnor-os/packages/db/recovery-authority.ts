@@ -48,7 +48,7 @@ function validateOwner(owner: RecoveryOwner): void {
   }
 }
 
-export function recoveryOwnerFromEnvironment(env: NodeJS.ProcessEnv = process.env): RecoveryOwner | null {
+export function recoveryOwnerFromEnvironment(env: Readonly<Record<string, string | undefined>> = process.env): RecoveryOwner | null {
   const values = [env.FINNOR_RECOVERY_AUTHORITY_DATABASE_URL, env.FINNOR_RECOVERY_DOMAIN_ID,
     env.FINNOR_RECOVERY_STACK_ID, env.FINNOR_RECOVERY_EPOCH];
   if (values.every((value) => value === undefined) && env.FINNOR_RECOVERY_FENCE_REQUIRED !== "1") return null;

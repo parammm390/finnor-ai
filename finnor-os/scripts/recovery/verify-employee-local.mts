@@ -34,7 +34,7 @@ try {
   identityProvider = await createRecoveryIdentityProvider(fixture);
   const originalSession = await identityProvider.captureOriginalSession();
   secrets = await localManagedSecrets({ DATABASE_URL: postgres.url("finnor", "finnor_app"), SUPABASE_SERVICE_ROLE_KEY: "disposable-fixture-public-key" });
-  Object.assign(process.env, secrets.environment); process.env.NODE_ENV = "production";
+  Object.assign(process.env, secrets.environment, { NODE_ENV: "production" });
   delete process.env.AUTH_DEV_BYPASS; delete process.env.ALLOW_PLAINTEXT_ENV_SECRETS;
   stack = await startRecoveryEmployeeStack({ databaseUrl: postgres.url("finnor", "finnor_app"), fixture, identityProviderOrigin: identityProvider.origin });
   const routes = await stack.verifySignedRoutes({ originalSessionToken: originalSession.token });
