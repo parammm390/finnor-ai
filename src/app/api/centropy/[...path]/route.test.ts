@@ -56,6 +56,45 @@ describe("Phase 9 CENTROPY proxy boundary", () => {
     expect((await PUT(request("PUT", "workspace-config", { headers: AUTH, body: {} }), params("workspace-config"))).status).toBe(200)
   })
 
+  it("forwards a server-owned deadline and disconnect for a Company Brain read POST", async () => {
+    const controller = new AbortController()
+    const path = "company-brain/projection"
+    const started = Date.now()
+    const forwarded = new Promise<RequestInit>(resolve => {
+      fetchMock.mockImplementation(async (_url, init) => {
+        resolve(init ?? {})
+        return new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true }))
+      })
+    })
+    const pending = POST(new NextRequest(`http://localhost/api/centropy/${path}`, {
+      method: "POST", headers: { ...AUTH, "x-finnor-read-deadline-at": "9999999999999" }, body: "{}", signal: controller.signal,
+    }), params(path))
+    const init = await forwarded
+    const deadline = Number(new Headers(init.headers).get("x-finnor-read-deadline-at"))
+    expect(deadline).toBeGreaterThanOrEqual(started + CENTROPY_PROXY_READ_TIMEOUT_MS)
+    expect(deadline).toBeLessThan(Date.now() + CENTROPY_PROXY_READ_TIMEOUT_MS + 100)
+    controller.abort()
+    expect((await pending).status).toBe(499)
+  })
+
+  it("leaves a durable actions submission attached to its delivery owner after disconnect", async () => {
+    const controller = new AbortController()
+    let finish!: (response: Response) => void
+    const result = new Promise<Response>(resolve => { finish = resolve })
+    const forwarded = new Promise<RequestInit>(resolve => {
+      fetchMock.mockImplementationOnce(async (_url, init) => { resolve(init ?? {}); return result })
+    })
+    const pending = POST(new NextRequest("http://localhost/api/centropy/actions", {
+      method: "POST", headers: { ...AUTH, "x-finnor-read-deadline-at": "1" }, body: "{}", signal: controller.signal,
+    }), params("actions"))
+    const init = await forwarded
+    controller.abort()
+    expect(init.signal?.aborted).toBe(false)
+    expect(new Headers(init.headers).has("x-finnor-read-deadline-at")).toBe(false)
+    finish(Response.json({ workId: "original-work" }, { status: 202 }))
+    await expect((await pending).json()).resolves.toEqual({ workId: "original-work" })
+  })
+
   it.each([
     "policies/r1-projection", "policies/r1-review", "policies/r1-submit",
     "identification-plans/work", "identification-plans/submit",

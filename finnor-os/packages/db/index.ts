@@ -8,7 +8,7 @@ import pg from "pg";
 import * as schema from "./schema";
 import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
-import {connectWithExecutionDeadline,queryWithExecutionDeadline} from "./execution-deadline";
+import {checkRequestRead,connectWithExecutionDeadline,outsideRequestRead,queryWithExecutionDeadline} from "./execution-deadline";
 import { CURRENT_MIGRATION_HEAD } from "./migration-head";
 import { PRODUCTION_JOB_CONTRACTS, classifyTrustedJobInstance, isProductionJobType } from "./compute-contract";
 import { pgConnectionConfig } from "./postgres-connection.mjs";
@@ -2242,10 +2242,11 @@ export async function reconcileWorkStatus(tenantId: string, workId: string): Pro
     patch: TransitionWorkPatch = {},
   ) => {
     if (status === work.status) return status;
+    checkRequestRead();
     try {
-      await transitionWork(tenantId, workId, status, eventType, payload, {
+      await outsideRequestRead(() => transitionWork(tenantId, workId, status, eventType, payload, {
         ...patch, expectedStatus: work.status, expectedEventSequence: work.eventSequence,
-      });
+      }));
       return status;
     } catch (cause) {
       if (!(cause instanceof WorkTransitionConflictError)) throw cause;

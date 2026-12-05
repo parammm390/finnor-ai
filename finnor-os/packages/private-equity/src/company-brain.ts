@@ -1,4 +1,4 @@
-import { readableEmployeeWorkIds, workAggregate, type WorkAggregate } from "@finnor/db";
+import { checkRequestRead, readableEmployeeWorkIds, workAggregate, type WorkAggregate } from "@finnor/db";
 import { executeAttentionQueueQuery, workforceStatus } from "@finnor/read-models";
 import type { AttentionItem, AttentionQueueResult, WorkforceStatusResult } from "@finnor/shared-types";
 import { getIcWorkspace, listIcCases } from "./ic-repository";
@@ -1142,6 +1142,7 @@ export async function loadCompanyBrainProjection(
   input: { root: PeWorldRootRef; asOf?: string; validAt?: string; knowledgeAt?: string; maxNodes?: number; maxEdges?: number },
 ): Promise<CompanyBrainProjection> {
   const bundle = await assembleCompanyBrainSourceBundle(ctx, input);
+  checkRequestRead();
   const fullProjection = projectCompanyBrain(bundle);
   const projection = input.maxNodes === undefined && input.maxEdges === undefined ? fullProjection
     : projectCompanyBrain(bundle, { maxNodes: input.maxNodes, maxEdges: input.maxEdges });

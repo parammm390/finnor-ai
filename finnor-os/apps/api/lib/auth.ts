@@ -9,7 +9,7 @@ import { initObservability, Sentry } from "@finnor/tools/observability";
 import { logWithTrace } from "@finnor/tools/logger";
 import { checkRateLimit, secondsUntilWindowReset } from "./rate-limit";
 import { canExerciseAuthority, evaluateAuthority } from "@finnor/authority";
-import { ExactWorkIntakeConflict, readProductRuntimeAuthority } from "@finnor/db";
+import { DatabaseExecutionDeadlineError, ExactWorkIntakeConflict, readProductRuntimeAuthority, RequestReadCancelledError, requestReadSignal } from "@finnor/db";
 
 export class AuthError extends Error {
   constructor(
@@ -140,6 +140,12 @@ export async function canApproveReadOnly(ctx: TenantContext, actionType: string)
 }
 
 export function errorResponse(err: unknown): Response {
+  if (err instanceof RequestReadCancelledError || (err instanceof Error && err.cause instanceof RequestReadCancelledError)) {
+    return new Response(null, { status: 499, headers: { "cache-control": "private, no-store" } });
+  }
+  if ((err instanceof DatabaseExecutionDeadlineError || (err instanceof Error && err.cause instanceof DatabaseExecutionDeadlineError)) && requestReadSignal()) {
+    return Response.json({ error: "Database deadline exceeded" }, { status: 504, headers: { "cache-control": "private, no-store" } });
+  }
   if (err instanceof ExactWorkIntakeConflict) return Response.json({ error: err.message }, { status: 409 });
   if (err instanceof AuthError) {
     return Response.json({ error: err.message }, { status: err.status, headers: err.headers });

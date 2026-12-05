@@ -53,6 +53,14 @@ interface SubmissionResponse {
 }
 
 interface PendingTurn { instructionId: string; threadId: string; text: string; failed: boolean }
+interface SubmittedAction {
+  selection: string
+  instructionId: string
+  threadId: string
+  createdThread: boolean
+  capturedAt: string
+  surface: "deals" | "work" | "home"
+}
 
 function routeThreadId(pathname: string): string | null {
   const match = /^\/centropy\/investigations\/([^/]+)$/.exec(pathname)
@@ -125,6 +133,7 @@ function CentropyWorkspaceContent() {
   const [busy, setBusy] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [pending, setPending] = useState<PendingTurn | null>(null)
+  const submittedAction = useRef<SubmittedAction | null>(null)
   const [submissionError, setSubmissionError] = useState<{ scope: string; message: string } | null>(null)
   const [controlNotice, setControlNotice] = useState<{ scope: string; message: string } | null>(null)
   const [redirecting, setRedirecting] = useState(false)
@@ -161,6 +170,7 @@ function CentropyWorkspaceContent() {
   const [restoredBusinessRoot, setRestoredBusinessRoot] = useState<{ key: string; root: PeWorldRootRef | null } | null>(null)
 
   useEffect(() => {
+    submittedAction.current = null
     setBusy(false); setStopping(false); setPending(null); setSubmissionError(null); setControlNotice(null)
     stopTrace(); setTrace(null)
   }, [mutationScopeKey, stopTrace])
@@ -359,9 +369,13 @@ function CentropyWorkspaceContent() {
     setBusy(true)
     setSubmissionError(null)
     setControlNotice(null)
-    const instructionId = crypto.randomUUID()
-    let currentThreadId = threadId
-    let createdThread = false
+    const contextRoot = canvasRoot
+    const selection = operatingSelection(contextRoot, focusedObject)
+    const actionScope = JSON.stringify([mutationScopeKey, instruction, channel, selectedModel, selection])
+    const previous = !redirecting && submittedAction.current?.selection === actionScope ? submittedAction.current : null
+    const instructionId = previous?.instructionId ?? crypto.randomUUID()
+    let currentThreadId = previous?.threadId ?? threadId
+    let createdThread = previous?.createdThread ?? false
     try {
       if (redirecting) {
         if (!activeWorkId || !activeObjectiveId) throw new Error("No durable Objective is selected for redirection")
@@ -382,22 +396,24 @@ function CentropyWorkspaceContent() {
       }
       setPending({ instructionId, threadId: currentThreadId, text: instruction, failed: false })
       startTrace(instructionId)
-      const contextRoot = canvasRoot
-      const selection = operatingSelection(contextRoot, focusedObject)
+      const capturedAt = previous?.capturedAt ?? new Date().toISOString()
+      const surface = previous?.surface ?? (contextRoot ? "deals" : activeWorkId ? "work" : "home")
+      submittedAction.current = { selection: actionScope, instructionId, threadId: currentThreadId, createdThread, capturedAt, surface }
       const response = await centropyPost<SubmissionResponse>("actions", {
         instruction, instructionId, idempotencyKey: instructionId, threadId: currentThreadId, channel,
         ...(selectedModel !== "auto" ? { modelSelection: selectedModel } : {}),
         activeContext: {
-          version: 1, capturedAt: new Date().toISOString(), source: channel,
+          version: 1, capturedAt, source: channel,
           ...selection,
           // Preserve an explicit empty selection for unscoped questions so the
           // validated context can be frozen on the Work input before planning.
           // The configured upstream currently accepts the legacy surface enum.
-          excludedEntities: [], surface: { id: contextRoot ? "deals" : activeWorkId ? "work" : "home", spatialState: "canvas" }, filters: [],
+          excludedEntities: [], surface: { id: surface, spatialState: "canvas" }, filters: [],
         },
       })
       if (!current()) return
       if (response.threadId !== currentThreadId || response.instructionId !== instructionId) throw new Error("The persisted response did not match this Investigation and instruction.")
+      submittedAction.current = null
       setResponseWork({ threadId: currentThreadId, workId: response.workId })
       if (requestedWorkId && fromRoute === currentThreadId && response.workId !== requestedWorkId) {
         const next = new URLSearchParams(window.location.search)
@@ -416,6 +432,7 @@ function CentropyWorkspaceContent() {
       if (recoverableWork && currentThreadId && createdThread) selectCreatedThread(currentThreadId)
       const definitivelyRejected = !recoverableWork && cause instanceof CentropyApiError && [400, 401, 403, 404, 422].includes(cause.status)
       if (definitivelyRejected) {
+        if (submittedAction.current?.instructionId === instructionId) submittedAction.current = null
         stopTrace()
         setTrace(null)
         setPending(null)

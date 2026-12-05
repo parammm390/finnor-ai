@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { executionDeadlineMilliseconds } from "@finnor/db";
+import { executionDeadlineMilliseconds, requestReadBudget } from "@finnor/db";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
 
@@ -47,11 +47,13 @@ export async function verifyWorkOSIdentity(token: string): Promise<{ email: stri
   if (payload.aud !== undefined && payload.aud !== clientId
     && !(Array.isArray(payload.aud) && payload.aud.includes(clientId))) throw new Error("WORKOS_TOKEN_INVALID");
 
+  const read = requestReadBudget();
+  const timeout = AbortSignal.timeout(Math.min(5000, executionDeadlineMilliseconds() ?? 5000));
   const response = await fetch(`https://api.workos.com/user_management/users/${encodeURIComponent(payload.sub)}`, {
     headers: { authorization: `Bearer ${apiKey}`, accept: "application/json" },
     cache: "no-store",
     redirect: "error",
-    signal: AbortSignal.timeout(Math.min(5000, executionDeadlineMilliseconds() ?? 5000)),
+    signal: read ? AbortSignal.any([read.signal, timeout]) : timeout,
   });
   if (!response.ok) throw new Error("WORKOS_IDENTITY_UNAVAILABLE");
   const user = WorkOSUser.parse(await response.json());

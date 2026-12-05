@@ -1,4 +1,6 @@
 import { SharedWorkOperations, readSharedWorkBody, handleSharedWorkOperation, sharedWorkResponseError } from '@finnor/private-equity/src/project-z/z1-shared-work/api';
+import { isRequestOwnedRead } from "@finnor/shared-types";
+import { withRequestOwnedRead } from "../../../../lib/request-owned-read";
 import {
   COMPANY_BRAIN_NAMESPACES,
   CORE_BRAIN_OBJECT_TYPES,
@@ -348,11 +350,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ operati
     const traceId = process.env.FINNOR_Z0_MOUNT_READ_TRACE === "1" &&
       ["projection", "application-projection", "institution-read", "institution-sources"].includes(route.operation)
       ? req.headers.get("x-finnor-native-read-id") : null;
-    if (!traceId || !/^[a-f0-9-]{36}$/.test(traceId)) return await dispatchPost(req, route);
+    const dispatch = (onPrepared?: () => void) => isRequestOwnedRead("POST", ["company-brain", route.operation])
+      ? withRequestOwnedRead(req, () => dispatchPost(req, route, onPrepared))
+      : dispatchPost(req, route, onPrepared);
+    if (!traceId || !/^[a-f0-9-]{36}$/.test(traceId)) return await dispatch();
     const startedAt = Date.now();
     console.info(JSON.stringify({ event: "Z0_MOUNT_API_ENTER", id: traceId, route: route.operation, startedAt }));
     let preparedMs: number | null = null;
-    const result = await dispatchPost(req, route, () => { preparedMs = Date.now() - startedAt; });
+    const result = await dispatch(() => { preparedMs = Date.now() - startedAt; });
     console.info(JSON.stringify({ event: "Z0_MOUNT_API_READ", id: traceId, route: route.operation,
       startedAt, preparedMs, status: result.status, elapsedMs: Date.now() - startedAt }));
     return result;

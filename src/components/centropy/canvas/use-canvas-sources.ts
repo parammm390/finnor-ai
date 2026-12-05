@@ -86,9 +86,9 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
   useEffect(() => {
     if (!workEnabled || !workId) { setWork(idle()); return }
     setWork((previous) => ({ data: previous.key === workId && previous.scope === workScopeKey ? previous.data : null, key: workId, scope: workScopeKey, status: "loading", error: null }))
-    return observeSource(() => isWorkCurrent(workScopeKey), async ({ isCurrent }) => {
+    return observeSource(() => isWorkCurrent(workScopeKey), async ({ isCurrent, signal }) => {
       try {
-        const result = await centropyGet<{ work: WorkAggregateView }>(`works/${workId}`)
+        const result = await centropyGet<{ work: WorkAggregateView }>(`works/${workId}`, undefined, signal)
         if (!isCurrent()) return
         if (!result.work || result.work.work.id !== workId) throw new Error("Work response did not match the selected Investigation")
         const { work } = result

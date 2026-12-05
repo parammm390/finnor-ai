@@ -13,7 +13,7 @@ import { BedrockRuntimeClient, ConverseCommand, type ConverseCommandInput, type 
 import type { DeserializeMiddleware, FinalizeRequestMiddleware } from "@smithy/types";
 import { randomUUID, createHash } from "node:crypto";
 import { Readable } from "node:stream";
-import { withTenant, decisionReceipts, llmCalls, tenantLlmBudgets, withGovernedModelInvocation, ComputeCapacityUnavailableError } from "@finnor/db";
+import { withTenant, decisionReceipts, llmCalls, tenantLlmBudgets, withGovernedModelInvocation, ComputeCapacityUnavailableError, outsideRequestRead, requestReadBudget } from "@finnor/db";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { initObservability, Sentry } from "./observability";
 import { observeAiOperation } from "./langfuse";
@@ -171,9 +171,13 @@ function normalizeCallOptions(opts: LLMCallOptions): LLMCallOptions {
     || opts.maxResponseBytes < 256 || opts.maxResponseBytes > 65536)) throw new Error("LLM_RESPONSE_BYTE_BOUND");
   if ((opts.beforeInvocation || opts.onBoundedUsage || opts.specialistIamSession) && (!opts.requireGovernance || opts.maxResponseBytes === undefined
     || !opts.signal || !Number.isFinite(opts.deadlineAt))) throw new Error("LLM_BOUNDED_INVOCATION_CONTRACT_REQUIRED");
-  if (Number.isFinite(opts.deadlineAt)) return opts;
   const relative = opts.deadlineMs ?? opts.timeoutMs ?? DEFAULT_DEADLINE_MS[opts.channel ?? "text"];
-  return { ...opts, deadlineAt: Date.now() + Math.max(0, relative) };
+  const deadlineAt = typeof opts.deadlineAt === "number" && Number.isFinite(opts.deadlineAt)
+    ? opts.deadlineAt : Date.now() + Math.max(0, relative);
+  const read = requestReadBudget();
+  if (!read) return opts.deadlineAt === deadlineAt ? opts : { ...opts, deadlineAt };
+  return { ...opts, deadlineAt: Math.min(deadlineAt, read.deadlineAt),
+    signal: opts.signal && opts.signal !== read.signal ? AbortSignal.any([opts.signal, read.signal]) : read.signal };
 }
 
 function providerCallCeiling(opts: LLMCallOptions, defaultMs: number): number {
@@ -849,12 +853,12 @@ export class CompositeProvider implements LLMProvider {
         return text;
       } catch (err) {
         this.lastAttempts.push(...(p.lastAttempts?.length ? p.lastAttempts : [{ invocationId: randomUUID(), provider: selectedName, status: "FAILED", predicate: (err as Error).name, elapsedMs: Date.now() - start, deadlineAt: sharedOpts.deadlineAt, scope: "ADAPTER_CALL_PHYSICAL_DELIVERY_UNKNOWN", costUSD: null }]));
-        if (!(err instanceof ComputeCapacityUnavailableError) && !p.recordsHealthInternally) recordOutcome(selectedName, false, Date.now() - start);
+        if (!sharedOpts.signal?.aborted && !(err instanceof ComputeCapacityUnavailableError) && !p.recordsHealthInternally) recordOutcome(selectedName, false, Date.now() - start);
         lastError = err as Error;
         if (err instanceof ComputeCapacityUnavailableError && err.resourceKey === "model:global") throw err;
         // A fallback is useful for provider failures, not for an already-aborted
         // voice request. Retrying after a shared deadline only makes latency worse.
-        if (isAbortLike(err)) throw err;
+        if (sharedOpts.signal?.aborted || isAbortLike(err)) throw err;
       }
     }
     throw lastError ?? new Error("All providers failed");
@@ -892,6 +896,7 @@ export class GroqProvider implements LLMProvider {
     this.lastAttempts = [];
     let lastError: Error | null = null;
     for (const model of this.models) {
+      sharedOpts.signal?.throwIfAborted();
       const timeout = remainingMs(sharedOpts, 8_000);
       if (timeout <= 0) throw new LLMDeadlineExceededError(sharedOpts.deadlineAt ?? Date.now());
       const invocationId = randomUUID(), begun = Date.now();
@@ -923,7 +928,7 @@ export class GroqProvider implements LLMProvider {
         this.lastAttempts.push({ invocationId, provider: this.name, requestedModel: model, returnedModel: null, status: "FAILED", invoked, statusCode: (err as { status?: number }).status ?? null, predicate: (err as Error).name, detail: detail.slice(0, 500), elapsedMs: Date.now() - begun, deadlineAt: sharedOpts.deadlineAt, outputTokenBound: sharedOpts.maxOutputTokens ?? 700, costUSD: null });
         lastError = err as Error;
         if (err instanceof ComputeCapacityUnavailableError) throw err;
-        if (isAbortLike(err)) throw err;
+        if (sharedOpts.signal?.aborted || isAbortLike(err)) throw err;
         // 429 / 5xx / timeout → next model, next bucket. Hard auth errors don't retry.
         const status = (err as { status?: number }).status;
         if (status === 401 || status === 403) break;
@@ -1046,26 +1051,32 @@ function withObservability(provider: LLMProvider): LLMProvider {
       return observeAiOperation({ kind: "generation", name: `llm:${sharedOpts.purpose ?? "answer"}`, tenantId: sharedOpts.tenantId, correlationId: sharedOpts.traceId, actionId: sharedOpts.actionId, purpose: sharedOpts.purpose, channel: sharedOpts.channel, model: sharedOpts.model }, async () => {
       initObservability();
       const start = Date.now();
+      let attempted = false;
       try {
         await enforceBudget(sharedOpts);
+        sharedOpts.signal?.throwIfAborted();
+        attempted = true;
         const text = await provider.complete(callOpts);
         const ms = Date.now() - start;
         const providerName = provider.selectedProviderName ?? provider.name;
         Sentry.addBreadcrumb({ category: "llm", message: providerName, data: { ok: true, ms } });
         if (!provider.recordsHealthInternally) recordOutcome(providerName, true, ms);
-        await recordCall(provider, sharedOpts, "completed", {}, bounded).catch(() => undefined);
+        await outsideRequestRead(() => recordCall(provider, sharedOpts, "completed", {}, bounded)).catch(() => undefined);
         return text;
       } catch (err) {
         const ms = Date.now() - start;
         const providerName = provider.selectedProviderName ?? provider.name;
+        const cancelled = sharedOpts.signal?.aborted === true;
         Sentry.addBreadcrumb({ category: "llm", message: providerName, data: { ok: false, ms } });
-        Sentry.captureMessage(`llm_failed:${providerName}`, { level: "warning" });
+        if (!cancelled) Sentry.captureMessage(`llm_failed:${providerName}`, { level: "warning" });
         const deferred = err instanceof LLMBudgetDeferredError
           || err instanceof LLMBudgetUnknownUsageError
           || err instanceof ComputeCapacityUnavailableError;
-        if (!deferred && !provider.recordsHealthInternally) recordOutcome(providerName, false, ms);
-        await recordCall(provider, sharedOpts, deferred ? "deferred" : "failed",
-          { error: (err as Error).message }, bounded).catch(() => undefined);
+        if (!cancelled && !deferred && !provider.recordsHealthInternally) recordOutcome(providerName, false, ms);
+        if (!cancelled || attempted) {
+          await outsideRequestRead(() => recordCall(provider, sharedOpts, deferred ? "deferred" : "failed",
+            { error: (err as Error).message }, bounded)).catch(() => undefined);
+        }
         throw err;
       }
       }, () => bounded ? bounded.usage : provider.lastUsage);

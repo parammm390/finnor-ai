@@ -50,6 +50,9 @@ export async function startDevelopmentApi(routes: DevelopmentRoute[]): Promise<S
     return pendingCustody;
   };
   const api = createServer(async (request, response) => {
+    const controller = new AbortController();
+    const disconnect = () => { if (!response.writableFinished) controller.abort(); };
+    response.once("close", disconnect);
     try {
       if (mountedW3) await verifyMountedCustody();
       else installedDevelopmentRuntime(true);
@@ -86,15 +89,17 @@ export async function startDevelopmentApi(routes: DevelopmentRoute[]): Promise<S
         if (typeof value === "string") headers.set(key, value);
         else if (Array.isArray(value)) for (const item of value) headers.append(key, item);
       }
-      const result = await handler(new Request(url, { method, headers,
+      const result = await handler(new Request(url, { method, headers, signal: controller.signal,
         ...(!["GET", "HEAD"].includes(method) ? { body: Buffer.concat(chunks) } : {}) }),
       { params: Promise.resolve(selected.params) });
+      if (response.destroyed) return;
       const out: Record<string, string> = {}; result.headers.forEach((value, key) => { out[key] = value; });
       response.writeHead(result.status, out); response.end(Buffer.from(await result.arrayBuffer()));
     } catch (error) {
+      if (response.destroyed) return;
       console.error(JSON.stringify({ event: "X1_COMPILED_API_REFUSAL", predicate: (error as Error).message }));
       response.writeHead(503, { "content-type": "application/json" }); response.end('{"error":"development_owner_unavailable"}');
-    }
+    } finally { response.removeListener("close", disconnect); }
   });
   const port = Number(process.env.PORT ?? "3100");
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error("X1_LOCAL_PORT_INVALID");
