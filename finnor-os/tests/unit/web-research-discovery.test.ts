@@ -5,6 +5,8 @@ import type { FirecrawlScrapeResult } from "../../packages/tools/src/firecrawl";
 import webResearchPlugin from "../../packages/domain-plugins/web-research/index";
 
 class MockToolRegistry {
+  runtimeContext() { return undefined; }
+
   readonly calls: Array<{ name: string; input: Record<string, unknown> }> = [];
 
   constructor(private readonly respond: (name: string, input: Record<string, unknown>) => ToolCallResult) {

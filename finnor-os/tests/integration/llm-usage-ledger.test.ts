@@ -79,12 +79,26 @@ async function reserve(tenantId: string, acceptedAt = new Date()) {
 describe.skipIf(!available)("LLM indexed accounting through native and compatibility handlers", () => {
   beforeAll(async () => {
     await migrate(adminUrl!);
-    if (process.env.LEDGER_TEST_ADMIN_DATABASE_URL) {
-      const result = await withTenantClientTransaction(randomUUID(), {}, client => client.query("SELECT current_user"));
-      expect(result.rows[0]?.current_user).toBe("finnor_app");
+    if (!process.env.LEDGER_TEST_ADMIN_DATABASE_URL) {
+      await admin.query("ALTER ROLE finnor_app LOGIN PASSWORD 'finnor_app'");
+      const runtimeDatabase = new URL(adminUrl!);
+      runtimeDatabase.username = "finnor_app";
+      runtimeDatabase.password = "finnor_app";
+      await closePool();
+      vi.stubEnv("DATABASE_URL", runtimeDatabase.href);
     }
+    const result = await withTenantClientTransaction(randomUUID(), {}, client => client.query("SELECT current_user"));
+    expect(result.rows[0]?.current_user).toBe("finnor_app");
   }, 60_000);
-  afterAll(async () => { for (const cleanup of cleanups) await cleanup(); await closePool(); await admin.end(); });
+  afterAll(async () => {
+    try {
+      for (const cleanup of cleanups) await cleanup();
+    } finally {
+      await closePool();
+      vi.unstubAllEnvs();
+      await admin.end();
+    }
+  });
 
   it("keeps prepared tenant/user contexts isolated on reused app-role connections across commit and rollback", async () => {
     const first = await tenant(), second = await tenant(), foreign = await tenant();
