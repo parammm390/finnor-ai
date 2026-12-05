@@ -82,8 +82,39 @@ function fixtureChunk(modules) {
   return { bytes: 100, sourceMap: { sha256: "fixture" }, modules: modules.map(path => ({ path })), registrations: [{ ids: ["1"] }], eagerChunks: [] }
 }
 function deskEvidence(urls) {
-  return { journeys: [{ entry: "desk", cache: "cold", trial: 1, stages: ["first-action", "follow-up", "complete"].map(name => ({ name, scriptUrls: urls, executedScriptUrls: [] })) }] }
+  return { journeys: [{ entry: "desk", cache: "cold", trial: 1, status: "PASS", stages: ["first-action", "follow-up", "complete"].map(name => ({ name, scriptUrls: urls, executedScriptUrls: [] })) }] }
 }
+
+test("complete phase coverage preserves a failed or unverified signed browser journey", () => {
+  const graph = { chunks: { "static/chunks/desk.js": fixtureChunk(["src/components/centropy/canvas/EmployeeDesk.tsx"]) } }
+  const evidence = deskEvidence(["/_next/static/chunks/desk.js"])
+  evidence.journeys[0].status = "INCOMPLETE"
+  const result = inspectRuntime(graph, evidence)
+  assert.equal(result.journeys[0].status, "INCOMPLETE")
+  assert.equal(result.journeys[0].stages.length, 3)
+  assert.deepEqual(result.assertions.filter(item => !item.pass).map(item => item.evidence), ["INCOMPLETE"])
+  delete evidence.journeys[0].status
+  assert.deepEqual(inspectRuntime(graph, evidence).assertions.filter(item => !item.pass).map(item => item.evidence), ["UNVERIFIED"])
+  evidence.journeys[0].status = "PASS"
+  assert(inspectRuntime(graph, evidence).assertions.every(item => item.pass))
+})
+
+test("a mapless namespace bridge requires the exact pure shape and a mapped import in its closure", () => {
+  const code = '(globalThis.TURBOPACK||(globalThis.TURBOPACK=[])).push([document.currentScript,2,t=>{"use strict";var o=t.i(1);t.s(["z",0,o])}]);'
+  const registration = inspectRegistration(code).registrations[0]
+  assert.deepEqual(registration.generatedNamespaceReexport, { importId: "1", exportName: "z" })
+  assert.equal(inspectRegistration(code.replace('var o=', 'sideEffect();var o=')).registrations[0].generatedNamespaceReexport, undefined)
+  assert.equal(inspectRegistration(code.replace('t.i(1)', 't[i](1)')).registrations[0].generatedNamespaceReexport, undefined)
+  assert.equal(inspectRegistration(code.replace('["z",0,o]', '["z",0,other]')).registrations[0].generatedNamespaceReexport, undefined)
+  const mapped = fixtureChunk(["node_modules/zod/index.js"])
+  mapped.registrations = [{ ids: ["1"], mappedModules: ["node_modules/zod/index.js"] }]
+  const bridge = { ...fixtureChunk([]), registrations: [registration] }
+  const graph = { chunks: { "static/chunks/zod.js": mapped, "static/chunks/bridge.js": bridge } }
+  const together = deskEvidence(["/_next/static/chunks/zod.js", "/_next/static/chunks/bridge.js"])
+  assert(inspectRuntime(graph, together).assertions.every(item => item.pass))
+  const alone = inspectRuntime(graph, deskEvidence(["/_next/static/chunks/bridge.js"]))
+  assert(alone.assertions.some(item => !item.pass && item.name.includes("mapped")))
+})
 
 test("speculatively downloaded World code fails Desk even when no function executed", () => {
   const graph = { chunks: { "static/chunks/desk.js": fixtureChunk(["src/components/centropy/canvas/EmployeeDesk.tsx"]), "static/chunks/world.js": fixtureChunk([world]) } }

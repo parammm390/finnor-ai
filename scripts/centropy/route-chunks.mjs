@@ -111,6 +111,29 @@ function isAsyncLoaderFactory(factory, context) {
     && each.body.arguments.length === 1 && each.body.arguments[0].name === each.params[0].name
 }
 
+function namespaceReexport(factory, context) {
+  // Turbopack emits mapless namespace bridges for optimized barrel imports.
+  // Permit only a strict directive, one static namespace import, and its export.
+  const body = factory.body.type === "BlockStatement" ? factory.body.body : []
+  if (factory.params.length !== 1 || factory.params[0].type !== "Identifier" || factory.async || factory.generator
+    || body.length !== 3 || body[0].type !== "ExpressionStatement" || body[0].directive !== "use strict") return undefined
+  const declaration = body[1]
+  if (declaration.type !== "VariableDeclaration" || declaration.kind !== "var" || declaration.declarations.length !== 1) return undefined
+  const binding = declaration.declarations[0], call = binding.init
+  if (binding.id.type !== "Identifier" || binding.id.name === context || call?.type !== "CallExpression"
+    || call.callee.computed || call.callee.object?.name !== context
+    || propertyName(call.callee) !== "i" || call.arguments.length !== 1 || call.arguments[0].type !== "Literal"
+    || !["number", "string"].includes(typeof call.arguments[0].value)) return undefined
+  const exported = body[2].type === "ExpressionStatement" ? body[2].expression : null
+  const values = exported?.arguments?.[0]
+  if (exported?.type !== "CallExpression" || exported.callee.computed || exported.callee.object?.name !== context || propertyName(exported.callee) !== "s"
+    || exported.arguments.length !== 1 || values?.type !== "ArrayExpression" || values.elements.length !== 3) return undefined
+  const [name, mode, value] = values.elements
+  if (name?.type !== "Literal" || typeof name.value !== "string" || mode?.type !== "Literal" || mode.value !== 0
+    || value?.type !== "Identifier" || value.name !== binding.id.name) return undefined
+  return { importId: String(call.arguments[0].value), exportName: name.value }
+}
+
 function generatedJsonLiteralHash(factory) {
   // JSON modules have no generated source-map positions in Turbopack. Match
   // only its pure emitted wrapper, then bind the literal to exact source body
@@ -161,7 +184,7 @@ export function inspectRegistration(code) {
           if (method === "i" || method === "r") imports.push(String(id))
           if (method === "A") dynamicImports.push(String(id))
         })
-        registrations.push({ ids, startOffset: element.start, endOffset: element.end, imports: sorted(imports), dynamicImports: sorted(dynamicImports), chunkReferences: sorted(referencedChunks), generatedAsyncLoader: isAsyncLoaderFactory(element, context), jsonLiteralSha256: generatedJsonLiteralHash(element) })
+        registrations.push({ ids, startOffset: element.start, endOffset: element.end, imports: sorted(imports), dynamicImports: sorted(dynamicImports), chunkReferences: sorted(referencedChunks), generatedAsyncLoader: isAsyncLoaderFactory(element, context), generatedNamespaceReexport: namespaceReexport(element, context), jsonLiteralSha256: generatedJsonLiteralHash(element) })
         ids = []
       } else if (element?.type === "ObjectExpression") {
         const metadata = staticValue(element)
@@ -265,6 +288,8 @@ export function eagerClosure(seeds, chunks) {
 
 function summarizeChunks(files, chunks) {
   const names = sorted(files.flatMap(file => chunks[file].modules.map(module => module.path)))
+  const mappedIds = new Set(files.flatMap(file => chunks[file].registrations
+    .filter(factory => factory.mappedModules?.length).flatMap(factory => factory.ids)))
   return {
     chunks: sorted(files),
     decodedBytes: files.reduce((sum, file) => sum + chunks[file].bytes, 0),
@@ -275,7 +300,8 @@ function summarizeChunks(files, chunks) {
     unmappedChunks: files.filter(file => {
       const chunk = chunks[file]
       if (/^static\/chunks\/turbopack-/.test(file) && !chunk.registrations.length) return false
-      return !chunk.sourceMap || (!chunk.modules.length && !(chunk.registrations.length && chunk.registrations.every(item => item.generatedAsyncLoader)))
+      return !chunk.sourceMap || (!chunk.modules.length && !(chunk.registrations.length && chunk.registrations.every(item => item.generatedAsyncLoader
+        || item.generatedNamespaceReexport && mappedIds.has(item.generatedNamespaceReexport.importId))))
     }),
   }
 }
@@ -305,6 +331,11 @@ export async function readProductionGraph(buildDirectory) {
     }
     chunks[path] = { bytes: bytes.length, sha256: hash(bytes), sourceMap, modules, ...registration }
   }
+  const importSources = new Map()
+  for (const chunk of Object.values(chunks)) for (const factory of chunk.registrations) for (const id of factory.ids)
+    importSources.set(id, sorted([...(importSources.get(id) ?? []), ...(factory.mappedModules ?? [])]))
+  for (const chunk of Object.values(chunks)) for (const factory of chunk.registrations) if (factory.generatedNamespaceReexport)
+    factory.generatedNamespaceReexport.mappedImportModules = importSources.get(factory.generatedNamespaceReexport.importId) ?? []
   const routes = {}
   for (const [name, route] of Object.entries(ROUTES)) {
     const manifestPath = `server/app${route}/page_client-reference-manifest.js`
@@ -393,7 +424,8 @@ export function inspectRuntime(graph, evidence) {
           .map(fn => [`${fn.ranges[0].startOffset}:${fn.ranges[0].endOffset}`, fn.ranges[0].count]))
         for (const registration of graph.chunks[path].registrations) {
           const count = functions.get(`${registration.startOffset}:${registration.endOffset}`) ?? 0
-          if (count > 0) initializedFactories.push({ chunk: path, ids: registration.ids, sourceModules: registration.mappedModules ?? [], count })
+          if (count > 0) initializedFactories.push({ chunk: path, ids: registration.ids, sourceModules: registration.mappedModules ?? [], count,
+            ...(registration.generatedNamespaceReexport ? { generatedNamespaceReexport: registration.generatedNamespaceReexport } : {}) })
         }
       }
       return { name: stage.name, fetched: summarizeChunks(fetched, graph.chunks), evaluatedChunkContents: summarizeChunks(executed, graph.chunks),
@@ -401,11 +433,12 @@ export function inspectRuntime(graph, evidence) {
     })
     assert(stages.some(stage => stage.name === "first-action") && stages.some(stage => stage.name === "follow-up")
       && stages.some(stage => stage.name === "complete"), "Runtime evidence must include first action, follow-up and complete journey")
-    return { entry: journey.entry, cache: journey.cache, trial: journey.trial, stages }
+    return { entry: journey.entry, cache: journey.cache, trial: journey.trial, status: journey.status ?? "UNVERIFIED", stages }
   })
   const assertions = []
   for (const journey of journeys) {
     const label = `${journey.entry}/${journey.cache}/${journey.trial ?? 0}`
+    assertions.push({ name: `${label}: signed browser journey completed without errors`, pass: journey.status === "PASS", evidence: journey.status })
     for (const stage of journey.stages) {
       assertions.push({ name: `${label}/${stage.name}: all downloaded application chunks mapped`, pass: !stage.fetched.unmappedChunks.length, evidence: stage.fetched.unmappedChunks })
       if (journey.entry === "desk") assertions.push({ name: `${label}/${stage.name}: no unused World or replay downloads`, pass: !stage.fetched.forbiddenDeskModules.length, evidence: stage.fetched.forbiddenDeskModules })
