@@ -72,6 +72,11 @@ $$;
 REVOKE ALL ON FUNCTION finnor_os.company_brain_source_stamp(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION finnor_os.company_brain_source_stamp(uuid) TO finnor_app;
 
+CREATE FUNCTION finnor_os.company_brain_cut_body_hash(body text) RETURNS text
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE SET search_path = pg_catalog AS $$
+  SELECT encode(sha256(convert_to(body, 'UTF8')), 'hex')
+$$;
+
 CREATE TABLE finnor_os.company_brain_deal_cuts (
   tenant_id uuid NOT NULL,
   subject text NOT NULL,
@@ -87,7 +92,7 @@ CREATE TABLE finnor_os.company_brain_deal_cuts (
   work_ids uuid[] NOT NULL,
   body text NOT NULL,
   expected_body_hash text NOT NULL,
-  body_hash text GENERATED ALWAYS AS (encode(public.digest(body,'sha256'),'hex')) STORED,
+  body_hash text GENERATED ALWAYS AS (finnor_os.company_brain_cut_body_hash(body)) STORED,
   document_cut jsonb,
   current_revision text,
   PRIMARY KEY (tenant_id, subject, projection_key),
