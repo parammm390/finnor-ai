@@ -1,0 +1,16 @@
+{
+  "schema": "finnor.budget-recovery-harness-revision.v1",
+  "revision": "2026-12-05-recovery-2",
+  "restoredSourceCommit": "b62a3bebfdfe4af0ba299c17b49b4ab32eadba69",
+  "restoredSourceTree": "258621d520890fde0cecc4edb7f00bfae8159619",
+  "frozenFixtureSha256": "6a0201d8681e32863d3b579abda841ad9a979c2ac6cd4074938ed39e268da2d4",
+  "qualification": "The published source and replay were restored after a second scratch reset. Unpublished conservation checks were rebuilt from the review, as new code. Prior smoke receipts are unavailable and do not qualify this harness revision. No full replacement performance replay had run before either reset.",
+  "rebuiltChecks": [
+    "Provider aggregate equals opening balance plus fresh unreleased reservations plus unused grants",
+    "Each grant capacity equals remaining plus reclaimed plus its bound reservation quantities",
+    "Legacy reservation markers agree with fresh debits and preserve adopted opening overlap",
+    "Indexed model daily projection equals a post-trace canonical history audit",
+    "Frozen completed history count and separate input/output token totals match",
+    "Requested busy-trace acceptance is reported separately from stricter component checks"
+  ]
+}

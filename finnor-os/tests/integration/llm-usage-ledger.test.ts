@@ -40,7 +40,7 @@ async function server(handler: (body: Record<string, unknown>, res: ServerRespon
   cleanups.push(async () => { instance.closeAllConnections(); await new Promise<void>(resolve => instance.close(() => resolve())); });
   return `http://127.0.0.1:${address.port}/v1`;
 }
-function reply(res: ServerResponse, input: number | null = 2, output: number | null = 1, requestId = randomUUID()) {
+function reply(res: ServerResponse, input: number | null = 2, output: number | null = 1, requestId: string = randomUUID()) {
   res.setHeader("content-type", "application/json"); res.setHeader("x-request-id", requestId);
   res.end(JSON.stringify({ model: "fixture-model", choices: [{ message: { content: "ok" } }], usage: { prompt_tokens: input, completion_tokens: output } }));
 }

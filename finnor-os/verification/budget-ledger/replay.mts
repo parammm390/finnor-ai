@@ -14,6 +14,7 @@ import {installQueryProfiler} from './query-profiler.mjs';
 
 const fixtureBytes=await readFile(new URL('./frozen-recovery-fixture.json',import.meta.url));
 const fixture=JSON.parse(fixtureBytes.toString()),fixtureHash=createHash('sha256').update(fixtureBytes).digest('hex');
+const harnessRevision=JSON.parse(await readFile(new URL('./recovery-revision.json',import.meta.url),'utf8'));
 const output=resolve(process.env.BUDGET_REPLAY_OUTPUT??'verification/budget-ledger/results/replay');
 const smoke=process.env.BUDGET_REPLAY_SMOKE==='1';
 await mkdir(output,{recursive:true});
@@ -34,12 +35,12 @@ const source={revision:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}
  tree:execFileSync('git',['rev-parse','HEAD^{tree}'],{encoding:'utf8'}).trim(),
  patchSha256:createHash('sha256').update(execFileSync('git',['diff','--binary','HEAD'],{maxBuffer:128*1024*1024})).digest('hex'),node:process.version};
 const sourceFiles=execFileSync('git',['ls-files','--','apps','packages'],{encoding:'utf8'}).trim().split('\n').filter(p=>/\.(?:ts|tsx|mts|mjs|js|json|sql|py)$/.test(p));
-const harnessFiles=['replay.mts','query-profiler.mts','frozen-recovery-fixture.json','analyze-replay.py','test-profiler.py','compare-replays.py','compress-evidence.py'].map(p=>`verification/budget-ledger/${p}`);
+const harnessFiles=['replay.mts','query-profiler.mts','frozen-recovery-fixture.json','recovery-revision.json','analyze-replay.py','test-profiler.py','compare-replays.py','compress-evidence.py'].map(p=>`verification/budget-ledger/${p}`);
 const measuredPaths=[...new Set([...sourceFiles,...harnessFiles])].sort();
 async function sourceManifest(){const manifest:Record<string,string>={};for(const path of measuredPaths)manifest[path]=createHash('sha256').update(await readFile(path)).digest('hex');return manifest;}
 const initialManifest=await sourceManifest();
 await save('source-files.json',initialManifest);
-await save('provenance.json',{schema:'finnor.budget-recovery-replay.v1',source,fixtureHash,runStart,smoke,
+await save('provenance.json',{schema:'finnor.budget-recovery-replay.v1',source,fixtureHash,harnessRevision,runStart,smoke,
  qualification:'Fresh replacement replay. Historical pre-reset ratios do not apply. Signed ordinary role routes and real handlers; controlled model/provider fixture transport.'});
 try {
  Object.assign(process.env,{NODE_ENV:'test',SECRETS_PROVIDER:'env',FINNOR_TEST_MANAGED_EXTENSIONS:'omit',AUTH_DEV_BYPASS:'0',
@@ -178,6 +179,18 @@ try {
   exports[table]=(await admin.query(`SELECT * FROM finnor_os.${table} WHERE tenant_id=ANY($1::uuid[])${table==='llm_calls'?" AND provider<>'historical-fixture'":''}`,[ [fixture.identities.busyTenant,fixture.identities.smallTenant] ])).rows;
  }
  exports.api_rate_limits=(await admin.query("SELECT * FROM finnor_os.api_rate_limits WHERE bucket_key LIKE 'budget:%' OR bucket_key LIKE 'budget-reservation:%'")).rows;
+ // This audit scan runs only after the scored phases. Compare the indexed
+ // projection to the complete canonical history, without timing it as admission.
+ exports.canonical_llm_daily=(await admin.query(`SELECT tenant_id,(created_at AT TIME ZONE 'UTC')::date AS accepted_day,
+  coalesce(sum(input_tokens::bigint+output_tokens::bigint),0)::text AS completed_tokens,
+  count(*) FILTER (WHERE input_tokens IS NULL OR output_tokens IS NULL)::text AS completed_unknown,
+  count(*)::text AS completed_calls,
+  count(*) FILTER (WHERE provider='historical-fixture')::text AS historical_calls,
+  coalesce(sum(input_tokens::bigint) FILTER (WHERE provider='historical-fixture'),0)::text AS historical_input_tokens,
+  coalesce(sum(output_tokens::bigint) FILTER (WHERE provider='historical-fixture'),0)::text AS historical_output_tokens
+  FROM finnor_os.llm_calls WHERE tenant_id=ANY($1::uuid[]) AND status='completed'
+  GROUP BY tenant_id,(created_at AT TIME ZONE 'UTC')::date ORDER BY tenant_id,accepted_day`,
+  [[fixture.identities.busyTenant,fixture.identities.smallTenant]])).rows;
  await save('database-exports.json',exports);
  await save('request-outcomes.json',outcomes);await save('model-provider-journal.json',modelJournal);await save('provider-journal.json',providerJournal);
  const finalManifest=await sourceManifest(),changedSources=measuredPaths.filter(p=>initialManifest[p]!==finalManifest[p]);

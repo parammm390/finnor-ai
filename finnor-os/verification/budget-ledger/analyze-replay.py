@@ -134,6 +134,22 @@ def analyze(directory):
     correct={p:sum(r['status']==201 and r.get('onTime') and r.get('body',{}).get('answer',{}).get('readOnly') is True and r.get('body',{}).get('answer',{}).get('intent')=='conversation' and any(e['response']==r.get('body',{}).get('answer',{}).get('spokenSummary') for e in models) for r in outcomes if r['phase']==p) for p in ('busy','small')}
     if len(models)!=len(model_outcomes) or sum(correct.values())!=len(model_outcomes):errors.append('MODEL_DISPATCH_OR_ON_TIME_RESPONSE_COVERAGE_MISMATCH')
     if len(calls)!=len(models) or sum(int(c['input_tokens'] or 0) for c in calls.values())!=sum(e['inputTokens'] for e in models) or sum(int(c['output_tokens'] or 0) for c in calls.values())!=sum(e['outputTokens'] for e in models):errors.append('LOGICAL_USAGE_DIFFERS_FROM_INDEPENDENT_PROVIDER_JOURNAL')
+    model_projection=[]
+    if 'canonical_llm_daily' in data:
+        canonical={(r['tenant_id'],r['accepted_day'][:10]):r for r in data['canonical_llm_daily']}
+        if data.get('llm_usage_daily') is not None:
+            projection={(r['tenant_id'],r['accepted_day'][:10]):r for r in data['llm_usage_daily']}
+            for key in sorted(set(canonical)|set(projection)):
+                a=canonical.get(key,{});b=projection.get(key,{})
+                fields=('completed_tokens','completed_unknown','completed_calls')
+                matches=all(int(a.get(k,0))==int(b.get(k,0)) for k in fields)
+                model_projection.append({'tenant':key[0],'acceptedDay':key[1],'canonical':{k:int(a.get(k,0)) for k in fields},'projection':{k:int(b.get(k,0)) for k in fields},'matches':matches})
+                if not matches:errors.append({'tenant':key[0],'day':key[1],'error':'MODEL_PROJECTION_MISMATCH'})
+        for phase in ('busy','small'):
+            rows=[r for (tenant,day),r in canonical.items() if tenant==fixture['identities'][phase+'Tenant']]
+            expected={'historical_calls':fixture[phase]['historicalCalls'],'historical_input_tokens':fixture[phase]['historicalCalls']*fixture[phase]['historicalInputTokens'],'historical_output_tokens':fixture[phase]['historicalCalls']*fixture[phase]['historicalOutputTokens']}
+            if any(sum(int(r[k]) for r in rows)!=value for k,value in expected.items()):errors.append({'phase':phase,'error':'FROZEN_MODEL_HISTORY_MISMATCH'})
+    else:errors.append('CANONICAL_MODEL_HISTORY_AUDIT_MISSING')
     physical=data.get('llm_usage_attempts')
     if physical is None:
         # Baseline has no physical ledger. Logical rows are observable; do not
@@ -222,6 +238,40 @@ def analyze(directory):
             if reasons:errors.append({'reservation':reservation['id'],'errors':reasons})
             ledger.append({'unit':reservation['unit'],'debit_id':reservation['id'],'attempt_id':reservation['first_attempt_id'],'tenant_id':reservation['tenant_id'],'owner_id':rid,'owner_attempt_id':delivery[0]['id'] if len(delivery)==1 else None,'accepted_day':reservation['accepted_day'][:10],'cap':reservation['cap'],'provider':reservation['provider'],'input_tokens':None,'output_tokens':None,'submissions':reservation['quantity'],'money_usd':None,'state':reservation['state'],'evidence_id':remote['acceptedRemoteId'] if remote else None,'qualification':'RECONCILED_CONTROLLED_PROVIDER_ACCEPTANCE' if not reasons else 'FAILED_RECONCILIATION'})
         if seen_runs!=set(accepted_by_run):errors.append('ACCEPTED_PROVIDER_WITHOUT_DEBIT')
+    # The aggregate includes both consumed reservations and unspent disjoint
+    # grants. Legacy adoption overlaps the opening balance and is never counted
+    # as a second debit. This calculation imports no production accounting code.
+    counters={r['bucket_key']:int(r['count']) for r in data['api_rate_limits']}
+    opening=collections.Counter();fresh=collections.Counter();free=collections.Counter()
+    def budget_key(r):return f"budget:{r['tenant_id']}:{r['provider']}:{r['metric']}:{r['accepted_day'][:10]}"
+    for row in data.get('provider_budget_opening_balances') or []:opening[budget_key(row)]+=int(row['quantity'])
+    quota_balances=[];grant_balances=[]
+    if reservations is not None:
+        for row in reservations:
+            key=budget_key(row)
+            if not row.get('legacy_adopted',False) and row['state']!='released':fresh[key]+=int(row['quantity'])
+            marker_key=key.replace('budget:','budget-reservation:',1)+':'+row['reservation_key']
+            marker=counters.get(marker_key);minimum=0 if row['state']=='released' else int(row['quantity'])
+            if marker is None or (marker<minimum if row.get('legacy_adopted',False) else marker!=minimum):errors.append({'reservation':row['id'],'error':'LEGACY_MARKER_CONSISTENCY_FAILED','markerCount':marker,'expected':minimum})
+        for row in data.get('provider_budget_grants') or []:
+            free[budget_key(row)]+=int(row['remaining'])
+            bound=sum(int(r['quantity']) for r in reservations if r.get('grant_id')==row['id'])
+            expected=int(row['remaining'])+int(row['reclaimed'])+bound
+            matches=int(row['capacity'])==expected
+            grant_balances.append({'grantId':row['id'],'capacity':int(row['capacity']),'remaining':int(row['remaining']),'reclaimed':int(row['reclaimed']),'boundQuantity':bound,'matches':matches})
+            if not matches:errors.append({'grant':row['id'],'error':'GRANT_CAPACITY_CONSERVATION_FAILED'})
+        for key in sorted(set(opening)|set(fresh)|set(free)|{k for k in counters if k.startswith('budget:')}):
+            expected=opening[key]+fresh[key]+free[key];actual=counters.get(key,0);matches=actual==expected
+            quota_balances.append({'bucket':key,'counter':actual,'opening':opening[key],'freshUnreleasedReservations':fresh[key],'freeGrants':free[key],'expected':expected,'matches':matches})
+            if not matches:errors.append({'bucket':key,'error':'QUOTA_COUNTER_CONSERVATION_FAILED'})
+            if actual>fixture['capability']['dailySubmissionCap']:errors.append({'bucket':key,'error':'FROZEN_HARD_QUOTA_EXCEEDED'})
+    else:
+        evidence_by_day=collections.Counter(r['acceptedDay'] for r in accepts)
+        for day,expected in evidence_by_day.items():
+            key=f"budget:{fixture['identities']['busyTenant']}:{fixture['capability']['provider']}:capability_submissions:{day}"
+            actual=counters.get(key,0);matches=actual==expected
+            quota_balances.append({'bucket':key,'counter':actual,'independentProviderAcceptances':expected,'matches':matches})
+            if not matches:errors.append({'bucket':key,'error':'BASELINE_QUOTA_RECEIPT_MISMATCH'})
     correct['capability']=accepted_correct
     costs={p:next((x['cpuMs'] for x in cpu['totals'] if x['phase']==p and x['category']=='admission'),0) for p in ('busy','small','capability')}
     counts={'signedModelOutcomes':len(model_outcomes),'modelProviderAttempts':len(models),'logicalCalls':len(calls),'physicalModelDebits':len(physical) if physical is not None else None,
@@ -236,9 +286,10 @@ def analyze(directory):
     columns=['unit','debit_id','attempt_id','tenant_id','owner_id','owner_attempt_id','accepted_day','cap','provider','input_tokens','output_tokens','submissions','money_usd','state','evidence_id','qualification']
     with open(root/'debit-ledger.csv','w',newline='') as f:
         writer=csv.DictWriter(f,fieldnames=columns);writer.writeheader();writer.writerows(ledger)
-    result={'schema':'finnor.budget-recovery-independent-reconciliation.v1','status':'PASS' if not errors else 'FAIL','errors':errors,'fixtureHash':provenance['fixtureHash'],'source':provenance['source'],'smoke':provenance['smoke'],
+    result={'schema':'finnor.budget-recovery-independent-reconciliation.v1','status':'PASS' if not errors else 'FAIL','errors':errors,'fixtureHash':provenance['fixtureHash'],'harnessRevision':provenance.get('harnessRevision'),'source':provenance['source'],'smoke':provenance['smoke'],
             'scope':'Fresh fixture only. Exact provider evidence, durable accounting and signed readback independently joined; no production accounting code imported. Money remains unknown without explicit provider charge evidence.',
             'counts':counts,'admissionCpuMsPerCorrectAuthorizedDispatch':{p:costs[p]/correct[p] if correct[p] else None for p in costs},
+            'modelProjectionAudit':model_projection,'quotaConservation':quota_balances,'grantConservation':grant_balances,
             'cpuReconciliation':{'unmatchedSamples':len(unmatched),'unmatchedRequiredReceipts':len(missing)},
             'files':{name:digest(root/name) for name in ('database-exports.json','model-provider-journal.json','provider-journal.json','request-outcomes.json','queries.jsonl','debit-ledger.csv','cpu-reconciled.json')}}
     (root/'independent-reconciliation.json').write_text(json.dumps(result,indent=2)+'\n')

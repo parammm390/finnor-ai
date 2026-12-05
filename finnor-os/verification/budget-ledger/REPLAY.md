@@ -5,6 +5,11 @@ tree, frozen input file and per-debit export disappeared before publication. Its
 saved CPU archive is historical evidence. No original performance or correctness
 result qualifies this replacement tree.
 
+`recovery-revision.json` identifies the second recovery of the replacement
+harness. The published source checkpoint survived; unpublished conservation
+checks were rebuilt as new code. The prior smoke receipts are unavailable and
+do not qualify this revision. The fixture bytes and workload remain unchanged.
+
 The replacement workload is fixed in `frozen-recovery-fixture.json`. It uses the
 actual signed action and capability routes, ordinary `finnor_app` and
 `finnor_worker` SQL roles, and the real job queue and fenced capability handler.
@@ -73,11 +78,21 @@ The capability phase uses the real worker SQL role for queue execution and the
 application role for signed intake/readback, closing pools at the sequential role
 boundary in both builds. Connection/setup effects remain in the measured trace.
 
+The final audit asserts that provider quota counters equal their legacy opening
+balances plus fresh unreleased debits and unused grants. Legacy-adopted debits
+overlap their opening balance. It also checks each grant's capacity and legacy
+reservation markers. A full canonical completed-call aggregate, read after the
+scored phases, checks the model projection and frozen historical token totals.
+
 Settlement, every provider attempt, retries, held consumption and unused grants
-are reported independently of admission CPU. Weighted mixed results cannot hide
-a failing component, a small-case regression, a lost legitimate admission or a
-missed deadline. The conservative overall gate requires both budget paths to meet
-100× and the small control to avoid regression.
+are reported independently of admission CPU. The requested acceptance criterion
+uses admission database CPU per correctly authorized dispatch across the frozen
+busy-tenant model and capability phases, while holding quotas, legitimate
+admissions and deadlines. The comparison also reports each budget path and the
+small control separately. Its additional conservative overall gate requires both
+budget paths to meet 100× and the small control to avoid regression; this is
+explicitly stricter than the user's weighted busy-trace requirement. A weighted
+improvement never implies that each component improved by the same factor.
 
 Raw evidence compression verifies the complete uncompressed SHA-256 and byte
 count after decompression before removing the original file. PostgreSQL clusters
