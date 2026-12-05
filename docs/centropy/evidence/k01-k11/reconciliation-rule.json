@@ -1,0 +1,10 @@
+{
+  "version": "k01-k11-outcome-reconciliation-v1",
+  "graderSha256": "d4bc2e7651c9665ab14d5950a60ac66ebe2ae38c55f34a1970e498e5587466ed",
+  "frozenBeforeCandidate": true,
+  "baselineRawLedgerSha256": "ebe6cbdd0b1c9fdebfc6d8af32cd5df4c71e685f796818f4f9c65fc70dd072da",
+  "baselineReclassifications": 14,
+  "successesAdded": 0,
+  "originalTimingFieldsPreserved": true,
+  "distinctNegativeControlsPassed": 4
+}

@@ -1,0 +1,19 @@
+{
+  "schema": "finnor.k01-k11.type-only-cleanup.v1",
+  "measuredCommit": "5c179da3616ce5e11438d018d7b1184a0fd5a697",
+  "executedSourceSha256": "f4f21da36a5091983be761960e7e12c049570e695886f9ddb6c4bef1f0b9591b",
+  "deliveredSourceSha256": "afc2c57d9bf49b27bd1ceb82b5f597321511e39514e41de212ff8bb24f48a5e9",
+  "change": "Annotate carryIn as unknown[] to resolve TypeScript TS7022; all three measured runs used the preserved original bytes.",
+  "esbuildVersion": "0.25.12",
+  "transformOptions": {
+    "loader": "ts",
+    "format": "esm",
+    "target": "node22",
+    "sourcemap": false,
+    "sourcefile": "run.mts"
+  },
+  "identicalEmittedJavaScript": true,
+  "emittedJavaScriptSha256": "bdaa43337dc39043848ed2b8d191a171e654227d2075f6290f490d210947c152",
+  "originalBytes": "executed-harness/run.mts",
+  "benchmarkTypecheckPassed": true
+}

@@ -216,7 +216,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/index.ts",
-      "sha256": "6d15d1c6678817cc95be5217849e5ce19b59be99579f877b6d806aaafb715920"
+      "sha256": "d49284aa9a5dac5a07e2f1a26ce64bda32a22a1164c38a7144a5ae8feca7485e"
     },
     {
       "path": "finnor-os/packages/db/execution-deadline.ts",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "d6f1dbfbf9c6ac33b07f878053e68dca52bb6b05d05a2728a03d5535dfa14762"
+      "sha256": "70a88e7d15bfbd3dde68701a571bfbd4bc63d239a594f18f0da7b81ad85340cc"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -552,7 +552,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/queue.ts",
-      "sha256": "744b416e2c7a092b3656881626e2292afa633874acca7a25329f0ab687e3f616"
+      "sha256": "ca86db5b19dbf61df7be6662ffe4eefcb540aff604655aff59c3cf2626242fb3"
     },
     {
       "path": "finnor-os/apps/worker/src/scheduler.ts",
@@ -2304,7 +2304,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "b0a000098144482f9ccbf9d235d49af5141672146e023273f7a6c7c5f5af9312"
+      "sha256": "2ad6f7bdccc884d07cc6ca18a38a9d1464868bdebbde699c506febb3bd206c75"
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -2748,7 +2748,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "e6d3a286846d227bd269f114efb98b73a75ee5ab1745c77e8d241e1417111cf4"
+      "sha256": "fca78d3f175896d3f68e755dc75cc01cbb76a12ffa99edc4a8135eb1dafdc05e"
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3168,7 +3168,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-manifest.generated.ts",
-      "sha256": "4dc0651307473ec755e1a7f82fcbcd56c5b22a405183b9e5f05217dd8211e3fe"
+      "sha256": "0546518f1ef467813bbdfaa7914af21f313ba24b89a60000371e343714d62f83"
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-paths.ts",
@@ -6167,5 +6167,5 @@ export default {
       "sha256": "c48b8d4eaf623b3c17725714eb98979bcd7c21fff49c2aad3d8336db82b48bc0"
     }
   ],
-  "sourceDigest": "444f9097f026967efa06f3fe0905e013b6e96a67df9d3a45d1e4f9bd21597757"
+  "sourceDigest": "a7ec65ffc134078ac5e00fd98121e386d158d5f2da64d2f50fda124b09e634f0"
 } as const;

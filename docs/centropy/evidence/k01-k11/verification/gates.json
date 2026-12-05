@@ -1,0 +1,51 @@
+{
+  "schema": "finnor.k01-k11.validation.v1",
+  "sourceRevision": "5c179da3616ce5e11438d018d7b1184a0fd5a697",
+  "recordedAtUtc": "2026-12-04T20:13:32.052402+00:00",
+  "focused": {
+    "passed": 44,
+    "failed": 0,
+    "skipped": 0
+  },
+  "backendTypecheck": {
+    "exitCode": 0,
+    "command": "node --max-old-space-size=4096 node_modules/typescript/bin/tsc -p tsconfig.json"
+  },
+  "largeBacklogDiagnostic": {
+    "passed": 1,
+    "queuedJobs": 100001,
+    "handlerScope": "no-op handlers; plan and four-class progress gate only"
+  },
+  "machineLocalPathGuard": {
+    "passed": true,
+    "baseRevision": "dca4921324fe138b5f44bdf81a7ac208d624aef4"
+  },
+  "functionalPostgresConnectionCap": 240,
+  "performanceReplayPostgresConnectionCap": 40,
+  "complete75CaseCertificationRun": false,
+  "liveAwsCertified": false,
+  "logs": {
+    "final-focused.log": {
+      "sha256": "87dc01ee2128a0c9a5b41c641f07b391fc23517e2f97a57c8283da2a73f428cd",
+      "bytes": 5400
+    },
+    "final-load.log": {
+      "sha256": "1253dd6857e8909e15311bcb793890be2a026372ff9360baadf8c6a715edca91",
+      "bytes": 1122
+    },
+    "final-typecheck.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "final-benchmark-typecheck.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    }
+  },
+  "standaloneBenchmarkTypecheck": {
+    "exitCode": 0,
+    "afterTypeOnlyAnnotation": true,
+    "identicalEmittedJavaScript": true,
+    "receipt": "../harness-type-only-cleanup.json"
+  }
+}

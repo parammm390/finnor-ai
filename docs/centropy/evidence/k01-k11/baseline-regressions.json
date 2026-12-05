@@ -1,0 +1,238 @@
+{
+  "schema": "finnor.k01-k11.regression-observation.v1",
+  "revision": "dca4921324fe138b5f44bdf81a7ac208d624aef4",
+  "productionSourcesChanged": false,
+  "purpose": "original sources with the first three new real-PostgreSQL regressions",
+  "total": 37,
+  "passed": 35,
+  "failed": 2,
+  "skipped": 0,
+  "assertions": [
+    {
+      "name": "B5 cost governor persists provider-reported tokens and configured cost",
+      "status": "passed",
+      "durationMs": 227.86669699999993,
+      "failures": []
+    },
+    {
+      "name": "B5 cost governor defers a non-urgent call at a forced hard cap without calling the provider",
+      "status": "passed",
+      "durationMs": 43.99074100000007,
+      "failures": []
+    },
+    {
+      "name": "B5 cost governor treats completed calls with unknown token usage as unknown, never as zero",
+      "status": "passed",
+      "durationMs": 31.401284999999916,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane persists trusted instance classification and rejects forged class or unknown type",
+      "status": "passed",
+      "durationMs": 30.621327999999266,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane allows legacy draining before cutover, then fences classless and old-epoch claims",
+      "status": "passed",
+      "durationMs": 94.82948000000033,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane claims each of four classes only with its corresponding class service",
+      "status": "passed",
+      "durationMs": 84.57534599999963,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane claims newly enqueued work after its own empty probe without an idle-cache delay",
+      "status": "failed",
+      "durationMs": 34.964396999999735,
+      "failures": [
+        "AssertionError: expected false to be true // Object.is equality\n    at finnor-os/tests/integration/scope3-compute-plane.test.ts:191:32\n    at processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at file://finnor-os/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20"
+      ]
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane rechecks tenant eligibility when a running handler frees an inflight slot",
+      "status": "failed",
+      "durationMs": 16.614760000000388,
+      "failures": [
+        "AssertionError: expected false to be true // Object.is equality\n    at finnor-os/tests/integration/scope3-compute-plane.test.ts:214:32\n    at processTicksAndRejections (node:internal/process/task_queues:103:5)\n    at file://finnor-os/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20"
+      ]
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane stops new claims on shutdown and leaves queued Work for a live class worker",
+      "status": "passed",
+      "durationMs": 15.108195999999225,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane handles actual SIGTERM by finishing in-flight Work without claiming the next job",
+      "status": "passed",
+      "durationMs": 2507.4384680000003,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane enforces the local slot cap while concurrent handlers execute",
+      "status": "passed",
+      "durationMs": 212.02928299999985,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane rolls back a claim when shutdown arrives during the cutover lock wait",
+      "status": "passed",
+      "durationMs": 45.769859,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane returns a committed but undispatched claim when draining wins the dispatch race",
+      "status": "passed",
+      "durationMs": 23.145575999998982,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane bounds four physical task processes to four DB sessions and releases a crashed holder",
+      "status": "passed",
+      "durationMs": 2293.497921,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane fails saturated DB pool waits within a bounded deadline without opening extra sessions",
+      "status": "passed",
+      "durationMs": 261.42874800000027,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane keeps 100 simultaneously contending class workers inside their claim boundary",
+      "status": "passed",
+      "durationMs": 1230.572295,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane uses a durable fair cursor so a tenant flood cannot bury another tenant",
+      "status": "passed",
+      "durationMs": 149.5549200000023,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane preserves deterministic priority order inside one fresh tenant class",
+      "status": "passed",
+      "durationMs": 24.268918000001577,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane keeps global jobs in an explicit fair bucket independent of tenant backlog",
+      "status": "passed",
+      "durationMs": 59.50243899999987,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane excludes future and incompatible jobs from canonical eligible backlog and age",
+      "status": "passed",
+      "durationMs": 22.618367999999464,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane defers physical capacity contention without burning the logical attempt",
+      "status": "passed",
+      "durationMs": 14.73701599999913,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane globally fences configured provider permits and recovers a crashed holder after expiry",
+      "status": "passed",
+      "durationMs": 25.416251999999076,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane atomically admits one complete multi-policy grant after contending policy locks",
+      "status": "passed",
+      "durationMs": 29.479878000001918,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane isolates a saturated provider from another configured provider",
+      "status": "passed",
+      "durationMs": 12.039113000002544,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane aborts a provider invocation when owned permit renewal loses its fence",
+      "status": "passed",
+      "durationMs": 5033.601815000002,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane reserves model capacity for foreground and enforces per-tenant limits",
+      "status": "passed",
+      "durationMs": 14.718031000000337,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane writes truthful per-class heartbeat roles and removes them on drain",
+      "status": "passed",
+      "durationMs": 159.91871900000115,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 real PostgreSQL compute plane elects one fenced scheduler owner and transfers only after expiry",
+      "status": "passed",
+      "durationMs": 6.738796000001457,
+      "failures": []
+    },
+    {
+      "name": "compute backpressure acceptance boundary may defer coalescible optional work only before durable acceptance",
+      "status": "passed",
+      "durationMs": 7.950914000000012,
+      "failures": []
+    },
+    {
+      "name": "compute backpressure acceptance boundary preserves required Work after durable acceptance under identical saturation",
+      "status": "passed",
+      "durationMs": 0.8725890000000618,
+      "failures": []
+    },
+    {
+      "name": "compute backpressure acceptance boundary reports missing telemetry as degraded rather than fabricating zero demand",
+      "status": "passed",
+      "durationMs": 3.827038000000016,
+      "failures": []
+    },
+    {
+      "name": "compute backpressure acceptance boundary defers only optional pre-acceptance work when telemetry is unavailable",
+      "status": "passed",
+      "durationMs": 1.1232099999999718,
+      "failures": []
+    },
+    {
+      "name": "distinct provider and model capacity contracts permits a configured Graph operation without an unrelated model:global policy",
+      "status": "passed",
+      "durationMs": 18.408893999999975,
+      "failures": []
+    },
+    {
+      "name": "distinct provider and model capacity contracts fails closed when a model invocation lacks the mandatory model:global policy",
+      "status": "passed",
+      "durationMs": 2.5282890000000293,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 executable contract classifies from trusted type and lane only; payload-shaped promotion is inert",
+      "status": "passed",
+      "durationMs": 6.223547999999937,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 executable contract defines four independent bounded task, slot, resource, role, and ingress envelopes",
+      "status": "passed",
+      "durationMs": 2.337199000000055,
+      "failures": []
+    },
+    {
+      "name": "Scope-3 executable contract treats zero healthy capacity and active work as scale pressure, never zero",
+      "status": "passed",
+      "durationMs": 0.3349289999998746,
+      "failures": []
+    }
+  ]
+}

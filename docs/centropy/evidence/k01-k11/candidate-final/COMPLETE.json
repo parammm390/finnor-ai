@@ -1,0 +1,13 @@
+{
+  "schema": "finnor.k01-k11.complete.v1",
+  "label": "candidate-final",
+  "completed": true,
+  "qualifiedFor100xClaim": false,
+  "offers": 10230,
+  "ledgerRows": 10230,
+  "scheduleSha256": "a44d4bc2a2e2e04bc4af8bc59e03ffeb3719847c62a608a9fb755c9a9f295cdd",
+  "unexpectedExternalFetches": 0,
+  "workerMessages": 144460,
+  "reason": "controlled local real-handler curve; original production SLO/resource/provider contract unavailable",
+  "completedAt": "2026-12-04T20:25:06.281Z"
+}

@@ -1,0 +1,5 @@
+{"workClass":"BACKGROUND","atMs":1796414156156,"text":"(node:78) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.\n(Use `node --trace-warnings ...` to show where the warning was created)\n"}
+{"workClass":"BACKGROUND","atMs":1796414159733,"text":"(node:78) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.\n(Use `node --trace-warnings ...` to show where the warning was created)\n"}
+{"workClass":"HEAVY","atMs":1796414159946,"text":"(node:97) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.\n(Use `node --trace-warnings ...` to show where the warning was created)\n"}
+{"workClass":"HEAVY","atMs":1796414221594,"text":"(node:97) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.\n(Use `node --trace-warnings ...` to show where the warning was created)\n"}
+{"workClass":"BACKGROUND","atMs":1796414228271,"text":"(node:78) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.\n(Use `node --trace-warnings ...` to show where the warning was created)\n"}

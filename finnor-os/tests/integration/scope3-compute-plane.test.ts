@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 import { resolve } from "node:path";
 import pg from "pg";
+import { eq, inArray, sql } from "drizzle-orm";
 import {
   COMPUTE_CUTOVER_EPOCH,
   ComputeCapacityUnavailableError,
@@ -11,17 +12,21 @@ import {
   acquireComputeControlLease,
   acquireComputeResourceLeases,
   closePool,
+  domainActions,
   getPool,
   releaseComputeControlLease,
   releaseComputeResourceLeases,
   renewComputeControlLease,
   renewComputeResourceLeases,
+  transactionClient,
   withGovernedProviderInvocation,
+  withTenantTransaction,
 } from "@finnor/db";
 import { readComputePressureSignals } from "../../apps/api/lib/backpressure";
-import { JobQueue } from "../../apps/worker/src/queue";
+import { CLASS_CLAIM_SQL, JobQueue } from "../../apps/worker/src/queue";
 import { startHeartbeat, WORKER_HEARTBEAT_ID } from "../../apps/worker/src/heartbeat";
 import { migrate } from "../../packages/db/migrate";
+import { DatabaseExecutionDeadlineError, withDatabaseExecutionDeadline } from "../../packages/db/execution-deadline";
 import { assertDisposableDatabaseTarget } from "../../packages/db/production-target-guard";
 import { seed, SEED_TENANT_ID } from "../../packages/db/seed";
 
@@ -68,6 +73,53 @@ async function enqueue(type: "release_probe" | "process_instruction" | "learning
   await queue.enqueue(type, tenantId ? { tenantId } : {}, `scope3:${randomUUID()}`);
 }
 
+async function withRestrictedTransactionFixture(
+  run: (actions: { mine: string; other: string; forged: string }) => Promise<void>,
+): Promise<void> {
+  const actions = { mine: randomUUID(), other: randomUUID(), forged: randomUUID() };
+  const previousUrl = process.env.DATABASE_URL;
+  const appUrl = new URL(DB_URL);
+  appUrl.username = "finnor_app";
+  appUrl.password = "finnor_app";
+  await getPool().query("ALTER ROLE finnor_app LOGIN PASSWORD 'finnor_app'");
+  await getPool().query(
+    `INSERT INTO finnor_os.domain_actions(id,tenant_id,action_type,status,payload)
+       VALUES($1,$2,'record_finding','pending','{}'::jsonb),
+             ($3,$4,'record_finding','pending','{}'::jsonb)`,
+    [actions.mine, SEED_TENANT_ID, actions.other, OTHER_TENANT_ID],
+  );
+  await closePool();
+  process.env.DATABASE_URL = appUrl.toString();
+  try {
+    const role = await getPool().query<{ role: string; rolsuper: boolean; rolbypassrls: boolean }>(
+      "SELECT current_user AS role,rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user",
+    );
+    expect(role.rows).toEqual([{ role: "finnor_app", rolsuper: false, rolbypassrls: false }]);
+    await run(actions);
+  } finally {
+    try { await closePool(); }
+    finally {
+      if (previousUrl === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = previousUrl;
+      await getPool().query("DELETE FROM finnor_os.domain_actions WHERE id=ANY($1::uuid[])", [Object.values(actions)]);
+    }
+  }
+}
+
+async function expectReleasedTenantContext(expectedBackend?: number): Promise<void> {
+  const client = await getPool().connect();
+  try {
+    const result = await client.query<{ backend: number; tenant: string | null; actor: string | null; timeout: string }>(
+      `SELECT pg_backend_pid() AS backend,
+              nullif(current_setting('app.tenant_id',true),'') AS tenant,
+              nullif(current_setting('app.user_id',true),'') AS actor,
+              current_setting('statement_timeout') AS timeout`,
+    );
+    if (expectedBackend !== undefined) expect(result.rows[0]!.backend).toBe(expectedBackend);
+    expect(result.rows[0]).toMatchObject({ tenant: null, actor: null, timeout: "0" });
+  } finally { client.release(); }
+}
+
 // This suite changes the compute cutover fence and resource policies. It must
 // run only against the disposable database created by the dedicated harness,
 // never concurrently with the repository's shared integration database.
@@ -105,6 +157,115 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
 
   afterAll(async () => {
     await closePool();
+  });
+
+  it.each(["direct", "frozen", "reflected"] as const)(
+    "preserves restricted tenant and transaction identity through explicit-to-relational ORM use (%s)",
+    async (mode) => withRestrictedTransactionFixture(async (actions) => {
+      const actor = randomUUID();
+      let backend: number | undefined;
+      await withTenantTransaction(SEED_TENANT_ID, { userId: actor }, async (db, client) => {
+        const explicit = await db.select({
+          id: domainActions.id,
+          tenantId: domainActions.tenantId,
+          backend: sql<number>`pg_backend_pid()`,
+          transactionId: sql<string>`txid_current()::text`,
+        }).from(domainActions).where(inArray(domainActions.id, [actions.mine, actions.other]));
+        expect(explicit).toHaveLength(1);
+        expect(explicit[0]).toMatchObject({ id: actions.mine, tenantId: SEED_TENANT_ID });
+        backend = explicit[0]!.backend;
+        if (mode === "frozen") {
+          Object.freeze(db);
+          expect(Object.isFrozen(db)).toBe(true);
+        } else if (mode === "reflected") {
+          expect(Reflect.ownKeys(db)).toContain("query");
+          expect(Object.getOwnPropertyDescriptor(db, "query")?.value).toBeDefined();
+        }
+        const relational = await db.query.domainActions.findMany({
+          columns: { id: true, tenantId: true },
+          where: inArray(domainActions.id, [actions.mine, actions.other]),
+          extras: {
+            backend: sql<number>`pg_backend_pid()`.as("backend"),
+            transactionId: sql<string>`txid_current()::text`.as("transaction_id"),
+          },
+        });
+        expect(relational).toEqual(explicit);
+        expect(transactionClient(db)).toBe(client);
+        const context = await client.query<{ tenant: string; actor: string }>(
+          "SELECT current_setting('app.tenant_id') AS tenant,current_setting('app.user_id') AS actor",
+        );
+        expect(context.rows).toEqual([{ tenant: SEED_TENANT_ID, actor }]);
+      });
+      await expectReleasedTenantContext(backend);
+      const other = await withTenantTransaction(OTHER_TENANT_ID, {}, (db) => db.query.domainActions.findMany({
+        columns: { id: true, tenantId: true },
+        where: inArray(domainActions.id, [actions.mine, actions.other]),
+      }));
+      expect(other).toEqual([{ id: actions.other, tenantId: OTHER_TENANT_ID }]);
+      await expectReleasedTenantContext(backend);
+    }),
+  );
+
+  it("rolls back callback failures and hostile tenant writes without leaking pooled transaction context", async () => {
+    await withRestrictedTransactionFixture(async (actions) => {
+      const actor = randomUUID();
+      let backend: number | undefined;
+      await expect(withTenantTransaction(SEED_TENANT_ID, { userId: actor }, async (db, client) => {
+        backend = (await client.query<{ backend: number }>("SELECT pg_backend_pid() AS backend")).rows[0]!.backend;
+        await db.update(domainActions).set({ status: "rejected" }).where(eq(domainActions.id, actions.mine));
+        const pendingWrite = await db.query.domainActions.findFirst({
+          columns: { status: true }, where: eq(domainActions.id, actions.mine),
+        });
+        expect(pendingWrite?.status).toBe("rejected");
+        throw new Error("scope3_callback_must_rollback");
+      })).rejects.toThrow("scope3_callback_must_rollback");
+      await expectReleasedTenantContext(backend);
+
+      let rejected: unknown;
+      try {
+        await withTenantTransaction(SEED_TENANT_ID, { userId: actor }, async (db) => {
+          const changed = await db.update(domainActions).set({ status: "rejected" })
+            .where(eq(domainActions.id, actions.mine)).returning({ id: domainActions.id });
+          expect(changed).toEqual([{ id: actions.mine }]);
+          await db.insert(domainActions).values({
+            id: actions.forged, tenantId: OTHER_TENANT_ID,
+            actionType: "record_finding", status: "pending", payload: {},
+          });
+        });
+      } catch (error) { rejected = error; }
+      expect(rejected).toBeInstanceOf(Error);
+      const databaseError = (rejected as Error & { cause?: unknown }).cause ?? rejected;
+      expect(databaseError).toMatchObject({ code: "42501" });
+      expect((databaseError as Error).message).toMatch(/row-level security/);
+      await expectReleasedTenantContext(backend);
+
+      const own = await withTenantTransaction(SEED_TENANT_ID, {}, (db) => db.query.domainActions.findMany({
+        columns: { id: true, status: true }, where: eq(domainActions.id, actions.mine),
+      }));
+      expect(own).toEqual([{ id: actions.mine, status: "pending" }]);
+      const other = await withTenantTransaction(OTHER_TENANT_ID, {}, (db) => db.query.domainActions.findMany({
+        columns: { id: true, status: true }, where: inArray(domainActions.id, [actions.other, actions.forged]),
+      }));
+      expect(other).toEqual([{ id: actions.other, status: "pending" }]);
+    });
+  });
+
+  it("keeps the original execution deadline armed after grouped tenant transaction setup", async () => {
+    await withRestrictedTransactionFixture(async () => {
+      const started = performance.now();
+      await expect(withDatabaseExecutionDeadline(started + 500, () =>
+        withTenantTransaction(SEED_TENANT_ID, { userId: randomUUID() }, async (_db, client) => {
+          await client.query("SELECT pg_sleep(3)");
+        }),
+      )).rejects.toBeInstanceOf(DatabaseExecutionDeadlineError);
+      expect(performance.now() - started).toBeLessThan(2_500);
+      // Deadline cancellation may destroy the physical client. Its replacement
+      // must still be clean, and must be able to enter a fresh tenant scope.
+      await expectReleasedTenantContext();
+      const tenant = await withTenantTransaction(OTHER_TENANT_ID, {}, async (_db, client) =>
+        (await client.query<{ tenant: string }>("SELECT current_setting('app.tenant_id') AS tenant")).rows[0]!.tenant);
+      expect(tenant).toBe(OTHER_TENANT_ID);
+    });
   });
 
   it("persists trusted instance classification and rejects forged class or unknown type", async () => {
@@ -182,6 +343,109 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
     );
     expect(outcomes.rows).toHaveLength(4);
     expect(outcomes.rows.every((row) => row.status === "completed" && row.worker_id.includes(row.workload_class))).toBe(true);
+  });
+
+  it("claims newly enqueued work after its own empty probe without an idle-cache delay", async () => {
+    const queue = queueFor("REALTIME");
+    expect(await queue.tick()).toBe(false);
+    await queue.enqueue("release_probe", {}, `scope3:${randomUUID()}`);
+    expect(await queue.tick()).toBe(true);
+    const jobs = await getPool().query<{ status: string; attempts: number }>(
+      `SELECT status,attempts FROM jobs WHERE idempotency_key LIKE 'scope3:%'`,
+    );
+    expect(jobs.rows).toEqual([{ status: "completed", attempts: 1 }]);
+  });
+
+  it("does not cache a stale empty result after a concurrent local enqueue commits", async () => {
+    const queue = queueFor("REALTIME");
+    const key = `scope3:${randomUUID()}`;
+    const stopping = new AbortController();
+    const pool = getPool();
+    const patched = new Map<pg.PoolClient, pg.PoolClient["query"]>();
+    let observedEmpty!: () => void;
+    let releaseEmpty!: () => void;
+    const emptyObserved = new Promise<void>((resolve) => { observedEmpty = resolve; });
+    const resumeEmpty = new Promise<void>((resolve) => { releaseEmpty = resolve; });
+    let pauseNextEmpty = true;
+    let pending: Promise<boolean> | undefined;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const onAcquire = (client: pg.PoolClient) => {
+      if (patched.has(client)) return;
+      const original = client.query;
+      patched.set(client, original);
+      const query = original.bind(client) as (...args: unknown[]) => unknown;
+      client.query = ((...args: unknown[]) => {
+        const result = query(...args);
+        if (args[0] !== CLASS_CLAIM_SQL || !pauseNextEmpty) return result;
+        return Promise.resolve(result).then(async (actual) => {
+          if (!pauseNextEmpty || (actual as pg.QueryResult).rows.length !== 0) return actual;
+          // PostgreSQL has already produced the empty snapshot. Delay only its
+          // delivery to the queue while a second connection commits real work.
+          pauseNextEmpty = false;
+          observedEmpty();
+          await resumeEmpty;
+          return actual;
+        });
+      }) as typeof client.query;
+    };
+    pool.on("acquire", onAcquire);
+    try {
+      pending = queue.tick(stopping.signal);
+      await Promise.race([
+        emptyObserved,
+        pending.then(() => { throw new Error("Claim finished before the empty-result barrier"); }),
+        new Promise<never>((_resolve, reject) => {
+          timeout = setTimeout(() => reject(new Error("Empty-result barrier was not reached")), 5_000);
+        }),
+      ]);
+      clearTimeout(timeout);
+      await queue.enqueue("release_probe", {}, key);
+      const accepted = await pool.query<{ status: string; attempts: number }>(
+        "SELECT status,attempts FROM jobs WHERE idempotency_key=$1", [key],
+      );
+      expect(accepted.rows).toEqual([{ status: "queued", attempts: 0 }]);
+      releaseEmpty();
+      expect(await pending).toBe(false);
+      expect(await queue.tick()).toBe(true);
+      const completed = await pool.query<{ status: string; attempts: number; outcome: string }>(
+        `SELECT j.status,j.attempts,d.outcome FROM jobs j
+          JOIN job_delivery_attempts d ON d.job_id=j.id WHERE j.idempotency_key=$1`, [key],
+      );
+      expect(completed.rows).toEqual([{ status: "completed", attempts: 1, outcome: "completed" }]);
+    } finally {
+      clearTimeout(timeout);
+      pauseNextEmpty = false;
+      stopping.abort();
+      releaseEmpty();
+      pool.off("acquire", onAcquire);
+      await pending?.catch(() => undefined);
+      for (const [client, query] of patched) client.query = query;
+    }
+  }, 15_000);
+
+  it("rechecks tenant eligibility when a running handler frees an inflight slot", async () => {
+    let started!: () => void;
+    let release!: () => void;
+    const entered = new Promise<void>((resolve) => { started = resolve; });
+    const finish = new Promise<void>((resolve) => { release = resolve; });
+    const queue = queueFor("REALTIME", async () => { started(); await finish; });
+    await queue.enqueue("release_probe", {}, `scope3:${randomUUID()}`);
+    await queue.enqueue("release_probe", {}, `scope3:${randomUUID()}`);
+    const running = queue.tick();
+    try {
+      await entered;
+      // REALTIME permits one global-bucket job at a time. This miss means
+      // capacity is occupied; there is still a second due job in PostgreSQL.
+      expect(await queue.tick()).toBe(false);
+    } finally { release(); }
+    expect(await running).toBe(true);
+    expect(await queue.tick()).toBe(true);
+    const jobs = await getPool().query<{ status: string; attempts: number }>(
+      `SELECT status,attempts FROM jobs WHERE idempotency_key LIKE 'scope3:%' ORDER BY id`,
+    );
+    expect(jobs.rows).toEqual([
+      { status: "completed", attempts: 1 }, { status: "completed", attempts: 1 },
+    ]);
   });
 
   it("stops new claims on shutdown and leaves queued Work for a live class worker", async () => {
@@ -511,6 +775,51 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
     expect(first.rows).toEqual([{ idempotency_key: high }]);
   });
 
+  it("claims only the original scoped job even when higher-priority neighbors are eligible", async () => {
+    const producer = queueFor("BACKGROUND");
+    const requestedKey = `scope3:${randomUUID()}`;
+    const neighborKey = `scope3:${randomUUID()}`;
+    const otherTenantKey = `scope3:${randomUUID()}`;
+    const keys = [requestedKey, neighborKey, otherTenantKey];
+    await producer.enqueue("learning_digest", { tenantId: SEED_TENANT_ID }, requestedKey, "batch", 0);
+    await producer.enqueue("learning_digest", { tenantId: SEED_TENANT_ID }, neighborKey, "batch", 100);
+    await producer.enqueue("learning_digest", { tenantId: OTHER_TENANT_ID }, otherTenantKey, "batch", 100);
+    const requested = await getPool().query<{ id: string }>(
+      "SELECT id FROM jobs WHERE idempotency_key=$1", [requestedKey],
+    );
+    expect(requested.rows).toHaveLength(1);
+    const jobId = requested.rows[0]!.id;
+    const observed: Array<{ jobId: string; tenantId: string | null }> = [];
+    const previousEnvironment = process.env.FINNOR_ENVIRONMENT;
+    process.env.FINNOR_ENVIRONMENT = "staging";
+    try {
+      const scoped = new JobQueue(`scope3:scoped:${randomUUID()}`, 3, "BACKGROUND", {
+        tenantId: SEED_TENANT_ID, jobId,
+      });
+      scoped.register("learning_digest", async (_payload, context) => {
+        if (!context) throw new Error("Scoped claim did not supply its execution context");
+        observed.push({ jobId: context.jobId, tenantId: context.tenantId });
+      }, PRODUCTION_JOB_CONTRACTS.learning_digest);
+      expect(await scoped.tick()).toBe(true);
+      // The two compatible due neighbors must not replace the original job,
+      // either during tenant selection or after the scoped obligation finishes.
+      expect(await scoped.tick()).toBe(false);
+      expect(observed).toEqual([{ jobId, tenantId: SEED_TENANT_ID }]);
+      const outcomes = await getPool().query<{ idempotency_key: string; status: string; attempts: number }>(
+        "SELECT idempotency_key,status,attempts FROM jobs WHERE idempotency_key=ANY($1::text[])", [keys],
+      );
+      expect(outcomes.rows).toHaveLength(3);
+      expect(outcomes.rows).toEqual(expect.arrayContaining([
+        { idempotency_key: requestedKey, status: "completed", attempts: 1 },
+        { idempotency_key: neighborKey, status: "queued", attempts: 0 },
+        { idempotency_key: otherTenantKey, status: "queued", attempts: 0 },
+      ]));
+    } finally {
+      if (previousEnvironment === undefined) delete process.env.FINNOR_ENVIRONMENT;
+      else process.env.FINNOR_ENVIRONMENT = previousEnvironment;
+    }
+  });
+
   it("keeps global jobs in an explicit fair bucket independent of tenant backlog", async () => {
     const tenantProducer = queueFor("BACKGROUND");
     for (let i = 0; i < 20; i += 1) {
@@ -608,6 +917,56 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
     });
     expect(successor).toHaveLength(1);
     expect(successor[0]!.fence).toBeGreaterThan(first[0]!.fence);
+    await releaseComputeResourceLeases(successor, "scope3_test_finished");
+  });
+
+  it("atomically admits one complete multi-policy grant after contending policy locks", async () => {
+    const keys = ["scope3:batch:a", "scope3:batch:b", "scope3:batch:c"];
+    await getPool().query(`
+      INSERT INTO compute_resource_policies(resource_key,capacity,per_tenant_capacity,
+        interactive_reserve,lease_seconds,source)
+      SELECT key,1,1,0,60,'disposable multi-policy contention fixture' FROM unnest($1::text[]) AS key
+      ON CONFLICT(resource_key) DO UPDATE SET enabled=true,capacity=1,per_tenant_capacity=1,
+        interactive_reserve=0,lease_seconds=60`, [keys]);
+    const blocker = await getPool().connect();
+    let contenders: Promise<PromiseSettledResult<Awaited<ReturnType<typeof acquireComputeResourceLeases>>>[]> | undefined;
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query("SELECT resource_key FROM compute_resource_policies WHERE resource_key=ANY($1::text[]) ORDER BY resource_key FOR UPDATE", [keys]);
+      contenders = Promise.allSettled([SEED_TENANT_ID, OTHER_TENANT_ID].map((tenantId) =>
+        acquireComputeResourceLeases({ resourceKeys: [keys[2]!, keys[0]!, keys[1]!, keys[0]!, "scope3:optional-absent"],
+          requiredResourceKeys: keys, tenantId, workloadClass: "INTERACTIVE", ownerId: `scope3:${randomUUID()}` })));
+      // Observe the actual database lock wait, not mocked invocation order.
+      // Both transactions have begun before the first can commit its grant.
+      let waiting = 0;
+      for (let attempt = 0; attempt < 100 && waiting < 2; attempt += 1) {
+        const observed = await getPool().query<{ waiting: number }>(`
+          SELECT count(*)::int AS waiting FROM pg_stat_activity
+           WHERE datname=current_database() AND wait_event_type='Lock'`);
+        waiting = observed.rows[0]!.waiting;
+        if (waiting < 2) await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(waiting).toBeGreaterThanOrEqual(2);
+    } finally {
+      await blocker.query("COMMIT");
+      blocker.release();
+    }
+    const results = await contenders!;
+    const accepted = results.filter((result) => result.status === "fulfilled");
+    const refused = results.filter((result) => result.status === "rejected");
+    expect(accepted).toHaveLength(1);
+    expect(refused).toHaveLength(1);
+    expect(refused[0]!.reason).toBeInstanceOf(ComputeCapacityUnavailableError);
+    const leases = accepted[0]!.value;
+    expect(leases.map((lease) => lease.resourceKey)).toEqual(keys);
+    const durable = await getPool().query<{ resource_key: string; count: number }>(`
+      SELECT resource_key,count(*)::int AS count FROM compute_resource_leases
+       WHERE resource_key=ANY($1::text[]) AND released_at IS NULL GROUP BY resource_key ORDER BY resource_key`, [keys]);
+    expect(durable.rows).toEqual(keys.map((resource_key) => ({ resource_key, count: 1 })));
+    await releaseComputeResourceLeases(leases, "scope3_test_finished");
+    const successor = await acquireComputeResourceLeases({ resourceKeys: keys, requiredResourceKeys: keys,
+      tenantId: SEED_TENANT_ID, workloadClass: "INTERACTIVE", ownerId: `scope3:${randomUUID()}` });
+    expect(successor.every((lease, index) => lease.fence > leases[index]!.fence)).toBe(true);
     await releaseComputeResourceLeases(successor, "scope3_test_finished");
   });
 

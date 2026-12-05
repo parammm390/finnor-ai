@@ -1,0 +1,11 @@
+{
+  "description": "Exact executed harness bytes for all three measured revisions; copy these files into finnor-os/scripts/benchmarks/k01-k11 to reproduce historical source hashes.",
+  "files": {
+    "contract.mts": "330016da3677475a5e5f3c1d4ba725029c54748af5f0bb58a5318a33c105fb2c",
+    "manifest.local.json": "05c015fa9fa38c7acf0d1c8c3e9e564821dd6e6e2ac05b8524d8fca74a2a801a",
+    "probes.mts": "608898020b4a9ffbfac94865548004507907dcd3c9012a89ee9946d65ff89342",
+    "resources.mts": "67d40772db96dcc1cff56b92d3ac84ea5b00044ab7966227ef7c907c1df0269e",
+    "run.mts": "f4f21da36a5091983be761960e7e12c049570e695886f9ddb6c4bef1f0b9591b",
+    "worker.mts": "a78820ca12a24a7a5f1f2048edf623812c73d15b3b48d6d096d8d2285909d8c4"
+  }
+}

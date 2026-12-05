@@ -1,0 +1,10 @@
+{"pointId":"r0.5","phase":"before","atMs":1796415353581,"pendingHttp":0,"activeJobs":[]}
+{"pointId":"r0.5","phase":"after","atMs":1796415421005,"pendingHttp":0,"activeJobs":[]}
+{"pointId":"r2","phase":"before","atMs":1796415421026,"pendingHttp":0,"activeJobs":[]}
+{"pointId":"r2","phase":"after","atMs":1796415541006,"pendingHttp":0,"activeJobs":[]}
+{"pointId":"r8","phase":"before","atMs":1796415541019,"pendingHttp":0,"activeJobs":[]}
+{"pointId":"r8","phase":"after","atMs":1796415662309,"pendingHttp":0,"activeJobs":[]}
+{"pointId":"r32","phase":"before","atMs":1796415662322,"pendingHttp":0,"activeJobs":[]}
+{"pointId":"r32","phase":"after","atMs":1796415782829,"pendingHttp":0,"activeJobs":[]}
+{"pointId":"r128","phase":"before","atMs":1796415782875,"pendingHttp":0,"activeJobs":[]}
+{"pointId":"r128","phase":"after","atMs":1796415906066,"pendingHttp":0,"activeJobs":[]}

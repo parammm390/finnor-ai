@@ -1,0 +1,8 @@
+{
+  "schema": "finnor.k01-k11.rate-limit-log-audit.v1",
+  "logSha256": "87fd0b8272cd5e0f51249561abf2e2cf3ec7d6809fac14d2b8483d0b12f8123f",
+  "environment": "test",
+  "configuredFallbackAllowed": true,
+  "rateLimitFallbackLogLines": [],
+  "qualification": "No emitted fallback log observed; this is not an independent durable-counter dump."
+}

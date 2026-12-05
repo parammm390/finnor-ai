@@ -216,27 +216,35 @@ export async function lockTenantMaterialCutTx(db: Db, tenantId: string): Promise
 export function transactionDb(client: pg.PoolClient): Db {
   const target = {} as Db;
   let initialized = false;
-  const hydrate = () => {
-    if (!initialized) {
-      const db = drizzle(client, { schema });
+  let relational = false;
+  const hydrate = (withRelations = false) => {
+    if (!initialized || (withRelations && !relational)) {
+      // Explicit table operations need only the scoped client. Rebuilding every
+      // relation here otherwise spends CPU even inside an acquired material
+      // fence. Promote this same local object only when relational behavior or
+      // its complete reflected shape is requested; all queries keep this client.
+      const db = withRelations ? drizzle(client, { schema }) : drizzle(client);
       Object.setPrototypeOf(target, Object.getPrototypeOf(db));
       Object.defineProperties(target, Object.getOwnPropertyDescriptors(db));
       initialized = true;
+      relational = withRelations;
     }
     return target;
   };
   const proxy = new Proxy(target, {
-    get: (_target, key, receiver) => Reflect.get(hydrate(), key, receiver),
-    set: (_target, key, value, receiver) => Reflect.set(hydrate(), key, value, receiver),
-    has: (_target, key) => Reflect.has(hydrate(), key),
-    ownKeys: () => Reflect.ownKeys(hydrate()),
-    getOwnPropertyDescriptor: (_target, key) => Reflect.getOwnPropertyDescriptor(hydrate(), key),
-    defineProperty: (_target, key, descriptor) => Reflect.defineProperty(hydrate(), key, descriptor),
-    deleteProperty: (_target, key) => Reflect.deleteProperty(hydrate(), key),
-    getPrototypeOf: () => Reflect.getPrototypeOf(hydrate()),
-    setPrototypeOf: (_target, prototype) => Reflect.setPrototypeOf(hydrate(), prototype),
-    isExtensible: () => Reflect.isExtensible(hydrate()),
-    preventExtensions: () => Reflect.preventExtensions(hydrate()),
+    get: (_target, key, receiver) => Reflect.get(hydrate(key === "query" || key === "_" || key === "transaction"), key, receiver),
+    // Promotion precedes any reflection or mutation so Object.freeze, custom
+    // descriptors and prototype changes cannot leave a half-hydrated database.
+    set: (_target, key, value, receiver) => Reflect.set(hydrate(true), key, value, receiver),
+    has: (_target, key) => Reflect.has(hydrate(true), key),
+    ownKeys: () => Reflect.ownKeys(hydrate(true)),
+    getOwnPropertyDescriptor: (_target, key) => Reflect.getOwnPropertyDescriptor(hydrate(true), key),
+    defineProperty: (_target, key, descriptor) => Reflect.defineProperty(hydrate(true), key, descriptor),
+    deleteProperty: (_target, key) => Reflect.deleteProperty(hydrate(true), key),
+    getPrototypeOf: () => Reflect.getPrototypeOf(hydrate(true)),
+    setPrototypeOf: (_target, prototype) => Reflect.setPrototypeOf(hydrate(true), prototype),
+    isExtensible: () => Reflect.isExtensible(hydrate(true)),
+    preventExtensions: () => Reflect.preventExtensions(hydrate(true)),
   });
   scopedOrmClients.set(proxy, client);
   return proxy;
@@ -253,11 +261,13 @@ export async function withTenantClientTransaction<T>(
   const isolation = options.isolation ?? "read committed";
   const begin = `BEGIN ISOLATION LEVEL ${isolation.toUpperCase()}${options.readOnly ? " READ ONLY" : ""}`;
   try {
-    await client.query(begin);
-    await client.query("SET LOCAL search_path = finnor_os, public");
-    await client.query("SET LOCAL statement_timeout = 10000");
-    await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
-    if (options.userId) await client.query("SELECT set_config('app.user_id', $1, true)", [options.userId]);
+    // These parameter-free setup statements share one round trip. The deadline
+    // client still recognizes BEGIN and re-arms the remaining statement budget
+    // before the next query; no caller SQL runs before context verification.
+    await client.query(`${begin}; SET LOCAL search_path = finnor_os, public; SET LOCAL statement_timeout = 10000`);
+    await client.query(options.userId
+      ? "SELECT set_config('app.tenant_id', $1, true), set_config('app.user_id', $2, true)"
+      : "SELECT set_config('app.tenant_id', $1, true)", options.userId ? [tenantId, options.userId] : [tenantId]);
     const context = await client.query<{ tenant_id: string | null }>("SELECT current_setting('app.tenant_id', true) AS tenant_id");
     if (context.rows[0]?.tenant_id !== tenantId) {
       throw new Error("Tenant RLS context was not established on the query connection");

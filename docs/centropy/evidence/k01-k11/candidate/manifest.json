@@ -1,0 +1,40 @@
+{
+  "schema": "finnor.k01-k11.open-loop.v1",
+  "seed": "k01-k11-real-owner-local-2026-12-05-v1",
+  "profile": "local-qualification-original-production-slo-unavailable",
+  "arrivalTrace": {
+    "source": "proposed-frozen-mix",
+    "comparableMeasuredTrace": null,
+    "explanation": "No comparable measured arrival trace was present in the repository. Existing k6 reads are closed-loop and the Scope3 load test executes no-op handlers. Freeze the requested fallback mix, with unique scheduled obligations and an initial heavy/small capability burst."
+  },
+  "mix": { "signed_thread_read": 0.4, "signed_action_reject": 0.3, "scheduled_learning_digest": 0.2, "capability_duckdb": 0.1 },
+  "points": [
+    { "id": "r0.5", "offersPerSecond": 0.5, "durationMs": 60000 },
+    { "id": "r2", "offersPerSecond": 2, "durationMs": 60000 },
+    { "id": "r8", "offersPerSecond": 8, "durationMs": 60000 },
+    { "id": "r32", "offersPerSecond": 32, "durationMs": 60000 },
+    { "id": "r128", "offersPerSecond": 128, "durationMs": 60000 }
+  ],
+  "deadlines": {
+    "signed_thread_read": { "ms": 20000, "original": true, "provenance": "src/app/api/centropy/[...path]/proxy-config.ts current upstream read timeout; applied as an offered-item abort deadline, not evidence of original interactive p95" },
+    "signed_action_reject": { "ms": 60000, "original": true, "provenance": "src/app/api/centropy/[...path]/proxy-config.ts current upstream write timeout; applied as an offered-item abort deadline; exact signed action in this proposed mix is rejecting a distinct pending record_finding action, not planner-backed action creation" },
+    "scheduled_learning_digest": { "ms": 60000, "original": false, "provenance": "proposed local qualification deadline; no original digest completion SLO was found" },
+    "capability_duckdb": { "ms": 60000, "original": true, "provenance": "current supported capability request timeout default of 60000ms; explicit request value held fixed, with offered deadline preserved across admission delay" }
+  },
+  "originalInteractiveP95Ms": null,
+  "originalProductionEnvelopeAvailable": false,
+  "externalProviderQuota": null,
+  "alignment": { "rateLimitWindowMs": 60000, "startPhaseMs": 1000, "alignToWindow": true },
+  "resourceEnvelope": {
+    "workerProcesses": 2, "backgroundConcurrency": 2, "heavyConcurrency": 1,
+    "nodeOldSpaceMiB": 512, "postgresMaxConnections": 40, "applicationPoolMaxPerProcess": 10,
+    "queuePollMs": 2000, "observerIntervalMs": 100, "physicalMemoryCapBytes": null, "cpuAffinity": [0, 1]
+  },
+  "qualificationGaps": [
+    "Original interactive p95 budget, production arrival trace, production resource allocation, and external provider quota were not supplied or recoverable from repository evidence.",
+    "This supported local mix uses no model: signed read, signed explicit action rejection, deterministic digest, and native DuckDB. External model/provider saturation and compute-governor permit saturation are not qualified.",
+    "There is no physical cgroup memory ceiling available; identical 512MiB V8 old-space caps do not establish identical physical memory consumption.",
+    "Digest obligations use distinct tenants to avoid counting same-tenant/day duplicates as new work. Tenant topology is frozen but is not a measured production distribution.",
+    "Local signed auth uses the existing HMAC-verifying disposable Supabase transport with AUTH_DEV_BYPASS=0, actual business handlers and RLS. It is not production Supabase latency."
+  ]
+}

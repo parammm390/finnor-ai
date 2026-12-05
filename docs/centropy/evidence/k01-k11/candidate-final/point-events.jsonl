@@ -1,0 +1,5 @@
+{"event":"start","pointId":"r0.5","atMs":1796415361001,"actualRateLimitPhaseMs":1001,"offers":30,"durationMs":60000}
+{"event":"start","pointId":"r2","atMs":1796415481002,"actualRateLimitPhaseMs":1002,"offers":120,"durationMs":60000}
+{"event":"start","pointId":"r8","atMs":1796415601002,"actualRateLimitPhaseMs":1002,"offers":480,"durationMs":60000}
+{"event":"start","pointId":"r32","atMs":1796415721001,"actualRateLimitPhaseMs":1001,"offers":1920,"durationMs":60000}
+{"event":"start","pointId":"r128","atMs":1796415841000,"actualRateLimitPhaseMs":1000,"offers":7680,"durationMs":60000}

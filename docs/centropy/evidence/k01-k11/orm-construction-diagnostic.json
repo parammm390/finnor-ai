@@ -1,0 +1,31 @@
+{
+  "schema": "finnor.k01-k11.owner-diagnostic.v1",
+  "purpose": "Isolate synchronous ORM factory construction; this is not an end-result throughput benchmark",
+  "nodeVersion": "22.22.3",
+  "drizzleVersion": "0.45.2",
+  "cpuAffinity": [0, 1],
+  "nodeOldSpaceMiB": 512,
+  "databaseConnectionsOpened": 0,
+  "iterationsPerVariant": 200,
+  "sameProcess": true,
+  "variants": [
+    {
+      "expression": "drizzle(client, { schema })",
+      "wallMs": 519.551821,
+      "cpuUserMicros": 587073,
+      "cpuSystemMicros": 18448
+    },
+    {
+      "expression": "drizzle(client)",
+      "wallMs": 0.28828100000009727,
+      "cpuUserMicros": 209,
+      "cpuSystemMicros": 67
+    }
+  ],
+  "qualifications": [
+    "The difference is constructor work, not completed user outcomes.",
+    "No real handler, SQL query, provider call or queue claim is timed in this diagnostic.",
+    "Source inspection shows full ORM construction can occur after acquiring the material fence in event ingestion.",
+    "The candidate must still pass scoped-client, RLS, relational API and rollback checks and replay the complete original curve."
+  ]
+}

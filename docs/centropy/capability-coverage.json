@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-04T22:44:03.623Z",
-  "sourceBaseCommit": "45657e109d850b3414c19e041bad52cbcf942d52",
+  "generatedAt": "2026-12-05T15:43:50.990Z",
+  "sourceBaseCommit": "51af4acdaf5792b7a99f5ba68ea7c63224f47c5c",
   "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -8936,6 +8936,7 @@
         "finnor-os/tests/integration/reliability.test.ts",
         "finnor-os/tests/integration/retired-water-webhook-quarantine.test.ts",
         "finnor-os/tests/integration/scope1-orchestration-concurrency.test.ts",
+        "finnor-os/tests/integration/scope3-compute-plane.test.ts",
         "finnor-os/tests/integration/single-action-runtime-bridge.test.ts",
         "finnor-os/tests/integration/sse-gateway.test.ts",
         "finnor-os/tests/integration/universal-action-fabric.test.ts",
@@ -52646,6 +52647,7 @@
         "finnor-os/tests/integration/keyset-pagination.test.ts",
         "finnor-os/tests/integration/learning-digest.test.ts",
         "finnor-os/tests/integration/private-equity-phase4.test.ts",
+        "finnor-os/tests/integration/scope3-compute-plane.test.ts",
         "finnor-os/tests/integration/tenant-isolation.test.ts",
         "finnor-os/tests/integration/workflow-runs-route.test.ts"
       ],

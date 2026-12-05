@@ -1,0 +1,20 @@
+{
+  "schema": "finnor.k01-k11.additional-source-audit.v1",
+  "measuredRevision": "5c179da3616ce5e11438d018d7b1184a0fd5a697",
+  "previousCandidateRevision": "80f7f6ce621e3160cc2c6de7eb5f5c3f7738df6a",
+  "files": {
+    "finnor-os/apps/worker/src/queue.ts": {
+      "sha256BeforeReplay": "ca86db5b19dbf61df7be6662ffe4eefcb540aff604655aff59c3cf2626242fb3",
+      "sha256AfterReplay": "ca86db5b19dbf61df7be6662ffe4eefcb540aff604655aff59c3cf2626242fb3"
+    },
+    "finnor-os/packages/db/index.ts": {
+      "sha256BeforeReplay": "d49284aa9a5dac5a07e2f1a26ce64bda32a22a1164c38a7144a5ae8feca7485e",
+      "sha256AfterReplay": "d49284aa9a5dac5a07e2f1a26ce64bda32a22a1164c38a7144a5ae8feca7485e"
+    },
+    "finnor-os/packages/db/compute-governor.ts": {
+      "sha256BeforeReplay": "47f2270ffc3c2b11df43bdf0f4bdb8dd22a7bbfcecd830a3af53449e2a696edd",
+      "sha256AfterReplay": "47f2270ffc3c2b11df43bdf0f4bdb8dd22a7bbfcecd830a3af53449e2a696edd"
+    }
+  },
+  "afterReplayMatchesBefore": true
+}

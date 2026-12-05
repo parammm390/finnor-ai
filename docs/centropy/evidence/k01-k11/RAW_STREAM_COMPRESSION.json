@@ -1,0 +1,33 @@
+{
+  "schema": "finnor.k01-k11.lossless-stream-compression.v1",
+  "rawOutcomeLedgersUnchanged": true,
+  "records": [
+    {
+      "originalPath": "baseline/spans.jsonl",
+      "deliveredPath": "baseline/spans.jsonl.gz",
+      "originalBytes": 131331394,
+      "compressedBytes": 10713962,
+      "originalAndDecompressedSha256": "de4dec7835685a770a3fded79cda652c8ad3ef2e27d503b7cc2c6163f38f32c4",
+      "compressedSha256": "06b9d3068b0ba646611ca0d7efaed8f35d375b263ab184405abaefb5c3f84768",
+      "roundTripVerified": true
+    },
+    {
+      "originalPath": "candidate/spans.jsonl",
+      "deliveredPath": "candidate/spans.jsonl.gz",
+      "originalBytes": 129736774,
+      "compressedBytes": 10402653,
+      "originalAndDecompressedSha256": "c3f764e59f16f57a762462afabe513003d980af22da407f3a580dc2f338dc819",
+      "compressedSha256": "8e000a713e02d23f65cfbdcfb25075efb121e0820f801096fba99544512436ff",
+      "roundTripVerified": true
+    },
+    {
+      "originalPath": "candidate-final/spans.jsonl",
+      "deliveredPath": "candidate-final/spans.jsonl.gz",
+      "originalBytes": 128999409,
+      "compressedBytes": 10305398,
+      "originalAndDecompressedSha256": "d521066ec61be26f59678c95ccd2c132e17f34cfaea2582603e3164d88e83926",
+      "compressedSha256": "d779e27b0d3a26afeb7e9182fce840919e248e75197626523867d2b6f8b98ac9",
+      "roundTripVerified": true
+    }
+  ]
+}
