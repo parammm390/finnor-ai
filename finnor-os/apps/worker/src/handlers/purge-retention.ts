@@ -1,5 +1,6 @@
-import { getPool } from "@finnor/db";
-import { getLogger } from "@finnor/tools";
+import { channel } from "node:diagnostics_channel";
+import { getPool } from "../../../../packages/db/pool";
+import { getLogger } from "@finnor/tools/logger";
 import type { JobHandler } from "../queue";
 
 export interface RetentionPurgeResult {
@@ -20,6 +21,7 @@ export interface RetentionPurgeResult {
  * exactly and only completed jobs are eligible. Wake-linked jobs are durable causal
  * evidence and remain alongside their immutable wake claim. */
 export async function purgeTenantRetention(tenantId: string): Promise<RetentionPurgeResult> {
+  channel("finnor.worker.startup").publish("retention-work-start");
   const pool = getPool();
   const client = await pool.connect();
   try {

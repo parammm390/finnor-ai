@@ -2,6 +2,7 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { mkdtemp, rm, mkdir } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { canonical, decode, CandidateSchema, fault, hash, LIMITS, type InputArtifact } from './contracts';
@@ -21,6 +22,21 @@ export interface ProcessReceipt {
 export class InvocationFailure extends Error {
   constructor(readonly receipt: ProcessReceipt, readonly causeCode: string) { super(causeCode); }
 }
+
+async function confirmProcessGroupStopped(group: number, deadline: number): Promise<boolean> {
+  try {
+    process.kill(-group, 'SIGKILL');
+    for (;;) {
+      process.kill(-group, 0);
+      const remaining = deadline - performance.now();
+      if (remaining <= 0) return false;
+      await delay(Math.min(25, remaining));
+    }
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ESRCH';
+  }
+}
+
 /** Trusted fixed source only. New process group; no inherited secrets/cookies/DB. */
 export async function fixedProcess(entry: 'native-worker.mts' | 'checker-worker.mts' | 'p4-worker.mts' | 'interface-worker.mts', input: unknown, signal: AbortSignal, wallMs: number = LIMITS.wallMs, stateRoot?: string, onStarted?: (pid: number) => Promise<void>) {
   wallMs = Math.min(wallMs, branchRemainingMs());
@@ -50,6 +66,7 @@ export async function fixedProcess(entry: 'native-worker.mts' | 'checker-worker.
     });
     signal.addEventListener('abort', aborted, { once: true });
     if (signal.aborted) aborted();
+    const wallDeadline = performance.now() + wallMs;
     const timer = setTimeout(() => stop('WALL_DEADLINE'), wallMs);
     const sample = async () => {
       if (!child.pid) return;
@@ -71,8 +88,9 @@ export async function fixedProcess(entry: 'native-worker.mts' | 'checker-worker.
       clearTimeout(timer); clearInterval(meter); signal.removeEventListener('abort', aborted);
       await startedObservation;
       if (poll) await poll;
-      let stopped = true;
-      if (child.pid) { try { process.kill(-child.pid, 0); stopped = false; process.kill(-child.pid, 'SIGKILL'); } catch { /* Group absent. */ } }
+      // A launcher descendant can still be exiting after the main child is
+      // reaped. Confirm the group is gone before accepting its output.
+      const stopped = !child.pid || await confirmProcessGroupStopped(child.pid, Math.min(wallDeadline, performance.now() + 1500));
       if (!stopped) error ??= 'DESCENDANT_TEARDOWN_UNCONFIRMED';
       if (code !== 0 || term) error ??= 'PROCESS_INTERRUPTED';
       const after = process.resourceUsage();

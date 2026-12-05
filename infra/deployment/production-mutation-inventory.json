@@ -88,7 +88,9 @@
       ],
       "classification": "PRODUCTION_MUTATOR",
       "state": "ACTIVE",
-      "operations": ["ec2-activate-certified-release"],
+      "operations": [
+        "ec2-activate-certified-release"
+      ],
       "authorization": "finnor-production-mutation-authorization.v1"
     },
     {
@@ -217,7 +219,8 @@
         "finnor-os/scripts/release/staging-guards.ts",
         "finnor-os/scripts/release/verify-action-manifest.ts",
         "finnor-os/scripts/release/verify-p8-runtime-contract.ts",
-        "finnor-os/scripts/release/verify-pe-domain-boundary.ts"
+        "finnor-os/scripts/release/verify-pe-domain-boundary.ts",
+        "finnor-os/scripts/release/build-bounded-worker.mjs"
       ],
       "classification": "READ_ONLY",
       "state": "PRODUCTION_BLOCKED",

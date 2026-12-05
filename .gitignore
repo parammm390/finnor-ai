@@ -5,6 +5,7 @@
 node_modules
 .next
 /next-env.d.ts
+/finnor-os/apps/worker/bounded-runtime/
 .next-x1-install
 .next-w2-install
 .next.prebuild-*

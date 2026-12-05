@@ -388,9 +388,14 @@ export async function verifyPeDomainBoundary(): Promise<{ scannedFiles: number; 
     if (!(gmail instanceof GmailSentMessageAdapter) || !equalSets(gmail.scopes, ["sent_message_readback"])) errors.push("Gmail must remain the bounded canonical sent-message readback implementation");
   }
 
-  const workerSource = await readFile(resolve(ROOT, "apps/worker/src/index.ts"), "utf8");
+  const [workerSource, schedulerSource, { heavyJobLoaders }] = await Promise.all([
+    readFile(resolve(ROOT, "apps/worker/src/persistent-worker.ts"), "utf8"),
+    readFile(resolve(ROOT, "apps/worker/src/scheduled-scans.ts"), "utf8"),
+    import("../../apps/worker/src/heavy-job-handlers"),
+  ]);
   const registeredJobs = [...workerSource.matchAll(/queue\.register\(["']([^"']+)["']/g)].map((match) => match[1]!);
-  const scheduledJobs = [...workerSource.matchAll(/\{\s*type:\s*["']([^"']+)["']/g)].map((match) => match[1]!);
+  registeredJobs.push(...heavyJobLoaders.map(([type]) => type));
+  const scheduledJobs = [...schedulerSource.matchAll(/\{\s*type:\s*["']([^"']+)["']/g)].map((match) => match[1]!);
   const retiredJobs = [...registeredJobs, ...scheduledJobs].filter((type) => (RETIRED_WATER_JOB_TYPES as readonly string[]).includes(type));
   if (retiredJobs.length) errors.push(`retired worker/scheduler jobs registered: ${[...new Set(retiredJobs)].join(", ")}`);
 

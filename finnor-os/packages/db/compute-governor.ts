@@ -1,17 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { captureActualInitialP3Grant, captureActualP3Origin, finishActualP3Origin } from "../governed-execution/src/specialist-origin-context";
-import { getPool } from "./index";
+import { getPool } from "./pool";
 import { connectWithExecutionDeadline, releaseOwnedComputeLeases } from "./execution-deadline";
 import { parseWorkloadClass, type WorkloadClass } from "./compute-contract";
 
-export class ComputeCapacityUnavailableError extends Error {
-  readonly retryAfterMs: number;
-  constructor(readonly resourceKey: string, retryAfterMs = 5_000) {
-    super(`Shared compute capacity is unavailable for ${resourceKey}`);
-    this.name = "ComputeCapacityUnavailableError";
-    this.retryAfterMs = retryAfterMs;
-  }
-}
+import { ComputeCapacityUnavailableError } from "./compute-capacity-error";
+export { ComputeCapacityUnavailableError } from "./compute-capacity-error";
 
 export interface ComputeResourceLease {
   resourceKey: string;

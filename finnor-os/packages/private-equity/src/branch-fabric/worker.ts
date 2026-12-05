@@ -78,6 +78,7 @@ async function handleBranchEpisode(payload: Record<string, unknown>, execution: 
   const input = await inputFor(ctx, initial.input_id);
   await currentInput(ctx, input);
   let leases: ComputeResourceLease[] = [];
+  let unregisterResourceHeartbeat: (() => void) | undefined;
   const controller = new AbortController(), epoch = initial.epoch;
   let generation = initial.generation;
   let attemptId: string | null = null, renewal: Promise<boolean> | null = null, failure: string | null = null;
@@ -119,7 +120,6 @@ async function handleBranchEpisode(payload: Record<string, unknown>, execution: 
       return false;
     }
   };
-  execution.registerHeartbeat(heartbeat, { leaseSeconds: Math.min(...leases.map(lease => lease.leaseSeconds)) });
   const timer = setInterval(() => { renewal ??= heartbeat().finally(() => { renewal = null; }); }, 150);
   try {
     const cp = initial.request.checkpointId ? await verifyCheckpoint(ctx, input, initial.request.checkpointId) : null;
@@ -153,6 +153,7 @@ async function handleBranchEpisode(payload: Record<string, unknown>, execution: 
     leases = await acquireComputeResourceLeases({ resourceKeys: ['native:p3-branch'], requiredResourceKeys: ['native:p3-branch'],
       tenantId: ctx.tenantId, workloadClass: 'HEAVY', ownerId: permit.descriptor.ownerId });
     await markNativeResource(permit, 'CREATED');
+    unregisterResourceHeartbeat = execution.registerHeartbeat(heartbeat, { leaseSeconds: Math.min(...leases.map(lease => lease.leaseSeconds)) });
     await tx(ctx, c => artifact(c, ctx, initial.work_id, 'EVENT', { branchId, attemptId, type: 'RESOURCE_LEASES_ACQUIRED', resourceId: permit.id, leases }));
     await hooks.boundary?.('AFTER_RESOURCE_ACQUISITION', { branchId, attemptId, resourceId: permit.id });
     preparation = await cleanNativePreparation(input, initial.request.mode);
@@ -228,6 +229,7 @@ async function handleBranchEpisode(payload: Record<string, unknown>, execution: 
     }));
     if (!controller.signal.aborted || !['BRANCH_PUBLICATION_CANCELLED', 'BRANCH_CANCELLED'].includes(failure)) throw e;
   } finally {
+    unregisterResourceHeartbeat?.();
     clearInterval(timer); if (renewal) await renewal;
     signal?.removeEventListener('abort', abort);
     await afterBranchEpisode(async () => {

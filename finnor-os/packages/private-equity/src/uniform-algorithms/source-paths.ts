@@ -1540,5 +1540,16 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/runtime/instruction-stream.ts",
   "src/lib/centropy/capability-projection-tags.generated.ts",
   "src/components/centropy/thread/model-catalog.ts",
-  "scripts/release/release-policy.d.mts"
+  "scripts/release/release-policy.d.mts",
+  "finnor-os/apps/worker/src/bounded-entry.ts",
+  "finnor-os/apps/worker/src/heavy-drain.ts",
+  "finnor-os/apps/worker/src/heavy-job-handlers.ts",
+  "finnor-os/apps/worker/src/persistent-worker.ts",
+  "finnor-os/apps/worker/src/scheduled-scans.ts",
+  "finnor-os/apps/worker/src/startup.ts",
+  "finnor-os/apps/worker/src/task-identity.ts",
+  "finnor-os/packages/db/compute-capacity-error.ts",
+  "finnor-os/packages/db/pool.ts",
+  "finnor-os/packages/db/product-runtime-authority.ts",
+  "finnor-os/scripts/release/build-bounded-worker.mjs"
 ] as const;

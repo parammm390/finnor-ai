@@ -17,7 +17,7 @@ import { getLogger } from "@finnor/tools";
 import { RetiredVerticalError, isRetiredWaterJob } from "@finnor/shared-types";
 
 export interface ScheduledScan {
-  /** Job type — must be registered as a handler in apps/worker/src/index.ts. */
+  /** Job type registered by the worker. */
   type: string;
   /** How often this scan should fire, at minimum — the bucket window size. */
   intervalHours: number;
