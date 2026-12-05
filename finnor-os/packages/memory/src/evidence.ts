@@ -267,7 +267,10 @@ function storageSafeChunks(content: string): EvidenceChunkText[] {
 async function existingEvidenceVersion(db: Db, sourceId: string, hash: string, snapshot: Record<string, unknown>): Promise<EvidenceVersionResult | null> {
   const [existing] = await db.select({ id: evidenceSourceVersions.id, versionNumber: evidenceSourceVersions.versionNumber,
     sameSnapshot: sql<boolean>`${evidenceSourceVersions.snapshot} = ${JSON.stringify(snapshot)}::jsonb`,
-    chunks: sql<number>`(SELECT count(*)::int FROM ${evidenceChunks} WHERE ${evidenceChunks.versionId} = ${evidenceSourceVersions.id})`,
+    chunks: sql<number>`(
+      SELECT count(*)::int FROM ${evidenceChunks}
+      WHERE ${eq(evidenceChunks.versionId, evidenceSourceVersions.id)}
+    )`,
   })
     .from(evidenceSourceVersions).where(and(eq(evidenceSourceVersions.sourceId, sourceId), eq(evidenceSourceVersions.contentHash, hash))).limit(1);
   if (!existing) return null;
