@@ -1,0 +1,394 @@
+{
+  "schema": "finnor.local-build-cost-comparison.v1",
+  "revision": "e85a17d4f682bc63976907057e4c1f566996ce3e",
+  "tree": "b6cbd68930b8ced70d417e07dd97aca09da3d8ae",
+  "runnerProfile": "local-linux-x64-node22.22.3-npm10.9.8",
+  "architecture": "linux-x64",
+  "measurement": "Waited process CPU including meter/wrapper, not exclusive total runner CPU",
+  "repetitions": 1,
+  "sameCommit": true,
+  "sameToolchainProfile": true,
+  "scope": "Matched successful local installs, frontend/API production builds, clean frontend archives and SHA/build-ID verification; corrected cold archive supersedes the retained post-serve attempt",
+  "phases": [
+    {
+      "phase": "Root locked install",
+      "cold": {
+        "processCpuSeconds": 32.393938999999996,
+        "elapsedSeconds": 26.613984094999978,
+        "recordIds": [
+          "0de87c18-a7ea-4f7d-94bd-b7c55c53e2de"
+        ]
+      },
+      "warm": {
+        "processCpuSeconds": 38.654001,
+        "elapsedSeconds": 31.162668768999993,
+        "recordIds": [
+          "8965fb61-f761-43f0-8f3d-ece00e30416f"
+        ]
+      }
+    },
+    {
+      "phase": "Backend locked install",
+      "cold": {
+        "processCpuSeconds": 34.554746,
+        "elapsedSeconds": 30.875142562000065,
+        "recordIds": [
+          "35006597-f094-48cd-860f-778df279c144"
+        ]
+      },
+      "warm": {
+        "processCpuSeconds": 44.780249000000005,
+        "elapsedSeconds": 29.519734650999908,
+        "recordIds": [
+          "8b902f64-d667-4161-bfc3-454a9ea91b0c"
+        ]
+      }
+    },
+    {
+      "phase": "Standalone frontend build",
+      "cold": {
+        "processCpuSeconds": 127.368852,
+        "elapsedSeconds": 45.87362754100013,
+        "recordIds": [
+          "1e4f2fda-3448-4ff1-ba36-eead8886f86c"
+        ]
+      },
+      "warm": {
+        "processCpuSeconds": 33.527974,
+        "elapsedSeconds": 21.91885008700001,
+        "recordIds": [
+          "4e12e1fb-b507-4de1-849e-ee7c9de8ac60"
+        ]
+      }
+    },
+    {
+      "phase": "API source stamps",
+      "cold": {
+        "processCpuSeconds": 2.640677,
+        "elapsedSeconds": 1.766708878000145,
+        "recordIds": [
+          "8a4c14bb-df0e-43d8-9b5d-0c8f5530bfef",
+          "1bd7400b-4b5e-4850-b015-e0a7ffc0e504",
+          "6dfefee7-d437-4950-8e72-38080bb22cb5",
+          "70b72fb2-63fe-44e5-8dfc-2bfc8c702d5e"
+        ]
+      },
+      "warm": {
+        "processCpuSeconds": 1.5600509999999999,
+        "elapsedSeconds": 0.9198179579998396,
+        "recordIds": [
+          "9cff7096-f73c-4e40-abb1-e9a86000285c",
+          "f13fc949-9e67-47ed-9c1b-2aefbd760cc0",
+          "ca1983bf-07a9-4d7f-b3d7-518ba8663700",
+          "0ab33b33-18b9-42aa-9c22-ad7f96d336b1"
+        ]
+      }
+    },
+    {
+      "phase": "API production build",
+      "cold": {
+        "processCpuSeconds": 433.194042,
+        "elapsedSeconds": 288.40473834299996,
+        "recordIds": [
+          "5f021bcf-dfd4-4d41-b4fc-e59f0546449a"
+        ]
+      },
+      "warm": {
+        "processCpuSeconds": 536.6961319999999,
+        "elapsedSeconds": 386.5172834589998,
+        "recordIds": [
+          "6ff67ef1-207e-4579-9149-23eb08365a0a"
+        ]
+      }
+    },
+    {
+      "phase": "Frontend archive",
+      "cold": {
+        "processCpuSeconds": 4.343875000000001,
+        "elapsedSeconds": 3.9894399840000005,
+        "recordIds": [
+          "99e6e084-52f1-496e-a1a3-22596e3f4f06"
+        ]
+      },
+      "warm": {
+        "processCpuSeconds": 5.5090639999999995,
+        "elapsedSeconds": 5.21125352099989,
+        "recordIds": [
+          "6a701610-23f7-456c-8897-d803e52e6068"
+        ]
+      }
+    },
+    {
+      "phase": "Archive SHA/build-ID verification",
+      "cold": {
+        "processCpuSeconds": 1.192642,
+        "elapsedSeconds": 0.9167594289997396,
+        "recordIds": [
+          "e6e9c689-1a89-425c-8ffc-034d711feab6"
+        ]
+      },
+      "warm": {
+        "processCpuSeconds": 0.9899589999999999,
+        "elapsedSeconds": 0.8694300150000345,
+        "recordIds": [
+          "915f529b-7151-4aaf-97d6-af160005271c"
+        ]
+      }
+    }
+  ],
+  "matchedCold": {
+    "processCpuSeconds": 635.6887730000001,
+    "elapsedSeconds": 398.440400832,
+    "recordIds": [
+      "0de87c18-a7ea-4f7d-94bd-b7c55c53e2de",
+      "35006597-f094-48cd-860f-778df279c144",
+      "1e4f2fda-3448-4ff1-ba36-eead8886f86c",
+      "8a4c14bb-df0e-43d8-9b5d-0c8f5530bfef",
+      "1bd7400b-4b5e-4850-b015-e0a7ffc0e504",
+      "6dfefee7-d437-4950-8e72-38080bb22cb5",
+      "70b72fb2-63fe-44e5-8dfc-2bfc8c702d5e",
+      "5f021bcf-dfd4-4d41-b4fc-e59f0546449a",
+      "99e6e084-52f1-496e-a1a3-22596e3f4f06",
+      "e6e9c689-1a89-425c-8ffc-034d711feab6"
+    ]
+  },
+  "matchedWarm": {
+    "processCpuSeconds": 661.7174299999999,
+    "elapsedSeconds": 476.1190384599995,
+    "recordIds": [
+      "8965fb61-f761-43f0-8f3d-ece00e30416f",
+      "8b902f64-d667-4161-bfc3-454a9ea91b0c",
+      "4e12e1fb-b507-4de1-849e-ee7c9de8ac60",
+      "9cff7096-f73c-4e40-abb1-e9a86000285c",
+      "f13fc949-9e67-47ed-9c1b-2aefbd760cc0",
+      "ca1983bf-07a9-4d7f-b3d7-518ba8663700",
+      "0ab33b33-18b9-42aa-9c22-ad7f96d336b1",
+      "6ff67ef1-207e-4579-9149-23eb08365a0a",
+      "6a701610-23f7-456c-8897-d803e52e6068",
+      "915f529b-7151-4aaf-97d6-af160005271c"
+    ]
+  },
+  "matchedProcessCpuWarmToColdRatio": 1.0409455980749243,
+  "allPinnedColdBaselineAttempts": {
+    "processCpuSeconds": 718.985544,
+    "elapsedSeconds": 447.07485360500004,
+    "recordIds": [
+      "b1f8badd-90e6-4ee7-aa33-13bd31d5f26e",
+      "ac9cf379-b864-4109-b2f6-2154d72649ec",
+      "0078849f-de11-4e9a-a48c-030257f00d2e",
+      "7ce0b710-d330-48cc-a7a2-90dee980c3dc",
+      "0de87c18-a7ea-4f7d-94bd-b7c55c53e2de",
+      "35006597-f094-48cd-860f-778df279c144",
+      "0fccc2ba-4302-458f-ab08-820c8c6c1d99",
+      "5da93dab-8ef3-4fe1-95a2-ba104f7cdf80",
+      "fe80fad3-dc7d-4b35-bc95-a63bab270429",
+      "1e4f2fda-3448-4ff1-ba36-eead8886f86c",
+      "9118ea20-d5d4-42ae-92da-d7a664b9c982",
+      "8a4c14bb-df0e-43d8-9b5d-0c8f5530bfef",
+      "1bd7400b-4b5e-4850-b015-e0a7ffc0e504",
+      "6dfefee7-d437-4950-8e72-38080bb22cb5",
+      "70b72fb2-63fe-44e5-8dfc-2bfc8c702d5e",
+      "5f021bcf-dfd4-4d41-b4fc-e59f0546449a",
+      "a006d08d-136c-45a3-a437-b5190aa339da",
+      "6c80a48c-6097-4540-a714-b62ff860766d",
+      "99e6e084-52f1-496e-a1a3-22596e3f4f06",
+      "e6e9c689-1a89-425c-8ffc-034d711feab6"
+    ]
+  },
+  "allPinnedWarmBaselineAttempts": {
+    "processCpuSeconds": 685.865474,
+    "elapsedSeconds": 497.5978151099994,
+    "recordIds": [
+      "8965fb61-f761-43f0-8f3d-ece00e30416f",
+      "bbf728f1-45d1-43d7-805b-43c9928ed25b",
+      "8b902f64-d667-4161-bfc3-454a9ea91b0c",
+      "d4567a6a-c7b7-4a5f-ae97-2fa622064c6d",
+      "4e12e1fb-b507-4de1-849e-ee7c9de8ac60",
+      "9cff7096-f73c-4e40-abb1-e9a86000285c",
+      "f13fc949-9e67-47ed-9c1b-2aefbd760cc0",
+      "ca1983bf-07a9-4d7f-b3d7-518ba8663700",
+      "0ab33b33-18b9-42aa-9c22-ad7f96d336b1",
+      "6ff67ef1-207e-4579-9149-23eb08365a0a",
+      "6a701610-23f7-456c-8897-d803e52e6068",
+      "915f529b-7151-4aaf-97d6-af160005271c"
+    ]
+  },
+  "additionalColdBaseline": {
+    "processCpuSeconds": 83.29677099999999,
+    "elapsedSeconds": 48.63445277300002,
+    "recordIds": [
+      "b1f8badd-90e6-4ee7-aa33-13bd31d5f26e",
+      "ac9cf379-b864-4109-b2f6-2154d72649ec",
+      "0078849f-de11-4e9a-a48c-030257f00d2e",
+      "7ce0b710-d330-48cc-a7a2-90dee980c3dc",
+      "0fccc2ba-4302-458f-ab08-820c8c6c1d99",
+      "5da93dab-8ef3-4fe1-95a2-ba104f7cdf80",
+      "fe80fad3-dc7d-4b35-bc95-a63bab270429",
+      "9118ea20-d5d4-42ae-92da-d7a664b9c982",
+      "a006d08d-136c-45a3-a437-b5190aa339da",
+      "6c80a48c-6097-4540-a714-b62ff860766d"
+    ]
+  },
+  "additionalWarmBaseline": {
+    "processCpuSeconds": 24.148044000000002,
+    "elapsedSeconds": 21.478776649999872,
+    "recordIds": [
+      "bbf728f1-45d1-43d7-805b-43c9928ed25b",
+      "d4567a6a-c7b7-4a5f-ae97-2fa622064c6d"
+    ]
+  },
+  "earlierNpm11Setup": {
+    "processCpuSeconds": 31.364019,
+    "elapsedSeconds": 29.20467208799994,
+    "recordIds": [
+      "92482331-2b71-4b4a-bbd3-53014194953e"
+    ]
+  },
+  "disposableReadbackAttempts": {
+    "processCpuSeconds": 117.290774,
+    "elapsedSeconds": 106.94367818600017,
+    "recordIds": [
+      "d14df3ab-d31c-4a5e-98c9-d70a4fe95f07",
+      "4d28f9da-2f75-4154-97e8-086edb2b19e3",
+      "13e4b8ec-fdc1-4ad6-8764-14f5ada6e549",
+      "54283ada-041d-4ad8-abdd-4ca096b6b44d",
+      "019c58e2-e4d4-4a23-bd26-80c96d24da3b"
+    ]
+  },
+  "coldFailedCommands": {
+    "processCpuSeconds": 72.14974199999999,
+    "elapsedSeconds": 20.39579591200004,
+    "recordIds": [
+      "7ce0b710-d330-48cc-a7a2-90dee980c3dc",
+      "0fccc2ba-4302-458f-ab08-820c8c6c1d99",
+      "9118ea20-d5d4-42ae-92da-d7a664b9c982"
+    ]
+  },
+  "warmFailedCommands": {
+    "processCpuSeconds": 0,
+    "elapsedSeconds": 0,
+    "recordIds": []
+  },
+  "complete": false,
+  "runnerCpuSeconds": null,
+  "certifiedRelease": false,
+  "targetRatio": 0.01,
+  "targetMet": null,
+  "blockers": [
+    "No exclusive runner cgroup counters are exposed",
+    "No Docker/ARM64 runtime image packaging in this local environment",
+    "Full source/backend/security/readiness certification gates were not run",
+    "The main production release is blocked by seven unset EC2 repository variables",
+    "Local cache archive/restore is not hosted cache upload/download",
+    "Baseline readback uses the original TypeScript worker via tsx, not a sealed container image",
+    "This is baseline e85a17d, not deployment of the incremental-certification feature candidate"
+  ],
+  "artifacts": {
+    "cold": {
+      "name": "frontend-cold-clean-e85a17d.tar.gz",
+      "bytes": 27843510,
+      "artifactSha256": "6fae0d752406c96db18902de1baee7cf29f474a80e178546a561a261be7b9676",
+      "buildId": "finnor-e85a17d4f682",
+      "packageSealVerified": false
+    },
+    "warm": {
+      "name": "frontend-warm-e85a17d.tar.gz",
+      "bytes": 27843858,
+      "artifactSha256": "e3af07b41d5c0674adb95080c576ec485ca5445fc618a02b048f17a8d2247377",
+      "buildId": "finnor-e85a17d4f682",
+      "packageSealVerified": false
+    }
+  },
+  "localCacheArchiveBytes": 434596413,
+  "artifactRecovery": {
+    "processCpuSeconds": 0.202525,
+    "elapsedSeconds": 0.03239389600003051,
+    "recordIds": [
+      "45e6552a-b054-4755-8655-f43d4a9c2ac1"
+    ]
+  },
+  "finalDisposableReadback": {
+    "processCpuSeconds": 33.853263,
+    "elapsedSeconds": 24.52313629299988,
+    "recordIds": [
+      "019c58e2-e4d4-4a23-bd26-80c96d24da3b"
+    ]
+  },
+  "initialColdArchive": {
+    "name": "frontend-cold-e85a17d.tar.gz",
+    "bytes": 27852377,
+    "artifactSha256": "d03a7d223d8b10eba293a5247d16ef0bc42ab1c1f8e3f37b70c2f2663dbd908b",
+    "buildId": "finnor-e85a17d4f682",
+    "packageSealVerified": false
+  },
+  "outputContentIdentity": {
+    "canonicalization": "Sorted path-component traversal of file path, executable mode and SHA256 or relative symlink target; excludes directory mtimes",
+    "coldPreServeSha256": "0c1a785667bd1aef903d932dd4a36cbe235c0371ca135690577a02b280750eb8",
+    "warmSha256": "0c1a785667bd1aef903d932dd4a36cbe235c0371ca135690577a02b280750eb8",
+    "cleanFileCount": 2443,
+    "samePreServeFileContent": true,
+    "coldRuntimeCacheFilesRemoved": 6,
+    "coldRestoredDigestVerifiedByFinalReadback": true,
+    "archiveByteIdentical": false
+  },
+  "readbackReceipts": [
+    {
+      "artifact": "disposable-readback-incomplete.json",
+      "status": "FAIL",
+      "cleanup": {
+        "childrenStopped": false,
+        "postgresStopped": false
+      },
+      "frontendArtifactUnchanged": false,
+      "apiArtifactUnchanged": false,
+      "artifactIdentityCheckedAfterStop": false,
+      "qualifiedLocalReadback": false,
+      "certifiedRelease": false
+    },
+    {
+      "artifact": "disposable-readback-initial-pass.json",
+      "status": "PASS",
+      "cleanup": {
+        "childrenStopped": true,
+        "postgresStopped": true,
+        "scratchRemoved": true
+      },
+      "frontendArtifactUnchanged": false,
+      "apiArtifactUnchanged": false,
+      "artifactIdentityCheckedAfterStop": false,
+      "qualifiedLocalReadback": false,
+      "certifiedRelease": false
+    },
+    {
+      "artifact": "disposable-readback-copy-initial-pass.json",
+      "status": "PASS",
+      "cleanup": {
+        "childrenStopped": true,
+        "postgresStopped": true,
+        "scratchRemoved": true
+      },
+      "frontendArtifactUnchanged": true,
+      "apiArtifactUnchanged": true,
+      "artifactIdentityCheckedAfterStop": false,
+      "qualifiedLocalReadback": false,
+      "certifiedRelease": false
+    },
+    {
+      "artifact": "disposable-readback.json",
+      "status": "PASS",
+      "cleanup": {
+        "childrenStopped": true,
+        "postgresStopped": true,
+        "scratchRemoved": true
+      },
+      "frontendArtifactUnchanged": true,
+      "apiArtifactUnchanged": true,
+      "artifactIdentityCheckedAfterStop": true,
+      "qualifiedLocalReadback": true,
+      "certifiedRelease": false
+    }
+  ],
+  "finalizationGuardValidation": "Final receipt demonstrates completed cleanup and post-stop artifact checks; final deferral of PASS and stronger beforeExit predicate were code-reviewed and syntax/lint-checked without another duplicate service run.",
+  "ledgerRecordCount": 39,
+  "allRecordedCommandProcessCpuSeconds": 1553.708336
+}

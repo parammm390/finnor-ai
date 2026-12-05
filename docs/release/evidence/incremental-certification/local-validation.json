@@ -1,0 +1,108 @@
+{
+  "schema": "finnor.incremental-certification-local-validation.v1",
+  "status": "LOCAL_CONTROLS_PASS_RELEASE_AND_PERFORMANCE_ACCEPTANCE_INCOMPLETE",
+  "recordedAt": "2026-12-05T00:02:24.314294+00:00",
+  "repository": "parammm390/finnor-ai",
+  "baseCommit": "e85a17d4f682bc63976907057e4c1f566996ce3e",
+  "invalidationAndCoreSnapshot": "a2b3a6b4b5f1bb08369f7f5c3dbcf0ed4261573f",
+  "validatedFileSha256": {
+    ".github/workflows/arm64-runtime-build.yml": "ffc39b2f395bd8920a8fda18f9148c605ebdea9432f0410f30de285dd249e696",
+    ".github/workflows/phase-w-verification.yml": "0b57f83a5dd094ef2a2237e71056e5462e74cece5a36a2e1e5c5f8a89444746e",
+    ".github/workflows/pr-verdict.yml": "94898e338d0508b41b4ab62d29331d7e2562853fe91863ff660f9a59784c2222",
+    ".github/workflows/production-release.yml": "9494dea26a1c2c9992af1d06cf43e49e407bb901bb9a292c0b2c2f632615c0d2",
+    ".github/workflows/source-checks.yml": "9994b2ec3ffdd12774efde280452c6f36f778ab1616b069ba1d7096dd283eb6a",
+    ".github/workflows/w1-owning-verification.yml": "550fc94ad3790cbc6629d44133b6bae8e4d037b0dcbf729b3d9972d2bf5eee38",
+    ".github/workflows/w123-native-verification.yml": "65760a3fb4752df4e3eb712f42fadeea10e43b45a2037a54c98b9883ffdc3c98",
+    "finnor-os/scripts/project-z/z4/ci-native.py": "b77304ca945de3164c40f43055604b81d35b86c14c1bfe2409151a7c28794a78",
+    "finnor-os/scripts/project-z/z4/test_ci_native.py": "c5569f238507459f896ca0474b91e964b8417a4c44c65640058ca37710e49aac",
+    "infra/deployment/incremental-certification.json": "a55e957392fe52865b56c53bfa4c8f5deba7e63bb8a9099229b5df6ac7b8c6fb",
+    "infra/deployment/production-mutation-inventory.json": "2b47498c356df2226ab83d24337fe29d8695d41855075f4043e5d6ee2f5a1a16",
+    "scripts/release/certification-benchmark.mjs": "a041c6123fa0e37f102b66b975f71008540c04901be1eec13f681c1c474a919d",
+    "scripts/release/certification-benchmark.test.mjs": "72df03c0d0463a7111cf00e4c520912c494ef93050e0a9def25f3527d3e81675",
+    "scripts/release/certification-disposable.mjs": "7969637ee70db7db96cbf7a185300d8d0a7bef3b4be5b0dd832e04db6b9a6d14",
+    "scripts/release/certification-invalidation.mjs": "c5d9c2e3548451c9e5d261bdc0446f429f1d4a3aa29b3b5cc5b844bf2bcb205e",
+    "scripts/release/ci-process-policy.mjs": "89117b5073bfa9609fadd937851ba2740f58dc73919b8b8dc3290d7cf18ddf33",
+    "scripts/release/ci-process.e2e.test.mjs": "d191d5cc4222da77f7ded51dc9b1ffdff32c8cc104e120497b02fe6523014b98",
+    "scripts/release/incremental-certification.mjs": "d2c476b17320475432d7f6bdc187e3442efe6dfa3917556479680d9d66ae362c",
+    "scripts/release/incremental-certification.test.mjs": "b498d25864a419a056eb98af1f503db26b73e4707a9f60fca292a52e2b190bc1"
+  },
+  "observedChecks": [
+    {
+      "name": "core-verifier",
+      "command": "node --test scripts/release/incremental-certification.test.mjs",
+      "passed": 12,
+      "runtime": "Node22.22.3",
+      "scope": "local fixtures; GitHub transport mocked in trust controls"
+    },
+    {
+      "name": "native-verifier",
+      "command": "python3 -B finnor-os/scripts/project-z/z4/test_ci_native.py",
+      "passed": 16,
+      "scope": "synthetic ELF fixtures, no native compilation"
+    },
+    {
+      "name": "benchmark-controls",
+      "command": "node --test scripts/release/certification-benchmark.test.mjs",
+      "passed": 9
+    },
+    {
+      "name": "ci-process",
+      "command": "node --test scripts/release/ci-process.e2e.test.mjs",
+      "passed": 12
+    },
+    {
+      "name": "existing-release-regressions",
+      "command": "npm run test:release",
+      "passed": 87,
+      "qualification": "Tests passed; following inventory initially failed for unclassified additions. Inventory passed separately after classification was corrected."
+    },
+    {
+      "name": "workflow-static-validation",
+      "command": "node scripts/release/verify-ci-workflows.mjs",
+      "workflowCount": 26,
+      "actionlintVersion": "1.7.12",
+      "result": "PASS"
+    },
+    {
+      "name": "changed-javascript-eslint",
+      "result": "PASS",
+      "qualification": "Original changed JavaScript set passed; final benchmark/helper changes passed a final focused lint."
+    },
+    {
+      "name": "disposable-helper-syntax",
+      "result": "PASS",
+      "qualification": "Final beforeExit/finalization guard was reviewed and syntax/lint checked after the completed post-stop service run; no additional duplicate service run."
+    }
+  ],
+  "evidence": {
+    "invalidation": {
+      "path": "invalidation.json",
+      "sha256": "b443ec6877e73a1889a093b269aaeb0170346fe621796b0ebd97340be0d11da0",
+      "comparisonsPassed": 66
+    },
+    "disposable": {
+      "path": "disposable-readback.json",
+      "sha256": "ffba59fca97af53944d838b3e1278cdea6cbb5ab3fd0f1ae7f3a532e522352d8",
+      "sourceCommit": "e85a17d4f682bc63976907057e4c1f566996ce3e",
+      "certifiedRelease": false
+    },
+    "costLedger": {
+      "path": "local-cost-ledger.jsonl",
+      "commandRecords": 39,
+      "recordedProcessCpuSeconds": 1553.708336,
+      "totalRunnerCpuSeconds": null,
+      "targetMet": null
+    }
+  },
+  "notEstablished": [
+    "candidate-protected-main-certification",
+    "authenticated-live-component-reuse",
+    "three-isolated-edit-full-hosted-release-runs",
+    "real-native-compilation",
+    "candidate-arm64-packaging",
+    "packaged-container-worker-deployment",
+    "complete-same-candidate-cold-and-warm-runner-cpu",
+    "one-hundred-fold-cpu-reduction"
+  ],
+  "summaryMarkdown": "| Validation | Observed result | Scope |\n| --- | --- | --- |\n| Core evidence/certificate/package verifier | 12 controls passed under pinned Node 22.22.3 | Local positive and adversarial fixtures, including authenticated-transport mocks |\n| Z4 native verifier | 16 controls passed | Synthetic ELF fixtures; no real Rust build claimed |\n| Cost acceptance controls | 9 controls passed | Incomplete costs, wrong source/profile/architecture, overlapping intervals and undercounted CPU refuse qualification |\n| CI process integration | 12 controls passed | Existing gate ownership and new evidence/package boundaries |\n| Existing release regressions | 87 tests passed | Mutation inventory initially failed for new files, then passed separately after classification |\n| Pinned actionlint 1.7.12 | 26 workflows passed | Static workflow validation; no hosted execution claim |\n| Production mutation inventory | 34 mechanisms classified; original 9 production mutators | No added production mutation authority |\n| Invalidation | 66 of 66 comparisons passed | Six isolated edits; refs/index/worktree preserved |\n| Disposable baseline readback | PASS with post-stop artifact checks and cleanup | Built frontend/API plus original source worker on loopback PostgreSQL |\n| Changed JavaScript and final helper | ESLint passed; helper syntax passed | Final early-exit guard additionally reviewed; no duplicate service run solely for that status-assignment change |\n\nThese outcomes do not establish a protected candidate release certificate, authenticated hosted cache hit, real native/ARM64 qualification, packaged-container worker deployment or the 1/100 CPU target.\n"
+}

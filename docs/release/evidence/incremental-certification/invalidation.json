@@ -1,0 +1,2845 @@
+{
+  "schema": "finnor.certification-invalidation.v1",
+  "result": "PASS",
+  "baseCommit": "a2b3a6b4b5f1bb08369f7f5c3dbcf0ed4261573f",
+  "baseTree": "7e7d320fba43f63d36e1a32b9586fe047a9a1622",
+  "harnessSha256": "c5d9c2e3548451c9e5d261bdc0446f429f1d4a3aa29b3b5cc5b844bf2bcb205e",
+  "verifierSha256": "d2c476b17320475432d7f6bdc187e3442efe6dfa3917556479680d9d66ae362c",
+  "execution": {
+    "architecture": "linux-x64",
+    "kernel": "6.18.64",
+    "nodeVersion": "v22.22.3",
+    "executableSha256": "e6ec2c188d83d813f81f2de8aea084d74dce603ac1abedd0a30ad941b10087b2",
+    "compilerConfigurationSha256": "62289096123d9ece9c259e642016f485e17d751354a32e10a890d933a351b104",
+    "loadedExecutableFiles": [
+      {
+        "name": "ld-linux-x86-64.so.2",
+        "sha256": "8642358c60bdf4579911381070c69cc7b1a447809b73d483ce799c4421609d21"
+      },
+      {
+        "name": "libc.so.6",
+        "sha256": "cc7377e8816cefadbb4ee083f5387f67a4a883d90bc273160842a6ac075af662"
+      },
+      {
+        "name": "libdl.so.2",
+        "sha256": "295fa521a03cd2faa99974f378c9e23dd622021ec7d32bcad4f8ea61aec8a872"
+      },
+      {
+        "name": "libgcc_s.so.1",
+        "sha256": "30c61ab012a4241bed033725a09b61f5fdd3bb7df95ee852d0b096520524c7af"
+      },
+      {
+        "name": "libm.so.6",
+        "sha256": "6d567d53e895273ca14a1f9dc164fc6c8d39aed2f60aa46a733c2784228915f3"
+      },
+      {
+        "name": "libpthread.so.0",
+        "sha256": "85e21f7dba0394411d00959176fd18b470e575b0b05f1f4f41e5636802ce0500"
+      },
+      {
+        "name": "libstdc++.so.6.0.33",
+        "sha256": "972bb2a18b71140dab0240f8a1f68ab3fb1d56bcd4c4f824a91b70888faf5a00"
+      },
+      {
+        "name": "node",
+        "sha256": "e6ec2c188d83d813f81f2de8aea084d74dce603ac1abedd0a30ad941b10087b2"
+      }
+    ],
+    "environment": {
+      "LANG": "C.UTF-8",
+      "LC_ALL": "C.UTF-8",
+      "TZ": "UTC"
+    },
+    "nodeArguments": [
+      "--openssl-config=/dev/null",
+      "--no-addons",
+      "--no-global-search-paths"
+    ],
+    "executableClosureProven": true
+  },
+  "mutationMethod": "temporary-index-and-object-database-with-read-only-original-object-alternate",
+  "preservation": {
+    "headUnchanged": true,
+    "branchRefsUnchanged": true,
+    "realIndexUnchanged": true,
+    "worktreeStatusUnchanged": true
+  },
+  "baseline": {
+    "schema": "finnor.incremental-certification-plan.v1",
+    "sha": "a2b3a6b4b5f1bb08369f7f5c3dbcf0ed4261573f",
+    "tree": "7e7d320fba43f63d36e1a32b9586fe047a9a1622",
+    "baselineSha": "a2b3a6b4b5f1bb08369f7f5c3dbcf0ed4261573f",
+    "architecture": "linux-x64",
+    "execution": {
+      "architecture": "linux-x64",
+      "kernel": "6.18.64",
+      "nodeVersion": "v22.22.3",
+      "executableSha256": "e6ec2c188d83d813f81f2de8aea084d74dce603ac1abedd0a30ad941b10087b2",
+      "compilerConfigurationSha256": "62289096123d9ece9c259e642016f485e17d751354a32e10a890d933a351b104",
+      "loadedExecutableFiles": [
+        {
+          "name": "ld-linux-x86-64.so.2",
+          "sha256": "8642358c60bdf4579911381070c69cc7b1a447809b73d483ce799c4421609d21"
+        },
+        {
+          "name": "libc.so.6",
+          "sha256": "cc7377e8816cefadbb4ee083f5387f67a4a883d90bc273160842a6ac075af662"
+        },
+        {
+          "name": "libdl.so.2",
+          "sha256": "295fa521a03cd2faa99974f378c9e23dd622021ec7d32bcad4f8ea61aec8a872"
+        },
+        {
+          "name": "libgcc_s.so.1",
+          "sha256": "30c61ab012a4241bed033725a09b61f5fdd3bb7df95ee852d0b096520524c7af"
+        },
+        {
+          "name": "libm.so.6",
+          "sha256": "6d567d53e895273ca14a1f9dc164fc6c8d39aed2f60aa46a733c2784228915f3"
+        },
+        {
+          "name": "libpthread.so.0",
+          "sha256": "85e21f7dba0394411d00959176fd18b470e575b0b05f1f4f41e5636802ce0500"
+        },
+        {
+          "name": "libstdc++.so.6.0.33",
+          "sha256": "972bb2a18b71140dab0240f8a1f68ab3fb1d56bcd4c4f824a91b70888faf5a00"
+        },
+        {
+          "name": "node",
+          "sha256": "e6ec2c188d83d813f81f2de8aea084d74dce603ac1abedd0a30ad941b10087b2"
+        }
+      ],
+      "environment": {
+        "LANG": "C.UTF-8",
+        "LC_ALL": "C.UTF-8",
+        "TZ": "UTC"
+      },
+      "nodeArguments": [
+        "--openssl-config=/dev/null",
+        "--no-addons",
+        "--no-global-search-paths"
+      ],
+      "executableClosureProven": true
+    },
+    "components": [
+      {
+        "id": "workflow-governance",
+        "kind": "check",
+        "inputDigest": "0009e6ec1d28747a80a53739039af36fd68e4368053ff54469d60addec761fe2",
+        "baselineInputDigest": "0009e6ec1d28747a80a53739039af36fd68e4368053ff54469d60addec761fe2",
+        "unchanged": true,
+        "dependencyClosureProven": false,
+        "disposition": "RERUN_UNPROVEN_CLOSURE",
+        "reason": "The workflow and release regression processes inspect repository-wide policy and Git history; their complete external input closure is unproven.",
+        "fileCount": 8788,
+        "expiredInputs": [],
+        "changedExecutableInputs": []
+      },
+      {
+        "id": "workspace-contract",
+        "kind": "check",
+        "inputDigest": "fc53ce88f69f9dbc958a9490c38940511470465ce005462754d52332b46ffb99",
+        "baselineInputDigest": "fc53ce88f69f9dbc958a9490c38940511470465ce005462754d52332b46ffb99",
+        "unchanged": true,
+        "dependencyClosureProven": true,
+        "disposition": "VERIFY_TRUSTED_EVIDENCE_OR_RUN",
+        "reason": "The sealed generator uses only Node builtins and reads the two explicitly named source/output files; executable bytes, loaded libraries, configuration and sanitized environment are bound.",
+        "fileCount": 3,
+        "expiredInputs": [],
+        "changedExecutableInputs": []
+      },
+      {
+        "id": "source-types-generated",
+        "kind": "check",
+        "inputDigest": "e8a336e507284cfbfb65bcf37fe6fb44f7f2de9063977bbd3153627347d3d1ec",
+        "baselineInputDigest": "e8a336e507284cfbfb65bcf37fe6fb44f7f2de9063977bbd3153627347d3d1ec",
+        "unchanged": true,
+        "dependencyClosureProven": false,
+        "disposition": "RERUN_UNPROVEN_CLOSURE",
+        "reason": "Generated schemas, dependency locks, fixtures, TypeScript configuration and both workspaces are bound conservatively; generator/executable read closures remain unproven.",
+        "fileCount": 8788,
+        "expiredInputs": [],
+        "changedExecutableInputs": []
+      },
+      {
+        "id": "backend-tests",
+        "kind": "check",
+        "inputDigest": "cb6d10125a8425c230f04e413953fbb8c1c5d4b128821fcefd3c358bfa0598ab",
+        "baselineInputDigest": "cb6d10125a8425c230f04e413953fbb8c1c5d4b128821fcefd3c358bfa0598ab",
+        "unchanged": true,
+        "dependencyClosureProven": false,
+        "disposition": "RERUN_UNPROVEN_CLOSURE",
+        "reason": "Integration tests, fixtures, providers and service state do not yet have a verified reusable closure.",
+        "fileCount": 8788,
+        "expiredInputs": [],
+        "changedExecutableInputs": []
+      },
+      {
+        "id": "frontend-tests",
+        "kind": "check",
+        "inputDigest": "ab158aad5d8fc30db2d16536f1c0dcab0ea0fb0458141234aae232781c568610",
+        "baselineInputDigest": "ab158aad5d8fc30db2d16536f1c0dcab0ea0fb0458141234aae232781c568610",
+        "unchanged": true,
+        "dependencyClosureProven": false,
+        "disposition": "RERUN_UNPROVEN_CLOSURE",
+        "reason": "Root tests import workspace contracts and browser/service state; path filtering alone cannot establish a reusable closure.",
+        "fileCount": 8788,
+        "expiredInputs": [],
+        "changedExecutableInputs": []
+      },
+      {
+        "id": "z4-native",
+        "kind": "build",
+        "inputDigest": "e757ea54741c59e1d7a1d30dbb1e3f67774c089ffc18dfb7c3bf44c4065d5205",
+        "baselineInputDigest": "e757ea54741c59e1d7a1d30dbb1e3f67774c089ffc18dfb7c3bf44c4065d5205",
+        "unchanged": true,
+        "dependencyClosureProven": false,
+        "disposition": "RERUN_UNPROVEN_CLOSURE",
+        "reason": "Repository inputs, Cargo locks, compiler pins and settings are bound, but system linker/libraries and dependency build-script reads remain unproven.",
+        "fileCount": 15,
+        "expiredInputs": [],
+        "changedExecutableInputs": []
+      },
+      {
+        "id": "frontend-package",
+        "kind": "package",
+        "inputDigest": "1d6a8fe0041900e468e41119b22d3b6926cc663cf8e79840f8e5a342541f1086",
+        "baselineInputDigest": "1d6a8fe0041900e468e41119b22d3b6926cc663cf8e79840f8e5a342541f1086",
+        "unchanged": true,
+        "dependencyClosureProven": false,
+        "disposition": "RERUN_UNPROVEN_CLOSURE",
+        "reason": "The standalone bundle embeds the release SHA and production browser configuration; a new exact-SHA package is required.",
+        "fileCount": 8788,
+        "expiredInputs": [],
+        "changedExecutableInputs": []
+      },
+      {
+        "id": "runtime-package",
+        "kind": "package",
+        "inputDigest": "b2282f2dbc0a5a528ed8a8899a48f9dd7c8cbe4c58254d022b12af0e96e80458",
+        "baselineInputDigest": "b2282f2dbc0a5a528ed8a8899a48f9dd7c8cbe4c58254d022b12af0e96e80458",
+        "unchanged": true,
+        "dependencyClosureProven": false,
+        "disposition": "RERUN_UNPROVEN_CLOSURE",
+        "reason": "The API/worker image embeds the release SHA and includes native/runtime inputs; a new exact-SHA package is required.",
+        "fileCount": 8788,
+        "expiredInputs": [],
+        "changedExecutableInputs": []
+      },
+      {
+        "id": "security",
+        "kind": "check",
+        "inputDigest": "67446930024128d95993285db5bf3bca170b97851b228338d460f48cfaf35edf",
+        "baselineInputDigest": "67446930024128d95993285db5bf3bca170b97851b228338d460f48cfaf35edf",
+        "unchanged": true,
+        "dependencyClosureProven": false,
+        "disposition": "RUN_FRESH",
+        "reason": "Vulnerability intelligence, history scanning and security policy must be checked in the current release run.",
+        "fileCount": 8788,
+        "expiredInputs": [],
+        "changedExecutableInputs": []
+      },
+      {
+        "id": "readiness",
+        "kind": "check",
+        "inputDigest": "74c811f051401aebe29eababaf930ab13de4b23d6ac3c367c00791cbdcfae809",
+        "baselineInputDigest": "74c811f051401aebe29eababaf930ab13de4b23d6ac3c367c00791cbdcfae809",
+        "unchanged": true,
+        "dependencyClosureProven": false,
+        "disposition": "RUN_FRESH",
+        "reason": "Current migration rehearsals, provider/environment readiness and release qualifications must run for the exact release.",
+        "fileCount": 8788,
+        "expiredInputs": [],
+        "changedExecutableInputs": []
+      },
+      {
+        "id": "deployment-readback",
+        "kind": "check",
+        "inputDigest": "5fb9e1b02dc504fdd9a400207d550461e514ab0bd634544551623a1acc794386",
+        "baselineInputDigest": "5fb9e1b02dc504fdd9a400207d550461e514ab0bd634544551623a1acc794386",
+        "unchanged": true,
+        "dependencyClosureProven": false,
+        "disposition": "RUN_FRESH",
+        "reason": "Website, API and durable worker outcome must be read from the actual newly deployed origin and match the exact release SHA.",
+        "fileCount": 8788,
+        "expiredInputs": [],
+        "changedExecutableInputs": []
+      }
+    ],
+    "requiredFreshGates": [
+      "source-release-gate",
+      "backend-release-gate",
+      "security-release-gate",
+      "readiness-release-gate",
+      "root-release-gate",
+      "release-profile"
+    ],
+    "qualification": "PLAN_ONLY_REUSE_REQUIRES_AUTHENTICATED_PRODUCER_AND_OUTPUT_VERIFICATION"
+  },
+  "cases": [
+    {
+      "case": "web-only",
+      "description": "Change the real website's title metadata.",
+      "syntheticCommit": "66195012aa70ee5c77e0666b22d894ce12846d4f",
+      "syntheticTree": "a03b35b693c467c5bfc9e036e0bb5e4c8fd123f3",
+      "mutation": {
+        "path": "src/app/page.tsx",
+        "mode": "100644",
+        "beforeBlob": "e6546d9ccfac84630c1f4a9b33278930ef1a7b20",
+        "afterBlob": "a71f0805857f4a7c81275593bf40410f899ae58d",
+        "beforeSha256": "b79633305cb34eb0cf15eb45c2cb9a099da3f21b5358ae558d511b990c8b826e",
+        "afterSha256": "56de509a66859e4b1694e44790d541919b9ea2d3ff1c3ea7c5f0cc97d2ee7257",
+        "method": "replace-once",
+        "from": "Centropy | Private Equity Decision + Execution Infrastructure",
+        "to": "Centropy | Private Equity Decision and Execution Infrastructure"
+      },
+      "oracle": {
+        "result": "PASS",
+        "expectedInputChanges": {
+          "workflow-governance": true,
+          "source-types-generated": true,
+          "backend-tests": true,
+          "frontend-tests": true,
+          "frontend-package": true,
+          "runtime-package": true,
+          "security": true,
+          "readiness": true,
+          "deployment-readback": true,
+          "workspace-contract": false,
+          "z4-native": false
+        },
+        "observations": [
+          {
+            "component": "workflow-governance",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "src/app/page.tsx"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "The workflow and release regression processes inspect repository-wide policy and Git history; their complete external input closure is unproven.",
+            "result": "PASS"
+          },
+          {
+            "component": "workspace-contract",
+            "expectedInputChanged": false,
+            "observedInputChanged": false,
+            "dependencyClosureProven": true,
+            "disposition": "VERIFY_TRUSTED_EVIDENCE_OR_RUN",
+            "expiredInputs": [],
+            "changedExecutableInputs": [],
+            "reason": "The sealed generator uses only Node builtins and reads the two explicitly named source/output files; executable bytes, loaded libraries, configuration and sanitized environment are bound.",
+            "result": "PASS"
+          },
+          {
+            "component": "source-types-generated",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "src/app/page.tsx"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Generated schemas, dependency locks, fixtures, TypeScript configuration and both workspaces are bound conservatively; generator/executable read closures remain unproven.",
+            "result": "PASS"
+          },
+          {
+            "component": "backend-tests",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "src/app/page.tsx"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Integration tests, fixtures, providers and service state do not yet have a verified reusable closure.",
+            "result": "PASS"
+          },
+          {
+            "component": "frontend-tests",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "src/app/page.tsx"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Root tests import workspace contracts and browser/service state; path filtering alone cannot establish a reusable closure.",
+            "result": "PASS"
+          },
+          {
+            "component": "z4-native",
+            "expectedInputChanged": false,
+            "observedInputChanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [],
+            "changedExecutableInputs": [],
+            "reason": "Repository inputs, Cargo locks, compiler pins and settings are bound, but system linker/libraries and dependency build-script reads remain unproven.",
+            "result": "PASS"
+          },
+          {
+            "component": "frontend-package",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "src/app/page.tsx"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "The standalone bundle embeds the release SHA and production browser configuration; a new exact-SHA package is required.",
+            "result": "PASS"
+          },
+          {
+            "component": "runtime-package",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "src/app/page.tsx"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "The API/worker image embeds the release SHA and includes native/runtime inputs; a new exact-SHA package is required.",
+            "result": "PASS"
+          },
+          {
+            "component": "security",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "expiredInputs": [
+              "src/app/page.tsx"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Vulnerability intelligence, history scanning and security policy must be checked in the current release run.",
+            "result": "PASS"
+          },
+          {
+            "component": "readiness",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "expiredInputs": [
+              "src/app/page.tsx"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Current migration rehearsals, provider/environment readiness and release qualifications must run for the exact release.",
+            "result": "PASS"
+          },
+          {
+            "component": "deployment-readback",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "expiredInputs": [
+              "src/app/page.tsx"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Website, API and durable worker outcome must be read from the actual newly deployed origin and match the exact release SHA.",
+            "result": "PASS"
+          }
+        ]
+      },
+      "inputChangedComponents": [
+        "workflow-governance",
+        "source-types-generated",
+        "backend-tests",
+        "frontend-tests",
+        "frontend-package",
+        "runtime-package",
+        "security",
+        "readiness",
+        "deployment-readback"
+      ],
+      "unchangedInputComponents": [
+        "workspace-contract",
+        "z4-native"
+      ],
+      "reusableEvidenceExpired": [],
+      "plan": {
+        "schema": "finnor.incremental-certification-plan.v1",
+        "sha": "66195012aa70ee5c77e0666b22d894ce12846d4f",
+        "tree": "a03b35b693c467c5bfc9e036e0bb5e4c8fd123f3",
+        "baselineSha": "a2b3a6b4b5f1bb08369f7f5c3dbcf0ed4261573f",
+        "architecture": "linux-x64",
+        "execution": {
+          "architecture": "linux-x64",
+          "kernel": "6.18.64",
+          "nodeVersion": "v22.22.3",
+          "executableSha256": "e6ec2c188d83d813f81f2de8aea084d74dce603ac1abedd0a30ad941b10087b2",
+          "compilerConfigurationSha256": "62289096123d9ece9c259e642016f485e17d751354a32e10a890d933a351b104",
+          "loadedExecutableFiles": [
+            {
+              "name": "ld-linux-x86-64.so.2",
+              "sha256": "8642358c60bdf4579911381070c69cc7b1a447809b73d483ce799c4421609d21"
+            },
+            {
+              "name": "libc.so.6",
+              "sha256": "cc7377e8816cefadbb4ee083f5387f67a4a883d90bc273160842a6ac075af662"
+            },
+            {
+              "name": "libdl.so.2",
+              "sha256": "295fa521a03cd2faa99974f378c9e23dd622021ec7d32bcad4f8ea61aec8a872"
+            },
+            {
+              "name": "libgcc_s.so.1",
+              "sha256": "30c61ab012a4241bed033725a09b61f5fdd3bb7df95ee852d0b096520524c7af"
+            },
+            {
+              "name": "libm.so.6",
+              "sha256": "6d567d53e895273ca14a1f9dc164fc6c8d39aed2f60aa46a733c2784228915f3"
+            },
+            {
+              "name": "libpthread.so.0",
+              "sha256": "85e21f7dba0394411d00959176fd18b470e575b0b05f1f4f41e5636802ce0500"
+            },
+            {
+              "name": "libstdc++.so.6.0.33",
+              "sha256": "972bb2a18b71140dab0240f8a1f68ab3fb1d56bcd4c4f824a91b70888faf5a00"
+            },
+            {
+              "name": "node",
+              "sha256": "e6ec2c188d83d813f81f2de8aea084d74dce603ac1abedd0a30ad941b10087b2"
+            }
+          ],
+          "environment": {
+            "LANG": "C.UTF-8",
+            "LC_ALL": "C.UTF-8",
+            "TZ": "UTC"
+          },
+          "nodeArguments": [
+            "--openssl-config=/dev/null",
+            "--no-addons",
+            "--no-global-search-paths"
+          ],
+          "executableClosureProven": true
+        },
+        "components": [
+          {
+            "id": "workflow-governance",
+            "kind": "check",
+            "inputDigest": "7f08799bfb408eaff2ce67143f47b51e3dd7d1b5a95f6c67db877d14e0abada0",
+            "baselineInputDigest": "0009e6ec1d28747a80a53739039af36fd68e4368053ff54469d60addec761fe2",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "The workflow and release regression processes inspect repository-wide policy and Git history; their complete external input closure is unproven.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "src/app/page.tsx"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "workspace-contract",
+            "kind": "check",
+            "inputDigest": "fc53ce88f69f9dbc958a9490c38940511470465ce005462754d52332b46ffb99",
+            "baselineInputDigest": "fc53ce88f69f9dbc958a9490c38940511470465ce005462754d52332b46ffb99",
+            "unchanged": true,
+            "dependencyClosureProven": true,
+            "disposition": "VERIFY_TRUSTED_EVIDENCE_OR_RUN",
+            "reason": "The sealed generator uses only Node builtins and reads the two explicitly named source/output files; executable bytes, loaded libraries, configuration and sanitized environment are bound.",
+            "fileCount": 3,
+            "expiredInputs": [],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "source-types-generated",
+            "kind": "check",
+            "inputDigest": "f32bd8b9ef5a954708f27a88941622053dbee4fb49fbcdb639872437c1ee877c",
+            "baselineInputDigest": "e8a336e507284cfbfb65bcf37fe6fb44f7f2de9063977bbd3153627347d3d1ec",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Generated schemas, dependency locks, fixtures, TypeScript configuration and both workspaces are bound conservatively; generator/executable read closures remain unproven.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "src/app/page.tsx"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "backend-tests",
+            "kind": "check",
+            "inputDigest": "5a3b6d41df515b039346033909b49b6206c4a770e875510bc3a70d9bf0fc0f41",
+            "baselineInputDigest": "cb6d10125a8425c230f04e413953fbb8c1c5d4b128821fcefd3c358bfa0598ab",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Integration tests, fixtures, providers and service state do not yet have a verified reusable closure.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "src/app/page.tsx"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "frontend-tests",
+            "kind": "check",
+            "inputDigest": "dc60bb6d8055b0cbecbc3ec255ed01ef69679c4db01be156922d2f3e4f155bcd",
+            "baselineInputDigest": "ab158aad5d8fc30db2d16536f1c0dcab0ea0fb0458141234aae232781c568610",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Root tests import workspace contracts and browser/service state; path filtering alone cannot establish a reusable closure.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "src/app/page.tsx"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "z4-native",
+            "kind": "build",
+            "inputDigest": "e757ea54741c59e1d7a1d30dbb1e3f67774c089ffc18dfb7c3bf44c4065d5205",
+            "baselineInputDigest": "e757ea54741c59e1d7a1d30dbb1e3f67774c089ffc18dfb7c3bf44c4065d5205",
+            "unchanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Repository inputs, Cargo locks, compiler pins and settings are bound, but system linker/libraries and dependency build-script reads remain unproven.",
+            "fileCount": 15,
+            "expiredInputs": [],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "frontend-package",
+            "kind": "package",
+            "inputDigest": "d81e842c74a649a522ff825ce37b8f5efe7c2ae8cfb140723b438583a03fb86a",
+            "baselineInputDigest": "1d6a8fe0041900e468e41119b22d3b6926cc663cf8e79840f8e5a342541f1086",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "The standalone bundle embeds the release SHA and production browser configuration; a new exact-SHA package is required.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "src/app/page.tsx"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "runtime-package",
+            "kind": "package",
+            "inputDigest": "2b92f3826663568fcc71e3b3d06ca71af56bf928b57a1db9dd96609a00ca881d",
+            "baselineInputDigest": "b2282f2dbc0a5a528ed8a8899a48f9dd7c8cbe4c58254d022b12af0e96e80458",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "The API/worker image embeds the release SHA and includes native/runtime inputs; a new exact-SHA package is required.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "src/app/page.tsx"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "security",
+            "kind": "check",
+            "inputDigest": "7d9e82a057f7e863e0247a7a68f591705f8dd4958cb095662cad12d2b905c157",
+            "baselineInputDigest": "67446930024128d95993285db5bf3bca170b97851b228338d460f48cfaf35edf",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "reason": "Vulnerability intelligence, history scanning and security policy must be checked in the current release run.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "src/app/page.tsx"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "readiness",
+            "kind": "check",
+            "inputDigest": "d5936db3569be0f3df023b02cdb0fdd01f34d7e71dddf294b0e7d00744536fad",
+            "baselineInputDigest": "74c811f051401aebe29eababaf930ab13de4b23d6ac3c367c00791cbdcfae809",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "reason": "Current migration rehearsals, provider/environment readiness and release qualifications must run for the exact release.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "src/app/page.tsx"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "deployment-readback",
+            "kind": "check",
+            "inputDigest": "48fd59011ef8c2d988593c4c0458982a990b15065130af1c220f7ef1e0b18b50",
+            "baselineInputDigest": "5fb9e1b02dc504fdd9a400207d550461e514ab0bd634544551623a1acc794386",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "reason": "Website, API and durable worker outcome must be read from the actual newly deployed origin and match the exact release SHA.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "src/app/page.tsx"
+            ],
+            "changedExecutableInputs": []
+          }
+        ],
+        "requiredFreshGates": [
+          "source-release-gate",
+          "backend-release-gate",
+          "security-release-gate",
+          "readiness-release-gate",
+          "root-release-gate",
+          "release-profile"
+        ],
+        "qualification": "PLAN_ONLY_REUSE_REQUIRES_AUTHENTICATED_PRODUCER_AND_OUTPUT_VERIFICATION"
+      }
+    },
+    {
+      "case": "worker-only",
+      "description": "Change the real worker release probe's refusal message.",
+      "syntheticCommit": "38aeb76f0903b846e46c72e241861737462f60e9",
+      "syntheticTree": "ddaebd38bf9a437338b082f79fcbb0bf058ac5fb",
+      "mutation": {
+        "path": "finnor-os/apps/worker/src/handlers/release-probe.ts",
+        "mode": "100644",
+        "beforeBlob": "5805bb20bc8d36f570f88a2be2d88f65d08573e7",
+        "afterBlob": "338b091da94c235af0574cdc72cacd5414a4a45a",
+        "beforeSha256": "0d70ca47e8204654f06f12e7926db7aff08dc6007003f8ac3a9a34be5e122217",
+        "afterSha256": "e5b1ec5854dd91e0ccf19c39e4b9bec1b0e7877c500839617c48d986cac44e59",
+        "method": "replace-once",
+        "from": "worker release identity is not traceable",
+        "to": "worker release identity is not traceable (invalidation probe)"
+      },
+      "oracle": {
+        "result": "PASS",
+        "expectedInputChanges": {
+          "workflow-governance": true,
+          "source-types-generated": true,
+          "backend-tests": true,
+          "frontend-tests": true,
+          "frontend-package": true,
+          "runtime-package": true,
+          "security": true,
+          "readiness": true,
+          "deployment-readback": true,
+          "workspace-contract": false,
+          "z4-native": false
+        },
+        "observations": [
+          {
+            "component": "workflow-governance",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "finnor-os/apps/worker/src/handlers/release-probe.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "The workflow and release regression processes inspect repository-wide policy and Git history; their complete external input closure is unproven.",
+            "result": "PASS"
+          },
+          {
+            "component": "workspace-contract",
+            "expectedInputChanged": false,
+            "observedInputChanged": false,
+            "dependencyClosureProven": true,
+            "disposition": "VERIFY_TRUSTED_EVIDENCE_OR_RUN",
+            "expiredInputs": [],
+            "changedExecutableInputs": [],
+            "reason": "The sealed generator uses only Node builtins and reads the two explicitly named source/output files; executable bytes, loaded libraries, configuration and sanitized environment are bound.",
+            "result": "PASS"
+          },
+          {
+            "component": "source-types-generated",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "finnor-os/apps/worker/src/handlers/release-probe.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Generated schemas, dependency locks, fixtures, TypeScript configuration and both workspaces are bound conservatively; generator/executable read closures remain unproven.",
+            "result": "PASS"
+          },
+          {
+            "component": "backend-tests",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "finnor-os/apps/worker/src/handlers/release-probe.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Integration tests, fixtures, providers and service state do not yet have a verified reusable closure.",
+            "result": "PASS"
+          },
+          {
+            "component": "frontend-tests",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "finnor-os/apps/worker/src/handlers/release-probe.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Root tests import workspace contracts and browser/service state; path filtering alone cannot establish a reusable closure.",
+            "result": "PASS"
+          },
+          {
+            "component": "z4-native",
+            "expectedInputChanged": false,
+            "observedInputChanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [],
+            "changedExecutableInputs": [],
+            "reason": "Repository inputs, Cargo locks, compiler pins and settings are bound, but system linker/libraries and dependency build-script reads remain unproven.",
+            "result": "PASS"
+          },
+          {
+            "component": "frontend-package",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "finnor-os/apps/worker/src/handlers/release-probe.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "The standalone bundle embeds the release SHA and production browser configuration; a new exact-SHA package is required.",
+            "result": "PASS"
+          },
+          {
+            "component": "runtime-package",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "finnor-os/apps/worker/src/handlers/release-probe.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "The API/worker image embeds the release SHA and includes native/runtime inputs; a new exact-SHA package is required.",
+            "result": "PASS"
+          },
+          {
+            "component": "security",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "expiredInputs": [
+              "finnor-os/apps/worker/src/handlers/release-probe.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Vulnerability intelligence, history scanning and security policy must be checked in the current release run.",
+            "result": "PASS"
+          },
+          {
+            "component": "readiness",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "expiredInputs": [
+              "finnor-os/apps/worker/src/handlers/release-probe.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Current migration rehearsals, provider/environment readiness and release qualifications must run for the exact release.",
+            "result": "PASS"
+          },
+          {
+            "component": "deployment-readback",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "expiredInputs": [
+              "finnor-os/apps/worker/src/handlers/release-probe.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Website, API and durable worker outcome must be read from the actual newly deployed origin and match the exact release SHA.",
+            "result": "PASS"
+          }
+        ]
+      },
+      "inputChangedComponents": [
+        "workflow-governance",
+        "source-types-generated",
+        "backend-tests",
+        "frontend-tests",
+        "frontend-package",
+        "runtime-package",
+        "security",
+        "readiness",
+        "deployment-readback"
+      ],
+      "unchangedInputComponents": [
+        "workspace-contract",
+        "z4-native"
+      ],
+      "reusableEvidenceExpired": [],
+      "plan": {
+        "schema": "finnor.incremental-certification-plan.v1",
+        "sha": "38aeb76f0903b846e46c72e241861737462f60e9",
+        "tree": "ddaebd38bf9a437338b082f79fcbb0bf058ac5fb",
+        "baselineSha": "a2b3a6b4b5f1bb08369f7f5c3dbcf0ed4261573f",
+        "architecture": "linux-x64",
+        "execution": {
+          "architecture": "linux-x64",
+          "kernel": "6.18.64",
+          "nodeVersion": "v22.22.3",
+          "executableSha256": "e6ec2c188d83d813f81f2de8aea084d74dce603ac1abedd0a30ad941b10087b2",
+          "compilerConfigurationSha256": "62289096123d9ece9c259e642016f485e17d751354a32e10a890d933a351b104",
+          "loadedExecutableFiles": [
+            {
+              "name": "ld-linux-x86-64.so.2",
+              "sha256": "8642358c60bdf4579911381070c69cc7b1a447809b73d483ce799c4421609d21"
+            },
+            {
+              "name": "libc.so.6",
+              "sha256": "cc7377e8816cefadbb4ee083f5387f67a4a883d90bc273160842a6ac075af662"
+            },
+            {
+              "name": "libdl.so.2",
+              "sha256": "295fa521a03cd2faa99974f378c9e23dd622021ec7d32bcad4f8ea61aec8a872"
+            },
+            {
+              "name": "libgcc_s.so.1",
+              "sha256": "30c61ab012a4241bed033725a09b61f5fdd3bb7df95ee852d0b096520524c7af"
+            },
+            {
+              "name": "libm.so.6",
+              "sha256": "6d567d53e895273ca14a1f9dc164fc6c8d39aed2f60aa46a733c2784228915f3"
+            },
+            {
+              "name": "libpthread.so.0",
+              "sha256": "85e21f7dba0394411d00959176fd18b470e575b0b05f1f4f41e5636802ce0500"
+            },
+            {
+              "name": "libstdc++.so.6.0.33",
+              "sha256": "972bb2a18b71140dab0240f8a1f68ab3fb1d56bcd4c4f824a91b70888faf5a00"
+            },
+            {
+              "name": "node",
+              "sha256": "e6ec2c188d83d813f81f2de8aea084d74dce603ac1abedd0a30ad941b10087b2"
+            }
+          ],
+          "environment": {
+            "LANG": "C.UTF-8",
+            "LC_ALL": "C.UTF-8",
+            "TZ": "UTC"
+          },
+          "nodeArguments": [
+            "--openssl-config=/dev/null",
+            "--no-addons",
+            "--no-global-search-paths"
+          ],
+          "executableClosureProven": true
+        },
+        "components": [
+          {
+            "id": "workflow-governance",
+            "kind": "check",
+            "inputDigest": "0373eccf46a5b28d24282ee2b6703cc709d4b72238fa90e47a201ac12253bc64",
+            "baselineInputDigest": "0009e6ec1d28747a80a53739039af36fd68e4368053ff54469d60addec761fe2",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "The workflow and release regression processes inspect repository-wide policy and Git history; their complete external input closure is unproven.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/apps/worker/src/handlers/release-probe.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "workspace-contract",
+            "kind": "check",
+            "inputDigest": "fc53ce88f69f9dbc958a9490c38940511470465ce005462754d52332b46ffb99",
+            "baselineInputDigest": "fc53ce88f69f9dbc958a9490c38940511470465ce005462754d52332b46ffb99",
+            "unchanged": true,
+            "dependencyClosureProven": true,
+            "disposition": "VERIFY_TRUSTED_EVIDENCE_OR_RUN",
+            "reason": "The sealed generator uses only Node builtins and reads the two explicitly named source/output files; executable bytes, loaded libraries, configuration and sanitized environment are bound.",
+            "fileCount": 3,
+            "expiredInputs": [],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "source-types-generated",
+            "kind": "check",
+            "inputDigest": "c164511c4e9abbe2a1182fa733e6baa9b598a1dbc3ddef1bf3e0e1859f77f273",
+            "baselineInputDigest": "e8a336e507284cfbfb65bcf37fe6fb44f7f2de9063977bbd3153627347d3d1ec",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Generated schemas, dependency locks, fixtures, TypeScript configuration and both workspaces are bound conservatively; generator/executable read closures remain unproven.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/apps/worker/src/handlers/release-probe.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "backend-tests",
+            "kind": "check",
+            "inputDigest": "1e68275f8ccd542e1cdef7983c637371d72c86f08c97b6a5d128f0ab68ad731d",
+            "baselineInputDigest": "cb6d10125a8425c230f04e413953fbb8c1c5d4b128821fcefd3c358bfa0598ab",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Integration tests, fixtures, providers and service state do not yet have a verified reusable closure.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/apps/worker/src/handlers/release-probe.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "frontend-tests",
+            "kind": "check",
+            "inputDigest": "9d107a9126b9c7eb2d995189598a5fff675d16f4120590c8de288334fd52ecd4",
+            "baselineInputDigest": "ab158aad5d8fc30db2d16536f1c0dcab0ea0fb0458141234aae232781c568610",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Root tests import workspace contracts and browser/service state; path filtering alone cannot establish a reusable closure.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/apps/worker/src/handlers/release-probe.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "z4-native",
+            "kind": "build",
+            "inputDigest": "e757ea54741c59e1d7a1d30dbb1e3f67774c089ffc18dfb7c3bf44c4065d5205",
+            "baselineInputDigest": "e757ea54741c59e1d7a1d30dbb1e3f67774c089ffc18dfb7c3bf44c4065d5205",
+            "unchanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Repository inputs, Cargo locks, compiler pins and settings are bound, but system linker/libraries and dependency build-script reads remain unproven.",
+            "fileCount": 15,
+            "expiredInputs": [],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "frontend-package",
+            "kind": "package",
+            "inputDigest": "73169389d6f96ed1ca968d25aba7fa972e363e226681514fa6b4a6b591581151",
+            "baselineInputDigest": "1d6a8fe0041900e468e41119b22d3b6926cc663cf8e79840f8e5a342541f1086",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "The standalone bundle embeds the release SHA and production browser configuration; a new exact-SHA package is required.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/apps/worker/src/handlers/release-probe.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "runtime-package",
+            "kind": "package",
+            "inputDigest": "82f91ee1cb4409b8856da1350610e68ce8bfb289236b42996848913ee2fcd893",
+            "baselineInputDigest": "b2282f2dbc0a5a528ed8a8899a48f9dd7c8cbe4c58254d022b12af0e96e80458",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "The API/worker image embeds the release SHA and includes native/runtime inputs; a new exact-SHA package is required.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/apps/worker/src/handlers/release-probe.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "security",
+            "kind": "check",
+            "inputDigest": "fbf06917359ff4603441716d5c63f4e5a577d4de24b1e5ca39afd553f94d2175",
+            "baselineInputDigest": "67446930024128d95993285db5bf3bca170b97851b228338d460f48cfaf35edf",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "reason": "Vulnerability intelligence, history scanning and security policy must be checked in the current release run.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/apps/worker/src/handlers/release-probe.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "readiness",
+            "kind": "check",
+            "inputDigest": "43c2db46ed7c83994ed9bc9bf09e4bea720fd6265d6426897c9d4776948183df",
+            "baselineInputDigest": "74c811f051401aebe29eababaf930ab13de4b23d6ac3c367c00791cbdcfae809",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "reason": "Current migration rehearsals, provider/environment readiness and release qualifications must run for the exact release.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/apps/worker/src/handlers/release-probe.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "deployment-readback",
+            "kind": "check",
+            "inputDigest": "fa772b18f14223b9acd011d56a64257a0c5668cd46e04d6612d337ca7b0f9ead",
+            "baselineInputDigest": "5fb9e1b02dc504fdd9a400207d550461e514ab0bd634544551623a1acc794386",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "reason": "Website, API and durable worker outcome must be read from the actual newly deployed origin and match the exact release SHA.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/apps/worker/src/handlers/release-probe.ts"
+            ],
+            "changedExecutableInputs": []
+          }
+        ],
+        "requiredFreshGates": [
+          "source-release-gate",
+          "backend-release-gate",
+          "security-release-gate",
+          "readiness-release-gate",
+          "root-release-gate",
+          "release-profile"
+        ],
+        "qualification": "PLAN_ONLY_REUSE_REQUIRES_AUTHENTICATED_PRODUCER_AND_OUTPUT_VERIFICATION"
+      }
+    },
+    {
+      "case": "shared-contract",
+      "description": "Add a surface to the owning shared WorkspaceSurfaceSchema; generated output is deliberately not regenerated.",
+      "syntheticCommit": "f2f23f65c5471c379396d11cd0dc0f0d9a279415",
+      "syntheticTree": "73659518b46c260ecd27aef3a4ed698647110b60",
+      "mutation": {
+        "path": "finnor-os/apps/api/lib/workspace-config.ts",
+        "mode": "100644",
+        "beforeBlob": "ec1402859936889a3fc9bd31be11c23f7c1b3d8c",
+        "afterBlob": "2688b4286b8cd978412eabf4b81570b7a75a0eb3",
+        "beforeSha256": "608cc5f0abaa7687b086625c78b6034e886e01d42a18c88bb7ef8affe24b806b",
+        "afterSha256": "7f5573dcc62c0ecfdbd68b44bd9732d1c8443c5270d9e0b000faa58c3f4da0ff",
+        "method": "replace-once",
+        "from": "export const WorkspaceSurfaceSchema = z.enum([\"home\", \"work\", \"deals\", \"agents\"]);",
+        "to": "export const WorkspaceSurfaceSchema = z.enum([\"home\",\"work\",\"deals\",\"agents\",\"certification_probe\"]);"
+      },
+      "oracle": {
+        "result": "PASS",
+        "expectedInputChanges": {
+          "workflow-governance": true,
+          "source-types-generated": true,
+          "backend-tests": true,
+          "frontend-tests": true,
+          "frontend-package": true,
+          "runtime-package": true,
+          "security": true,
+          "readiness": true,
+          "deployment-readback": true,
+          "workspace-contract": true,
+          "z4-native": false
+        },
+        "observations": [
+          {
+            "component": "workflow-governance",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "finnor-os/apps/api/lib/workspace-config.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "The workflow and release regression processes inspect repository-wide policy and Git history; their complete external input closure is unproven.",
+            "result": "PASS"
+          },
+          {
+            "component": "workspace-contract",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": true,
+            "disposition": "RERUN_INPUT_CHANGED",
+            "expiredInputs": [
+              "finnor-os/apps/api/lib/workspace-config.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "The sealed generator uses only Node builtins and reads the two explicitly named source/output files; executable bytes, loaded libraries, configuration and sanitized environment are bound.",
+            "result": "PASS"
+          },
+          {
+            "component": "source-types-generated",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "finnor-os/apps/api/lib/workspace-config.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Generated schemas, dependency locks, fixtures, TypeScript configuration and both workspaces are bound conservatively; generator/executable read closures remain unproven.",
+            "result": "PASS"
+          },
+          {
+            "component": "backend-tests",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "finnor-os/apps/api/lib/workspace-config.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Integration tests, fixtures, providers and service state do not yet have a verified reusable closure.",
+            "result": "PASS"
+          },
+          {
+            "component": "frontend-tests",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "finnor-os/apps/api/lib/workspace-config.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Root tests import workspace contracts and browser/service state; path filtering alone cannot establish a reusable closure.",
+            "result": "PASS"
+          },
+          {
+            "component": "z4-native",
+            "expectedInputChanged": false,
+            "observedInputChanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [],
+            "changedExecutableInputs": [],
+            "reason": "Repository inputs, Cargo locks, compiler pins and settings are bound, but system linker/libraries and dependency build-script reads remain unproven.",
+            "result": "PASS"
+          },
+          {
+            "component": "frontend-package",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "finnor-os/apps/api/lib/workspace-config.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "The standalone bundle embeds the release SHA and production browser configuration; a new exact-SHA package is required.",
+            "result": "PASS"
+          },
+          {
+            "component": "runtime-package",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "finnor-os/apps/api/lib/workspace-config.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "The API/worker image embeds the release SHA and includes native/runtime inputs; a new exact-SHA package is required.",
+            "result": "PASS"
+          },
+          {
+            "component": "security",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "expiredInputs": [
+              "finnor-os/apps/api/lib/workspace-config.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Vulnerability intelligence, history scanning and security policy must be checked in the current release run.",
+            "result": "PASS"
+          },
+          {
+            "component": "readiness",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "expiredInputs": [
+              "finnor-os/apps/api/lib/workspace-config.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Current migration rehearsals, provider/environment readiness and release qualifications must run for the exact release.",
+            "result": "PASS"
+          },
+          {
+            "component": "deployment-readback",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "expiredInputs": [
+              "finnor-os/apps/api/lib/workspace-config.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Website, API and durable worker outcome must be read from the actual newly deployed origin and match the exact release SHA.",
+            "result": "PASS"
+          }
+        ]
+      },
+      "inputChangedComponents": [
+        "workflow-governance",
+        "workspace-contract",
+        "source-types-generated",
+        "backend-tests",
+        "frontend-tests",
+        "frontend-package",
+        "runtime-package",
+        "security",
+        "readiness",
+        "deployment-readback"
+      ],
+      "unchangedInputComponents": [
+        "z4-native"
+      ],
+      "reusableEvidenceExpired": [
+        "workspace-contract"
+      ],
+      "plan": {
+        "schema": "finnor.incremental-certification-plan.v1",
+        "sha": "f2f23f65c5471c379396d11cd0dc0f0d9a279415",
+        "tree": "73659518b46c260ecd27aef3a4ed698647110b60",
+        "baselineSha": "a2b3a6b4b5f1bb08369f7f5c3dbcf0ed4261573f",
+        "architecture": "linux-x64",
+        "execution": {
+          "architecture": "linux-x64",
+          "kernel": "6.18.64",
+          "nodeVersion": "v22.22.3",
+          "executableSha256": "e6ec2c188d83d813f81f2de8aea084d74dce603ac1abedd0a30ad941b10087b2",
+          "compilerConfigurationSha256": "62289096123d9ece9c259e642016f485e17d751354a32e10a890d933a351b104",
+          "loadedExecutableFiles": [
+            {
+              "name": "ld-linux-x86-64.so.2",
+              "sha256": "8642358c60bdf4579911381070c69cc7b1a447809b73d483ce799c4421609d21"
+            },
+            {
+              "name": "libc.so.6",
+              "sha256": "cc7377e8816cefadbb4ee083f5387f67a4a883d90bc273160842a6ac075af662"
+            },
+            {
+              "name": "libdl.so.2",
+              "sha256": "295fa521a03cd2faa99974f378c9e23dd622021ec7d32bcad4f8ea61aec8a872"
+            },
+            {
+              "name": "libgcc_s.so.1",
+              "sha256": "30c61ab012a4241bed033725a09b61f5fdd3bb7df95ee852d0b096520524c7af"
+            },
+            {
+              "name": "libm.so.6",
+              "sha256": "6d567d53e895273ca14a1f9dc164fc6c8d39aed2f60aa46a733c2784228915f3"
+            },
+            {
+              "name": "libpthread.so.0",
+              "sha256": "85e21f7dba0394411d00959176fd18b470e575b0b05f1f4f41e5636802ce0500"
+            },
+            {
+              "name": "libstdc++.so.6.0.33",
+              "sha256": "972bb2a18b71140dab0240f8a1f68ab3fb1d56bcd4c4f824a91b70888faf5a00"
+            },
+            {
+              "name": "node",
+              "sha256": "e6ec2c188d83d813f81f2de8aea084d74dce603ac1abedd0a30ad941b10087b2"
+            }
+          ],
+          "environment": {
+            "LANG": "C.UTF-8",
+            "LC_ALL": "C.UTF-8",
+            "TZ": "UTC"
+          },
+          "nodeArguments": [
+            "--openssl-config=/dev/null",
+            "--no-addons",
+            "--no-global-search-paths"
+          ],
+          "executableClosureProven": true
+        },
+        "components": [
+          {
+            "id": "workflow-governance",
+            "kind": "check",
+            "inputDigest": "c66a86ea927949fce96fc4b6c7c24c91e2bba471e08af365eb8ae44eff653448",
+            "baselineInputDigest": "0009e6ec1d28747a80a53739039af36fd68e4368053ff54469d60addec761fe2",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "The workflow and release regression processes inspect repository-wide policy and Git history; their complete external input closure is unproven.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/apps/api/lib/workspace-config.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "workspace-contract",
+            "kind": "check",
+            "inputDigest": "9b39196c3ad0f0f751e45fd8f789236762ab98944ddb1679dda2edffa3366ce5",
+            "baselineInputDigest": "fc53ce88f69f9dbc958a9490c38940511470465ce005462754d52332b46ffb99",
+            "unchanged": false,
+            "dependencyClosureProven": true,
+            "disposition": "RERUN_INPUT_CHANGED",
+            "reason": "The sealed generator uses only Node builtins and reads the two explicitly named source/output files; executable bytes, loaded libraries, configuration and sanitized environment are bound.",
+            "fileCount": 3,
+            "expiredInputs": [
+              "finnor-os/apps/api/lib/workspace-config.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "source-types-generated",
+            "kind": "check",
+            "inputDigest": "fe4abb5d9ca209d32b72328529f01de0514b9f36d54162361cb6ec1b01c32743",
+            "baselineInputDigest": "e8a336e507284cfbfb65bcf37fe6fb44f7f2de9063977bbd3153627347d3d1ec",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Generated schemas, dependency locks, fixtures, TypeScript configuration and both workspaces are bound conservatively; generator/executable read closures remain unproven.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/apps/api/lib/workspace-config.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "backend-tests",
+            "kind": "check",
+            "inputDigest": "6c52394de7c935546e1c926143afcafda4ed2adcf0060bc10cdb76001c6670c1",
+            "baselineInputDigest": "cb6d10125a8425c230f04e413953fbb8c1c5d4b128821fcefd3c358bfa0598ab",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Integration tests, fixtures, providers and service state do not yet have a verified reusable closure.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/apps/api/lib/workspace-config.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "frontend-tests",
+            "kind": "check",
+            "inputDigest": "0aa32e19184a548e732fb0a8ef103fe7e954d806925380cc9c730f53114a3711",
+            "baselineInputDigest": "ab158aad5d8fc30db2d16536f1c0dcab0ea0fb0458141234aae232781c568610",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Root tests import workspace contracts and browser/service state; path filtering alone cannot establish a reusable closure.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/apps/api/lib/workspace-config.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "z4-native",
+            "kind": "build",
+            "inputDigest": "e757ea54741c59e1d7a1d30dbb1e3f67774c089ffc18dfb7c3bf44c4065d5205",
+            "baselineInputDigest": "e757ea54741c59e1d7a1d30dbb1e3f67774c089ffc18dfb7c3bf44c4065d5205",
+            "unchanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Repository inputs, Cargo locks, compiler pins and settings are bound, but system linker/libraries and dependency build-script reads remain unproven.",
+            "fileCount": 15,
+            "expiredInputs": [],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "frontend-package",
+            "kind": "package",
+            "inputDigest": "6d6905b7d25429aae48e048517c62f5d39aee8e10204ab92b9c6a6f2289b9332",
+            "baselineInputDigest": "1d6a8fe0041900e468e41119b22d3b6926cc663cf8e79840f8e5a342541f1086",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "The standalone bundle embeds the release SHA and production browser configuration; a new exact-SHA package is required.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/apps/api/lib/workspace-config.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "runtime-package",
+            "kind": "package",
+            "inputDigest": "38b1fe5d9fce40a2565d966b66d6879183fc52ab57384bc477c6fc52eca40574",
+            "baselineInputDigest": "b2282f2dbc0a5a528ed8a8899a48f9dd7c8cbe4c58254d022b12af0e96e80458",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "The API/worker image embeds the release SHA and includes native/runtime inputs; a new exact-SHA package is required.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/apps/api/lib/workspace-config.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "security",
+            "kind": "check",
+            "inputDigest": "44c36b40d4d06d8bad8898465cddef5cce5ec8fb8679550a10c455ea3dcc48df",
+            "baselineInputDigest": "67446930024128d95993285db5bf3bca170b97851b228338d460f48cfaf35edf",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "reason": "Vulnerability intelligence, history scanning and security policy must be checked in the current release run.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/apps/api/lib/workspace-config.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "readiness",
+            "kind": "check",
+            "inputDigest": "05f391fa2202bf1e75fbcef14d7b9d548d7e38517eed1ec022854e995bf35c6b",
+            "baselineInputDigest": "74c811f051401aebe29eababaf930ab13de4b23d6ac3c367c00791cbdcfae809",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "reason": "Current migration rehearsals, provider/environment readiness and release qualifications must run for the exact release.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/apps/api/lib/workspace-config.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "deployment-readback",
+            "kind": "check",
+            "inputDigest": "155d7b9aa96d0892086c8da23520e0e5c896ae1e45df56eab94d7d94dacd976b",
+            "baselineInputDigest": "5fb9e1b02dc504fdd9a400207d550461e514ab0bd634544551623a1acc794386",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "reason": "Website, API and durable worker outcome must be read from the actual newly deployed origin and match the exact release SHA.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/apps/api/lib/workspace-config.ts"
+            ],
+            "changedExecutableInputs": []
+          }
+        ],
+        "requiredFreshGates": [
+          "source-release-gate",
+          "backend-release-gate",
+          "security-release-gate",
+          "readiness-release-gate",
+          "root-release-gate",
+          "release-profile"
+        ],
+        "qualification": "PLAN_ONLY_REUSE_REQUIRES_AUTHENTICATED_PRODUCER_AND_OUTPUT_VERIFICATION"
+      }
+    },
+    {
+      "case": "generated-schema",
+      "description": "Change the generated WorkspaceSurfaceSchema alone; the generator source remains unchanged.",
+      "syntheticCommit": "7d24d6999dd5963a2f21e713fe6a752242448ce5",
+      "syntheticTree": "3fda37f7d6b2402f33e694144481a1a97727fadc",
+      "mutation": {
+        "path": "scripts/generated/workspace-contract.ts",
+        "mode": "100644",
+        "beforeBlob": "7b0d8a6e6958022471eeefd543c2c563fb2d2161",
+        "afterBlob": "c92d001dc4c7802d23e56b44b33ab0decb412b66",
+        "beforeSha256": "a050d940998231416c6d30d8a1512918a95867884903d7e84ab58867360d3ad9",
+        "afterSha256": "728d9030179a07d6ec9f75584f42952ab6ac038def585e55b8a68b81ebdf9d65",
+        "method": "replace-once",
+        "from": "export const WorkspaceSurfaceSchema = z.enum([\"home\", \"work\", \"deals\", \"agents\"]);",
+        "to": "export const WorkspaceSurfaceSchema = z.enum([\"home\",\"work\",\"deals\",\"agents\",\"certification_probe\"]);"
+      },
+      "oracle": {
+        "result": "PASS",
+        "expectedInputChanges": {
+          "workflow-governance": true,
+          "source-types-generated": true,
+          "backend-tests": true,
+          "frontend-tests": true,
+          "frontend-package": true,
+          "runtime-package": true,
+          "security": true,
+          "readiness": true,
+          "deployment-readback": true,
+          "workspace-contract": true,
+          "z4-native": false
+        },
+        "observations": [
+          {
+            "component": "workflow-governance",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "scripts/generated/workspace-contract.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "The workflow and release regression processes inspect repository-wide policy and Git history; their complete external input closure is unproven.",
+            "result": "PASS"
+          },
+          {
+            "component": "workspace-contract",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": true,
+            "disposition": "RERUN_INPUT_CHANGED",
+            "expiredInputs": [
+              "scripts/generated/workspace-contract.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "The sealed generator uses only Node builtins and reads the two explicitly named source/output files; executable bytes, loaded libraries, configuration and sanitized environment are bound.",
+            "result": "PASS"
+          },
+          {
+            "component": "source-types-generated",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "scripts/generated/workspace-contract.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Generated schemas, dependency locks, fixtures, TypeScript configuration and both workspaces are bound conservatively; generator/executable read closures remain unproven.",
+            "result": "PASS"
+          },
+          {
+            "component": "backend-tests",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "scripts/generated/workspace-contract.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Integration tests, fixtures, providers and service state do not yet have a verified reusable closure.",
+            "result": "PASS"
+          },
+          {
+            "component": "frontend-tests",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "scripts/generated/workspace-contract.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Root tests import workspace contracts and browser/service state; path filtering alone cannot establish a reusable closure.",
+            "result": "PASS"
+          },
+          {
+            "component": "z4-native",
+            "expectedInputChanged": false,
+            "observedInputChanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [],
+            "changedExecutableInputs": [],
+            "reason": "Repository inputs, Cargo locks, compiler pins and settings are bound, but system linker/libraries and dependency build-script reads remain unproven.",
+            "result": "PASS"
+          },
+          {
+            "component": "frontend-package",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "scripts/generated/workspace-contract.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "The standalone bundle embeds the release SHA and production browser configuration; a new exact-SHA package is required.",
+            "result": "PASS"
+          },
+          {
+            "component": "runtime-package",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "scripts/generated/workspace-contract.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "The API/worker image embeds the release SHA and includes native/runtime inputs; a new exact-SHA package is required.",
+            "result": "PASS"
+          },
+          {
+            "component": "security",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "expiredInputs": [
+              "scripts/generated/workspace-contract.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Vulnerability intelligence, history scanning and security policy must be checked in the current release run.",
+            "result": "PASS"
+          },
+          {
+            "component": "readiness",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "expiredInputs": [
+              "scripts/generated/workspace-contract.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Current migration rehearsals, provider/environment readiness and release qualifications must run for the exact release.",
+            "result": "PASS"
+          },
+          {
+            "component": "deployment-readback",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "expiredInputs": [
+              "scripts/generated/workspace-contract.ts"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Website, API and durable worker outcome must be read from the actual newly deployed origin and match the exact release SHA.",
+            "result": "PASS"
+          }
+        ]
+      },
+      "inputChangedComponents": [
+        "workflow-governance",
+        "workspace-contract",
+        "source-types-generated",
+        "backend-tests",
+        "frontend-tests",
+        "frontend-package",
+        "runtime-package",
+        "security",
+        "readiness",
+        "deployment-readback"
+      ],
+      "unchangedInputComponents": [
+        "z4-native"
+      ],
+      "reusableEvidenceExpired": [
+        "workspace-contract"
+      ],
+      "plan": {
+        "schema": "finnor.incremental-certification-plan.v1",
+        "sha": "7d24d6999dd5963a2f21e713fe6a752242448ce5",
+        "tree": "3fda37f7d6b2402f33e694144481a1a97727fadc",
+        "baselineSha": "a2b3a6b4b5f1bb08369f7f5c3dbcf0ed4261573f",
+        "architecture": "linux-x64",
+        "execution": {
+          "architecture": "linux-x64",
+          "kernel": "6.18.64",
+          "nodeVersion": "v22.22.3",
+          "executableSha256": "e6ec2c188d83d813f81f2de8aea084d74dce603ac1abedd0a30ad941b10087b2",
+          "compilerConfigurationSha256": "62289096123d9ece9c259e642016f485e17d751354a32e10a890d933a351b104",
+          "loadedExecutableFiles": [
+            {
+              "name": "ld-linux-x86-64.so.2",
+              "sha256": "8642358c60bdf4579911381070c69cc7b1a447809b73d483ce799c4421609d21"
+            },
+            {
+              "name": "libc.so.6",
+              "sha256": "cc7377e8816cefadbb4ee083f5387f67a4a883d90bc273160842a6ac075af662"
+            },
+            {
+              "name": "libdl.so.2",
+              "sha256": "295fa521a03cd2faa99974f378c9e23dd622021ec7d32bcad4f8ea61aec8a872"
+            },
+            {
+              "name": "libgcc_s.so.1",
+              "sha256": "30c61ab012a4241bed033725a09b61f5fdd3bb7df95ee852d0b096520524c7af"
+            },
+            {
+              "name": "libm.so.6",
+              "sha256": "6d567d53e895273ca14a1f9dc164fc6c8d39aed2f60aa46a733c2784228915f3"
+            },
+            {
+              "name": "libpthread.so.0",
+              "sha256": "85e21f7dba0394411d00959176fd18b470e575b0b05f1f4f41e5636802ce0500"
+            },
+            {
+              "name": "libstdc++.so.6.0.33",
+              "sha256": "972bb2a18b71140dab0240f8a1f68ab3fb1d56bcd4c4f824a91b70888faf5a00"
+            },
+            {
+              "name": "node",
+              "sha256": "e6ec2c188d83d813f81f2de8aea084d74dce603ac1abedd0a30ad941b10087b2"
+            }
+          ],
+          "environment": {
+            "LANG": "C.UTF-8",
+            "LC_ALL": "C.UTF-8",
+            "TZ": "UTC"
+          },
+          "nodeArguments": [
+            "--openssl-config=/dev/null",
+            "--no-addons",
+            "--no-global-search-paths"
+          ],
+          "executableClosureProven": true
+        },
+        "components": [
+          {
+            "id": "workflow-governance",
+            "kind": "check",
+            "inputDigest": "5d1c77f8990fe2ac8c610070c54061b44c34c2b2604ba993897d5575b9f3b9d5",
+            "baselineInputDigest": "0009e6ec1d28747a80a53739039af36fd68e4368053ff54469d60addec761fe2",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "The workflow and release regression processes inspect repository-wide policy and Git history; their complete external input closure is unproven.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "scripts/generated/workspace-contract.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "workspace-contract",
+            "kind": "check",
+            "inputDigest": "651924720d291086681bb4d6b23404b089a85bd155e01ebfba6cf81ce4e966b9",
+            "baselineInputDigest": "fc53ce88f69f9dbc958a9490c38940511470465ce005462754d52332b46ffb99",
+            "unchanged": false,
+            "dependencyClosureProven": true,
+            "disposition": "RERUN_INPUT_CHANGED",
+            "reason": "The sealed generator uses only Node builtins and reads the two explicitly named source/output files; executable bytes, loaded libraries, configuration and sanitized environment are bound.",
+            "fileCount": 3,
+            "expiredInputs": [
+              "scripts/generated/workspace-contract.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "source-types-generated",
+            "kind": "check",
+            "inputDigest": "dc5e66e168de18027255b08bdb80c2cc5874f7d330909721deedfd70e92d4682",
+            "baselineInputDigest": "e8a336e507284cfbfb65bcf37fe6fb44f7f2de9063977bbd3153627347d3d1ec",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Generated schemas, dependency locks, fixtures, TypeScript configuration and both workspaces are bound conservatively; generator/executable read closures remain unproven.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "scripts/generated/workspace-contract.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "backend-tests",
+            "kind": "check",
+            "inputDigest": "65523ba1c9ede88371082dbcdfd972194d9f7672d2d9d3e747d8af2677794081",
+            "baselineInputDigest": "cb6d10125a8425c230f04e413953fbb8c1c5d4b128821fcefd3c358bfa0598ab",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Integration tests, fixtures, providers and service state do not yet have a verified reusable closure.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "scripts/generated/workspace-contract.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "frontend-tests",
+            "kind": "check",
+            "inputDigest": "76908fef97134af68e6095f267bdea563c065302286fda79125b1a3d77c66854",
+            "baselineInputDigest": "ab158aad5d8fc30db2d16536f1c0dcab0ea0fb0458141234aae232781c568610",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Root tests import workspace contracts and browser/service state; path filtering alone cannot establish a reusable closure.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "scripts/generated/workspace-contract.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "z4-native",
+            "kind": "build",
+            "inputDigest": "e757ea54741c59e1d7a1d30dbb1e3f67774c089ffc18dfb7c3bf44c4065d5205",
+            "baselineInputDigest": "e757ea54741c59e1d7a1d30dbb1e3f67774c089ffc18dfb7c3bf44c4065d5205",
+            "unchanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Repository inputs, Cargo locks, compiler pins and settings are bound, but system linker/libraries and dependency build-script reads remain unproven.",
+            "fileCount": 15,
+            "expiredInputs": [],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "frontend-package",
+            "kind": "package",
+            "inputDigest": "28642de3e4d669ef95f56f4d142336def0216c3e69a6972fc8be7d37d66f26da",
+            "baselineInputDigest": "1d6a8fe0041900e468e41119b22d3b6926cc663cf8e79840f8e5a342541f1086",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "The standalone bundle embeds the release SHA and production browser configuration; a new exact-SHA package is required.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "scripts/generated/workspace-contract.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "runtime-package",
+            "kind": "package",
+            "inputDigest": "c9fcda228267f9c3a6b68965210b2aa0f6d412944fffe9c1ffd1d245c5271bc5",
+            "baselineInputDigest": "b2282f2dbc0a5a528ed8a8899a48f9dd7c8cbe4c58254d022b12af0e96e80458",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "The API/worker image embeds the release SHA and includes native/runtime inputs; a new exact-SHA package is required.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "scripts/generated/workspace-contract.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "security",
+            "kind": "check",
+            "inputDigest": "b2d8c6bf3347a451cedaaea10220a336632c6477c8780f7384259f593c6717f5",
+            "baselineInputDigest": "67446930024128d95993285db5bf3bca170b97851b228338d460f48cfaf35edf",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "reason": "Vulnerability intelligence, history scanning and security policy must be checked in the current release run.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "scripts/generated/workspace-contract.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "readiness",
+            "kind": "check",
+            "inputDigest": "df3efdd703d3e8c6d34f0b39f3f9ffdcfb0a631ac77f27fb8dcd4836dd02baeb",
+            "baselineInputDigest": "74c811f051401aebe29eababaf930ab13de4b23d6ac3c367c00791cbdcfae809",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "reason": "Current migration rehearsals, provider/environment readiness and release qualifications must run for the exact release.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "scripts/generated/workspace-contract.ts"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "deployment-readback",
+            "kind": "check",
+            "inputDigest": "38e75fd5adadec7959d602f9bf4bc92585d94a342591950a93338ab61d6bb12c",
+            "baselineInputDigest": "5fb9e1b02dc504fdd9a400207d550461e514ab0bd634544551623a1acc794386",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "reason": "Website, API and durable worker outcome must be read from the actual newly deployed origin and match the exact release SHA.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "scripts/generated/workspace-contract.ts"
+            ],
+            "changedExecutableInputs": []
+          }
+        ],
+        "requiredFreshGates": [
+          "source-release-gate",
+          "backend-release-gate",
+          "security-release-gate",
+          "readiness-release-gate",
+          "root-release-gate",
+          "release-profile"
+        ],
+        "qualification": "PLAN_ONLY_REUSE_REQUIRES_AUTHENTICATED_PRODUCER_AND_OUTPUT_VERIFICATION"
+      }
+    },
+    {
+      "case": "native-compiler-pin",
+      "description": "Change one x86_64 Rust compiler archive checksum. This is an invalidation probe, not an approved compiler upgrade.",
+      "syntheticCommit": "30c2596acf08a266ef145ff3ae99ce207eeb27af",
+      "syntheticTree": "4f770ca818e4f8c7a0c476512cbe8fa3c0c92b60",
+      "mutation": {
+        "path": "finnor-os/scripts/project-z/z4/toolchain-pins.json",
+        "mode": "100644",
+        "beforeBlob": "f51d36d4696c3fe3a8e4737093cd272f0272fe2c",
+        "afterBlob": "036c819d56114a33f84e551965b30e9eea3e640f",
+        "beforeSha256": "f605187e0923d9cf93169f14ac8f404f12cc69c6c873199f5ddf96c688f662d0",
+        "afterSha256": "b3a4f0c549f3e12f6d101ecd52772f5443e12be84b384622d1b6423cbdb7ef5b",
+        "method": "json-field",
+        "field": "rust.components[component=rustc].sha256",
+        "from": "78b2dd9c6b1fcd2621fa81c611cf5e2d6950690775038b585c64f364422886e0",
+        "to": "78b2dd9c6b1fcd2621fa81c611cf5e2d6950690775038b585c64f364422886e1"
+      },
+      "oracle": {
+        "result": "PASS",
+        "expectedInputChanges": {
+          "workflow-governance": true,
+          "source-types-generated": true,
+          "backend-tests": true,
+          "frontend-tests": true,
+          "frontend-package": true,
+          "runtime-package": true,
+          "security": true,
+          "readiness": true,
+          "deployment-readback": true,
+          "workspace-contract": false,
+          "z4-native": true
+        },
+        "observations": [
+          {
+            "component": "workflow-governance",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "finnor-os/scripts/project-z/z4/toolchain-pins.json"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "The workflow and release regression processes inspect repository-wide policy and Git history; their complete external input closure is unproven.",
+            "result": "PASS"
+          },
+          {
+            "component": "workspace-contract",
+            "expectedInputChanged": false,
+            "observedInputChanged": false,
+            "dependencyClosureProven": true,
+            "disposition": "VERIFY_TRUSTED_EVIDENCE_OR_RUN",
+            "expiredInputs": [],
+            "changedExecutableInputs": [],
+            "reason": "The sealed generator uses only Node builtins and reads the two explicitly named source/output files; executable bytes, loaded libraries, configuration and sanitized environment are bound.",
+            "result": "PASS"
+          },
+          {
+            "component": "source-types-generated",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "finnor-os/scripts/project-z/z4/toolchain-pins.json"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Generated schemas, dependency locks, fixtures, TypeScript configuration and both workspaces are bound conservatively; generator/executable read closures remain unproven.",
+            "result": "PASS"
+          },
+          {
+            "component": "backend-tests",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "finnor-os/scripts/project-z/z4/toolchain-pins.json"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Integration tests, fixtures, providers and service state do not yet have a verified reusable closure.",
+            "result": "PASS"
+          },
+          {
+            "component": "frontend-tests",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "finnor-os/scripts/project-z/z4/toolchain-pins.json"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Root tests import workspace contracts and browser/service state; path filtering alone cannot establish a reusable closure.",
+            "result": "PASS"
+          },
+          {
+            "component": "z4-native",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "finnor-os/scripts/project-z/z4/toolchain-pins.json"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Repository inputs, Cargo locks, compiler pins and settings are bound, but system linker/libraries and dependency build-script reads remain unproven.",
+            "result": "PASS"
+          },
+          {
+            "component": "frontend-package",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "finnor-os/scripts/project-z/z4/toolchain-pins.json"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "The standalone bundle embeds the release SHA and production browser configuration; a new exact-SHA package is required.",
+            "result": "PASS"
+          },
+          {
+            "component": "runtime-package",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "finnor-os/scripts/project-z/z4/toolchain-pins.json"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "The API/worker image embeds the release SHA and includes native/runtime inputs; a new exact-SHA package is required.",
+            "result": "PASS"
+          },
+          {
+            "component": "security",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "expiredInputs": [
+              "finnor-os/scripts/project-z/z4/toolchain-pins.json"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Vulnerability intelligence, history scanning and security policy must be checked in the current release run.",
+            "result": "PASS"
+          },
+          {
+            "component": "readiness",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "expiredInputs": [
+              "finnor-os/scripts/project-z/z4/toolchain-pins.json"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Current migration rehearsals, provider/environment readiness and release qualifications must run for the exact release.",
+            "result": "PASS"
+          },
+          {
+            "component": "deployment-readback",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "expiredInputs": [
+              "finnor-os/scripts/project-z/z4/toolchain-pins.json"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Website, API and durable worker outcome must be read from the actual newly deployed origin and match the exact release SHA.",
+            "result": "PASS"
+          }
+        ]
+      },
+      "inputChangedComponents": [
+        "workflow-governance",
+        "source-types-generated",
+        "backend-tests",
+        "frontend-tests",
+        "z4-native",
+        "frontend-package",
+        "runtime-package",
+        "security",
+        "readiness",
+        "deployment-readback"
+      ],
+      "unchangedInputComponents": [
+        "workspace-contract"
+      ],
+      "reusableEvidenceExpired": [],
+      "plan": {
+        "schema": "finnor.incremental-certification-plan.v1",
+        "sha": "30c2596acf08a266ef145ff3ae99ce207eeb27af",
+        "tree": "4f770ca818e4f8c7a0c476512cbe8fa3c0c92b60",
+        "baselineSha": "a2b3a6b4b5f1bb08369f7f5c3dbcf0ed4261573f",
+        "architecture": "linux-x64",
+        "execution": {
+          "architecture": "linux-x64",
+          "kernel": "6.18.64",
+          "nodeVersion": "v22.22.3",
+          "executableSha256": "e6ec2c188d83d813f81f2de8aea084d74dce603ac1abedd0a30ad941b10087b2",
+          "compilerConfigurationSha256": "62289096123d9ece9c259e642016f485e17d751354a32e10a890d933a351b104",
+          "loadedExecutableFiles": [
+            {
+              "name": "ld-linux-x86-64.so.2",
+              "sha256": "8642358c60bdf4579911381070c69cc7b1a447809b73d483ce799c4421609d21"
+            },
+            {
+              "name": "libc.so.6",
+              "sha256": "cc7377e8816cefadbb4ee083f5387f67a4a883d90bc273160842a6ac075af662"
+            },
+            {
+              "name": "libdl.so.2",
+              "sha256": "295fa521a03cd2faa99974f378c9e23dd622021ec7d32bcad4f8ea61aec8a872"
+            },
+            {
+              "name": "libgcc_s.so.1",
+              "sha256": "30c61ab012a4241bed033725a09b61f5fdd3bb7df95ee852d0b096520524c7af"
+            },
+            {
+              "name": "libm.so.6",
+              "sha256": "6d567d53e895273ca14a1f9dc164fc6c8d39aed2f60aa46a733c2784228915f3"
+            },
+            {
+              "name": "libpthread.so.0",
+              "sha256": "85e21f7dba0394411d00959176fd18b470e575b0b05f1f4f41e5636802ce0500"
+            },
+            {
+              "name": "libstdc++.so.6.0.33",
+              "sha256": "972bb2a18b71140dab0240f8a1f68ab3fb1d56bcd4c4f824a91b70888faf5a00"
+            },
+            {
+              "name": "node",
+              "sha256": "e6ec2c188d83d813f81f2de8aea084d74dce603ac1abedd0a30ad941b10087b2"
+            }
+          ],
+          "environment": {
+            "LANG": "C.UTF-8",
+            "LC_ALL": "C.UTF-8",
+            "TZ": "UTC"
+          },
+          "nodeArguments": [
+            "--openssl-config=/dev/null",
+            "--no-addons",
+            "--no-global-search-paths"
+          ],
+          "executableClosureProven": true
+        },
+        "components": [
+          {
+            "id": "workflow-governance",
+            "kind": "check",
+            "inputDigest": "ff0ec7f38538ea9f7a856ac0cdcf2c740a7112cc0244219a926af075b644058b",
+            "baselineInputDigest": "0009e6ec1d28747a80a53739039af36fd68e4368053ff54469d60addec761fe2",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "The workflow and release regression processes inspect repository-wide policy and Git history; their complete external input closure is unproven.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/scripts/project-z/z4/toolchain-pins.json"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "workspace-contract",
+            "kind": "check",
+            "inputDigest": "fc53ce88f69f9dbc958a9490c38940511470465ce005462754d52332b46ffb99",
+            "baselineInputDigest": "fc53ce88f69f9dbc958a9490c38940511470465ce005462754d52332b46ffb99",
+            "unchanged": true,
+            "dependencyClosureProven": true,
+            "disposition": "VERIFY_TRUSTED_EVIDENCE_OR_RUN",
+            "reason": "The sealed generator uses only Node builtins and reads the two explicitly named source/output files; executable bytes, loaded libraries, configuration and sanitized environment are bound.",
+            "fileCount": 3,
+            "expiredInputs": [],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "source-types-generated",
+            "kind": "check",
+            "inputDigest": "c0b9b9545cc8e6b8a1a4599b599bf8f79416153c762b208343ae53bc3e7fe026",
+            "baselineInputDigest": "e8a336e507284cfbfb65bcf37fe6fb44f7f2de9063977bbd3153627347d3d1ec",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Generated schemas, dependency locks, fixtures, TypeScript configuration and both workspaces are bound conservatively; generator/executable read closures remain unproven.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/scripts/project-z/z4/toolchain-pins.json"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "backend-tests",
+            "kind": "check",
+            "inputDigest": "9a0325e3294e9d2b2386e059c0c2d57b3dc563603228ff7fb0fd456504035dd0",
+            "baselineInputDigest": "cb6d10125a8425c230f04e413953fbb8c1c5d4b128821fcefd3c358bfa0598ab",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Integration tests, fixtures, providers and service state do not yet have a verified reusable closure.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/scripts/project-z/z4/toolchain-pins.json"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "frontend-tests",
+            "kind": "check",
+            "inputDigest": "f3b0a219a30878727af42a5dbfe221984236286db9a19dab6c549cb36e131a6a",
+            "baselineInputDigest": "ab158aad5d8fc30db2d16536f1c0dcab0ea0fb0458141234aae232781c568610",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Root tests import workspace contracts and browser/service state; path filtering alone cannot establish a reusable closure.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/scripts/project-z/z4/toolchain-pins.json"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "z4-native",
+            "kind": "build",
+            "inputDigest": "9b51449eea6f6d4b31a62a0745fa22765434db506d835de7a6b9552530b5046f",
+            "baselineInputDigest": "e757ea54741c59e1d7a1d30dbb1e3f67774c089ffc18dfb7c3bf44c4065d5205",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Repository inputs, Cargo locks, compiler pins and settings are bound, but system linker/libraries and dependency build-script reads remain unproven.",
+            "fileCount": 15,
+            "expiredInputs": [
+              "finnor-os/scripts/project-z/z4/toolchain-pins.json"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "frontend-package",
+            "kind": "package",
+            "inputDigest": "f78870050d7c145efb3f9c2aba03baa9732863fbc889ab495f3a0d8bd38c90b9",
+            "baselineInputDigest": "1d6a8fe0041900e468e41119b22d3b6926cc663cf8e79840f8e5a342541f1086",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "The standalone bundle embeds the release SHA and production browser configuration; a new exact-SHA package is required.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/scripts/project-z/z4/toolchain-pins.json"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "runtime-package",
+            "kind": "package",
+            "inputDigest": "2d74647ce2f9414ebe9a0c5377e120df2ee349128046e849e37ec3623a55ae8b",
+            "baselineInputDigest": "b2282f2dbc0a5a528ed8a8899a48f9dd7c8cbe4c58254d022b12af0e96e80458",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "The API/worker image embeds the release SHA and includes native/runtime inputs; a new exact-SHA package is required.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/scripts/project-z/z4/toolchain-pins.json"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "security",
+            "kind": "check",
+            "inputDigest": "cdd82c43a269286df01ca8bfa5d076f85ac0bfe74bbf5bf3b136a532dba362e5",
+            "baselineInputDigest": "67446930024128d95993285db5bf3bca170b97851b228338d460f48cfaf35edf",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "reason": "Vulnerability intelligence, history scanning and security policy must be checked in the current release run.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/scripts/project-z/z4/toolchain-pins.json"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "readiness",
+            "kind": "check",
+            "inputDigest": "eaa93830c28bcd30ee11006ce93e9588768c5abbfcb01ab53c22efd587bca6f1",
+            "baselineInputDigest": "74c811f051401aebe29eababaf930ab13de4b23d6ac3c367c00791cbdcfae809",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "reason": "Current migration rehearsals, provider/environment readiness and release qualifications must run for the exact release.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/scripts/project-z/z4/toolchain-pins.json"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "deployment-readback",
+            "kind": "check",
+            "inputDigest": "231ab964dc44d06d3a91b6438d6a5b87fdfc1e6084b3ae6ee19ecbf9830dd8e6",
+            "baselineInputDigest": "5fb9e1b02dc504fdd9a400207d550461e514ab0bd634544551623a1acc794386",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "reason": "Website, API and durable worker outcome must be read from the actual newly deployed origin and match the exact release SHA.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "finnor-os/scripts/project-z/z4/toolchain-pins.json"
+            ],
+            "changedExecutableInputs": []
+          }
+        ],
+        "requiredFreshGates": [
+          "source-release-gate",
+          "backend-release-gate",
+          "security-release-gate",
+          "readiness-release-gate",
+          "root-release-gate",
+          "release-profile"
+        ],
+        "qualification": "PLAN_ONLY_REUSE_REQUIRES_AUTHENTICATED_PRODUCER_AND_OUTPUT_VERIFICATION"
+      }
+    },
+    {
+      "case": "release-toolchain-pin",
+      "description": "Change the shared Node compiler/runtime pin; the probe does not install or qualify that version.",
+      "syntheticCommit": "e5400619152a0d0c104d7cd15e2c1c49ec5b2f4d",
+      "syntheticTree": "8b3b0e18fb4f040642662457afda2b115c580725",
+      "mutation": {
+        "path": "infra/deployment/release-toolchain.json",
+        "mode": "100644",
+        "beforeBlob": "03846b6d0813d9697940994144bc48d1e119261d",
+        "afterBlob": "1f6285f96d8b2d2c91d3d4b465a165a681ed23a2",
+        "beforeSha256": "ec1e75590dcd7277e6d0a950f2eef22c617b24f976ce175b50ffb8c71d1ff6c8",
+        "afterSha256": "475a46c0feecc7583aedcac4ea9055a1be8fce905e37c3bf4399254b5cbaee70",
+        "method": "json-field",
+        "field": "nodeVersion",
+        "from": "22.22.3",
+        "to": "22.22.4"
+      },
+      "oracle": {
+        "result": "PASS",
+        "expectedInputChanges": {
+          "workflow-governance": true,
+          "source-types-generated": true,
+          "backend-tests": true,
+          "frontend-tests": true,
+          "frontend-package": true,
+          "runtime-package": true,
+          "security": true,
+          "readiness": true,
+          "deployment-readback": true,
+          "workspace-contract": true,
+          "z4-native": true
+        },
+        "observations": [
+          {
+            "component": "workflow-governance",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "infra/deployment/release-toolchain.json"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "The workflow and release regression processes inspect repository-wide policy and Git history; their complete external input closure is unproven.",
+            "result": "PASS"
+          },
+          {
+            "component": "workspace-contract",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "infra/deployment/release-toolchain.json"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "The sealed generator uses only Node builtins and reads the two explicitly named source/output files; executable bytes, loaded libraries, configuration and sanitized environment are bound.",
+            "result": "PASS"
+          },
+          {
+            "component": "source-types-generated",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "infra/deployment/release-toolchain.json"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Generated schemas, dependency locks, fixtures, TypeScript configuration and both workspaces are bound conservatively; generator/executable read closures remain unproven.",
+            "result": "PASS"
+          },
+          {
+            "component": "backend-tests",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "infra/deployment/release-toolchain.json"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Integration tests, fixtures, providers and service state do not yet have a verified reusable closure.",
+            "result": "PASS"
+          },
+          {
+            "component": "frontend-tests",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "infra/deployment/release-toolchain.json"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Root tests import workspace contracts and browser/service state; path filtering alone cannot establish a reusable closure.",
+            "result": "PASS"
+          },
+          {
+            "component": "z4-native",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "infra/deployment/release-toolchain.json"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Repository inputs, Cargo locks, compiler pins and settings are bound, but system linker/libraries and dependency build-script reads remain unproven.",
+            "result": "PASS"
+          },
+          {
+            "component": "frontend-package",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "infra/deployment/release-toolchain.json"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "The standalone bundle embeds the release SHA and production browser configuration; a new exact-SHA package is required.",
+            "result": "PASS"
+          },
+          {
+            "component": "runtime-package",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "expiredInputs": [
+              "infra/deployment/release-toolchain.json"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "The API/worker image embeds the release SHA and includes native/runtime inputs; a new exact-SHA package is required.",
+            "result": "PASS"
+          },
+          {
+            "component": "security",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "expiredInputs": [
+              "infra/deployment/release-toolchain.json"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Vulnerability intelligence, history scanning and security policy must be checked in the current release run.",
+            "result": "PASS"
+          },
+          {
+            "component": "readiness",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "expiredInputs": [
+              "infra/deployment/release-toolchain.json"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Current migration rehearsals, provider/environment readiness and release qualifications must run for the exact release.",
+            "result": "PASS"
+          },
+          {
+            "component": "deployment-readback",
+            "expectedInputChanged": true,
+            "observedInputChanged": true,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "expiredInputs": [
+              "infra/deployment/release-toolchain.json"
+            ],
+            "changedExecutableInputs": [],
+            "reason": "Website, API and durable worker outcome must be read from the actual newly deployed origin and match the exact release SHA.",
+            "result": "PASS"
+          }
+        ]
+      },
+      "inputChangedComponents": [
+        "workflow-governance",
+        "workspace-contract",
+        "source-types-generated",
+        "backend-tests",
+        "frontend-tests",
+        "z4-native",
+        "frontend-package",
+        "runtime-package",
+        "security",
+        "readiness",
+        "deployment-readback"
+      ],
+      "unchangedInputComponents": [],
+      "reusableEvidenceExpired": [
+        "workspace-contract"
+      ],
+      "plan": {
+        "schema": "finnor.incremental-certification-plan.v1",
+        "sha": "e5400619152a0d0c104d7cd15e2c1c49ec5b2f4d",
+        "tree": "8b3b0e18fb4f040642662457afda2b115c580725",
+        "baselineSha": "a2b3a6b4b5f1bb08369f7f5c3dbcf0ed4261573f",
+        "architecture": "linux-x64",
+        "execution": {
+          "architecture": "linux-x64",
+          "kernel": "6.18.64",
+          "nodeVersion": "v22.22.3",
+          "executableSha256": "e6ec2c188d83d813f81f2de8aea084d74dce603ac1abedd0a30ad941b10087b2",
+          "compilerConfigurationSha256": "62289096123d9ece9c259e642016f485e17d751354a32e10a890d933a351b104",
+          "loadedExecutableFiles": [
+            {
+              "name": "ld-linux-x86-64.so.2",
+              "sha256": "8642358c60bdf4579911381070c69cc7b1a447809b73d483ce799c4421609d21"
+            },
+            {
+              "name": "libc.so.6",
+              "sha256": "cc7377e8816cefadbb4ee083f5387f67a4a883d90bc273160842a6ac075af662"
+            },
+            {
+              "name": "libdl.so.2",
+              "sha256": "295fa521a03cd2faa99974f378c9e23dd622021ec7d32bcad4f8ea61aec8a872"
+            },
+            {
+              "name": "libgcc_s.so.1",
+              "sha256": "30c61ab012a4241bed033725a09b61f5fdd3bb7df95ee852d0b096520524c7af"
+            },
+            {
+              "name": "libm.so.6",
+              "sha256": "6d567d53e895273ca14a1f9dc164fc6c8d39aed2f60aa46a733c2784228915f3"
+            },
+            {
+              "name": "libpthread.so.0",
+              "sha256": "85e21f7dba0394411d00959176fd18b470e575b0b05f1f4f41e5636802ce0500"
+            },
+            {
+              "name": "libstdc++.so.6.0.33",
+              "sha256": "972bb2a18b71140dab0240f8a1f68ab3fb1d56bcd4c4f824a91b70888faf5a00"
+            },
+            {
+              "name": "node",
+              "sha256": "e6ec2c188d83d813f81f2de8aea084d74dce603ac1abedd0a30ad941b10087b2"
+            }
+          ],
+          "environment": {
+            "LANG": "C.UTF-8",
+            "LC_ALL": "C.UTF-8",
+            "TZ": "UTC"
+          },
+          "nodeArguments": [
+            "--openssl-config=/dev/null",
+            "--no-addons",
+            "--no-global-search-paths"
+          ],
+          "executableClosureProven": true
+        },
+        "components": [
+          {
+            "id": "workflow-governance",
+            "kind": "check",
+            "inputDigest": "65af84d1d9217595890a4f25d7e5d3b62fc1d186b1c701dcdf53935227cdb084",
+            "baselineInputDigest": "0009e6ec1d28747a80a53739039af36fd68e4368053ff54469d60addec761fe2",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "The workflow and release regression processes inspect repository-wide policy and Git history; their complete external input closure is unproven.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "infra/deployment/release-toolchain.json"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "workspace-contract",
+            "kind": "check",
+            "inputDigest": "8873466c61d48113bda19249b0c1ac306dd4d6f3bdc13aaa04d26b877dbe031c",
+            "baselineInputDigest": "fc53ce88f69f9dbc958a9490c38940511470465ce005462754d52332b46ffb99",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "The sealed generator uses only Node builtins and reads the two explicitly named source/output files; executable bytes, loaded libraries, configuration and sanitized environment are bound.",
+            "fileCount": 3,
+            "expiredInputs": [
+              "infra/deployment/release-toolchain.json"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "source-types-generated",
+            "kind": "check",
+            "inputDigest": "13fc9c5e1e23c1a5018fa2d3d1cc3216f248fbd1a740e1a6c2a7b227717e2409",
+            "baselineInputDigest": "e8a336e507284cfbfb65bcf37fe6fb44f7f2de9063977bbd3153627347d3d1ec",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Generated schemas, dependency locks, fixtures, TypeScript configuration and both workspaces are bound conservatively; generator/executable read closures remain unproven.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "infra/deployment/release-toolchain.json"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "backend-tests",
+            "kind": "check",
+            "inputDigest": "54afedc081b9128acf35d35337283854f6020b2811cc15b7cf8497e4088a84be",
+            "baselineInputDigest": "cb6d10125a8425c230f04e413953fbb8c1c5d4b128821fcefd3c358bfa0598ab",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Integration tests, fixtures, providers and service state do not yet have a verified reusable closure.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "infra/deployment/release-toolchain.json"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "frontend-tests",
+            "kind": "check",
+            "inputDigest": "2f9711b2599f5b5fbd3673846c54857f401db68cf685e36a89ec51b6d683d31c",
+            "baselineInputDigest": "ab158aad5d8fc30db2d16536f1c0dcab0ea0fb0458141234aae232781c568610",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Root tests import workspace contracts and browser/service state; path filtering alone cannot establish a reusable closure.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "infra/deployment/release-toolchain.json"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "z4-native",
+            "kind": "build",
+            "inputDigest": "bfa6ff61c5c4740474d194532007b593f73814dd805cd61864f69b04dba10a3f",
+            "baselineInputDigest": "e757ea54741c59e1d7a1d30dbb1e3f67774c089ffc18dfb7c3bf44c4065d5205",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "Repository inputs, Cargo locks, compiler pins and settings are bound, but system linker/libraries and dependency build-script reads remain unproven.",
+            "fileCount": 15,
+            "expiredInputs": [
+              "infra/deployment/release-toolchain.json"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "frontend-package",
+            "kind": "package",
+            "inputDigest": "d5dd3738827a09fd36a32583e1cb065f4e3c41d67b27b0363ab2d5ad04578f4d",
+            "baselineInputDigest": "1d6a8fe0041900e468e41119b22d3b6926cc663cf8e79840f8e5a342541f1086",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "The standalone bundle embeds the release SHA and production browser configuration; a new exact-SHA package is required.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "infra/deployment/release-toolchain.json"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "runtime-package",
+            "kind": "package",
+            "inputDigest": "0eec7136ded105f20ec3c5a491365dbdfbea8169df24ecba78db8d0e654b275b",
+            "baselineInputDigest": "b2282f2dbc0a5a528ed8a8899a48f9dd7c8cbe4c58254d022b12af0e96e80458",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RERUN_UNPROVEN_CLOSURE",
+            "reason": "The API/worker image embeds the release SHA and includes native/runtime inputs; a new exact-SHA package is required.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "infra/deployment/release-toolchain.json"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "security",
+            "kind": "check",
+            "inputDigest": "dda64f534557ed2231765d927493437093fd272c3cdb5771d1f5370f09e94f75",
+            "baselineInputDigest": "67446930024128d95993285db5bf3bca170b97851b228338d460f48cfaf35edf",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "reason": "Vulnerability intelligence, history scanning and security policy must be checked in the current release run.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "infra/deployment/release-toolchain.json"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "readiness",
+            "kind": "check",
+            "inputDigest": "46c48abf99d2fa314257f52a30032054666288c8d66b4d2dee324b0b13be914c",
+            "baselineInputDigest": "74c811f051401aebe29eababaf930ab13de4b23d6ac3c367c00791cbdcfae809",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "reason": "Current migration rehearsals, provider/environment readiness and release qualifications must run for the exact release.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "infra/deployment/release-toolchain.json"
+            ],
+            "changedExecutableInputs": []
+          },
+          {
+            "id": "deployment-readback",
+            "kind": "check",
+            "inputDigest": "f7790288b9734d015787157f0105f06bf2f82af7cb7f150d5fa540d4b13cc9e9",
+            "baselineInputDigest": "5fb9e1b02dc504fdd9a400207d550461e514ab0bd634544551623a1acc794386",
+            "unchanged": false,
+            "dependencyClosureProven": false,
+            "disposition": "RUN_FRESH",
+            "reason": "Website, API and durable worker outcome must be read from the actual newly deployed origin and match the exact release SHA.",
+            "fileCount": 8788,
+            "expiredInputs": [
+              "infra/deployment/release-toolchain.json"
+            ],
+            "changedExecutableInputs": []
+          }
+        ],
+        "requiredFreshGates": [
+          "source-release-gate",
+          "backend-release-gate",
+          "security-release-gate",
+          "readiness-release-gate",
+          "root-release-gate",
+          "release-profile"
+        ],
+        "qualification": "PLAN_ONLY_REUSE_REQUIRES_AUTHENTICATED_PRODUCER_AND_OUTPUT_VERIFICATION"
+      }
+    }
+  ],
+  "executionPerformed": false,
+  "packagesProduced": false,
+  "deploymentPerformed": false,
+  "trustedReuseObserved": false,
+  "qualification": "ISOLATED_SOURCE_INVALIDATION_ONLY_NOT_CHECK_EXECUTION_BUILD_REUSE_COST_OR_RELEASE_CERTIFICATION",
+  "reproduction": {
+    "command": "node scripts/release/certification-invalidation.mjs --repository <checkout> --base-sha <baseCommit> --output <new-report.json>",
+    "deterministicCommitTime": "1796428057 +0000",
+    "syntheticObjectsRetained": false
+  }
+}

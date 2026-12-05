@@ -1,0 +1,306 @@
+{
+  "schema": "finnor.release-cost-summary.v1",
+  "cases": [
+    {
+      "scenario": "cold-full",
+      "revision": "e85a17d4f682bc63976907057e4c1f566996ce3e",
+      "tree": "b6cbd68930b8ced70d417e07dd97aca09da3d8ae",
+      "change": "baseline",
+      "runnerProfiles": [
+        "local-linux-x64-node22.22.3-npm10.9.8",
+        "local-linux-x64-node22.22.3-npm11.19.1"
+      ],
+      "processCpuSeconds": 750.349563,
+      "runnerCpuSeconds": null,
+      "commandElapsedSeconds": 476.279525693,
+      "failedCommands": 3,
+      "verifiedPackaging": [],
+      "phases": [
+        {
+          "phase": "checkout",
+          "commands": 2,
+          "processCpuSeconds": 3.556455
+        },
+        {
+          "phase": "toolchain",
+          "commands": 2,
+          "processCpuSeconds": 1.606038
+        },
+        {
+          "phase": "install",
+          "commands": 4,
+          "processCpuSeconds": 98.586839
+        },
+        {
+          "phase": "cache-transfer",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "build",
+          "commands": 5,
+          "processCpuSeconds": 632.676987
+        },
+        {
+          "phase": "check",
+          "commands": 4,
+          "processCpuSeconds": 2.640677
+        },
+        {
+          "phase": "security",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "readiness",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "assembly",
+          "commands": 2,
+          "processCpuSeconds": 8.723662000000001
+        },
+        {
+          "phase": "verification",
+          "commands": 2,
+          "processCpuSeconds": 2.558905
+        }
+      ],
+      "complete": false,
+      "incomplete": [
+        "No exclusive runner CPU interval; child CPU excludes services, actions and background processes",
+        "At least one measured command failed and no final package verification passed",
+        "Runner/toolchain profiles differ inside this case",
+        "Unaccounted phases: cache-transfer, security, readiness",
+        "Certified package identity and trusted workflow coverage must be verified for both frontend and API/worker runtime"
+      ],
+      "targetWarmToFullRatio": 0.01,
+      "targetMet": null
+    },
+    {
+      "scenario": "cold-full",
+      "revision": "e85a17d4f682bc63976907057e4c1f566996ce3e",
+      "tree": "b6cbd68930b8ced70d417e07dd97aca09da3d8ae",
+      "change": "disposable-readback",
+      "runnerProfiles": [
+        "local-linux-x64-node22.22.3-npm10.9.8"
+      ],
+      "processCpuSeconds": 117.290774,
+      "runnerCpuSeconds": null,
+      "commandElapsedSeconds": 106.94367818600017,
+      "failedCommands": 1,
+      "verifiedPackaging": [],
+      "phases": [
+        {
+          "phase": "checkout",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "toolchain",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "install",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "cache-transfer",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "build",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "check",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "security",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "readiness",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "assembly",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "verification",
+          "commands": 1,
+          "processCpuSeconds": 0.259735
+        }
+      ],
+      "complete": false,
+      "incomplete": [
+        "No exclusive runner CPU interval; child CPU excludes services, actions and background processes",
+        "At least one measured command failed and no final package verification passed",
+        "Unaccounted phases: checkout, toolchain, install, cache-transfer, build, check, security, readiness, assembly, verification",
+        "Certified package identity and trusted workflow coverage must be verified for both frontend and API/worker runtime"
+      ],
+      "targetWarmToFullRatio": 0.01,
+      "targetMet": null
+    },
+    {
+      "scenario": "warm-full",
+      "revision": "e85a17d4f682bc63976907057e4c1f566996ce3e",
+      "tree": "b6cbd68930b8ced70d417e07dd97aca09da3d8ae",
+      "change": "baseline",
+      "runnerProfiles": [
+        "local-linux-x64-node22.22.3-npm10.9.8"
+      ],
+      "processCpuSeconds": 685.865474,
+      "runnerCpuSeconds": null,
+      "commandElapsedSeconds": 497.5978151099994,
+      "failedCommands": 0,
+      "verifiedPackaging": [],
+      "phases": [
+        {
+          "phase": "checkout",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "toolchain",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "install",
+          "commands": 2,
+          "processCpuSeconds": 83.43425
+        },
+        {
+          "phase": "cache-transfer",
+          "commands": 2,
+          "processCpuSeconds": 24.148044000000002
+        },
+        {
+          "phase": "build",
+          "commands": 2,
+          "processCpuSeconds": 570.2241059999999
+        },
+        {
+          "phase": "check",
+          "commands": 4,
+          "processCpuSeconds": 1.5600509999999999
+        },
+        {
+          "phase": "security",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "readiness",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "assembly",
+          "commands": 1,
+          "processCpuSeconds": 5.5090639999999995
+        },
+        {
+          "phase": "verification",
+          "commands": 1,
+          "processCpuSeconds": 0.9899589999999999
+        }
+      ],
+      "complete": false,
+      "incomplete": [
+        "No exclusive runner CPU interval; child CPU excludes services, actions and background processes",
+        "Unaccounted phases: checkout, toolchain, security, readiness",
+        "Certified package identity and trusted workflow coverage must be verified for both frontend and API/worker runtime"
+      ],
+      "targetWarmToFullRatio": 0.01,
+      "targetMet": null
+    },
+    {
+      "scenario": "cold-full",
+      "revision": "e85a17d4f682bc63976907057e4c1f566996ce3e",
+      "tree": "b6cbd68930b8ced70d417e07dd97aca09da3d8ae",
+      "change": "artifact-recovery",
+      "runnerProfiles": [
+        "local-linux-x64-node22.22.3-npm10.9.8"
+      ],
+      "processCpuSeconds": 0.202525,
+      "runnerCpuSeconds": null,
+      "commandElapsedSeconds": 0.03239389600003051,
+      "failedCommands": 0,
+      "verifiedPackaging": [],
+      "phases": [
+        {
+          "phase": "checkout",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "toolchain",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "install",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "cache-transfer",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "build",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "check",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "security",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "readiness",
+          "commands": 0,
+          "processCpuSeconds": 0
+        },
+        {
+          "phase": "assembly",
+          "commands": 1,
+          "processCpuSeconds": 0.202525
+        },
+        {
+          "phase": "verification",
+          "commands": 0,
+          "processCpuSeconds": 0
+        }
+      ],
+      "complete": false,
+      "incomplete": [
+        "No exclusive runner CPU interval; child CPU excludes services, actions and background processes",
+        "Unaccounted phases: checkout, toolchain, install, cache-transfer, build, check, security, readiness, verification",
+        "Certified package identity and trusted workflow coverage must be verified for both frontend and API/worker runtime"
+      ],
+      "targetWarmToFullRatio": 0.01,
+      "targetMet": null
+    }
+  ],
+  "comparisons": []
+}

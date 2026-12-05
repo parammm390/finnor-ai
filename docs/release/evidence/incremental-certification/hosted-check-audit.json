@@ -1,0 +1,2715 @@
+{
+  "schema": "finnor.hosted-check-audit.v1",
+  "repository": "parammm390/finnor-ai",
+  "runId": 47437595912,
+  "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+  "measurement": "GitHub job/step wall time; runner CPU not available",
+  "cpuSeconds": null,
+  "totalSuccessfulJobSeconds": 6479,
+  "jobs": [
+    {
+      "id": 145406632713,
+      "name": "Select checks for this change",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:22:53Z",
+      "completedAt": "2026-12-04T22:23:12Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145406632713",
+      "elapsedSeconds": 19,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:22:54Z",
+          "completedAt": "2026-12-04T22:22:55Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:22:55Z",
+          "completedAt": "2026-12-04T22:23:05Z",
+          "elapsedSeconds": 10
+        },
+        {
+          "name": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:05Z",
+          "completedAt": "2026-12-04T22:23:09Z",
+          "elapsedSeconds": 4
+        },
+        {
+          "name": "Classify the exact pull-request diff",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:09Z",
+          "completedAt": "2026-12-04T22:23:09Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Retain complete SHA-bound changed-file evidence",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:09Z",
+          "completedAt": "2026-12-04T22:23:09Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:09Z",
+          "completedAt": "2026-12-04T22:23:10Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:10Z",
+          "completedAt": "2026-12-04T22:23:10Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:10Z",
+          "completedAt": "2026-12-04T22:23:10Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145406822059,
+      "name": "Secret and dependency security / Secrets - Scan complete Git history",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:23:14Z",
+      "completedAt": "2026-12-04T22:24:33Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145406822059",
+      "elapsedSeconds": 79,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:15Z",
+          "completedAt": "2026-12-04T22:23:15Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:15Z",
+          "completedAt": "2026-12-04T22:23:26Z",
+          "elapsedSeconds": 11
+        },
+        {
+          "name": "Scan complete base-to-head history",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:26Z",
+          "completedAt": "2026-12-04T22:23:27Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Verify exact exceptions and adversarial history controls",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:27Z",
+          "completedAt": "2026-12-04T22:24:30Z",
+          "elapsedSeconds": 63
+        },
+        {
+          "name": "Reject recurring mistakes added by this change",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:24:30Z",
+          "completedAt": "2026-12-04T22:24:31Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Retain redacted complete-history findings",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:24:31Z",
+          "completedAt": "2026-12-04T22:24:31Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:24:31Z",
+          "completedAt": "2026-12-04T22:24:32Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:24:32Z",
+          "completedAt": "2026-12-04T22:24:32Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145406822105,
+      "name": "Source and CI rules / CI definitions - Syntax and required checks",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:23:14Z",
+      "completedAt": "2026-12-04T22:23:25Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145406822105",
+      "elapsedSeconds": 11,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:15Z",
+          "completedAt": "2026-12-04T22:23:15Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:15Z",
+          "completedAt": "2026-12-04T22:23:18Z",
+          "elapsedSeconds": 3
+        },
+        {
+          "name": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:18Z",
+          "completedAt": "2026-12-04T22:23:22Z",
+          "elapsedSeconds": 4
+        },
+        {
+          "name": "Validate workflows before dependency or image work",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:22Z",
+          "completedAt": "2026-12-04T22:23:22Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Retain workflow evidence",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:22Z",
+          "completedAt": "2026-12-04T22:23:23Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:23Z",
+          "completedAt": "2026-12-04T22:23:23Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:23Z",
+          "completedAt": "2026-12-04T22:23:23Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:23Z",
+          "completedAt": "2026-12-04T22:23:23Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145406825899,
+      "name": "Secret and dependency security / Dependencies - Scan known vulnerabilities",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "skipped",
+      "startedAt": "2026-12-04T22:23:12Z",
+      "completedAt": "2026-12-04T22:23:12Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145406825899",
+      "elapsedSeconds": 0,
+      "steps": []
+    },
+    {
+      "id": 145406941795,
+      "name": "Source and CI rules / Source consistency - Types and generated inputs",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:23:27Z",
+      "completedAt": "2026-12-04T22:27:31Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145406941795",
+      "elapsedSeconds": 244,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:28Z",
+          "completedAt": "2026-12-04T22:23:29Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:29Z",
+          "completedAt": "2026-12-04T22:23:34Z",
+          "elapsedSeconds": 5
+        },
+        {
+          "name": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:34Z",
+          "completedAt": "2026-12-04T22:23:40Z",
+          "elapsedSeconds": 6
+        },
+        {
+          "name": "Run npm ci --no-audit --no-fund",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:40Z",
+          "completedAt": "2026-12-04T22:23:53Z",
+          "elapsedSeconds": 13
+        },
+        {
+          "name": "Run npm ci --prefix finnor-os --no-audit --no-fund",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:53Z",
+          "completedAt": "2026-12-04T22:24:16Z",
+          "elapsedSeconds": 23
+        },
+        {
+          "name": "Verify installed-owner migrations before image work",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:24:16Z",
+          "completedAt": "2026-12-04T22:24:43Z",
+          "elapsedSeconds": 27
+        },
+        {
+          "name": "Verify the actual backend inventory is partitioned exactly once",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:24:43Z",
+          "completedAt": "2026-12-04T22:24:43Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Run npm run workspace:check",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:24:43Z",
+          "completedAt": "2026-12-04T22:24:44Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Check backend contracts and types",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:24:44Z",
+          "completedAt": "2026-12-04T22:25:46Z",
+          "elapsedSeconds": 62
+        },
+        {
+          "name": "Check all root types against the workspace",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:25:46Z",
+          "completedAt": "2026-12-04T22:26:03Z",
+          "elapsedSeconds": 17
+        },
+        {
+          "name": "Check shared frontend inventories and retirement boundary",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:26:03Z",
+          "completedAt": "2026-12-04T22:26:57Z",
+          "elapsedSeconds": 54
+        },
+        {
+          "name": "Lint changed root sources and scripts",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:26:57Z",
+          "completedAt": "2026-12-04T22:27:27Z",
+          "elapsedSeconds": 30
+        },
+        {
+          "name": "Reject generated source drift",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:27Z",
+          "completedAt": "2026-12-04T22:27:27Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Collect generated updates for review",
+          "conclusion": "skipped",
+          "startedAt": "2026-12-04T22:27:27Z",
+          "completedAt": "2026-12-04T22:27:27Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Fail closed after collecting independent source diagnostics",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:27Z",
+          "completedAt": "2026-12-04T22:27:27Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Retain workflow and source diagnostics",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:27Z",
+          "completedAt": "2026-12-04T22:27:28Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:28Z",
+          "completedAt": "2026-12-04T22:27:29Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:29Z",
+          "completedAt": "2026-12-04T22:27:29Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:29Z",
+          "completedAt": "2026-12-04T22:27:29Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145406942044,
+      "name": "Source and CI rules / CI and release rules - Regression tests",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:23:28Z",
+      "completedAt": "2026-12-04T22:23:57Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145406942044",
+      "elapsedSeconds": 29,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:29Z",
+          "completedAt": "2026-12-04T22:23:29Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:29Z",
+          "completedAt": "2026-12-04T22:23:33Z",
+          "elapsedSeconds": 4
+        },
+        {
+          "name": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:33Z",
+          "completedAt": "2026-12-04T22:23:38Z",
+          "elapsedSeconds": 5
+        },
+        {
+          "name": "Verify release and Git process contracts in parallel with source checks",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:38Z",
+          "completedAt": "2026-12-04T22:23:53Z",
+          "elapsedSeconds": 15
+        },
+        {
+          "name": "Retain governance evidence",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:53Z",
+          "completedAt": "2026-12-04T22:23:54Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:54Z",
+          "completedAt": "2026-12-04T22:23:54Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:54Z",
+          "completedAt": "2026-12-04T22:23:55Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:23:55Z",
+          "completedAt": "2026-12-04T22:23:55Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145409098351,
+      "name": "Backend and Z compiler checks / Operating profit - Calculation and replay",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:27:33Z",
+      "completedAt": "2026-12-04T22:30:17Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145409098351",
+      "elapsedSeconds": 164,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:34Z",
+          "completedAt": "2026-12-04T22:27:35Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:35Z",
+          "completedAt": "2026-12-04T22:27:39Z",
+          "elapsedSeconds": 4
+        },
+        {
+          "name": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:39Z",
+          "completedAt": "2026-12-04T22:27:43Z",
+          "elapsedSeconds": 4
+        },
+        {
+          "name": "Run npm ci --no-audit --no-fund",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:43Z",
+          "completedAt": "2026-12-04T22:27:59Z",
+          "elapsedSeconds": 16
+        },
+        {
+          "name": "Prepare and verify the pinned S3 and S5 numerical backend",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:59Z",
+          "completedAt": "2026-12-04T22:28:08Z",
+          "elapsedSeconds": 9
+        },
+        {
+          "name": "Exercise full S4 owner, operating-profit and retained-kernel replay paths",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:08Z",
+          "completedAt": "2026-12-04T22:30:13Z",
+          "elapsedSeconds": 125
+        },
+        {
+          "name": "Retain inputs, source snapshot, API results and replay evidence",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:13Z",
+          "completedAt": "2026-12-04T22:30:15Z",
+          "elapsedSeconds": 2
+        },
+        {
+          "name": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:15Z",
+          "completedAt": "2026-12-04T22:30:15Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:15Z",
+          "completedAt": "2026-12-04T22:30:15Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:15Z",
+          "completedAt": "2026-12-04T22:30:15Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145409098352,
+      "name": "Release readiness checks / Release certification - scope5",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:29:01Z",
+      "completedAt": "2026-12-04T22:30:44Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145409098352",
+      "elapsedSeconds": 103,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:02Z",
+          "completedAt": "2026-12-04T22:29:03Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Initialize containers",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:03Z",
+          "completedAt": "2026-12-04T22:29:16Z",
+          "elapsedSeconds": 13
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:16Z",
+          "completedAt": "2026-12-04T22:29:27Z",
+          "elapsedSeconds": 11
+        },
+        {
+          "name": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:27Z",
+          "completedAt": "2026-12-04T22:29:37Z",
+          "elapsedSeconds": 10
+        },
+        {
+          "name": "Install API/workspace dependencies",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:37Z",
+          "completedAt": "2026-12-04T22:29:55Z",
+          "elapsedSeconds": 18
+        },
+        {
+          "name": "Derive commit-locked release metadata",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:55Z",
+          "completedAt": "2026-12-04T22:29:55Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Verify clean canonical release source",
+          "conclusion": "skipped",
+          "startedAt": "2026-12-04T22:29:55Z",
+          "completedAt": "2026-12-04T22:29:55Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Apply migrations from an empty database",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:55Z",
+          "completedAt": "2026-12-04T22:30:03Z",
+          "elapsedSeconds": 8
+        },
+        {
+          "name": "Seed Phase 5 certification fixture",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:03Z",
+          "completedAt": "2026-12-04T22:30:04Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Install disposable legacy fixture seam",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:04Z",
+          "completedAt": "2026-12-04T22:30:05Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Phase-4 PE Digital Twin certification",
+          "conclusion": "skipped",
+          "startedAt": "2026-12-04T22:30:05Z",
+          "completedAt": "2026-12-04T22:30:05Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Scope-5 epistemic impact certification",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:05Z",
+          "completedAt": "2026-12-04T22:30:39Z",
+          "elapsedSeconds": 34
+        },
+        {
+          "name": "Retain disposable readiness certification reports",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:39Z",
+          "completedAt": "2026-12-04T22:30:41Z",
+          "elapsedSeconds": 2
+        },
+        {
+          "name": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:41Z",
+          "completedAt": "2026-12-04T22:30:41Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:41Z",
+          "completedAt": "2026-12-04T22:30:41Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Stop containers",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:41Z",
+          "completedAt": "2026-12-04T22:30:41Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:41Z",
+          "completedAt": "2026-12-04T22:30:41Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145409098366,
+      "name": "Release readiness checks / Release certification - scope4",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:27:34Z",
+      "completedAt": "2026-12-04T22:32:04Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145409098366",
+      "elapsedSeconds": 270,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:35Z",
+          "completedAt": "2026-12-04T22:27:38Z",
+          "elapsedSeconds": 3
+        },
+        {
+          "name": "Initialize containers",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:38Z",
+          "completedAt": "2026-12-04T22:27:51Z",
+          "elapsedSeconds": 13
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:51Z",
+          "completedAt": "2026-12-04T22:28:05Z",
+          "elapsedSeconds": 14
+        },
+        {
+          "name": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:05Z",
+          "completedAt": "2026-12-04T22:28:21Z",
+          "elapsedSeconds": 16
+        },
+        {
+          "name": "Install API/workspace dependencies",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:21Z",
+          "completedAt": "2026-12-04T22:28:37Z",
+          "elapsedSeconds": 16
+        },
+        {
+          "name": "Derive commit-locked release metadata",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:37Z",
+          "completedAt": "2026-12-04T22:28:37Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Verify clean canonical release source",
+          "conclusion": "skipped",
+          "startedAt": "2026-12-04T22:28:37Z",
+          "completedAt": "2026-12-04T22:28:37Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Apply migrations from an empty database",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:37Z",
+          "completedAt": "2026-12-04T22:28:42Z",
+          "elapsedSeconds": 5
+        },
+        {
+          "name": "Seed Phase 5 certification fixture",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:42Z",
+          "completedAt": "2026-12-04T22:28:43Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Install disposable legacy fixture seam",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:43Z",
+          "completedAt": "2026-12-04T22:28:43Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Phase-4 PE Digital Twin certification",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:43Z",
+          "completedAt": "2026-12-04T22:31:58Z",
+          "elapsedSeconds": 195
+        },
+        {
+          "name": "Scope-5 epistemic impact certification",
+          "conclusion": "skipped",
+          "startedAt": "2026-12-04T22:31:58Z",
+          "completedAt": "2026-12-04T22:31:58Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Retain disposable readiness certification reports",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:31:58Z",
+          "completedAt": "2026-12-04T22:32:00Z",
+          "elapsedSeconds": 2
+        },
+        {
+          "name": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:00Z",
+          "completedAt": "2026-12-04T22:32:00Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:00Z",
+          "completedAt": "2026-12-04T22:32:00Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Stop containers",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:00Z",
+          "completedAt": "2026-12-04T22:32:01Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:01Z",
+          "completedAt": "2026-12-04T22:32:01Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145409098396,
+      "name": "Release readiness checks / Canonical product graph - Validate release",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:27:34Z",
+      "completedAt": "2026-12-04T22:28:58Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145409098396",
+      "elapsedSeconds": 84,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:35Z",
+          "completedAt": "2026-12-04T22:27:35Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Initialize containers",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:35Z",
+          "completedAt": "2026-12-04T22:27:48Z",
+          "elapsedSeconds": 13
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:48Z",
+          "completedAt": "2026-12-04T22:27:52Z",
+          "elapsedSeconds": 4
+        },
+        {
+          "name": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:52Z",
+          "completedAt": "2026-12-04T22:27:57Z",
+          "elapsedSeconds": 5
+        },
+        {
+          "name": "Install API/workspace dependencies",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:57Z",
+          "completedAt": "2026-12-04T22:28:21Z",
+          "elapsedSeconds": 24
+        },
+        {
+          "name": "Verify migration bundle parity",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:21Z",
+          "completedAt": "2026-12-04T22:28:23Z",
+          "elapsedSeconds": 2
+        },
+        {
+          "name": "Rehearse historical production database upgrade",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:23Z",
+          "completedAt": "2026-12-04T22:28:40Z",
+          "elapsedSeconds": 17
+        },
+        {
+          "name": "Apply schema and checkpointer migrations",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:40Z",
+          "completedAt": "2026-12-04T22:28:47Z",
+          "elapsedSeconds": 7
+        },
+        {
+          "name": "Seed canonical Private Equity fixture",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:47Z",
+          "completedAt": "2026-12-04T22:28:49Z",
+          "elapsedSeconds": 2
+        },
+        {
+          "name": "Verify canonical traversal and tenant isolation",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:49Z",
+          "completedAt": "2026-12-04T22:28:52Z",
+          "elapsedSeconds": 3
+        },
+        {
+          "name": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:52Z",
+          "completedAt": "2026-12-04T22:28:55Z",
+          "elapsedSeconds": 3
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:55Z",
+          "completedAt": "2026-12-04T22:28:55Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Stop containers",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:55Z",
+          "completedAt": "2026-12-04T22:28:56Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:56Z",
+          "completedAt": "2026-12-04T22:28:56Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145409098482,
+      "name": "Backend and Z compiler checks / Backend - Test shard 3 of 3",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:27:33Z",
+      "completedAt": "2026-12-04T22:37:06Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145409098482",
+      "elapsedSeconds": 573,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:34Z",
+          "completedAt": "2026-12-04T22:27:35Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Initialize containers",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:35Z",
+          "completedAt": "2026-12-04T22:27:52Z",
+          "elapsedSeconds": 17
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:52Z",
+          "completedAt": "2026-12-04T22:27:55Z",
+          "elapsedSeconds": 3
+        },
+        {
+          "name": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:55Z",
+          "completedAt": "2026-12-04T22:28:00Z",
+          "elapsedSeconds": 5
+        },
+        {
+          "name": "Run npm ci",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:00Z",
+          "completedAt": "2026-12-04T22:28:24Z",
+          "elapsedSeconds": 24
+        },
+        {
+          "name": "Verify ordinary Linux kernel policy against controlled native attacks",
+          "conclusion": "skipped",
+          "startedAt": "2026-12-04T22:28:24Z",
+          "completedAt": "2026-12-04T22:28:24Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Enable commit timestamps on disposable PostgreSQL",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:24Z",
+          "completedAt": "2026-12-04T22:28:26Z",
+          "elapsedSeconds": 2
+        },
+        {
+          "name": "Run npm run db:migrate",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:26Z",
+          "completedAt": "2026-12-04T22:28:32Z",
+          "elapsedSeconds": 6
+        },
+        {
+          "name": "Run npm run db:seed",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:32Z",
+          "completedAt": "2026-12-04T22:28:33Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Install disposable legacy fixture seam",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:33Z",
+          "completedAt": "2026-12-04T22:28:33Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Run npm run setup:langgraph",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:33Z",
+          "completedAt": "2026-12-04T22:28:34Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Run npm test -- --exclude tests/integration/phase6-conversation-context-kernel.test.ts --shard=3/3",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:34Z",
+          "completedAt": "2026-12-04T22:37:01Z",
+          "elapsedSeconds": 507
+        },
+        {
+          "name": "Retain S7 native owner proof diagnostics",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:37:01Z",
+          "completedAt": "2026-12-04T22:37:03Z",
+          "elapsedSeconds": 2
+        },
+        {
+          "name": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:37:03Z",
+          "completedAt": "2026-12-04T22:37:04Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:37:04Z",
+          "completedAt": "2026-12-04T22:37:04Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Stop containers",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:37:04Z",
+          "completedAt": "2026-12-04T22:37:05Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:37:05Z",
+          "completedAt": "2026-12-04T22:37:05Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145409098484,
+      "name": "Backend and Z compiler checks / Build - Application and worker artifacts",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:27:33Z",
+      "completedAt": "2026-12-04T22:31:44Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145409098484",
+      "elapsedSeconds": 251,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:34Z",
+          "completedAt": "2026-12-04T22:27:35Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:35Z",
+          "completedAt": "2026-12-04T22:27:39Z",
+          "elapsedSeconds": 4
+        },
+        {
+          "name": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:39Z",
+          "completedAt": "2026-12-04T22:27:47Z",
+          "elapsedSeconds": 8
+        },
+        {
+          "name": "Run npm install --global vercel@50.15.1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:47Z",
+          "completedAt": "2026-12-04T22:27:56Z",
+          "elapsedSeconds": 9
+        },
+        {
+          "name": "Verify durable API artifact handoff",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:56Z",
+          "completedAt": "2026-12-04T22:28:00Z",
+          "elapsedSeconds": 4
+        },
+        {
+          "name": "Build every production artifact and exercise the actual compiled API",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:00Z",
+          "completedAt": "2026-12-04T22:31:40Z",
+          "elapsedSeconds": 220
+        },
+        {
+          "name": "Retain actual artifact and runtime evidence",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:31:40Z",
+          "completedAt": "2026-12-04T22:31:41Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:31:41Z",
+          "completedAt": "2026-12-04T22:31:41Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:31:41Z",
+          "completedAt": "2026-12-04T22:31:42Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:31:42Z",
+          "completedAt": "2026-12-04T22:31:42Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145409098498,
+      "name": "Backend and Z compiler checks / Backend - Test shard 1 of 3",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:27:33Z",
+      "completedAt": "2026-12-04T22:32:56Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145409098498",
+      "elapsedSeconds": 323,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:34Z",
+          "completedAt": "2026-12-04T22:27:40Z",
+          "elapsedSeconds": 6
+        },
+        {
+          "name": "Initialize containers",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:40Z",
+          "completedAt": "2026-12-04T22:27:55Z",
+          "elapsedSeconds": 15
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:55Z",
+          "completedAt": "2026-12-04T22:28:00Z",
+          "elapsedSeconds": 5
+        },
+        {
+          "name": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:00Z",
+          "completedAt": "2026-12-04T22:28:04Z",
+          "elapsedSeconds": 4
+        },
+        {
+          "name": "Run npm ci",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:04Z",
+          "completedAt": "2026-12-04T22:28:25Z",
+          "elapsedSeconds": 21
+        },
+        {
+          "name": "Verify ordinary Linux kernel policy against controlled native attacks",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:25Z",
+          "completedAt": "2026-12-04T22:28:26Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Enable commit timestamps on disposable PostgreSQL",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:26Z",
+          "completedAt": "2026-12-04T22:28:27Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Run npm run db:migrate",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:27Z",
+          "completedAt": "2026-12-04T22:28:33Z",
+          "elapsedSeconds": 6
+        },
+        {
+          "name": "Run npm run db:seed",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:33Z",
+          "completedAt": "2026-12-04T22:28:34Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Install disposable legacy fixture seam",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:34Z",
+          "completedAt": "2026-12-04T22:28:34Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Run npm run setup:langgraph",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:34Z",
+          "completedAt": "2026-12-04T22:28:36Z",
+          "elapsedSeconds": 2
+        },
+        {
+          "name": "Run npm test -- --exclude tests/integration/phase6-conversation-context-kernel.test.ts --shard=1/3",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:36Z",
+          "completedAt": "2026-12-04T22:32:51Z",
+          "elapsedSeconds": 255
+        },
+        {
+          "name": "Retain S7 native owner proof diagnostics",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:51Z",
+          "completedAt": "2026-12-04T22:32:52Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:52Z",
+          "completedAt": "2026-12-04T22:32:53Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:53Z",
+          "completedAt": "2026-12-04T22:32:53Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Stop containers",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:53Z",
+          "completedAt": "2026-12-04T22:32:54Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:54Z",
+          "completedAt": "2026-12-04T22:32:54Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145409098515,
+      "name": "Backend and Z compiler checks / Workforce learning - End-to-end certification",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:27:34Z",
+      "completedAt": "2026-12-04T22:32:19Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145409098515",
+      "elapsedSeconds": 285,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:34Z",
+          "completedAt": "2026-12-04T22:27:35Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Initialize containers",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:35Z",
+          "completedAt": "2026-12-04T22:27:51Z",
+          "elapsedSeconds": 16
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:51Z",
+          "completedAt": "2026-12-04T22:27:55Z",
+          "elapsedSeconds": 4
+        },
+        {
+          "name": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:55Z",
+          "completedAt": "2026-12-04T22:28:04Z",
+          "elapsedSeconds": 9
+        },
+        {
+          "name": "Run npm ci --no-audit --no-fund",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:04Z",
+          "completedAt": "2026-12-04T22:28:22Z",
+          "elapsedSeconds": 18
+        },
+        {
+          "name": "Run npm ci --no-audit --no-fund",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:22Z",
+          "completedAt": "2026-12-04T22:28:33Z",
+          "elapsedSeconds": 11
+        },
+        {
+          "name": "Enable commit tracking before P7 fixture creation",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:33Z",
+          "completedAt": "2026-12-04T22:28:34Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Prepare the independent P7 database",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:34Z",
+          "completedAt": "2026-12-04T22:28:52Z",
+          "elapsedSeconds": 18
+        },
+        {
+          "name": "Phase 7 governed workforce and learning certification",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:52Z",
+          "completedAt": "2026-12-04T22:32:13Z",
+          "elapsedSeconds": 201
+        },
+        {
+          "name": "Retain P7 certification diagnostics",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:13Z",
+          "completedAt": "2026-12-04T22:32:15Z",
+          "elapsedSeconds": 2
+        },
+        {
+          "name": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:15Z",
+          "completedAt": "2026-12-04T22:32:15Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:15Z",
+          "completedAt": "2026-12-04T22:32:15Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Stop containers",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:15Z",
+          "completedAt": "2026-12-04T22:32:16Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:16Z",
+          "completedAt": "2026-12-04T22:32:16Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145409098523,
+      "name": "Backend and Z compiler checks / Z4 setup - Build locked proof binaries",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:27:34Z",
+      "completedAt": "2026-12-04T22:29:39Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145409098523",
+      "elapsedSeconds": 125,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:34Z",
+          "completedAt": "2026-12-04T22:27:35Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:35Z",
+          "completedAt": "2026-12-04T22:27:43Z",
+          "elapsedSeconds": 8
+        },
+        {
+          "name": "Prepare existing locked native backend",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:43Z",
+          "completedAt": "2026-12-04T22:29:35Z",
+          "elapsedSeconds": 112
+        },
+        {
+          "name": "Name the successful producer artifact for failed-job reruns",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:35Z",
+          "completedAt": "2026-12-04T22:29:35Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Run actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:35Z",
+          "completedAt": "2026-12-04T22:29:37Z",
+          "elapsedSeconds": 2
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:37Z",
+          "completedAt": "2026-12-04T22:29:37Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:37Z",
+          "completedAt": "2026-12-04T22:29:37Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145409098548,
+      "name": "Backend and Z compiler checks / Correctness - Financial and authorization regressions",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:27:33Z",
+      "completedAt": "2026-12-04T22:31:36Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145409098548",
+      "elapsedSeconds": 243,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:34Z",
+          "completedAt": "2026-12-04T22:27:37Z",
+          "elapsedSeconds": 3
+        },
+        {
+          "name": "Initialize containers",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:37Z",
+          "completedAt": "2026-12-04T22:27:39Z",
+          "elapsedSeconds": 2
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:39Z",
+          "completedAt": "2026-12-04T22:27:46Z",
+          "elapsedSeconds": 7
+        },
+        {
+          "name": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:46Z",
+          "completedAt": "2026-12-04T22:27:51Z",
+          "elapsedSeconds": 5
+        },
+        {
+          "name": "Run npm ci --no-audit --no-fund",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:51Z",
+          "completedAt": "2026-12-04T22:27:59Z",
+          "elapsedSeconds": 8
+        },
+        {
+          "name": "Run npm ci --prefix finnor-os --no-audit --no-fund",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:59Z",
+          "completedAt": "2026-12-04T22:28:17Z",
+          "elapsedSeconds": 18
+        },
+        {
+          "name": "Run npm run centropy:manifest:check",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:17Z",
+          "completedAt": "2026-12-04T22:28:21Z",
+          "elapsedSeconds": 4
+        },
+        {
+          "name": "Model-check the Work recovery claim against its past races",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:21Z",
+          "completedAt": "2026-12-04T22:28:30Z",
+          "elapsedSeconds": 9
+        },
+        {
+          "name": "Verify atomic principal-scoped memory",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:30Z",
+          "completedAt": "2026-12-04T22:28:32Z",
+          "elapsedSeconds": 2
+        },
+        {
+          "name": "Run npm --prefix finnor-os run verify:job-heartbeats -- --out \"$RUNNER_TEMP/correctness/leases\"",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:32Z",
+          "completedAt": "2026-12-04T22:29:18Z",
+          "elapsedSeconds": 46
+        },
+        {
+          "name": "Verify bounded HEAVY worker and expired lease recovery",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:18Z",
+          "completedAt": "2026-12-04T22:30:10Z",
+          "elapsedSeconds": 52
+        },
+        {
+          "name": "Run npm --prefix finnor-os run verify:tenant-probe -- --out \"$RUNNER_TEMP/correctness/tenant\"",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:10Z",
+          "completedAt": "2026-12-04T22:30:18Z",
+          "elapsedSeconds": 8
+        },
+        {
+          "name": "Run npm --prefix finnor-os run verify:planner-eval -- --out \"$RUNNER_TEMP/correctness/planner\"",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:18Z",
+          "completedAt": "2026-12-04T22:30:40Z",
+          "elapsedSeconds": 22
+        },
+        {
+          "name": "Run node scripts/audits/verify-capability-proxy.mjs --out \"$RUNNER_TEMP\"",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:40Z",
+          "completedAt": "2026-12-04T22:30:45Z",
+          "elapsedSeconds": 5
+        },
+        {
+          "name": "Run npx --no-install playwright install --with-deps chromium",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:45Z",
+          "completedAt": "2026-12-04T22:31:16Z",
+          "elapsedSeconds": 31
+        },
+        {
+          "name": "Run npm --prefix finnor-os run verify:oauth-proxy -- --out \"$RUNNER_TEMP/correctness/oauth\"",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:31:16Z",
+          "completedAt": "2026-12-04T22:31:25Z",
+          "elapsedSeconds": 9
+        },
+        {
+          "name": "Run grafana/setup-k6-action@db07bd9765aac508ef18982e52ab937fe633a065",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:31:25Z",
+          "completedAt": "2026-12-04T22:31:25Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Run node scripts/audits/verify-k6-probe.mjs --k6 \"$(command -v k6)\" --out \"$RUNNER_TEMP/correctness/load\"",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:31:25Z",
+          "completedAt": "2026-12-04T22:31:32Z",
+          "elapsedSeconds": 7
+        },
+        {
+          "name": "Run actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:31:32Z",
+          "completedAt": "2026-12-04T22:31:33Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:31:33Z",
+          "completedAt": "2026-12-04T22:31:33Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:31:33Z",
+          "completedAt": "2026-12-04T22:31:33Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Stop containers",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:31:33Z",
+          "completedAt": "2026-12-04T22:31:35Z",
+          "elapsedSeconds": 2
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:31:35Z",
+          "completedAt": "2026-12-04T22:31:35Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145409098569,
+      "name": "Backend and Z compiler checks / Backend - Test shard 2 of 3",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:28:04Z",
+      "completedAt": "2026-12-04T22:35:37Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145409098569",
+      "elapsedSeconds": 453,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:05Z",
+          "completedAt": "2026-12-04T22:28:06Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Initialize containers",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:06Z",
+          "completedAt": "2026-12-04T22:28:21Z",
+          "elapsedSeconds": 15
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:21Z",
+          "completedAt": "2026-12-04T22:28:25Z",
+          "elapsedSeconds": 4
+        },
+        {
+          "name": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:25Z",
+          "completedAt": "2026-12-04T22:28:30Z",
+          "elapsedSeconds": 5
+        },
+        {
+          "name": "Run npm ci",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:30Z",
+          "completedAt": "2026-12-04T22:28:49Z",
+          "elapsedSeconds": 19
+        },
+        {
+          "name": "Verify ordinary Linux kernel policy against controlled native attacks",
+          "conclusion": "skipped",
+          "startedAt": "2026-12-04T22:28:49Z",
+          "completedAt": "2026-12-04T22:28:49Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Enable commit timestamps on disposable PostgreSQL",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:49Z",
+          "completedAt": "2026-12-04T22:28:50Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Run npm run db:migrate",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:50Z",
+          "completedAt": "2026-12-04T22:28:56Z",
+          "elapsedSeconds": 6
+        },
+        {
+          "name": "Run npm run db:seed",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:56Z",
+          "completedAt": "2026-12-04T22:28:57Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Install disposable legacy fixture seam",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:57Z",
+          "completedAt": "2026-12-04T22:28:58Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Run npm run setup:langgraph",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:58Z",
+          "completedAt": "2026-12-04T22:28:59Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Run npm test -- --exclude tests/integration/phase6-conversation-context-kernel.test.ts --shard=2/3",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:59Z",
+          "completedAt": "2026-12-04T22:35:31Z",
+          "elapsedSeconds": 392
+        },
+        {
+          "name": "Retain S7 native owner proof diagnostics",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:35:31Z",
+          "completedAt": "2026-12-04T22:35:33Z",
+          "elapsedSeconds": 2
+        },
+        {
+          "name": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:35:33Z",
+          "completedAt": "2026-12-04T22:35:33Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:35:33Z",
+          "completedAt": "2026-12-04T22:35:34Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Stop containers",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:35:34Z",
+          "completedAt": "2026-12-04T22:35:34Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:35:34Z",
+          "completedAt": "2026-12-04T22:35:34Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145409098574,
+      "name": "Backend and Z compiler checks / Z1 - Shared work compiler - public semantics",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:27:33Z",
+      "completedAt": "2026-12-04T22:29:30Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145409098574",
+      "elapsedSeconds": 117,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:34Z",
+          "completedAt": "2026-12-04T22:27:35Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:35Z",
+          "completedAt": "2026-12-04T22:27:39Z",
+          "elapsedSeconds": 4
+        },
+        {
+          "name": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:39Z",
+          "completedAt": "2026-12-04T22:27:46Z",
+          "elapsedSeconds": 7
+        },
+        {
+          "name": "Run npm ci --no-audit --no-fund",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:27:46Z",
+          "completedAt": "2026-12-04T22:28:01Z",
+          "elapsedSeconds": 15
+        },
+        {
+          "name": "Run npm ci --prefix finnor-os --no-audit --no-fund",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:01Z",
+          "completedAt": "2026-12-04T22:28:26Z",
+          "elapsedSeconds": 25
+        },
+        {
+          "name": "Run actual public processes without hosted credentials",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:26Z",
+          "completedAt": "2026-12-04T22:29:27Z",
+          "elapsedSeconds": 61
+        },
+        {
+          "name": "Retain original inputs, actual outputs and process failures",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:27Z",
+          "completedAt": "2026-12-04T22:29:29Z",
+          "elapsedSeconds": 2
+        },
+        {
+          "name": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:29Z",
+          "completedAt": "2026-12-04T22:29:29Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:29Z",
+          "completedAt": "2026-12-04T22:29:29Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:29Z",
+          "completedAt": "2026-12-04T22:29:29Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145409098591,
+      "name": "Backend and Z compiler checks / Z3 - Long-term viability - public semantics",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:28:09Z",
+      "completedAt": "2026-12-04T22:29:07Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145409098591",
+      "elapsedSeconds": 58,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:09Z",
+          "completedAt": "2026-12-04T22:28:11Z",
+          "elapsedSeconds": 2
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:11Z",
+          "completedAt": "2026-12-04T22:28:15Z",
+          "elapsedSeconds": 4
+        },
+        {
+          "name": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:15Z",
+          "completedAt": "2026-12-04T22:28:20Z",
+          "elapsedSeconds": 5
+        },
+        {
+          "name": "Run npm ci --no-audit --no-fund",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:20Z",
+          "completedAt": "2026-12-04T22:28:28Z",
+          "elapsedSeconds": 8
+        },
+        {
+          "name": "Run npm ci --prefix finnor-os --no-audit --no-fund",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:28Z",
+          "completedAt": "2026-12-04T22:28:46Z",
+          "elapsedSeconds": 18
+        },
+        {
+          "name": "Run actual public processes without hosted credentials",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:46Z",
+          "completedAt": "2026-12-04T22:29:04Z",
+          "elapsedSeconds": 18
+        },
+        {
+          "name": "Retain original inputs, actual outputs and process failures",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:04Z",
+          "completedAt": "2026-12-04T22:29:05Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:05Z",
+          "completedAt": "2026-12-04T22:29:05Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:05Z",
+          "completedAt": "2026-12-04T22:29:05Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:05Z",
+          "completedAt": "2026-12-04T22:29:05Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145409098707,
+      "name": "Backend and Z compiler checks / Z2 - Coalition incentives - public semantics",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:28:29Z",
+      "completedAt": "2026-12-04T22:32:56Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145409098707",
+      "elapsedSeconds": 267,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:29Z",
+          "completedAt": "2026-12-04T22:28:30Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:30Z",
+          "completedAt": "2026-12-04T22:28:34Z",
+          "elapsedSeconds": 4
+        },
+        {
+          "name": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:34Z",
+          "completedAt": "2026-12-04T22:28:41Z",
+          "elapsedSeconds": 7
+        },
+        {
+          "name": "Run npm ci --no-audit --no-fund",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:41Z",
+          "completedAt": "2026-12-04T22:28:58Z",
+          "elapsedSeconds": 17
+        },
+        {
+          "name": "Run npm ci --prefix finnor-os --no-audit --no-fund",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:58Z",
+          "completedAt": "2026-12-04T22:29:14Z",
+          "elapsedSeconds": 16
+        },
+        {
+          "name": "Run actual public processes without hosted credentials",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:14Z",
+          "completedAt": "2026-12-04T22:32:50Z",
+          "elapsedSeconds": 216
+        },
+        {
+          "name": "Retain original inputs, actual outputs and process failures",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:50Z",
+          "completedAt": "2026-12-04T22:32:54Z",
+          "elapsedSeconds": 4
+        },
+        {
+          "name": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:54Z",
+          "completedAt": "2026-12-04T22:32:54Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:54Z",
+          "completedAt": "2026-12-04T22:32:54Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:54Z",
+          "completedAt": "2026-12-04T22:32:54Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145409099128,
+      "name": "Frontend checks / Frontend - Lint, types and browser tests",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:28:56Z",
+      "completedAt": "2026-12-04T22:32:38Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145409099128",
+      "elapsedSeconds": 222,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:57Z",
+          "completedAt": "2026-12-04T22:28:58Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:28:58Z",
+          "completedAt": "2026-12-04T22:29:02Z",
+          "elapsedSeconds": 4
+        },
+        {
+          "name": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:02Z",
+          "completedAt": "2026-12-04T22:29:08Z",
+          "elapsedSeconds": 6
+        },
+        {
+          "name": "Install dependencies",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:08Z",
+          "completedAt": "2026-12-04T22:29:23Z",
+          "elapsedSeconds": 15
+        },
+        {
+          "name": "Install Finnor OS type dependencies",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:23Z",
+          "completedAt": "2026-12-04T22:29:47Z",
+          "elapsedSeconds": 24
+        },
+        {
+          "name": "Run npm run test:unit",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:47Z",
+          "completedAt": "2026-12-04T22:29:49Z",
+          "elapsedSeconds": 2
+        },
+        {
+          "name": "Run node scripts/contrast-audit.mjs",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:49Z",
+          "completedAt": "2026-12-04T22:29:49Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Build a standalone frontend from the checked-out revision",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:49Z",
+          "completedAt": "2026-12-04T22:30:32Z",
+          "elapsedSeconds": 43
+        },
+        {
+          "name": "Run npx playwright install --with-deps chromium",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:32Z",
+          "completedAt": "2026-12-04T22:30:52Z",
+          "elapsedSeconds": 20
+        },
+        {
+          "name": "Start server, wait for it, run Playwright e2e",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:52Z",
+          "completedAt": "2026-12-04T22:32:35Z",
+          "elapsedSeconds": 103
+        },
+        {
+          "name": "Retain public browser gate diagnostics",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:35Z",
+          "completedAt": "2026-12-04T22:32:36Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:36Z",
+          "completedAt": "2026-12-04T22:32:36Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:36Z",
+          "completedAt": "2026-12-04T22:32:36Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:36Z",
+          "completedAt": "2026-12-04T22:32:36Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145409099165,
+      "name": "Business receipt replay / Replay - Compare original business receipts",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:29:09Z",
+      "completedAt": "2026-12-04T22:29:50Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145409099165",
+      "elapsedSeconds": 41,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:10Z",
+          "completedAt": "2026-12-04T22:29:11Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:11Z",
+          "completedAt": "2026-12-04T22:29:16Z",
+          "elapsedSeconds": 5
+        },
+        {
+          "name": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:16Z",
+          "completedAt": "2026-12-04T22:29:23Z",
+          "elapsedSeconds": 7
+        },
+        {
+          "name": "Run npm ci",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:23Z",
+          "completedAt": "2026-12-04T22:29:46Z",
+          "elapsedSeconds": 23
+        },
+        {
+          "name": "Compare normalized Dealer Zero receipts",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:46Z",
+          "completedAt": "2026-12-04T22:29:47Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:47Z",
+          "completedAt": "2026-12-04T22:29:47Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:47Z",
+          "completedAt": "2026-12-04T22:29:47Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:47Z",
+          "completedAt": "2026-12-04T22:29:47Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145409102012,
+      "name": "Business receipt replay / Database roles - Manual access checks",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "skipped",
+      "startedAt": "2026-12-04T22:27:31Z",
+      "completedAt": "2026-12-04T22:27:31Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145409102012",
+      "elapsedSeconds": 0,
+      "steps": []
+    },
+    {
+      "id": 145410189178,
+      "name": "Backend and Z compiler checks / Worker - Build and smoke-test Docker image",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:30:42Z",
+      "completedAt": "2026-12-04T23:08:43Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145410189178",
+      "elapsedSeconds": 2281,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:43Z",
+          "completedAt": "2026-12-04T22:30:46Z",
+          "elapsedSeconds": 3
+        },
+        {
+          "name": "Initialize containers",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:46Z",
+          "completedAt": "2026-12-04T22:31:07Z",
+          "elapsedSeconds": 21
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:31:07Z",
+          "completedAt": "2026-12-04T22:31:11Z",
+          "elapsedSeconds": 4
+        },
+        {
+          "name": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:31:11Z",
+          "completedAt": "2026-12-04T22:31:19Z",
+          "elapsedSeconds": 8
+        },
+        {
+          "name": "Run npm ci --prefix finnor-os",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:31:19Z",
+          "completedAt": "2026-12-04T22:31:41Z",
+          "elapsedSeconds": 22
+        },
+        {
+          "name": "Derive exact worker smoke metadata",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:31:41Z",
+          "completedAt": "2026-12-04T22:31:41Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Prepare disposable worker smoke database",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:31:41Z",
+          "completedAt": "2026-12-04T22:31:49Z",
+          "elapsedSeconds": 8
+        },
+        {
+          "name": "Verify relocated worker source custody",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:31:49Z",
+          "completedAt": "2026-12-04T22:32:06Z",
+          "elapsedSeconds": 17
+        },
+        {
+          "name": "Retrieve the exact native proof build",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:06Z",
+          "completedAt": "2026-12-04T22:32:07Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Bind proof binaries to the source before the image build",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:07Z",
+          "completedAt": "2026-12-04T22:32:07Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Free runner disk for the image build",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:07Z",
+          "completedAt": "2026-12-04T22:33:16Z",
+          "elapsedSeconds": 69
+        },
+        {
+          "name": "Set up pinned QEMU for ARM64 image stages",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:33:16Z",
+          "completedAt": "2026-12-04T22:33:21Z",
+          "elapsedSeconds": 5
+        },
+        {
+          "name": "Set up pinned cached image builder",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:33:21Z",
+          "completedAt": "2026-12-04T22:33:26Z",
+          "elapsedSeconds": 5
+        },
+        {
+          "name": "Check Docker build definition before compiling",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:33:26Z",
+          "completedAt": "2026-12-04T22:33:27Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Build exact application-worker image",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:33:27Z",
+          "completedAt": "2026-12-04T23:00:05Z",
+          "elapsedSeconds": 1598
+        },
+        {
+          "name": "Build and smoke-test exact worker image without production credentials",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T23:00:05Z",
+          "completedAt": "2026-12-04T23:07:41Z",
+          "elapsedSeconds": 456
+        },
+        {
+          "name": "Retain exact Linux worker smoke evidence",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T23:07:41Z",
+          "completedAt": "2026-12-04T23:07:43Z",
+          "elapsedSeconds": 2
+        },
+        {
+          "name": "Post Build exact application-worker image",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T23:07:43Z",
+          "completedAt": "2026-12-04T23:07:45Z",
+          "elapsedSeconds": 2
+        },
+        {
+          "name": "Post Set up pinned cached image builder",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T23:07:45Z",
+          "completedAt": "2026-12-04T23:08:38Z",
+          "elapsedSeconds": 53
+        },
+        {
+          "name": "Post Set up pinned QEMU for ARM64 image stages",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T23:08:38Z",
+          "completedAt": "2026-12-04T23:08:39Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T23:08:39Z",
+          "completedAt": "2026-12-04T23:08:39Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T23:08:39Z",
+          "completedAt": "2026-12-04T23:08:39Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Stop containers",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T23:08:39Z",
+          "completedAt": "2026-12-04T23:08:40Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T23:08:40Z",
+          "completedAt": "2026-12-04T23:08:40Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145410189265,
+      "name": "Backend and Z compiler checks / Z4 - Execution proof public semantics",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:29:49Z",
+      "completedAt": "2026-12-04T22:30:49Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145410189265",
+      "elapsedSeconds": 60,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:50Z",
+          "completedAt": "2026-12-04T22:29:51Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:51Z",
+          "completedAt": "2026-12-04T22:29:56Z",
+          "elapsedSeconds": 5
+        },
+        {
+          "name": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:56Z",
+          "completedAt": "2026-12-04T22:30:05Z",
+          "elapsedSeconds": 9
+        },
+        {
+          "name": "Run npm ci --no-audit --no-fund",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:05Z",
+          "completedAt": "2026-12-04T22:30:21Z",
+          "elapsedSeconds": 16
+        },
+        {
+          "name": "Run npm ci --prefix finnor-os --no-audit --no-fund",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:21Z",
+          "completedAt": "2026-12-04T22:30:40Z",
+          "elapsedSeconds": 19
+        },
+        {
+          "name": "Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:40Z",
+          "completedAt": "2026-12-04T22:30:42Z",
+          "elapsedSeconds": 2
+        },
+        {
+          "name": "Reject corrupt and mismatched artifacts without changing installed assets",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:42Z",
+          "completedAt": "2026-12-04T22:30:43Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Verify exact source, recipe and compiled assets before installation",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:43Z",
+          "completedAt": "2026-12-04T22:30:44Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Run unchanged original and native-critical rejection processes",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:44Z",
+          "completedAt": "2026-12-04T22:30:45Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Retain original inputs, native identity and observed process results",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:45Z",
+          "completedAt": "2026-12-04T22:30:46Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:46Z",
+          "completedAt": "2026-12-04T22:30:46Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:46Z",
+          "completedAt": "2026-12-04T22:30:47Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:47Z",
+          "completedAt": "2026-12-04T22:30:47Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145410189275,
+      "name": "Backend and Z compiler checks / Z foundation - API and worker transport",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T22:29:52Z",
+      "completedAt": "2026-12-04T22:32:46Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145410189275",
+      "elapsedSeconds": 174,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:53Z",
+          "completedAt": "2026-12-04T22:29:54Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:54Z",
+          "completedAt": "2026-12-04T22:29:59Z",
+          "elapsedSeconds": 5
+        },
+        {
+          "name": "Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:29:59Z",
+          "completedAt": "2026-12-04T22:30:08Z",
+          "elapsedSeconds": 9
+        },
+        {
+          "name": "Run npm ci --no-audit --no-fund",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:08Z",
+          "completedAt": "2026-12-04T22:30:21Z",
+          "elapsedSeconds": 13
+        },
+        {
+          "name": "Run npm ci --prefix finnor-os --no-audit --no-fund",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:21Z",
+          "completedAt": "2026-12-04T22:30:39Z",
+          "elapsedSeconds": 18
+        },
+        {
+          "name": "Install and verify Chromium for the mounted transport test",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:39Z",
+          "completedAt": "2026-12-04T22:30:50Z",
+          "elapsedSeconds": 11
+        },
+        {
+          "name": "Run actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:50Z",
+          "completedAt": "2026-12-04T22:30:51Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Verify exact source, recipe and compiled assets before installation",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:51Z",
+          "completedAt": "2026-12-04T22:30:52Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Verify private state boundaries",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:52Z",
+          "completedAt": "2026-12-04T22:30:52Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Fresh real Auth, disposable DB, actual owner and mounted reload",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:30:52Z",
+          "completedAt": "2026-12-04T22:32:42Z",
+          "elapsedSeconds": 110
+        },
+        {
+          "name": "Retain sanitized transport result only",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:42Z",
+          "completedAt": "2026-12-04T22:32:44Z",
+          "elapsedSeconds": 2
+        },
+        {
+          "name": "Post Run actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:44Z",
+          "completedAt": "2026-12-04T22:32:44Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:44Z",
+          "completedAt": "2026-12-04T22:32:44Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T22:32:44Z",
+          "completedAt": "2026-12-04T22:32:44Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145429651917,
+      "name": "required-pr-verdict",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "success",
+      "startedAt": "2026-12-04T23:09:03Z",
+      "completedAt": "2026-12-04T23:09:06Z",
+      "runnerLabels": [
+        "ubuntu-latest"
+      ],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145429651917",
+      "elapsedSeconds": 3,
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T23:09:03Z",
+          "completedAt": "2026-12-04T23:09:04Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Read the completed scope manifest without a checkout",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T23:09:04Z",
+          "completedAt": "2026-12-04T23:09:04Z",
+          "elapsedSeconds": 0
+        },
+        {
+          "name": "Emit the stable required verdict",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T23:09:04Z",
+          "completedAt": "2026-12-04T23:09:05Z",
+          "elapsedSeconds": 1
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success",
+          "startedAt": "2026-12-04T23:09:05Z",
+          "completedAt": "2026-12-04T23:09:05Z",
+          "elapsedSeconds": 0
+        }
+      ]
+    },
+    {
+      "id": 145429837874,
+      "name": "Report completed PR checks",
+      "headSha": "94b333c3fd24b38684ce275cfd0a7a408242813a",
+      "conclusion": "skipped",
+      "startedAt": "2026-12-04T23:09:07Z",
+      "completedAt": "2026-12-04T23:09:06Z",
+      "runnerLabels": [],
+      "url": "https://github.com/parammm390/finnor-ai/actions/runs/47437595912/job/145429837874",
+      "elapsedSeconds": 0,
+      "steps": []
+    }
+  ],
+  "mergedMainBlocker": {
+    "runId": 47444010969,
+    "headSha": "e85a17d4f682bc63976907057e4c1f566996ce3e",
+    "stage": "Check production deployment configuration",
+    "conclusion": "failure",
+    "missingVariables": [
+      "FINNOR_EC2_STAGE_ROLE_ARN",
+      "FINNOR_EC2_ACTIVATE_ROLE_ARN",
+      "FINNOR_EC2_STAGE_ACCOUNT",
+      "FINNOR_EC2_STAGE_INSTANCE",
+      "FINNOR_EC2_STAGE_BUCKET",
+      "FINNOR_EC2_STAGE_DOCUMENT_VERSION",
+      "FINNOR_EC2_ACTIVATE_DOCUMENT_VERSION"
+    ],
+    "certifiedPackaging": "skipped"
+  },
+  "observedLogFacts": {
+    "sourceJob": 145406941795,
+    "workerImageJob": 145410189178,
+    "productionArtifactsJob": 145409098484,
+    "nodeVersion": "22.22.3",
+    "npmVersion": "10.9.8",
+    "sourceRootInstallPackages": 590,
+    "sourceBackendInstallPackages": 439,
+    "workerNpmCacheRestoredBytes": 249782262,
+    "workerBackendInstallPackages": 439,
+    "dockerBackendInstallPackages": 439,
+    "dockerBackendInstallWallSeconds": 34,
+    "artifactStages": [
+      "frontend-vercel-build",
+      "api-vercel-build",
+      "api-emitted-native-custody",
+      "supplierCanaryApp-vercel-build",
+      "supplierCanaryAuth-vercel-build"
+    ],
+    "explicitLockedInstallSteps": 27,
+    "explicitLockedInstallStepWallSeconds": 478,
+    "note": "Log-derived package counts and job/step elapsed times. No runner CPU sample exists."
+  },
+  "workflowContext": "Historical pull-request run exercising shared production prerequisites; not a merged-release certification",
+  "productionCertifiedPackaging": false,
+  "osvJobConclusion": "skipped"
+}

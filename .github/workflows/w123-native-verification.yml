@@ -62,6 +62,9 @@ jobs:
           retention-days: 7
   source-checks:
     name: "Source and CI rules"
+    permissions:
+      actions: read
+      contents: read
     uses: ./.github/workflows/source-checks.yml
   closing-reader-privacy:
     name: "Closing privacy - Database reader permissions"

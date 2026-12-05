@@ -62,6 +62,9 @@ jobs:
     name: "Source and CI rules"
     needs: classify
     if: ${{ needs.classify.outputs.backend == 'true' || needs.classify.outputs.root == 'true' }}
+    permissions:
+      actions: read
+      contents: read
     uses: ./.github/workflows/source-checks.yml
     with:
       backend: ${{ needs.classify.outputs.backend == 'true' }}
