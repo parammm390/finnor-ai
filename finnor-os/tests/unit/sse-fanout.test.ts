@@ -1,0 +1,144 @@
+import { describe, it, expect } from "vitest";
+import { EventEmitter } from "node:events";
+import type { ServerResponse } from "node:http";
+import type { OperationalDelta } from "@finnor/shared-types";
+import { TenantDeltaFanout } from "../../apps/worker/src/sse/fanout";
+
+const SCOPE = "11111111-1111-4111-8111-111111111111";
+const OTHER = "22222222-2222-4222-8222-222222222222";
+
+class WritableSse extends EventEmitter {
+  frames: string[] = [];
+  writableLength = 0;
+  writableNeedDrain = false;
+  writableEnded = false;
+  destroyed = false;
+  write(frame: string): boolean {
+    if (this.destroyed) return false;
+    this.frames.push(frame);
+    return true;
+  }
+  end(): void { this.writableEnded = true; this.emit("close"); }
+  destroy(): this { this.destroyed = true; this.emit("close"); return this; }
+  response(): ServerResponse { return this as unknown as ServerResponse; }
+  get text(): string { return this.frames.join(""); }
+}
+type Datum = { seq: bigint; delta: OperationalDelta };
+function fixture() {
+  const rows: Datum[] = [];
+  let highWater = 0n;
+  let minimum = 1n;
+  let revision = "0";
+  let checkpointCalls = 0;
+  let pageCalls = 0;
+  const record = (seq: bigint): OperationalDelta => ({
+    cursor: SCOPE + ":" + seq,
+    changeType: "domain_actions.insert",
+    priority: "normal",
+    entityRefs: [{ entityType: "domain_action", entityId: "event-" + seq }] as OperationalDelta["entityRefs"],
+    workId: null,
+    projectionTags: [],
+    occurredAt: "2026-12-05T00:00:00.000Z",
+  });
+  const reader = {
+    checkpoint: async () => {
+      checkpointCalls++;
+      return {
+        scope: SCOPE, cursor: SCOPE + ":" + highWater,
+        highWater, minimum, retentionRevision: revision,
+      };
+    },
+    page: async (_tenantId: string, cursor?: string | null) => {
+      pageCalls++;
+      const from = BigInt((cursor ?? SCOPE + ":0").split(":")[1]!);
+      const visible = rows.filter((row) => row.seq > from).slice(0, 250);
+      return {
+        status: "ok" as const,
+        cursor: visible.at(-1)?.delta.cursor ?? SCOPE + ":" + from,
+        deltas: visible.map((row) => row.delta),
+        hasMore: rows.some((row) => row.seq > (visible.at(-1)?.seq ?? from)),
+        retentionDays: 7,
+      };
+    },
+  };
+  const tail = new TenantDeltaFanout("test-tenant", () => undefined, () => undefined, reader as never);
+  return {
+    tail, rows, record,
+    add(seq: bigint) { rows.push({ seq, delta: record(seq) }); highWater = seq; },
+    purgeMiddle(seq: bigint) {
+      const index = rows.findIndex((row) => row.seq === seq);
+      if (index >= 0) rows.splice(index, 1);
+      revision = String(Number(revision) + 1);
+    },
+    expire(min: bigint) { minimum = min; },
+    counters() { return { checkpointCalls, pageCalls }; },
+  };
+}
+async function until(condition: () => boolean): Promise<void> {
+  for (let i = 0; i < 80 && !condition(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(condition()).toBe(true);
+}
+
+describe("shared durable SSE tail", () => {
+  it("fans out one committed frame to 32 subscribers with one shared page and exact cursor order", async () => {
+    const f = fixture();
+    const admitted = await Promise.all(Array.from({ length: 32 }, () => f.tail.prepare(SCOPE + ":0")));
+    const sockets = admitted.map((plan) => {
+      const socket = new WritableSse();
+      f.tail.attach(socket.response(), plan);
+      return socket;
+    });
+    f.add(1n);
+    f.tail.wake();
+    await until(() => sockets.every((socket) => socket.text.includes("id: " + SCOPE + ":1")));
+    expect(sockets.every((socket) => socket.text.match(/event: operational_delta/g)?.length === 1)).toBe(true);
+    expect(f.counters().pageCalls).toBeLessThan(8);
+    expect(f.tail.subscriberCount).toBe(32);
+    f.tail.dispose();
+  });
+
+  it("rejects another scope and marks an expired cursor for resync before writing 200", async () => {
+    const f = fixture();
+    f.add(2n);
+    f.expire(2n);
+    await expect(f.tail.prepare(OTHER + ":0")).rejects.toMatchObject({ code: "scope_mismatch" });
+    const plan = await f.tail.prepare(SCOPE + ":0");
+    expect(plan.resyncCursor).toBe(SCOPE + ":2");
+    const socket = new WritableSse();
+    f.tail.attach(socket.response(), plan);
+    expect(socket.text).toContain("event: resync");
+    expect(socket.text).not.toContain("event: operational_delta");
+    f.tail.dispose();
+  });
+
+  it("invalidates buffered middle-row deletions before accepting an older replay", async () => {
+    const f = fixture();
+    await f.tail.prepare();
+    const live = new WritableSse();
+    f.tail.attach(live.response(), await f.tail.prepare(SCOPE + ":0"));
+    f.add(1n); f.add(2n); f.add(3n);
+    f.tail.wake();
+    await until(() => live.text.includes("id: " + SCOPE + ":3"));
+    f.purgeMiddle(2n); // min(seq) remains 1, high water remains 3.
+    const resumed = new WritableSse();
+    f.tail.attach(resumed.response(), await f.tail.prepare(SCOPE + ":0"));
+    await until(() => resumed.text.includes("id: " + SCOPE + ":3"));
+    expect(resumed.text).toContain("id: " + SCOPE + ":1");
+    expect(resumed.text).not.toContain("id: " + SCOPE + ":2");
+    expect(resumed.text.match(/event: operational_delta/g)).toHaveLength(2);
+    f.tail.dispose();
+  });
+
+  it("disconnects an overfull writer without advancing the client-owned resume cursor", async () => {
+    const f = fixture();
+    const plan = await f.tail.prepare(SCOPE + ":0");
+    const blocked = new WritableSse();
+    blocked.writableLength = 65530;
+    f.tail.attach(blocked.response(), plan);
+    f.add(1n);
+    f.tail.wake();
+    await until(() => blocked.destroyed);
+    expect(blocked.text).not.toContain("event: operational_delta");
+    expect(f.tail.subscriberCount).toBe(0);
+  });
+});
