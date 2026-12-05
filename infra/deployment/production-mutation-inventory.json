@@ -55,7 +55,8 @@
       "path": "finnor-os/scripts/release/migrate-production.ts",
       "supportingPaths": [
         "finnor-os/packages/db/migrate.ts",
-        "finnor-os/scripts/release/workspace-v3-repair.ts"
+        "finnor-os/scripts/release/workspace-v3-repair.ts",
+        "finnor-os/scripts/release/backfill-employee-desk-evidence.ts"
       ],
       "classification": "PRODUCTION_MUTATOR",
       "state": "ACTIVE",
@@ -88,7 +89,9 @@
       ],
       "classification": "PRODUCTION_MUTATOR",
       "state": "ACTIVE",
-      "operations": ["ec2-activate-certified-release"],
+      "operations": [
+        "ec2-activate-certified-release"
+      ],
       "authorization": "finnor-production-mutation-authorization.v1"
     },
     {
