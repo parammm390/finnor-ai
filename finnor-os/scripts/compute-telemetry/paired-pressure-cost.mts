@@ -13,7 +13,7 @@ import { createOwnerFixture, installAggregate, actualClaimSql, RELEASE_SHA, MIGR
 import { withLocalPostgres, backendPid, measuredDatabase, percentile, postgresCpuCounters, cpuCounterDelta,
   type DisposablePostgres } from "./local-postgres.mts";
 
-const FROZEN_PROTOCOL = {
+export const FROZEN_PROTOCOL = {
   version: 3, population: [10_000,1_000_000], eligibleFraction:0.5, delayedFraction:0.5,
   publicationTicks:1_440, publicationPeriodSeconds:60, classPublicationsPerTick:4,
   delayedHorizonSeconds:86_400, exactTimeResolution:"PostgreSQL microseconds",
@@ -33,11 +33,20 @@ const FROZEN_PROTOCOL = {
   liveQualification:"A separately hashed dynamic current-time hook runs on the maintained1M database after cost and native-tail checkpoints, before database teardown. It cannot alter the scored historical trace.",
 };
 type ScalarRow = Pick<ComputeTelemetryRow,"queued"|"oldest_age"|"running"|"task_count"|"active_connections">;
-type Publication = { tick:number; workloadClass:ClassName; cut:string; eligibleQueued:number; oldestEligibleAgeSeconds:number;
+export type Publication = { tick:number; workloadClass:ClassName; cut:string; eligibleQueued:number; oldestEligibleAgeSeconds:number;
   runningJobs:number; activeSseConnections:number; freshRunningTasks:number; backlogPerTask:number; scalePressure:number };
-type Transition = { id:string; tenant_key:string; run_at:string };
+export type Transition = { id:string; tenant_key:string; run_at:string };
 
-async function durableJson(path:string,value:unknown) {
+export type ControlCosts = {
+  leaseAcquisitionCpuMs:number;durablePublicationCpuMs:number;leaseRenewalCpuMs:number;
+  leaseAcquisitions?:number;publicationWrites:number;leaseRenewals:number;fenceSqlSha256:string;scope:string;
+  [key:string]:unknown;
+};
+export type ActualControlCostMeasure = (input:{db:DisposablePostgres;client:pg.Client;
+  publications:Publication[];payloads:unknown[];initialClassClients:Record<ClassName,pg.Client>;
+  currentClassClients:Record<ClassName,pg.Client>;takeoverTick:number})=>Promise<ControlCosts>;
+
+export async function durableJson(path:string,value:unknown) {
   const temporary=path+".tmp";
   const handle=await open(temporary,"w");
   try { await handle.writeFile(JSON.stringify(value,null,2)+"\n");await handle.sync(); }
@@ -51,7 +60,7 @@ function publication(row: ScalarRow, workloadClass: ClassName, tick:number, cut:
   return { tick,cut,...inputs,...deriveComputeScalePressure(inputs) };
 }
 
-async function seed(client:pg.Client,population:number,base:string) {
+export async function seed(client:pg.Client,population:number,base:string) {
   await client.query(`INSERT INTO tenants(id,name)
     SELECT ('00000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,'Telemetry tenant '||n
       FROM generate_series(2,64) n ON CONFLICT DO NOTHING`);
@@ -131,9 +140,7 @@ async function vacuumAll(client:pg.Client) {
 
 async function controlWriteCosts(db:DisposablePostgres,client:pg.Client,maintained:boolean,publications:Publication[],payloads:unknown[]) {
   const owner=await readFile(new URL("../../packages/db/compute-control.ts",import.meta.url),"utf8");
-  const helper=owner.split("export async function writeComputeTelemetryPublication(")[1]?.split("export function startComputeControlLeadership")[0];
-  const fencedSql=helper && /const result = await client\.query\(`([\s\S]*?)`, \[/.exec(helper)?.[1];
-  if(!fencedSql || fencedSql.includes("${")) throw new Error("Publication fence SQL owner extraction boundary changed");
+  const fencedSql=extractLegacyControlPublicationSql(owner);
   // These writes measure the durable control path in the disposable database.
   // A replayed historical pressure row is not emitted as a current metric. The
   // real-time lease/proof envelope exists only to exercise every SQL predicate.
@@ -177,7 +184,7 @@ async function controlWriteCosts(db:DisposablePostgres,client:pg.Client,maintain
     scope:"cost-only current-time SQL control replay; historical source cuts are never emitted as healthy live metrics" };
 }
 
-async function claimTail(db:DisposablePostgres,database:string,maintained:boolean,claimSql:string,samples:number) {
+export async function claimTail(db:DisposablePostgres,database:string,maintained:boolean,claimSql:string,samples:number) {
   const reader=await db.client(database),writer=await db.client(database);
   const repairer=await db.client(database),inspector=await db.client(database);
   const writerPid=await backendPid(writer);
@@ -249,14 +256,17 @@ async function claimTail(db:DisposablePostgres,database:string,maintained:boolea
   } finally { await reader.end();await writer.end();await repairer.end();await inspector.end(); }
 }
 
-async function runRevision(db:DisposablePostgres,oracleDb:DisposablePostgres,database:string,oracleDatabase:string,
-  maintained:boolean,population:number,ticks:number,base:string,trace:Transition[],output:string,expected?:Publication[]) {
+export async function runRevision(db:DisposablePostgres,oracleDb:DisposablePostgres,database:string,oracleDatabase:string,
+  maintained:boolean,population:number,ticks:number,base:string,trace:Transition[],output:string,expected?:Publication[],
+  options:{controlCosts?:ActualControlCostMeasure;sourceBackendAccounting?:boolean;deadlineMs?:number}={}) {
   const revision=maintained?"maintained":"canonical";
   const client=await db.client(database),observer=await db.client(database),oracleSource=await oracleDb.client(oracleDatabase);
   const readers=await Promise.all(classNames.map(()=>db.client(database)));
+  const initialReaders=[...readers];
   const oracles=await Promise.all(classNames.map(()=>oracleDb.client(oracleDatabase)));
   const retiredReaders:pg.Client[]=[];
   await client.query("CREATE EXTENSION IF NOT EXISTS pg_stat_statements");
+  const sourceBackendPid=options.sourceBackendAccounting?await backendPid(client):null;
   let bootstrapCpuMs=0,clockAlignmentCpuMs=0,migrationSha256:string|undefined;
   if(maintained) {
     const installed=await measuredDatabase(db,async()=>{
@@ -285,8 +295,15 @@ async function runRevision(db:DisposablePostgres,oracleDb:DisposablePostgres,dat
     repairCpuMs:0,vacuumCpuMs:0,takeoverCpuMs:0,promotedJobRows:0,
     publicationWallMs:[] as number[],sourceTransitionWallMs:[] as number[],
     historicalProofValidForMs:[] as (number|null)[],historicalReadExceededProofBudget:0};
+  const sourcePhaseAccounting=sourceBackendPid===null?null:{sourceBackendPid,
+    method:"Per-PID deltas reuse the exact whole-cluster phase counter censuses; no extra SQL or CPU census occurs inside a scored phase. The source backend includes all synchronous trigger/index SQL. Other-process CPU is retained and not reassigned as exact source work.",
+    sourceBackendCpuMs:0,otherProcessesCpuMs:0,
+    samples:[] as {tick:number;wholeClusterCpuMs:number;sourceBackendCpuNs:string;cpuByProcessIdNs:Record<string,string>}[]};
   try {
     for(let tick=0;tick<ticks;tick++) {
+      if(options.deadlineMs!==undefined&&performance.now()>=options.deadlineMs) {
+        throw new Error("Candidate replay exceeded its wall-time budget; the saved partial trace is not a complete score");
+      }
       const {cut,half_cut:halfCut}=cuts[tick]!;
       if(tick===Math.floor(ticks*3/4)) {
         const cold=await measuredDatabase(db,()=>Promise.all(classNames.map(()=>db.client(database))));
@@ -300,6 +317,15 @@ async function runRevision(db:DisposablePostgres,oracleDb:DisposablePostgres,dat
         measuredDatabase(oracleDb,()=>transitions(oracleSource,tick,cut,halfCut,trace[tick]!)),
       ]);
       ledger.transitionAndHeartbeatCpuMs+=source.cpuMs;ledger.sourceTransitionWallMs.push(source.wallMs);
+      if(sourcePhaseAccounting) {
+        const sourceBackendCpuNs=source.cpuByProcessIdNs[String(sourcePhaseAccounting.sourceBackendPid)];
+        assert.notEqual(sourceBackendCpuNs,undefined,"The source backend is absent from its CPU phase census");
+        const sourceBackendCpuMs=Number(BigInt(sourceBackendCpuNs!))/1e6;
+        sourcePhaseAccounting.sourceBackendCpuMs+=sourceBackendCpuMs;
+        sourcePhaseAccounting.otherProcessesCpuMs+=source.cpuMs-sourceBackendCpuMs;
+        sourcePhaseAccounting.samples.push({tick,wholeClusterCpuMs:source.cpuMs,
+          sourceBackendCpuNs:sourceBackendCpuNs!,cpuByProcessIdNs:source.cpuByProcessIdNs});
+      }
       ledger.oracleSourceCpuMs+=oracleSourceCost.cpuMs;
       if(maintained&&tick===Math.floor(ticks/2)) {
         const repair=await measuredDatabase(db,async()=>{
@@ -380,7 +406,15 @@ async function runRevision(db:DisposablePostgres,oracleDb:DisposablePostgres,dat
         console.log(JSON.stringify(progress));
       }
     }
-    const control=await controlWriteCosts(db,client,maintained,publications,publicationPayloads);
+    const control:ControlCosts=options.controlCosts
+      ?await options.controlCosts({db,client,publications,payloads:publicationPayloads,
+        initialClassClients:Object.fromEntries(classNames.map((name,index)=>[name,initialReaders[index]!])) as Record<ClassName,pg.Client>,
+        currentClassClients:Object.fromEntries(classNames.map((name,index)=>[name,readers[index]!])) as Record<ClassName,pg.Client>,
+        takeoverTick:Math.floor(ticks*3/4)})
+      :await controlWriteCosts(db,client,maintained,publications,publicationPayloads);
+    assert.equal(control.publicationWrites,publications.length,"Control publication work differs from the offered schedule");
+    assert.equal(control.leaseRenewals,2*publications.length,"Control renewal work differs from the offered schedule");
+    if(options.controlCosts) assert.equal(control.leaseAcquisitions,4,"Each class must acquire its actual initial publisher lease");
     ledger.vacuumCpuMs=(await measuredDatabase(db,()=>vacuumAll(client))).cpuMs;
     const after=await postgresCpuCounters(db.postmasterPid),oracleAfter=await postgresCpuCounters(oracleDb.postmasterPid);
     const clusterCpu=cpuCounterDelta(before,after),oracleClusterCpu=cpuCounterDelta(oracleBefore,oracleAfter);
@@ -393,7 +427,7 @@ async function runRevision(db:DisposablePostgres,oracleDb:DisposablePostgres,dat
     const storage=(await client.query<{relation:string;bytes:string}>(`SELECT c.relname relation,pg_total_relation_size(c.oid)::text bytes
       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='finnor_os' AND c.relkind='r' ORDER BY c.relname`)).rows;
     const result={revision,population,ticks,publications:publications.length,bootstrapCpuMs,migrationSha256,
-      fixtureClockAlignmentCpuMs:clockAlignmentCpuMs,...ledger,control,clusterCpu,oracleClusterCpu,
+      fixtureClockAlignmentCpuMs:clockAlignmentCpuMs,...ledger,control,clusterCpu,oracleClusterCpu,sourcePhaseAccounting,
       postmasterPid:db.postmasterPid,oraclePostmasterPid:oracleDb.postmasterPid,
       processCpuCounters:{before:Object.fromEntries([...before].map(([pid,value])=>[pid,String(value)])),
         after:Object.fromEntries([...after].map(([pid,value])=>[pid,String(value)]))},
@@ -415,7 +449,18 @@ async function runRevision(db:DisposablePostgres,oracleDb:DisposablePostgres,dat
   }
 }
 
+function extractLegacyControlPublicationSql(owner:string) {
+  const helper=owner.split("export async function writeComputeTelemetryPublication(")[1]?.split("export function startComputeControlLeadership")[0];
+  const fencedSql=helper && /const result = await client\.query\(`([\s\S]*?)`, \[/.exec(helper)?.[1];
+  if(!fencedSql || fencedSql.includes("${")) throw new Error(
+    "Historical V3 control replay requires the archived owner's inline fenced SQL. The current owner uses module-level named descriptors. Use paired-candidate-cost.mts with actual-control-costs.mts for the current candidate, or restore the archived original owner and source for exact V3 reproduction.");
+  return fencedSql;
+}
+
 export async function pairedPressureCost(output:string,smoke=false,diagnosticMillion=false) {
+  // Reject an incompatible current owner before seeding a database or touching
+  // the immutable original output prefix. The historical cost program is kept.
+  extractLegacyControlPublicationSql(await readFile(new URL("../../packages/db/compute-control.ts",import.meta.url),"utf8"));
   const protocol={...FROZEN_PROTOCOL,...(smoke||diagnosticMillion?{population:[diagnosticMillion?1_000_000:1_000],publicationTicks:12,claimTailSamples:20}:{})};
   await mkdir(dirname(output),{recursive:true});
   await durableJson(output+"-protocol.json",protocol);

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, readdir, rename } from "node:fs/promises";
-import { registerHooks } from "node:module";
 import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { loadComputeControlOwner, withControlQueryable } from "./control-owner-adapter.mts";
 import {
   CANONICAL_COMPUTE_TELEMETRY_SQL, MAINTAINED_COMPUTE_TELEMETRY_SQL,
   ComputeTelemetryProofExpiredError, assertComputeTelemetrySafeToPublish,
@@ -18,27 +18,15 @@ import { classNames, createOwnerFixture, heartbeat, MIGRATION_HEAD, RELEASE_SHA,
 import { cpuCounterDelta, cpuNanoseconds, measuredDatabase, percentile, postgresCpuCounters,
   withLocalPostgres, type DisposablePostgres } from "./local-postgres.mts";
 
-// Adapt only the pool import. The production lease and fenced-write helpers
-// execute unchanged source; importing the whole product DB barrel directly
-// through tsx encounters an unrelated specialist-origin-context ESM export.
-const poolKey = "finnor.compute-telemetry.current-time-disposable-pool";
-const poolAdapter = `export function getPool(){const pool=globalThis[Symbol.for(${JSON.stringify(poolKey)})];if(!pool)throw new Error('Current-time fixture pool is not installed');return pool;}`;
-const importHook = registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (context.parentURL?.endsWith("/packages/db/compute-control.ts")
-        && (specifier === "./index" || specifier === "./index.ts")) {
-      return { url: "data:text/javascript," + encodeURIComponent(poolAdapter), shortCircuit: true };
-    }
-    return nextResolve(specifier, context);
-  },
-});
+// Driver and qualifier share one explicit fixture queryable adapter.
 const { acquireComputeControlLease, renewComputeControlLease, releaseComputeControlLease,
-  writeComputeTelemetryPublication } = await import("../../packages/db/compute-control.ts");
-importHook.deregister();
+  writeComputeTelemetryPublication } = await loadComputeControlOwner();
+let qualificationActive = false;
 
 interface QualificationOptions {
   db: DisposablePostgres; oracleDb: DisposablePostgres;
   database: string; oracleDatabase: string; population: number; outputPrefix: string;
+  poolMax?: 1 | 4;
 }
 interface LeaseEnvelope { lease: ComputeControlLease; deadline: number; renewalAt: number }
 interface Attempt {
@@ -80,27 +68,29 @@ async function durableJson(path: string, value: unknown) {
  * turn a past deadline into an accepted current publication or enter DB cost. */
 export async function qualifyMaintainedDatabase(options: QualificationOptions) {
   const { db, oracleDb, database, oracleDatabase, population, outputPrefix } = options;
+  const selectedPoolMax = options.poolMax ?? 4;
+  assert.ok(selectedPoolMax === 1 || selectedPoolMax === 4, "Unsupported live qualifier pool size");
   assert.notEqual(db.postmasterPid, oracleDb.postmasterPid, "The oracle must be a separate physical PostgreSQL cluster");
   const sourceFiles = {
     collector: new URL("../../packages/db/compute-telemetry.ts", import.meta.url),
     publicationAndLease: new URL("../../packages/db/compute-control.ts", import.meta.url),
     aggregateMigration: new URL("../../packages/db/migrations/0207_compute_telemetry_aggregate.sql", import.meta.url),
     qualificationHarness: new URL(import.meta.url),
+    controlOwnerAdapter: new URL("./control-owner-adapter.mts", import.meta.url),
   };
   const sourceSha256 = Object.fromEntries(await Promise.all(Object.entries(sourceFiles)
     .map(async ([name, path]) => [name, sha256(await readFile(path, "utf8"))])));
   const connectionString = new URL(db.connectionString); connectionString.pathname = "/" + database;
   const oracleConnectionString = new URL(oracleDb.connectionString); oracleConnectionString.pathname = "/" + oracleDatabase;
-  const pool = new pg.Pool({ connectionString: connectionString.toString(), max: 4, idleTimeoutMillis: 0,
+  const pool = new pg.Pool({ connectionString: connectionString.toString(), max: selectedPoolMax, idleTimeoutMillis: 0,
     application_name: "telemetry-current-time-subject", options: "-c search_path=finnor_os,public -c statement_timeout=10000" });
   const oraclePool = new pg.Pool({ connectionString: oracleConnectionString.toString(), max: 4, idleTimeoutMillis: 0,
     application_name: "telemetry-current-time-independent-oracle", options: "-c search_path=finnor_os,public -c statement_timeout=15000" });
   const poolErrors: string[] = [];
   pool.on("error", error => poolErrors.push("subject: " + error.message));
   oraclePool.on("error", error => poolErrors.push("oracle: " + error.message));
-  const globals = globalThis as Record<symbol, unknown>;
-  assert.equal(globals[Symbol.for(poolKey)], undefined, "Concurrent qualification hooks are unsupported");
-  globals[Symbol.for(poolKey)] = pool;
+  assert.equal(qualificationActive, false, "Concurrent qualification hooks are unsupported");
+  qualificationActive = true;
   const admin = await db.client(database), oracleAdmin = await oracleDb.client(oracleDatabase);
   const costs: PhaseCost[] = [], publications: Publication[] = [], leases = new Map<ClassName, LeaseEnvelope>();
   const pendingOracles: Promise<void>[] = [], oracleFailures: string[] = [];
@@ -193,7 +183,7 @@ export async function qualifyMaintainedDatabase(options: QualificationOptions) {
   }
   async function acquire(workloadClass: ClassName) {
     const started = performance.now();
-    const lease = await acquireComputeControlLease(`telemetry:${workloadClass}`, `current-time:${population}`, 90);
+    const lease = await withControlQueryable(pool, () => acquireComputeControlLease(`telemetry:${workloadClass}`, `current-time:${population}`, 90));
     assert.ok(lease, "The real current-time publisher lease was not acquired");
     const envelope = { lease, deadline: started + 90_000, renewalAt: started + 30_000 };
     leases.set(workloadClass, envelope); return envelope;
@@ -214,7 +204,7 @@ export async function qualifyMaintainedDatabase(options: QualificationOptions) {
         if (performance.now() >= owner.deadline) throw new Error("Local publisher lease expired");
         if (performance.now() >= owner.renewalAt) {
           const renewalStarted = performance.now();
-          assert.equal(await renewComputeControlLease(owner.lease, 90), true, "Publisher renewal lost its fence");
+          assert.equal(await withControlQueryable(pool, () => renewComputeControlLease(owner.lease, 90)), true, "Publisher renewal lost its fence");
           owner.deadline = renewalStarted + 90_000; owner.renewalAt = renewalStarted + 30_000;
         }
         for (let fresh = 0; fresh < 3; fresh++) {
@@ -295,7 +285,7 @@ export async function qualifyMaintainedDatabase(options: QualificationOptions) {
     const request = { workloadClass: "INTERACTIVE" as const, releaseSha: RELEASE_SHA, migrationHead: MIGRATION_HEAD };
     async function faultAcquire(ownerId: string, ttlSeconds: number): Promise<LeaseEnvelope> {
       const started = performance.now();
-      const lease = await acquireComputeControlLease("telemetry:INTERACTIVE", ownerId, ttlSeconds);
+      const lease = await withControlQueryable(pool, () => acquireComputeControlLease("telemetry:INTERACTIVE", ownerId, ttlSeconds));
       assert.ok(lease, "Fault-phase publisher lease acquisition failed");
       return { lease, deadline: started + ttlSeconds * 1_000, renewalAt: Number.POSITIVE_INFINITY };
     }
@@ -390,7 +380,7 @@ export async function qualifyMaintainedDatabase(options: QualificationOptions) {
     const recovered = await faultPublish("fresh-backend-current-cut-recovery", successor!);
     assert.equal(recovered.status, "healthy"); assert.notEqual(recovered.backendPid, failed.backendPid);
     await flushOracles();
-    await releaseComputeControlLease(successor!.lease);
+    await withControlQueryable(pool, () => releaseComputeControlLease(successor!.lease));
     const interruptionAfter = await postgresCpuCounters(db.postmasterPid);
     const interruptionFinished = performance.now();
     const known = cpuCounterDelta(interruptionBefore, interruptionAfter);
@@ -456,8 +446,8 @@ export async function qualifyMaintainedDatabase(options: QualificationOptions) {
     });
     await phase("replace-cost-only-publisher-with-actual-current-leases", "control", async () => {
       const existing = (await admin.query("SELECT lease_name,owner_id,lease_token,fence FROM compute_control_leases WHERE lease_name LIKE 'telemetry:%'")).rows;
-      for (const row of existing) await releaseComputeControlLease({ leaseName: row.lease_name,
-        ownerId: row.owner_id, token: row.lease_token, fence: Number(row.fence) });
+      for (const row of existing) await withControlQueryable(pool, () => releaseComputeControlLease({ leaseName: row.lease_name,
+        ownerId: row.owner_id, token: row.lease_token, fence: Number(row.fence) }));
       for (const workloadClass of classNames) await acquire(workloadClass);
     });
     await refreshHeartbeats(true);
@@ -555,7 +545,7 @@ export async function qualifyMaintainedDatabase(options: QualificationOptions) {
 
   try {
     await phase("release-current-publisher-leases", "control", async () => {
-      for (const owner of leases.values()) await releaseComputeControlLease(owner.lease);
+      for (const owner of leases.values()) await withControlQueryable(pool, () => releaseComputeControlLease(owner.lease));
     });
     const after = await postgresCpuCounters(db.postmasterPid), oracleAfter = await postgresCpuCounters(oracleDb.postmasterPid);
     const continuousCandidate = cpuCounterDelta(before, after), continuousOracle = cpuCounterDelta(oracleBefore, oracleAfter);
@@ -608,7 +598,7 @@ export async function qualifyMaintainedDatabase(options: QualificationOptions) {
       schema: "finnor.compute-telemetry.current-time-supplement.v1", generatedAt: new Date().toISOString(), passed: !failure && oracleFailures.length === 0 && postMeasurementFaults.passed,
       failure, postgres: db.version, oraclePostgres: oracleDb.version, candidateSettings: db.settings, oracleSettings: oracleDb.settings,
       sourceSha256, querySha256: { canonical: sha256(CANONICAL_COMPUTE_TELEMETRY_SQL), maintained: sha256(MAINTAINED_COMPUTE_TELEMETRY_SQL) },
-      poolImportAdapterSha256: sha256(poolAdapter), population, initialPhysicalRows, oracleInitialPhysicalRows,
+      controlOwnerAdapterSha256: sourceSha256.controlOwnerAdapter, selectedPoolMax, population, initialPhysicalRows, oracleInitialPhysicalRows,
       mirroredNativeTailStatusRows: mirroredStatusRows, mirroredNativeTailStatusSha256: mirroredStatusSha256,
       protocol: { opportunities: 121, publicationPeriodMs: 50, delayedPopulationDensity: 500_000, delayedHorizonSeconds: 86_400,
         nearTermDueRows: 32, nearTermSpacingMicroseconds: 172_800, selectedHeartbeatPeriodSeconds: 30,
@@ -656,7 +646,7 @@ export async function qualifyMaintainedDatabase(options: QualificationOptions) {
       passed: receipt.passed, population, ...receipt.summary, finalFloorPublication: undefined }));
     return receipt;
   } finally {
-    delete globals[Symbol.for(poolKey)];
+    qualificationActive = false;
     await Promise.allSettled([pool.end(), oraclePool.end(), admin.end(), oracleAdmin.end()]);
   }
 }

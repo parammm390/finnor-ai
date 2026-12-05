@@ -1,0 +1,210 @@
+{
+  "schema": "finnor.compute-telemetry.ledger-integrity.v1",
+  "integrityPassed": true,
+  "ledgerSha256": "0eaa3115d2ae8d30466d79a78cf9a442fab7c0a194e3523cd3310156441d3ff3",
+  "baselineReference": null,
+  "populations": [
+    {
+      "population": 10000,
+      "matchedSnapshots": 5760,
+      "pressureSha256": "6715dee039733f296187de33991f0d9525462699c7c121495658018af12d4134",
+      "revisions": [
+        {
+          "revision": "canonical",
+          "clusterCpuMs": 59582.079364,
+          "cpuComponents": {
+            "publicationAndTimedEligibilityCpuMs": 48072.36740799999,
+            "sourceTransitionAndHeartbeatPhaseCpuMs": 7264.028805000006,
+            "bootstrapCpuMs": 0,
+            "repairCpuMs": 0,
+            "vacuumAnalyzeAndCheckpointCpuMs": 203.14271,
+            "takeoverCpuMs": 73.766873,
+            "leaseAcquisitionCpuMs": 5.180156,
+            "durablePublicationWriteCpuMs": 1315.452727,
+            "leaseRenewalCpuMs": 2624.551382
+          },
+          "productionPhaseCpuMs": 59558.490061000004,
+          "oraclePhaseCpuMs": 48420.155242000015,
+          "rawUnclassifiedCpuMs": 23.58930299999338,
+          "sourceBackendSupplement": null,
+          "historicalReadExceededProofBudget": 0
+        },
+        {
+          "revision": "maintained",
+          "clusterCpuMs": 29839.290626,
+          "cpuComponents": {
+            "publicationAndTimedEligibilityCpuMs": 12185.294202000028,
+            "sourceTransitionAndHeartbeatPhaseCpuMs": 11419.681886000015,
+            "bootstrapCpuMs": 117.535587,
+            "repairCpuMs": 59.829475,
+            "vacuumAnalyzeAndCheckpointCpuMs": 371.374972,
+            "takeoverCpuMs": 45.343152,
+            "leaseAcquisitionCpuMs": 1.528463,
+            "durablePublicationWriteCpuMs": 2810.566965,
+            "leaseRenewalCpuMs": 2911.907776
+          },
+          "productionPhaseCpuMs": 29805.526891000045,
+          "oraclePhaseCpuMs": 45972.995645000025,
+          "rawUnclassifiedCpuMs": 33.763734999956796,
+          "sourceBackendSupplement": null,
+          "historicalReadExceededProofBudget": 40
+        }
+      ],
+      "originalIncrementalMaintenanceCpuSpeedup": 2.3186667371489675,
+      "originalIncrementalCostGateMet": false,
+      "fullyMaintenanceCharged": {
+        "baselineCpuMs": 52318.05055899999,
+        "maintainedCpuMs": 22692.797407999995,
+        "speedup": 2.3054914569746288,
+        "historical100xCostGateMet": false,
+        "attribution": "Subtract a paired common-source allocation measured over source-transition/heartbeat intervals. Those intervals meter all PostgreSQL processes, so delayed telemetry background work within them cannot be separated retrospectively; this is an attribution assumption, not an exact source-backend-only subtraction. Complete vacuum/checkpoint and all unclassified CPU remain charged. Negative source deltas receive no credit. The strict all-database bound below makes no common-source allocation."
+      },
+      "strictAllDatabase": {
+        "baselineCpuMs": 59582.079364,
+        "maintainedCpuMs": 29956.826213,
+        "speedup": 1.9889316358267581,
+        "historical100xCostGateMet": false,
+        "attribution": "No source-phase credit. Includes every measured PostgreSQL process and all common source work, plus the complete maintained bootstrap. Physical oracle and explicitly disclosed fixture preparation remain outside both production intervals."
+      },
+      "currentTimeSupplement": null,
+      "liveQualificationAttempted": false,
+      "liveQualificationFailure": null,
+      "nativeClaimP99Held": false,
+      "nativeClaimP99Ms": {
+        "baseline": 23.766724000000977,
+        "maintained": 45.71916599999531
+      },
+      "nativeClaimMaxMs": {
+        "baseline": 28.740972999992664,
+        "maintained": 175.17052300000796
+      },
+      "mainAggregateReadP99Ms": {
+        "baseline": 29.027687999987393,
+        "maintained": 21.213363999995636
+      },
+      "mainAggregateReadP99Held": true,
+      "overlappingNativeTailReadP99Ms": {
+        "baseline": 17.188057999999728,
+        "maintained": 32.3558839999896
+      },
+      "overlappingNativeTailReadP99Held": false
+    },
+    {
+      "population": 1000000,
+      "matchedSnapshots": 5760,
+      "pressureSha256": "63fed1f21ed035b63e2252bcee57edcf524e03b2fb0dcbff626acaeb762f4e3f",
+      "revisions": [
+        {
+          "revision": "canonical",
+          "clusterCpuMs": 3895033.425375,
+          "cpuComponents": {
+            "publicationAndTimedEligibilityCpuMs": 3881719.7404029984,
+            "sourceTransitionAndHeartbeatPhaseCpuMs": 8254.206240999985,
+            "bootstrapCpuMs": 0,
+            "repairCpuMs": 0,
+            "vacuumAnalyzeAndCheckpointCpuMs": 1285.406164,
+            "takeoverCpuMs": 54.021989,
+            "leaseAcquisitionCpuMs": 1.649949,
+            "durablePublicationWriteCpuMs": 1169.733702,
+            "leaseRenewalCpuMs": 2370.2406
+          },
+          "productionPhaseCpuMs": 3894854.999047999,
+          "oraclePhaseCpuMs": 3903553.835127998,
+          "rawUnclassifiedCpuMs": 178.42632700130343,
+          "sourceBackendSupplement": null,
+          "historicalReadExceededProofBudget": 0
+        },
+        {
+          "revision": "maintained",
+          "clusterCpuMs": 48024.010465,
+          "cpuComponents": {
+            "publicationAndTimedEligibilityCpuMs": 24684.648425999992,
+            "sourceTransitionAndHeartbeatPhaseCpuMs": 11880.420261000001,
+            "bootstrapCpuMs": 14683.346948,
+            "repairCpuMs": 4945.772132,
+            "vacuumAnalyzeAndCheckpointCpuMs": 973.96886,
+            "takeoverCpuMs": 56.354969,
+            "leaseAcquisitionCpuMs": 1.54366,
+            "durablePublicationWriteCpuMs": 2088.855752,
+            "leaseRenewalCpuMs": 2445.205161
+          },
+          "productionPhaseCpuMs": 47076.769220999995,
+          "oraclePhaseCpuMs": 3267909.3642620044,
+          "rawUnclassifiedCpuMs": 947.2412440000044,
+          "sourceBackendSupplement": null,
+          "historicalReadExceededProofBudget": 108
+        }
+      ],
+      "originalIncrementalMaintenanceCpuSpeedup": 73.32261450714262,
+      "originalIncrementalCostGateMet": false,
+      "fullyMaintenanceCharged": {
+        "baselineCpuMs": 3886779.219134,
+        "maintainedCpuMs": 54453.15117200001,
+        "speedup": 71.37840759402359,
+        "historical100xCostGateMet": false,
+        "attribution": "Subtract a paired common-source allocation measured over source-transition/heartbeat intervals. Those intervals meter all PostgreSQL processes, so delayed telemetry background work within them cannot be separated retrospectively; this is an attribution assumption, not an exact source-backend-only subtraction. Complete vacuum/checkpoint and all unclassified CPU remain charged. Negative source deltas receive no credit. The strict all-database bound below makes no common-source allocation."
+      },
+      "strictAllDatabase": {
+        "baselineCpuMs": 3895033.425375,
+        "maintainedCpuMs": 62707.357413,
+        "speedup": 62.11445651778514,
+        "historical100xCostGateMet": false,
+        "attribution": "No source-phase credit. Includes every measured PostgreSQL process and all common source work, plus the complete maintained bootstrap. Physical oracle and explicitly disclosed fixture preparation remain outside both production intervals."
+      },
+      "currentTimeSupplement": {
+        "passed": true,
+        "failure": null,
+        "population": 1000000,
+        "opportunities": 133,
+        "healthy": 132,
+        "degraded": 1,
+        "silent": 0,
+        "canonicalMismatches": 0,
+        "coreCanonicalComparisons": 153,
+        "healthyAfterDeadline": 0,
+        "denseOpportunities": 121,
+        "denseFullAcceptanceP99Ms": 59.09073399985209,
+        "allCoreOpportunitiesP99Ms": 159.90419800020754,
+        "coreContinuousCandidateCpuMs": 1206.119468,
+        "postMeasurementFaultsPassed": true,
+        "postMeasurementFaultCanonicalComparisons": 4,
+        "faultCandidateAdditionalCpuLowerBoundMs": 65.86513099999999,
+        "faultCandidateAdditionalCpuUpperBoundMs": 975.8892990000909,
+        "fullQualificationSurchargeCpuMs": 2182.008767000091,
+        "measuredDenseExtraRetryCpuMs": 56.14431999999999,
+        "projectedScheduleExtraRetryCpuMs": 2672.6552330578506,
+        "fullyMaintenanceChargedCpuWithRetryProjectionMs": 57125.80640505786,
+        "fullyMaintenanceChargedSpeedupWithRetryProjection": 68.03893833155358,
+        "strictAllDatabaseSpeedupWithRetryProjection": 59.575293239253526,
+        "attributedSpeedupWithRetryProjectionAndFaultUpperBound": 66.89614084469034,
+        "strictAllDatabaseSpeedupWithRetryProjectionAndFaultUpperBound": 58.69912564220815,
+        "attributedSpeedupWithEntireQualificationSurcharge": 68.62837896671121,
+        "strictAllDatabaseSpeedupWithEntireQualificationSurcharge": 60.02575852829812,
+        "scope": "Measured current-time 1M supplemental stress. The extra-attempt CPU rate is projected onto the fixed main publication count; this is an empirical projection, not another 24-hour live schedule measurement."
+      },
+      "liveQualificationAttempted": true,
+      "liveQualificationFailure": null,
+      "nativeClaimP99Held": false,
+      "nativeClaimP99Ms": {
+        "baseline": 2232.072895999998,
+        "maintained": 2294.760203999933
+      },
+      "nativeClaimMaxMs": {
+        "baseline": 2435.2030210001394,
+        "maintained": 2526.8601000001654
+      },
+      "mainAggregateReadP99Ms": {
+        "baseline": 1412.1223909999244,
+        "maintained": 26.76612800033763
+      },
+      "mainAggregateReadP99Held": true,
+      "overlappingNativeTailReadP99Ms": {
+        "baseline": 1089.8845819998533,
+        "maintained": 11.971684999763966
+      },
+      "overlappingNativeTailReadP99Held": true
+    }
+  ],
+  "productionTarget100xQualified": false,
+  "qualification": "Historical exact-scalar replay with a separate physical canonical oracle and continuous main-cluster CPU. Production 30-second minimum-worker heartbeat cost is included. Live acceptance/retry CPU and the native-claim gate are reported separately; this integrity audit does not certify an unmeasured production deployment."
+}

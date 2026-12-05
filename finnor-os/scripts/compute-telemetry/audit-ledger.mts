@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile,writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 
@@ -22,9 +22,33 @@ export async function auditLedger(path:string) {
   assert.ok(path.endsWith("-ledger.json"),"Expected the paired runner's ledger artifact");
   const bytes=await readArtifact(path),report=JSON.parse(bytes);
   const prefix=path.slice(0,-"-ledger.json".length);
+  let canonicalPrefix=prefix,immutableBaseline:any=null;
+  if(report.baselineReference) {
+    const reference=report.baselineReference;
+    assert.equal(reference.readOnlyHistoricalComparison,true);
+    const referencePath=resolve(dirname(path),reference.ledgerPath).replace(/\.gz$/,"");
+    assert.notEqual(referencePath,path,"A candidate cannot reference itself as its baseline");
+    assert.ok(referencePath.endsWith("-ledger.json"));
+    const referenceBytes=await readArtifact(referencePath);
+    assert.equal(createHash("sha256").update(referenceBytes).digest("hex"),reference.ledgerSha256);
+    immutableBaseline=JSON.parse(referenceBytes);
+    assert.equal(immutableBaseline.smoke,false);assert.equal(immutableBaseline.diagnosticMillion,false);
+    assert.equal(immutableBaseline.baselineReference,undefined,"Use the original canonical cohort directly");
+    assert.equal(createHash("sha256").update(JSON.stringify(immutableBaseline.protocol)).digest("hex"),reference.protocolSha256);
+    assert.equal(report.source.canonicalQuerySha256,immutableBaseline.source.canonicalQuerySha256);
+    assert.equal(report.source.claimQuerySha256,immutableBaseline.source.claimQuerySha256);
+    canonicalPrefix=referencePath.slice(0,-"-ledger.json".length);
+  }
   const independentPhysicalOracle=report.protocol.version>=3;
   const populations=[];
   for(const population of report.populations) {
+    if(immutableBaseline) {
+      const original=immutableBaseline.populations.find((entry:{population:number})=>entry.population===population.population);
+      assert.ok(original,"The immutable canonical cohort lacks this population");
+      assert.deepEqual(population.baseline,original.baseline,"The reused canonical cost receipt changed");
+      assert.deepEqual(population.claimTail.baseline,original.claimTail.baseline,"The reused canonical native-tail receipt changed");
+      assert.equal(population.sourceTransitionTraceSha256,original.sourceTransitionTraceSha256);
+    }
     const pressure=JSON.parse(await readArtifact(`${prefix}-${population.population}-pressure.json`));
     const digest=createHash("sha256").update(JSON.stringify(pressure.publications)).digest("hex");
     const count=population.baseline.ticks*report.protocol.classPublicationsPerTick;
@@ -35,6 +59,40 @@ export async function auditLedger(path:string) {
     const revisions=[];
     for(const revision of [population.baseline,population.maintained]) {
       assert.equal(revision.publications,count);
+      assert.equal(revision.control.publicationWrites,count,"The durable control publication workload is incomplete");
+      assert.equal(revision.control.leaseRenewals,2*count,"The elected publisher renewal workload is incomplete");
+      if(revision.control.backendPlans) {
+        const control=revision.control;
+        assert.equal(control.leaseAcquisitions,4);
+        assert.equal(control.takeoverTick,Math.floor(revision.ticks*3/4));
+        assert.equal(control.backendPlans.length,8);
+        assert.equal(new Set(control.backendPlans.map((record:{backendPid:number})=>record.backendPid)).size,8);
+        const seen=new Set<string>();
+        for(const record of control.backendPlans) {
+          assert.ok(["REALTIME","INTERACTIVE","BACKGROUND","HEAVY"].includes(record.workloadClass));
+          assert.ok(record.generation==="initial"||record.generation==="takeover");
+          const key=record.workloadClass+":"+record.generation;assert.equal(seen.has(key),false);seen.add(key);
+          assert.deepEqual(record.before,[]);
+          const writes=record.generation==="initial"?control.takeoverTick:revision.ticks-control.takeoverTick;
+          assert.equal(record.publicationWrites,writes);assert.equal(record.leaseRenewals,2*writes);
+          assert.equal(record.after.length,2);
+          for(const [hash,offered] of [[control.fenceSqlSha256,writes],[control.renewalSqlSha256,2*writes]] as const) {
+            const plan=record.after.find((value:{statement:string})=>
+              createHash("sha256").update(value.statement).digest("hex")===hash);
+            assert.ok(plan,"A named actual-owner control plan is missing");
+            assert.equal(plan.name,"fct_"+hash.slice(0,56));
+            assert.equal(Number(plan.generic_plans)+Number(plan.custom_plans),offered);
+          }
+        }
+        for(const [phase,cpuMs] of [["acquisition",control.leaseAcquisitionCpuMs],
+          ["publications",control.durablePublicationCpuMs],["renewals",control.leaseRenewalCpuMs]] as const) {
+          let phaseNs=0n;
+          for(const value of Object.values(control.cpuByProcessIdNs[phase]) as string[]) {
+            assert.ok(BigInt(value)>=0n);phaseNs+=BigInt(value);
+          }
+          assert.equal(Number(phaseNs)/1e6,cpuMs);
+        }
+      }
       assert.deepEqual(revision.clusterCpu.exitedProcessIds,[]);
       const productionPhaseCpuMs=revision.publicationCpuMs+revision.transitionAndHeartbeatCpuMs
         +revision.repairCpuMs+revision.vacuumCpuMs+revision.takeoverCpuMs
@@ -54,7 +112,8 @@ export async function auditLedger(path:string) {
         }
         for(const pid of Object.keys(before)) assert.ok(after[pid]!==undefined,"Measured process exited");
         assert.equal(Number(cpuNs)/1e6,revision.clusterCpu.cpuMs);
-        const journal=await readArtifact(`${prefix}-${population.population}-${revision.revision}-publications.jsonl`);
+        const journalPrefix=revision.revision==="canonical"?canonicalPrefix:prefix;
+        const journal=await readArtifact(`${journalPrefix}-${population.population}-${revision.revision}-publications.jsonl`);
         assert.equal(createHash("sha256").update(journal).digest("hex"),revision.journalSha256);
         const rows=journal.trim().split("\n").map(line=>JSON.parse(line));
         assert.equal(rows.length,count);
@@ -65,6 +124,24 @@ export async function auditLedger(path:string) {
           if(revision.revision==="maintained") assert.equal(rows[i].pairedBaselineMatched,true);
         }
       }
+      if(revision.sourcePhaseAccounting) {
+        const allocation=revision.sourcePhaseAccounting;
+        assert.equal(allocation.samples.length,revision.ticks);
+        let sourceBackendNs=0n,wholePhaseCpuMs=0;
+        for(const [tick,sample] of allocation.samples.entries()) {
+          assert.equal(sample.tick,tick);
+          const processCounters=sample.cpuByProcessIdNs as Record<string,string>;
+          assert.equal(processCounters[String(allocation.sourceBackendPid)],sample.sourceBackendCpuNs);
+          let phaseNs=0n;
+          for(const value of Object.values(processCounters)) {assert.ok(BigInt(value)>=0n);phaseNs+=BigInt(value);}
+          assert.equal(Number(phaseNs)/1e6,sample.wholeClusterCpuMs);
+          sourceBackendNs+=BigInt(sample.sourceBackendCpuNs);wholePhaseCpuMs+=sample.wholeClusterCpuMs;
+        }
+        assert.ok(Math.abs(Number(sourceBackendNs)/1e6-allocation.sourceBackendCpuMs)<0.001);
+        assert.ok(Math.abs(wholePhaseCpuMs-revision.transitionAndHeartbeatCpuMs)<0.001);
+        assert.ok(Math.abs(allocation.sourceBackendCpuMs+allocation.otherProcessesCpuMs-wholePhaseCpuMs)<0.001);
+        assert.ok(allocation.otherProcessesCpuMs>=-0.001);
+      }
       revisions.push({revision:revision.revision,clusterCpuMs:revision.clusterCpu.cpuMs,
         cpuComponents:{publicationAndTimedEligibilityCpuMs:revision.publicationCpuMs,
           sourceTransitionAndHeartbeatPhaseCpuMs:revision.transitionAndHeartbeatCpuMs,
@@ -74,6 +151,12 @@ export async function auditLedger(path:string) {
           durablePublicationWriteCpuMs:revision.control.durablePublicationCpuMs,
           leaseRenewalCpuMs:revision.control.leaseRenewalCpuMs},
         productionPhaseCpuMs,oraclePhaseCpuMs:revision.oracleCpuMs,rawUnclassifiedCpuMs,
+        sourceBackendSupplement:revision.sourcePhaseAccounting?{
+          sourceBackendPid:revision.sourcePhaseAccounting.sourceBackendPid,
+          sourceBackendCpuMs:revision.sourcePhaseAccounting.sourceBackendCpuMs,
+          otherProcessesDuringSourcePhaseCpuMs:revision.sourcePhaseAccounting.otherProcessesCpuMs,
+          samples:revision.sourcePhaseAccounting.samples.length,
+          usedToAlterOriginalCommonSourceCredit:false}:null,
         historicalReadExceededProofBudget:revision.historicalReadExceededProofBudget});
     }
     const baseline=population.baseline,maintained=population.maintained;
@@ -187,7 +270,7 @@ export async function auditLedger(path:string) {
       overlappingNativeTailReadP99Held:population.claimTail.maintained.publicationP99Ms<=population.claimTail.baseline.publicationP99Ms});
   }
   return {schema:"finnor.compute-telemetry.ledger-integrity.v1",integrityPassed:true,
-    ledgerSha256:createHash("sha256").update(bytes).digest("hex"),populations,
+    ledgerSha256:createHash("sha256").update(bytes).digest("hex"),baselineReference:report.baselineReference??null,populations,
     productionTarget100xQualified:false,
     qualification:independentPhysicalOracle
       ?"Historical exact-scalar replay with a separate physical canonical oracle and continuous main-cluster CPU. Production 30-second minimum-worker heartbeat cost is included. Live acceptance/retry CPU and the native-claim gate are reported separately; this integrity audit does not certify an unmeasured production deployment."

@@ -20,6 +20,27 @@ control programs with a post-lock renewal-expiry proof** for a new qualification
 run. This selection is experimental; its full paired CPU and native-claim gates
 are pending. The previously measured eight-stripe cohort remains immutable below.
 
+The complete four-stripe 10,000-job cohort now matches all 5,760 paired
+publications. Fully charged attributed CPU is 16.177 seconds versus the saved
+canonical 52.318 seconds (3.234x); the strict all-database comparison is
+23.441 versus 59.582 seconds (2.542x). Main read p99 improves to 16.972 ms,
+but native claim p99 is **24.471 versus 23.767 ms, a 2.96% regression**.
+That claim gate remains failed. Forty historical proof-budget shortfalls remain
+visible. The million-job cohort is still running, so no final successor cost
+ratio or production acceptance is claimed. The compact
+[`10,000-job summary`](../../finnor-os/verification/compute-telemetry/candidate-four-10000-summary.json)
+records these exact accounting bases.
+
+Before scoring, the actual-control-then-live-pool smoke matched all 48
+historical snapshots, verified four acquisitions, 48 fenced writes and 96
+renewals across eight cold plan caches, and then passed the max-one-connection
+current-time qualifier in the same process. Its 149 core and four fault
+canonical comparisons matched, with no late healthy result. The
+[`preflight packet`](../../finnor-os/verification/compute-telemetry/supplemental/candidate-four-preflight/README.md)
+preserves every raw check and the type-only bridge proving identical emitted
+JavaScript between the smoke runner and the final typed runner. This smoke
+establishes harness behavior, not a shortened performance score.
+
 The complete eight-stripe protocol-v3 result **does not meet the requested
 100x total-cost or native-claim p99 gates**. All 11,520 historical paired
 publications match exactly, and the million-row current-time safety checks

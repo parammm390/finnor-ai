@@ -1,0 +1,32 @@
+{
+  "schema": "finnor.compute-telemetry.candidate-four-population-summary.v1",
+  "status": "COMPLETE_10000_COHORT_WITH_NATIVE_P99_FAILURE",
+  "population": 10000,
+  "exactPairedPublications": 5760,
+  "pressureSha256": "6715dee039733f296187de33991f0d9525462699c7c121495658018af12d4134",
+  "sourceTraceSha256": "e71c117fe792ccb6aec74093c566d4e73a6adecf62be5e0d2e0cfa384fb813d4",
+  "fullyChargedAttributedCpuMs": {
+    "canonical": 52318.05055899999,
+    "maintained": 16176.958528999996,
+    "reduction": 3.2341092094172605
+  },
+  "strictAllDatabaseCpuMs": {
+    "canonical": 59582.079364,
+    "maintained": 23440.987334,
+    "reduction": 2.5417905191040786
+  },
+  "nativeClaimP99Ms": {
+    "canonical": 23.766724000000977,
+    "maintained": 24.47110999999859,
+    "held": false
+  },
+  "aggregateReadP99Ms": {
+    "canonical": 29.027687999987393,
+    "maintained": 16.971775999991223,
+    "held": true
+  },
+  "historicalReadExceededProofBudget": 40,
+  "productionTargetQualified": false,
+  "scope": "Complete candidate population against unchanged earlier canonical CPU/native receipts. Every new snapshot also receives a fresh independent physical canonical query. Historical rows are not live healthy emissions. Full100x-population cohort, current-time costs and final audit remain in progress.",
+  "accounting": "All migration/index/bootstrap plus continuous PostgreSQL CPU, with at most the baseline common source-phase allocation credited; added writes, timer, repair, control, maintenance and background charged. Strict total takes no source credit."
+}

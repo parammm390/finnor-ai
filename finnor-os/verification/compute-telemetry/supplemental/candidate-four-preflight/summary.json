@@ -1,0 +1,22 @@
+{
+  "schema": "finnor.compute-telemetry.candidate-smoke-integrity.v1",
+  "passed": true,
+  "smokeReportSha256": "5d70fa4a82319db852fbef2481fe4686d5e0adbd0155931645e4686fb4ffb75c",
+  "baselineLedgerSha256": "0eaa3115d2ae8d30466d79a78cf9a442fab7c0a194e3523cd3310156441d3ff3",
+  "exactPairedHistoricalSnapshots": 48,
+  "actualControlAcquisitions": 4,
+  "actualControlWrites": 48,
+  "actualControlRenewals": 96,
+  "coldBackendPlanCaches": 8,
+  "sourcePhaseCpuSamples": 12,
+  "selectedPoolMax": 1,
+  "coreCanonicalComparisons": 149,
+  "faultCanonicalComparisons": 4,
+  "healthyAfterDeadline": 0,
+  "canonicalMismatches": 0,
+  "immutableBaselineReferenceAuditBranchPassed": true,
+  "scope": "Independent counter/plan/source/journal audit of the real unscored smoke, plus the new baseline-reference audit branch on unchanged archived full records. No shortened-run speedup or latency qualification is inferred.",
+  "strictHarnessTypecheckPassed": true,
+  "typeOnlyRuntimeBridgePassed": true,
+  "legacyCliPreflightRejectedCurrentDescriptorsBeforeDatabaseCreation": true
+}
