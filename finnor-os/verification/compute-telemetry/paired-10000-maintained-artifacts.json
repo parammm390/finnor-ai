@@ -1,0 +1,48 @@
+{
+  "schema": "finnor.paired-artifact-checkpoint.v1",
+  "completeRevision": true,
+  "completePopulation": 10000,
+  "scope": "Complete version3 10,000-row pair; million-row qualification remains in progress. Raw partial runner checkpoint retains its original bytes.",
+  "artifacts": [
+    {
+      "path": "paired-10000-maintained-revision.json.gz",
+      "rawName": "paired-10000-maintained-revision.json",
+      "rawBytes": 2218863,
+      "compressedBytes": 151068,
+      "rawSha256": "a15cde39b909fbf882e35992ff695323cf10f2d42dc118e85bd5d4e2df26cc88",
+      "compressedSha256": "a69dd2b60d101d41d310c8b1d7ce8f344bff6171d385b4072b873a92130c53b4"
+    },
+    {
+      "path": "paired-10000-maintained-publications.jsonl.gz",
+      "rawName": "paired-10000-maintained-publications.jsonl",
+      "rawBytes": 4162514,
+      "compressedBytes": 186101,
+      "rawSha256": "98b39d5415b72692d43de213bc92541bef66baacd2d55c13d25b9ddfdd27560f",
+      "compressedSha256": "42e90f8dd856ad0e5f1a6639d1bce752a2c098cf8c58d275e27385c27d5540e0"
+    },
+    {
+      "path": "paired-10000-maintained-native-tail.json.gz",
+      "rawName": "paired-10000-maintained-native-tail.json",
+      "rawBytes": 12108,
+      "compressedBytes": 4603,
+      "rawSha256": "0f029ab954f1c4e60cb5807dfa225b356a8b9bee3655929f10127d8303ffed9d",
+      "compressedSha256": "72217607ca650e08095cc27e97ee2453548368b7eacefcb93517d3b90308c7e3"
+    },
+    {
+      "path": "paired-10000-pressure.json.gz",
+      "rawName": "paired-10000-pressure.json",
+      "rawBytes": 1961915,
+      "compressedBytes": 90938,
+      "rawSha256": "571142fe9fe952f8e71a57a15c12b1ce120fae4b5ba937bb106ee28ecf49c397",
+      "compressedSha256": "b86d853683c6f2fc6c49d71e81bd383065ce13b285fd1092f33d4c47f25aa85c"
+    },
+    {
+      "path": "paired-10000-pair-checkpoint.json.gz",
+      "rawName": "paired-partial.json",
+      "rawBytes": 655482,
+      "compressedBytes": 130053,
+      "rawSha256": "086fb2594e187714603950abcc9ba96a498447c6ea016f5b120b07543353c4d3",
+      "compressedSha256": "d0791cec4c0efce491aaf644e359900df11a18720d55ab23800a1df0bd3f8a85"
+    }
+  ]
+}
