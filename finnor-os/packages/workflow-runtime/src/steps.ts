@@ -5,8 +5,13 @@
 // file's lease_expires_at is an additional, finer-grained atomic claim on top of the
 // job-level lease, not a second queue system.
 
-import { withTenant, enqueueJob, workflowSteps, workflowStepClaims, workflowRuns, commands, jobs, integrationOperations, reconciliationCases, domainActions, domainPolicies, domainPolicyRevisions, businessEffects, decisionReceipts, reconcileWorkStatus, resolveTenantVertical, transitionWorkTx, type Db } from "@finnor/db";
-import { and, eq, lt, sql, desc, inArray, or } from "drizzle-orm";
+import {
+  assertJobExecutionLeaseTx, businessEffects, commands, currentJobExecutionLease, decisionReceipts,
+  domainActions, domainPolicies, domainPolicyRevisions, enqueueJob, integrationOperations,
+  JobExecutionLeaseLostError, jobs, reconcileWorkStatus, reconciliationCases, resolveTenantVertical,
+  transactionClient, transitionWorkTx, withTenant, workflowRuns, workflowStepClaims, workflowSteps, type Db,
+} from "@finnor/db";
+import { and, eq, lt, sql, desc, inArray, isNull, or } from "drizzle-orm";
 import { maybeChaosKill } from "./chaos";
 import { openReconciliationCase } from "./reconciliation";
 import { openReceiptTx, finalizeReceiptTx, findReceiptByStep, findReceiptByStepTx } from "./receipts";
@@ -113,11 +118,18 @@ export async function redriveStepTx(
   tenantId: string,
   stepId: string,
   control?: StepRedriveControl,
+  recovery?: StepRecoveryFence,
 ): Promise<WorkflowStepRow | null> {
   await db.execute(sql`SELECT id FROM ${workflowSteps} WHERE ${workflowSteps.tenantId}=${tenantId} AND ${workflowSteps.id}=${stepId}::uuid FOR UPDATE`);
   const [step] = await db.select().from(workflowSteps).where(and(
     eq(workflowSteps.tenantId, tenantId),
     eq(workflowSteps.id, stepId),
+    recovery && and(
+      eq(workflowSteps.status, "leased"),
+      eq(workflowSteps.claimFence, recovery.claimFence),
+      eq(workflowSteps.dispatchGeneration, recovery.dispatchGeneration),
+      sql`${workflowSteps.leaseExpiresAt} <= clock_timestamp()`,
+    ),
   )).limit(1);
   if (!step) {
     if (control) await recordRuntimeOperatorControlTx(db, tenantId, {
@@ -420,6 +432,49 @@ export type StepSettlementFence = StepFence | StepObservationFence | StepRecover
 export function stepFence(step: Pick<WorkflowStepRow, "claimToken" | "claimFence" | "dispatchGeneration">): StepFence {
   if (!step.claimToken) throw new Error("Workflow step has no active runtime claim token");
   return { kind: "claim", claimToken: step.claimToken, claimFence: step.claimFence, dispatchGeneration: step.dispatchGeneration };
+}
+
+export class WorkflowStepJobLeaseLostError extends JobExecutionLeaseLostError {
+  constructor() {
+    super();
+    this.name = "WorkflowStepJobLeaseLostError";
+  }
+}
+
+export async function assertWorkflowStepJobTx(
+  db: Db,
+  tenantId: string,
+  stepId: string,
+  fence: StepFence,
+): Promise<void> {
+  const delivery = currentJobExecutionLease();
+  if (delivery?.tenantId !== tenantId) throw new WorkflowStepJobLeaseLostError();
+  await assertJobExecutionLeaseTx(transactionClient(db), tenantId, false);
+
+  const [claim] = await db.select({ id: workflowStepClaims.id })
+    .from(workflowStepClaims)
+    .innerJoin(workflowSteps, and(
+      eq(workflowSteps.tenantId, workflowStepClaims.tenantId),
+      eq(workflowSteps.id, workflowStepClaims.workflowStepId),
+      eq(workflowSteps.claimToken, workflowStepClaims.claimToken),
+      eq(workflowSteps.claimFence, workflowStepClaims.claimFence),
+      eq(workflowSteps.dispatchGeneration, workflowStepClaims.dispatchGeneration),
+      eq(workflowSteps.claimOwner, delivery.workerId),
+      eq(workflowSteps.status, "leased"),
+      sql`${workflowSteps.leaseExpiresAt} > clock_timestamp()`,
+    ))
+    .where(and(
+      eq(workflowStepClaims.tenantId, tenantId),
+      eq(workflowStepClaims.workflowStepId, stepId),
+      eq(workflowStepClaims.claimToken, fence.claimToken),
+      eq(workflowStepClaims.claimFence, fence.claimFence),
+      eq(workflowStepClaims.dispatchGeneration, fence.dispatchGeneration),
+      eq(workflowStepClaims.jobDeliveryAttemptId, delivery.deliveryAttemptId),
+      eq(workflowStepClaims.protocolVersion, delivery.protocolVersion),
+      eq(workflowStepClaims.workerId, delivery.workerId),
+      isNull(workflowStepClaims.finishedAt),
+    )).limit(1);
+  if (!claim) throw new WorkflowStepJobLeaseLostError();
 }
 
 /** Renew only an unexpired exact step claim and its history row. Returning false
@@ -949,13 +1004,18 @@ export async function advanceWorkflow(tenantId: string, workflowRunId: string): 
  *    a reconciliation_case instead (the blueprint's own rule).
  *  - status 'failed':   a failed attempt delivered nothing — safe to reset and retry.
  */
-export async function recoverStaleSteps(tenantId: string): Promise<{ recovered: number; reconciled: number }> {
+export async function recoverStaleSteps(tenantId: string, scope?: { stepId: string }): Promise<{ recovered: number; reconciled: number }> {
   await resolveTenantVertical(tenantId);
   const stale = await withTenant(tenantId, (db) =>
     db
       .select()
       .from(workflowSteps)
-      .where(and(eq(workflowSteps.tenantId, tenantId), eq(workflowSteps.status, "leased"), lt(workflowSteps.leaseExpiresAt, new Date()))),
+      .where(and(
+        eq(workflowSteps.tenantId, tenantId),
+        eq(workflowSteps.status, "leased"),
+        lt(workflowSteps.leaseExpiresAt, new Date()),
+        scope && eq(workflowSteps.id, scope.stepId),
+      )),
   );
 
   let recovered = 0;

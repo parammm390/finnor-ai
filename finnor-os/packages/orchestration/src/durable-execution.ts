@@ -791,6 +791,7 @@ export interface DurableExecutionDependencies {
   /** Deterministic test/failure-injection seam. Production workers omit this and use
    * the governed default registry; authorization scope is still applied below. */
   tools?: ToolRegistry;
+  assertDispatchOwnership?: () => Promise<void>;
 }
 
 const knownUnsentEligibilityMember = sql`
@@ -1079,6 +1080,7 @@ export async function executeAuthorizedEffectStep(
           withConsequentialDispatch: (request, dispatch) => relationshipBoundDispatch(loaded, fence, request, dispatch),
         }),
       });
+      await dependencies.assertDispatchOwnership?.();
       try {
         if (isEligibility) {
           const transport = await tools.callIdempotent(delegated!.tool, delegated!.input(loaded.effect), loaded.effect.id);

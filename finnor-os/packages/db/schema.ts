@@ -2454,6 +2454,13 @@ export const jobs = pgTable(
     obligationKind: text("obligation_kind", { enum: ["required", "coalescible"] }).notNull().default("required"),
     requiredComputeEpoch: integer("required_compute_epoch").notNull().default(1),
     acceptedAt: timestamp("accepted_at", { withTimezone: true }).notNull().defaultNow(),
+    executionContractId: text("execution_contract_id"),
+    executionContractSetId: text("execution_contract_set_id"),
+    originalWorkId: uuid("original_work_id"),
+    acceptedPayloadDigest: text("accepted_payload_digest"),
+    contractProvenance: text("contract_provenance", { enum: ["legacy_unknown", "accepted", "legacy_adopted"] })
+      .notNull().default("legacy_unknown"),
+    executionAdoptionReceipt: jsonb("execution_adoption_receipt"),
     capacityDeferCount: integer("capacity_defer_count").notNull().default(0),
     capacityDeferredAt: timestamp("capacity_deferred_at", { withTimezone: true }),
     capacityDeferReason: text("capacity_defer_reason"),
@@ -2489,7 +2496,7 @@ export const jobDeliveryAttempts = pgTable(
     outcome: text("outcome", {
       enum: [
         "claimed", "running", "completed", "known_failed", "lease_lost", "reconciliation_required", "dead_lettered",
-        "capacity_deferred", "drained_before_dispatch",
+        "capacity_deferred", "drained_before_dispatch", "continuation_deferred",
       ],
     }).notNull().default("claimed"),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
@@ -2497,6 +2504,8 @@ export const jobDeliveryAttempts = pgTable(
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     failureKind: text("failure_kind"),
     failureDetail: text("failure_detail"),
+    executionArtifactDigest: text("execution_artifact_digest"),
+    continuationEvidence: jsonb("continuation_evidence").notNull().default(sql`'{}'::jsonb`),
   },
   (t) => [
     unique("job_delivery_attempts_job_fence_key").on(t.jobId, t.claimFence),
