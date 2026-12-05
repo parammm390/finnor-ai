@@ -21,6 +21,7 @@ const requiredCases = [
   "virginia-api-slot-identity",
   "production-delivery-job-results",
   "virginia-supplier-canary-publication",
+  "virginia-migration-secret",
   "actual-image-owner-process-collection",
   "real-git-diff",
   "stable-verdict",
@@ -50,8 +51,15 @@ test("actual release sessions fit STS and cover CloudFormation ECS replacement h
   const smoke = runtimeArtifact.indexOf("bash scripts/release/smoke-worker-image.sh")
   const publish = runtimeArtifact.indexOf("bash scripts/release/publish-runtime-image.sh")
   assert.ok(smoke >= 0 && publish > smoke, "the exact runtime image must pass the owner smoke before publication")
-  const serialized = [...workflow.matchAll(/inline-session-policy: >-\n\s+(\{[^\n]+\})/g)].map(match => match[1])
-  assert.equal(serialized.length, 4)
+  const policies = text => [...text.matchAll(/inline-session-policy: >-\n\s+(\{[^\n]+\})/g)].map(match => match[1])
+  const serialized = policies(workflow)
+  const ec2Policies = policies(workflowJob(workflow, "ec2-deploy"))
+  assert.equal(serialized.length, 6)
+  assert.equal(ec2Policies.length, 2)
+  assert.deepEqual(JSON.parse(ec2Policies[1]).Statement, [{
+    Effect: "Allow", Action: "secretsmanager:GetSecretValue",
+    Resource: "arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/migrations-database-url-??????",
+  }])
   for (const policy of serialized) assert.ok(policy.length <= 2048, `STS session policy is ${policy.length} characters`)
   const compute = JSON.parse(serialized.at(-1))
   const actions = compute.Statement.flatMap(statement => [statement.Action].flat())
@@ -279,6 +287,43 @@ test("Virginia release prepares both missing supplier canaries before publishing
   records.push({ case: "virginia-supplier-canary-publication", observations, providerTransport: "fixture" })
 })
 
+test("Virginia migration invokes the protected runner only with a retrieved owner URL", () => {
+  const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
+  const deploy = workflowJob(workflow, "ec2-deploy")
+  const step = deploy.match(/name: Migrate production database[\s\S]*?^ {8}run: \|\n((?:^ {10}[^\n]*\n)+)/m)?.[1]
+  assert.ok(step)
+  const fixture = "postgres://postgres.project:fixture%21@pooler:5432/postgres"
+  const provider = String.raw`aws() {
+  [[ "$*" == '--region us-east-1 secretsmanager get-secret-value --secret-id finnor/prod/migrations-database-url --query SecretString --output text' ]] || return 8
+  case "$SCENARIO" in
+    denied) return 9 ;;
+    empty) printf 'None\n' ;;
+    multiline) printf '%s\nextra\n' "$FIXTURE" ;;
+    *) printf '%s\n' "$FIXTURE" ;;
+  esac
+}
+npm() {
+  printf 'runner-called\n'
+  [[ "$*" == 'run release:migrate:production -- --ec2' && "$MIGRATIONS_DATABASE_URL" == "$FIXTURE" && -z "$AWS_ACCESS_KEY_ID$AWS_SECRET_ACCESS_KEY$AWS_SESSION_TOKEN" ]] || return 7
+  [[ "$SCENARIO" != migration-fails ]] || return 6
+}
+`
+  const scenarios = ["denied", "empty", "multiline", "migration-fails", "success"]
+  for (const scenario of scenarios) {
+    const result = spawnSync("bash", ["-c", provider + step.replace(/^ {10}/gm, "")], {
+      env: { ...process.env, FIXTURE: fixture, SCENARIO: scenario, AWS_ACCESS_KEY_ID: "fixture",
+        AWS_SECRET_ACCESS_KEY: "fixture", AWS_SESSION_TOKEN: "fixture" },
+      encoding: "utf8", timeout: 10_000,
+    })
+    assert.equal(result.status, { denied: 9, empty: 1, multiline: 1, "migration-fails": 6, success: 0 }[scenario])
+    const invokesRunner = ["migration-fails", "success"].includes(scenario)
+    assert.equal(result.stdout.includes("runner-called"), invokesRunner)
+    assert.equal(result.stdout.includes("::add-mask::"), invokesRunner)
+    assert.ok(!result.stdout.includes(fixture) && !result.stderr.includes(fixture))
+  }
+  records.push({ case: "virginia-migration-secret", scenarios })
+})
+
 test("actual image-owner shell collects independent R4 evidence and fails closed", () => {
   const smoke = readFileSync(join(root, "scripts/release/smoke-worker-image.sh"), "utf8")
   const start = smoke.indexOf("owner_failures=0\n(\n")
@@ -411,6 +456,8 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["arm64-publish-without-smoke", "arm64-runtime-build.yml", text => text.replace("bash scripts/release/smoke-worker-image.sh", "true")],
     ["arm64-publish-from-pr", "arm64-runtime-qualification.yml", text => text.replace("contents: read", "packages: write")],
     ["deploy-without-successful-runtime", "production-release.yml", text => text.replace("needs.runtime-artifact.result == 'success'", "true")],
+    ["ec2-without-database-migration", "production-release.yml", text => text.replace("npm run release:migrate:production -- --ec2", "true")],
+    ["ec2-migration-without-preflight", "production-release.yml", text => text.replace("activate-ec2-release.mjs --preflight-only", "activate-ec2-release.mjs")],
     ["ec2-stage-uses-x64-build", "production-release.yml", text => text.replace("runs-on: ubuntu-24.04-arm", "runs-on: ubuntu-latest")],
     ["ec2-stage-skips-certification", "production-release.yml", text => text.replace("needs: [release-target, post-merge-certification, frontend-artifact]", "needs: [release-target, frontend-artifact]")],
     ["ec2-stage-misses-protected-environment", "production-release.yml", text => text.replace("timeout-minutes: 15\n    environment: production", "timeout-minutes: 15")],
