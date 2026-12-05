@@ -42,6 +42,7 @@ export const migrationDependencies: Readonly<Record<string, readonly string[]>> 
   ],
   "0210_work_event_history.sql": ["postz_zzzzzz_work_input_order.sql"],
   "postz_zzzzzzz_work_event_history_release.sql": ["0210_work_event_history.sql"],
+  "postz_zzzzzzz_work_event_history_release_rls.sql": ["postz_zzzzzzz_work_event_history_release.sql"],
   "0205_postz_w5_organization_transformation_query_history.sql": [
     "0201_postz_w5_organization_transformation.sql",
     "0204_postz_w2_specialist_publication_authority.sql",
