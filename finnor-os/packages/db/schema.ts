@@ -1086,6 +1086,7 @@ export const workEvents = pgTable(
   (t) => [
     unique("work_events_work_seq_idx").on(t.workId, t.seq),
     index("work_events_tenant_work_idx").on(t.tenantId, t.workId),
+    index("work_events_tenant_created_id_idx").on(t.tenantId, t.createdAt, t.id),
   ],
 );
 
@@ -3812,6 +3813,7 @@ export const workflowSteps = pgTable(
     unique("workflow_steps_run_sequence_idx").on(t.workflowRunId, t.sequence),
     check("workflow_steps_dispatch_generation_check", sql`${t.dispatchGeneration} >= 0`),
     index("workflow_steps_claim_fence_idx").on(t.tenantId, t.id, t.dispatchGeneration, t.claimFence).where(sql`${t.status} = 'leased'`),
+    index("workflow_steps_tenant_updated_id_idx").on(t.tenantId, t.updatedAt, t.id),
   ],
 );
 
@@ -5078,6 +5080,7 @@ export const computerSteps = pgTable(
     unique("computer_steps_run_seq_unique").on(t.runId, t.seq),
     unique("computer_steps_tenant_id_id_key").on(t.tenantId, t.id),
     index("computer_steps_tenant_run_created_idx").on(t.tenantId, t.runId, t.createdAt),
+    index("computer_steps_tenant_created_id_idx").on(t.tenantId, t.createdAt, t.id),
   ],
 );
 
