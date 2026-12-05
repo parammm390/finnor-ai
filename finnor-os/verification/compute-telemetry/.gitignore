@@ -12,3 +12,9 @@
 /redo-smoke*
 /attempt-*/
 /runtime-role-run.log
+/current-time-smoke*-current-time.json
+/current-time-smoke*-current-time-faults.json
+/current-time-smoke*.log
+/paired-*-current-time.json
+/paired-*-current-time-faults.json
+/paired-live-million.json

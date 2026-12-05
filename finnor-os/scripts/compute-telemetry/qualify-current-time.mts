@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readFile, rename } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rename } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -15,7 +15,7 @@ import {
 import type { ComputeControlLease } from "../../packages/db/compute-control.ts";
 import { classNames, createOwnerFixture, heartbeat, MIGRATION_HEAD, RELEASE_SHA,
   sha256, TENANT_ID, type ClassName } from "./fixture.mts";
-import { cpuCounterDelta, measuredDatabase, percentile, postgresCpuCounters,
+import { cpuCounterDelta, cpuNanoseconds, measuredDatabase, percentile, postgresCpuCounters,
   withLocalPostgres, type DisposablePostgres } from "./local-postgres.mts";
 
 // Adapt only the pool import. The production lease and fenced-write helpers
@@ -58,6 +58,12 @@ interface Publication {
 }
 interface PhaseCost { name: string; category: "setup" | "source" | "control" | "publication";
   cpuMs: number; wallMs: number }
+interface FaultPublication {
+  case: string; status: "healthy" | "degraded" | "silent"; elapsedMs: number;
+  pressure?: number; backendPid?: number; error?: string; errorCode?: string;
+  finalMonotonicSlackMs?: number; databaseProofLive?: boolean; databaseLeaseLive?: boolean;
+  postCommitDiscards: number; snapshots: Attempt[]; snapshot?: ComputeTelemetrySnapshot;
+}
 
 async function durableJson(path: string, value: unknown) {
   await mkdir(dirname(path), { recursive: true });
@@ -274,6 +280,166 @@ export async function qualifyMaintainedDatabase(options: QualificationOptions) {
     publications.push(entry); return entry;
   }
 
+  /** The fault phase starts only after the dense/floor CPU interval has closed.
+   * A terminated backend cannot supply a final /proc counter. Preserve its last
+   * observed CPU and give the unobserved tail a wall-time upper bound for that
+   * verified single-threaded process; never call a partial counter sum exact. */
+  async function qualifyPostMeasurementFaults() {
+    const observations: FaultPublication[] = [];
+    const comparisonsBefore = comparedSnapshots;
+    const wholeFaultStarted = performance.now();
+    const wholeFaultBefore = await postgresCpuCounters(db.postmasterPid);
+    const oracleFaultBefore = await postgresCpuCounters(oracleDb.postmasterPid);
+    const killed: { pid?: number; lastCpuNs?: bigint; lastReadStartedAt?: number; threads?: number } = {};
+    let successor: LeaseEnvelope | undefined;
+    const request = { workloadClass: "INTERACTIVE" as const, releaseSha: RELEASE_SHA, migrationHead: MIGRATION_HEAD };
+    async function faultAcquire(ownerId: string, ttlSeconds: number): Promise<LeaseEnvelope> {
+      const started = performance.now();
+      const lease = await acquireComputeControlLease("telemetry:INTERACTIVE", ownerId, ttlSeconds);
+      assert.ok(lease, "Fault-phase publisher lease acquisition failed");
+      return { lease, deadline: started + ttlSeconds * 1_000, renewalAt: Number.POSITIVE_INFINITY };
+    }
+    async function faultPublish(caseName: string, owner: LeaseEnvelope, interrupt = false) {
+      const started = performance.now();
+      const entry: FaultPublication = { case: caseName, status: "silent", elapsedMs: 0, postCommitDiscards: 0, snapshots: [] };
+      let inject = interrupt;
+      try {
+        if (performance.now() >= owner.deadline) throw new Error("Local publisher lease expired before collection");
+        for (let fresh = 0; fresh < 3; fresh++) {
+          const attemptStarted = performance.now();
+          const snapshot = await withMaintainedComputeTelemetry(pool, request, async (client, collected) => {
+            const attempt: Attempt = { ordinal: entry.snapshots.length + 1, kind: "collector", snapshot: collected };
+            entry.snapshots.push(attempt); compareCanonical(collected, attempt);
+            assertComputeTelemetrySafeToPublish(collected);
+            entry.backendPid = Number((await client.query("SELECT pg_backend_pid() AS pid")).rows[0]!.pid);
+            if (inject) {
+              inject = false; killed.pid = entry.backendPid;
+              killed.threads = (await readdir(`/proc/${killed.pid}/task`)).length;
+              assert.equal(killed.threads, 1, "A one-CPU termination bound requires one backend thread");
+              killed.lastReadStartedAt = performance.now(); killed.lastCpuNs = await cpuNanoseconds(killed.pid);
+              assert.equal((await admin.query("SELECT pg_terminate_backend($1,1000) AS terminated", [killed.pid])).rows[0]!.terminated, true);
+            }
+            if (!await writeComputeTelemetryPublication(client, owner.lease, { ...request,
+              status: "healthy", snapshot: collected, validUntil: collected.proof.validUntil })) {
+              throw new ComputeTelemetryProofExpiredError();
+            }
+            return collected;
+          });
+          entry.snapshots.at(-1)!.outcome = "commit";
+          const check = (await admin.query<{ proof_live: boolean; lease_live: boolean }>(`
+            WITH checked AS MATERIALIZED (SELECT clock_timestamp() AS at)
+            SELECT $1::timestamptz>checked.at AS proof_live,
+              EXISTS(SELECT 1 FROM compute_control_leases WHERE lease_name=$2 AND owner_id=$3
+                AND lease_token=$4 AND fence=$5 AND expires_at>checked.at) AS lease_live FROM checked`,
+          [snapshot.proof.validUntil, owner.lease.leaseName, owner.lease.ownerId, owner.lease.token, owner.lease.fence])).rows[0]!;
+          if (!check.lease_live || performance.now() >= owner.deadline) throw new Error("Publisher lease expired before emission");
+          const slack = attemptStarted + snapshot.proof.validForMs - performance.now();
+          if (!check.proof_live || slack <= 0) { entry.postCommitDiscards++; continue; }
+          entry.status = "healthy"; entry.pressure = snapshot.scalePressure; entry.snapshot = snapshot;
+          entry.finalMonotonicSlackMs = slack; entry.databaseProofLive = check.proof_live; entry.databaseLeaseLive = check.lease_live;
+          break;
+        }
+        if (entry.status !== "healthy") throw new ComputeTelemetryProofExpiredError();
+      } catch (error) {
+        entry.error = error instanceof Error ? error.message : String(error);
+        entry.errorCode = (error as { code?: string })?.code;
+        if (performance.now() < owner.deadline) {
+          const persisted = await writeComputeTelemetryPublication(pool, owner.lease,
+            { ...request, status: "degraded", snapshot: {}, error: entry.error }).catch(() => null);
+          if (persisted !== false && performance.now() < owner.deadline) { entry.status = "degraded"; entry.pressure = 1; }
+        }
+      }
+      entry.elapsedMs = performance.now() - started;
+      if (entry.status === "healthy") assert.ok(entry.finalMonotonicSlackMs! > 0 && entry.databaseProofLive && entry.databaseLeaseLive);
+      if (entry.status === "degraded") assert.equal(entry.pressure, 1);
+      observations.push(entry); return entry;
+    }
+
+    const leasePhase = await measuredDatabase(db, async () => {
+      const original = await faultAcquire(`current-time-expiring:${population}`, 15);
+      const first = await faultPublish("current-owner-before-natural-lease-expiry", original);
+      assert.equal(first.status, "healthy");
+      await flushOracles();
+      const row = (await admin.query<{ expires_at: string; remaining_ms: string }>(`SELECT expires_at::text,
+        greatest(0,extract(epoch FROM expires_at-clock_timestamp())*1000)::text AS remaining_ms
+        FROM compute_control_leases WHERE lease_name=$1 AND lease_token=$2`, [original.lease.leaseName, original.lease.token])).rows[0]!;
+      const wait = Math.max(Number(row.remaining_ms), original.deadline - performance.now());
+      if (wait > 0) await delay(wait + 5);
+      const expired = await faultPublish("naturally-expired-publisher-silent", original);
+      assert.equal(expired.status, "silent"); assert.equal(expired.snapshots.length, 0);
+      const expiredWrite = await writeComputeTelemetryPublication(pool, original.lease,
+        { ...request, status: "degraded", snapshot: {}, error: "Expired publisher must be fenced" });
+      assert.equal(expiredWrite, false);
+      successor = await faultAcquire(`current-time-successor:${population}`, 90);
+      assert.ok(successor.lease.fence > original.lease.fence);
+      assert.notEqual(successor.lease.token, original.lease.token);
+      const takeover = await faultPublish("successor-current-cut-after-takeover", successor);
+      assert.equal(takeover.status, "healthy");
+      const staleWrite = await writeComputeTelemetryPublication(pool, original.lease, { ...request,
+        status: "healthy", snapshot: takeover.snapshot!, validUntil: takeover.snapshot!.proof.validUntil });
+      assert.equal(staleWrite, false, "The old fence must reject even the successor's still-current source proof");
+      await flushOracles();
+      return { originalFence: original.lease.fence, successorFence: successor.lease.fence,
+        originalExpiresAt: row.expires_at, expiredDegradedWriteRejected: !expiredWrite, staleHealthyWriteRejected: !staleWrite };
+    });
+
+    const interruptionStarted = performance.now();
+    const interruptionBefore = await postgresCpuCounters(db.postmasterPid);
+    const failed = await faultPublish("actual-backend-interruption", successor!, true);
+    assert.equal(failed.status, "degraded"); assert.equal(failed.pressure, 1); assert.equal(failed.errorCode, "57P01");
+    const recovered = await faultPublish("fresh-backend-current-cut-recovery", successor!);
+    assert.equal(recovered.status, "healthy"); assert.notEqual(recovered.backendPid, failed.backendPid);
+    await flushOracles();
+    await releaseComputeControlLease(successor!.lease);
+    const interruptionAfter = await postgresCpuCounters(db.postmasterPid);
+    const interruptionFinished = performance.now();
+    const known = cpuCounterDelta(interruptionBefore, interruptionAfter);
+    assert.ok(killed.pid && killed.lastCpuNs !== undefined && killed.lastReadStartedAt !== undefined);
+    assert.deepEqual(known.exitedProcessIds.filter(pid => pid !== killed.pid), [], "An unrelated process exited the fault CPU interval");
+    assert.equal(interruptionAfter.has(killed.pid), false, "The interrupted backend must actually terminate");
+    const retiredObservedCpuMs = Number(killed.lastCpuNs - (interruptionBefore.get(killed.pid) ?? 0n)) / 1e6;
+    assert.ok(retiredObservedCpuMs >= 0);
+    const unobservedRetirementCpuUpperBoundMs = interruptionFinished - killed.lastReadStartedAt;
+    const interruptionCpuLowerBoundMs = known.cpuMs + retiredObservedCpuMs;
+    const interruptionCpuUpperBoundMs = interruptionCpuLowerBoundMs + unobservedRetirementCpuUpperBoundMs;
+    const wholeKnown = cpuCounterDelta(wholeFaultBefore, interruptionAfter);
+    assert.deepEqual(wholeKnown.exitedProcessIds.filter(pid => pid !== killed.pid), []);
+    const wholeRetiredObservedCpuMs = Number(killed.lastCpuNs - (wholeFaultBefore.get(killed.pid) ?? 0n)) / 1e6;
+    const wholeCpuLowerBoundMs = wholeKnown.cpuMs + wholeRetiredObservedCpuMs;
+    const wholeCpuUpperBoundMs = wholeCpuLowerBoundMs + unobservedRetirementCpuUpperBoundMs;
+    const betweenPhaseAndBackgroundCpuMs = wholeCpuLowerBoundMs - leasePhase.cpuMs - interruptionCpuLowerBoundMs;
+    assert.ok(betweenPhaseAndBackgroundCpuMs >= -0.001, "Fault phase CPU exceeds its continuous enclosing lower bound");
+    const oracleFaultAfter = await postgresCpuCounters(oracleDb.postmasterPid);
+    const oracleFaultCpu = cpuCounterDelta(oracleFaultBefore, oracleFaultAfter);
+    assert.deepEqual(oracleFaultCpu.exitedProcessIds, []);
+    const healthy = observations.filter(entry => entry.status === "healthy");
+    const result = { schema: "finnor.compute-telemetry.current-time-faults.v1", passed: true,
+      population, physicalRowsRetained: initialPhysicalRows + 34,
+      sourceState: "authoritative; unchanged canonical job and heartbeat rows throughout this fault phase",
+      opportunities: observations.length, healthy: healthy.length,
+      degraded: observations.filter(entry => entry.status === "degraded").length,
+      silent: observations.filter(entry => entry.status === "silent").length,
+      canonicalComparisons: comparedSnapshots - comparisonsBefore, canonicalMismatches: oracleFailures.length,
+      healthyAfterDeadline: healthy.filter(entry => !entry.databaseProofLive || entry.finalMonotonicSlackMs! <= 0).length,
+      minimumHealthyMonotonicSlackMs: Math.min(...healthy.map(entry => entry.finalMonotonicSlackMs!)),
+      leaseAndTakeover: { ...leasePhase.result, candidateCpuMs: leasePhase.cpuMs, wallMs: leasePhase.wallMs },
+      databaseInterruption: { terminatedBackendPid: killed.pid, recoveryBackendPid: recovered.backendPid,
+        sqlstate: failed.errorCode, degradedPressure: failed.pressure,
+        candidateCpuLowerBoundMs: interruptionCpuLowerBoundMs, candidateCpuUpperBoundMs: interruptionCpuUpperBoundMs,
+        survivingProcessCpuMs: known.cpuMs, retiredObservedCpuMs, unobservedRetirementCpuUpperBoundMs,
+        terminatedBackendThreads: killed.threads, wallMs: interruptionFinished - interruptionStarted,
+        accounting: "The retired backend's CPU is observed immediately before termination. Its unreadable final tail is bounded by the remaining wall interval for one verified thread. Both bounds are disclosed; this is not an exact full CPU sample." },
+      candidateAdditionalCpuLowerBoundMs: wholeCpuLowerBoundMs,
+      candidateAdditionalCpuUpperBoundMs: wholeCpuUpperBoundMs,
+      betweenPhaseAndBackgroundCpuMs, wholeFaultWallMs: interruptionFinished - wholeFaultStarted,
+      oracleExcludedCpuMs: oracleFaultCpu.cpuMs, observations,
+      limitations: ["The original continuous dense/floor ledger ends before these faults; these additive costs are separately bookended.",
+        "Interruption terminates a real publication backend; it does not simulate loss of the entire managed database node.",
+        "No canonical snapshot is fabricated for expired-owner silence or unavailable evidence; only actual collected cuts are compared."] };
+    await durableJson(`${outputPrefix}-${population}-current-time-faults.json`, result);
+    return result;
+  }
+
   try {
     await phase("mirror-native-tail-status-and-measure-physical-population", "setup", async () => {
       initialPhysicalRows = Number((await admin.query("SELECT count(*)::text AS count FROM jobs")).rows[0]!.count);
@@ -401,8 +567,45 @@ export async function qualifyMaintainedDatabase(options: QualificationOptions) {
     const denseExtraCpuMs = sum(dense, "extraAttemptCpuMs") + sum(dense, "extraFinalCheckCpuMs");
     const phaseCpuMs = costs.reduce((total, cost) => total + cost.cpuMs, 0);
     assert.ok(continuousCandidate.cpuMs + 0.001 >= phaseCpuMs, "Nested phases must not exceed continuous candidate CPU");
+    const continuousComparedSnapshots = comparedSnapshots;
+    const postMeasurementFaults = failure ? { passed: false, skipped: "The preceding current-time qualification failed" }
+      : await qualifyPostMeasurementFaults().catch(error => ({ passed: false,
+        failure: error instanceof Error ? error.stack ?? error.message : String(error) }));
+    for (const [name, path] of Object.entries(sourceFiles)) assert.equal(sha256(await readFile(path, "utf8")), sourceSha256[name],
+      `Production or qualification source changed during the fault run: ${name}`);
+    // Post-measurement diagnostics only: preserve native claim planning versus
+    // execution evidence before the disposable database is dropped. Dropped
+    // database entries may already be absent; report observed OIDs and evidence
+    // without manufacturing a baseline label or extrapolating missing stats.
+    let nativeClaimStatementStatistics: Record<string, unknown>;
+    try {
+      const diagnostic = await measuredDatabase(db, () => admin.query(`
+        WITH statements AS MATERIALIZED (
+          SELECT * FROM pg_stat_statements WHERE toplevel
+        ), evidence AS (
+          SELECT dbid,max(rows) FILTER (WHERE query ILIKE $3) AS seed_rows,
+            coalesce(sum(calls) FILTER (WHERE query ILIKE $4),0) AS rollup_statement_calls
+          FROM statements GROUP BY dbid
+        )
+        SELECT s.dbid::text AS database_oid,d.datname AS current_database_name,
+          e.seed_rows::text,e.rollup_statement_calls::text,
+          to_jsonb(s)-'dbid'-'query' AS statistics,s.query
+        FROM statements s JOIN evidence e USING(dbid)
+        LEFT JOIN pg_database d ON d.oid=s.dbid
+        WHERE s.query ILIKE $1 AND s.query ILIKE $2
+        ORDER BY s.dbid,s.queryid`, [
+        "%FROM compute_tenant_claim_state s%", "%FOR UPDATE OF s SKIP LOCKED%",
+        "%INSERT INTO jobs%generate_series(%", "%compute_telemetry_job_rollups%",
+      ]));
+      nativeClaimStatementStatistics = { rows: diagnostic.result.rows,
+        excludedDiagnosticCpuMs: diagnostic.cpuMs,wallMs: diagnostic.wallMs,
+        scope: "Read after the continuous cost interval and all acceptance checks. Planning/execution times are PostgreSQL diagnostics, not substitutes for the measured process CPU ledger. Missing dropped-database rows are not reconstructed." };
+    } catch(error) {
+      nativeClaimStatementStatistics = { error: error instanceof Error ? error.message : String(error),
+        scope: "Optional post-measurement diagnostics were unavailable; no baseline statistics inferred." };
+    }
     const receipt = {
-      schema: "finnor.compute-telemetry.current-time-supplement.v1", generatedAt: new Date().toISOString(), passed: !failure && oracleFailures.length === 0,
+      schema: "finnor.compute-telemetry.current-time-supplement.v1", generatedAt: new Date().toISOString(), passed: !failure && oracleFailures.length === 0 && postMeasurementFaults.passed,
       failure, postgres: db.version, oraclePostgres: oracleDb.version, candidateSettings: db.settings, oracleSettings: oracleDb.settings,
       sourceSha256, querySha256: { canonical: sha256(CANONICAL_COMPUTE_TELEMETRY_SQL), maintained: sha256(MAINTAINED_COMPUTE_TELEMETRY_SQL) },
       poolImportAdapterSha256: sha256(poolAdapter), population, initialPhysicalRows, oracleInitialPhysicalRows,
@@ -415,7 +618,7 @@ export async function qualifyMaintainedDatabase(options: QualificationOptions) {
         costScope: "Supplement after all scored historical and native-tail checkpoints. Continuous candidate PostgreSQL CPU includes source, timer, publication, control, failed attempts and background work. Oracle CPU is reported separately and excluded." },
       summary: { opportunities: publications.length, healthy: healthy.length,
         degraded: publications.filter(entry => entry.status === "degraded").length, silent: publications.filter(entry => entry.status === "silent").length,
-        canonicalComparisons: comparedSnapshots, canonicalMismatches: oracleFailures.length,
+        canonicalComparisons: continuousComparedSnapshots, canonicalMismatches: oracleFailures.length,
         actualTransactionAttempts: sum(publications, "transactionAttempts"), expiredFencedWrites: sum(publications, "expiredFencedWrites"),
         postCommitDiscards: sum(publications, "postCommitDiscards"), maximumTransactionAttempts: Math.max(0, ...publications.map(entry => entry.transactionAttempts)),
         healthyAfterDeadline: healthy.filter(entry => !entry.databaseProofLive || entry.finalMonotonicSlackMs! <= 0).length,
@@ -436,7 +639,7 @@ export async function qualifyMaintainedDatabase(options: QualificationOptions) {
         extraAttemptCpuMs: sum(publications, "extraAttemptCpuMs"), extraPostCommitFinalCheckCpuMs: sum(publications, "extraFinalCheckCpuMs"),
         phases: costs, processCounters: { candidateBefore: Object.fromEntries([...before].map(([pid, value]) => [pid, String(value)])),
           candidateAfter: Object.fromEntries([...after].map(([pid, value]) => [pid, String(value)])) } },
-      poolErrors, oracleFailures, sourceChanges, publications,
+      poolErrors, oracleFailures, sourceChanges, publications, postMeasurementFaults, nativeClaimStatementStatistics,
       limitations: [
         "A synchronous emission-equivalent acceptance point is verified; CloudWatch delivery and managed AWS end-to-end freshness are not exercised.",
         "Dense candidate timing includes /proc CPU instrumentation and a final database validity query; asynchronous canonical validation is outside its emission critical path.",
@@ -444,6 +647,7 @@ export async function qualifyMaintainedDatabase(options: QualificationOptions) {
         "The one-microsecond case uses an actual database due timestamp already crossed before collection; the deliberate write wait crosses an actual readiness deadline without substituting a historical proof.",
         "The million-row authoritative queue keeps canonical backlog pressure high. Exact floor1 and finalzero are isolated only in the explicitly preparing cutover phase.",
         "Old/draining heartbeat evidence tests the current publisher contract; mixed historical worker binary versions and actual network reconnect traffic are not certified here.",
+        "Natural publisher expiry, takeover, and backend loss run after the continuous cost interval; their separate receipt reports exact lease-phase CPU and explicit interruption CPU bounds.",
       ],
     };
     const output = `${outputPrefix}-${population}-current-time.json`;

@@ -208,10 +208,24 @@ Both fixtures use the same declared 256 MB WAL bound and 128 MB shared buffers.
 The CPU measure is scheduled CPU nanoseconds from every PostgreSQL process,
 including asynchronous I/O workers. It uses the first field of
 [`/proc/<pid>/schedstat`](https://kernel.org/doc/html/latest/scheduler/sched-stats.html);
-elapsed time and run-queue wait are separate measurements. Negative added-write
-or maintenance deltas are charged as zero. Raw counter snapshots and a
-conservation audit expose the accounting. Pressure rows are appended as JSONL;
-each complete revision is checkpointed before native claim-tail work.
+elapsed time and run-queue wait are separate measurements. The headline cost
+charges **all** measured maintenance and background CPU to both revisions. Let
+`B` and `M` be their continuous cluster CPU, and `WB` and `WM` their measured
+source-transition and heartbeat phase CPU. Baseline telemetry costs
+`B - WB`; maintained telemetry costs `bootstrap + M - min(WM, WB)`. This removes
+at most the paired baseline source-phase allocation and never credits a negative
+added-write delta. It includes shared source vacuum and checkpoint work.
+Those phase intervals meter all PostgreSQL processes, so they cannot isolate
+delayed telemetry background work retrospectively. The ledger therefore also
+reports a stricter all-database comparison, `B / (bootstrap + M)`, with no
+common-source credit. Each 100x gate names the accounting basis it uses.
+The runner's original incremental-maintenance calculation is retained as a
+separately labeled metric, not the headline acceptance result.
+
+Raw counter snapshots and a conservation audit expose the accounting. Pressure
+rows are appended as JSONL; each complete revision is checkpointed before native
+claim-tail work. Committed gzip artifacts preserve the raw bytes and have both
+raw and compressed SHA-256 checksums. The independent audit reads either form.
 
 ### Evidence scope
 
@@ -223,7 +237,11 @@ Fargate trial. Each pressure row is exact at its recorded source cut. The ledger
 also records proof lifetime and observations whose read duration exceeded that
 lifetime. Historical rows are never emitted as healthy live metrics. The
 current-time control replay measures SQL cost and cannot by itself establish
-that those historical rows would have passed a live publication deadline.
+that those historical rows would have passed a live publication deadline. The
+paired publication p99 is aggregate-read latency. Native claim-tail samples
+overlap that aggregate transaction; they do not claim to overlap the complete
+fenced publisher transaction. The live hook separately measures the complete
+collector, fenced write, commit and final freshness acceptance.
 
 Current-time fencing and collector tests separately exercise real PostgreSQL
 lock waits and deadlines. A supplemental live hook runs against the million-row
@@ -263,9 +281,24 @@ arrivals were spaced 172,800 microseconds apart. Observed p50 was 11.272 ms and
 p99 was 74.602 ms, including canonical verification and the final database
 clock/lease check. This is a live safety fixture, not a million-row CPU result.
 
+The strict isolated collector typecheck passes with `strict` and
+`noUncheckedIndexedAccess`; `static-guards.json` records its exact two-file scope.
 The whole-project TypeScript process on the original host was killed with exit
-137 before diagnostics under a 4 GiB Node heap limit. That check is incomplete;
-no whole-project typecheck success or pre-existing source defect is claimed.
+137 before diagnostics under a 4 GiB Node heap limit. Later GitHub source jobs
+ran the full backend compiler without diagnostics, then failed their generated
+source-input checks. The wrapper does not print a standalone compiler exit code;
+that clean output does not turn the failed aggregate CI job into a pass.
+
+The seven affected inventories and source manifests were regenerated through
+their existing owners. `source-generators.json` records passing evidence for all
+17 source-input checks, including two loader-related failures in the initial
+local check and their successful retries with the repository's pinned loader.
+No generator or guard was weakened. GitHub automatic approval review rejected
+publishing the X3 manifest as a broad source-metadata disclosure, including after
+verification that its paths were already public and only two existing hashes
+changed. The complete generated fix is prepared locally; the dependent generated
+chain remains unpublished. The draft PR's required source checks therefore
+remain blocked, independently of the performance qualification.
 
 ## Earlier attempts and recovery
 

@@ -1,0 +1,59 @@
+--- a/finnor-os/packages/db/migrations/0207_compute_telemetry_aggregate.sql
++++ b/finnor-os/packages/db/migrations/0207_compute_telemetry_aggregate.sql
+@@ -139,24 +139,43 @@
+         sum(CASE WHEN d.status='queued' AND d.tenant_key<>'__missing_tenant__'
+                   AND d.run_at<=s.eligible_through THEN d.delta ELSE 0 END)::bigint AS queued_delta,
+         sum(CASE WHEN d.status='running' THEN d.delta ELSE 0 END)::bigint AS running_delta,
++        min(d.run_at) FILTER(WHERE d.delta>0 AND d.status='queued' AND d.tenant_key<>'__missing_tenant__'
++          AND d.run_at<=s.eligible_through) AS added_eligible_min,
++        min(d.run_at) FILTER(WHERE d.delta<0 AND d.status='queued' AND d.tenant_key<>'__missing_tenant__'
++          AND d.run_at<=s.eligible_through) AS removed_eligible_min,
++        min(d.run_at) FILTER(WHERE d.delta>0 AND d.status='queued' AND d.tenant_key<>'__missing_tenant__'
++          AND d.run_at>s.eligible_through) AS added_future_min,
++        min(d.run_at) FILTER(WHERE d.delta<0 AND d.status='queued' AND d.tenant_key<>'__missing_tenant__'
++          AND d.run_at>s.eligible_through) AS removed_future_min,
+         s.eligible_through
+       FROM (%s) d JOIN finnor_os.compute_telemetry_shards s USING(workload_class,shard)
+       WHERE s.initialized
+       GROUP BY d.workload_class,d.shard,d.job_type,d.protocol_version,d.required_compute_epoch,s.eligible_through
+     ), next_values AS MATERIALIZED (
+-      SELECT d.*, (SELECT t.run_at FROM finnor_os.jobs t
+-        WHERE (t.workload_class,finnor_os.compute_telemetry_shard(t.id),t.type,t.protocol_version,t.required_compute_epoch)
+-            =(d.workload_class,d.shard,d.job_type,d.protocol_version,d.required_compute_epoch)
+-          AND t.status='queued' AND t.tenant_key<>'__missing_tenant__'
+-          AND t.run_at<=d.eligible_through
+-        ORDER BY t.run_at LIMIT 1) AS oldest,
+-        (SELECT t.run_at FROM finnor_os.jobs t
+-        WHERE (t.workload_class,finnor_os.compute_telemetry_shard(t.id),t.type,t.protocol_version,t.required_compute_epoch)
+-            =(d.workload_class,d.shard,d.job_type,d.protocol_version,d.required_compute_epoch)
+-          AND t.status='queued' AND t.tenant_key<>'__missing_tenant__'
+-          AND t.run_at>d.eligible_through
+-        ORDER BY t.run_at LIMIT 1) AS next_due
+-      FROM delta d
++      -- The stripe locks make the stored heads current for these contributions.
++      -- Additions can lower a head directly. A removed head needs an exact seek,
++      -- including duplicate timestamps. New/missing keys retain canonical seeks.
++      SELECT d.*, CASE
++        WHEN r.workload_class IS NOT NULL AND r.eligible_queued+d.queued_delta=0 THEN NULL
++        WHEN r.workload_class IS NULL OR d.removed_eligible_min=r.oldest_run_at THEN (
++          SELECT t.run_at FROM finnor_os.jobs t
++           WHERE (t.workload_class,finnor_os.compute_telemetry_shard(t.id),t.type,t.protocol_version,t.required_compute_epoch)
++               =(d.workload_class,d.shard,d.job_type,d.protocol_version,d.required_compute_epoch)
++             AND t.status='queued' AND t.tenant_key<>'__missing_tenant__'
++             AND t.run_at<=d.eligible_through
++           ORDER BY t.run_at LIMIT 1)
++        ELSE least(r.oldest_run_at,d.added_eligible_min) END AS oldest,
++        CASE WHEN r.workload_class IS NULL OR d.removed_future_min=r.next_due_at THEN (
++          SELECT t.run_at FROM finnor_os.jobs t
++           WHERE (t.workload_class,finnor_os.compute_telemetry_shard(t.id),t.type,t.protocol_version,t.required_compute_epoch)
++               =(d.workload_class,d.shard,d.job_type,d.protocol_version,d.required_compute_epoch)
++             AND t.status='queued' AND t.tenant_key<>'__missing_tenant__'
++             AND t.run_at>d.eligible_through
++           ORDER BY t.run_at LIMIT 1)
++        ELSE least(r.next_due_at,d.added_future_min) END AS next_due
++      FROM delta d LEFT JOIN finnor_os.compute_telemetry_job_rollups r
++        ON (r.workload_class,r.shard,r.job_type,r.protocol_version,r.required_compute_epoch)
++          =(d.workload_class,d.shard,d.job_type,d.protocol_version,d.required_compute_epoch)
+     ), updated AS (
+       UPDATE finnor_os.compute_telemetry_job_rollups r
+       SET eligible_queued=r.eligible_queued+d.queued_delta,

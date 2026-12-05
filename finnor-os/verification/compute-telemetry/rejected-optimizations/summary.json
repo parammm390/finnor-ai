@@ -1,0 +1,128 @@
+{
+  "schema": "finnor.compute-telemetry.supplemental-rejected-optimizations.v1",
+  "status": "supplemental_only_not_a_performance_gate",
+  "productionSqlSha256": "c77ae52987605ca824c40fbdaf3e7b4f01388a276cbd30f588801afe6af8418e",
+  "measurementScope": "Serving-backend CPU for 1000 queued-to-running and 1000 running-to-completed status updates from the paired harness; native selector/fairness exercised separately. This excludes bootstrap, total PostgreSQL process CPU, full claim dispatch and the frozen acceptance gate.",
+  "trials": [
+    {
+      "name": "single-row",
+      "decision": "rejected_claim_improvement_not_demonstrated",
+      "applied": false,
+      "startedAt": "2026-12-05T14:17:02.234Z",
+      "finishedAt": "2026-12-05T14:17:08.464Z",
+      "totalWallMs": 6230.650587,
+      "cpuAffinity": "8",
+      "postgresCpuAffinity": "8",
+      "overlap": "Authorized small scratch probe on CPU8 while the scored million-row canonical cost phase was running; no native-tail phase overlap. This component result is not the final claim p99 or all-cost gate.",
+      "baselineSqlSha256": "c77ae52987605ca824c40fbdaf3e7b4f01388a276cbd30f588801afe6af8418e",
+      "candidateSqlSha256": "c3f9dcd3db1b75b05e3f9be33cb3e50c9b530fe555d5e62534326dbcba62aa3e",
+      "canonicalComparisons": {
+        "baseline": 19,
+        "candidate": 21
+      },
+      "cpuChangePercent": -6.097631165568618,
+      "claimMedianChangePercent": 12.296558708293981,
+      "claimP99ChangePercent": 20.40265867584392,
+      "resultFile": "single-row-result.json",
+      "resultSha256": "844789cdda40bbef5d0646db13e57a010e7d09743743b4cb4835ed3c5df9909a",
+      "patchFile": "single-row.patch",
+      "patchSha256": "68e70022c4811744e87f86f636e6a5839023071fc71c7fcbe6fa5a4679174f20"
+    },
+    {
+      "name": "selective-minimum",
+      "decision": "rejected_claim_improvement_not_demonstrated",
+      "applied": false,
+      "startedAt": "2026-12-05T14:20:57.411Z",
+      "finishedAt": "2026-12-05T14:21:04.127Z",
+      "totalWallMs": 6716.089049,
+      "cpuAffinity": "8",
+      "postgresCpuAffinity": "8",
+      "overlap": "Authorized small scratch probe on CPU8 while the scored million-row canonical cost phase was running; no native-tail phase overlap. This component result is not the final claim p99 or all-cost gate.",
+      "baselineSqlSha256": "c77ae52987605ca824c40fbdaf3e7b4f01388a276cbd30f588801afe6af8418e",
+      "candidateSqlSha256": "415780ceb81bb5c9a53f6ef231174b2f65952ed353f38d3f66c52c041af14de5",
+      "canonicalComparisons": {
+        "baseline": 30,
+        "candidate": 30
+      },
+      "cpuChangePercent": 10.80177922110881,
+      "claimMedianChangePercent": 10.717628080898978,
+      "claimP99ChangePercent": 19.538500653855717,
+      "resultFile": "selective-minimum-result.json",
+      "resultSha256": "3d83ad633beaee7aed5cb15a9c9d4957ecb46660a0bcacba9f04ff93e9d2b5f2",
+      "patchFile": "selective-minimum.patch",
+      "patchSha256": "12c074cf5a224a4d5f5160049e543483f7cc6e03a3cc173d1e13108105861ad6"
+    }
+  ],
+  "nativeTailAttribution": {
+    "canonical": {
+      "artifact": "paired-10000-canonical-native-tail.json.gz",
+      "sha256": "644163722216acf3f7432571edd9746205129b9733d11c474297b1923cc210c7",
+      "claimP50Ms": 10.43739099999948,
+      "claimP95Ms": 19.08592199999839,
+      "claimP99Ms": 23.766724000000977,
+      "claimMaxMs": 28.740972999992664,
+      "repairOverlapObserved": false,
+      "repairWallMs": null,
+      "samples": [
+        {
+          "index": 38,
+          "claimMs": 17.24726799999189,
+          "concurrentReadMs": 8.546068999989075
+        },
+        {
+          "index": 111,
+          "claimMs": 9.887405999994371,
+          "concurrentReadMs": 6.7362690000009025
+        },
+        {
+          "index": 120,
+          "claimMs": 11.9622939999972,
+          "concurrentReadMs": 12.010693999996874
+        },
+        {
+          "index": 231,
+          "claimMs": 14.948871000000509,
+          "concurrentReadMs": 12.75129200000083
+        }
+      ]
+    },
+    "maintained": {
+      "artifact": "paired-10000-maintained-native-tail.json.gz",
+      "sha256": "72217607ca650e08095cc27e97ee2453548368b7eacefcb93517d3b90308c7e3",
+      "claimP50Ms": 13.82114499999443,
+      "claimP95Ms": 29.345675999997184,
+      "claimP99Ms": 45.71916599999531,
+      "claimMaxMs": 175.17052300000796,
+      "repairOverlapObserved": true,
+      "repairWallMs": 27.11845100001665,
+      "samples": [
+        {
+          "index": 38,
+          "claimMs": 175.17052300000796,
+          "concurrentReadMs": 158.77547300001606
+        },
+        {
+          "index": 111,
+          "claimMs": 151.88752299998305,
+          "concurrentReadMs": 2.452017000003252
+        },
+        {
+          "index": 120,
+          "claimMs": 41.577925999998115,
+          "concurrentReadMs": 1.9931759999890346
+        },
+        {
+          "index": 231,
+          "claimMs": 45.71916599999531,
+          "concurrentReadMs": 2.140421999996761
+        }
+      ]
+    }
+  },
+  "limitations": [
+    "Each candidate has one paired component run, without a confidence interval or counterbalanced replication.",
+    "No-op unchanged-query CPU varied, so small differences cannot be cleanly attributed to SQL alone.",
+    "The scratch probes overlapped the million-row canonical cost phase on CPU8, with separate PostgreSQL clusters.",
+    "Neither candidate was promoted to the complete bulk, role, native-tail or all-cost verification gate."
+  ]
+}
