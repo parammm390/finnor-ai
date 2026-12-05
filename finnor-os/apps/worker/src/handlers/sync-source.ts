@@ -3,6 +3,7 @@ import {
   applicationAccounts,
   authProfiles,
   enqueueJob,
+  enqueueTenantJobsTx,
   integrationSubscriptions,
   integrationSourceScopes,
   integrationSyncCheckpoints,
@@ -27,7 +28,7 @@ import {
   type Microsoft365SourceScope,
   type MicrosoftSourceCursor,
 } from "@finnor/provider-microsoft365";
-import { recordPrivateEquityProviderEvidenceObservation } from "@finnor/private-equity/src/microsoft365-mapping";
+import { recordPrivateEquityProviderEvidencePage } from "@finnor/private-equity/src/microsoft365-mapping";
 import type { PeMutationContext } from "@finnor/private-equity/src/types";
 import { createSourceAdapterRegistry, IntegrationError, logWithTrace } from "@finnor/tools";
 import type { Microsoft365SourceKind, SourceCoverageState, SourceSyncCursor } from "@finnor/shared-types";
@@ -497,14 +498,19 @@ async function processMicrosoftSourcePage(
     const startedAt = new Date();
     const baselineStartedAt = optionalDate(cursor.baselineStartedAt) ?? startedAt;
     await withTenant(tenantId, async (db) => {
-      await db.update(integrationSyncCheckpoints).set({
+      const started = await db.update(integrationSyncCheckpoints).set({
         recovery: continuingRecovery
           ? storedRecovery
           : requestedRecovery
             ? { requestedBy: "durable_source_recovery", startedAt: startedAt.toISOString() }
             : {},
         updatedAt: startedAt,
-      }).where(and(eq(integrationSyncCheckpoints.tenantId, tenantId), eq(integrationSyncCheckpoints.id, checkpoint.id)));
+      }).where(and(
+        eq(integrationSyncCheckpoints.tenantId, tenantId),
+        eq(integrationSyncCheckpoints.id, checkpoint.id),
+        eq(integrationSyncCheckpoints.leaseOwner, owner),
+      )).returning({ id: integrationSyncCheckpoints.id });
+      if (started.length !== 1) throw new RetryableJobError("Microsoft checkpoint lease was lost before provider read", 5_000);
       await db.update(integrationSourceScopes).set({
         lastSyncStartedAt: startedAt,
         updatedAt: startedAt,
@@ -541,6 +547,47 @@ async function processMicrosoftSourcePage(
       throw new MicrosoftGraphError("blocked_config", "Microsoft adapter returned a mismatched source scope", null, false);
     }
 
+    // A provider read can outlive its lease or overlap a scope reconfiguration.
+    // Pin the current lease and scope only while committing local writes.
+    const expectedConfiguration = JSON.stringify(source.configuration);
+    const permissionNames = JSON.stringify(expectedPermissions);
+    const assertCurrentSourceTx = async (db: Db) => {
+      const current = await db.execute<{ directory_id: string | null; client_id: string | null; cloud: string | null }>(sql`
+        SELECT coalesce(a.metadata->>'directoryTenantId',a.provider_account_ref) directory_id,
+          a.metadata->>'applicationClientId' client_id, a.metadata->>'cloud' cloud
+        FROM finnor_os.integration_sync_checkpoints c
+        JOIN finnor_os.integration_source_scopes s
+          ON s.tenant_id=c.tenant_id AND s.integration_id=c.integration_id AND s.id=c.source_scope_id
+        JOIN finnor_os.tenant_integrations i ON i.tenant_id=c.tenant_id AND i.id=c.integration_id
+        JOIN finnor_os.auth_profiles p ON p.tenant_id=i.tenant_id AND p.id=i.auth_profile_id
+        JOIN finnor_os.application_accounts a ON a.tenant_id=i.tenant_id AND a.id=i.application_account_id
+        WHERE c.tenant_id=${tenantId}::uuid AND c.id=${checkpoint.id}::uuid
+          AND c.lease_owner=${owner} AND c.lease_expires_at>clock_timestamp()
+          AND s.id=${source.id}::uuid AND s.enabled AND s.provider=${MICROSOFT_PROVIDER}
+          AND s.scope_key=${source.scopeKey} AND s.source_kind=${source.sourceKind}
+          AND s.provider_scope_type=${source.providerScopeType}
+          AND s.provider_resource_id IS NOT DISTINCT FROM ${source.providerResourceId}
+          AND s.provider_parent_id IS NOT DISTINCT FROM ${source.providerParentId}
+          AND s.configuration=${expectedConfiguration}::jsonb
+          AND s.permission_mode=${source.permissionMode} AND s.permission_verified_at IS NOT NULL
+          AND s.effective_permissions @> ARRAY(
+            SELECT jsonb_array_elements_text(${permissionNames}::jsonb)
+          )
+          AND i.binding=${MICROSOFT_PROVIDER} AND i.mode='real'
+          AND i.application_account_id IS NOT DISTINCT FROM ${integration.applicationAccountId}::uuid
+          AND p.id=${auth.authProfileId}::uuid AND p.application_account_id=a.id
+          AND p.status='active' AND p.connection_status='active' AND p.connection_revision=${auth.connectionRevision}
+          AND a.status='active' AND a.provider=${MICROSOFT_PROVIDER}
+        FOR UPDATE OF c FOR SHARE OF s,p,a
+      `);
+      const [binding] = current.rows;
+      if (!binding || binding.directory_id?.trim().toLowerCase() !== auth.directoryTenantId
+          || binding.client_id?.trim().toLowerCase() !== auth.applicationClientId
+          || (binding.cloud?.trim() || "global") !== auth.cloud) {
+        throw new RetryableJobError("Microsoft checkpoint lease or source scope changed during provider read", 5_000);
+      }
+    };
+
     const mutationContext: PeMutationContext = {
       auth: { tenantId, userId: "system:microsoft-graph-worker", role: "owner" },
       provenance: { sourceSystem: MICROSOFT_PROVIDER, createdBy: "system:microsoft-graph-worker" },
@@ -550,30 +597,35 @@ async function processMicrosoftSourcePage(
           || observation.sourceScopeId !== scope.id || observation.provider !== MICROSOFT_PROVIDER) {
         throw new MicrosoftGraphError("blocked_config", "Microsoft adapter returned cross-tenant integration data", null, false);
       }
-      const receipt = await recordPrivateEquityProviderEvidenceObservation(mutationContext, observation);
-      const mimeType = typeof observation.payload.mimeType === "string" ? observation.payload.mimeType.toLowerCase() : "";
-      const providerETag = typeof observation.payload.eTag === "string" ? observation.payload.eTag : observation.providerVersion;
-      if (!observation.deleted && observation.resourceKind === "sharepoint_drive"
-          && observation.payload.itemType === "file" && ARTIFACT_MEDIA_TYPES.has(mimeType)
-          && receipt.documentId && receipt.persistence.sourceLinkId && providerETag) {
-        await enqueueJob(
-          "materialize_artifact_version",
-          {
-            tenantId,
-            integrationId,
-            sourceScopeId: observation.sourceScopeId,
-            documentId: receipt.documentId,
-            externalRefId: receipt.persistence.sourceLinkId,
-            expectedETag: providerETag,
-            evidenceVersionId: receipt.evidenceVersionId,
-          },
-          `artifact-materialize:${tenantId}:${receipt.documentId}:${receipt.persistence.sourceLinkId}:${providerETag}`,
-          traceId,
-          "batch",
-          40,
-        );
-      }
     }
+    await recordPrivateEquityProviderEvidencePage(mutationContext, page.observations, {
+      beforeWrite: assertCurrentSourceTx,
+      async afterWrite(db, written) {
+        const artifactJobs: Parameters<typeof enqueueTenantJobsTx>[2][number][] = [];
+        const seen = new Set<string>();
+        for (const { observation, receipt } of written) {
+          if (observation.deleted || observation.resourceKind !== "sharepoint_drive" || observation.payload.itemType !== "file") continue;
+          const mimeType = typeof observation.payload.mimeType === "string" ? observation.payload.mimeType.toLowerCase() : "";
+          const providerETag = typeof observation.payload.eTag === "string" ? observation.payload.eTag : observation.providerVersion;
+          const { documentId, persistence } = receipt;
+          if (!ARTIFACT_MEDIA_TYPES.has(mimeType) || !documentId || !persistence.sourceLinkId || !providerETag) continue;
+          const idempotencyKey = `artifact-materialize:${tenantId}:${documentId}:${persistence.sourceLinkId}:${providerETag}`;
+          if (seen.has(idempotencyKey)) continue;
+          seen.add(idempotencyKey);
+          artifactJobs.push({
+            type: "materialize_artifact_version",
+            payload: {
+              tenantId, integrationId, sourceScopeId: observation.sourceScopeId, documentId,
+              externalRefId: persistence.sourceLinkId, expectedETag: providerETag, evidenceVersionId: receipt.evidenceVersionId,
+            },
+            idempotencyKey,
+            correlationId: traceId,
+            priority: 40,
+          });
+        }
+        await enqueueTenantJobsTx(db, tenantId, artifactJobs);
+      },
+    });
 
     const completedAt = new Date();
     const highWatermark = optionalDate(page.highWatermark) ?? completedAt;
@@ -582,6 +634,7 @@ async function processMicrosoftSourcePage(
     const recoveryPage = requestedRecovery || continuingRecovery || page.coverage?.state === "RECOVERING";
     const recoveryContinues = recoveryPage && page.hasMore;
     await withTenant(tenantId, async (db) => {
+      await assertCurrentSourceTx(db);
       const committed = await db.update(integrationSyncCheckpoints).set({
         // Keep the last known stable provider cursor until the complete recovery
         // baseline and its immediate catch-up both reach a terminal page.
@@ -631,16 +684,15 @@ async function processMicrosoftSourcePage(
         },
       });
       await recomputeMicrosoftIntegrationTx(db, tenantId, integrationId);
+      if (page.hasMore) {
+        await enqueueTenantJobsTx(db, tenantId, [{
+          type: "sync_source",
+          payload: { tenantId, integrationId, sourceScopeId: scope.id, scope: scope.scopeKey, ...(recoveryContinues ? { forceRecovery: true } : {}) },
+          idempotencyKey: `source-sync:${tenantId}:${integrationId}:${scope.id}:${cursorKey(page.nextCursor)}`,
+          correlationId: traceId,
+        }]);
+      }
     });
-
-    if (page.hasMore) {
-      await enqueueJob(
-        "sync_source",
-        { tenantId, integrationId, sourceScopeId: scope.id, scope: scope.scopeKey, ...(recoveryContinues ? { forceRecovery: true } : {}) },
-        `source-sync:${tenantId}:${integrationId}:${scope.id}:${cursorKey(page.nextCursor)}`,
-        traceId,
-      );
-    }
   } catch (error) {
     await markFailure(tenantId, integrationId, checkpoint.id, error, source, owner);
     if (error instanceof MicrosoftGraphError) {

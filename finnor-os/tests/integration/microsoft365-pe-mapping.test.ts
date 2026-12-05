@@ -20,6 +20,7 @@ import {
 } from "@finnor/private-equity";
 import type { ProviderObservation, ProviderObservationIngestionMode } from "@finnor/shared-types";
 import { migrate } from "../../packages/db/migrate";
+import { recordPrivateEquityProviderEvidencePage, type Microsoft365EvidenceObservationReceipt } from "../../packages/private-equity/src/microsoft365-mapping";
 
 const SUPER_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
 const APP_URL = SUPER_URL.replace(/\/\/[^@]+@/, "//finnor_app:finnor_app@");
@@ -412,6 +413,40 @@ describe.skipIf(!available)("P2 Microsoft 365 PE evidence mapping", () => {
       root: { entityType: "pe_deal", entityId: dealA },
       candidates: [expect.objectContaining({ proofs: expect.arrayContaining(["exact_thread_observed_relationship"]) })],
     });
+  });
+
+  it("rechecks a parent proof when an earlier observation in the same batch creates a root link", async () => {
+    const identity = `mailbox/memo-anchor-${randomUUID()}`;
+    const parent = {
+      resourceKind: "outlook_conversation",
+      externalObjectType: "microsoft_outlook_conversation",
+      externalObjectId: `mailbox/memo-thread-${randomUUID()}`,
+      relationship: "thread" as const,
+    };
+    await admin.query(
+      `INSERT INTO finnor_os.provider_object_root_bindings(
+         tenant_id,integration_id,source_scope_id,provider,resource_kind,external_object_type,external_object_id,
+         binding_level,world_root_type,world_root_id,binding_source,created_by
+       ) VALUES ($1,$2,$3,'microsoft_graph','outlook_mail','microsoft_outlook_message',$4,'object','pe_strategy',$5,'explicit',$6)`,
+      [tenantA, integrationA, threadUnboundScope, identity, strategyA, ownerA],
+    );
+    const records = [`${identity}-before`, identity, `${identity}-after`, `${identity}-repeat`].map((externalObjectId) => observation({
+      tenantId: tenantA, integrationId: integrationA, sourceScopeId: threadUnboundScope, externalObjectId,
+      providerParentRefs: [parent],
+    }));
+    const receipts: Microsoft365EvidenceObservationReceipt[] = [];
+    await recordPrivateEquityProviderEvidencePage(ctxA, records, {
+      async afterWrite(_db, written) {
+        receipts.push(...written.map((entry) => entry.receipt));
+      },
+    });
+    expect(receipts.map((receipt) => receipt.rootResolution.status)).toEqual(["unresolved", "mapped", "mapped", "mapped"]);
+    for (const receipt of receipts.slice(2)) {
+      expect(receipt.rootResolution.candidates).toEqual([{
+        root: { entityType: "pe_strategy", entityId: strategyA },
+        proofs: ["exact_thread_observed_relationship"],
+      }]);
+    }
   });
 
   it("inherits a Deal from a calendar event to its transcript through only the exact shared Teams meeting identity", async () => {

@@ -266,12 +266,13 @@ function storageSafeChunks(content: string): EvidenceChunkText[] {
 
 async function existingEvidenceVersion(db: Db, sourceId: string, hash: string, snapshot: Record<string, unknown>): Promise<EvidenceVersionResult | null> {
   const [existing] = await db.select({ id: evidenceSourceVersions.id, versionNumber: evidenceSourceVersions.versionNumber,
-    sameSnapshot: sql<boolean>`${evidenceSourceVersions.snapshot} = ${JSON.stringify(snapshot)}::jsonb` })
+    sameSnapshot: sql<boolean>`${evidenceSourceVersions.snapshot} = ${JSON.stringify(snapshot)}::jsonb`,
+    chunks: sql<number>`(SELECT count(*)::int FROM ${evidenceChunks} WHERE ${evidenceChunks.versionId} = ${evidenceSourceVersions.id})`,
+  })
     .from(evidenceSourceVersions).where(and(eq(evidenceSourceVersions.sourceId, sourceId), eq(evidenceSourceVersions.contentHash, hash))).limit(1);
   if (!existing) return null;
   if (!existing.sameSnapshot) throw new Error("Evidence content identity conflicts with its immutable semantic snapshot");
-  const [countRow] = await db.select({ count: sql<number>`count(*)::int` }).from(evidenceChunks).where(eq(evidenceChunks.versionId, existing.id));
-  return { sourceId, versionId: existing.id, versionNumber: existing.versionNumber, chunks: Number(countRow?.count ?? 0), contentHash: hash };
+  return { sourceId, versionId: existing.id, versionNumber: existing.versionNumber, chunks: existing.chunks, contentHash: hash };
 }
 
 /** Append-only Core Evidence version inside an existing tenant transaction. Network
@@ -290,24 +291,21 @@ export async function appendEvidenceVersionTx(
   const snapshotBytes = Buffer.byteLength(JSON.stringify(snapshot), "utf8");
   if (snapshotBytes > 262_144) throw new Error("Evidence snapshot exceeds the 262144-byte transaction bound");
   const hash = contentHash(content);
-  const chunks = storageSafeChunks(content).map((chunk) => ({
-    ...chunk,
-    entityRefs: input.entityRefs ?? [],
-    timeRefs: input.timeRefs ?? [],
-  }));
-  if (!chunks.length) throw new Error("Evidence version produced no chunks");
-  if (input.embeddings?.length && input.embeddings.length !== chunks.length) {
+  // Supplied embeddings still have to match the version input on replay.
+  const suppliedChunks = input.embeddings?.length ? storageSafeChunks(content) : undefined;
+  if (suppliedChunks && input.embeddings!.length !== suppliedChunks.length) {
     throw new Error("Evidence embeddings must match chunk count");
   }
-  const [source] = await db.select().from(evidenceSources).where(and(
+  const [source] = await db.select({ id: evidenceSources.id }).from(evidenceSources).where(and(
     eq(evidenceSources.id, sourceId),
     eq(evidenceSources.scope, "tenant"),
     eq(evidenceSources.tenantId, tenantId),
-  )).limit(1);
+  )).for("update").limit(1);
   if (!source) throw new Error("Evidence source is not visible in this tenant context");
-  await db.execute(sql`SELECT id FROM ${evidenceSources} WHERE ${evidenceSources.id}=${sourceId} FOR UPDATE`);
   const existing = await existingEvidenceVersion(db, sourceId, hash, snapshot);
   if (existing) return existing;
+  const chunks = suppliedChunks ?? storageSafeChunks(content);
+  if (!chunks.length) throw new Error("Evidence version produced no chunks");
   const [previous] = await db.select({ versionNumber: max(evidenceSourceVersions.versionNumber) })
     .from(evidenceSourceVersions).where(eq(evidenceSourceVersions.sourceId, sourceId));
   const versionNumber = Number(previous?.versionNumber ?? 0) + 1;
@@ -332,8 +330,8 @@ export async function appendEvidenceVersionTx(
     ordinal: index + 1,
     content: chunk.content,
     tokenCount: chunk.tokenCount,
-    entityRefs: chunk.entityRefs,
-    timeRefs: chunk.timeRefs,
+    entityRefs: input.entityRefs ?? [],
+    timeRefs: input.timeRefs ?? [],
     ...(input.embeddings?.[index] ? { embedding: input.embeddings[index] } : {}),
   })));
   return { sourceId, versionId: version.id, versionNumber, chunks: chunks.length, contentHash: hash };
