@@ -1,13 +1,13 @@
-// A4.T4 restore drill (production-path mechanism): downloads the LATEST real backup
-// from the GitHub backups repo, restores it into a throwaway database, runs a smoke
-// check, prints a pass/fail verdict, cleans up. This is the drill that actually proves
-// the real backup_db job's output is restorable — scripts/backup-restore-drill.ts
-// remains the separate pg_dump-based drill for a machine with Postgres client tools
-// (it dumps live rather than downloading, so it can't prove the GitHub artifact itself
-// round-trips).
+// Database-only compatibility drill: downloads the latest legacy backup.
+// This is NOT proof that employees, protected receipts or workers recovered.
+// Use --disposable for the complete controlled loss rehearsal and its measured
+// employee/worker endpoint. backup_db is retired; do not reactivate it.
 //
-// Usage: npx tsx scripts/restore-drill-from-backup.ts
-// Requires: BACKUP_GITHUB_TOKEN, BACKUP_GITHUB_REPO, DATABASE_URL (target Postgres
+// Usage: node --import=tsx scripts/restore-drill-from-backup.ts --disposable --samples 20
+// Full browser verification is the default. --routes-only is explicitly partial.
+// Legacy database-only scope: npx tsx scripts/restore-drill-from-backup.ts --database-only
+// Only the legacy mode requires BACKUP_GITHUB_TOKEN, BACKUP_GITHUB_REPO,
+// and DATABASE_URL (target Postgres
 // server to create the throwaway drill database on — same server as a real target,
 // e.g. staging, or a local dev Postgres).
 
@@ -56,7 +56,7 @@ async function main(): Promise<void> {
   console.log(`[restore-drill] downloading latest backup from ${cfg.repo}`);
   const gzipped = await downloadLatestBackup(cfg);
   if (!gzipped) {
-    console.error("[restore-drill] no backup releases found in the repo yet — run the backup_db job at least once first.");
+    console.error("[restore-drill] no backup releases found. The former backup_db job is retired; supply a repository-controlled backup through its approved storage owner.");
     process.exit(1);
   }
   const dump = JSON.parse(gunzipSync(gzipped).toString("utf-8")) as DatabaseDump;
@@ -76,7 +76,7 @@ async function main(): Promise<void> {
     console.log(`[restore-drill] restored ${restoredTables} tables, ${restoredRows} rows`);
 
     const verdict = await smokeCheck(targetUrl(DRILL_DB));
-    console.log(`[restore-drill] smoke check: ${verdict.ok ? "PASS" : "FAIL"} — ${verdict.detail}`);
+    console.log(`[restore-drill] DATABASE-ONLY smoke check: ${verdict.ok ? "PASS" : "FAIL"} — ${verdict.detail}; employee operation, protected receipts and worker recovery NOT VERIFIED`);
     if (!verdict.ok) process.exitCode = 1;
   } finally {
     console.log(`[restore-drill] dropping throwaway database ${DRILL_DB}`);
@@ -89,7 +89,11 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err) => {
-  console.error("[restore-drill] FAILED:", err);
-  process.exit(1);
-});
+if (process.argv.includes("--disposable")) {
+  import("./recovery/run-disposable.mjs").catch((err) => { console.error("[restore-drill] FAILED:", err); process.exitCode = 1; });
+} else if (process.argv.includes("--database-only")) {
+  main().catch((err) => { console.error("[restore-drill] FAILED:", err); process.exitCode = 1; });
+} else {
+  console.error("Choose --disposable for the loss-to-employee recovery rehearsal, or --database-only for the explicitly limited legacy database check. A smoke query is not verified operation.");
+  process.exitCode = 1;
+}
