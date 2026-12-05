@@ -17,7 +17,7 @@ The writer and verifier use separate archive logins. The verifier reads back com
 
 ## Configure the disposable proof
 
-Apply `0210_work_event_history.sql` through the normal migration path on the primary. Run `finnor-os/packages/db/work-event-archive.sql` on a separate PostgreSQL database. Set up the dblink extension in the primary's `finnor_work_history` schema and provision the foreign server `finnor_work_history_archive`. Map the archive connection function's owner to a login that can select segment metadata and execute the bounded archive read and key-check functions.
+Apply `0210_work_event_history.sql` through the normal migration path on the primary. That migration path applies `postz_zzzzzzz_work_event_history_release.sql` next. The checkpoint verifies the archive manifest, bounds, and sequence function before it becomes the reported migration head. Run `finnor-os/packages/db/work-event-archive.sql` on a separate PostgreSQL database. Set up the dblink extension in the primary's `finnor_work_history` schema and provision the foreign server `finnor_work_history_archive`. Map the archive connection function's owner to a login that can select segment metadata and execute the bounded archive read and key-check functions.
 
 Grant the copier `USAGE` on the archive schema and `EXECUTE` only on `store_segment`. Grant the independent verifier `USAGE` and `SELECT` on the segment and event tables. Give the application no direct archive credentials or archive DML grants. Schema installation and verification work with an empty manifest and without any movement of hot history.
 
