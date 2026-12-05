@@ -5145,6 +5145,10 @@ export const integrationEvents = pgTable(
     check("integration_events_party_pair_check", sql`(${t.partyType} IS NULL)=(${t.partyId} IS NULL)`),
     check("integration_events_resource_pair_check", sql`(${t.resourceType} IS NULL)=(${t.resourceId} IS NULL)`),
     index("integration_events_tenant_type_time_idx").on(t.tenantId, t.eventType, t.occurredAt),
+    index("integration_events_correlation_time_idx").on(t.tenantId, t.eventType, t.correlationId, t.occurredAt, t.receivedAt)
+      .where(sql`${t.correlationId} IS NOT NULL`),
+    index("integration_events_resource_time_idx").on(t.tenantId, t.eventType, t.resourceId, t.occurredAt, t.receivedAt)
+      .where(sql`${t.resourceId} IS NOT NULL`),
     index("integration_events_tenant_work_time_idx").on(t.tenantId, t.workId, t.occurredAt).where(sql`${t.workId} IS NOT NULL`),
     index("integration_events_tenant_status_received_idx").on(t.tenantId, t.status, t.receivedAt),
   ],
@@ -5196,6 +5200,12 @@ export const workEventWaits = pgTable(
     check("work_event_waits_subject_pair_check", sql`(${t.subjectType} IS NULL)=(${t.subjectId} IS NULL)`),
     check("work_event_waits_resource_pair_check", sql`(${t.resourceType} IS NULL)=(${t.resourceId} IS NULL)`),
     index("work_event_waits_tenant_match_idx").on(t.tenantId, t.status, t.expectedEventType, t.earliestAt),
+    index("work_event_waits_correlation_match_idx").on(t.tenantId, t.expectedEventType, t.correlationId, t.earliestAt)
+      .where(sql`${t.status} = 'waiting' AND ${t.correlationId} IS NOT NULL`),
+    index("work_event_waits_resource_match_idx").on(t.tenantId, t.expectedEventType, t.resourceId, t.earliestAt)
+      .where(sql`${t.status} = 'waiting' AND ${t.correlationId} IS NULL AND ${t.resourceId} IS NOT NULL`),
+    index("work_event_waits_unanchored_match_idx").on(t.tenantId, t.expectedEventType, t.earliestAt)
+      .where(sql`${t.status} = 'waiting' AND ${t.correlationId} IS NULL AND ${t.resourceId} IS NULL`),
     index("work_event_waits_tenant_deadline_idx").on(t.tenantId, t.status, t.deadlineAt).where(sql`${t.deadlineAt} IS NOT NULL`),
     index("work_event_waits_tenant_work_idx").on(t.tenantId, t.workId, t.createdAt),
     index("work_event_waits_plan_node_idx").on(t.tenantId, t.planRevisionId, t.planNodeId, t.status),

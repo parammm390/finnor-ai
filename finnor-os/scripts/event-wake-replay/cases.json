@@ -1,0 +1,29 @@
+{
+  "schema": "finnor.event-wake-replay.v2",
+  "pastRevision": "e85a17d4f682bc63976907057e4c1f566996ce3e",
+  "processors": 4,
+  "concurrency": 6,
+  "extendedConcurrency": 3,
+  "history": {
+    "ordinary": 600,
+    "expanded": 60000,
+    "extendedOrdinary": 2000,
+    "extendedExpanded": 200000,
+    "payloadFields": 24
+  },
+  "workload": {
+    "register": 24,
+    "ingest": 16,
+    "deadline": 12,
+    "hot": 8,
+    "sharedWaits": 3,
+    "outstanding": 24
+  },
+  "ingestionHandler": "reconciliation",
+  "hotKey": "hot:shared-key",
+  "eventType": "counterparty.packet_observed",
+  "earliestAt": "2025-11-01T00:00:00.000Z",
+  "eligibleAt": "2025-11-03T00:00:00.000Z",
+  "deadlineAt": "2025-11-05T00:00:00.000Z",
+  "graceMs": 2000
+}
