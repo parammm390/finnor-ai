@@ -326,18 +326,6 @@ async function run(multiplier: number, browser: Awaited<ReturnType<typeof chromi
         ...(body ? { body: JSON.stringify(body) } : {}) });
       return { status: result.status, body: await result.json() as any };
     };
-    // Run the previous four-call critical path at ordinary load against the same
-    // signed proxy, fixture and fixed local connection pool. Case discovery still waits
-    // for the graph. The two reads above that boundary are genuinely concurrent.
-    const legacy: number[] = [];
-    if (multiplier === 1) for (let round = 0; round < rounds; round++) {
-      const start = performance.now();
-      const [work, graph] = await Promise.all([request("works/" + fixture.workId), request("company-brain/projection", { root })]);
-      const [underwriting, ic] = await Promise.all([request("investment-cases/" + fixture.investmentCaseId + "/underwriting"), request("private-equity/ic/cases/" + fixture.icCaseId)]);
-      assert([work, graph, underwriting, ic].every(item => item.status === 200));
-      legacy.push(performance.now() - start);
-    }
-
     const refresh = page.getByRole("button", { name: "Refresh Canvas sources" });
     const freshness: number[] = [];
     const readyToAct: number[] = [];
@@ -500,8 +488,8 @@ async function run(multiplier: number, browser: Awaited<ReturnType<typeof chromi
       reversedComponentDelivery: delivered, reversedAcceptedStages: stagedReversed, staleVoteHttp: stale.status,
       staleCloseHttp: staleClose.status, staleFinalizeHttp: staleFinalize.status,
       outcome: historical.sources.ic.decision.decision, votes: voteCount,
-      p99Ms: { freshness: p99(freshness), readyToAct: p99(readyToAct), ordinaryLegacyReadPath: legacy.length ? p99(legacy) : null },
-      samplesMs: { freshness, readyToAct, legacy },
+      p99Ms: { freshness: p99(freshness), readyToAct: p99(readyToAct) },
+      samplesMs: { freshness, readyToAct },
       invalidation: { commitFanout, selectedDocumentSignal: selectedFanout },
       cutAttempts: traffic.slice(requestStart).filter(row => row.path?.endsWith("/company-brain/canvas-cut")).length,
       cutRetriesFromTransportFailure: traffic.slice(requestStart).filter(row => row.path?.endsWith("/company-brain/canvas-cut") && row.status! >= 500).length

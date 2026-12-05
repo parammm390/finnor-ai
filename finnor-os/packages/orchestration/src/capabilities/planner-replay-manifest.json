@@ -2115,8 +2115,8 @@
     },
     {
       "file": "packages/private-equity/src/company-brain.ts",
-      "bytes": 93014,
-      "sha256": "4b6effa2ded8b36d529444e76cdbc0fa060550ba724257a23f88e36ac61a3c0d"
+      "bytes": 93289,
+      "sha256": "5af50534a635150fc4bfaf287fea4abcc5621827dd2de8d7b8ede7e71ba61649"
     },
     {
       "file": "packages/private-equity/src/compute-search/admission.ts",
@@ -2395,8 +2395,8 @@
     },
     {
       "file": "packages/private-equity/src/document-financial-review.ts",
-      "bytes": 13622,
-      "sha256": "c596e7bf6ad47aa7177c59f77ded07a226bfb2682c4037ed99e26cfebd6c4b11"
+      "bytes": 13500,
+      "sha256": "2cb3587f78c9eff3a6280dae1e6536ab0868ae21471e8e4056163a9685c8a925"
     },
     {
       "file": "packages/private-equity/src/economic-action-theory/contracts.ts",

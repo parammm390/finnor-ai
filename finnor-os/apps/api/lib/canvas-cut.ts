@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { channel } from "node:diagnostics_channel";
+import type { PoolClient } from "pg";
 import { reconcileWorkStatus, withReadSavepoint, withTenantTransaction, workAggregate } from "@finnor/db";
 import { readCompanyBrainCanvasCut } from "@finnor/private-equity/src/company-brain";
 import { authorizeBeliefResources, authorizeBeliefSourceScopes } from "@finnor/private-equity/src/enterprise-beliefs";
@@ -83,14 +84,19 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
         const evidence = memoId && recommendationId && pinnedRun && ic.artifacts.memo
           ? await readIcCanvasEvidenceTx(client, tenantId, { caseId: icId, memoId, recommendationId, runId: pinnedRun.id })
           : null;
-        const verifyAccess = async () => {
-          const current = await authorizeBeliefResources(ctx, [
+        const verifyAccess = async (currentClient: PoolClient) => {
+          const resources = [
             { type: "pe_ic_case", id: icId },
             ...(evidence?.documents.map(ref => ({ type: "document", id: ref.documentId })) ?? []),
             ...(evidence?.evidence.map(ref => ({ type: "evidence_source", id: ref.sourceId })) ?? []),
-          ]);
-          await authorizeBeliefSourceScopes(ctx, root, evidence?.evidence.map(ref => ref.sourceId) ?? []);
-          if (current.revision !== graph.projection.beliefView?.rights.revision) throw new Error("Committee access changed");
+          ].filter(ref => !graph.resourceKeys.has(`${ref.type}:${ref.id}`));
+          const sources = evidence?.evidence.map(ref => ref.sourceId).filter(id => !graph.sourceIds.has(id)) ?? [];
+          // The graph has already authorized its shared dependencies in this permission snapshot.
+          if (sources.length) await authorizeBeliefSourceScopes(ctx, root, sources, currentClient);
+          if (resources.length) {
+            const current = await authorizeBeliefResources(ctx, resources, currentClient);
+            if (current.revision !== graph.projection.beliefView?.rights.revision) throw new Error("Committee access changed");
+          }
         };
         return { ic, evidence, pinnedRun, verifyAccess };
       };
@@ -131,25 +137,44 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
   // Recheck permissions on fresh authority state before exposing any snapshot.
   // Changes to the business heads themselves can wait for the next read cut.
   signal.throwIfAborted();
-  let work = snapshot.work;
-  let workReview = snapshot.workReview;
-  if (work) {
-    try {
-      await requireVisibleWork(auth, work.work.id);
-      await authorizeWorkAnswer(auth, work.work.id, work);
-    } catch (error) { work = withheld("work", error); }
-  }
-  if (work && workReview?.documentReview) {
-    try { await workReview.verifyAccess?.(); }
-    catch { workReview = { documentReview: { status: "unavailable" } }; }
-    work = { ...work, documentReview: workReview.documentReview };
-  }
-  let graph = snapshot.graph;
-  try { await graph?.verifyAccess(); }
-  catch (error) { graph = withheld("projection", error); }
-  let committee = graph ? snapshot.decision?.committee ?? null : null;
-  try { await committee?.verifyAccess(); }
-  catch (error) { committee = withheld("ic", error); }
+  const { work, workReview, graph, committee } = await withTenantTransaction(tenantId,
+    { userId: auth.userId, isolation: "repeatable read", readOnly: true }, async (db, client) => {
+      let work = snapshot.work;
+      let workReview = snapshot.workReview;
+      if (work) {
+        const candidate = work;
+        work = await withReadSavepoint(client, async () => {
+          await requireVisibleWork(auth, candidate.work.id, db);
+          await authorizeWorkAnswer(auth, candidate.work.id, candidate, client);
+          return candidate;
+        }).catch(error => withheld("work", error));
+      }
+      if (work && workReview?.documentReview) {
+        const verifyAccess = workReview.verifyAccess;
+        if (verifyAccess) {
+          try { await withReadSavepoint(client, () => verifyAccess(client)); }
+          catch { workReview = { documentReview: { status: "unavailable" } }; }
+        }
+        work = { ...work, documentReview: workReview.documentReview };
+      }
+      let graph = snapshot.graph;
+      if (graph) {
+        const candidate = graph;
+        graph = await withReadSavepoint(client, async () => {
+          await candidate.verifyAccess({ db, client });
+          return candidate;
+        }).catch(error => withheld("projection", error));
+      }
+      let committee = graph ? snapshot.decision?.committee ?? null : null;
+      if (committee) {
+        const candidate = committee;
+        committee = await withReadSavepoint(client, async () => {
+          await candidate.verifyAccess(client);
+          return candidate;
+        }).catch(error => withheld("ic", error));
+      }
+      return { work, workReview, graph, committee };
+    });
   signal.throwIfAborted();
 
   const projection = graph?.projection ?? null;

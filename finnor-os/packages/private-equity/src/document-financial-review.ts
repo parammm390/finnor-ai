@@ -130,11 +130,10 @@ export async function reviewFinancialDocuments(
   const digest = createHash("sha256").update(membership).update(JSON.stringify(review)).digest("hex");
   return { review, digest, scopeName: current.scopeName, ...(snapshot ? {
     documents: cut.catalog.map(({ id, versionId, sha256 }) => ({ documentId: id, versionId, contentHash: sha256 })),
-    verifyAccess: () => withTenantTransaction(ctx.auth.tenantId,
-      { userId: principal(ctx), isolation: "repeatable read", readOnly: true }, async (_, client) => {
-        await authorize(ctx, root, committeeCaseId ? [{ type: "pe_ic_case", id: committeeCaseId }] : [], [], client);
-        await authorize(ctx, cut.subject, cut.catalog.map(row => ({ type: "document", id: row.id })), [], client);
-      }),
+    verifyAccess: async (current: PoolClient) => {
+      await authorize(ctx, root, committeeCaseId ? [{ type: "pe_ic_case", id: committeeCaseId }] : [], [], current);
+      await authorize(ctx, cut.subject, cut.catalog.map(row => ({ type: "document", id: row.id })), [], current);
+    },
   } : {}) };
 }
 

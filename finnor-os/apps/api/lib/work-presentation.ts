@@ -51,7 +51,7 @@ export async function readWorkOutcomePack(db: Db, tenantId: string, id: string) 
 export async function readWorkDocumentReview(ctx: TenantContext, work: WorkAggregate, signal: AbortSignal, exportBrief = false, snapshot?: { db: Db; client: PoolClient }): Promise<{
   documentReview?: FinancialDocumentReview;
   documents?: Array<{ documentId: string; versionId: string | null; contentHash: string | null }>;
-  verifyAccess?: () => Promise<void>;
+  verifyAccess?: (client: PoolClient) => Promise<void>;
   brief?: string;
 }> {
   let documentReview: FinancialDocumentReview | undefined;
