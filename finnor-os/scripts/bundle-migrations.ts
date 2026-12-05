@@ -46,7 +46,7 @@ for (const name of files) {
   if (name === "postz_w2_zz_participant_legacy_authority.sql") continue;
   if (name === "postz_zzzzzz_centropy_canvas_shape.sql" || name === "postz_zzzzzz_work_input_order.sql") continue;
   if (name === "postz_zzzzzzz_company_brain_revisions.sql") continue;
-  if (name === "postz_zzzzzzzz_company_brain_current_cuts.sql") continue;
+  if (name === "postz_zzzzzzzz_company_brain_current_cuts.sql" || name === "postz_zzzzzzzz_company_brain_source_epochs_rls.sql") continue;
   const id = name.split("_")[0]!;
   if (!/^\d{4}[a-z]?$/.test(id)) throw new Error(`Invalid migration ID: ${name}`);
   const prior=ids.get(id),historical=historicalPairs.get(id);

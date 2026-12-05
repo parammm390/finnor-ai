@@ -844,7 +844,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/migration-head.ts",
-      "sha256": "8e160a676266c409e7d502f728bc5581f89a82c60fad0f4501154bf7f68d87fa"
+      "sha256": "6d3ebd7be37b90726d657bdf8363033c2df0d2ca922dbe9b873683a431c7eb8a"
     },
     {
       "path": "finnor-os/packages/db/operational-deltas.ts",
@@ -2304,7 +2304,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "0fc5bd80f35434132546119b8c756c3108588046c5ef4652ed47b8ee943d4fc2"
+      "sha256": "4ca0eec83e23c9a14677a4d22f93d4dd48f7f8e8b2e3841d4a631332eb9918de"
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -2748,7 +2748,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "30b97d4e945e372cee956b75b91ac250cb0d5e87c33f18eb2fae04a4e8937280"
+      "sha256": "9329b5420b15863b4e076a13e206014e83fa30412bd933a8a22355752c5f9e87"
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3168,7 +3168,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-manifest.generated.ts",
-      "sha256": "acf558868f485388168529b77b0303de93b40e8e24b60b718a7a170d4011aa22"
+      "sha256": "3e2a30cc558330bcf97713485cd11751e71d2e926e4402b92da18005a53935f5"
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-paths.ts",
@@ -4236,7 +4236,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/migrations-bundle.ts",
-      "sha256": "37e5b78a04e61c694d31bbc86824b990a21ca844e8341de653a60e960764d4ea"
+      "sha256": "86978cb9a7303692119e3794e5b78bf619c7ab5b46a39f61ff5e2e238e08d461"
     },
     {
       "path": "finnor-os/packages/db/migrations/0150_portfolio_resource_clearing.sql",
@@ -4568,7 +4568,7 @@ export default {
     },
     {
       "path": "infra/deployment/production.contract.json",
-      "sha256": "832a82662cd267edc147f20003492aa98a6019bc6daa3999b58731797fe34532"
+      "sha256": "19524ca804bb89b3c572205bb39b823c1089d051e5e155cd4fc9c1ba5bd7e19d"
     },
     {
       "path": "next.config.mjs",
@@ -6183,5 +6183,5 @@ export default {
       "sha256": "3818b6d50e047be13f73a378c01ac077a8d2834cdcb2fa61c928df9609e89a5b"
     }
   ],
-  "sourceDigest": "825e948a19690904acdae3ab229e6389a3292d50cd870779750591394c48e1ec"
+  "sourceDigest": "1c0b4705ae024ec36da1681aed803868394f660da7e7acdb92f80e771e22ef4a"
 } as const;
