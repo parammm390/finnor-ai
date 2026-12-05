@@ -4,13 +4,12 @@
 
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { Role, TenantContext } from "@finnor/shared-types";
-import { readOperationalDeltas } from "@finnor/db";
 import { resolveTenantFromBearerToken, AuthVerificationError } from "@finnor/security";
 import { getLogger, getRuntimeReleaseMetadata } from "@finnor/tools";
-import { onCentropyEvent, type CentropyEvent } from "./listener";
+import { onCentropyEvent } from "./listener";
+import { TenantDeltaFanout, FANOUT_LIMITS } from "./fanout";
 
 type IdentityContext = Omit<TenantContext, "correlationId">;
-type DeltaPage = Awaited<ReturnType<typeof readOperationalDeltas>>;
 
 const HEARTBEAT_MS = 15_000;
 const activeSseResponses = new Set<ServerResponse>();
@@ -22,8 +21,11 @@ export function activeSseConnectionCount(): number { return activeSseResponses.s
 export function drainSseConnections(): void {
   for (const response of activeSseResponses) {
     if (!response.destroyed) {
-      response.write("event: reconnect\ndata: {}\n\n");
-      response.end();
+      if (response.writableLength >= FANOUT_LIMITS.writableBytes) response.destroy();
+      else {
+        response.write("event: reconnect\ndata: {}\n\n");
+        response.end();
+      }
     }
   }
 }
@@ -80,15 +82,37 @@ function statusForError(error: unknown): number {
   return 503;
 }
 
-function handleEvents(req: IncomingMessage, res: ServerResponse, url: URL): void {
+function handleEvents(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+  getTail: (tenantId: string) => TenantDeltaFanout,
+  releaseIdle: (tail: TenantDeltaFanout) => void,
+): void {
+  let disconnected = false;
+  res.once("close", () => {
+    disconnected = true;
+    activeSseResponses.delete(res);
+  });
   authenticate(req, url)
     .then(async (ctx) => {
+      if (disconnected || res.destroyed) return;
       const lastHeader = req.headers["last-event-id"];
       const lastEventId = typeof lastHeader === "string" ? lastHeader : undefined;
-      // Resolve/validate before response headers so malformed and cross-tenant
-      // cursors fail closed with an ordinary HTTP response.
-      let pendingInitial: DeltaPage | null = await readOperationalDeltas(ctx.tenantId, lastEventId);
-
+      const tail = getTail(ctx.tenantId);
+      let admission: Awaited<ReturnType<TenantDeltaFanout["prepare"]>>;
+      try {
+        // Cursor format, scope, retention and high-water are checked against a
+        // durable checkpoint before any HTTP 200 headers can be sent.
+        admission = await tail.prepare(lastEventId);
+      } catch (error) {
+        releaseIdle(tail);
+        throw error;
+      }
+      if (disconnected || res.destroyed) {
+        releaseIdle(tail);
+        return;
+      }
       res.writeHead(200, {
         "content-type": "text/event-stream",
         "cache-control": "no-cache, no-transform",
@@ -98,74 +122,16 @@ function handleEvents(req: IncomingMessage, res: ServerResponse, url: URL): void
       });
       res.write(": connected\n\n");
       activeSseResponses.add(res);
-
-      let cursor = pendingInitial.cursor;
-      let closed = false;
-      let draining = false;
-      let drainAgain = false;
-
-      const writePage = (page: DeltaPage) => {
-        cursor = page.cursor;
-        if (page.status === "resync_required") {
-          res.write(`id: ${page.cursor}\n`);
-          res.write("event: resync\n");
-          res.write(`data: ${JSON.stringify({ status: page.status, cursor: page.cursor })}\n\n`);
-          return;
-        }
-        for (const delta of page.deltas) {
-          cursor = delta.cursor;
-          res.write(`id: ${delta.cursor}\n`);
-          res.write("event: operational_delta\n");
-          res.write(`data: ${JSON.stringify(delta)}\n\n`);
-        }
-      };
-
-      const drain = async () => {
-        if (closed) return;
-        if (draining) { drainAgain = true; return; }
-        draining = true;
-        try {
-          do {
-            drainAgain = false;
-            if (pendingInitial) {
-              writePage(pendingInitial);
-              pendingInitial = null;
-            }
-            let page = await readOperationalDeltas(ctx.tenantId, cursor);
-            writePage(page);
-            while (!closed && page.status === "ok" && page.hasMore) {
-              page = await readOperationalDeltas(ctx.tenantId, cursor);
-              writePage(page);
-            }
-            // This read happens after subscription and therefore closes the
-            // read-before-LISTEN race even when the initial page was empty.
-          } while (drainAgain && !closed);
-        } catch (error) {
-          getLogger().error({ tenantId: ctx.tenantId, error: error instanceof Error ? error.message : String(error) }, "[sse] durable delta drain failed");
-          if (!closed) res.write(`event: resync\ndata: ${JSON.stringify({ status: "resync_required" })}\n\n`);
-        } finally {
-          draining = false;
-        }
-      };
-
-      const unsubscribe = onCentropyEvent((event: CentropyEvent) => {
-        if (event.tenantId === ctx.tenantId && event.kind === "operational_delta") void drain();
-      });
-      void drain();
-
-      const heartbeat = setInterval(() => res.write(": heartbeat\n\n"), HEARTBEAT_MS);
-      const cleanup = () => {
-        if (closed) return;
-        closed = true;
-        activeSseResponses.delete(res);
-        clearInterval(heartbeat);
-        unsubscribe();
-      };
-      res.on("close", cleanup);
-      res.on("error", cleanup);
+      // Register first, then re-read the shared durable tail. A NOTIFY dropped
+      // between admission and subscribe is repaired by read-after-subscribe.
+      tail.attach(res, admission);
     })
     .catch((error) => {
-      if (res.headersSent) return;
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      if (disconnected || res.destroyed) return;
       const message = error instanceof Error ? error.message : "Realtime unavailable";
       res.writeHead(statusForError(error), { "content-type": "application/json", ...corsHeaders(req.headers.origin) });
       res.end(JSON.stringify({ error: message }));
@@ -173,7 +139,33 @@ function handleEvents(req: IncomingMessage, res: ServerResponse, url: URL): void
 }
 
 export function createSseGateway(): http.Server {
-  return http.createServer((req, res) => {
+  // One tail per tenant/protocol compatibility scope per gateway instance.
+  // The tenant UUID is not shared across principals; the durable scope UUID
+  // is checked at every admission and when a tail's checkpoint changes.
+  const tails = new Map<string, TenantDeltaFanout>();
+  const getTail = (tenantId: string): TenantDeltaFanout => {
+    const current = tails.get(tenantId);
+    if (current) return current;
+    const tail = new TenantDeltaFanout(
+      tenantId,
+      () => { if (tails.get(tenantId) === tail) tails.delete(tenantId); },
+      (error) => getLogger().error({
+        tenantId,
+        error: error instanceof Error ? error.message : String(error),
+      }, "[sse] durable tenant tail reconciliation failed"),
+    );
+    tails.set(tenantId, tail);
+    return tail;
+  };
+  const releaseIdle = (tail: TenantDeltaFanout): void => {
+    if (tail.subscriberCount) return;
+    if (tails.get(tail.tenantId) === tail) tails.delete(tail.tenantId);
+    tail.dispose();
+  };
+  const unsubscribe = onCentropyEvent((event) => {
+    if (event.kind === "operational_delta") tails.get(event.tenantId)?.wake();
+  });
+  const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://internal");
     if (req.method === "OPTIONS") {
       res.writeHead(204, corsHeaders(req.headers.origin));
@@ -195,10 +187,16 @@ export function createSseGateway(): http.Server {
       return;
     }
     if (req.method === "GET" && url.pathname === "/events") {
-      handleEvents(req, res, url);
+      handleEvents(req, res, url, getTail, releaseIdle);
       return;
     }
     res.writeHead(404, { "content-type": "application/json" });
     res.end(JSON.stringify({ error: "Not found" }));
   });
+  server.on("close", () => {
+    unsubscribe();
+    for (const tail of tails.values()) tail.dispose();
+    tails.clear();
+  });
+  return server;
 }
