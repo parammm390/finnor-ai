@@ -13,7 +13,7 @@ async function readArtifact(path:string) {
   }
 }
 
-/** Audit receipts independently of the runner's clamped residual. A missing
+/** Audit receipts independently of the runner's summarized residual. A missing
  * process at a phase's first census could otherwise be charged from zero later.
  * Non-overlapping phase CPU must fit inside the enclosing cluster CPU interval.
  * This is an integrity audit, not a production performance certification. */
@@ -66,20 +66,131 @@ export async function auditLedger(path:string) {
         }
       }
       revisions.push({revision:revision.revision,clusterCpuMs:revision.clusterCpu.cpuMs,
+        cpuComponents:{publicationAndTimedEligibilityCpuMs:revision.publicationCpuMs,
+          sourceTransitionAndHeartbeatPhaseCpuMs:revision.transitionAndHeartbeatCpuMs,
+          bootstrapCpuMs:revision.bootstrapCpuMs,repairCpuMs:revision.repairCpuMs,
+          vacuumAnalyzeAndCheckpointCpuMs:revision.vacuumCpuMs,takeoverCpuMs:revision.takeoverCpuMs,
+          leaseAcquisitionCpuMs:revision.control.leaseAcquisitionCpuMs,
+          durablePublicationWriteCpuMs:revision.control.durablePublicationCpuMs,
+          leaseRenewalCpuMs:revision.control.leaseRenewalCpuMs},
         productionPhaseCpuMs,oraclePhaseCpuMs:revision.oracleCpuMs,rawUnclassifiedCpuMs,
         historicalReadExceededProofBudget:revision.historicalReadExceededProofBudget});
     }
+    const baseline=population.baseline,maintained=population.maintained;
+    const fullyChargedBaselineCpuMs=baseline.clusterCpu.cpuMs-baseline.transitionAndHeartbeatCpuMs;
+    const fullyChargedMaintainedCpuMs=maintained.bootstrapCpuMs+maintained.clusterCpu.cpuMs
+      -Math.min(maintained.transitionAndHeartbeatCpuMs,baseline.transitionAndHeartbeatCpuMs);
+    const strictAllDatabaseBaselineCpuMs=baseline.clusterCpu.cpuMs;
+    const strictAllDatabaseMaintainedCpuMs=maintained.bootstrapCpuMs+maintained.clusterCpu.cpuMs;
+    assert.ok(fullyChargedBaselineCpuMs>0&&fullyChargedMaintainedCpuMs>0);
+    const fullyChargedSpeedup=fullyChargedBaselineCpuMs/fullyChargedMaintainedCpuMs;
+    const live=population.liveQualification?.receipt;
+    let currentTimeSupplement:Record<string,unknown>|null=null;
+    if(live) {
+      const dense=live.publications.filter((row:{phase:string})=>row.phase==="dense");
+      const extraCpuMs=dense.reduce((total:number,row:{extraAttemptCpuMs:number;extraFinalCheckCpuMs:number})=>
+        total+row.extraAttemptCpuMs+row.extraFinalCheckCpuMs,0);
+      const projection=dense.length?extraCpuMs/dense.length*count:null;
+      const faults=live.postMeasurementFaults;
+      const faultLowerCpuMs=faults?.candidateAdditionalCpuLowerBoundMs??null;
+      const faultUpperCpuMs=faults?.candidateAdditionalCpuUpperBoundMs??null;
+      const fullQualificationSurchargeCpuMs=faultUpperCpuMs===null?null:
+        live.cpu.candidateTotalCpuMs+faultUpperCpuMs;
+      if(live.passed) {
+        assert.equal(live.population,population.population);
+        assert.equal(live.querySha256.canonical,report.source.canonicalQuerySha256);
+        assert.equal(live.querySha256.maintained,report.source.maintainedQuerySha256);
+        assert.equal(live.summary.canonicalMismatches,0);
+        assert.equal(live.summary.healthyAfterDeadline,0);
+        assert.equal(faults.passed,true);
+        assert.equal(faults.canonicalMismatches,0);assert.equal(faults.healthyAfterDeadline,0);
+        assert.equal(faults.databaseInterruption.degradedPressure,1);
+        assert.equal(faults.databaseInterruption.terminatedBackendThreads,1);
+        assert.notEqual(faults.databaseInterruption.terminatedBackendPid,faults.databaseInterruption.recoveryBackendPid);
+        assert.equal(faults.leaseAndTakeover.expiredDegradedWriteRejected,true);
+        assert.equal(faults.leaseAndTakeover.staleHealthyWriteRejected,true);
+        assert.ok(faults.leaseAndTakeover.successorFence>faults.leaseAndTakeover.originalFence);
+        assert.ok(faultLowerCpuMs>=0&&faultUpperCpuMs>=faultLowerCpuMs);
+        for(const row of faults.observations) {
+          if(row.status==="healthy") {
+            assert.equal(row.databaseProofLive,true);assert.equal(row.databaseLeaseLive,true);
+            assert.ok(row.finalMonotonicSlackMs>0);
+          }
+          if(row.status==="degraded") assert.equal(row.pressure,1);
+          for(const attempt of row.snapshots) assert.equal(attempt.canonicalExact,true);
+        }
+        for(const row of live.publications) {
+          if(row.status==="healthy") {
+            assert.equal(row.databaseProofLive,true);assert.equal(row.databaseLeaseLive,true);
+            assert.ok(row.finalMonotonicSlackMs>0);
+            if(row.snapshot.runningJobs>0||row.snapshot.activeSseConnections>0) assert.ok(row.pressure>=1);
+          }
+          for(const attempt of row.attempts) if(attempt.snapshot) assert.equal(attempt.canonicalExact,true);
+        }
+        assert.ok(Math.abs(extraCpuMs-live.summary.dense.measuredExtraRetryCpuMs)<0.001);
+      }
+      currentTimeSupplement={passed:live.passed,failure:live.failure??null,population:live.population,
+        opportunities:live.summary.opportunities,healthy:live.summary.healthy,degraded:live.summary.degraded,
+        silent:live.summary.silent,canonicalMismatches:live.summary.canonicalMismatches,
+        coreCanonicalComparisons:live.summary.canonicalComparisons,
+        healthyAfterDeadline:live.summary.healthyAfterDeadline,denseOpportunities:dense.length,
+        denseFullAcceptanceP99Ms:live.summary.dense.p99Ms,
+        allCoreOpportunitiesP99Ms:live.summary.publicationP99Ms,
+        coreContinuousCandidateCpuMs:live.cpu.candidateTotalCpuMs,
+        postMeasurementFaultsPassed:faults?.passed??false,
+        postMeasurementFaultCanonicalComparisons:faults?.canonicalComparisons??null,
+        faultCandidateAdditionalCpuLowerBoundMs:faultLowerCpuMs,
+        faultCandidateAdditionalCpuUpperBoundMs:faultUpperCpuMs,
+        fullQualificationSurchargeCpuMs,
+        measuredDenseExtraRetryCpuMs:extraCpuMs,projectedScheduleExtraRetryCpuMs:projection,
+        fullyMaintenanceChargedCpuWithRetryProjectionMs:projection===null?null:fullyChargedMaintainedCpuMs+projection,
+        fullyMaintenanceChargedSpeedupWithRetryProjection:projection===null?null:
+          fullyChargedBaselineCpuMs/(fullyChargedMaintainedCpuMs+projection),
+        strictAllDatabaseSpeedupWithRetryProjection:projection===null?null:
+          strictAllDatabaseBaselineCpuMs/(strictAllDatabaseMaintainedCpuMs+projection),
+        attributedSpeedupWithRetryProjectionAndFaultUpperBound:projection===null||faultUpperCpuMs===null?null:
+          fullyChargedBaselineCpuMs/(fullyChargedMaintainedCpuMs+projection+faultUpperCpuMs),
+        strictAllDatabaseSpeedupWithRetryProjectionAndFaultUpperBound:projection===null||faultUpperCpuMs===null?null:
+          strictAllDatabaseBaselineCpuMs/(strictAllDatabaseMaintainedCpuMs+projection+faultUpperCpuMs),
+        attributedSpeedupWithEntireQualificationSurcharge:fullQualificationSurchargeCpuMs===null?null:
+          fullyChargedBaselineCpuMs/(fullyChargedMaintainedCpuMs+fullQualificationSurchargeCpuMs),
+        strictAllDatabaseSpeedupWithEntireQualificationSurcharge:fullQualificationSurchargeCpuMs===null?null:
+          strictAllDatabaseBaselineCpuMs/(strictAllDatabaseMaintainedCpuMs+fullQualificationSurchargeCpuMs),
+        scope:"Measured current-time 1M supplemental stress. The extra-attempt CPU rate is projected onto the fixed main publication count; this is an empirical projection, not another 24-hour live schedule measurement."
+      };
+    }
     populations.push({population:population.population,matchedSnapshots:count,pressureSha256:digest,revisions,
-      historicalTotalTelemetryCpuSpeedup:population.comparison.totalTelemetryCpuSpeedup,
-      historicalCostGateMet:population.comparison.target100xMet,
+      originalIncrementalMaintenanceCpuSpeedup:population.comparison.totalTelemetryCpuSpeedup,
+      originalIncrementalCostGateMet:population.comparison.target100xMet,
+      fullyMaintenanceCharged:independentPhysicalOracle?{
+        baselineCpuMs:fullyChargedBaselineCpuMs,maintainedCpuMs:fullyChargedMaintainedCpuMs,speedup:fullyChargedSpeedup,
+        historical100xCostGateMet:!report.smoke&&!report.diagnosticMillion&&fullyChargedSpeedup>=100,
+        attribution:"Subtract a paired common-source allocation measured over source-transition/heartbeat intervals. Those intervals meter all PostgreSQL processes, so delayed telemetry background work within them cannot be separated retrospectively; this is an attribution assumption, not an exact source-backend-only subtraction. Complete vacuum/checkpoint and all unclassified CPU remain charged. Negative source deltas receive no credit. The strict all-database bound below makes no common-source allocation."
+      }:null,
+      strictAllDatabase:independentPhysicalOracle?{
+        baselineCpuMs:strictAllDatabaseBaselineCpuMs,maintainedCpuMs:strictAllDatabaseMaintainedCpuMs,
+        speedup:strictAllDatabaseBaselineCpuMs/strictAllDatabaseMaintainedCpuMs,
+        historical100xCostGateMet:!report.smoke&&!report.diagnosticMillion
+          &&strictAllDatabaseBaselineCpuMs/strictAllDatabaseMaintainedCpuMs>=100,
+        attribution:"No source-phase credit. Includes every measured PostgreSQL process and all common source work, plus the complete maintained bootstrap. Physical oracle and explicitly disclosed fixture preparation remain outside both production intervals."
+      }:null,
+      currentTimeSupplement,
+      liveQualificationAttempted:population.liveQualification!==null&&population.liveQualification!==undefined,
+      liveQualificationFailure:population.liveQualification?.error??live?.failure??null,
       nativeClaimP99Held:population.comparison.claimP99Held,
-      publicationReadP99Held:population.comparison.publicationP99Held});
+      nativeClaimP99Ms:{baseline:population.claimTail.baseline.claimP99Ms,maintained:population.claimTail.maintained.claimP99Ms},
+      nativeClaimMaxMs:{baseline:population.claimTail.baseline.claimMaxMs,maintained:population.claimTail.maintained.claimMaxMs},
+      mainAggregateReadP99Ms:{baseline:baseline.publicationP99Ms,maintained:maintained.publicationP99Ms},
+      mainAggregateReadP99Held:population.comparison.publicationP99Held,
+      overlappingNativeTailReadP99Ms:{baseline:population.claimTail.baseline.publicationP99Ms,
+        maintained:population.claimTail.maintained.publicationP99Ms},
+      overlappingNativeTailReadP99Held:population.claimTail.maintained.publicationP99Ms<=population.claimTail.baseline.publicationP99Ms});
   }
   return {schema:"finnor.compute-telemetry.ledger-integrity.v1",integrityPassed:true,
     ledgerSha256:createHash("sha256").update(bytes).digest("hex"),populations,
     productionTarget100xQualified:false,
     qualification:independentPhysicalOracle
-      ?"Historical exact-scalar replay with a separate physical canonical oracle and continuous main-cluster CPU. Production30-second minimum-worker heartbeat cost is included. Live acceptance/retry CPU and the native-claim gate still require their own evidence; this integrity audit does not certify them."
+      ?"Historical exact-scalar replay with a separate physical canonical oracle and continuous main-cluster CPU. Production 30-second minimum-worker heartbeat cost is included. Live acceptance/retry CPU and the native-claim gate are reported separately; this integrity audit does not certify an unmeasured production deployment."
       :"Historical exact-scalar replay. Oracle phases share buffers and can include coincident background writes; live retry cost and the extra30-second heartbeat cadence require separate evidence. Passing this audit does not certify the100x or claim-p99 gates."};
 }
 

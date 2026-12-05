@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "purpose": "Immutable complete eight-stripe million-job cost and pressure checkpoint before native tail and current-time fault qualification. Synthetic disposable PostgreSQL fixture; no credentials or customer records.",
+  "publicationCount": 5760,
+  "pairedPressureSha256": "63fed1f21ed035b63e2252bcee57edcf524e03b2fb0dcbff626acaeb762f4e3f",
+  "complete": {
+    "costAndHistoricalPressure": true,
+    "nativeTail": false,
+    "currentTimeAndFaults": false
+  },
+  "artifacts": [
+    {
+      "path": "paired-1000000-maintained-revision.json",
+      "bytes": 2239880,
+      "sha256": "580e3954214218e809054729c1dc86313692880b5bcfc910088726e70477c7ef",
+      "gzipPath": "paired-1000000-maintained-revision.json.gz",
+      "gzipBytes": 177293,
+      "gzipSha256": "b682a71262cb6305646103d9f1b47f5b313cb9701120e5ea16f4ddc55b8d8e83"
+    },
+    {
+      "path": "paired-1000000-maintained-publications.jsonl",
+      "bytes": 4190103,
+      "sha256": "e5e9715505cd95fd97580ce75b7e1839a3566f88a34e162c1ae720fc6ef45797",
+      "gzipPath": "paired-1000000-maintained-publications.jsonl.gz",
+      "gzipBytes": 229818,
+      "gzipSha256": "6ab701c2610cdfed353ee79156e3052bd80e995d99dc4bcbbfab0e563ad8da78"
+    }
+  ]
+}
