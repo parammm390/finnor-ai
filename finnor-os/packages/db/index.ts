@@ -343,7 +343,10 @@ export async function readProductRuntimeAuthoritySnapshot(): Promise<ProductRunt
 /** Read the one durable product authority. Every executable runtime role calls this
  * boundary; missing migration/state fails closed instead of falling back to Water. */
 export async function readProductRuntimeAuthority(): Promise<ProductRuntimeAuthority> {
-  const row = await readProductRuntimeAuthoritySnapshot();
+  return requireProductRuntimeAuthority(await readProductRuntimeAuthoritySnapshot());
+}
+
+export function requireProductRuntimeAuthority(row: ProductRuntimeAuthoritySnapshot | null): ProductRuntimeAuthority {
   if (
     !row
     || row.epoch < PHASE5_CUTOVER_PROTOCOL
@@ -754,19 +757,20 @@ export async function canReadEmployeeWork(tenantId: string, workId: string, empl
  * inactive humans fail closed, as do Work rows without a human relationship.
  */
 export async function readableEmployeeWorkIds(
-  tenantId: string, candidateWorkIds: string[], employeeId: string,
+  tenantId: string, candidateWorkIds: string[], employeeId: string, scopedDb?: Db,
 ): Promise<string[]> {
   if (!isUuid(employeeId)) return [];
   const ids = [...new Set(candidateWorkIds)].filter(isUuid).slice(0, 100);
   if (!ids.length) return [];
-  return withTenant(tenantId, async db => {
+  const read = async (db: Db) => {
     const rows = await db.select({ id: schema.works.id }).from(schema.works).where(and(
       eq(schema.works.tenantId, tenantId),
       inArray(schema.works.id, ids),
       employeeVisibleWork(employeeId),
     ));
     return rows.map(row => row.id);
-  }, employeeId);
+  };
+  return scopedDb ? read(scopedDb) : withTenant(tenantId, read, employeeId);
 }
 
 /** A legacy instruction is private to its author; a Work-linked instruction

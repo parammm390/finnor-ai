@@ -34,7 +34,7 @@ function clientIp(req: Request): string {
  *  fresh one. Tagged onto the current Sentry scope so every breadcrumb/error this
  *  request produces — here and later in the worker, once threaded through enqueueJob —
  *  carries the same id, without adding any new tracing vendor. */
-function resolveCorrelationId(req: Request): string {
+export function resolveCorrelationId(req: Request): string {
   const correlationId = req.headers.get("x-correlation-id") ?? randomUUID();
   Sentry.getCurrentScope().setTag("correlation_id", correlationId);
   return correlationId;
@@ -61,32 +61,47 @@ export async function requireContext(req: Request): Promise<TenantContext> {
     }
   }
 
-  const auth = req.headers.get("authorization");
-  if (!auth?.startsWith("Bearer ")) throw new AuthError("Missing bearer token", 401);
-  const token = auth.slice("Bearer ".length);
-
-  // A4.T5: real bearer-token verification (resolveTenantFromBearerToken, below) is a
-  // real external call (Supabase Auth) — every attempt costs something regardless of
-  // whether the token is valid. Before this, an invalid/expired/garbage token was
-  // rejected for free with ZERO rate limiting (enforceRateLimit only ran AFTER a
-  // successful resolve), so spraying junk tokens could hammer that external call
-  // unthrottled. IP-keyed since there's no tenant yet at this point in the request.
-  await enforceRateLimit(`ip:${clientIp(req)}`, Number(process.env.RATE_LIMIT_IP_PER_MINUTE ?? process.env.RATE_LIMIT_PER_MINUTE ?? 120));
-
+  const token = await bearerAfterIpLimit(req);
   let ctx: Awaited<ReturnType<typeof resolveTenantFromBearerToken>>;
   try {
     ctx = await resolveTenantFromBearerToken(token);
   } catch (err) {
-    if (err instanceof AuthVerificationError) throw new AuthError(err.message, err.status,
-      [401,403].includes(err.status)?{"x-finnor-identity-state":"denied"}:undefined);
-    throw err;
+    throw authIdentityError(err);
   }
   await enforceRateLimit(`tenant:${ctx.tenantId}`);
   await readProductRuntimeAuthority();
   return { ...ctx, correlationId };
 }
 
-async function enforceRateLimit(bucketKey: string, limit?: number): Promise<void> {
+export async function bearerAfterIpLimit(req: Request): Promise<string> {
+  const token = bearerToken(req);
+  const ip = ipRateLimit(req);
+  await enforceRateLimit(ip.bucket, ip.limit);
+  return token;
+}
+
+export function bearerToken(req: Request): string {
+  const auth = req.headers.get("authorization");
+  if (!auth?.startsWith("Bearer ")) throw new AuthError("Missing bearer token", 401);
+  return auth.slice("Bearer ".length);
+}
+
+export function ipRateLimit(req: Request) {
+  // A4.T5: real bearer-token verification (resolveTenantFromBearerToken, below) is a
+  // real external call (Supabase Auth) — every attempt costs something regardless of
+  // whether the token is valid. Before this, an invalid/expired/garbage token was
+  // rejected for free with ZERO rate limiting (enforceRateLimit only ran AFTER a
+  // successful resolve), so spraying junk tokens could hammer that external call
+  // unthrottled. IP-keyed since there's no tenant yet at this point in the request.
+  return { bucket: `ip:${clientIp(req)}`, limit: Number(process.env.RATE_LIMIT_IP_PER_MINUTE ?? process.env.RATE_LIMIT_PER_MINUTE ?? 120) };
+}
+
+export function authIdentityError(error: unknown): unknown {
+  return error instanceof AuthVerificationError ? new AuthError(error.message, error.status,
+    [401,403].includes(error.status)?{"x-finnor-identity-state":"denied"}:undefined) : error;
+}
+
+export async function enforceRateLimit(bucketKey: string, limit?: number): Promise<void> {
   const ok = limit === undefined ? await checkRateLimit(bucketKey) : await checkRateLimit(bucketKey, limit);
   if (!ok) {
     throw new AuthError("Rate limit exceeded — slow down and try again shortly.", 429, { "Retry-After": String(secondsUntilWindowReset()) });

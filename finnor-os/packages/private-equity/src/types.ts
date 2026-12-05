@@ -298,6 +298,8 @@ export interface PeWorldState {
   closingItems: Record<string, unknown>[];
   documents: Record<string, unknown>[];
   evidence: Record<string, unknown>[];
+  /** Bound sources, including links for which the requested version is unavailable. */
+  evidenceSourceIds?: string[];
   /** Provider observations whose EvidenceVersions are historically visible in
    * this world. Payload content remains in Core Evidence, not duplicated here. */
   observedEvidence: Record<string, unknown>[];

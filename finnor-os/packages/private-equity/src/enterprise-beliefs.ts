@@ -1,5 +1,5 @@
 import type { BeliefClaim, BeliefDecisionContext, BeliefView, BeliefViewPin, BeliefViewPinValidation } from "@finnor/shared-types";
-import { canExerciseAuthorityBatch, canExerciseAuthorityTx, employeeAuthoritySnapshot, employeeAuthoritySnapshotTx } from "@finnor/authority";
+import { canExerciseAuthorityBatch, canExerciseAuthorityBatchTx, canExerciseAuthorityTx, employeeAuthoritySnapshot, employeeAuthoritySnapshotTx } from "@finnor/authority";
 import pg, { type PoolClient } from "pg";
 import { channel } from "node:diagnostics_channel";
 import { LedgerFault } from "../../governed-execution/src/protocol";
@@ -30,15 +30,21 @@ export async function authorizeBeliefResources(ctx: PeMutationContext, resources
     await authorizeBeliefCandidateCut(ctx, client);
     const unique = [...new Map(resources.map(resource => [`${resource.type}:${resource.id}`, resource])).values()];
     const groups = new Map<string, Array<{ type: string; id: string }>>();
-    for (const resource of unique) groups.set(resource.type, [...(groups.get(resource.type) ?? []), resource]);
+    for (const resource of unique) {
+      const group = groups.get(resource.type);
+      if (group) group.push(resource);
+      else groups.set(resource.type, [resource]);
+    }
     const grouped = [...groups.values()];
     for (let offset = 0; offset < grouped.length; offset += 16) {
       const allowed: boolean[] = [];
-      if (client) {
-        for (const group of grouped.slice(offset, offset + 16)) allowed.push(await canExerciseAuthorityTx(ctx.auth,
-          { operation: "query", capability: "query:pe_world_state", resources: group, risk: "low" }, client, lock));
-      } else allowed.push(...await canExerciseAuthorityBatch(ctx.auth, grouped.slice(offset, offset + 16).map(group =>
-        ({ operation: "query", capability: "query:pe_world_state", resources: group, risk: "low" }))));
+      const requests = grouped.slice(offset, offset + 16).map(resources =>
+        ({ operation: "query", capability: "query:pe_world_state", resources, risk: "low" }) as const);
+      if (client && lock) {
+        for (const request of requests) allowed.push(await canExerciseAuthorityTx(ctx.auth, request, client));
+      } else {
+        allowed.push(...await (client ? canExerciseAuthorityBatchTx(ctx.auth, requests, client) : canExerciseAuthorityBatch(ctx.auth, requests)));
+      }
       if (allowed.some(value => !value)) throw new Error("Unavailable");
     }
     await authorizeBeliefCandidateCut(ctx, client);

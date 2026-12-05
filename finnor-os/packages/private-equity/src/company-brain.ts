@@ -7,7 +7,6 @@ import { listUnderwritingWorkspace } from "./underwriting-repository";
 import { loadPrivateEquityWorldState } from "./world-state";
 import {
   authorizeBeliefResources,
-  authorizeBeliefCandidateCut,
   authorizeBeliefSourceScopes,
 } from "./enterprise-beliefs";
 import {
@@ -39,6 +38,12 @@ import {
   type WorkforceBrainObjectType,
 } from "./company-brain-types";
 import { createCompanyBrainEdge } from "./company-brain-relationships";
+import { createBeliefView } from "../../epistemic-runtime/src/belief-view";
+import { canUseCurrentDealCut, readCurrentDealCut, type CompanyBrainHeader, type CurrentDealRead, type CurrentDealSeed } from "./company-brain-current-cut";
+import {
+  graphFingerprint, maintainCompanyBrainRevision, observeCompanyBrainSnapshot,
+  type CompanyBrainGraph, type GraphAuthorizationInputs, type GraphPart,
+} from "./company-brain-revisions";
 import {
   PE_ENTITY_TYPES,
   PeDomainError,
@@ -487,6 +492,13 @@ function attentionPersistedSource(item: AttentionItem): CompanyBrainSourceRef | 
   return source ? sourceRef(source[0], source[1], persistedId) : null;
 }
 
+function attentionGraphInput(item: AttentionItem) {
+  // The Attention owner keeps computing eligibility and ranking at the
+  // request cut. Its rank score and time-to-deadline are absent from Brain.
+  const { rankVector, rankReason, slackMs, ...input } = item;
+  return input;
+}
+
 interface NodeInput {
   ref: CompanyBrainObjectRef;
   row: Record<string, unknown>;
@@ -526,6 +538,55 @@ function createNode(input: NodeInput): CompanyBrainNode {
   };
 }
 
+function documentNode(root: PeWorldRootRef, row: Record<string, unknown>, asOf: string): CompanyBrainNode | null {
+  const id = idOf(row);
+  if (!id) return null;
+  const ref = coreRef("document", id);
+  const source = sourceRef("@finnor/db", "documents", id);
+  const versionId = text(row.currentVersionId);
+  const node = createNode({
+    ref, row, source, rootRefs: [root],
+    temporal: currentTemporal("Document metadata is current-only; version payloads remain separately addressable"),
+    asOf, target: targetFor(ref, { root, documentId: id }),
+  });
+  if (versionId) {
+    const head = sourceRef("@finnor/db", "document_version_heads", id, { fieldPath: "current.default", revisionId: versionId });
+    const version = sourceRef("@finnor/db", "document_versions", versionId);
+    node.provenanceRefs.push(head, version);
+    node.facts.push(...factsFor({
+      versionNumber: row.currentVersionNumber, contentHash: row.currentContentHash, createdAt: row.currentVersionCreatedAt,
+    }, asOf, version, node.epistemicState));
+    node.inspectionTarget = { kind: "document", documentId: id, documentVersionId: versionId };
+  }
+  return node;
+}
+
+type GraphBounds = { maxNodes?: number; maxEdges?: number };
+const GRAPH_CUT_CLOCK = "@company-brain/current-cut";
+
+function sortGraph(nodes: CompanyBrainNode[], edges: CompanyBrainEdge[]): CompanyBrainGraph {
+  return {
+    nodes: nodes.sort((left, right) => companyBrainRefKey(left.ref).localeCompare(companyBrainRefKey(right.ref))),
+    edges: edges.sort((left, right) => edgeOrder(left).localeCompare(edgeOrder(right))),
+  };
+}
+
+function edgeOrder(edge: CompanyBrainEdge): string {
+  return `${edge.relationship}:${companyBrainRefKey(edge.fromRef)}:${companyBrainRefKey(edge.toRef)}:${edge.sourceRef.id}`;
+}
+
+function edgeKey(edge: CompanyBrainEdge): string {
+  return `${edge.relationship}:${companyBrainRefKey(edge.fromRef)}:${companyBrainRefKey(edge.toRef)}:${edge.sourceRef.table}:${edge.sourceRef.id}:${edge.sourceRef.fieldPath ?? ""}`;
+}
+
+function documentLinkEndpoints(row: Record<string, unknown>) {
+  const entityType = text(row.entityType);
+  const entityId = text(row.entityId);
+  const documentId = text(row.documentId);
+  return !row.archivedAt && entityType && entityId && documentId && PE_TYPE_SET.has(entityType)
+    ? { from: peRef(entityType as PeEntityType, entityId), to: coreRef("document", documentId) } : null;
+}
+
 function sourceStatusFor(bundle: CompanyBrainSourceBundle): CompanyBrainProjection["sourceStatus"] {
   if (bundle.sourceStatus) return bundle.sourceStatus;
   return [
@@ -539,10 +600,13 @@ function sourceStatusFor(bundle: CompanyBrainSourceBundle): CompanyBrainProjecti
 
 export function projectCompanyBrain(
   bundle: CompanyBrainSourceBundle,
-  options: { maxNodes?: number; maxEdges?: number } = {},
+  options: GraphBounds = {},
 ): CompanyBrainProjection {
+  return boundCompanyBrain(bundle, buildCompanyBrainGraph(bundle), options);
+}
+
+function buildCompanyBrainGraph(bundle: CompanyBrainSourceBundle, asOf = bundle.world.stateAt): CompanyBrainGraph {
   const world = bundle.world;
-  const asOf = world.stateAt;
   const rootRefs = [world.root];
   const nodes = new Map<string, CompanyBrainNode>();
   const edges = new Map<string, CompanyBrainEdge>();
@@ -554,7 +618,7 @@ export function projectCompanyBrain(
   const addEdge = (kind: Parameters<typeof createCompanyBrainEdge>[0]["kind"], fromRef: CompanyBrainObjectRef, toRef: CompanyBrainObjectRef, source: CompanyBrainSourceRef, edgeAt = asOf) => {
     if (!findNode(fromRef) || !findNode(toRef)) return;
     const edge = createCompanyBrainEdge({ kind, fromRef, toRef, sourceRef: source, asOf: edgeAt });
-    const key = `${kind}:${companyBrainRefKey(fromRef)}:${companyBrainRefKey(toRef)}:${source.table}:${source.id}:${source.fieldPath ?? ""}`;
+    const key = edgeKey(edge);
     if (!edges.has(key)) edges.set(key, edge);
   };
 
@@ -591,11 +655,8 @@ export function projectCompanyBrain(
   }
 
   for (const row of world.documents) {
-    const id = idOf(row);
-    if (!id) continue;
-    const ref = coreRef("document", id);
-    const source = sourceRef("@finnor/db", "documents", id);
-    addNode(createNode({ ref, row, source, rootRefs, temporal: currentTemporal("Document metadata is current-only; version payloads remain separately addressable"), asOf, target: targetFor(ref, { root: world.root, documentId: id }) }));
+    const node = documentNode(world.root, row, asOf);
+    if (node) addNode(node);
   }
   for (const row of world.evidence) {
     const sourceId = text(row.sourceId);
@@ -691,9 +752,9 @@ export function projectCompanyBrain(
     if (blocker && blocked) addEdge("dependency_blocks", blocker, blocked, sourceRef("@finnor/private-equity", "pe_dependencies", id), iso(row.createdAt, asOf));
   }
   for (const row of world.documentLinks) {
-    const id = idOf(row); const entityType = text(row.entityType); const entityId = text(row.entityId); const documentId = text(row.documentId);
-    if (!id || row.archivedAt || !entityType || !entityId || !documentId || !PE_TYPE_SET.has(entityType)) continue;
-    addEdge("document_link", peRef(entityType as PeEntityType, entityId), coreRef("document", documentId), sourceRef("@finnor/private-equity", "pe_document_links", id), iso(row.createdAt, asOf));
+    const id = idOf(row);
+    const endpoints = documentLinkEndpoints(row);
+    if (id && endpoints) addEdge("document_link", endpoints.from, endpoints.to, sourceRef("@finnor/private-equity", "pe_document_links", id), iso(row.createdAt, asOf));
   }
   for (const row of world.evidenceLinks) {
     const id = idOf(row); const entityType = text(row.entityType); const entityId = text(row.entityId); const evidenceSourceId = text(row.evidenceSourceId); const evidenceVersionId = text(row.evidenceVersionId);
@@ -1003,7 +1064,7 @@ export function projectCompanyBrain(
     const ref = coreRef("attention", persistedSource.id, item.id);
     addNode(createNode({
       ref,
-      row: record(item),
+      row: attentionGraphInput(item),
       source: persistedSource,
       rootRefs: rootRefsFromAttention(item, world.root),
       temporal: currentTemporal("Attention is an authenticated current read projection over canonical sources"),
@@ -1014,27 +1075,43 @@ export function projectCompanyBrain(
     }));
   }
 
-  const sortedNodes = [...nodes.values()].sort((left, right) => companyBrainRefKey(left.ref).localeCompare(companyBrainRefKey(right.ref)));
-  const sortedEdges = [...edges.values()].sort((left, right) => `${left.relationship}:${companyBrainRefKey(left.fromRef)}:${companyBrainRefKey(left.toRef)}:${left.sourceRef.id}`.localeCompare(`${right.relationship}:${companyBrainRefKey(right.fromRef)}:${companyBrainRefKey(right.toRef)}:${right.sourceRef.id}`));
-  const maxNodes = Math.min(DEFAULT_MAX_NODES, Math.max(1, Math.floor(options.maxNodes ?? DEFAULT_MAX_NODES)));
-  const maxEdges = Math.min(DEFAULT_MAX_EDGES, Math.max(1, Math.floor(options.maxEdges ?? DEFAULT_MAX_EDGES)));
-  const boundedNodes = sortedNodes.slice(0, maxNodes);
-  const included = new Set(boundedNodes.map((node) => companyBrainRefKey(node.ref)));
-  const eligibleEdges = sortedEdges.filter((edge) => included.has(companyBrainRefKey(edge.fromRef)) && included.has(companyBrainRefKey(edge.toRef)));
-  const boundedEdges = eligibleEdges.slice(0, maxEdges);
+  return sortGraph([...nodes.values()], [...edges.values()]);
+}
+
+function boundCompanyBrain(bundle: CompanyBrainSourceBundle, graph: CompanyBrainGraph, options: GraphBounds): CompanyBrainProjection {
+  return boundCompanyBrainGraph(companyBrainHeader(bundle), graph, options);
+}
+
+function companyBrainHeader(bundle: CompanyBrainSourceBundle): CompanyBrainHeader {
+  const world = bundle.world;
   return {
     root: world.root,
     ...(world.beliefView ? { beliefView: world.beliefView } : {}),
-    asOf,
-    nodes: boundedNodes,
-    edges: boundedEdges,
-    temporal: peTemporal,
+    asOf: world.stateAt,
+    temporal: p1Temporal(world),
     sourceStatus: sourceStatusFor(bundle),
     capitalStructures: capitalStructureProjection(world, world.validAt),
+  };
+}
+
+function boundCompanyBrainGraph(header: CompanyBrainHeader, graph: CompanyBrainGraph, options: GraphBounds): CompanyBrainProjection {
+  const maxNodes = Math.min(DEFAULT_MAX_NODES, Math.max(1, Math.floor(options.maxNodes ?? DEFAULT_MAX_NODES)));
+  const maxEdges = Math.min(DEFAULT_MAX_EDGES, Math.max(1, Math.floor(options.maxEdges ?? DEFAULT_MAX_EDGES)));
+  const boundedNodes = graph.nodes.slice(0, maxNodes);
+  const included = new Set(boundedNodes.map((node) => companyBrainRefKey(node.ref)));
+  const eligibleEdges = graph.edges.filter((edge) => included.has(companyBrainRefKey(edge.fromRef)) && included.has(companyBrainRefKey(edge.toRef)));
+  const boundedEdges = eligibleEdges.slice(0, maxEdges);
+  return {
+    ...header,
+    nodes: boundedNodes.map(node => node.asOf === GRAPH_CUT_CLOCK ? {
+      ...node, asOf: header.asOf,
+      facts: node.facts.map(fact => fact.asOf === GRAPH_CUT_CLOCK ? { ...fact, asOf: header.asOf } : fact),
+    } : node),
+    edges: boundedEdges.map(edge => edge.asOf === GRAPH_CUT_CLOCK ? { ...edge, asOf: header.asOf } : edge),
     bounds: {
       nodes: boundedNodes.length,
       edges: boundedEdges.length,
-      truncated: sortedNodes.length > maxNodes || eligibleEdges.length > maxEdges,
+      truncated: graph.nodes.length > maxNodes || eligibleEdges.length > maxEdges,
       maxNodes,
       maxEdges,
     },
@@ -1060,7 +1137,10 @@ async function assembleCompanyBrainSourceBundle(
   const world = await loadPrivateEquityWorldState(ctx, input.root,
     input.validAt || input.knowledgeAt
       ? { validAt: input.validAt, knowledgeAt: input.knowledgeAt ?? input.asOf }
-      : input.asOf);
+      : input.asOf ?? {
+        includeCurrentDocumentHeads: true,
+        indexedCurrentCandidates: input.root.entityType === "pe_deal" && process.env.FINNOR_COMPANY_BRAIN_REVISION_STORE !== "off",
+      });
   const statuses: NonNullable<CompanyBrainSourceBundle["sourceStatus"]> = [{ owner: "P1 Private Equity world", status: world.temporalCompleteness.status === "complete" ? "complete" : "partial", ...(world.temporalCompleteness.reasons.length ? { reason: world.temporalCompleteness.reasons.join("; ") } : {}) }];
   const investmentCaseIds = [...new Set(world.investmentCases.map((row) => text(row.id)).filter((id): id is string => Boolean(id)))].slice(0, 50);
   const historical = input.asOf !== undefined || input.validAt !== undefined || input.knowledgeAt !== undefined;
@@ -1114,16 +1194,281 @@ async function assembleCompanyBrainSourceBundle(
   return { world, underwriting, ic, works, workforce, attention, sourceStatus: statuses };
 }
 
+function graphAuthorizationInputs(bundle: CompanyBrainSourceBundle, graph: CompanyBrainGraph): GraphAuthorizationInputs {
+  const world = bundle.world;
+  const resources = new Map<string, { type: string; id: string }>();
+  const add = (type: string, id: string) => resources.set(`${type}:${id}`, { type, id });
+  const addSource = (source: CompanyBrainSourceRef) => add(source.table, source.id);
+  const evidence = new Set(world.evidenceSourceIds);
+  for (const row of [...world.evidence, ...world.evidenceLinks, ...world.observedEvidence]) {
+    const id = text(row.sourceId) ?? text(row.evidenceSourceId);
+    if (id) evidence.add(id);
+  }
+  for (const id of evidence) add("evidence_source", id);
+  for (const ref of world.provenance) add(ref.entityType, ref.entityId);
+  for (const row of world.documents) if (idOf(row)) add("document", idOf(row)!);
+  for (const row of world.sourceCoverage) if (text(row.sourceScopeId)) add("integration_source_scope", String(row.sourceScopeId));
+  for (const node of graph.nodes) {
+    add(node.ref.type, node.ref.id);
+    if (node.inspectionTarget.kind === "document" && node.inspectionTarget.documentVersionId) {
+      add("document_version", node.inspectionTarget.documentVersionId);
+    }
+    for (const source of node.provenanceRefs) addSource(source);
+    for (const fact of node.facts) for (const source of fact.sourceRefs) addSource(source);
+    for (const work of node.workRefs) addSource(work.sourceRef);
+  }
+  for (const edge of graph.edges) addSource(edge.sourceRef);
+  return {
+    resources: [...resources.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, resource]) => resource),
+    evidenceSourceIds: [...evidence].sort(),
+  };
+}
+
+function canMaintainDealDocuments(bundle: CompanyBrainSourceBundle): boolean {
+  const world = bundle.world;
+  const linkType = "pe_document_link";
+  // IC artifacts can share a Document node; generic endpoints can address a
+  // DocumentLink itself. Their cross-fragment lifecycle remains canonical.
+  return world.root.entityType === "pe_deal" && bundle.ic.length === 0
+    && !world.dependencies.some(row => row.blockerType === linkType || row.blockedType === linkType)
+    && !world.observedEvidence.some(row => row.canonicalEntityType === linkType)
+    && !world.claims.some(row => record(row.subject).type === linkType)
+    && !bundle.attention?.items.some(item => item.rootRefs.some(ref => ref.entityType === linkType))
+    && ![...world.documentLinks, ...world.evidenceLinks, ...world.workLinks].some(row => row.entityType === linkType);
+}
+
+type CanonicalRevision = PeWorldState["provenance"][number];
+
+function canonicalGraphSources(world: PeWorldState) {
+  return new Map(world.provenance.flatMap(row => {
+    const table = row.entityType === "external_organization" ? "external_organizations"
+      : row.entityType === "external_contact" ? "external_contacts"
+      : row.entityType === "work_entity_link" ? "work_entity_links" : PE_TABLES[row.entityType as PeEntityType];
+    return table ? [[`${table}:${row.entityId}`, row] as const] : [];
+  }));
+}
+
+function makeGraphPart(
+  input: string, graph: CompanyBrainGraph, canonical: ReadonlyMap<string, CanonicalRevision>, pending: [string, string][] = [],
+): GraphPart {
+  const reverse = new Map<string, Set<string>>();
+  const reference = (source: string, derived: string) => {
+    const keys = reverse.get(source) ?? new Set<string>();
+    keys.add(derived);
+    reverse.set(source, keys);
+  };
+  const referenceSource = (source: CompanyBrainSourceRef, key: string) => {
+    const dependency = `source:${source.table}:${source.id}`;
+    reference(dependency, key);
+    if (source.revisionId) reference(`${dependency}@${source.revisionId}`, key);
+    const record = canonical.get(`${source.table}:${source.id}`);
+    if (record) {
+      reference(`canonical:${record.entityType}:${record.entityId}`, key);
+      reference(`canonical:${record.entityType}:${record.entityId}@${record.entityVersion}`, key);
+    }
+  };
+  for (const node of graph.nodes) {
+    const key = `node:${companyBrainRefKey(node.ref)}`;
+    reference(`canonical:${node.ref.type}:${node.ref.id}`, key);
+    for (const source of node.provenanceRefs) referenceSource(source, key);
+    for (const fact of node.facts) for (const source of fact.sourceRefs) referenceSource(source, key);
+    for (const work of node.workRefs) referenceSource(work.sourceRef, key);
+  }
+  for (const edge of graph.edges) {
+    const key = `edge:${edgeKey(edge)}`;
+    referenceSource(edge.sourceRef, key);
+    for (const ref of [edge.fromRef, edge.toRef]) reference(`canonical:${ref.type}:${ref.id}`, key);
+  }
+  for (const [source, key] of pending) reference(source, key);
+  return { input, graph, reverse: Object.fromEntries([...reverse].map(([key, values]) => [key, [...values].sort()])) };
+}
+
+function baseGraphInput(bundle: CompanyBrainSourceBundle): string {
+  const { world, underwriting, works, workforce, attention } = bundle;
+  // The compiler uses stateAt exclusively as a presentation timestamp or
+  // date fallback. The live owner still resolves validity, freshness, evidence
+  // and the belief view at their original clocks for every request.
+  const { documents, documentLinks, stateAt, validAt, knowledgeAt, beliefView, provenance, evidenceSourceIds,
+    // Semantic activity consumes the event list independently of this graph.
+    businessEvents, deal, deals, ...source } = world;
+  // The Link owner advances graph revision metadata on its Deal in the same
+  // transaction. Its identity and other fields still fence the base graph.
+  const dealDependencies = (row: Record<string, unknown>) => {
+    const { graphVersion, updatedAt, version, ...rest } = row;
+    return rest;
+  };
+  const baseProvenance = provenance.filter(ref => ref.entityType !== "pe_deal" && ref.entityType !== "pe_document_link");
+  return graphFingerprint([source, baseProvenance, deal && dealDependencies(deal), deals.map(dealDependencies), underwriting, works, workforce && {
+    workers: workforce.workers, assignments: workforce.assignments, learningRevisions: workforce.learningRevisions,
+  }, attention?.items.map(attentionGraphInput)]);
+}
+
+function dealDocumentParts(
+  bundle: CompanyBrainSourceBundle, base: CompanyBrainGraph, canonical: ReadonlyMap<string, CanonicalRevision>,
+  old: ReadonlyMap<string, GraphPart>,
+): Map<string, GraphPart> {
+  const world = bundle.world;
+  const parts = new Map<string, GraphPart>();
+  const documentKeys = new Set<string>();
+  for (const row of world.documents) {
+    const id = idOf(row);
+    if (!id) continue;
+    const key = `document:${id}`;
+    documentKeys.add(key);
+    const input = graphFingerprint(row);
+    const prior = old.get(key);
+    parts.set(key, prior?.input === input ? prior : makeGraphPart(input, { nodes: [documentNode(world.root, row, GRAPH_CUT_CLOCK)!], edges: [] }, canonical));
+  }
+  const changedMembership = new Set<string>();
+  for (const key of documentKeys) if (!old.has(key)) changedMembership.add(`canonical:${key}`);
+  for (const key of old.keys()) if (key.startsWith("document:") && !documentKeys.has(key)) changedMembership.add(`canonical:${key}`);
+
+  const nodes = new Set(base.nodes.map(node => companyBrainRefKey(node.ref)));
+  const baseNodes = new Set(nodes);
+  const warnings = world.epistemicWarnings.map(mapCompanyBrainEpistemicWarning);
+  const temporal = p1Temporal(world);
+  const visibleWorks = new Set(bundle.works.map(aggregate => idOf(record(aggregate.work))));
+  const workRefs = new Map<string, CompanyBrainNode["workRefs"]>();
+  const dealRows = new Map(world.deals.flatMap(row => {
+    const id = idOf(row);
+    return id ? [[id, row] as const] : [];
+  }));
+  for (const link of world.workLinks) {
+    const workId = text(link.workId);
+    const dealId = text(link.entityId);
+    const id = idOf(link);
+    if (link.entityType !== "pe_deal" || !dealId || !id || !workId || !visibleWorks.has(workId)) continue;
+    const refs = workRefs.get(dealId) ?? [];
+    if (!refs.some(item => item.workId === workId)) refs.push({ workId, sourceRef: sourceRef("@finnor/db", "work_entity_links", id) });
+    workRefs.set(dealId, refs);
+  }
+  for (const row of [...(world.deal ? [world.deal] : []), ...world.deals]) {
+    const id = idOf(row);
+    if (!id) continue;
+    const ref = peRef("pe_deal", id);
+    const key = `deal:${id}`;
+    if (parts.has(key)) continue;
+    nodes.add(companyBrainRefKey(ref));
+    const related = dealRows.get(id);
+    const input = graphFingerprint([row, related, canonical.get(`pe_deals:${id}`)]);
+    const prior = old.get(key);
+    if (prior?.input === input) {
+      parts.set(key, prior);
+      continue;
+    }
+    const source = sourceRef("@finnor/private-equity", "pe_deals", id);
+    const node = createNode({
+      ref, row, source: { ...source, revisionId: integer(row.version)?.toString() },
+      rootRefs: [world.root], temporal, asOf: GRAPH_CUT_CLOCK, target: targetFor(ref, { root: world.root }),
+      warnings: warnings.filter(warning => warning.propositionId.includes(`:pe_deal:${id}:`)), workRefs: workRefs.get(id),
+    });
+    const edges: CompanyBrainEdge[] = [];
+    // As in the canonical compiler, relation fields are read from the Deal
+    // collection. Its first row may also have supplied the Deal node above.
+    if (related) {
+      const opportunityId = text(related.opportunityId);
+      const companyId = text(related.targetOrganizationId);
+      const asOf = iso(related.updatedAt, GRAPH_CUT_CLOCK);
+      const opportunity = opportunityId && peRef("pe_opportunity", opportunityId);
+      const company = companyId && coreRef("external_organization", companyId);
+      if (opportunity && baseNodes.has(companyBrainRefKey(opportunity))) {
+        edges.push(createCompanyBrainEdge({ kind: "opportunity_deal", fromRef: opportunity, toRef: ref, sourceRef: source, asOf }));
+      }
+      if (company && baseNodes.has(companyBrainRefKey(company))) {
+        edges.push(createCompanyBrainEdge({ kind: "deal_company", fromRef: ref, toRef: company, sourceRef: source, asOf }));
+      }
+    }
+    parts.set(key, makeGraphPart(input, { nodes: [node], edges }, canonical));
+  }
+  for (const row of world.documentLinks) {
+    const id = idOf(row);
+    if (!id) continue;
+    const key = `link:${id}`;
+    const prior = old.get(key);
+    const input = graphFingerprint([row, canonical.get(`pe_document_links:${id}`)]);
+    if (prior?.input === input && !Object.keys(prior.reverse).some(source => changedMembership.has(source))) {
+      parts.set(key, prior);
+      continue;
+    }
+    const ref = peRef("pe_document_link", id);
+    const source = sourceRef("@finnor/private-equity", "pe_document_links", id);
+    const node = createNode({
+      ref, row, source: { ...source, revisionId: integer(row.version)?.toString() },
+      rootRefs: [world.root], temporal, asOf: GRAPH_CUT_CLOCK, target: targetFor(ref, { root: world.root }),
+      warnings: warnings.filter(warning => warning.propositionId.includes(`:pe_document_link:${id}:`)),
+    });
+    const edges: CompanyBrainEdge[] = [];
+    const pending: [string, string][] = [];
+    const endpoints = documentLinkEndpoints(row);
+    const dealId = text(row.dealId);
+    if (dealId && nodes.has(companyBrainRefKey(peRef("pe_deal", dealId)))) {
+      edges.push(createCompanyBrainEdge({ kind: "deal_child", fromRef: peRef("pe_deal", dealId), toRef: ref, sourceRef: source, asOf: iso(row.updatedAt ?? row.createdAt, GRAPH_CUT_CLOCK) }));
+    }
+    if (endpoints) {
+      const edge = createCompanyBrainEdge({ kind: "document_link", fromRef: endpoints.from, toRef: endpoints.to, sourceRef: source, asOf: iso(row.createdAt, GRAPH_CUT_CLOCK) });
+      if (nodes.has(companyBrainRefKey(endpoints.from)) && documentKeys.has(`document:${endpoints.to.id}`)) edges.push(edge);
+      else pending.push([`canonical:document:${endpoints.to.id}`, `edge:${edgeKey(edge)}`]);
+    }
+    parts.set(key, makeGraphPart(input, { nodes: [node], edges }, canonical, pending));
+  }
+  return parts;
+}
+
+function combineGraphParts(parts: ReadonlyMap<string, GraphPart>): CompanyBrainGraph {
+  const nodes: CompanyBrainNode[] = [];
+  const edges: CompanyBrainEdge[] = [];
+  for (const part of parts.values()) {
+    for (const node of part.graph.nodes) nodes.push(node);
+    for (const edge of part.graph.edges) edges.push(edge);
+  }
+  return sortGraph(nodes, edges);
+}
+
+function maintainDealDocuments(bundle: CompanyBrainSourceBundle, previous: ReadonlyMap<string, GraphPart> | undefined) {
+  const input = baseGraphInput(bundle);
+  const canonicalSources = canonicalGraphSources(bundle.world);
+  const priorBase = previous?.get("base");
+  if (previous && priorBase?.input === input) {
+    const parts = dealDocumentParts(bundle, priorBase.graph, canonicalSources, previous);
+    parts.set("base", priorBase);
+    const reused = parts.size === previous.size && [...parts].every(([key, part]) => previous.get(key) === part);
+    return { path: reused ? "reused" as const : "incremental" as const, parts, graph: combineGraphParts(parts) };
+  }
+
+  // Independently verify the decomposition every time the rest of the input
+  // changes, including compiler misses or unsupported cross-fragment edges.
+  const canonical = buildCompanyBrainGraph(bundle, GRAPH_CUT_CLOCK);
+  const base = {
+    nodes: canonical.nodes.filter(node => node.ref.type !== "document" && node.ref.type !== "pe_document_link" && node.ref.type !== "pe_deal"),
+    edges: canonical.edges.filter(edge => edge.sourceRef.table !== "pe_document_links" && edge.sourceRef.table !== "pe_deals"),
+  };
+  if (base.edges.some(edge => [edge.fromRef, edge.toRef].some(ref => ref.type === "document" || ref.type === "pe_document_link"))) {
+    throw new Error("Unverified cross-fragment Company Brain dependency");
+  }
+  const parts = dealDocumentParts(bundle, base, canonicalSources, new Map());
+  parts.set("base", makeGraphPart(input, base, canonicalSources));
+  if (graphFingerprint(canonical) !== graphFingerprint(combineGraphParts(parts))) {
+    throw new Error("Company Brain fragments disagree with canonical projection");
+  }
+  return { path: "seed" as const, parts, graph: canonical };
+}
+
 async function authorizeCompanyBrainSources(
-  ctx: PeMutationContext, root: PeWorldRootRef, bundle: CompanyBrainSourceBundle,
-  resourceProjection: CompanyBrainProjection,
+  ctx: PeMutationContext, root: PeWorldRootRef, bundle: CompanyBrainSourceBundle, authorization: GraphAuthorizationInputs,
 ) {
-  const current = await authorizeBeliefResources(ctx, [
-    { type: "tenant", id: ctx.auth.tenantId }, { type: root.entityType, id: root.entityId },
-    ...resourceProjection.nodes.map(node => ({ type: node.ref.type, id: node.ref.id })),
-    ...resourceProjection.nodes.flatMap(node => node.provenanceRefs.map(ref => ({ type: ref.table, id: ref.id }))),
-  ]);
-  if (current.revision !== bundle.world.beliefView?.rights.revision) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "PE world root was not found in the authenticated tenant");
+  await peTransaction(ctx, async (db, client) => {
+    const current = await authorizeBeliefResources(ctx, [
+      { type: "tenant", id: ctx.auth.tenantId }, { type: root.entityType, id: root.entityId }, ...authorization.resources,
+    ], client);
+    await authorizeBeliefSourceScopes(ctx, root, authorization.evidenceSourceIds, client);
+    const workIds = authorization.resources.filter(resource => resource.type === "work").map(resource => resource.id);
+    const employee = ctx.auth.employeeId ?? ctx.auth.userId;
+    const currentWorkIds = ctx.auth.employeeId || !ctx.auth.userId.startsWith("system:")
+      ? await readableEmployeeWorkIds(ctx.auth.tenantId, workIds, employee, db) : workIds;
+    if (current.revision !== bundle.world.beliefView?.rights.revision || currentWorkIds.length !== workIds.length) {
+      throw new PeDomainError("PE_ENTITY_NOT_FOUND", "PE world root was not found in the authenticated tenant");
+    }
+  }, { readOnly: true });
 }
 
 export async function loadCompanyBrainSourceBundle(
@@ -1131,23 +1476,86 @@ export async function loadCompanyBrainSourceBundle(
   input: { root: PeWorldRootRef; asOf?: string; validAt?: string; knowledgeAt?: string },
 ): Promise<CompanyBrainSourceBundle> {
   const bundle = await assembleCompanyBrainSourceBundle(ctx, input);
-  await authorizeCompanyBrainSources(ctx, input.root, bundle, projectCompanyBrain(bundle));
-  await authorizeBeliefCandidateCut(ctx);
-  await authorizeBeliefSourceScopes(ctx, input.root, bundle.world.evidence.map(row => String(row.sourceId)));
+  await authorizeCompanyBrainSources(ctx, input.root, bundle, graphAuthorizationInputs(bundle, buildCompanyBrainGraph(bundle)));
   return bundle;
+}
+
+function currentDealSeed(
+  bundle: CompanyBrainSourceBundle, graph: CompanyBrainGraph, authorization: GraphAuthorizationInputs,
+): CurrentDealSeed | undefined {
+  const { world, attention } = bundle;
+  const belief = world.beliefView;
+  if (!belief || belief.coverage.truncated || world.claims.length || world.sourceCoverage.length || authorization.evidenceSourceIds.length
+    || world.investmentCases.length || world.evidence.length || bundle.underwriting.length
+    || !attention || attention.status !== "ok" || attention.truncated || !attention.page.totalCountExact
+    || world.temporalCompleteness.unavailableEntityTypes.length
+    || world.temporalCompleteness.reasons.some(reason => ![
+      "EMPLOYEE_PRIVATE_WORK_LINKS_OMITTED",
+      "Core Document metadata has no temporal version; historical payload is an explicitly marked current projection",
+    ].includes(reason))
+    || bundle.sourceStatus?.some(source => source.owner !== "P1 Private Equity world" && source.status !== "complete")) return;
+  const documentIds = world.documents.flatMap(document => typeof document.id === "string" && typeof document.currentVersionId === "string" ? [document.id] : []);
+  if (!documentIds.length || documentIds.length !== world.documents.length) return;
+  return {
+    body: { header: companyBrainHeader(bundle), graph, documents: world.documents },
+    documentIds,
+    workIds: authorization.resources.filter(resource => resource.type === "work").map(resource => resource.id),
+    rightsRevision: belief.rights.revision,
+    claimRevisionIds: belief.claims.map(claim => claim.ownerRef.revisionId),
+  };
+}
+
+function renderCurrentDealCut(
+  cut: CurrentDealRead, options: GraphBounds, includeBeliefView: boolean,
+): CompanyBrainProjection {
+  const { graph, header, documents } = cut.body;
+  const headById = new Map(cut.heads.map(row => [row.id, row]));
+  const replacements = new Map<string, CompanyBrainNode>();
+  for (const document of documents) {
+    const id = String(document.id);
+    const head = headById.get(id)!;
+    if (head.currentVersionId !== document.currentVersionId || head.currentContentHash !== document.currentContentHash) {
+      replacements.set(id, documentNode(header.root, { ...document, ...head }, GRAPH_CUT_CLOCK)!);
+    }
+  }
+  const view = header.beliefView!;
+  const beliefView = !includeBeliefView ? undefined : cut.beliefClock?.(cut.asOf) ?? createBeliefView({
+    tenantId: view.tenantId, principalId: view.principalId, root: view.root, validAt: cut.asOf, knowledgeAt: cut.asOf,
+    rightsRevision: view.rights.revision, rightsEvaluatedAt: cut.asOf, claims: view.claims, coverage: view.coverage,
+    sourceCuts: view.sourceCuts.map(source => ({ ...source, knownThrough: cut.asOf })),
+    dependencyRefs: view.experience.event.dependencyRefs,
+  });
+  return boundCompanyBrainGraph({
+    ...header, asOf: cut.asOf, beliefView,
+    capitalStructures: header.capitalStructures.map(structure => ({ ...structure, asOf: cut.asOf })),
+  }, {
+    nodes: graph.nodes.map(node => node.type === "document" ? replacements.get(node.ref.id) ?? node : node), edges: graph.edges,
+  }, options);
 }
 
 export async function loadCompanyBrainProjection(
   ctx: PeMutationContext,
   input: { root: PeWorldRootRef; asOf?: string; validAt?: string; knowledgeAt?: string; maxNodes?: number; maxEdges?: number },
+  options?: { preparedCut?: CurrentDealRead | null; graphOnly?: boolean },
 ): Promise<CompanyBrainProjection> {
+  const currentDeal = input.root.entityType === "pe_deal"
+    && input.asOf === undefined && input.validAt === undefined && input.knowledgeAt === undefined;
+  if (currentDeal && canUseCurrentDealCut(ctx)) {
+    const cut = options?.preparedCut === undefined ? await readCurrentDealCut(ctx, input.root) : options.preparedCut;
+    if (cut) return renderCurrentDealCut(cut, input, !options?.graphOnly);
+  }
+  const snapshot = currentDeal ? await observeCompanyBrainSnapshot(ctx) : null;
   const bundle = await assembleCompanyBrainSourceBundle(ctx, input);
-  const fullProjection = projectCompanyBrain(bundle);
-  const projection = input.maxNodes === undefined && input.maxEdges === undefined ? fullProjection
-    : projectCompanyBrain(bundle, { maxNodes: input.maxNodes, maxEdges: input.maxEdges });
-  await authorizeBeliefSourceScopes(ctx, input.root, bundle.world.evidence.map(row => String(row.sourceId)));
-  await authorizeCompanyBrainSources(ctx, input.root, bundle, fullProjection);
-  return projection;
+  const maintained = snapshot && canMaintainDealDocuments(bundle) ? await maintainCompanyBrainRevision(ctx, input.root, {
+    snapshot, validAt: bundle.world.validAt, knowledgeAt: bundle.world.knowledgeAt,
+  }, previous => {
+    const { path, parts, graph } = maintainDealDocuments(bundle, previous?.parts);
+    const authorization = graphAuthorizationInputs(bundle, graph);
+    return { path, graph, revision: { parts, authorization }, currentDeal: canUseCurrentDealCut(ctx) ? currentDealSeed(bundle, graph, authorization) : undefined };
+  }) : null;
+  const graph = maintained?.graph ?? buildCompanyBrainGraph(bundle);
+  await authorizeCompanyBrainSources(ctx, input.root, bundle, maintained?.authorization ?? graphAuthorizationInputs(bundle, graph));
+  return boundCompanyBrain(bundle, graph, input);
 }
 
 export async function listCompanyBrainRoots(
