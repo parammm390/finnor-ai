@@ -1,0 +1,23 @@
+services:
+  proxy:
+    image: ${FINNOR_CADDY_IMAGE:?}
+    platform: linux/arm64
+    container_name: finnor-recovery-proxy
+    network_mode: host
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        if test -f /config/caddy/autosave.json; then
+          exec caddy run --resume
+        fi
+        exec caddy run --config /bootstrap/caddy.json
+    volumes:
+      - /etc/finnor-release/caddy.json:/bootstrap/caddy.json:ro
+      - /var/lib/finnor-release/caddy-admin:/admin
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+volumes:
+  caddy-data:
+  caddy-config:

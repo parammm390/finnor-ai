@@ -1,0 +1,58 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Instance profile for the FINNOR Virginia web origin (no compute resources).
+
+Rules:
+  VirginiaOrigin:
+    Assertions:
+      - Assert: !Equals [!Ref 'AWS::Region', us-east-1]
+        AssertDescription: Deploy this profile stack in Virginia.
+
+Resources:
+  OriginRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: finnor-virginia-origin
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore'
+      Policies:
+        - PolicyName: finnor-virginia-origin-runtime
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObjectVersion
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::finnor-virginia-bootstrap-${AWS::AccountId}/bootstrap/*'
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:finnor/prod/database-url-??????'
+                  - !Sub 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:finnor/prod/redis-url-??????'
+                  - !Sub 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:finnor/prod/supabase-service-role-key-??????'
+                  - !Sub 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:finnor/prod/sentry-dsn-??????'
+              - Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/zai.glm-5'
+                  - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/mistral.mistral-large-3-675b-instruct'
+                  - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/deepseek.v3.2'
+      Tags:
+        - {Key: Project, Value: finnor}
+  OriginProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: finnor-virginia-origin
+      Roles: [!Ref OriginRole]
+
+Outputs:
+  InstanceProfileArn:
+    Value: !GetAtt OriginProfile.Arn
+  OriginRoleArn:
+    Value: !GetAtt OriginRole.Arn
+  OriginRolePathAndName:
+    Value: !Ref OriginRole
