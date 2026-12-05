@@ -221,11 +221,45 @@ async function forbiddenUpgrade(f: Fixture) {
   } finally { for (const db of [left.db,right.db]) { await db.query("ROLLBACK").catch(() => undefined); await db.end(); } }
 }
 
+async function temporalAuthority(f: Fixture) {
+  const lane=2,scope=f.scopes[lane]!;
+  const consentId=await f.originalConsent("learning",lane,"expiry-consent");
+  const work=await f.prepareWork(lane,"expiry-work");
+  const held=await client(f,"qualification-authorization-expiry-work");
+  try {
+    await held.db.query("BEGIN");
+    await held.db.query("SELECT id FROM finnor_os.works WHERE tenant_id=$1 AND id=$2 FOR UPDATE",[f.tenant,work.workId]);
+    const { rows: [boundary] }=await f.admin.query(`UPDATE finnor_os.employee_role_assignments
+      SET active=true,effective_from=clock_timestamp()+interval '2 seconds' WHERE tenant_id=$1 AND id=$2 RETURNING effective_from`,
+     [f.tenant,f.permissionIds[lane]]);
+    const key="expiry-allocation";
+    const request=f.api(lane,"learning-submit",{schema:"finnor.x5.compile-request.v1",root:scope.org,...work,knowledgeCut:f.knowledgeCut,
+      experience:[{applicationId:scope.applicationId,consentId,recordIds:[randomUUID()]}],idempotencyKey:key,
+      limits:{deadlineMs:600000,maxAttempts:2,maxUses:8}});
+    const graph=await waiters(f,held.pid);
+    const beforeBoundary=(await f.admin.query("SELECT clock_timestamp()<$1::timestamptz current",[boundary.effective_from])).rows[0].current;
+    assert(beforeBoundary,"Submit reached the Work predicate before the already-scheduled authority change");
+    await waitFor(async()=>((await f.admin.query("SELECT clock_timestamp()>=$1::timestamptz reached",[boundary.effective_from])).rows[0].reached ? true : null));
+    await held.db.query("COMMIT");
+    const response=await request;
+    assert.equal(response.status,409,JSON.stringify(response));
+    assert.equal(response.body.code,"APPLICATION_AUTHORITY_EXPIRED");
+    const final=(await f.admin.query("SELECT id FROM finnor_os.x5_compilations WHERE tenant_id=$1 AND work_id=$2",[f.tenant,work.workId])).rows;
+    assert.deepEqual(final,[]);
+    return { work, effectiveAt:boundary.effective_from,graph,response,final };
+  } finally {
+    await held.db.query("ROLLBACK").catch(()=>undefined);
+    await held.db.end();
+    await f.admin.query("UPDATE finnor_os.employee_role_assignments SET active=false WHERE tenant_id=$1 AND id=$2",[f.tenant,f.permissionIds[lane]]);
+  }
+}
+
 export async function verifyRaces(f: Fixture, output: string, legacy: boolean) {
   const passed:string[]=[];
   for (const [key, test] of [
     ["disjoint-and-legacy", () => scopedOverlap(f, legacy)], ["shared-evidence", () => sharedEvidence(f)],
-    ["identification-cohort", () => identificationCohort(f)], ["unsafe-firm-wide-upgrade", () => forbiddenUpgrade(f)],
+    ["identification-cohort", () => identificationCohort(f)], ["authority-expiry", () => temporalAuthority(f)],
+    ["unsafe-firm-wide-upgrade", () => forbiddenUpgrade(f)],
   ] as const) {
     console.log("Material cut probe", key);
     await artifact(output, `probe-${key}.json`, await test());

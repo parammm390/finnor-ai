@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
-import {canExerciseAuthorityTx,lockEmployeeAuthorityWindowTx} from '@finnor/authority';
+import {canExerciseAuthorityTx,withEmployeeAuthorityWindowTx} from '@finnor/authority';
 import type {PeMutationContext,PeWorldRootRef} from '../types';
 import {authorize,closingTx,principal,unavailable} from '../owner-context';
 import {materialRead,materialWrite,scopedMaterialTx,type MaterialPlan} from '../scoped-material-cut';
@@ -16,12 +16,11 @@ import {PolicySchema} from './contracts';
 /** A role lock cannot stop wall-clock expiry during a long native walk. The
  * authenticated caller's boundary applies to every X5 read/write transaction. */
 export function tx<T>(ctx:PeMutationContext,body:(c:PoolClient)=>Promise<T>,plan?:MaterialPlan):Promise<T>{
- const authorized=async(c:PoolClient)=>{
-  const validUntil=await lockEmployeeAuthorityWindowTx(ctx.auth,c);
+ const authorized=(c:PoolClient)=>withEmployeeAuthorityWindowTx(ctx.auth,c,plan!==undefined,async validUntil=>{
   const result=await body(c);
   if(validUntil)await assertAuthorityTemporalBoundsTx(c,[validUntil]);
   return result;
- };
+ });
  return plan===undefined?closingTx(ctx,authorized):scopedMaterialTx(ctx,plan,authorized);
 }
 export const consentAccess=(id:string,write=false)=>(write?materialWrite:materialRead)('x5-consent',id.toLowerCase());

@@ -684,19 +684,46 @@ async function authorityTemporalBoundaryTx(ctx: TenantContext, client: PoolClien
 }
 
 export async function employeeAuthoritySnapshotTx(ctx: TenantContext, client: PoolClient, lock = true) {
-  const revision = await lockCurrentAuthorityTx(ctx, client, lock);
-  const validUntil = await authorityTemporalBoundaryTx(ctx, client);
-  const auth = await loadAuthority(authorityReadDb(client), ctx.tenantId, ctx.employeeId ?? ctx.userId);
+  const window = checkedAuthorityWindow(ctx, client);
+  const revision = window ? window.revision : await lockCurrentAuthorityTx(ctx, client, lock);
+  const validUntil = window ? window.validUntil : await authorityTemporalBoundaryTx(ctx, client);
+  const auth = window ? await authorityInWindow(window, client) : await loadAuthority(authorityReadDb(client), ctx.tenantId, ctx.employeeId ?? ctx.userId);
   if (!auth.employee || auth.employee.status !== "active") throw new Error("CURRENT_CANONICAL_AUTHORITY_UNAVAILABLE");
   return { employeeId: auth.employee.id, revision, roles: auth.assignments.map(row => row.roleKey), validUntil };
 }
 
-/** An owner that authorizes the operation separately needs the same canonical
- * employee and revision fence, plus the expiry bound, without loading roles
- * and grants whose values it would discard. */
-export async function lockEmployeeAuthorityWindowTx(ctx: TenantContext, client: PoolClient) {
-  await lockCurrentAuthorityTx(ctx, client);
-  return authorityTemporalBoundaryTx(ctx, client);
+interface CheckedAuthorityWindow {
+  context: TenantContext;
+  revision: number;
+  validUntil: string | null;
+  authority?: Promise<LoadedAuthority>;
+}
+const checkedAuthorityWindows = new WeakMap<PoolClient, CheckedAuthorityWindow>();
+
+function checkedAuthorityWindow(ctx: TenantContext, client: PoolClient) {
+  const window = checkedAuthorityWindows.get(client);
+  if (!window) return undefined;
+  const original = window.context;
+  return original.tenantId === ctx.tenantId && original.userId === ctx.userId
+    && (original.employeeId ?? original.userId) === (ctx.employeeId ?? ctx.userId) && original.role === ctx.role ? window : undefined;
+}
+
+function authorityInWindow(window: CheckedAuthorityWindow, client: PoolClient) {
+  return window.authority ??= loadAuthority(authorityReadDb(client), window.context.tenantId, window.context.employeeId ?? window.context.userId);
+}
+
+/** Scoped owners hold the material gate, which excludes changes to grants and
+ * assignment facts. Reuse only those facts for the same principal and client.
+ * Each capability and resource scope is still evaluated, and the caller checks
+ * the next effective/expiry boundary before the transaction can commit. */
+export async function withEmployeeAuthorityWindowTx<T>(ctx: TenantContext, client: PoolClient, scoped: boolean,
+  body: (validUntil: string | null) => Promise<T>): Promise<T> {
+  const revision = await lockCurrentAuthorityTx(ctx, client);
+  const validUntil = await authorityTemporalBoundaryTx(ctx, client);
+  if (!scoped) return body(validUntil);
+  checkedAuthorityWindows.set(client, { context: ctx, revision, validUntil });
+  try { return await body(validUntil); }
+  finally { checkedAuthorityWindows.delete(client); }
 }
 
 /** A non-owner can participate only under already configured canonical grants.
@@ -838,9 +865,11 @@ export async function readWorkforceAuthoritySourcesTx(ctx: TenantContext,
 /** Business roles are current, resource-scoped canonical assignments. A role
  * held on another root cannot become an application role through a global list. */
 export async function employeeScopedRoleKeysTx(ctx: TenantContext, resources: AuthorityResource[], client: PoolClient) {
-  const revision = await lockCurrentAuthorityTx(ctx, client);
-  const validUntil = await authorityTemporalBoundaryTx(ctx, client);
-  const db = authorityReadDb(client), auth = await loadAuthority(db, ctx.tenantId, ctx.employeeId ?? ctx.userId);
+  const window = checkedAuthorityWindow(ctx, client);
+  const revision = window ? window.revision : await lockCurrentAuthorityTx(ctx, client);
+  const validUntil = window ? window.validUntil : await authorityTemporalBoundaryTx(ctx, client);
+  const db = authorityReadDb(client);
+  const auth = window ? await authorityInWindow(window, client) : await loadAuthority(db, ctx.tenantId, ctx.employeeId ?? ctx.userId);
   if (!auth.employee || auth.employee.status !== "active" || resources.length === 0)
     throw new Error("CURRENT_CANONICAL_AUTHORITY_UNAVAILABLE");
   const roles: string[] = [];
@@ -878,6 +907,8 @@ async function readAuthorityBatch(ctx: TenantContext, requests: AuthorityRequest
 }
 
 export async function canExerciseAuthorityTx(ctx: TenantContext, request: AuthorityRequest, client: PoolClient, lock = true): Promise<boolean> {
+  const window = checkedAuthorityWindow(ctx, client);
+  if (window) return canExerciseAuthorityOnDb(ctx, request, authorityReadDb(client), false, await authorityInWindow(window, client));
   await lockCurrentAuthorityTx(ctx, client, lock);
   return canExerciseAuthorityOnDb(ctx, request, authorityReadDb(client));
 }

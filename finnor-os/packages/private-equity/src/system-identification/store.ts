@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {transactionDb,retainIdentificationEvidenceTx,isImmutableWorkStatus,type WorkStatus,type Db} from '@finnor/db';
-import {lockEmployeeAuthorityWindowTx,canExerciseAuthorityTx} from '@finnor/authority';
+import {withEmployeeAuthorityWindowTx,canExerciseAuthorityTx} from '@finnor/authority';
 import {createEvidenceSourceTx,appendEvidenceVersionTx} from '@finnor/memory';
 import type {VReference,DigitalIdentificationCheckInput,IdentifiedSystemRelease} from '@finnor/shared-types';
 import type {PeMutationContext} from '../types';
@@ -20,11 +20,11 @@ export const vref=(owner:string,id:string,contentDigest:string,revision='1'):VRe
 export const allocationRef=(a:IdentificationRow)=>vref('S5_ORIGINAL_IDENTIFICATION_ALLOCATION',a.id,sha({requestDigest:a.request_digest,deadlineAt:a.deadline_at.toISOString(),limits:a.request.limits}));
 export const snapshot=(value:unknown)=>JSON.parse(JSON.stringify(value));
 export function tx<T>(ctx:PeMutationContext,fn:(c:PoolClient,db:Db)=>Promise<T>,plan?:MaterialPlan):Promise<T>{
- const authorized=async(c:PoolClient,db:Db)=>{
-  const validUntil=await lockEmployeeAuthorityWindowTx(ctx.auth,c),result=await fn(c,db);
+ const authorized=(c:PoolClient,db:Db)=>withEmployeeAuthorityWindowTx(ctx.auth,c,plan!==undefined,async validUntil=>{
+  const result=await fn(c,db);
   if(validUntil)await assertAuthorityTemporalBoundsTx(c,[validUntil]);
   return result;
- };
+ });
  return plan===undefined?closingTx(ctx,authorized):scopedMaterialTx(ctx,plan,authorized);
 }
 export const consentAccess=(id:string,write=false)=>(write?materialWrite:materialRead)('x4-consent',id.toLowerCase());
