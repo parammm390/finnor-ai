@@ -150,7 +150,7 @@ try {
 }
 const pushAt = workflow.indexOf("docker push")
 const preflightAt = workflow.indexOf("preflight-production.mjs")
-const migrationAt = workflow.indexOf("release:migrate:production")
+const migrationAt = workflow.indexOf("release:migrate:production", preflightAt)
 const workerAt = workflow.indexOf("deploy-aws-compute-plane.mjs")
 const parityAt = workflow.indexOf("verify-production-parity.mjs")
 const canaryAppAt = workflow.indexOf("deploy-production.mjs supplierCanaryApp --output-file")

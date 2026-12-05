@@ -72,7 +72,10 @@ import {runCertifiedStateReductionJob} from '@finnor/private-equity/src/r1/worke
 import {runIncentiveRuleSynthesisJob} from '@finnor/private-equity/src/r3/worker';
 import {advancePrimaryDiligenceJob} from '@finnor/private-equity/src/primary-diligence/worker';
 import {advanceBilateralProgrammeJob} from '@finnor/private-equity/src/bilateral-opportunities/worker';
-import { getPool, parseWorkloadClass, startComputeControlLeadership, type WorkloadClass } from "@finnor/db";
+import {
+  acquireComputeControlLease, getPool, parseWorkloadClass, readProductRuntimeAuthority,
+  releaseComputeControlLease, startComputeControlLeadership, type WorkloadClass,
+} from "@finnor/db";
 import { startClassHealthServer } from "./class-health";
 import { startComputeTelemetry } from "./telemetry";
 import { installWorkerDrainSignals } from "./drain-signals";
@@ -195,6 +198,33 @@ export const ACTIVE_SCHEDULED_SCANS: ScheduledScan[] = [
   { type: "refresh_epistemic_graph_v2", intervalHours: 1 / 4, payload: (tenantId) => ({ tenantId }) },
 ]
 
+async function drainHeavyQueue(queue: JobQueue, stopping: AbortSignal) {
+  await readProductRuntimeAuthority();
+  let recovered = 0;
+  const recoveryLease = stopping.aborted ? null
+    : await acquireComputeControlLease("queue-recovery:HEAVY", queue.instanceId);
+  if (recoveryLease) {
+    try {
+      if (!stopping.aborted) recovered = await queue.recoverExpiredRunningJobs();
+    } finally {
+      await releaseComputeControlLease(recoveryLease);
+    }
+  }
+
+  const claimLimit = 16;
+  const admission = AbortSignal.any([stopping, AbortSignal.timeout(60_000)]);
+  let processed = 0;
+  // Admission closes without interrupting a handler that already owns its job.
+  while (processed < claimLimit && !admission.aborted && await queue.tick(admission)) {
+    processed += 1;
+  }
+  const reason = stopping.aborted ? "shutdown"
+    : admission.aborted ? "admission-window-ended"
+    : processed === claimLimit ? "claim-limit-reached"
+    : "no-claim-available";
+  return { processed, recovered, reason };
+}
+
 const isMain = process.argv[1]?.endsWith("index.ts") || process.argv[1]?.endsWith("index.js");
 if (isMain) {
   // Phase 16(e): the worker never initialized Sentry before this — a crash here was
@@ -206,6 +236,10 @@ if (isMain) {
   const log = getLogger();
   const workloadClass: WorkloadClass | null = process.env.FINNOR_WORKLOAD_CLASS
     ? parseWorkloadClass(process.env.FINNOR_WORKLOAD_CLASS) : null;
+  const drainHeavy = process.argv.includes("--drain-heavy", 2);
+  if (drainHeavy && (workloadClass !== "HEAVY" || process.env.FINNOR_ENVIRONMENT !== "staging")) {
+    throw new Error("--drain-heavy requires a HEAVY worker in staging");
+  }
   if (process.env.FINNOR_ENVIRONMENT === "production" && !workloadClass) {
     throw new Error("Production compute service requires FINNOR_WORKLOAD_CLASS");
   }
@@ -214,18 +248,33 @@ if (isMain) {
     if (!readiness.configured) throw new Error(`Worker model routes unavailable: ${readiness.unavailableRoutes.join(", ")}`);
   }
   if (workloadClass) {
-    const cutover = await getPool().query("SELECT state FROM compute_plane_cutover WHERE singleton=true");
+    const cutover = await getPool().query<{ state: string }>("SELECT state FROM compute_plane_cutover WHERE singleton=true");
     if (cutover.rowCount !== 1) throw new Error("Scope-3 compute migration has not been applied");
+    if (drainHeavy && cutover.rows[0]?.state !== "authoritative") {
+      throw new Error("--drain-heavy requires authoritative compute");
+    }
   }
   const controller = new AbortController();
   installWorkerDrainSignals(controller);
-  log.info({ event: "worker_started", workloadClass }, "[worker] started, polling canonical jobs table");
   // A3.T4: EMULATOR_FAULTS=<capability>:<mode>,... — never set in production;
   // local/CI chaos runs opt in explicitly.
   const faultedCapabilities = applyEmulatorFaultsFromEnv();
   if (faultedCapabilities.length > 0) {
     log.warn({ event: "emulator_faults_applied", capabilities: faultedCapabilities }, "[worker] EMULATOR_FAULTS applied — emulators are adversarial");
   }
+  if (drainHeavy) {
+    try {
+      const outcome = await drainHeavyQueue(createWorker(), controller.signal);
+      log.info({ event: "worker_drain_finished", workloadClass, ...outcome }, "[worker] bounded queue invocation finished");
+      await flushLangfuse(Date.now() + 2000);
+      process.exit(0);
+    } catch (error) {
+      log.error({ err: error, workloadClass }, "[worker] bounded queue invocation failed");
+      await flushLangfuse(Date.now() + 2000);
+      process.exit(1);
+    }
+  }
+  log.info({ event: "worker_started", workloadClass }, "[worker] started, polling canonical jobs table");
   const certificationMode = z2ReplayWorkerMode() || (process.env.FINNOR_ENVIRONMENT?.trim() === "staging" && process.env.P3_DISABLE_PROACTIVE_SCHEDULER?.trim() === "1");
   const schedulerEligible = workloadClass === "BACKGROUND" || workloadClass === null;
   const scheduler = schedulerEligible && !certificationMode

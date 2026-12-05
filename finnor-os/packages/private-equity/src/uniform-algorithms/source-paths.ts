@@ -1539,5 +1539,9 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/underwriting/src/values.ts",
   "src/components/centropy/runtime/instruction-stream.ts",
   "src/lib/centropy/capability-projection-tags.generated.ts",
-  "src/components/centropy/thread/model-catalog.ts"
+  "src/components/centropy/thread/model-catalog.ts",
+  "scripts/release/release-policy.d.mts",
+  "finnor-os/apps/api/lib/request-owned-read.ts",
+  "finnor-os/packages/db/request-query-cancel.ts",
+  "finnor-os/packages/shared-types/src/request-read.ts"
 ] as const;
