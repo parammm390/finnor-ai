@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import pg from "pg";
-import { closePool, withTenantClientTransaction } from "@finnor/db";
+import { closePool, DatabaseExecutionDeadlineError, getPool, withDatabaseExecutionDeadline, withTenantClientTransaction } from "@finnor/db";
 import { migrate } from "../../packages/db/migrate";
 import { CompositeProvider, LLMBudgetDeferredError, LLMBudgetUnknownUsageError, MistralProvider,
   registerProvider, resolveProvider, type LLMProvider } from "../../packages/tools/src/llm";
@@ -69,6 +69,69 @@ describe.skipIf(!available)("LLM indexed accounting through native and compatibi
     }
   }, 60_000);
   afterAll(async () => { for (const cleanup of cleanups) await cleanup(); await closePool(); await admin.end(); });
+
+  it("keeps prepared tenant/user contexts isolated on reused app-role connections across commit and rollback", async () => {
+    const first = await tenant(), second = await tenant(), foreign = await tenant();
+    const firstUser = randomUUID(), secondUser = randomUUID();
+    await cap(first, 17); await cap(second, 29);
+    const contextSql = `SELECT pg_backend_pid() AS pid,current_user AS role,
+      nullif(current_setting('app.tenant_id',true),'') AS tenant_id,
+      nullif(current_setting('app.user_id',true),'') AS user_id,
+      current_setting('search_path') AS search_path,current_setting('statement_timeout') AS statement_timeout,
+      rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user`;
+    const unscoped = async () => {
+      const client = await getPool().connect();
+      try { return (await client.query(contextSql)).rows[0]; } finally { client.release(); }
+    };
+    const baseline = await unscoped();
+    expect(baseline).toMatchObject({ role: "finnor_app", tenant_id: null, user_id: null, rolsuper: false, rolbypassrls: false });
+    for (const input of [
+      { tenant: first, user: firstUser, mode: "batched-prepared" as const },
+      { tenant: second, user: secondUser, mode: "batched-prepared" as const },
+      { tenant: first, user: undefined, mode: "batched-prepared" as const },
+      { tenant: second, user: secondUser, mode: undefined },
+    ]) {
+      await withTenantClientTransaction(input.tenant, { contextMode: input.mode, userId: input.user }, async client => {
+        const state = (await client.query(contextSql)).rows[0];
+        expect(state).toMatchObject({ pid: baseline.pid, role: "finnor_app", tenant_id: input.tenant,
+          user_id: input.user ?? null, search_path: "finnor_os, public", statement_timeout: "10s", rolsuper: false, rolbypassrls: false });
+        // No tenant predicate: actual RLS must select only this transaction's row.
+        const visible = await client.query("SELECT tenant_id FROM finnor_os.tenant_llm_budgets");
+        expect(visible.rows).toEqual([{ tenant_id: input.tenant }]);
+      });
+      expect(await unscoped()).toEqual(baseline);
+    }
+    await expect(withTenantClientTransaction(first, { contextMode: "batched-prepared", userId: firstUser }, async client => {
+      expect((await client.query(contextSql)).rows[0]).toMatchObject({ pid: baseline.pid, tenant_id: first, user_id: firstUser });
+      await client.query("UPDATE finnor_os.tenant_llm_budgets SET daily_token_budget=41 WHERE tenant_id=$1", [first]);
+      throw new Error("fixture rollback after prepared context");
+    })).rejects.toThrow("fixture rollback after prepared context");
+    expect(await unscoped()).toEqual(baseline);
+    expect((await admin.query("SELECT daily_token_budget FROM finnor_os.tenant_llm_budgets WHERE tenant_id=$1", [first])).rows[0].daily_token_budget).toBe(17);
+    await expect(withTenantClientTransaction(first, { contextMode: "batched-prepared", userId: firstUser }, client =>
+      client.query("INSERT INTO finnor_os.tenant_llm_budgets(tenant_id,daily_token_budget) VALUES($1,11)", [foreign])))
+      .rejects.toMatchObject({ code: "42501" });
+    expect(await unscoped()).toEqual(baseline);
+    expect((await admin.query("SELECT tenant_id FROM finnor_os.tenant_llm_budgets WHERE tenant_id=$1", [foreign])).rows).toEqual([]);
+  });
+
+  it("keeps the real database deadline armed through prepared context setup", async () => {
+    const id = await tenant(); let backend: number | undefined;
+    const deadline = performance.now() + 250;
+    await expect(withDatabaseExecutionDeadline(deadline, () => withTenantClientTransaction(id, { contextMode: "batched-prepared" }, async client => {
+      const state = (await client.query("SELECT pg_backend_pid() AS pid,current_setting('statement_timeout') AS timeout")).rows[0];
+      backend = state.pid;
+      // PostgreSQL reports a sub-second statement timeout in milliseconds.
+      expect(state.timeout).toMatch(/^\d+ms$/);
+      expect(Number.parseInt(state.timeout, 10)).toBeGreaterThan(0);
+      expect(Number.parseInt(state.timeout, 10)).toBeLessThanOrEqual(250);
+      await client.query("SELECT pg_sleep(2)");
+    }))).rejects.toBeInstanceOf(DatabaseExecutionDeadlineError);
+    expect(backend).toBeDefined();
+    const active = await admin.query("SELECT pid FROM pg_stat_activity WHERE pid=$1 AND state='active' AND query LIKE '%pg_sleep(2)%'", [backend]);
+    expect(active.rows).toEqual([]);
+    await expect(readLlmAdmission(id)).resolves.toMatchObject({ cap: null, used: 0, unknown: 0 });
+  });
 
   it("maintains exact completed-only projection across legacy insert, update and delete", async () => {
     const id = await tenant(); await cap(id, 100);

@@ -182,6 +182,9 @@ export interface TenantTransactionOptions {
   userId?: string;
   isolation?: TenantTransactionIsolation;
   readOnly?: boolean;
+  /** Opt-in for high-frequency SQL owners. It preserves the same transaction-
+   * local settings and dependent readback, with one prepared context query. */
+  contextMode?: "batched-prepared";
 }
 
 /**
@@ -254,12 +257,34 @@ export async function withTenantClientTransaction<T>(
   const begin = `BEGIN ISOLATION LEVEL ${isolation.toUpperCase()}${options.readOnly ? " READ ONLY" : ""}`;
   try {
     await client.query(begin);
-    await client.query("SET LOCAL search_path = finnor_os, public");
-    await client.query("SET LOCAL statement_timeout = 10000");
-    await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
-    if (options.userId) await client.query("SELECT set_config('app.user_id', $1, true)", [options.userId]);
-    const context = await client.query<{ tenant_id: string | null }>("SELECT current_setting('app.tenant_id', true) AS tenant_id");
-    if (context.rows[0]?.tenant_id !== tenantId) {
+    let context: pg.QueryResult<{ tenant_id: string | null; user_id?: string | null }>;
+    if (options.contextMode === "batched-prepared") {
+      // Keep the timeout statement visible to connectWithExecutionDeadline,
+      // which shortens and rearms it against the current business deadline.
+      // A hidden set_config here could overwrite that shorter server timeout.
+      await client.query("SET LOCAL statement_timeout = 10000");
+      // MATERIALIZED retains the volatile setters. Each readback's key depends
+      // on that row, so settings are established before they are read on this
+      // same connection. Parameters are rebound for every transaction; neither
+      // tenant nor user scope is cached with the prepared statement.
+      context = await client.query({ name: "tenant-context-readback-v2", text: `SELECT current_setting(
+          CASE WHEN context.tenant_id=$1::text THEN 'app.tenant_id' END,true) AS tenant_id,
+          CASE WHEN $2::text IS NOT NULL THEN current_setting(
+            CASE WHEN context.user_id=$2::text THEN 'app.user_id' END,true) END AS user_id
+        FROM (WITH configured AS MATERIALIZED (
+          SELECT set_config('search_path','finnor_os, public',true) AS search_path,
+            set_config('app.tenant_id',$1,true) AS tenant_id,
+            CASE WHEN $2::text IS NOT NULL THEN set_config('app.user_id',$2,true) END AS user_id
+        ) SELECT tenant_id,user_id FROM configured) context`, values: [tenantId, options.userId || null] });
+    } else {
+      await client.query("SET LOCAL search_path = finnor_os, public");
+      await client.query("SET LOCAL statement_timeout = 10000");
+      await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
+      if (options.userId) await client.query("SELECT set_config('app.user_id', $1, true)", [options.userId]);
+      context = await client.query<{ tenant_id: string | null }>("SELECT current_setting('app.tenant_id', true) AS tenant_id");
+    }
+    if (context.rows[0]?.tenant_id !== tenantId
+      || options.contextMode === "batched-prepared" && options.userId && context.rows[0]?.user_id !== options.userId) {
       throw new Error("Tenant RLS context was not established on the query connection");
     }
     const result = await fn(client);

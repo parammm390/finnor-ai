@@ -13,7 +13,7 @@ const directory = await mkdtemp(join(tmpdir(), "finnor-llm-ledger-"));
 let database: EmbeddedPostgres | undefined, exitCode = 1;
 const files = ["tests/integration/llm-usage-ledger.test.ts", "tests/unit/llm-routing-observability.test.ts"];
 const sourcePaths = [...files, "packages/tools/src/llm.ts", "packages/tools/src/llm-usage-ledger.ts",
-  "packages/db/migrations/0207_llm_usage_ledger.sql", "verification/budget-ledger/run-llm-tests.mts"];
+  "packages/db/index.ts", "packages/db/migrations/0207_llm_usage_ledger.sql", "verification/budget-ledger/run-llm-tests.mts"];
 const sourceCut = () => Promise.all(sourcePaths.map(async path => ({ path,
   sha256: createHash("sha256").update(await readFile(join(root, path))).digest("hex") })));
 const sourceBefore = await sourceCut();

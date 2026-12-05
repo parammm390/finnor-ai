@@ -55,6 +55,7 @@ export interface LLMSelectedCompletion {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const requireUuid = (value: string) => { if (!UUID.test(value)) throw new Error("LLM_ACCOUNTING_UUID_REQUIRED"); };
+const admissionContext = { contextMode: "batched-prepared" as const };
 
 function canonical(value: unknown): string {
   if (value === null || typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);
@@ -93,7 +94,7 @@ function moneyMicros(value: string): bigint {
 export async function readLlmAdmission(tenantId: string, acceptedAt = new Date()): Promise<LLMAdmission> {
   requireUuid(tenantId);
   const acceptedDay = acceptedAt.toISOString().slice(0, 10);
-  return withTenantClientTransaction(tenantId, {}, async client => {
+  return withTenantClientTransaction(tenantId, admissionContext, async client => {
     const result = await client.query<{ cap: number; used: string; unknown: string }>({
       name: "llm-admission-v1",
       text: `SELECT b.daily_token_budget AS cap, coalesce(u.completed_tokens, 0)::text AS used,
@@ -116,7 +117,7 @@ export async function reserveLlmAttempt(input: LLMUsageAttemptInput): Promise<vo
   if (!Number.isSafeInteger(input.ordinal) || input.ordinal < 1) throw new Error("LLM_ATTEMPT_ORDINAL_REQUIRED");
   const invocationRun = !input.owner?.workId && !input.owner?.runId ? input.callId : null;
   const source = input.owner?.source;
-  await withTenantClientTransaction(input.tenantId, {}, async client => {
+  await withTenantClientTransaction(input.tenantId, admissionContext, async client => {
     if (invocationRun) {
       await client.query({ name: "llm-invocation-run-v1", text: `INSERT INTO finnor_os.llm_invocation_runs
         (id,tenant_id,accepted_at,applicable_token_cap,urgent,purpose,domain_action_id,trace_id,source_kind,source_digest)
