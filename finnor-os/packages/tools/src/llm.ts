@@ -115,6 +115,8 @@ export interface LLMUsage {
   returnedModel?: string | null;
   inputTokens: number | null;
   outputTokens: number | null;
+  /** Reported charge classes retained separately from the legacy input counter. */
+  inputTokenClasses?: { uncached: number; cacheRead: number; cacheWrite: number };
   /** Raw response body bytes observed before native SDK parsing, not TLS bytes. */
   responseBytes?: number | null;
 }
@@ -473,9 +475,13 @@ function configuredCostUsd(usage: LLMUsage | undefined): number | null {
 
 type BoundedCallMetering = { usage: LLMUsage | undefined; moneyUnknown: true };
 async function recordCall(provider: LLMProvider, opts: LLMCallOptions, status: "completed" | "deferred" | "failed",
-  detail: Record<string, unknown> = {}, bounded?: BoundedCallMetering): Promise<void> {
+  detail: Record<string, unknown> = {}, bounded?: BoundedCallMetering, startedProvider = true): Promise<void> {
   if (!opts.tenantId) return;
-  const usage = bounded ? bounded.usage : provider.lastUsage;
+  const usage = startedProvider ? (bounded ? bounded.usage : provider.lastUsage) : undefined;
+  const attempts = startedProvider ? provider.lastAttempts?.map(attempt => ({
+    provider: attempt.provider, status: attempt.status, invoked: attempt.invoked,
+    requestedModel: attempt.requestedModel, returnedModel: attempt.returnedModel, usage: attempt.usage ?? null,
+  })) : undefined;
   const providerName = provider.selectedProviderName ?? provider.name;
   await withTenant(opts.tenantId, async (db) => {
     await db.insert(llmCalls).values({
@@ -483,7 +489,12 @@ async function recordCall(provider: LLMProvider, opts: LLMCallOptions, status: "
       purpose: opts.purpose ?? "answer", provider: providerName, model: usage?.model ?? "unknown",
       inputTokens: usage?.inputTokens ?? null, outputTokens: usage?.outputTokens ?? null,
       costUsd: bounded?.moneyUnknown ? null : configuredCostUsd(usage), status,
-      detail: bounded ? { ...detail, accountingQualification: "OWN_NATIVE_USAGE_MONEY_UNKNOWN" } : detail,
+      detail: { ...detail,
+        ...(usage?.inputTokenClasses ? { inputTokenClasses: usage.inputTokenClasses } : {}),
+        ...(attempts?.length ? { attempts } : {}),
+        ...(bounded ? { accountingQualification: "OWN_NATIVE_USAGE_MONEY_UNKNOWN" } : {}),
+        ...(!startedProvider ? { providerInvocation: "NOT_STARTED" } : {}),
+      },
     });
     // A deferred action has no external effect, but it is still a decision the
     // operator needs to see. This standalone CONFIG receipt makes that explicit.
@@ -685,6 +696,7 @@ export class BedrockConverseProvider implements LLMProvider {
   }
 
   async complete(opts: LLMCallOptions): Promise<string> {
+    this.lastUsage = undefined;
     if (boundedOptions(opts)) {
       const identity = assertNativeBoundedLLMProvider(this);
       if (identity.transport !== "bedrock-converse" || opts.maxResponseBytes === undefined
@@ -699,7 +711,6 @@ export class BedrockConverseProvider implements LLMProvider {
       throw new Error("Bedrock requires an in-Region foundation model");
     }
     opts = normalizeCallOptions(opts);
-    this.lastUsage = undefined;
     const planningCall = opts.purpose === "planning" && opts.channel !== "voice";
     return withGovernedModelInvocation({ provider: "bedrock", model: this.modelId, tenantId: opts.tenantId, channel: opts.channel,
       requireGovernance: opts.requireGovernance, deadlineAt: opts.deadlineAt }, async (capacitySignal, leases) => {
@@ -708,7 +719,9 @@ export class BedrockConverseProvider implements LLMProvider {
         messages: [{ role: "user" as const, content: [{ text: opts.user }] }],
         inferenceConfig: { maxTokens: opts.maxOutputTokens ?? (planningCall ? 1400 : 700), temperature: 0.1 },
       };
-      let data: { output?: { message?: { content?: Array<{ text?: string }> } }; usage?: { inputTokens?: number; outputTokens?: number }; stopReason?: string };
+      let data: { output?: { message?: { content?: Array<{ text?: string }> } }; usage?: {
+        inputTokens?: number; outputTokens?: number; cacheReadInputTokens?: number; cacheWriteInputTokens?: number;
+      }; stopReason?: string };
       let responseBytes: number | null = null;
       let boundedSignal: AbortSignal | undefined;
       if (iam) {
@@ -748,7 +761,14 @@ export class BedrockConverseProvider implements LLMProvider {
         if (!response.ok) throw new Error(`Bedrock (${this.modelId}) failed (${response.status})`);
         data = await response.json() as typeof data;
       }
+      const uncached = boundedTokenCount(data.usage?.inputTokens);
+      // This adapter sends no cache points. Bedrock omits optional cache
+      // counters when unused and reports uncached input separately.
+      const cacheRead = boundedTokenCount(data.usage?.cacheReadInputTokens ?? 0);
+      const cacheWrite = boundedTokenCount(data.usage?.cacheWriteInputTokens ?? 0);
       const usage: LLMUsage = { model: opts.model ?? this.modelId,
+        ...(uncached !== null && cacheRead !== null && cacheWrite !== null
+          ? { inputTokenClasses: { uncached, cacheRead, cacheWrite } } : {}),
         inputTokens: boundedOptions(opts) ? boundedTokenCount(data.usage?.inputTokens) : data.usage?.inputTokens ?? null,
         outputTokens: boundedOptions(opts) ? boundedTokenCount(data.usage?.outputTokens) : data.usage?.outputTokens ?? null,
         ...(boundedOptions(opts) ? { responseBytes } : {}) };
@@ -1046,8 +1066,10 @@ function withObservability(provider: LLMProvider): LLMProvider {
       return observeAiOperation({ kind: "generation", name: `llm:${sharedOpts.purpose ?? "answer"}`, tenantId: sharedOpts.tenantId, correlationId: sharedOpts.traceId, actionId: sharedOpts.actionId, purpose: sharedOpts.purpose, channel: sharedOpts.channel, model: sharedOpts.model }, async () => {
       initObservability();
       const start = Date.now();
+      let startedProvider = false;
       try {
         await enforceBudget(sharedOpts);
+        startedProvider = true;
         const text = await provider.complete(callOpts);
         const ms = Date.now() - start;
         const providerName = provider.selectedProviderName ?? provider.name;
@@ -1065,7 +1087,7 @@ function withObservability(provider: LLMProvider): LLMProvider {
           || err instanceof ComputeCapacityUnavailableError;
         if (!deferred && !provider.recordsHealthInternally) recordOutcome(providerName, false, ms);
         await recordCall(provider, sharedOpts, deferred ? "deferred" : "failed",
-          { error: (err as Error).message }, bounded).catch(() => undefined);
+          { error: (err as Error).message }, bounded, startedProvider).catch(() => undefined);
         throw err;
       }
       }, () => bounded ? bounded.usage : provider.lastUsage);

@@ -1540,5 +1540,7 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/runtime/instruction-stream.ts",
   "src/lib/centropy/capability-projection-tags.generated.ts",
   "src/components/centropy/thread/model-catalog.ts",
-  "scripts/release/release-policy.d.mts"
+  "scripts/release/release-policy.d.mts",
+  "finnor-os/packages/orchestration/src/canonical-analysis-evidence.ts",
+  "finnor-os/packages/orchestration/src/canonical-metric-interpretation.ts"
 ] as const;

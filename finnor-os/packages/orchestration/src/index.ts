@@ -850,7 +850,10 @@ export class FinnorOrchestrator implements Orchestrator {
         : { executionModel: instructionRoute.route === "QUERY" ? "query" : instructionRoute.route === "ATOMIC_EFFECT" ? "atomic_effect" : "objective", expectedWorkInputId: workInputId, expectedRecoveryAttemptKey: recoveryAttemptKey });
       if (instructionRoute.route === "QUERY" && routeReadDecision.route === "fast_read" && this.fastReadOnlyRouter.execute) {
         await emitInstructionEvent(ctx.tenantId, instructionId, "step_progress", { stage: "resolving_context", sourceKind: "PROFILE" });
-        if (!economicRead) operatingContext = (await assembleOperatingContext(ctx, {
+        // Sourced analysis consumes the already bound root, the signed
+        // conversation, and the authorized query result. Planner profiles,
+        // integrations and communication identities serve no part of that read.
+        if (!economicRead && !analyticalRead) operatingContext = (await assembleOperatingContext(ctx, {
           instruction,
           workId,
           sessionId: opts.sessionId,
@@ -863,7 +866,7 @@ export class FinnorOrchestrator implements Orchestrator {
           executionKey: opts.executionKey ?? opts.idempotencyKey ?? instructionId,
           ...(analyticalRead ? { answer: (execution: OperationalQueryExecution) => answerCanonicalAnalysis({
             instruction, ctx, execution, conversation: opts.conversationContext, channel: opts.channel, modelSelection: opts.modelSelection,
-            capabilityManifest: planningCapabilitiesForVertical(this.plugins, "private_equity"),
+            capabilityManifest: () => planningCapabilitiesForVertical(this.plugins, "private_equity"),
             onProgress: async (stage) => { await emitInstructionEvent(ctx.tenantId, instructionId, "step_progress", { stage, sourceKind: "CANONICAL" }); },
             signal: opts.signal, deadlineAt: opts.deadlineAt, deadlineMs: opts.deadlineMs,
           }) } : {}),
