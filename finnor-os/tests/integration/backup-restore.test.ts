@@ -1,8 +1,7 @@
-// A4.T4 acceptance: packages/db/backup.ts's pure-JS dump/restore round-trip against a
-// REAL throwaway Postgres database (created via plain SQL `CREATE DATABASE`, no pg_dump/
-// createdb CLI needed) — this is the mechanism that actually runs inside the Railway
-// worker process; scripts/backup-restore-drill.ts remains the separate pg_dump-based
-// drill for a dev machine/CI image that has Postgres client tools on PATH.
+// Full migrated-schema regression for packages/db/backup.ts, using real throwaway
+// PostgreSQL databases and persisted JSON, without pg_dump or createdb binaries.
+// The legacy backup_db worker type was retired by migration 0137. Run this suite
+// against its own disposable source with scripts/recovery/verify-data-integrity.mts.
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import pg from "pg";
@@ -11,7 +10,7 @@ import { migrate } from "../../packages/db/migrate";
 import { seed, SEED_TENANT_ID } from "../../packages/db/seed";
 import { withTenant, closePool, tenants } from "@finnor/db";
 import { eq } from "drizzle-orm";
-import { dumpAllTables, restoreAllTables } from "../../packages/db/backup";
+import { dumpAllTables, restoreAllTables, verifyRestoredDatabase } from "../../packages/db/backup";
 
 const SOURCE_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
 // This is a real schema-wide round trip, not a unit fixture. Keep enough headroom
@@ -46,15 +45,27 @@ describe.skipIf(!available)("backup/restore round-trip (A4.T4, no pg_dump depend
 
     const admin = new pg.Client({ connectionString: SOURCE_URL });
     await admin.connect();
+    const extensions = await admin.query<{ name: string; namespace: string; version: string }>(
+      "SELECT e.extname AS name,n.nspname AS namespace,e.extversion AS version FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace ORDER BY e.extname",
+    );
     await admin.query(`CREATE DATABASE ${targetDb}`);
     await admin.end();
 
-    // migrate() itself already tries CREATE EXTENSION vector and gracefully falls back
-    // to jsonb on failure (migration 0000_init.sql's own DO block) — this dev Postgres
-    // genuinely doesn't have pgvector installed at all (confirmed: it's not just
-    // "not yet enabled" on this database, the extension isn't available server-wide),
-    // so both the source db and this fresh target db run in the same jsonb-fallback
-    // mode — no separate CREATE EXTENSION call needed or wanted here.
+    // Extension placement is a recovery input. 0000 changes the local migration
+    // role's future search_path; without this provisioning step, 0084 installs
+    // unaccent in public for the first database and finnor_os for the second.
+    // Matching migration filenames alone did not establish an identical schema.
+    const provision = new pg.Client({ connectionString: targetUrl(targetDb) });
+    await provision.connect();
+    try {
+      const identifier = (value: string) => `"${value.replaceAll('"','""')}"`;
+      const literal = (value: string) => `'${value.replaceAll("'","''")}'`;
+      for (const extension of extensions.rows) {
+        const existing = await provision.query("SELECT 1 FROM pg_namespace WHERE nspname=$1",[extension.namespace]);
+        if (!existing.rows.length) await provision.query(`CREATE SCHEMA ${identifier(extension.namespace)}`);
+        await provision.query(`CREATE EXTENSION IF NOT EXISTS ${identifier(extension.name)} WITH SCHEMA ${identifier(extension.namespace)} VERSION ${literal(extension.version)}`);
+      }
+    } finally { await provision.end(); }
     await migrate(targetUrl(targetDb));
   }, BACKUP_RESTORE_TIMEOUT_MS);
 
@@ -66,14 +77,20 @@ describe.skipIf(!available)("backup/restore round-trip (A4.T4, no pg_dump depend
     await admin.end();
   }, 30_000);
 
-  it("dumps every finnor_os table and restores it into a fresh database with matching row counts", async () => {
+  it("persists every finnor_os table and exactly verifies its restored schema, values and constraints", async () => {
     const dump = await dumpAllTables(SOURCE_URL);
-    expect(dump.schemaVersion).toBe(1);
+    expect(dump.schemaVersion).toBe(2);
     expect(Object.keys(dump.tables).length).toBeGreaterThan(30); // real table count, not a stub
     expect(dump.tables.tenants!.length).toBeGreaterThan(0); // real seeded data present
 
-    const result = await restoreAllTables(targetUrl(targetDb), dump);
+    // Exercise the persisted JSON wire format, including bytea and exact text
+    // values; an in-memory round trip alone missed the old Buffer/Date defects.
+    const persisted = JSON.parse(JSON.stringify(dump));
+    const result = await restoreAllTables(targetUrl(targetDb), persisted);
     expect(result.restoredTables).toBe(Object.keys(dump.tables).length);
+    expect(result.verification).toBe("exact");
+    const verified = await verifyRestoredDatabase(targetUrl(targetDb), persisted);
+    expect(verified.verifiedRows).toBe(result.restoredRows);
 
     const target = new pg.Client({ connectionString: targetUrl(targetDb) });
     await target.connect();

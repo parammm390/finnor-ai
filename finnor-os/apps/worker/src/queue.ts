@@ -10,6 +10,12 @@ import { hostname } from "node:os";
 import type { PoolClient } from "pg";
 import { RETIRED_WATER_JOB_TYPES, RetiredVerticalError, isRetiredWaterJob } from "@finnor/shared-types";
 import { startJobHeartbeat, type HeartbeatLease } from "./job-heartbeat";
+import { ensureSecretsLoaded } from "../../../packages/security/src/secrets";
+import {
+  assertRecoveryOwner, finishRecoveryDispatch, recoveryOwnerFromEnvironment,
+  reserveRecoveryDispatch, RecoveryOwnershipError,
+  type RecoveryDispatchReservation, type RecoveryOwner,
+} from "../../../packages/db/recovery-authority";
 
 export type JobRetrySafety = "pure" | "locally_idempotent" | "durably_effect_guarded" | "reconcilable" | "unsafe_legacy";
 
@@ -53,6 +59,8 @@ interface ClaimedJob {
   tenantId: string | null;
   type: string;
   payload: Record<string, unknown>;
+  /** Lossless JSONB text returned by the owning claim, before pg parses JSON. */
+  exactPayloadJson: string;
   attempts: number;
   maxAttempts: number;
   protocolVersion: number;
@@ -143,6 +151,9 @@ export class JobQueue {
   private authorityCheck: Promise<void> | null = null;
   private claimGate: Promise<void> = Promise.resolve();
   private emptyUntil = 0;
+  // Capture an immutable deployment identity after the normal managed-secret
+  // bootstrap. A running process cannot acquire the successor's epoch by refresh.
+  private recoveryOwner: RecoveryOwner | null | undefined;
   readonly tenantInflightLimit: number;
   readonly priorityAgingSeconds: number;
 
@@ -169,6 +180,42 @@ export class JobQueue {
       .then(() => { this.authorityCheckedAt = Date.now(); })
       .finally(() => { this.authorityCheck = null; });
     await this.authorityCheck;
+  }
+
+  private async checkRecoveryAuthority(): Promise<RecoveryOwner | null> {
+    if (this.recoveryOwner === undefined) {
+      await ensureSecretsLoaded();
+      this.recoveryOwner = recoveryOwnerFromEnvironment();
+    }
+    if (this.recoveryOwner) await assertRecoveryOwner(this.recoveryOwner);
+    return this.recoveryOwner;
+  }
+
+  private async recoveryMetadata(job: ClaimedJob): Promise<{workIds:string[];schedule:Record<string,unknown>;exactPayloadJson:string}> {
+    if (typeof job.exactPayloadJson !== "string") throw new RecoveryOwnershipError("RECOVERY_PAYLOAD_CONFLICT");
+    const schedule = (await getPool().query(`SELECT accepted_at::text,run_at::text,max_attempts,idempotency_key
+      FROM jobs WHERE id=$1`, [job.id])).rows[0] as Record<string, unknown> | undefined;
+    if (!schedule) throw new Error("Recovery job disappeared before admission");
+    if (!job.tenantId) return { workIds: [], schedule, exactPayloadJson: job.exactPayloadJson };
+    const refs = (...keys: string[]) => keys.flatMap((key) => {
+      const value = job.payload[key];
+      return typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value) ? [value] : [];
+    });
+    const workIds = await withTenantTransaction(job.tenantId, { readOnly: true }, async (_db, client) => {
+      const found = await client.query<{work_id:string|null}>(`
+        SELECT id AS work_id FROM finnor_os.works WHERE tenant_id=$1 AND id=ANY($2::uuid[])
+        UNION SELECT work_id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND id=ANY($3::uuid[])
+        UNION SELECT work_id FROM finnor_os.instruction_sessions WHERE tenant_id=$1 AND id=ANY($4::uuid[])
+        UNION SELECT r.work_id FROM finnor_os.workflow_steps s JOIN finnor_os.workflow_runs r
+          ON r.id=s.workflow_run_id AND r.tenant_id=s.tenant_id WHERE s.tenant_id=$1 AND s.id=ANY($5::uuid[])
+        UNION SELECT work_id FROM finnor_os.workforce_assignments WHERE tenant_id=$1 AND id=ANY($6::uuid[])
+        UNION SELECT work_id FROM finnor_os.computer_runs WHERE tenant_id=$1 AND id=ANY($7::uuid[])
+        UNION SELECT work_id FROM finnor_os.workflow_runs WHERE tenant_id=$1 AND id=ANY($8::uuid[])`,
+      [job.tenantId, refs("workId"), refs("actionId", "domainActionId"), refs("instructionId"),
+        refs("workflowStepId", "stepId"), refs("assignmentId"), refs("computerRunId", "runId"), refs("workflowRunId")]);
+      return found.rows.flatMap((row) => row.work_id ? [row.work_id] : []).sort();
+    });
+    return { workIds, schedule, exactPayloadJson: job.exactPayloadJson };
   }
 
   register(
@@ -228,6 +275,7 @@ export class JobQueue {
    * failed run, so poison jobs still reach the dead-letter queue.
    */
   async recoverExpiredRunningJobs(leaseSeconds = this.leaseSeconds): Promise<number> {
+    await this.checkRecoveryAuthority();
     const client = await getPool().connect();
     try {
       await client.query("BEGIN");
@@ -337,6 +385,7 @@ export class JobQueue {
   /** Claim and run one due job. Returns false when the queue is empty. */
   async tick(signal?: AbortSignal): Promise<boolean> {
     if (signal?.aborted) return false;
+    const recoveryOwner = await this.checkRecoveryAuthority();
     await this.checkProductAuthority();
     if (signal?.aborted) return false;
     // A queue instance may intentionally host only a subset of handlers (tests,
@@ -430,7 +479,7 @@ export class JobQueue {
                   tenant_id=coalesce(tenant_id,$6::uuid)
             WHERE id=$1 AND status='queued' AND protocol_version=$7
               AND ($8::text IS NULL OR workload_class=$8::text)
-          RETURNING id,tenant_id AS "tenantId",type,payload,attempts,
+          RETURNING id,tenant_id AS "tenantId",type,payload,payload::text AS "exactPayloadJson",attempts,
                     max_attempts AS "maxAttempts",protocol_version AS "protocolVersion",
                     retry_safety AS "retrySafety",claim_token AS "claimToken",
                     claim_fence AS "claimFence",workload_class AS "workloadClass",
@@ -516,9 +565,15 @@ export class JobQueue {
       jobId: job.id,
     });
     const start = Date.now();
+    let recoveryReservation: RecoveryDispatchReservation | null = null;
+    let handlerStarted = false;
     const heartbeat = startJobHeartbeat({
       leaseSeconds: this.leaseSeconds,
       renew: async (): Promise<boolean> => {
+        if (recoveryOwner) {
+          try { await assertRecoveryOwner(recoveryOwner); }
+          catch { return false; }
+        }
         const result = await getPool().query(
         `WITH renewed AS (
            UPDATE jobs SET lease_expires_at=clock_timestamp()+($5 || ' seconds')::interval,lease_heartbeat_at=clock_timestamp()
@@ -556,6 +611,19 @@ export class JobQueue {
           registerHeartbeat: heartbeat.register,
         });
         captureActualJobOrigin(originalExecution, heartbeat, job!);
+        if (recoveryOwner) {
+          recoveryReservation = await reserveRecoveryDispatch(recoveryOwner, {
+            jobId: job!.id, tenantId: job!.tenantId, jobType: job!.type,
+            workloadClass: job!.workloadClass, deliveryId: job!.deliveryAttemptId,
+            protocolVersion: job!.protocolVersion, payload,
+            ...await this.recoveryMetadata(job!),
+          });
+        }
+        // Admission itself crosses a network boundary. SIGTERM or lease loss
+        // while awaiting it must not start a handler after the earlier check.
+        if (signal?.aborted) throw new WorkerDrainBeforeDispatchError();
+        if (heartbeat.lost) throw new Error("Worker lost the durable job lease before handler dispatch");
+        handlerStarted = true;
         await handler(payload, originalExecution);
       });
       await heartbeat.stop();
@@ -576,6 +644,7 @@ export class JobQueue {
         [job.id, this.instanceId, job.claimToken, job.claimFence, job.deliveryAttemptId],
       );
       if (completed.rowCount !== 1) throw new Error("Worker no longer owns the durable job lease");
+      if (recoveryReservation) await finishRecoveryDispatch(recoveryReservation, "completed");
     } catch (err) {
       await heartbeat.stop();
       const ms = Date.now() - start;
@@ -597,8 +666,37 @@ export class JobQueue {
            WHERE id=$5 AND claim_token=$3 AND EXISTS(SELECT 1 FROM returned)`,
         [job.id, this.instanceId, job.claimToken, job.claimFence, job.deliveryAttemptId]);
         if (drained.rowCount !== 1) throw new Error("Worker lost the durable job lease while returning an undispatched claim");
+        if (recoveryReservation) await finishRecoveryDispatch(recoveryReservation, "retryable");
         log.info({ ms }, `job ${job.type} returned to queue before dispatch on shutdown`);
         return false;
+      }
+      if (recoveryOwner && !handlerStarted) {
+        // The current delivery never entered a handler. A reservation collision
+        // is uncertainty from another timeline, not successful or failed work.
+        // Infrastructure unavailability can retry admission without spending a
+        // business attempt; no authority error is allowed to mark completion.
+        const conflict = err instanceof RecoveryOwnershipError
+          && (err.code === "RECOVERY_DISPATCH_RESERVED" || err.code === "RECOVERY_PAYLOAD_CONFLICT"
+            || err.code === "RECOVERY_WORK_RECONCILIATION_REQUIRED");
+        const detail = err instanceof RecoveryOwnershipError ? err.code : "RECOVERY_AUTHORITY_UNAVAILABLE";
+        const withheld = await getPool().query(`
+          WITH withheld AS (
+            UPDATE jobs SET status=$5,attempts=greatest(0,attempts-1),last_error=$6,
+              run_at=now()+interval '5 seconds',started_at=NULL,lease_owner=NULL,
+              lease_expires_at=NULL,lease_heartbeat_at=NULL,claim_token=NULL
+             WHERE id=$1 AND status='running' AND lease_owner=$2 AND claim_token=$3 AND claim_fence=$4
+             RETURNING id
+          )
+          UPDATE job_delivery_attempts SET outcome=$7,finished_at=clock_timestamp(),
+            failure_kind='recovery_fence',failure_detail=$6
+           WHERE id=$8 AND claim_token=$3 AND EXISTS(SELECT 1 FROM withheld)`,
+        [job.id, this.instanceId, job.claimToken, job.claimFence,
+          conflict ? "quarantined" : "queued", detail,
+          conflict ? "reconciliation_required" : "known_failed", job.deliveryAttemptId]);
+        if (recoveryReservation) await finishRecoveryDispatch(recoveryReservation,
+          withheld.rowCount === 1 && !conflict ? "retryable" : "unknown");
+        log.warn({ recoveryFence: detail, ms }, `job ${job.type} withheld before handler dispatch`);
+        return true;
       }
       const capacityDeferred = err instanceof ComputeCapacityUnavailableError;
       const safelyReplayable = job.retrySafety === "pure"
@@ -677,7 +775,7 @@ export class JobQueue {
         // delivery but restore the logical attempt and defer durably.
         const jitterMs = Number.parseInt(job.id.replaceAll("-", "").slice(-3), 16) % 3_000;
         const deferMs = Math.min(60_000, err.retryAfterMs + jitterMs);
-        await getPool().query(`
+        const deferred = await getPool().query(`
           WITH deferred AS (
             UPDATE jobs SET status='queued',attempts=greatest(0,attempts-1),
               run_at=now()+($5::int || ' milliseconds')::interval,
@@ -692,6 +790,8 @@ export class JobQueue {
            WHERE id=$7 AND claim_token=$3 AND EXISTS(SELECT 1 FROM deferred)`,
         [job.id, this.instanceId, job.claimToken, job.claimFence, deferMs, err.resourceKey, job.deliveryAttemptId]);
         log.warn({ resourceKey: err.resourceKey, deferMs, ms }, `job ${job.type} deferred for shared capacity`);
+        if (recoveryReservation) await finishRecoveryDispatch(recoveryReservation,
+          deferred.rowCount === 1 ? "retryable" : "unknown");
         return true;
       }
       Sentry.addBreadcrumb({ category: "job", message: job.type, data: { ok: false, ms, correlationId } });
@@ -709,7 +809,7 @@ export class JobQueue {
       const retryDelayMs = err instanceof RetryableJobError
         ? err.retryAfterMs
         : 30_000 * 2 ** attempts;
-      await getPool().query(
+      const failed = await getPool().query(
         `WITH finished AS (
            UPDATE jobs SET status=$5,last_error=$6,run_at=now()+($7 || ' milliseconds')::interval,
                            started_at=NULL,lease_owner=NULL,lease_expires_at=NULL,lease_heartbeat_at=NULL,claim_token=NULL
@@ -725,6 +825,8 @@ export class JobQueue {
           err instanceof RetryableJobError ? "retryable" : "handler_error",
           err instanceof Error ? err.message : String(err), job.deliveryAttemptId],
       );
+      if (recoveryReservation) await finishRecoveryDispatch(recoveryReservation,
+        failed.rowCount === 1 && automaticallyRetryable && !dead ? "retryable" : "unknown");
     } finally {
       await heartbeat.stop();
     }
