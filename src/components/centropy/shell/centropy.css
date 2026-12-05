@@ -106,6 +106,10 @@
 .ct-composer__hint { display: inline-flex; align-items: center; gap: 6px; color: var(--ct-faint); font-size: 11px; flex-basis: 100%; line-height: 1.4; }
 .ct-composer__tools button { border: 0; background: transparent; color: var(--ct-muted); display: inline-flex; align-items: center; gap: 5px; padding: 5px; }
 .ct-composer__tools button[aria-pressed="true"] { color: var(--ct-accent); }
+.ct-composer__model { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border: 1px solid rgba(142, 191, 231, .22); border-radius: 999px; background: rgba(98, 216, 255, .06); color: var(--ct-muted); font-size: 12px; line-height: 1.2; }
+.ct-composer__model:focus-within { border-color: rgba(98, 216, 255, .64); color: var(--ct-text); }
+.ct-composer__model select { border: 0; background: transparent; color: inherit; font: inherit; outline: 0; cursor: pointer; max-width: 170px; }
+.ct-composer__model select option { background: #0c1520; color: var(--ct-text); }
 .ct-composer__partial, .ct-composer__voice-error { margin: 0 15px 8px !important; font-size: 12px !important; line-height: 1.4 !important; }
 .ct-composer__partial { color: var(--ct-accent) !important; }
 .ct-composer__voice-error { color: var(--ct-red) !important; }

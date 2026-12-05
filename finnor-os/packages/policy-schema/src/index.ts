@@ -105,9 +105,15 @@ export const OperatingInteractionContextSchema = z.object({
 });
 export type OperatingInteractionContextInput = z.infer<typeof OperatingInteractionContextSchema>;
 
+export const ModelSelectionSchema = z.enum(["auto", "ergo", "sonnet", "deepseek"]);
+export type ModelSelectionInput = z.infer<typeof ModelSelectionSchema>;
+
 export const SubmitInstructionSchema = z.object({
   instruction: z.string().min(1).max(10_000),
   channel: z.enum(["voice", "text", "console"]).default("console"),
+  // Optional model preference from the frontend picker. Selects only from the
+  // allowlisted Bedrock provider chain; confers no authority or policy bypass.
+  modelSelection: ModelSelectionSchema.optional(),
   // Interactive clients may request a frozen, reviewable effect before any
   // consequential action is released. Legacy automation keeps its current mode.
   reviewBeforeExecution: z.boolean().optional(),

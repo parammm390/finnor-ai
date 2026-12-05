@@ -11,7 +11,7 @@ if (!token) throw new Error("VERCEL_TOKEN is required")
 if (environment.AWS_BEDROCK_AUTH_MODE !== "iam" || environment.AWS_BEDROCK_REGION !== contract.topology.worker.region) {
   throw new Error("API model runtime must use IAM in the selected project Region")
 }
-if (Object.keys(environment).some((key) => !/^AWS_BEDROCK_(AUTH_MODE|REGION|(GLM|MISTRAL|DEEPSEEK)_MODEL_ID)$/.test(key))) {
+if (Object.keys(environment).some((key) => !/^AWS_BEDROCK_(AUTH_MODE|REGION|(ERGO|SONNET|DEEPSEEK)_MODEL_ID)$/.test(key))) {
   throw new Error("Model runtime configuration may contain only non-secret routing fields")
 }
 const capabilityRuntime = contract.topology.capabilityUpgrades
