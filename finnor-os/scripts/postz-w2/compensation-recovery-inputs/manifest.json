@@ -30,7 +30,7 @@
     "hunkSha256": "e9def588415afd3ce2d61f997027b542ab54a9f2b92b8d4d0b3eaa0d9c6c5f42",
     "fixedSha256": "7e510ddd84ca96ea6b7b03bea3d778210cb44c1454453751952953cbd04b40b4",
     "beforeSha256": "ba5cfaeb6bf3add9e75a2d0078305a929cc4f34a39657a0f0eac88e40e0e76a4",
-    "receivingRevision": "draft-242-owner-integration"
+    "receivingRevision": "draft-268-owner-integration"
   },
   "receivingPreimages": {
     "historicalSourceRevision": "df81c1dbc073de7e28fd7e02e628c6b218d3e02c",

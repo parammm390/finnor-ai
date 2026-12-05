@@ -17,6 +17,7 @@ import {
   workPlanRevisions,
   workQueryExecutions,
   works,
+  transactionClient,
   withTenant,
   resolveTenantVertical,
   type Db,
@@ -554,6 +555,7 @@ export async function requestWorkforceAssignment(params: {
         expectedRevision: params.objectiveLoop.revision,
         expectedStepNumber: objectiveStep.stepNumber,
         workforceAssignmentId: assignment.id,
+        ...(objective?.dealOutcomePack && params.node.kind === "check" ? { nativeCheckDeliveryVersion: 1 } : {}),
       },
       idempotencyKey: `workforce:${assignment.id}:attempt:1`,
       lane: "interactive",
@@ -649,6 +651,97 @@ async function assignmentHasAmbiguousEffectTx(db: Db, assignment: typeof workfor
   ]);
   if (effect && ["executing", "executed", "partially_verified", "unverified", "reconciliation_required"].includes(effect.status)) return true;
   return action?.status === "executing" || (action?.status === "completed" && effect?.status !== "verified");
+}
+
+export type ScheduledWorkforceCheck = {
+  assignmentId: string;
+  workId: string;
+  loopId: string;
+  revision: number;
+  stepId: string;
+  planId: string;
+  planNodeId: string;
+  leaseOwner: string;
+};
+
+/** Claim the already reserved check frontier. The Objective owner holds the
+ * material fence. Use the same step → profile → assignment lock order as the
+ * scalar owner, and charge one physical profile slot to each member. */
+export async function claimScheduledWorkforceChecksTx(db: Db, tenantId: string,
+  claims: readonly ScheduledWorkforceCheck[]): Promise<Set<string>> {
+  if (!claims.length) return new Set();
+  const client = transactionClient(db);
+  const binds = `FROM jsonb_to_recordset($2::jsonb) AS x("assignmentId" uuid,"workId" uuid,"loopId" uuid,
+      revision int,"stepId" uuid,"planId" uuid,"planNodeId" text,"leaseOwner" text)
+    JOIN workforce_assignments a ON a.tenant_id=$1 AND a.id=x."assignmentId" AND a.work_id=x."workId"
+      AND a.objective_loop_id=x."loopId" AND a.objective_revision=x.revision AND a.objective_step_id=x."stepId"
+      AND a.plan_revision_id=x."planId" AND a.plan_node_id=x."planNodeId"
+    JOIN work_objective_steps s ON s.tenant_id=a.tenant_id AND s.id=a.objective_step_id AND s.work_id=a.work_id
+      AND s.objective_loop_id=a.objective_loop_id AND s.objective_revision=a.objective_revision
+      AND s.plan_revision_id=a.plan_revision_id AND s.plan_node_id=a.plan_node_id AND s.attempt_number=a.node_attempt`;
+  const ready = `a.node_kind='check' AND a.state='queued' AND s.execution_role='node' AND s.execution_state='scheduled'
+    AND s.claim_owner IS NULL AND s.claim_until IS NULL AND s.completed_at IS NULL`;
+  const inputs = [tenantId, JSON.stringify(claims)];
+  const { rows: steps } = await client.query<{ profile_id: string }>(`SELECT a.agent_profile_id AS profile_id
+    ${binds} WHERE ${ready} ORDER BY s.id FOR UPDATE OF s`, inputs);
+  const profiles = [...new Set(steps.map(step => step.profile_id))];
+  if (!profiles.length) return new Set();
+  await client.query(`SELECT id FROM agent_profiles WHERE tenant_id=$1 AND id=ANY($2::uuid[]) ORDER BY id FOR NO KEY UPDATE`, [tenantId, profiles]);
+  const { rows: candidates } = await client.query<{
+    id: string;
+    profile_id: string;
+    model_route: AgentModelRoute;
+    max_concurrent_assignments: number;
+    physical: number;
+  }>(`WITH exact AS MATERIALIZED (
+      SELECT a.id,a.tenant_id,a.work_id,a.objective_loop_id,a.objective_revision,a.plan_revision_id,
+        a.agent_profile_id,a.agent_revision_id,a.created_at
+      ${binds} WHERE ${ready} AND a.agent_profile_id=ANY($3::uuid[]) ORDER BY a.id FOR UPDATE OF a
+    ), occupied AS MATERIALIZED (
+      SELECT agent_profile_id,count(*)::int AS n FROM workforce_assignments WHERE tenant_id=$1
+        AND agent_profile_id=ANY($3::uuid[]) AND state IN ('claimed','running') GROUP BY agent_profile_id
+    ) SELECT a.id,a.agent_profile_id AS profile_id,ar.model_route,ar.max_concurrent_assignments,
+      coalesce(o.n,0) AS physical
+    FROM exact a
+    JOIN work_objective_loops l ON l.tenant_id=a.tenant_id AND l.id=a.objective_loop_id AND l.work_id=a.work_id AND l.revision=a.objective_revision
+    JOIN work_plan_revisions p ON p.tenant_id=a.tenant_id AND p.id=a.plan_revision_id AND p.work_id=a.work_id AND p.objective_loop_id=l.id
+    JOIN works w ON w.tenant_id=a.tenant_id AND w.id=a.work_id
+    JOIN agent_profiles ap ON ap.tenant_id=a.tenant_id AND ap.id=a.agent_profile_id AND ap.status='enabled'
+    JOIN agent_profile_revisions ar ON ar.tenant_id=a.tenant_id AND ar.id=a.agent_revision_id AND ar.agent_profile_id=ap.id AND ar.status='active'
+    LEFT JOIN occupied o ON o.agent_profile_id=ap.id
+    WHERE p.status='active' AND l.state='continue'
+      AND w.status NOT IN ('blocked','completed','failed','cancelled') AND l.deadline_at>clock_timestamp()
+      AND l.action_count<=l.max_actions AND l.query_count<l.max_queries
+      AND greatest(clock_timestamp()-a.created_at,'0 seconds') < l.deadline_at-l.created_at
+      AND greatest(clock_timestamp()-a.created_at,'0 seconds') < (ar.autonomy_limits->>'maxWallClockMs')::double precision*interval '1 millisecond'
+    FOR SHARE OF ar`, [...inputs, profiles]);
+  const byId = new Map(candidates.map(candidate => [candidate.id, candidate]));
+  const admitted: ScheduledWorkforceCheck[] = [];
+  const slots = new Map<string, number>();
+  for (const claim of claims) {
+    const candidate = byId.get(claim.assignmentId);
+    if (!candidate || !routeAvailable(candidate.model_route)) continue;
+    const n = slots.get(candidate.profile_id) ?? candidate.physical;
+    if (n >= candidate.max_concurrent_assignments) continue;
+    slots.set(candidate.profile_id, n + 1);
+    admitted.push(claim);
+  }
+  if (!admitted.length) return new Set();
+  const leases = [tenantId, JSON.stringify(admitted), new Date(Date.now() + WORKFORCE_LEASE_MS)];
+  const owners = `jsonb_to_recordset($2::jsonb) AS x("assignmentId" uuid,"stepId" uuid,"leaseOwner" text)`;
+  const claimed = await client.query(`UPDATE workforce_assignments a SET state='claimed',attempt=a.attempt+1,
+      lease_owner=x."leaseOwner",lease_until=$3,started_at=coalesce(started_at,clock_timestamp()),updated_at=clock_timestamp()
+    FROM ${owners} WHERE a.tenant_id=$1 AND a.id=x."assignmentId" AND a.state='queued'`, leases);
+  const running = await client.query(`UPDATE workforce_assignments a SET state='running',updated_at=clock_timestamp()
+    FROM ${owners} WHERE a.tenant_id=$1 AND a.id=x."assignmentId" AND a.state='claimed' AND a.lease_owner=x."leaseOwner"`, leases.slice(0, 2));
+  const logical = await client.query(`UPDATE work_objective_steps s SET execution_state='running',claim_owner=x."leaseOwner",
+      claim_until=$3,claimed_at=coalesce(claimed_at,clock_timestamp())
+    FROM ${owners} WHERE s.tenant_id=$1 AND s.id=x."stepId" AND s.execution_state='scheduled' AND s.claim_owner IS NULL
+      AND s.completed_at IS NULL`, leases);
+  if ([claimed, running, logical].some(result => result.rowCount !== admitted.length)) {
+    throw new Error("The scheduled check frontier lost its exact assignment during claim");
+  }
+  return new Set(admitted.map(claim => claim.assignmentId));
 }
 
 export async function claimWorkforceAssignment(params: {
@@ -771,14 +864,14 @@ export async function claimWorkforceAssignment(params: {
         maxKnownTokens: null,
       },
     );
-    const [profileUsage] = await db.select({
+    const [profileUsage] = assignment.nodeKind === "action" || assignment.nodeKind === "query" ? await db.select({
       actions: sql<number>`count(*) FILTER (WHERE ${workforceAssignments.nodeKind} = 'action')::int`,
       queries: sql<number>`count(*) FILTER (WHERE ${workforceAssignments.nodeKind} = 'query')::int`,
     }).from(workforceAssignments).where(and(
       eq(workforceAssignments.tenantId, params.tenantId),
       eq(workforceAssignments.workId, assignment.workId),
       eq(workforceAssignments.agentProfileId, assignment.agentProfileId),
-    ));
+    )) : [];
     // The current assignment was already reserved, so equality is allowed at
     // claim. A stale or over-reserved claim still fails closed. Wall time is
     // measured from this assignment, not from a Work that may await humans for
@@ -1002,96 +1095,120 @@ function sourceRef(type: LearningSourceRef["type"], id: string, value?: unknown)
 /** Derives one immutable observation exclusively from durable P6/execution rows.
  * No model critique, rationale, self-rating, or free-form Work instruction is read. */
 export async function recordLearningObservationForAssignment(tenantId: string, assignmentId: string): Promise<typeof learningObservations.$inferSelect | null> {
-  return withTenant(tenantId, async (db) => {
-    const [existing] = await db.select().from(learningObservations).where(and(eq(learningObservations.tenantId, tenantId), eq(learningObservations.workforceAssignmentId, assignmentId))).limit(1);
-    if (existing) return existing;
-    const [assignment] = await db.select().from(workforceAssignments).where(and(eq(workforceAssignments.tenantId, tenantId), eq(workforceAssignments.id, assignmentId))).limit(1);
-    if (!assignment || !["completed", "failed", "cancelled", "reassigned"].includes(assignment.state) || !assignment.objectiveStepId) return null;
-    const [step] = await db.select().from(workObjectiveSteps).where(and(eq(workObjectiveSteps.tenantId, tenantId), eq(workObjectiveSteps.id, assignment.objectiveStepId))).limit(1);
-    const [plan] = await db.select().from(workPlanRevisions).where(and(eq(workPlanRevisions.tenantId, tenantId), eq(workPlanRevisions.id, assignment.planRevisionId))).limit(1);
-    if (!step?.completedAt || !plan) return null;
-    const [action] = assignment.domainActionId ? await db.select().from(domainActions).where(and(eq(domainActions.tenantId, tenantId), eq(domainActions.id, assignment.domainActionId))).limit(1) : [];
-    const [query] = step.queryExecutionId ? await db.select().from(workQueryExecutions).where(and(eq(workQueryExecutions.tenantId, tenantId), eq(workQueryExecutions.id, step.queryExecutionId))).limit(1) : [];
-    const [effectRows, receiptRows, waitRows] = await Promise.all([
-      action ? db.select().from(businessEffects).where(and(eq(businessEffects.tenantId, tenantId), eq(businessEffects.domainActionId, action.id))) : Promise.resolve([]),
-      action ? db.select().from(decisionReceipts).where(and(eq(decisionReceipts.tenantId, tenantId), eq(decisionReceipts.domainActionId, action.id))) : Promise.resolve([]),
-      db.select().from(workEventWaits).where(and(eq(workEventWaits.tenantId, tenantId), eq(workEventWaits.objectiveStepId, step.id))),
-    ]);
-    const proof = record(plan.completionProof);
-    const sourceRefs: LearningSourceRef[] = [
-      sourceRef("objective_step", step.id, { outcome: step.iterationOutcome, failure: step.failure, observation: step.observation }),
-      sourceRef("plan_node", assignment.planNodeId, { planRevisionId: assignment.planRevisionId, capability: assignment.capability }),
-      ...(proof.verified === true ? [sourceRef("completion_proof" as const, plan.id, proof)] : []),
-      ...(action ? [sourceRef("domain_action" as const, action.id, { status: action.status, businessEffectId: action.businessEffectId })] : []),
-      ...effectRows.map((effect) => ({ type: "business_effect" as const, id: effect.id, hash: effect.semanticHash })),
-      ...receiptRows.map((receipt) => sourceRef("decision_receipt", receipt.id, { finalizedAt: receipt.finalizedAt, failure: receipt.failure, verification: receipt.verification, executedEffectHash: receipt.executedEffectHash })),
-      ...(query ? [sourceRef("query_execution" as const, query.id, { status: query.status, durationMs: query.durationMs, failure: query.failure })] : []),
-      ...waitRows.filter((wait) => wait.matchedEventId || wait.status === "timed_out").map((wait) => sourceRef("work_event_wait", wait.id, { status: wait.status, matchedEventId: wait.matchedEventId })),
-    ];
-    const failure = canonicalJson({ assignment: assignment.failure, step: step.failure, stepReason: step.decisionReason, action: action ? { status: action.status } : null, query: query ? { status: query.status, failure: query.failure } : null, effects: effectRows.map((effect) => ({ status: effect.status })) }).toLowerCase();
-    const waitSatisfied = waitRows.some((wait) => wait.status === "satisfied" && wait.matchedEventId);
-    const durableSuccess = proof.verified === true
-      || query?.status === "succeeded"
-      || action?.status === "completed"
-      || effectRows.some((effect) => effect.status === "verified")
-      || waitSatisfied;
-    const outcomeClass = attributeLearningOutcome({
-      verifiedCompletion: assignment.state === "completed" && durableSuccess,
-      userCancelled: assignment.state === "cancelled" || /user.?cancel|objective.?cancel/.test(failure),
-      humanRejected: action?.status === "rejected" || /human.?reject|approval.?reject/.test(failure),
-      humanCorrected: /human.?correct/.test(failure),
-      authorityDenied: /authority.?denied|authority_denial/.test(failure),
-      schemaOrCompileRejected: /schema|compile.?reject|plan.?compil/.test(failure),
-      providerUnavailable: /provider.*(?:unavailable|down)|microsoft.*(?:unavailable|down)|blocked_integration_unavailable|circuit.?open/.test(failure),
-      externalFailure: effectRows.some((effect) => ["divergent", "reconciliation_required", "failed"].includes(effect.status)) || /external.?failure/.test(failure),
-      staleWorldOrReplan: /stale|supersed|replan|plan_changed/.test(failure),
-      timedOut: /timed?.?out|deadline/.test(failure),
-      businessOutcomeFailed: action?.status === "failed" || /business.?outcome.?fail/.test(failure),
-      planningFailed: /planner|planning.?fail/.test(failure),
-      recovered: /recover/.test(failure),
-    });
-    const verified = sourceRefs.length > 0 && (outcomeClass !== "verified_completion" || durableSuccess);
-    const snapshot = record(plan.planningSnapshot);
-    const occurredAt = assignment.completedAt ?? step.completedAt;
-    const latencyMs = assignment.startedAt ? Math.max(0, occurredAt.getTime() - assignment.startedAt.getTime()) : null;
-    const knownCosts = receiptRows.map((receipt) => receipt.llmCostUsd).filter((cost): cost is number => typeof cost === "number" && Number.isFinite(cost));
-    const observationBody: Omit<LearningObservation, "id" | "observationHash"> = {
-      tenantId,
-      agentProfileId: assignment.agentProfileId,
-      agentRevisionId: assignment.agentRevisionId,
-      workforceAssignmentId: assignment.id,
-      capability: assignment.capability,
-      nodeKind: assignment.nodeKind,
-      contextClass: `${typeof snapshot.verticalKey === "string" ? snapshot.verticalKey : "unknown"}:${assignment.nodeKind}`,
-      workId: assignment.workId,
-      planRevisionId: assignment.planRevisionId,
-      planNodeId: assignment.planNodeId,
-      outcomeClass,
-      verified,
-      sourceRefs,
-      contextFeatures: {
-        verticalKey: typeof snapshot.verticalKey === "string" ? snapshot.verticalKey : "unknown",
-        nodeKind: assignment.nodeKind,
+  return (await recordLearningObservationsForAssignments(tenantId, [assignmentId])).get(assignmentId) ?? null;
+}
+
+export async function recordLearningObservationsForAssignments(tenantId: string, assignmentIds: readonly string[]) {
+  if (!assignmentIds.length) return new Map<string, typeof learningObservations.$inferSelect>();
+  return withTenant(tenantId, async db => {
+    const readExisting = (ids: readonly string[]) => db.select().from(learningObservations).where(and(
+      eq(learningObservations.tenantId, tenantId), inArray(learningObservations.workforceAssignmentId, ids)));
+    const found = new Map((await readExisting(assignmentIds)).map(row => [row.workforceAssignmentId, row]));
+    const pending = [...new Set(assignmentIds)].filter(id => !found.has(id));
+    if (!pending.length) return found;
+    const sources = await db.select({ assignment: workforceAssignments, step: {
+      id: workObjectiveSteps.id, completedAt: workObjectiveSteps.completedAt, iterationOutcome: workObjectiveSteps.iterationOutcome,
+      failure: workObjectiveSteps.failure, observation: workObjectiveSteps.observation, decisionReason: workObjectiveSteps.decisionReason,
+    }, plan: { id: workPlanRevisions.id, completionProof: workPlanRevisions.completionProof, reason: workPlanRevisions.reason,
+      vertical: sql<unknown>`${workPlanRevisions.planningSnapshot}->'verticalKey'` },
+    action: { id: domainActions.id, status: domainActions.status, businessEffectId: domainActions.businessEffectId },
+    query: { id: workQueryExecutions.id, status: workQueryExecutions.status, durationMs: workQueryExecutions.durationMs, failure: workQueryExecutions.failure },
+    }).from(workforceAssignments)
+      .innerJoin(workObjectiveSteps, and(eq(workObjectiveSteps.tenantId, tenantId), eq(workObjectiveSteps.id, workforceAssignments.objectiveStepId)))
+      .innerJoin(workPlanRevisions, and(eq(workPlanRevisions.tenantId, tenantId), eq(workPlanRevisions.id, workforceAssignments.planRevisionId)))
+      .leftJoin(domainActions, and(eq(domainActions.tenantId, tenantId), eq(domainActions.id, workforceAssignments.domainActionId)))
+      .leftJoin(workQueryExecutions, and(eq(workQueryExecutions.tenantId, tenantId), eq(workQueryExecutions.id, workObjectiveSteps.queryExecutionId)))
+      .where(and(eq(workforceAssignments.tenantId, tenantId), inArray(workforceAssignments.id, pending),
+        inArray(workforceAssignments.state, ["completed", "failed", "cancelled", "reassigned"])));
+    if (!sources.length) return found;
+    const waits = await db.select({ objectiveStepId: workEventWaits.objectiveStepId, id: workEventWaits.id,
+      status: workEventWaits.status, matchedEventId: workEventWaits.matchedEventId }).from(workEventWaits).where(and(
+      eq(workEventWaits.tenantId, tenantId), inArray(workEventWaits.objectiveStepId, sources.map(({ step }) => step.id))));
+    const proposed = await Promise.all(sources.map(async ({ assignment, step, plan, action, query }) => {
+      if (!step.completedAt) return null;
+      const waitRows = waits.filter(wait => wait.objectiveStepId === step.id);
+      const [effectRows, receiptRows] = action ? await Promise.all([
+        db.select().from(businessEffects).where(and(eq(businessEffects.tenantId, tenantId), eq(businessEffects.domainActionId, action.id))),
+        db.select().from(decisionReceipts).where(and(eq(decisionReceipts.tenantId, tenantId), eq(decisionReceipts.domainActionId, action.id))),
+      ]) : [[], []];
+      const proof = record(plan.completionProof);
+      const sourceRefs: LearningSourceRef[] = [
+        sourceRef("objective_step", step.id, { outcome: step.iterationOutcome, failure: step.failure, observation: step.observation }),
+        sourceRef("plan_node", assignment.planNodeId, { planRevisionId: assignment.planRevisionId, capability: assignment.capability }),
+        ...(proof.verified === true ? [sourceRef("completion_proof" as const, plan.id, proof)] : []),
+        ...(action ? [sourceRef("domain_action" as const, action.id, { status: action.status, businessEffectId: action.businessEffectId })] : []),
+        ...effectRows.map((effect) => ({ type: "business_effect" as const, id: effect.id, hash: effect.semanticHash })),
+        ...receiptRows.map((receipt) => sourceRef("decision_receipt", receipt.id, { finalizedAt: receipt.finalizedAt, failure: receipt.failure, verification: receipt.verification, executedEffectHash: receipt.executedEffectHash })),
+        ...(query ? [sourceRef("query_execution" as const, query.id, { status: query.status, durationMs: query.durationMs, failure: query.failure })] : []),
+        ...waitRows.filter((wait) => wait.matchedEventId || wait.status === "timed_out").map((wait) => sourceRef("work_event_wait", wait.id, { status: wait.status, matchedEventId: wait.matchedEventId })),
+      ];
+      const failure = canonicalJson({ assignment: assignment.failure, step: step.failure, stepReason: step.decisionReason, action: action ? { status: action.status } : null, query: query ? { status: query.status, failure: query.failure } : null, effects: effectRows.map((effect) => ({ status: effect.status })) }).toLowerCase();
+      const waitSatisfied = waitRows.some((wait) => wait.status === "satisfied" && wait.matchedEventId);
+      const durableSuccess = proof.verified === true
+        || query?.status === "succeeded"
+        || action?.status === "completed"
+        || effectRows.some((effect) => effect.status === "verified")
+        || waitSatisfied;
+      const outcomeClass = attributeLearningOutcome({
+        verifiedCompletion: assignment.state === "completed" && durableSuccess,
+        userCancelled: assignment.state === "cancelled" || /user.?cancel|objective.?cancel/.test(failure),
+        humanRejected: action?.status === "rejected" || /human.?reject|approval.?reject/.test(failure),
+        humanCorrected: /human.?correct/.test(failure),
+        authorityDenied: /authority.?denied|authority_denial/.test(failure),
+        schemaOrCompileRejected: /schema|compile.?reject|plan.?compil/.test(failure),
+        providerUnavailable: /provider.*(?:unavailable|down)|microsoft.*(?:unavailable|down)|blocked_integration_unavailable|circuit.?open/.test(failure),
+        externalFailure: effectRows.some((effect) => ["divergent", "reconciliation_required", "failed"].includes(effect.status)) || /external.?failure/.test(failure),
+        staleWorldOrReplan: /stale|supersed|replan|plan_changed/.test(failure),
+        timedOut: /timed?.?out|deadline/.test(failure),
+        businessOutcomeFailed: action?.status === "failed" || /business.?outcome.?fail/.test(failure),
+        planningFailed: /planner|planning.?fail/.test(failure),
+        recovered: /recover/.test(failure),
+      });
+      const verified = sourceRefs.length > 0 && (outcomeClass !== "verified_completion" || durableSuccess);
+      const vertical = typeof plan.vertical === "string" ? plan.vertical : "unknown";
+      const occurredAt = assignment.completedAt ?? step.completedAt;
+      const latencyMs = assignment.startedAt ? Math.max(0, occurredAt.getTime() - assignment.startedAt.getTime()) : null;
+      const knownCosts = receiptRows.map((receipt) => receipt.llmCostUsd).filter((cost): cost is number => typeof cost === "number" && Number.isFinite(cost));
+      const observationBody: Omit<LearningObservation, "id" | "observationHash"> = {
+        tenantId,
+        agentProfileId: assignment.agentProfileId,
+        agentRevisionId: assignment.agentRevisionId,
+        workforceAssignmentId: assignment.id,
         capability: assignment.capability,
-        planReason: plan.reason,
-      },
-      measuredMetrics: {
-        latencyMs,
-        knownCostUsd: knownCosts.length > 0 ? knownCosts.reduce((sum, cost) => sum + cost, 0) : null,
-        knownTokens: null,
-        replans: outcomeClass === "stale_world_replan" ? 1 : 0,
-        recoveries: outcomeClass === "recovery" ? 1 : 0,
-      },
-      occurredAt: occurredAt.toISOString(),
-    };
-    const [created] = await db.insert(learningObservations).values({
-      ...observationBody,
-      occurredAt,
-      observationHash: learningObservationHash(observationBody),
-    }).onConflictDoNothing().returning();
-    if (created) return created;
-    const [raced] = await db.select().from(learningObservations).where(and(eq(learningObservations.tenantId, tenantId), eq(learningObservations.workforceAssignmentId, assignmentId))).limit(1);
-    return raced ?? null;
+        nodeKind: assignment.nodeKind,
+        contextClass: `${vertical}:${assignment.nodeKind}`,
+        workId: assignment.workId,
+        planRevisionId: assignment.planRevisionId,
+        planNodeId: assignment.planNodeId,
+        outcomeClass,
+        verified,
+        sourceRefs,
+        contextFeatures: {
+          verticalKey: vertical,
+          nodeKind: assignment.nodeKind,
+          capability: assignment.capability,
+          planReason: plan.reason,
+        },
+        measuredMetrics: {
+          latencyMs,
+          knownCostUsd: knownCosts.length > 0 ? knownCosts.reduce((sum, cost) => sum + cost, 0) : null,
+          knownTokens: null,
+          replans: outcomeClass === "stale_world_replan" ? 1 : 0,
+          recoveries: outcomeClass === "recovery" ? 1 : 0,
+        },
+        occurredAt: occurredAt.toISOString(),
+      };
+      return { ...observationBody, occurredAt, observationHash: learningObservationHash(observationBody) };
+    }));
+    const values = proposed.filter(value => value !== null);
+    if (!values.length) return found;
+    const created = await db.insert(learningObservations).values(values).onConflictDoNothing().returning();
+    for (const row of created) found.set(row.workforceAssignmentId, row);
+    const raced = values.map(value => value.workforceAssignmentId).filter(id => !found.has(id));
+    if (raced.length) {
+      for (const row of await readExisting(raced)) found.set(row.workforceAssignmentId, row);
+    }
+    return found;
   });
 }
 

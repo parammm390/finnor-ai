@@ -59,16 +59,19 @@ export function isMilestoneLate(milestone: { state: string; targetAt: Date | str
   return !Number.isNaN(target.getTime()) && target.getTime() < now.getTime();
 }
 
+export const OPEN_REQUEST_STATES = ["open", "acknowledged"] as readonly string[];
+
+export const POSITIVE_DEPENDENCY_STATES: Readonly<Record<string, readonly string[]>> = {
+  pe_workstream: ["complete", "cancelled"],
+  pe_request: ["fulfilled", "cancelled"],
+  pe_deliverable: ["accepted", "superseded", "cancelled"],
+  pe_finding: ["resolved", "accepted", "superseded"],
+  pe_deal_risk: ["resolved", "accepted"],
+  pe_milestone: ["achieved", "cancelled"],
+  pe_closing_condition: ["satisfied", "waived"],
+  pe_closing_item: ["verified", "cancelled"],
+};
+
 export function isPositiveDependencyResolution(entityType: string, state: PeLifecycleState | string): boolean {
-  switch (entityType) {
-    case "pe_workstream": return state === "complete" || state === "cancelled";
-    case "pe_request": return state === "fulfilled" || state === "cancelled";
-    case "pe_deliverable": return state === "accepted" || state === "superseded" || state === "cancelled";
-    case "pe_finding": return state === "resolved" || state === "accepted" || state === "superseded";
-    case "pe_deal_risk": return state === "resolved" || state === "accepted";
-    case "pe_milestone": return state === "achieved" || state === "cancelled";
-    case "pe_closing_condition": return state === "satisfied" || state === "waived";
-    case "pe_closing_item": return state === "verified" || state === "cancelled";
-    default: return false;
-  }
+  return Object.hasOwn(POSITIVE_DEPENDENCY_STATES, entityType) && POSITIVE_DEPENDENCY_STATES[entityType]!.includes(state);
 }

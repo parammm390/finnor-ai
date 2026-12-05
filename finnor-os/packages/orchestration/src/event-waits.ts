@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, lte } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, lte, or } from "drizzle-orm";
 import {
   ingestIntegrationEventTx,
   integrationEvents,
@@ -7,6 +7,7 @@ import {
   withTenant,
   workEventWaits,
   workWakeClaims,
+  type Db,
   type IntegrationEventIngestResult,
   type IntegrationEventInput,
 } from "@finnor/db";
@@ -95,10 +96,18 @@ export async function objectiveWakeContext(tenantId: string, objectiveLoopId: st
 }
 
 export async function markObjectiveWakeConsumed(tenantId: string, objectiveLoopId: string, revision: number): Promise<void> {
-  await withTenant(tenantId, (db) => db.update(workWakeClaims).set({ consumedAt: new Date() }).where(and(
+  await withTenant(tenantId, db => markObjectiveWakeConsumedTx(db, tenantId, objectiveLoopId, revision));
+}
+
+export async function markObjectiveWakeConsumedTx(db: Db, tenantId: string, objectiveLoopId: string, revision: number): Promise<void> {
+  return markObjectiveWakesConsumedTx(db, tenantId, [{ id: objectiveLoopId, revision }]);
+}
+
+export async function markObjectiveWakesConsumedTx(db: Db, tenantId: string, loops: readonly { id: string; revision: number }[]): Promise<void> {
+  if (!loops.length) return;
+  await db.update(workWakeClaims).set({ consumedAt: new Date() }).where(and(
     eq(workWakeClaims.tenantId, tenantId),
-    eq(workWakeClaims.objectiveLoopId, objectiveLoopId),
-    lte(workWakeClaims.objectiveRevision, revision),
+    or(...loops.map(loop => and(eq(workWakeClaims.objectiveLoopId, loop.id), lte(workWakeClaims.objectiveRevision, loop.revision)))),
     isNull(workWakeClaims.consumedAt),
-  )));
+  ));
 }

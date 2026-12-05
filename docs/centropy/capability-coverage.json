@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-05T15:52:45.228Z",
-  "sourceBaseCommit": "43fad88c16070fff7c9b531e8a2fd6d765bfc91f",
+  "generatedAt": "2026-12-05T17:47:31.937Z",
+  "sourceBaseCommit": "3a602217e3546e98d746b009770b8fba676d9de6",
   "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -4247,6 +4247,7 @@
         "finnor-os/tests/integration/microsoft365-administration.test.ts",
         "finnor-os/tests/integration/microsoft365-pe-mapping.test.ts",
         "finnor-os/tests/integration/microsoft365-sync-worker.test.ts",
+        "finnor-os/tests/integration/native-objective-check-batch.test.ts",
         "finnor-os/tests/integration/outcome-pack-week.test.ts",
         "finnor-os/tests/integration/payment-webhook-auth.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
@@ -5811,6 +5812,7 @@
         "e2e/centropy-workflow-outcome.spec.ts",
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
         "finnor-os/tests/integration/intake-durability.test.ts",
+        "finnor-os/tests/integration/native-objective-check-batch.test.ts",
         "finnor-os/tests/integration/outcome-pack-week.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/outcome-packs/route.ts",
@@ -6770,6 +6772,7 @@
         "finnor-os/tests/integration/external-operations-idempotency.test.ts",
         "finnor-os/tests/integration/instruction-trace.test.ts",
         "finnor-os/tests/integration/learning-digest.test.ts",
+        "finnor-os/tests/integration/native-objective-check-batch.test.ts",
         "finnor-os/tests/integration/outcome-pack-week.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/phase6-plan-graph-runtime.test.ts",
@@ -6864,6 +6867,7 @@
         "finnor-os/tests/integration/actions-pending-receipts.test.ts",
         "finnor-os/tests/integration/decision-receipts.test.ts",
         "finnor-os/tests/integration/marketing-webhook-auth.test.ts",
+        "finnor-os/tests/integration/native-objective-check-batch.test.ts",
         "finnor-os/tests/integration/outcome-pack-week.test.ts",
         "finnor-os/tests/integration/payment-webhook-auth.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
@@ -7028,6 +7032,7 @@
         "finnor-os/tests/integration/clarification-request.test.ts",
         "finnor-os/tests/integration/computer-execution-fabric.test.ts",
         "finnor-os/tests/integration/heartbeat.test.ts",
+        "finnor-os/tests/integration/native-objective-check-batch.test.ts",
         "finnor-os/tests/integration/outcome-pack-week.test.ts",
         "finnor-os/tests/integration/p2-postgres-transient.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
@@ -7156,6 +7161,7 @@
         "e2e/centropy-real-demo.spec.ts",
         "e2e/phase9-institutional-workstation.spec.ts",
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
+        "finnor-os/tests/integration/native-objective-check-batch.test.ts",
         "finnor-os/tests/integration/outcome-pack-week.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/private-equity-p1-upgrade.test.ts",
@@ -8426,6 +8432,7 @@
         "finnor-os/tests/integration/instructions-routes.test.ts",
         "finnor-os/tests/integration/keyset-pagination.test.ts",
         "finnor-os/tests/integration/microsoft365-pe-mapping.test.ts",
+        "finnor-os/tests/integration/native-objective-check-batch.test.ts",
         "finnor-os/tests/integration/outcome-pack-week.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/pg-notify-triggers.test.ts",
@@ -8926,6 +8933,7 @@
         "finnor-os/tests/integration/learning-digest.test.ts",
         "finnor-os/tests/integration/marketing-webhook-auth.test.ts",
         "finnor-os/tests/integration/microsoft365-pe-mapping.test.ts",
+        "finnor-os/tests/integration/native-objective-check-batch.test.ts",
         "finnor-os/tests/integration/operational-deltas.test.ts",
         "finnor-os/tests/integration/outcome-pack-week.test.ts",
         "finnor-os/tests/integration/payment-webhook-auth.test.ts",
@@ -39046,6 +39054,7 @@
         "e2e/centropy-workflow-outcome.spec.ts",
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
         "finnor-os/tests/integration/intake-durability.test.ts",
+        "finnor-os/tests/integration/native-objective-check-batch.test.ts",
         "finnor-os/tests/integration/outcome-pack-week.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/outcome-packs/route.ts",
@@ -47675,6 +47684,7 @@
         "e2e/centropy-atlas-ic-planning.spec.ts",
         "e2e/centropy-governed-message.spec.ts",
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
+        "finnor-os/tests/integration/native-objective-check-batch.test.ts",
         "finnor-os/tests/integration/outcome-pack-week.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/phase6-performance.test.ts",
@@ -50982,6 +50992,7 @@
       "invalidationTags": [],
       "timeoutClass": "RUNTIME",
       "tests": [
+        "finnor-os/tests/integration/native-objective-check-batch.test.ts",
         "finnor-os/tests/integration/outcome-pack-week.test.ts",
         "finnor-os/tests/integration/private-equity-phase3.test.ts"
       ],
@@ -51730,6 +51741,7 @@
       "timeoutClass": "RUNTIME",
       "tests": [
         "finnor-os/tests/integration/microsoft365-administration.test.ts",
+        "finnor-os/tests/integration/native-objective-check-batch.test.ts",
         "finnor-os/tests/integration/outcome-pack-week.test.ts",
         "finnor-os/tests/integration/private-equity-phase3.test.ts"
       ],
@@ -54563,6 +54575,7 @@
       "timeoutClass": "RUNTIME",
       "tests": [
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
+        "finnor-os/tests/integration/native-objective-check-batch.test.ts",
         "finnor-os/tests/integration/outcome-pack-week.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/private-equity-phase4.test.ts"
