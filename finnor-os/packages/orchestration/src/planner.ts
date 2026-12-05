@@ -1143,6 +1143,15 @@ export class LLMPlanner implements Planner {
     goal: GoalSpec,
     opts: PlannerOptions,
   ): CandidatePlan | null {
+    // An explicit title and one selected company give the existing compiler a
+    // complete task proposal. Policy, currentness and effect review still apply.
+    const taskTitle = /^create a task titled ([^\r\n.;!?]{1,500}) for this company\.?$/i.exec(instruction.trim())?.[1]?.trim();
+    const company = interactionBusinessRoot(opts.operatingContext?.interactionContext ?? undefined);
+    if (taskTitle && company?.entityType === "external_organization" && allowedActionTypes.includes("create_task")
+      && !/\s(?:and then|then)\s/i.test(taskTitle)) {
+      return candidateForAction({ action_type: "create_task", payload: { title: taskTitle, subjectRef: company } },
+        goal, "exact-company-task");
+    }
     const request = /^ask\s+([\p{L}][\p{L}'-]*(?:\s+[\p{L}][\p{L}'-]*){0,2})\s+for\s+([^\n]+?)[.!]?$/iu.exec(instruction.trim());
     if (request && allowedActionTypes.includes("send_message") && opts.operatingContext) {
       const context = opts.operatingContext;
