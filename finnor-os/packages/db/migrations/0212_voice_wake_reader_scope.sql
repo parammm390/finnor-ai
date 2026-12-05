@@ -1,0 +1,1 @@
+REVOKE SELECT ON finnor_os.evidence_source_versions FROM finnor_voice_wake_writer;
