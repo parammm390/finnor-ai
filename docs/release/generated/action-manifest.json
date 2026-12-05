@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29T19:54:51.468Z",
+  "generatedAt": "2026-12-05T13:12:15.343Z",
   "actionCount": 47,
   "actions": [
     {
@@ -302,9 +302,9 @@
       "plugin": "web-research",
       "actionType": "search_web",
       "sourcePath": "finnor-os/packages/domain-plugins/web-research/index.ts",
-      "sourceLine": 244,
+      "sourceLine": 248,
       "schemaSourcePath": "finnor-os/packages/domain-plugins/web-research/index.ts",
-      "schemaSourceLine": 245
+      "schemaSourceLine": 249
     },
     {
       "plugin": "private-equity",

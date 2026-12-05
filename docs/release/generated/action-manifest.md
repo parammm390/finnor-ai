@@ -7,7 +7,7 @@ Result: **PASS** — 47/47 executable action types match name and plugin ownersh
 | # | Plugin | Action type | Profile | Approval floor | Capability family | External | Receipt | Registry source | Schema source |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `clarification` | `clarification_request` | `META_NO_SIDE_EFFECT` | `NONE` | `none` | no | yes | finnor-os/packages/domain-plugins/clarification/index.ts:19 | finnor-os/packages/domain-plugins/clarification/index.ts:20 |
-| 2 | `web-research` | `search_web` | `READ_ONLY` | `NONE` | `exa/firecrawl/evidence` | no | yes | finnor-os/packages/domain-plugins/web-research/index.ts:244 | finnor-os/packages/domain-plugins/web-research/index.ts:245 |
+| 2 | `web-research` | `search_web` | `READ_ONLY` | `NONE` | `exa/firecrawl/evidence` | no | yes | finnor-os/packages/domain-plugins/web-research/index.ts:248 | finnor-os/packages/domain-plugins/web-research/index.ts:249 |
 | 3 | `universal-actions` | `send_message` | `EXTERNAL_SIDE_EFFECT` | `REQUIRED` | `communications/identity` | yes | yes | finnor-os/packages/domain-plugins/universal-actions/index.ts:54 | finnor-os/packages/domain-plugins/universal-actions/index.ts:70 |
 | 4 | `universal-actions` | `place_call` | `EXTERNAL_SIDE_EFFECT` | `REQUIRED` | `voice/communications/identity` | yes | yes | finnor-os/packages/domain-plugins/universal-actions/index.ts:54 | finnor-os/packages/domain-plugins/universal-actions/index.ts:70 |
 | 5 | `universal-actions` | `request_acknowledgement` | `INTERNAL_WRITE` | `POLICY` | `delegation/communications` | no | yes | finnor-os/packages/domain-plugins/universal-actions/index.ts:54 | finnor-os/packages/domain-plugins/universal-actions/index.ts:70 |

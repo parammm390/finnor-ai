@@ -1,16 +1,17 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import pg from "pg";
-import { closePool, DatabaseExecutionDeadlineError, getPool, withDatabaseExecutionDeadline, withTenantClientTransaction } from "@finnor/db";
+import { acquireComputeResourceLeases, closePool, ComputeCapacityUnavailableError, DatabaseExecutionDeadlineError, getPool,
+  releaseComputeResourceLeases, withDatabaseExecutionDeadline, withTenantClientTransaction } from "@finnor/db";
 import { migrate } from "../../packages/db/migrate";
-import { CompositeProvider, LLMBudgetDeferredError, LLMBudgetUnknownUsageError, MistralProvider,
-  registerProvider, resolveProvider, type LLMProvider } from "../../packages/tools/src/llm";
-import { readLlmAdmission, reserveLlmAttempt, settleLlmAttempt } from "../../packages/tools/src/llm-usage-ledger";
+import { CompositeProvider, GroqProvider, LLMBudgetDeferredError, LLMBudgetUnknownUsageError, MistralProvider,
+  registerProvider, resolveProvider, type LLMCallOptions, type LLMProvider } from "../../packages/tools/src/llm";
+import { readLlmAdmission, reserveLlmAttempt, settleLlmAttempt, type LLMAccountingOwner } from "../../packages/tools/src/llm-usage-ledger";
 
 const adminUrl = process.env.LEDGER_TEST_ADMIN_DATABASE_URL ?? process.env.DATABASE_URL;
 const admin = new pg.Client({ connectionString: adminUrl, connectionTimeoutMillis: 2000 });
@@ -29,6 +30,21 @@ async function rows(tenantId: string, table: string) {
 async function cap(tenantId: string, value: number) {
   await admin.query(`INSERT INTO finnor_os.tenant_llm_budgets(tenant_id,daily_token_budget,soft_limit_percent)
     VALUES($1,$2,80) ON CONFLICT(tenant_id) DO UPDATE SET daily_token_budget=EXCLUDED.daily_token_budget`, [tenantId, value]);
+}
+async function workOwner(tenantId: string) {
+  const workId = randomUUID(), ownerAttemptId = randomUUID();
+  await admin.query(`INSERT INTO finnor_os.works(id,tenant_id,initial_channel,initial_instruction)
+    VALUES($1,$2,'text','LLM binding fixture')`, [workId, tenantId]);
+  await admin.query(`INSERT INTO finnor_os.work_planner_attempts(id,tenant_id,work_id,attempt,attempt_key)
+    VALUES($1,$2,$3,1,'LLM binding fixture')`, [ownerAttemptId, tenantId, workId]);
+  return { workId, ownerAttemptId };
+}
+async function observeQueryLock(pattern: string) {
+  for (let index = 0; index < 500; index++) {
+    if ((await admin.query("SELECT pid FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE $1", [pattern])).rows.length) return;
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  throw new Error("The expected real PostgreSQL barrier was not observed");
 }
 async function server(handler: (body: Record<string, unknown>, res: ServerResponse, request: IncomingMessage) => Promise<void> | void) {
   const instance = createServer(async (req, res) => {
@@ -141,7 +157,7 @@ describe.skipIf(!available)("LLM indexed accounting through native and compatibi
       const client = await getPool().connect();
       try {
         const state = (await client.query("SELECT pg_backend_pid() AS pid,current_setting('plan_cache_mode') AS mode")).rows[0];
-        const plans = (await client.query("SELECT name,generic_plans,custom_plans FROM pg_prepared_statements WHERE name IN ('llm-admission-v1','llm-attempt-reserve-v1') ORDER BY name")).rows;
+        const plans = (await client.query("SELECT name,generic_plans,custom_plans FROM pg_prepared_statements WHERE name IN ('llm-admission-v1','llm-attempt-reserve-v1','llm-first-admission-v1') ORDER BY name")).rows;
         return { ...state, plans };
       } finally { client.release(); }
     };
@@ -161,13 +177,15 @@ describe.skipIf(!available)("LLM indexed accounting through native and compatibi
     expect(await readLlmAdmission(first)).toMatchObject({ cap: 10, used: 6, unknown: 0 });
     expect(await readLlmAdmission(second)).toMatchObject({ cap: 0, used: 3, unknown: 0 });
     const after = await prepared(); expect(after.pid).toBe(before.pid); expect(after.mode).toBe(before.mode);
-    for (const name of ["llm-admission-v1", "llm-attempt-reserve-v1"]) {
+    for (const name of ["llm-admission-v1", "llm-first-admission-v1"]) {
       const initial = before.plans.find((row: Record<string, unknown>) => row.name === name);
       const final = after.plans.find((row: Record<string, unknown>) => row.name === name);
       expect(final).toBeDefined();
-      expect(Number(final.generic_plans) - Number(initial?.generic_plans ?? 0)).toBeGreaterThanOrEqual(name === "llm-admission-v1" ? 10 : 3);
+      expect(Number(final.generic_plans) - Number(initial?.generic_plans ?? 0)).toBeGreaterThanOrEqual(5);
       expect(Number(final.custom_plans)).toBe(Number(initial?.custom_plans ?? 0));
     }
+    expect(after.plans.find((row: Record<string, unknown>) => row.name === "llm-attempt-reserve-v1"))
+      .toEqual(before.plans.find((row: Record<string, unknown>) => row.name === "llm-attempt-reserve-v1"));
     if (process.env.LEDGER_TEST_EVIDENCE_DIR) {
       await mkdir(process.env.LEDGER_TEST_EVIDENCE_DIR, { recursive: true });
       await writeFile(join(process.env.LEDGER_TEST_EVIDENCE_DIR, "prepared-plan-counters.json"), JSON.stringify({
@@ -200,6 +218,286 @@ describe.skipIf(!available)("LLM indexed accounting through native and compatibi
     await expect(provider.complete({ ...opts(id), urgent: true })).resolves.toBe("ok");
     expect(requests).toBe(1);
     expect((await rows(id, "llm_usage_attempts"))[0]).toMatchObject({ urgent: true, applicable_token_cap: "0", disposition: "COMPLETED", money_usd: null });
+  });
+
+  it("keeps the policy gate before missing native credentials and settles an unentered first intent", async () => {
+    const id = await tenant(); await cap(id, 0); let requests = 0;
+    const baseUrl = await server((_body, res) => { requests++; reply(res); });
+    const name = "missing-native-key-" + randomUUID();
+    registerProvider(name, () => new MistralProvider("", "missing-key-model", baseUrl));
+    const provider = resolveProvider(name);
+    await expect(provider.complete(opts(id))).rejects.toBeInstanceOf(LLMBudgetDeferredError);
+    await expect(provider.complete({ ...opts(id), accounting: { workId: "malformed-owner" } })).rejects.toBeInstanceOf(LLMBudgetDeferredError);
+    expect(await rows(id, "llm_usage_attempts")).toHaveLength(0);
+    await cap(id, 20);
+    await expect(provider.complete(opts(id))).rejects.toThrow("MISTRAL_API_KEY is not set");
+    expect(requests).toBe(0);
+    const [attempt] = await rows(id, "llm_usage_attempts");
+    expect(attempt).toMatchObject({ provider: "mistral", model: "missing-key-model", attempt_ordinal: 1,
+      disposition: "NOT_SENT", input_tokens: "0", output_tokens: "0", money_usd: "0.000000000000", provider_request_id: null });
+    expect(await readLlmAdmission(id)).toMatchObject({ used: 0, unknown: 0 });
+    await expect(native(baseUrl).complete({ ...opts(id), model: "explicit-native-model" })).resolves.toBe("ok");
+    expect((await rows(id, "llm_usage_attempts")).find(row => row.disposition === "COMPLETED"))
+      .toMatchObject({ model: "explicit-native-model", attempt_ordinal: 1 });
+    expect(requests).toBe(1);
+  });
+
+  it("settles a committed unentered intent when mutable urgency changes before the policy result returns", async () => {
+    const id = await tenant(); await cap(id, 0); let requests = 0;
+    const provider = native(await server((_body, res) => { requests++; reply(res); }));
+    const options = { ...opts(id), deadlineAt: Date.now() + 10_000, urgent: true };
+    const locker = new pg.Client({ connectionString: adminUrl }); await locker.connect();
+    await locker.query("BEGIN"); await locker.query("LOCK TABLE finnor_os.llm_usage_attempts IN ACCESS EXCLUSIVE MODE");
+    const result = provider.complete(options).then(() => undefined, error => error);
+    try {
+      let blocked = false;
+      for (let index = 0; index < 500; index++) {
+        blocked = (await admin.query(`SELECT pid FROM pg_stat_activity WHERE wait_event_type='Lock'
+          AND query LIKE '%WITH policy AS MATERIALIZED%'`)).rows.length > 0;
+        if (blocked) break;
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      expect(blocked).toBe(true);
+      options.urgent = false;
+      await locker.query("COMMIT");
+      expect(await result).toBeInstanceOf(LLMBudgetDeferredError);
+      expect(requests).toBe(0);
+      const attempts = await rows(id, "llm_usage_attempts"); expect(attempts).toHaveLength(1);
+      expect(attempts[0]).toMatchObject({ urgent: true, applicable_token_cap: "0", disposition: "NOT_SENT",
+        input_tokens: "0", output_tokens: "0", money_usd: "0.000000000000", provider_request_id: null });
+      expect(await rows(id, "llm_usage_settlements")).toHaveLength(1);
+    } finally { await locker.query("ROLLBACK"); await locker.end(); await result; }
+  });
+
+  it.each(["tenant-change", "tenant-removal", "owner-attempt", "source"])("rejects changed accounting binding after blocked admission (%s)", async mutation => {
+    const id = await tenant(), foreign = await tenant(); await cap(id, 20); await cap(foreign, 0);
+    const owner: LLMAccountingOwner = mutation === "source" ? { source: { kind: "CONVERSATION_RECALL", id: "original-fixture-conversation" } }
+      : await workOwner(id);
+    const originalOwner = structuredClone(owner); let requests = 0;
+    const provider = native(await server((_body, res) => { requests++; reply(res); }));
+    const options: LLMCallOptions = { ...opts(id), deadlineAt: Date.now() + 10_000, accounting: owner, traceId: "original-binding-trace" };
+    const locker = new pg.Client({ connectionString: adminUrl }); await locker.connect();
+    await locker.query("BEGIN"); await locker.query("LOCK TABLE finnor_os.llm_usage_attempts IN ACCESS EXCLUSIVE MODE");
+    const result = provider.complete(options).then(() => undefined, error => error);
+    try {
+      await observeQueryLock("%WITH policy AS MATERIALIZED%");
+      if (mutation === "tenant-change") options.tenantId = foreign;
+      else if (mutation === "tenant-removal") delete options.tenantId;
+      else if (mutation === "owner-attempt") owner.ownerAttemptId = randomUUID();
+      else owner.source!.id = "changed-fixture-conversation";
+      await locker.query("COMMIT");
+      expect(await result).toMatchObject({ message: "LLM_ACCOUNTING_IDENTITY_CHANGED" });
+      expect(requests).toBe(0);
+      const attempts = await rows(id, "llm_usage_attempts"); expect(attempts).toHaveLength(1);
+      expect(attempts[0]).toMatchObject({ tenant_id: id, trace_id: "original-binding-trace", applicable_token_cap: "20",
+        work_id: originalOwner.workId ?? null, owner_attempt_id: originalOwner.ownerAttemptId ?? null,
+        disposition: "NOT_SENT", input_tokens: "0", output_tokens: "0", money_usd: "0.000000000000", provider_request_id: null });
+      if (originalOwner.source) {
+        expect((await rows(id, "llm_invocation_runs"))[0]).toMatchObject({ source_kind: "CONVERSATION_RECALL",
+          source_digest: createHash("sha256").update("CONVERSATION_RECALL\0original-fixture-conversation").digest("hex") });
+      }
+      expect(await rows(id, "llm_usage_settlements")).toHaveLength(1);
+      expect((await rows(id, "llm_calls"))[0]).toMatchObject({ tenant_id: id, status: "failed", trace_id: "original-binding-trace" });
+      expect(await rows(foreign, "llm_usage_attempts")).toHaveLength(0);
+      expect(await rows(foreign, "llm_calls")).toHaveLength(0);
+    } finally { await locker.query("ROLLBACK"); await locker.end(); await result; }
+  });
+
+  it.each([false, true])("settles accepted HTTP consumption under its original binding after caller mutation (fallback=%s)", async fallback => {
+    const id = await tenant(), foreign = await tenant(); await cap(id, 20); await cap(foreign, 0);
+    const owner = await workOwner(id), originalOwner = { ...owner }; let requests = 0;
+    let accepted!: () => void, release!: () => void;
+    const observed = new Promise<void>(resolve => { accepted = resolve; });
+    const response = new Promise<void>(resolve => { release = resolve; });
+    const provider = native(await server(async (_body, res) => { requests++; accepted(); await response; reply(res, 2, 1, "original-binding-response"); }));
+    const options: LLMCallOptions = { ...opts(id), deadlineAt: Date.now() + 10_000, accounting: owner, traceId: "original-response-trace", purpose: "answer" };
+    const completion = provider.complete(options);
+    try {
+      await Promise.race([observed, completion.then(() => { throw new Error("Provider returned before the held HTTP response"); })]);
+      options.tenantId = foreign; options.actionId = randomUUID(); options.traceId = "changed-response-trace";
+      options.purpose = "critic"; owner.workId = randomUUID(); owner.ownerAttemptId = randomUUID();
+      if (fallback) await admin.query("REVOKE INSERT ON finnor_os.llm_usage_settlements FROM finnor_app");
+      release(); await expect(completion).resolves.toBe("ok");
+    } finally {
+      release(); if (fallback) await admin.query("GRANT INSERT ON finnor_os.llm_usage_settlements TO finnor_app");
+      await completion.catch(() => undefined);
+    }
+    expect(requests).toBe(1);
+    expect((await rows(id, "llm_usage_attempts"))[0]).toMatchObject({ tenant_id: id, work_id: originalOwner.workId,
+      owner_attempt_id: originalOwner.ownerAttemptId, trace_id: "original-response-trace", purpose: "answer",
+      disposition: fallback ? "RESERVED" : "COMPLETED", money_usd: null });
+    expect((await rows(id, "llm_calls"))[0]).toMatchObject({ tenant_id: id, status: "completed", trace_id: "original-response-trace",
+      domain_action_id: null, purpose: "answer", input_tokens: 2, output_tokens: 1,
+      ...(fallback ? { detail: expect.objectContaining({ settlementPending: true }) } : {}) });
+    expect(await readLlmAdmission(id)).toMatchObject({ used: 3, unknown: 0 });
+    expect(await readLlmAdmission(foreign)).toMatchObject({ used: 0, unknown: 0 });
+    expect(await rows(foreign, "llm_usage_attempts")).toHaveLength(0); expect(await rows(foreign, "llm_calls")).toHaveLength(0);
+  });
+
+  it("does not run adapter getters before a refused policy gate", async () => {
+    const id = await tenant(); await cap(id, 0); let identities = 0, invocations = 0, armed = false;
+    const options = { ...opts(id), deadlineAt: Date.now() + 10_000, urgent: false };
+    const custom: LLMProvider = { get name() { if (armed) options.urgent = true; return "getter-custom"; },
+      async complete() { invocations++; return "unexpected"; } };
+    const customName = "getter-custom-" + randomUUID(); registerProvider(customName, () => custom);
+    const wrapped = resolveProvider(customName); armed = true;
+    // A premature getter would flip this exact options object to urgent and
+    // bypass the cap. Metadata used by the failure receipt is already too late.
+    await expect(wrapped.complete(options)).rejects.toBeInstanceOf(LLMBudgetDeferredError);
+    expect(invocations).toBe(0);
+    class MetadataGetterNative extends MistralProvider {
+      override get qualificationIdentity() { identities++; return super.qualificationIdentity; }
+    }
+    const nativeName = "getter-native-" + randomUUID();
+    registerProvider(nativeName, () => new MetadataGetterNative("fixture", "fixture", "http://127.0.0.1:1/v1"));
+    const nativeWrapped = resolveProvider(nativeName); identities = 0;
+    await expect(nativeWrapped.complete(opts(id))).rejects.toBeInstanceOf(LLMBudgetDeferredError);
+    expect(identities).toBe(0); expect(await rows(id, "llm_usage_attempts")).toHaveLength(0);
+    let ownerReads = 0;
+    const ownerGetterOptions = { ...opts(id), deadlineAt: Date.now() + 10_000,
+      accounting: { get ownerAttemptId() { ownerReads++; return randomUUID(); } } };
+    await expect(nativeWrapped.complete(ownerGetterOptions)).rejects.toBeInstanceOf(LLMBudgetDeferredError);
+    await cap(id, 20);
+    await expect(nativeWrapped.complete(ownerGetterOptions)).rejects.toThrow("LLM_ACCOUNTING_IDENTITY_UNSTABLE");
+    expect(ownerReads).toBe(0); expect(await rows(id, "llm_usage_attempts")).toHaveLength(0);
+  });
+
+  it("commits the first intent before real native governance with a one-connection pool", async () => {
+    const id = await tenant(); await cap(id, 20); await closePool();
+    const pool = getPool(); pool.options.max = 1;
+    const priorGovernor = process.env.P3_GOVERNORS; process.env.P3_GOVERNORS = "1";
+    await admin.query(`INSERT INTO finnor_os.compute_resource_policies(resource_key,capacity,per_tenant_capacity,interactive_reserve,lease_seconds,source)
+      VALUES('model:global',1,1,0,60,'LLM pool-one fixture'),('model-provider:mistral',1,1,0,60,'LLM pool-one fixture')
+      ON CONFLICT(resource_key) DO UPDATE SET enabled=true,capacity=1,per_tenant_capacity=1,interactive_reserve=0,lease_seconds=60`);
+    let requests = 0;
+    const provider = native(await server(async (_body, res) => {
+      requests++;
+      const [held] = (await admin.query("SELECT * FROM finnor_os.llm_usage_attempts WHERE tenant_id=$1", [id])).rows;
+      expect(held).toMatchObject({ disposition: "RESERVED", attempt_ordinal: 1 });
+      const leases = (await admin.query("SELECT * FROM finnor_os.compute_resource_leases WHERE tenant_key=$1 AND released_at IS NULL", [id])).rows;
+      expect(leases.map(row => row.resource_key).sort()).toEqual(["model-provider:mistral", "model:global"]);
+      expect(pool.totalCount).toBe(1); expect(pool.idleCount).toBe(1); reply(res);
+    }));
+    let blocker: Awaited<ReturnType<typeof acquireComputeResourceLeases>> = [];
+    try {
+      await expect(provider.complete(opts(id))).resolves.toBe("ok");
+      blocker = await acquireComputeResourceLeases({ resourceKeys: ["model:global"], requiredResourceKeys: ["model:global"],
+        tenantId: id, workloadClass: "INTERACTIVE", ownerId: "fixture-blocker-" + randomUUID() });
+      await cap(id, 0);
+      await expect(provider.complete(opts(id))).rejects.toBeInstanceOf(LLMBudgetDeferredError);
+      expect(await rows(id, "llm_usage_attempts")).toHaveLength(1);
+      await cap(id, 20);
+      await expect(provider.complete(opts(id))).rejects.toBeInstanceOf(ComputeCapacityUnavailableError);
+      expect(requests).toBe(1);
+      const attempts = await rows(id, "llm_usage_attempts"); expect(attempts).toHaveLength(2);
+      expect(attempts.find(row => row.disposition === "NOT_SENT")).toMatchObject({ input_tokens: "0", output_tokens: "0", money_usd: "0.000000000000" });
+    } finally {
+      await releaseComputeResourceLeases(blocker, "fixture finished");
+      if (priorGovernor === undefined) delete process.env.P3_GOVERNORS; else process.env.P3_GOVERNORS = priorGovernor;
+      await closePool();
+    }
+  });
+
+  it("rejects a tenantless-to-tenant change while real native governance is waiting", async () => {
+    const id = await tenant(); await cap(id, 0); let requests = 0;
+    const provider = native(await server((_body, res) => { requests++; reply(res); }));
+    await admin.query(`INSERT INTO finnor_os.compute_resource_policies(resource_key,capacity,per_tenant_capacity,interactive_reserve,lease_seconds,source)
+      VALUES('model:global',1,1,0,60,'LLM tenantless binding fixture'),('model-provider:mistral',1,1,0,60,'LLM tenantless binding fixture')
+      ON CONFLICT(resource_key) DO UPDATE SET enabled=true,capacity=1,per_tenant_capacity=1,interactive_reserve=0,lease_seconds=60`);
+    const locker = new pg.Client({ connectionString: adminUrl }); await locker.connect();
+    await locker.query("BEGIN"); await locker.query("SELECT resource_key FROM finnor_os.compute_resource_policies WHERE resource_key='model:global' FOR UPDATE");
+    const priorGovernor = process.env.P3_GOVERNORS; process.env.P3_GOVERNORS = "1";
+    const options: LLMCallOptions = { system: "fixture", user: "fixture", deadlineAt: Date.now() + 10_000 };
+    const result = provider.complete(options).then(() => undefined, error => error);
+    try {
+      await observeQueryLock("%FROM compute_resource_policies WHERE resource_key%");
+      options.tenantId = id;
+      await locker.query("ROLLBACK");
+      expect(await result).toMatchObject({ message: "LLM_ACCOUNTING_IDENTITY_CHANGED" });
+      expect(requests).toBe(0); expect(await rows(id, "llm_usage_attempts")).toHaveLength(0);
+      expect(await rows(id, "llm_calls")).toHaveLength(0);
+    } finally {
+      await locker.query("ROLLBACK"); await locker.end(); await result;
+      if (priorGovernor === undefined) delete process.env.P3_GOVERNORS; else process.env.P3_GOVERNORS = priorGovernor;
+    }
+  });
+
+  it("checks binding again after the native beforeInvocation await immediately before wire entry", async () => {
+    const id = await tenant(); await cap(id, 20); let requests = 0;
+    const provider = native(await server((_body, res) => { requests++; reply(res); }));
+    await admin.query(`INSERT INTO finnor_os.compute_resource_policies(resource_key,capacity,per_tenant_capacity,interactive_reserve,lease_seconds,source)
+      VALUES('model:global',1,1,0,60,'LLM prewire binding fixture'),('model-provider:mistral',1,1,0,60,'LLM prewire binding fixture'),
+        ('model:mistral:fixture-model',1,1,0,60,'LLM prewire binding fixture')
+      ON CONFLICT(resource_key) DO UPDATE SET enabled=true,capacity=1,per_tenant_capacity=1,interactive_reserve=0,lease_seconds=60`);
+    let reached!: () => void, release!: () => void;
+    const observed = new Promise<void>(resolve => { reached = resolve; });
+    const barrier = new Promise<void>(resolve => { release = resolve; });
+    const options: LLMCallOptions = { ...opts(id), deadlineAt: Date.now() + 10_000, traceId: "before-owner-await",
+      signal: new AbortController().signal, requireGovernance: true, maxResponseBytes: 1024,
+      beforeInvocation: async () => { reached(); await barrier; } };
+    const result = provider.complete(options).then(() => undefined, error => error);
+    try {
+      await Promise.race([observed, result.then(error => { throw error ?? new Error("Native call ended before its owner callback"); })]);
+      options.traceId = "changed-in-owner-await"; release();
+      expect(await result).toMatchObject({ message: "LLM_ACCOUNTING_IDENTITY_CHANGED" });
+      expect(requests).toBe(0);
+      expect((await rows(id, "llm_usage_attempts"))[0]).toMatchObject({ trace_id: "before-owner-await", disposition: "NOT_SENT",
+        input_tokens: "0", output_tokens: "0", money_usd: "0.000000000000" });
+    } finally { release(); await result; }
+  });
+
+  it("does not inherit outer accounting for a new wrapped tenantless call", async () => {
+    const id = await tenant(); await cap(id, 20); let requests = 0;
+    const inner = native(await server((_body, res) => { requests++; reply(res); }));
+    const name = "nested-outer-" + randomUUID();
+    registerProvider(name, () => ({ name: "nested-outer", complete: async () => inner.complete({ system: "fixture", user: "fixture", deadlineAt: Date.now() + 10_000 }) }));
+    await expect(resolveProvider(name).complete(opts(id))).resolves.toBe("ok");
+    expect(requests).toBe(1);
+    const attempts = await rows(id, "llm_usage_attempts"); expect(attempts).toHaveLength(1);
+    expect(attempts[0]).toMatchObject({ provider: "nested-outer", boundary: "CUSTOM_ADAPTER_DELIVERY_UNKNOWN",
+      disposition: "COMPLETED", input_tokens: null, output_tokens: null, money_usd: null });
+    expect(await readLlmAdmission(id)).toMatchObject({ used: 0, unknown: 1 });
+  });
+
+  it("separately reserves an actual native identity that changes after its first intent commits", async () => {
+    const id = await tenant(); await cap(id, 20); let requests = 0;
+    const baseUrl = await server((_body, res) => { requests++; reply(res, 2, 1, "changed-identity-receipt"); });
+    await admin.query(`INSERT INTO finnor_os.compute_resource_policies(resource_key,capacity,per_tenant_capacity,interactive_reserve,lease_seconds,source)
+      VALUES('model:global',1,1,0,60,'LLM identity fixture'),('model-provider:mistral',1,1,0,60,'LLM identity fixture')
+      ON CONFLICT(resource_key) DO UPDATE SET enabled=true,capacity=1,per_tenant_capacity=1,interactive_reserve=0,lease_seconds=60`);
+    const locker = new pg.Client({ connectionString: adminUrl }); await locker.connect();
+    await locker.query("BEGIN"); await locker.query("SELECT resource_key FROM finnor_os.compute_resource_policies WHERE resource_key='model:global' FOR UPDATE");
+    const adapter = new MistralProvider("fixture-key", "fixture-model", baseUrl), name = "changed-native-identity-" + randomUUID();
+    registerProvider(name, () => adapter);
+    const priorGovernor = process.env.P3_GOVERNORS; process.env.P3_GOVERNORS = "1";
+    let completion: Promise<string> | undefined;
+    try {
+      completion = resolveProvider(name).complete(opts(id));
+      const end = Date.now() + 3_000; let original: Record<string, any> | undefined, waiting = false;
+      while (Date.now() < end) {
+        [original] = await rows(id, "llm_usage_attempts");
+        waiting = (await admin.query("SELECT pid FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%FROM compute_resource_policies WHERE resource_key%'")).rows.length > 0;
+        if (original && waiting) break;
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      expect(original).toMatchObject({ provider: "mistral", disposition: "RESERVED", attempt_ordinal: 1 });
+      expect(waiting).toBe(true); expect(requests).toBe(0);
+      // This is a test-owned mutable data property, not a production hook.
+      Object.defineProperty(adapter, "name", { value: "changed-native-identity" });
+      await locker.query("ROLLBACK");
+      await expect(completion).resolves.toBe("ok");
+      const attempts = await rows(id, "llm_usage_attempts"); expect(attempts).toHaveLength(2);
+      expect(attempts.find(row => row.id === original!.id)).toMatchObject({ provider: "mistral", disposition: "NOT_SENT",
+        input_tokens: "0", output_tokens: "0", money_usd: "0.000000000000" });
+      expect(attempts.find(row => row.attempt_ordinal === 2)).toMatchObject({ provider: "changed-native-identity", disposition: "COMPLETED",
+        input_tokens: "2", output_tokens: "1", money_usd: null, provider_request_id: "changed-identity-receipt" });
+      expect(new Set(attempts.map(row => row.call_id)).size).toBe(1); expect(requests).toBe(1);
+      expect(await readLlmAdmission(id)).toMatchObject({ used: 3, unknown: 0 });
+    } finally {
+      await locker.query("ROLLBACK"); await locker.end();
+      await completion?.catch(() => undefined);
+      if (priorGovernor === undefined) delete process.env.P3_GOVERNORS; else process.env.P3_GOVERNORS = priorGovernor;
+    }
   });
 
   it("keeps unknown completed usage blocking nonurgent work only when a budget exists", async () => {
@@ -244,6 +542,32 @@ describe.skipIf(!available)("LLM indexed accounting through native and compatibi
     expect(attempts.find(row => row.model === "fixture-model")).toMatchObject({ disposition: "COMPLETED", input_tokens: "4", output_tokens: "2" });
     expect(await rows(id, "llm_calls")).toHaveLength(1);
     expect(await readLlmAdmission(id)).toMatchObject({ used: 6, unknown: 0 });
+  });
+
+  it("consumes a native Groq first intent once and reserves its actual fallback separately", async () => {
+    const id = await tenant(); await cap(id, 100); const requested: string[] = [];
+    const baseUrl = await server((body, res) => {
+      requested.push(String(body.model));
+      if (requested.length === 1) { res.writeHead(503); res.end(JSON.stringify({ error: { message: "fixture primary unavailable" } })); }
+      else reply(res, 4, 2, "groq-fallback-receipt");
+    });
+    const priorUrl = process.env.GROQ_BASE_URL, priorModels = process.env.GROQ_FALLBACK_MODELS;
+    process.env.GROQ_BASE_URL = baseUrl.replace(/\/v1$/, "");
+    process.env.GROQ_FALLBACK_MODELS = "fixture-primary,fixture-fallback";
+    try {
+      const name = "ledger-groq-fallback-" + randomUUID();
+      registerProvider(name, () => new GroqProvider("fixture-not-real-key", "fixture-primary"));
+      await expect(resolveProvider(name).complete(opts(id))).resolves.toBe("ok");
+      expect(requested).toEqual(["fixture-primary", "fixture-fallback"]);
+      const attempts = await rows(id, "llm_usage_attempts"); expect(attempts).toHaveLength(2);
+      expect(attempts.find(row => row.attempt_ordinal === 1)).toMatchObject({ provider: "groq", model: "fixture-primary", disposition: "UNKNOWN", money_usd: null });
+      expect(attempts.find(row => row.attempt_ordinal === 2)).toMatchObject({ provider: "groq", model: "fixture-fallback", disposition: "COMPLETED", input_tokens: "4", output_tokens: "2", money_usd: null });
+      expect(new Set(attempts.map(row => row.call_id)).size).toBe(1);
+      expect(await readLlmAdmission(id)).toMatchObject({ used: 6, unknown: 0 });
+    } finally {
+      if (priorUrl === undefined) delete process.env.GROQ_BASE_URL; else process.env.GROQ_BASE_URL = priorUrl;
+      if (priorModels === undefined) delete process.env.GROQ_FALLBACK_MODELS; else process.env.GROQ_FALLBACK_MODELS = priorModels;
+    }
   });
 
   it("uses own native response usage under overlapping calls", async () => {
@@ -529,5 +853,42 @@ describe.skipIf(!available)("LLM indexed accounting through native and compatibi
       expect((await rows(id, "llm_usage_attempts"))[0]).toMatchObject({ id: held.id, disposition: "RESERVED", input_tokens: null, output_tokens: null, money_usd: null });
       expect(await rows(id, "llm_usage_settlements")).toHaveLength(0);
     } finally { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); await exited; }
+  }, 25_000);
+
+  it("retains a first intent after a real worker exits while waiting for native governance", async () => {
+    const id = await tenant(); await cap(id, 99); let requests = 0;
+    const baseUrl = await server((_body, res) => { requests++; reply(res); });
+    await admin.query(`INSERT INTO finnor_os.compute_resource_policies(resource_key,capacity,per_tenant_capacity,interactive_reserve,lease_seconds,source)
+      VALUES('model:global',1,1,0,60,'LLM exit fixture'),('model-provider:mistral',1,1,0,60,'LLM exit fixture')
+      ON CONFLICT(resource_key) DO UPDATE SET enabled=true,capacity=1,per_tenant_capacity=1,interactive_reserve=0,lease_seconds=60`);
+    const locker = new pg.Client({ connectionString: adminUrl }); await locker.connect();
+    await locker.query("BEGIN"); await locker.query("SELECT resource_key FROM finnor_os.compute_resource_policies WHERE resource_key='model:global' FOR UPDATE");
+    const modulePath = fileURLToPath(new URL("../../packages/tools/src/llm.ts", import.meta.url));
+    const source = `import {registerProvider,resolveProvider,MistralProvider} from ${JSON.stringify(modulePath)};
+      registerProvider('governor-exit-fixture',()=>new MistralProvider('fixture-key','fixture-model',${JSON.stringify(baseUrl)}));
+      await resolveProvider('governor-exit-fixture').complete(${JSON.stringify({ ...opts(id), deadlineMs: 30_000 })});`;
+    const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", source],
+      { cwd: process.cwd(), env: { ...process.env, P3_GOVERNORS: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+    let output = ""; child.stderr.on("data", chunk => { output += chunk; });
+    const exited = new Promise<void>(resolve => child.once("exit", () => resolve()));
+    try {
+      const end = Date.now() + 15_000; let held: Record<string, any> | undefined, waiting = false;
+      while (Date.now() < end) {
+        [held] = await rows(id, "llm_usage_attempts");
+        waiting = (await admin.query("SELECT pid FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%FROM compute_resource_policies WHERE resource_key%'")).rows.length > 0;
+        if (held && waiting) break;
+        if (child.exitCode !== null || child.signalCode !== null) throw new Error("Worker exited before governor wait: " + output);
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      expect(held).toMatchObject({ disposition: "RESERVED", applicable_token_cap: "99", input_tokens: null, output_tokens: null, money_usd: null });
+      expect(waiting).toBe(true); expect(requests).toBe(0);
+      child.kill("SIGKILL"); await exited;
+      expect(child.signalCode).toBe("SIGKILL");
+      expect((await rows(id, "llm_usage_attempts"))[0]).toMatchObject({ id: held!.id, disposition: "RESERVED", input_tokens: null, output_tokens: null, money_usd: null });
+      expect(await rows(id, "llm_usage_settlements")).toHaveLength(0); expect(requests).toBe(0);
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      await exited; await locker.query("ROLLBACK"); await locker.end();
+    }
   }, 25_000);
 });

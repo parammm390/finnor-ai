@@ -39,13 +39,50 @@ midnight therefore blocks that completion day's nonurgent calls, as before.
 The projection's historical `accepted_day` column name does not change the
 meaning of the logical history timestamp it indexes.
 
-The policy read and physical reservation remain separate transactions at their
-original boundaries. Those two paths opt into prepared transaction-local context
-setup and generic plans for their fixed indexed queries. Every call rebinds and
-verifies tenant context; it rereads current usage and policy. Planning settings
-reset on commit or rollback. The existing execution-deadline owner still handles
-the explicit timeout statement. No usage, authorization result, or prepared
-statement warm-up is moved outside the measured admission work.
+For a stable first adapter, one statement reads the policy and conditionally
+records that exact first intent in the same transaction. The statement commits
+before adapter validation, native governor acquisition or transport. It never
+holds a connection while another governor transaction needs the pool. The native
+OpenAI-compatible, Bedrock and Groq paths and ordinary custom adapters use this
+path. Adapter getters and Proxy traps are not evaluated to anticipate a dispatch;
+unsupported metadata retains the existing separate path. Composite health
+selection stays at its original boundary. Later fallback attempts remain separate
+reservations, and an anticipated identity is consumed only on an exact match.
+
+The same completed-usage snapshot governs refusal and urgency. Refusal creates
+no intent. A configured adapter or governor can refuse after an intent commits;
+if the process witnesses no transport entry, settlement records zero as NOT_SENT.
+Worker loss retains the unresolved intent even when it was waiting for governance.
+The earlier insert also performs its existing ownership foreign-key checks before
+adapter configuration and governance; this is not a claim that every invalid-owner
+error retains its former precedence. No authority or foreign key is weakened.
+
+Each wrapped invocation captures a private immutable accounting identity before
+admission awaits: tenant, Work/run, owner attempt, source, action, trace and
+purpose. Nested owner/source objects are copied. Reservations, settlement and
+fallback logical receipts always use that original binding. Changing identity
+before adapter or transport entry refuses the send and settles any witnessed
+unentered intent as NOT_SENT under its original tenant. The final native entry
+check also runs after an awaited owner callback. A caller mutation after wire
+entry cannot redirect settlement or turn an accepted response into a retry.
+Urgency keeps its existing policy-decision behavior and is not part of this
+identity comparison. New wrapped calls explicitly scope their accounting even
+when tenantless; raw Composite members retain their enclosing invocation.
+
+Identity metadata must be ordinary data that can be captured without invoking
+accessors or Proxy traps. Unsupported identity metadata encounters the existing
+budget gate first, then refuses before adapter entry. This restriction does not
+invoke new getters before a quota refusal. Adapter-name metadata that cannot be
+anticipated still uses the separate reservation path with an immutable call
+binding.
+
+Admission paths use prepared transaction-local context and generic plans for
+their fixed indexed queries. Every call rebinds and verifies tenant context and
+rereads current usage and policy. Planning settings reset on commit or rollback.
+The execution-deadline owner still handles the explicit timeout statement. No
+usage, authorization result, or prepared-statement warm-up is moved outside
+measured admission work. The entire combined statement and transaction envelope
+are admission cost, regardless of the raw profiler's historical SQL label.
 
 Before transport entry, an attempt is persisted with a unique physical ID and
 ordinal under the logical call. Native transports capture usage from their own

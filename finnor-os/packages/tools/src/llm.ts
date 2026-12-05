@@ -14,8 +14,9 @@ import type { DeserializeMiddleware, FinalizeRequestMiddleware } from "@smithy/t
 import { randomUUID, createHash } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Readable } from "node:stream";
+import { types as nodeTypes } from "node:util";
 import { withTenant, decisionReceipts, llmCalls, withGovernedModelInvocation, ComputeCapacityUnavailableError } from "@finnor/db";
-import { readLlmAdmission, reserveLlmAttempt, settleLlmCall, type LLMAccountingOwner,
+import { readLlmAdmission, reserveFirstLlmAttempt, reserveLlmAttempt, settleLlmCall, type LLMAccountingOwner,
   type LLMAdmission, type LLMUsageEvidence } from "./llm-usage-ledger";
 export type { LLMAccountingOwner } from "./llm-usage-ledger";
 import { initObservability, Sentry } from "./observability";
@@ -453,14 +454,82 @@ export class LLMBudgetUnknownUsageError extends Error {
   }
 }
 
-async function enforceBudget(opts: LLMCallOptions): Promise<LLMAdmission | undefined> {
-  if (!opts.tenantId) return;
-  const budget = await readLlmAdmission(opts.tenantId);
-  if (!opts.urgent && budget.cap !== null) {
-    if (budget.unknown > 0) throw new LLMBudgetUnknownUsageError(opts.tenantId, budget.unknown);
-    if (budget.used >= budget.cap) throw new LLMBudgetDeferredError(opts.tenantId, budget.used, budget.cap);
-  }
+async function enforceBudget(opts: LLMCallOptions, identity?: CallIdentity): Promise<LLMAdmission | undefined> {
+  const tenantId = identity ? identity.tenantId : opts.tenantId;
+  if (!tenantId) return;
+  const budget = await readLlmAdmission(tenantId);
+  assertBudget(opts, budget, tenantId);
   return budget;
+}
+
+function assertBudget(opts: LLMCallOptions, budget: LLMAdmission, tenantId: string): void {
+  if (!opts.urgent && budget.cap !== null) {
+    if (budget.unknown > 0) throw new LLMBudgetUnknownUsageError(tenantId, budget.unknown);
+    if (budget.used >= budget.cap) throw new LLMBudgetDeferredError(tenantId, budget.used, budget.cap);
+  }
+}
+
+type CallIdentity = Readonly<Pick<LLMCallOptions, "tenantId" | "actionId" | "traceId" | "purpose"> & {
+  accounting?: Readonly<LLMAccountingOwner>;
+}>;
+const callBinding = new AsyncLocalStorage<{ options: LLMCallOptions; identity: CallIdentity | undefined }>();
+
+/** Read data descriptors only: owner metadata must not execute code before the
+ * policy gate. The copied private binding never shares nested caller objects. */
+function plainData(object: object, key: PropertyKey): { value: unknown } | undefined {
+  for (let current: object | null = object; current; current = Object.getPrototypeOf(current)) {
+    if (nodeTypes.isProxy(current)) return undefined;
+    const descriptor = Object.getOwnPropertyDescriptor(current, key);
+    if (descriptor) return "value" in descriptor ? { value: descriptor.value } : undefined;
+  }
+  return { value: undefined };
+}
+
+function captureCallIdentity(options: LLMCallOptions): CallIdentity | undefined {
+  const fields: Record<string, string | undefined> = {};
+  for (const key of ["tenantId", "actionId", "traceId", "purpose"]) {
+    const field = plainData(options, key);
+    if (!field || field.value !== undefined && typeof field.value !== "string") return undefined;
+    fields[key] = field.value as string | undefined;
+  }
+  const descriptor = plainData(options, "accounting");
+  if (!descriptor) return undefined;
+  let accounting: LLMAccountingOwner | undefined;
+  const owner = descriptor.value;
+  if (owner !== undefined && owner !== null) {
+    if (typeof owner !== "object") return undefined;
+    accounting = {};
+    for (const key of ["workId", "runId", "ownerAttemptId"] as const) {
+      const field = plainData(owner, key);
+      if (!field || field.value !== undefined && typeof field.value !== "string") return undefined;
+      accounting[key] = field.value as string | undefined;
+    }
+    const field = plainData(owner, "source");
+    if (!field) return undefined;
+    const source = field.value;
+    if (source !== undefined && source !== null) {
+      if (typeof source !== "object") return undefined;
+      const kind = plainData(source, "kind")?.value, id = plainData(source, "id")?.value;
+      if (typeof kind !== "string" || typeof id !== "string") return undefined;
+      accounting.source = Object.freeze({ kind: kind as NonNullable<LLMAccountingOwner["source"]>["kind"], id });
+    }
+    Object.freeze(accounting);
+  }
+  return Object.freeze({ tenantId: fields.tenantId, actionId: fields.actionId, traceId: fields.traceId,
+    purpose: fields.purpose as LLMCallOptions["purpose"], accounting });
+}
+
+function assertCallIdentity(): void {
+  const binding = callBinding.getStore();
+  if (!binding) return;
+  if (!binding.identity) throw new Error("LLM_ACCOUNTING_IDENTITY_UNSTABLE");
+  const original = binding.identity, current = captureCallIdentity(binding.options);
+  if (!current || original.tenantId !== current.tenantId || original.actionId !== current.actionId
+    || original.traceId !== current.traceId || original.purpose !== current.purpose
+    || original.accounting?.workId !== current.accounting?.workId || original.accounting?.runId !== current.accounting?.runId
+    || original.accounting?.ownerAttemptId !== current.accounting?.ownerAttemptId
+    || original.accounting?.source?.kind !== current.accounting?.source?.kind
+    || original.accounting?.source?.id !== current.accounting?.source?.id) throw new Error("LLM_ACCOUNTING_IDENTITY_CHANGED");
 }
 
 interface PhysicalAttempt {
@@ -477,25 +546,37 @@ interface PhysicalAttempt {
 interface CallAccounting {
   id: string;
   options: LLMCallOptions;
+  identity: CallIdentity;
   admission: LLMAdmission;
   attempts: PhysicalAttempt[];
+  firstReserved?: PhysicalAttempt;
   selected?: PhysicalAttempt;
 }
-const callAccounting = new AsyncLocalStorage<CallAccounting>();
+const callAccounting = new AsyncLocalStorage<CallAccounting | undefined>();
 const customCalls = new WeakMap<LLMProvider, Set<{ overlapping: boolean }>>();
 
 async function physicalAttempt<T>(provider: string, model: string,
   boundary: PhysicalAttempt["boundary"], invoke: (attempt: PhysicalAttempt | undefined) => Promise<T>): Promise<T> {
+  assertCallIdentity();
   const call = callAccounting.getStore();
-  if (!call?.options.tenantId) return invoke(undefined);
-  const attempt: PhysicalAttempt = { id: randomUUID(), provider, model, boundary,
-    transportEntered: false, returned: false, responseObserved: false };
-  await reserveLlmAttempt({ id: attempt.id, tenantId: call.options.tenantId, callId: call.id,
-    ordinal: call.attempts.length + 1, owner: call.options.accounting, actionId: call.options.actionId,
-    traceId: call.options.traceId, admission: call.admission, urgent: Boolean(call.options.urgent),
-    purpose: call.options.purpose ?? "answer", provider, model, boundary });
-  call.attempts.push(attempt);
+  const tenantId = call?.identity.tenantId;
+  if (!call || !tenantId) return invoke(undefined);
+  const first = call.firstReserved;
+  // Consume the committed intent once. If mutable adapter metadata changed,
+  // its unentered intent remains a witnessed no-send and the actual identity
+  // receives a separate reservation; it is never silently substituted.
+  call.firstReserved = undefined;
+  const attempt = first?.provider === provider && first.model === model && first.boundary === boundary
+    ? first : newPhysicalAttempt(provider, model, boundary);
+  if (attempt !== first) {
+    await reserveLlmAttempt({ id: attempt.id, tenantId, callId: call.id,
+      ordinal: call.attempts.length + 1, owner: call.identity.accounting, actionId: call.identity.actionId,
+      traceId: call.identity.traceId, admission: call.admission, urgent: Boolean(call.options.urgent),
+      purpose: call.identity.purpose ?? "answer", provider, model, boundary });
+    call.attempts.push(attempt);
+  }
   try {
+    assertCallIdentity();
     const result = await invoke(attempt);
     attempt.returned = true;
     call.selected = attempt;
@@ -510,6 +591,7 @@ function observePhysicalUsage(attempt: PhysicalAttempt | undefined, usage: LLMUs
   if (attempt) { attempt.usage = { ...usage }; attempt.responseObserved = true; }
 }
 function enteredTransport(attempt: PhysicalAttempt | undefined): void {
+  if (!attempt?.transportEntered) assertCallIdentity();
   if (attempt) attempt.transportEntered = true;
 }
 
@@ -521,13 +603,77 @@ function nativeAccountingBoundary(provider: LLMProvider): boolean {
     || provider instanceof CompositeProvider && provider.complete === nativeCompositeComplete;
 }
 
+function newPhysicalAttempt(provider: string, model: string, boundary: PhysicalAttempt["boundary"]): PhysicalAttempt {
+  return { id: randomUUID(), provider, model, boundary, transportEntered: false, returned: false, responseObserved: false };
+}
+
+/** Only a stable first identity is selected here, never a fallback winner.
+ * Composite health ordering stays at its existing post-policy boundary. */
+function stableFirstAttempt(provider: LLMProvider, opts: LLMCallOptions): PhysicalAttempt | undefined {
+  // Do not invoke user getters or Proxy traps before the policy gate. Ordinary
+  // data properties suffice for all native adapters and normal custom ones;
+  // reflective/unsupported metadata retains the original two-step path.
+  const data = plainData;
+  for (const key of ["tenantId", "model", "accounting", "actionId", "traceId", "urgent", "purpose"])
+    if (!data(opts, key)) return undefined;
+  for (const key of ["tenantId", "model", "actionId", "traceId", "purpose"]) {
+    const value = data(opts, key)!.value;
+    if (value !== undefined && typeof value !== "string") return undefined;
+  }
+  const owner = data(opts, "accounting")!.value;
+  if (owner !== undefined && owner !== null) {
+    if (typeof owner !== "object") return undefined;
+    for (const key of ["workId", "runId", "ownerAttemptId", "source"]) if (!data(owner, key)) return undefined;
+    for (const key of ["workId", "runId", "ownerAttemptId"]) {
+      const value = data(owner, key)!.value;
+      if (value !== undefined && typeof value !== "string") return undefined;
+    }
+    const source = data(owner, "source")!.value;
+    if (source !== undefined && source !== null) {
+      if (typeof source !== "object" || typeof data(source, "kind")?.value !== "string"
+        || typeof data(source, "id")?.value !== "string") return undefined;
+    }
+  }
+  const name = data(provider, "name")?.value, complete = data(provider, "complete")?.value;
+  if (typeof name !== "string" || typeof complete !== "function" || complete === nativeCompositeComplete) return undefined;
+  const override = data(opts, "model")!.value;
+  if (override !== undefined && typeof override !== "string") return undefined;
+  const hasPrototype = (prototype: object) => {
+    for (let current: object | null = provider; current; current = Object.getPrototypeOf(current)) {
+      if (nodeTypes.isProxy(current)) return false;
+      if (current === prototype) return true;
+    }
+    return false;
+  };
+  let model: unknown, native = false;
+  if (complete === nativeOpenAIComplete && hasPrototype(OpenAICompatibleProvider.prototype)) { model = override ?? data(provider, "model")?.value; native = true; }
+  else if (complete === nativeBedrockComplete && hasPrototype(BedrockConverseProvider.prototype)
+    || complete === nativeAnthropicComplete && hasPrototype(BedrockAnthropicProvider.prototype)) { model = data(provider, "modelId")?.value; native = true; }
+  else if (complete === nativeGroqComplete) {
+    if (!hasPrototype(GroqProvider.prototype)) return undefined;
+    const models = data(provider, "models")?.value;
+    if (!Array.isArray(models) || nodeTypes.isProxy(models)) return undefined;
+    model = data(models, "0")?.value; native = true;
+  } else {
+    if (complete === nativeOpenAIComplete || complete === nativeBedrockComplete || complete === nativeAnthropicComplete) return undefined;
+    model = override ?? "unknown";
+  }
+  if (typeof model !== "string") return undefined;
+  return newPhysicalAttempt(name, model, native ? "NATIVE_TRANSPORT" : "CUSTOM_ADAPTER_DELIVERY_UNKNOWN");
+}
+
 /** Custom adapters cannot attest to their physical wire boundary or hidden
  * retries. Their adapter invocation is retained with that explicit limitation.
  * Never attribute a concurrently shared lastUsage field to one invocation. */
 async function completeAccountedAdapter(provider: LLMProvider, opts: LLMCallOptions): Promise<string> {
+  assertCallIdentity();
   const { accounting: _owner, ...adapterOptions } = opts;
+  const identity = callBinding.getStore()?.identity;
+  if (identity) Object.assign(adapterOptions, { tenantId: identity.tenantId, actionId: identity.actionId,
+    traceId: identity.traceId, purpose: identity.purpose });
+  assertCallIdentity();
   if (nativeAccountingBoundary(provider)) return provider.complete(adapterOptions);
-  return physicalAttempt(provider.name, opts.model ?? "unknown", "CUSTOM_ADAPTER_DELIVERY_UNKNOWN", async attempt => {
+  return physicalAttempt(provider.name, adapterOptions.model ?? "unknown", "CUSTOM_ADAPTER_DELIVERY_UNKNOWN", async attempt => {
     const active = customCalls.get(provider) ?? new Set<{ overlapping: boolean }>();
     const current = { overlapping: active.size > 0 };
     for (const other of active) other.overlapping = true;
@@ -567,10 +713,10 @@ function configuredCostUsd(usage: LLMUsage | undefined): number | null {
 }
 
 type BoundedCallMetering = { usage: LLMUsage | undefined; moneyUnknown: boolean };
-async function recordCall(provider: LLMProvider, opts: LLMCallOptions, status: "completed" | "deferred" | "failed",
+async function recordCall(provider: LLMProvider, opts: CallIdentity | undefined, status: "completed" | "deferred" | "failed",
   detail: Record<string, unknown> = {}, bounded?: BoundedCallMetering,
   identity?: { callId: string; attemptId: string }): Promise<void> {
-  if (!opts.tenantId) return;
+  if (!opts?.tenantId) return;
   const usage = bounded ? bounded.usage : provider.lastUsage;
   const providerName = provider.selectedProviderName ?? provider.name;
   await withTenant(opts.tenantId, async (db) => {
@@ -1159,6 +1305,7 @@ function withObservability(provider: LLMProvider): LLMProvider {
     recordsHealthInternally: true,
     async complete(opts) {
       const sharedOpts = normalizeCallOptions(opts);
+      const identity = captureCallIdentity(sharedOpts);
       const bounded: BoundedCallMetering | undefined = boundedOptions(sharedOpts)
         ? { usage: undefined, moneyUnknown: true } : undefined;
       if (bounded) assertNativeBoundedLLMProvider(provider);
@@ -1171,34 +1318,44 @@ function withObservability(provider: LLMProvider): LLMProvider {
           } } : sharedOpts;
       let accounting: CallAccounting | undefined;
       let ownUsage: LLMUsage | undefined;
-      return observeAiOperation({ kind: "generation", name: `llm:${sharedOpts.purpose ?? "answer"}`, tenantId: sharedOpts.tenantId, correlationId: sharedOpts.traceId, actionId: sharedOpts.actionId, purpose: sharedOpts.purpose, channel: sharedOpts.channel, model: sharedOpts.model }, async () => {
+      return callBinding.run({ options: sharedOpts, identity }, () => observeAiOperation({ kind: "generation", name: `llm:${sharedOpts.purpose ?? "answer"}`, tenantId: sharedOpts.tenantId, correlationId: sharedOpts.traceId, actionId: sharedOpts.actionId, purpose: sharedOpts.purpose, channel: sharedOpts.channel, model: sharedOpts.model }, async () => {
       initObservability();
       const start = Date.now();
       try {
-        const admission = await enforceBudget(sharedOpts);
-        accounting = admission ? { id: randomUUID(), options: sharedOpts, admission, attempts: [] } : undefined;
-        const text = accounting
-          ? await callAccounting.run(accounting, () => completeAccountedAdapter(provider, callOpts))
-          : await completeAccountedAdapter(provider, callOpts);
+        const first = identity?.tenantId ? stableFirstAttempt(provider, sharedOpts) : undefined;
+        if (first && identity?.tenantId) {
+          const id = randomUUID();
+          const { admission, reserved } = await reserveFirstLlmAttempt({ id: first.id, callId: id, tenantId: identity.tenantId,
+            owner: identity.accounting, actionId: identity.actionId, traceId: identity.traceId,
+            urgent: Boolean(sharedOpts.urgent), purpose: identity.purpose ?? "answer",
+            provider: first.provider, model: first.model, boundary: first.boundary });
+          accounting = { id, options: sharedOpts, identity, admission, attempts: reserved ? [first] : [], firstReserved: reserved ? first : undefined };
+          assertBudget(sharedOpts, admission, identity.tenantId);
+        } else {
+          const admission = await enforceBudget(sharedOpts, identity);
+          accounting = admission && identity ? { id: randomUUID(), options: sharedOpts, identity, admission, attempts: [] } : undefined;
+        }
+        assertCallIdentity();
+        const text = await callAccounting.run(accounting, () => completeAccountedAdapter(provider, callOpts));
         const selected = accounting?.selected;
         ownUsage = accounting ? selected?.usage : bounded?.usage ?? provider.lastUsage;
         const ms = Date.now() - start;
         const providerName = selected?.provider ?? provider.selectedProviderName ?? provider.name;
         Sentry.addBreadcrumb({ category: "llm", message: providerName, data: { ok: true, ms } });
         if (!provider.recordsHealthInternally) recordOutcome(providerName, true, ms);
-        if (accounting && selected && sharedOpts.tenantId) {
-          const identity = { callId: accounting.id, attemptId: selected.id };
-          await settleLlmCall(sharedOpts.tenantId, accounting.attempts.map(attempt => ({ id: attempt.id, evidence: physicalEvidence(attempt) })),
+        if (accounting && selected && accounting.identity.tenantId) {
+          const completionIdentity = { callId: accounting.id, attemptId: selected.id };
+          await settleLlmCall(accounting.identity.tenantId, accounting.attempts.map(attempt => ({ id: attempt.id, evidence: physicalEvidence(attempt) })),
             { id: selected.id, completion: { model: ownUsage?.model ?? selected.model,
               estimatedCostUsd: bounded ? null : configuredCostUsd(ownUsage) } }).catch(async () => {
               // A successful provider response must never become another dispatch
               // because its accounting write failed. Retain the pre-wire hold.
               Sentry.captureMessage("llm_usage_settlement_pending", { level: "warning" });
-              await recordCall({ ...provider, name: providerName, selectedProviderName: providerName }, sharedOpts,
-                "completed", { settlementPending: true }, { usage: ownUsage, moneyUnknown: Boolean(bounded) }, identity).catch(() => undefined);
+              await recordCall({ ...provider, name: providerName, selectedProviderName: providerName }, identity,
+                "completed", { settlementPending: true }, { usage: ownUsage, moneyUnknown: Boolean(bounded) }, completionIdentity).catch(() => undefined);
             });
         } else {
-          await recordCall(provider, sharedOpts, "completed", {}, { usage: ownUsage, moneyUnknown: Boolean(bounded) }).catch(() => undefined);
+          await recordCall(provider, identity, "completed", {}, { usage: ownUsage, moneyUnknown: Boolean(bounded) }).catch(() => undefined);
         }
         return text;
       } catch (err) {
@@ -1210,16 +1367,16 @@ function withObservability(provider: LLMProvider): LLMProvider {
           || err instanceof LLMBudgetUnknownUsageError
           || err instanceof ComputeCapacityUnavailableError;
         if (!deferred && !provider.recordsHealthInternally) recordOutcome(providerName, false, ms);
-        if (accounting?.attempts.length && sharedOpts.tenantId) {
-          await settleLlmCall(sharedOpts.tenantId, accounting.attempts.map(attempt => ({ id: attempt.id, evidence: physicalEvidence(attempt) })))
+        if (accounting?.attempts.length && accounting.identity.tenantId) {
+          await settleLlmCall(accounting.identity.tenantId, accounting.attempts.map(attempt => ({ id: attempt.id, evidence: physicalEvidence(attempt) })))
             .catch(() => Sentry.captureMessage("llm_usage_settlement_pending", { level: "warning" }));
         }
-        await recordCall(provider, sharedOpts, deferred ? "deferred" : "failed",
+        await recordCall(provider, identity, deferred ? "deferred" : "failed",
           { error: (err as Error).message }, { usage: accounting?.attempts.at(-1)?.usage ?? bounded?.usage,
             moneyUnknown: Boolean(bounded) }).catch(() => undefined);
         throw err;
       }
-      }, () => ownUsage ?? bounded?.usage);
+      }, () => ownUsage ?? bounded?.usage));
     },
   };
   providerWrappers.set(wrapped, { provider, complete: wrapped.complete });

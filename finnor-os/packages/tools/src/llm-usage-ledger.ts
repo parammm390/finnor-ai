@@ -111,6 +111,63 @@ export async function readLlmAdmission(tenantId: string, acceptedAt = new Date()
   });
 }
 
+/** One policy snapshot and conditional first-attempt insert, committed before
+ * adapter validation, governor acquisition or I/O. Tokens remain a completed-
+ * usage threshold, so this records possible consumption without an estimate.
+ * SQL and the caller's existing policy errors use the same eligibility rule. */
+export async function reserveFirstLlmAttempt(input: Omit<LLMUsageAttemptInput, "admission" | "ordinal">,
+  acceptedAt = new Date()): Promise<{ admission: LLMAdmission; reserved: boolean }> {
+  requireUuid(input.tenantId);
+  // Preserve the old error priority for malformed owner metadata: the policy
+  // gate still runs first, and the normal physical boundary validates it later.
+  const identities = [input.id, input.callId, input.owner?.workId, input.owner?.runId, input.owner?.ownerAttemptId, input.actionId];
+  if (identities.some(value => value !== undefined && !UUID.test(value))) {
+    return { admission: await readLlmAdmission(input.tenantId, acceptedAt), reserved: false };
+  }
+  const acceptedDay = acceptedAt.toISOString().slice(0, 10);
+  const invocationRun = !input.owner?.workId && !input.owner?.runId ? input.callId : null;
+  const source = input.owner?.source;
+  return withTenantClientTransaction(input.tenantId, admissionContext, async client => {
+    const result = await client.query<{ cap: number | null; used: string; unknown: string; reserved_id: string | null }>({
+      name: "llm-first-admission-v1", text: `WITH policy AS MATERIALIZED (
+        SELECT b.daily_token_budget AS cap,coalesce(u.completed_tokens,0) AS used,
+          coalesce(u.completed_unknown,0) AS unknown
+        FROM (VALUES (1)) AS singleton(value)
+        LEFT JOIN finnor_os.tenant_llm_budgets b ON b.tenant_id=$1::uuid
+        LEFT JOIN finnor_os.llm_usage_daily u ON u.tenant_id=b.tenant_id AND u.accepted_day=$3::date
+      ), eligible AS MATERIALIZED (
+        SELECT cap FROM policy WHERE $11::boolean OR cap IS NULL OR (unknown=0 AND used<cap)
+      ), invocation AS (
+        INSERT INTO finnor_os.llm_invocation_runs
+          (id,tenant_id,accepted_at,applicable_token_cap,urgent,purpose,domain_action_id,trace_id,source_kind,source_digest)
+        SELECT $16::uuid,$1::uuid,$2::timestamptz,cap,$11::boolean,$12,$9::uuid,$10,$17,$18
+        FROM eligible WHERE $16::uuid IS NOT NULL
+        ON CONFLICT (id) DO NOTHING RETURNING id
+      ), attempt AS (
+        INSERT INTO finnor_os.llm_usage_attempts
+          (id,tenant_id,call_id,attempt_ordinal,work_id,run_id,owner_attempt_id,domain_action_id,
+           trace_id,accepted_at,applicable_token_cap,urgent,purpose,provider,model,boundary,invocation_run_id)
+        SELECT $4::uuid,$1::uuid,$5::uuid,1,$6::uuid,coalesce($7::uuid,$16::uuid),$8::uuid,$9::uuid,
+          $10,$2::timestamptz,eligible.cap,$11::boolean,$12,$13,$14,$15,
+          CASE WHEN $16::uuid IS NOT NULL THEN coalesce(invocation.id,$16::uuid) END
+        FROM eligible LEFT JOIN invocation ON invocation.id=$16::uuid
+        RETURNING id
+      ) SELECT cap,used::text,unknown::text,(SELECT id FROM attempt) AS reserved_id FROM policy`,
+      values: [input.tenantId, acceptedAt, acceptedDay, input.id, input.callId, input.owner?.workId ?? null,
+        input.owner?.runId ?? null, input.owner?.ownerAttemptId ?? null, input.actionId ?? null, input.traceId ?? null,
+        input.urgent, input.purpose, input.provider, input.model, input.boundary, invocationRun,
+        source?.kind ?? "UNSCOPED_MODEL_CALL", source ? createHash("sha256").update(source.kind + "\0" + source.id).digest("hex") : null],
+    });
+    const row = result.rows[0];
+    if (!row) throw new Error("LLM_ADMISSION_SNAPSHOT_REQUIRED");
+    const admission = { acceptedAt, acceptedDay, cap: row.cap === null ? null : Number(row.cap),
+      used: Number(row.used), unknown: Number(row.unknown) };
+    const eligible = input.urgent || admission.cap === null || admission.unknown === 0 && admission.used < admission.cap;
+    if (eligible !== (row.reserved_id === input.id)) throw new Error("LLM_ADMISSION_RESERVATION_MISMATCH");
+    return { admission, reserved: row.reserved_id === input.id };
+  });
+}
+
 /** A committed possible-consumption record must precede native I/O. An exit
  * after this point leaves a reserved, explicitly unresolved physical attempt. */
 export async function reserveLlmAttempt(input: LLMUsageAttemptInput): Promise<void> {
