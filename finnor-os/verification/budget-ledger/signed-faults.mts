@@ -119,6 +119,14 @@ async function recover(jobId: string, runId: string) {
   const replay = await child(jobId), completed = await replay.exited; assert.equal(completed.code, 0, replay.logs());
   return { scheduledBackoff: scheduled, testAdvancedBackoffOnly: true, observed: await http!.read(`capabilities/runs/${runId}`) };
 }
+async function budgetRows() {
+  const rows: Record<string, any[]> = {};
+  for (const table of ["provider_budget_opening_balances", "provider_budget_grants", "provider_budget_reservations", "provider_budget_dispatches"])
+    rows[table] = (await admin.query(`SELECT * FROM finnor_os.${table} WHERE tenant_id=$1`, [tenant])).rows;
+  rows.api_rate_limits = (await admin.query("SELECT * FROM finnor_os.api_rate_limits WHERE bucket_key LIKE $1 OR bucket_key LIKE $2 ORDER BY bucket_key,window_started_at",
+    [`budget:${tenant}:%`, `budget-reservation:${tenant}:%`])).rows;
+  return rows;
+}
 try {
   await admin.query("UPDATE finnor_os.compute_plane_cutover SET state='authoritative',accepted_job_epoch=3,minimum_claim_epoch=3,enforce_known_job_types=true,legacy_tenant_writes_allowed=false,activated_release_sha=$1,activated_at=clock_timestamp() WHERE singleton", [createHash("sha1").update(JSON.stringify(before)).digest("hex")]);
   await admin.query("SET app.test_vertical_mode='explicit'");
@@ -187,21 +195,77 @@ try {
   cases.push({ id: "prior-UTC-day-rehydration-through-real-handler", status: "PASS", ...prior, acceptedDay, originalDeadline: deadline.toISOString(), readback: previousRead, after: previousAfter,
     qualification: "A stored prior-day accepted cut is rehydrated; no real-time midnight passage is claimed." }); await save("cases.json", cases);
 
+  // A real signed admission and queue worker must make progress from an
+  // unheld grant while another connection owns the daily lock and one grant.
+  // The fleet flag is enabled only after every earlier worker has exited.
+  process.env.FINNOR_PROVIDER_BUDGET_DISJOINT_GRANTS = "1";
+  const seed = await submit("disjoint-progress-seed"), seedWorker = await child(seed.jobId), seedExit = await seedWorker.exited;
+  assert.equal(seedExit.code, 0, seedWorker.logs());
+  const seedRead = await http.read(`capabilities/runs/${seed.runId}`), seedAfter = await counts(seed.runId);
+  assert.equal(seedRead.body.run.status, "SUCCEEDED"); assert.equal(seedAfter.run.deadline_at.toISOString(), seed.originalDeadline);
+  const beforeLocks = await budgetRows(), progressDay = new Date(Date.parse(seed.originalDeadline) - seed.input.timeoutMs).toISOString().slice(0, 10);
+  const dailyBucket = `budget:${tenant}:parallel:capability_submissions:${progressDay}`;
+  const beforeDaily = beforeLocks.api_rate_limits.find(row => row.bucket_key === dailyBucket); assert(beforeDaily);
+  const spare = beforeLocks.provider_budget_grants.filter(row => row.provider === "parallel" && Number(row.remaining) > 0);
+  assert(spare.length > 1, "The seed must establish more than one disjoint free grant");
+  const locker = new pg.Client({ connectionString: `postgres://finnor:finnor@127.0.0.1:${database.port}/finnor` }); await locker.connect();
+  const locks: Record<string, any> = { dailyBucket, acquiredAt: null, releaseStartedAt: null, releasedAt: null };
+  let progressCase: Record<string, any> | null = null;
+  try {
+    await locker.query("BEGIN");
+    await locker.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [dailyBucket]);
+    locks.heldCounter = (await locker.query("SELECT * FROM finnor_os.api_rate_limits WHERE bucket_key=$1 AND window_started_at=($2::date::timestamp AT TIME ZONE 'UTC') FOR UPDATE", [dailyBucket, progressDay])).rows[0];
+    locks.heldGrant = (await locker.query("SELECT * FROM finnor_os.provider_budget_grants WHERE tenant_id=$1 AND provider='parallel' AND accepted_day=$2::date AND cap=100 AND remaining>0 ORDER BY id FOR UPDATE LIMIT 1", [tenant, progressDay])).rows[0];
+    assert(locks.heldCounter && locks.heldGrant);
+    const acquired = (await locker.query("SELECT pg_backend_pid() AS pid,clock_timestamp() AS at")).rows[0];
+    locks.backendPid = acquired.pid; locks.acquiredAt = acquired.at.toISOString();
+    locks.observedDuring = (await admin.query("SELECT locktype,relation::regclass::text,mode,granted,classid,objid,objsubid FROM pg_locks WHERE pid=$1 ORDER BY locktype,relation,mode", [acquired.pid])).rows;
+    assert(locks.observedDuring.some((row: any) => row.locktype === "advisory" && row.granted));
+    const progress = await submit("disjoint-progress-worker"), progressWorker = await child(progress.jobId);
+    const wire = await until(() => providerJournal.find(row => row.method === "POST" && row.ownerRunId === progress.runId) ?? null, 20_000);
+    assert(new Date(wire.at).getTime() >= Date.parse(locks.acquiredAt));
+    const progressExit = await Promise.race([progressWorker.exited, new Promise<never>((_, reject) => { const timer = setTimeout(() => reject(new Error("SIGNED_DISJOINT_PROGRESS_WORKER_TIMEOUT")), 20_000); timer.unref(); })]);
+    assert.equal(progressExit.code, 0, progressWorker.logs());
+    const readback = await http.read(`capabilities/runs/${progress.runId}`), after = await counts(progress.runId), whileLocked = await budgetRows();
+    assert.equal(readback.body.run.status, "SUCCEEDED", JSON.stringify(readback)); assert.equal(after.run.deadline_at.toISOString(), progress.originalDeadline);
+    assert.equal(after.attempts.length, 1); assert.equal(after.debits.length, 1); assert.equal(after.deliveries.length, 1);
+    assert.notEqual(after.debits[0].grant_id, locks.heldGrant.id); assert.equal(after.debits[0].state, "settled");
+    assert.equal(whileLocked.api_rate_limits.find(row => row.bucket_key === dailyBucket)?.count, beforeDaily.count);
+    const free = (rows: any[]) => rows.reduce((sum, row) => sum + Number(row.remaining), 0);
+    assert.equal(free(whileLocked.provider_budget_grants), free(beforeLocks.provider_budget_grants) - 1);
+    assert.deepEqual(whileLocked.provider_budget_grants.find(row => row.id === locks.heldGrant.id), beforeLocks.provider_budget_grants.find(row => row.id === locks.heldGrant.id));
+    const committed = (await admin.query("SELECT attempt_id,pg_xact_commit_timestamp(xmin) AS committed_at FROM finnor_os.provider_budget_dispatches WHERE tenant_id=$1 AND owner_id=$2", [tenant, progress.runId])).rows;
+    assert.equal(committed.length, 1); assert(committed[0].committed_at);
+    progressCase = { id: "disjoint-grants-progress-through-signed-worker", status: "PASS", ...progress, after, readback, beforeLocks, whileLocked, committed, locks,
+      seed: { ...seed, after: seedAfter, readback: seedRead },
+      qualification: "Actual signed intake and queue worker consumed an unheld disjoint grant while the daily advisory lock, daily counter row and a different grant were held; no quota or deadline changed." };
+  } finally {
+    locks.releaseStartedAt = new Date().toISOString();
+    await locker.query("ROLLBACK"); locks.releasedAt = new Date().toISOString(); await locker.end();
+  }
+  assert(progressCase);
+  assert(Date.parse(progressCase.committed[0].committed_at) < Date.parse(locks.releaseStartedAt));
+  progressCase.afterRelease = await budgetRows();
+  assert.equal(progressCase.afterRelease.api_rate_limits.find((row: any) => row.bucket_key === dailyBucket)?.count, beforeDaily.count);
+  cases.push(progressCase); await save("cases.json", cases);
+
   const invalid = await http.request("capabilities/runs", delayed.input, "invalid"), denied = await http.read(`capabilities/runs/${delayed.runId}`, "other");
   assert.equal(invalid.status, 401); assert.equal(denied.status, 404); await save("authority.json", { invalid, denied, authObserved: http.observed });
 } catch (error) { failure = error; await save("failure.json", { error: String(error), stack: (error as Error)?.stack }); }
 finally {
   for (const worker of children) if (worker.exitCode === null && worker.signalCode === null) worker.kill("SIGKILL");
   await save("provider-journal.json", providerJournal);
-  for (const table of ["provider_budget_dispatches", "provider_budget_reservations", "provider_budget_dispatch_debits", "provider_budget_settlements", "provider_budget_grants", "jobs", "job_delivery_attempts", "capability_runs", "capability_run_events"])
+  for (const table of ["provider_budget_opening_balances", "provider_budget_dispatches", "provider_budget_reservations", "provider_budget_dispatch_debits", "provider_budget_settlements", "provider_budget_grants", "jobs", "job_delivery_attempts", "capability_runs", "capability_run_events"])
     await save(`${table}.json`, (await admin.query(`SELECT * FROM finnor_os.${table} WHERE tenant_id=$1`, [tenant])).rows);
+  await save("api_rate_limits.json", (await admin.query("SELECT * FROM finnor_os.api_rate_limits WHERE bucket_key LIKE $1 OR bucket_key LIKE $2 ORDER BY bucket_key,window_started_at",
+    [`budget:${tenant}:%`, `budget-reservation:${tenant}:%`])).rows);
   const after = await cut();
   await save("result.json", { schema: "finnor.signed-budget-faults.v1", status: failure ? "FAIL" : "PASS", cases: cases.map(row => ({ id: row.id, status: row.status })),
     before, after, sourcesUnchanged: JSON.stringify(before) === JSON.stringify(after), revision: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
     sourceTreeQualification: "New recovery implementation; this is a fresh run, not the lost source cut.", tenant, principal, foreign,
     providerRequests: providerJournal.length, providerCreates: providerJournal.filter(row => row.method === "POST").length, providerReads: providerJournal.filter(row => row.method === "GET").length,
     money: "Provider charge evidence absent; money remains unknown.", retries: "All wire requests and queue delivery attempts exported separately.",
-    limits: { workerCount: 1, leaseSeconds: 3, requestDeadlineMs: 60000, submissionCap: 100, disjointGrants: false },
+    limits: { workerCount: 1, leaseSeconds: 3, requestDeadlineMs: 60000, submissionCap: 100, disjointGrants: "First four scenarios central; final seed and progress admissions use disjoint grants after prior workers exit." },
     qualification: "Real signed API and worker handlers, actual PostgreSQL and SIGKILL; local HTTP provider fixture. Recovery backoff made eligible after real lease expiry without extending business deadlines." });
   await http?.close(); server.closeAllConnections(); await new Promise<void>(done => server.close(() => done())); await database.stop();
 }
