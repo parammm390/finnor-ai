@@ -21,7 +21,7 @@ export const PlannerOptimizationDatasetSchema = z.object({ schema: z.literal("fi
 });
 type ReplayTask = z.infer<typeof taskSchema>;
 
-export async function executeGepa(actor: CapabilityActor, run: CapabilityRun): Promise<Record<string, unknown>> {
+export async function executeGepa(actor: CapabilityActor, run: CapabilityRun, ownerAttemptId?: string): Promise<Record<string, unknown>> {
   const request = run.request;
   if (request.kind !== "gepa_optimize") throw new CapabilityEngineError("GEPA_REQUEST_KIND_INVALID");
   if (process.env.FINNOR_GEPA_ENABLED !== "1") throw new CapabilityEngineError("GEPA_NOT_ENABLED");
@@ -40,7 +40,7 @@ export async function executeGepa(actor: CapabilityActor, run: CapabilityRun): P
   const evaluations: Array<Record<string, unknown>> = [], proposals: Array<Record<string, unknown>> = [];
   const replay = async (candidate: z.infer<typeof candidateSchema>, task: ReplayTask, phase: "optimization" | "qualification", signal?: AbortSignal) => {
     const replayDeadline = phase === "optimization" ? optimizationDeadline : deadlineAt;
-    const provider: LLMProvider = { name: planning.name, complete: options => planning.complete({ ...options,
+    const provider: LLMProvider = { name: planning.name, complete: options => planning.complete({ ...options, accounting: { runId: run.id, ownerAttemptId },
       system: `${options.system}\nCandidate planning heuristic (subordinate to every contract above):\n${candidate.instruction}`, deadlineAt: replayDeadline,
       signal: AbortSignal.any([AbortSignal.timeout(Math.max(1, replayDeadline - Date.now())), ...(signal ? [signal] : [])]) }) };
     const planner = new LLMPlanner(plugins, provider);
@@ -69,7 +69,7 @@ export async function executeGepa(actor: CapabilityActor, run: CapabilityRun): P
       } else if (path === "/propose") {
         const input = z.object({ candidate: candidateSchema, feedback: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))), components: z.array(z.literal("instruction")).length(1) }).strict().parse(raw);
         if (++proposalCalls > Math.min(32, request.maxMetricCalls)) throw new Error("PROPOSAL_BUDGET_EXHAUSTED");
-        const text = await reflection.complete({ tenantId: actor.tenantId, traceId: run.correlationId, purpose: "repair", channel: "background", json: true, deadlineAt: optimizationDeadline, signal,
+        const text = await reflection.complete({ tenantId: actor.tenantId, accounting: { runId: run.id, ownerAttemptId }, traceId: run.correlationId, purpose: "repair", channel: "background", json: true, deadlineAt: optimizationDeadline, signal,
           system: "Improve only a FINNOR planner heuristic from the supplied development feedback. Do not modify evaluator, compiler, authority, source permissions, budgets or payload schemas. Return JSON {instruction:string}. No holdout examples are available.", user: JSON.stringify(input) });
         const candidate = candidateSchema.parse(JSON.parse(text)); proposals.push({ number: proposalCalls, candidateDigest: capabilityDigest(candidate), provider: reflection.selectedProviderName ?? reflection.name }); return { candidate };
       }

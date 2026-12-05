@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { CanonicalAllocationProblem } from "@finnor/shared-types";
 import { CapabilityEngineError, runPythonEngine } from "@finnor/tools/capabilities/python-runner";
 import { resolveProviderForPurpose } from "@finnor/tools/llm";
-import { releaseBudget } from "@finnor/tools/provider-budget";
+import { recordCapabilityNotDispatched } from "./budget-accounting";
 import { ExperimentRefSchema } from "../../../epistemic-runtime/src/experiments";
 import { verifyCanonicalAllocation } from "../../../epistemic-runtime/src/allocation-checker";
 import { readStoredAllocation } from "../../../private-equity/src/allocation-store";
@@ -23,7 +23,7 @@ export const AllocationEvolutionDatasetSchema = z.object({ schema: z.literal("fi
 });
 const solutionsSchema = z.object({ solutions: z.array(z.object({ taskId: z.string(), selectedPolicyIds: z.array(z.string().min(1).max(512)).max(32) }).strict()).min(1).max(8) }).strict();
 
-export async function executeShinka(actor: CapabilityActor, run: CapabilityRun, checkpoint: ProviderCheckpoint): Promise<Record<string, unknown>> {
+export async function executeShinka(actor: CapabilityActor, run: CapabilityRun, checkpoint: ProviderCheckpoint, ownerAttemptId?: string): Promise<Record<string, unknown>> {
   const request = run.request;
   if (request.kind !== "shinka_evolve") throw new CapabilityEngineError("SHINKA_REQUEST_KIND_INVALID");
   if (process.env.FINNOR_SHINKA_ENABLED !== "1" || process.env.FINNOR_MODAL_ENABLED !== "1") throw new CapabilityEngineError("SHINKA_AND_MODAL_MUST_BE_ENABLED");
@@ -67,7 +67,7 @@ export async function executeShinka(actor: CapabilityActor, run: CapabilityRun, 
     }
     if (step.status === "not_dispatched") {
       receipt.state = step.remoteState;
-      try { await releaseBudget(actor.tenantId, "modal", "capability_submissions", 1, new Date(deadlineAt - request.timeoutMs), `${run.id}:${physicalId}`); }
+      try { await recordCapabilityNotDispatched(actor, run, physicalId, step.code); }
       catch { /* Keep a conservative reservation if the budget store is unavailable. */ }
       throw new CapabilityEngineError(step.code);
     }
@@ -102,7 +102,7 @@ export async function executeShinka(actor: CapabilityActor, run: CapabilityRun, 
       } else if (path === "/v1/chat/completions") {
         const input = z.object({ messages: z.array(z.object({ role: z.string(), content: z.string() })).min(1).max(64) }).passthrough().parse(raw);
         if (++proposalCalls > request.generations * 3 + 4) throw new Error("PROPOSAL_LIMIT");
-        const content = await model.complete({ tenantId: actor.tenantId, purpose: "repair", channel: "background", traceId: run.correlationId, deadlineAt: optimizationDeadline, signal,
+        const content = await model.complete({ tenantId: actor.tenantId, accounting: { runId: run.id, ownerAttemptId }, purpose: "repair", channel: "background", traceId: run.correlationId, deadlineAt: optimizationDeadline, signal,
           system: "You propose Python allocation algorithms only. Preserve the supplied program I/O and immutable regions. You cannot change the independent FINNOR evaluator, original allocation problems or execution permissions. Holdout problems are unavailable.",
           user: JSON.stringify(input.messages) });
         return { id: `finnor-shinka-${proposalCalls}`, object: "chat.completion", created: Math.floor(Date.now() / 1000), model: "finnor",

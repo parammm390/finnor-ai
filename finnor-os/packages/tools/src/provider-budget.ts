@@ -7,6 +7,14 @@
 import { adminDb, apiRateLimits, getPool } from "@finnor/db";
 import { and, eq, sql } from "drizzle-orm";
 
+// Capability dispatches use the transaction-joining ledger. Existing legacy
+// metric callers retain their original units and partial-reservation contract.
+export { reserveProviderBudgetsTx, settleProviderBudgetTx, settleProviderBudget,
+  reclaimProviderBudgetGrantsTx, providerBudgetLedgerSnapshot, providerBudgetEvidenceDigest,
+  ProviderBudgetEvidenceError } from "./provider-budget-ledger";
+export type { ProviderBudgetDispatch, ProviderBudgetRequirement, ProviderBudgetSettlement,
+  ProviderBudgetResult } from "./provider-budget-ledger";
+
 function todayBucket(): string {
   return new Date().toISOString().slice(0, 10); // YYYY-MM-DD
 }
