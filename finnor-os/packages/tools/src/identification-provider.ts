@@ -54,9 +54,16 @@ export async function digitalProviderBinding(scope:{tenantId:string;principalId:
 /** Metadata only, for a consent owner's exact replica cut. This never releases
  * the separately administered replica's bearer or permitted principal list. */
 export async function digitalProviderTarget(scope:{tenantId:string;rootId:string;targetId:string}){
- const b=(await bindings()).find(t=>t.tenantId===scope.tenantId&&t.rootId===scope.rootId&&t.id===scope.targetId&&Date.parse(t.validUntil)>Date.now());
- if(!b)throw Error('X4_PROVIDER_BINDING_UNAVAILABLE');
- return publicDigitalBinding(b);
+ return (await digitalProviderCut(scope))(scope.targetId);
+}
+/** Resolve every target in an operation against one verified host file. */
+export async function digitalProviderCut(scope:{tenantId:string;rootId:string}){
+ const targets=new Map((await bindings()).filter(t=>t.tenantId===scope.tenantId&&t.rootId===scope.rootId).map(t=>[t.id,t]));
+ return (targetId:string)=>{
+  const target=targets.get(targetId);
+  if(!target||Date.parse(target.validUntil)<=Date.now())throw Error('X4_PROVIDER_BINDING_UNAVAILABLE');
+  return publicDigitalBinding(target);
+ };
 }
 const controls=new Set(['empty','pagination','timing','role-analyst','role-auditor','integer-units','delayed','missing','duplicates','stale','repeated-cursor','skipped-cursor']);
 function route(surface:{kind:'CONTROL';controlId:string;cursor:string|null}|{kind:'READBACK'|'OBSERVATIONS';trialId:string;cursor:string|null}){

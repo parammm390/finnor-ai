@@ -207,9 +207,10 @@ export function transactionClient(db: Db): pg.PoolClient {
   return client;
 }
 /** Mutation owners acquire this same-client fence before row or delta locks. */
-export async function lockTenantMaterialCutTx(db: Db, tenantId: string): Promise<void> {
+export async function lockTenantMaterialCutTx(db: Db, tenantId: string, mode: "exclusive" | "shared" = "exclusive"): Promise<void> {
+  const lock = mode === "shared" ? "pg_advisory_xact_lock_shared" : "pg_advisory_xact_lock";
   await transactionClient(db).query(
-    "SELECT pg_advisory_xact_lock(hashtextextended('v3-material-cut:' || $1::uuid::text,0))",
+    `SELECT ${lock}(hashtextextended('v3-material-cut:' || $1::uuid::text,0))`,
     [tenantId],
   );
 }

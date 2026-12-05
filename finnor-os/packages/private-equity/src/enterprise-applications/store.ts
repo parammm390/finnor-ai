@@ -43,8 +43,8 @@ export function assertAllocation(a:ApplicationRow){
  if(a.status==='CANCELLED')fail('APPLICATION_CANCELLED');
  if(a.deadline_at.getTime()<=Date.now())fail('ORIGINAL_APPLICATION_DEADLINE_EXPIRED');
 }
-export async function applicationTx(ctx:PeMutationContext,c:PoolClient,id:string,capability='query:enterprise_application',temporalBounds?:string[]){
- const a=(await c.query<ApplicationRow>('SELECT * FROM finnor_os.x3_applications WHERE tenant_id=$1 AND id=$2 FOR UPDATE',[ctx.auth.tenantId,id])).rows[0];
+export async function applicationTx(ctx:PeMutationContext,c:PoolClient,id:string,capability='query:enterprise_application',temporalBounds?:string[],rowLock:'UPDATE'|'SHARE'='UPDATE'){
+ const a=(await c.query<ApplicationRow>(`SELECT * FROM finnor_os.x3_applications WHERE tenant_id=$1 AND id=$2 FOR ${rowLock}`,[ctx.auth.tenantId,id])).rows[0];
  if(!a)throw unavailable();
  await authorize(ctx,rootOf(a),[],[],c);
  if(temporalBounds){

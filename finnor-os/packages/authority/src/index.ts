@@ -691,6 +691,14 @@ export async function employeeAuthoritySnapshotTx(ctx: TenantContext, client: Po
   return { employeeId: auth.employee.id, revision, roles: auth.assignments.map(row => row.roleKey), validUntil };
 }
 
+/** An owner that authorizes the operation separately needs the same canonical
+ * employee and revision fence, plus the expiry bound, without loading roles
+ * and grants whose values it would discard. */
+export async function lockEmployeeAuthorityWindowTx(ctx: TenantContext, client: PoolClient) {
+  await lockCurrentAuthorityTx(ctx, client);
+  return authorityTemporalBoundaryTx(ctx, client);
+}
+
 /** A non-owner can participate only under already configured canonical grants.
  * This does not reactivate the retired role in the generic authority evaluator,
  * grant owner status, or authorize any financial/protected adapter capability. */

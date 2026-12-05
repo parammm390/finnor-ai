@@ -9,6 +9,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {strict as assert} from 'node:assert';
 import {migrate} from '../../packages/db/migrate';
+import {orderMigrationNames} from '../../packages/db/migration-order';
 import {closePool} from '@finnor/db';
 import {startR1HttpFixture} from '../r1/http-fixture.mts';
 
@@ -31,14 +32,16 @@ export async function recordPriorReleaseProbeRefusal(evidence:string,admin:pg.Cl
  await artifact(evidence,'native-retained-prior-job.json',{before,after,
   disposition:'EXPECTED_REFUSAL_EMPTY_PRIOR_RELEASE_PROBE',originalIdentityPayloadAndProtocolUnchanged:true,releaseQualified:false,fullServiceBootstrap:false});
 }
-export async function startEnvironment(evidence:string,options:{builtApi?:boolean;migrationsOnly?:boolean;commitClock?:boolean;baseHead?:string;keepDatabase?:boolean}={}){
+export async function startEnvironment(evidence:string,options:{builtApi?:boolean;migrationsOnly?:boolean;commitClock?:boolean;baseHead?:string;keepDatabase?:boolean;postgresFlags?:string[]}={}){
  await mkdir(evidence,{recursive:true});
  Object.assign(process.env,{NODE_ENV:'test'});process.env.AUTH_DEV_BYPASS='0';
  process.env.FINNOR_TEST_MANAGED_EXTENSIONS='omit';process.env.FINNOR_P4_PROFILE='ordinary_disposable';
  process.env.FINNOR_ENVIRONMENT='ordinary_disposable';
  const directory=await mkdtemp(join(tmpdir(),'finnor-x3-')),password=randomBytes(24).toString('hex');
  const port=await new Promise<number>((yes,no)=>{const s=createServer();s.once('error',no);s.listen(0,'127.0.0.1',()=>{const a=s.address();if(!a||typeof a==='string')return no(Error('X3_LOCAL_PORT'));s.close(()=>yes(a.port));});});
- const postgres=new EmbeddedPostgres({databaseDir:directory,user:'x3_admin',password,port,persistent:options.keepDatabase===true,onLog:()=>undefined});
+ const logs:string[]=[];
+ const postgres=new EmbeddedPostgres({databaseDir:directory,user:'x3_admin',password,port,persistent:options.keepDatabase===true,
+  ...(options.postgresFlags?{postgresFlags:options.postgresFlags}:{}),onLog:line=>{logs.push(line);if(logs.length>8)logs.shift();}});
  let admin:pg.Client|undefined,http:Awaited<ReturnType<typeof startR1HttpFixture>>|undefined,started=false;
  const close=async()=>{
   await http?.close();await closePool();await admin?.end();
@@ -51,7 +54,8 @@ export async function startEnvironment(evidence:string,options:{builtApi?:boolea
  try{
   await postgres.initialise();
   if(options.commitClock)await appendFile(join(directory,'postgresql.conf'),'\ntrack_commit_timestamp=on\n');
-  await postgres.start();started=true;await postgres.createDatabase('x3_e2e');
+  await postgres.start().catch(error=>{throw new Error('Disposable PostgreSQL failed to start: '+logs.join('\n'),{cause:error});});
+  started=true;await postgres.createDatabase('x3_e2e');
   const adminUrl=`postgres://x3_admin:${password}@127.0.0.1:${port}/x3_e2e`;
   const migrations=join(repo,'finnor-os/packages/db/migrations');
   const files=await Promise.all((await readdir(migrations)).filter(p=>p.endsWith('.sql')).sort().map(async name=>({name,sql:await readFile(join(migrations,name),'utf8')})));
@@ -64,7 +68,8 @@ export async function startEnvironment(evidence:string,options:{builtApi?:boolea
   const upgrade=await migrate(adminUrl,files),replay=await migrate(adminUrl,files);
   const retained=(await admin.query('SELECT id,type,payload,status,protocol_version,attempts,claim_fence FROM finnor_os.jobs WHERE id=$1',[old.id])).rows[0];
   assert.deepEqual(retained,old);assert.deepEqual(replay,[]);
-  assert.deepEqual(upgrade,files.filter(f=>!prefix.some(p=>p.name===f.name)).map(f=>f.name));
+  const alreadyApplied=new Set(prefix.map(f=>f.name));
+  assert.deepEqual(upgrade,orderMigrationNames(files.map(f=>f.name)).filter(name=>!alreadyApplied.has(name)));
   await artifact(evidence,'migration-upgrade-replay.json',{prior,upgrade,replay,old,retained,files:files.map(f=>({name:f.name,sha256:hash(f.sql)})),allPassed:true});
   const appPassword=randomBytes(24).toString('hex'),workerPassword=randomBytes(24).toString('hex');
   // Values are generated hexadecimal credentials, not user-controlled SQL.

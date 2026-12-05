@@ -1,0 +1,235 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+import pg from "pg";
+import { appendEvidenceVersion, createEvidenceSource } from "@finnor/memory";
+import { quantity } from "../../x3/business-fixtures.mts";
+import { artifact } from "../../x3/environment.mts";
+import { accept, type Fixture } from "./fixture.mts";
+
+async function waitFor<T>(step: () => Promise<T | null>, ms = 4000): Promise<T> {
+  const until = performance.now() + ms;
+  do {
+    const value = await step();
+    if (value !== null) return value;
+    await delay(10);
+  } while (performance.now() < until);
+  throw Error("Expected material lock edge was not observed");
+}
+
+async function client(f: Fixture, application_name: string) {
+  const db = new pg.Client({ connectionString: f.adminUrl, application_name });
+  await db.connect();
+  const pid = (await db.query("SELECT pg_backend_pid() pid")).rows[0].pid as number;
+  return { db, pid };
+}
+
+async function waiters(f: Fixture, blocker: number, name = "finnor_app") {
+  return waitFor(async () => {
+    const rows = (await f.admin.query(`SELECT pid,wait_event,pg_blocking_pids(pid) blockers,query
+      FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))
+        AND (usename=$2 OR application_name=$2) ORDER BY pid`, [blocker, name])).rows;
+    return rows.length ? rows : null;
+  });
+}
+
+async function snapshotLocks(f: Fixture) {
+  return (await f.admin.query(`SELECT a.pid,a.usename,a.application_name,a.wait_event,pg_blocking_pids(a.pid) blockers,
+    l.classid::text,l.objid::text,l.objsubid,l.mode,l.granted
+    FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid
+    WHERE a.datname=current_database() AND l.locktype='advisory' ORDER BY a.pid,l.objsubid,l.classid,l.objid,l.mode`)).rows;
+}
+
+function revokeBody(consentId: string, reason: string) { return { consentId, reason, idempotencyKey: randomUUID() }; }
+
+async function scopedOverlap(f: Fixture, legacy: boolean) {
+  const held = await client(f, "qualification-application-row");
+  const broad = await client(f, "qualification-legacy-policy");
+  try {
+    await held.db.query("BEGIN");
+    await held.db.query("SELECT id FROM finnor_os.x3_applications WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [f.tenant, f.scopes[0]!.applicationId]);
+    const blocked = f.api(0, "learning-consent", f.consent("learning", 0, "proof-first-blocked"));
+    const [owner] = await waiters(f, held.pid);
+    const other = f.api(1, "learning-consent", f.consent("learning", 1, "proof-second-disjoint"));
+    const disjoint = legacy ? await waiters(f, owner.pid) : accept(await other);
+    await broad.db.query("BEGIN");
+    await broad.db.query("SELECT set_config('app.tenant_id',$1,true)", [f.tenant]);
+    const change = broad.db.query("UPDATE finnor_os.employee_role_assignments SET active=true WHERE tenant_id=$1 AND id=$2", [f.tenant, f.permissionIds[3]]);
+    await waiters(f, owner.pid, "qualification-legacy-policy");
+    const graph = await snapshotLocks(f);
+    await held.db.query("COMMIT");
+    const first = accept(await blocked), second = accept(await other);
+    assert.notEqual(first.consentId, second.consentId);
+    await change;
+    await broad.db.query("COMMIT");
+    const suspended = await f.api(3, "learning-consent", f.consent("learning", 3, "proof-suspended-owner"));
+    assert.equal(suspended.status,404,JSON.stringify(suspended));
+    assert.equal(suspended.body.code,"PE_ENTITY_NOT_FOUND");
+    await f.admin.query("UPDATE finnor_os.employee_role_assignments SET active=false WHERE tenant_id=$1 AND id=$2", [f.tenant, f.permissionIds[3]]);
+    return { disjointCompletedWhileFirstBlocked: !legacy, disjoint, graph, first, second, suspended };
+  } finally {
+    for (const db of [held.db,broad.db]) { await db.query("ROLLBACK").catch(() => undefined); await db.end(); }
+  }
+}
+
+async function sharedEvidence(f: Fixture) {
+  // These releases are installed by the ordinary X3 worker and stock signed
+  // submit routes. There are no invented completed application or learning rows.
+  await f.installApplications();
+  const firstApp = f.scopes[0]!;
+  for (const [lane, key] of [[0,"x3_analyst"],[1,"x3_partner"]] as const) {
+    const role=(await f.admin.query(`INSERT INTO finnor_os.employee_roles(tenant_id,key,name) VALUES($1,$2,$2)
+      ON CONFLICT(tenant_id,key) DO UPDATE SET name=EXCLUDED.name RETURNING id`,[f.tenant,key])).rows[0];
+    await f.admin.query(`INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope)
+      VALUES($1,$2,$3,$4::jsonb)`,[f.tenant,f.employees[lane]!.id,role.id,
+       JSON.stringify({kind:"resources",resourceType:firstApp.org.entityType,resourceIds:[firstApp.org.entityId]})]);
+  }
+  const source = async (title:string) => {
+    const root = await createEvidenceSource(f.tenant,{sourceKey:"material:"+randomUUID(),sourceType:"manual",title});
+    const version = await appendEvidenceVersion(f.tenant,root.id,{content:title,snapshot:{fixture:true},asOf:new Date("2026-03-07T00:00:00Z")});
+    const fixed=(await f.admin.query("SELECT content_hash FROM finnor_os.evidence_source_versions WHERE tenant_id=$1 AND id=$2",[f.tenant,version.versionId])).rows[0];
+    return {kind:"EVIDENCE",sourceId:root.id,versionId:version.versionId,contentDigest:fixed.content_hash};
+  };
+  const bookEvidence=await source("Development book"),bankEvidence=await source("Development export");
+  const amount=(value:string)=>({...quantity(value,"USD",firstApp.org.entityId),time:{kind:"AS_OF",asOf:"2026-03-07T00:00:00Z"}});
+  const command=async(lane:number,actionId:string,input:unknown,record?:Record<string,any>)=>{
+    const result=accept(await f.api(lane,"application-command",{applicationId:firstApp.applicationId,entityId:"reconciliation",actionId,input,
+      idempotencyKey:randomUUID(),...(record?{recordId:record.id,expectedRevision:record.revision,expectedReference:record.reference}:{})}));
+    assert(result.decision.allowed,JSON.stringify(result));
+    return result.record as Record<string,any>;
+  };
+  const drafted=await command(0,"create",{memo:"Disposable accepted experience",book:{kind:"QUANTITY_LIST",entries:[amount("1200"),amount("2300")]},
+    bank:{kind:"QUANTITY_LIST",entries:[amount("3500")]},bookStatus:"KNOWN",bankStatus:"KNOWN",bookEvidence,bankEvidence,
+    operation:"LOCAL_PREPARE",channel:"LOCAL"});
+  const reconciled=await command(0,"reconcile",{},drafted);
+  const approved=await command(1,"approve",{},reconciled);
+  assert.equal(approved.state,"APPROVED");
+  const knowledgeCut=new Date().toISOString();
+  const firstRight=String(accept(await f.api(0,"learning-consent",{...f.consent("learning",0,"evidence-first"),knowledgeCut})).consentId);
+  const secondRight=String(accept(await f.api(1,"learning-consent",{...f.consent("learning",1,"evidence-second"),knowledgeCut})).consentId);
+  const selections = [firstRight, secondRight].map((consentId, lane) => ({
+    applicationId: f.scopes[lane]!.applicationId, recordIds: [lane?randomUUID():approved.id], consentId,
+  }));
+  const input = { experience: selections, knowledgeCut };
+  const blocked = await client(f, "qualification-second-evidence-application");
+  try {
+    await blocked.db.query("BEGIN");
+    await blocked.db.query("SELECT id FROM finnor_os.x3_applications WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [f.tenant, f.scopes[1]!.applicationId]);
+    const read = f.api(0, "learning-experience", input);
+    const [owner] = await waiters(f, blocked.pid);
+    const revocation = f.api(0, "learning-revoke-consent", revokeBody(firstRight, "Withdraw training authority"));
+    const revokeWaitsForRead = await waiters(f, owner.pid);
+    const graph = await snapshotLocks(f);
+    const before = (await f.admin.query("SELECT 1 FROM finnor_os.x5_rights_revocations WHERE tenant_id=$1 AND consent_id=$2", [f.tenant, firstRight])).rowCount;
+    assert.equal(before, 0);
+    await blocked.db.query("COMMIT");
+    const view = accept(await read);
+    const revoke = accept(await revocation);
+    assert.equal(view.acceptedCount, 1, JSON.stringify(view.records));
+    assert.deepEqual(view.records.map((record: {recordId:string; reason:string; consentRef:{id:string}}) =>
+      [record.recordId, record.reason, record.consentRef.id]), selections.map((selection,index) => [selection.recordIds[0],
+        index?"MISSING_CANONICAL_RECORD":"CURRENT_NATIVE_INDEPENDENT_APPROVAL_AFTER_MANDATORY_RECONCILIATION", selection.consentId]));
+    const nativeHistory=(await f.admin.query(`SELECT id::text,actor_id,record_id,kind,request_digest,body
+      FROM finnor_os.x3_events WHERE tenant_id=$1 AND application_id=$2 AND record_id=$3 ORDER BY id`,
+     [f.tenant,firstApp.applicationId,approved.id])).rows;
+    assert.deepEqual(nativeHistory.map(row=>row.body.input.actionId),["create","reconcile","approve"]);
+    assert.equal(nativeHistory.at(-1)?.id,view.records[0].acceptanceRef.id);
+    assert.equal(nativeHistory.at(-1)?.actor_id,f.employees[1]!.id);
+    for(const source of [bookEvidence,bankEvidence])assert(view.records[0].sourceRefs.some((row: {id:string;revision:string;contentDigest:string}) =>
+      row.id===source.sourceId&&row.revision===source.versionId&&row.contentDigest===source.contentDigest));
+    const independent = (await f.admin.query(`SELECT r.id,r.body_digest,v.reason,v.xmin::text txid
+      FROM finnor_os.x5_training_rights r LEFT JOIN finnor_os.x5_rights_revocations v ON (v.tenant_id,v.consent_id)=(r.tenant_id,r.id)
+      WHERE r.tenant_id=$1 AND r.id=ANY($2::uuid[]) ORDER BY r.id`, [f.tenant, [firstRight, secondRight]])).rows;
+    for (const record of view.records) {
+      const stored = independent.find(r => r.id === record.consentRef.id);
+      assert.equal(stored?.body_digest, record.consentRef.contentDigest);
+      assert.equal(Boolean(stored?.txid), stored?.id === firstRight);
+    }
+    const after = await f.api(0, "learning-experience", input);
+    assert.equal(after.status, 403);
+    assert.equal(after.body.code, "X5_TRAINING_OR_REUSE_RIGHTS_REVOKED");
+    return { input, view, revoke, graph, revokeWaitsForRead, independent, nativeHistory, after };
+  } finally { await blocked.db.query("ROLLBACK").catch(() => undefined); await blocked.db.end(); }
+}
+
+async function identificationCohort(f: Fixture) {
+  const lane = 0;
+  const consentId = await f.originalConsent("identification", lane, "cohort-permission");
+  const first = await f.prepareIdentification(lane, "cohort-first", consentId);
+  const second = await f.prepareIdentification(lane, "cohort-second", consentId);
+  const [cancel, revoke] = await Promise.all([
+    f.api(lane, "identification-cancel", { identificationId: first.identificationId, reason: "Close the current attempt", idempotencyKey: "cohort-cancel" }),
+    f.api(lane, "identification-revoke-consent", revokeBody(consentId, "Withdraw cohort permission")),
+  ]);
+  accept(cancel); accept(revoke);
+  const rows = (await f.admin.query(`SELECT id,status,generation,deadline_at,request_digest,dependencies FROM finnor_os.x4_identifications
+    WHERE tenant_id=$1 AND consent_id=$2 ORDER BY id`, [f.tenant, consentId])).rows;
+  const events = (await f.admin.query(`SELECT id::text,identification_id,kind,body FROM finnor_os.x4_events WHERE tenant_id=$1
+    AND identification_id=ANY($2::uuid[]) ORDER BY id ASC`, [f.tenant, [first.identificationId, second.identificationId]])).rows;
+  const controlled = events.filter(event => event.identification_id === first.identificationId && event.kind !== "SUBMITTED");
+  assert.equal(controlled.length, 2);
+  const left = rows.find(row => row.id === first.identificationId), right = rows.find(row => row.id === second.identificationId);
+  assert.equal(left.generation, 3);
+  assert.equal(left.status, controlled[0].kind === "CANCELLED" ? "CANCELLED" : "INVALIDATED");
+  assert.equal(right.generation, 2);
+  assert.equal(right.status, "INVALIDATED");
+  assert.deepEqual(controlled.find(event => event.kind === "CANCELLED").body, cancel.body);
+  for (const row of rows) assert.equal(row.deadline_at.toISOString(), events.find(event => event.identification_id === row.id && event.kind === "SUBMITTED").body.originalDeadlineAt);
+
+  // Exercise a revoke whose cohort was absent when the competing submit began.
+  const gap = await f.originalConsent("identification", lane, "empty-cohort-permission");
+  const before = await f.admin.query("SELECT id FROM finnor_os.x4_identifications WHERE tenant_id=$1 AND consent_id=$2", [f.tenant, gap]);
+  assert.equal(before.rowCount, 0);
+  const pending = f.identificationInput(lane, "empty-cohort-insertion", gap);
+  const [created, removed] = await Promise.all([
+    f.api(lane, "identification-submit", pending), f.api(lane, "identification-revoke-consent", revokeBody(gap, "Withdraw permission before new use")),
+  ]);
+  accept(removed);
+  const end = (await f.admin.query("SELECT id,status,generation FROM finnor_os.x4_identifications WHERE tenant_id=$1 AND consent_id=$2", [f.tenant, gap])).rows;
+  if (created.status === 202) {
+    assert.deepEqual(end, [{ id: created.body.identificationId, status: "INVALIDATED", generation: 2 }]);
+  } else {
+    assert.equal(created.status, 403, JSON.stringify(created));
+    assert.equal(created.body.code, "X4_EXPERIMENT_RIGHTS_REVOKED_OR_EXPIRED");
+    assert.deepEqual(end, []);
+  }
+  return { rows, events, cancel, revoke, emptyCohort: { before: before.rows, created, removed, final: end } };
+}
+
+async function forbiddenUpgrade(f: Fixture) {
+  const left = await client(f, "qualification-unsafe-upgrade-left"), right = await client(f, "qualification-unsafe-upgrade-right");
+  try {
+    for (const { db } of [left, right]) {
+      await db.query("BEGIN");
+      await db.query("SET LOCAL deadlock_timeout='250ms'");
+      await db.query("SELECT set_config('app.tenant_id',$1,true)", [f.tenant]);
+      await db.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('v3-material-cut:'||$1::uuid::text,0))", [f.tenant]);
+    }
+    const edit = async (db: pg.Client, employee: string) => {
+      try {
+        await db.query("UPDATE finnor_os.users SET status=status WHERE tenant_id=$1 AND id=$2", [f.tenant, employee]);
+        return { sqlstate: null };
+      } catch (error) { return { sqlstate: (error as {code?: string}).code }; }
+      finally { await db.query("ROLLBACK"); }
+    };
+    const one = edit(left.db, f.employees[0]!.id);
+    await waiters(f, right.pid, "qualification-unsafe-upgrade-left");
+    const graph = await snapshotLocks(f);
+    const result = await Promise.all([one, edit(right.db, f.employees[1]!.id)]);
+    assert.equal(result.filter(row => row.sqlstate === "40P01").length, 1, JSON.stringify(result));
+    return { graph, result, committedWrites: 0 };
+  } finally { for (const db of [left.db,right.db]) { await db.query("ROLLBACK").catch(() => undefined); await db.end(); } }
+}
+
+export async function verifyRaces(f: Fixture, output: string, legacy: boolean) {
+  const passed:string[]=[];
+  for (const [key, test] of [
+    ["disjoint-and-legacy", () => scopedOverlap(f, legacy)], ["shared-evidence", () => sharedEvidence(f)],
+    ["identification-cohort", () => identificationCohort(f)], ["unsafe-firm-wide-upgrade", () => forbiddenUpgrade(f)],
+  ] as const) {
+    console.log("Material cut probe", key);
+    await artifact(output, `probe-${key}.json`, await test());
+    passed.push(key);
+  }
+  await artifact(output,"qualification.json",{passed,legacy});
+}

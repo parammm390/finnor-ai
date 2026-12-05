@@ -125,8 +125,8 @@
     },
     {
       "file": "packages/authority/src/index.ts",
-      "bytes": 68285,
-      "sha256": "d933c3e1c001ccd12049542cfb80f4668bc63368b6d18725aa436a725bc3403c"
+      "bytes": 68682,
+      "sha256": "6ab7f2f808a1d72086e8d5960649407419e3037b14a86abb4bab00bbf958ea70"
     },
     {
       "file": "packages/authority/src/relationship-policy.ts",
@@ -250,8 +250,8 @@
     },
     {
       "file": "packages/capability-evolution/src/learning-experience.ts",
-      "bytes": 12543,
-      "sha256": "df900df0bbaf93c2d75dc0ca563732ee9c4e0f71d9bd62dffe9152d6cce0697c"
+      "bytes": 12753,
+      "sha256": "a555099d42242204c1dd320b02678b06972335da2dbbaf3abead48a290eb839e"
     },
     {
       "file": "packages/capability-evolution/src/lifecycle.ts",
@@ -500,8 +500,8 @@
     },
     {
       "file": "packages/db/index.ts",
-      "bytes": 192022,
-      "sha256": "6d15d1c6678817cc95be5217849e5ce19b59be99579f877b6d806aaafb715920"
+      "bytes": 192145,
+      "sha256": "027a27f1110797f09194b0cb83ca43c4f5c5794405e3bf00dbe8e93e836b68cf"
     },
     {
       "file": "packages/db/keyset.ts",
@@ -2606,7 +2606,7 @@
     {
       "file": "packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
       "bytes": 8809,
-      "sha256": "b0a000098144482f9ccbf9d235d49af5141672146e023273f7a6c7c5f5af9312"
+      "sha256": "9ecbd8384e98db67af4cdaa2797a7a503fc64ff4ed66014ea831ea0861408fe0"
     },
     {
       "file": "packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -2615,8 +2615,8 @@
     },
     {
       "file": "packages/private-equity/src/enterprise-applications/store.ts",
-      "bytes": 14717,
-      "sha256": "10f4e34428a17b385da8ea7c905a298109f4e82b56f92b43ba1bb548066d8152"
+      "bytes": 14755,
+      "sha256": "c30da67fea8bb2ec7f01e70801531844da516bdb00bfc5e430e8849ef2f37dd6"
     },
     {
       "file": "packages/private-equity/src/enterprise-beliefs.ts",
@@ -3050,18 +3050,18 @@
     },
     {
       "file": "packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "bytes": 13772,
-      "sha256": "e6d3a286846d227bd269f114efb98b73a75ee5ab1745c77e8d241e1417111cf4"
+      "bytes": 13946,
+      "sha256": "ee546f1308ce279ca4017e07a3369b162d3d0fa47c7cc8863288b8be7d10616c"
     },
     {
       "file": "packages/private-equity/src/policy-learning/source-paths.ts",
-      "bytes": 3422,
-      "sha256": "436e63259022055174e11c1d05ab3ad93cfab02f8efa6e04a42aadb9feb68d0c"
+      "bytes": 3487,
+      "sha256": "806adb4598e47871a467e39b010612314336c8547ae8348c00231633740c3787"
     },
     {
       "file": "packages/private-equity/src/policy-learning/store.ts",
-      "bytes": 6473,
-      "sha256": "dc153f3aac53157d7bcface78da5d6d2174f48477a226767d556759b1dfd3abd"
+      "bytes": 7152,
+      "sha256": "a00e8f6e17a02bbbf0eb9d70e6f1dd148296bebb887ef63a4523934c3837ac24"
     },
     {
       "file": "packages/private-equity/src/policy-learning/types.ts",
@@ -3564,6 +3564,11 @@
       "sha256": "f06568711f2c4d60d8c6ea91e88066c640b57611438bff68c85102a2c40101ab"
     },
     {
+      "file": "packages/private-equity/src/scoped-material-cut.ts",
+      "bytes": 2841,
+      "sha256": "e04facdecb55990d45b11a5499eac0db1a90038b35d287ea47ab4ee2090d091d"
+    },
+    {
       "file": "packages/private-equity/src/semantic-activity.ts",
       "bytes": 52718,
       "sha256": "30c69aaf5453505e4794424859b9827b515b6faf1b154f80b717b255a11327ff"
@@ -3605,8 +3610,8 @@
     },
     {
       "file": "packages/private-equity/src/system-identification/source-manifest.generated.ts",
-      "bytes": 19716,
-      "sha256": "4dc0651307473ec755e1a7f82fcbcd56c5b22a405183b9e5f05217dd8211e3fe"
+      "bytes": 19890,
+      "sha256": "c4894736f587143f7fbe87e5696d1445e268300e7f42bf78b8ff5e896d7d478a"
     },
     {
       "file": "packages/private-equity/src/system-identification/source-paths.ts",
@@ -3615,8 +3620,8 @@
     },
     {
       "file": "packages/private-equity/src/system-identification/store.ts",
-      "bytes": 13348,
-      "sha256": "da1e4e94113a522e123de0683272fcc7f10e349b791c5bc033167417c5a303c5"
+      "bytes": 14540,
+      "sha256": "cf9581e9527f670cf22a719d4041ab5a8494a3e8da7654088606decc76296ae9"
     },
     {
       "file": "packages/private-equity/src/temporal-basis.ts",
@@ -4270,8 +4275,8 @@
     },
     {
       "file": "packages/tools/src/identification-provider.ts",
-      "bytes": 13395,
-      "sha256": "ca5d603646c53f2ff2d084f6030321c375357d0cad49a6df1a4b5bbc794cdf02"
+      "bytes": 13713,
+      "sha256": "f9a202b0e88df362aec407730cf35b86fb42a0188f8e721b7bac3b0a5f98bc8b"
     },
     {
       "file": "packages/tools/src/index.ts",
