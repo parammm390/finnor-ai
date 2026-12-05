@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -59,6 +59,9 @@ test("restoring refuses edited fixture state, database files and environment", a
     await writeFile(sample, "more data");
     await assert.rejects(restoreSnapshot(source, join(root, "postgres"), sealed.sha256, binding),
       /Restored PostgreSQL bytes differ/);
+    await assert.rejects(restoreSnapshot(source, join(root, "exclusive"), sealed.sha256, binding, true),
+      /Restored PostgreSQL bytes differ/);
+    assert.equal(await readFile(sample, "utf8"), "more data");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

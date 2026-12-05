@@ -21,9 +21,9 @@ async function until(condition: () => Promise<boolean>, worker: Runtime, descrip
 
 export async function registerFixture(admin: pg.Client, api: Runtime, worker: Runtime, transport: Transport) {
   const { closePool, configureTenantVertical, DOCUMENT_SOURCE_REVISION_EVENT } = await import("@finnor/db");
-  const { createFund } = await import("@finnor/private-equity");
-  const { ingestArtifact } = await import("@finnor/artifacts");
-  const { createDefaultPluginRegistry } = await import("@finnor/orchestration");
+  const { createFund } = await import("../../packages/private-equity/src/digital-twin");
+  const { ingestArtifact } = await import("../../packages/artifacts/src/service");
+  const { createDefaultPluginRegistry } = await import("../../packages/orchestration/src/plugin-registry");
   const { configureAgentProfile } = await import("../../packages/orchestration/src/workforce-runtime");
   const { tenant, owner, peer, apiPort, providerPort } = transport;
   const role = randomUUID(), fund = randomUUID(), integration = randomUUID();

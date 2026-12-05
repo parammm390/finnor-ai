@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream, readFileSync, readdirSync } from "node:fs";
-import { lstat, mkdir, open, readFile, readdir, rename, stat, writeFile } from "node:fs/promises";
-import { pipeline } from "node:stream/promises";
+import { closeSync, lstatSync, openSync, readFileSync, readSync, readdirSync } from "node:fs";
+import { lstat, mkdir, open, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join, dirname } from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
@@ -97,24 +96,29 @@ interface Inventory {
   files: number;
 }
 
-async function inventory(root: string): Promise<Inventory> {
+function inventory(root: string): Inventory {
   const tree = createHash("sha256");
+  const buffer = Buffer.allocUnsafe(1024 * 1024);
   let bytes = 0, allocatedBytes = 0, files = 0;
-  async function walk(relative: string) {
-    for (const name of (await readdir(join(root, relative))).sort()) {
+  function walk(relative: string) {
+    for (const name of readdirSync(join(root, relative)).sort()) {
       const child = join(relative, name);
       const path = join(root, child);
-      const entry = await lstat(path);
+      const entry = lstatSync(path);
       allocatedBytes += entry.blocks * 512;
       tree.update(JSON.stringify([child, entry.mode, entry.isFile() ? entry.size : null]) + "\n");
-      if (entry.isDirectory()) await walk(child);
+      if (entry.isDirectory()) walk(child);
       else {
         assert(entry.isFile(), `Snapshot contains a special file or link: ${child}`);
         if (entry.size < 512 * 1024) {
-          tree.update(digest(await readFile(path)));
+          tree.update(digest(readFileSync(path)));
         } else {
           const content = createHash("sha256");
-          await pipeline(createReadStream(path), content);
+          const file = openSync(path, "r");
+          try {
+            let count: number;
+            while ((count = readSync(file, buffer)) !== 0) content.update(buffer.subarray(0, count));
+          } finally { closeSync(file); }
           tree.update(content.digest("hex"));
         }
         bytes += entry.size;
@@ -122,7 +126,7 @@ async function inventory(root: string): Promise<Inventory> {
       }
     }
   }
-  await walk("");
+  walk("");
   return { sha256: tree.digest("hex"), bytes, allocatedBytes, files };
 }
 
@@ -188,7 +192,7 @@ export interface Snapshot {
 export async function sealSnapshot(directory: string, input: Omit<Snapshot, "schema" | "database" | "provider">) {
   await assertStopped(join(directory, "pg"));
   const manifest: Snapshot = {
-    schema: 1, ...input, database: await inventory(join(directory, "pg")),
+    schema: 1, ...input, database: inventory(join(directory, "pg")),
     provider: digest(await readFile(join(directory, "provider.json"))),
   };
   await durableJson(join(directory, "manifest.json"), manifest);
@@ -196,7 +200,7 @@ export async function sealSnapshot(directory: string, input: Omit<Snapshot, "sch
 }
 
 export async function restoreSnapshot(source: string, target: string, expectedManifest: string,
-  expected: { environment: string; inputTape: string }) {
+  expected: { environment: string; inputTape: string }, consume = false) {
   const bytes = await readFile(join(source, "manifest.json"));
   assert.equal(digest(bytes), expectedManifest, "Checkpoint manifest changed");
   const manifest = JSON.parse(bytes.toString()) as Snapshot;
@@ -204,14 +208,23 @@ export async function restoreSnapshot(source: string, target: string, expectedMa
   assert.equal(manifest.environment, expected.environment, "Runner environment changed");
   assert.equal(manifest.inputTape, expected.inputTape, "Input tape changed");
   await assertStopped(join(source, "pg"));
-  await mkdir(target, { mode: 0o700 });
-  // Never hard-link writable database files. GNU cp uses CoW where supported.
-  execFileSync("cp", ["-a", "--reflink=auto", join(source, "pg"), join(source, "provider.json"), target]);
-  const copy = await inventory(join(target, "pg"));
+  if (consume) {
+    // The last branch can take exclusive ownership of the sealed image.
+    await assert.rejects(lstat(target), { code: "ENOENT" });
+  } else {
+    await mkdir(target, { mode: 0o700 });
+    // Never hard-link writable database files. GNU cp uses CoW where supported.
+    execFileSync("cp", ["-a", "--reflink=auto", join(source, "pg"), join(source, "provider.json"), target]);
+  }
+  const candidate = consume ? source : target;
+  const copy = inventory(join(candidate, "pg"));
+  const provider = join(candidate, "provider.json");
   assert.equal(copy.sha256, manifest.database.sha256, "Restored PostgreSQL bytes differ");
-  assert.equal(digest(await readFile(join(target, "provider.json"))), manifest.provider, "Restored provider bytes differ");
+  assert.equal(digest(await readFile(provider)), manifest.provider, "Restored provider bytes differ");
+  const restoredAllocatedBytes = copy.allocatedBytes + (await stat(provider)).blocks * 512;
+  if (consume) await rename(source, target);
   await setClock(manifest.clock);
-  return { manifest, restoredAllocatedBytes: copy.allocatedBytes + (await stat(join(target, "provider.json"))).blocks * 512 };
+  return { manifest, restoredAllocatedBytes };
 }
 
 /** Process-tree CPU at quiescent boundaries. Linux wait accounting includes

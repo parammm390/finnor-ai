@@ -15,6 +15,7 @@ interface RecordedTransport {
  sessions:Record<string,string>;
  users:Array<{id:string;email:string}>;
  admit(request:{method:string; target:string; headers:Headers; body:string}):void;
+ loadRoute?(path:string):Promise<Record<string,unknown>>;
 }
 
 export async function browserHttpFixture(admin:pg.Client|undefined,tenant:string,actor:string,otherActor:string,transport?:RecordedTransport){
@@ -68,7 +69,7 @@ export async function browserHttpFixture(admin:pg.Client|undefined,tenant:string
  process.env.AUTH_DEV_BYPASS='0';process.env.SUPABASE_URL=authOrigin;process.env.SUPABASE_SERVICE_ROLE_KEY='disposable-local-service-not-live';
  process.env.RATE_LIMIT_PER_MINUTE='100000';process.env.RATE_LIMIT_IP_PER_MINUTE='100000';
  const paths=(await readdir(apiDirectory,{recursive:true})).filter(p=>p==='route.ts'||p.endsWith('/route.ts')).map(file=>({
-  file:join(apiDirectory,file),segments:file.split('/').slice(0,-1),
+  file,segments:file.split('/').slice(0,-1),
  })).sort((a,b)=>a.segments.filter(s=>s.startsWith('[')).length-b.segments.filter(s=>s.startsWith('[')).length);
  const api=createServer(async(req,res)=>{
   try{
@@ -95,7 +96,10 @@ export async function browserHttpFixture(admin:pg.Client|undefined,tenant:string
    const body=transport?new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes):bytes.toString();
    const headers=new Headers();for(const [key,value]of Object.entries(req.headers))if(typeof value==='string')headers.set(key,value);
    transport?.admit({method:req.method??'GET',target:req.url??'/',headers,body});
-   const handler=(await import(pathToFileURL(route.file).href))[req.method??'GET'];
+   const implementation=transport?.loadRoute
+    ?await transport.loadRoute(route.file)
+    :await import(pathToFileURL(join(apiDirectory,route.file)).href);
+   const handler=implementation[req.method??'GET'];
    if(typeof handler!=='function'){res.writeHead(405);res.end('{}');return;}
    const result:Response=await handler(new NextRequest(url,{method:req.method,headers,...(body?{body}:{})}),{params:Promise.resolve(params)});
    const responseHeaders: Record<string, string> = {'content-type':result.headers.get('content-type')??'application/json'};

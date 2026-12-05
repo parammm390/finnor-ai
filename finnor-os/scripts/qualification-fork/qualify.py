@@ -70,11 +70,30 @@ def first_difference(full, fork):
     return None
 
 
+def verify_image(image, src):
+    manifest_bytes = (image / "manifest.json").read_bytes()
+    manifest = json.loads(manifest_bytes)
+    if manifest["schema"] != 1:
+        raise ValueError("Unsupported runtime image")
+    for entry in manifest["files"]:
+        if Path(entry["file"]).name != entry["file"]:
+            raise ValueError("Invalid runtime image entry")
+        if hashlib.sha256((image / entry["file"]).read_bytes()).hexdigest() != entry["sha256"]:
+            raise ValueError(f"Runtime image changed: {entry['file']}")
+    for file, expected in manifest["sources"]:
+        path = src / file
+        if not path.resolve().is_relative_to(src) or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+            raise ValueError(f"Runtime source changed: {file}")
+    return hashlib.sha256(manifest_bytes).hexdigest()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--node", default=shutil.which("node"))
     parser.add_argument("--cases", type=Path, default=HERE / "cases.json")
+    parser.add_argument("--runtime", choices=("compiled", "source"), default="compiled",
+                        help="Compile once for the batch or load the source with tsx in each process.")
     parser.add_argument("--verify-only", action="store_true",
                         help="Require verified equivalence and report CPU without applying the ratio gate.")
     parser.add_argument("--reverse", action="store_true", help="Measure the fork before the unforked runner.")
@@ -114,7 +133,19 @@ def main():
             if measurements["clockBuild"]["exit"] != 0:
                 raise SystemExit("Fixture clock build failed. See runner.log.")
             env.update({"LD_PRELOAD": str(clock_library), "FINNOR_FORK_CLOCK_FILE": str(clock)})
-            command = [str(node), "--import=tsx", str(HERE / "run.mts"), directory, str(output), str(cases)]
+            if args.runtime == "compiled":
+                image = run / "image"
+                measurements["runtimeBuild"] = run_stage(
+                    [str(node), str(HERE / "build-runtime.mjs"), str(image)], src, env, log)
+                if measurements["runtimeBuild"]["exit"] != 0:
+                    raise SystemExit("Runtime image build failed. See runner.log.")
+                image_digest = verify_image(image, src)
+                env["FINNOR_QUALIFICATION_IMAGE"] = str(image)
+                shutil.copyfile(image / "manifest.json", output / "runtime-image.json")
+                entry = [str(image / "run.mjs")]
+            else:
+                entry = ["--import=tsx", str(HERE / "run.mts")]
+            command = [str(node), *entry, directory, str(output), str(cases)]
             measurements["registration"] = run_stage([*command, "registration"], src, env, log)
             if measurements["registration"]["exit"] == 0:
                 registration = output / "registered-inputs.json"
@@ -126,10 +157,12 @@ def main():
                     path = output / f"{mode}-mode.json"
                     if path.is_file():
                         modes[mode] = json.loads(path.read_text())
+            if args.runtime == "compiled" and verify_image(image, src) != image_digest:
+                raise SystemExit("Runtime image manifest changed.")
 
     passed = all(phase in measurements and measurements[phase]["exit"] == 0
                  for phase in ("registration", "full", "fork"))
-    data = {"schema": 1, "modes": modes, "measurementOrder": mode_order}
+    data = {"schema": 1, "modes": modes, "measurementOrder": mode_order, "runtime": args.runtime}
     if all(mode in modes for mode in mode_order):
         index = {mode: {case["id"]: case for case in result["cases"]} for mode, result in modes.items()}
         for case in expected:

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { InputTape, restrictFetch, wireReceived, type RecordedRequest, type WireRequest } from "./recorded-io.mjs";
 
@@ -19,7 +20,11 @@ export interface Transport {
 export class RuntimeExited extends Error {}
 
 export async function startRuntime(kind: "app" | "worker", env: NodeJS.ProcessEnv, transport: Transport) {
-  const processChild = spawn(process.execPath, ["--import=tsx", fileURLToPath(import.meta.url), kind], {
+  const compiled = env.FINNOR_QUALIFICATION_IMAGE;
+  const entry = compiled
+    ? [resolve(compiled, "child.mjs")]
+    : ["--import=tsx", fileURLToPath(new URL("./runtime-child.mts", import.meta.url))];
+  const processChild = spawn(process.execPath, [...entry, kind], {
     env, stdio: ["ignore", "inherit", "inherit", "ipc"],
   });
   const exit = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
@@ -89,14 +94,25 @@ export async function startRuntime(kind: "app" | "worker", env: NodeJS.ProcessEn
   }
 }
 
-async function child(kind: string) {
+// These are the same files selected by the HTTP fixture's route matcher.
+// Literal imports bind their original handlers into the executable image.
+const compiledRoutes: Record<string, () => Promise<Record<string, unknown>>> = {
+  "objectives/route.ts": () => import("../../apps/api/app/api/objectives/route"),
+  "actions/[id]/confirm/route.ts": () => import("../../apps/api/app/api/actions/[id]/confirm/route"),
+  "works/[id]/replay/route.ts": () => import("../../apps/api/app/api/works/[id]/replay/route"),
+};
+
+export async function serveRuntime(kind: string) {
   assert(kind === "app" || kind === "worker");
   assert(process.send && process.env.FINNOR_ENVIRONMENT === "ordinary_disposable");
   const role = kind === "app" ? "finnor_app" : "finnor_worker";
   const { closePool, getPool } = await import("@finnor/db");
-  const { rows: [identity] } = await getPool().query(
-    "SELECT current_user,rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user");
-  assert.deepEqual(identity, { current_user: role, rolsuper: false, rolbypassrls: false });
+  async function verifyRole() {
+    const { rows: [identity] } = await getPool().query(
+      "SELECT current_user,rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user");
+    assert.deepEqual(identity, { current_user: role, rolsuper: false, rolbypassrls: false });
+  }
+  await verifyRole();
   let transport: Transport | undefined;
   let http: Awaited<ReturnType<typeof import("../v2/browser-http-fixture.mjs").browserHttpFixture>> | undefined;
   let worker: ReturnType<typeof import("../../apps/worker/src/index").createWorker> | undefined;
@@ -104,12 +120,14 @@ async function child(kind: string) {
   const heartbeatStop = new AbortController();
   let tape: InputTape<RecordedRequest> | undefined;
   let recorded: WireRequest[] = [];
+  let suspended = false;
 
   const workerOnly = () => {
     assert(worker && transport, "No ordinary worker is running");
     return worker;
   };
   async function dispatch(command: string, data: unknown) {
+    assert(!suspended || command === "resume" || command === "close", "Runtime suspended at the cut");
     switch (command) {
       case "boot": {
         assert(!transport);
@@ -121,7 +139,13 @@ async function child(kind: string) {
             apiPort: transport.apiPort, authPort: transport.authPort,
             secret: Buffer.from(transport.key, "hex"), issuedAt: transport.issuedAt,
             sessions: transport.sessions, users: transport.users,
+            loadRoute: process.env.FINNOR_QUALIFICATION_IMAGE ? async path => {
+              const load = compiledRoutes[path];
+              assert(load, `No compiled handler for ${path}`);
+              return load();
+            } : undefined,
             admit(request) {
+              assert(!suspended, "Request reached the cut during suspension");
               const received = wireReceived(request.method, request.target, request.headers, request.body);
               if (tape) tape.take(received);
               else recorded.push(received);
@@ -179,6 +203,17 @@ async function child(kind: string) {
       }
       case "tick": return workerOnly().tick();
       case "recover": return workerOnly().recoverExpiredRunningJobs();
+      case "suspend":
+        assert(transport && !heartbeat, "Only an idle replay runtime can cross the cut");
+        tape?.finish();
+        suspended = true;
+        await closePool();
+        return;
+      case "resume":
+        assert(suspended);
+        await verifyRole();
+        suspended = false;
+        return;
       case "close":
         try { tape?.finish(); }
         finally {
@@ -192,9 +227,14 @@ async function child(kind: string) {
       default: throw Error(`Unknown fixture control ${command}`);
     }
   }
+  let activeCommands = 0;
   process.on("message", async ({ id, command, data }: { id: number; command: string; data?: unknown }) => {
     try {
-      const result = await dispatch(command, data);
+      if (command === "suspend") assert.equal(activeCommands, 0, "A command is still running at the cut");
+      activeCommands++;
+      let result: unknown;
+      try { result = await dispatch(command, data); }
+      finally { activeCommands--; }
       process.send!({ id, result });
     } catch (error) {
       process.send!({ id, error: error instanceof Error ? error.stack : String(error) });
@@ -202,5 +242,3 @@ async function child(kind: string) {
   });
   process.send({ ready: true });
 }
-
-if (process.argv[1] === fileURLToPath(import.meta.url)) await child(process.argv[2]!);

@@ -35,6 +35,13 @@ export const observationJob = (facts: Facts) => {
 };
 export const observationJobs = (facts: Facts) => facts.jobs.filter(job => job.type === "observe_external_effect");
 
+export async function observationsComplete(admin: pg.Client) {
+  const { rows: [counts] } = await admin.query(`SELECT count(*)::int AS total,
+    count(*) FILTER (WHERE status='completed')::int AS completed
+    FROM finnor_os.jobs WHERE type='observe_external_effect'`);
+  return counts.total === 2 && counts.completed === counts.total;
+}
+
 function original(facts: Facts, fixture: Fixture) {
   const { workId, workInputId, objectiveLoopId, effectId, actionId } = fixture;
   const work = facts.works.find(row => row.id === workId);

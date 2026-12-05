@@ -15,7 +15,9 @@ node --import=tsx --test scripts/qualification-fork/controls.test.mts
 The scored command requires matching verified results and at most 1/100 of the
 unforked batch CPU. It writes the same evidence on failure. `--verify-only`
 requires matching verified results and reports CPU without applying the ratio
-gate. `--reverse` swaps the measurement order.
+gate. `--reverse` swaps the measurement order. Both modes use one compiled
+runtime image per invocation. `--runtime source` loads the same original
+handlers through tsx in each process.
 
 ## What runs
 
@@ -38,14 +40,21 @@ is waiting for observation and PostgreSQL has no active worker or in-flight
 application connections. The fixture provider fsyncs each commit and its
 request journal before acknowledging.
 
-The launcher stops the application, worker, and provider at the cut, verifies
-the PostgreSQL flush position and clean shutdown, and seals the whole physical
-cluster beside the provider image. It records the clock, migration and runtime
+The launcher fences the application and worker, drains their PostgreSQL
+connections, and stops the provider at the cut. It verifies the PostgreSQL
+flush position and clean shutdown, then seals the whole physical cluster
+beside the provider image. It records the clock, migration and runtime
 identity, source hashes, exact input tape, and a digest of the persisted jobs,
 claims, source, authority, and execution rows. Each fork opens a byte-checked
-copy in a fresh PostgreSQL instance and starts the original route handlers and
-worker queue against it. Copy-on-write is used where the filesystem supports it.
-The snapshot is private and disposable.
+image in a fresh PostgreSQL instance and loads its own provider image.
+Copy-on-write is used where supported. The last suffix takes exclusive
+ownership of the sealed files after the same byte checks.
+
+In a multi-case fork, the original application and worker remain suspended
+without database connections until the first suffix's restored cut is checked.
+They reconnect under their original SQL roles and run only that suffix. Other
+suffixes start fresh application and worker processes. A single-case replay
+also starts fresh processes so it can verify the checkpoint independently.
 
 Each case verifies the original provider record through independent GET
 readback, the persisted operation, the finalized receipt, its original
@@ -70,8 +79,10 @@ The fixed clock moves PostgreSQL and the Node fixture processes through the
 same recorded offsets. Native timeouts and CPU measurement use monotonic time.
 The launcher meters complete Linux process trees by stage, including killed
 workers, compiler processes, PostgreSQL, and the provider. Both modes pay the
-clock build, fixture registration and migration, comparison, and shared
-cleanup. Each mode also pays its own startup, snapshots, restores, proofs, and
-cleanup. Per-prefix and per-suffix CPU readings use Linux process-tree ticks.
-The runner reports observed allocated space at the capture points and the
-bytes restored per case.
+clock build, runtime compilation and verification, fixture registration and
+migration, comparison, and shared cleanup. Each mode also pays its own startup,
+snapshots, restores, proofs, and cleanup. Per-prefix and per-suffix CPU readings
+use Linux process-tree ticks. The environment record breaks out database
+bootstrap, migration, runtime startup, fixture registration, and sealing. The
+runner reports observed allocated space at the capture points and the size of
+each restored image.

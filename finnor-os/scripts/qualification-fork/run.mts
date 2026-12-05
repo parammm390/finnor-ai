@@ -8,10 +8,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import {
   databaseIdentity, databaseURL, digest, durableJson, epoch, origin, ports, restoreSnapshot,
-  seal, sealSnapshot, setClock, startDatabase, storageBytes, treeCpuSeconds, verifyCommitBoundary,
+  seal, sealSnapshot, setClock, startDatabase, storageBytes, treeCpuSeconds, verifyCommitBoundary, type Snapshot,
 } from "./checkpoint.mjs";
 import { emptyProvider, restrictFetch, sendRecorded, startProvider, wire, type ProviderInput, type RecordedRequest } from "./recorded-io.mjs";
-import { frame, observationJob, observationJobs, persisted, verifyCut, verifyFinal, type Frame } from "./proof.mjs";
+import { frame, observationJob, observationsComplete, persisted, verifyCut, verifyFinal, type Frame } from "./proof.mjs";
 import { RuntimeExited, startRuntime, type Transport } from "./runtime.mjs";
 import { registerFixture, type Fixture } from "./sourcing-fixture.mjs";
 
@@ -83,7 +83,7 @@ const sourceDiff = () => digest(execFileSync("git", ["diff", "--binary", "HEAD"]
 const trackedChangesBefore = sourceDiff();
 async function runnerSource() {
   const files = readdir(import.meta.dirname);
-  return Promise.all((await files).filter(name => /\.(c|json|mts|py)$/.test(name)).sort().map(async name =>
+  return Promise.all((await files).filter(name => /\.(c|json|mjs|mts|py)$/.test(name)).sort().map(async name =>
     [name, digest(await readFile(join(import.meta.dirname, name)))]));
 }
 const runnerFiles = await runnerSource();
@@ -105,6 +105,8 @@ const environment = {
   revision, trackedChanges: trackedChangesBefore, node: process.versions, linux: release(), arch: arch(),
   runnerFiles,
   nodeExecutable: digest(await readFile(process.execPath)),
+  runtimeImage: process.env.FINNOR_QUALIFICATION_IMAGE
+    ? digest(await readFile(join(process.env.FINNOR_QUALIFICATION_IMAGE, "manifest.json"))) : null,
   clock: digest(await readFile(process.env.LD_PRELOAD!)),
   lockfile: digest(await readFile("package-lock.json")), port: dbPort,
   nodePoolLimit: 4, modes: { applicationEnv, worker: workerEnv(), recovery: workerEnv(true) },
@@ -121,7 +123,10 @@ const boundaries = { prefixStart: epoch + 500, post: epoch + 600, cut: epoch + 7
 type Database = Awaited<ReturnType<typeof startDatabase>>;
 type Provider = Awaited<ReturnType<typeof startProvider>>;
 type Runtime = Awaited<ReturnType<typeof startRuntime>>;
-type Services = { db: Database; provider: Provider; app: Runtime; worker: Runtime };
+type Services = { db: Database; provider: Provider; app: Runtime; worker: Runtime;
+  restored?: Awaited<ReturnType<typeof persisted>> };
+type Runtimes = Pick<Services, "app" | "worker">;
+type RegistrationCpu = Partial<Record<"databaseBootstrap" | "migrateAndRoles" | "runtimeStartup" | "fixture" | "seal", number>>;
 
 async function closeDatabase(services: Partial<Services>) {
   await services.db?.stop();
@@ -139,21 +144,34 @@ async function closeAll(services: Partial<Services>) {
   try { await closeProcesses(services); }
   finally { await closeDatabase(services); }
 }
-async function openServices(directory: string, initialise = false, validate?: (db: Database) => Promise<void>): Promise<Services> {
-  const services: Partial<Services> = {};
+async function openServices(directory: string, setup: { registrationCpu: RegistrationCpu } | { manifest: Snapshot },
+  continuation?: Runtimes): Promise<Services> {
+  const services: Partial<Services> = { ...continuation };
   try {
-    services.db = await startDatabase(join(directory, "pg"), dbPort, initialise);
-    if (initialise) {
+    const databaseStart = "registrationCpu" in setup ? cpu() : 0;
+    services.db = await startDatabase(join(directory, "pg"), dbPort, "registrationCpu" in setup);
+    if ("registrationCpu" in setup) {
+      const migrationStart = cpu();
+      setup.registrationCpu.databaseBootstrap = migrationStart - databaseStart;
       const { migrate } = await import("../../packages/db/migrate");
       await migrate(databaseURL(dbPort));
       await services.db.admin.query("ALTER ROLE finnor_app LOGIN PASSWORD 'finnor_app'");
       await services.db.admin.query("ALTER ROLE finnor_worker LOGIN PASSWORD 'finnor_worker'");
+      setup.registrationCpu.migrateAndRoles = cpu() - migrationStart;
+    } else {
+      services.restored = await validateRestored(services.db, setup.manifest);
     }
-    await validate?.(services.db);
+    const startup = "registrationCpu" in setup ? cpu() : 0;
     services.provider = await startProvider(providerPort, join(directory, "provider.json"));
     // Registration and each restored qualification path use ordinary SQL roles.
-    services.app = await startRuntime("app", applicationEnv, transport);
-    services.worker = await startRuntime("worker", workerEnv(), transport);
+    if (continuation) {
+      await continuation.app.call("resume");
+      await continuation.worker.call("resume");
+    } else {
+      services.app = await startRuntime("app", applicationEnv, transport);
+      services.worker = await startRuntime("worker", workerEnv(), transport);
+    }
+    if ("registrationCpu" in setup) setup.registrationCpu.runtimeStartup = cpu() - startup;
     return services as Services;
   } catch (error) {
     await closeAll(services);
@@ -219,8 +237,7 @@ async function observe(services: Services, waiting: boolean) {
   const pending = (async () => {
     for (let count = 0; count < 16; count++) {
       if (!await services.worker.call<boolean>("tick")) break;
-      const jobs = observationJobs(await persisted(services.db.admin, tenant));
-      if (jobs.length === 2 && jobs.every(job => job.status === "completed")) return;
+      if (await observationsComplete(services.db.admin)) return;
     }
     throw Error("The original observation job did not complete");
   })();
@@ -321,23 +338,29 @@ async function runSuffix(services: Services, fixture: Fixture, inputs: CaseInput
 }
 
 interface CaseResult { id: string; cpuSeconds: number; prefixCpuSeconds: number; suffixCpuSeconds: number;
-  restoreCpuSeconds: number; cleanupCpuSeconds: number; wallMs: number; frames: Frame[]; restoredBytes: number; passed: boolean; error?: string }
+  restoreCpuSeconds: number; cleanupCpuSeconds: number; wallMs: number; frames: Frame[]; restoredBytes: number;
+  restoreMethod: "copy" | "move"; continuedPrefixRuntime: boolean; passed: boolean; error?: string }
 interface ModeResult { cpuSeconds: number; setupCpuSeconds: number; snapshotCpuSeconds: number; prefixCpuSeconds: number;
   cleanupCpuSeconds: number; cases: CaseResult[]; peakAllocatedBytes: number }
 const errorText = (error: unknown) => error instanceof Error ? error.stack ?? error.message : String(error);
 
 async function register() {
+  const registrationCpu: RegistrationCpu = {};
   await setClock(epoch);
   await mkdir(seed, { mode: 0o700 });
   await durableJson(join(seed, "provider.json"), emptyProvider);
   stage("registering signed Work and exact provider inputs");
-  const services = await openServices(seed, true);
+  const services = await openServices(seed, { registrationCpu });
+  const fixtureStart = cpu();
   let fixture: Fixture;
   let registeredBoundary;
   let dbID;
   let registeredState;
+  let fixtureEnd: number;
   try {
     fixture = await registerFixture(services.db.admin, services.app, services.worker, transport);
+    fixtureEnd = cpu();
+    registrationCpu.fixture = fixtureEnd - fixtureStart;
     await closeProcesses(services);
     registeredBoundary = await verifyCommitBoundary(services.db.admin);
     dbID = await databaseIdentity(services.db.admin);
@@ -359,15 +382,18 @@ async function register() {
   await durableJson(join(output!, "registered-inputs.json"), {
     schema: 1, caseFileSha256: digest(caseBytes), dbPort, transport, fixture, inputs, tapeHash, environmentHash, registered,
   });
-  await durableJson(join(output!, "environment.json"), { environment, database: dbID, registration: registered });
+  registrationCpu.seal = cpu() - fixtureEnd;
+  await durableJson(join(output!, "environment.json"), { environment, database: dbID, registration: registered, registrationCpu });
   stage("registration sealed");
 }
 
-async function validateRestored(db: Database, manifest: RegisteredInputs["registered"]["manifest"]) {
+async function validateRestored(db: Database, manifest: Snapshot) {
   assert.equal(seal(await databaseIdentity(db.admin)), manifest.databaseIdentity, "Database runtime or migration changed");
-  assert.equal(seal(await persisted(db.admin, tenant)), manifest.state, "Restored durable state differs from the cut");
+  const facts = await persisted(db.admin, tenant);
+  assert.equal(seal(facts), manifest.state, "Restored durable state differs from the cut");
   const { rows: [clock] } = await db.admin.query("SELECT clock_timestamp() AS now");
   assert.equal(clock.now.getTime(), manifest.clock);
+  return facts;
 }
 
 async function qualify(mode: "full" | "fork", registeredInputs: RegisteredInputs): Promise<ModeResult> {
@@ -376,6 +402,7 @@ async function qualify(mode: "full" | "fork", registeredInputs: RegisteredInputs
   const dispatch = inputs.dispatch;
   let checkpointHash: string | undefined;
   let prefixFrames: Frame[] = [];
+  let continuation: Runtimes | undefined;
   const began = cpu();
   const results: ModeResult = { cpuSeconds: 0, prefixCpuSeconds: 0, setupCpuSeconds: 0,
     snapshotCpuSeconds: 0, cleanupCpuSeconds: 0, cases: [], peakAllocatedBytes: 0 };
@@ -383,7 +410,7 @@ async function qualify(mode: "full" | "fork", registeredInputs: RegisteredInputs
   if (mode === "fork") {
     const setup = cpu();
     const { manifest } = await restoreSnapshot(seed, checkpoint, registered.sha256, binding);
-    const prefix = await openServices(checkpoint, false, db => validateRestored(db, manifest));
+    const prefix = await openServices(checkpoint, { manifest });
     const ledger: Ledger = { frames: [] };
     try {
       const start = cpu();
@@ -392,9 +419,16 @@ async function qualify(mode: "full" | "fork", registeredInputs: RegisteredInputs
       prefixFrames = ledger.frames;
       const cut = cpu();
       results.prefixCpuSeconds = cut - start;
-      // No work, callback or request may cross this barrier. Save the quiesced
-      // provider state alongside the cluster before making either restorable.
-      await closeProcesses(prefix);
+      // Keep the original runtime for one continuation of its own prefix.
+      // Only the sealed PostgreSQL and provider files can reach other suffixes.
+      if (cases.length > 1) {
+        await prefix.app.call("suspend");
+        await prefix.worker.call("suspend");
+        await prefix.provider.close();
+        delete (prefix as Partial<Services>).provider;
+      } else {
+        await closeProcesses(prefix);
+      }
       const boundary = await verifyCommitBoundary(prefix.db.admin);
       const state = seal(await persisted(prefix.db.admin, tenant));
       await closeDatabase(prefix);
@@ -404,6 +438,11 @@ async function qualify(mode: "full" | "fork", registeredInputs: RegisteredInputs
       await durableJson(join(output!, "checkpoint.json"), { ...snapshot, prefix: prefixFrames });
       peak();
       results.snapshotCpuSeconds = cpu() - cut;
+      if (cases.length > 1) {
+        continuation = { app: prefix.app, worker: prefix.worker };
+        delete (prefix as Partial<Services>).app;
+        delete (prefix as Partial<Services>).worker;
+      }
     } finally {
       await closeAll(prefix);
     }
@@ -416,26 +455,32 @@ async function qualify(mode: "full" | "fork", registeredInputs: RegisteredInputs
     const path = join(run!, "active");
     const held = inputs.cases.find(entry => entry.id === test.id);
     assert(held, "Missing registered case");
+    const continuing = continuation;
+    continuation = undefined;
+    const consume = mode === "fork" && test === cases.at(-1);
     const ledger: Ledger = { frames: mode === "fork" ? [...prefixFrames] : [] };
     const result: CaseResult = { id: test.id, cpuSeconds: 0, prefixCpuSeconds: 0, suffixCpuSeconds: 0,
-      restoreCpuSeconds: 0, cleanupCpuSeconds: 0, wallMs: 0, frames: ledger.frames, restoredBytes: 0, passed: false };
+      restoreCpuSeconds: 0, cleanupCpuSeconds: 0, wallMs: 0, frames: ledger.frames, restoredBytes: 0,
+      restoreMethod: consume ? "move" : "copy", continuedPrefixRuntime: Boolean(continuing), passed: false };
     results.cases.push(result);
     let services: Services | undefined;
     stage(`${mode} ${test.id}`);
     try {
       const { manifest, restoredAllocatedBytes } = await restoreSnapshot(mode === "full" ? seed : checkpoint,
-        path, mode === "full" ? registered.sha256 : checkpointHash!, binding);
+        path, mode === "full" ? registered.sha256 : checkpointHash!, binding, consume);
       result.restoredBytes = restoredAllocatedBytes;
-      services = await openServices(path, false, db => validateRestored(db, manifest));
+      services = await openServices(path, { manifest }, continuing);
+      if (mode === "fork") {
+        assert(services.restored);
+        verifyCut(services.restored, services.provider.state, fixture);
+        ledger.frames.push(frame("restore-verified", services.restored, services.provider.state));
+      }
       result.restoreCpuSeconds = cpu() - caseStart;
       if (mode === "full") {
         const start = cpu();
         await runPrefix(services, fixture, dispatch, ledger);
         result.prefixCpuSeconds = cpu() - start;
         results.prefixCpuSeconds += result.prefixCpuSeconds;
-      } else {
-        verifyCut(await persisted(services.db.admin, tenant), services.provider.state, fixture);
-        ledger.frames.push(frame("restore-verified", await persisted(services.db.admin, tenant), services.provider.state));
       }
       const start = cpu();
       await runSuffix(services, fixture, held, ledger);
@@ -449,6 +494,7 @@ async function qualify(mode: "full" | "fork", registeredInputs: RegisteredInputs
       try {
         peak();
         if (services) await closeAll(services);
+        else if (continuing) await closeProcesses(continuing);
       } finally {
         await rm(path, { recursive: true, force: true });
       }
