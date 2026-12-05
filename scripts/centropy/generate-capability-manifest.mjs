@@ -129,6 +129,7 @@ const companyBrainOperations = [...new Set([
   ...viabilityOperations,
   ...capitalOperations,...formationOperations,...m4Operations.keys(),
   ...[...companyBrainSource.matchAll(/case "([a-z-]+)":/g)].map((match) => match[1]),
+  ...[...companyBrainSource.matchAll(/route\.operation\s*===\s*"([a-z][a-z0-9-]*)"/g)].map((match) => match[1]),
   ...delegatedRegistries.flatMap(([name, file]) => {
     if (!companyBrainSource.includes(name)) throw new Error(`Undelegated operation registry ${name}`)
     return registeredOperations(`finnor-os/packages/private-equity/src/${file}`, name)
