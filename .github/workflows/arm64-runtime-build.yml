@@ -1,0 +1,122 @@
+name: Build and qualify the ARM64 application runtime
+on:
+  workflow_call:
+    inputs:
+      revision:
+        type: string
+        required: true
+      publish:
+        type: boolean
+        default: false
+    outputs:
+      image_ref:
+        value: ${{ jobs.native-runtime.outputs.image_ref }}
+      image_id:
+        value: ${{ jobs.native-runtime.outputs.image_id }}
+
+jobs:
+  native-runtime:
+    name: Build and exercise the exact ARM64 runtime
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    outputs:
+      image_ref: ${{ steps.publish.outputs.image_ref }}
+      image_id: ${{ steps.publish.outputs.image_id }}
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16@sha256:7b822b0aac60967beb1ea5e576b8602c94c300a157d187f385ae3e0da199b90a
+        env:
+          POSTGRES_USER: finnor
+          POSTGRES_PASSWORD: finnor
+          POSTGRES_DB: finnor
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U finnor" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      FINNOR_COMMIT_SHA: ${{ inputs.revision }}
+      FINNOR_ENVIRONMENT: production
+      FINNOR_REQUIRE_Z4_ASSETS: "1"
+      FINNOR_RELEASE_SOURCE: github-actions
+      Z4_TARGET: aarch64-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.22.3
+          cache: npm
+          cache-dependency-path: finnor-os/package-lock.json
+      - name: Freeze exact release metadata on a native ARM64 runner
+        run: |
+          set -euo pipefail
+          [[ "$FINNOR_COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(uname -m)" = aarch64
+          test "$(git rev-parse HEAD)" = "$FINNOR_COMMIT_SHA"
+          printf 'FINNOR_BUILD_ID=finnor-%s\nFINNOR_VERSION=0.1.0+%s\n' "${FINNOR_COMMIT_SHA:0:12}" "${FINNOR_COMMIT_SHA:0:12}" >> "$GITHUB_ENV"
+      - name: Require exact current main for publication
+        if: ${{ inputs.publish }}
+        run: node scripts/release/verify-release.mjs
+      - name: Install source-locked dependencies
+        run: npm ci --prefix finnor-os --no-audit --no-fund
+      - name: Prepare a disposable worker database
+        working-directory: finnor-os
+        env:
+          DATABASE_URL: postgres://finnor:finnor@127.0.0.1:5432/finnor
+          FINNOR_TEST_MANAGED_EXTENSIONS: omit
+        run: |
+          npm run db:bundle
+          git diff --exit-code -- packages/db/migrations-bundle.ts packages/db/migration-head.ts
+          npm run db:migrate
+          npm run setup:langgraph
+      - name: Build and verify the source-bound ARM64 proof tools
+        run: |
+          python3 -B finnor-os/scripts/project-z/z4/ci-native.py prepare --repository "$GITHUB_WORKSPACE" --expected-sha "$FINNOR_COMMIT_SHA" --output "$RUNNER_TEMP/z4-assets" --work "$RUNNER_TEMP/z4-build" --target "$Z4_TARGET"
+          node finnor-os/scripts/project-z/z4/ci-assets-e2e.mjs "$RUNNER_TEMP/z4-assets" "$RUNNER_TEMP/z4-arm64-install.json" "$Z4_TARGET"
+          python3 -B finnor-os/scripts/project-z/z4/ci-native.py install --repository "$GITHUB_WORKSPACE" --expected-sha "$FINNOR_COMMIT_SHA" --artifact "$RUNNER_TEMP/z4-assets" --image-context --target "$Z4_TARGET"
+          test -z "$(git status --porcelain)"
+          rm -rf "$RUNNER_TEMP/z4-build"
+      - name: Free unused runner toolchain storage
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+      - name: Build the exact ARM64 application and worker image
+        id: image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+        with:
+          context: .
+          file: finnor-os/Dockerfile.worker
+          platforms: linux/arm64
+          load: true
+          push: false
+          tags: finnor-worker:${{ env.FINNOR_COMMIT_SHA }}
+          build-args: |
+            FINNOR_BUILD_ID=${{ env.FINNOR_BUILD_ID }}
+            FINNOR_REQUIRE_Z4_ASSETS=1
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.FINNOR_COMMIT_SHA }}
+            ai.finnor.build-id=${{ env.FINNOR_BUILD_ID }}
+          cache-from: type=gha,scope=finnor-worker-ARM64
+          cache-to: type=gha,mode=max,scope=finnor-worker-ARM64
+      - name: Exercise the compiled API and four worker classes
+        env:
+          FINNOR_WORKER_PREBUILT_IMAGE_ID: ${{ steps.image.outputs.imageid }}
+        run: bash scripts/release/smoke-worker-image.sh
+      - name: Retain ARM64 qualification evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: arm64-runtime-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/z4-arm64-install.json
+            ${{ runner.temp }}/finnor-worker-image-smoke/**
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Publish the qualified ARM64 runtime by digest
+        if: ${{ success() && inputs.publish }}
+        id: publish
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: bash scripts/release/publish-runtime-image.sh arm64

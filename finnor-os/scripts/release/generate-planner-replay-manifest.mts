@@ -35,6 +35,7 @@ while (queue.length) {
 for (const file of ["package.json", "package-lock.json", "tsconfig.json", "tsconfig.base.json", "scripts/release/generate-planner-replay-manifest.mts",
   "apps/api/next.config.mjs", "apps/api/tsconfig.json", "apps/worker/tsconfig.json", "packages/tools/src/capabilities/python/gepa_engine.py",
   "packages/tools/src/capabilities/python/requirements-runtime.lock.txt", "packages/tools/src/capabilities/python/requirements-linux-cpu.lock.txt",
+  "packages/tools/src/capabilities/python/requirements-linux-arm64-cpu.lock.txt",
   "packages/epistemic-runtime/src/allocation-solver.py", "packages/epistemic-runtime/src/intervention-numerics.py",
   "packages/epistemic-runtime/src/intervention-requirements.txt", "packages/db/migrations/0150_portfolio_resource_clearing.sql"]) seen.add(resolve(root, file));
 for (const file of [...seen]) {

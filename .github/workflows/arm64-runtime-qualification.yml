@@ -1,0 +1,25 @@
+name: ARM64 application runtime qualification
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/arm64-runtime-qualification.yml"
+      - ".github/workflows/arm64-runtime-build.yml"
+      - "finnor-os/Dockerfile.worker"
+      - "finnor-os/scripts/r3/**"
+      - "finnor-os/scripts/project-z/z4/**"
+      - "finnor-os/packages/epistemic-runtime/native/z4-execution-proof/**"
+      - "finnor-os/packages/epistemic-runtime/src/project-z/z4-execution-proof/**"
+      - "finnor-os/packages/tools/src/capabilities/python/**"
+      - "scripts/release/publish-runtime-image.sh"
+      - "scripts/release/smoke-worker-image.sh"
+
+permissions:
+  contents: read
+
+jobs:
+  native-runtime:
+    name: Qualify the exact pull request runtime on ARM64
+    uses: ./.github/workflows/arm64-runtime-build.yml
+    with:
+      revision: ${{ github.event.pull_request.head.sha }}
