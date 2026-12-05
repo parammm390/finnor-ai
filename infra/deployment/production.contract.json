@@ -196,8 +196,8 @@
         "environment": {
           "AWS_BEDROCK_AUTH_MODE": "iam",
           "AWS_BEDROCK_REGION": "us-east-1",
-          "AWS_BEDROCK_GLM_MODEL_ID": "zai.glm-5",
-          "AWS_BEDROCK_MISTRAL_MODEL_ID": "mistral.mistral-large-3-675b-instruct",
+          "AWS_BEDROCK_ERGO_MODEL_ID": "amazon.ergo-1.0",
+          "AWS_BEDROCK_SONNET_MODEL_ID": "anthropic.claude-sonnet-5-5",
           "AWS_BEDROCK_DEEPSEEK_MODEL_ID": "deepseek.v3.2"
         },
         "workerSecrets": {
