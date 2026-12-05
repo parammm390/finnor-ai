@@ -1,8 +1,9 @@
 "use client"
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
-import { ArrowUp, CornerDownLeft, Mic, RotateCcw, X } from "lucide-react"
+import { ArrowUp, CornerDownLeft, Mic, RotateCcw, Sparkles, X } from "lucide-react"
 import { userMessage } from "../lib/user-message"
+import { MODEL_OPTIONS, isModelSelection, modelOptionById, type ModelSelection } from "./model-catalog"
 
 interface RecognitionResultLike { 0: { transcript: string }; isFinal: boolean }
 interface RecognitionEventLike { results: ArrayLike<RecognitionResultLike> }
@@ -19,8 +20,8 @@ function browserRecognition(): RecognitionConstructor | null {
   return voice.SpeechRecognition ?? voice.webkitSpeechRecognition ?? null
 }
 
-export function Composer({ onSubmit, busy, contextLabel, onClearContext, redirecting, onRedirectToggle, suggestion, onVoiceListeningChange }: {
-  onSubmit: (instruction: string, channel: "text" | "voice") => Promise<void>
+export function Composer({ onSubmit, busy, contextLabel, onClearContext, redirecting, onRedirectToggle, suggestion, onVoiceListeningChange, modelSelection = "auto", onModelSelectionChange }: {
+  onSubmit: (instruction: string, channel: "text" | "voice", modelSelection: ModelSelection) => Promise<void>
   busy: boolean
   contextLabel: string | null
   onClearContext?: () => void
@@ -28,7 +29,10 @@ export function Composer({ onSubmit, busy, contextLabel, onClearContext, redirec
   onRedirectToggle?: () => void
   suggestion?: { id: string; text: string } | null
   onVoiceListeningChange?: (listening: boolean) => void
+  modelSelection?: ModelSelection
+  onModelSelectionChange?: (selection: ModelSelection) => void
 }) {
+  const selectedModel = modelOptionById(modelSelection)
   const [value, setValue] = useState("")
   const [channel, setChannel] = useState<"text" | "voice">("text")
   const [voiceSupported, setVoiceSupported] = useState(false)
@@ -100,7 +104,7 @@ export function Composer({ onSubmit, busy, contextLabel, onClearContext, redirec
     const instruction = value.trim()
     if (!instruction || busy || voiceState === "listening" || voiceState === "starting" || voiceState === "stopping") return
     setValue("")
-    try { await onSubmit(instruction, channel); setChannel("text"); setVoiceState("idle"); setVoiceError(null) }
+    try { await onSubmit(instruction, channel, modelSelection); setChannel("text"); setVoiceState("idle"); setVoiceError(null) }
     catch { setValue(instruction) }
     input.current?.focus()
   }
@@ -129,6 +133,22 @@ export function Composer({ onSubmit, busy, contextLabel, onClearContext, redirec
     <footer>
       <div className="ct-composer__tools">
         <span className="ct-composer__hint"><CornerDownLeft size={13} aria-hidden /> Enter to send · Shift+Enter for a new line</span>
+        <label className="ct-composer__model" title={selectedModel.description}>
+          <Sparkles size={13} aria-hidden />
+          <span className="ct-visually-hidden">Intelligence model</span>
+          <select
+            aria-label="Intelligence model"
+            value={modelSelection}
+            disabled={busy}
+            onChange={(event) => {
+              if (isModelSelection(event.target.value)) onModelSelectionChange?.(event.target.value)
+            }}
+          >
+            {MODEL_OPTIONS.map((option) => (
+              <option key={option.id} value={option.id}>{option.label}</option>
+            ))}
+          </select>
+        </label>
         {onRedirectToggle ? <button type="button" onClick={onRedirectToggle} aria-pressed={redirecting} title="Redirect active Objective"><RotateCcw size={14} aria-hidden /> Redirect</button> : null}
         <button type="button" onClick={toggleVoice} disabled={busy || !voiceSupported} aria-pressed={voiceState === "starting" || voiceState === "listening"} title={voiceSupported ? voiceState === "listening" ? "Stop listening" : "Dictate into this Thread" : "Voice recognition is unavailable in this browser"} aria-label={voiceState === "listening" ? "Stop voice input" : "Start voice input"}><Mic size={15} aria-hidden /><span>{voiceState === "listening" ? "Listening" : voiceState === "starting" ? "Starting" : voiceState === "stopping" ? "Stopping" : channel === "voice" ? "Voice draft" : "Voice"}</span></button>
         {["starting", "listening", "stopping"].includes(voiceState) ? <button type="button" onClick={interruptVoice} aria-label="Cancel voice input and restore draft" title="Cancel voice input"><X size={14} aria-hidden /> Cancel</button> : null}

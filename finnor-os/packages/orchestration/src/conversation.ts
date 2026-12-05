@@ -1,7 +1,7 @@
 import { FinancialDocumentReviewRootSchema, type EmployeeConversationContext, type MemorySnapshot, type PeWorldRootRef, type TenantContext } from "@finnor/shared-types";
 import { PeDomainError } from "../../private-equity/src/types";
 import { ensureSecretsLoaded } from "@finnor/security";
-import { resolveProviderForPurpose, type LLMChannel, type LLMProvider } from "./llm";
+import { resolveProviderForPurpose, resolveProviderForRequest, type LLMChannel, type LLMModelSelection, type LLMProvider } from "./llm";
 import type { AnswerEnvelope } from "./fast-read-lane";
 import { plannerShortTermContext } from "./planner-memory";
 import { buildConversationModelInput } from "./conversation-prompt";
@@ -73,6 +73,7 @@ export function isConversationalTurn(instruction: string, options: ConversationT
 
 export interface ConversationAnswerOptions extends ConversationTurnContext {
   channel?: LLMChannel;
+  modelSelection?: LLMModelSelection;
   signal?: AbortSignal;
   deadlineAt?: number;
   deadlineMs?: number;
@@ -160,7 +161,9 @@ export class LLMConversationResponder implements ConversationResponder {
     if (documentReview) return answerDocumentFinancialReview(documentReview, ctx, opts, this.now().toISOString());
     await ensureSecretsLoaded();
     const channel = opts.channel ?? "text";
-    const provider = this.provider ?? resolveProviderForPurpose("answer", channel);
+    const provider = this.provider ?? (opts.modelSelection && opts.modelSelection !== "auto"
+      ? resolveProviderForRequest({ purpose: "answer", channel, provider: opts.modelSelection })
+      : resolveProviderForPurpose("answer", channel));
 
     if (isSuppliedFinancialCalculation(instruction)) return answerSuppliedFinancialQuestion({
       instruction, ctx, provider, channel, conversation: opts.conversationContext, signal: opts.signal,

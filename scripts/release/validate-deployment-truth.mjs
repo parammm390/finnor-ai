@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
 import { extname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { requireReleaseActionPin } from "./release-action-pin.mjs"
 import { loadContract } from "./release-policy.mjs"
 
 const repoRoot = resolve(fileURLToPath(new URL("../..", import.meta.url)))
@@ -33,7 +34,7 @@ for (const [name, role] of [["supplierCanaryApp", "app"], ["supplierCanaryAuth",
 const worker = contract.topology.worker
 required(worker.provider === "aws-ecs-fargate", "worker provider must be AWS ECS Fargate")
 for (const key of ["accountId", "region", "stackName", "vpcId", "clusterName", "serviceName", "taskFamily", "containerName", "ecrRepository", "loadBalancerName", "targetGroupName", "executionRoleName", "taskRoleName", "githubActionsRoleName", "logGroupName", "sseGatewayUrl"]) required(worker[key], `AWS worker contract is missing ${key}`)
-required(worker.accountId === "601804670058" && worker.region === "us-east-1", "AWS worker account or region differs from the canonical target")
+required(worker.accountId === "147192460071" && worker.region === "us-east-1", "AWS worker account or region differs from the canonical target")
 required(worker.containerPort === 8090 && worker.sseGatewayPort === 8090 && worker.sseGatewayEnabled === true, "worker realtime port contract drifted")
 required(worker.sseGatewayUrl === "https://realtime.finnorai.com", "canonical realtime URL drifted")
 required(contract.topology.orchestrator.separateDeployment === false && contract.topology.orchestrator.mode === "embedded-compute-interactive" && contract.topology.orchestrator.releaseIdentity === "computeInteractive", "orchestrator must run only in INTERACTIVE compute")
@@ -125,7 +126,7 @@ function scanWorker(path) {
 }
 scanWorker(join(repoRoot, "finnor-os/apps/worker/src"))
 
-for (const marker of ["aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c", "bash scripts/release/smoke-worker-image.sh", "docker push", "preflight-production.mjs", "--image-digest", "configure-vercel-realtime.mjs --apply", "deploy-aws-compute-plane.mjs", "deploy_stage preparing", "deploy_stage routing", "deploy_stage finalized", "deploy_stage rollout", "verify-production-parity.mjs", "deploy-production.mjs supplierCanaryApp", "deploy-production.mjs supplierCanaryAuth", "Verify final PE product authority readiness", "readiness-release-gate", "uses: ./.github/workflows/release-readiness.yml"]) required(workflow.includes(marker), `production workflow omits required release marker: ${marker}`)
+for (const marker of ["bash scripts/release/smoke-worker-image.sh", "docker push", "preflight-production.mjs", "--image-digest", "configure-vercel-realtime.mjs --apply", "deploy-aws-compute-plane.mjs", "deploy_stage preparing", "deploy_stage routing", "deploy_stage finalized", "deploy_stage rollout", "verify-production-parity.mjs", "deploy-production.mjs supplierCanaryApp", "deploy-production.mjs supplierCanaryAuth", "Verify final PE product authority readiness", "readiness-release-gate", "uses: ./.github/workflows/release-readiness.yml"]) required(workflow.includes(marker), `production workflow omits required release marker: ${marker}`)
 const readinessWorkflow = read(".github/workflows/release-readiness.yml")
 for (const marker of ["npm run release:scope4-digital-twin", "npm run release:scope5-epistemic-impact"]) required(readinessWorkflow.includes(marker), `shared PR/production readiness omits ${marker}`)
 required(!workflow.includes("run-p8-production-water-retirement.mjs") && !workflow.includes("release:scope5:rollout"), "software-only production release contains a separately protected product-authority or Scope-5 effect")
@@ -141,7 +142,12 @@ required(prVerdict.includes("uses: ./.github/workflows/ci.yml") && backendCi.inc
 required(!/\bprj_[A-Za-z0-9]+|\bteam_[A-Za-z0-9]+/.test(workflow), "production workflow must resolve Vercel IDs from the canonical contract")
 required(workflow.includes("production.contract.json').topology.api") && read("scripts/release/deploy-production.mjs").includes("production.contract.json"), "Vercel release stages must consume the canonical deployment contract")
 
-const oidcAt = workflow.indexOf("aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c")
+let oidcAt = -1
+try {
+  oidcAt = requireReleaseActionPin(workflow, "aws-actions/configure-aws-credentials")
+} catch (error) {
+  fail(error.message)
+}
 const pushAt = workflow.indexOf("docker push")
 const preflightAt = workflow.indexOf("preflight-production.mjs")
 const migrationAt = workflow.indexOf("release:migrate:production")

@@ -13,7 +13,7 @@ const commandPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 async function main() {
   const { env } = process
   const region = "us-east-1"
-  const account = requireMatch(env.FINNOR_EC2_STAGE_ACCOUNT, /^236550433442$/, "Virginia production project")
+  const account = requireMatch(env.FINNOR_EC2_STAGE_ACCOUNT, /^147192460071$/, "Virginia production project")
   const instance = requireMatch(env.FINNOR_EC2_STAGE_INSTANCE, /^i-[0-9a-f]{17}$/, "Virginia instance")
   const stageVersion = requireMatch(env.FINNOR_EC2_STAGE_DOCUMENT_VERSION, /^[1-9]\d*$/, "SSM staging document version")
   const version = requireMatch(env.FINNOR_EC2_ACTIVATE_DOCUMENT_VERSION, /^[1-9]\d*$/, "SSM activation document version")
