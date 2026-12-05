@@ -324,7 +324,7 @@ export default {
     },
     {
       "path": "finnor-os/tsconfig.json",
-      "sha256": "b34fd9c731fbf1ceeee83c8c0b0c7ed77e1bba38374dca4252b5dec397d803a2"
+      "sha256": "11c2e2de5f1fb658188eab002ba946e622dc0c97de255183c0746b976e36ebcb"
     },
     {
       "path": "finnor-os/tsconfig.base.json",
@@ -6167,5 +6167,5 @@ export default {
       "sha256": "c48b8d4eaf623b3c17725714eb98979bcd7c21fff49c2aad3d8336db82b48bc0"
     }
   ],
-  "sourceDigest": "444f9097f026967efa06f3fe0905e013b6e96a67df9d3a45d1e4f9bd21597757"
+  "sourceDigest": "b41872aa1bff82a411d3b4c00aa2e8d66afb5b7642e3661fdf0fba784e56ff17"
 } as const;
