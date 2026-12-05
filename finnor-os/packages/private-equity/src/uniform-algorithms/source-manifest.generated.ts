@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "1365de37f8994d6ae713f269cd2f771c97837b7051b72a8f60d9a807dd91ca0f"
+      "sha256": "3059f3b1c934eca08beb853fb1fbb83757bb96cf6caed285f9b672e7c3598475"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -6161,7 +6161,11 @@ export default {
     {
       "path": "src/components/centropy/thread/model-catalog.ts",
       "sha256": "6a46d6b8705726b160114e9d3992de3a851e13be4f09521f7ba0d5da5b3c7f99"
+    },
+    {
+      "path": "scripts/release/release-policy.d.mts",
+      "sha256": "c48b8d4eaf623b3c17725714eb98979bcd7c21fff49c2aad3d8336db82b48bc0"
     }
   ],
-  "sourceDigest": "4adcbb58a3dc5aba316cf240f74c909b9fd17afebbf495d0b6e7d90b3769015e"
+  "sourceDigest": "221065c4b5854422436d718dbb6ce00addd903c1bd870e05515f7dc9bc70b32e"
 } as const;
