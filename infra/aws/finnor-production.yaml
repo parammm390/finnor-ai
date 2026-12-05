@@ -595,6 +595,8 @@ Resources:
          - {Name: WORKER_CONCURRENCY, Value: '2'}
          - {Name: WORKER_INTERACTIVE_RESERVED_CONCURRENCY, Value: '0'}
          - {Name: FINNOR_DB_POOL_MAX, Value: '1'}
+         # Keep session plans warm across 30-second worker heartbeats.
+         - {Name: FINNOR_DB_IDLE_TIMEOUT_MS, Value: '45000'}
          - {Name: PORT, Value: '8090'}
          - {Name: SSE_PORT, Value: '8090'}
        HealthCheck:
@@ -726,6 +728,8 @@ Resources:
          - {Name: FINNOR_TENANT_SECRET_PREFIX, Value: finnor/tenants}
          - {Name: WORKER_CONCURRENCY, Value: '2'}
          - {Name: FINNOR_DB_POOL_MAX, Value: '1'}
+         # Keep session plans warm across 30-second worker heartbeats.
+         - {Name: FINNOR_DB_IDLE_TIMEOUT_MS, Value: '45000'}
          - {Name: PORT, Value: '8090'}
        HealthCheck:
          Command: [CMD-SHELL, 'node -e "fetch(''http://127.0.0.1:8090/healthz'').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"']
@@ -785,6 +789,8 @@ Resources:
          - {Name: FINNOR_TENANT_SECRET_PREFIX, Value: finnor/tenants}
          - {Name: WORKER_CONCURRENCY, Value: '2'}
          - {Name: FINNOR_DB_POOL_MAX, Value: '1'}
+         # Keep session plans warm across 30-second worker heartbeats.
+         - {Name: FINNOR_DB_IDLE_TIMEOUT_MS, Value: '45000'}
          - {Name: PORT, Value: '8090'}
        HealthCheck:
          Command: [CMD-SHELL, 'node -e "fetch(''http://127.0.0.1:8090/healthz'').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"']
@@ -860,6 +866,8 @@ Resources:
          - {Name: FINNOR_TENANT_SECRET_PREFIX, Value: finnor/tenants}
          - {Name: WORKER_CONCURRENCY, Value: '1'}
          - {Name: FINNOR_DB_POOL_MAX, Value: '1'}
+         # Keep session plans warm across 30-second worker heartbeats.
+         - {Name: FINNOR_DB_IDLE_TIMEOUT_MS, Value: '45000'}
          - {Name: PORT, Value: '8090'}
        HealthCheck:
          Command: [CMD-SHELL, 'node -e "fetch(''http://127.0.0.1:8090/healthz'').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"']

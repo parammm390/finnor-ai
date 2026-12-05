@@ -37,7 +37,8 @@ same publication tick; exhausted retries retain degraded pressure.
 
 Migration `0207_compute_telemetry_aggregate.sql` installs contribution rows keyed
 by class, stable UUID shard, job type, protocol version and required compute epoch.
-Sixty-four lock stripes per class keep unrelated transition writers independent.
+Eight lock stripes per class allow independent transition writers while bounding
+each dimension's timed count and minimum refreshes to eight contribution rows.
 Statement transition triggers apply grouped old/new contributions in the same
 transaction as INSERT, UPDATE or DELETE. Lease-only heartbeats and other updates
 that do not affect a contribution leave the counters unchanged. Rollback removes

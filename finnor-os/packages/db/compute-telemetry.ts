@@ -132,7 +132,7 @@ export const MAINTAINED_COMPUTE_TELEMETRY_SQL = `
            THEN (w.meta->>'activeSseConnections')::numeric>0 ELSE false END
        AND NOT EXISTS (SELECT 1 FROM capacity c WHERE c.id=w.id)
   ), continuity AS (
-    SELECT count(*)=64 AND bool_and(initialized AND format_version=1 AND eligible_through=$6::timestamptz)
+    SELECT count(*)=8 AND bool_and(initialized AND format_version=1 AND eligible_through=$6::timestamptz)
              AND min(generation)=max(generation) AS proven,
            min(generation)::text AS generation
       FROM compute_telemetry_shards WHERE workload_class=$1
@@ -267,6 +267,35 @@ function repairable(error: unknown): boolean {
     || /^COMPUTE_TELEMETRY_(CONTINUITY|DUE_BUDGET|CLOCK|CUT_REVERSED|SHARD|UNINITIALIZED)/.test(message);
 }
 
+/** pg.Pool's error listener covers idle clients. During a transaction, a
+ * connection can die between queries and emit directly on the checked-out
+ * client. Retain that failure instead of crashing the worker or accepting a
+ * callback result after its transaction connection has been lost. */
+function ownTelemetryClient(client: pg.PoolClient) {
+  let failure: Error | undefined;
+  const onError = (error: Error) => { failure ??= error; };
+  client.on("error", onError);
+  return {
+    get failure() { return failure; },
+    assertHealthy() { if (failure) throw failure; },
+    observeQueryFailure(error: unknown) {
+      // A fatal reply to an active query can reject its promise before the
+      // subsequent socket event reaches onError. Discard that connection too.
+      const details = error as { severity?: string; code?: string } | undefined;
+      const code = typeof details?.code === "string" ? details.code : "";
+      if (error instanceof Error && (details?.severity === "FATAL" || details?.severity === "PANIC"
+          || code.startsWith("08"))) onError(error);
+    },
+    release() {
+      // pg-pool synchronously restores its idle error listener at the start of
+      // release. Hand it the failure first, then detach our scoped listener:
+      // no listener gap, no listener retained on a reusable healthy connection.
+      try { client.release(failure); }
+      finally { client.removeListener("error", onError); }
+    },
+  };
+}
+
 /** Repair owns the jobs relation briefly so it cannot lose a concurrent commit.
  * It is bounded separately from publication and is explicitly charged by the
  * paired ledger. The original canonical query verifies the rebuilt result in
@@ -276,6 +305,7 @@ export async function reconcileComputeTelemetry(
   input: ComputeTelemetryRequest,
 ): Promise<void> {
   const client = await pool.connect();
+  const owned = ownTelemetryClient(client);
   try {
     await client.query("BEGIN");
     await client.query("SET LOCAL lock_timeout='250ms'; SET LOCAL statement_timeout='5s'; SET LOCAL idle_in_transaction_session_timeout='5s'");
@@ -289,11 +319,14 @@ export async function reconcileComputeTelemetry(
     if (!row?.maintained.proven || ["queued", "oldest_age", "running", "task_count", "active_connections"].some(
       key => Number(row.canonical[key] ?? 0) !== Number(row.maintained[key as keyof ComputeTelemetryRow] ?? 0),
     )) throw new ComputeTelemetryContinuityError("Canonical compute telemetry reconciliation mismatch");
+    owned.assertHealthy();
     await client.query("COMMIT");
+    owned.assertHealthy();
   } catch (error) {
+    owned.observeQueryFailure(error);
     await client.query("ROLLBACK").catch(() => undefined);
-    throw error;
-  } finally { client.release(); }
+    throw owned.failure ?? error;
+  } finally { owned.release(); }
 }
 
 /** Publication's callback runs before COMMIT, with the exact job-contribution
@@ -312,6 +345,7 @@ export async function withMaintainedComputeTelemetry<T>(
   let reconciled = false;
   for (let attempt = 0; attempt < 3; attempt++) {
     const client = await pool.connect();
+    const owned = ownTelemetryClient(client);
     let failure: unknown;
     try {
       await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
@@ -329,13 +363,17 @@ export async function withMaintainedComputeTelemetry<T>(
       if (!result.rows[0]) throw new ComputeTelemetryContinuityError("No compute telemetry aggregate");
       const snapshot = computeTelemetrySnapshotFromRow(input.workloadClass, result.rows[0],
         advance.rows[0]!.promoted, reconciled ? "canonical-reconciled" : "maintained");
+      owned.assertHealthy();
       const accepted = await accept(client, snapshot);
+      owned.assertHealthy();
       await client.query("COMMIT");
+      owned.assertHealthy();
       return accepted;
     } catch (error) {
-      failure = error;
+      owned.observeQueryFailure(error);
       await client.query("ROLLBACK").catch(() => undefined);
-    } finally { client.release(); }
+      failure = owned.failure ?? error;
+    } finally { owned.release(); }
     if (attempt < 2 && retryable(failure)) continue;
     if (attempt < 2 && !reconciled && repairable(failure)) {
       await reconcileComputeTelemetry(pool, input);

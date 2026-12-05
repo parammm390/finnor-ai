@@ -3,7 +3,7 @@
 -- supplies the next due/minimum row. Compatibility, cutover, readiness and authority stay with
 -- their existing owners. Nothing here claims a job or changes its disposition.
 --
--- A job transition and its contributions commit together. The 64 shard locks
+-- A job transition and its contributions commit together. The 8 shard locks
 -- serialize only colliding transitions and the short publication advance. A
 -- publisher advances every shard to one source cut before reading its rollups.
 -- No sequence allocated before commit is used as a continuity watermark.
@@ -14,12 +14,12 @@ CREATE FUNCTION finnor_os.compute_telemetry_shard(p_id uuid) RETURNS smallint
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
   -- The final UUID byte stays well distributed for both random and time-ordered
   -- UUIDs and, unlike a server hash function, has no major-version dependency.
-  SELECT (pg_catalog.get_byte(pg_catalog.uuid_send(p_id),15) OPERATOR(pg_catalog.&) 63)::pg_catalog.int2
+  SELECT (pg_catalog.get_byte(pg_catalog.uuid_send(p_id),15) OPERATOR(pg_catalog.&) 7)::pg_catalog.int2
 $$;
 
 CREATE TABLE finnor_os.compute_telemetry_shards (
   workload_class text NOT NULL CHECK (workload_class IN ('REALTIME','INTERACTIVE','BACKGROUND','HEAVY')),
-  shard smallint NOT NULL CHECK (shard BETWEEN 0 AND 63),
+  shard smallint NOT NULL CHECK (shard BETWEEN 0 AND 7),
   format_version integer NOT NULL DEFAULT 1 CHECK (format_version=1),
   eligible_through timestamptz NOT NULL DEFAULT '-infinity',
   initialized boolean NOT NULL DEFAULT false,
@@ -31,7 +31,7 @@ CREATE TABLE finnor_os.compute_telemetry_shards (
 
 INSERT INTO finnor_os.compute_telemetry_shards(workload_class,shard)
 SELECT c,s FROM unnest(ARRAY['REALTIME','INTERACTIVE','BACKGROUND','HEAVY']) c
-CROSS JOIN generate_series(0,63) s;
+CROSS JOIN generate_series(0,7) s;
 
 CREATE TABLE finnor_os.compute_telemetry_job_rollups (
   workload_class text NOT NULL,
@@ -249,7 +249,7 @@ BEGIN
   SELECT count(*),bool_and(initialized AND format_version=1),max(eligible_through),min(eligible_through)
     INTO shard_count,valid,latest_cut,earliest_cut FROM finnor_os.compute_telemetry_shards
    WHERE workload_class=p_workload_class;
-  IF shard_count<>64 OR valid IS DISTINCT FROM true OR latest_cut IS DISTINCT FROM earliest_cut THEN
+  IF shard_count<>8 OR valid IS DISTINCT FROM true OR latest_cut IS DISTINCT FROM earliest_cut THEN
     RAISE EXCEPTION 'COMPUTE_TELEMETRY_CONTINUITY: canonical reconciliation is required';
   END IF;
   IF latest_cut>p_cut THEN
@@ -315,7 +315,7 @@ BEGIN
   LOCK TABLE finnor_os.jobs IN SHARE MODE;
   PERFORM finnor_os.assert_compute_telemetry_transition_contract();
   INSERT INTO finnor_os.compute_telemetry_shards(workload_class,shard)
-  SELECT p_workload_class,s FROM generate_series(0,63) s ON CONFLICT DO NOTHING;
+  SELECT p_workload_class,s FROM generate_series(0,7) s ON CONFLICT DO NOTHING;
   PERFORM shard FROM finnor_os.compute_telemetry_shards
    WHERE workload_class=p_workload_class ORDER BY shard FOR UPDATE;
   SELECT coalesce(max(generation),0)+1 INTO next_generation

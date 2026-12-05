@@ -26,6 +26,9 @@ export async function verifyTelemetryStorage(db: DisposablePostgres) {
     ALTER DEFAULT PRIVILEGES IN SCHEMA finnor_os GRANT EXECUTE ON FUNCTIONS TO finnor_app;
   `);
   const migrationSha256 = await installAggregate(client);
+  const lockStripesPerClass = (await client.query<{ workload_class: string; stripes: number }>(`
+    SELECT workload_class,count(*)::integer AS stripes FROM compute_telemetry_shards
+    GROUP BY workload_class ORDER BY workload_class`)).rows;
   const cases: Array<{ case: string; status: "passed"; detail?: unknown }> = [];
   const base = "2026-01-01T00:00:00Z";
   let cutMicros = 0;
@@ -159,7 +162,8 @@ export async function verifyTelemetryStorage(db: DisposablePostgres) {
   cases.push({ case: "app enqueue survives index permissions; aggregate writes and unsafe maintenance are refused",
     status: "passed", detail: { appAggregateRead: "denied", appMaintenance: "denied", workerRawMutation: "denied",
       workerMaintenance: "allowed", futureSourceCut: "denied", repeatableReadMaintenance: "denied" } });
-  return { passed: cases.length, cases, setup, migrationSha256, postgres: db.version, settings: db.settings };
+  return { passed: cases.length, cases, setup, migrationSha256, lockStripesPerClass,
+    postgres: db.version, settings: db.settings };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
