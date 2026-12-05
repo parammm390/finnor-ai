@@ -55,7 +55,9 @@ export interface LLMSelectedCompletion {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const requireUuid = (value: string) => { if (!UUID.test(value)) throw new Error("LLM_ACCOUNTING_UUID_REQUIRED"); };
-const admissionContext = { contextMode: "batched-prepared" as const };
+// Both admission transactions contain only exact tenant/day reads or fixed-
+// shape single-row inserts. Reuse their plans, never their policy/usage values.
+const admissionContext = { contextMode: "batched-prepared" as const, planCacheMode: "force_generic_plan" as const };
 
 function canonical(value: unknown): string {
   if (value === null || typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);

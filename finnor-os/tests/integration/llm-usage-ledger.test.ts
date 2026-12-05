@@ -78,7 +78,7 @@ describe.skipIf(!available)("LLM indexed accounting through native and compatibi
       nullif(current_setting('app.tenant_id',true),'') AS tenant_id,
       nullif(current_setting('app.user_id',true),'') AS user_id,
       current_setting('search_path') AS search_path,current_setting('statement_timeout') AS statement_timeout,
-      rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user`;
+      current_setting('plan_cache_mode') AS plan_cache_mode,rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user`;
     const unscoped = async () => {
       const client = await getPool().connect();
       try { return (await client.query(contextSql)).rows[0]; } finally { client.release(); }
@@ -91,24 +91,26 @@ describe.skipIf(!available)("LLM indexed accounting through native and compatibi
       { tenant: first, user: undefined, mode: "batched-prepared" as const },
       { tenant: second, user: secondUser, mode: undefined },
     ]) {
-      await withTenantClientTransaction(input.tenant, { contextMode: input.mode, userId: input.user }, async client => {
+      await withTenantClientTransaction(input.tenant, { contextMode: input.mode, userId: input.user,
+        ...(input.mode ? { planCacheMode: "force_generic_plan" as const } : {}) }, async client => {
         const state = (await client.query(contextSql)).rows[0];
         expect(state).toMatchObject({ pid: baseline.pid, role: "finnor_app", tenant_id: input.tenant,
-          user_id: input.user ?? null, search_path: "finnor_os, public", statement_timeout: "10s", rolsuper: false, rolbypassrls: false });
+          user_id: input.user ?? null, search_path: "finnor_os, public", statement_timeout: "10s",
+          plan_cache_mode: input.mode ? "force_generic_plan" : baseline.plan_cache_mode, rolsuper: false, rolbypassrls: false });
         // No tenant predicate: actual RLS must select only this transaction's row.
         const visible = await client.query("SELECT tenant_id FROM finnor_os.tenant_llm_budgets");
         expect(visible.rows).toEqual([{ tenant_id: input.tenant }]);
       });
       expect(await unscoped()).toEqual(baseline);
     }
-    await expect(withTenantClientTransaction(first, { contextMode: "batched-prepared", userId: firstUser }, async client => {
+    await expect(withTenantClientTransaction(first, { contextMode: "batched-prepared", planCacheMode: "force_generic_plan", userId: firstUser }, async client => {
       expect((await client.query(contextSql)).rows[0]).toMatchObject({ pid: baseline.pid, tenant_id: first, user_id: firstUser });
       await client.query("UPDATE finnor_os.tenant_llm_budgets SET daily_token_budget=41 WHERE tenant_id=$1", [first]);
       throw new Error("fixture rollback after prepared context");
     })).rejects.toThrow("fixture rollback after prepared context");
     expect(await unscoped()).toEqual(baseline);
     expect((await admin.query("SELECT daily_token_budget FROM finnor_os.tenant_llm_budgets WHERE tenant_id=$1", [first])).rows[0].daily_token_budget).toBe(17);
-    await expect(withTenantClientTransaction(first, { contextMode: "batched-prepared", userId: firstUser }, client =>
+    await expect(withTenantClientTransaction(first, { contextMode: "batched-prepared", planCacheMode: "force_generic_plan", userId: firstUser }, client =>
       client.query("INSERT INTO finnor_os.tenant_llm_budgets(tenant_id,daily_token_budget) VALUES($1,11)", [foreign])))
       .rejects.toMatchObject({ code: "42501" });
     expect(await unscoped()).toEqual(baseline);
@@ -118,7 +120,7 @@ describe.skipIf(!available)("LLM indexed accounting through native and compatibi
   it("keeps the real database deadline armed through prepared context setup", async () => {
     const id = await tenant(); let backend: number | undefined;
     const deadline = performance.now() + 250;
-    await expect(withDatabaseExecutionDeadline(deadline, () => withTenantClientTransaction(id, { contextMode: "batched-prepared" }, async client => {
+    await expect(withDatabaseExecutionDeadline(deadline, () => withTenantClientTransaction(id, { contextMode: "batched-prepared", planCacheMode: "force_generic_plan" }, async client => {
       const state = (await client.query("SELECT pg_backend_pid() AS pid,current_setting('statement_timeout') AS timeout")).rows[0];
       backend = state.pid;
       // PostgreSQL reports a sub-second statement timeout in milliseconds.
@@ -131,6 +133,48 @@ describe.skipIf(!available)("LLM indexed accounting through native and compatibi
     const active = await admin.query("SELECT pid FROM pg_stat_activity WHERE pid=$1 AND state='active' AND query LIKE '%pg_sleep(2)%'", [backend]);
     expect(active.rows).toEqual([]);
     await expect(readLlmAdmission(id)).resolves.toMatchObject({ cap: null, used: 0, unknown: 0 });
+  });
+
+  it("reuses actual point-query plans while rereading changed tenant/day caps before native dispatch", async () => {
+    const first = await tenant(), second = await tenant(); await cap(first, 0); await cap(second, 10);
+    const prepared = async () => {
+      const client = await getPool().connect();
+      try {
+        const state = (await client.query("SELECT pg_backend_pid() AS pid,current_setting('plan_cache_mode') AS mode")).rows[0];
+        const plans = (await client.query("SELECT name,generic_plans,custom_plans FROM pg_prepared_statements WHERE name IN ('llm-admission-v1','llm-attempt-reserve-v1') ORDER BY name")).rows;
+        return { ...state, plans };
+      } finally { client.release(); }
+    };
+    const before = await prepared(); let requests = 0;
+    const provider = native(await server((_body, res) => { requests++; reply(res); }));
+    await expect(provider.complete(opts(first))).rejects.toBeInstanceOf(LLMBudgetDeferredError);
+    await expect(provider.complete(opts(second))).resolves.toBe("ok");
+    await expect(provider.complete({ ...opts(first), urgent: true })).resolves.toBe("ok");
+    const prior = new Date(Date.now() - 86_400_000);
+    expect(await readLlmAdmission(first, prior)).toMatchObject({ cap: 0, used: 0, unknown: 0 });
+    expect(await readLlmAdmission(first)).toMatchObject({ cap: 0, used: 3, unknown: 0 });
+    expect(await readLlmAdmission(second)).toMatchObject({ cap: 10, used: 3, unknown: 0 });
+    await cap(first, 10); await cap(second, 0);
+    await expect(provider.complete(opts(first))).resolves.toBe("ok");
+    await expect(provider.complete(opts(second))).rejects.toBeInstanceOf(LLMBudgetDeferredError);
+    expect(requests).toBe(3);
+    expect(await readLlmAdmission(first)).toMatchObject({ cap: 10, used: 6, unknown: 0 });
+    expect(await readLlmAdmission(second)).toMatchObject({ cap: 0, used: 3, unknown: 0 });
+    const after = await prepared(); expect(after.pid).toBe(before.pid); expect(after.mode).toBe(before.mode);
+    for (const name of ["llm-admission-v1", "llm-attempt-reserve-v1"]) {
+      const initial = before.plans.find((row: Record<string, unknown>) => row.name === name);
+      const final = after.plans.find((row: Record<string, unknown>) => row.name === name);
+      expect(final).toBeDefined();
+      expect(Number(final.generic_plans) - Number(initial?.generic_plans ?? 0)).toBeGreaterThanOrEqual(name === "llm-admission-v1" ? 10 : 3);
+      expect(Number(final.custom_plans)).toBe(Number(initial?.custom_plans ?? 0));
+    }
+    if (process.env.LEDGER_TEST_EVIDENCE_DIR) {
+      await mkdir(process.env.LEDGER_TEST_EVIDENCE_DIR, { recursive: true });
+      await writeFile(join(process.env.LEDGER_TEST_EVIDENCE_DIR, "prepared-plan-counters.json"), JSON.stringify({
+        qualification: "ACTUAL_APP_ROLE_CONNECTION_PREPARED_PLAN_COUNTS_NO_PERFORMANCE_CLAIM", before, after,
+        actualNativeDispatches: requests, changedCapsWereObserved: true,
+      }, null, 2) + "\n");
+    }
   });
 
   it("maintains exact completed-only projection across legacy insert, update and delete", async () => {

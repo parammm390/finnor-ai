@@ -52,14 +52,20 @@ try {
     try { rolloverEvidence.push({ path, sha256: createHash("sha256").update(await readFile(join(output, path))).digest("hex") }); }
     catch { missingRolloverEvidence.push(path); }
   }
-  exitCode = code === 0 && result.success && result.numTotalTests > 0 && result.numPendingTests === 0 && sourcesUnchanged && !missingRolloverEvidence.length ? 0 : 1;
+  const planEvidencePath = "rollover-provider-evidence/prepared-plan-counters.json";
+  let preparedPlanEvidence: { path: string; sha256: string } | null = null;
+  try { preparedPlanEvidence = { path: planEvidencePath,
+    sha256: createHash("sha256").update(await readFile(join(output, planEvidencePath))).digest("hex") }; } catch { /* Kept explicit in the manifest and failure result. */ }
+  exitCode = code === 0 && result.success && result.numTotalTests > 0 && result.numPendingTests === 0 && sourcesUnchanged
+    && !missingRolloverEvidence.length && preparedPlanEvidence ? 0 : 1;
   await writeFile(join(output, "manifest.json"), JSON.stringify({ schema: "finnor.llm-ledger-tests.v1", startedAt,
     finishedAt: new Date().toISOString(), exitCode, childExitCode: code, total: result.numTotalTests,
     passed: result.numPassedTests, failed: result.numFailedTests, skipped: result.numPendingTests,
     qualification: "REAL_POSTGRES_APP_ROLE_NATIVE_HTTP_AND_PROCESS_EXIT_FIXTURES_NO_LIVE_BILLING",
     rolloverQualification: "CONTROLLED_PRIOR_DAY_ADMISSION_WALL_CLOCK_THROUGH_REAL_COMPLETE_AND_HTTP_NOT_REAL_TIME_MIDNIGHT_PASSAGE",
     revision: execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim(), node: process.version,
-    sourcesUnchanged, sourceBefore, sourceAfter, files: sourceAfter, rolloverEvidence, missingRolloverEvidence }, null, 2) + "\n");
+    sourcesUnchanged, sourceBefore, sourceAfter, files: sourceAfter, rolloverEvidence, missingRolloverEvidence,
+    preparedPlanEvidence }, null, 2) + "\n");
   console.log(JSON.stringify({ exitCode, total: result.numTotalTests, passed: result.numPassedTests, failed: result.numFailedTests, skipped: result.numPendingTests }));
 } catch (error) {
   exitCode = 1; console.error(error);

@@ -39,6 +39,14 @@ midnight therefore blocks that completion day's nonurgent calls, as before.
 The projection's historical `accepted_day` column name does not change the
 meaning of the logical history timestamp it indexes.
 
+The policy read and physical reservation remain separate transactions at their
+original boundaries. Those two paths opt into prepared transaction-local context
+setup and generic plans for their fixed indexed queries. Every call rebinds and
+verifies tenant context; it rereads current usage and policy. Planning settings
+reset on commit or rollback. The existing execution-deadline owner still handles
+the explicit timeout statement. No usage, authorization result, or prepared
+statement warm-up is moved outside the measured admission work.
+
 Before transport entry, an attempt is persisted with a unique physical ID and
 ordinal under the logical call. Native transports capture usage from their own
 response. Custom adapters have an explicit delivery-unknown boundary; shared
