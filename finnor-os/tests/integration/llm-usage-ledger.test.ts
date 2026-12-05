@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { spawn } from "node:child_process";
@@ -208,18 +208,102 @@ describe.skipIf(!available)("LLM indexed accounting through native and compatibi
     expect((await rows(id, "llm_usage_attempts")).find(row => row.id === ambiguous.id)).toMatchObject({ disposition: "RESERVED", money_usd: null });
   });
 
-  it("reconciles delayed usage to the original UTC day and only an existing selected logical receipt", async () => {
-    const id = await tenant(); await cap(id, 50);
-    const originalDay = new Date("2026-12-04T23:59:59.999Z"), attempt = await reserve(id, originalDay);
-    const evidence = { key: "accepted-without-usage", disposition: "COMPLETED" as const, inputTokens: null, outputTokens: null, evidence: { providerAccepted: true } };
-    await settleLlmAttempt(id, attempt.id, evidence, { model: "fixture-model", estimatedCostUsd: null });
-    await settleLlmAttempt(id, attempt.id, { ...evidence, key: "provider-late-usage", inputTokens: 12, outputTokens: 6 });
-    const [logical] = await rows(id, "llm_calls"); expect(logical.created_at.toISOString()).toBe(originalDay.toISOString());
-    expect(await readLlmAdmission(id, originalDay)).toMatchObject({ used: 18, unknown: 0 });
-    expect(await readLlmAdmission(id, new Date("2026-12-05T00:00:00.001Z"))).toMatchObject({ used: 0, unknown: 0 });
-    const unselected = await reserve(id, originalDay);
-    await settleLlmAttempt(id, unselected.id, { ...evidence, key: "unselected-provider-evidence", inputTokens: 10, outputTokens: 2 });
-    expect(await rows(id, "llm_calls")).toHaveLength(1);
+  it.each([false, true])("keeps the routed completion-day unknown gate across UTC rollover (settlement fallback=%s)", async fallback => {
+    const id = await tenant(); await cap(id, 50); let requests = 0;
+    const RealDate = Date, completionDay = new RealDate().toISOString().slice(0, 10);
+    const acceptedAt = new RealDate(new RealDate(`${completionDay}T00:00:00.000Z`).getTime() - 1);
+    const acceptedDay = acceptedAt.toISOString().slice(0, 10), deadlineAt = RealDate.now() + 10_000;
+    let accepted!: () => void, release!: () => void;
+    const observed = new Promise<void>(resolve => { accepted = resolve; });
+    const response = new Promise<void>(resolve => { release = resolve; });
+    const provider = native(await server(async (_body, res) => {
+      requests++;
+      if (requests === 1) { accepted(); await response; reply(res, null, null, "rollover-unknown-usage"); }
+      else reply(res, 2, 1);
+    }));
+    // Control only the admission's wall-clock construction. Date.now(), timers,
+    // the absolute transport deadline, PostgreSQL and the HTTP transport stay
+    // real. Restore the clock before the unknown response is released. This
+    // exercises a prior-day admission cut, not real-time midnight passage.
+    const admissionClock = new Proxy(RealDate, { construct(target, argumentsList, newTarget) {
+      return Reflect.construct(target, argumentsList.length ? argumentsList : [acceptedAt.getTime()], newTarget);
+    } });
+    let complete: Promise<string> | undefined, held: Record<string, any> | undefined;
+    try {
+      vi.stubGlobal("Date", admissionClock);
+      complete = provider.complete({ ...opts(id), deadlineAt });
+      await Promise.race([observed, complete.then(() => { throw new Error("Provider returned before the held response"); })]);
+      [held] = await rows(id, "llm_usage_attempts");
+      expect(held).toMatchObject({ disposition: "RESERVED", applicable_token_cap: "50", input_tokens: null, money_usd: null });
+      expect(held!.accepted_at.toISOString()).toBe(acceptedAt.toISOString());
+      vi.unstubAllGlobals();
+      if (fallback) await admin.query("REVOKE INSERT ON finnor_os.llm_usage_settlements FROM finnor_app");
+      release();
+      await expect(complete).resolves.toBe("ok");
+    } finally {
+      vi.unstubAllGlobals(); release();
+      if (fallback) await admin.query("GRANT INSERT ON finnor_os.llm_usage_settlements TO finnor_app");
+      await complete?.catch(() => undefined);
+    }
+    expect(requests).toBe(1);
+    const [logical] = await rows(id, "llm_calls");
+    expect(logical).toMatchObject({ status: "completed", input_tokens: null, output_tokens: null });
+    expect(logical.created_at.toISOString().slice(0, 10)).toBe(completionDay);
+    expect(logical.detail).toMatchObject({ accountingAttemptId: held!.id, ...(fallback ? { settlementPending: true } : {}) });
+    expect((await rows(id, "llm_usage_attempts"))[0]).toMatchObject({ id: held!.id, disposition: fallback ? "RESERVED" : "COMPLETED", money_usd: null });
+    expect(await readLlmAdmission(id, acceptedAt)).toMatchObject({ used: 0, unknown: 0 });
+    expect(await readLlmAdmission(id)).toMatchObject({ used: 0, unknown: 1 });
+    await expect(provider.complete(opts(id))).rejects.toBeInstanceOf(LLMBudgetUnknownUsageError);
+    expect(requests).toBe(1);
+    await expect(provider.complete({ ...opts(id), urgent: true })).resolves.toBe("ok");
+    expect(requests).toBe(2);
+    await settleLlmAttempt(id, String(held!.id), { key: "provider-late-usage", disposition: "COMPLETED", inputTokens: 12, outputTokens: 6,
+      providerRequestId: "rollover-unknown-usage", evidence: { source: "independent-late-provider-usage" } });
+    const filled = (await rows(id, "llm_calls")).find(row => row.id === logical.id)!;
+    expect(filled.created_at.toISOString()).toBe(logical.created_at.toISOString());
+    expect(await readLlmAdmission(id)).toMatchObject({ used: 21, unknown: 0 });
+    expect(await readLlmAdmission(id, acceptedAt)).toMatchObject({ used: 0, unknown: 0 });
+    const original = (await rows(id, "llm_usage_attempts")).find(row => row.id === held!.id)!;
+    expect(original.accepted_at.toISOString().slice(0, 10)).toBe(acceptedDay);
+    expect(original.applicable_token_cap).toBe("50");
+    await expect(provider.complete(opts(id))).resolves.toBe("ok");
+    expect(requests).toBe(3);
+    const unselected = await reserve(id, acceptedAt);
+    await settleLlmAttempt(id, unselected.id, { key: "unselected-provider-evidence", disposition: "COMPLETED", inputTokens: 10, outputTokens: 2,
+      evidence: { providerAccepted: true } });
+    expect((await rows(id, "llm_calls")).filter(row => row.status === "completed")).toHaveLength(3);
+  });
+
+  it("rejects contradictory unknown-to-no-send evidence and preserves positive usage and later completion", async () => {
+    const id = await tenant(), unknown = await reserve(id);
+    const entered = { key: "entered-with-provider-id", disposition: "UNKNOWN" as const, inputTokens: null, outputTokens: null,
+      providerRequestId: "provider-accepted-request", evidence: { transportEntered: true, providerAccepted: true } };
+    await settleLlmAttempt(id, unknown.id, entered);
+    const noSend = { key: "contradictory-no-send", disposition: "NOT_SENT" as const, inputTokens: 0, outputTokens: 0,
+      moneyUsd: "0", evidence: { transportEntered: false } };
+    await expect(settleLlmAttempt(id, unknown.id, noSend)).rejects.toThrow("EVIDENCE_CONFLICT");
+    expect((await rows(id, "llm_usage_attempts"))[0]).toMatchObject({ disposition: "UNKNOWN", input_tokens: null, output_tokens: null,
+      money_usd: null, provider_request_id: "provider-accepted-request" });
+    expect(await rows(id, "llm_usage_settlements")).toHaveLength(1);
+    const finished = { ...entered, key: "provider-completed", disposition: "COMPLETED" as const, inputTokens: 9, outputTokens: 2 };
+    await settleLlmAttempt(id, unknown.id, finished); await settleLlmAttempt(id, unknown.id, finished);
+    expect(await rows(id, "llm_usage_settlements")).toHaveLength(2);
+    expect((await rows(id, "llm_usage_attempts"))[0]).toMatchObject({ disposition: "COMPLETED", input_tokens: "9", output_tokens: "2", money_usd: null });
+    const positive = await reserve(id);
+    await settleLlmAttempt(id, positive.id, { key: "unknown-positive-usage", disposition: "UNKNOWN", inputTokens: 5, outputTokens: null,
+      evidence: { transportEntered: true } });
+    await expect(settleLlmAttempt(id, positive.id, noSend)).rejects.toThrow("EVIDENCE_CONFLICT");
+    expect((await rows(id, "llm_usage_attempts")).find(row => row.id === positive.id)).toMatchObject({ disposition: "UNKNOWN", input_tokens: "5", money_usd: null });
+    const uncertain = await reserve(id);
+    await settleLlmAttempt(id, uncertain.id, { key: "entered-without-provider-id", disposition: "UNKNOWN", inputTokens: null, outputTokens: null,
+      evidence: { transportEntered: true } });
+    await expect(settleLlmAttempt(id, uncertain.id, noSend)).rejects.toThrow("EVIDENCE_CONFLICT");
+    expect((await rows(id, "llm_usage_attempts")).find(row => row.id === uncertain.id)).toMatchObject({ disposition: "UNKNOWN", input_tokens: null, money_usd: null });
+    const unsent = await reserve(id);
+    await expect(settleLlmAttempt(id, unsent.id, { ...noSend, providerRequestId: "impossible-unsent-provider-id" })).rejects.toThrow("NOT_SENT_PROOF_REQUIRED");
+    await settleLlmAttempt(id, unsent.id, noSend); await settleLlmAttempt(id, unsent.id, noSend);
+    expect((await rows(id, "llm_usage_attempts")).find(row => row.id === unsent.id)).toMatchObject({ disposition: "NOT_SENT", input_tokens: "0",
+      output_tokens: "0", money_usd: "0.000000000000", provider_request_id: null });
   });
 
   it("keeps money distinct and compares decimal charge evidence exactly", async () => {

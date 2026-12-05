@@ -569,13 +569,13 @@ function configuredCostUsd(usage: LLMUsage | undefined): number | null {
 type BoundedCallMetering = { usage: LLMUsage | undefined; moneyUnknown: boolean };
 async function recordCall(provider: LLMProvider, opts: LLMCallOptions, status: "completed" | "deferred" | "failed",
   detail: Record<string, unknown> = {}, bounded?: BoundedCallMetering,
-  identity?: { callId: string; acceptedAt: Date; attemptId: string }): Promise<void> {
+  identity?: { callId: string; attemptId: string }): Promise<void> {
   if (!opts.tenantId) return;
   const usage = bounded ? bounded.usage : provider.lastUsage;
   const providerName = provider.selectedProviderName ?? provider.name;
   await withTenant(opts.tenantId, async (db) => {
     await db.insert(llmCalls).values({
-      ...(identity ? { id: identity.callId, createdAt: identity.acceptedAt } : {}),
+      ...(identity ? { id: identity.callId } : {}),
       tenantId: opts.tenantId!, domainActionId: opts.actionId ?? null, traceId: opts.traceId ?? null,
       purpose: opts.purpose ?? "answer", provider: providerName, model: usage?.model ?? "unknown",
       inputTokens: usage?.inputTokens ?? null, outputTokens: usage?.outputTokens ?? null,
@@ -1187,7 +1187,7 @@ function withObservability(provider: LLMProvider): LLMProvider {
         Sentry.addBreadcrumb({ category: "llm", message: providerName, data: { ok: true, ms } });
         if (!provider.recordsHealthInternally) recordOutcome(providerName, true, ms);
         if (accounting && selected && sharedOpts.tenantId) {
-          const identity = { callId: accounting.id, acceptedAt: admission!.acceptedAt, attemptId: selected.id };
+          const identity = { callId: accounting.id, attemptId: selected.id };
           await settleLlmCall(sharedOpts.tenantId, accounting.attempts.map(attempt => ({ id: attempt.id, evidence: physicalEvidence(attempt) })),
             { id: selected.id, completion: { model: ownUsage?.model ?? selected.model,
               estimatedCostUsd: bounded ? null : configuredCostUsd(ownUsage) } }).catch(async () => {

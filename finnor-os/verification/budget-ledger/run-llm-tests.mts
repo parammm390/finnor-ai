@@ -3,7 +3,7 @@ import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/pro
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer } from "node:net";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { migrate } from "../../packages/db/migrate";
 
@@ -12,6 +12,11 @@ await mkdir(output, { recursive: true });
 const directory = await mkdtemp(join(tmpdir(), "finnor-llm-ledger-"));
 let database: EmbeddedPostgres | undefined, exitCode = 1;
 const files = ["tests/integration/llm-usage-ledger.test.ts", "tests/unit/llm-routing-observability.test.ts"];
+const sourcePaths = [...files, "packages/tools/src/llm.ts", "packages/tools/src/llm-usage-ledger.ts",
+  "packages/db/migrations/0207_llm_usage_ledger.sql", "verification/budget-ledger/run-llm-tests.mts"];
+const sourceCut = () => Promise.all(sourcePaths.map(async path => ({ path,
+  sha256: createHash("sha256").update(await readFile(join(root, path))).digest("hex") })));
+const sourceBefore = await sourceCut();
 try {
   const port = await new Promise<number>((resolvePort, reject) => {
     const socket = createServer(); socket.once("error", reject);
@@ -38,13 +43,15 @@ try {
   const code = await new Promise<number | null>((resolveExit, reject) => { child.once("error", reject); child.once("exit", resolveExit); });
   await writeFile(join(output, "console.log"), consoleOutput);
   const result = JSON.parse(await readFile(join(output, "vitest.json"), "utf8"));
-  exitCode = code === 0 && result.success && result.numTotalTests > 0 && result.numPendingTests === 0 ? 0 : 1;
+  const sourceAfter = await sourceCut(), sourcesUnchanged = JSON.stringify(sourceBefore) === JSON.stringify(sourceAfter);
+  exitCode = code === 0 && result.success && result.numTotalTests > 0 && result.numPendingTests === 0 && sourcesUnchanged ? 0 : 1;
   await writeFile(join(output, "manifest.json"), JSON.stringify({ schema: "finnor.llm-ledger-tests.v1", startedAt,
     finishedAt: new Date().toISOString(), exitCode, childExitCode: code, total: result.numTotalTests,
     passed: result.numPassedTests, failed: result.numFailedTests, skipped: result.numPendingTests,
     qualification: "REAL_POSTGRES_APP_ROLE_NATIVE_HTTP_AND_PROCESS_EXIT_FIXTURES_NO_LIVE_BILLING",
-    files: await Promise.all([...files, "packages/tools/src/llm.ts", "packages/tools/src/llm-usage-ledger.ts",
-      "packages/db/migrations/0207_llm_usage_ledger.sql", "verification/budget-ledger/run-llm-tests.mts"].map(async path => ({ path, sha256: createHash("sha256").update(await readFile(join(root, path))).digest("hex") }))) }, null, 2) + "\n");
+    rolloverQualification: "CONTROLLED_PRIOR_DAY_ADMISSION_WALL_CLOCK_THROUGH_REAL_COMPLETE_AND_HTTP_NOT_REAL_TIME_MIDNIGHT_PASSAGE",
+    revision: execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim(), node: process.version,
+    sourcesUnchanged, sourceBefore, sourceAfter, files: sourceAfter }, null, 2) + "\n");
   console.log(JSON.stringify({ exitCode, total: result.numTotalTests, passed: result.numPassedTests, failed: result.numFailedTests, skipped: result.numPendingTests }));
 } catch (error) {
   exitCode = 1; console.error(error);

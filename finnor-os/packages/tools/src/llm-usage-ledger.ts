@@ -74,7 +74,7 @@ function validateEvidence(input: LLMUsageEvidence) {
   const money = input.moneyUsd ?? null;
   if (money !== null && !/^(?:0|[1-9][0-9]{0,25})(?:\.[0-9]{1,12})?$/.test(money)) throw new Error("LLM_CHARGE_INVALID");
   if (input.disposition === "NOT_SENT" && (input.inputTokens !== 0 || input.outputTokens !== 0 || money !== "0"
-    || input.evidence.transportEntered !== false)) throw new Error("LLM_NOT_SENT_PROOF_REQUIRED");
+    || input.evidence.transportEntered !== false || input.providerRequestId != null)) throw new Error("LLM_NOT_SENT_PROOF_REQUIRED");
   const body = { disposition: input.disposition, inputTokens: input.inputTokens, outputTokens: input.outputTokens,
     moneyUsd: money, providerRequestId: input.providerRequestId ?? null, evidence: input.evidence };
   const json = canonical(body);
@@ -87,6 +87,8 @@ function moneyMicros(value: string): bigint {
 }
 
 /** Indexed projection of exactly the existing completed logical-call policy.
+ * Its day follows the logical receipt's completion timestamp. The physical
+ * attempt retains its separate immutable accepted day and admission cap.
  * This is not a prospective reservation of an estimated token amount. */
 export async function readLlmAdmission(tenantId: string, acceptedAt = new Date()): Promise<LLMAdmission> {
   requireUuid(tenantId);
@@ -154,7 +156,10 @@ async function settleTx(client: PoolClient, tenantId: string, attemptId: string,
       || (row.money_usd !== null && validated.money !== null && moneyMicros(row.money_usd) !== moneyMicros(validated.money))
       || (row.provider_request_id !== null && input.providerRequestId != null && row.provider_request_id !== input.providerRequestId)
       || (row.disposition === "NOT_SENT" && input.disposition !== "NOT_SENT")
-      || (row.disposition === "COMPLETED" && input.disposition === "NOT_SENT")) throw new Error("LLM_SETTLEMENT_EVIDENCE_CONFLICT");
+      // UNKNOWN records an entered transport in the current runtime. A later
+      // local no-send claim cannot erase that fact or a provider request ID.
+      || (input.disposition === "NOT_SENT" && (row.disposition === "COMPLETED"
+        || row.disposition === "UNKNOWN" || row.provider_request_id !== null))) throw new Error("LLM_SETTLEMENT_EVIDENCE_CONFLICT");
     await client.query({ name: "llm-evidence-insert-v1", text: `INSERT INTO finnor_os.llm_usage_settlements
       (tenant_id,attempt_id,evidence_key,evidence_hash,disposition,input_tokens,output_tokens,money_usd,provider_request_id,evidence)
       VALUES ($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8::numeric,$9,$10::jsonb)`,
@@ -176,9 +181,11 @@ async function settleTx(client: PoolClient, tenantId: string, attemptId: string,
   if (selected) {
     if (input.disposition !== "COMPLETED") throw new Error("LLM_SELECTED_COMPLETION_REQUIRED");
     const detail = { ...selected.detail, accountingAttemptId: attemptId, accountingQualification: "PHYSICAL_ATTEMPT_PROVIDER_EVIDENCE_MONEY_SEPARATE" };
-    await client.query({ name: "llm-selected-completion-v1", text: `INSERT INTO finnor_os.llm_calls
-      (id,tenant_id,domain_action_id,trace_id,purpose,provider,model,input_tokens,output_tokens,cost_usd,status,detail,created_at)
-      SELECT call_id,tenant_id,domain_action_id,trace_id,purpose,provider,$3,input_tokens,output_tokens,$4,'completed',$5::jsonb,accepted_at
+    // Preserve the original completion-time created_at default. A response
+    // crossing midnight must affect that completion day's threshold/unknown gate.
+    await client.query({ name: "llm-selected-completion-v2", text: `INSERT INTO finnor_os.llm_calls
+      (id,tenant_id,domain_action_id,trace_id,purpose,provider,model,input_tokens,output_tokens,cost_usd,status,detail)
+      SELECT call_id,tenant_id,domain_action_id,trace_id,purpose,provider,$3,input_tokens,output_tokens,$4,'completed',$5::jsonb
       FROM finnor_os.llm_usage_attempts WHERE tenant_id=$1::uuid AND id=$2::uuid
       ON CONFLICT (id) DO NOTHING`, values: [tenantId, attemptId, selected.model, selected.estimatedCostUsd, canonical(detail)] });
     const { rows: [logical] } = await client.query<{ attempt_id: string }>({ name: "llm-selected-identity-v1",
