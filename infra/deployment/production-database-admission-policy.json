@@ -7,7 +7,7 @@
         "kms:Decrypt"
       ],
       "Resource": [
-        "arn:aws:kms:us-east-1:601804670058:key/*"
+        "arn:aws:kms:us-east-1:147192460071:key/*"
       ],
       "Condition": {
         "StringEquals": {
@@ -17,8 +17,8 @@
         },
         "StringLike": {
           "kms:EncryptionContext:aws:secretsmanager:arn": [
-            "arn:aws:secretsmanager:us-east-1:601804670058:secret:finnor/prod/database-url-??????",
-            "arn:aws:secretsmanager:us-east-1:601804670058:secret:finnor/prod/worker-database-url-??????"
+            "arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/database-url-??????",
+            "arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/worker-database-url-??????"
           ]
         }
       }
@@ -29,8 +29,8 @@
         "secretsmanager:GetSecretValue"
       ],
       "Resource": [
-        "arn:aws:secretsmanager:us-east-1:601804670058:secret:finnor/prod/database-url-??????",
-        "arn:aws:secretsmanager:us-east-1:601804670058:secret:finnor/prod/worker-database-url-??????"
+        "arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/database-url-??????",
+        "arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/worker-database-url-??????"
       ]
     },
     {
@@ -40,7 +40,7 @@
         "secretsmanager:PutResourcePolicy"
       ],
       "Resource": [
-        "arn:aws:secretsmanager:us-east-1:601804670058:secret:finnor/prod/worker-database-url-??????"
+        "arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/worker-database-url-??????"
       ]
     },
     {
@@ -49,7 +49,7 @@
         "cloudformation:GetTemplate"
       ],
       "Resource": [
-        "arn:aws:cloudformation:us-east-1:601804670058:stack/finnor-production/*"
+        "arn:aws:cloudformation:us-east-1:147192460071:stack/finnor-production/*"
       ]
     }
   ]

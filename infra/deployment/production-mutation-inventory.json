@@ -11,6 +11,7 @@
       "operations": [
         "ecr-publish",
         "ec2-stage-certified-web",
+        "ec2-activate-certified-release",
         "vercel-environment-update",
         "vercel-production-deploy",
         "database-migrate",
@@ -74,6 +75,20 @@
       "operations": [
         "ec2-stage-certified-web"
       ],
+      "authorization": "finnor-production-mutation-authorization.v1"
+    },
+    {
+      "id": "aws-ec2-traffic-activation",
+      "path": "scripts/release/activate-ec2-release.mjs",
+      "supportingPaths": [
+        "infra/aws/finnor-ec2-activate.json",
+        "scripts/release/activate-ec2-traffic.mjs",
+        "scripts/release/activate-prepared-ec2-release.mjs",
+        "scripts/release/verify-ec2-origins.mjs"
+      ],
+      "classification": "PRODUCTION_MUTATOR",
+      "state": "ACTIVE",
+      "operations": ["ec2-activate-certified-release"],
       "authorization": "finnor-production-mutation-authorization.v1"
     },
     {
@@ -239,17 +254,20 @@
       "id": "production-preflight-and-verification",
       "paths": [
         "scripts/release/preflight-production.mjs",
+        "scripts/release/release-policy.d.mts",
         "scripts/release/verify-live-release.mjs",
         "scripts/release/verify-production-parity.mjs",
         "scripts/release/verify-production-readiness.mjs",
         "scripts/release/production-readiness-policy.mjs",
         "scripts/release/production-readiness-policy.test.mjs",
         "scripts/release/verify-supplier-canary-release.mjs",
+        "scripts/release/verify-supplier-canary-team.mjs",
         "scripts/release/verify-p8-zero-resurrection.mjs",
         "scripts/release/verify-release.mjs",
         "scripts/release/smoke-worker-image.sh",
         "scripts/release/vercel-build-context.mjs",
         "scripts/release/validate-deployment-truth.mjs",
+        "scripts/release/release-action-pin.mjs",
         "scripts/release/release-policy.mjs",
         "scripts/release/vercel-protection.mjs",
         "scripts/release/vercel-protection.d.mts",
@@ -292,6 +310,7 @@
         "scripts/release/compute-plane-policy.test.mjs",
         "scripts/release/pr-verdict-policy.test.mjs",
         "scripts/release/ci-process.e2e.test.mjs",
+        "scripts/release/ec2-traffic.e2e.test.mjs",
         "scripts/release/postgres-connection.test.mjs",
         "scripts/release/production-mutation-guard.test.mjs",
         "scripts/release/protected-env.test.mjs",
@@ -329,6 +348,9 @@
       "id": "release-certification-workflows",
       "paths": [
         ".github/workflows/ci.yml",
+        ".github/workflows/worker-build-cache.yml",
+        ".github/workflows/arm64-runtime-build.yml",
+        ".github/workflows/arm64-runtime-qualification.yml",
         ".github/workflows/marketing-ci.yml",
         ".github/workflows/security.yml",
         ".github/workflows/pr-verdict.yml",
@@ -376,6 +398,10 @@
       "paths": [
         "infra/aws/finnor-production.yaml",
         "infra/aws/finnor-model-runtime.yaml",
+        "infra/aws/finnor-virginia-origin-role.yaml",
+        "infra/aws/finnor-virginia-origin/README.md",
+        "infra/aws/finnor-virginia-origin/compose.yaml",
+        "infra/aws/finnor-virginia-origin/proxy.yaml",
         "infra/deployment/production.contract.json",
         "infra/deployment/production-database-admission-policy.json",
         "infra/deployment/vercel-build-settings.json",
@@ -384,6 +410,16 @@
       "classification": "READ_ONLY",
       "state": "DECLARATIVE_SOURCE_ONLY",
       "reason": "Repository code does not provide an independent apply path; active release mutations consume the contract and separately authorize each write."
+    },
+    {
+      "id": "virginia-origin-host-preparation",
+      "paths": [
+        "infra/aws/finnor-virginia-origin/bootstrap.sh",
+        "infra/aws/finnor-virginia-origin/control.py"
+      ],
+      "classification": "READ_ONLY",
+      "state": "HOST_PREPARATION_ONLY",
+      "reason": "Owner-operated local host setup and slot records only. These helpers neither start the public services nor write Caddy's active routes; release activation remains in the production workflow."
     },
     {
       "id": "current-planner-live-evaluation",

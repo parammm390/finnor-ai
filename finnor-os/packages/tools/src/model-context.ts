@@ -38,6 +38,8 @@ interface CapacityProfile {
 // Versioned supported ceilings, sometimes below documented maxima. Capacity is
 // distinct from model availability, authorization, quality, and rate limits.
 const BEDROCK_PROFILES: ReadonlyMap<string, CapacityProfile> = new Map([
+  ["amazon.ergo-1.0", { tokens: 200_000, source: "https://docs.aws.amazon.com/bedrock/latest/userguide/models-supported.html" }],
+  ["anthropic.claude-sonnet-5-5", { tokens: 200_000, source: "https://docs.aws.amazon.com/bedrock/latest/userguide/models-supported.html" }],
   ["mistral.mistral-small-2402-v1:0", { tokens: 32_000, source: "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-mistral-ai-mistral-small.html" }],
   ["mistral.mistral-large-3-675b-instruct", { tokens: 256_000, source: "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-mistral-ai-mistral-large-3.html" }],
   ["zai.glm-4.7", { tokens: 200_000, source: "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-zai-glm-4-7.html" }],
