@@ -60,10 +60,10 @@ jobs:
       # Static release policy and P8 reachability already passed the source gate.
       # Committed, reproducible WCAG contrast audit of the actual palette pairs.
       - run: node scripts/contrast-audit.mjs
-      - run: npm run build
+      - name: Build a standalone frontend from the checked-out revision
+        run: bash scripts/release/build-standalone-frontend.sh "$RUNNER_TEMP/finnor-frontend"
       - run: npx playwright install --with-deps chromium
-      # Runs against the production build via the explicit `next start` below.
-      # Playwright's development-server fallback is not the CI runtime profile.
+      # The public browser gate runs the standalone bundle outside the checkout.
       # The selected product-contract file runs its public shell, redirect and
       # honest-demo assertions. Authenticated owner workflows are separate gates;
       # these public cases do not qualify owner credentials or authentication.
@@ -85,7 +85,10 @@ jobs:
           TEST_OWNER_PASSWORD: ${{ secrets.TEST_OWNER_PASSWORD }}
         run: |
           set -e
-          node node_modules/next/dist/bin/next start > server.log 2>&1 & server_pid=$!
+          HOSTNAME=127.0.0.1 PORT=3000 FINNOR_COMMIT_SHA="$GITHUB_SHA" \
+            FINNOR_BUILD_ID="finnor-${GITHUB_SHA:0:12}" FINNOR_ENVIRONMENT=ci \
+            FINNOR_DEPLOYMENT_ID="public-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" FINNOR_RELEASE_SOURCE=github-actions \
+            node "$RUNNER_TEMP/finnor-frontend/server.js" > server.log 2>&1 & server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           node --input-type=module <<'NODE'
           const until = Date.now() + 60_000
@@ -96,6 +99,13 @@ jobs:
             } catch {}
             if (Date.now() >= until) throw new Error("Production-build server did not become ready")
             await new Promise(resolve => setTimeout(resolve, 500))
+          }
+          const response = await fetch("http://localhost:3000/api/release", { signal: AbortSignal.timeout(2_000) })
+          const release = await response.json()
+          const sha = process.env.GITHUB_SHA
+          if (!response.ok || release.service !== "finnor-frontend" || release.commitSha !== sha
+              || release.buildId !== `finnor-${sha.slice(0, 12)}` || release.traceable !== true) {
+            throw new Error("Standalone frontend did not serve the checked-out revision")
           }
           NODE
           set +e

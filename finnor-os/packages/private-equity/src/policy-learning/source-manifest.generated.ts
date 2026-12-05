@@ -140,7 +140,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "a32277bbe8481f952b81616e1e14ecf2c961884e6c781c05abc5c6849d75a12e"
+      "sha256": "9aca14d561bb68750551c01ec743d96f3f789b9a52842b8419ca8df5499158a9"
     },
     {
       "path": "finnor-os/packages/authority/src/index.ts",
@@ -180,7 +180,7 @@ export default {
     },
     {
       "path": "finnor-os/Dockerfile.worker",
-      "sha256": "ba3bad33b82333e8449dc22c58029bb19a8ae6489362afb52235e5b60cf5c8d0"
+      "sha256": "1f76bb4e1d25d67f6f0278a6902bb6f0620deee261af71fb06ad58e35eaca8da"
     },
     {
       "path": "finnor-os/package-lock.json",
@@ -272,7 +272,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/task-identity.ts",
-      "sha256": "2c8663e65e85317309f6e351fd2bcce57f4c4c81e021a6f5cbc92e7e27b948da"
+      "sha256": "8f1ff4761e5bc6f69a4fb06e7bf38dfbfe907080cef471ffec9b885e2a77236c"
     },
     {
       "path": "finnor-os/apps/worker/src/heavy-drain.ts",

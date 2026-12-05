@@ -132,7 +132,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/task-identity.ts",
-      "sha256": "2c8663e65e85317309f6e351fd2bcce57f4c4c81e021a6f5cbc92e7e27b948da"
+      "sha256": "8f1ff4761e5bc6f69a4fb06e7bf38dfbfe907080cef471ffec9b885e2a77236c"
     },
     {
       "path": "finnor-os/apps/worker/src/heavy-drain.ts",

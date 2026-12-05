@@ -10,7 +10,12 @@ function readiness({ mixed = false } = {}) {
     ok: !mixed,
     checks: {
       migrations: { ok: true, detail: "0170_p6_procedure_induction.sql" },
-      workerFleet: { ok: true, detail: { compatibleWorkers: 1, freshRuntimes: mixed ? 7 : 4 } },
+      workerFleet: {
+        ok: true,
+        detail: { computeClassCounts: { REALTIME: 1, INTERACTIVE: 1, BACKGROUND: 1, HEAVY: 1 } },
+      },
+      secrets: { ok: true, detail: "mounted-files" },
+      modelRoutes: { ok: true, detail: { configured: true, unavailableRoutes: [] } },
       productAuthority: {
         ok: true,
         detail: {
@@ -64,4 +69,16 @@ test("fails closed instead of retrying wrong provenance or unsafe runtime state"
   const authorityFailure = readiness({ mixed: true })
   authorityFailure.checks.productAuthority.ok = false
   assert.equal(evaluateProductionReadiness({ responseOk: false, status: 503, body: authorityFailure, expectedSha: SHA }).retryable, false)
+})
+
+test("a successful HTTP response still needs four workers, managed secrets and model routes", () => {
+  const missingWorker = readiness()
+  missingWorker.checks.workerFleet.detail.computeClassCounts.HEAVY = 0
+  const unmanagedSecrets = readiness()
+  unmanagedSecrets.checks.secrets.detail = "env"
+  const missingRoutes = readiness()
+  delete missingRoutes.checks.modelRoutes
+  for (const body of [missingWorker, unmanagedSecrets, missingRoutes]) {
+    assert.equal(evaluateProductionReadiness({ responseOk: true, status: 200, body, expectedSha: SHA }).ok, false)
+  }
 })

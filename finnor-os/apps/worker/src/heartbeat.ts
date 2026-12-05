@@ -97,7 +97,7 @@ async function beat(options: WorkerHeartbeatOptions, draining = false): Promise<
   const pingUrl = process.env.HEALTHCHECK_PING_URL;
   if (!pingUrl) return; // ⏸ PARAM signup pending (see CENTROPY-CREDENTIALS-LEDGER.md) — no-op, not a fake ping
   try {
-    await fetch(pingUrl);
+    await fetch(pingUrl, { signal: AbortSignal.timeout(5_000) });
   } catch (err) {
     getLogger().warn({ err: err instanceof Error ? err.message : String(err) }, "[heartbeat] healthchecks.io ping failed");
   }
@@ -109,19 +109,35 @@ export function startHeartbeat(
   options: WorkerHeartbeatOptions = { workloadClass: null, ownsScheduler: () => true },
 ): { markDraining(): Promise<void> } {
   const log = getLogger();
+  let pendingBeat: Promise<void> | undefined;
+  let drain: Promise<void> | undefined;
   const tick = () => {
-    if (signal?.aborted) return;
-    void beat(options).catch((err) => {
+    if (signal?.aborted || pendingBeat || drain) return;
+    pendingBeat = beat(options).catch((err) => {
       log.error({ err: err instanceof Error ? err.message : String(err) }, "[heartbeat] upsert failed");
+    }).finally(() => {
+      pendingBeat = undefined;
     });
   };
-  tick(); // first beat immediately on boot, not 30s after
   const handle = setInterval(tick, intervalMs);
-  signal?.addEventListener("abort", () => {
+  const markDraining = (): Promise<void> => {
     clearInterval(handle);
-    void beat(options, true).catch((err) => {
+    // A live beat that is already writing release evidence must settle before revocation.
+    drain ??= (pendingBeat ?? Promise.resolve()).then(() => beat(options, true)).catch((error) => {
+      drain = undefined;
+      throw error;
+    });
+    return drain;
+  };
+  const onAbort = () => {
+    void markDraining().catch((err) => {
       log.error({ err: err instanceof Error ? err.message : String(err) }, "[heartbeat] drain beat failed");
     });
-  }, { once: true });
-  return { markDraining: () => beat(options, true) };
+  };
+  if (signal?.aborted) clearInterval(handle);
+  else {
+    signal?.addEventListener("abort", onAbort, { once: true });
+    tick();
+  }
+  return { markDraining };
 }
