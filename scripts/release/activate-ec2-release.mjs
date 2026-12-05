@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs"
 import { authorizeProductionMutation } from "./production-mutation-guard.mjs"
 import { CONTRACT_PATH, loadContract } from "./release-policy.mjs"
 import { aws, digest, pinnedDocument, requireFrontendSlot, requireHealthyTarget, requireMatch, stageDocument, waitForCommand } from "./stage-ec2-release.mjs"
@@ -36,6 +37,15 @@ async function main() {
   }
   const frontendSlot = requireFrontendSlot(stage, commitSha)
   const documentHash = pinnedDocument(region, version, activationDocument)
+  const [mode, output, ...extra] = process.argv.slice(2)
+  if (mode !== undefined) {
+    if (mode !== "--preflight-only" || !output || extra.length) throw new Error("Invalid EC2 preflight arguments")
+    writeFileSync(output, JSON.stringify({
+      ok: true, target: "ec2", commitSha, remoteMain: commitSha, contractSha256,
+      checkedAt: new Date().toISOString(), aws: { accountId: account, region, instance },
+    }), { mode: 0o600, flag: "wx" })
+    return
+  }
   await authorizeProductionMutation(operation)
   const { Command } = aws(region, "ssm", "send-command", "--document-name", activationDocument.name,
     "--document-version", version, "--document-hash", documentHash, "--document-hash-type", "Sha256",
