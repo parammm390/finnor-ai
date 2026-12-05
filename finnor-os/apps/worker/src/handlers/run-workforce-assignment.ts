@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { ComputeCapacityUnavailableError } from "@finnor/db";
 import {
   enqueueAssignmentRecovery,
   finalizeWorkforceAssignment,
@@ -43,6 +44,7 @@ export const runWorkforceAssignment: JobHandler = async (payload) => {
     await finalizeWorkforceAssignment({ tenantId, assignmentId: workforceAssignmentId, leaseOwner, objectiveOutcome: outcome });
     await recordLearningObservationForAssignment(tenantId, workforceAssignmentId);
   } catch (error) {
+    if (error instanceof ComputeCapacityUnavailableError) throw error;
     await finalizeWorkforceAssignment({ tenantId, assignmentId: workforceAssignmentId, leaseOwner, thrownFailure: error });
     await enqueueAssignmentRecovery(tenantId, workforceAssignmentId);
     throw error;

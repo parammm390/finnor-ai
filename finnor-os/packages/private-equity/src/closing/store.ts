@@ -42,9 +42,9 @@ export async function closingEvent(ctx: PeMutationContext, q: ClosingProgrammeRo
 }
 export async function enqueueClosing(ctx: PeMutationContext, q: ClosingProgrammeRow, reason: string, c?: PoolClient, delayMs = 0) {
   const write = (client: PoolClient) => client.query(
-    "INSERT INTO finnor_os.jobs(tenant_id,type,payload,idempotency_key,lane,protocol_version,retry_safety,run_at) VALUES($1,'advance_closing_programme_v1',$2::jsonb,$3,'interactive',1,'durably_effect_guarded',clock_timestamp()+$4::int*interval '1 millisecond') ON CONFLICT(idempotency_key) DO NOTHING",
+    "INSERT INTO finnor_os.jobs(tenant_id,type,payload,idempotency_key,lane,protocol_version,retry_safety,run_at,priority) VALUES($1,'advance_closing_programme_v1',$2::jsonb,$3,'interactive',1,'durably_effect_guarded',clock_timestamp()+$4::int*interval '1 millisecond',$5) ON CONFLICT(idempotency_key) DO NOTHING",
     [q.tenant_id, closingCanonical({ tenantId: q.tenant_id, programmeId: q.id, generation: q.generation }),
-      `v3:${q.id}:${q.generation}:${reason}`, delayMs],
+      `v3:${q.id}:${q.generation}:${reason}`, delayMs, delayMs === 0 && reason.startsWith("evidence:") ? 100 : 0],
   );
   return c ? write(c) : tx(ctx, write);
 }

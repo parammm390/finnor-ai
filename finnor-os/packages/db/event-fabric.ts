@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, eq, lte, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gte, lte, ne, sql } from "drizzle-orm";
 import { lockTenantMaterialCutTx, type Db } from "./index";
 import {
   integrationEvents,
   jobs,
   workEventWaits,
   workEvents,
+  workInputs,
   workObjectiveLoops,
   workPlanRevisions,
   workWakeClaims,
@@ -87,6 +88,27 @@ type WaitRow = typeof workEventWaits.$inferSelect;
 export const WORK_EVENT_WAIT_SETTLEMENT_MS = 2_000;
 export const DOCUMENT_SOURCE_REVISION_EVENT = "document.source_revision";
 export const DOCUMENT_SOURCE_REVISION_SOURCE = "artifact_custody";
+export const PE_PREREQUISITE_SOURCE = "pe_execution_graph";
+
+const pePrerequisiteStates: Readonly<Record<string, readonly string[]>> = {
+  pe_request: ["fulfilled", "cancelled"],
+  pe_workstream: ["complete", "cancelled"],
+  pe_deliverable: ["accepted", "superseded", "cancelled"],
+  pe_finding: ["resolved", "accepted", "superseded"],
+  pe_deal_risk: ["resolved", "accepted"],
+  pe_milestone: ["achieved", "cancelled"],
+  pe_closing_condition: ["satisfied", "waived"],
+  pe_closing_item: ["verified", "cancelled"],
+  pe_dependency: ["removed"],
+  pe_deal: ["closing_ready"],
+};
+const pePrerequisiteResources = new Map<string, string>(Object.entries(pePrerequisiteStates).flatMap(([type, states]) =>
+  states.map(state => [`${type}_${state}`, type] as const),
+));
+
+export function pePrerequisiteResource(eventType: string): string | undefined {
+  return pePrerequisiteResources.get(eventType);
+}
 
 export async function lockTenantWorkEventFabricTx(db: Db, tenantId: string): Promise<void> {
   await lockTenantMaterialCutTx(db, tenantId);
@@ -127,6 +149,9 @@ function hasStrongWaitCorrelation(wait: WorkEventWaitCriteria): boolean {
  * correlation such as DelegationRef, TaskRef, run id, provider conversation, or id. */
 export function integrationEventMatchesWait(event: EventRow, wait: WaitRow): boolean {
   if (event.tenantId !== wait.tenantId || event.eventType !== wait.expectedEventType) return false;
+  const peResource = pePrerequisiteResource(event.eventType);
+  if (peResource && (event.source !== PE_PREREQUISITE_SOURCE || event.trustClass !== "trusted_runtime"
+    || wait.resourceType !== peResource || event.resourceType !== peResource || !wait.resourceId)) return false;
   if (event.eventType === DOCUMENT_SOURCE_REVISION_EVENT && (
     event.source !== DOCUMENT_SOURCE_REVISION_SOURCE || event.trustClass !== "trusted_runtime"
     || wait.resourceType !== "document" || !wait.resourceId || !wait.applicationRef
@@ -181,6 +206,10 @@ async function claimWaitWakeTx(
   await db.execute(sql`SELECT id FROM ${workObjectiveLoops} WHERE ${workObjectiveLoops.tenantId}=${wait.tenantId} AND ${workObjectiveLoops.id}=${wait.objectiveLoopId} FOR NO KEY UPDATE`);
   const [loop] = await db.select().from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, wait.tenantId), eq(workObjectiveLoops.id, wait.objectiveLoopId))).limit(1);
   if (!loop) throw new Error("Event wait Objective Loop disappeared");
+  // A late business result belongs in owner truth. Leave the unresolved Work
+  // wait visible and never reopen its execution budget after expiry.
+  if (cause === "event" && pePrerequisiteResource(event.eventType)
+    && (event.occurredAt > loop.deadlineAt || new Date() >= loop.deadlineAt)) return null;
   const [activePlan] = wait.planRevisionId ? await db.select({ id: workPlanRevisions.id }).from(workPlanRevisions).where(and(
     eq(workPlanRevisions.tenantId, wait.tenantId),
     eq(workPlanRevisions.id, wait.planRevisionId),
@@ -249,11 +278,15 @@ async function claimWaitWakeTx(
 }
 
 async function matchingWaitsForEventTx(db: Db, event: EventRow): Promise<WaitRow[]> {
+  const peResource = pePrerequisiteResource(event.eventType);
+  if (peResource && (event.source !== PE_PREREQUISITE_SOURCE || event.trustClass !== "trusted_runtime" || !event.resourceId)) return [];
   const candidates = await db.select().from(workEventWaits).where(and(
     eq(workEventWaits.tenantId, event.tenantId),
     eq(workEventWaits.status, "waiting"),
     eq(workEventWaits.expectedEventType, event.eventType),
     lte(workEventWaits.earliestAt, event.occurredAt),
+    peResource ? eq(workEventWaits.resourceType, peResource) : undefined,
+    peResource && event.resourceId ? eq(workEventWaits.resourceId, event.resourceId) : undefined,
   )).orderBy(asc(workEventWaits.createdAt));
   return candidates.filter((wait) => integrationEventMatchesWait(event, wait));
 }
@@ -297,6 +330,11 @@ export async function ingestIntegrationEventTx(db: Db, input: IntegrationEventIn
     eq(integrationEvents.sourceEventId, input.sourceEventId.slice(0, 500)),
   )).limit(1);
   if (!event) throw new Error("Canonical integration event replay claim disappeared");
+  // Owner commits and exact wait registration each check the other side under
+  // the fabric lock. Replaying the same immutable owner version adds no wake.
+  if (!inserted && pePrerequisiteResource(event.eventType)) {
+    return { eventId: event.id, duplicate: true, matchedWaitIds: [], wakeClaimIds: [] };
+  }
   const matches = await matchingWaitsForEventTx(db, event);
   const matchedWaitIds: string[] = [];
   const wakeClaimIds: string[] = [];
@@ -318,9 +356,23 @@ export async function createWorkEventWaitTx(db: Db, input: CreateWorkEventWaitIn
   if (input.waitFor.eventType !== "deadline.reached" && !hasStrongWaitCorrelation(input.waitFor)) {
     throw new Error("Durable event wait requires an exact Work/resource/delegation/task/run/provider correlation; a PartyRef alone is insufficient");
   }
+  const peResource = pePrerequisiteResource(input.waitFor.eventType);
+  if (peResource && (input.waitFor.resource?.type !== peResource || !input.waitFor.resource.id)) {
+    throw new Error("Canonical PE prerequisite waits require the exact owner resource");
+  }
   await lockTenantWorkEventFabricTx(db, input.tenantId);
   const deadlineAt = input.deadlineAt ?? null;
-  const earliestAt = input.earliestAt ?? new Date();
+  // The employee's input was accepted before its worker could register a wait.
+  // A committed owner change inside that gap must still wake the first wait.
+  const [plan] = peResource && !input.earliestAt && input.planRevisionId
+    ? await db.select({ createdAt: workInputs.createdAt }).from(workPlanRevisions).innerJoin(workInputs, and(
+      eq(workInputs.tenantId, workPlanRevisions.tenantId), eq(workInputs.workId, workPlanRevisions.workId),
+      eq(workInputs.id, workPlanRevisions.workInputId),
+    )).where(and(
+      eq(workPlanRevisions.tenantId, input.tenantId), eq(workPlanRevisions.workId, input.workId),
+      eq(workPlanRevisions.id, input.planRevisionId),
+    )).limit(1) : [];
+  const earliestAt = input.earliestAt ?? plan?.createdAt ?? new Date();
   if (deadlineAt && deadlineAt < earliestAt) throw new Error("Durable event wait deadline precedes its earliest event time");
   const [wait] = await db.insert(workEventWaits).values({
     tenantId: input.tenantId,
@@ -369,7 +421,15 @@ export async function createWorkEventWaitTx(db: Db, input: CreateWorkEventWaitIn
     eq(integrationEvents.tenantId, input.tenantId),
     eq(integrationEvents.eventType, stored.expectedEventType),
     ne(integrationEvents.status, "ignored"),
+    gte(integrationEvents.occurredAt, earliestAt),
     lte(integrationEvents.occurredAt, deadlineAt ?? new Date("9999-12-31T23:59:59.999Z")),
+    peResource ? eq(integrationEvents.resourceType, peResource) : undefined,
+    peResource && stored.resourceId ? eq(integrationEvents.resourceId, stored.resourceId) : undefined,
+    peResource ? eq(integrationEvents.source, PE_PREREQUISITE_SOURCE) : undefined,
+    peResource ? sql`NOT EXISTS (SELECT 1 FROM ${workWakeClaims} c JOIN ${workEventWaits} prior
+        ON prior.tenant_id=c.tenant_id AND prior.id=c.wait_id
+      WHERE c.tenant_id=${stored.tenantId} AND c.work_id=${stored.workId} AND c.integration_event_id=${integrationEvents.id}
+        AND prior.plan_node_id IS NOT DISTINCT FROM ${stored.planNodeId}::text)` : undefined,
   )).orderBy(asc(integrationEvents.occurredAt), asc(integrationEvents.receivedAt));
   const existing = existingEvents.find((event) => integrationEventMatchesWait(event, stored));
   if (!existing) return { wait: stored, wakeClaimId: null };

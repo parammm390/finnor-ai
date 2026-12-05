@@ -19,6 +19,7 @@ import { PE_WORLD_ROOT_TYPES, type ClosingWorkContinuation, type DomainAction, t
 import { OperatingInteractionContextSchema } from "@finnor/policy-schema";
 import {
   MAX_HIGH_EGRESS_ROWS,
+  ComputeCapacityUnavailableError,
   assertCurrentEmployeeWorkOwnerTx,
   activeWorkPlanRevision,
   assertInstitutionPlanContinuationTx,
@@ -3538,6 +3539,7 @@ export class ObjectiveLoopRuntime {
     const workforceClaim = await claimWorkforceAssignment({ tenantId: params.tenantId, assignmentId, leaseOwner });
     if (workforceClaim.status !== "claimed") {
       await releaseLease(params.tenantId, loop.id, leaseOwner);
+      if (workforceClaim.status === "capacity") throw new ComputeCapacityUnavailableError("workforce_profile_slots", 100);
       if (workforceClaim.status === "expired" || workforceClaim.status === "reassigned") {
         await enqueueAssignmentRecovery(params.tenantId, assignmentId);
       }

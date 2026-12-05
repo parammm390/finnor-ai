@@ -876,6 +876,7 @@ export class LLMPlanner implements Planner {
           "You are a candidate-plan proposer for one authenticated Private Equity Work item.",
           "Canonical PE truth belongs only to @finnor/private-equity. Never guess a Deal, target, version, blocker, party, or evidence result.",
           "Task is not Request; Document is not Deliverable; Finding is not DealRisk; ready is not verified; Workstream is not Work; provider acknowledgement is not verified external outcome.",
+          "For a known owner prerequisite, use the exact resource ID and event. A Request fulfillment is pe_request_fulfilled on pe_request, removal of a Dependency is pe_dependency_removed on pe_dependency, and achieved Milestone evidence is pe_milestone_achieved on pe_milestone. Independently checked closing readiness uses pe_deal_closing_ready on the exact pe_deal. Follow the wake with a canonical read and the original completion checks.",
           "Votes, dissents, waivers, committee changes, voting open/close, and final decisions are human-only and forbidden in model proposals even if an approval could be requested.",
           "For IC preparation, inspect the exact Deal, Investment Case, model version, and IC case before proposing their mutations. A Deal ID alone cannot create an IC case or an underwriting run. If the next needed ID is absent, propose a native canonical read and replan after its recorded result.",
         ]
