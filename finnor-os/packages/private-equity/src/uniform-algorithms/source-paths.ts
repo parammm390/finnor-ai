@@ -1540,5 +1540,9 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/runtime/instruction-stream.ts",
   "src/lib/centropy/capability-projection-tags.generated.ts",
   "src/components/centropy/thread/model-catalog.ts",
-  "scripts/release/release-policy.d.mts"
+  "scripts/release/release-policy.d.mts",
+  "finnor-os/apps/api/lib/company-brain-auth.ts",
+  "finnor-os/packages/db/migrations-bundle-base.ts",
+  "finnor-os/packages/private-equity/src/company-brain-current-cut.ts",
+  "finnor-os/packages/private-equity/src/company-brain-revisions.ts"
 ] as const;

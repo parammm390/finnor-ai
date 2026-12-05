@@ -44,6 +44,7 @@ import {
 import { z } from "zod";
 import { IdentityAccessError } from "@finnor/security";
 import { errorResponse, requireContext } from "../../../../lib/auth";
+import { requireCompanyBrainContext } from "../../../../lib/company-brain-auth";
 import {handleEvidenceOperation,EVIDENCE_OPERATIONS} from '@finnor/private-equity/src/evidence-execution/api';
 import {handlePrimaryOperation,PRIMARY_OPERATIONS} from '@finnor/private-equity/src/primary-diligence/api';
 import {handleBilateralOperation,BILATERAL_OPERATIONS} from '@finnor/private-equity/src/bilateral-opportunities/api';
@@ -211,7 +212,7 @@ async function json(req: Request): Promise<unknown> {
   }
   if (!req.body) throw new PeDomainError("PE_BRAIN_INVALID", "Company Brain request body must be JSON");
   const reader = req.body.getReader();
-  const bytes = new Uint8Array(limit);
+  let bytes: Uint8Array | undefined;
   let size = 0;
   try {
     while (true) {
@@ -221,14 +222,25 @@ async function json(req: Request): Promise<unknown> {
         await reader.cancel().catch(() => undefined);
         throw new PeDomainError("PE_BRAIN_LIMIT", "Company Brain request exceeds 64 KiB");
       }
-      bytes.set(chunk.value, size); size += chunk.value.byteLength;
+      if (size === 0) bytes = chunk.value;
+      else {
+        if (bytes!.byteLength < size + chunk.value.byteLength) {
+          const grown = new Uint8Array(Math.min(limit, Math.max(size * 2, size + chunk.value.byteLength)));
+          grown.set(bytes!.subarray(0, size));
+          bytes = grown;
+        }
+        bytes!.set(chunk.value, size);
+      }
+      size += chunk.value.byteLength;
     }
-    return JSON.parse(new TextDecoder().decode(bytes.subarray(0, size)));
+    return JSON.parse(companyBrainTextDecoder.decode(bytes?.subarray(0, size)));
   } catch (error) {
     if (error instanceof PeDomainError || error instanceof DecisionSliceError) throw error;
     throw new PeDomainError("PE_BRAIN_INVALID", "Company Brain request body must be JSON");
   } finally { reader.releaseLock(); }
 }
+
+const companyBrainTextDecoder = new TextDecoder();
 
 function checkedRef(value: unknown): CompanyBrainObjectRef {
   const ref = parseCompanyBrainObjectRef(value);
@@ -360,9 +372,35 @@ export async function POST(req: Request, { params }: { params: Promise<{ operati
 }
 async function dispatchPost(req:Request,route:{operation:string}, onPrepared?: () => void):Promise<Response>{
   try {
-    const prepared=await Promise.allSettled([requireContext(req),json(req)]);onPrepared?.();const failed=prepared.find(p=>p.status==='rejected');if(failed?.status==='rejected')throw failed.reason;
-    const auth=(prepared[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof requireContext>>>).value,body=(prepared[1] as PromiseFulfilledResult<unknown>).value;
+    const bodyRead = json(req);
+    const readSchema = route.operation === "projection" ? RootedSchema
+      : route.operation === "evidence-lineage" ? RootedRefSchema : null;
+    const readInput = readSchema ? bodyRead.then(raw => readSchema.safeParse(raw), () => null) : null;
+    const identity = readInput ? requireCompanyBrainContext(req, readInput.then(parsed => {
+      if (!parsed?.success) return null;
+      const { root, asOf, validAt, knowledgeAt } = parsed.data;
+      return root.entityType === "pe_deal" && root.entityId === root.entityId.toLowerCase()
+        && asOf === undefined && validAt === undefined && knowledgeAt === undefined
+        ? root.entityId : null;
+    }, () => null)) : requireContext(req).then(auth => ({ auth, currentCut: undefined }));
+    const [identityResult, bodyResult] = await Promise.allSettled([identity, bodyRead]);
+    onPrepared?.();
+    if (identityResult.status === "rejected") throw identityResult.reason;
+    if (bodyResult.status === "rejected") throw bodyResult.reason;
+    const { auth, currentCut } = identityResult.value;
+    const body = bodyResult.value;
     const ctx: PeMutationContext = { auth };
+    if (readInput) {
+      const parsed = (await readInput)!;
+      if (!parsed.success) throw parsed.error;
+      const input = parsed.data;
+      if ("ref" in input) {
+        const ref = checkedRef(input.ref);
+        const projection = await loadCompanyBrainProjection(ctx, input, { preparedCut: currentCut, graphOnly: true });
+        return response(companyBrainEvidenceLineage(projection, ref));
+      }
+      return response(await loadCompanyBrainProjection(ctx, input, { preparedCut: currentCut }));
+    }
     if((APPLICATION_SEMANTICS_OPERATIONS as readonly string[]).includes(route.operation)){const result=await handleApplicationSemanticsOperation(ctx,route.operation,body);return response(result.body,result.status);}
     if(CAPITAL_FORMATION_OPERATION_NAMES.has(route.operation)){const result=await handleCapitalFormationOperation(ctx,route.operation,body);return response(result.body,result.status);}
     if((CONTINUATION_OPERATIONS as readonly string[]).includes(route.operation)){const result=await handleContinuationOperation(ctx,route.operation,body);return response(result.body,result.status);}
@@ -393,10 +431,6 @@ async function dispatchPost(req:Request,route:{operation:string}, onPrepared?: (
         const input = SearchSchema.pick({ query: true, limit: true }).parse(body);
         return response({ results: await listCompanyBrainRoots(ctx, input) });
       }
-      case "projection": {
-        const input = RootedSchema.parse(body);
-        return response(await loadCompanyBrainProjection(ctx, input));
-      }
       case "search": {
         const input = SearchSchema.parse(body);
         if (!input.root) return response({ results: await listCompanyBrainRoots(ctx, { query: input.query, limit: input.limit }) });
@@ -423,11 +457,6 @@ async function dispatchPost(req:Request,route:{operation:string}, onPrepared?: (
       case "history": {
         const input = HistorySchema.parse(body);
         return response(await companyBrainHistory(ctx, { root: input.root, ref: checkedRef(input.ref), limit: input.limit }));
-      }
-      case "evidence-lineage": {
-        const input = RootedRefSchema.parse(body); const ref = checkedRef(input.ref);
-        const projection = await loadCompanyBrainProjection(ctx, input);
-        return response(companyBrainEvidenceLineage(projection, ref));
       }
       case "decision-lineage": {
         const input = RootedRefSchema.parse(body); const ref = checkedRef(input.ref);

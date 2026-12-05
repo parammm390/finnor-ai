@@ -5,7 +5,7 @@
 import { getPool, queryWithExecutionDeadline, DatabaseExecutionDeadlineError } from "@finnor/db";
 import Redis from "ioredis";
 
-const DEFAULT_LIMIT_PER_MINUTE = 120;
+export const DEFAULT_LIMIT_PER_MINUTE = 120;
 const WINDOW_MS = 60_000;
 type RedisCounter = {
   incr(key: string): Promise<number>;
@@ -64,8 +64,12 @@ function memoryCheck(key: string, limit: number): boolean {
   return row.count <= limit;
 }
 
+export function rateLimitWindowStart(): Date {
+  return new Date(Math.floor(Date.now() / WINDOW_MS) * WINDOW_MS);
+}
+
 export async function checkRateLimit(bucketKey: string, limit = Number(process.env.RATE_LIMIT_PER_MINUTE ?? DEFAULT_LIMIT_PER_MINUTE)): Promise<boolean> {
-  const windowStartedAt = new Date(Math.floor(Date.now() / WINDOW_MS) * WINDOW_MS);
+  const windowStartedAt = rateLimitWindowStart();
   const key = `rate:${bucketKey}:${windowStartedAt.toISOString()}`;
   const client = redisClient();
   if (client && Date.now() >= redisUnavailableUntil) {

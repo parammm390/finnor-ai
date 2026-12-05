@@ -19,9 +19,10 @@ function remaining(): number | null {
 }
 export function executionDeadlineMilliseconds(): number | null { return remaining(); }
 export async function queryWithExecutionDeadline<T extends pg.QueryResultRow = any>(
-  pool: pg.Pool, text: string, values?: unknown[],
+  pool: pg.Pool, statement: string | pg.QueryConfig, values?: unknown[],
 ): Promise<pg.QueryResult<T>> {
-  if (remaining() === null) return pool.query<T>(text, values);
+  if (remaining() === null) return typeof statement === "string"
+    ? pool.query<T>(statement, values) : pool.query<T>(statement);
   const client = await connectWithExecutionDeadline(pool);
   let transaction = false;
   try {
@@ -29,7 +30,8 @@ export async function queryWithExecutionDeadline<T extends pg.QueryResultRow = a
     // Use the same bounded transaction path as tenant/owner operations so
     // SET LOCAL statement_timeout cancels the actual PostgreSQL statement.
     await client.query("BEGIN"); transaction = true;
-    const result = await client.query<T>(text, values);
+    const result = typeof statement === "string"
+      ? await client.query<T>(statement, values) : await client.query<T>(statement);
     await client.query("COMMIT"); transaction = false;
     return result;
   } catch (error) {

@@ -2,6 +2,11 @@
   "schemaVersion": 1,
   "entries": [
     {
+      "path": "finnor-os/apps/api/lib/company-brain-auth.ts",
+      "category": "deny_guard",
+      "reason": "The signed graph reader checks historical cutover states and requires active Private Equity before returning a graph cut."
+    },
+    {
       "path": "finnor-os/apps/api/app/api/integrations/status/route.ts",
       "category": "history",
       "reason": "Read-only integration status explicitly excludes historical vertical configuration."

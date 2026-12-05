@@ -1,5 +1,6 @@
 import type { BeliefClaim, BeliefDecisionContext, BeliefOwnerRef, BeliefResolution, BeliefView, S1ExperienceEvent } from "@finnor/shared-types";
-import { epistemicHash } from "./source-precedence";
+import { createHash } from "node:crypto";
+import { canonicalJson, epistemicHash } from "./source-precedence";
 
 export const BELIEF_INTERPRETATION_VERSION = "s1-permissioned-records-v3";
 export const MAX_BELIEF_BYTES = 8 * 1024 * 1024;
@@ -134,6 +135,37 @@ export function createBeliefView(input: BeliefViewInput, decisionContext?: Belie
     validAt: input.validAt, knowledgeAt: input.knowledgeAt, dependencyDigest, rightsRevision: input.rightsRevision, interpretationVersion: BELIEF_INTERPRETATION_VERSION },
     experience: { status: "BLOCKED_EXTERNAL", event, receipt: null, appendAuthorityGranted: false, executionAuthorityGranted: false,
       reason: "S6 protected ExperienceLedger append/commitment/receipt boundary is unavailable" } };
+}
+
+/** Compile the immutable portions of a canonical current view after its
+ * caller has verified that claims, source coverage and rights still hold. */
+export function compileCanonicalBeliefClock(view: BeliefView): ((at: string) => BeliefView) | null {
+  if (view.resolution.status !== "NOT_REQUESTED" || view.sourceCuts.length !== 1
+    || view.sourceCuts[0]?.owner !== "canonical_postgres" || view.experience.event.episodeId !== view.id) return null;
+  const { id, contentDigest, pin, experience, ...base } = view;
+  const marker = "@canonical-belief-clock";
+  const template = canonicalJson({
+    ...base, rights: { ...base.rights, evaluatedAt: undefined }, validAt: marker, knowledgeAt: marker,
+    sourceCuts: [{ ...view.sourceCuts[0], knownThrough: marker }],
+  }).split(JSON.stringify(marker));
+  if (template.length !== 4) return null;
+  const digestAt = (at: string) => createHash("sha256").update(template.join(JSON.stringify(at))).digest("hex");
+  if (digestAt(view.knowledgeAt) !== contentDigest) return null;
+  const { eventId, ...event } = experience.event;
+  return at => {
+    const contentDigest = digestAt(at);
+    const id = `belief-view:${contentDigest}`;
+    const sourceCuts = [{ ...view.sourceCuts[0]!, knownThrough: at }];
+    return {
+      ...view, validAt: at, knowledgeAt: at, sourceCuts, id, contentDigest,
+      rights: { ...view.rights, evaluatedAt: at },
+      pin: { ...pin, validAt: at, knowledgeAt: at },
+      experience: { ...experience, event: prepareS1ExperienceEvent({
+        ...event, episodeId: id, revisionRef: id, contentDigest, validAt: at, knowledgeAt: at,
+        freshnessRef: `s1-cut:${epistemicHash(sourceCuts)}`,
+      }) },
+    };
+  };
 }
 
 /** A bounded context retains its limitations and immutable source references.

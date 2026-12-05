@@ -54,6 +54,7 @@ const HISTORICAL_OR_CONTROL_PREFIXES = [
 
 const HISTORICAL_OR_CONTROL_FILES = new Set([
   "packages/db/migrations-bundle.ts",
+  "packages/db/migrations-bundle-base.ts",
   "packages/db/schema.ts",
   "packages/shared-types/src/retired-water.ts",
   "packages/read-models/src/work-cases.ts",

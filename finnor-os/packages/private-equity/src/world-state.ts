@@ -594,8 +594,10 @@ async function latestTenantHistory(
   client: PeClient,
   tenantId: string,
   knowledgeAt: Date,
+  indexedCurrent = false,
 ): Promise<HistoryRow[]> {
   const types = [...new Set<string>([...PE_ENTITY_TYPES, ...INSTITUTIONAL_TYPES, "work_entity_link"])];
+  if (indexedCurrent) return indexedCurrentTenantHistory(client, tenantId, knowledgeAt, types);
   const payload = await client.query<{ bytes: string }>(
     `SELECT coalesce(sum(octet_length(snapshot::text)),0)::text AS bytes FROM (
        SELECT snapshot FROM finnor_os.canonical_entity_versions
@@ -632,6 +634,61 @@ async function latestTenantHistory(
     }
   }
   return result.rows;
+}
+
+/** Seek one identity at a time in the entity/recorded index. Select the
+ * original candidate set, including ties at the newest recorded_at and every
+ * retained correction for the three correction-aware types. The old cut is
+ * still used for explicit knowledge/valid-time reads. */
+async function indexedCurrentTenantHistory(client: PeClient, tenantId: string, at: Date, types: string[]): Promise<HistoryRow[]> {
+  const corrections = ["pe_metric_observation", "pe_benchmark_observation", "pe_fact_coverage"];
+  const entities = types.filter(type => !corrections.includes(type));
+  const { rows } = await client.query<HistoryRow & { candidate_bytes: string }>(
+    `WITH RECURSIVE keys(entity_type,entity_id,recorded_at,position) AS (
+        (SELECT entity_type,entity_id,recorded_at,1
+         FROM finnor_os.canonical_entity_versions
+         WHERE tenant_id=$1 AND entity_type=ANY($3::text[]) AND recorded_at<=$2
+         ORDER BY entity_type,entity_id,recorded_at DESC,entity_version DESC LIMIT 1)
+        UNION ALL
+        SELECT n.entity_type,n.entity_id,n.recorded_at,k.position+1
+        FROM keys k CROSS JOIN LATERAL (
+          SELECT entity_type,entity_id,recorded_at FROM finnor_os.canonical_entity_versions
+          WHERE tenant_id=$1 AND entity_type=ANY($3::text[]) AND recorded_at<=$2
+            AND (entity_type,entity_id)>(k.entity_type,k.entity_id)
+          ORDER BY entity_type,entity_id,recorded_at DESC,entity_version DESC LIMIT 1
+        ) n WHERE k.position<$5
+      ), ids AS MATERIALIZED (
+        SELECT id,entity_type,entity_id,recorded_at,entity_version FROM (
+          SELECT v.* FROM keys k CROSS JOIN LATERAL (
+            SELECT id,entity_type,entity_id,recorded_at,entity_version FROM finnor_os.canonical_entity_versions
+            WHERE tenant_id=$1 AND entity_type=k.entity_type AND entity_id=k.entity_id AND recorded_at=k.recorded_at
+            ORDER BY entity_version DESC LIMIT $5
+          ) v
+          UNION ALL
+          (SELECT id,entity_type,entity_id,recorded_at,entity_version FROM finnor_os.canonical_entity_versions
+           WHERE tenant_id=$1 AND entity_type=ANY($4::text[]) AND recorded_at<=$2
+           ORDER BY entity_type,entity_id,recorded_at DESC,entity_version DESC LIMIT $5)
+        ) candidates ORDER BY entity_type,entity_id,recorded_at DESC,entity_version DESC LIMIT $5
+      ), payload AS MATERIALIZED (
+        SELECT v.*,v.xmin AS commit_xid FROM ids JOIN finnor_os.canonical_entity_versions v USING (id)
+      ), budget AS (
+        SELECT coalesce(sum(octet_length(snapshot::text)),0) AS bytes FROM payload
+      )
+      SELECT entity_type,entity_id::text,entity_version,snapshot,snapshot::text AS snapshot_json,snapshot_hash,recorded_at,origin,
+        CASE WHEN current_setting('track_commit_timestamp')='on' THEN pg_xact_commit_timestamp(v.commit_xid) END AS committed_at,
+        snapshot_hash=encode(public.digest(convert_to(snapshot::text,'UTF8'),'sha256'),'hex') AS hash_valid,
+        (SELECT jsonb_object_agg(key,value::text) FROM jsonb_each(snapshot) WHERE jsonb_typeof(value)='number' AND key NOT IN ('version','revision','entity_version')) AS decimal_fields,
+        bytes::text AS candidate_bytes
+      FROM budget LEFT JOIN payload v ON budget.bytes<=$6
+      ORDER BY entity_type,entity_id,recorded_at DESC,entity_version DESC`,
+    [tenantId, at, entities, corrections, MAX_WORLD_CANDIDATES + 1, MAX_PERMITTED_SNAPSHOT_BYTES],
+  );
+  if (BigInt(rows[0]?.candidate_bytes ?? "0") > BigInt(MAX_PERMITTED_SNAPSHOT_BYTES)) {
+    throw new PeDomainError("PE_PERMITTED_VIEW_BYTES_EXCEEDED", "Permitted world snapshot byte budget exceeded");
+  }
+  const candidates = rows.filter(row => row.entity_id !== null);
+  addHistory(new Map(), candidates);
+  return candidates;
 }
 
 function asString(row: HistoryRow, field: string): string | null {
@@ -776,6 +833,8 @@ export interface PeWorldTemporalQuery {
   validAt?: Date | string;
   knowledgeAt?: Date | string;
   omitAuxiliaryTasks?: true;
+  includeCurrentDocumentHeads?: true;
+  indexedCurrentCandidates?: boolean;
 }
 
 /** Historical cuts require retained database commit visibility. Current reads
@@ -945,7 +1004,10 @@ async function reconstructPrivateEquityWorldState(
     }
 
     let tenantCandidates: HistoryRow[];
-    try { tenantCandidates = await latestTenantHistory(client, ctx.auth.tenantId, clock); }
+    try {
+      tenantCandidates = await latestTenantHistory(client, ctx.auth.tenantId, clock,
+        temporal?.indexedCurrentCandidates === true && !requestedKnowledgeAt && !requestedValidAt);
+    }
     catch (error) {
       if (!(error instanceof PeDomainError) || error.code !== "PE_PERMITTED_VIEW_BYTES_EXCEEDED") throw error;
       const world = emptyWorld(root, validAt, stateAt, { status: "partial", baselineAt: fullBaselineAt, unavailableEntityTypes: [], reasons: ["PERMITTED_CANDIDATE_BYTE_BUDGET_EXCEEDED"] });
@@ -1064,10 +1126,17 @@ async function reconstructPrivateEquityWorldState(
     const encodedEntityRefs = JSON.stringify(entityRefs);
 
     const documentIds = collectUuid(documentLinks, "documentId");
+    const includeHeads = temporal?.includeCurrentDocumentHeads && !requestedKnowledgeAt && !requestedValidAt;
     const documentsRaw = documentIds.length ? await client.query<SqlRow>(
-      `SELECT id::text,kind,title,source_system,created_at
-         FROM finnor_os.documents WHERE tenant_id=$1 AND id=ANY($2::uuid[]) AND created_at<=$3
-        ORDER BY created_at,id LIMIT $4`,
+      `SELECT d.id::text,d.kind,d.title,d.source_system,d.created_at
+       ${includeHeads ? ",v.id::text AS current_version_id,v.version_ordinal AS current_version_number,v.byte_sha256 AS current_content_hash,v.created_at AS current_version_created_at" : ""}
+       FROM finnor_os.documents d
+       ${includeHeads ? `LEFT JOIN finnor_os.document_version_heads h
+          ON h.tenant_id=d.tenant_id AND h.document_id=d.id AND h.kind='current' AND h.head_key='default'
+        LEFT JOIN finnor_os.document_versions v
+          ON v.tenant_id=h.tenant_id AND v.document_id=h.document_id AND v.id=h.version_id` : ""}
+       WHERE d.tenant_id=$1 AND d.id=ANY($2::uuid[]) AND d.created_at<=$3
+       ORDER BY d.created_at,d.id LIMIT $4`,
       [ctx.auth.tenantId, documentIds, clock, MAX_WORLD_ROWS + 1],
     ) : { rows: [] as SqlRow[] };
     if (documentsRaw.rows.length) {
@@ -1389,6 +1458,7 @@ async function reconstructPrivateEquityWorldState(
       closingItems: arrayFor(safeMap, "pe_closing_item"),
       documents: documents.slice(0, MAX_WORLD_ROWS),
       evidence,
+      evidenceSourceIds,
       ...providerContext,
       documentLinks,
       evidenceLinks,
