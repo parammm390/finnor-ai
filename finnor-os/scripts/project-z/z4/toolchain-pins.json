@@ -29,6 +29,27 @@
       }
     ]
   },
+  "rustArm64": {
+    "version": "1.92.0",
+    "target": "aarch64-unknown-linux-gnu",
+    "components": [
+      {
+        "component": "rustc",
+        "url": "https://static.rust-lang.org/dist/rustc-1.92.0-aarch64-unknown-linux-gnu.tar.xz",
+        "sha256": "7c8706fad4c038b5eacab0092e15db54d2b365d5f3323ca046fe987f814e7826"
+      },
+      {
+        "component": "rust-std",
+        "url": "https://static.rust-lang.org/dist/rust-std-1.92.0-aarch64-unknown-linux-gnu.tar.xz",
+        "sha256": "ce2ab42c09d633b0a8b4b65a297c700ae0fad47aae890f75894782f95be7e36d"
+      },
+      {
+        "component": "cargo",
+        "url": "https://static.rust-lang.org/dist/cargo-1.92.0-aarch64-unknown-linux-gnu.tar.xz",
+        "sha256": "cb2ce6be6411b986e25c71ad8a813f9dfbe3461738136fd684e3644f8dd75df4"
+      }
+    ]
+  },
   "npm": {
     "name": "npm",
     "version": "10.9.9",

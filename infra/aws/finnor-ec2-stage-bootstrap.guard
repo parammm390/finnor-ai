@@ -1,0 +1,24 @@
+let buckets = Resources.*[ Type == "AWS::S3::Bucket" ]
+let policies = Resources.*[ Type == "AWS::S3::BucketPolicy" ]
+let identities = Resources.*[ Type == "AWS::IAM::Role" ]
+let documents = Resources.*[ Type == "AWS::SSM::Document" ]
+
+rule bootstrap_stages_existing_host {
+  %buckets !empty
+  %policies !empty
+  %identities !empty
+  %documents !empty
+  Resources.*.Type IN ["AWS::IAM::OIDCProvider", "AWS::SSM::Document", "AWS::IAM::Role", "AWS::S3::Bucket", "AWS::S3::BucketPolicy"]
+  %buckets.Properties.PublicAccessBlockConfiguration {
+    BlockPublicAcls == true
+    IgnorePublicAcls == true
+    BlockPublicPolicy == true
+    RestrictPublicBuckets == true
+  }
+  %buckets.Properties.BucketEncryption.ServerSideEncryptionConfiguration[*].ServerSideEncryptionByDefault.SSEAlgorithm == "AES256"
+  %documents.Properties.DocumentType == "Command"
+  %documents.Properties.UpdateMethod == "NewVersion"
+  %identities.Properties.AssumeRolePolicyDocument.Statement[*].Action == "sts:AssumeRoleWithWebIdentity"
+  %identities.Properties.AssumeRolePolicyDocument.Statement[*].Condition.StringEquals.'token.actions.githubusercontent.com:aud' == "sts.amazonaws.com"
+  %identities.Properties.AssumeRolePolicyDocument.Statement[*].Condition.StringEquals.'token.actions.githubusercontent.com:sub' == "repo:parammm390@221117685/finnor-ai@1306076635:environment:production"
+}

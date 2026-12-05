@@ -5,8 +5,9 @@
 // worker died). Every process has its own row so rolling releases and multi-worker
 // fleets can be verified without pretending that one fixed process is the fleet.
 
-import { CURRENT_MIGRATION_HEAD, adminDb, getPool, recordCutoverCompatibleHeartbeats, workerHeartbeat, type WorkloadClass, type CutoverHeartbeatInput } from "@finnor/db";
+import { CURRENT_MIGRATION_HEAD, adminDb, getPool, parseWorkloadClass, recordCutoverCompatibleHeartbeats, workerHeartbeat, type WorkloadClass, type CutoverHeartbeatInput } from "@finnor/db";
 import { describeLLMReadiness, getLogger, getRuntimeReleaseMetadata } from "@finnor/tools";
+import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { workerConcurrency } from "./queue";
 import { activeSseConnectionCount } from "./sse/gateway";
@@ -15,13 +16,50 @@ export let WORKER_HEARTBEAT_ID = process.env.FINNOR_WORKER_INSTANCE_ID?.trim()
   || `worker:${hostname()}:${process.pid}`;
 export { CURRENT_MIGRATION_HEAD } from "@finnor/db";
 
-/** Bind all claim, lease and release evidence to the actual ECS task. Fargate
- * injects a task-local metadata endpoint; a production task that cannot prove
- * its identity must not contribute a possibly stale anonymous heartbeat. */
+const IMDS = "http://169.254.169.254/latest";
+const ec2ProcessId = randomUUID();
+
+async function readEc2WorkerIdentity(): Promise<string> {
+  const workload = parseWorkloadClass(process.env.FINNOR_WORKLOAD_CLASS);
+  const region = process.env.AWS_REGION?.trim();
+  if (!region) throw new Error("EC2 workers require AWS_REGION");
+  const tokenResponse = await fetch(`${IMDS}/api/token`, {
+    method: "PUT",
+    headers: { "X-aws-ec2-metadata-token-ttl-seconds": "60" },
+    redirect: "error",
+    signal: AbortSignal.timeout(5_000),
+  });
+  if (!tokenResponse.ok) throw new Error(`EC2 IMDSv2 token request returned HTTP ${tokenResponse.status}`);
+  const token = (await tokenResponse.text()).trim();
+  if (!token) throw new Error("EC2 IMDSv2 token request returned an empty token");
+  const response = await fetch(`${IMDS}/dynamic/instance-identity/document`, {
+    headers: { "X-aws-ec2-metadata-token": token },
+    redirect: "error",
+    signal: AbortSignal.timeout(5_000),
+  });
+  if (!response.ok) throw new Error(`EC2 IMDSv2 identity request returned HTTP ${response.status}`);
+  const identity = await response.json() as { instanceId?: unknown; accountId?: unknown; region?: unknown } | null;
+  if (!identity || typeof identity.instanceId !== "string" || !/^i-(?:[0-9a-f]{8}|[0-9a-f]{17})$/.test(identity.instanceId)
+    || typeof identity.accountId !== "string" || !/^\d{12}$/.test(identity.accountId) || identity.region !== region) {
+    throw new Error("EC2 IMDSv2 returned an invalid instance identity or Region");
+  }
+  return `ec2:${identity.accountId}:${region}:${identity.instanceId}:${workload}:${ec2ProcessId}`;
+}
+
 export async function initializeWorkerTaskIdentity(): Promise<void> {
   const metadataUri = process.env.ECS_CONTAINER_METADATA_URI_V4;
+  const runtime = process.env.FINNOR_WORKER_RUNTIME;
+  if (runtime === "ec2") {
+    if (metadataUri) throw new Error("EC2 worker runtime cannot use ECS task metadata");
+    WORKER_HEARTBEAT_ID = await readEc2WorkerIdentity();
+    process.env.FINNOR_WORKER_INSTANCE_ID = WORKER_HEARTBEAT_ID;
+    return;
+  }
+  if (runtime !== undefined && runtime !== "ecs") {
+    throw new Error("FINNOR_WORKER_RUNTIME must be ecs or ec2");
+  }
   if (!metadataUri) {
-    if (process.env.FINNOR_ENVIRONMENT === "production" && process.env.NODE_ENV === "production") {
+    if (runtime === "ecs" || (process.env.FINNOR_ENVIRONMENT === "production" && process.env.NODE_ENV === "production")) {
       throw new Error("ECS task metadata endpoint is required in production");
     }
     return;
@@ -122,7 +160,7 @@ async function beat(options: WorkerHeartbeatOptions, draining = false): Promise<
   const pingUrl = process.env.HEALTHCHECK_PING_URL;
   if (!pingUrl) return; // ⏸ PARAM signup pending (see CENTROPY-CREDENTIALS-LEDGER.md) — no-op, not a fake ping
   try {
-    await fetch(pingUrl);
+    await fetch(pingUrl, { signal: AbortSignal.timeout(5_000) });
   } catch (err) {
     getLogger().warn({ err: err instanceof Error ? err.message : String(err) }, "[heartbeat] healthchecks.io ping failed");
   }
@@ -134,19 +172,35 @@ export function startHeartbeat(
   options: WorkerHeartbeatOptions = { workloadClass: null, ownsScheduler: () => true },
 ): { markDraining(): Promise<void> } {
   const log = getLogger();
+  let pendingBeat: Promise<void> | undefined;
+  let drain: Promise<void> | undefined;
   const tick = () => {
-    if (signal?.aborted) return;
-    void beat(options).catch((err) => {
+    if (signal?.aborted || pendingBeat || drain) return;
+    pendingBeat = beat(options).catch((err) => {
       log.error({ err: err instanceof Error ? err.message : String(err) }, "[heartbeat] upsert failed");
+    }).finally(() => {
+      pendingBeat = undefined;
     });
   };
-  tick(); // first beat immediately on boot, not 30s after
   const handle = setInterval(tick, intervalMs);
-  signal?.addEventListener("abort", () => {
+  const markDraining = (): Promise<void> => {
     clearInterval(handle);
-    void beat(options, true).catch((err) => {
+    // A live beat that is already writing release evidence must settle before revocation.
+    drain ??= (pendingBeat ?? Promise.resolve()).then(() => beat(options, true)).catch((error) => {
+      drain = undefined;
+      throw error;
+    });
+    return drain;
+  };
+  const onAbort = () => {
+    void markDraining().catch((err) => {
       log.error({ err: err instanceof Error ? err.message : String(err) }, "[heartbeat] drain beat failed");
     });
-  }, { once: true });
-  return { markDraining: () => beat(options, true) };
+  };
+  if (signal?.aborted) clearInterval(handle);
+  else {
+    signal?.addEventListener("abort", onAbort, { once: true });
+    tick();
+  }
+  return { markDraining };
 }

@@ -105,27 +105,30 @@ describe("Phase 2 deterministic LLM fault matrix", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("exposes every purpose/channel route with the configured Mistral/DeepSeek order", () => {
+  it("exposes every purpose/channel route with the configured Ergo/Sonnet/DeepSeek order", () => {
+    vi.stubEnv("MISTRAL_API_KEY", "");
+    vi.stubEnv("DEEPSEEK_API_KEY", "");
+    vi.stubEnv("AWS_BEDROCK_AUTH_MODE", "iam");
     const purposes = ["planning", "critic", "repair", "classification", "answer"] as const;
     const channels = ["voice", "text", "console", "background"] as const;
     for (const purpose of purposes) {
       for (const channel of channels) {
         const route = describeLLMRoute(purpose, channel);
-        expect(route.providerNames).toHaveLength(2);
-        const expected = purpose === "planning"
-          ? channel === "background" ? ["deepseek", "mistral"] : ["mistral", "deepseek"]
-          : purpose === "classification" || purpose === "answer" && channel !== "background"
-            ? ["mistral", "deepseek"]
-            : ["deepseek", "mistral"];
-        expect(route.providerNames).toEqual(
-          expected,
-        );
+        expect(route.providerNames).toHaveLength(3);
+        const expected = purpose === "classification"
+          ? ["deepseek", "sonnet", "ergo"]
+          : purpose === "answer"
+            ? channel === "background" ? ["ergo", "sonnet", "deepseek"] : channel === "voice" ? ["sonnet", "deepseek", "ergo"] : ["sonnet", "ergo", "deepseek"]
+            : purpose === "planning" && channel === "voice"
+              ? ["sonnet", "deepseek", "ergo"]
+              : ["ergo", "sonnet", "deepseek"];
+        expect(route.providerNames).toEqual(expected);
         expect(route.deadlineMs).toBeGreaterThan(0);
       }
     }
   });
 
-  it("routes GLM, Mistral, and DeepSeek through one Bedrock key with concrete model provenance", async () => {
+  it("routes Ergo 1.0, Sonnet 5.5, and DeepSeek V3.2 through one Bedrock key with concrete model provenance", async () => {
     vi.stubEnv("MISTRAL_API_KEY", "");
     vi.stubEnv("DEEPSEEK_API_KEY", "");
     vi.stubEnv("AWS_BEDROCK_API_KEY", "phase2-test-bedrock");
@@ -136,8 +139,8 @@ describe("Phase 2 deterministic LLM fault matrix", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const expectedModels = [
-      ["glm", "zai.glm-4.7"],
-      ["mistral", "mistral.mistral-small-2402-v1:0"],
+      ["ergo", "amazon.ergo-1.0"],
+      ["sonnet", "anthropic.claude-sonnet-5-5"],
       ["deepseek", "deepseek.v3.2"],
     ] as const;
     for (const [name, model] of expectedModels) {
@@ -149,7 +152,7 @@ describe("Phase 2 deterministic LLM fault matrix", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(3);
     for (const [url, init] of fetchMock.mock.calls as Array<[string, RequestInit]>) {
-      expect(url).toMatch(/^https:\/\/bedrock-runtime\.us-east-1\.amazonaws\.com\/model\/(zai\.glm-4\.7|mistral\.mistral-small-2402-v1:0|deepseek\.v3\.2)\/converse$/);
+      expect(url).toMatch(/^https:\/\/bedrock-runtime\.us-east-1\.amazonaws\.com\/model\/(amazon\.ergo-1\.0|anthropic\.claude-sonnet-5-5|deepseek\.v3\.2)\/converse$/);
       expect((init.headers as Record<string, string>).Authorization).toBe("Bearer phase2-test-bedrock");
       expect(url).toContain("/converse");
     }

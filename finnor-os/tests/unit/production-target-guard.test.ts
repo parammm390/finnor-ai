@@ -32,4 +32,14 @@ describe("production target guards", () => {
     expect(() => assertNotProductionSupabaseTarget(contract.topology.database.supabaseUrl, "identity fixture")).toThrow(/governed release/);
     expect(() => assertNotProductionSupabaseTarget("https://different-project.supabase.co", "identity fixture")).not.toThrow();
   });
+
+  it("protects the former production project from fixture database and Supabase mutations", () => {
+    const formerRef = "kpxrnonhnhexutvdywbh";
+    const formerPooler = `postgresql://finnor_app.${formerRef}:fixture@aws-1-ap-northeast-1.pooler.supabase.com:5432/postgres`;
+    const formerDirect = `postgresql://finnor_app:fixture@db.${formerRef}.supabase.co:5432/postgres`;
+    expect(isCanonicalProductionDatabaseTarget(formerPooler)).toBe(false);
+    expect(() => assertNotProductionDatabaseTarget(formerPooler, "fixture")).toThrow(/certified production release workflow/);
+    expect(() => assertNotProductionDatabaseTarget(formerDirect, "fixture")).toThrow(/certified production release workflow/);
+    expect(() => assertNotProductionSupabaseTarget(`https://${formerRef}.supabase.co`, "identity fixture")).toThrow(/governed release/);
+  });
 });

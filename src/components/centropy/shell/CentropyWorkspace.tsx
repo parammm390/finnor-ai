@@ -24,6 +24,7 @@ import { createInvestigation, listInvestigationPage } from "../thread/thread-api
 import type { ConversationThreadSummary } from "../thread/thread-contract"
 import { useInvestigation } from "../thread/use-investigation"
 import { Composer } from "../thread/Composer"
+import { readStoredModelSelection, writeStoredModelSelection, type ModelSelection } from "../thread/model-catalog"
 import { ExecutionObject } from "../thread/ExecutionObject"
 import { ObjectiveControl } from "../thread/ObjectiveControl"
 import { VerifiedIcOutcome } from "../thread/VerifiedIcOutcome"
@@ -124,6 +125,12 @@ function CentropyWorkspaceContent() {
   const [controlNotice, setControlNotice] = useState<{ scope: string; message: string } | null>(null)
   const [redirecting, setRedirecting] = useState(false)
   const [voiceListening, setVoiceListening] = useState(false)
+  const [modelSelection, setModelSelection] = useState<ModelSelection>("auto")
+  useEffect(() => { setModelSelection(readStoredModelSelection()) }, [])
+  function selectModel(next: ModelSelection) {
+    setModelSelection(next)
+    writeStoredModelSelection(next)
+  }
   const [assignmentsOpen, setAssignmentsOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [density, setDensity] = useState<"comfortable" | "compact">("comfortable")
@@ -317,7 +324,7 @@ function CentropyWorkspaceContent() {
   const pendingActionSignature = canvasSources.work.data?.actions.filter((action) => ["pending", "needs_human_review", "blocked_integration_unavailable"].includes(action.status)).map((action) => `${action.id}:${action.status}`).join("|") ?? ""
   const presenceState = presenceFromRuntime({ voiceListening, submitting: busy || Boolean(visiblePending), trace: threadId ? visibleTrace : null, workStatus: threadId ? traceCanonicalWorkStatus : null })
 
-  async function submit(instruction: string, channel: "text" | "voice"): Promise<void> {
+  async function submit(instruction: string, channel: "text" | "voice", selectedModel: ModelSelection = modelSelection): Promise<void> {
     if (busy) return
     const current = () => mutationIsCurrent(mutationScopeKey)
     if (!current()) return
@@ -351,6 +358,7 @@ function CentropyWorkspaceContent() {
       const selection = operatingSelection(contextRoot, focusedObject)
       const response = await centropyPost<SubmissionResponse>("actions", {
         instruction, instructionId, idempotencyKey: instructionId, threadId: currentThreadId, channel,
+        ...(selectedModel !== "auto" ? { modelSelection: selectedModel } : {}),
         activeContext: {
           version: 1, capturedAt: new Date().toISOString(), source: channel,
           ...selection,
@@ -589,7 +597,7 @@ function CentropyWorkspaceContent() {
           {submissionError?.scope === noticeScope ? <p className="ct-thread__notice ct-thread__notice--error" role="alert">{submissionError.message}</p> : null}
           <div ref={messagesEnd} />
         </div>
-        <Composer onSubmit={submit} busy={busy} contextLabel={focusedObject && canonicalWorldFocus(focusedObject) ? `${focusedObject.type.replaceAll("_", " ")} · ${focusedObject.id.slice(0, 8)}` : contextLabel} onClearContext={focusedObject || canvasRoot ? clearOperatingContext : undefined} redirecting={redirecting} onRedirectToggle={activeWorkId && activeObjectiveId ? () => setRedirecting((value) => !value) : undefined} suggestion={composerSuggestion} onVoiceListeningChange={setVoiceListening} />
+        <Composer onSubmit={submit} busy={busy} contextLabel={focusedObject && canonicalWorldFocus(focusedObject) ? `${focusedObject.type.replaceAll("_", " ")} · ${focusedObject.id.slice(0, 8)}` : contextLabel} onClearContext={focusedObject || canvasRoot ? clearOperatingContext : undefined} redirecting={redirecting} onRedirectToggle={activeWorkId && activeObjectiveId ? () => setRedirecting((value) => !value) : undefined} suggestion={composerSuggestion} onVoiceListeningChange={setVoiceListening} modelSelection={modelSelection} onModelSelectionChange={selectModel} />
       </section>
 
       <main className="ct-canvas" aria-label={worldMode ? "WORLD explorer" : "Investigation Canvas"}>
