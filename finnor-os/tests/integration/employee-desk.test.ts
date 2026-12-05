@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
@@ -8,12 +8,13 @@ import { sql } from "drizzle-orm";
 import {
   approvalChains, attachWorkEntityTx, authorityApprovalRequests, authorityApprovalRequestSteps, authorityDecisions,
   closePool, domainActions, evidenceSources, evidenceSourceVersions, tenants, transitionWorkTx, users, withTenant, works,
-  employeeRoles, employeeRoleAssignments, roleAuthorityGrants,
+  employeeRoles, employeeRoleAssignments, roleAuthorityGrants, withTenantTransaction,
 } from "@finnor/db";
 import { appendEpisode } from "@finnor/memory/episodic";
 import { migrate } from "../../packages/db/migrate";
 import { GET } from "../../apps/api/app/api/me/desk/route";
 import { GET as getWork } from "../../apps/api/app/api/works/[id]/route";
+import { employeeDeskEvidenceQuery } from "../../apps/api/lib/employee-desk";
 
 const databaseUrl = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
 const tenantId = randomUUID(), dealId = randomUUID(), targetId = randomUUID();
@@ -38,9 +39,9 @@ function desk(employee: string, query = "") {
   }));
 }
 
-function exactWork(employee: string, id: string) {
+function exactWork(employee: string, id: string, tenant = tenantId, isOwner = employee === approver) {
   return getWork(new Request(`http://localhost/api/works/${id}?view=desk`, {
-    headers: { "x-tenant-id": tenantId, "x-user-id": employee, "x-user-role": employee === approver ? "owner" : "participant" },
+    headers: { "x-tenant-id": tenant, "x-user-id": employee, "x-user-role": isOwner ? "owner" : "participant" },
   }), { params: Promise.resolve({ id }) });
 }
 
@@ -59,11 +60,22 @@ async function counts() {
   `)).rows[0]);
 }
 
+const historyProofPath = process.env.EMPLOYEE_DESK_HISTORY_PROOF_PATH;
+const preUpgradeProofPath = process.env.EMPLOYEE_DESK_PRE_UPGRADE_PROOF_PATH;
+const p95 = (values: number[]) => [...values].sort((a, b) => a - b)[Math.ceil(values.length * 0.95) - 1]!;
+
 describe("read-only employee desk pilot", () => {
+  let migration: { applied: string[]; milliseconds: number };
   beforeAll(async () => {
     vi.stubEnv("DATABASE_URL", databaseUrl);
     vi.stubEnv("AUTH_DEV_BYPASS", "1");
-    await migrate(databaseUrl);
+    if (historyProofPath) {
+      expect(["localhost", "127.0.0.1", "[::1]"]).toContain(new URL(databaseUrl).hostname);
+      vi.stubEnv("RATE_LIMIT_PER_MINUTE", "10000");
+    }
+    const start = performance.now();
+    const applied = await migrate(databaseUrl);
+    migration = { applied, milliseconds: performance.now() - start };
     await withTenant(tenantId, async db => {
       await db.execute(sql`SET LOCAL app.test_vertical_mode = 'explicit'`);
       await db.insert(tenants).values({ id: tenantId, name: "Synthetic employee desk" });
@@ -281,21 +293,23 @@ describe("read-only employee desk pilot", () => {
           observed = { ...exhibit(2, "Fixture exhibit amendment", "2026-11-02T12:00:00Z"), sourceId: id };
           await db.insert(evidenceSourceVersions).values(observed);
           await transitionWorkTx(db, tenantId, workId, "ready", "evidence_version_observed", { sourceId: id, ...version(observed) });
-          await transitionWorkTx(db, tenantId, workId, "ready", "evidence_version_cited", { sourceId: id, ...version(first) });
         }
       }
+      await transitionWorkTx(db, tenantId, workId, "ready", "evidence_version_cited", {
+        sourceId: updatedSource, ...version(original!),
+      });
     });
     const response = await exactWork(approver, workId);
     expect(response.status).toBe(200);
     const { work } = await response.json();
-    const returnedIds = work.evidence.map((item: { sourceId: string }) => item.sourceId).sort();
+    const returnedIds = work.evidence.map((item: { sourceId: string }) => item.sourceId);
     const reference = work.evidence.find((item: { sourceId: string }) => item.sourceId === updatedSource);
     const evidence = process.env.FINNOR_TEST_EVIDENCE_DIR;
     if (evidence) writeFileSync(resolve(evidence, "desk-projection-limit.json"), JSON.stringify({
       workId, recordedSources: ids, returnedSources: returnedIds, reportedComplete: work.evidenceComplete, reference,
       steps: ["cite 51 canonical sources", "observe version 2", "cite version 1 again", "read exact Work via Employee Desk"],
     }, null, 2) + "\n");
-    expect(returnedIds).toEqual(ids.slice(0, 50));
+    expect(returnedIds).toEqual([...ids.slice(1, 50), updatedSource]);
     expect(work.evidenceComplete).toBe(false);
     expect(reference).toEqual({ sourceId: updatedSource, cited: version(original!), current: version(observed!), changed: true });
   });
@@ -315,6 +329,15 @@ describe("read-only employee desk pilot", () => {
       await transitionWorkTx(db, tenantId, workId, "ready", "evidence_version_cited", {
         sourceId, ...version(unrecorded), versionNumber: Number.MAX_SAFE_INTEGER + 1,
       });
+      await transitionWorkTx(db, tenantId, workId, "ready", "evidence_version_cited", {
+        sourceId, ...version(unrecorded), contentHash: 1e63,
+      });
+      await transitionWorkTx(db, tenantId, workId, "ready", "evidence_version_observed", {
+        sourceId, ...version(amended), id: randomUUID(),
+      });
+      await transitionWorkTx(db, tenantId, workId, "ready", "evidence_version_observed", {
+        sourceId: randomUUID(), ...version(unrecorded),
+      });
     });
     const response = await exactWork(approver, workId);
     expect(response.status).toBe(200);
@@ -329,6 +352,183 @@ describe("read-only employee desk pilot", () => {
     expect(work.evidenceComplete).toBe(false);
     expect(work.evidence).toEqual([{ sourceId, cited: version(cited), current: version(amended), changed: true }]);
   });
+
+  it.skipIf(!historyProofPath)("measures a 100× Work history through the real brief with concurrent writers", async () => {
+    const owner = new pg.Client({ connectionString: databaseUrl });
+    const appUrl = new URL(databaseUrl);
+    appUrl.searchParams.set("options", "-c role=finnor_app");
+    const smallCount = 64, largeCount = 100 * smallCount, writerCount = 4;
+    const assignments = [
+      { workId: diligence, employee: approver, status: "awaiting_approval" as const, seeded: 3, complete: false,
+        evidence: [{ sourceId, cited: version(cited), current: version(amended), changed: true }],
+        approvals: [{ actionId, actionType: "pe_diligence_review", summary: affectedDecision, sequence: 2,
+          approverCapability: reviewer, actorCanReview: true }] },
+      { workId: treasury, employee: controller, status: "ready" as const, seeded: 0, complete: true,
+        evidence: [], approvals: [] },
+    ];
+    const eventInput = (workId: string, ordinal: number) => {
+      if (workId === diligence && ordinal % 8 === 0) return {
+        type: "evidence_version_cited", payload: { sourceId, ...version(cited) },
+      };
+      if (workId === diligence && ordinal % 4 === 1) return {
+        type: "evidence_version_observed", payload: { sourceId, ...version(amended) },
+      };
+      if (workId === diligence && ordinal % 8 === 2) return {
+        type: "evidence_version_observed", payload: { sourceId, ...version(unrecorded), asOf: "2026-02-29T10:00:00Z" },
+      };
+      return ordinal % 32 < 12
+        ? { type: "objective_iteration_finished", payload: { iteration: ordinal, progress: "continue" } }
+        : { type: "context_resolved", payload: { detail: `Assignment progress update ${ordinal}` } };
+    };
+    const brief = async (workId: string, employee: string, tenant = tenantId, isOwner = employee === approver) => {
+      const start = performance.now();
+      const response = await exactWork(employee, workId, tenant, isOwner);
+      const body = await response.text();
+      const { work } = JSON.parse(body);
+      const milliseconds = performance.now() - start;
+      expect(response.status, body).toBe(200);
+      return { milliseconds, bytes: Buffer.byteLength(body), work };
+    };
+    const currentLsn = async () => (await owner.query("SELECT pg_current_wal_insert_lsn() AS lsn")).rows[0].lsn;
+    const append = async (from: number, to: number) => {
+      const timings: number[] = [];
+      const walStart = await currentLsn();
+      const start = performance.now();
+      await Promise.all(Array.from({ length: writerCount }, async (_, offset) => {
+        for (const assignment of assignments) {
+          for (let ordinal = Math.max(from, assignment.seeded) + offset; ordinal < to; ordinal += writerCount) {
+            const input = eventInput(assignment.workId, ordinal);
+            const started = performance.now();
+            await withTenant(tenantId, db => transitionWorkTx(db, tenantId, assignment.workId,
+              assignment.status, input.type, { ...input.payload, fixtureOrdinal: ordinal }));
+            timings.push(performance.now() - started);
+          }
+        }
+      }));
+      const milliseconds = performance.now() - start;
+      const wal = await owner.query("SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(), $1) AS bytes", [walStart]);
+      return { commits: timings.length, milliseconds, p95Ms: p95(timings), walBytes: Number(wal.rows[0].bytes) };
+    };
+    const snapshot = async (assignment: typeof assignments[number], count: number) => {
+      // Fixture inputs determine evidence and eligibility. Canonical SQL supplies
+      // committed sequence and timestamps independently of the brief query.
+      const { rows } = await owner.query(`SELECT seq, event_type, to_status, created_at, payload
+        FROM finnor_os.work_events WHERE tenant_id=$1 AND work_id=$2 ORDER BY seq`, [tenantId, assignment.workId]);
+      expect(rows.map(row => row.seq)).toEqual(Array.from({ length: count }, (_, i) => i + 1));
+      const appended = rows.slice(assignment.seeded);
+      expect(appended.map(row => row.payload.fixtureOrdinal as number).sort((a, b) => a - b))
+        .toEqual(Array.from({ length: count - assignment.seeded }, (_, i) => i + assignment.seeded));
+      for (const row of appended) {
+        const input = eventInput(assignment.workId, row.payload.fixtureOrdinal);
+        expect([row.event_type, row.payload]).toEqual([input.type, { ...input.payload, fixtureOrdinal: row.payload.fixtureOrdinal }]);
+      }
+      const { rows: [work] } = await owner.query(
+        "SELECT initial_instruction, status, updated_at FROM finnor_os.works WHERE tenant_id=$1 AND id=$2", [tenantId, assignment.workId]);
+      expect(work.status).toBe(assignment.status);
+      return {
+        id: assignment.workId, instruction: work.initial_instruction, status: assignment.status,
+        updatedAt: work.updated_at.toISOString(), href: `/centropy/desk/work?workId=${assignment.workId}`,
+        evidence: assignment.evidence, evidenceComplete: assignment.complete, approvals: assignment.approvals,
+        events: rows.slice(-5).reverse().map(row => ({ sequence: row.seq, type: row.event_type,
+          status: row.to_status, createdAt: row.created_at.toISOString() })),
+      };
+    };
+    const measure = async (count: number) => {
+      await owner.query("ANALYZE finnor_os.work_events");
+      const expected = await Promise.all(assignments.map(assignment => snapshot(assignment, count)));
+      const measurements = [];
+      for (const { workId, employee } of assignments) {
+        const workSnapshot = expected.find(work => work.id === workId);
+        for (let i = 0; i < 20; i++) await brief(workId, employee);
+        const windows = [];
+        for (let window = 0; window < 5; window++) {
+          const latencyMs: number[] = [];
+          const sizes = new Set<number>();
+          for (let i = 0; i < 60; i++) {
+            const result = await brief(workId, employee);
+            expect(result.work).toEqual(workSnapshot);
+            latencyMs.push(result.milliseconds);
+            sizes.add(result.bytes);
+          }
+          windows.push({ p95Ms: p95(latencyMs), bytes: [...sizes], latencyMs });
+        }
+        const plan = (await withTenantTransaction(tenantId, { userId: employee, readOnly: true, isolation: "repeatable read" }, db =>
+          db.execute(sql`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${employeeDeskEvidenceQuery(tenantId, [workId])}`))).rows[0];
+        measurements.push({ workId, windows, plan });
+      }
+      return { expected, measurements };
+    };
+    try {
+      await owner.connect();
+      process.env.DATABASE_URL = appUrl.href;
+      const settings = (await owner.query(`SELECT name, setting, unit FROM pg_settings WHERE name IN
+        ('server_version','shared_buffers','work_mem','max_connections','effective_cache_size',
+         'max_parallel_workers_per_gather','fsync','synchronous_commit','jit') ORDER BY name`)).rows;
+      const before = preUpgradeProofPath ? JSON.parse(readFileSync(preUpgradeProofPath, "utf8")) : undefined;
+      if (before) {
+        expect(settings).toEqual(before.settings);
+        for (const expected of before.large.expected) {
+          const isOwner = expected.id === before.diligence;
+          expect((await brief(expected.id, isOwner ? before.approver : before.controller, before.tenantId, isOwner)).work).toEqual(expected);
+          const { rows: [history] } = await owner.query(
+            "SELECT count(*)::int AS count FROM finnor_os.work_events WHERE tenant_id=$1 AND work_id=$2", [before.tenantId, expected.id]);
+          expect(history.count).toBe(largeCount);
+        }
+      }
+      await append(0, 32);
+      const smallResponseSizes = [];
+      for (let count = 36; count <= smallCount; count += 4) {
+        await append(count - 4, count);
+        for (const { workId, employee } of assignments) {
+          smallResponseSizes.push({ count, workId, bytes: (await brief(workId, employee)).bytes });
+        }
+      }
+      const small = await measure(smallCount);
+      const overlapEnd = smallCount + 128;
+      const writing = append(smallCount, overlapEnd);
+      const overlappingSequences: number[] = [];
+      try {
+        let previous = smallCount;
+        for (let i = 0; i < 20; i++) {
+          const { work } = await brief(diligence, approver);
+          const head: number = work.events[0].sequence;
+          expect(head).toBeGreaterThanOrEqual(previous);
+          expect(head).toBeLessThanOrEqual(overlapEnd);
+          previous = head;
+          overlappingSequences.push(head);
+          expect(work.events.map((event: { sequence: number }) => event.sequence)).toEqual([head, head - 1, head - 2, head - 3, head - 4]);
+          expect(work.evidence).toEqual(assignments[0]!.evidence);
+          expect(work.evidenceComplete).toBe(false);
+          expect(work.approvals).toEqual(assignments[0]!.approvals);
+        }
+        expect(previous).toBeGreaterThan(smallCount);
+      } finally {
+        await writing;
+      }
+      const appendCost = await append(overlapEnd, largeCount);
+      const large = await measure(largeCount);
+      const indexes = (await owner.query(`SELECT indexname, pg_relation_size(('finnor_os.' || indexname)::regclass)::int AS bytes
+        FROM pg_indexes WHERE schemaname='finnor_os' AND tablename='work_events' AND indexname LIKE 'work_events_desk_%'
+        ORDER BY indexname`)).rows;
+      const recovery = [];
+      for (const { indexname } of indexes) {
+        const start = performance.now();
+        await owner.query(`REINDEX INDEX CONCURRENTLY finnor_os."${String(indexname).replaceAll('"', '""')}"`);
+        recovery.push({ indexname, milliseconds: performance.now() - start });
+      }
+      for (const { workId, employee } of assignments) {
+        expect((await brief(workId, employee)).work).toEqual(large.expected.find(work => work.id === workId));
+      }
+      writeFileSync(historyProofPath!, JSON.stringify({
+        tenantId, diligence, approver, controller, settings, smallCount, largeCount, writerCount,
+        migration, existingBriefsVerified: before?.large.expected.length ?? 0, smallResponseSizes,
+        overlappingSequences, appendCost, small, large, indexes, recovery,
+      }, null, 2) + "\n");
+    } finally {
+      process.env.DATABASE_URL = databaseUrl;
+      await owner.end();
+    }
+  }, 240_000);
 
   it("reads Work and approval eligibility at the same database snapshot", async () => {
     const writer = new pg.Client({ connectionString: databaseUrl, statement_timeout: 3_000 });
