@@ -57,6 +57,8 @@ import {
   workObjectiveSteps,
   workEventWaits,
   workEvents,
+  nextWorkEventSequence,
+  readWorkHistory,
   workInputs,
   workPlannerAttempts,
   workPlanRevisions,
@@ -768,10 +770,7 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
       .where(currentWorkInputMatch(ctx.tenantId, input.workId));
     if (!currentWork || latestInput?.id !== input.workInputId) throw new Error("Objective input is no longer the active Work input");
     if (currentWork.status === "cancelled" || currentWork.status === "completed") {
-      const [latestEvent] = await db.select({ eventType: workEvents.eventType, payload: workEvents.payload }).from(workEvents)
-        .where(and(eq(workEvents.tenantId, ctx.tenantId), eq(workEvents.workId, input.workId)))
-        .orderBy(desc(workEvents.seq))
-        .limit(1);
+      const [latestEvent] = await readWorkHistory(db, ctx.tenantId, [input.workId], { newest: true, limit: 1 });
       const payload = isRecord(latestEvent?.payload) ? latestEvent.payload : {};
       const explicitlyContinued = (latestEvent?.eventType === "input_received" || latestEvent?.eventType === "recovery_input_received")
         && payload.workInputId === input.workInputId;
@@ -795,14 +794,12 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
         // Restore the durable objective invariant instead of leaving Work in
         // understanding after a successful objective has already been claimed.
         if (currentWork.status !== "executing" && !["completed", "cancelled", "failed", "recovery"].includes(currentWork.status)) {
-          const [latestEvent] = await db.select({ maxSeq: sql<number>`coalesce(max(${workEvents.seq}), 0)::int` })
-            .from(workEvents).where(eq(workEvents.workId, input.workId));
           await db.update(works).set({ status: "executing", executionModel: "objective", updatedAt: new Date() })
             .where(and(eq(works.tenantId, ctx.tenantId), eq(works.id, input.workId)));
           await db.insert(workEvents).values({
             tenantId: ctx.tenantId,
             workId: input.workId,
-            seq: (latestEvent?.maxSeq ?? 0) + 1,
+            seq: nextWorkEventSequence(ctx.tenantId, input.workId),
             eventType: "objective_replayed",
             fromStatus: currentWork.status,
             toStatus: "executing",
@@ -862,8 +859,6 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
         successCondition: options.outcomePack.successCondition,
       });
     }
-    const [latest] = await db.select({ maxSeq: sql<number>`coalesce(max(${workEvents.seq}), 0)::int` })
-      .from(workEvents).where(eq(workEvents.workId, input.workId));
     await db.update(works).set({
       status: "executing",
       updatedAt: new Date(),
@@ -875,7 +870,7 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
     await db.insert(workEvents).values({
       tenantId: ctx.tenantId,
       workId: input.workId,
-      seq: (latest?.maxSeq ?? 0) + 1,
+      seq: nextWorkEventSequence(ctx.tenantId, input.workId),
       eventType: "objective_accepted",
       fromStatus: currentWork.status,
       toStatus: "executing",
@@ -922,7 +917,9 @@ export async function bindHarnessWorkObjective(params: {
     const [loop]=await db.select().from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId,params.tenantId),eq(workObjectiveLoops.id,existing.id))).limit(1);
     const [actor]=await db.select({role:users.role,status:users.status}).from(users).where(and(eq(users.tenantId,params.tenantId),eq(users.id,params.principalId))).limit(1);
     const [input]=await db.select().from(workInputs).where(currentWorkInputMatch(params.tenantId, params.workId));
-    const [event]=await db.select().from(workEvents).where(and(eq(workEvents.tenantId,params.tenantId),eq(workEvents.workId,params.workId),sql`${workEvents.eventType} IN ('input_received','recovery_input_received')`,sql`${workEvents.payload}->>'workInputId'=${params.workInputId}`)).limit(1);
+    const [event] = await readWorkHistory(db, params.tenantId, [params.workId], {
+      types: ["input_received", "recovery_input_received"], workInputId: params.workInputId, limit: 1,
+    });
     if(!loop||loop.createdBy!==params.principalId||actor?.status!=="active"||actor.role!=="owner"||input?.id!==params.workInputId||input.instructionText!==params.instruction)throw Error("HARNESS_OBJECTIVE_EXACT_PRINCIPAL_INPUT_REQUIRED");
     if(canonicalJson(loop.successCondition)===canonicalJson(condition)){
       if(params.expectedStatus!=='OBSERVED'||loop.state==='waiting')return {id:loop.id,revision:loop.revision};

@@ -46,6 +46,7 @@ async function main(): Promise<void> {
 
   const tables = [];
   for (const [table, tableColumns] of [...byTable.entries()].sort(([left], [right]) => left.localeCompare(right))) {
+    if (table === "work_event_history") continue;
     if (!tableColumns.some((column) => column.name === "tenant_id")) continue;
     const count = await pool.query<{ count: number }>(
       `SELECT count(*)::int AS count FROM finnor_os.${quotedIdentifier(table)} WHERE tenant_id=$1`,
@@ -67,6 +68,12 @@ async function main(): Promise<void> {
     "SELECT count(*)::int AS count FROM finnor_os.jobs WHERE payload->>'tenantId'=$1",
     [tenantId],
   );
+  const archivedWorkHistory = byTable.has("work_event_archive_manifest")
+    ? (await pool.query<{ row_count: string; segment_count: number }>(
+      `SELECT coalesce(sum(row_count), 0)::text AS row_count, count(*)::int AS segment_count
+        FROM finnor_os.work_event_archive_manifest WHERE tenant_id=$1`, [tenantId],
+    )).rows[0]
+    : undefined;
   const inventory = {
     schema: "finnor.tenant-data-inventory/v1",
     generatedAt: new Date().toISOString(),
@@ -79,7 +86,14 @@ async function main(): Promise<void> {
       rowCount: indirectJobs.rows[0]?.count ?? 0,
       sensitiveColumns: ["payload", "last_error"],
       lifecycle: "tenant-retention-policy-with-wake-linked-protection",
-    }],
+    }, ...(archivedWorkHistory ? [{
+      table: "finnor_work_history.events",
+      tenantSelector: "tenant_id through published Work event segments",
+      rowCount: Number(archivedWorkHistory.row_count),
+      segmentCount: archivedWorkHistory.segment_count,
+      sensitiveColumns: ["payload"],
+      lifecycle: "immutable-retained-work-history",
+    }] : [])],
     exclusions: [
       "managed secret values are not stored in Postgres and are never exported",
       "global release, migration, and worker-health records are not tenant data",

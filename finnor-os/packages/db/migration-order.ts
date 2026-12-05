@@ -40,6 +40,7 @@ export const migrationDependencies: Readonly<Record<string, readonly string[]>> 
     "postz_w2_z_participant_identity.sql",
     "postz_w2_zz_participant_legacy_authority.sql",
   ],
+  "0210_work_event_history.sql": ["postz_zzzzzz_work_input_order.sql"],
   "0205_postz_w5_organization_transformation_query_history.sql": [
     "0201_postz_w5_organization_transformation.sql",
     "0204_postz_w2_specialist_publication_authority.sql",

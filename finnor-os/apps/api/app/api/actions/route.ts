@@ -5,7 +5,7 @@ import { requireContext, errorResponse, enforceRouteRateLimit } from "../../../l
 import { getOrchestrator } from "../../../lib/orchestrator";
 import { enforceBatchBackpressure } from "../../../lib/backpressure";
 import { requireWorkerFleetReady } from "../../../lib/worker-readiness";
-import { receiveWork, attachValidatedWorkInputContext, recordWorkResponse, readWorkInputResponse, transitionWork, workAggregate, withTenant, workEvents, domainActions, businessEffects, WorkQueryInProgressError, WorkControlAuthorizationError } from "@finnor/db";
+import { receiveWork, attachValidatedWorkInputContext, recordWorkResponse, readWorkInputResponse, transitionWork, workAggregate, withTenant, readWorkHistory, domainActions, businessEffects, WorkQueryInProgressError, WorkControlAuthorizationError } from "@finnor/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { EconomicReadReplySchema } from "@finnor/shared-types";
 import { classifyInstructionRoute, interactionAwareOperationalDecision, interpretOperationalQuery, isConversationalTurn, OperatingInteractionContextError, resolveOperatingInteractionContext } from "@finnor/orchestration";
@@ -185,10 +185,9 @@ export async function POST(req: Request): Promise<Response> {
           // A strict canonical reply is complete by design, not a lost HTTP
           // envelope. Only a real recorded ancillary failure degrades its replay.
           const canonical = EconomicReadReplySchema.safeParse(owned.response).success;
-          const [warning] = await withTenant(ctx.tenantId, db => db.select({ id: workEvents.id }).from(workEvents).where(and(
-            eq(workEvents.tenantId, ctx.tenantId), eq(workEvents.workId, received.workId),
-            eq(workEvents.eventType, "economic_read_projection_degraded"),
-            sql`${workEvents.payload}->>'workInputId'=${received.workInputId}`)).limit(1));
+          const [warning] = await withTenant(ctx.tenantId, db => readWorkHistory(db, ctx.tenantId, [received.workId], {
+            types: ["economic_read_projection_degraded"], workInputId: received.workInputId, limit: 1,
+          }));
           replay = { ...replay, planned: [], query, answer: answerEconomicQuery(query),
             workId: received.workId, workInputId: received.workInputId, instructionId: received.instructionId,
             ...(warning || !canonical && (!replay || !("planned" in replay)) ? { replayDegraded: true,

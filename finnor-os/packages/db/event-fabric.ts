@@ -1,3 +1,4 @@
+import { nextWorkEventSequence } from "./work-history";
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, eq, lte, ne, sql } from "drizzle-orm";
 import { lockTenantMaterialCutTx, type Db } from "./index";
@@ -159,12 +160,11 @@ async function appendWakeWorkEventTx(db: Db, wait: WaitRow, event: EventRow, cau
   await db.execute(sql`SELECT id FROM ${works} WHERE ${works.tenantId}=${wait.tenantId} AND ${works.id}=${wait.workId} FOR NO KEY UPDATE`);
   const [work] = await db.select().from(works).where(and(eq(works.tenantId, wait.tenantId), eq(works.id, wait.workId))).limit(1);
   if (!work) throw new Error("Event wait Work disappeared while claiming wake");
-  const [latest] = await db.select({ maxSeq: sql<number>`coalesce(max(${workEvents.seq}),0)::int` }).from(workEvents).where(eq(workEvents.workId, wait.workId));
   await db.update(works).set({ status: "executing", updatedAt: new Date() }).where(and(eq(works.tenantId, wait.tenantId), eq(works.id, wait.workId)));
   await db.insert(workEvents).values({
     tenantId: wait.tenantId,
     workId: wait.workId,
-    seq: (latest?.maxSeq ?? 0) + 1,
+    seq: nextWorkEventSequence(wait.tenantId, wait.workId),
     eventType: cause === "event" ? "objective_event_wake_claimed" : "objective_deadline_wake_claimed",
     fromStatus: work.status,
     toStatus: "executing",

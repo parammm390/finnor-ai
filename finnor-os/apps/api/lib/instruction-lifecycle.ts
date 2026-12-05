@@ -36,18 +36,15 @@ async function readInstructionLifecycle(db: Db, tenantId: string, instructionId:
       FROM own_input CROSS JOIN next_input
       LEFT JOIN LATERAL (
         SELECT last.to_status
-        FROM finnor_os.work_events last
-        WHERE last.tenant_id = ${works.tenantId} AND last.work_id = ${works.id}
-          AND last.seq > own_input.sequence AND last.seq < next_input.sequence
-          AND last.event_type <> ${WORK_HANDOFF_EVENT_TYPE}
+        FROM finnor_os.work_history_rows(${works.tenantId}, ARRAY[${works.id}], NULL, 1, true,
+          ${WORK_HANDOFF_EVENT_TYPE}, NULL, own_input.sequence, next_input.sequence) last
         ORDER BY last.seq DESC LIMIT 1
       ) last ON TRUE
       WHERE next_input.sequence IS NOT NULL
     ), CASE WHEN ${works.status} IN ('completed', 'cancelled') AND (
       SELECT e.event_type = 'input_received' AND intake.instruction_id = ${instructionSessions.id}
-      FROM finnor_os.work_events e
+      FROM finnor_os.work_history_rows(${works.tenantId}, ARRAY[${works.id}], NULL, 1, true, ${WORK_HANDOFF_EVENT_TYPE}) e
       LEFT JOIN finnor_os.work_input_intakes intake ON intake.tenant_id = e.tenant_id AND intake.work_id = e.work_id AND intake.seq = e.seq
-      WHERE e.tenant_id = ${works.tenantId} AND e.work_id = ${works.id} AND e.event_type <> ${WORK_HANDOFF_EVENT_TYPE}
       ORDER BY e.seq DESC LIMIT 1
     ) THEN 'received' ELSE ${works.status} END)`,
   }).from(instructionSessions).leftJoin(works, and(

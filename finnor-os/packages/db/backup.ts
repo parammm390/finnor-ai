@@ -13,6 +13,7 @@
 // the session, not the whole database).
 
 import pg from "pg";
+import { readVerifiedWorkEventSegment, storeWorkEventSegment, verifyConfiguredWorkEventSegment, type WorkEventSegment } from "./work-history-admin";
 
 const MAX_BIND_PARAMETERS = 60_000;
 
@@ -34,6 +35,7 @@ export interface DatabaseDump {
   schemaVersion: 1;
   generatedAt: string;
   tables: Record<string, Record<string, unknown>[]>;
+  workEventArchive?: WorkEventSegment[];
 }
 
 async function listFinnorTables(client: pg.Client): Promise<string[]> {
@@ -77,17 +79,46 @@ async function listFinnorGeneratedColumns(client: pg.Client): Promise<Map<string
  *  not a real multi-tenant production body of data) — a straight `SELECT *` per table
  *  is the honest scope here; a real production-scale dump would need streaming/paging,
  *  noted as a known limit rather than pretended away. */
-export async function dumpAllTables(databaseUrl: string): Promise<DatabaseDump> {
+export async function dumpAllTables(databaseUrl: string, archiveReaderUrl = process.env.WORK_HISTORY_ARCHIVE_READER): Promise<DatabaseDump> {
   const client = new pg.Client({ connectionString: databaseUrl });
   await client.connect();
   try {
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    await client.query("SET LOCAL DateStyle = 'ISO, YMD'");
+    await client.query("SET LOCAL TimeZone = 'UTC'");
     const tableNames = await listFinnorTables(client);
     const tables: Record<string, Record<string, unknown>[]> = {};
     for (const name of tableNames) {
-      const { rows } = await client.query(`SELECT * FROM finnor_os.${name}`);
+      const projection = name === "work_events"
+        ? "id, tenant_id, work_id, seq, event_type, from_status, to_status, payload::text AS payload, created_at::text AS created_at"
+        : name === "work_event_archive_manifest"
+          ? "id, tenant_id, first_at::text AS first_at, first_id, last_at::text AS last_at, last_id, first_work_id, last_work_id, row_count, sha256"
+          : "*";
+      const { rows } = await client.query(`SELECT ${projection} FROM finnor_os.${quoteIdentifier(name)}`);
       tables[name] = rows;
     }
-    return { schemaVersion: 1, generatedAt: new Date().toISOString(), tables };
+    const locators = tables.work_event_archive_manifest ?? [];
+    const workEventArchive: WorkEventSegment[] = [];
+    if (locators.length) {
+      if (!archiveReaderUrl) throw new Error("Work history backup requires the independent archive reader");
+      const archive = new pg.Client({ connectionString: archiveReaderUrl });
+      await archive.connect();
+      try {
+        for (const locator of locators) {
+          workEventArchive.push(await readVerifiedWorkEventSegment(archive, {
+            id: String(locator.id), tenantId: String(locator.tenant_id),
+            sha256: String(locator.sha256), rowCount: Number(locator.row_count),
+          }));
+        }
+      } finally {
+        await archive.end();
+      }
+    }
+    await client.query("COMMIT");
+    return {
+      schemaVersion: 1, generatedAt: new Date().toISOString(), tables,
+      ...(locators.length ? { workEventArchive } : {}),
+    };
   } finally {
     await client.end();
   }
@@ -98,12 +129,36 @@ export async function dumpAllTables(databaseUrl: string): Promise<DatabaseDump> 
  *  separation of concerns as scripts/backup-restore-drill.ts's own pg_restore-into-an-
  *  already-createdb'd-database step). TRUNCATEs every dumped table first — this is a
  *  full-replace restore, not a merge. */
-export async function restoreAllTables(databaseUrl: string, dump: DatabaseDump): Promise<{ restoredTables: number; restoredRows: number }> {
+export async function restoreAllTables(databaseUrl: string, dump: DatabaseDump, archiveWriterUrl = process.env.WORK_HISTORY_ARCHIVE_WRITER): Promise<{ restoredTables: number; restoredRows: number }> {
   const client = new pg.Client({ connectionString: databaseUrl });
   await client.connect();
   let restoredRows = 0;
   try {
     await client.query("BEGIN");
+    const locators = dump.tables.work_event_archive_manifest ?? [];
+    const segments = dump.workEventArchive ?? [];
+    const byId = new Map(segments.map(segment => [segment.id, segment]));
+    if (locators.length !== segments.length || byId.size !== segments.length) {
+      throw new Error("Work history backup requires one verified segment for every locator");
+    }
+    if (locators.length) {
+      if (!archiveWriterUrl) throw new Error("Work history restore requires the archive writer");
+      const archive = new pg.Client({ connectionString: archiveWriterUrl });
+      await archive.connect();
+      try {
+        for (const locator of locators) {
+          const segment = byId.get(String(locator.id));
+          if (!segment || segment.tenantId !== locator.tenant_id || segment.sha256 !== locator.sha256 ||
+              segment.records.length !== Number(locator.row_count)) {
+            throw new Error("Work history restore locator differs from the paired segment");
+          }
+          await storeWorkEventSegment(archive, segment);
+          await verifyConfiguredWorkEventSegment(client, segment, true);
+        }
+      } finally {
+        await archive.end();
+      }
+    }
     await client.query("SET session_replication_role = replica");
     const tableNames = Object.keys(dump.tables);
     // pg returns Postgres arrays as JavaScript arrays, just as it returns JSON arrays

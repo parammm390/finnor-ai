@@ -262,7 +262,7 @@ export async function drainAuditedWaterFixtures(client, {
      ), events AS (
        INSERT INTO finnor_os.work_events(tenant_id,work_id,seq,event_type,from_status,to_status,payload)
        SELECT c.tenant_id,c.id,
-              coalesce((SELECT max(existing.seq) FROM finnor_os.work_events existing WHERE existing.work_id=c.id),0)+1,
+              finnor_os.work_event_sequence(c.tenant_id,c.id)+1,
               'phase8_water_retirement',c.previous_status,'cancelled',
               jsonb_build_object('by',$4::text,'authorizationRef',$2::text,'releaseSha',$3::text)
          FROM changed c
