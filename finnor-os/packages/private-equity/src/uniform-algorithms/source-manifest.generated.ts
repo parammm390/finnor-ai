@@ -544,7 +544,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/heartbeat.ts",
-      "sha256": "88e61f5aa1fa888928c2847889cce90059e879fff958ba719dfc852cc2edcd20"
+      "sha256": "7ed6311f47178f024e3a091987926dfbdd4bf291e305d08295de94f91fceca37"
     },
     {
       "path": "finnor-os/apps/worker/src/job-contracts.ts",
@@ -6163,5 +6163,5 @@ export default {
       "sha256": "6a46d6b8705726b160114e9d3992de3a851e13be4f09521f7ba0d5da5b3c7f99"
     }
   ],
-  "sourceDigest": "99ebba681bad35b09cdb215afe08795c858ecae8328702ee00f6a53bdfc3043d"
+  "sourceDigest": "4adcbb58a3dc5aba316cf240f74c909b9fd17afebbf495d0b6e7d90b3769015e"
 } as const;
