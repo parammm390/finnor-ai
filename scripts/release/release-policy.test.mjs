@@ -26,6 +26,28 @@ const contract = loadContract()
 const sha = "a".repeat(40)
 const expected = expectedRelease(sha)
 
+test("the protected stage role can read only the production migration connection", () => {
+  const template = JSON.parse(execFileSync(process.execPath, [
+    new URL("render-ec2-stage-stack.mjs", import.meta.url).pathname,
+  ], { encoding: "utf8" }))
+  const { StageRole, ActivationRole } = template.Resources
+  const [trust] = StageRole.Properties.AssumeRolePolicyDocument.Statement
+  assert.deepEqual(trust.Condition.StringEquals, {
+    "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+    "token.actions.githubusercontent.com:sub": "repo:parammm390@221117685/finnor-ai@1306076635:environment:production",
+  })
+  const secretPermissions = role => role.Properties.Policies
+    .flatMap(policy => policy.PolicyDocument.Statement)
+    .filter(statement => JSON.stringify(statement.Action).includes("secretsmanager:"))
+  assert.deepEqual(secretPermissions(StageRole), [{
+    Effect: "Allow",
+    Action: "secretsmanager:GetSecretValue",
+    Resource: { "Fn::Sub": "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:finnor/prod/migrations-database-url-??????" },
+    Condition: { StringEquals: { "aws:RequestedRegion": { Ref: "AWS::Region" } } },
+  }])
+  assert.deepEqual(secretPermissions(ActivationRole), [])
+})
+
 test("source checks ignore timestamp-only build changes but reject real edits and untracked directories", () => {
   const directory = mkdtempSync(join(tmpdir(), "finnor-git-regression-"))
   const git = (...args) => execFileSync("git", args, { cwd: directory, encoding: "utf8" })

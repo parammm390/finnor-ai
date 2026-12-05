@@ -254,6 +254,7 @@
       "id": "production-preflight-and-verification",
       "paths": [
         "scripts/release/preflight-production.mjs",
+        "scripts/release/release-policy.d.mts",
         "scripts/release/verify-live-release.mjs",
         "scripts/release/verify-production-parity.mjs",
         "scripts/release/verify-production-readiness.mjs",
