@@ -47,7 +47,7 @@ for (const c of manifest.capabilities) {
   if (!family || c.transport !== "http" || !c.userProduct || c.method === "GET") continue
   // Official votes use the dedicated immutable-basis control. Reassignment
   // remains attached to its actual Workforce execution object.
-  if (/\/(votes|reassign|reviewed-deck-link)$/.test(c.routePattern)) continue
+  if (/\/(votes|reassign|reviewed-deck-link|artifact-packet)$/.test(c.routePattern)) continue
   const apiPath = "/api/" + c.routePattern.replaceAll(/:([A-Za-z]+)/g, "{$1}")
   const operation = api.paths[apiPath]?.[c.method.toLowerCase()]
   if (!operation) throw new Error(`Typed human control lacks its actual OpenAPI operation: ${c.method} ${apiPath}`)

@@ -10,6 +10,7 @@ import { ArtifactDocumentEditor, type EditableParagraph } from "./ArtifactDocume
 import { ArtifactPresentationEditor, type EditableSlideText } from "./ArtifactPresentationEditor"
 import { ArtifactGovernanceDesk } from "./ArtifactGovernanceDesk"
 import { ArtifactIcHandoff } from "./ArtifactIcHandoff"
+import { ArtifactPacketPrep } from "./ArtifactPacketPrep"
 import { ArtifactPublicationDesk } from "./ArtifactPublicationDesk"
 import { ArtifactSpreadsheetEditor, type EditableCell } from "./ArtifactSpreadsheetEditor"
 import { ArtifactRecordControls } from "./ArtifactRecordControls"
@@ -50,7 +51,7 @@ function field(value: unknown, key: string): string | null { const data = value 
 function scalar(value: unknown): string { return typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? String(value) : value == null ? "Not recorded" : "Structured value" }
 const label = (value: string) => value.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replaceAll("_", " ").toLowerCase()
 
-type ArtifactCanvasProps = { documentId: string; initialVersionId: string; pinnedVersionId?: string; pinnedProjection?: Record<string, unknown>; ic?: IcWorkspace | null; icReady?: boolean; onIcRefresh?: () => void; onSelectIcCase?: (id: string) => void; onClose: () => void; onVersionChange?: (versionId: string) => void }
+type ArtifactCanvasProps = { documentId: string; initialVersionId: string; pinnedVersionId?: string; pinnedProjection?: Record<string, unknown>; ic?: IcWorkspace | null; icReady?: boolean; isWorkDeck?: boolean; onIcRefresh?: () => void; onSelectIcCase?: (id: string) => void; onClose: () => void; onVersionChange?: (versionId: string) => void }
 
 export function ArtifactCanvas(props: ArtifactCanvasProps) {
   const [selection, setSelection] = useState({ documentId: props.documentId, initialVersionId: props.initialVersionId, versionId: props.initialVersionId })
@@ -62,7 +63,7 @@ export function ArtifactCanvas(props: ArtifactCanvasProps) {
   }} />
 }
 
-function ArtifactVersion({ documentId, pinnedVersionId, pinnedProjection, ic, icReady, onIcRefresh, onSelectIcCase, onClose, versionId, scope, onSelectVersion }: ArtifactCanvasProps & {
+function ArtifactVersion({ documentId, pinnedVersionId, pinnedProjection, ic, icReady, isWorkDeck, onIcRefresh, onSelectIcCase, onClose, versionId, scope, onSelectVersion }: ArtifactCanvasProps & {
   versionId: string; scope: ReturnType<typeof usePrivateRequestScope>; onSelectVersion: (versionId: string) => void
 }) {
   const [state, setState] = useState<ArtifactState>({ meta: null, ir: null, error: null, loading: true })
@@ -184,6 +185,7 @@ function ArtifactVersion({ documentId, pinnedVersionId, pinnedProjection, ic, ic
       <ArtifactRecordControls key={`source-records:${versionId}`} documentId={documentId} versionId={versionId} kind={ir.kind} anchors={ir.nodes} />
       {!pinnedVersionId && ir.kind === "pptx" ? <ArtifactPublicationDesk key={`publication:${versionId}`} documentId={documentId} versionId={versionId} semanticHash={ir.semanticHash} title={meta.document.title} dealId={ic?.case.dealId ?? null} reviews={meta.reviews} providerCreations={meta.providerCreations} onRecorded={() => { if (isCurrent()) scope.invalidate() }} onVersionChange={selectVersion} /> : null}
       {!pinnedVersionId && ir.kind === "pptx" && onIcRefresh ? <ArtifactIcHandoff key={`handoff:${versionId}`} documentId={documentId} versionId={versionId} format={ir.kind} reviews={meta.reviews} bindingCount={meta.bindings.length} publications={meta.publications} providerCreations={meta.providerCreations} ic={ic ?? null} writable={Boolean(icReady)} onIcRefresh={onIcRefresh} onSelectIcCase={onSelectIcCase} /> : null}
+      {!pinnedVersionId && isWorkDeck && ic && icReady ? <ArtifactPacketPrep key={`${ic.case.id}:${ic.case.version}:${versionId}`} caseId={ic.case.id} caseVersion={ic.case.version} documentId={documentId} versionId={versionId} onOpenDeck={selectVersion} /> : null}
       <section className="ct-artifact__section"><h3>Governance and provenance</h3><div className="ct-artifact__governance"><div><strong>Comments · {meta.comments.length}</strong>{meta.comments.map((comment, index) => <p key={field(comment, "id") ?? index}>{field(comment, "anchorId") ?? "Anchor unavailable"} · {field(comment, "body") ?? "Comment unavailable"}</p>)}</div><div><strong>Bindings · {meta.bindings.length}</strong>{meta.bindings.map((binding, index) => <p key={field(binding, "id") ?? index}>{field(binding, "anchorId") ?? "Anchor unavailable"} → {field(binding, "targetKind") ?? "Target unavailable"} {field(binding, "targetId") ?? ""}</p>)}</div><div><strong>Reviews · {meta.reviews.length}</strong>{meta.reviews.map((review, index) => <p key={field(review, "id") ?? index}>{label(field(review, "state") ?? "state unavailable")}</p>)}</div><div><strong>Replacement publications · {meta.publications.length}</strong>{meta.publications.map((publication, index) => <p key={field(publication, "id") ?? index}>{label(field(publication, "status") ?? "status unavailable")}</p>)}</div><div><strong>Provider file creations · {meta.providerCreations.length}</strong>{meta.providerCreations.map((creation, index) => <p key={field(creation, "id") ?? index}>{label(field(creation, "status") ?? "status unavailable")} · {field(creation, "fileName") ?? "Name unavailable"}</p>)}</div><div><strong>Lineage · {meta.lineage.length}</strong>{meta.lineage.map((line, index) => <p key={field(line, "id") ?? index}>{label(field(line, "relation") ?? "relation unavailable")}</p>)}</div></div></section>
       {ir.warnings.length ? <section className="ct-artifact__section ct-artifact__warnings"><h3>Parse and fidelity notes</h3>{ir.warnings.map((warning) => <p key={warning}>{warning.replaceAll("_", " ")}</p>)}</section> : null}
     </> : null}

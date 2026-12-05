@@ -181,6 +181,7 @@ export interface IcWorkspaceReadModel {
   artifacts: {
     memo: Record<string, unknown> | null;
     deck: Record<string, unknown> | null;
+    workbook?: Record<string, unknown>;
   };
   underwriting: {
     run: Record<string, unknown>;

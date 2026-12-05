@@ -69,6 +69,7 @@ export const IcSelectMemoSchema = z.object({
   artifactRole: z.enum(["MEMO", "DECK"]),
   documentId: IcUuidSchema,
   documentVersionId: IcUuidSchema,
+  artifactReviewId: IcUuidSchema.optional(),
   underwritingRunId: IcUuidSchema.optional(),
   evidenceCutoffAt: timestamp,
   sourceCompleteness: z.enum(["COMPLETE", "INCOMPLETE", "CONFLICTING", "UNKNOWN"]),

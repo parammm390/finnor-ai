@@ -1410,8 +1410,8 @@
     },
     {
       "file": "packages/orchestration/src/compiler.ts",
-      "bytes": 94467,
-      "sha256": "9edc124c079b055ccb886f0ddac548c9942b1e19da9e127ff35d6c36e301666f"
+      "bytes": 97671,
+      "sha256": "206080e5bdd3395dc5000c2d0e92caee3ee8be74280de599f1a002aab770f55d"
     },
     {
       "file": "packages/orchestration/src/conversation-answer-read.ts",
@@ -1830,8 +1830,8 @@
     },
     {
       "file": "packages/presentation-ir/src/index.ts",
-      "bytes": 14314,
-      "sha256": "8ad1c76bdc4a190bb45da50b419ccf495d37fa502c7e4d2a17f27ded3d0e9069"
+      "bytes": 14740,
+      "sha256": "63ab6995ec30df533c3c715d451937383acaabbb8c118780468cdce8aaf658e3"
     },
     {
       "file": "packages/private-equity/package.json",
@@ -2606,7 +2606,7 @@
     {
       "file": "packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
       "bytes": 8809,
-      "sha256": "b0a000098144482f9ccbf9d235d49af5141672146e023273f7a6c7c5f5af9312"
+      "sha256": "b35e9c0da907410b837248083640a2321cded660259961c323b4f0c383a0a39e"
     },
     {
       "file": "packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -2699,14 +2699,19 @@
       "sha256": "aba51a3a05b95243845895b55c8fa6202b8d73703d3e387045cf28306a1c3d81"
     },
     {
+      "file": "packages/private-equity/src/ic-artifact-packet.ts",
+      "bytes": 25675,
+      "sha256": "23d6bf5916aa94506ed5f40a61b05a33c6d5f2762aa5e8ebec46021a163f3517"
+    },
+    {
       "file": "packages/private-equity/src/ic-memo-access.ts",
       "bytes": 4484,
       "sha256": "3a398818ea35b7b68cb3d11cd5fb762ba4da8a31315791e581f1f2d26b7a8e3f"
     },
     {
       "file": "packages/private-equity/src/ic-repository.ts",
-      "bytes": 156925,
-      "sha256": "301641a15d555bc407e46db64ad2c9e8a5c0d08ddbb137992a90c149fb3b133c"
+      "bytes": 158656,
+      "sha256": "0c3748e10043f5aeae075372383a394d95b1f0ed987aaccfdde63505a2a2f50f"
     },
     {
       "file": "packages/private-equity/src/ic-telemetry.ts",
@@ -2715,8 +2720,8 @@
     },
     {
       "file": "packages/private-equity/src/ic-types.ts",
-      "bytes": 6980,
-      "sha256": "2e8e6bf0fef155d0e782b557d0b5987f5c2a62b75752b363540fc6c0ba915e6e"
+      "bytes": 7020,
+      "sha256": "eb4b0e856e3e943b8075ad5739b4b61ec9af67fd5f2ac5945211aef82b0059a9"
     },
     {
       "file": "packages/private-equity/src/institution-program/canonical-json.ts",
@@ -3051,7 +3056,7 @@
     {
       "file": "packages/private-equity/src/policy-learning/source-manifest.generated.ts",
       "bytes": 13772,
-      "sha256": "e6d3a286846d227bd269f114efb98b73a75ee5ab1745c77e8d241e1417111cf4"
+      "sha256": "6a30b1db1d9644b56bfce4752faacfdbf029f3cf6d4be236869848171bb290ae"
     },
     {
       "file": "packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3606,7 +3611,7 @@
     {
       "file": "packages/private-equity/src/system-identification/source-manifest.generated.ts",
       "bytes": 19716,
-      "sha256": "4dc0651307473ec755e1a7f82fcbcd56c5b22a405183b9e5f05217dd8211e3fe"
+      "sha256": "42441c51b238a4219777692152348fb61348396133e2739575fbf64005189e5a"
     },
     {
       "file": "packages/private-equity/src/system-identification/source-paths.ts",
@@ -3665,13 +3670,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 270170,
-      "sha256": "954b8235f52fa64b0a478135bb0d46cec450490a06328d15949db186105d56d8"
+      "bytes": 270510,
+      "sha256": "943a6fc7decd4a2dfab0fa854194bda542104f0e140efbc83b6525bce89a7347"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 103638,
-      "sha256": "3059f3b1c934eca08beb853fb1fbb83757bb96cf6caed285f9b672e7c3598475"
+      "bytes": 103762,
+      "sha256": "5708192745949b349817599c0d52f0ba2cc18d4629c0d4e0acc642cc6f39f720"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
@@ -4170,8 +4175,8 @@
     },
     {
       "file": "packages/spreadsheet-ir/src/index.ts",
-      "bytes": 24165,
-      "sha256": "87f5ccc7012f325ecd1c8c2443f9cd80e6d7d2775975f27ff6fc35334704b8ca"
+      "bytes": 25167,
+      "sha256": "23849c339023ce3a25fb380b3377048720b9c8f6d12518c05a5b071a141a0d0e"
     },
     {
       "file": "packages/tools/package.json",
