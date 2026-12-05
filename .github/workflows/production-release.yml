@@ -12,8 +12,65 @@ permissions:
   contents: read
 
 jobs:
+  release-target:
+    name: Check production deployment configuration
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    outputs:
+      target: ${{ steps.select.outputs.target }}
+    steps:
+      - name: Select the configured production route
+        id: select
+        env:
+          FINNOR_LEGACY_DEPLOY_ENABLED: ${{ vars.FINNOR_LEGACY_DEPLOY_ENABLED }}
+          FINNOR_EC2_STAGE_ROLE_ARN: ${{ vars.FINNOR_EC2_STAGE_ROLE_ARN }}
+          FINNOR_EC2_ACTIVATE_ROLE_ARN: ${{ vars.FINNOR_EC2_ACTIVATE_ROLE_ARN }}
+          FINNOR_EC2_STAGE_ACCOUNT: ${{ vars.FINNOR_EC2_STAGE_ACCOUNT }}
+          FINNOR_EC2_STAGE_INSTANCE: ${{ vars.FINNOR_EC2_STAGE_INSTANCE }}
+          FINNOR_EC2_STAGE_BUCKET: ${{ vars.FINNOR_EC2_STAGE_BUCKET }}
+          FINNOR_EC2_STAGE_DOCUMENT_VERSION: ${{ vars.FINNOR_EC2_STAGE_DOCUMENT_VERSION }}
+          FINNOR_EC2_ACTIVATE_DOCUMENT_VERSION: ${{ vars.FINNOR_EC2_ACTIVATE_DOCUMENT_VERSION }}
+        run: |
+          set -euo pipefail
+          if [[ "$FINNOR_LEGACY_DEPLOY_ENABLED" =~ ^[Tt][Rr][Uu][Ee]$ ]]; then
+            if [[ -n "$FINNOR_EC2_ACTIVATE_ROLE_ARN" ]]; then
+              echo '::error::Both legacy deployment and Virginia EC2 activation are configured.'
+              exit 1
+            fi
+            echo 'target=legacy' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # These non-secret identifiers are checked before production approval.
+          missing=()
+          for name in FINNOR_EC2_STAGE_ROLE_ARN FINNOR_EC2_ACTIVATE_ROLE_ARN \
+            FINNOR_EC2_STAGE_ACCOUNT FINNOR_EC2_STAGE_INSTANCE FINNOR_EC2_STAGE_BUCKET \
+            FINNOR_EC2_STAGE_DOCUMENT_VERSION FINNOR_EC2_ACTIVATE_DOCUMENT_VERSION; do
+            if [[ ! "${!name}" =~ [^[:space:]] ]]; then
+              missing+=("$name")
+            fi
+          done
+          if (( ${#missing[@]} )); then
+            printf '::error::Virginia EC2 deployment requires repository Actions variables: %s\n' "${missing[*]}"
+            exit 1
+          fi
+          account=147192460071
+          if [[ "$FINNOR_EC2_STAGE_ACCOUNT" != "$account" ]]; then
+            printf '::error::FINNOR_EC2_STAGE_ACCOUNT must be %s.\n' "$account"
+            exit 1
+          fi
+          for name in FINNOR_EC2_STAGE_ROLE_ARN FINNOR_EC2_ACTIVATE_ROLE_ARN; do
+            if [[ ! "${!name}" =~ ^arn:aws:iam::${account}:role/([^[:space:]]*/)?[a-zA-Z0-9+=,.@_-]+$ ]]; then
+              printf '::error::%s must be an IAM role ARN in account %s.\n' "$name" "$account"
+              exit 1
+            fi
+          done
+          echo 'target=ec2' >> "$GITHUB_OUTPUT"
+
   release-profile:
     name: Select committed release profile without production authority
+    needs: release-target
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     outputs:
@@ -59,6 +116,7 @@ jobs:
 
   source-release-gate:
     name: "Release prerequisite - Source checks"
+    needs: release-target
     uses: ./.github/workflows/source-checks.yml
 
   backend-release-gate:
@@ -93,8 +151,8 @@ jobs:
 
   post-merge-certification:
     name: post-merge-certification
-    needs: [source-release-gate, backend-release-gate, security-release-gate, readiness-release-gate, root-release-gate, release-profile, phase-w-release-gate]
-    if: ${{ always() }}
+    needs: [release-target, source-release-gate, backend-release-gate, security-release-gate, readiness-release-gate, root-release-gate, release-profile, phase-w-release-gate]
+    if: ${{ !cancelled() && needs.release-target.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -176,8 +234,8 @@ jobs:
 
   runtime-artifact:
     name: Build and publish the certified API and worker image
-    needs: [post-merge-certification, backend-release-gate]
-    if: ${{ !cancelled() && needs.post-merge-certification.result == 'success' && needs.backend-release-gate.result == 'success' }}
+    needs: [release-target, post-merge-certification, backend-release-gate]
+    if: ${{ !cancelled() && needs.release-target.outputs.target == 'legacy' && needs.post-merge-certification.result == 'success' && needs.backend-release-gate.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -305,8 +363,8 @@ jobs:
 
   runtime-arm64-artifact:
     name: Build and publish the certified ARM64 API and worker image
-    needs: [post-merge-certification]
-    if: ${{ !cancelled() && needs.post-merge-certification.result == 'success' }}
+    needs: [release-target, post-merge-certification, ec2-stage]
+    if: ${{ !cancelled() && needs.release-target.outputs.target == 'ec2' && needs.post-merge-certification.result == 'success' && needs.ec2-stage.result == 'success' }}
     permissions:
       contents: read
       packages: write
@@ -317,8 +375,8 @@ jobs:
 
   ec2-stage:
     name: Stage the certified ARM64 web release on Virginia EC2
-    needs: [post-merge-certification, frontend-artifact]
-    if: ${{ !cancelled() && needs.post-merge-certification.result == 'success' && needs.frontend-artifact.result == 'success' && vars.FINNOR_EC2_STAGE_ROLE_ARN != '' }}
+    needs: [release-target, post-merge-certification, frontend-artifact]
+    if: ${{ !cancelled() && needs.release-target.outputs.target == 'ec2' && needs.post-merge-certification.result == 'success' && needs.frontend-artifact.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
@@ -379,8 +437,8 @@ jobs:
 
   ec2-deploy:
     name: Activate the certified release on the Virginia origin
-    needs: [post-merge-certification, runtime-arm64-artifact, ec2-stage]
-    if: ${{ !cancelled() && needs.post-merge-certification.result == 'success' && needs.runtime-arm64-artifact.result == 'success' && needs.ec2-stage.result == 'success' && vars.FINNOR_EC2_ACTIVATE_ROLE_ARN != '' && vars.FINNOR_LEGACY_DEPLOY_ENABLED != 'true' }}
+    needs: [release-target, post-merge-certification, runtime-arm64-artifact, ec2-stage]
+    if: ${{ !cancelled() && needs.release-target.outputs.target == 'ec2' && needs.post-merge-certification.result == 'success' && needs.runtime-arm64-artifact.result == 'success' && needs.ec2-stage.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment: production
@@ -473,7 +531,7 @@ jobs:
         uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
         with:
           role-to-assume: ${{ vars.FINNOR_EC2_ACTIVATE_ROLE_ARN }}
-          allowed-account-ids: "236550433442"
+          allowed-account-ids: "147192460071"
           aws-region: us-east-1
           unset-current-credentials: true
       - name: Switch the prepared frontend and realtime origins and verify release
@@ -491,10 +549,10 @@ jobs:
 
   release:
     name: "Deploy verified merged main"
-    needs: [post-merge-certification, runtime-artifact]
+    needs: [release-target, post-merge-certification, runtime-artifact]
     # This job still deploys to Vercel (disabled) and the old AWS project. It stays
     # off until the deployment contract targets the server that serves production.
-    if: ${{ !cancelled() && needs.post-merge-certification.result == 'success' && needs.runtime-artifact.result == 'success' && vars.FINNOR_LEGACY_DEPLOY_ENABLED == 'true' && vars.FINNOR_EC2_ACTIVATE_ROLE_ARN == '' }}
+    if: ${{ !cancelled() && needs.release-target.outputs.target == 'legacy' && needs.post-merge-certification.result == 'success' && needs.runtime-artifact.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -643,10 +701,10 @@ jobs:
       - name: Authenticate exact AWS project with GitHub OIDC for ECR
         uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
         with:
-          role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::601804670058:role/finnor-github-actions-deploy' }}
+          role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::147192460071:role/finnor-github-actions-deploy' }}
           aws-region: ${{ env.AWS_REGION }}
           inline-session-policy: >-
-            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"ecr:GetAuthorizationToken","Resource":"*"},{"Effect":"Allow","Action":["ecr:BatchCheckLayerAvailability","ecr:BatchGetImage","ecr:CompleteLayerUpload","ecr:DescribeImages","ecr:DescribeRepositories","ecr:GetDownloadUrlForLayer","ecr:InitiateLayerUpload","ecr:PutImage","ecr:UploadLayerPart"],"Resource":"arn:aws:ecr:us-east-1:601804670058:repository/finnor-worker"}]}
+            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"ecr:GetAuthorizationToken","Resource":"*"},{"Effect":"Allow","Action":["ecr:BatchCheckLayerAvailability","ecr:BatchGetImage","ecr:CompleteLayerUpload","ecr:DescribeImages","ecr:DescribeRepositories","ecr:GetDownloadUrlForLayer","ecr:InitiateLayerUpload","ecr:PutImage","ecr:UploadLayerPart"],"Resource":"arn:aws:ecr:us-east-1:147192460071:repository/finnor-worker"}]}
 
       - name: Publish or reuse exact worker image in ECR
         env:
@@ -706,10 +764,10 @@ jobs:
       - name: Authenticate exact AWS project with GitHub OIDC for preflight
         uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
         with:
-          role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::601804670058:role/finnor-github-actions-deploy' }}
+          role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::147192460071:role/finnor-github-actions-deploy' }}
           aws-region: ${{ env.AWS_REGION }}
           inline-session-policy: >-
-            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["cloudformation:DescribeStacks","ecr:DescribeImages","ecr:DescribeRepositories","ecs:DescribeClusters","ecs:DescribeServices","ecs:DescribeTaskDefinition","elasticloadbalancing:DescribeLoadBalancers","elasticloadbalancing:DescribeTargetGroups","elasticloadbalancing:DescribeListeners","elasticloadbalancing:DescribeLoadBalancerAttributes","ec2:DescribeSecurityGroups","ec2:DescribeNatGateways"],"Resource":"*"},{"Effect":"Allow","Action":"secretsmanager:GetSecretValue","Resource":["arn:aws:secretsmanager:us-east-1:601804670058:secret:finnor/prod/database-url-??????","arn:aws:secretsmanager:us-east-1:601804670058:secret:finnor/prod/worker-database-url-??????"]}]}
+            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["cloudformation:DescribeStacks","ecr:DescribeImages","ecr:DescribeRepositories","ecs:DescribeClusters","ecs:DescribeServices","ecs:DescribeTaskDefinition","elasticloadbalancing:DescribeLoadBalancers","elasticloadbalancing:DescribeTargetGroups","elasticloadbalancing:DescribeListeners","elasticloadbalancing:DescribeLoadBalancerAttributes","ec2:DescribeSecurityGroups","ec2:DescribeNatGateways"],"Resource":"*"},{"Effect":"Allow","Action":"secretsmanager:GetSecretValue","Resource":["arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/database-url-??????","arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/worker-database-url-??????"]}]}
 
       - name: Preflight every AWS, Vercel, and database production target
         run: |
@@ -838,10 +896,10 @@ jobs:
       - name: Authenticate exact AWS project with GitHub OIDC for fresh compute preflight
         uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
         with:
-          role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::601804670058:role/finnor-github-actions-deploy' }}
+          role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::147192460071:role/finnor-github-actions-deploy' }}
           aws-region: ${{ env.AWS_REGION }}
           inline-session-policy: >-
-            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["cloudformation:DescribeStacks","ecr:DescribeImages","ecr:DescribeRepositories","ecs:DescribeClusters","ecs:DescribeServices","ecs:DescribeTaskDefinition","elasticloadbalancing:DescribeLoadBalancers","elasticloadbalancing:DescribeTargetGroups","elasticloadbalancing:DescribeListeners","elasticloadbalancing:DescribeLoadBalancerAttributes","ec2:DescribeSecurityGroups","ec2:DescribeNatGateways"],"Resource":"*"},{"Effect":"Allow","Action":"secretsmanager:GetSecretValue","Resource":["arn:aws:secretsmanager:us-east-1:601804670058:secret:finnor/prod/database-url-??????","arn:aws:secretsmanager:us-east-1:601804670058:secret:finnor/prod/worker-database-url-??????"]}]}
+            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["cloudformation:DescribeStacks","ecr:DescribeImages","ecr:DescribeRepositories","ecs:DescribeClusters","ecs:DescribeServices","ecs:DescribeTaskDefinition","elasticloadbalancing:DescribeLoadBalancers","elasticloadbalancing:DescribeTargetGroups","elasticloadbalancing:DescribeListeners","elasticloadbalancing:DescribeLoadBalancerAttributes","ec2:DescribeSecurityGroups","ec2:DescribeNatGateways"],"Resource":"*"},{"Effect":"Allow","Action":"secretsmanager:GetSecretValue","Resource":["arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/database-url-??????","arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/worker-database-url-??????"]}]}
 
       - name: Refresh compute preflight immediately before AWS mutation
         run: |
@@ -857,10 +915,10 @@ jobs:
       - name: Authenticate exact AWS project with GitHub OIDC for ECS
         uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
         with:
-          role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::601804670058:role/finnor-github-actions-deploy' }}
+          role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::147192460071:role/finnor-github-actions-deploy' }}
           aws-region: ${{ env.AWS_REGION }}
           inline-session-policy: >-
-            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["cloudformation:CreateChangeSet","cloudformation:ExecuteChangeSet"],"Resource":"arn:aws:cloudformation:us-east-1:601804670058:stack/finnor-production/*","Condition":{"StringLike":{"cloudformation:ChangeSetName":["finnor-compute-*","arn:aws:cloudformation:us-east-1:601804670058:changeSet/finnor-compute-*/*"]}}},{"Effect":"Allow","Action":["cloudformation:DescribeStacks","ecs:DescribeTaskDefinition","elasticloadbalancing:DescribeTargetGroups","elasticloadbalancing:DescribeTargetHealth","ec2:DescribeSubnets","ec2:DescribeVpcs","ec2:DescribeSecurityGroups","ecs:DescribeClusters","elasticloadbalancing:DescribeTargetGroupAttributes","ecr:DescribeImages","ecr:DescribeRepositories","elasticloadbalancing:DescribeLoadBalancers","elasticloadbalancing:DescribeLoadBalancerAttributes","elasticloadbalancing:DescribeCapacityReservation","elasticloadbalancing:DescribeTags"],"Resource":"*"},{"Effect":"Allow","Action":["ecs:DescribeServices","ecs:UpdateService","ecs:RegisterTaskDefinition","ecs:DescribeTasks","ecs:TagResource","ecs:UntagResource","ecs:ListTagsForResource","ecs:DescribeServiceDeployments","ecs:ListServiceDeployments","ecs:StopServiceDeployment","cloudformation:GetTemplate","cloudformation:DescribeChangeSet","iam:GetRole"],"Resource":["arn:aws:ecs:us-east-1:601804670058:*finnor-*","arn:aws:cloudformation:us-east-1:601804670058:stack/finnor-production/*","arn:aws:iam::601804670058:role/finnor-*"]},{"Effect":"Allow","Action":"iam:PassRole","Resource":"arn:aws:iam::601804670058:role/finnor-*","Condition":{"StringEquals":{"iam:PassedToService":"ecs-tasks.amazonaws.com"}}},{"Effect":"Allow","Action":"ecs:DeregisterTaskDefinition","Resource":"*","Condition":{"StringEquals":{"aws:CalledViaFirst":"cloudformation.amazonaws.com","aws:CalledViaLast":"cloudformation.amazonaws.com"}}},{"Effect":"Allow","Action":"ecs:ListTasks","Resource":"*","Condition":{"ArnEquals":{"ecs:cluster":"arn:aws:ecs:us-east-1:601804670058:cluster/finnor-production"}}}]}
+            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["cloudformation:CreateChangeSet","cloudformation:ExecuteChangeSet"],"Resource":"arn:aws:cloudformation:us-east-1:147192460071:stack/finnor-production/*","Condition":{"StringLike":{"cloudformation:ChangeSetName":["finnor-compute-*","arn:aws:cloudformation:us-east-1:147192460071:changeSet/finnor-compute-*/*"]}}},{"Effect":"Allow","Action":["cloudformation:DescribeStacks","ecs:DescribeTaskDefinition","elasticloadbalancing:DescribeTargetGroups","elasticloadbalancing:DescribeTargetHealth","ec2:DescribeSubnets","ec2:DescribeVpcs","ec2:DescribeSecurityGroups","ecs:DescribeClusters","elasticloadbalancing:DescribeTargetGroupAttributes","ecr:DescribeImages","ecr:DescribeRepositories","elasticloadbalancing:DescribeLoadBalancers","elasticloadbalancing:DescribeLoadBalancerAttributes","elasticloadbalancing:DescribeCapacityReservation","elasticloadbalancing:DescribeTags"],"Resource":"*"},{"Effect":"Allow","Action":["ecs:DescribeServices","ecs:UpdateService","ecs:RegisterTaskDefinition","ecs:DescribeTasks","ecs:TagResource","ecs:UntagResource","ecs:ListTagsForResource","ecs:DescribeServiceDeployments","ecs:ListServiceDeployments","ecs:StopServiceDeployment","cloudformation:GetTemplate","cloudformation:DescribeChangeSet","iam:GetRole"],"Resource":["arn:aws:ecs:us-east-1:147192460071:*finnor-*","arn:aws:cloudformation:us-east-1:147192460071:stack/finnor-production/*","arn:aws:iam::147192460071:role/finnor-*"]},{"Effect":"Allow","Action":"iam:PassRole","Resource":"arn:aws:iam::147192460071:role/finnor-*","Condition":{"StringEquals":{"iam:PassedToService":"ecs-tasks.amazonaws.com"}}},{"Effect":"Allow","Action":"ecs:DeregisterTaskDefinition","Resource":"*","Condition":{"StringEquals":{"aws:CalledViaFirst":"cloudformation.amazonaws.com","aws:CalledViaLast":"cloudformation.amazonaws.com"}}},{"Effect":"Allow","Action":"ecs:ListTasks","Resource":"*","Condition":{"ArnEquals":{"ecs:cluster":"arn:aws:ecs:us-east-1:147192460071:cluster/finnor-production"}}}]}
 
       - name: Deploy or resume governed four-class AWS compute plane
         run: |
@@ -916,18 +974,23 @@ jobs:
   production-delivery:
     name: Verify public production delivery
     if: ${{ always() }}
-    needs: [post-merge-certification, release, ec2-stage, ec2-deploy]
+    needs: [release-target, post-merge-certification, release, ec2-stage, ec2-deploy]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions: {}
     steps:
       - name: Require successful deployment of certified main
         env:
+          TARGET_RESULT: ${{ needs.release-target.result }}
           CERTIFICATION_RESULT: ${{ needs.post-merge-certification.result }}
           DEPLOY_RESULT: ${{ needs.release.result }}
           EC2_STAGE_RESULT: ${{ needs.ec2-stage.result }}
           EC2_DEPLOY_RESULT: ${{ needs.ec2-deploy.result }}
         run: |
+          if [[ "$TARGET_RESULT" != success ]]; then
+            echo '::error::Production delivery blocked by the deployment configuration check.'
+            exit 1
+          fi
           if [[ "$CERTIFICATION_RESULT" == success && "$DEPLOY_RESULT" == success && "$EC2_DEPLOY_RESULT" == skipped ]]; then
             exit 0
           fi

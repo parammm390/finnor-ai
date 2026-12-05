@@ -1,5 +1,7 @@
 version: 2
 updates:
+  # Dependabot updates workflow references only. For an action listed in
+  # infra/deployment/release-toolchain.json, update its version and SHA there in the same PR.
   - package-ecosystem: github-actions
     directory: /
     schedule:

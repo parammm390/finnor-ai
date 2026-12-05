@@ -15,6 +15,7 @@ const records = []
 const requiredCases = [
   "actual-release-session-handler-closure",
   "same-arm64-native-builder",
+  "production-target-preflight",
   "production-delivery-job-results",
   "virginia-supplier-canary-publication",
   "actual-image-owner-process-collection",
@@ -41,7 +42,7 @@ test.after(() => {
 test("actual release sessions fit STS and cover CloudFormation ECS replacement handlers", () => {
   const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
   const runtimeArtifact = workflowJob(workflow, "runtime-artifact")
-  assert.match(runtimeArtifact, /needs: \[post-merge-certification, backend-release-gate\]/)
+  assert.match(runtimeArtifact, /needs: \[release-target, post-merge-certification, backend-release-gate\]/)
   assert.doesNotMatch(runtimeArtifact, /FINNOR_LEGACY_DEPLOY_ENABLED|VERCEL_TOKEN|configure-aws-credentials|environment: production|id-token: write/)
   const smoke = runtimeArtifact.indexOf("bash scripts/release/smoke-worker-image.sh")
   const publish = runtimeArtifact.indexOf("bash scripts/release/publish-runtime-image.sh")
@@ -76,6 +77,52 @@ test("certified main publishes the same native ARM64 image qualified on pull req
   records.push({ case: "same-arm64-native-builder", releaseCommit: "github.sha", publishesFromPullRequest: false })
 })
 
+test("production target preflight fails before builds when the deployment is unconfigured", () => {
+  const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
+  const preflight = workflowJob(workflow, "release-target")
+  const script = preflight.match(/^ {8}run: \|\n([\s\S]*)/m)?.[1].replace(/^ {10}/gm, "")
+  assert.ok(script)
+  const bindings = {
+    FINNOR_EC2_STAGE_ROLE_ARN: "arn:aws:iam::147192460071:role/stage-role",
+    FINNOR_EC2_ACTIVATE_ROLE_ARN: "arn:aws:iam::147192460071:role/release/activate-role",
+    FINNOR_EC2_STAGE_ACCOUNT: "147192460071",
+    FINNOR_EC2_STAGE_INSTANCE: "i-00000000000000001",
+    FINNOR_EC2_STAGE_BUCKET: "finnor-fixture",
+    FINNOR_EC2_STAGE_DOCUMENT_VERSION: "1",
+    FINNOR_EC2_ACTIVATE_DOCUMENT_VERSION: "2",
+  }
+  const keys = Object.keys(bindings)
+  const empty = Object.fromEntries(keys.map(key => [key, ""]))
+  const cases = [
+    { name: "no configuration", bindings: empty, missing: keys },
+    { name: "complete Virginia configuration", bindings, target: "ec2" },
+    { name: "legacy enabled", bindings: empty, legacy: "true", target: "legacy" },
+    { name: "conflicting targets", bindings, legacy: "true" },
+    ...keys.map(key => ({ name: `missing ${key}`, bindings: { ...bindings, [key]: "" }, missing: [key] })),
+    { name: "old Virginia account", bindings: { ...bindings, FINNOR_EC2_STAGE_ACCOUNT: "236550433442" }, invalid: "FINNOR_EC2_STAGE_ACCOUNT" },
+    ...["FINNOR_EC2_STAGE_ROLE_ARN", "FINNOR_EC2_ACTIVATE_ROLE_ARN"].map(key => ({
+      name: `old account in ${key}`,
+      bindings: { ...bindings, [key]: bindings[key].replace("147192460071", "236550433442") },
+      invalid: key,
+    })),
+  ]
+  const directory = mkdtempSync(join(tmpdir(), "finnor-target-preflight-"))
+  try {
+    const output = join(directory, "out")
+    for (const fixture of cases) {
+      writeFileSync(output, "")
+      const result = spawnSync("bash", ["-c", script], { encoding: "utf8", timeout: 1000, env: {
+        ...process.env, ...fixture.bindings, GITHUB_OUTPUT: output, FINNOR_LEGACY_DEPLOY_ENABLED: fixture.legacy ?? "",
+      } })
+      assert.equal(result.status, fixture.target ? 0 : 1, fixture.name + " " + result.stdout + result.stderr)
+      assert.equal(readFileSync(output, "utf8"), fixture.target ? `target=${fixture.target}\n` : "", fixture.name)
+      for (const missing of fixture.missing ?? []) assert.ok(result.stdout.includes(missing), fixture.name)
+      if (fixture.invalid) assert.ok(result.stdout.includes(fixture.invalid), fixture.name)
+    }
+  } finally { rmSync(directory, { recursive: true, force: true }) }
+  records.push({ case: "production-target-preflight", checks: cases.map(({ name, target }) => ({ name, target: target ?? null })) })
+})
+
 test("production delivery accepts one completed deploy and refuses stage-only runs", () => {
   const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
   const delivery = workflowJob(workflow, "production-delivery")
@@ -83,16 +130,17 @@ test("production delivery accepts one completed deploy and refuses stage-only ru
   assert.ok(guard)
   const script = guard.replace(/^ {10}/gm, "")
   const proofs = [
-    ["stage only", "success", "skipped", "success", "skipped", 1],
-    ["Virginia delivered", "success", "skipped", "success", "success", 0],
-    ["legacy delivered", "success", "success", "skipped", "skipped", 0],
-    ["both participants reported success", "success", "success", "success", "success", 1],
-    ["missing certification", "failure", "skipped", "success", "success", 1],
-    ["missing Virginia stage", "success", "skipped", "skipped", "success", 1],
+    ["stage only", "success", "success", "skipped", "success", "skipped", 1],
+    ["Virginia delivered", "success", "success", "skipped", "success", "success", 0],
+    ["legacy delivered", "success", "success", "success", "skipped", "skipped", 0],
+    ["both participants reported success", "success", "success", "success", "success", "success", 1],
+    ["missing certification", "success", "failure", "skipped", "success", "success", 1],
+    ["missing Virginia stage", "success", "success", "skipped", "skipped", "success", 1],
+    ["missing deploy configuration", "failure", "success", "skipped", "success", "success", 1],
   ]
-  for (const [name, certification, legacy, stage, activation, status] of proofs) {
+  for (const [name, target, certification, legacy, stage, activation, status] of proofs) {
     const run = spawnSync("bash", ["-c", script], { encoding: "utf8", env: {
-      ...process.env, CERTIFICATION_RESULT: certification, DEPLOY_RESULT: legacy,
+      ...process.env, TARGET_RESULT: target, CERTIFICATION_RESULT: certification, DEPLOY_RESULT: legacy,
       EC2_STAGE_RESULT: stage, EC2_DEPLOY_RESULT: activation,
     } })
     assert.equal(run.status, status, name + " " + run.stdout + run.stderr)
@@ -291,7 +339,7 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["arm64-publish-from-pr", "arm64-runtime-qualification.yml", text => text.replace("contents: read", "packages: write")],
     ["deploy-without-successful-runtime", "production-release.yml", text => text.replace("needs.runtime-artifact.result == 'success'", "true")],
     ["ec2-stage-uses-x64-build", "production-release.yml", text => text.replace("runs-on: ubuntu-24.04-arm", "runs-on: ubuntu-latest")],
-    ["ec2-stage-skips-certification", "production-release.yml", text => text.replace("needs: [post-merge-certification, frontend-artifact]", "needs: [frontend-artifact]")],
+    ["ec2-stage-skips-certification", "production-release.yml", text => text.replace("needs: [release-target, post-merge-certification, frontend-artifact]", "needs: [release-target, frontend-artifact]")],
     ["ec2-stage-misses-protected-environment", "production-release.yml", text => text.replace("timeout-minutes: 15\n    environment: production", "timeout-minutes: 15")],
     ["ec2-stage-misses-guard-environment", "production-release.yml", text => {
       const job = workflowJob(text, "ec2-stage")
@@ -301,7 +349,16 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
       text.replace('node scripts/release/verify-production-browser-auth.mjs >> "$GITHUB_ENV"', "true")],
     ["ec2-stage-counted-as-deploy", "production-release.yml", text => text.replace("DEPLOY_RESULT: ${{ needs.release.result }}", "DEPLOY_RESULT: ${{ needs.ec2-stage.result }}")],
     ["ec2-stage-counted-as-activation", "production-release.yml", text => text.replace("EC2_DEPLOY_RESULT: ${{ needs.ec2-deploy.result }}", "EC2_DEPLOY_RESULT: ${{ needs.ec2-stage.result }}")],
-    ["ec2-activation-without-staging", "production-release.yml", text => text.replace("needs.ec2-stage.result == 'success'", "true")],
+    ...["runtime-arm64-artifact", "ec2-deploy"].map(name => [
+      `${name}-without-staging`, "production-release.yml", text => {
+        const job = workflowJob(text, name)
+        return text.replace(job, job.replace("needs.ec2-stage.result == 'success'", "true"))
+      },
+    ]),
+    ["production-source-checks-before-target", "production-release.yml", text => {
+      const job = workflowJob(text, "source-release-gate")
+      return text.replace(job, job.replace("needs: release-target", "needs: []"))
+    }],
     ["ec2-activation-cannot-publish-missing-supplier-canaries", "production-release.yml", text =>
       text.replace('node scripts/release/deploy-production.mjs "$component" --deploy-only', 'node scripts/release/deploy-production.mjs "$component" --prepare-only')],
     ["ec2-activation-uses-amd64", "production-release.yml", text => text.replace("FINNOR_RUNTIME_IMAGE_ID: ${{ needs.runtime-arm64-artifact.outputs.image_id }}", "FINNOR_RUNTIME_IMAGE_ID: ${{ needs.runtime-artifact.outputs.image_id }}")],
