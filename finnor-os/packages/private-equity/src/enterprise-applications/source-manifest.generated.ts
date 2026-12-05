@@ -80,7 +80,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-beliefs.ts",
-      "sha256": "ef4207e6b0cc59e4d67267fc7079dc4a154a54347ba22bcddebbd424f7d140cd"
+      "sha256": "32f02af5d502b4cee09fa62bf342be95e84638637644900631feaf89ef41d61a"
     },
     {
       "path": "finnor-os/packages/db/compute-contract.ts",
@@ -152,7 +152,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/index.ts",
-      "sha256": "f983f0d4a1f10dae9d3f025f087df0555eeb3d9931b46ee8d82dc70fc0b59152"
+      "sha256": "82e741731667049325bd489c8b36def7edcf70c82a03f8fb680d501d636595b2"
     },
     {
       "path": "finnor-os/packages/security/src/auth.ts",

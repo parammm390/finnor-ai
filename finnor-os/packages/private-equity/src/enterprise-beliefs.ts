@@ -70,14 +70,24 @@ export async function authorizeBeliefCandidateCut(ctx: PeMutationContext, client
 /** Recheck current provider permissions in a fresh transaction after the world
  * snapshot. Revocation changes access, including access to historical records. */
 export async function authorizeBeliefSourceScopes(ctx: PeMutationContext, root: PeWorldRootRef, evidenceSourceIds: string[], client?: PoolClient): Promise<void> {
-  const read = (c: PoolClient) => c.query<{ revoked: boolean }>(
-    `SELECT EXISTS (SELECT 1 FROM finnor_os.integration_source_scopes s
-       WHERE s.tenant_id=$1 AND (NOT s.enabled OR NOT s.effective_permissions @> s.required_permissions)
-         AND ((s.root_binding_type=$2 AND s.root_binding_id=$3::uuid) OR EXISTS (
-           SELECT 1 FROM finnor_os.external_ref_observations o WHERE o.tenant_id=s.tenant_id AND o.source_scope_id=s.id AND o.evidence_source_id=ANY($4::uuid[])
-         ))) AS revoked`, [ctx.auth.tenantId, root.entityType, root.entityId, evidenceSourceIds]);
+  const read = (c: PoolClient) => revokedBeliefSourceScopesTx(c, ctx.auth.tenantId, [{ ...root, evidenceSourceIds }]);
   const result = client ? await read(client) : await withTenantTransaction(ctx.auth.tenantId, { userId: ctx.auth.userId, readOnly: true }, (_db, c) => read(c));
-  if (result.rows[0]?.revoked) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "PE world root was not found in the authenticated tenant");
+  if (result.size) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "PE world root was not found in the authenticated tenant");
+}
+
+/** One scope check per exact root and its evidence links, on the caller's cut. */
+export async function revokedBeliefSourceScopesTx(client: PoolClient, tenantId: string,
+  roots: readonly (PeWorldRootRef & { evidenceSourceIds: readonly string[] })[]): Promise<Set<string>> {
+  if (!roots.length) return new Set();
+  const { rows } = await client.query<{ kind: string; id: string }>(`SELECT r.kind,r.id
+    FROM jsonb_to_recordset($2::jsonb) AS r(kind text,id uuid,sources uuid[])
+    WHERE EXISTS (SELECT 1 FROM finnor_os.integration_source_scopes s
+      WHERE s.tenant_id=$1 AND (NOT s.enabled OR NOT s.effective_permissions @> s.required_permissions)
+        AND ((s.root_binding_type=r.kind AND s.root_binding_id=r.id) OR EXISTS (
+          SELECT 1 FROM finnor_os.external_ref_observations o WHERE o.tenant_id=s.tenant_id
+            AND o.source_scope_id=s.id AND o.evidence_source_id=ANY(r.sources)
+        )))`, [tenantId, JSON.stringify(roots.map(root => ({ kind: root.entityType, id: root.entityId, sources: root.evidenceSourceIds })))]);
+  return new Set(rows.map(row => `${row.kind}:${row.id}`));
 }
 
 export interface AuthorizedOwnerSnapshot {

@@ -3,10 +3,11 @@
 //    in application code paths that touch tenant data goes through this. No service-role bypass.
 //  - adminDb(): migrations/seed/queue only (jobs table is not tenant data; payloads carry tenant_id).
 
-import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import { drizzle, NodePgDatabase, NodePgDriver } from "drizzle-orm/node-postgres";
+import { PgDialect } from "drizzle-orm/pg-core";
 import pg from "pg";
 import * as schema from "./schema";
-import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, createTableRelationsHelpers, desc, eq, extractTablesRelationalConfig, gt, inArray, isNull, lt, ne, notInArray, or, sql, type ExtractTablesWithRelations, type SQL } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
 import {connectWithExecutionDeadline,queryWithExecutionDeadline} from "./execution-deadline";
 import { CURRENT_MIGRATION_HEAD } from "./migration-head";
@@ -197,8 +198,15 @@ export async function withTenantTransaction<T>(
   return withTenantClientTransaction(tenantId, options, (client) => fn(transactionDb(client), client));
 }
 
-/** Real transaction-local ORM on first use, including reflection and freeze.
- * No scoped client, owner evidence or relational database instance is cached. */
+const transactionDialect = new PgDialect();
+function coreRelationalSchema() {
+  const relations = extractTablesRelationalConfig<ExtractTablesWithRelations<typeof schema>>(schema, createTableRelationsHelpers);
+  return { fullSchema: schema, schema: relations.tables, tableNamesMap: relations.tableNamesMap };
+}
+let transactionSchema: ReturnType<typeof coreRelationalSchema> | undefined;
+
+/** Real transaction-local ORM on first use. Share immutable table metadata,
+ * while every call still builds a new session with its own authenticated client. */
 const scopedOrmClients = new WeakMap<Db, pg.PoolClient>();
 /** A same-transaction owner port. Never open another pooled transaction here. */
 export function transactionClient(db: Db): pg.PoolClient {
@@ -218,7 +226,9 @@ export function transactionDb(client: pg.PoolClient): Db {
   let initialized = false;
   const hydrate = () => {
     if (!initialized) {
-      const db = drizzle(client, { schema });
+      const metadata = transactionSchema ??= coreRelationalSchema();
+      const session = new NodePgDriver(client, transactionDialect).createSession(metadata);
+      const db = Object.assign(new NodePgDatabase<typeof schema>(transactionDialect, session, metadata), { $client: client });
       Object.setPrototypeOf(target, Object.getPrototypeOf(db));
       Object.defineProperties(target, Object.getOwnPropertyDescriptors(db));
       initialized = true;
@@ -1441,8 +1451,9 @@ export async function transitionWorkTx(
   // Work identity is immutable here. Serialize status/event writers without
   // blocking foreign-key KEY SHARE locks held by concurrent evidence appends.
   // FOR UPDATE created a Work -> ObjectiveStep -> Work cycle under real workers.
-  await db.execute(sql`SELECT id FROM ${schema.works} WHERE ${schema.works.id} = ${workId} AND ${schema.works.tenantId} = ${tenantId} FOR NO KEY UPDATE`);
-  const [work] = await db.select().from(schema.works).where(and(eq(schema.works.id, workId), eq(schema.works.tenantId, tenantId))).limit(1);
+  const [work] = await db.select({ status: schema.works.status, recovery: schema.works.recovery, activeContext: schema.works.activeContext })
+    .from(schema.works).where(and(eq(schema.works.id, workId), eq(schema.works.tenantId, tenantId)))
+    .limit(1).for("no key update");
   if (!work) throw new Error("Work not found");
   if (patch.expectedStatus && work.status !== patch.expectedStatus) {
     throw new WorkTransitionConflictError(`Work ${workId} is ${work.status}; expected ${patch.expectedStatus}`);
@@ -2045,11 +2056,11 @@ export async function completeWorkPlanRevision(params: { tenantId: string; planR
 export async function completeWorkPlanRevisionTx(db: Db, params: { tenantId: string; planRevisionId: string; completionProof: Record<string, unknown> }): Promise<boolean> {
   if (params.completionProof.version !== 1 || params.completionProof.verified !== true) throw new Error("A verified CompletionProof is required");
     await lockTenantMaterialCutTx(db, params.tenantId);
-    await db.execute(sql`SELECT id FROM ${schema.workPlanRevisions} WHERE ${schema.workPlanRevisions.id}=${params.planRevisionId} AND ${schema.workPlanRevisions.tenantId}=${params.tenantId} FOR NO KEY UPDATE`);
-    const [revision] = await db.select().from(schema.workPlanRevisions).where(and(
+    const [revision] = await db.select({ id: schema.workPlanRevisions.id, status: schema.workPlanRevisions.status,
+      goalHash: schema.workPlanRevisions.goalHash, graphHash: schema.workPlanRevisions.graphHash }).from(schema.workPlanRevisions).where(and(
       eq(schema.workPlanRevisions.tenantId, params.tenantId),
       eq(schema.workPlanRevisions.id, params.planRevisionId),
-    )).limit(1);
+    )).limit(1).for("no key update");
     if (!revision || revision.status !== "active") return false;
     const verification = jsonObject(params.completionProof.verification);
     if (params.completionProof.finalPlanRevisionId !== revision.id || params.completionProof.planRevisionId !== revision.id

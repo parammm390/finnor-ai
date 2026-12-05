@@ -17,6 +17,10 @@ export function dealObjectiveCheckKey(request: DealObjectiveCheckRequest): strin
   return `${request.intent}:${request.dealId}`;
 }
 
+export function dealObjectiveCheckCutKey(observation: Omit<DealObjectiveCheckObservation, "rowCount" | "observedAt">): string {
+  return `${dealObjectiveCheckKey(observation)}:${observation.dealVersion}:${observation.graphVersion}`;
+}
+
 /** The unfiltered, current rows-empty assertions from the two registered packs.
  * The caller supplies individually authorized roots on one tenant transaction.
  * No page, row contents, work history or unrelated business records leave it. */
@@ -68,9 +72,16 @@ export async function observeDealObjectiveChecksTx(client: PoolClient, tenantId:
  * through the consumer's own commit. */
 export async function dealObjectiveCheckCutCurrentTx(client: PoolClient, tenantId: string,
   observation: DealObjectiveCheckObservation): Promise<boolean> {
-  const result = await client.query(`SELECT id FROM pe_deals
-    WHERE tenant_id=$1 AND id=$2 AND version=$3 AND graph_version=$4
-      AND active_tenant_vertical($1)='private_equity' FOR SHARE`,
-  [tenantId, observation.dealId, observation.dealVersion, observation.graphVersion]);
-  return result.rowCount === 1;
+  return (await currentDealObjectiveCheckCutsTx(client, tenantId, [observation])).has(dealObjectiveCheckCutKey(observation));
+}
+
+export async function currentDealObjectiveCheckCutsTx(client: PoolClient, tenantId: string,
+  observations: readonly DealObjectiveCheckObservation[]): Promise<Set<string>> {
+  if (!observations.length) return new Set();
+  const result = await client.query<{ intent: DealObjectiveCheckRequest["intent"]; deal_id: string; version: number; graph_version: number }>(`SELECT o.intent,d.id AS deal_id,d.version,d.graph_version
+    FROM jsonb_to_recordset($2::jsonb) AS o(intent text,"dealId" uuid,"dealVersion" integer,"graphVersion" integer)
+    JOIN pe_deals d ON d.tenant_id=$1 AND d.id=o."dealId" AND d.version=o."dealVersion" AND d.graph_version=o."graphVersion"
+    WHERE active_tenant_vertical($1)='private_equity' ORDER BY d.id FOR SHARE OF d`, [tenantId, JSON.stringify(observations)]);
+  return new Set(result.rows.map(row => dealObjectiveCheckCutKey({ intent: row.intent, dealId: row.deal_id,
+    dealVersion: row.version, graphVersion: row.graph_version })));
 }
