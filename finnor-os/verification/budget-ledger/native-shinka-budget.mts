@@ -212,6 +212,8 @@ try {
     const response = `<NAME>select_all</NAME>\n<DESCRIPTION>Feasible independent fixture policy set.</DESCRIPTION>\n<CODE>\n\x60\x60\x60python\n${bestCode}\x60\x60\x60\n</CODE>`;
     modelJournal.push({ ordinal: modelJournal.length, phase, acceptedAt: new Date().toISOString(), tenantId: options.tenantId, runId: options.accounting?.runId ?? null,
       ownerAttemptId: options.accounting?.ownerAttemptId ?? null, traceId: options.traceId ?? null, purpose: options.purpose,
+      harnessRunId: runCases[phase]?.runId ?? null, harnessJobId: runCases[phase]?.jobId ?? null,
+      ownerContextQualification: "HARNESS_ACTIVE_ACCEPTED_RUN_CONTEXT_NOT_PROVIDER_SUPPLIED_IDENTITY",
       inputDigest: digest(JSON.stringify({ system: options.system, user: options.user })), responseDigest: digest(response),
       inputTokens: null, outputTokens: null, moneyUsd: null, qualification: "LOCAL_ADAPTER_CALL_WITH_UNREPORTED_USAGE_AND_NO_PROVIDER_CHARGE_EVIDENCE" });
     return response;
