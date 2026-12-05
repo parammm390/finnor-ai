@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile, open, rename } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type pg from "pg";
 import {
   CANONICAL_COMPUTE_TELEMETRY_SQL, MAINTAINED_COMPUTE_TELEMETRY_SQL, COMPUTE_TELEMETRY_QUERY_NAME,
@@ -14,24 +14,36 @@ import { withLocalPostgres, backendPid, measuredDatabase, percentile, postgresCp
   type DisposablePostgres } from "./local-postgres.mts";
 
 const FROZEN_PROTOCOL = {
-  version: 2, population: [10_000,1_000_000], eligibleFraction:0.5, delayedFraction:0.5,
+  version: 3, population: [10_000,1_000_000], eligibleFraction:0.5, delayedFraction:0.5,
   publicationTicks:1_440, publicationPeriodSeconds:60, classPublicationsPerTick:4,
   delayedHorizonSeconds:86_400, exactTimeResolution:"PostgreSQL microseconds",
   timePermutationMultiplier:48_271, tenantCount:64, payloadPaddingBytes:128,
-  sourceJobTransitionsPerTick:4, heartbeatPairsPerTick:4, forcedRepairs:1,
+  sourceJobTransitionsPerTick:4, heartbeatPairsPerTick:8, heartbeatPeriodSeconds:30, forcedRepairs:1,
   electedPublisherRenewalsPerTickPerClass:2, durablePublicationWritesPerTickPerClass:1,
   publisherConnectionTakeovers:1,
   claimConcurrency:1, simultaneousPublicationReaders:4, claimTailSamples:240,claimTailMix:"equal four workload classes",
   sourceTransitionReplay:"Canonical queued IDs ordered by exact run_at/id and frozen before scoring; every replay validates due time, class, compatibility, tenant and epoch",
-  revisionReason:"The v1 diagnostic spent most wall time repeating unchanged claim selection. V2 replays the same valid durable source transitions, meters their added CPU, and separately verifies actual native claim p99; all publication and oracle queries remain.",
+  revisionReason:"V3 preserves the complete offered queue, source-transition, publication and native-claim workload after an execution-environment reset. It isolates the canonical oracle in a second physical PostgreSQL cluster, meters the measured cluster continuously, charges the selected30-second heartbeat cadence, and persists every publication and each revision before native-tail work.",
   clock:"accelerated historical exact cuts; production clock and live AWS propagation are not certified",
   cpuCounter:"All PostgreSQL processes, including PostgreSQL18 I/O workers: Linux /proc/PID/schedstat first field",
-  cpuAccounting:"publication + timed advance + full migration bootstrap + full forced repair + added transition/heartbeat/vacuum CPU; independent oracle CPU reported separately",
+  cpuAccounting:"Continuous CPU for the measured postmaster and every child includes all background and I/O-worker CPU even while the physical oracle runs. Explainable phases must fit inside this enclosing interval. Telemetry cost charges publication, timer, control, bootstrap, repair and nonnegative added source/maintenance work; common baseline source cost is reported separately.",
+  measuredPostgresCpuAffinity:"0-3", oraclePostgresCpuAffinity:"4-7",
+  independentOracle:"Separate PostgreSQL postmaster, data files, shared buffers and CPU counters; same literal source-transition transcript and exact source cuts. Four main and four oracle queries run concurrently after both source transactions commit, before another source write.",
+  readyWorkerFixture:"One ready task per workload class; selected production bounds are REALTIME1-2, INTERACTIVE1-3, BACKGROUND1-2, HEAVY1-2.",
+  liveQualification:"A separately hashed dynamic current-time hook runs on the maintained1M database after cost and native-tail checkpoints, before database teardown. It cannot alter the scored historical trace.",
 };
 type ScalarRow = Pick<ComputeTelemetryRow,"queued"|"oldest_age"|"running"|"task_count"|"active_connections">;
 type Publication = { tick:number; workloadClass:ClassName; cut:string; eligibleQueued:number; oldestEligibleAgeSeconds:number;
   runningJobs:number; activeSseConnections:number; freshRunningTasks:number; backlogPerTask:number; scalePressure:number };
 type Transition = { id:string; tenant_key:string; run_at:string };
+
+async function durableJson(path:string,value:unknown) {
+  const temporary=path+".tmp";
+  const handle=await open(temporary,"w");
+  try { await handle.writeFile(JSON.stringify(value,null,2)+"\n");await handle.sync(); }
+  finally { await handle.close(); }
+  await rename(temporary,path);
+}
 
 function publication(row: ScalarRow, workloadClass: ClassName, tick:number, cut:string): Publication {
   const inputs = { workloadClass,eligibleQueued:Number(row.queued),oldestEligibleAgeSeconds:Number(row.oldest_age ?? 0),
@@ -86,7 +98,8 @@ async function claim(client:pg.Client,sql:string,cut?:string,workloadClass:Class
   } catch (error) { await client.query("ROLLBACK"); throw error; }
 }
 
-async function transitions(client:pg.Client,tick:number,cut:string,transition:Transition) {
+async function transitions(client:pg.Client,tick:number,cut:string,halfCut:string,transition:Transition) {
+  await beats(client,halfCut,tick);
   await client.query("BEGIN");
   try {
     await client.query("SET LOCAL finnor.compute_epoch='3'; SET LOCAL finnor.workload_class='INTERACTIVE'");
@@ -110,11 +123,9 @@ async function transitions(client:pg.Client,tick:number,cut:string,transition:Tr
 }
 
 async function vacuumAll(client:pg.Client) {
-  const tables = (await client.query<{ table_name:string }>("SELECT table_name FROM information_schema.tables WHERE table_schema='finnor_os' AND table_type='BASE TABLE' ORDER BY table_name")).rows;
-  for (const { table_name } of tables) {
-    if (!/^[a-z0-9_]+$/.test(table_name)) throw new Error("Unexpected fixture relation");
-    await client.query(`VACUUM (ANALYZE) finnor_os.${table_name}`);
-  }
+  // Include owner tables, maintained tables and system catalogs. Autovacuum is
+  // globally disabled only in this disposable measurement environment.
+  await client.query("VACUUM (ANALYZE)");
   await client.query("CHECKPOINT");
 }
 
@@ -174,6 +185,13 @@ async function claimTail(db:DisposablePostgres,database:string,maintained:boolea
   const perClass=Object.fromEntries(classNames.map(c=>[c,[] as number[]])) as Record<ClassName,number[]>;
   let repairOverlapObserved=false,repairWallMs:number|null=null;
   try {
+    // The cost trace ends at a historical cut. Align the fixture clock before
+    // native current-time samples; otherwise the first sample would measure an
+    // artificial multi-hour catch-up instead of the offered minute cadence.
+    const alignment=maintained?await measuredDatabase(db,async()=>{
+      const cut=(await repairer.query("SELECT clock_timestamp()::text cut")).rows[0]!.cut;
+      for(const className of classNames) await repairer.query("SELECT reconcile_compute_telemetry($1,$2)",[className,cut]);
+    }):null;
     for (let n=0;n<samples;n++) {
       const className=classNames[n%classNames.length]!;
       let repair:Promise<void>|undefined;
@@ -205,7 +223,8 @@ async function claimTail(db:DisposablePostgres,database:string,maintained:boolea
         const args=computeTelemetryQueryParameters({ workloadClass:className,releaseSha:RELEASE_SHA,migrationHead:MIGRATION_HEAD },cut);
         if (maintained) {
           await reader.query("BEGIN");
-          await reader.query("SELECT advance_compute_telemetry($1,$2,$3)",[className,cut,1_000_000]);
+          await reader.query("SET LOCAL lock_timeout='250ms'; SET LOCAL statement_timeout='2500ms'; SET LOCAL idle_in_transaction_session_timeout='5s'");
+          await reader.query("SELECT advance_compute_telemetry($1,$2,$3)",[className,cut,4_096]);
           await reader.query({name:COMPUTE_TELEMETRY_QUERY_NAME,text:MAINTAINED_COMPUTE_TELEMETRY_SQL,values:args});
           await reader.query("COMMIT");
         } else await reader.query(CANONICAL_COMPUTE_TELEMETRY_SQL,args);
@@ -225,209 +244,301 @@ async function claimTail(db:DisposablePostgres,database:string,maintained:boolea
       publicationP99Ms:percentile(freshness,.99),claimSamplesMs:latency,publicationSamplesMs:freshness,
       claimP99ByClassMs:Object.fromEntries(classNames.map(c=>[c,percentile(perClass[c],.99)])),
       claimMaxMs:Math.max(...latency),forcedRepairs:maintained?1:0,repairOverlapObserved,repairWallMs,
+      fixtureCurrentClockAlignmentCpuMs:alignment?.cpuMs??0,fixtureCurrentClockAlignmentWallMs:alignment?.wallMs??0,
       scope:"actual CLASS_CLAIM_SQL plus durable job/fairness claim transaction; simultaneous actual telemetry SQL; no business handler or CloudWatch propagation" };
   } finally { await reader.end();await writer.end();await repairer.end();await inspector.end(); }
 }
 
-async function runRevision(db:DisposablePostgres,database:string,maintained:boolean,population:number,ticks:number,base:string,trace:Transition[],expected?:Publication[]) {
-  const client=await db.client(database),observer=await db.client(database);
+async function runRevision(db:DisposablePostgres,oracleDb:DisposablePostgres,database:string,oracleDatabase:string,
+  maintained:boolean,population:number,ticks:number,base:string,trace:Transition[],output:string,expected?:Publication[]) {
+  const revision=maintained?"maintained":"canonical";
+  const client=await db.client(database),observer=await db.client(database),oracleSource=await oracleDb.client(oracleDatabase);
   const readers=await Promise.all(classNames.map(()=>db.client(database)));
-  const oracles=await Promise.all(classNames.map(()=>db.client(database)));
+  const oracles=await Promise.all(classNames.map(()=>oracleDb.client(oracleDatabase)));
   const retiredReaders:pg.Client[]=[];
   await client.query("CREATE EXTENSION IF NOT EXISTS pg_stat_statements");
-  // A fixture timeline is replayed in the past. Production migration bootstrap
-  // still runs unchanged and is charged; resetting only the test clock is logged
-  // separately and excluded from production telemetry cost.
   let bootstrapCpuMs=0,clockAlignmentCpuMs=0,migrationSha256:string|undefined;
   if(maintained) {
-    const installed=await measuredDatabase(db,()=>installAggregate(client));
+    const installed=await measuredDatabase(db,async()=>{
+      const digest=await installAggregate(client);
+      // Settle migration/index background writes before closing its charged
+      // interval. The following historical fixture rewind is not production.
+      await client.query("CHECKPOINT");
+      return digest;
+    });
     bootstrapCpuMs=installed.cpuMs;migrationSha256=installed.result;
     clockAlignmentCpuMs=(await measuredDatabase(db,async()=>{
       for(const workloadClass of classNames) await client.query("SELECT reconcile_compute_telemetry($1,$2)",[workloadClass,base]);
+      await vacuumAll(client);
     })).cpuMs;
-  }
-  // Disable asynchronous per-table vacuum only inside this measurement fixture;
-  // one fully charged VACUUM/ANALYZE+checkpoint closes each paired run. This
-  // avoids silently losing CPU from a child process that exits between samples.
-  const tableNames=(await client.query<{ table_name:string }>("SELECT table_name FROM information_schema.tables WHERE table_schema='finnor_os' AND table_type='BASE TABLE'")).rows;
-  for(const {table_name} of tableNames) await client.query(`ALTER TABLE finnor_os.${table_name} SET (autovacuum_enabled=false)`);
-  await client.query("ANALYZE jobs; ANALYZE compute_telemetry_publications");
-  if(maintained) await client.query("ANALYZE compute_telemetry_job_rollups; ANALYZE compute_telemetry_shards");
+  } else await vacuumAll(client);
+  const cuts=(await observer.query<{cut:string;half_cut:string}>(`SELECT
+    ($1::timestamptz+n*interval '60 seconds')::text cut,
+    ($1::timestamptz+n*interval '60 seconds'-interval '30 seconds')::text half_cut
+    FROM generate_series(1,$2::int) n ORDER BY n`,[base,ticks])).rows;
+  const journalPath=output+`-${population}-${revision}-publications.jsonl`;
+  const journal=await open(journalPath,"w");
   const before=await postgresCpuCounters(db.postmasterPid);
-  const publications:Publication[]=[];
-  const publicationPayloads:unknown[]=[];
-  const ledger={publicationCpuMs:0,transitionAndHeartbeatCpuMs:0,oracleCpuMs:0,repairCpuMs:0,vacuumCpuMs:0,takeoverCpuMs:0,
-    promotedJobRows:0,publicationWallMs:[] as number[],sourceTransitionWallMs:[] as number[]};
-  const cuts=(await observer.query<{ cut:string }>(`SELECT ($1::timestamptz+n*interval '60 seconds')::text cut FROM generate_series(1,$2::int) n ORDER BY n`,[base,ticks])).rows.map(row=>row.cut);
-  for(let tick=0;tick<ticks;tick++) {
-    const cut=cuts[tick]!;
-    if(tick===Math.floor(ticks*3/4)) {
-      // Replace each publisher's backend once. The existing publication count
-      // is unchanged and the next scheduled query pays for its cold plans.
-      const cold=await measuredDatabase(db,()=>Promise.all(classNames.map(()=>db.client(database))));
-      retiredReaders.push(...readers);readers.splice(0,readers.length,...cold.result);
-      ledger.takeoverCpuMs+=cold.cpuMs;
-    }
-    const source=await measuredDatabase(db,()=>transitions(client,tick,cut,trace[tick]!));
-    ledger.transitionAndHeartbeatCpuMs+=source.cpuMs;ledger.sourceTransitionWallMs.push(source.wallMs);
-    if(maintained && tick===Math.floor(ticks/2)) {
-      const repair=await measuredDatabase(db,async()=>{
-        // Models a proven continuity loss; all repair work is charged.
-        await client.query("UPDATE compute_telemetry_shards SET initialized=false,invalidation_reason='paired-forced-repair'");
-        for(const workloadClass of classNames) {
-          await client.query("BEGIN");
-          await client.query("SET LOCAL lock_timeout='250ms'; SET LOCAL statement_timeout='5s'; SET LOCAL idle_in_transaction_session_timeout='5s'");
-          await client.query("SELECT clock_timestamp()::text AS cut");
-          await client.query("SELECT reconcile_compute_telemetry($1,$2)",[workloadClass,cut]);
-          const verified=(await client.query<{canonical:ScalarRow;maintained:ComputeTelemetryRow}>(`
-            SELECT row_to_json(canonical) canonical,row_to_json(maintained) maintained
-              FROM (${CANONICAL_COMPUTE_TELEMETRY_SQL}) canonical CROSS JOIN (${MAINTAINED_COMPUTE_TELEMETRY_SQL}) maintained`,
-          computeTelemetryQueryParameters({workloadClass,releaseSha:RELEASE_SHA,migrationHead:MIGRATION_HEAD},cut))).rows[0]!;
-          assert.equal(verified.maintained.proven,true);
-          for(const key of ["queued","oldest_age","running","task_count","active_connections"] as const) {
-            assert.equal(Number(verified.canonical[key]??0),Number(verified.maintained[key]??0));
-          }
-          await client.query("COMMIT");
-        }
-      });
-      ledger.repairCpuMs+=repair.cpuMs;
-    }
-    // Four independent elected class publishers run concurrently, as in the
-    // selected deployment. Oracle work is a separate quiescent phase, so its
-    // backend and asynchronous I/O-worker CPU cannot enter telemetry cost.
-    const observed=await measuredDatabase(db,()=>Promise.all(classNames.map(async(workloadClass,index)=>{
-      const reader=readers[index]!;
-      const started=performance.now();
-      const args=computeTelemetryQueryParameters({workloadClass,releaseSha:RELEASE_SHA,migrationHead:MIGRATION_HEAD},cut);
-      let scalar:ScalarRow;
-      let payload:unknown;
-      if(maintained) {
-        await reader.query("BEGIN");
-        try {
-          await reader.query("SET LOCAL lock_timeout='250ms'; SET LOCAL statement_timeout='2500ms'; SET LOCAL idle_in_transaction_session_timeout='5s'");
-          await reader.query("SELECT transaction_timestamp()::text AS cut");
-          const advanced=await reader.query("SELECT advance_compute_telemetry($1,$2,$3) promoted",[workloadClass,cut,4_096]);
-          ledger.promotedJobRows+=Number(advanced.rows[0]!.promoted);
-          const result=await reader.query<ComputeTelemetryRow>({name:COMPUTE_TELEMETRY_QUERY_NAME,text:MAINTAINED_COMPUTE_TELEMETRY_SQL,values:args});
-          scalar=result.rows[0]!;
-          const snapshot=computeTelemetrySnapshotFromRow(workloadClass,result.rows[0]!,Number(advanced.rows[0]!.promoted));
-          payload=snapshot;
-          assert.equal(snapshot.proof.unqualifiedSseConnections,0);
-          await reader.query("COMMIT");
-        } catch(error) { await reader.query("ROLLBACK");throw error; }
-      } else scalar=(await reader.query<ComputeTelemetryRow>(CANONICAL_COMPUTE_TELEMETRY_SQL,args)).rows[0]!;
-      const actual=publication(scalar,workloadClass,tick,cut);
-      if(!maintained) {
-        const {tick:_,cut:__,...fields}=actual;
-        payload={...fields,observedAt:new Date(cut).toISOString()};
+  const oracleBefore=await postgresCpuCounters(oracleDb.postmasterPid);
+  const publications:Publication[]=[],publicationPayloads:unknown[]=[];
+  const ledger={publicationCpuMs:0,transitionAndHeartbeatCpuMs:0,oracleCpuMs:0,oracleSourceCpuMs:0,
+    repairCpuMs:0,vacuumCpuMs:0,takeoverCpuMs:0,promotedJobRows:0,
+    publicationWallMs:[] as number[],sourceTransitionWallMs:[] as number[],
+    historicalProofValidForMs:[] as (number|null)[],historicalReadExceededProofBudget:0};
+  try {
+    for(let tick=0;tick<ticks;tick++) {
+      const {cut,half_cut:halfCut}=cuts[tick]!;
+      if(tick===Math.floor(ticks*3/4)) {
+        const cold=await measuredDatabase(db,()=>Promise.all(classNames.map(()=>db.client(database))));
+        retiredReaders.push(...readers);readers.splice(0,readers.length,...cold.result);
+        ledger.takeoverCpuMs+=cold.cpuMs;
       }
-      return {actual,payload,wallMs:performance.now()-started};
-    })));
-    ledger.publicationCpuMs+=observed.cpuMs;
-    ledger.publicationWallMs.push(...observed.result.map(row=>row.wallMs));
-    const oracle=await measuredDatabase(db,()=>Promise.all(classNames.map(async(workloadClass,index)=>{
-      const args=computeTelemetryQueryParameters({workloadClass,releaseSha:RELEASE_SHA,migrationHead:MIGRATION_HEAD},cut);
-      const rows=(await oracles[index]!.query<ComputeTelemetryRow>(CANONICAL_COMPUTE_TELEMETRY_SQL,args)).rows;
-      return publication(rows[0]!,workloadClass,tick,cut);
-    })));
-    ledger.oracleCpuMs+=oracle.cpuMs;
-    for(let index=0;index<classNames.length;index++) {
-      const {actual,payload}=observed.result[index]!;
-      assert.deepEqual(actual,oracle.result[index],"independent canonical publication mismatch");
-      if(expected) assert.deepEqual(actual,expected[publications.length],"paired revision publication mismatch");
-      publications.push(actual);publicationPayloads.push(payload);
+      // Mirror committed canonical changes to a physically separate oracle.
+      // Both source transactions finish before either publication begins.
+      const [source,oracleSourceCost]=await Promise.all([
+        measuredDatabase(db,()=>transitions(client,tick,cut,halfCut,trace[tick]!)),
+        measuredDatabase(oracleDb,()=>transitions(oracleSource,tick,cut,halfCut,trace[tick]!)),
+      ]);
+      ledger.transitionAndHeartbeatCpuMs+=source.cpuMs;ledger.sourceTransitionWallMs.push(source.wallMs);
+      ledger.oracleSourceCpuMs+=oracleSourceCost.cpuMs;
+      if(maintained&&tick===Math.floor(ticks/2)) {
+        const repair=await measuredDatabase(db,async()=>{
+          await client.query("UPDATE compute_telemetry_shards SET initialized=false,invalidation_reason='paired-forced-repair'");
+          for(const workloadClass of classNames) {
+            await client.query("BEGIN");
+            try {
+              await client.query("SET LOCAL lock_timeout='250ms'; SET LOCAL statement_timeout='5s'; SET LOCAL idle_in_transaction_session_timeout='5s'");
+              await client.query("SELECT clock_timestamp()::text AS cut");
+              await client.query("SELECT reconcile_compute_telemetry($1,$2)",[workloadClass,cut]);
+              const verified=(await client.query<{canonical:ScalarRow;maintained:ComputeTelemetryRow}>(`
+                SELECT row_to_json(canonical) canonical,row_to_json(maintained) maintained
+                FROM (${CANONICAL_COMPUTE_TELEMETRY_SQL}) canonical CROSS JOIN (${MAINTAINED_COMPUTE_TELEMETRY_SQL}) maintained`,
+              computeTelemetryQueryParameters({workloadClass,releaseSha:RELEASE_SHA,migrationHead:MIGRATION_HEAD},cut))).rows[0]!;
+              assert.equal(verified.maintained.proven,true);
+              for(const key of ["queued","oldest_age","running","task_count","active_connections"] as const) {
+                assert.equal(Number(verified.canonical[key]??0),Number(verified.maintained[key]??0));
+              }
+              await client.query("COMMIT");
+            } catch(error) { await client.query("ROLLBACK");throw error; }
+          }
+        });
+        ledger.repairCpuMs+=repair.cpuMs;
+      }
+      const [observed,oracle]=await Promise.all([
+        measuredDatabase(db,()=>Promise.all(classNames.map(async(workloadClass,index)=>{
+          const reader=readers[index]!,started=performance.now();
+          const args=computeTelemetryQueryParameters({workloadClass,releaseSha:RELEASE_SHA,migrationHead:MIGRATION_HEAD},cut);
+          let scalar:ScalarRow,payload:unknown,proofValidForMs:number|null=null;
+          if(maintained) {
+            await reader.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+            try {
+              await reader.query("SET LOCAL lock_timeout='250ms'; SET LOCAL statement_timeout='2500ms'; SET LOCAL idle_in_transaction_session_timeout='5s'");
+              await reader.query("SELECT transaction_timestamp()::text AS cut");
+              const advanced=await reader.query("SELECT advance_compute_telemetry($1,$2,$3) promoted",[workloadClass,cut,4_096]);
+              ledger.promotedJobRows+=Number(advanced.rows[0]!.promoted);
+              const result=await reader.query<ComputeTelemetryRow>({name:COMPUTE_TELEMETRY_QUERY_NAME,text:MAINTAINED_COMPUTE_TELEMETRY_SQL,values:args});
+              scalar=result.rows[0]!;
+              const snapshot=computeTelemetrySnapshotFromRow(workloadClass,result.rows[0]!,Number(advanced.rows[0]!.promoted));
+              payload=snapshot;proofValidForMs=snapshot.proof.validForMs;
+              assert.equal(snapshot.proof.unqualifiedSseConnections,0);
+              await reader.query("COMMIT");
+            } catch(error) { await reader.query("ROLLBACK");throw error; }
+          } else scalar=(await reader.query<ComputeTelemetryRow>(CANONICAL_COMPUTE_TELEMETRY_SQL,args)).rows[0]!;
+          const actual=publication(scalar,workloadClass,tick,cut);
+          if(!maintained) {
+            const {tick:_,cut:__,...fields}=actual;
+            payload={...fields,observedAt:new Date(cut).toISOString()};
+          }
+          return {actual,payload,proofValidForMs,wallMs:performance.now()-started};
+        }))),
+        measuredDatabase(oracleDb,()=>Promise.all(classNames.map(async(workloadClass,index)=>{
+          const args=computeTelemetryQueryParameters({workloadClass,releaseSha:RELEASE_SHA,migrationHead:MIGRATION_HEAD},cut);
+          const rows=(await oracles[index]!.query<ComputeTelemetryRow>(CANONICAL_COMPUTE_TELEMETRY_SQL,args)).rows;
+          return publication(rows[0]!,workloadClass,tick,cut);
+        }))),
+      ]);
+      ledger.publicationCpuMs+=observed.cpuMs;ledger.oracleCpuMs+=oracle.cpuMs;
+      for(let index=0;index<classNames.length;index++) {
+        const {actual,payload,wallMs,proofValidForMs}=observed.result[index]!;
+        assert.deepEqual(actual,oracle.result[index],"independent physical canonical snapshot mismatch");
+        if(expected) assert.deepEqual(actual,expected[publications.length],"paired revision publication mismatch");
+        publications.push(actual);publicationPayloads.push(payload);
+        ledger.publicationWallMs.push(wallMs);ledger.historicalProofValidForMs.push(proofValidForMs);
+        const exceeded=proofValidForMs!==null&&wallMs>=proofValidForMs;
+        if(exceeded) ledger.historicalReadExceededProofBudget++;
+        await journal.write(JSON.stringify({revision,actual,canonical:oracle.result[index],exact:true,
+          pairedBaselineMatched:!!expected,wallMs,historicalProofValidForMs:proofValidForMs,
+          historicalReadExceededProofBudget:exceeded,unqualifiedSseConnections:0})+"\n");
+      }
+      if(ticks<=12||(tick+1)%30===0||tick+1===ticks) {
+        await journal.sync();
+        const progress={phase:"paired-progress",population,revision,ticks:tick+1,totalTicks:ticks,
+          publications:publications.length,publicationCpuMs:ledger.publicationCpuMs,
+          sourceCpuMs:ledger.transitionAndHeartbeatCpuMs,repairCpuMs:ledger.repairCpuMs,
+          historicalReadExceededProofBudget:ledger.historicalReadExceededProofBudget,journalPath};
+        await durableJson(output+`-${population}-${revision}-progress.json`,progress);
+        console.log(JSON.stringify(progress));
+      }
     }
-    if(ticks<=12 || (tick+1)%30===0 || tick+1===ticks) console.log(JSON.stringify({ phase:"paired-progress",population,revision:maintained?"maintained":"canonical",ticks:tick+1,totalTicks:ticks,
-      publicationCpuMs:ledger.publicationCpuMs,sourceCpuMs:ledger.transitionAndHeartbeatCpuMs }));
+    const control=await controlWriteCosts(db,client,maintained,publications,publicationPayloads);
+    ledger.vacuumCpuMs=(await measuredDatabase(db,()=>vacuumAll(client))).cpuMs;
+    const after=await postgresCpuCounters(db.postmasterPid),oracleAfter=await postgresCpuCounters(oracleDb.postmasterPid);
+    const clusterCpu=cpuCounterDelta(before,after),oracleClusterCpu=cpuCounterDelta(oracleBefore,oracleAfter);
+    assert.deepEqual(clusterCpu.exitedProcessIds,[],"A measured PostgreSQL process exited; reject incomplete continuous CPU");
+    assert.deepEqual(oracleClusterCpu.exitedProcessIds,[],"An oracle PostgreSQL process exited; reject incomplete oracle CPU");
+    const accountedPhaseCpuMs=ledger.publicationCpuMs+ledger.transitionAndHeartbeatCpuMs+ledger.repairCpuMs+ledger.vacuumCpuMs+ledger.takeoverCpuMs
+      +control.durablePublicationCpuMs+control.leaseRenewalCpuMs+control.leaseAcquisitionCpuMs;
+    const backgroundAndUnclassifiedCpuMs=clusterCpu.cpuMs-accountedPhaseCpuMs;
+    assert.ok(backgroundAndUnclassifiedCpuMs>=-0.001,"Phase CPU exceeds its continuous enclosing interval; refuse a clamped ledger");
+    const storage=(await client.query<{relation:string;bytes:string}>(`SELECT c.relname relation,pg_total_relation_size(c.oid)::text bytes
+      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='finnor_os' AND c.relkind='r' ORDER BY c.relname`)).rows;
+    const result={revision,population,ticks,publications:publications.length,bootstrapCpuMs,migrationSha256,
+      fixtureClockAlignmentCpuMs:clockAlignmentCpuMs,...ledger,control,clusterCpu,oracleClusterCpu,
+      postmasterPid:db.postmasterPid,oraclePostmasterPid:oracleDb.postmasterPid,
+      processCpuCounters:{before:Object.fromEntries([...before].map(([pid,value])=>[pid,String(value)])),
+        after:Object.fromEntries([...after].map(([pid,value])=>[pid,String(value)]))},
+      source:{canonicalQuerySha256:sha256(CANONICAL_COMPUTE_TELEMETRY_SQL),
+        maintainedQuerySha256:sha256(MAINTAINED_COMPUTE_TELEMETRY_SQL)},
+      accountedPhaseCpuMs,backgroundAndUnclassifiedCpuMs,
+      publicationP99Ms:percentile(ledger.publicationWallMs,.99),sourceTransitionP99Ms:percentile(ledger.sourceTransitionWallMs,.99),
+      storage,pressureSha256:sha256(JSON.stringify(publications)),journalSha256:sha256(await readFile(journalPath,"utf8"))};
+    // This cost/pressure checkpoint is complete BEFORE native-tail work begins.
+    await journal.sync();
+    await durableJson(output+`-${population}-${revision}-revision.json`,{result,publications});
+    console.log(JSON.stringify({phase:"revision-checkpoint",population,revision,path:output+`-${population}-${revision}-revision.json`,
+      pressureSha256:result.pressureSha256,journalSha256:result.journalSha256,clusterCpuMs:clusterCpu.cpuMs,
+      publicationCpuMs:result.publicationCpuMs,bootstrapCpuMs:result.bootstrapCpuMs,repairCpuMs:result.repairCpuMs}));
+    return {result,publications};
+  } finally {
+    await journal.close();
+    await Promise.allSettled([client,observer,oracleSource,...readers,...oracles,...retiredReaders].map(connection=>connection.end()));
   }
-  const control=await controlWriteCosts(db,client,maintained,publications,publicationPayloads);
-  ledger.vacuumCpuMs=(await measuredDatabase(db,()=>vacuumAll(client))).cpuMs;
-  const after=await postgresCpuCounters(db.postmasterPid);
-  const clusterCpu=cpuCounterDelta(before,after);
-  const accountedBackendCpuMs=ledger.publicationCpuMs+ledger.transitionAndHeartbeatCpuMs+ledger.repairCpuMs+ledger.vacuumCpuMs+ledger.takeoverCpuMs
-    +control.durablePublicationCpuMs+control.leaseRenewalCpuMs+control.leaseAcquisitionCpuMs;
-  const backgroundAndUnclassifiedCpuMs=Math.max(0,clusterCpu.cpuMs-ledger.oracleCpuMs-accountedBackendCpuMs);
-  const storage=(await client.query<{ relation:string; bytes:string }>(`SELECT c.relname relation,pg_total_relation_size(c.oid)::text bytes
-    FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='finnor_os' AND c.relkind='r' ORDER BY c.relname`)).rows;
-  const result={revision:maintained?"maintained":"canonical",population,ticks,publications:publications.length,
-    bootstrapCpuMs,migrationSha256,fixtureClockAlignmentCpuMs:clockAlignmentCpuMs,...ledger,control,clusterCpu,backgroundAndUnclassifiedCpuMs,
-    publicationP99Ms:percentile(ledger.publicationWallMs,.99),sourceTransitionP99Ms:percentile(ledger.sourceTransitionWallMs,.99),
-    storage,pressureSha256:sha256(JSON.stringify(publications))};
-  await Promise.all([client,observer,...readers,...oracles,...retiredReaders].map(connection=>connection.end()));
-  return { result,publications };
 }
 
 export async function pairedPressureCost(output:string,smoke=false,diagnosticMillion=false) {
-  const protocol={...FROZEN_PROTOCOL,...(smoke||diagnosticMillion?{ population:[diagnosticMillion?1_000_000:1_000],publicationTicks:12,claimTailSamples:20 }: {})};
-  // Written before measurements, so the offered workload cannot be selected by
-  // looking at the resulting speedup. Smoke is explicitly not the target trial.
-  await mkdir(dirname(output),{ recursive:true });
-  await writeFile(output+"-protocol.json",JSON.stringify(protocol,null,2)+"\n");
-  const report=await withLocalPostgres(async db=>{
-    const admin=await db.client();
-    const claimOwner=await actualClaimSql();
-    const populations=[];
+  const protocol={...FROZEN_PROTOCOL,...(smoke||diagnosticMillion?{population:[diagnosticMillion?1_000_000:1_000],publicationTicks:12,claimTailSamples:20}:{})};
+  await mkdir(dirname(output),{recursive:true});
+  await durableJson(output+"-protocol.json",protocol);
+  const report=await withLocalPostgres(async db=>withLocalPostgres(async oracleDb=>{
+    const admin=await db.client(),oracleAdmin=await oracleDb.client();
+    const claimOwner=await actualClaimSql(),populations=[];
     for(const population of protocol.population) {
-      const baselineDatabase=`telemetry_base_${population}`,maintainedDatabase=`telemetry_maintained_${population}`;
-      await admin.query(`CREATE DATABASE ${baselineDatabase}`);
-      const loader=await db.client(baselineDatabase);
-      const setup=await createOwnerFixture(loader,false);
-      const base=(await loader.query("SELECT (clock_timestamp()-interval '25 hours')::text cut")).rows[0]!.cut as string;
-      console.log(JSON.stringify({phase:"loading-source-queue",population}));
-      const seedCost=await measuredDatabase(db,()=>seed(loader,population,base));
-      console.log(JSON.stringify({phase:"loaded-source-queue",population,cpuMs:seedCost.cpuMs,wallMs:seedCost.wallMs}));
-      const trace=(await loader.query<Transition>(`SELECT id,tenant_key,run_at::text FROM jobs
-        WHERE workload_class='INTERACTIVE' AND type='process_instruction' AND protocol_version=1
-          AND required_compute_epoch<=3 AND status='queued' AND tenant_key<>'__missing_tenant__'
-          AND run_at<=$1::timestamptz+$2::int*interval '60 seconds'
-        ORDER BY run_at,id LIMIT $2`,[base,protocol.publicationTicks])).rows;
-      assert.equal(trace.length,protocol.publicationTicks,"Not enough canonical eligible source transitions");
-      await writeFile(output+`-${population}-source-trace.json`,JSON.stringify({base,trace},null,2)+"\n");
-      await loader.end();
-      await admin.query(`CREATE DATABASE ${maintainedDatabase} TEMPLATE ${baselineDatabase}`);
-      const baseline=await runRevision(db,baselineDatabase,false,population,protocol.publicationTicks,base,trace);
-      const candidate=await runRevision(db,maintainedDatabase,true,population,protocol.publicationTicks,base,trace,baseline.publications);
-      const baselineTail=await claimTail(db,baselineDatabase,false,claimOwner.sql,protocol.claimTailSamples);
-      const candidateTail=await claimTail(db,maintainedDatabase,true,claimOwner.sql,protocol.claimTailSamples);
+      const base=(await admin.query("SELECT (clock_timestamp()-interval '25 hours')::text cut")).rows[0]!.cut as string;
+      const mainDatabase=`telemetry_subject_${population}`,oracleDatabase=`telemetry_oracle_${population}`;
+      const revisions=[];
+      let trace:Transition[]|undefined,expected:Publication[]|undefined;
+      for(const maintained of [false,true]) {
+        const revision=maintained?"maintained":"canonical";
+        await Promise.all([admin.query(`CREATE DATABASE ${mainDatabase}`),oracleAdmin.query(`CREATE DATABASE ${oracleDatabase}`)]);
+        const loader=await db.client(mainDatabase),oracleLoader=await oracleDb.client(oracleDatabase);
+        const [setup,oracleSetup]=await Promise.all([createOwnerFixture(loader,false),createOwnerFixture(oracleLoader,false)]);
+        console.log(JSON.stringify({phase:"loading-source-queue",population,revision,physicalClusters:2}));
+        const [seedCost,oracleSeedCost]=await Promise.all([
+          measuredDatabase(db,()=>seed(loader,population,base)),measuredDatabase(oracleDb,()=>seed(oracleLoader,population,base)),
+        ]);
+        const currentTrace=(await loader.query<Transition>(`SELECT id,tenant_key,run_at::text FROM jobs
+          WHERE workload_class='INTERACTIVE' AND type='process_instruction' AND protocol_version=1
+            AND required_compute_epoch<=3 AND status='queued' AND tenant_key<>'__missing_tenant__'
+            AND run_at<=$1::timestamptz+$2::int*interval '60 seconds'
+          ORDER BY run_at,id LIMIT $2`,[base,protocol.publicationTicks])).rows;
+        assert.equal(currentTrace.length,protocol.publicationTicks,"Not enough canonical eligible source transitions");
+        if(trace) assert.deepEqual(currentTrace,trace,"Paired source transition transcripts differ");
+        else {
+          trace=currentTrace;
+          await durableJson(output+`-${population}-source-trace.json`,{base,trace});
+        }
+        await Promise.all([loader.end(),oracleLoader.end()]);
+        console.log(JSON.stringify({phase:"loaded-source-queue",population,revision,cpuMs:seedCost.cpuMs,
+          wallMs:seedCost.wallMs,oracleSeedCpuMs:oracleSeedCost.cpuMs}));
+        const measured=await runRevision(db,oracleDb,mainDatabase,oracleDatabase,maintained,population,
+          protocol.publicationTicks,base,trace,output,expected);
+        if(!maintained) expected=measured.publications;
+        const tail=await claimTail(db,mainDatabase,maintained,claimOwner.sql,protocol.claimTailSamples);
+        await durableJson(output+`-${population}-${revision}-native-tail.json`,tail);
+        console.log(JSON.stringify({phase:"native-tail-checkpoint",population,revision,
+          path:output+`-${population}-${revision}-native-tail.json`,claimP99Ms:tail.claimP99Ms,
+          claimMaxMs:tail.claimMaxMs,repairOverlapObserved:tail.repairOverlapObserved}));
+        let liveQualification:unknown=null;
+        if(maintained&&population===1_000_000&&!smoke&&!diagnosticMillion) {
+          const modulePath=resolve(process.argv.find(arg=>arg.startsWith("--live-module="))?.slice("--live-module=".length)
+            ??fileURLToPath(new URL("./qualify-current-time.mts",import.meta.url)));
+          console.log(JSON.stringify({phase:"live-qualification-start",population,modulePath}));
+          try {
+            const source=await readFile(modulePath,"utf8");
+            const module=await import(pathToFileURL(modulePath).href);
+            assert.equal(typeof module.qualifyMaintainedDatabase,"function");
+            const receipt=await module.qualifyMaintainedDatabase({db,oracleDb,database:mainDatabase,
+              oracleDatabase,population,outputPrefix:output});
+            liveQualification={sourceSha256:sha256(source),receipt};
+          } catch(error) {
+            liveQualification={passed:false,error:error instanceof Error?error.stack:String(error)};
+          }
+          await durableJson(output+"-live-million.json",liveQualification);
+          console.log(JSON.stringify({phase:"live-qualification-checkpoint",population,path:output+"-live-million.json"}));
+        }
+        revisions.push({setup,oracleSetup,seedSourceCpuMs:seedCost.cpuMs,seedSourceWallMs:seedCost.wallMs,
+          oracleSeedSourceCpuMs:oracleSeedCost.cpuMs,result:measured.result,tail,liveQualification});
+        // A finished revision and its oracle are no longer needed. Rebuild the
+        // identical frozen seed for the next revision instead of keeping three
+        // million-row copies and risking an unreported disk-pressure failure.
+        await Promise.all([admin.query(`DROP DATABASE ${mainDatabase}`),oracleAdmin.query(`DROP DATABASE ${oracleDatabase}`)]);
+      }
+      const baseline=revisions[0]!,candidate=revisions[1]!;
       const writeDelta=candidate.result.transitionAndHeartbeatCpuMs-baseline.result.transitionAndHeartbeatCpuMs;
       const maintenanceDelta=candidate.result.vacuumCpuMs+candidate.result.backgroundAndUnclassifiedCpuMs
         -baseline.result.vacuumCpuMs-baseline.result.backgroundAndUnclassifiedCpuMs;
-      const canonicalTelemetryCpuMs=baseline.result.publicationCpuMs+baseline.result.takeoverCpuMs+baseline.result.control.durablePublicationCpuMs+baseline.result.control.leaseRenewalCpuMs+baseline.result.control.leaseAcquisitionCpuMs;
-      const maintainedTelemetryCpuMs=candidate.result.publicationCpuMs+candidate.result.bootstrapCpuMs+candidate.result.repairCpuMs+candidate.result.takeoverCpuMs
-        +candidate.result.control.durablePublicationCpuMs+candidate.result.control.leaseRenewalCpuMs+candidate.result.control.leaseAcquisitionCpuMs+Math.max(0,writeDelta)+Math.max(0,maintenanceDelta);
+      const baselineControl=baseline.result.control,candidateControl=candidate.result.control;
+      const canonicalTelemetryCpuMs=baseline.result.publicationCpuMs+baseline.result.takeoverCpuMs
+        +baselineControl.durablePublicationCpuMs+baselineControl.leaseRenewalCpuMs+baselineControl.leaseAcquisitionCpuMs;
+      const maintainedTelemetryCpuMs=candidate.result.publicationCpuMs+candidate.result.bootstrapCpuMs+candidate.result.repairCpuMs
+        +candidate.result.takeoverCpuMs+candidateControl.durablePublicationCpuMs+candidateControl.leaseRenewalCpuMs
+        +candidateControl.leaseAcquisitionCpuMs+Math.max(0,writeDelta)+Math.max(0,maintenanceDelta);
       const speedup=canonicalTelemetryCpuMs/maintainedTelemetryCpuMs;
-      const steadySavingsPerTick=(canonicalTelemetryCpuMs-candidate.result.publicationCpuMs-candidate.result.control.durablePublicationCpuMs
-        -candidate.result.control.leaseRenewalCpuMs-Math.max(0,writeDelta)-Math.max(0,maintenanceDelta))/protocol.publicationTicks;
-      const entry={population,setup,seedSourceCpuMs:seedCost.cpuMs,seedSourceWallMs:seedCost.wallMs,
-        sourceTransitionTraceSha256:sha256(JSON.stringify(trace)),baseline:baseline.result,maintained:candidate.result,claimTail:{ baseline:baselineTail,maintained:candidateTail },
-        comparison:{ canonicalTelemetryCpuMs,maintainedTelemetryCpuMs,addedTransitionAndHeartbeatCpuMs:writeDelta,
+      const steadySavingsPerTick=(canonicalTelemetryCpuMs-candidate.result.publicationCpuMs
+        -candidateControl.durablePublicationCpuMs-candidateControl.leaseRenewalCpuMs
+        -Math.max(0,writeDelta)-Math.max(0,maintenanceDelta))/protocol.publicationTicks;
+      const entry={population,sourceTransitionTraceSha256:sha256(JSON.stringify(trace)),
+        sourceSetup:{baseline:{schema:baseline.setup,seedCpuMs:baseline.seedSourceCpuMs,seedWallMs:baseline.seedSourceWallMs,
+          oracleSchema:baseline.oracleSetup,oracleSeedCpuMs:baseline.oracleSeedSourceCpuMs},
+          maintained:{schema:candidate.setup,seedCpuMs:candidate.seedSourceCpuMs,seedWallMs:candidate.seedSourceWallMs,
+          oracleSchema:candidate.oracleSetup,oracleSeedCpuMs:candidate.oracleSeedSourceCpuMs}},
+        baseline:baseline.result,maintained:candidate.result,claimTail:{baseline:baseline.tail,maintained:candidate.tail},
+        liveQualification:candidate.liveQualification,
+        comparison:{canonicalTelemetryCpuMs,maintainedTelemetryCpuMs,addedTransitionAndHeartbeatCpuMs:writeDelta,
           addedVacuumAndBackgroundCpuMs:maintenanceDelta,negativeDeltasChargedAsZero:true,totalTelemetryCpuSpeedup:speedup,
           readOnlyCpuSpeedup:baseline.result.publicationCpuMs/candidate.result.publicationCpuMs,
-          target100xMet:!smoke&&!diagnosticMillion&&speedup>=100,exactPairedPublications:baseline.publications.length,
-          claimP99Held:(candidateTail.claimP99Ms??Infinity)<=(baselineTail.claimP99Ms??0),
+          target100xMet:!smoke&&!diagnosticMillion&&speedup>=100,productionTarget100xQualified:false,
+          liveRetryCpuIncluded:false,exactPairedPublications:expected!.length,
+          claimP99Held:(candidate.tail.claimP99Ms??Infinity)<=(baseline.tail.claimP99Ms??0),
           publicationP99Held:(candidate.result.publicationP99Ms??Infinity)<=(baseline.result.publicationP99Ms??0),
           bootstrapAndRepairBreakEvenPublicationTicks:steadySavingsPerTick>0?
             Math.ceil((candidate.result.bootstrapCpuMs+candidate.result.repairCpuMs)/steadySavingsPerTick):null,
-          completeProcessCpuAccounting:baseline.result.clusterCpu.exitedProcessIds.length===0&&candidate.result.clusterCpu.exitedProcessIds.length===0 } };
+          completeProcessCpuAccounting:baseline.result.clusterCpu.exitedProcessIds.length===0
+            &&candidate.result.clusterCpu.exitedProcessIds.length===0
+            &&baseline.result.backgroundAndUnclassifiedCpuMs>=-0.001&&candidate.result.backgroundAndUnclassifiedCpuMs>=-0.001}};
       populations.push(entry);
-      await writeFile(output+`-${population}-pressure.json`,JSON.stringify({ protocolSha256:sha256(JSON.stringify(protocol)),publications:baseline.publications,
-        candidatePressureSha256:candidate.result.pressureSha256,baselinePressureSha256:baseline.result.pressureSha256 },null,2)+"\n");
-      await writeFile(output+"-partial.json",JSON.stringify({ protocol,populations },null,2)+"\n");
-      console.log(JSON.stringify({ phase:"paired-result",population,...entry.comparison }));
+      await durableJson(output+`-${population}-pressure.json`,{protocolSha256:sha256(JSON.stringify(protocol)),
+        publications:expected,candidatePressureSha256:candidate.result.pressureSha256,baselinePressureSha256:baseline.result.pressureSha256});
+      await durableJson(output+"-partial.json",{protocol,populations});
+      console.log(JSON.stringify({phase:"paired-result",population,...entry.comparison}));
     }
-    return { protocol,smoke,diagnosticMillion,postgres:db.version,settings:db.settings,source:{ claimQuerySha256:claimOwner.querySha256,
-      canonicalQuerySha256:sha256(CANONICAL_COMPUTE_TELEMETRY_SQL),
-      maintainedQuerySha256:sha256(MAINTAINED_COMPUTE_TELEMETRY_SQL) },populations,
+    return {protocol,smoke,diagnosticMillion,postgres:db.version,settings:db.settings,
+      oraclePostgres:oracleDb.version,oracleSettings:oracleDb.settings,
+      source:{claimQuerySha256:claimOwner.querySha256,canonicalQuerySha256:sha256(CANONICAL_COMPUTE_TELEMETRY_SQL),
+        maintainedQuerySha256:sha256(MAINTAINED_COMPUTE_TELEMETRY_SQL)},populations,
       limitations:["Focused source-owner schema; unrelated application triggers and handlers are outside this evidence.",
-        "The 24-hour minute schedule is replayed using historical timestamps; this is not a 24-hour live deployment trial.",
-        "Main cost replay uses a frozen valid source-transition trace and validates each ID at its source cut. Native claim selection is measured separately with the verbatim owner SQL.",
-        "Candidate clock alignment rebuilds once outside measured production cost and may warm its index; all alignment CPU is disclosed and bootstrap remains charged.",
-        "Every main publication is independently checked; claim-tail contention runs exclude oracle queries so validation does not create synthetic blocking.",
-        "Per-table automatic vacuum is disabled only during measurement; a full charged VACUUM/ANALYZE plus checkpoint closes each revision.",
-        "One source-cut repair is charged; database-interruption and publication-fence correctness are separate scenario tests.",
-        "Fargate, CloudWatch alarm delivery and production connection distributions are not certified by this local experiment."] };
-  });
-  await writeFile(output+"-ledger.json",JSON.stringify(report,null,2)+"\n");
+        "The24-hour minute schedule is replayed using historical exact timestamps. It proves exact scalar pressure, not live accepted publication or retry cost; historical proof-budget overruns remain visible.",
+        "The physical canonical oracle has separate PostgreSQL data files, buffers, CPUs and process counters. Host memory and storage hardware remain shared; this is not a production hardware isolation certificate.",
+        "Main cost uses a frozen valid source-transition trace with four durable job transitions per minute. Queue population scales100x; source write rate does not.",
+        "The production30-second heartbeat cadence is charged for one ready task per class. Configured upper worker bounds and arbitrary active-connection population distributions are outside this minimum-task fixture.",
+        "Candidate clock alignment rewinds once outside production cost and may warm its index. Both revisions receive setup vacuum/analyze; full migration/index creation plus checkpoint remains charged.",
+        "Every main publication is independently checked. Native claim-tail work excludes oracle queries and begins after explicit historical-to-current fixture-clock alignment.",
+        "Autovacuum is globally disabled only in this measurement fixture; full-database VACUUM/ANALYZE plus checkpoint is charged. Any observed process exit or negative CPU conservation residual rejects the receipt.",
+        "The cost control path replays real lease/publication SQL at current time using historical snapshot payloads and a cost-only fresh envelope. It does not emit those rows as live metrics.",
+        "One forced repair is charged. Real database interruption, expired publisher fencing and freshness acceptance require the separate scenario and live-clock receipts.",
+        "Fargate, CloudWatch alarm delivery and managed production database latency are not certified by this local experiment."]};
+  },{cpuAffinity:protocol.oraclePostgresCpuAffinity}),{cpuAffinity:protocol.measuredPostgresCpuAffinity});
+  await durableJson(output+"-ledger.json",report);
   return report;
 }
 

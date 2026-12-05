@@ -1,0 +1,33 @@
+{
+  "revision": "1833a8abd4aa320ea26c7a85c0b0fae10876a72d",
+  "status": "functional-verification-passed-performance-gates-pending",
+  "lockStripesPerClass": 8,
+  "checks": {
+    "storageCases": 3,
+    "canonicalStorageComparisons": 1004,
+    "bulkTransitionRows": 10000,
+    "transitionScenarios": 18,
+    "canonicalTransitionPublications": 31,
+    "collectorScenarios": 7,
+    "fullSchemaRuntimeRoleTests": 2,
+    "migrationBundleCount": 277
+  },
+  "canonicalQuerySha256": "44c92a6706f16c0c6baf00d4493040b5034060ed1d343aed8f29e820c56f8beb",
+  "maintainedQuerySha256": "ef8d087a830195e03457d415004e5e24b293e767c89bd81fa5ea6a13fe56be66",
+  "sources": {
+    "packages/db/migrations/0207_compute_telemetry_aggregate.sql": "c77ae52987605ca824c40fbdaf3e7b4f01388a276cbd30f588801afe6af8418e",
+    "packages/db/compute-telemetry.ts": "ceb6cbd73def6bdc0039d68c74cff85e4f85dc901dc4d186dbb3e685fb4515cc",
+    "packages/db/migrations-bundle.ts": "771b26332d2a0d0168cab33b8c0f8259bd76da0495663a751175ea7344add6d5",
+    "scripts/compute-telemetry/verify-storage.mts": "5fd5abe195cd5cb7b0ce4de312cf518834dfdffb00db94437feb28f43d140c7d",
+    "scripts/compute-telemetry/verify.mts": "94509e9d1e149d96a91b3b4abbc3d1d8c0283be6cb267b299603c912029a84ad",
+    "scripts/compute-telemetry/verify-collector.mts": "aedb542150b90b52c1eeae3dc998809afc3338e466cc64f58853a956dd52ae59",
+    "tests/integration/compute-telemetry-runtime-roles.test.ts": "aeeda34b2f3379a4a046792f32404e9e5a4e3d9bf81d8cd371efd8f7de54b837"
+  },
+  "artifacts": {
+    "storage-scenarios.json": "0b8d1bd086cc0e010e6e57316164e5b0765114b7deb58cd26f68895fedbb0bd9",
+    "transition-scenarios.json": "1c723c6ca4ff930a0032af5725aa17974dd849c7c7e2b7510a00e287d6afbfa9",
+    "collector-scenarios.json": "0e70b8030c53f564b71f6af71d64cb62da45cf8ba86e2bd4448f6d7f580dfa11",
+    "runtime-role-scenarios.json": "64fe90085c1c69d258790a94d55eabfe59ed2423d299a7cb47a39b5d6c04fe72"
+  },
+  "limitation": "The full paired CPU ledger and actual native claim p99 gate remain separate; these functional checks do not establish the 100x performance target."
+}

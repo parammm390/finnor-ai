@@ -146,6 +146,16 @@ local authority may emit the existing degraded pressure of 1 when its database
 write fails. A known stale owner stays silent. Missing CloudWatch datapoints
 retain the selected deployment's non-breaching scale-in behavior.
 
+The collector and repair owner also capture asynchronous PostgreSQL client
+errors between statements. They retain the first connection failure, reject a
+callback that returns after connection loss, and destroy the failed client at
+release. The scoped error listener remains until the pool restores its idle
+listener. Real backend termination checks cover rollback, fresh-connection
+recovery and listener cleanup. The new publication fence applies to the new
+publisher implementation; the tests do not claim that it retroactively fences
+an older unmodified binary. The selected deployment's drain and retirement
+contract remains necessary during a rolling release.
+
 ## Reproduce the evidence
 
 Run from `finnor-os` with the repository's Node dependencies installed:
@@ -154,6 +164,7 @@ Run from `finnor-os` with the repository's Node dependencies installed:
 node --import=tsx scripts/compute-telemetry/verify.mts
 node --import=tsx scripts/compute-telemetry/verify-collector.mts
 node --import=tsx scripts/compute-telemetry/verify-storage.mts
+node --import=tsx scripts/compute-telemetry/verify-live-boundaries.mts
 node node_modules/vitest/vitest.mjs run tests/unit/compute-control-leadership.test.ts tests/unit/compute-telemetry-sse-drain.test.ts
 node --import=tsx scripts/compute-telemetry/paired-pressure-cost.mts
 ```
@@ -169,15 +180,38 @@ node node_modules/vitest/vitest.mjs run tests/integration/compute-telemetry-publ
 The paired runner writes its protocol before scoring: 10,000 and 1,000,000 jobs,
 equal class shares, half initially eligible, half delayed across 24 hours with
 exact microsecond times, 64 tenants, 1,440 minute ticks and all four class
-publications at each tick. It applies the same source transitions and heartbeat
-updates on both revisions. It charges migration/bootstrap, one forced full
-repair, additional write cost, timed advancement, durable publication and lease
-SQL, vacuum and checkpoint work. Oracle cost is separately visible.
+publications at each tick. Protocol version 3 uses separate PostgreSQL instances
+for the measured revision and independent canonical oracle. Both receive the
+same exact source trace. The measured instance is pinned to four CPUs; the
+oracle uses four different CPUs. Oracle work neither warms the measured
+PostgreSQL buffer pool nor enters its process CPU counters.
 
-The CPU measure is Linux scheduled CPU nanoseconds from PostgreSQL processes,
-not query elapsed time. Negative paired write/maintenance deltas are charged as
-zero rather than used as an unearned credit. Claim latency is a separate
-concurrent replay of the existing claim SQL and durable claim transaction.
+Each tick performs four real durable job transitions and eight worker/release
+heartbeat pairs, representing the selected 30-second worker heartbeat cadence.
+The source job IDs are frozen in canonical `run_at,id` order before scoring.
+Every replay rechecks status, class, tenant, type, protocol, epoch and exact due
+time. Native claim selection is measured separately with the verbatim existing
+`CLASS_CLAIM_SQL` plus its durable job/fairness transaction, concurrent with
+telemetry. The repair contention sample must observe a real blocked writer;
+both p99 and the maximum delay remain visible.
+
+The ledger charges timed advancement, aggregate reads, complete bootstrap,
+forced reconciliation, added transition/heartbeat writes, elected-owner lease
+SQL, fenced durable publication, cold publisher takeover, full-database
+VACUUM/ANALYZE and checkpoint. Whole-process CPU counters span the complete
+revision, including background work while the oracle finishes. Component
+intervals explain cost; subtracting oracle intervals cannot remove delayed
+checkpointer or WAL-writer work. Automatic vacuum and parallel query/maintenance
+workers are disabled in both fixtures, and explicit maintenance is charged.
+Both fixtures use the same declared 256 MB WAL bound and 128 MB shared buffers.
+
+The CPU measure is scheduled CPU nanoseconds from every PostgreSQL process,
+including asynchronous I/O workers. It uses the first field of
+[`/proc/<pid>/schedstat`](https://kernel.org/doc/html/latest/scheduler/sched-stats.html);
+elapsed time and run-queue wait are separate measurements. Negative added-write
+or maintenance deltas are charged as zero. Raw counter snapshots and a
+conservation audit expose the accounting. Pressure rows are appended as JSONL;
+each complete revision is checkpointed before native claim-tail work.
 
 ### Evidence scope
 
@@ -185,9 +219,68 @@ The fixture loads the real compute classification, claim fencing, fairness and
 control definitions and the complete new migration. Its omitted unrelated
 business schema and handlers are listed in the receipt. Logical publication
 time is accelerated through a historical interval; this is not a 24-hour live
-Fargate trial. Current-time fencing tests exercise real PostgreSQL lock waits
-and deadlines separately. Real HTTP drain tests use controlled authentication,
-source and heartbeat adapters. Production CloudWatch propagation, managed
-database behavior and a full installed release remain separate qualification
-steps. The measured ledger, rather than the algorithm's asymptotic complexity,
-decides whether the 100× total CPU and unchanged claim-tail targets are met.
+Fargate trial. Each pressure row is exact at its recorded source cut. The ledger
+also records proof lifetime and observations whose read duration exceeded that
+lifetime. Historical rows are never emitted as healthy live metrics. The
+current-time control replay measures SQL cost and cannot by itself establish
+that those historical rows would have passed a live publication deadline.
+
+Current-time fencing and collector tests separately exercise real PostgreSQL
+lock waits and deadlines. A supplemental live hook runs against the million-row
+candidate after its historical cost and native claim-tail checkpoints, and
+records retries, writes, CPU, accepted/degraded outcomes and freshness. Its
+source additions and failure phases are separate from the frozen cost trace.
+Real HTTP drain tests use controlled authentication, source and heartbeat
+adapters. Production CloudWatch propagation, managed database behavior and a
+full installed release remain separate qualification steps. The measured ledger,
+rather than asymptotic complexity, decides the CPU and claim-tail gates.
+
+## Correctness evidence
+
+`finnor-os/verification/compute-telemetry/verification-receipt.json` identifies the
+source tree and hashes the fresh result files. The current eight-stripe candidate
+has 46 passing tests across seven files: 22 existing full-schema compute-plane
+integration cases, six real publication-fencing cases, three existing pressure
+contract cases, 13 lease/publisher/real-HTTP drain cases, and two full-schema
+runtime-role cases. The complete 277-migration lineage and seed were exercised.
+The five selected-deployment release-policy cases also pass.
+
+Separate SQL/collector checks cover 18 transition scenarios with 31 canonical
+publications, seven production collector cases, 1,004 seeded comparisons of all
+canonical dimensions and minima, and a warmed-plan 10,000-row bulk update.
+The app-role regression includes the historical default EXECUTE grant: new
+maintenance functions are explicitly revoked from both runtime roles before
+the narrow worker grants. Real application enqueue and worker collection pass
+through the actual RLS boundary.
+
+The 10,000-row live safety receipt records 139 opportunities: 136 healthy,
+two degraded at pressure 1, and one expired-owner silence. All 151 independent
+same-statement canonical comparisons matched. Eleven expired fenced writes
+were rejected and one postcommit expiration obtained a fresh cut. No accepted
+healthy event exceeded its database or monotonic deadline. Its dense window
+offered 121 publications at 50 ms intervals and accepted all 121; 32 near-term
+arrivals were spaced 172,800 microseconds apart. Observed p50 was 11.272 ms and
+p99 was 74.602 ms, including canonical verification and the final database
+clock/lease check. This is a live safety fixture, not a million-row CPU result.
+
+The whole-project TypeScript process on the original host was killed with exit
+137 before diagnostics under a 4 GiB Node heap limit. That check is incomplete;
+no whole-project typecheck success or pre-existing source defect is claimed.
+
+## Earlier attempts and recovery
+
+`prior-run-observations.json` preserves reported values from the earlier
+64-stripe experiment. The completed 10,000-job comparison matched 5,760 pressure
+rows and reported 1.69x lower charged CPU, but claim p99 increased from 60.3 ms
+to 125.9 ms. Repeated diagnostic tails also failed that gate. The million-row
+canonical schedule completed, and the maintained replay reached 1,320 of 1,440
+ticks without a mismatch before the execution host was replaced. Its final
+total cost and claim-tail result were not recovered.
+
+The original raw files were lost. Their retained summaries are incident records,
+not replacement raw evidence. Source was restored from already-uploaded GitHub
+objects and all functional receipts were regenerated. Version 3 also corrects
+the old harness's shared oracle cache/background-CPU attribution and heartbeat
+cadence limitations. The eight-stripe candidate reduces measured timed-minimum
+fanout while retaining independent writer stripes; the same final performance
+gates still apply.

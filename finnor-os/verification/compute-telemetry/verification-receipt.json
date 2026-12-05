@@ -1,0 +1,65 @@
+{
+  "schema": "finnor.compute-telemetry-verification.v2",
+  "baseCommit": "df81c1dbc073de7e28fd7e02e628c6b218d3e02c",
+  "localImplementationCommit": "1833a8abd4aa320ea26c7a85c0b0fae10876a72d",
+  "remoteEquivalentCommit": "73db94a8ac1d698f2c960dfcf4cb09547c7b4801",
+  "identicalImplementationTree": "0aa2aa9a643e786542f25930de12772b075a47bf",
+  "lockStripesPerClass": 8,
+  "vitest": {
+    "passed": 46,
+    "failed": 0,
+    "files": 7,
+    "focusedRecoveredUnits": 13,
+    "existingScope3Integration": 22,
+    "realPublicationFencing": 6,
+    "existingScope3Contract": 3,
+    "fullSchemaRuntimeRoles": 2
+  },
+  "standalone": {
+    "transitionCases": 18,
+    "transitionCanonicalComparisons": 31,
+    "collectorCases": 7,
+    "storageCanonicalComparisons": 1004,
+    "bulkUpdateRows": 10000,
+    "liveScenarioGroups": 8,
+    "liveOpportunities": 139,
+    "liveHealthy": 136,
+    "liveDegradedFloorOne": 2,
+    "liveExpiredOwnerSilent": 1,
+    "liveSameStatementComparisons": 151,
+    "liveCanonicalMismatches": 0,
+    "liveHealthyDeadlineViolations": 0
+  },
+  "releasePolicy": {
+    "command": "node --test scripts/release/compute-plane-policy.test.mjs",
+    "passed": 5,
+    "failed": 0
+  },
+  "migrationBundle": {
+    "migrations": 277,
+    "ownerGeneratorCheck": "passed"
+  },
+  "typescript": {
+    "isolatedCollector": "passed before host reset; repeat on final source required",
+    "wholeProject": "Incomplete: previous process killed with exit137 before diagnostics under4GiB Node heap; no whole-project success claimed."
+  },
+  "scope": "Freshly regenerated local PostgreSQL18.4 and controlled HTTP evidence after execution-host replacement. Full production migration lineage exercised by integration tests. No installed AWS or CloudWatch certification.",
+  "performanceStatus": "Version3 separate-oracle paired cost and native claim-tail replay in progress; no100x or claimp99 pass claimed.",
+  "artifactSha256": {
+    "unit-recovery.json": "810f3f062a2b8290c3fac3af21020639bf5db6a32ad5f120e5b0700732574527",
+    "contract-recovery-tests.json": "1082b6c9620416494ee62508bbb36e2d4eea91e437f4294b743636771efd8f54",
+    "runtime-role-scenarios.json": "64fe90085c1c69d258790a94d55eabfe59ed2423d299a7cb47a39b5d6c04fe72",
+    "live-boundaries.json": "f6bbdb43dcdb186d8b17767f16f20434029aef5ab691161cb58513e0552d8ac5",
+    "storage-scenarios.json": "0b8d1bd086cc0e010e6e57316164e5b0765114b7deb58cd26f68895fedbb0bd9",
+    "transition-scenarios.json": "1c723c6ca4ff930a0032af5725aa17974dd849c7c7e2b7510a00e287d6afbfa9",
+    "collector-scenarios.json": "0e70b8030c53f564b71f6af71d64cb62da45cf8ba86e2bd4448f6d7f580dfa11",
+    "aggregate-candidate-receipt.json": "c71b3fe00a1dd221a0197d5e4af11f0c3a6f0750a3c135c1ee5869b02fb1161b"
+  },
+  "sourceSha256": {
+    "finnor-os/packages/db/compute-telemetry.ts": "ceb6cbd73def6bdc0039d68c74cff85e4f85dc901dc4d186dbb3e685fb4515cc",
+    "finnor-os/packages/db/compute-control.ts": "b0c9c10d75ec528a101f8f3e2fc9f71ecd169e91a6be076849007c921cd3bf38",
+    "finnor-os/packages/db/migrations/0207_compute_telemetry_aggregate.sql": "c77ae52987605ca824c40fbdaf3e7b4f01388a276cbd30f588801afe6af8418e",
+    "finnor-os/apps/worker/src/telemetry.ts": "f0d1b9c0e0554e8c3627b0e4ae7fa041b95ce96158883d124333bdf154d0b929",
+    "infra/aws/finnor-production.yaml": "4277d76f726d25214ccb51a075e80188e4b3aad17bcbe063921c1d343aef2081"
+  }
+}

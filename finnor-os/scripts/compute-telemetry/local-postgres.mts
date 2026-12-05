@@ -4,6 +4,10 @@ import { tmpdir, availableParallelism } from "node:os";
 import { join } from "node:path";
 import net from "node:net";
 import pg from "pg";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 
 export interface DisposablePostgres {
   connectionString: string;
@@ -15,7 +19,7 @@ export interface DisposablePostgres {
 
 /** Linux is required for the CPU ledger: elapsed SQL time is never substituted
  * for CPU. The whole runner and PostgreSQL execute in one process namespace. */
-export async function withLocalPostgres<T>(run: (db: DisposablePostgres) => Promise<T>): Promise<T> {
+export async function withLocalPostgres<T>(run: (db: DisposablePostgres) => Promise<T>, options: { cpuAffinity?: string } = {}): Promise<T> {
   if (process.platform !== "linux") throw new Error("The measured CPU ledger requires Linux /proc/PID/schedstat");
   const socket = net.createServer();
   await new Promise<void>((resolveListen, reject) => { socket.once("error", reject); socket.listen(0, "127.0.0.1", resolveListen); });
@@ -26,13 +30,23 @@ export async function withLocalPostgres<T>(run: (db: DisposablePostgres) => Prom
     persistent: false, onLog: () => undefined, onError: () => undefined,
     postgresFlags: ["-c", "unix_socket_directories=", "-c", "listen_addresses=127.0.0.1", "-c", "max_connections=32",
       "-c", "max_parallel_workers_per_gather=0", "-c", "max_parallel_maintenance_workers=0", "-c", "shared_buffers=128MB", "-c", "shared_preload_libraries=pg_stat_statements",
-      "-c", "track_io_timing=on", "-c", "pg_stat_statements.track=all", "-c", "pg_stat_statements.track_planning=on"] });
+      "-c", "track_io_timing=on", "-c", "pg_stat_statements.track=all", "-c", "pg_stat_statements.track_planning=on",
+      "-c", "autovacuum=off", "-c", "max_wal_size=256MB"] });
   const clients = new Set<pg.Client>();
   let started = false;
   try {
     await postgres.initialise();
     await postgres.start();
     started = true;
+    const postmasterPid = Number((await readFile(join(directory,"postmaster.pid"), "utf8")).split("\n")[0]);
+    if (options.cpuAffinity) {
+      if (!/^[0-9,-]+$/.test(options.cpuAffinity)) throw new Error("Invalid PostgreSQL CPU affinity");
+      // The postmaster passes its affinity to future connections. Existing
+      // background and asynchronous-I/O workers receive the identical cap.
+      for (const pid of (await postgresCpuCounters(postmasterPid)).keys()) {
+        await execFileAsync("taskset", ["-pc",options.cpuAffinity,String(pid)]);
+      }
+    }
     await postgres.createDatabase("finnor_telemetry_fixture");
     const connectionString = `postgresql://telemetry:disposable-telemetry-fixture@127.0.0.1:${port}/finnor_telemetry_fixture`;
     const client = async (database?: string) => {
@@ -49,11 +63,11 @@ export async function withLocalPostgres<T>(run: (db: DisposablePostgres) => Prom
     const version = (await inspector.query<{ version: string }>("SELECT version() AS version")).rows[0]!.version;
     const settings = Object.fromEntries((await inspector.query<{ name: string; setting: string }>(
       "SELECT name,setting FROM pg_settings WHERE name=ANY($1::text[])",
-      [["max_connections","max_parallel_workers_per_gather","max_parallel_maintenance_workers","shared_buffers","block_size","fsync","synchronous_commit","autovacuum","track_io_timing"]],
+      [["max_connections","max_parallel_workers_per_gather","max_parallel_maintenance_workers","shared_buffers","block_size","fsync","synchronous_commit","autovacuum","track_io_timing","max_wal_size"]],
     )).rows.map(row => [row.name,row.setting]));
     settings.process_cpu_affinity=(/^Cpus_allowed_list:\s*(.+)$/m.exec(await readFile("/proc/self/status","utf8"))?.[1]??"unavailable").trim();
     settings.available_parallelism=String(availableParallelism());
-    const postmasterPid = Number((await readFile(join(directory,"postmaster.pid"), "utf8")).split("\n")[0]);
+    settings.postgres_cpu_affinity=(/^Cpus_allowed_list:\s*(.+)$/m.exec(await readFile(`/proc/${postmasterPid}/status`,"utf8"))?.[1]??"unavailable").trim();
     return await run({ connectionString, postmasterPid, version, settings, client });
   } finally {
     await Promise.allSettled([...clients].map(client => client.end()));
@@ -75,27 +89,31 @@ export async function cpuNanoseconds(pid: number): Promise<bigint> {
 export async function postgresCpuCounters(postmasterPid: number): Promise<Map<number,bigint>> {
   // Some managed Linux executors omit /proc/PID/task/PID/children. Parent PIDs
   // in /proc/PID/stat identify exactly the same immediate PostgreSQL children.
-  const children:number[]=[];
-  for(const entry of await readdir("/proc")) {
-    if(!/^\d+$/.test(entry)) continue;
+  const candidates=(await readdir("/proc")).filter(entry=>/^\d+$/.test(entry));
+  const children=await Promise.all(candidates.map(async entry=>{
     try {
       const stat=await readFile(`/proc/${entry}/stat`,"utf8");
       const fields=stat.slice(stat.lastIndexOf(")")+2).split(" ");
-      if(Number(fields[1])===postmasterPid) children.push(Number(entry));
+      return Number(fields[1])===postmasterPid?Number(entry):undefined;
     } catch(error) { if((error as NodeJS.ErrnoException).code!=="ENOENT") throw error; }
-  }
+  }));
   const counters = new Map<number,bigint>();
-  for (const pid of [postmasterPid,...children]) {
+  await Promise.all([postmasterPid,...children.filter((pid):pid is number=>pid!==undefined)].map(async pid=>{
     try { counters.set(pid, await cpuNanoseconds(pid)); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-  }
+  }));
+  if (!counters.has(postmasterPid)) throw new Error("PostgreSQL postmaster CPU counter disappeared");
   return counters;
 }
 
 export function cpuCounterDelta(before: Map<number,bigint>, after: Map<number,bigint>, excluded: ReadonlySet<number> = new Set()) {
   let ns = 0n;
   const exited: number[] = [];
-  for (const [pid,value] of after) if (!excluded.has(pid)) ns += value - (before.get(pid) ?? 0n);
+  for (const [pid,value] of after) if (!excluded.has(pid)) {
+    const delta=value-(before.get(pid)??0n);
+    if(delta<0n) throw new Error("PostgreSQL CPU counter reversed or its process identity changed");
+    ns+=delta;
+  }
   for (const pid of before.keys()) if (!after.has(pid) && !excluded.has(pid)) exited.push(pid);
   return { cpuMs: Number(ns) / 1e6, exitedProcessIds: exited };
 }
@@ -110,10 +128,10 @@ export async function measured<T>(pid: number, run: () => Promise<T>): Promise<{
 }
 
 /** PostgreSQL 18 asynchronous I/O workers can consume substantial CPU outside
- * the issuing backend. Meter all PostgreSQL processes around each phase so an
- * independent oracle's I/O-worker CPU is excluded along with its backend CPU.
- * Parallel maintenance is disabled in this fixture to keep short-lived index
- * builders from exiting between the two process-counter snapshots. */
+ * the issuing backend. The counter tree is rooted at this postmaster; a second
+ * physical oracle cluster never enters the measured tree. Automatic vacuum and
+ * parallel maintenance are disabled in the fixture so short-lived maintenance
+ * children cannot silently disappear between two counter snapshots. */
 export async function measuredDatabase<T>(db:DisposablePostgres,run:()=>Promise<T>) {
   const before=await postgresCpuCounters(db.postmasterPid);
   const wallBefore=performance.now();

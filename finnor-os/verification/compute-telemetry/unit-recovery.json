@@ -1,0 +1,15 @@
+{
+  "schema": "finnor.compute-telemetry.unit-recovery.v1",
+  "generatedAt": "2026-12-05T13:59:22.553Z",
+  "command": "node node_modules/vitest/vitest.mjs run tests/unit/compute-control-leadership.test.ts tests/unit/compute-telemetry-publisher.test.ts tests/unit/compute-telemetry-sse-drain.test.ts",
+  "passed": 13,
+  "files": 3,
+  "scope": "Fresh execution after filesystem recovery. Leadership and SSE suites reconstructed; publisher suite recovered from retained full source.",
+  "output": {
+    "chunk_id": "e6ffec",
+    "wall_time_seconds": 0.000049406,
+    "exit_code": 0,
+    "original_token_count": 43,
+    "output": "\n Test Files  3 passed (3)\n      Tests  13 passed (13)\n   Start at  13:57:41\n   Duration  1.91s (transform 283ms, setup 221ms, import 313ms, tests 429ms, environment 1ms)\n\n"
+  }
+}
