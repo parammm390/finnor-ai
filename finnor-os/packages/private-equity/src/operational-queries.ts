@@ -31,7 +31,7 @@ import { loadDealExecutionGraph, loadDealExecutionGraphWithCloseEligibility } fr
 import { loadPrivateEquityWorldState } from "./world-state";
 import { loadSemanticActivity } from "./semantic-activity";
 import { loadTemporalBasisComparison } from "./temporal-basis";
-import { isPositiveDependencyResolution } from "./state-machines";
+import { isPositiveDependencyResolution, OPEN_REQUEST_STATES } from "./state-machines";
 import { loadPrivateEquityAssertions } from "./source-mapping";
 import { PeDomainError, type DealExecutionGraph, type PeMutationContext } from "./types";
 import { readVerifiedClosing } from "./closing/store";
@@ -329,7 +329,7 @@ function filterRequest(request: PrivateEquityOperationalQueryRequest, graph: Dea
       && (!request.owner || (row.ownerPartyType === request.owner.partyType && row.ownerPartyId === request.owner.partyId)));
   }
   if (request.intent === "open_requests") {
-    return graph.requests.filter((row) => ["open", "acknowledged"].includes(String(row.state))
+    return graph.requests.filter((row) => OPEN_REQUEST_STATES.includes(String(row.state))
       && (!request.workstreamId || row.workstreamId === request.workstreamId)
       && (request.dueState === undefined || request.dueState === "any" || (request.dueState === "overdue") === Boolean(row.overdue))
       && (!request.requestedFrom || graph.dealParties.some((party) => party.id === row.requestedFromDealPartyId

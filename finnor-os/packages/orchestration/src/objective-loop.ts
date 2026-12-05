@@ -52,6 +52,7 @@ import {
   transitionWorkTx,
   users,
   withTenant,
+  withTenantTransaction,
   workAggregate,
   workObjectiveLoops,
   workObjectivePlannerAttempts,
@@ -95,6 +96,8 @@ import { evaluateSourcingWake } from "@finnor/private-equity/src/economic-orches
 import { evaluateAcquisitionWake } from "@finnor/private-equity/src/economic-orchestration/acquisition-wake";
 import { evaluateDiligenceWake } from "@finnor/private-equity/src/economic-orchestration/diligence-wake";
 import { resolvePrivateEquityDealReference } from "@finnor/private-equity/src/operational-queries";
+import { dealObjectiveCheckCutCurrentTx } from "@finnor/private-equity/src/objective-checks";
+import { PeDomainError } from "@finnor/private-equity/src/types";
 import { canExerciseAuthority, employeeAuthoritySnapshot, evaluateAuthority } from "@finnor/authority";
 import { listAvailableIdentityAccess } from "@finnor/security";
 import { resolveProviderForPurpose, type LLMChannel, type LLMProvider } from "./llm";
@@ -113,7 +116,7 @@ import { queryAuthorityRequest } from "./authority-runtime";
 import { groundEntitiesWithDb } from "./compiler";
 import { validateOperationalQueryRequest } from "./fast-read-lane";
 import { executeTenantOperationalQuery } from "./operational-query-runtime";
-import { ingestIntegrationEvent, markObjectiveWakeConsumed, objectiveWakeContext, recoverDueWorkEventWaits } from "./event-waits";
+import { ingestIntegrationEvent, markObjectiveWakeConsumed, markObjectiveWakeConsumedTx, objectiveWakeContext, recoverDueWorkEventWaits } from "./event-waits";
 import { effectiveInteractionTargets, interactionBusinessRoot, resolveOperatingInteractionContext, validateInteractionBusinessScope } from "./interaction-context";
 import {
   defaultObjectiveSuccessCondition,
@@ -135,10 +138,20 @@ import {
   claimWorkforceAssignment,
   completePriorWaitingAssignments,
   enqueueAssignmentRecovery,
+  finalizeWorkforceAssignment,
   isWorkforceAssignmentCurrent,
   recordLearningObservationForAssignment,
   requestWorkforceAssignment,
 } from "./workforce-runtime";
+import {
+  authorizeNativeCheckSourcesTx,
+  inspectNativeCheckEvidenceTx,
+  nativeCheckWorkMatches,
+  readNativeCheckWorkTx,
+  readNativeObjectiveCheck,
+  registeredNativeObjectiveCheck,
+  type NativeCheckOwner,
+} from "./native-objective-checks";
 
 export const OBJECTIVE_ITERATION_OUTCOMES = ["continue", "awaiting_approval", "waiting", "blocked", "completed", "failed", "cancelled"] as const;
 export type ObjectiveIterationOutcome = (typeof OBJECTIVE_ITERATION_OUTCOMES)[number];
@@ -1890,7 +1903,7 @@ async function deriveVerificationResultTx(db: Db, params: {
   };
 }
 
-async function finishIteration(params: {
+type FinishIterationParams = {
   tenantId: string;
   loop: typeof workObjectiveLoops.$inferSelect;
   step: typeof workObjectiveSteps.$inferSelect;
@@ -1911,7 +1924,8 @@ async function finishIteration(params: {
   queryIncrement?: number;
   successVerification?: ObjectiveSuccessVerification;
   criterionVerification?: ObjectiveSuccessCriterionResult;
-  portfolioCompletionProof?: CompletionProof;
+  atomicCompletionProof?: CompletionProof;
+  expectedWorkInputId?: string;
   economicReadBoundary?: boolean;
   // A native private read can finish only as the checked discriminated
   // variant: the original accepted input, its original CompletionProof and
@@ -1929,12 +1943,9 @@ async function finishIteration(params: {
     earliestAt?: Date;
     deadlineAt?: Date | null;
   };
-}): Promise<{
-  outcome: ObjectiveIterationOutcome;
-  loop: typeof workObjectiveLoops.$inferSelect;
-  wakeClaimedDuringWaitCreation?: boolean;
-}> {
-  const result = await withTenant(params.tenantId, async (db) => {
+};
+
+async function finishIterationTx(db: Db, params: FinishIterationParams) {
     if (params.durableWait) await lockTenantWorkEventFabricTx(db, params.tenantId);
     else await lockTenantMaterialCutTx(db, params.tenantId);
     // Loop identity is immutable. Serialize state/fencing changes while allowing
@@ -1973,11 +1984,12 @@ async function finishIteration(params: {
         || params.economicReadBoundary && current.state !== "continue") {
       return { outcome: current.state, loop: current, superseded: true as const };
     }
-    if (params.portfolioCompletionProof) {
-      const proof = params.portfolioCompletionProof;
+    if (params.atomicCompletionProof) {
+      const proof = params.atomicCompletionProof;
       if (params.outcome !== "completed" || params.successVerification?.state !== "verified"
           || boundPlan?.id !== proof.planRevisionId || boundPlan.status !== "active"
           || boundPlan.workId !== current.workId || boundPlan.objectiveLoopId !== current.id
+          || params.expectedWorkInputId && boundPlan.workInputId !== params.expectedWorkInputId
           || proof.successConditionHash !== planningHash(current.successCondition)) {
         return { outcome: current.state, loop: current, superseded: true as const };
       }
@@ -2210,7 +2222,7 @@ async function finishIteration(params: {
         outcome,
         reason: finalLoop.reason,
       }, outcome === "completed"
-        ? { ...(params.economicReadCompletion ? { expectedWorkInputId: params.economicReadCompletion.workInputId } : {}),
+        ? { expectedWorkInputId: params.economicReadCompletion?.workInputId ?? params.expectedWorkInputId,
           finalOutcome: { kind: "objective", objectiveLoopId: params.loop.id, successVerification: params.successVerification,
             observation: bounded(redactEconomicReadPayload(params.observation)), reason: finalLoop.reason } }
         : outcome === "failed" ? { failure: { kind: "objective", objectiveLoopId: params.loop.id, reason: finalLoop.reason, detail: bounded(params.failure) } }
@@ -2228,7 +2240,14 @@ async function finishIteration(params: {
     if (reinspectAction && outcome === "continue") await scheduleIterationTx(db, finalLoop, new Date(), current.workId);
     return { outcome, loop: finalLoop, superseded: false as const, wakeClaimedDuringWaitCreation, reinspectAction,
       finalizedAssignmentId: activeAssignment?.id ?? null };
-  });
+}
+
+async function finishIteration(params: FinishIterationParams) {
+  const result = await withTenant(params.tenantId, db => finishIterationTx(db, params));
+  return afterIterationCommit(params, result);
+}
+
+async function afterIterationCommit(params: FinishIterationParams, result: Awaited<ReturnType<typeof finishIterationTx>>) {
   if (result.superseded) return result;
   if (result.wakeClaimedDuringWaitCreation) return result;
   if (result.outcome === "continue" && !result.reinspectAction && !economicReadAcceptanceRequests(params.loop.successCondition)) await scheduleIteration(result.loop, new Date(), params.loop.workId);
@@ -2355,6 +2374,160 @@ function planDecision(node: PlanNode): ObjectiveDecision {
     outcome: { planNodeId: node.id, criterionId: node.criterionId },
     reason: "Verify the accepted GoalSpec against current canonical business state.",
   };
+}
+
+class NativeCheckOwnershipChanged extends Error {}
+
+/** Specialist checks already have an immutable program. Their planner-facing
+ * inspection can be replaced by a receipt for the exact owner predicate. */
+async function runNativeWorkforceCheck(
+  params: { tenantId: string; workId: string; workforceAssignmentId: string; signal?: AbortSignal },
+  loop: typeof workObjectiveLoops.$inferSelect,
+  step: typeof workObjectiveSteps.$inferSelect,
+  plan: typeof workPlanRevisions.$inferSelect,
+): Promise<ObjectiveIterationOutcome | undefined> {
+  if (!loop.createdBy || !loop.leaseOwner || !plan.workInputId || step.executionRole !== "node" ||
+      step.planRevisionId !== plan.id || step.decision !== null || plan.objectiveLoopId !== loop.id || step.domainActionId) return;
+  const condition = parseObjectiveSuccessCondition(loop.successCondition);
+  const check = registeredNativeObjectiveCheck(loop.objective, condition);
+  if (!check) return;
+  const goal = isRecord(plan.goalSpec) ? plan.goalSpec : {};
+  if (goal.workId !== params.workId || goal.workInputId !== plan.workInputId ||
+      planningHash(goal.successCondition) !== planningHash(condition)) return;
+  const graph = graphFromPersistence(plan.planGraph);
+  const node = graph.nodes.find(value => value.id === step.planNodeId);
+  if (node?.kind !== "check" || graph.nodes.some(value => value.kind === "action" ||
+    value.kind === "query" && planningHash(value.request) !== planningHash(check.request))) return;
+  const { tenantId, workId, workforceAssignmentId: assignmentId, signal } = params;
+  const leaseOwner = loop.leaseOwner;
+  const owner: NativeCheckOwner = { tenantId, workId, principalId: loop.createdBy, loopId: loop.id,
+    revision: loop.revision, stepId: step.id, planId: plan.id, inputId: plan.workInputId, assignmentId,
+    leaseOwner, deadline: loop.deadlineAt };
+  const claim = await claimWorkforceAssignment({ tenantId, assignmentId, leaseOwner });
+  if (claim.status !== "claimed") {
+    await releaseLease(tenantId, loop.id, leaseOwner);
+    if (claim.status === "capacity") throw new ComputeCapacityUnavailableError("workforce_profile_slots", 100);
+    if (claim.status === "expired" || claim.status === "reassigned") await enqueueAssignmentRecovery(tenantId, assignmentId);
+    return loop.state;
+  }
+  const assignment = claim.assignment;
+  if (assignment.workId !== workId || assignment.objectiveLoopId !== loop.id || assignment.objectiveStepId !== step.id ||
+      assignment.planRevisionId !== plan.id || assignment.planNodeId !== node.id)
+    throw new Error("WorkforceAssignment does not bind the exact native Objective check");
+  const work = await withTenantTransaction(tenantId, { readOnly: true, userId: owner.principalId },
+    (_db, client) => readNativeCheckWorkTx(client, owner));
+  if (!nativeCheckWorkMatches(work, owner, check)) return;
+  const decision = planDecision(node);
+  const retry = async () => {
+    const current = await currentIterationState(tenantId, loop.id, step.id, loop.revision, leaseOwner);
+    if (!current.current) {
+      const claim = await claimWorkforceAssignment({ tenantId, assignmentId, leaseOwner });
+      if (claim.status === "expired" || claim.status === "reassigned") await enqueueAssignmentRecovery(tenantId, assignmentId);
+      if (claim.status !== "claimed") {
+        await releaseLease(tenantId, loop.id, leaseOwner);
+        return current.state;
+      }
+    }
+    await releaseLease(tenantId, loop.id, leaseOwner);
+    await finalizeWorkforceAssignment({ tenantId, assignmentId, leaseOwner });
+    throw new ComputeCapacityUnavailableError("native_objective_check_retry", 50);
+  };
+
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const read = await readNativeObjectiveCheck({ owner, check, signal }, attempt > 1);
+      if (read.kind === "unavailable") {
+        if (attempt === 1 && !signal?.aborted) return;
+        return retry();
+      }
+      const committed = await withTenantTransaction(tenantId, { userId: owner.principalId }, async (db, client) => {
+        await lockTenantMaterialCutTx(db, tenantId);
+        const current = await readNativeCheckWorkTx(client, owner, true);
+        if (signal?.aborted || !nativeCheckWorkMatches(current, owner, check)) throw new NativeCheckOwnershipChanged();
+        const { cut } = read;
+        const { rows: [authority] } = await client.query<{ revision: number; live: boolean }>(
+          "SELECT revision, ($2::timestamptz IS NULL OR $2::timestamptz > clock_timestamp()) AS live FROM authority_states WHERE tenant_id=$1",
+          [tenantId, cut.validUntil]);
+        if (authority?.revision !== cut.authorityRevision || !authority.live) return null;
+        let finish: FinishIterationParams;
+        if (read.kind === "denied") {
+          const reason = "The responsible employee cannot verify this Objective under current business scope.";
+          finish = { tenantId, loop, step, decision: { kind: "block", reason }, outcome: "blocked", progressMade: false, reason,
+            observation: { code: "NATIVE_OBJECTIVE_CHECK_SCOPE_DENIED", workInputId: owner.inputId,
+              authorityRevision: cut.authorityRevision, cutAttempts: attempt } };
+        } else {
+          const { observation } = read;
+          if (!await dealObjectiveCheckCutCurrentTx(client, tenantId, observation)) return null;
+          try { await authorizeNativeCheckSourcesTx(client, owner, check.request); }
+          catch (error) {
+            if (!(error instanceof PeDomainError) || error.code !== "PE_ENTITY_NOT_FOUND") throw error;
+            return null;
+          }
+          if (loop.queryCount >= loop.maxQueries) return undefined;
+          const state = await inspectNativeCheckEvidenceTx(client, owner);
+          const binding = {
+            kind: "native_outcome_pack_check_v1", workId, workInputId: owner.inputId, objectiveLoopId: loop.id,
+            objectiveRevision: loop.revision, objectiveStepId: step.id, planRevisionId: plan.id, planNodeId: node.id,
+            workforceAssignmentId: assignmentId, nodeAttempt: step.attemptNumber, leaseDigest: hash(leaseOwner),
+            principalId: owner.principalId, deadlineAt: loop.deadlineAt.toISOString(),
+            program: check.pack.certificationFingerprint, authorityRevision: cut.authorityRevision,
+            authoritySourceHash: read.authoritySourceHash, source: observation, batchSize: cut.batchSize,
+            distinctRoots: cut.distinctRoots, batchWaitMs: cut.batchWaitMs, ownerQueryMs: cut.ownerQueryMs, cutAttempts: attempt,
+          };
+          const [execution] = await db.insert(workQueryExecutions).values({
+            tenantId, workId, workInputId: owner.inputId,
+            intent: check.request.intent, request: check.request,
+            executionKey: `objective:${loop.id}:step:${step.stepNumber}:native-check:v1`,
+            status: "succeeded", rowCount: observation.rowCount, durationMs: Math.round(cut.ownerQueryMs),
+            startedAt: new Date(observation.observedAt), completedAt: new Date(), resultSummary: binding,
+          }).returning({ id: workQueryExecutions.id });
+          const verification = await evaluateObjectiveSuccessCondition({
+            tenantId, workId, loopId: loop.id, stepNumber: step.stepNumber, planRevisionId: plan.id,
+            condition, evidence: [], inspection: state,
+          }, async () => {
+            const satisfied = observation.rowCount === 0;
+            return { satisfied, basis: satisfied ? "The exact owner query has no matching rows." : "The exact owner query still has matching rows.",
+              evidenceRefs: [{ type: "work_query_execution", id: execution!.id }],
+              observed: { path: ["rows", 0], operator: "not_exists", rowCount: observation.rowCount },
+              queryExecutionId: execution!.id };
+          });
+          const verified = verification.state === "verified";
+          const completionProof: CompletionProof | undefined = verified ? {
+            version: 1, finalPlanRevisionId: plan.id, planRevisionId: plan.id, planSemanticHash: plan.semanticHash,
+            goalSemanticHash: graph.goalHash, successConditionHash: planningHash(condition), verified: true,
+            verifiedAt: verification.checkedAt, verification: verification as unknown as Record<string, unknown>,
+            evidenceRefs: completionEvidenceRefs(verification),
+          } : undefined;
+          const inspection = { inspectedAt: observation.observedAt, work: { id: workId, status: current!.status,
+            workInputId: owner.inputId, businessRoot: { entityType: "pe_deal", entityId: check.request.dealId } },
+            objective: { id: loop.id, revision: loop.revision }, nativeCheck: binding };
+          await db.update(workObjectiveSteps).set({ inspection, inspectionHash: hash(inspection) })
+            .where(and(eq(workObjectiveSteps.tenantId, tenantId), eq(workObjectiveSteps.id, step.id)));
+          finish = { tenantId, loop, step, decision, outcome: verified ? "completed" : "continue",
+            reason: verified ? decision.reason : "The persisted Objective success condition is still unsatisfied.",
+            observation: { nativeCheck: binding, successVerification: verification, ...(completionProof ? { completionProof } : {}) },
+            progressMade: verified, queryExecutionId: execution!.id, successVerification: verification, queryIncrement: 1,
+            ...(completionProof ? { atomicCompletionProof: completionProof, expectedWorkInputId: owner.inputId } : {}),
+          };
+        }
+        await markObjectiveWakeConsumedTx(db, tenantId, loop.id, loop.revision);
+        const result = await finishIterationTx(db, finish);
+        const { rows: [live] } = await client.query<{ current: boolean }>(`SELECT
+          least($1::timestamptz,$2::timestamptz,$3::timestamptz,$4::timestamptz,coalesce($5::timestamptz,'infinity')) > clock_timestamp() AS current`,
+        [owner.deadline, current!.deadline_at, current!.lease_until, current!.step_lease_until, cut.validUntil]);
+        if (result.superseded || !live?.current || signal?.aborted) throw new NativeCheckOwnershipChanged();
+        return { result, finish };
+      });
+      if (committed === undefined) return;
+      if (committed) return (await afterIterationCommit(committed.finish, committed.result)).outcome;
+    } catch (error) {
+      const code = (error as { code?: string; cause?: { code?: string } })?.code ??
+        (error as { cause?: { code?: string } })?.cause?.code;
+      if (error instanceof NativeCheckOwnershipChanged) return retry();
+      if (code !== "40P01" && code !== "40001") throw error;
+    }
+  }
+  return retry();
 }
 
 function readyRootNode(graph: PlanGraph): PlanNode {
@@ -2821,6 +2994,7 @@ export class ObjectiveLoopRuntime {
     deferToWorkforceJob?: boolean;
     workforceLeaseOwner?: string;
     signal?: AbortSignal;
+    batchNativeChecks?: boolean;
   }): Promise<ObjectiveIterationOutcome> {
     const leaseOwner = params.workforceLeaseOwner ?? randomUUID();
     const economicPlan = await activeWorkPlanRevision(params.tenantId, params.workId);
@@ -2910,6 +3084,10 @@ export class ObjectiveLoopRuntime {
     })).outcome;
     if (economicPlan && (financialPlan || economicReadAcceptanceRequests(loop.successCondition)))
       return this.runEconomicReadPlan(params, loop, step, economicPlan, leaseOwner);
+    if (params.batchNativeChecks && params.workforceAssignmentId && economicPlan && !this.compatibilityPlanner) {
+      const batched = await runNativeWorkforceCheck({ ...params, workforceAssignmentId: params.workforceAssignmentId }, loop, step, economicPlan);
+      if (batched !== undefined) return batched;
+    }
     const { ctx, work } = economicReadAcceptanceRequests(loop.successCondition)
       ? await originalEconomicObjectiveContext(params.tenantId, params.workId, loop.id)
       : await workerContext(params.tenantId, params.workId);
@@ -3642,7 +3820,7 @@ export class ObjectiveLoopRuntime {
         }
         return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "completed", reason: decision.reason,
           decision: completionDecision, observation: { ...decision.outcome, successVerification, completionProof }, successVerification,
-          ...(isPortfolioRebate ? { portfolioCompletionProof: completionProof } : {}),
+          ...(isPortfolioRebate ? { atomicCompletionProof: completionProof } : {}),
           progressMade: true, queryIncrement: successVerification.queryExecutionIds.length })).outcome;
       }
       const failedKinds = successVerification.results.filter((result) => !result.satisfied).map((result) => result.kind);

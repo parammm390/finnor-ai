@@ -7,6 +7,7 @@ import {
   withTenant,
   workEventWaits,
   workWakeClaims,
+  type Db,
   type IntegrationEventIngestResult,
   type IntegrationEventInput,
 } from "@finnor/db";
@@ -95,10 +96,14 @@ export async function objectiveWakeContext(tenantId: string, objectiveLoopId: st
 }
 
 export async function markObjectiveWakeConsumed(tenantId: string, objectiveLoopId: string, revision: number): Promise<void> {
-  await withTenant(tenantId, (db) => db.update(workWakeClaims).set({ consumedAt: new Date() }).where(and(
+  await withTenant(tenantId, db => markObjectiveWakeConsumedTx(db, tenantId, objectiveLoopId, revision));
+}
+
+export async function markObjectiveWakeConsumedTx(db: Db, tenantId: string, objectiveLoopId: string, revision: number): Promise<void> {
+  await db.update(workWakeClaims).set({ consumedAt: new Date() }).where(and(
     eq(workWakeClaims.tenantId, tenantId),
     eq(workWakeClaims.objectiveLoopId, objectiveLoopId),
     lte(workWakeClaims.objectiveRevision, revision),
     isNull(workWakeClaims.consumedAt),
-  )));
+  ));
 }

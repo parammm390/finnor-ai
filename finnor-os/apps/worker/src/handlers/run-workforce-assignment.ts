@@ -13,7 +13,7 @@ let orchestrator: FinnorOrchestrator | null = null;
 
 /** The only P7 execution job. It resumes the exact unfinished P6 ObjectiveStep;
  * it never dispatches plugins/actions directly. */
-export const runWorkforceAssignment: JobHandler = async (payload) => {
+export const runWorkforceAssignment: JobHandler = async (payload, context) => {
   const tenantId = String(payload.tenantId ?? "");
   const workId = String(payload.workId ?? "");
   const objectiveLoopId = String(payload.objectiveLoopId ?? "");
@@ -21,6 +21,7 @@ export const runWorkforceAssignment: JobHandler = async (payload) => {
   if (!tenantId || !workId || !objectiveLoopId || !workforceAssignmentId) {
     throw new Error("run_workforce_assignment requires tenantId, workId, objectiveLoopId, and workforceAssignmentId");
   }
+  if (context && context.tenantId !== tenantId) throw new Error("Workforce delivery tenant does not match its assignment");
   const leaseOwner = randomUUID();
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   if (!orchestrator) {
@@ -38,6 +39,8 @@ export const runWorkforceAssignment: JobHandler = async (payload) => {
       objectiveLoopId,
       workforceAssignmentId,
       workforceLeaseOwner: leaseOwner,
+      batchNativeChecks: true,
+      signal: context?.leaseLossSignal,
       ...(Number.isInteger(payload.expectedRevision) ? { expectedRevision: Number(payload.expectedRevision) } : {}),
       ...(Number.isInteger(payload.expectedStepNumber) ? { expectedStepNumber: Number(payload.expectedStepNumber) } : {}),
     });

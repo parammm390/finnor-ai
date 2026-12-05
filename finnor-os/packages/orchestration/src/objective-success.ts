@@ -911,7 +911,7 @@ export async function evaluateObjectiveSuccessCondition(params: {
   condition: ObjectiveSuccessCondition;
   inspection: ObjectiveSuccessInspection;
   evidence: ObjectiveCompletionEvidence[];
-}): Promise<ObjectiveSuccessVerification> {
+}, readCriterion: typeof evaluateObjectiveQueryCriterion = evaluateObjectiveQueryCriterion): Promise<ObjectiveSuccessVerification> {
   const results: ObjectiveSuccessCriterionResult[] = [];
   const queryExecutionIds: string[] = [];
   const add = (index: number, criterion: ObjectiveSuccessCriterion, result: Omit<ObjectiveSuccessCriterionResult, "index" | "kind">) => results.push({ index, kind: criterion.kind, ...result });
@@ -980,7 +980,7 @@ export async function evaluateObjectiveSuccessCondition(params: {
       const satisfied = effects.length >= criterion.minimumCount && effects.every(verifiedEffect);
       add(index, criterion, { satisfied, basis: satisfied ? `All ${effects.length} objective Business Effects are verified.` : `Only ${effects.filter(verifiedEffect).length} of ${effects.length} objective Business Effects are verified; minimum ${criterion.minimumCount}.`, evidenceRefs: effects.map((row) => ({ type: "business_effect", id: row.id })), observed: effects.map((row) => ({ id: row.id, status: row.status, verification: row.verification?.state ?? null })) });
     } else if (criterion.kind === "canonical_query") {
-      const result = await evaluateObjectiveQueryCriterion({ tenantId: params.tenantId, workId: params.workId, request: criterion.request, assertion: criterion.assertion,
+      const result = await readCriterion({ tenantId: params.tenantId, workId: params.workId, request: criterion.request, assertion: criterion.assertion,
         loopId: params.loopId, criterionIndex: index, executionKey: `objective:${params.loopId}:step:${params.stepNumber}:success:criterion:${index}` });
       if (result.queryExecutionId) queryExecutionIds.push(result.queryExecutionId);
       add(index, criterion, result);

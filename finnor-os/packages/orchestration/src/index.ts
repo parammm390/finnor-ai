@@ -354,6 +354,7 @@ export class FinnorOrchestrator implements Orchestrator {
     deferToWorkforceJob?: boolean;
     workforceLeaseOwner?: string;
     signal?: AbortSignal;
+    batchNativeChecks?: boolean;
   }) {
     return this.objectiveLoopRuntime.runIteration(params);
   }
