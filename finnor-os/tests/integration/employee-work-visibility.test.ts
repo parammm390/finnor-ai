@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import pg from "pg";
 import { eq, sql } from "drizzle-orm";
@@ -148,21 +150,37 @@ describe.skipIf(!available)("a Work or instruction id is not access to it", () =
     }
   });
 
-  for (const family of families) for (const route of family.routes) {
-    it(`${route.path} answers a foreign employee exactly as it answers a missing id`, async () => {
-      const module = await import(route.file) as Partial<Record<(typeof METHODS)[number], Handler>>;
-      const handlers = METHODS.flatMap(method => module[method] ? [[method, module[method]!] as const] : []);
-      expect(handlers.length).toBeGreaterThan(0);
-      const id = family.kind === "work" ? owned.workId : owned.instructionId;
-      for (const [method, handler] of handlers) {
-        const before = await workState(owned.workId);
-        const foreign = await call(handler, method, route.path, id, PEER);
-        const missing = await call(handler, method, route.path, randomUUID(), PEER);
-        expect({ method, ...foreign }, `${method} /api/${route.path} must not reveal that the id exists`).toEqual({ method, ...missing });
-        expect(foreign.status, `${method} /api/${route.path}`).toBe(404);
-        expect(await workState(owned.workId), `${method} /api/${route.path} changed another employee's Work`).toEqual(before);
-        if (method === "GET") expect(await call(handler, method, route.path, id, OWNER), `${method} /api/${route.path} must still answer its owner`).not.toEqual(missing);
+  // Regression: 22d34006 67b7ef70 01313bb7 bd658c7c 69e2d438 cd1cdbba 6de8ac0b
+  it("every mounted Work and instruction method preserves private Work for active and suspended unrelated employees", async () => {
+    const receiptRoot = process.env.FINNOR_HISTORICAL_PROPERTY_EVIDENCE_DIR ?? tmpdir();
+    await mkdir(receiptRoot, { recursive: true });
+    const evidence = await mkdtemp(join(receiptRoot, "finnor-work-visibility-"));
+    const results: Array<Record<string, unknown>> = [];
+    try {
+      for (const family of families) for (const route of family.routes) {
+        const module = await import(route.file) as Partial<Record<(typeof METHODS)[number], Handler>>;
+        const handlers = METHODS.flatMap(method => module[method] ? [[method, module[method]!] as const] : []);
+        expect(handlers.length, route.path).toBeGreaterThan(0);
+        const id = family.kind === "work" ? owned.workId : owned.instructionId;
+        for (const [method, handler] of handlers) {
+          const label = `${method} /api/${route.path}`;
+          for (const status of ["active", "suspended"] as const) {
+            await withTenant(TENANT, db => db.update(users).set({ status }).where(eq(users.id, PEER)));
+            const before = await workState(owned.workId);
+            const unrelated = await call(handler, method, route.path, id, PEER);
+            const absent = await call(handler, method, route.path, randomUUID(), PEER);
+            const after = await workState(owned.workId);
+            results.push({ route: label, status, unrelated, absent, unchanged: JSON.stringify(before) === JSON.stringify(after) });
+            expect(unrelated, label + " must apply the same privacy rule for every identifier").toEqual(absent);
+            expect(unrelated.status, label).toBe(404);
+            expect(after, label + " must leave Work intact").toEqual(before);
+            if (method === "GET") expect(await call(handler, method, route.path, id, OWNER), label).not.toEqual(absent);
+          }
+        }
       }
-    });
-  }
+    } finally {
+      await withTenant(TENANT, db => db.update(users).set({ status: "active" }).where(eq(users.id, PEER)));
+      await writeFile(join(evidence, "results.json"), JSON.stringify({ results, rerun: "cd finnor-os && npx vitest run tests/integration/employee-work-visibility.test.ts" }, null, 2) + "\n");
+    }
+  }, 60_000);
 });

@@ -312,3 +312,46 @@ test("runtime parity requires the embedded orchestrator and exact migration", ()
   assert.doesNotThrow(() => assertRuntimeParity(contract, expected, observed))
   assert.throws(() => assertRuntimeParity(contract, expected, { ...observed, migrationHead: "0108_operating_product_closure.sql" }), /migration head/)
 })
+
+// Regression: 8fcd8a1c f42e29f9 d109716c ad0830d7
+test("every required component must match the release identity across every field before parity passes", () => {
+  const fields = ["commitSha", "buildId", "version", "environment", "source", "traceable"]
+  const components = contract.release.requiredComponents
+  const exact = () => ({
+    ...Object.fromEntries(components.map(component => [component, { ...expected, traceable: true }])),
+    computeInteractive: { ...expected, traceable: true, capabilities: [contract.topology.orchestrator.requiredCapability] },
+    migrationHead: contract.release.requiredMigrationHead,
+  })
+  assert.doesNotThrow(() => assertRuntimeParity(contract, expected, exact()))
+  for (const component of components) {
+    for (let mask = 1; mask < 2 ** fields.length; mask++) {
+      const evidence = exact()
+      for (const [index, field] of fields.entries()) if (mask & (1 << index)) {
+        evidence[component][field] = field === "traceable" ? false : "other-build"
+      }
+      assert.throws(() => assertRuntimeParity(contract, expected, evidence), /release parity failed/)
+    }
+    const missing = exact()
+    delete missing[component]
+    assert.throws(() => assertRuntimeParity(contract, expected, missing), /missing release evidence/)
+  }
+})
+
+// Regression: 85e23a2e
+test("every historical migration is accepted only with its forward repair across applied subsets and orderings", () => {
+  const repair = "0109_atomic_water_runtime_retirement.sql"
+  const present = ["0101_original.sql", "0130_current.sql"]
+  for (const retired of HISTORICAL_PRODUCTION_MIGRATIONS) {
+    const population = [present[0], retired, "0104_unknown.sql", "0999_future.sql"]
+    for (let mask = 0; mask < 16; mask++) for (const repaired of [false, true]) {
+      const applied = population.filter((_, index) => mask & (1 << index))
+      const repository = repaired ? [...present, repair] : present
+      const allowed = !(mask & 12) && (!(mask & 2) || repaired)
+      for (const order of [applied, [...applied].reverse(), [...applied, ...applied]]) {
+        const check = () => assertMigrationLineage(order, repository, present[1])
+        if (allowed) assert.doesNotThrow(check)
+        else assert.throws(check)
+      }
+    }
+  }
+})

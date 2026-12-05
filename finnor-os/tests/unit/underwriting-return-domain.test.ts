@@ -1,3 +1,4 @@
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   UnderwritingError,
@@ -70,3 +71,19 @@ for (const [name, solve] of [["periodic", solvePeriodicIrr], ["dated ACT/365F", 
     });
   });
 }
+
+
+// Regression: 35e0f5d7
+it("certifies a single cash return and refuses every generated pair of exact polynomial roots", () => {
+  fc.assert(fc.property(fc.integer({ min: 60, max: 180 }), fc.integer({ min: 60, max: 180 }),
+    fc.integer({ min: 1, max: 20 }), (p, q, scale) => {
+      // x = 1 + rate. The three flows are coefficients of -scale(100x - p)(100x - q).
+      const twoRoots = flows([-scale * 10_000, scale * 100 * (p + q), -scale * p * q].map(String));
+      const single = flows([String(-100 * scale), String(p * scale)]);
+      const expected = decimal(String((p - 100) / 100));
+      for (const solve of [solvePeriodicIrr, solveXirr]) {
+        expectUncertified(() => solve(twoRoots));
+        expect(withinTolerance(solve(single), expected, decimal("1e-18"))).toBe(true);
+      }
+    }), { numRuns: 16, examples: [[110, 110, 1], [110, 111, 7], [100, 100, 3], [80, 120, 10]] });
+});

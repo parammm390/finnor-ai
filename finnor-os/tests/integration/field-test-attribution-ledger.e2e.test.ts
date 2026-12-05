@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 describe('S7 founder field-test attribution ledger E2E proof', () => {
+  // Regression: 639d3e4a 733b9d25 e0b36381 f708f8d5 c7f8d2fe 40f38cd7 40f1dc32 4e8afd02 c75101e8
   it('verifies all field-test ledger invariants and produces a repeatable artifact', async () => {
     const evidenceRoot = process.env.FINNOR_S7_CI_EVIDENCE_DIR ?? tmpdir();
     await mkdir(evidenceRoot, { recursive: true });

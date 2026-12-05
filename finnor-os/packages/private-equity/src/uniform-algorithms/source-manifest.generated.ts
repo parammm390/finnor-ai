@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "d6f1dbfbf9c6ac33b07f878053e68dca52bb6b05d05a2728a03d5535dfa14762"
+      "sha256": "4bbf0f948131c6fd56d5e5dc0854128317d4c6673e98a6196b6e4338c20e0f9d"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -6068,7 +6068,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/keyset.ts",
-      "sha256": "7e60735b4765a156974769a5c22f84233249ceaa0817ee9ddc7e784de2394139"
+      "sha256": "a3004007a984c14920cf057a62e9f1e92f2af27a0c9a408ec9310c11eef34ec1"
     },
     {
       "path": "finnor-os/packages/private-equity/src/cited-entry-underwriting.ts",
@@ -6167,5 +6167,5 @@ export default {
       "sha256": "c48b8d4eaf623b3c17725714eb98979bcd7c21fff49c2aad3d8336db82b48bc0"
     }
   ],
-  "sourceDigest": "444f9097f026967efa06f3fe0905e013b6e96a67df9d3a45d1e4f9bd21597757"
+  "sourceDigest": "d00836bec2c9c6f58413f1aeff0ecde1657231a03367c35429f7a64ffd0fd288"
 } as const;

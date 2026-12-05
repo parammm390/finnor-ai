@@ -27,7 +27,12 @@ export function exactInstant(column: AnyColumn | SQL): SQL<ExactInstant> {
 }
 
 export function parseExactInstant(value: unknown): ExactInstant | null {
-  return typeof value === "string" && EXACT_INSTANT.test(value) && Number.isFinite(Date.parse(value)) ? value as ExactInstant : null;
+  if (typeof value !== "string" || !EXACT_INSTANT.test(value) || value.startsWith("0000-")) return null;
+  // Date.parse normalizes some invalid days and 24:00 to the following day.
+  // Compare the calendar fields only. The original string retains all microseconds.
+  const time = Date.parse(value);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 23) === value.slice(0, 23)
+    ? value as ExactInstant : null;
 }
 
 /** The rows after `position` when the page is ordered by `column DESC, id DESC`. */
@@ -35,9 +40,10 @@ export function olderThan(column: AnyColumn | SQL, id: AnyColumn | SQL, position
   return sql`(${column}, ${id}) < (${position.at}::timestamptz, ${position.id}::uuid)`;
 }
 
-/** The rows after `position` when the page is ordered by `column ASC, id ASC`. */
-export function newerThan(column: AnyColumn | SQL, id: AnyColumn | SQL, position: KeysetPosition): SQL {
-  return sql`(${column}, ${id}) > (${position.at}::timestamptz, ${position.id}::uuid)`;
+/** Ascending scan. A later source in a merged feed can still own a row at the same position. */
+export function newerThan(column: AnyColumn | SQL, id: AnyColumn | SQL, position: KeysetPosition, includeBoundary = false): SQL {
+  const operator = includeBoundary ? sql`>=` : sql`>`;
+  return sql`(${column}, ${id}) ${operator} (${position.at}::timestamptz, ${position.id}::uuid)`;
 }
 
 /** Orders two selected positions the way `newerThan` pages them. */
