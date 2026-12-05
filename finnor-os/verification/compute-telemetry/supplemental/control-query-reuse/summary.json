@@ -1,0 +1,149 @@
+{
+  "schema": "finnor.compute-telemetry.named-control-component-summary.v1",
+  "status": "COMPLETE_COMPONENT_ONLY",
+  "wallMs": 29009.69929,
+  "sourceManifestSha256": "dcacc5a958c4d73f5313b3034640c05631be2595a359c7d776485551b36c66c1",
+  "driverSha256": "49fdb9d4bde341fc49fde0ee36274d3b2a2a734bd19442bec32aacba0982232d",
+  "blocks": 6,
+  "completedBlocks": 6,
+  "offeredPerBlock": {
+    "writes": 1152,
+    "renewals": 2304,
+    "acquisitions": 8,
+    "releases": 4,
+    "coldSuccessors": 4
+  },
+  "comparison": [
+    {
+      "repetition": 0,
+      "baselineCpuMs": 1777.266314,
+      "publicationCpuMs": 1385.889789,
+      "publicationAndRenewalCpuMs": 789.296226,
+      "combinedReductionFraction": 0.5558931040427068,
+      "publicationSavingCpuMs": 391.3765249999999,
+      "additionalRenewalSavingCpuMs": 596.593563,
+      "combinedSavingCpuMs": 987.9700879999999,
+      "fiveIdenticalBlocksSavingCpuMs": 4939.850439999999
+    },
+    {
+      "repetition": 1,
+      "baselineCpuMs": 1520.888964,
+      "publicationCpuMs": 1137.710316,
+      "publicationAndRenewalCpuMs": 722.505426,
+      "combinedReductionFraction": 0.5249453161263126,
+      "publicationSavingCpuMs": 383.17864800000007,
+      "additionalRenewalSavingCpuMs": 415.20488999999986,
+      "combinedSavingCpuMs": 798.3835379999999,
+      "fiveIdenticalBlocksSavingCpuMs": 3991.9176899999998
+    }
+  ],
+  "semanticSetupCpuMs": 46.231526,
+  "semanticPreconditioningCpuMs": 26.249795,
+  "semanticBoundaryCpuMs": 563.864081,
+  "semantics": [
+    {
+      "mode": "baseline",
+      "status": "COMPLETE",
+      "naturalGrantToExpiryWallMs": 15062.21134,
+      "proofWaitRejected": true,
+      "expiredLeaseWriteAndRenewRejected": true,
+      "staleOwnerRejected": true,
+      "currentOwnerAccepted": true,
+      "initialFence": 1,
+      "successorFence": 2,
+      "genericPlanObservedBeforeFaults": false,
+      "plansBeforeFaults": [],
+      "plansAfterFaults": []
+    },
+    {
+      "mode": "publication",
+      "status": "COMPLETE",
+      "naturalGrantToExpiryWallMs": 15062.302099999999,
+      "proofWaitRejected": true,
+      "expiredLeaseWriteAndRenewRejected": true,
+      "staleOwnerRejected": true,
+      "currentOwnerAccepted": true,
+      "initialFence": 1,
+      "successorFence": 2,
+      "genericPlanObservedBeforeFaults": true,
+      "plansBeforeFaults": [
+        {
+          "name": "fct_1bb5079211e7768b9209ad9bc8accdfe758490053869526785d929b7",
+          "generic": 1,
+          "custom": 5
+        }
+      ],
+      "plansAfterFaults": [
+        {
+          "name": "fct_1bb5079211e7768b9209ad9bc8accdfe758490053869526785d929b7",
+          "generic": 6,
+          "custom": 5
+        }
+      ]
+    },
+    {
+      "mode": "publication-renew",
+      "status": "COMPLETE",
+      "naturalGrantToExpiryWallMs": 15059.170189,
+      "proofWaitRejected": true,
+      "expiredLeaseWriteAndRenewRejected": true,
+      "staleOwnerRejected": true,
+      "currentOwnerAccepted": true,
+      "initialFence": 1,
+      "successorFence": 2,
+      "genericPlanObservedBeforeFaults": true,
+      "plansBeforeFaults": [
+        {
+          "name": "fct_1bb5079211e7768b9209ad9bc8accdfe758490053869526785d929b7",
+          "generic": 1,
+          "custom": 5
+        },
+        {
+          "name": "fct_78df295161254b306c3145fdf73294134010bf88a2ce0d512f1b4520",
+          "generic": 1,
+          "custom": 5
+        }
+      ],
+      "plansAfterFaults": [
+        {
+          "name": "fct_1bb5079211e7768b9209ad9bc8accdfe758490053869526785d929b7",
+          "generic": 6,
+          "custom": 5
+        },
+        {
+          "name": "fct_78df295161254b306c3145fdf73294134010bf88a2ce0d512f1b4520",
+          "generic": 2,
+          "custom": 5
+        }
+      ]
+    }
+  ],
+  "incompleteCpuIntervals": 0,
+  "failedBlocks": 0,
+  "failedOfferedCalls": 0,
+  "poolErrors": 0,
+  "promotion": false,
+  "fullCostGateQualified": false,
+  "claimP99Qualified": false,
+  "projectionCaveat": "Five identical blocks repeat this component fixture and cold-grant frequency. This is a scale-of-benefit estimate, not the original main schedule, measured full-cohort savings, or a total telemetry-cost pass.",
+  "launchPreparation": {
+    "firstShellAttempt": "Missing results log directory; stopped before Node/PostgreSQL start",
+    "remedy": "Created owned results directory before launching the unchanged sealed command",
+    "measuredReruns": 0
+  },
+  "rawReceipt": {
+    "bytes": 791132,
+    "sha256": "8511ab928ee294763e78de93fc76a7b30d2b9408d65df8ba0d66549f00cff9c4",
+    "logicalName": "ledger.json",
+    "storedIn": "ledger.json.gz"
+  },
+  "compressedReceipt": {
+    "path": "ledger.json.gz",
+    "bytes": 175614,
+    "sha256": "a595e2f1a6dde0fbf45ed8b99324c1f93828cf644e32340d6ed4feddfb8b908b"
+  },
+  "artifactNormalization": {
+    "reason": "Local staging path fields replaced by package-relative delivery names; all measurements and raw/compressed ledger bytes are unchanged.",
+    "sourceRawLedgerSha256": "8511ab928ee294763e78de93fc76a7b30d2b9408d65df8ba0d66549f00cff9c4"
+  }
+}

@@ -101,6 +101,40 @@ binds the raw and compressed ledgers, pressure rows, native tail and live/fault
 receipts by SHA-256. Bootstrap, smaller stripe counts and control-query reuse
 are being evaluated separately; none is part of these immutable measurements.
 
+### Supplemental component measurements
+
+The separately metered bootstrap profile found 9.005 CPU seconds in the new
+70,295,552-byte time index and 4.578 seconds in the four initial reconciliations.
+Each reconciliation scanned the entire source relation, retained one class,
+and estimated roughly 250,000 groups where only eight existed. Its sorted
+aggregation spilled 18,152–25,952 KiB. The exact native claim query used the
+same tenant-due bitmap access path before and after installation. This profile
+therefore supplies a concrete grouping-cost hypothesis; it does not establish
+the cause of the earlier native-p99 regression. The source-preserving profile,
+plans and counters are bound by the
+[`bootstrap archive manifest`](../../finnor-os/verification/compute-telemetry/bootstrap-profile-evidence/manifest.json).
+
+The counterbalanced 20,000-job stripe screen completed eight cohorts. All 768
+historical comparisons and 384 complete current publications matched canonical
+state. Four stripes reduced read-and-timer CPU by 16.0–16.9% against eight in
+both orders. Two stripes gave no consistent additional benefit. Both successors
+failed the canonical claim-p99 gate in the first order, and passed it in the
+reverse order; neither result has been erased or promoted into a full workload
+qualification. All 1,920 claim offers, including 293 empty results, remain in the
+[`stripe-screen packet`](../../finnor-os/verification/compute-telemetry/supplemental/stripe-screen/README.md).
+
+The separate control screen used the actual helper functions with unchanged
+SQL and bound parameters. Naming both publication and renewal programs reduced
+that component's all-process CPU by 55.59% and 52.49% in reversed orders. Each
+block offered 1,152 writes, 2,304 renewals and four cold successors. After six
+preconditioning calls, generic-plan reuse still rejected expired proofs,
+publication-conflict waits crossing deadlines, expired leases and stale owners;
+the current successor succeeded. This component's additional clock reads,
+takeover cadence and helper calls differ from the original cost-only replay,
+so its gain is not substituted into the main ledger. Complete outcomes and
+scope are in the
+[`control-query-reuse packet`](../../finnor-os/verification/compute-telemetry/supplemental/control-query-reuse/README.md).
+
 ## Exact inputs and time
 
 | Input | Preserved predicate |

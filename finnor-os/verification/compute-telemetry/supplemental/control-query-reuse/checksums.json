@@ -1,0 +1,36 @@
+{
+  "schema": "finnor.compute-telemetry.control-query-reuse-checksums.v1",
+  "files": {
+    "README.md": {
+      "bytes": 3482,
+      "sha256": "e3463bd601ec70d189a8623f407119bfab429f49f08930721d6fad4d4c9ad75b"
+    },
+    "ledger.json.gz": {
+      "bytes": 175614,
+      "sha256": "a595e2f1a6dde0fbf45ed8b99324c1f93828cf644e32340d6ed4feddfb8b908b"
+    },
+    "prepared-manifest.json": {
+      "bytes": 8288,
+      "sha256": "dcacc5a958c4d73f5313b3034640c05631be2595a359c7d776485551b36c66c1"
+    },
+    "prepared-source-bundle.json.gz": {
+      "bytes": 21010,
+      "sha256": "c7d39c4c6519b5892430be2be7531f5511770d5a40d16793aba5e546db2ad028"
+    },
+    "static-receipt.json": {
+      "bytes": 1396,
+      "sha256": "8524b873ddcaef78e5234442ed35abf06f820672f8415c747d2b312efc77645c"
+    },
+    "summary.json": {
+      "bytes": 5031,
+      "sha256": "6f5772a5e4368ddfae4a80199b2846d19149d2986e140a5d3a78d48b04954bf4"
+    }
+  },
+  "decompressedLedger": {
+    "bytes": 791132,
+    "sha256": "8511ab928ee294763e78de93fc76a7b30d2b9408d65df8ba0d66549f00cff9c4"
+  },
+  "normalizations": [
+    "Only summary display paths were normalized to package-relative names. The raw ledger and sealed prepared-source bundle remain byte-identical."
+  ]
+}

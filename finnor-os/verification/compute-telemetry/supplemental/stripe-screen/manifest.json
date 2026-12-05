@@ -1,0 +1,204 @@
+{
+  "schema": "finnor.compute-telemetry.supplemental-stripe-evidence.v1",
+  "recordedAt": "2026-12-05T15:17:05.336353+00:00",
+  "status": "COMPLETE_SCREEN_ONLY_WITH_PAIRED_CLAIM_REGRESSIONS",
+  "productionChanged": false,
+  "variantPromoted": false,
+  "startedAt": "2026-12-05T15:11:32.335Z",
+  "finishedAt": "2026-12-05T15:13:08.485Z",
+  "wallMs": 96150.565791,
+  "setupWallMs": 20749.562020999994,
+  "uncompressedLedgerSha256": "9d0475d229d2a41e3cc42b44a1d4e21c6309a7619ece2b83e25581b43b8c05f4",
+  "driverSha256": "0ac6a5a344b705709fc04f6f2cc7fa67137202f438e5c507e3f6c7aee888ad6b",
+  "driverSealSha256": "e7ef2a7ef9bf6edfcb425c848d406a75e2a32cf9709a7af595cc94269088576f",
+  "preparedManifestSha256": "025dd7095fddcb189db842b79515f6e8420c6c077ddb74060cf5de700194e8b9",
+  "planSha256": "e3e85f1bd40d5f6e5edcf4cb820305862189d466101d4c51874c6c08ba31ebcb",
+  "originalCompletedMainLedgerSha256": "0eaa3115d2ae8d30466d79a78cf9a442fab7c0a194e3523cd3310156441d3ff3",
+  "nodeVersionRecordedAfterRun": "v24.22.3",
+  "artifacts": {
+    "README.md": {
+      "sha256": "3dee881ef9e6bead2bda2c24a9226f2dc55df95ed51479f8dddeda89a027e814",
+      "bytes": 9656
+    },
+    "ledger.json.gz": {
+      "sha256": "b23c914d30b293c09dcdb3e94624c591fffff4a7730584128a10ce8bde2b296a",
+      "bytes": 348334
+    },
+    "summary.json": {
+      "sha256": "1aecf50cb553f64967a310dabea55bc7335d64db09982ead97d4d4a1e480ea24",
+      "bytes": 30149
+    },
+    "source-and-raw.tar.gz": {
+      "sha256": "50f6c162c4edb9aa9a4929dd39551e8c0ae07be59a6a763bebecd954d25cd227",
+      "bytes": 1135828
+    }
+  },
+  "archiveEntries": [
+    {
+      "path": "telemetry-runtime/package-lock.json",
+      "sha256": "196ca165173b8fc569b3d9f8798045c7d5baf42bf315343e35c167b91145ce83",
+      "bytes": 205122
+    },
+    {
+      "path": "telemetry-runtime/package.json",
+      "sha256": "0c4fee7a02b18cd5da56bf909773219622e86cb13491d32fd9975340a50b3fd2",
+      "bytes": 1022
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/DRIVER_README.md",
+      "sha256": "7b6ff8f3520379971500daa2345b90a375b3b28ae3cde3d898b40bd7c31f284e",
+      "bytes": 7093
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/PROBE_PLAN.md",
+      "sha256": "8f3834038552e940ed7e18c09f6b0d27adaf538071e56369278fd6a91ce41f31",
+      "bytes": 8994
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/baseline-8/finnor-os/packages/db/compute-telemetry.ts",
+      "sha256": "ceb6cbd73def6bdc0039d68c74cff85e4f85dc901dc4d186dbb3e685fb4515cc",
+      "bytes": 18561
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/baseline-8/finnor-os/packages/db/migrations/0207_compute_telemetry_aggregate.sql",
+      "sha256": "c77ae52987605ca824c40fbdaf3e7b4f01388a276cbd30f588801afe6af8418e",
+      "bytes": 23485
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/driver-manifest.json",
+      "sha256": "e7ef2a7ef9bf6edfcb425c848d406a75e2a32cf9709a7af595cc94269088576f",
+      "bytes": 2259
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/manifest.json",
+      "sha256": "025dd7095fddcb189db842b79515f6e8420c6c077ddb74060cf5de700194e8b9",
+      "bytes": 7655
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/prepare_variants.py",
+      "sha256": "e3f7153e79246c7894692de7230dd6d7e538b89447c49c7767e8880ddb8091c6",
+      "bytes": 8425
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/probe-plan.json",
+      "sha256": "e3e85f1bd40d5f6e5edcf4cb820305862189d466101d4c51874c6c08ba31ebcb",
+      "bytes": 4081
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/results/screen-original-sealed-ledger.json",
+      "sha256": "9d0475d229d2a41e3cc42b44a1d4e21c6309a7619ece2b83e25581b43b8c05f4",
+      "bytes": 5383164
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/results/screen-original-sealed-partial.json",
+      "sha256": "74163338e9c9ec93f2dc0ed74066fbaf34e8f5eb98dd5bdad491c46188da652b",
+      "bytes": 5377534
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/results/screen-original-sealed-r1-canonical.json",
+      "sha256": "9173f0fe85363f33ce7348ef2c697c02355c05ebaa7e16bbf529f89c3d69d4b1",
+      "bytes": 586094
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/results/screen-original-sealed-r1-maintained-2.json",
+      "sha256": "474816ea9e4de85fad610379df3699d15032ce7bf7de705645120f5a0f67126a",
+      "bytes": 587129
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/results/screen-original-sealed-r1-maintained-4.json",
+      "sha256": "f3a09f54783bf45c8c5451e56f46c554e586deb1e4f1b801805eb35eb751f382",
+      "bytes": 586803
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/results/screen-original-sealed-r1-maintained-8.json",
+      "sha256": "8aac0aec78f33ea2caf5ac8049433cc59d92e4e5b5942a6f75adef07f0bd32aa",
+      "bytes": 592741
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/results/screen-original-sealed-r2-canonical.json",
+      "sha256": "674aaf58777e5d3198a039913e0dfd7c27dbfa631cc694d92f4a10794e72b102",
+      "bytes": 596405
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/results/screen-original-sealed-r2-maintained-2.json",
+      "sha256": "0a5deb886bb8fd71de0996e8c0775d0c6f9c67ec0457aa4d16bcf2a04607c873",
+      "bytes": 584066
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/results/screen-original-sealed-r2-maintained-4.json",
+      "sha256": "583bd03243c9694e8e29bcc351795c9d73e7bbc9a79b26ddef985ec2c42d1050",
+      "bytes": 597871
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/results/screen-original-sealed-r2-maintained-8.json",
+      "sha256": "32111f8ab2b53ae338a8351da3fb1ef701d3294aa99578583d229401336933b1",
+      "bytes": 582852
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/results/summary.json",
+      "sha256": "1aecf50cb553f64967a310dabea55bc7335d64db09982ead97d4d4a1e480ea24",
+      "bytes": 30149
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/run-probe.mts",
+      "sha256": "0ac6a5a344b705709fc04f6f2cc7fa67137202f438e5c507e3f6c7aee888ad6b",
+      "bytes": 57186
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/seal-driver.mjs",
+      "sha256": "defbb6e90bc777c5082a80c45bc76b1e9f1832f85491a6354b841c10a66541a1",
+      "bytes": 3231
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/variant-2/finnor-os/packages/db/compute-telemetry.ts",
+      "sha256": "e14ca2557be810b4a5f4b0f7ce2d36ac2b89c974930d9a0a682c1cad9d6d7f0f",
+      "bytes": 18561
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/variant-2/finnor-os/packages/db/migrations/0207_compute_telemetry_aggregate.sql",
+      "sha256": "61e626a2bd0d8fd770d78a90bcdd4d32f3ab5bf2ff63b1861e16f2c87411026a",
+      "bytes": 23485
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/variant-2/variant.patch",
+      "sha256": "5d8954bed0ac851e3a60d78b0849282534aa4e6f55f00d74405b7b74e2fcecb0",
+      "bytes": 3792
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/variant-4/finnor-os/packages/db/compute-telemetry.ts",
+      "sha256": "a4c829377c3dfba23d95a30d5b8a97a3efc96b2bb5df9a12cec9e9bfb6283ba1",
+      "bytes": 18561
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/variant-4/finnor-os/packages/db/migrations/0207_compute_telemetry_aggregate.sql",
+      "sha256": "1ccee03a66acfb9add030661e1667279e0250ae1511e8bb8ae8d3690fdc63c6b",
+      "bytes": 23485
+    },
+    {
+      "path": "telemetry-runtime/stripe-candidates/variant-4/variant.patch",
+      "sha256": "66f4ebdc35a564408d0717da5e41d0599a6bb3fb20249638c82efafb473024db",
+      "bytes": 3792
+    }
+  ],
+  "verification": {
+    "historicalCanonicalMatches": 768,
+    "currentCanonicalMatches": 384,
+    "offeredClaims": 1920,
+    "emptyClaims": 293,
+    "failedClaims": 0,
+    "observedRepairOverlaps": 6,
+    "allProcessCensusComplete": true
+  },
+  "qualification": {
+    "fullCostTargetQualified": false,
+    "finalNativeGateQualified": false,
+    "smallerStripeClaimP99HeldInBothOrders": false
+  },
+  "scope": "Supplemental 20k selected-task shared-pool screen; preserves all outcomes and original8 failure; not a replacement production or full1M gate",
+  "archiveExclusions": [
+    {
+      "path": "telemetry-runtime/stripe-candidates/results/screen-original-sealed.log",
+      "reason": "Console-only machine-local output path; every raw JSON ledger and cohort receipt retained unchanged"
+    }
+  ]
+}
