@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "cases": [
+    { "id": "interruption-then-delayed-callback", "steps": ["interrupt", "delayed"] }
+  ]
+}

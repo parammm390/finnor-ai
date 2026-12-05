@@ -15,6 +15,7 @@
     "tests/**/*.ts",
     "scripts/**/*.ts",
     "scripts/audits/**/*.mts",
+    "scripts/qualification-fork/*.mts",
     "scripts/postx/y5/**/*.mts"
   ],
   "exclude": [
