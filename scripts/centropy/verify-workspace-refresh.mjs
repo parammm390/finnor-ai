@@ -115,15 +115,37 @@ try{
  assert.equal(await panel.getAttribute('data-retention-proof'),'same-instance')
  rows.push({id:'held-refresh-retains-same-mounted-instance',status:'PASS'})
  await control({mode:'ok',release:true});await page.getByRole('button',{name:'Refresh Canvas sources',exact:true}).waitFor()
+ const workPath='/api/centropy/company-brain/canvas-cut'
+ const countReads=()=>calls.filter(call=>call.path===workPath).length
+ const isCut=reply=>new URL(reply.url()).pathname===workPath
+ stage='SCOPED_INVALIDATION_AND_COALESCING'
+ const beforeInvalidations=countReads()
+ const unrelated=Array.from({length:400},(_,i)=>'deals/'+id(i+200)+'/changes')
+ await page.evaluate(paths=>window.invalidateCanvas(paths),unrelated)
+ await page.clock.runFor(100)
+ assert.equal(countReads(),beforeInvalidations)
+ await control({mode:'hold'})
+ const initialInvalidation=page.waitForRequest(isCut)
+ await page.evaluate(paths=>window.invalidateCanvas(paths),Array(100).fill('works/'+id(50)+'/objective'))
+ const heldRequest=await initialInvalidation
+ await page.getByText('Checking sources…',{exact:true}).waitFor()
+ assert.equal(countReads(),beforeInvalidations+1)
+ const coalesced=page.waitForResponse(reply=>isCut(reply)&&reply.request()!==heldRequest)
+ await control({mode:'ok',release:true})
+ await coalesced
+ await page.getByRole('button',{name:'Refresh Canvas sources',exact:true}).waitFor()
+ assert.equal(countReads(),beforeInvalidations+2)
+ rows.push({id:'canvas-scopes-and-coalesces-invalidation',status:'PASS',unrelatedSignals:unrelated.length,unrelatedReads:0,selectedSignals:100,selectedReads:2})
+ const beforeRetry=countReads()
  stage='RETRYABLE_SOURCE_FAILURE';await control({mode:'503'});await refresh()
  await page.getByText('Checking sources…',{exact:true}).waitFor({state:'detached'})
  assert.equal(await panel.getAttribute('data-retention-proof'),'same-instance')
- rows.push({id:'retryable-read-failure-retains-instance',status:'PASS'})
+ assert.equal(countReads()-beforeRetry,2)
+ rows.push({id:'retryable-read-failure-retains-instance',status:'PASS',readAttempts:2,retries:1})
  stage='HARD_SOURCE_REFUSAL';await control({mode:'404'});await refresh();await panel.waitFor({state:'detached'})
  rows.push({id:'hard-refusal-clears-private-instrument',status:'PASS'})
  await control({mode:'ok'});await refresh();await open()
  stage='INDEPENDENT_WORK_UPDATE'
- const workPath='/api/centropy/company-brain/canvas-cut'
  const previousWorkReads=calls.filter(call=>call.path===workPath).length
  await control({mode:'failed'})
  await page.clock.fastForward(30_000)
@@ -150,10 +172,10 @@ finally{
   'src/components/centropy/canvas/CanvasDocument.tsx','src/components/centropy/canvas/ApplicationSemanticsPanel.tsx',
   'scripts/centropy/workspace-refresh.fixture.tsx','scripts/centropy/verify-workspace-refresh.mjs']
  const inputs=Object.fromEntries(await Promise.all(paths.map(async path=>[path,createHash('sha256').update(path===workspace&&override?override:await readFile(join(root,path))).digest('hex')])))
- await writeFile(join(output,'result.json'),JSON.stringify({schema:'finnor.workspace-refresh-e2e.v1',status:rows.length===7&&rows.every(r=>r.status==='PASS')?'PASS':'FAIL',
+ await writeFile(join(output,'result.json'),JSON.stringify({schema:'finnor.workspace-refresh-e2e.v1',status:rows.length===8&&rows.every(r=>r.status==='PASS')?'PASS':'FAIL',
   baseline:baseline??null,rows,inputs,browser:await browser.version(),calls,
   qualification:'ACTUAL_PRODUCTION_WORKSPACE_AUTH_PRIVATE_HOOKS_CANVAS_AND_APPLICATION_PANEL_WITH_AUTHORED_READ_ONLY_HTTP_AND_NEXT_ROUTER_ADAPTER_NOT_NATIVE_Z0_ACCEPTANCE',
   rerun:'FINNOR_TEST_CHROMIUM=<matching local browser> node scripts/centropy/verify-workspace-refresh.mjs <new absolute evidence directory>'},null,2)+'\n')
  await browser.close();for(const entry of held)entry.response.destroy();server.closeAllConnections();await new Promise(resolve=>server.close(resolve))
 }
-assert(rows.length===7&&rows.every(row=>row.status==='PASS'),'Workspace refresh E2E failed; inspect result.json')
+assert(rows.length===8&&rows.every(row=>row.status==='PASS'),'Workspace refresh E2E failed; inspect result.json')
