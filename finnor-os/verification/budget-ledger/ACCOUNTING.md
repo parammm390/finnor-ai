@@ -211,6 +211,12 @@ visible. Explicit lock intervals run from lock return to transaction completion;
 they include client time and are not a precise measurement of PostgreSQL wait
 time or of every implicit lock.
 
+The inclusive v4 attribution also charges the complete failed provider checkpoint
+transaction to admission, including claim and authority fences before the budget
+savepoint. Apply the same versioned correction to both measured builds and require
+CPU, query, sample and debit conservation. `REPLAY_V4.md` describes the current
+reproduction procedure without modifying the frozen workload or its nine files.
+
 The requested busy-trace ratio, each component's ratio, and the small control
 are reported separately. An aggregate result cannot establish a provider-path
 speedup, a live billing result, or an end-to-end service speedup.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independently rebuild one ledger from the five real-handler evidence cuts.
+"""Independently rebuild one ledger from six real-handler evidence cuts.
 
 This program imports no application or scenario-checker code. It reads raw table
 exports, controlled provider journals and the separately reconciled debit CSVs.
@@ -36,6 +36,13 @@ OBS_FIELDS = ["cohort", "ordinal", "observation_kind", "method", "received_at", 
               "actual_money_usd", "qualification"]
 GRANT_FIELDS = ["cohort", "tenant_id", "provider", "accepted_day_utc", "cap_submissions", "grant_id",
                 "allocated_submissions", "bound_submissions", "free_submissions", "reclaimed_submissions"]
+REFUSAL_FIELDS = ["cohort", "tenant_id", "run_id", "job_id", "claim_token", "attempt_id", "accepted_day_utc", "unit",
+                  "first_provider", "first_cap", "refusing_provider", "refusing_cap", "refusing_used",
+                  "rolled_back_grant_count", "rolled_back_allocation_submissions", "rolled_back_debit_submissions",
+                  "rolled_back_unused_submissions", "durable_first_provider_debits", "provider_posts_for_refused_run",
+                  "prior_settled_submission_debits", "query_backend_pid", "qualification"]
+CAPACITY_TABLES = ["provider_budget_opening_balances", "provider_budget_dispatches", "provider_budget_reservations",
+                   "provider_budget_dispatch_debits", "provider_budget_settlements", "provider_budget_grants", "api_rate_limits"]
 
 
 def require(condition, reason):
@@ -123,12 +130,163 @@ def cohorts(args, inputs):
         selected = [r for r in reference if r["scope"] == "llm-rollover-" + variant]
         result.append({"name": "rollover_" + variant, "tables": snapshots[-1]["tables"], "reference": selected,
                        "proof": proof, "rehydrated": set(), "model_http": inputs.read(directory / "provider-journal.json"), "case": case})
+    directory = Path(args.second_refusal)
+    proof = inputs.read(directory / "independent-reconciliation/reconciliation.json")
+    require(proof["status"] == "PASS", "SECOND_PROVIDER_AUDIT_NOT_PASSED")
+    stages = {stage: {table: inputs.read(directory / stage / (table + ".json"))
+                      for table in TABLES + ["capability_run_events", "authority_states", "authority_decisions"]
+                      if (directory / stage / (table + ".json")).exists()}
+              for stage in ("before-seed", "after-seed", "after-refusal")}
+    raw = {"stages": stages, "snapshots": {stage: inputs.read(directory / stage / "snapshot.json") for stage in stages}}
+    for key, filename in (("cases", "run-cases.json"), ("queries", "query-journal.json"), ("provider", "provider-journal.json"),
+                          ("environment", "environment.json"), ("roles", "role-evidence.json"),
+                          ("database", "database-environment.json"), ("runner", "runner-result.json")):
+        raw[key] = inputs.read(directory / filename)
+    result.append({"name": "second_provider_refusal", "tables": stages["after-refusal"], "proof": proof, "rehydrated": set(),
+                   "reference": inputs.csv(directory / "independent-reconciliation/debit-ledger.csv"), "second_refusal": raw})
     return result
+
+
+def reconcile_second_refusal(cohort):
+    """Reconstruct the rolled-back allocation from driver results, not test assertions."""
+    raw = cohort["second_refusal"]
+    stages, cases, environment = raw["stages"], raw["cases"], raw["environment"]
+    tenant = environment["tenant"]
+    require(raw["runner"]["status"] == "PASS" and raw["runner"]["sourceStable"], "SECOND_REFUSAL_SOURCE_NOT_STABLE")
+    require(environment["authDevBypassAtClose"] == "0" and environment["disjointGrants"]
+            and environment["constantCaps"] == {"shinka": 1, "modal": 8}, "SECOND_REFUSAL_POLICY_MISMATCH")
+    for snapshot in raw["snapshots"].values():
+        require(snapshot["tenant"] == tenant and snapshot["caps"] == environment["constantCaps"], "SECOND_REFUSAL_CAP_CHANGED")
+    roles = unique(raw["database"]["roles"], "rolname", "SECOND_REFUSAL_ROLE")
+    for role in ("finnor_app", "finnor_worker"):
+        require(role in roles and not roles[role]["rolsuper"] and not roles[role]["rolbypassrls"], "SECOND_REFUSAL_PRIVILEGED_ROLE")
+    require({r["role"] for r in raw["roles"]} == {"finnor_app", "finnor_worker"}, "SECOND_REFUSAL_RUNTIME_ROLE_MISSING")
+    for table in CAPACITY_TABLES:
+        require(not stages["before-seed"][table], "SECOND_REFUSAL_PRIOR_CAPACITY_NOT_EMPTY")
+        require(stages["after-seed"][table] == stages["after-refusal"][table], "SECOND_REFUSAL_CHANGED_DURABLE_CAPACITY:" + table)
+    for stage in stages.values():
+        require(not stage["llm_usage_attempts"] and not stage["llm_calls"], "SECOND_REFUSAL_UNCOUNTED_MODEL_CALL")
+    final = stages["after-refusal"]
+    seed_debits = stages["after-seed"]["provider_budget_reservations"]
+    require(len(seed_debits) == 1 and seed_debits[0]["provider"] == "shinka" and seed_debits[0]["state"] == "settled"
+            and number(seed_debits[0]["quantity"]) == number(seed_debits[0]["cap"]) == 1, "SECOND_REFUSAL_SEED_DEBIT_MISMATCH")
+    runs = unique(final["capability_runs"], "id", "SECOND_REFUSAL_RUN")
+    jobs = unique(final["jobs"], "id", "SECOND_REFUSAL_JOB")
+    deliveries = unique(final["job_delivery_attempts"], "claim_token", "SECOND_REFUSAL_CLAIM")
+    for label in ("seed", "refusal"):
+        case = cases[label]; run = runs[case["runId"]]
+        expected = "SUCCEEDED" if label == "seed" else "FAILED"
+        require(case["intake"]["status"] == 202 and case["readback"]["body"]["run"]["status"] == expected
+                and run["status"] == expected, "SECOND_REFUSAL_HANDLER_OUTCOME")
+        require(run["tenant_id"] == tenant and run["job_id"] == case["jobId"] and run["request_digest"] == case["requestDigest"]
+                and run["authority_decision_id"] == case["originalAuthorityDecisionId"]
+                and timestamp(run["deadline_at"]) == timestamp(case["originalDeadline"]), "SECOND_REFUSAL_RUN_BINDING_CHANGED")
+        require(jobs[case["jobId"]]["tenant_id"] == tenant and jobs[case["jobId"]]["payload"]["runId"] == case["runId"], "SECOND_REFUSAL_JOB_BINDING")
+        claims = [d for d in deliveries.values() if d["job_id"] == case["jobId"]]
+        require(len(claims) == 1 and claims[0]["tenant_id"] == tenant, "SECOND_REFUSAL_RETRY_OR_CLAIM_MISMATCH")
+        require(timestamp(case["worker"]["completedAt"]) <= timestamp(case["originalDeadline"]), "SECOND_REFUSAL_ORIGINAL_DEADLINE_MISSED")
+    require(cases["refusal"]["readback"]["body"]["run"]["failureCode"] == "PROVIDER_DAILY_SUBMISSION_LIMIT", "SECOND_REFUSAL_REASON_MISMATCH")
+    wires = raw["provider"]
+    require(len(wires) == 1, "SECOND_REFUSAL_EXTRA_PROVIDER_SEND")
+    wire, seed = wires[0], cases["seed"]
+    require(wire["method"] == "POST" and wire["path"] == "/controlled-shinka/accept" and wire["response"]["status"] == 200
+            and wire["body"]["runId"] == wire["response"]["body"]["optimizerRunId"] == seed["runId"]
+            and wire["body"]["requestDigest"] == wire["response"]["body"]["requestDigest"] == seed["requestDigest"]
+            and wire["response"]["body"]["accepted"] is True, "SECOND_REFUSAL_PROVIDER_ACCEPTANCE_MISMATCH")
+    require(timestamp(wire["at"]) <= timestamp(seed["originalDeadline"]), "SECOND_REFUSAL_SEED_POST_AFTER_DEADLINE")
+    queries = raw["queries"]
+    unique(queries, "ordinal", "SECOND_REFUSAL_QUERY")
+    refused = [q for q in queries if q["phase"] == "refusal"]
+    sql = lambda q: " ".join(q["query"].split()).lower()
+
+    def one(predicate, reason):
+        found = [q for q in refused if predicate(q)]
+        require(len(found) == 1, reason)
+        row = found[0]
+        require(row["completedAt"] is not None and row["error"] is None and row["databaseUser"] == "finnor_worker", "SECOND_REFUSAL_QUERY_NOT_WITNESSED")
+        return row
+
+    dispatch = one(lambda q: sql(q).startswith("insert into finnor_os.provider_budget_dispatches "), "SECOND_REFUSAL_DISPATCH_INSERT_MISSING")
+    debit = one(lambda q: sql(q).startswith("insert into finnor_os.provider_budget_reservations "), "SECOND_REFUSAL_FIRST_DEBIT_MISSING")
+    require(dispatch["result"]["rowCount"] == debit["result"]["rowCount"] == 1 and len(debit["result"]["rows"]) == 1, "SECOND_REFUSAL_FIRST_WRITE_NOT_EXECUTED")
+    reservation = debit["result"]["rows"][0]
+    require(reservation["provider"] == "modal" and reservation["tenant_id"] == tenant
+            and reservation["owner_id"] == cases["refusal"]["runId"] and reservation["owner_kind"] == "capability_run"
+            and reservation["unit"] == "submissions" and reservation["metric"] == "capability_submissions"
+            and number(reservation["cap"]) == 8 and number(reservation["quantity"]) == 1
+            and reservation["state"] == "reserved" and not reservation["legacy_adopted"], "SECOND_REFUSAL_FIRST_DEBIT_IDENTITY")
+    values = dispatch["values"]
+    require(values[0] == tenant and values[1] == reservation["first_attempt_id"] and values[2] == "capability_run"
+            and values[3] == reservation["owner_id"] and values[4] is None and values[6] == "modal"
+            and values[8] == cases["refusal"]["requestDigest"]
+            and dispatch["result"]["rows"][0]["attempt_id"] == values[1], "SECOND_REFUSAL_DISPATCH_BINDING")
+    accepted_day = day(reservation["accepted_day"])
+    require(day(values[5]) == accepted_day == day(seed_debits[0]["accepted_day"]), "SECOND_REFUSAL_DAY_MISMATCH")
+    evidence = json.loads(values[-1]); budgets = evidence["requestedBudgets"]
+    require([b["provider"] for b in budgets] == ["modal", "shinka"] and [b["cap"] for b in budgets] == [8, 1]
+            and all(b["metric"] == "capability_submissions" and b["unit"] == "submissions" and b["quantity"] == 1 for b in budgets), "SECOND_REFUSAL_ORDER_OR_CAP_MISMATCH")
+    claim = deliveries[evidence["claimToken"]]
+    require(claim["job_id"] == evidence["jobId"] == cases["refusal"]["jobId"] and claim["tenant_id"] == tenant
+            and number(claim["claim_fence"]) == number(evidence["claimFence"])
+            and evidence["workerId"] == claim["worker_id"]
+            and evidence["runId"] == cases["refusal"]["runId"], "SECOND_REFUSAL_CLAIM_FENCE_MISMATCH")
+    refused_run = cases["refusal"]["runId"]
+    operation = "modal:controlled-child:" + refused_run + ":create"
+    require(values[7] == operation and values[1] == refused_run + ":" + claim["claim_token"] + ":" + operation
+            and budgets[0]["reservationKey"] == reservation["reservation_key"] == refused_run + ":controlled-child:" + refused_run
+            and budgets[1]["reservationKey"] == refused_run, "SECOND_REFUSAL_EXACT_ATTEMPT_MISMATCH")
+    for case in cases.values():
+        original_acceptance = timestamp(case["originalDeadline"]) - dt.timedelta(milliseconds=case["input"]["timeoutMs"])
+        require(original_acceptance.astimezone(dt.timezone.utc).date().isoformat() == case["acceptedDay"] == accepted_day,
+                "SECOND_REFUSAL_ORIGINAL_DAY_MISMATCH")
+    modal_key = f"budget:{tenant}:modal:capability_submissions:{accepted_day}"
+    shinka_key = f"budget:{tenant}:shinka:capability_submissions:{accepted_day}"
+    allocation = one(lambda q: sql(q).startswith("insert into finnor_os.api_rate_limits(") and q["values"][0] == modal_key, "SECOND_REFUSAL_COUNTER_ALLOCATION_MISSING")
+    grants = one(lambda q: sql(q).startswith("insert into finnor_os.provider_budget_grants("), "SECOND_REFUSAL_GRANTS_MISSING")
+    created = json.loads(grants["values"][-1])
+    require(grants["values"][:6] == [tenant, "modal", "capability_submissions", "submissions", accepted_day, 8]
+            and grants["result"]["rowCount"] == len(created) == 8 and len({g["id"] for g in created}) == 8
+            and all(number(g["capacity"]) == number(g["remaining"]) == 1 for g in created), "SECOND_REFUSAL_GRANT_ALLOCATION_MISMATCH")
+    allocated = sum(number(g["capacity"]) for g in created)
+    require(allocation["result"]["rowCount"] == 1 and number(allocation["values"][2]) == allocated, "SECOND_REFUSAL_COUNTER_QUANTITY_MISMATCH")
+    consume = one(lambda q: sql(q).startswith("update finnor_os.provider_budget_grants set remaining=remaining-"), "SECOND_REFUSAL_GRANT_CONSUMPTION_MISSING")
+    require(consume["result"]["rowCount"] == 1 and consume["values"] == [1, tenant, reservation["grant_id"]]
+            and reservation["grant_id"] in {g["id"] for g in created}, "SECOND_REFUSAL_GRANT_BINDING_MISMATCH")
+    marker_key = f"budget-reservation:{tenant}:modal:capability_submissions:{accepted_day}:{reservation['reservation_key']}"
+    marker = one(lambda q: sql(q).startswith("insert into finnor_os.api_rate_limits(") and q["values"][0] == marker_key, "SECOND_REFUSAL_MARKER_MISSING")
+    link = one(lambda q: sql(q).startswith("insert into finnor_os.provider_budget_dispatch_debits("), "SECOND_REFUSAL_DEBIT_LINK_MISSING")
+    require(marker["result"]["rowCount"] == link["result"]["rowCount"] == 1 and number(marker["values"][2]) == 1
+            and link["values"] == [tenant, values[1], reservation["id"]], "SECOND_REFUSAL_MARKER_OR_LINK_MISMATCH")
+    second = one(lambda q: sql(q).startswith("select count from finnor_os.api_rate_limits ") and q["values"][0] == shinka_key, "SECOND_REFUSAL_EXHAUSTION_READ_MISSING")
+    require(second["result"]["rowCount"] == 1 and number(second["result"]["rows"][0]["count"]) == 1, "SECOND_REFUSAL_EXHAUSTION_NOT_WITNESSED")
+    savepoint = one(lambda q: sql(q) == "savepoint provider_budget_dispatch", "SECOND_REFUSAL_SAVEPOINT_MISSING")
+    rollback = one(lambda q: sql(q) == "rollback to savepoint provider_budget_dispatch", "SECOND_REFUSAL_ROLLBACK_MISSING")
+    release = one(lambda q: sql(q) == "release savepoint provider_budget_dispatch", "SECOND_REFUSAL_RELEASE_MISSING")
+    ordered = [savepoint, dispatch, allocation, grants, consume, debit, marker, link, second, rollback, release]
+    require([q["ordinal"] for q in ordered] == sorted({q["ordinal"] for q in ordered})
+            and len({q["backendPid"] for q in ordered}) == 1, "SECOND_REFUSAL_TRANSACTION_ORDER_MISMATCH")
+    connection = sorted((q for q in refused if q["backendPid"] == dispatch["backendPid"]), key=lambda q: q["ordinal"])
+    begins = [q for q in connection if sql(q).split()[0] == "begin" and q["ordinal"] < savepoint["ordinal"]]
+    require(begins, "SECOND_REFUSAL_ENCLOSING_BEGIN_MISSING")
+    begin = begins[-1]
+    endings = [q for q in connection if q["ordinal"] > begin["ordinal"]
+               and (sql(q).split()[0] in ("begin", "commit", "end") or sql(q) == "rollback")]
+    require(endings and sql(endings[0]) == "rollback" and endings[0]["ordinal"] > release["ordinal"]
+            and begin["error"] is None and endings[0]["error"] is None
+            and begin["databaseUser"] == endings[0]["databaseUser"] == "finnor_worker", "SECOND_REFUSAL_OUTER_ABORT_MISSING")
+    return {"cohort": cohort["name"], "tenant_id": tenant, "run_id": cases["refusal"]["runId"], "job_id": cases["refusal"]["jobId"],
+            "claim_token": evidence["claimToken"], "attempt_id": values[1], "accepted_day_utc": accepted_day, "unit": "submissions",
+            "first_provider": "modal", "first_cap": 8, "refusing_provider": "shinka", "refusing_cap": 1, "refusing_used": 1,
+            "rolled_back_grant_count": len(created), "rolled_back_allocation_submissions": allocated, "rolled_back_debit_submissions": 1,
+            "rolled_back_unused_submissions": allocated - 1, "durable_first_provider_debits": 0, "provider_posts_for_refused_run": 0,
+            "prior_settled_submission_debits": 1, "query_backend_pid": dispatch["backendPid"],
+            "qualification": "Refused before dispatch admission; actual first-budget writes rolled back. Final deadline CAS was not reached on refusal."}
 
 
 def reconcile_one(cohort):
     name, tables = cohort["name"], cohort["tables"]
     debits, attempts, observations, grants_out = [], [], [], []
+    refusals = [reconcile_second_refusal(cohort)] if "second_refusal" in cohort else []
     models = unique(tables.get("llm_usage_attempts", []), "id", "MODEL_ATTEMPT")
     model_evidence = collections.defaultdict(list)
     for row in unique(tables.get("llm_usage_settlements", []), ("tenant_id", "attempt_id", "evidence_key"), "MODEL_EVIDENCE").values():
@@ -229,7 +387,9 @@ def reconcile_one(cohort):
         is_old = row["owner_id"] in cohort["rehydrated"]
         claim_token = row["evidence"].get("claimToken")
         delivery_id = deliveries[claim_token]["id"] if claim_token else None
-        boundary = "REHYDRATED_PRIOR_DAY_JOURNAL" if is_old else "NATIVE_SHINKA_ENGINE" if row["provider"] == "shinka" else "OFFICIAL_MODAL_SDK_LOOPBACK_GRPC" if row["provider"] == "modal" else "NATIVE_HTTP"
+        boundary = ("CONTROLLED_ENGINE_HTTP_FIXTURE" if "second_refusal" in cohort else
+                    "REHYDRATED_PRIOR_DAY_JOURNAL" if is_old else "NATIVE_SHINKA_ENGINE" if row["provider"] == "shinka" else
+                    "OFFICIAL_MODAL_SDK_LOOPBACK_GRPC" if row["provider"] == "modal" else "NATIVE_HTTP")
         attempts.append({"cohort": name, "attempt_kind": "provider_operation", "attempt_id": row["attempt_id"], "tenant_id": row["tenant_id"],
                          "owner_kind": row["owner_kind"], "owner_id": row["owner_id"], "owner_attempt_id": delivery_id,
                          "owner_attempt_kind": "job_delivery_attempt" if delivery_id else "unknown_rehydrated_original",
@@ -265,7 +425,7 @@ def reconcile_one(cohort):
     attempt_map = unique(attempts, "attempt_id", "COMBINED_ATTEMPT")
 
     def observe(kind, wire, linked, provider, remote=None, input_tokens=None, output_tokens=None, qualification=""):
-        is_dispatch = kind in ("model_adapter_callback", "native_model_http_post", "provider_http_post", "modal_budgeted_rpc")
+        is_dispatch = kind in ("model_adapter_callback", "native_model_http_post", "provider_http_post", "modal_budgeted_rpc", "controlled_provider_http_post")
         is_read = kind in ("provider_http_read", "native_model_usage_read")
         for a in linked:
             a["observed_dispatches"] += int(is_dispatch)
@@ -319,6 +479,17 @@ def reconcile_one(cohort):
         observe("provider_http_post" if wire["method"] == "POST" else "provider_http_read", wire,
                 [attempt_map[row["attempt_id"]]], "parallel", remote,
                 qualification="Controlled HTTP request observed; GET response content is not in this request journal")
+    for wire in cohort.get("second_refusal", {}).get("provider", []):
+        owner = wire["body"]["runId"]
+        matched = [row for row in dispatches.values() if row["owner_id"] == owner and row["provider"] == "shinka"]
+        require(len(matched) == 1, "CONTROLLED_PROVIDER_ATTEMPT_MISMATCH")
+        row = matched[0]
+        accepted = [e for e in provider_evidence[row["attempt_id"]] if e["disposition"] == "accepted"]
+        require(accepted and all(e["evidence"]["providerState"]["optimizerRunId"] == owner
+                and e["evidence"]["requestDigest"] == wire["response"]["body"]["requestDigest"]
+                and e["evidence"]["providerRequestId"] is None for e in accepted), "CONTROLLED_ACCEPTANCE_EVIDENCE_MISMATCH")
+        observe("controlled_provider_http_post", wire, [attempt_map[row["attempt_id"]]], "shinka",
+                qualification="Controlled optimizer adapter accepted owner/digest over loopback HTTP; no native optimizer execution or provider request ID")
     sandboxes = {}
     for wire in cohort.get("rpc", []):
         if wire["method"] == "SandboxCreateV2":
@@ -344,7 +515,9 @@ def reconcile_one(cohort):
                       if row["provider"] == "modal" and row["operation"] == "modal:" + physical + ":create"]
         observe(kind, wire, linked, "modal", wire.get("sandboxId"), qualification="Official SDK loopback gRPC; no VM execution or actual bill")
     for a in attempts:
-        if a["attempt_kind"] == "model" or a["provider"] == "modal":
+        if "second_refusal" in cohort:
+            require(a["observed_dispatches"] == 1 and a["state"] == "accepted", "CONTROLLED_ATTEMPT_OBSERVATION_NOT_BIJECTIVE")
+        elif a["attempt_kind"] == "model" or a["provider"] == "modal":
             require(a["observed_dispatches"] == 1, "MODEL_OR_MODAL_ATTEMPT_OBSERVATION_NOT_BIJECTIVE")
         elif a["provider"] == "parallel":
             require(a["observed_dispatches"] <= 1, "DUPLICATE_PROVIDER_CREATE")
@@ -398,7 +571,7 @@ def reconcile_one(cohort):
         for quantity in ("input_tokens", "output_tokens", "submissions"):
             prior = previous.get(quantity, previous.get("reserved_submissions") if quantity == "submissions" else None)
             require(row[quantity] == number(prior), "INDEPENDENT_DEBIT_QUANTITY_DISAGREEMENT")
-    return debits, attempts, observations, grants_out
+    return debits, attempts, observations, grants_out, refusals
 
 
 def write_csv(path, rows, fields):
@@ -413,10 +586,11 @@ def run(args):
     cases = cohorts(args, inputs)
     output = Path(args.output)
     require(not output.exists(), "FRESH_OUTPUT_DIRECTORY_REQUIRED")
-    all_debits, all_attempts, all_observations, all_grants, cohort_counts = [], [], [], [], {}
+    all_debits, all_attempts, all_observations, all_grants, all_refusals, cohort_counts = [], [], [], [], [], {}
     for case in cases:
-        debits, attempts, observations, grants = reconcile_one(case)
+        debits, attempts, observations, grants, refusals = reconcile_one(case)
         all_debits.extend(debits); all_attempts.extend(attempts); all_observations.extend(observations); all_grants.extend(grants)
+        all_refusals.extend(refusals)
         cohort_counts[case["name"]] = {"debits": len(debits), "attempt_journals": len(attempts),
                                      "observations": dict(collections.Counter(o["observation_kind"] for o in observations)),
                                      "known_input_tokens": sum(d["input_tokens"] or 0 for d in debits),
@@ -426,7 +600,8 @@ def run(args):
                                                                                    for state in {d["state"] for d in debits if d["unit"] == "submissions"}})),
                                      "actual_money_unknown_debits": len(debits), "free_grant_submissions": sum(g["free_submissions"] for g in grants),
                                      "reclaimed_grant_submissions": sum(g["reclaimed_submissions"] for g in grants),
-                                     "rehydrated_attempts": sum(a["rehydrated_prior_cut"] for a in attempts)}
+                                     "rehydrated_attempts": sum(a["rehydrated_prior_cut"] for a in attempts),
+                                     "second_budget_refusals": len(refusals) if "second_refusal" in case else None}
     unique(all_debits, "debit_id", "CROSS_COHORT_DEBIT")
     unique(all_attempts, "attempt_id", "CROSS_COHORT_ATTEMPT")
     negative = []
@@ -448,6 +623,21 @@ def run(args):
         ("changed_provider_owner_kind", 0, lambda c: c["tables"]["provider_budget_reservations"][0].update(owner_kind="unrelated-owner")),
         ("changed_modal_settlement_remote_id", 2, lambda c: next(e for e in c["tables"]["provider_budget_settlements"]
             if e["evidence"].get("provider") == "modal").get("evidence").update(providerRequestId="unrelated-sandbox")),
+        ("lost_second_budget_rollback", 5, lambda c: c["second_refusal"]["queries"].remove(next(q
+            for q in c["second_refusal"]["queries"] if q["phase"] == "refusal" and q["query"].strip() == "ROLLBACK TO SAVEPOINT provider_budget_dispatch"))),
+        ("lost_first_budget_execution", 5, lambda c: next(q for q in c["second_refusal"]["queries"]
+            if q["phase"] == "refusal" and q["query"].lstrip().startswith("INSERT INTO finnor_os.provider_budget_reservations")).get("result").update(rowCount=0)),
+        ("invented_refused_provider_send", 5, lambda c: c["second_refusal"]["provider"].append(dict(
+            c["second_refusal"]["provider"][0], body={**c["second_refusal"]["provider"][0]["body"],
+            "runId": c["second_refusal"]["cases"]["refusal"]["runId"]}))),
+        ("committed_before_later_rollback", 5, lambda c: c["second_refusal"]["queries"].append(dict(
+            next(q for q in c["second_refusal"]["queries"] if q["phase"] == "refusal"
+                 and q["query"].strip() == "RELEASE SAVEPOINT provider_budget_dispatch"),
+            ordinal=max(q["ordinal"] for q in c["second_refusal"]["queries"] if q["phase"] == "refusal"
+                        and q["query"].strip() == "RELEASE SAVEPOINT provider_budget_dispatch") + 0.5,
+            query="COMMIT", result={"command": "COMMIT", "rowCount": None, "fields": [], "rows": []}))),
+        ("changed_refused_operation", 5, lambda c: next(q for q in c["second_refusal"]["queries"]
+            if q["phase"] == "refusal" and q["query"].lstrip().startswith("INSERT INTO finnor_os.provider_budget_dispatches")).get("values").__setitem__(7, "modal:unrelated:create")),
     ]:
         altered = copy.deepcopy(cases[index]); mutate(altered)
         try:
@@ -461,13 +651,14 @@ def run(args):
     write_csv(output / "attempt-ledger.csv", all_attempts, ATTEMPT_FIELDS)
     write_csv(output / "provider-observations.csv", all_observations, OBS_FIELDS)
     write_csv(output / "grant-capacity.csv", all_grants, GRANT_FIELDS)
+    write_csv(output / "second-budget-refusal.csv", all_refusals, REFUSAL_FIELDS)
     money_fields = ["cohort", "debit_id", "budget_unit", "money_unit", "actual_money_usd", "actual_money_status"]
     write_csv(output / "money-observations.csv", [{"cohort": d["cohort"], "debit_id": d["debit_id"],
         "budget_unit": d["unit"], "money_unit": "USD", "actual_money_usd": d["actual_money_usd"],
         "actual_money_status": d["actual_money_status"]} for d in all_debits], money_fields)
-    result = {"schema": "finnor.independent-consolidated-debit-ledger.v1", "status": "PASS",
+    result = {"schema": "finnor.independent-consolidated-debit-ledger.v2", "status": "PASS",
               "auditor_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(), "input_sha256": inputs.hashes,
-              "debit_rows": len(all_debits), "attempt_journal_rows": len(all_attempts), "cohorts": cohort_counts,
+              "debit_rows": len(all_debits), "attempt_journal_rows": len(all_attempts), "second_budget_refusal_rows": len(all_refusals), "cohorts": cohort_counts,
               "negative_cases": negative, "actual_money_total_usd": None,
               "qualification": ["Controlled provider evidence only; no live-provider billing reconciliation is claimed.",
                                 "Custom adapter callbacks do not establish hidden physical sends or retries.",
@@ -475,6 +666,8 @@ def run(args):
                                 "The signed prior-day journal is rehydrated explicitly; model prior-day admission uses an explicit clock cut.",
                                 "This finite combined cut contains selected completed model calls. An additional unresolved/fallback/no-send model attempt fails this checker instead of being silently omitted; those separate integration tests are not part of this cut.",
                                 "Native Shinka engine execution is established by the separate native scenario audit; this checker verifies its accounting identities and linked Modal protocol observations.",
+                                "The separate second-budget fixture replaces only the optimizer adapter. Its accepted seed and rolled-back refusal use real signed routes, queue claims and checkpoint transactions; it is not another native optimizer execution.",
+                                "The second-budget CSV records that additional refusal only; frozen-trace and native-scenario refusals retain their separate measured reports.",
                                 "Held debits and unused grants are separate quantities. Unknown actual money stays empty, not zero.",
                                 "Performance qualification is separate; this ledger does not establish the 100x CPU target."],
               "output_sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(output.glob("*.csv"))}}
@@ -484,6 +677,6 @@ def run(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for option in ("replay", "signed", "native", "rollover", "output"):
+    for option in ("replay", "signed", "native", "rollover", "second-refusal", "output"):
         parser.add_argument("--" + option, required=True)
     run(parser.parse_args())

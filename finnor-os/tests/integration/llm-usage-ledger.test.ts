@@ -13,7 +13,8 @@ import { CompositeProvider, GroqProvider, LLMBudgetDeferredError, LLMBudgetUnkno
   registerProvider, resolveProvider, type LLMCallOptions, type LLMProvider } from "../../packages/tools/src/llm";
 import { readLlmAdmission, reserveLlmAttempt, settleLlmAttempt, type LLMAccountingOwner } from "../../packages/tools/src/llm-usage-ledger";
 
-const adminUrl = process.env.LEDGER_TEST_ADMIN_DATABASE_URL ?? process.env.DATABASE_URL;
+const originalDatabaseUrl = process.env.DATABASE_URL;
+const adminUrl = process.env.LEDGER_TEST_ADMIN_DATABASE_URL ?? originalDatabaseUrl;
 const admin = new pg.Client({ connectionString: adminUrl, connectionTimeoutMillis: 2000 });
 const available = adminUrl ? await admin.connect().then(() => true, () => false) : false;
 const cleanups: Array<() => Promise<void>> = [];
@@ -79,24 +80,40 @@ async function reserve(tenantId: string, acceptedAt = new Date()) {
 describe.skipIf(!available)("LLM indexed accounting through native and compatibility handlers", () => {
   beforeAll(async () => {
     await migrate(adminUrl!);
-    if (!process.env.LEDGER_TEST_ADMIN_DATABASE_URL) {
-      await admin.query("ALTER ROLE finnor_app LOGIN PASSWORD 'finnor_app'");
-      const runtimeDatabase = new URL(adminUrl!);
-      runtimeDatabase.username = "finnor_app";
-      runtimeDatabase.password = "finnor_app";
+    await closePool();
+    process.env.DATABASE_URL = originalDatabaseUrl ?? adminUrl!;
+    const roleSql = "SELECT current_user AS role,session_user AS login_role,rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user";
+    const initialRole = (await getPool().query(roleSql)).rows[0];
+    // Ordinary CI supplies its migrator URL, while the dedicated runner already
+    // logs in as finnor_app. Apply the real restricted role to every new runtime
+    // connection without changing shared role passwords or mocking ACL failures.
+    const startupRoleApplied = initialRole?.role !== "finnor_app";
+    if (startupRoleApplied) {
+      const runtimeUrl = new URL(process.env.DATABASE_URL);
+      const options = runtimeUrl.searchParams.get("options");
+      runtimeUrl.searchParams.set("options", [options, "-c role=finnor_app"].filter(Boolean).join(" "));
       await closePool();
-      vi.stubEnv("DATABASE_URL", runtimeDatabase.href);
+      process.env.DATABASE_URL = runtimeUrl.toString();
     }
-    const result = await withTenantClientTransaction(randomUUID(), {}, client => client.query("SELECT current_user"));
-    expect(result.rows[0]?.current_user).toBe("finnor_app");
+    const runtimeRole = (await withTenantClientTransaction(randomUUID(), {}, client => client.query(roleSql))).rows[0];
+    expect(runtimeRole).toMatchObject({ role: "finnor_app", rolsuper: false, rolbypassrls: false });
+    if (process.env.LEDGER_TEST_EVIDENCE_DIR) {
+      await mkdir(process.env.LEDGER_TEST_EVIDENCE_DIR, { recursive: true });
+      await writeFile(join(process.env.LEDGER_TEST_EVIDENCE_DIR, "database-role-evidence.json"), JSON.stringify({
+        qualification: "ACTUAL_POSTGRES_CURRENT_ROLE_ENFORCEMENT_LOGIN_ROLE_RECORDED_SEPARATELY",
+        initialRole, runtimeRole, startupRoleApplied,
+      }, null, 2) + "\n");
+    }
   }, 60_000);
   afterAll(async () => {
-    try {
-      for (const cleanup of cleanups) await cleanup();
-    } finally {
-      await closePool();
-      vi.unstubAllEnvs();
-      await admin.end();
+    try { for (const cleanup of cleanups) await cleanup(); }
+    finally {
+      try { await closePool(); }
+      finally {
+        if (originalDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+        else process.env.DATABASE_URL = originalDatabaseUrl;
+        await admin.end();
+      }
     }
   });
 
