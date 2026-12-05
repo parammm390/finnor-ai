@@ -397,6 +397,10 @@
       "paths": [
         "infra/aws/finnor-production.yaml",
         "infra/aws/finnor-model-runtime.yaml",
+        "infra/aws/finnor-virginia-origin-role.yaml",
+        "infra/aws/finnor-virginia-origin/README.md",
+        "infra/aws/finnor-virginia-origin/compose.yaml",
+        "infra/aws/finnor-virginia-origin/proxy.yaml",
         "infra/deployment/production.contract.json",
         "infra/deployment/production-database-admission-policy.json",
         "infra/deployment/vercel-build-settings.json",
@@ -405,6 +409,16 @@
       "classification": "READ_ONLY",
       "state": "DECLARATIVE_SOURCE_ONLY",
       "reason": "Repository code does not provide an independent apply path; active release mutations consume the contract and separately authorize each write."
+    },
+    {
+      "id": "virginia-origin-host-preparation",
+      "paths": [
+        "infra/aws/finnor-virginia-origin/bootstrap.sh",
+        "infra/aws/finnor-virginia-origin/control.py"
+      ],
+      "classification": "READ_ONLY",
+      "state": "HOST_PREPARATION_ONLY",
+      "reason": "Owner-operated local host setup and slot records only. These helpers neither start the public services nor write Caddy's active routes; release activation remains in the production workflow."
     },
     {
       "id": "current-planner-live-evaluation",

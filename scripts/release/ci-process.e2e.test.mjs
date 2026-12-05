@@ -16,6 +16,9 @@ const requiredCases = [
   "actual-release-session-handler-closure",
   "same-arm64-native-builder",
   "production-target-preflight",
+  "virginia-bootstrap-control-file",
+  "virginia-staged-frontend-access",
+  "virginia-api-slot-identity",
   "production-delivery-job-results",
   "virginia-supplier-canary-publication",
   "virginia-migration-secret",
@@ -31,7 +34,7 @@ const startedAt = new Date().toISOString()
 test.after(() => {
   const evidence = process.env.FINNOR_CI_PROCESS_EVIDENCE_DIR
   if (!evidence) return
-  const files = ["scripts/release/ci-process.e2e.test.mjs", "scripts/release/pr-verdict-policy.mjs", "scripts/release/ci-process-policy.mjs", "scripts/release/worktree-state.mjs", ...readdirSync(join(root, ".github/workflows")).filter(name => /\.ya?ml$/.test(name)).sort().map(name => `.github/workflows/${name}`)]
+  const files = ["scripts/release/ci-process.e2e.test.mjs", "scripts/release/pr-verdict-policy.mjs", "scripts/release/ci-process-policy.mjs", "scripts/release/worktree-state.mjs", "infra/aws/finnor-virginia-origin/compose.yaml", "infra/aws/finnor-virginia-origin/control.py", ...readdirSync(join(root, ".github/workflows")).filter(name => /\.ya?ml$/.test(name)).sort().map(name => `.github/workflows/${name}`)]
   const inputs = Object.fromEntries(files.map(path => [path, createHash("sha256").update(readFileSync(join(root, path))).digest("hex")]))
   const observed = new Set(records.map(record => record.case))
   const complete = records.length === requiredCases.length && requiredCases.every(name => observed.has(name))
@@ -129,6 +132,73 @@ test("production target preflight fails before builds when the deployment is unc
     }
   } finally { rmSync(directory, { recursive: true, force: true }) }
   records.push({ case: "production-target-preflight", checks: cases.map(({ name, target }) => ({ name, target: target ?? null })) })
+})
+
+test("Virginia bootstrap prepares the control file for the certified activation inputs", () => {
+  const result = execFileSync("python3", ["-B", "-c", `
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import control
+
+with TemporaryDirectory() as directory:
+    state = Path(directory)
+    control.CONFIG = state
+    control.STATE = state
+    commit = "b" * 40
+    checksum = "c" * 64
+    common = {"migrationHead": "head.sql"}
+    previous = dict(common, commitSha="a" * 40, api="127.0.0.1:13100", frontend="127.0.0.1:13000", realtime="127.0.0.1:18090")
+    candidate = dict(common, commitSha=commit, api="127.0.0.1:23100", frontend="127.0.0.1:23000", realtime="127.0.0.1:28090")
+    baseline = {"slot": previous, "body": {"ok": True}}
+    (state / "previous-readiness.json").write_text(json.dumps(baseline))
+    slot = state / "frontend-slots" / f"{commit}-{checksum}"
+    slot.mkdir(parents=True)
+    (slot / "receipt.json").write_text(json.dumps({"commitSha": commit, "sha256": checksum,
+        "relativeDirectory": str(slot.relative_to(state) / "standalone"), "treeSha256": "d" * 64}))
+    control.initial_config(previous)
+    control.prepare(previous, candidate, SimpleNamespace(frontend_sha=checksum, web_sha="e" * 64,
+        image_digest="sha256:" + "f" * 64, image_id="sha256:" + "0" * 64, api_container="candidate-api"))
+    print(json.dumps([json.loads((state / "caddy.json").read_text()),
+        json.loads((state / "prepared-activation.json").read_text())]))
+`], { cwd: join(root, "infra/aws/finnor-virginia-origin"), encoding: "utf8" })
+  const [caddy, control] = JSON.parse(result)
+  assert.equal(caddy.admin.listen, "unix//admin/admin.sock")
+  assert.equal(control.adminSocket, "/var/lib/finnor-release/caddy-admin/admin.sock")
+  const routes = caddy.apps.http.servers.production.routes
+  for (const role of ["frontend", "realtime"]) {
+    const route = routes.find(route => route.match[0].host[0] === control.plan.hosts[role])
+    assert.equal(route.handle[0]["@id"], control.plan.ids[role])
+    assert.equal(route.handle[0].upstreams[0].dial, control.plan.previous[role])
+    assert.notEqual(control.plan.previous[role], control.plan.candidate[role])
+  }
+  assert.equal(control.plan.schema, "finnor.ec2-traffic.v1")
+  assert.deepEqual(control.previousReadiness, { ok: true })
+  assert.equal(control.apiContainer, "candidate-api")
+  assert.equal(control.staged.frontendSlot.treeSha256, "d".repeat(64))
+  records.push({ case: "virginia-bootstrap-control-file", schema: control.plan.schema })
+})
+
+test("Virginia frontend can read the private root-owned staged tree without write access", () => {
+  const compose = readFileSync(join(root, "infra/aws/finnor-virginia-origin/compose.yaml"), "utf8")
+  const frontend = compose.split("\n  frontend:\n")[1]
+  assert.match(frontend, /^    user: "0:0"$/m)
+  assert.match(frontend, /^        read_only: true$/m)
+  assert.match(frontend, /^    cap_drop: \[ALL\]$/m)
+  assert.match(frontend, /^    security_opt: \[no-new-privileges:true\]$/m)
+  records.push({ case: "virginia-staged-frontend-access", mount: "read-only", uid: 0 })
+})
+
+test("Virginia API keeps slot-specific provenance and hands off one host heartbeat", () => {
+  const compose = readFileSync(join(root, "infra/aws/finnor-virginia-origin/compose.yaml"), "utf8")
+  const api = compose.split("\n  frontend:\n")[0]
+  const lines = api.split("\n")
+  assert.ok(lines.includes('      FINNOR_DEPLOYMENT_ID: "${FINNOR_INSTANCE_ID:?}-${FINNOR_API_CONTAINER:?}"'))
+  assert.ok(lines.includes('      FINNOR_API_INSTANCE_ID: "${FINNOR_INSTANCE_ID:?}-api"'))
+  assert.match(api, /healthcheck:\s+test: .*\/api\/health'/)
+  assert.doesNotMatch(api, /\/api\/ready/)
+  records.push({ case: "virginia-api-slot-identity", deploymentBinding: "host and slot", heartbeatBinding: "host", healthcheck: "liveness only" })
 })
 
 test("production delivery accepts one completed deploy and refuses stage-only runs", () => {
