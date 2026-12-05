@@ -44,7 +44,7 @@ Retained native baseline: run [39076906758](https://github.com/parammm390/finnor
 
 Local log SHA256s (baseline failures are reproducible by running the new regression files on the baseline checkout): runtime red `3123bbf5cb0c9f00dc3c87e49d75c51af9b07a42bd80b4329789274ecde00b27`; type red `81632eaa7d31d721c7c909e3dedb0337857a501b46dfb68ba5b8d4c72c43167e`; final 99-test run `e2ef9dc84be0d92fd1dbf02839fa031c069e4e7954c6c0011c0ef59ee59425c6`; retained-kernel replay `45392a7755122f24e1ef4add7fac6b43e0be606ea877deb5cee6280d6ce09cd0`.
 
-Fresh full owner/DB CI must run on this change; the baseline's 39 passes are not relabeled as new-head evidence. No production deployment or merge is performed. The previously attempted CodeRabbit authentication was unsupported; no automated CodeRabbit approval is claimed. Pstack/OpenClaw provenance and test discipline are retained in [the preceding test audit](profit-search-test-audit-2026-10-17.md).
+Fresh full owner/DB CI must run on this change; the baseline's 39 passes are not relabeled as new-head evidence. No production deployment or merge is performed. The previously attempted CodeRabbit authentication was unsupported; no automated CodeRabbit approval is claimed. Pstack/OpenClaw provenance and test discipline are retained in [the preceding test audit](https://github.com/parammm390/finnor-ai/blob/1730a3417a735fb6451a03b77426e2b915e3072e/docs/release/profit-search-test-audit-2026-10-17.md).
 
 ## Remaining product boundary
 

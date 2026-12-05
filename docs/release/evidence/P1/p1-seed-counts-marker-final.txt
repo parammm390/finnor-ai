@@ -1,5 +1,0 @@
-Command: explicit tenant-count and Bravo marker verification
-Alpha users=15 households=40 contacts=40 leads=20 opportunities=12 quotes=10 invoices=8 work_orders=10 appointments=12 proposals=8 maintenance_agreements=3 bravo_marker_households=0
-Bravo users=3 households=40 contacts=40 leads=20 opportunities=12 quotes=10 invoices=8 work_orders=10 appointments=12 proposals=8 maintenance_agreements=3 bravo_marker_households=40
-Charlie users=3 households=40 contacts=40 leads=20 opportunities=12 quotes=10 invoices=8 work_orders=10 appointments=12 proposals=8 maintenance_agreements=3 bravo_marker_households=0
-EXIT_CODE=0

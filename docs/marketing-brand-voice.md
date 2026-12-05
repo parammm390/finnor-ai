@@ -2,7 +2,7 @@
 
 For current Centropy copy, name the person, their permitted action and what they can inspect afterward. For an employee brief with a pending review, say “Waiting for the diligence reviewer” when that is the state the brief actually shows. Reserve “approved” for a recorded approval and “completed” for the result the Work requires. Use the [employee brief](../src/components/centropy/canvas/EmployeeDesk.tsx) to check the wording.
 
-For economic claims, the 10% of baseline revenue figure is the founder's target for attributable additional annual profit. A customer result needs a measured comparison, operating costs and finance recognition. Follow the [product guide](../AGENTS.md) for the reporting basis.
+For economic claims, the 10% of baseline revenue figure is the founder's target for attributable additional annual profit. A customer result needs a measured comparison, operating costs and finance recognition. See the [economic attribution owner](../finnor-os/packages/private-equity/src/enterprise-economic-attribution.ts).
 
 The remainder preserves the JARVIS water-treatment brief, examples and historical review checklist.
 

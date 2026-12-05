@@ -12,7 +12,7 @@ Choose the entry point for the person doing the work.
 | Workforce participant inspecting their contracts | `/centropy/workforce` | The participant workspace under that person's current authority. |
 | Person signing in | `/centropy/login` | The sign-in flow for the configured identity provider. |
 
-The [host](src/components/centropy/shell/CentropyHost.tsx) selects these surfaces. The [product guide](AGENTS.md) explains which employee problems to solve, when to use durable AI work and how Finnor intends to measure additional profit.
+The [host](src/components/centropy/shell/CentropyHost.tsx) selects these surfaces.
 
 The former `/centropy/deals`, `/centropy/work` and `/centropy/agents` URLs redirect into the workspace. They are retained entry links, not separate primary surfaces.
 
@@ -40,6 +40,8 @@ The Company Brain and Semantic Activity Theater are deterministic read projectio
 | Canonical execution platform | `finnor-os/` |
 | Upgrade audit and Golden Flow evidence | `docs/centropy/`, `docs/release/` |
 | Production release contract | `infra/deployment/production.contract.json` |
+
+See [replay and historical records](docs/historical-records.md) for Project Z prompt restoration and archived release evidence.
 
 ## Local development
 

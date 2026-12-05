@@ -2,7 +2,7 @@
 
 Baseline: `f80266f8e50356e8537bc3d4a4475a601225fc1e`. Scope: authenticated CENTROPY Investigation chat, the answer and planner consumers, and native Work-input continuity through Objective restart and redirect. Production activation remains a separate qualification.
 
-The [historical audit](conversation-memory-audit-2026-10-29.md) found that ordinary answers dropped the prepared transcript, planner prefix truncation could discard the latest correction, summary fields had no compactor, and Objective iterations did not reload the originating chat. The [research note](conversation-memory-research-2026-10-29.md) motivates preserving originals, incremental state, correction lineage, scoped retrieval and separate reading tests. It does not establish perfect retention or parity with another assistant.
+The [historical audit](https://github.com/parammm390/finnor-ai/blob/1730a3417a735fb6451a03b77426e2b915e3072e/finnor-os/docs/conversation-memory-audit-2026-10-29.md) found that ordinary answers dropped the prepared transcript, planner prefix truncation could discard the latest correction, summary fields had no compactor, and Objective iterations did not reload the originating chat. The [research note](https://github.com/parammm390/finnor-ai/blob/1730a3417a735fb6451a03b77426e2b915e3072e/finnor-os/docs/conversation-memory-research-2026-10-29.md) motivates preserving originals, incremental state, correction lineage, scoped retrieval and separate reading tests. It does not establish perfect retention or parity with another assistant.
 
 ## Implemented flow
 
@@ -21,19 +21,7 @@ flowchart LR
   J --> H
 ```
 
-The DB owns original messages and immutable checkpoints. Publication checks the active owner under a row lock, private thread, contiguous range, original source digest, exact citations and prior-item retention before advancing the summary cursor. A stale publisher cannot overwrite a newer checkpoint. Corrections and user resolutions supersede earlier items explicitly; assistant proposals remain unverified claims.
-
-The compactor seals complete exchanges in bounded batches. It asks the model for short source aliases and attaches exact original text on the server. Long messages use source chunks that preserve Unicode and numeric boundaries. When a short proposed statement adds a numeric literal absent from its cited text, the entire original cited text becomes the statement before semantic review. Relative dates therefore remain relative, with the source timestamp available for later interpretation. Oversized unsupported statements fail without publishing.
-
-The server also preserves every original user source chunk omitted by extraction as a cited context item. Empty extraction therefore cannot erase the batch's user evidence. User-backed context items receive the same mandatory prompt reservation as extracted constraints. Exact duplicate copies of already retained items are ignored; immutable prior items are carried by the server. A mistaken assistant citation can be repaired only to an original user source that contains the complete proposed statement literally. Unsupported assistant claims remain rejected. These controls address observed failures where a fallible summarizer and reviewer both missed a correction.
-
-User and assistant source arrays are separated for extraction. Groq GPT-OSS compaction calls explicitly request low reasoning effort within the existing output/deadline bounds, after a live response exhausted its output allowance before completing the requested JSON. This adapter option applies only to the supported model IDs; other adapters retain their existing behaviour. See the primary [Groq reasoning documentation](https://console.groq.com/docs/reasoning). This does not make model interpretation infallible.
-
-One prompt packer supplies conversation evidence to ordinary answers and both Objective planners. It reserves current instructions, canonical state, active constraints, the newest exchange, output and framing before adding whole historical messages. Capacity comes from supported model identities or an explicit configured declaration. Only configured providers with adequate capacity remain eligible; governance, observability and request deadlines survive that selection. UTF-8 byte counting is a conservative text-token upper bound, not a tokenizer measurement.
-
-Retrieval searches original private messages through the accepted sequence and can expand recall terms with the configured classification model. Expansion failure falls back to lexical retrieval with a degraded diagnostic. This is lexical/model-expanded retrieval. It does not introduce a vector store or make a claim about arbitrary multi-session recall.
-
-The native Work input binds its exact source message. Fresh Objective workers and redirects reload that cut; later chat cannot rewrite accepted context or lend a future contact/action target to an earlier request. Historical claims confer no execution authority. Canonical business reads retain their existing route; requests to finish or share earlier work remain actionable requests.
+The repair relied on original messages and immutable checkpoints after the live summarizer and reviewer both missed a correction. The [compaction owner](../packages/orchestration/src/conversation-memory.ts), [prompt packer](../packages/orchestration/src/conversation-prompt.ts) and [database owner](../packages/db/index.ts) implement the flow above.
 
 ## Verification and limits
 

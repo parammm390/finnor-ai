@@ -63,6 +63,7 @@ while (relative(dependencyRoot, nextPackageRoot) === ".." || relative(dependency
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  agentRules: false,
   // Keep cache in memory so local and release builds do not consume a second
   // artifact-sized disk tree beside their actual server/client output.
   webpack(config) {

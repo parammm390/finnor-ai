@@ -57,6 +57,29 @@ test("retries only the bounded old-runtime heartbeat drain window", () => {
   assert.equal(result.checks.provenanceRelease, true)
 })
 
+test("requires complete integer heartbeat counts before retrying rollout convergence", () => {
+  const evaluate = body => evaluateProductionReadiness({ responseOk: false, status: 503, body, expectedSha: SHA })
+  const release = body => body.checks.runtimeRelease.detail
+  const body = readiness({ mixed: true })
+
+  release(body).mixedRuntimes = 0
+  assert.equal(evaluate(body).retryable, true, "migration-only convergence")
+  release(body).mixedMigrationRuntimes = 0
+  assert.equal(evaluate(body).retryable, false, "neither count indicates convergence")
+  release(body).mixedRuntimes = 1
+  assert.equal(evaluate(body).retryable, true, "release-only convergence")
+
+  const fields = ["mixedRuntimes", "mixedMigrationRuntimes", "incompatibleProtocolRuntimes"]
+  const invalid = [undefined, null, "0", "2", [0], false, -1, 0.25, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]
+  for (const field of fields) {
+    for (const value of invalid) {
+      const malformed = readiness({ mixed: true })
+      release(malformed)[field] = value
+      assert.equal(evaluate(malformed).retryable, false, `${field}: ${String(value)} (${typeof value})`)
+    }
+  }
+})
+
 test("fails closed instead of retrying wrong provenance or unsafe runtime state", () => {
   const wrongProvenance = readiness({ mixed: true })
   wrongProvenance.provenance.commitSha = OLD_SHA

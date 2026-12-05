@@ -45,6 +45,9 @@ async function dbUp(): Promise<boolean> {
 }
 
 const available = await dbUp();
+if (!available && process.env.CI === "true") {
+  throw new Error("The Work kernel regression suite requires its PostgreSQL fixture in CI");
+}
 
 describe.skipIf(!available)("Upgrade 2 durable Work kernel", () => {
   beforeAll(async () => {
