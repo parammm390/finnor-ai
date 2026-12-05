@@ -112,11 +112,11 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/index.ts",
-      "sha256": "aebd5e370fc24875c0e6632c8ab0932723f5f5ce152d66337aa8d8127fba195a"
+      "sha256": "26621382574fe275d75c9fbf007a8110ecd016cc25bd4995bf6f99c78ef04fc4"
     },
     {
       "path": "finnor-os/apps/worker/src/queue.ts",
-      "sha256": "744b416e2c7a092b3656881626e2292afa633874acca7a25329f0ab687e3f616"
+      "sha256": "ca86db5b19dbf61df7be6662ffe4eefcb540aff604655aff59c3cf2626242fb3"
     },
     {
       "path": "finnor-os/packages/private-equity/src/live-recompilation/contracts.ts",
@@ -152,7 +152,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/index.ts",
-      "sha256": "6d15d1c6678817cc95be5217849e5ce19b59be99579f877b6d806aaafb715920"
+      "sha256": "d49284aa9a5dac5a07e2f1a26ce64bda32a22a1164c38a7144a5ae8feca7485e"
     },
     {
       "path": "finnor-os/packages/security/src/auth.ts",

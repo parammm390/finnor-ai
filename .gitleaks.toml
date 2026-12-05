@@ -9,6 +9,20 @@ useDefault = true
 id = "generic-api-key"
 # Other attributes inherit the pinned scanner's default generic-api-key rule.
 
+[[rules.allowlists]]
+description = "Exact K01-K11 counter expression"
+condition = "AND"
+paths = ['''(^|/)docs/centropy/evidence/k01-k11/executed-harness/run\.mts$''']
+regexTarget = "match"
+regexes = ['''^api429: pointResult\.observedApi429 $''']
+
+[[rules.allowlists]]
+description = "Exact K01-K11 counter expression"
+condition = "AND"
+paths = ['''(^|/)finnor-os/scripts/benchmarks/k01-k11/run\.mts$''']
+regexTarget = "match"
+regexes = ['''^api429: pointResult\.observedApi429 $''']
+
 # The complete Z history contains these five reviewed public metadata shapes.
 # Every path, detector match and fixed value is exact; adjacent secrets and
 # different values remain covered by the default rule and policy fixtures.
