@@ -5,7 +5,7 @@ import { z } from "zod";
 import { assertPrivateAnswerReadAccess } from "../../../../../../packages/orchestration/src/conversation-answer-read";
 import { PeDomainError } from "@finnor/private-equity/src/types";
 import { errorResponse, requireContext } from "../../../../lib/auth";
-import { readEmployeeDesk } from "../../../../lib/employee-desk";
+import { deskExhibitSelection, readEmployeeDesk } from "../../../../lib/employee-desk";
 import { requireVisibleWork } from "../../../../lib/work-access";
 
 const ReviewWork = z.object({
@@ -28,7 +28,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const ctx = await requireContext(req);
     await requireVisibleWork(ctx, id);
     if (deskView) {
-      const [work] = await readEmployeeDesk(ctx, id);
+      const selection = deskExhibitSelection.safeParse({
+        sourceId: searchParams.get("sourceId"), versionId: searchParams.get("versionId"),
+        compare: searchParams.get("compare") ?? undefined,
+      });
+      const [work] = await readEmployeeDesk(ctx, id, selection.success ? selection.data : undefined);
       return work ? Response.json({ work }, { headers: privateHeaders })
         : Response.json({ error: "Work not found" }, { status: 404, headers: privateHeaders });
     }

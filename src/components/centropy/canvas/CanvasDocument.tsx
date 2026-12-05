@@ -1,6 +1,6 @@
 "use client"
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { usePathname, useSearchParams } from "next/navigation"
 import { lazy, Suspense, useState } from "react"
 import { ArrowDown, ArrowUp, ArrowUpRight, CircleAlert, CircleCheck, Clock3, FileCheck2, FileText, Layers3, Pin, RefreshCw } from "lucide-react"
 import type { PeWorldRootRef } from "@/components/centropy/pe/contracts"
@@ -160,9 +160,8 @@ export function displayedTruthState(block: CanvasBlock, errors: CanvasSourceErro
   return errors.some((error) => error.kind === block.sourceKind && error.retained) ? "STALE" : block.truthState
 }
 
-export function CanvasDocument({ onSelectProgramWork, document, root, sourceErrors, refreshing, onRefresh, onRefreshUnderwriting, onInspectEntity, onOpenReplay, onSelectIcCase, work, underwriting, underwritingReady, ic, icReady }: { onSelectProgramWork?: (workId: string) => void; document: unknown; root?: PeWorldRootRef | null; sourceErrors: CanvasSourceError[]; refreshing: boolean; onRefresh: () => void; onRefreshUnderwriting?: () => void; onInspectEntity?: (id: string) => void; onOpenReplay?: (workId: string) => void; onSelectIcCase?: (id: string) => void; work?: WorkAggregateView | null; underwriting?: UnderwritingWorkspace | null; underwritingReady?: boolean; ic?: IcWorkspace | null; icReady?: boolean }) {
+export function CanvasDocument({ onSelectProgramWork, document, root, sourceErrors, refreshing, onRefresh, onRefreshUnderwriting, onInspectEntity, onOpenReplay, onSelectIcCase, work, selectedWorkId, workReadStatus, underwriting, underwritingReady, ic, icReady }: { onSelectProgramWork?: (workId: string) => void; document: unknown; root?: PeWorldRootRef | null; sourceErrors: CanvasSourceError[]; refreshing: boolean; onRefresh: () => void; onRefreshUnderwriting?: () => void; onInspectEntity?: (id: string) => void; onOpenReplay?: (workId: string) => void; onSelectIcCase?: (id: string) => void; work?: WorkAggregateView | null; selectedWorkId?: string | null; workReadStatus?: "idle" | "loading" | "ready" | "error"; underwriting?: UnderwritingWorkspace | null; underwritingReady?: boolean; ic?: IcWorkspace | null; icReady?: boolean }) {
   const pathname = usePathname()
-  const router = useRouter()
   const searchParams = useSearchParams()
   const [pinnedArtifact, setPinnedArtifact] = useState<{ documentId: string; versionId: string; projection: Record<string, unknown>; pinned: true } | null>(null)
   const [createdDeck, setCreatedDeck] = useState<CreatedDeck | null>(null)
@@ -173,16 +172,38 @@ export function CanvasDocument({ onSelectProgramWork, document, root, sourceErro
   const draftDocumentId = searchParams.get("artifactDocumentId")
   const draftVersionId = searchParams.get("artifactVersionId")
   const draftArtifact = draftDocumentId && draftVersionId && UUID_PATTERN.test(draftDocumentId) && UUID_PATTERN.test(draftVersionId) && searchParams.get("artifactMode") === "draft" ? { documentId: draftDocumentId, versionId: draftVersionId, projection: {}, pinned: false as const } : null
-  const openArtifact = pinnedArtifact ?? draftArtifact
+  const draftWorkId = searchParams.get("artifactWorkId")
+  const isWorkDraft = (documentId: string) => Boolean(work?.entityLinks?.some(link =>
+    link.entityType === "document" && link.entityId === documentId && link.relationship === "result"))
+  const linkedDraftWork = draftArtifact && work && draftWorkId === work.work.id && isWorkDraft(draftArtifact.documentId) ? work.work : null
+  const draftAvailable = !draftWorkId || linkedDraftWork !== null
+  const openArtifact = pinnedArtifact ?? (draftAvailable ? draftArtifact : null)
   function setDraftUrl(documentId: string | null, versionId: string | null) {
     const params = new URLSearchParams(searchParams.toString())
     if (documentId && versionId && UUID_PATTERN.test(documentId) && UUID_PATTERN.test(versionId)) { params.set("artifactMode", "draft"); params.set("artifactDocumentId", documentId); params.set("artifactVersionId", versionId) }
     else { params.delete("artifactMode"); params.delete("artifactDocumentId"); params.delete("artifactVersionId") }
-    router.replace(`${pathname}${params.size ? `?${params.toString()}` : ""}`, { scroll: false })
+    if (documentId && versionId && work?.work.id && isWorkDraft(documentId)) params.set("artifactWorkId", work.work.id)
+    else params.delete("artifactWorkId")
+    window.history.replaceState(null, "", `${pathname}${params.size ? `?${params}` : ""}`)
   }
   const valid = CanvasDocumentEnvelopeSchema.safeParse(document)
   const preferences = useCanvasPreferences(valid.success ? valid.data.threadId : null, valid.success ? valid.data.layout.blockIds : [])
-  if (openArtifact) return <Suspense fallback={<div className="ct-canvas__invalid" role="status">Opening exact artifact…</div>}><ArtifactCanvas key={`${openArtifact.documentId}:${openArtifact.versionId}`} documentId={openArtifact.documentId} initialVersionId={openArtifact.versionId} pinnedVersionId={openArtifact.pinned ? openArtifact.versionId : undefined} pinnedProjection={openArtifact.projection} ic={openArtifact.pinned ? null : ic} icReady={icReady} onIcRefresh={onRefresh} onSelectIcCase={onSelectIcCase} onClose={() => { if (openArtifact.pinned) setPinnedArtifact(null); else setDraftUrl(null, null) }} onVersionChange={openArtifact.pinned ? undefined : (versionId) => setDraftUrl(openArtifact.documentId, versionId)} /></Suspense>
+  if (draftArtifact && !draftAvailable && !pinnedArtifact) {
+    if (selectedWorkId === draftWorkId && (workReadStatus === "idle" || workReadStatus === "loading"))
+      return <p className="ct-canvas__loading" role="status">Checking the Work linked to this draft…</p>
+    return <section className="ct-canvas__invalid">
+      <h2>{selectedWorkId === draftWorkId ? "This draft is unavailable in the selected Work" : "Draft belongs to a different Work selection"}</h2>
+      <button type="button" onClick={() => setDraftUrl(null, null)}>Back to Investigation Canvas</button>
+    </section>
+  }
+  if (openArtifact) return <Suspense fallback={<div className="ct-canvas__invalid" role="status">Opening exact artifact…</div>}>
+    <ArtifactCanvas key={`${openArtifact.documentId}:${openArtifact.versionId}`} documentId={openArtifact.documentId}
+      initialVersionId={openArtifact.versionId} pinnedVersionId={openArtifact.pinned ? openArtifact.versionId : undefined}
+      pinnedProjection={openArtifact.projection} linkedWork={openArtifact.pinned ? null : linkedDraftWork}
+      ic={openArtifact.pinned ? null : ic} icReady={icReady} onIcRefresh={onRefresh} onSelectIcCase={onSelectIcCase}
+      onClose={() => { if (openArtifact.pinned) setPinnedArtifact(null); else setDraftUrl(null, null) }}
+      onVersionChange={openArtifact.pinned ? undefined : (versionId) => setDraftUrl(openArtifact.documentId, versionId)} />
+  </Suspense>
   if (!valid.success) return <div className="ct-canvas__invalid" role="alert"><CircleAlert size={20} /><h2>Canvas cannot be verified</h2><p>The presentation contract failed validation. Canonical Work and source records remain intact.</p><button type="button" onClick={onRefresh}>Reload from sources</button></div>
   const blocks = new Map(valid.data.blocks.flatMap((block) => block && typeof block === "object" && !Array.isArray(block) && typeof (block as Record<string, unknown>).id === "string" ? [[(block as { id: string }).id, block] as const] : []))
   const sections = preferences.order.map((id) => { const parsed = CanvasBlockSchema.safeParse(blocks.get(id)); return { id, title: parsed.success ? parsed.data.title : "Unsupported instrument", type: parsed.success ? parsed.data.type : "unsupported" } })

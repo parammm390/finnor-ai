@@ -13,6 +13,7 @@ export interface InvestigationState {
   loaded: LoadedConversationThread | null
   status: "idle" | "loading" | "ready" | "error"
   error: string | null
+  refreshing?: boolean
   olderLoading: boolean
   olderError: string | null
   hasOlder: boolean
@@ -59,84 +60,99 @@ export function refreshFailureState(
   }
   const message = userMessage(cause, "Investigation refresh unavailable")
   if (previous.forThreadId === threadId && previous.forScope === scopeKey && previous.loaded?.thread.id === threadId) {
-    return { ...previous, status: "ready", error: message, olderLoading: false }
+    return { ...previous, status: "ready", error: message, refreshing: false, olderLoading: false }
   }
   return { ...EMPTY, forThreadId: threadId, forScope: scopeKey, status: "error", error: message }
 }
 
 /** Browser state is a cache of the authenticated employee thread, never its owner. */
-export function useInvestigation(threadId: string | null, enabled: boolean, refreshToken = 0) {
-  const scope = usePrivateRequestScope(threadId ?? "none")
-  enabled = enabled && scope.allowed
+export function useInvestigation(threadId: string | null, enabled: boolean, refreshToken = 0, selectedWorkId: string | null = null) {
+  const { allowed, key, isCurrent } = usePrivateRequestScope(threadId ?? "none")
+  enabled = enabled && allowed
   const [state, setState] = useState<InvestigationState>(EMPTY)
   const generation = useRef(0)
+  const latestRead = useRef<AbortController | null>(null)
+  const olderRead = useRef<AbortController | null>(null)
 
   const refresh = useCallback(async () => {
     if (!threadId || !enabled) return
+    latestRead.current?.abort()
+    olderRead.current?.abort()
+    olderRead.current = null
+    const controller = new AbortController()
+    latestRead.current = controller
     const request = ++generation.current
-    setState((previous) => previous.forScope === scope.key && previous.loaded?.thread.id === threadId
-      ? { ...previous, forThreadId: threadId, status: "ready", error: null, olderLoading: false, olderError: null }
-      : { ...EMPTY, forThreadId: threadId, forScope: scope.key, status: "loading" })
+    const current = () => !controller.signal.aborted && request === generation.current && isCurrent(key)
+    setState((previous) => previous.forScope === key && previous.loaded?.thread.id === threadId
+      ? { ...previous, status: "ready", refreshing: true, error: null, olderLoading: false }
+      : { ...EMPTY, forThreadId: threadId, forScope: key, status: "loading" })
+    const read = () => loadInvestigation(threadId, { selectedWorkId, signal: controller.signal })
     try {
-      const loaded = await loadInvestigation(threadId).catch(cause => {
-        if (!(cause instanceof CentropyApiError) || !cause.retryable
-          || request !== generation.current || !scope.isCurrent(scope.key)) throw cause
-        return loadInvestigation(threadId)
+      const loaded = await read().catch(cause => {
+        if (!(cause instanceof CentropyApiError) || !cause.retryable || !current()) throw cause
+        return read()
       })
-      if (request !== generation.current || !scope.isCurrent(scope.key)) return
+      if (!current()) return
       setState((previous) => {
-        const sameThread = previous.forScope === scope.key && previous.loaded?.thread.id === threadId
-        const messages = sameThread ? mergeConversationMessages(previous.loaded!.messages, loaded.messages) : loaded.messages
+        const previousThread = previous.forScope === key && previous.loaded?.thread.id === threadId ? previous.loaded : null
+        const messages = previousThread ? mergeConversationMessages(previousThread.messages, loaded.messages) : loaded.messages
         const earliest = earliestMessageSequence(messages)
         return {
           ...previous,
-          forThreadId: threadId,
-          forScope: scope.key,
-          loaded: { thread: loaded.thread, messages },
-          status: "ready", error: null, olderError: null,
-          // Refreshing the latest page must not forget older pages already loaded.
-          hasOlder: earliest !== null && earliest > 1 && (sameThread ? previous.hasOlder : loaded.messages.length === 100),
+          forThreadId: threadId, forScope: key, loaded: { ...loaded, messages },
+          status: "ready", refreshing: false, error: null,
+          hasOlder: earliest !== null && earliest > 1 && (previousThread ? previous.hasOlder : loaded.messages.length === 100),
         }
       })
     } catch (cause) {
-      if (request !== generation.current || !scope.isCurrent(scope.key)) return
-      setState((previous) => refreshFailureState(previous, threadId, scope.key, cause))
+      if (current()) setState((previous) => refreshFailureState(previous, threadId, key, cause))
+    } finally {
+      if (latestRead.current === controller) latestRead.current = null
     }
-  }, [enabled, threadId, scope.key, scope.isCurrent])
+  }, [enabled, threadId, key, isCurrent, selectedWorkId])
 
   useEffect(() => {
     if (!threadId || !enabled) {
-      generation.current += 1
       setState(EMPTY)
       return
     }
     void refresh()
-    return () => { generation.current += 1 }
+    return () => {
+      generation.current += 1
+      latestRead.current?.abort()
+      olderRead.current?.abort()
+      latestRead.current = olderRead.current = null
+    }
   }, [enabled, refresh, refreshToken, threadId])
 
   const loadOlder = useCallback(async () => {
-    if (!threadId || !enabled || state.loaded?.thread.id !== threadId || state.olderLoading || !state.hasOlder) return
+    if (!threadId || !enabled || latestRead.current || olderRead.current || state.forScope !== key
+      || state.loaded?.thread.id !== threadId || !state.hasOlder) return
     const earliest = earliestMessageSequence(state.loaded.messages)
     if (!earliest) return
+    const controller = new AbortController()
+    olderRead.current = controller
     const request = generation.current
+    const current = () => !controller.signal.aborted && request === generation.current && isCurrent(key)
     setState((previous) => ({ ...previous, olderLoading: true, olderError: null }))
     try {
-      const page = await loadInvestigation(threadId, { limit: 100, beforeSequence: earliest })
-      if (request !== generation.current || !scope.isCurrent(scope.key)) return
-      setState((previous) => previous.loaded?.thread.id !== threadId ? previous : ({
+      const page = await loadInvestigation(threadId, { limit: 100, beforeSequence: earliest, signal: controller.signal })
+      if (!current()) return
+      setState((previous) => previous.loaded?.thread.id !== threadId || previous.forScope !== key ? previous : ({
         ...previous, olderLoading: false, olderError: null,
-        loaded: { thread: previous.loaded.thread, messages: mergeConversationMessages(page.messages, previous.loaded.messages) },
+        loaded: { ...previous.loaded, messages: mergeConversationMessages(page.messages, previous.loaded.messages) },
         hasOlder: page.messages.length === 100 && earliestMessageSequence(page.messages) !== 1,
       }))
     } catch (cause) {
-      if (request !== generation.current || !scope.isCurrent(scope.key)) return
-      setState((previous) => olderPageFailureState(previous, threadId, scope.key, cause))
+      if (current()) setState((previous) => olderPageFailureState(previous, threadId, key, cause))
+    } finally {
+      if (olderRead.current === controller) olderRead.current = null
     }
-  }, [enabled, state.hasOlder, state.loaded, state.olderLoading, threadId, scope.key, scope.isCurrent])
+  }, [enabled, state.forScope, state.hasOlder, state.loaded, threadId, key, isCurrent])
 
   // The route can change before its effect starts the next fetch. Never hand a
   // previous thread's messages, Work, or pagination state to the new route.
-  const visible = enabled && state.forThreadId === threadId && state.forScope === scope.key ? state : {
+  const visible = enabled && state.forThreadId === threadId && state.forScope === key ? state : {
     ...EMPTY,
     status: threadId && enabled ? "loading" as const : "idle" as const,
   }

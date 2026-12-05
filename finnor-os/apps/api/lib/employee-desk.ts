@@ -1,9 +1,12 @@
+import { createHash } from "node:crypto";
+import type { PoolClient } from "pg";
 import { canExerciseAuthorityBatchTx } from "@finnor/authority";
 import {
-  actionLog, authorityApprovalRequests, authorityApprovalRequestSteps, businessEffects, domainActions, employeeVisibleWork,
-  withTenantTransaction, workEvents, works,
+  actionLog, authorityApprovalRequests, authorityApprovalRequestSteps, businessEffects, domainActions,
+  employeeConversationMessages, employeeConversationThreads, employeeVisibleWork, evidenceSources, evidenceSourceVersions,
+  withTenantTransaction, workEntityLinks, workEvents, works, type Db,
 } from "@finnor/db";
-import type { AuthorityRequest, AuthorityResource, TenantContext } from "@finnor/shared-types";
+import { PE_WORLD_ROOT_TYPES, type AuthorityRequest, type AuthorityResource, type TenantContext } from "@finnor/shared-types";
 import { and, desc, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { requestEmployee } from "./work-access";
@@ -93,18 +96,80 @@ export function employeeDeskEvidenceQuery(tenantId: string, workIds: string[]) {
 }
 
 type EvidenceRow = { workId: string; sequence: number; type: string; version: unknown; sourceCount: string };
-export async function readEmployeeDesk(ctx: TenantContext, workId?: string) {
+export const deskExhibitSelection = z.object({
+  sourceId: z.uuid(), versionId: z.uuid(), compare: z.literal("1").optional(),
+});
+type DeskExhibitSelection = z.infer<typeof deskExhibitSelection>;
+const exhibitRoot = z.object({ entityType: z.enum(PE_WORLD_ROOT_TYPES), entityId: z.uuid() });
+
+async function readDeskExhibit(
+  ctx: TenantContext,
+  db: Db,
+  client: PoolClient,
+  workId: string,
+  entry: ReturnType<typeof evidenceFromWorkEvents>[number],
+  selected: DeskExhibitSelection,
+) {
+  const exact = [entry.cited, entry.current].find(version => version.id === selected.versionId);
+  if (!exact || (selected.compare && (!entry.changed || exact.id !== entry.current.id))) return null;
+  const expected = selected.compare ? [entry.cited, exact] : [exact];
+  const v = evidenceSourceVersions;
+  const rows = await db.select({
+    id: v.id, versionNumber: v.versionNumber, contentHash: v.contentHash, asOf: v.asOf,
+    root: sql<unknown>`${v.snapshot}->'worldRoot'`,
+  }).from(v).where(and(eq(v.tenantId, ctx.tenantId), eq(v.scope, "tenant"),
+    eq(v.sourceId, entry.sourceId), inArray(v.id, expected.map(item => item.id))));
+  const root = exhibitRoot.safeParse(rows.find(row => row.id === exact.id)?.root);
+  if (!root.success) return null;
+  if (!expected.every(version => rows.some(row => {
+    const bound = exhibitRoot.safeParse(row.root);
+    return row.id === version.id && row.versionNumber === version.versionNumber
+      && row.asOf.getTime() === Date.parse(version.asOf) && row.contentHash === version.contentHash
+      && bound.success && bound.data.entityType === root.data.entityType && bound.data.entityId === root.data.entityId;
+  }))) return null;
+
+  const [link] = await db.select({ id: workEntityLinks.id }).from(workEntityLinks)
+    .where(and(eq(workEntityLinks.tenantId, ctx.tenantId), eq(workEntityLinks.workId, workId),
+      eq(workEntityLinks.entityType, root.data.entityType), eq(workEntityLinks.entityId, root.data.entityId))).limit(1);
+  if (!link) return null;
+  const { authorize } = await import("@finnor/private-equity/src/owner-context");
+  const { PeDomainError } = await import("@finnor/private-equity/src/types");
+  try {
+    await authorize({ auth: ctx }, root.data, [], [entry.sourceId], client);
+  } catch (error) {
+    if (error instanceof PeDomainError && error.code === "PE_ENTITY_NOT_FOUND") return null;
+    throw error;
+  }
+
+  const [source] = await db.select({ title: evidenceSources.title }).from(evidenceSources)
+    .where(and(eq(evidenceSources.id, entry.sourceId), eq(evidenceSources.tenantId, ctx.tenantId))).limit(1);
+  const [latest] = await db.select({ id: v.id }).from(v)
+    .where(and(eq(v.tenantId, ctx.tenantId), eq(v.scope, "tenant"), eq(v.sourceId, entry.sourceId)))
+    .orderBy(desc(v.versionNumber)).limit(1);
+  const contents = await db.select({ id: v.id, content: v.content }).from(v)
+    .where(and(eq(v.tenantId, ctx.tenantId), eq(v.scope, "tenant"), eq(v.sourceId, entry.sourceId),
+      inArray(v.id, expected.map(item => item.id)), sql`octet_length(${v.content}) <= 262144`));
+  const versions = expected.flatMap(item => {
+    const content = contents.find(row => row.id === item.id)?.content;
+    return content !== undefined && createHash("sha256").update(content).digest("hex") === item.contentHash
+      ? [{ id: item.id, content }] : [];
+  });
+  if (!source || !latest || versions.length !== expected.length) return null;
+  return { title: source.title, current: latest.id === exact.id, versions };
+}
+
+export async function readEmployeeDesk(ctx: TenantContext, workId?: string, selected?: DeskExhibitSelection) {
   const { tenantId } = ctx;
   const employeeId = requestEmployee(ctx);
   const visibility = and(eq(works.tenantId, tenantId), employeeVisibleWork(employeeId),
     workId ? eq(works.id, workId) : or(eq(works.currentOwnerId, employeeId), eq(works.assignedTo, employeeId)));
-  const { rows, eventRows, evidenceRows, approvals } = await withTenantTransaction(
+  const { rows, eventRows, evidenceRows, approvals, investigationId, exhibit, drafts } = await withTenantTransaction(
     tenantId, { userId: employeeId, readOnly: true, isolation: "repeatable read" }, async (db, client) => {
       const rows = await db.select({
         id: works.id, instruction: works.initialInstruction, status: works.status, updatedAt: works.updatedAt,
       }).from(works).where(visibility).orderBy(desc(works.updatedAt), desc(works.id)).limit(workId ? 1 : 20);
-      if (!rows.length) return { rows, eventRows: [], evidenceRows: [], approvals: [] };
-      const selected = inArray(works.id, rows.map(row => row.id));
+      if (!rows.length) return { rows, eventRows: [], evidenceRows: [], approvals: [], investigationId: null, exhibit: null, drafts: [] };
+      const selectedWorks = inArray(works.id, rows.map(row => row.id));
 
       const recentEvents = db.select({
         sequence: workEvents.seq, type: workEvents.eventType, status: workEvents.toStatus, createdAt: workEvents.createdAt,
@@ -114,7 +179,7 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string) {
       const eventRows = await db.select({ workId: works.id, event: {
         sequence: recentEvents.sequence, type: recentEvents.type, status: recentEvents.status, createdAt: recentEvents.createdAt,
       } }).from(works)
-        .innerJoinLateral(recentEvents, sql`true`).where(and(visibility, selected))
+        .innerJoinLateral(recentEvents, sql`true`).where(and(visibility, selectedWorks))
         .orderBy(desc(recentEvents.sequence));
 
       const { rows: evidenceRows } = await db.execute<EvidenceRow>(employeeDeskEvidenceQuery(tenantId, rows.map(row => row.id)));
@@ -160,7 +225,7 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string) {
         sequence: nextApproval.sequence, approverCapability: nextApproval.approverCapability,
       }, authorityContext: nextApproval.authorityContext, businessEffectId: nextApproval.businessEffectId,
         effectHash: nextApproval.effectHash, effectBound: nextApproval.effectBound }).from(works)
-        .innerJoinLateral(nextApproval, sql`true`).where(and(visibility, selected))
+        .innerJoinLateral(nextApproval, sql`true`).where(and(visibility, selectedWorks))
         .orderBy(nextApproval.actionId);
       const pending = approvalRows.map(item => {
         const capability = item.approval.approverCapability.replaceAll("$action", item.approval.actionType);
@@ -181,12 +246,45 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string) {
       const approvals = pending.map(({ workId, approval, bound }, index) => ({
         workId, approval: { ...approval, actorCanReview: bound && eligible[index] === true },
       }));
-      return { rows, eventRows, evidenceRows, approvals };
+      const threads = employeeConversationThreads;
+      const messages = employeeConversationMessages;
+      const [investigation] = workId && ctx.role === "owner" ? await db.select({ id: threads.id }).from(threads)
+        .where(and(eq(threads.tenantId, tenantId), eq(threads.ownerEmployeeId, employeeId),
+          or(eq(threads.activeWorkId, workId), exists(db.select({ id: messages.id }).from(messages).where(and(
+            eq(messages.tenantId, tenantId), eq(messages.ownerEmployeeId, employeeId),
+            eq(messages.threadId, threads.id), eq(messages.workId, workId),
+          ))))))
+        .orderBy(desc(threads.lastActivityAt), desc(threads.id)).limit(1) : [];
+      const entry = selected && evidenceFromWorkEvents(evidenceRows).find(item => item.sourceId === selected.sourceId);
+      const exhibit = workId && selected && entry ? await readDeskExhibit(ctx, db, client, workId, entry, selected) : null;
+      const drafts = !selected && investigation && workId ? await client.query<{
+        documentId: string; versionId: string; title: string; ordinal: number;
+      }>(`
+        SELECT d.id::text AS "documentId", v.id::text AS "versionId", d.title, v.version_ordinal AS ordinal
+        FROM finnor_os.work_entity_links l
+        JOIN finnor_os.documents d ON d.tenant_id=l.tenant_id AND d.id=l.entity_id AND d.archived_at IS NULL
+        JOIN finnor_os.document_version_heads h ON h.tenant_id=d.tenant_id AND h.document_id=d.id AND h.kind='draft'
+        JOIN finnor_os.document_versions v ON v.tenant_id=d.tenant_id AND v.document_id=d.id AND v.id=h.version_id
+        WHERE l.tenant_id=$1 AND l.work_id=$2 AND l.entity_type='document' AND l.relationship='result'
+          AND d.created_by=$3 AND split_part(h.head_key, ':', 1)=$3
+        GROUP BY d.id,v.id,v.version_ordinal ORDER BY max(h.updated_at) DESC,v.id DESC LIMIT 10
+      `, [tenantId, workId, employeeId]).then(async ({ rows: candidates }) => {
+        if (!candidates.length) return [];
+        const { canReadGeneratedCommitteeMemo } = await import("@finnor/private-equity/src/ic-memo-access");
+        const { canReadCitedEntryCalculationDocument } = await import("@finnor/private-equity/src/cited-entry-underwriting");
+        const readable = [];
+        for (const candidate of candidates) {
+          if (await canReadGeneratedCommitteeMemo({ auth: ctx }, candidate.documentId, client)
+            && await canReadCitedEntryCalculationDocument({ auth: ctx }, candidate.documentId)) readable.push(candidate);
+        }
+        return readable;
+      }) : [];
+      return { rows, eventRows, evidenceRows, approvals, investigationId: investigation?.id ?? null, exhibit, drafts };
     });
   return rows.map(row => {
     const evidence = evidenceRows.filter(item => item.workId === row.id);
     return {
-      ...row, href: `/centropy/desk/work?workId=${row.id}`,
+      ...row, ...(investigationId ? { investigationId } : {}), ...(exhibit ? { exhibit } : {}), ...(drafts.length ? { drafts } : {}), href: `/centropy/desk/work?workId=${row.id}`,
       events: eventRows.filter(item => item.workId === row.id).map(item => item.event),
       evidence: evidenceFromWorkEvents(evidence),
       evidenceComplete: evidence.every(item =>

@@ -31,6 +31,7 @@ export const ConversationThreadSummarySchema = z.object({
 })
 
 export const LoadedConversationThreadSchema = z.object({
+  selectedWorkId: z.string().uuid().nullable().optional(),
   thread: ConversationThreadSummarySchema.extend({
     summaryThroughSequence: z.number().int().nonnegative(),
     activeReferences: z.array(Reference),
