@@ -1,10 +1,14 @@
 import {
   canExerciseAuthority,
+  canExerciseAuthorityTx,
   eligibleApproversForActions,
   employeeAuthoritySnapshot,
+  employeeAuthoritySnapshotTx,
 } from "@finnor/authority";
 import {
   resolveTenantVertical,
+  transactionClient,
+  type Db,
   withTenant,
 } from "@finnor/db";
 import {
@@ -271,8 +275,12 @@ function baseDraft(input: {
   };
 }
 
-async function readPlans(tenantId: string, cap: number): Promise<Row[]> {
-  return withTenant(tenantId, async (db) => rows(await db.execute(sql`
+function readAttentionRows<T>(tenantId: string, db: Db | undefined, read: (db: Db) => Promise<T>): Promise<T> {
+  return db ? read(db) : withTenant(tenantId, read);
+}
+
+async function readPlans(tenantId: string, cap: number, scopedDb?: Db): Promise<Row[]> {
+  return readAttentionRows(tenantId, scopedDb, async (db) => rows(await db.execute(sql`
     SELECT revision.id, revision.work_id, revision.graph_hash, revision.plan_graph
       FROM finnor_os.work_plan_revisions revision
       JOIN finnor_os.works work ON work.tenant_id=revision.tenant_id AND work.id=revision.work_id
@@ -284,8 +292,8 @@ async function readPlans(tenantId: string, cap: number): Promise<Row[]> {
   `)));
 }
 
-async function readWorks(tenantId: string, employeeId: string, cap: number): Promise<Row[]> {
-  return withTenant(tenantId, async (db) => rows(await db.execute(sql`
+async function readWorks(tenantId: string, employeeId: string, cap: number, scopedDb?: Db): Promise<Row[]> {
+  return readAttentionRows(tenantId, scopedDb, async (db) => rows(await db.execute(sql`
     SELECT id,status,current_owner_id,assigned_to,failure,recovery,created_at,updated_at
       FROM finnor_os.works
      WHERE tenant_id=${tenantId}::uuid
@@ -296,8 +304,8 @@ async function readWorks(tenantId: string, employeeId: string, cap: number): Pro
   `)));
 }
 
-async function readApprovalAndHumanRows(tenantId: string, employeeId: string, cap: number): Promise<{ approvals: Row[]; human: Row[] }> {
-  return withTenant(tenantId, async (db) => {
+async function readApprovalAndHumanRows(tenantId: string, employeeId: string, cap: number, scopedDb?: Db): Promise<{ approvals: Row[]; human: Row[] }> {
+  return readAttentionRows(tenantId, scopedDb, async (db) => {
     const approvals = rows(await db.execute(sql`
       SELECT request.id request_id,request.domain_action_id action_id,request.created_at,
              step.approver_capability,action.action_type,action.authority_context,
@@ -329,8 +337,8 @@ async function readApprovalAndHumanRows(tenantId: string, employeeId: string, ca
   });
 }
 
-async function readObjectives(tenantId: string, employeeId: string, asOf: Date, cap: number): Promise<Row[]> {
-  return withTenant(tenantId, async (db) => rows(await db.execute(sql`
+async function readObjectives(tenantId: string, employeeId: string, asOf: Date, cap: number, scopedDb?: Db): Promise<Row[]> {
+  return readAttentionRows(tenantId, scopedDb, async (db) => rows(await db.execute(sql`
     SELECT 'deadline' row_kind,loop.id source_id,loop.work_id,loop.deadline_at deadline,
            loop.created_at,work.current_owner_id,work.assigned_to,
            step.plan_revision_id,step.plan_node_id,NULL::jsonb observation
@@ -360,8 +368,8 @@ async function readObjectives(tenantId: string, employeeId: string, asOf: Date, 
   `)));
 }
 
-async function readWaits(tenantId: string, employeeId: string, asOf: Date, cap: number): Promise<Row[]> {
-  return withTenant(tenantId, async (db) => rows(await db.execute(sql`
+async function readWaits(tenantId: string, employeeId: string, asOf: Date, cap: number, scopedDb?: Db): Promise<Row[]> {
+  return readAttentionRows(tenantId, scopedDb, async (db) => rows(await db.execute(sql`
     SELECT wait.id,wait.work_id,wait.deadline_at,wait.status,wait.condition_summary,wait.created_at,
            work.current_owner_id,work.assigned_to,step.plan_revision_id,step.plan_node_id
       FROM finnor_os.work_event_waits wait
@@ -375,8 +383,8 @@ async function readWaits(tenantId: string, employeeId: string, asOf: Date, cap: 
   `)));
 }
 
-async function readBusinessEffects(tenantId: string, employeeId: string, cap: number): Promise<Row[]> {
-  return withTenant(tenantId, async (db) => rows(await db.execute(sql`
+async function readBusinessEffects(tenantId: string, employeeId: string, cap: number, scopedDb?: Db): Promise<Row[]> {
+  return readAttentionRows(tenantId, scopedDb, async (db) => rows(await db.execute(sql`
     SELECT effect.id,effect.status,effect.semantic_hash,effect.created_at,
            action.work_id,action.plan_revision_id,action.plan_node_id,
            work.current_owner_id,work.assigned_to
@@ -391,12 +399,12 @@ async function readBusinessEffects(tenantId: string, employeeId: string, cap: nu
   `)));
 }
 
-async function readWorkforce(tenantId: string, employeeId: string, cap: number): Promise<{
+async function readWorkforce(tenantId: string, employeeId: string, cap: number, scopedDb?: Db): Promise<{
   assignments: Row[];
   boundaries: Row[];
   proposals: Row[];
 }> {
-  return withTenant(tenantId, async (db) => {
+  return readAttentionRows(tenantId, scopedDb, async (db) => {
     const assignments = rows(await db.execute(sql`
       SELECT assignment.id,assignment.work_id,assignment.plan_revision_id,assignment.plan_node_id,
              assignment.state,assignment.failure,assignment.reassignment_reason,assignment.capability,
@@ -453,10 +461,10 @@ async function readWorkforce(tenantId: string, employeeId: string, cap: number):
   });
 }
 
-async function readRoots(tenantId: string, workIds: string[]): Promise<Row[]> {
+async function readRoots(tenantId: string, workIds: string[], scopedDb?: Db): Promise<Row[]> {
   if (workIds.length === 0) return [];
   const workIdList = sql.join(workIds.map((workId) => sql`${workId}::uuid`), sql`, `);
-  return withTenant(tenantId, async (db) => rows(await db.execute(sql`
+  return readAttentionRows(tenantId, scopedDb, async (db) => rows(await db.execute(sql`
     SELECT work_id,entity_type,entity_id,relationship,source
       FROM finnor_os.work_entity_links
      WHERE tenant_id=${tenantId}::uuid AND work_id IN (${workIdList})
@@ -465,13 +473,13 @@ async function readRoots(tenantId: string, workIds: string[]): Promise<Row[]> {
   `)));
 }
 
-async function readPrivateEquity(tenantId: string, employeeId: string, asOf: Date, cap: number): Promise<{
+async function readPrivateEquity(tenantId: string, employeeId: string, asOf: Date, cap: number, scopedDb?: Db): Promise<{
   questions: Row[];
   votes: Row[];
   decisions: Row[];
   conditions: Row[];
 }> {
-  return withTenant(tenantId, async (db) => {
+  return readAttentionRows(tenantId, scopedDb, async (db) => {
     const questions = rows(await db.execute(sql`
       SELECT question.id,question.ic_case_id,question.deal_id,question.work_id,
              question.question,question.required_before_vote,question.required_before_decision,
@@ -623,6 +631,7 @@ export async function executeAttentionQueueQuery(
   request: AttentionQueueRequest,
   options: OperationalQueryOptions,
   asOf: Date,
+  scopedDb?: Db,
 ): Promise<AttentionQueueResult> {
   const limit = pageLimit(request, options);
   const employeeId = options.employeeId ?? null;
@@ -633,9 +642,12 @@ export async function executeAttentionQueueQuery(
     ], null);
   }
   const ctx: TenantContext = { tenantId, userId: options.userId ?? employeeId, employeeId, role: "owner" };
+  const client = scopedDb && transactionClient(scopedDb);
+  const canExercise = (request: Parameters<typeof canExerciseAuthority>[1]) =>
+    client ? canExerciseAuthorityTx(ctx, request, client, false) : canExerciseAuthority(ctx, request);
   let identity: Awaited<ReturnType<typeof employeeAuthoritySnapshot>>;
   try {
-    identity = await employeeAuthoritySnapshot(ctx);
+    identity = client ? await employeeAuthoritySnapshotTx(ctx, client, false) : await employeeAuthoritySnapshot(ctx);
   } catch {
     return unavailableResult(asOf, limit, [
       { source: "identity", status: "unavailable", tables: identityTables, errorCode: "EMPLOYEE_AUTHORITY_UNAVAILABLE" },
@@ -654,18 +666,18 @@ export async function executeAttentionQueueQuery(
   }
   const includePrivateEquity = verticalKey === PRIVATE_EQUITY_VERTICAL;
   const [planSource, workSource, approvalSource, objectiveSource, waitSource, effectSource, workforceSource, peSource] = await Promise.all([
-    readSource("plan", ["work_plan_revisions", "works"], () => readPlans(tenantId, cap), [] as Row[]),
-    readSource("work", ["works"], () => readWorks(tenantId, employeeId, cap), [] as Row[]),
-    readSource("approval", ["authority_approval_requests", "authority_approval_request_steps", "domain_actions", "works"], () => readApprovalAndHumanRows(tenantId, employeeId, cap), { approvals: [], human: [] } as { approvals: Row[]; human: Row[] }),
-    readSource("objective", ["work_objective_loops", "work_objective_steps", "works"], () => readObjectives(tenantId, employeeId, asOf, cap), [] as Row[]),
-    readSource("wait", ["work_event_waits", "work_objective_steps", "works"], () => readWaits(tenantId, employeeId, asOf, cap), [] as Row[]),
-    readSource("business_effect", ["business_effects", "domain_actions", "works"], () => readBusinessEffects(tenantId, employeeId, cap), [] as Row[]),
-    readSource("workforce", ["workforce_assignments", "work_objective_steps", "learning_proposals", "learning_observations", "works"], () => readWorkforce(tenantId, employeeId, cap), { assignments: [], boundaries: [], proposals: [] } as { assignments: Row[]; boundaries: Row[]; proposals: Row[] }),
+    readSource("plan", ["work_plan_revisions", "works"], () => readPlans(tenantId, cap, scopedDb), [] as Row[]),
+    readSource("work", ["works"], () => readWorks(tenantId, employeeId, cap, scopedDb), [] as Row[]),
+    readSource("approval", ["authority_approval_requests", "authority_approval_request_steps", "domain_actions", "works"], () => readApprovalAndHumanRows(tenantId, employeeId, cap, scopedDb), { approvals: [], human: [] } as { approvals: Row[]; human: Row[] }),
+    readSource("objective", ["work_objective_loops", "work_objective_steps", "works"], () => readObjectives(tenantId, employeeId, asOf, cap, scopedDb), [] as Row[]),
+    readSource("wait", ["work_event_waits", "work_objective_steps", "works"], () => readWaits(tenantId, employeeId, asOf, cap, scopedDb), [] as Row[]),
+    readSource("business_effect", ["business_effects", "domain_actions", "works"], () => readBusinessEffects(tenantId, employeeId, cap, scopedDb), [] as Row[]),
+    readSource("workforce", ["workforce_assignments", "work_objective_steps", "learning_proposals", "learning_observations", "works"], () => readWorkforce(tenantId, employeeId, cap, scopedDb), { assignments: [], boundaries: [], proposals: [] } as { assignments: Row[]; boundaries: Row[]; proposals: Row[] }),
     includePrivateEquity
       ? readSource("private_equity", [
           "pe_ic_cases", "pe_ic_questions", "pe_ic_votes", "pe_ic_conditions",
           "pe_ic_committee_membership_versions", "pe_ic_decision_proposals", "work_entity_links", "works",
-        ], () => readPrivateEquity(tenantId, employeeId, asOf, cap), { questions: [], votes: [], decisions: [], conditions: [] } as { questions: Row[]; votes: Row[]; decisions: Row[]; conditions: Row[] })
+        ], () => readPrivateEquity(tenantId, employeeId, asOf, cap, scopedDb), { questions: [], votes: [], decisions: [], conditions: [] } as { questions: Row[]; votes: Row[]; decisions: Row[]; conditions: Row[] })
       : Promise.resolve({ name: "private_equity" as const, tables: [], available: true, rows: { questions: [], votes: [], decisions: [], conditions: [] } }),
   ]);
 
@@ -740,7 +752,7 @@ export async function executeAttentionQueueQuery(
   let approvalEligibility: Record<string, string[]> = {};
   if (approvalSource.available && approvalSource.rows.approvals.length > 0) {
     try {
-      approvalEligibility = await eligibleApproversForActions(tenantId, approvalSource.rows.approvals.map((row) => text(row.action_id)));
+      approvalEligibility = await eligibleApproversForActions(tenantId, approvalSource.rows.approvals.map((row) => text(row.action_id)), scopedDb);
     } catch {
       approvalSource.available = false;
       approvalSource.errorCode = "APPROVAL_ELIGIBILITY_UNAVAILABLE";
@@ -964,7 +976,7 @@ export async function executeAttentionQueueQuery(
 
     const proposalAuthority = await Promise.all(workforceSource.rows.proposals.map(async (row) => ({
       row,
-      allowed: await canExerciseAuthority(ctx, {
+      allowed: await canExercise({
         operation: "action",
         capability: "workforce:promote_learning",
         resource: { type: "learning_proposal", id: text(row.id) },
@@ -1038,7 +1050,7 @@ export async function executeAttentionQueueQuery(
     }
     const decisionChecks = await Promise.all(peSource.rows.decisions.map(async (row) => ({
       row,
-      allowed: await canExerciseAuthority(ctx, {
+      allowed: await canExercise({
         operation: "action",
         capability: text(row.capability),
         resource: { type: "pe_ic_case", id: text(row.ic_case_id) },
@@ -1101,7 +1113,7 @@ export async function executeAttentionQueueQuery(
   // currently computing this projection appear as an employee attention item.
   if (options.workId) filtered = filtered.filter((item) => item.workId !== options.workId);
   const workIds = [...new Set(filtered.map((item) => item.workId))].sort();
-  const rootSource = await readSource("root", ["work_entity_links"], () => readRoots(tenantId, workIds), [] as Row[]);
+  const rootSource = await readSource("root", ["work_entity_links"], () => readRoots(tenantId, workIds, scopedDb), [] as Row[]);
   const rootsByWork = new Map<string, AttentionRootRef[]>();
   for (const row of rootSource.rows) {
     const relationship = row.relationship === "target" || row.relationship === "result" ? row.relationship : "about";

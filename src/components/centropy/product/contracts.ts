@@ -1,3 +1,4 @@
+import type { CanvasIcEvidence } from "../../../../finnor-os/packages/shared-types/src/canvas-cut"
 import type { CompanyBrainProjection, InspectionTarget, PeWorldRootRef, SemanticActivityProjection } from "../pe/contracts"
 import type { ProductTruthState, SourceHealthSnapshot } from "./source-health"
 
@@ -171,6 +172,8 @@ export interface UnderwritingLineage {
 
 export type IcRecord = Record<string, unknown> & { id?: string }
 export interface IcWorkspace {
+  /** Present on the verified Canvas envelope. Null means the pinned evidence could not be verified. */
+  canvasEvidence?: CanvasIcEvidence | null
   viewer: { employeeId: string | null }
   case: IcRecord & { id: string; dealId: string; investmentCaseId: string; state: string; version: number; voteSetVersion: number; votingBasisVersion: number | null; currentRecommendationId: string | null; currentMemoId: string | null; primaryUnderwritingRunId: string | null }
   investmentCase: IcRecord & { id: string; title?: string; summary?: string | null; state?: string; version?: number }

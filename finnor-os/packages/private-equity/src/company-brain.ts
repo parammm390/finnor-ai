@@ -1,8 +1,8 @@
-import { readableEmployeeWorkIds, workAggregate, type WorkAggregate } from "@finnor/db";
+import { readableEmployeeWorkIds, withReadSavepoint, workAggregate, type Db, type WorkAggregate } from "@finnor/db";
 import { executeAttentionQueueQuery, workforceStatus } from "@finnor/read-models";
 import type { AttentionItem, AttentionQueueResult, WorkforceStatusResult } from "@finnor/shared-types";
 import { getIcWorkspace, listIcCases } from "./ic-repository";
-import { peTransaction, shapePeRow, type SqlRow } from "./repository";
+import { peTransaction, shapePeRow, type PeClient, type SqlRow } from "./repository";
 import { listUnderwritingWorkspace } from "./underwriting-repository";
 import { loadPrivateEquityWorldState } from "./world-state";
 import {
@@ -156,7 +156,7 @@ const FACT_KEYS = [
   "targetClosingAt", "actualCloseAt", "signedLoiAt", "kind", "role", "priority", "severity", "materiality",
   "dueAt", "targetAt", "required", "requiredForClose", "late", "overdue", "validity", "resultHash", "scenarioId",
   "ownerPartyType", "ownerPartyId", "responsibleDealPartyId", "verifiedByEmployeeId",
-  "semanticHash", "contentHash", "versionNumber", "sourceType", "sourceSystem", "observedAt", "retrievedAt",
+  "semanticHash", "contentHash", "versionNumber", "currentVersionId", "currentVersionNumber", "currentContentHash", "sourceType", "sourceSystem", "observedAt", "retrievedAt",
   "computedAt", "finalizedAt", "completedAt", "runtimeStatus", "profileStatus", "currentLoad", "attempt",
   "capability", "nodeKind", "reason", "relationship", "truthStatus", "mappingStatus", "conflictState",
   "legalName", "vintageYear", "baseCurrency", "vehicleType", "jurisdiction", "relationshipKind",
@@ -539,7 +539,7 @@ function sourceStatusFor(bundle: CompanyBrainSourceBundle): CompanyBrainProjecti
 
 export function projectCompanyBrain(
   bundle: CompanyBrainSourceBundle,
-  options: { maxNodes?: number; maxEdges?: number } = {},
+  options: { maxNodes?: number; maxEdges?: number; authorizeNodes?: (nodes: CompanyBrainNode[]) => void } = {},
 ): CompanyBrainProjection {
   const world = bundle.world;
   const asOf = world.stateAt;
@@ -1014,6 +1014,7 @@ export function projectCompanyBrain(
     }));
   }
 
+  options.authorizeNodes?.([...nodes.values()]);
   const sortedNodes = [...nodes.values()].sort((left, right) => companyBrainRefKey(left.ref).localeCompare(companyBrainRefKey(right.ref)));
   const sortedEdges = [...edges.values()].sort((left, right) => `${left.relationship}:${companyBrainRefKey(left.fromRef)}:${companyBrainRefKey(left.toRef)}:${left.sourceRef.id}`.localeCompare(`${right.relationship}:${companyBrainRefKey(right.fromRef)}:${companyBrainRefKey(right.toRef)}:${right.sourceRef.id}`));
   const maxNodes = Math.min(DEFAULT_MAX_NODES, Math.max(1, Math.floor(options.maxNodes ?? DEFAULT_MAX_NODES)));
@@ -1043,24 +1044,38 @@ export function projectCompanyBrain(
 
 async function settledMany<T>(
   owner: string,
-  inputs: Array<Promise<T>>,
+  inputs: Array<() => Promise<T>>,
   statuses: NonNullable<CompanyBrainSourceBundle["sourceStatus"]>,
+  client?: PeClient,
 ): Promise<T[]> {
-  const results = await Promise.allSettled(inputs);
-  const values = results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
-  const failures = results.length - values.length;
+  const values: T[] = [];
+  if (client) {
+    for (const read of inputs) {
+      try { values.push(await withReadSavepoint(client, read)); }
+      catch { /* Keep other owners' reads usable. */ }
+    }
+  } else {
+    const results = await Promise.allSettled(inputs.map(read => read()));
+    for (const result of results) if (result.status === "fulfilled") values.push(result.value);
+  }
+  const failures = inputs.length - values.length;
   statuses.push({ owner, status: failures ? "partial" : "complete", ...(failures ? { reason: `${failures} bounded source reads were unavailable` } : {}) });
   return values;
 }
 
+type CompanyBrainReadSnapshot = { db: Db; client: PeClient; work?: WorkAggregate | null };
+
 async function assembleCompanyBrainSourceBundle(
   ctx: PeMutationContext,
   input: { root: PeWorldRootRef; asOf?: string; validAt?: string; knowledgeAt?: string },
+  snapshot?: CompanyBrainReadSnapshot,
 ): Promise<CompanyBrainSourceBundle> {
-  const world = await loadPrivateEquityWorldState(ctx, input.root,
-    input.validAt || input.knowledgeAt
+  const { client, db } = snapshot ?? {};
+  const world = await loadPrivateEquityWorldState(ctx, input.root, snapshot
+    ? { indexedCurrentCandidates: input.root.entityType === "pe_deal", includeCurrentDocumentHeads: true }
+    : input.validAt || input.knowledgeAt
       ? { validAt: input.validAt, knowledgeAt: input.knowledgeAt ?? input.asOf }
-      : input.asOf);
+      : input.asOf, client);
   const statuses: NonNullable<CompanyBrainSourceBundle["sourceStatus"]> = [{ owner: "P1 Private Equity world", status: world.temporalCompleteness.status === "complete" ? "complete" : "partial", ...(world.temporalCompleteness.reasons.length ? { reason: world.temporalCompleteness.reasons.join("; ") } : {}) }];
   const investmentCaseIds = [...new Set(world.investmentCases.map((row) => text(row.id)).filter((id): id is string => Boolean(id)))].slice(0, 50);
   const historical = input.asOf !== undefined || input.validAt !== undefined || input.knowledgeAt !== undefined;
@@ -1077,7 +1092,7 @@ async function assembleCompanyBrainSourceBundle(
       { owner: "Attention", status: "unsupported", reason: "Attention is a current projection" },
     );
   } else {
-    const underwritingRows = await settledMany("P4 underwriting", investmentCaseIds.map(async (investmentCaseId) => ({ investmentCaseId, workspace: await listUnderwritingWorkspace(ctx, investmentCaseId) })), statuses);
+    const underwritingRows = await settledMany("P4 underwriting", investmentCaseIds.map((investmentCaseId) => async () => ({ investmentCaseId, workspace: await listUnderwritingWorkspace(ctx, investmentCaseId) })), statuses, client);
     underwriting = underwritingRows;
     const workIds = [...new Set(world.workLinks.map((row) => text(row.workId)).filter((id): id is string => Boolean(id)))].slice(0, 100);
     // A PE root is not a grant to view another employee's private Work.
@@ -1089,13 +1104,19 @@ async function assembleCompanyBrainSourceBundle(
     const actorId = ctx.auth.employeeId ?? ctx.auth.userId;
     const employeeRead = Boolean(ctx.auth.employeeId) || !ctx.auth.userId.startsWith("system:");
     const visibleWorkIds = employeeRead
-      ? await readableEmployeeWorkIds(ctx.auth.tenantId, workIds, actorId)
+      ? await readableEmployeeWorkIds(ctx.auth.tenantId, workIds, actorId, db)
       : workIds;
-    works = (await settledMany("P6 Work", visibleWorkIds.map((workId) => workAggregate(ctx.auth.tenantId, workId)), statuses)).filter((value): value is WorkAggregate => value !== null);
-    const [workforceResult, attentionResult] = await Promise.allSettled([
-      workforceStatus(ctx.auth.tenantId, { page: { limit: 100 } }),
-      executeAttentionQueueQuery(ctx.auth.tenantId, { intent: "attention_queue", page: { limit: 100 } }, { employeeId: ctx.auth.employeeId, userId: ctx.auth.userId, verticalKey: "private_equity", maxRows: 100 }, new Date(world.stateAt)),
-    ]);
+    works = (await settledMany("P6 Work", visibleWorkIds.map((workId) => () =>
+      snapshot?.work?.work.id === workId ? Promise.resolve(snapshot.work) : workAggregate(ctx.auth.tenantId, workId, db)), statuses, client))
+      .filter((value): value is WorkAggregate => value !== null);
+    const readWorkforce = () => workforceStatus(ctx.auth.tenantId, { page: { limit: 100 } }, new Date(world.stateAt), db);
+    const readAttention = () => executeAttentionQueueQuery(ctx.auth.tenantId, { intent: "attention_queue", page: { limit: 100 } },
+      { employeeId: ctx.auth.employeeId, userId: ctx.auth.userId, verticalKey: "private_equity", maxRows: 100 }, new Date(world.stateAt), db);
+    // The transaction client cannot isolate parallel savepoints.
+    const all = <T>(read: () => Promise<T>) => Promise.allSettled([client ? withReadSavepoint(client, read) : read()]).then(([result]) => result);
+    const [workforceResult, attentionResult] = client
+      ? [await all(readWorkforce), await all(readAttention)]
+      : await Promise.allSettled([readWorkforce(), readAttention()]);
     workforce = workforceResult.status === "fulfilled" ? workforceResult.value : null;
     attention = attentionResult.status === "fulfilled" ? attentionResult.value : null;
     statuses.push({ owner: "P7 workforce", status: workforce ? (workforce.status === "partial" ? "partial" : "complete") : "partial", ...(!workforce ? { reason: "Workforce source unavailable" } : {}) });
@@ -1104,10 +1125,11 @@ async function assembleCompanyBrainSourceBundle(
 
   let ic: CompanyBrainSourceBundle["ic"] = [];
   try {
-    const listed = await listIcCases(ctx, { limit: 100 });
+    const list = () => listIcCases(ctx, { limit: 100, ...(snapshot ? { investmentCaseIds } : {}) });
+    const listed = client ? await withReadSavepoint(client, list) : await list();
     const relevant = listed.cases.filter((row) => investmentCaseIds.includes(String(row.investmentCaseId))).slice(0, 50);
     const icAsOf = input.knowledgeAt ?? input.asOf;
-    ic = await settledMany("P5 IC", relevant.map((row) => getIcWorkspace(ctx, { icCaseId: String(row.id), ...(icAsOf ? { asOf: icAsOf } : {}) })), statuses);
+    ic = await settledMany("P5 IC", relevant.map((row) => () => getIcWorkspace(ctx, { icCaseId: String(row.id), ...(snapshot ? { includeCanvasRevision: true } : {}), ...(icAsOf ? { asOf: icAsOf } : {}) })), statuses, client);
   } catch (error) {
     statuses.push({ owner: "P5 IC", status: "partial", reason: "IC source unavailable" });
   }
@@ -1135,6 +1157,33 @@ export async function loadCompanyBrainSourceBundle(
   await authorizeBeliefCandidateCut(ctx);
   await authorizeBeliefSourceScopes(ctx, input.root, bundle.world.evidence.map(row => String(row.sourceId)));
   return bundle;
+}
+
+/** Company Brain owns the graph and its dependency links. Canvas consumes
+ * the same owner reads used to build the graph inside the shared snapshot. */
+export async function readCompanyBrainCanvasCut(ctx: PeMutationContext, root: PeWorldRootRef, snapshot: CompanyBrainReadSnapshot) {
+  const bundle = await assembleCompanyBrainSourceBundle(ctx, { root }, snapshot);
+  let nodes: CompanyBrainNode[] = [];
+  const projection = projectCompanyBrain(bundle, { authorizeNodes: all => { nodes = all; } });
+  const resources = [
+    { type: "tenant", id: ctx.auth.tenantId }, { type: root.entityType, id: root.entityId },
+    ...nodes.map(node => ({ type: node.ref.type, id: node.ref.id })),
+    ...nodes.flatMap(node => node.provenanceRefs.map(ref => ({ type: ref.table, id: ref.id }))),
+  ];
+  const evidenceSourceIds = bundle.world.evidenceSourceIds ?? bundle.world.evidence.map(row => String(row.sourceId));
+  const verifyAccess = async (client?: PeClient) => {
+    await authorizeBeliefSourceScopes(ctx, root, evidenceSourceIds, client);
+    const current = await authorizeBeliefResources(ctx, resources, client);
+    if (current.revision !== bundle.world.beliefView?.rights.revision) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "Company Brain scope changed");
+    if (bundle.works.length > 0) {
+      const ids = bundle.works.map(value => value.work.id);
+      const visible = await readableEmployeeWorkIds(ctx.auth.tenantId, ids, ctx.auth.employeeId ?? ctx.auth.userId,
+        client ? snapshot.db : undefined);
+      if (visible.length !== ids.length) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "Company Brain Work scope changed");
+    }
+  };
+  await verifyAccess(snapshot.client);
+  return { projection, bundle, verifyAccess };
 }
 
 export async function loadCompanyBrainProjection(

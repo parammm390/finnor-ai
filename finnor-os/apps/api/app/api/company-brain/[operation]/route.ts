@@ -43,6 +43,7 @@ import {
 } from "../../../../../../packages/private-equity/src/decision-slice/budget";
 import { z } from "zod";
 import { IdentityAccessError } from "@finnor/security";
+import { readCanvasCut } from "../../../../lib/canvas-cut";
 import { errorResponse, requireContext } from "../../../../lib/auth";
 import {handleEvidenceOperation,EVIDENCE_OPERATIONS} from '@finnor/private-equity/src/evidence-execution/api';
 import {handlePrimaryOperation,PRIMARY_OPERATIONS} from '@finnor/private-equity/src/primary-diligence/api';
@@ -392,6 +393,10 @@ async function dispatchPost(req:Request,route:{operation:string}, onPrepared?: (
       case "roots": {
         const input = SearchSchema.pick({ query: true, limit: true }).parse(body);
         return response({ results: await listCompanyBrainRoots(ctx, input) });
+      }
+      case "canvas-cut": {
+        const input = z.object({ root: RootSchema.nullable(), workId: UuidSchema.nullable(), icCaseId: UuidSchema.nullable() }).strict().parse(body);
+        return Response.json(await readCanvasCut(ctx, input, req.signal), { headers: { "cache-control": "private, no-store" } });
       }
       case "projection": {
         const input = RootedSchema.parse(body);

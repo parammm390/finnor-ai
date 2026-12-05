@@ -169,6 +169,7 @@ export interface IcAggregationResult {
 }
 
 export interface IcWorkspaceReadModel {
+  canvasRevision?: { entityVersion: number; snapshotHash: string };
   viewer: { employeeId: string | null };
   case: Record<string, unknown>;
   investmentCase: Record<string, unknown>;

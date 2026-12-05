@@ -37,13 +37,26 @@ const thread=n=>({id:id(n),title:`Authored Investigation ${n}`,summary:null,revi
 const work=workId=>({work:{id:workId,status:mode==='failed'?'failed':'completed',initialInstruction:'Authored refresh regression Work',executionModel:'objective',
  currentOwnerId:null,assignedTo:null,createdAt:at,updatedAt:at,failure:mode==='failed'?{reason:'Independent Work update'}:null,recovery:null,finalOutcome:null},
  read:{limit:100,complete:true,truncatedTables:[]},planRevisions:[],receipts:[],actions:[],businessEffects:[],objectiveSteps:[],queryExecutions:[],eventWaits:[]})
+const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
+const projection={root:rootRef,asOf:at,nodes:[],edges:[],
+ temporal:{support:'authored',completeness:'complete',baseline:null,reasons:[]},sourceStatus:[],bounds:{nodes:0,edges:0,truncated:false,maxNodes:100,maxEdges:100}}
+const cut=selection=>{
+ const sourceWork=selection.workId?work(selection.workId):null
+ const graph=selection.root?projection:null
+ const manifest={format:'centropy.canvas.cut.v1',selection,checkedAt:at,versions:{
+  work:sourceWork?{payloadHash:hash(sourceWork),id:selection.workId,eventSequence:null,planRevision:null,committeeCaseId:null}:null,
+  projection:graph?{payloadHash:hash(graph),authorityRevision:1,records:[],documents:[],visibleWorkIds:[]}:null,
+  underwriting:null,ic:null,
+ },unavailable:[]}
+ return {signature:hash(manifest),manifest,sources:{work:sourceWork,projection:graph,underwriting:null,ic:null}}
+}
 const send=(response,status,body)=>{response.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});response.end(JSON.stringify(body))}
 const server=createServer(async(request,response)=>{
  const url=new URL(request.url,'http://localhost'),path=url.pathname
  if(path==='/__control'){
   const chunks=[];for await(const chunk of request)chunks.push(chunk)
   const input=JSON.parse(Buffer.concat(chunks).toString());if(input.mode)mode=input.mode;if(input.principal)principal=input.principal
-  if(input.release){for(const entry of held)if(!entry.response.destroyed)send(entry.response,200,{work:work(entry.workId)});held=[]}
+  if(input.release){for(const entry of held)if(!entry.response.destroyed)send(entry.response,200,entry.selection?cut(entry.selection):{work:work(entry.workId)});held=[]}
   return send(response,200,{mode,principal,held:held.length})
  }
  if(path.startsWith('/api/')){
@@ -60,8 +73,14 @@ const server=createServer(async(request,response)=>{
    if(mode==='503'||mode==='404')return send(response,Number(mode),{error:mode==='404'?'PE_ENTITY_NOT_FOUND':'TEMPORARY_RENDERER_FAULT'})
    return send(response,200,{work:work(selectedWork[1])})
   }
-  if(path==='/api/centropy/company-brain/projection')return send(response,200,{root:rootRef,asOf:at,nodes:[],edges:[],
-   temporal:{support:'authored',completeness:'complete',baseline:null,reasons:[]},sourceStatus:[],bounds:{nodes:0,edges:0,truncated:false,maxNodes:100,maxEdges:100}})
+  if(path==='/api/centropy/company-brain/canvas-cut'){
+   const chunks=[];for await(const chunk of request)chunks.push(chunk)
+   const selection=JSON.parse(Buffer.concat(chunks).toString())
+   if(mode==='hold'){held.push({response,selection});return}
+   if(mode==='503'||mode==='404')return send(response,Number(mode),{error:mode==='404'?'PE_ENTITY_NOT_FOUND':'TEMPORARY_RENDERER_FAULT'})
+   return send(response,200,cut(selection))
+  }
+  if(path==='/api/centropy/company-brain/projection')return send(response,200,projection)
   if(path==='/api/centropy/company-brain/application-projection'){
    const chunks=[];for await(const chunk of request)chunks.push(chunk)
    const input=JSON.parse(Buffer.concat(chunks).toString())
@@ -104,7 +123,7 @@ try{
  rows.push({id:'hard-refusal-clears-private-instrument',status:'PASS'})
  await control({mode:'ok'});await refresh();await open()
  stage='INDEPENDENT_WORK_UPDATE'
- const workPath='/api/centropy/works/'+id(50)
+ const workPath='/api/centropy/company-brain/canvas-cut'
  const previousWorkReads=calls.filter(call=>call.path===workPath).length
  await control({mode:'failed'})
  await page.clock.fastForward(30_000)

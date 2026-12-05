@@ -1,5 +1,6 @@
 "use client"
 
+import { IcVoteControl } from "./IcVoteControl"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { lazy, Suspense, useState } from "react"
 import { ArrowDown, ArrowUp, ArrowUpRight, CircleAlert, CircleCheck, Clock3, FileCheck2, FileText, Layers3, Pin, RefreshCw } from "lucide-react"
@@ -30,7 +31,6 @@ const PrimaryDiligencePanel = lazy(() => import("./PrimaryDiligencePanel").then(
 const BilateralOpportunityPanel = lazy(() => import("./BilateralOpportunityPanel").then(module=>({default:module.BilateralOpportunityPanel})))
 const ApplicationSemanticsPanel = lazy(() => import("./ApplicationSemanticsPanel").then(module => ({ default: module.ApplicationSemanticsPanel })))
 const UnderwritingScenarioLab = lazy(() => import("./UnderwritingScenarioLab").then((module) => ({ default: module.UnderwritingScenarioLab })))
-const IcVoteControl = lazy(() => import("./IcVoteControl").then((module) => ({ default: module.IcVoteControl })))
 const IcCaseContinuation = lazy(() => import("./IcCaseContinuation").then((module) => ({ default: module.IcCaseContinuation })))
 const IcHumanControls = lazy(() => import("../controls/IcHumanControls").then((module) => ({ default: module.IcHumanControls })))
 const ArtifactCanvas = lazy(() => import("./ArtifactCanvas").then((module) => ({ default: module.ArtifactCanvas })))
@@ -110,7 +110,7 @@ function IcContent({ payload, workspace, writable, onRefresh, onSelectIcCase, on
   const memoUnavailable = Boolean(workspace?.memo && !memoArtifact)
   return <>
     <p className="ct-canvas-block__lede">{payload.caseTitle} · {payload.caseState.replaceAll("_", " ")}</p>
-    <div className="ct-canvas-block__metrics"><div><strong>{payload.terminalDecision ? "Complete" : payload.votingEligible ? "Eligible" : "Not eligible"}</strong><span>voting</span></div><div><strong>{payload.terminalDecision ? "Recorded" : payload.decisionEligible ? "Eligible" : "Not eligible"}</strong><span>decision</span></div><div><strong>{payload.quorum ? `${payload.quorum.actual}/${payload.quorum.required}` : "Unknown"}</strong><span>quorum{payload.quorum ? ` · ${payload.quorum.status}` : ""}</span></div></div>
+    <div className="ct-canvas-block__metrics"><div><strong>{payload.terminalDecision ? "Complete" : payload.caseState === "VOTING" ? "Open" : payload.votingEligible ? "Eligible" : "Not eligible"}</strong><span>voting</span></div><div><strong>{payload.terminalDecision ? "Recorded" : payload.decisionEligible ? "Eligible" : "Not eligible"}</strong><span>decision</span></div><div><strong>{payload.quorum ? `${payload.quorum.actual}/${payload.quorum.required}` : "Unknown"}</strong><span>quorum{payload.quorum ? ` · ${payload.quorum.status}` : ""}</span></div></div>
     {workspace?.memo?.sourceCompleteness === "CONFLICTING" ? <p className="ct-canvas-block__warning">Source evidence is conflicting. Reconcile it before using this memo as a decision basis.</p> : null}
     <div className="ct-ic-artifacts" aria-label="Pinned committee artifacts"><div><span>PINNED ARTIFACTS</span><p>Open the exact memo or deck version recorded by the committee before reviewing its decision.</p></div><div>{memoArtifact && onOpenArtifact ? <button type="button" aria-label={`Open memo, pinned version ${memoArtifact.versionId}`} onClick={() => onOpenArtifact(memoArtifact.documentId, memoArtifact.versionId, memoArtifact.projection)}><FileText size={17} /><span><strong>Open memo</strong><small title={memoArtifact.versionId}>Version …{memoArtifact.versionId.slice(-8)}</small></span><ArrowUpRight size={15} /></button> : null}{deckArtifact && onOpenArtifact ? <button type="button" aria-label={`Open deck, pinned version ${deckArtifact.versionId}`} onClick={() => onOpenArtifact(deckArtifact.documentId, deckArtifact.versionId, deckArtifact.projection)}><FileText size={17} /><span><strong>Open deck</strong><small title={deckArtifact.versionId}>Version …{deckArtifact.versionId.slice(-8)}</small></span><ArrowUpRight size={15} /></button> : null}{memoUnavailable ? <p role="status">The pinned memo is unavailable in this workspace.</p> : null}{!memoUnavailable && !memoArtifact && !deckArtifact ? <p>No exact artifact version is pinned in the loaded committee record.</p> : null}</div></div>
     {onDeckCreated && onOpenDraft ? <Suspense fallback={<p>Reading IC deck preparation…</p>}><ArtifactTemplateDesk caseTitle={payload.caseTitle} createdDeck={createdDeck ?? null} workDeck={workDeck ?? null} onDeckCreated={onDeckCreated} onOpenDraft={onOpenDraft} /></Suspense> : null}
@@ -124,8 +124,9 @@ function IcContent({ payload, workspace, writable, onRefresh, onSelectIcCase, on
       <section><strong>Recorded votes</strong>{workspace.votes.length ? <ul>{workspace.votes.map((vote) => <li key={vote.id}>{vote.choice?.replaceAll("_", " ") ?? "Choice unavailable"}{vote.rationale ? ` · ${vote.rationale}` : ""}</li>)}</ul> : <p>No votes recorded.</p>}</section>
       <section><strong>Dissent and conditions</strong>{workspace.dissents.map((dissent) => <p key={dissent.id}>Dissent · {dissent.rationale ?? "Rationale unavailable"}</p>)}{workspace.conditions.map((condition) => <p key={condition.id}>{condition.title ?? "Condition"} · {condition.state?.replaceAll("_", " ") ?? "state unavailable"}</p>)}{!workspace.dissents.length && !workspace.conditions.length ? <p>None recorded.</p> : null}</section>
     </div></details> : null}
-    {workspace?.case.state === "VOTING" && onRefresh ? <Suspense fallback={<p>Reading voting control…</p>}><IcVoteControl key={workspace.case.id} workspace={workspace} writable={Boolean(writable)} onRefresh={onRefresh} /></Suspense> : null}
+    {workspace?.case.state === "VOTING" && onRefresh ? <IcVoteControl key={workspace.case.id} workspace={workspace} writable={Boolean(writable)} onRefresh={onRefresh} /> : null}
     {workspace && onRefresh ? <Suspense fallback={<p>Reading committee controls…</p>}><IcHumanControls workspace={workspace} writable={Boolean(writable)} onRecorded={onRefresh} /></Suspense> : null}
+    {workspace?.canvasEvidence?.historical ? <p role="status">The committee record is pinned to earlier evidence. The current source versions are newer.</p> : null}
     {payload.decision ? <p className="ct-canvas-block__outcome"><strong>Persisted Decision</strong>{payload.decision}</p> : null}
   </>
 }
@@ -186,7 +187,7 @@ export function CanvasDocument({ onSelectProgramWork, document, root, sourceErro
   if (!valid.success) return <div className="ct-canvas__invalid" role="alert"><CircleAlert size={20} /><h2>Canvas cannot be verified</h2><p>The presentation contract failed validation. Canonical Work and source records remain intact.</p><button type="button" onClick={onRefresh}>Reload from sources</button></div>
   const blocks = new Map(valid.data.blocks.flatMap((block) => block && typeof block === "object" && !Array.isArray(block) && typeof (block as Record<string, unknown>).id === "string" ? [[(block as { id: string }).id, block] as const] : []))
   const sections = preferences.order.map((id) => { const parsed = CanvasBlockSchema.safeParse(blocks.get(id)); return { id, title: parsed.success ? parsed.data.title : "Unsupported instrument", type: parsed.success ? parsed.data.type : "unsupported" } })
-  return <div className="ct-canvas-document">
+  return <div className="ct-canvas-document" data-canvas-cut={valid.data.revision.canonicalSignature}>
     <header className="ct-canvas-document__header"><div><span className="ct-eyebrow">INVESTIGATION CANVAS</span><h2>{valid.data.title}</h2><p>Instruments follow the records attached to this Investigation. Every state below is scoped to its source.</p></div><button type="button" onClick={onRefresh} aria-label="Refresh Canvas sources" disabled={refreshing}><RefreshCw size={16} /></button></header>
     <div className="ct-canvas-document__meta"><span><Layers3 size={15} /> {refreshing && valid.data.blocks.length === 0 ? "Loading instruments" : `${valid.data.blocks.length} instrument${valid.data.blocks.length === 1 ? "" : "s"}`}</span>{valid.data.blocks.length > 0 ? <span>Assembled {dateLabel(valid.data.revision.builtAt)}</span> : null}{refreshing ? <span>Checking sources…</span> : null}<button type="button" aria-expanded={sourcesOpen} onClick={() => setSourcesOpen((value) => !value)}>{sourcesOpen ? "Close source diagnostics" : "Inspect source diagnostics"}</button></div>
     <CanvasSectionNav sections={sections} onSelect={id => setSelectedInstrument({ threadId: valid.data.threadId, workId: work?.work.id ?? null, id })} />

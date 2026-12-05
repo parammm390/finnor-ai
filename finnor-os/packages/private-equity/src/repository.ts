@@ -101,6 +101,25 @@ function pgCode(error: unknown): string | undefined {
 type PeTransactionOptions = { readOnly?: boolean; isolation?: "read committed" | "repeatable read" | "serializable";
   contentionBackoff?: true };
 const mutationClients = new WeakMap<PeMutationContext, Client>();
+const readClients = new WeakMap<PeMutationContext, Client>();
+
+/** Join existing PE read owners to a caller's read-only, tenant-scoped snapshot. */
+export async function withPeReadClient<T>(ctx: PeMutationContext, client: Client, read: () => Promise<T>): Promise<T> {
+  await assertActivePeVertical(ctx, client);
+  readClients.set(ctx, client);
+  try { return await read(); }
+  finally { readClients.delete(ctx); }
+}
+
+async function assertActivePeVertical(ctx: PeMutationContext, client: Client): Promise<void> {
+  const active = await client.query<{ vertical_key: string | null }>(
+    "SELECT finnor_os.active_tenant_vertical($1::uuid) AS vertical_key", [ctx.auth.tenantId],
+  );
+  const actual = active.rows[0]?.vertical_key ?? null;
+  if (actual !== PRIVATE_EQUITY_VERTICAL_KEY) {
+    throw new PeDomainError("PE_VERTICAL_INACTIVE", "Private Equity is not the authenticated tenant's active vertical", { activeVertical: actual });
+  }
+}
 
 /** Compose one original mutation and its required Work result under the same
  * checked owner transaction. The context/client cannot outlive its callback. */
@@ -139,6 +158,8 @@ async function scopedPeTransaction<T>(
 ): Promise<T> {
   const mutationClient = mutationClients.get(ctx);
   if (mutationClient) return fn(mutationClient);
+  const readClient = options.readOnly ? readClients.get(ctx) : undefined;
+  if (readClient) return fn(readClient);
   const source = peProvenance(ctx);
   const maxAttempts = options.readOnly ? 1 : 3;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
@@ -152,17 +173,7 @@ async function scopedPeTransaction<T>(
           source.createdBy,
           source.sourceSystem,
         ]);
-        const active = await client.query<{ vertical_key: string | null }>(
-          "SELECT finnor_os.active_tenant_vertical($1::uuid) AS vertical_key",
-          [ctx.auth.tenantId],
-        );
-        if (active.rows[0]?.vertical_key !== PRIVATE_EQUITY_VERTICAL_KEY) {
-          throw new PeDomainError(
-            "PE_VERTICAL_INACTIVE",
-            `Private Equity is not the authenticated tenant's active vertical`,
-            { activeVertical: active.rows[0]?.vertical_key ?? null },
-          );
-        }
+        await assertActivePeVertical(ctx, client);
         if (!options.readOnly && ctx.provenance?.sourceSystem === "@finnor/plugin-private-equity"
           && ctx.provenance.externalId && UUID.test(ctx.provenance.externalId)) {
           // The actual canonical mutation transaction rechecks the original

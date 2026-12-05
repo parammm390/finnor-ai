@@ -1,11 +1,13 @@
 import {assertEvidenceRunTransactionCurrent} from './evidence-execution/consumer';
 import { randomUUID } from "node:crypto";
 import { canExerciseAuthority, evaluateAuthority } from "@finnor/authority";
-import { attachWorkEntityTx, type Db } from "@finnor/db";
+import { attachWorkEntityTx, lockTenantMaterialCutTx, type Db } from "@finnor/db";
 import type { AuthorityDecision, TenantContext } from "@finnor/shared-types";
 import { finalizeReceiptTx, openReceiptTx } from "@finnor/workflow-runtime/receipts";
 import { aggregateIcDecision, icSemanticHash } from "./ic-aggregation";
 import { recordIcMetric, type IcMetric } from "./ic-telemetry";
+import { authorizeBeliefResources, authorizeBeliefSourceScopes } from "./enterprise-beliefs";
+import { readIcCanvasEvidenceTx } from "./ic-canvas-evidence";
 import { canReadGeneratedCommitteeMemo } from "./ic-memo-access";
 import {
   IC_CASE_TRANSITIONS,
@@ -1283,6 +1285,7 @@ export async function recordIcVote(ctx: PeMutationContext, input: {
   memoId: string;
   underwritingRunId: string;
   expectedVotingBasisVersion: number;
+  expectedEvidenceRevision?: string;
   choice: IcVoteChoice;
   rationale?: string;
   idempotencyKey: string;
@@ -1294,7 +1297,8 @@ export async function recordIcVote(ctx: PeMutationContext, input: {
   if (input.rationale && input.rationale.length > 10_000) throw new PeDomainError("IC_INVALID_INPUT", "Vote rationale exceeds 10,000 characters");
   const id = input.id ?? randomUUID();
   try {
-    const result = await peTransaction(bound, async (_db, client) => {
+    const result = await peTransaction(bound, async (db, client) => {
+    if (input.expectedEvidenceRevision) await lockTenantMaterialCutTx(db, bound.auth.tenantId);
     // Serialize on the ICCase before checking the idempotency key. Without this
     // order, two identical first attempts can both observe no Vote and the loser
     // can be misclassified as a conflicting duplicate after the winner commits.
@@ -1315,6 +1319,22 @@ export async function recordIcVote(ctx: PeMutationContext, input: {
     }
     if (process.current_recommendation_id !== input.recommendationId || process.current_memo_id !== input.memoId || process.primary_underwriting_run_id !== input.underwritingRunId) {
       throw new PeDomainError("IC_BASIS_MISMATCH", "Vote does not pin the exact currently-open Recommendation/Memo/UnderwritingRun basis");
+    }
+    if (input.expectedEvidenceRevision) {
+      const evidence = await readIcCanvasEvidenceTx(client, bound.auth.tenantId, {
+        caseId: input.icCaseId, memoId: input.memoId, recommendationId: input.recommendationId, runId: input.underwritingRunId,
+      });
+      if (!evidence || evidence.revision !== input.expectedEvidenceRevision) {
+        throw new PeDomainError("IC_STALE_PRECONDITION", "Committee evidence changed since review. Review the current cut before recording your vote.");
+      }
+      const root = { entityType: "pe_deal" as const, entityId: process.deal_id };
+      await authorizeBeliefResources(bound, [{ type: "tenant", id: bound.auth.tenantId },
+        { type: root.entityType, id: root.entityId }, { type: "pe_ic_case", id: process.id },
+        ...evidence.documents.map(ref => ({ type: "document", id: ref.documentId })),
+        ...evidence.evidence.map(ref => ({ type: "evidence_source", id: ref.sourceId })),
+      ], client);
+      await authorizeBeliefSourceScopes(bound, root, evidence.evidence.map(ref => ref.sourceId), client);
+      await requireVotingBasisTx(client, process, input);
     }
     const recordedAt = new Date();
     const member = (await client.query<{ voting_eligible: boolean; effective_from: Date; effective_until: Date | null }>(
@@ -2393,7 +2413,7 @@ export async function groundIcSourceReference(ctx: PeMutationContext, input: {
   }, { readOnly: true });
 }
 
-export async function listIcCases(ctx: PeMutationContext, input: { limit?: number } = {}): Promise<{
+export async function listIcCases(ctx: PeMutationContext, input: { limit?: number; investmentCaseIds?: string[] } = {}): Promise<{
   cases: Record<string, unknown>[];
   complete: true;
 }> {
@@ -2414,10 +2434,10 @@ export async function listIcCases(ctx: PeMutationContext, input: { limit?: numbe
            ON memo.tenant_id=process.tenant_id AND memo.id=process.current_memo_id
          LEFT JOIN finnor_os.pe_ic_recommendations recommendation
            ON recommendation.tenant_id=process.tenant_id AND recommendation.id=process.current_recommendation_id
-        WHERE process.tenant_id=$1
+        WHERE process.tenant_id=$1 AND ($3::uuid[] IS NULL OR process.investment_case_id=ANY($3::uuid[]))
         ORDER BY process.updated_at DESC,process.id
         LIMIT $2`,
-      [ctx.auth.tenantId, limit],
+      [ctx.auth.tenantId, limit, input.investmentCaseIds ?? null],
     )).rows;
     return { cases: rows.map(shapePeRow), complete: true };
   }, { readOnly: true });
@@ -2429,6 +2449,7 @@ export async function listIcCases(ctx: PeMutationContext, input: { limit?: numbe
 export async function getIcWorkspace(ctx: PeMutationContext, input: {
   icCaseId: string;
   asOf?: string;
+  includeCanvasRevision?: true;
 }): Promise<IcWorkspaceReadModel> {
   assertPeUuid(input.icCaseId, "icCaseId");
   const requestedAt = input.asOf ? new Date(input.asOf) : null;
@@ -2446,7 +2467,7 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
     )).rows[0]!.at;
     const at = requestedAt ?? new Date(queryAt);
     const caseHistory = (await client.query<IcHistoryRow>(
-      `SELECT entity_type,entity_id::text,snapshot,
+      `SELECT entity_type,entity_id::text,entity_version,snapshot_hash,snapshot,
               snapshot_hash=encode(public.digest(convert_to(snapshot::text,'UTF8'),'sha256'),'hex') hash_valid
          FROM finnor_os.canonical_entity_versions
         WHERE tenant_id=$1 AND entity_type='pe_ic_case' AND entity_id=$2 AND recorded_at<=$3
@@ -2680,6 +2701,9 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
       : commonBasisBlockers;
     return {
       viewer: { employeeId: actorId ?? null },
+      ...(input.includeCanvasRevision ? { canvasRevision: {
+        entityVersion: Number(caseHistory.entity_version), snapshotHash: String(caseHistory.snapshot_hash),
+      } } : {}),
       case: process,
       investmentCase,
       committee: { config: shapePeRow(configRaw), members: memberRaw.map(shapePeRow) },

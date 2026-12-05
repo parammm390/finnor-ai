@@ -142,6 +142,7 @@ export const IcVoteSchema = z.object({
   memoId: IcUuidSchema,
   underwritingRunId: IcUuidSchema,
   expectedVotingBasisVersion: caseVersion,
+  expectedEvidenceRevision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   choice: z.enum(IC_VOTE_CHOICES),
   rationale: z.string().trim().max(10_000).optional(),
   idempotencyKey,

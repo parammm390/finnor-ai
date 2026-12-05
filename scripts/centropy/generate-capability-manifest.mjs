@@ -139,7 +139,7 @@ const companyBrainReads = new Set([
   "viability-read",
   "z1-read-shared-work", "z1-project-original-work",
   "institution-read", "institution-status", "institution-witness", "institution-sources", "institution-inputs",
-  "belief-view", "belief-pin", "roots", "projection", "search", "object", "traverse",
+  "belief-view", "belief-pin", "roots", "projection", "canvas-cut", "search", "object", "traverse",
   "provenance", "history", "evidence-lineage", "decision-lineage", "available-actions", "context",
   "evidence-handles", "evidence-read", "evidence-witness",
   "primary-context", "primary-read",

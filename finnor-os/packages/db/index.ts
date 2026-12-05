@@ -273,6 +273,21 @@ export async function withTenantClientTransaction<T>(
   }
 }
 
+/** Isolate one optional owner on a shared read snapshot. Callers serialize
+ * these reads because savepoints belong to the session. */
+export async function withReadSavepoint<T>(client: pg.PoolClient, read: () => Promise<T>): Promise<T> {
+  await client.query("SAVEPOINT owner_read");
+  try {
+    const result = await read();
+    await client.query("RELEASE SAVEPOINT owner_read");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK TO SAVEPOINT owner_read");
+    await client.query("RELEASE SAVEPOINT owner_read");
+    throw error;
+  }
+}
+
 /**
  * Run `fn` inside a transaction with the tenant RLS context set.
  * RLS policies (migrations/0000_init.sql) scope every tenant table to
@@ -736,16 +751,17 @@ export function employeeVisibleWork(employeeId: string): SQL {
   )!;
 }
 
-export async function canReadEmployeeWork(tenantId: string, workId: string, employeeId: string): Promise<boolean> {
+export async function canReadEmployeeWork(tenantId: string, workId: string, employeeId: string, db?: Db): Promise<boolean> {
   if (!isUuid(employeeId) || !isUuid(workId)) return false;
-  return withTenant(tenantId, async db => {
+  const read = async (db: Db) => {
     const [accessible] = await db.select({ id: schema.works.id }).from(schema.works).where(and(
       eq(schema.works.tenantId, tenantId),
       eq(schema.works.id, workId),
       employeeVisibleWork(employeeId),
     )).limit(1);
     return Boolean(accessible);
-  }, employeeId);
+  };
+  return db ? read(db) : withTenant(tenantId, read, employeeId);
 }
 
 /** Select the employee-visible subset of a bounded set of Work IDs in ONE
@@ -754,19 +770,20 @@ export async function canReadEmployeeWork(tenantId: string, workId: string, empl
  * inactive humans fail closed, as do Work rows without a human relationship.
  */
 export async function readableEmployeeWorkIds(
-  tenantId: string, candidateWorkIds: string[], employeeId: string,
+  tenantId: string, candidateWorkIds: string[], employeeId: string, db?: Db,
 ): Promise<string[]> {
   if (!isUuid(employeeId)) return [];
   const ids = [...new Set(candidateWorkIds)].filter(isUuid).slice(0, 100);
   if (!ids.length) return [];
-  return withTenant(tenantId, async db => {
+  const read = async (db: Db) => {
     const rows = await db.select({ id: schema.works.id }).from(schema.works).where(and(
       eq(schema.works.tenantId, tenantId),
       inArray(schema.works.id, ids),
       employeeVisibleWork(employeeId),
     ));
     return rows.map(row => row.id);
-  }, employeeId);
+  };
+  return db ? read(db) : withTenant(tenantId, read, employeeId);
 }
 
 /** A legacy instruction is private to its author; a Work-linked instruction
@@ -2306,6 +2323,10 @@ export async function reconcileWorkStatus(tenantId: string, workId: string): Pro
 }
 
 export type WorkAggregate = Record<string, unknown> & {
+  work: typeof schema.works.$inferSelect;
+  events: Array<typeof schema.workEvents.$inferSelect>;
+  actions: Array<typeof schema.domainActions.$inferSelect>;
+  receipts: Array<typeof schema.decisionReceipts.$inferSelect>;
   planRevisions: Array<typeof schema.workPlanRevisions.$inferSelect>;
   businessEffects: Array<typeof schema.businessEffects.$inferSelect>;
   entityLinks: Array<typeof schema.workEntityLinks.$inferSelect>;
@@ -2328,8 +2349,8 @@ export type WorkAggregate = Record<string, unknown> & {
   };
 };
 
-export async function workAggregate(tenantId: string, workId: string): Promise<WorkAggregate | null> {
-  return withTenantTransaction(tenantId, { isolation: "repeatable read", readOnly: true }, async (db) => {
+export async function workAggregate(tenantId: string, workId: string, db?: Db): Promise<WorkAggregate | null> {
+  const read = async (db: Db): Promise<WorkAggregate | null> => {
     const [work] = await db.select().from(schema.works).where(and(eq(schema.works.tenantId, tenantId), eq(schema.works.id, workId))).limit(1);
     if (!work) return null;
     const truncatedTables: string[] = [];
@@ -2411,7 +2432,8 @@ export async function workAggregate(tenantId: string, workId: string): Promise<W
         decision: redactEconomicReadPayload(row.decision), failure: redactEconomicReadPayload(row.failure) })),
       workforceAssignments: workforceAssignmentRows, recoveryDecisions, eventWaits, wakeClaims, integrationEvents,
       read: { limit: MAX_WORK_AGGREGATE_ROWS, complete: truncatedTables.length === 0, truncatedTables } };
-  });
+  };
+  return db ? read(db) : withTenantTransaction(tenantId, { isolation: "repeatable read", readOnly: true }, read);
 }
 
 // ---------------------------------------------------------------------------

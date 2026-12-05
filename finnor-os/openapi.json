@@ -34382,6 +34382,7 @@
                 "belief-pin",
                 "roots",
                 "projection",
+                "canvas-cut",
                 "search",
                 "object",
                 "traverse",
@@ -39594,6 +39595,10 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 9007199254740991
+                  },
+                  "expectedEvidenceRevision": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
                   },
                   "choice": {
                     "type": "string",
