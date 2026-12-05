@@ -30,6 +30,12 @@
     "hunkSha256": "e9def588415afd3ce2d61f997027b542ab54a9f2b92b8d4d0b3eaa0d9c6c5f42",
     "fixedSha256": "28621bbc7324a32ef839735e8320e2811753f8e46d229b211207b1bdb7254419",
     "beforeSha256": "5685f1a86fa04ffd0fefdaaa7fd90057385b98aa82fcfa0b57022dc1367f0f0f",
-    "receivingRevision": "installed-certificate-owner-guard-v1"
+    "receivingRevision": "draft-255-owner-integration"
+  },
+  "receivingPreimages": {
+    "historicalSourceRevision": "df81c1dbc073de7e28fd7e02e628c6b218d3e02c",
+    "historicalManifestSha256": "99ec803f015e9a2a2754c0977566dfb022d801244e75fef85be43675048a7254",
+    "wholeFileReversal": "Three-way reversal of historical before and fixed source on the receiving owner. An adjacent closing-check edit can use exact deletion of uniquely retained insertions.",
+    "atomicPublicationReversal": "Remove the unique historical publication hunk from the receiving owner"
   }
 }
