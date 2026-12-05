@@ -75,13 +75,13 @@
     },
     "worker": {
       "provider": "aws-ecs-fargate",
-      "accountId": "601804670058",
+      "accountId": "147192460071",
       "region": "us-east-1",
       "stackName": "finnor-production",
-      "vpcId": "vpc-0d7e56436d2d05193",
+      "vpcId": "vpc-0df199e5706e72052",
       "publicSubnetIds": [
-        "subnet-014251451583c1b79",
-        "subnet-07c14e3fee9606ce0"
+        "subnet-02a46e8912acb3a9d",
+        "subnet-05df1c03370e94c29"
       ],
       "clusterName": "finnor-production",
       "serviceName": "finnor-worker",
@@ -196,8 +196,8 @@
         "environment": {
           "AWS_BEDROCK_AUTH_MODE": "iam",
           "AWS_BEDROCK_REGION": "us-east-1",
-          "AWS_BEDROCK_GLM_MODEL_ID": "zai.glm-5",
-          "AWS_BEDROCK_MISTRAL_MODEL_ID": "mistral.mistral-large-3-675b-instruct",
+          "AWS_BEDROCK_ERGO_MODEL_ID": "amazon.ergo-1.0",
+          "AWS_BEDROCK_SONNET_MODEL_ID": "anthropic.claude-sonnet-5-5",
           "AWS_BEDROCK_DEEPSEEK_MODEL_ID": "deepseek.v3.2"
         },
         "workerSecrets": {

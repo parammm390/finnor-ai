@@ -55,6 +55,17 @@ jobs:
             printf '::error::Virginia EC2 deployment requires repository Actions variables: %s\n' "${missing[*]}"
             exit 1
           fi
+          account=147192460071
+          if [[ "$FINNOR_EC2_STAGE_ACCOUNT" != "$account" ]]; then
+            printf '::error::FINNOR_EC2_STAGE_ACCOUNT must be %s.\n' "$account"
+            exit 1
+          fi
+          for name in FINNOR_EC2_STAGE_ROLE_ARN FINNOR_EC2_ACTIVATE_ROLE_ARN; do
+            if [[ ! "${!name}" =~ ^arn:aws:iam::${account}:role/([^[:space:]]*/)?[a-zA-Z0-9+=,.@_-]+$ ]]; then
+              printf '::error::%s must be an IAM role ARN in account %s.\n' "$name" "$account"
+              exit 1
+            fi
+          done
           echo 'target=ec2' >> "$GITHUB_OUTPUT"
 
   release-profile:
@@ -520,7 +531,7 @@ jobs:
         uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
         with:
           role-to-assume: ${{ vars.FINNOR_EC2_ACTIVATE_ROLE_ARN }}
-          allowed-account-ids: "236550433442"
+          allowed-account-ids: "147192460071"
           aws-region: us-east-1
           unset-current-credentials: true
       - name: Switch the prepared frontend and realtime origins and verify release
@@ -690,10 +701,10 @@ jobs:
       - name: Authenticate exact AWS project with GitHub OIDC for ECR
         uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
         with:
-          role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::601804670058:role/finnor-github-actions-deploy' }}
+          role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::147192460071:role/finnor-github-actions-deploy' }}
           aws-region: ${{ env.AWS_REGION }}
           inline-session-policy: >-
-            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"ecr:GetAuthorizationToken","Resource":"*"},{"Effect":"Allow","Action":["ecr:BatchCheckLayerAvailability","ecr:BatchGetImage","ecr:CompleteLayerUpload","ecr:DescribeImages","ecr:DescribeRepositories","ecr:GetDownloadUrlForLayer","ecr:InitiateLayerUpload","ecr:PutImage","ecr:UploadLayerPart"],"Resource":"arn:aws:ecr:us-east-1:601804670058:repository/finnor-worker"}]}
+            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"ecr:GetAuthorizationToken","Resource":"*"},{"Effect":"Allow","Action":["ecr:BatchCheckLayerAvailability","ecr:BatchGetImage","ecr:CompleteLayerUpload","ecr:DescribeImages","ecr:DescribeRepositories","ecr:GetDownloadUrlForLayer","ecr:InitiateLayerUpload","ecr:PutImage","ecr:UploadLayerPart"],"Resource":"arn:aws:ecr:us-east-1:147192460071:repository/finnor-worker"}]}
 
       - name: Publish or reuse exact worker image in ECR
         env:
@@ -753,10 +764,10 @@ jobs:
       - name: Authenticate exact AWS project with GitHub OIDC for preflight
         uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
         with:
-          role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::601804670058:role/finnor-github-actions-deploy' }}
+          role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::147192460071:role/finnor-github-actions-deploy' }}
           aws-region: ${{ env.AWS_REGION }}
           inline-session-policy: >-
-            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["cloudformation:DescribeStacks","ecr:DescribeImages","ecr:DescribeRepositories","ecs:DescribeClusters","ecs:DescribeServices","ecs:DescribeTaskDefinition","elasticloadbalancing:DescribeLoadBalancers","elasticloadbalancing:DescribeTargetGroups","elasticloadbalancing:DescribeListeners","elasticloadbalancing:DescribeLoadBalancerAttributes","ec2:DescribeSecurityGroups","ec2:DescribeNatGateways"],"Resource":"*"},{"Effect":"Allow","Action":"secretsmanager:GetSecretValue","Resource":["arn:aws:secretsmanager:us-east-1:601804670058:secret:finnor/prod/database-url-??????","arn:aws:secretsmanager:us-east-1:601804670058:secret:finnor/prod/worker-database-url-??????"]}]}
+            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["cloudformation:DescribeStacks","ecr:DescribeImages","ecr:DescribeRepositories","ecs:DescribeClusters","ecs:DescribeServices","ecs:DescribeTaskDefinition","elasticloadbalancing:DescribeLoadBalancers","elasticloadbalancing:DescribeTargetGroups","elasticloadbalancing:DescribeListeners","elasticloadbalancing:DescribeLoadBalancerAttributes","ec2:DescribeSecurityGroups","ec2:DescribeNatGateways"],"Resource":"*"},{"Effect":"Allow","Action":"secretsmanager:GetSecretValue","Resource":["arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/database-url-??????","arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/worker-database-url-??????"]}]}
 
       - name: Preflight every AWS, Vercel, and database production target
         run: |
@@ -885,10 +896,10 @@ jobs:
       - name: Authenticate exact AWS project with GitHub OIDC for fresh compute preflight
         uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
         with:
-          role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::601804670058:role/finnor-github-actions-deploy' }}
+          role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::147192460071:role/finnor-github-actions-deploy' }}
           aws-region: ${{ env.AWS_REGION }}
           inline-session-policy: >-
-            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["cloudformation:DescribeStacks","ecr:DescribeImages","ecr:DescribeRepositories","ecs:DescribeClusters","ecs:DescribeServices","ecs:DescribeTaskDefinition","elasticloadbalancing:DescribeLoadBalancers","elasticloadbalancing:DescribeTargetGroups","elasticloadbalancing:DescribeListeners","elasticloadbalancing:DescribeLoadBalancerAttributes","ec2:DescribeSecurityGroups","ec2:DescribeNatGateways"],"Resource":"*"},{"Effect":"Allow","Action":"secretsmanager:GetSecretValue","Resource":["arn:aws:secretsmanager:us-east-1:601804670058:secret:finnor/prod/database-url-??????","arn:aws:secretsmanager:us-east-1:601804670058:secret:finnor/prod/worker-database-url-??????"]}]}
+            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["cloudformation:DescribeStacks","ecr:DescribeImages","ecr:DescribeRepositories","ecs:DescribeClusters","ecs:DescribeServices","ecs:DescribeTaskDefinition","elasticloadbalancing:DescribeLoadBalancers","elasticloadbalancing:DescribeTargetGroups","elasticloadbalancing:DescribeListeners","elasticloadbalancing:DescribeLoadBalancerAttributes","ec2:DescribeSecurityGroups","ec2:DescribeNatGateways"],"Resource":"*"},{"Effect":"Allow","Action":"secretsmanager:GetSecretValue","Resource":["arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/database-url-??????","arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/worker-database-url-??????"]}]}
 
       - name: Refresh compute preflight immediately before AWS mutation
         run: |
@@ -904,10 +915,10 @@ jobs:
       - name: Authenticate exact AWS project with GitHub OIDC for ECS
         uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
         with:
-          role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::601804670058:role/finnor-github-actions-deploy' }}
+          role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::147192460071:role/finnor-github-actions-deploy' }}
           aws-region: ${{ env.AWS_REGION }}
           inline-session-policy: >-
-            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["cloudformation:CreateChangeSet","cloudformation:ExecuteChangeSet"],"Resource":"arn:aws:cloudformation:us-east-1:601804670058:stack/finnor-production/*","Condition":{"StringLike":{"cloudformation:ChangeSetName":["finnor-compute-*","arn:aws:cloudformation:us-east-1:601804670058:changeSet/finnor-compute-*/*"]}}},{"Effect":"Allow","Action":["cloudformation:DescribeStacks","ecs:DescribeTaskDefinition","elasticloadbalancing:DescribeTargetGroups","elasticloadbalancing:DescribeTargetHealth","ec2:DescribeSubnets","ec2:DescribeVpcs","ec2:DescribeSecurityGroups","ecs:DescribeClusters","elasticloadbalancing:DescribeTargetGroupAttributes","ecr:DescribeImages","ecr:DescribeRepositories","elasticloadbalancing:DescribeLoadBalancers","elasticloadbalancing:DescribeLoadBalancerAttributes","elasticloadbalancing:DescribeCapacityReservation","elasticloadbalancing:DescribeTags"],"Resource":"*"},{"Effect":"Allow","Action":["ecs:DescribeServices","ecs:UpdateService","ecs:RegisterTaskDefinition","ecs:DescribeTasks","ecs:TagResource","ecs:UntagResource","ecs:ListTagsForResource","ecs:DescribeServiceDeployments","ecs:ListServiceDeployments","ecs:StopServiceDeployment","cloudformation:GetTemplate","cloudformation:DescribeChangeSet","iam:GetRole"],"Resource":["arn:aws:ecs:us-east-1:601804670058:*finnor-*","arn:aws:cloudformation:us-east-1:601804670058:stack/finnor-production/*","arn:aws:iam::601804670058:role/finnor-*"]},{"Effect":"Allow","Action":"iam:PassRole","Resource":"arn:aws:iam::601804670058:role/finnor-*","Condition":{"StringEquals":{"iam:PassedToService":"ecs-tasks.amazonaws.com"}}},{"Effect":"Allow","Action":"ecs:DeregisterTaskDefinition","Resource":"*","Condition":{"StringEquals":{"aws:CalledViaFirst":"cloudformation.amazonaws.com","aws:CalledViaLast":"cloudformation.amazonaws.com"}}},{"Effect":"Allow","Action":"ecs:ListTasks","Resource":"*","Condition":{"ArnEquals":{"ecs:cluster":"arn:aws:ecs:us-east-1:601804670058:cluster/finnor-production"}}}]}
+            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["cloudformation:CreateChangeSet","cloudformation:ExecuteChangeSet"],"Resource":"arn:aws:cloudformation:us-east-1:147192460071:stack/finnor-production/*","Condition":{"StringLike":{"cloudformation:ChangeSetName":["finnor-compute-*","arn:aws:cloudformation:us-east-1:147192460071:changeSet/finnor-compute-*/*"]}}},{"Effect":"Allow","Action":["cloudformation:DescribeStacks","ecs:DescribeTaskDefinition","elasticloadbalancing:DescribeTargetGroups","elasticloadbalancing:DescribeTargetHealth","ec2:DescribeSubnets","ec2:DescribeVpcs","ec2:DescribeSecurityGroups","ecs:DescribeClusters","elasticloadbalancing:DescribeTargetGroupAttributes","ecr:DescribeImages","ecr:DescribeRepositories","elasticloadbalancing:DescribeLoadBalancers","elasticloadbalancing:DescribeLoadBalancerAttributes","elasticloadbalancing:DescribeCapacityReservation","elasticloadbalancing:DescribeTags"],"Resource":"*"},{"Effect":"Allow","Action":["ecs:DescribeServices","ecs:UpdateService","ecs:RegisterTaskDefinition","ecs:DescribeTasks","ecs:TagResource","ecs:UntagResource","ecs:ListTagsForResource","ecs:DescribeServiceDeployments","ecs:ListServiceDeployments","ecs:StopServiceDeployment","cloudformation:GetTemplate","cloudformation:DescribeChangeSet","iam:GetRole"],"Resource":["arn:aws:ecs:us-east-1:147192460071:*finnor-*","arn:aws:cloudformation:us-east-1:147192460071:stack/finnor-production/*","arn:aws:iam::147192460071:role/finnor-*"]},{"Effect":"Allow","Action":"iam:PassRole","Resource":"arn:aws:iam::147192460071:role/finnor-*","Condition":{"StringEquals":{"iam:PassedToService":"ecs-tasks.amazonaws.com"}}},{"Effect":"Allow","Action":"ecs:DeregisterTaskDefinition","Resource":"*","Condition":{"StringEquals":{"aws:CalledViaFirst":"cloudformation.amazonaws.com","aws:CalledViaLast":"cloudformation.amazonaws.com"}}},{"Effect":"Allow","Action":"ecs:ListTasks","Resource":"*","Condition":{"ArnEquals":{"ecs:cluster":"arn:aws:ecs:us-east-1:147192460071:cluster/finnor-production"}}}]}
 
       - name: Deploy or resume governed four-class AWS compute plane
         run: |
