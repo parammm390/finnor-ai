@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const owners = new Set();
+const processExitWait = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
 const require = createRequire(import.meta.url);
 const packageEntry = require.resolve(`@embedded-postgres/${process.platform}-${process.arch}`);
 const pgCtl = realpathSync(join(dirname(packageEntry), "../native/bin/pg_ctl"));
@@ -73,7 +74,13 @@ export function ownDisposablePostgres(scratch, databaseDirectory = scratch, rece
           { encoding: "utf8", timeout: 4000, maxBuffer: 16384 });
         observation.stop = { exitCode: stopped.status, signal: stopped.signal, error: stopped.error?.code ?? null };
       }
-      const remaining = livePostgres(database);
+      // pg_ctl can acknowledge pidfile removal before the postmaster exits.
+      const exitDeadline = performance.now() + 3000;
+      let remaining = livePostgres(database);
+      while (remaining.length && performance.now() < exitDeadline) {
+        Atomics.wait(processExitWait, 0, 0, 25);
+        remaining = livePostgres(database);
+      }
       observation.remainingProcesses = remaining;
       if (remaining.length) throw Error("OWNED_POSTGRES_STILL_RUNNING");
       observation.clusterStopped = true;
