@@ -737,6 +737,35 @@ describe.skipIf(!available)("Scope 1 persisted orchestration concurrency", () =>
     }
   });
 
+  it("settles a legacy long text correlation through the canonical deadline search", async () => {
+    const f = await fixture(() => [waitNode("legacy-long-anchor")]);
+    const reserved = await reserve(f, 1);
+    if (reserved.state !== "reserved") throw new Error("Legacy wait step was not reserved");
+    const waitId = randomUUID();
+    const eventId = randomUUID();
+    const correlation = "界".repeat(800);
+    const now = Date.now();
+    const earliestAt = new Date(now - 30_000);
+    const deadlineAt = new Date(now - 3_000);
+    const eventType = "scope1.legacy-long-anchor";
+    await admin.query(`INSERT INTO finnor_os.work_event_waits
+      (id,tenant_id,work_id,objective_loop_id,objective_step_id,expected_event_type,correlation_id,
+        condition_summary,earliest_at,deadline_at)
+      VALUES($1,$2,$3,$4,$5,$6,$7,'Exact existing correlation',$8,$9)`,
+    [waitId, tenantId, f.workId, f.loopId, reserved.reservations[0]!.step.id, eventType, correlation, earliestAt, deadlineAt]);
+    await admin.query(`INSERT INTO finnor_os.integration_events
+      (id,tenant_id,source,source_event_id,event_type,occurred_at,correlation_id)
+      VALUES($1,$2,'legacy','long-anchor',$3,$4,$5),
+      (gen_random_uuid(),$2,'legacy','unrelated-anchor',$3,$6,'other')`,
+    [eventId, tenantId, eventType, deadlineAt, correlation, earliestAt]);
+
+    const settled = await withTenant(tenantId, db => processWorkEventWaitDeadlineTx(db, tenantId, waitId, new Date(now)));
+    expect(settled.outcome).toBe("satisfied");
+    const claims = await withTenant(tenantId, db => db.select().from(workWakeClaims).where(eq(workWakeClaims.waitId, waitId)));
+    expect(claims).toHaveLength(1);
+    expect(claims[0]).toMatchObject({ integrationEventId: eventId, cause: "event", workId: f.workId });
+  });
+
   it("cancels a stale-generation wait instead of reviving obsolete work", async () => {
     const f = await fixture(() => [waitNode("stale-wake")]);
     const reserved = await reserve(f, 1);

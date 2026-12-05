@@ -3,7 +3,7 @@ import { VapiWebhookSchema } from "@finnor/policy-schema";
 import {
   domainActions,
   getPool,
-  ingestIntegrationEventTx,
+  ingestVoiceCompletionTx,
   users,
   withTenant,
   withTenantTransaction,
@@ -301,7 +301,7 @@ export async function POST(req: Request): Promise<Response> {
               .where(and(eq(domainActions.tenantId, tenantId), inArray(domainActions.workId, [candidateWorkId.data])))
               .limit(1))[0]?.id ?? null
           : null;
-        const event = await ingestIntegrationEventTx(db, {
+        const event = await ingestVoiceCompletionTx(db, {
           tenantId,
           source: "vapi_core",
           provider: "vapi",
@@ -322,7 +322,8 @@ export async function POST(req: Request): Promise<Response> {
       });
       return Response.json(result);
     } catch (error) {
-      if (error instanceof Error && "code" in error && error.code === "57014") {
+      const cause = error instanceof Error ? error.cause : undefined;
+      if ([error, cause].some(failure => failure instanceof Error && "code" in failure && failure.code === "57014")) {
         return Response.json({ error: "Voice observation not accepted; retry delivery" }, {
           status: 503,
           headers: { "retry-after": "1" },

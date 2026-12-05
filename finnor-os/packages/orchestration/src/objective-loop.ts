@@ -38,7 +38,6 @@ import {
   currentWorkInputMatch,
   latestWorkInput,
   lockTenantMaterialCutTx,
-  lockTenantWorkEventFabricTx,
   computerArtifacts,
   computerRuns,
   createWorkEventWaitTx,
@@ -1934,8 +1933,7 @@ async function finishIteration(params: {
   wakeClaimedDuringWaitCreation?: boolean;
 }> {
   const result = await withTenant(params.tenantId, async (db) => {
-    if (params.durableWait) await lockTenantWorkEventFabricTx(db, params.tenantId);
-    else await lockTenantMaterialCutTx(db, params.tenantId);
+    await lockTenantMaterialCutTx(db, params.tenantId);
     // Loop identity is immutable. Serialize state/fencing changes while allowing
     // concurrent PlanRevision/assignment foreign-key KEY SHARE checks.
     await db.execute(sql`SELECT id FROM ${workObjectiveLoops} WHERE ${workObjectiveLoops.id}=${params.loop.id} FOR NO KEY UPDATE`);
@@ -2179,7 +2177,7 @@ async function finishIteration(params: {
         conditionSummary: params.durableWait.conditionSummary,
         earliestAt,
         deadlineAt: params.durableWait.deadlineAt,
-      });
+      }, { materialCutHeld: true });
       wakeClaimedDuringWaitCreation = Boolean(created.wakeClaimId);
       const [reloaded] = await db.select().from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, params.tenantId), eq(workObjectiveLoops.id, current.id))).limit(1);
       if (!reloaded) throw new Error("Objective Loop disappeared after its durable wait was created");
