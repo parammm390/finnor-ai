@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type pg from "pg";
 import { cancelRequestQuery } from "./request-query-cancel";
 
-const execution = new AsyncLocalStorage<{ deadline: number; readSignal?: AbortSignal }>();
+const execution = new AsyncLocalStorage<{ deadline: number; readSignal?: AbortSignal; retryReadLock?: boolean }>();
 const statementSlackMs = 100;
 export class DatabaseExecutionDeadlineError extends Error {
   constructor() { super("Database operation exhausted its execution deadline"); this.name = "DatabaseExecutionDeadlineError"; }
@@ -10,11 +10,16 @@ export class DatabaseExecutionDeadlineError extends Error {
 export class RequestReadCancelledError extends Error {
   constructor() { super("The request-owned read was cancelled"); this.name = "RequestReadCancelledError"; }
 }
+export class RequestReadLockBusyError extends Error {
+  constructor() { super("The read snapshot could not acquire its lock"); this.name = "RequestReadLockBusyError"; }
+}
+export const requestReadLockBusy = new RequestReadLockBusyError();
 const cancelledRead = new RequestReadCancelledError();
-export function withDatabaseExecutionDeadline<T>(deadline: number, invoke: () => Promise<T>, readSignal?: AbortSignal): Promise<T> {
+export function withDatabaseExecutionDeadline<T>(deadline: number, invoke: () => Promise<T>, readSignal?: AbortSignal, retryReadLock?: boolean): Promise<T> {
   const parent = execution.getStore();
   const signal = parent?.readSignal && readSignal ? AbortSignal.any([parent.readSignal, readSignal]) : readSignal ?? parent?.readSignal;
-  return execution.run({ deadline: Math.min(parent?.deadline ?? deadline, deadline), readSignal: signal }, invoke);
+  return execution.run({ deadline: Math.min(parent?.deadline ?? deadline, deadline), readSignal: signal,
+    retryReadLock: retryReadLock ?? parent?.retryReadLock }, invoke);
 }
 
 /** Once an existing durable owner starts a write, its caller's read lifetime no
@@ -25,6 +30,11 @@ export function outsideRequestRead<T>(invoke: () => Promise<T>): Promise<T> {
 
 export function requestReadSignal(): AbortSignal | undefined {
   return execution.getStore()?.readSignal;
+}
+
+export function requestCanRetryReadLock(): boolean {
+  const scope = execution.getStore();
+  return Boolean(scope?.readSignal && scope.retryReadLock);
 }
 
 export function checkRequestRead(): void {

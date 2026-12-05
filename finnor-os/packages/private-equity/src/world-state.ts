@@ -2,6 +2,7 @@ import {
   buildPrivateEquityWorldEpistemicSnapshot,
   type PrivateEquityAssertion,
 } from "./epistemic";
+import { requestCanRetryReadLock } from "@finnor/db";
 import {
   peClientTransaction,
   shapePeRow,
@@ -865,7 +866,13 @@ async function reconstructPrivateEquityWorldState(
   }
 
   const execute = async (client: PeClient): Promise<PeWorldState> => {
-    const transactionAt = (await client.query<{ at: Date }>("SELECT clock_timestamp() AS at")).rows[0]!.at;
+    const checkDealLock = !scopedClient && root.entityType === "pe_deal" && requestCanRetryReadLock();
+    const clockSql = "SELECT clock_timestamp() AS at";
+    const result = await client.query<{ at: Date }>(checkDealLock
+      ? `LOCK TABLE ONLY finnor_os.pe_deals IN ACCESS SHARE MODE NOWAIT; ${clockSql}` : clockSql);
+    const clockResult: { rows: Array<{ at: Date }> } | undefined = Array.isArray(result) ? result.at(-1) : result;
+    const transactionAt = clockResult?.rows[0]?.at;
+    if (!transactionAt) throw new Error("PostgreSQL did not return the world-state timestamp");
     if (requestedKnowledgeAt && requestedKnowledgeAt > transactionAt) throw new PeDomainError("PE_INVALID_TEMPORAL_TIMESTAMP", "Knowledge time cannot be in the future");
     const clock = requestedKnowledgeAt ?? transactionAt;
     const validClock = requestedValidAt ?? clock;
@@ -1419,5 +1426,5 @@ async function reconstructPrivateEquityWorldState(
       recordedAt: new Date(Math.max(row.recorded_at.getTime(), row.committed_at?.getTime() ?? clock.getTime())).toISOString(), snapshot: shaped(row), snapshotJson: row.snapshot_json })), authorization, ownerByType.get("evidence_source_version"));
     return world;
   };
-  return scopedClient ? execute(scopedClient) : peClientTransaction(ctx, execute, { readOnly: true });
+  return scopedClient ? execute(scopedClient) : peClientTransaction(ctx, execute, { readOnly: true, retryReadLock: "snapshot" });
 }

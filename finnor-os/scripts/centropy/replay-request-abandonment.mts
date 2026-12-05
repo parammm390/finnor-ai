@@ -12,6 +12,7 @@ import pg from "pg";
 type Timing = { phase: string; at: number; id?: string; path?: string; status?: number; details?: unknown };
 const now = () => performance.timeOrigin + performance.now();
 const mark = (phase: string, detail: Omit<Timing, "phase" | "at"> = {}): Timing => ({ phase, at: now(), ...detail });
+const readLockRetryHeader = "x-finnor-read-lock-retry";
 
 function reply(res: ServerResponse, body: unknown, status = 200) {
   res.writeHead(status, { "content-type": "application/json" });
@@ -64,7 +65,9 @@ async function until<T>(read: () => Promise<T | undefined> | T | undefined, labe
 }
 
 if (process.argv[2] === "--score") {
-  process.exitCode = await score(resolve(process.argv[3] ?? "../test-results/centropy-abandonment/fixed"));
+  const trial = Number(process.argv[4] ?? 0);
+  assert.ok(Number.isSafeInteger(trial) && trial >= 0);
+  process.exitCode = await score(resolve(process.argv[3] ?? "../test-results/centropy-abandonment/fixed"), trial);
 } else if (process.argv[2] === "--api") {
   const dbUrl = new URL(process.env.DATABASE_URL ?? "");
   assert.equal(dbUrl.hostname, "127.0.0.1");
@@ -78,6 +81,7 @@ if (process.argv[2] === "--score") {
     import("../../apps/api/app/api/me/route"),
     import("@finnor/db"),
   ]);
+  const objectives = process.env.ABANDONMENT_OBJECTIVE === "1" ? (await import("../../apps/api/app/api/objectives/route")).POST : undefined;
   assert.equal((await db.getPool().query("SELECT current_user AS role")).rows[0]?.role, "finnor_app");
   let holdResponse = false, releaseResponse: (() => void) | undefined;
   let stallEntry = false;
@@ -94,7 +98,9 @@ if (process.argv[2] === "--score") {
       id = request.headers.get("x-correlation-id") ?? id;
       const [, , family, resource] = path.split("/");
       const pool = db.getPool();
-      process.send?.(mark("api entered", { id, path, details: { busy: pool.totalCount - pool.idleCount, queued: pool.waitingCount } }));
+      process.send?.(mark("api entered", { id, path, details: { busy: pool.totalCount - pool.idleCount, queued: pool.waitingCount,
+        deadlineAt: request.headers.get("x-finnor-read-deadline-at"), lockRetry: request.headers.get(readLockRetryHeader),
+      } }));
       request.signal.addEventListener("abort", () => process.send?.(mark("api transport closed", { id, path })), { once: true });
       if (stallEntry) {
         stallEntry = false;
@@ -106,11 +112,13 @@ if (process.argv[2] === "--score") {
       const result = family === "company-brain" && resource ? await brain(request, { params: Promise.resolve({ operation: resource }) })
         : family === "works" && resource ? await work(request, { params: Promise.resolve({ id: resource }) })
         : family === "actions" ? await actions(request)
+        : family === "objectives" && objectives ? await objectives(request)
         : family === "me" ? await me(request) : new Response(null, { status: 404 });
-      if (family === "actions") {
+      if (family === "actions" || family === "objectives") {
         const body = await result.clone().json();
         process.send?.(mark("action result committed", { id, path, status: result.status,
-          details: { workId: body.workId, instructionId: body.instructionId, duplicate: body.duplicate, error: body.error } }));
+          details: { workId: body.objective?.workId ?? body.workId, instructionId: body.objective?.instructionId ?? body.instructionId,
+            duplicate: body.objective?.duplicate ?? body.duplicate, error: body.error } }));
         if (holdResponse) {
           holdResponse = false;
           await new Promise<void>(done => { releaseResponse = done; });
@@ -120,6 +128,7 @@ if (process.argv[2] === "--score") {
       await send(res, result);
       process.send?.(mark("api finished", { id, path, status: result.status, details: {
         busy: pool.totalCount - pool.idleCount, queued: pool.waitingCount,
+        ...(result.headers.has(readLockRetryHeader) ? { lockRetry: result.headers.get(readLockRetryHeader) } : {}),
       } }));
     } catch (error) {
       process.send?.(mark("api error", { id, path, details: error instanceof Error ? error.message : String(error) }));
@@ -132,10 +141,10 @@ if (process.argv[2] === "--score") {
   await replay();
 }
 
-type CpuSample = { request: string; apiCpuNs: number; postgresCpuNs: number };
+type CpuSample = { request: string; trial: number; apiCpuNs: number; postgresCpuNs: number };
 type CpuTrace = { evidence: { cpuRuns: CpuSample[]; verified: unknown } };
 
-async function score(directory: string): Promise<number> {
+async function score(directory: string, trial: number): Promise<number> {
   const pairs = [1, 2, 3, 4, 5];
   const cases = ["Company Brain POST", "Work GET"];
   const requiredRatio = 0.01;
@@ -143,8 +152,9 @@ async function score(directory: string): Promise<number> {
     return await Promise.all(pairs.map(async pair => {
       const { evidence } = JSON.parse(await readFile(join(directory, `${pair}-${cut}`, "trace.json"), "utf8")) as CpuTrace;
       assert.ok(evidence.verified, `Missing uninterrupted readback for ${cut} pair ${pair}`);
-      assert.deepEqual(evidence.cpuRuns.map(sample => sample.request), cases);
-      return evidence;
+      const cpuRuns = evidence.cpuRuns.filter(sample => sample.trial === trial);
+      assert.deepEqual(cpuRuns.map(sample => sample.request), cases);
+      return { ...evidence, cpuRuns };
     }));
   }
   const [baseline, changed] = await Promise.all([load("canonical"), load("candidate")]);
@@ -162,7 +172,7 @@ async function score(directory: string): Promise<number> {
     return { request, measure, canonical, candidate, ratio, passed: ratio <= requiredRatio };
   }));
   const passed = results.every(result => result.passed);
-  console.log(JSON.stringify({ requiredRatio, passed, results }, null, 2));
+  console.log(JSON.stringify({ trial, requiredRatio, passed, results }, null, 2));
   return passed ? 0 : 1;
 }
 
@@ -202,6 +212,8 @@ async function replay() {
   const gate = new pg.Client({ connectionString: adminUrl, application_name: "cancel_gate" });
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   let api: ReturnType<typeof fork> | undefined;
+  let worker: ReturnType<typeof fork> | undefined;
+  const workerLogs: string[] = [];
   let proxy: Server | undefined, services: Server | undefined;
   let postgresStarted = false, adminReady = false, gateReady = false;
   let token = "", modelRelease: (() => void) | undefined;
@@ -264,17 +276,19 @@ async function replay() {
     const restricted = new URL(adminUrl);
     restricted.searchParams.set("options", "-c role=finnor_app");
     restricted.searchParams.set("application_name", "centropy_cancel_api");
-    api = fork(fileURLToPath(import.meta.url), ["--api"], { execArgv: ["--import", "tsx"], env: {
+    const serviceEnv = {
       PATH: process.env.PATH, TMPDIR: process.env.TMPDIR,
       DATABASE_URL: restricted.href, AUTH_DEV_BYPASS: "0", FINNOR_AUTH_PROVIDER: "supabase",
       TSX_TSCONFIG_PATH: fileURLToPath(new URL("../../tsconfig.json", import.meta.url)),
       SUPABASE_URL: issuer, SUPABASE_SERVICE_ROLE_KEY: "local-cancellation-fixture", SECRETS_PROVIDER: "env",
       ALLOW_PLAINTEXT_ENV_SECRETS: "1", NODE_ENV: "test", RATE_LIMIT_IP_PER_MINUTE: "20000", RATE_LIMIT_PER_MINUTE: "20000",
       RATE_LIMIT_INTAKE_PER_MINUTE: "20000", GROQ_BASE_URL: issuer, GROQ_API_KEY: "disposable-local-model",
+      ABANDONMENT_OBJECTIVE: process.env.ABANDONMENT_OBJECTIVE,
       GROQ_MODEL: model, GROQ_FALLBACK_MODELS: model,
       FINNOR_LLM_CONTEXT_WINDOWS: JSON.stringify({ [`groq:${createHash("sha256").update(issuer).digest("hex")}:${model}`]: 32768 }),
       LLM_PROVIDER_ANSWER: "groq", LLM_PROVIDER_CLASSIFICATION: "groq", LLM_PROVIDER_PLANNING: "groq",
-    } });
+    };
+    api = fork(fileURLToPath(import.meta.url), ["--api"], { execArgv: ["--import", "tsx"], env: serviceEnv });
     let upstream: string | undefined;
     api.on("message", message => {
       if (message && typeof message === "object" && "ready" in message && typeof message.ready === "string") upstream = message.ready;
@@ -362,10 +376,17 @@ async function replay() {
       await gate.query("BEGIN");
       await gate.query(`LOCK TABLE finnor_os.${table} IN ACCESS EXCLUSIVE MODE`);
     }
-    async function blocked(label: string) {
+    function deferred(item: Timing): boolean {
+      const detail = item.details;
+      return item.phase === "api finished" && item.status === 503 && typeof detail === "object" && detail !== null
+        && "lockRetry" in detail && detail.lockRetry === "once";
+    }
+    async function blocked(label: string, from: number, apiPath: string) {
       return until(async () => {
-        const rows = (await activity()).filter(row => row.wait_event_type === "Lock");
-        return rows.length ? rows : undefined;
+        const rows = await activity();
+        if (trace.slice(from).some(row => row.path === apiPath && deferred(row))) return { stage: "released", rows };
+        const waiting = rows.filter(row => row.wait_event_type === "Lock");
+        return waiting.length ? { stage: "held", rows: waiting } : undefined;
       }, label);
     }
     const cpuRuns = [];
@@ -376,21 +397,30 @@ async function replay() {
       await lock(input.table);
       const start = trace.length;
       try {
+        const admitted = await cpu();
         await initiate(input.path, input.body);
-        const waitingBefore = await blocked(input.label);
+        const waiting = await blocked(input.label, start, input.apiPath);
         const before = await cpu();
         const departedAt = now();
         await page.goto(gateway + "/left");
         await delay(30);
         const waitingAfter = await activity();
         await gate.query("COMMIT");
-        const ended = await until(() => trace.slice(start).find(item => item.phase === "api finished" && item.path === input.apiPath), input.label + " settlement");
+        const ended = await until(() => {
+          const rows = trace.slice(start);
+          const completed = rows.filter(item => item.path === input.apiPath && item.phase === "api finished");
+          const apiAttempts = rows.filter(item => item.path === input.apiPath && item.phase === "api entered").length;
+          const gatewayFinished = rows.find(item => item.path === input.path && item.phase === "gateway finished");
+          if (gatewayFinished && apiAttempts > 0 && apiAttempts === completed.length) return { api: completed.at(-1)!, gateway: gatewayFinished, apiAttempts };
+        }, input.label + " settlement");
         const after = await cpu();
         const cleanup = await activity();
         assert.ok(cleanup.every(row => !String(row.state).startsWith("idle in transaction")));
-        cpuRuns.push({ trial, request: input.label, id: ended.id, apiStatus: ended.status, departedAt, endedAt: ended.at,
+        cpuRuns.push({ trial, request: input.label, id: ended.api.id, apiStatus: ended.api.status, gatewayStatus: ended.gateway.status,
+          apiAttempts: ended.apiAttempts, departureStage: waiting.stage, departedAt, endedAt: Math.max(ended.api.at, ended.gateway.at),
           apiCpuNs: after.api - before.api, postgresCpuNs: after.postgres - before.postgres,
-          waitingBefore, waitingAfter, cleanup, trace: trace.slice(start) });
+          totalApiCpuNs: after.api - admitted.api, totalPostgresCpuNs: after.postgres - admitted.postgres,
+          waitingBefore: waiting.rows, waitingAfter, cleanup, trace: trace.slice(start) });
       } catch (error) { await gate.query("ROLLBACK").catch(() => undefined); throw error; }
     }
 
@@ -401,7 +431,7 @@ async function replay() {
       const controllers = Array.from({ length: 12 }, () => new AbortController());
       const abandoned = controllers.map(controller => request(brainPath, root, controller.signal).catch(() => undefined));
       try {
-        await blocked("burst SQL");
+        await blocked("burst SQL", markFrom, "/api/company-brain/projection");
         controllers.forEach(controller => controller.abort());
         await gate.query("COMMIT");
         const light = "/api/centropy/works/" + works[1];
@@ -424,7 +454,48 @@ async function replay() {
     }
 
     const actionProofs = [];
+    const contendedReads = [];
+    let objectiveProof: unknown;
     if (checks) {
+      for (const input of [
+        { path: brainPath, apiPath: "/api/company-brain/projection", body: root, table: "pe_deals" as const },
+        { path: workPath, apiPath: "/api/works/" + works[0], body: undefined, table: "work_events" as const },
+      ]) {
+        await lock(input.table);
+        const start = trace.length;
+        const result = request(input.path, input.body);
+        try {
+          await blocked("uninterrupted " + input.path, start, input.apiPath);
+          const waiting = await until(async () => {
+            const rows = trace.slice(start).filter(row => row.phase === "api entered" && row.path === input.apiPath);
+            const first = rows[0]?.details;
+            const usesRetry = typeof first === "object" && first !== null && "lockRetry" in first && first.lockRetry === "once";
+            const expectedAttempts = usesRetry ? 2 : 1;
+            const sql = (await activity()).find(row => row.wait_event_type === "Lock");
+            if (sql && rows.length === expectedAttempts) return { rows, sql, usesRetry };
+          }, input.path + " live lock wait");
+          await gate.query("COMMIT");
+          const completed = await result;
+          assert.equal(completed.status, 200);
+          if (input.table === "work_events") {
+            assert.equal(completed.body.work.work.id, works[0]);
+            assert.deepEqual(completed.body.work.events.map((row: { payload: { passage: string } }) => row.payload.passage), expected);
+          } else {
+            assert.deepEqual(completed.body.root, warmedBrain.body.root);
+            const workIds = completed.body.nodes.filter((node: { ref: { type: string } }) => node.ref.type === "work")
+              .map((node: { ref: { id: string } }) => node.ref.id).sort();
+            assert.deepEqual(workIds, linkedWorkIds);
+          }
+          if (waiting.usesRetry) {
+            const [first, second] = waiting.rows;
+            assert.ok(first && second);
+            assert.equal(first.id, second.id);
+            assert.equal((first.details as { deadlineAt: string }).deadlineAt, (second.details as { deadlineAt: string }).deadlineAt);
+            assert.ok(trace.slice(start).some(deferred));
+          }
+          contendedReads.push({ path: input.path, ...waiting, trace: trace.slice(start) });
+        } catch (error) { await gate.query("ROLLBACK").catch(() => undefined); throw error; }
+      }
       for (const pauseModel of [true, false]) {
         const start = trace.length;
         const acceptedAfter = new Date();
@@ -462,6 +533,64 @@ async function replay() {
         actionProofs.push({ instructionId, accepted, departedAt, committed: landed, usage, metering,
           retry: { workId: retry.body.workId, duplicate: retry.body.duplicate } });
       }
+      if (process.env.ABANDONMENT_OBJECTIVE === "1") {
+        const workerId = "request-abandonment-" + randomUUID();
+        const workerUrl = new URL(adminUrl);
+        workerUrl.searchParams.set("options", "-c role=finnor_worker");
+        workerUrl.searchParams.set("application_name", "centropy_cancel_worker");
+        worker = fork(fileURLToPath(new URL("../../apps/worker/src/index.ts", import.meta.url)), [], {
+          execArgv: ["--import", "tsx"], stdio: ["ignore", "pipe", "pipe", "ipc"], env: {
+            ...serviceEnv, DATABASE_URL: workerUrl.href, FINNOR_WORKER_INSTANCE_ID: workerId,
+            FINNOR_ENVIRONMENT: "staging", P3_DISABLE_PROACTIVE_SCHEDULER: "1",
+          },
+        });
+        worker.stdout?.on("data", data => workerLogs.push(String(data)));
+        worker.stderr?.on("data", data => workerLogs.push(String(data)));
+        await until(async () => {
+          if (worker?.exitCode != null) throw new Error("The disposable worker exited at startup");
+          const result = await admin.query("SELECT instance_id FROM finnor_os.service_release_heartbeats WHERE instance_id=$1 AND service='worker'", [workerId]);
+          return result.rows[0];
+        }, "the real worker heartbeat", 25_000);
+        // Leave the original iteration available in PostgreSQL across the lost
+        // response and its retry, so its identity and deadline can be read back.
+        assert.ok(worker.kill("SIGSTOP"));
+        const start = trace.length;
+        const instructionId = randomUUID();
+        const deadlineAt = new Date(Date.now() + 15 * 60_000).toISOString();
+        const path = "/api/centropy/objectives";
+        const original = {
+          objective: "Verify the required evidence on this deal before closing.",
+          instructionId, idempotencyKey: instructionId, channel: "text",
+          budgets: { deadlineAt, maxSteps: 2, maxActions: 0 },
+        };
+        api.send("hold committed response");
+        await delay(15);
+        await initiate(path, original);
+        const accepted = await until(() => trace.slice(start).find(row => row.phase === "action result committed" && row.path === "/api/objectives"), "the original objective receipt");
+        assert.equal(accepted.status, 202, JSON.stringify(accepted.details));
+        const observed = async () => (await admin.query(`SELECT l.id,l.work_id,l.deadline_at,l.revision,
+          ARRAY(SELECT j.id::text FROM finnor_os.jobs j WHERE j.tenant_id=$1 AND j.type='run_objective_iteration'
+            AND j.payload->>'objectiveLoopId'=l.id::text ORDER BY j.id) AS jobs
+          FROM finnor_os.work_objective_loops l WHERE l.tenant_id=$1 AND l.work_id=$2`, [tenantId, instructionId])).rows;
+        const before = await observed();
+        assert.equal(before.length, 1);
+        assert.equal(before[0].deadline_at.toISOString(), deadlineAt);
+        assert.equal(before[0].jobs.length, 1);
+        await page.goto(gateway + "/left");
+        api.send("release committed response");
+        const retry = await request(path, original);
+        assert.equal(retry.status, 200, JSON.stringify(retry.body));
+        assert.equal(retry.body.objective.workId, instructionId);
+        assert.equal(retry.body.objective.objectiveLoopId, before[0].id);
+        assert.equal(retry.body.objective.duplicate, true);
+        const mountedRead = await request(`/api/centropy/works/${instructionId}`);
+        assert.equal(mountedRead.status, 200);
+        assert.equal(mountedRead.body.work.objectiveLoop.deadlineAt, deadlineAt);
+        const after = await observed();
+        assert.deepEqual(after, before);
+        objectiveProof = { instructionId, workerId, originalDeadline: deadlineAt, before, after, trace: trace.slice(start) };
+        worker.kill("SIGCONT");
+      }
       api.send("stall upstream entry");
       await delay(15);
       const bounded = await request(brainPath, root);
@@ -473,14 +602,22 @@ async function replay() {
     const p99Ms = foreground.length ? foreground[Math.ceil(0.99 * foreground.length) - 1] : null;
     finished = { cpuRuns, foreground: { count: foreground.length, p99Ms, samplesMs: foreground },
       verified: { brainRoot: warmedBrain.body.root, linkedWorkIds, workId: warmedWork.body.work.work.id, workEventCount: passages.length, workPassageDigest },
-      actionProofs };
+      actionProofs, contendedReads, objectiveProof };
     console.log(JSON.stringify({ settled: cpuRuns.length, foregroundP99Ms: p99Ms,
       apiCpuNs: cpuRuns.map(run => run.apiCpuNs), postgresCpuNs: cpuRuns.map(run => run.postgresCpuNs) }));
   } finally {
-    await writeFile(join(out, "trace.json"), JSON.stringify({ evidence: finished, trace, postgres: pgLines }, null, 2) + "\n");
+    await writeFile(join(out, "trace.json"), JSON.stringify({ evidence: finished, trace, postgres: pgLines, workerLogs }, null, 2) + "\n");
     await browser?.close();
     proxy?.closeAllConnections(); proxy?.close();
     services?.closeAllConnections(); services?.close();
+    if (worker && worker.exitCode === null && worker.signalCode === null) {
+      const closed = new Promise<void>(done => worker?.once("exit", () => done()));
+      worker.kill("SIGCONT");
+      worker.kill();
+      const stop = setTimeout(() => { worker?.kill("SIGKILL"); }, 5_000);
+      await closed;
+      clearTimeout(stop);
+    }
     if (api && api.exitCode === null) {
       api.kill();
       await new Promise<void>(done => { api?.once("exit", () => done()); });

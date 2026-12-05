@@ -1,5 +1,7 @@
 export const REQUEST_READ_DEADLINE_HEADER = "x-finnor-read-deadline-at";
 export const REQUEST_READ_TIMEOUT_MS = 20_000;
+export const REQUEST_READ_LOCK_RETRY_HEADER = "x-finnor-read-lock-retry";
+export const REQUEST_READ_LOCK_RETRY = "once";
 
 const companyBrainReads = new Set([
   "roots", "projection", "search", "object", "traverse", "provenance", "history",

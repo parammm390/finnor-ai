@@ -6,13 +6,16 @@
 // beyond "is there a token at all" and "is this path on the allowlist". Only the
 // non-tenant health/liveness path accepts anonymous requests.
 import { ApiRequestError, readTextBody } from "@/lib/api/request"
+import { setTimeout as wait } from "node:timers/promises"
 import { NextRequest } from "next/server"
 import { z } from "zod"
 import { getServiceToken } from "@/lib/centropy/proxy-auth"
 import { resolveProductRoute, type ProductCapability } from "@/lib/centropy/capability-manifest"
 import { CENTROPY_PROXY_READ_TIMEOUT_MS, CENTROPY_PROXY_W3_WORK_READ_TIMEOUT_MS, CENTROPY_PROXY_WRITE_TIMEOUT_MS } from "./proxy-config"
 import { oauthRequestCookie, oauthResponseHeaders, oauthStartBody, oauthTransport } from "@/lib/centropy/oauth-transport"
-import { isRequestOwnedRead, REQUEST_READ_DEADLINE_HEADER } from "../../../../../finnor-os/packages/shared-types/src/request-read"
+import { isRequestOwnedRead, REQUEST_READ_DEADLINE_HEADER, REQUEST_READ_LOCK_RETRY, REQUEST_READ_LOCK_RETRY_HEADER } from "../../../../../finnor-os/packages/shared-types/src/request-read"
+
+const readLockRetryDelayMs = 32
 
 // Resolve this per request so a warmed serverless module cannot retain an old
 // upstream URL after configuration changes, and so the boundary is easy to test.
@@ -138,6 +141,7 @@ async function doForward(
     : method === "GET" ? CENTROPY_PROXY_READ_TIMEOUT_MS : CENTROPY_PROXY_WRITE_TIMEOUT_MS;
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   const ownedRead = capability?.classification === "READ" && isRequestOwnedRead(method, segments);
+  const retryReadLock = ownedRead && (segments[0] === "works" || segments[1] === "projection");
   const deadlineAt = Date.now() + timeoutMs;
   const init: RequestInit = {
     method,
@@ -146,6 +150,7 @@ async function doForward(
       ...(trace ? { "x-finnor-native-read-id": trace.id } : {}),
       "x-correlation-id": correlationId,
       ...(ownedRead ? { [REQUEST_READ_DEADLINE_HEADER]: String(deadlineAt) } : {}),
+      ...(retryReadLock ? { [REQUEST_READ_LOCK_RETRY_HEADER]: REQUEST_READ_LOCK_RETRY } : {}),
       "content-type": "application/json",
     },
     cache: "no-store",
@@ -188,7 +193,16 @@ async function doForward(
       try { parsed = JSON.parse(body.length > 0 ? body : "{}"); } catch { return proxyError("Invalid JSON body", 400); }
       init.body = connection?.step === "start" ? JSON.stringify(oauthStartBody(parsed, connection)) : body.length > 0 ? body : "{}";
     }
-    const upstream = await fetch(url.toString(), init);
+    let upstream = await fetch(url.toString(), init);
+    if (retryReadLock && upstream.status === 503 && upstream.headers.get(REQUEST_READ_LOCK_RETRY_HEADER) === REQUEST_READ_LOCK_RETRY) {
+      // The API has already returned the snapshot's connection. Keep the caller's
+      // original deadline and retry once, with the ordinary locking behavior.
+      await upstream.body?.cancel();
+      await wait(readLockRetryDelayMs, undefined, { signal: init.signal ?? undefined });
+      const retryHeaders = new Headers(init.headers);
+      retryHeaders.delete(REQUEST_READ_LOCK_RETRY_HEADER);
+      upstream = await fetch(url.toString(), { ...init, headers: retryHeaders });
+    }
     const headers = new Headers({
       "content-type": upstream.headers.get("content-type") ?? "application/json",
       "cache-control": "no-store",

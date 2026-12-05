@@ -1,6 +1,37 @@
 # Centropy request abandonment
 
-The signed Company Brain projection and Work read now stop request-owned SQL when the caller leaves. The replay verified the same uninterrupted results and recovered the original accepted Work after a lost response. The CPU target remains open.
+The signed Company Brain projection and Work read stop request-owned SQL when the caller leaves. The lock-admission follow-up allows a contended read to return its checkout before the caller leaves. The replay checks that an uninterrupted request still returns the verified result and that a lost response replays the original accepted Work.
+
+## Lock-admission follow-up
+
+Work status reconciliation and a Company Brain deal projection can test the relation lock in their existing read-only transactions. The initial attempt rolls back and releases its checkout when the lock is unavailable. The gateway waits 32 ms and retries once under the original deadline, with the same authorization and a fresh owner check. The last browser subscriber can still cancel the shared transport. The fallback keeps the existing native PostgreSQL cancellation and transaction cleanup for any SQL that is already active.
+
+The Company Brain graph reads Work records, plans, actions, effects and receipts through the same ordered limits as full Work detail. Semantic Activity and Work detail still read the history they render.
+
+The follow-up sends the same authorized cases and holds the same relations as the initial replay. Each of five alternating pairs has a first and a repeated abandonment for each operation in the same process. Each process warms both routes with an uninterrupted signed read and verifies the expected Work payload before timing. The trace records whether PostgreSQL was still waiting at departure, whether the initial transaction had already been released, and the total API and PostgreSQL CPU from before the request as well as CPU after departure.
+
+### CPU gate and foreground latency
+
+| Operation and stage | Canonical API CPU | Changed API CPU | API share | Canonical PostgreSQL CPU | Changed PostgreSQL CPU | PostgreSQL share |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Work GET, first | 28.485 ms | 0 measured | 0.000% | 6.740 ms | 0 measured | 0.000% |
+| Work GET, repeated | 25.088 ms | 0 measured | 0.000% | 7.131 ms | 0 measured | 0.000% |
+| Company Brain POST, first | 393.852 ms | 32.149 ms | 8.163% | 149.294 ms | 0 measured | 0.000% |
+| Company Brain POST, repeated | 324.626 ms | 0.051 ms | 0.016% | 141.795 ms | 0 measured | 0.000% |
+
+These are medians of five samples for each stage. Zero denotes the measured median. Individual samples remain in the trace. The repeated-request gate passes both operations. The first Company Brain POST still misses the API CPU gate. The combined first case used 7.527% of canonical API CPU and 0.005% of canonical PostgreSQL CPU. The repeated case used 0.014% of canonical API CPU and 0.005% of canonical PostgreSQL CPU.
+
+All twenty changed snapshots had already settled in the API at departure. The gateway cancelled its scheduled retry, the pool recorded zero busy or queued checkouts, and no idle transaction remained. The process counters still measured the first Company Brain API residual. The gate includes that CPU.
+
+An experimental Company Brain cancel through an existing pool session reached the exact SQL on a disposable database using the application login. Its first sample spent 35.287 ms of API CPU and 2.344 ms of PostgreSQL CPU. The production change keeps the bounded lock wait and the native cancel path.
+
+Foreground Work p99 under four bursts of twelve abandoned reads was **4,601 ms canonical** and **184 ms changed** on the follow-up cut. All 100 foreground reads per cut returned the correct Work.
+
+### Durable Work
+
+The optional objective replay uses the registered objective handler and a real local worker heartbeat. It pauses the disposable worker while observing the accepted job, discards the committed HTTP response, then retries the original request. PostgreSQL and the signed Work GET provide independent readbacks of the original Work, objective revision, absolute deadline and job identity.
+
+## Initial cancellation implementation
 
 ## Ownership and transaction behavior
 
@@ -61,4 +92,4 @@ Each run produces `trace.json` with per-request timestamps, correlation IDs, SQL
 node --import tsx scripts/centropy/replay-request-abandonment.mts --score ../test-results/centropy-abandonment/fixed
 ```
 
-The delivery archive includes all ten CPU runs, both timeout and Work replays, the matched summary, the individual foreground timings, the CPU gate output and the local TLS observation.
+The initial delivery archive includes all ten CPU runs, both timeout and Work replays, the matched summary, the individual foreground timings, the CPU gate output and the local TLS observation. For the follow-up use `ABANDONMENT_TRIALS=2` and score the same directory with trial indices `0` and `1` as the argument after the directory. Set `ABANDONMENT_OBJECTIVE=1` for the local worker and signed objective replay.

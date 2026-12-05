@@ -1,5 +1,5 @@
 import { checkRequestRead, DatabaseExecutionDeadlineError, withDatabaseExecutionDeadline } from "@finnor/db";
-import { REQUEST_READ_DEADLINE_HEADER, REQUEST_READ_TIMEOUT_MS } from "@finnor/shared-types";
+import { REQUEST_READ_DEADLINE_HEADER, REQUEST_READ_LOCK_RETRY, REQUEST_READ_LOCK_RETRY_HEADER, REQUEST_READ_TIMEOUT_MS } from "@finnor/shared-types";
 
 /** The gateway supplies its absolute deadline. Direct calls use the local
  * route ceiling, and any transport hint can only shorten that ceiling. The
@@ -20,7 +20,7 @@ export async function withRequestOwnedRead(req: Request, read: (signal: AbortSig
       const result = await read(signal);
       checkRequestRead();
       return result;
-    }, signal);
+    }, signal, req.headers.get(REQUEST_READ_LOCK_RETRY_HEADER) === REQUEST_READ_LOCK_RETRY);
   } catch (error) {
     if (controller.signal.aborted || error instanceof DatabaseExecutionDeadlineError) return timeout();
     if (req.signal.aborted) return new Response(null, { status: 499, headers: { "cache-control": "private, no-store" } });
