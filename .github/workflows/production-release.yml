@@ -3,9 +3,10 @@ name: "Release - Verify and deploy merged main"
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
-  group: finnor-production-release
+  group: ${{ github.ref == 'refs/heads/main' && 'finnor-production-release' || format('finnor-production-release-{0}', github.ref) }}
   cancel-in-progress: false
 
 permissions:
@@ -14,6 +15,7 @@ permissions:
 jobs:
   release-target:
     name: Check production deployment configuration
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions: {}
@@ -136,6 +138,8 @@ jobs:
       contents: read
       security-events: write
     uses: ./.github/workflows/security.yml
+    with:
+      run_dependency_scan: true
 
   readiness-release-gate:
     name: "Release prerequisite - Readiness checks"
@@ -1020,7 +1024,7 @@ jobs:
 
   production-delivery:
     name: Verify public production delivery
-    if: ${{ always() }}
+    if: ${{ always() && github.ref == 'refs/heads/main' }}
     needs: [release-target, post-merge-certification, release, ec2-stage, ec2-deploy]
     runs-on: ubuntu-latest
     timeout-minutes: 3
