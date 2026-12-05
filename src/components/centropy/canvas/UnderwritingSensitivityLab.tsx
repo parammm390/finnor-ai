@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, type FormEvent } from "react"
+import { useMemo, useState, type FormEvent } from "react"
 import { z } from "zod"
 import { centropyGet, centropyPost } from "@/components/centropy/lib/api"
 import type { UnderwritingRun, UnderwritingWorkspace } from "@/components/centropy/product/contracts"
@@ -14,7 +14,10 @@ const ValueSchema = z.union([z.string(), z.boolean(), z.record(z.string(), z.uni
 const SensitivitySchema = z.object({
   id: UUID, baseRunId: UUID, name: z.string(), status: z.string(), cellCount: z.number().int().nonnegative(), complete: z.boolean(),
   definition: z.object({ rowAxis: z.object({ nodeId: z.string(), values: z.array(ValueSchema) }), columnAxis: z.object({ nodeId: z.string(), values: z.array(ValueSchema) }).optional(), outputNodeIds: z.array(z.string()) }),
-  cells: z.array(z.object({ rowIndex: z.number().int(), columnIndex: z.number().int(), runId: UUID, runStatus: z.string(), runValidity: z.string(), result: z.object({ outputs: z.record(z.string(), z.object({ value: ValueSchema })) }) })),
+  cells: z.array(z.object({ rowIndex: z.number().int(), columnIndex: z.number().int(), runId: UUID, runStatus: z.string(), runValidity: z.string(), result: z.object({
+    outputs: z.record(z.string(), z.object({ value: ValueSchema, unit: z.string().optional() })),
+    failure: z.object({ code: z.string() }).optional(),
+  }) })),
 })
 type ReviewedSweep = { baseRunId: string; name: string; rowNodeId: string; rowValues: Array<string | boolean | Record<string, string | boolean>>; columnNodeId: string; columnValues: Array<string | boolean | Record<string, string | boolean>>; outputNodeId: string; idempotencyKey: string }
 const label = (value: string) => value.replace(/[._]/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase()
@@ -37,12 +40,14 @@ export function UnderwritingSensitivityLab({ workspace, base, writable, onRefres
   const resource = useProductRequest({
     enabled: Boolean(activeId), key: activeId,
     load: async () => {
-      const result = SensitivitySchema.parse(await centropyGet<unknown>(`underwriting/sensitivities/${activeId}`))
+      const result = SensitivitySchema.parse(await centropyGet<unknown>(`underwriting/sensitivities/${activeId}`, { view: "grid" }))
       if (result.id !== activeId || result.baseRunId !== base.id) throw new Error("The sweep read did not match this base run.")
       return result
     },
   })
   const sensitivity = resource.data?.id === activeId ? resource.data : null
+  const cellsByCoordinate = useMemo(() => new Map(sensitivity?.cells.map((cell) =>
+    [`${cell.rowIndex}:${cell.columnIndex}`, cell])), [sensitivity])
   const displayedOutput = sensitivity?.definition.outputNodeIds.includes(outputNodeId) ? outputNodeId : sensitivity?.definition.outputNodeIds[0] ?? outputNodeId
 
   function review(event: FormEvent) {
@@ -99,7 +104,31 @@ export function UnderwritingSensitivityLab({ workspace, base, writable, onRefres
     {existing.length || selectedId ? <div className="ct-sensitivity__results"><label>Persisted sweep<select value={activeId} onChange={(event) => setSelectedId(event.target.value)}>{selectedId && !existing.some((item) => item.id === selectedId) ? <option value={selectedId}>{selectedId.slice(0, 8)} · refreshing source</option> : null}{existing.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.status}</option>)}</select></label>
       {resource.status === "loading" && !sensitivity ? <p>Reading persisted cells…</p> : null}
       {resource.error ? <p role="alert" className="ct-scenario-lab__error">{resource.error} <button type="button" onClick={resource.reload}>Retry read</button></p> : null}
-      {sensitivity ? <><p>{sensitivity.status} · {sensitivity.cells.length}/{sensitivity.cellCount} cells · {sensitivity.complete ? "complete read" : "partial read"}</p><label>Displayed output<select value={displayedOutput} onChange={(event) => setOutputNodeId(event.target.value)}>{sensitivity.definition.outputNodeIds.map((id) => <option key={id} value={id}>{label(id)}</option>)}</select></label><div className="ct-sensitivity__table-wrap"><table><thead><tr><th scope="col">{label(sensitivity.definition.rowAxis.nodeId)}</th>{(sensitivity.definition.columnAxis?.values ?? ["Output"]).map((value, index) => <th scope="col" key={index}>{formatUnderwritingValue(value)}</th>)}</tr></thead><tbody>{sensitivity.definition.rowAxis.values.map((rowValue, rowIndex) => <tr key={rowIndex}><th scope="row">{formatUnderwritingValue(rowValue)}</th>{(sensitivity.definition.columnAxis?.values ?? ["Output"]).map((_, columnIndex) => { const cell = sensitivity.cells.find((item) => item.rowIndex === rowIndex && item.columnIndex === columnIndex); const output = cell?.result.outputs[displayedOutput]; return <td key={columnIndex} title={output ? `Exact source value: ${formatUnderwritingValue(output.value)}` : undefined}>{output ? formatUnderwritingDisplayValue(output.value, base.result.outputs[displayedOutput]?.unit) : cell ? `${cell.runStatus} · ${cell.runValidity}` : "No recorded cell"}</td> })}</tr>)}</tbody></table></div></> : null}
+      {sensitivity ? <>
+        <p>{sensitivity.status} · {sensitivity.cells.length}/{sensitivity.cellCount} cells · {sensitivity.complete ? "complete read" : "partial read"}</p>
+        <label>Displayed output<select value={displayedOutput} onChange={(event) => setOutputNodeId(event.target.value)}>{sensitivity.definition.outputNodeIds.map((id) => <option key={id} value={id}>{label(id)}</option>)}</select></label>
+        <div className="ct-sensitivity__table-wrap"><table>
+          <thead><tr>
+            <th scope="col">{label(sensitivity.definition.rowAxis.nodeId)}</th>
+            {(sensitivity.definition.columnAxis?.values ?? ["Output"]).map((value, index) => <th scope="col" key={index}>{formatUnderwritingValue(value)}</th>)}
+          </tr></thead>
+          <tbody>{sensitivity.definition.rowAxis.values.map((rowValue, rowIndex) => <tr key={rowIndex}>
+            <th scope="row">{formatUnderwritingValue(rowValue)}</th>
+            {(sensitivity.definition.columnAxis?.values ?? ["Output"]).map((_, columnIndex) => {
+              const cell = cellsByCoordinate.get(`${rowIndex}:${columnIndex}`)
+              if (!cell) return <td key={columnIndex}>No recorded cell</td>
+              const output = cell.result.outputs[displayedOutput]
+              const cellStatus = cell.runStatus === "FAILED" || cell.runValidity !== "VALID" || !output
+                ? [cell.runStatus, cell.runValidity, cell.result.failure?.code].filter(Boolean).join(" · ")
+                : null
+              return <td key={columnIndex} title={output ? `Exact source value: ${formatUnderwritingValue(output.value)}` : undefined}>
+                {output ? formatUnderwritingDisplayValue(output.value, output.unit ?? base.result.outputs[displayedOutput]?.unit) : null}
+                {cellStatus ? <span>{output ? " · " : ""}{cellStatus}</span> : null}
+              </td>
+            })}
+          </tr>)}</tbody>
+        </table></div>
+      </> : null}
     </div> : null}
   </section>
 }

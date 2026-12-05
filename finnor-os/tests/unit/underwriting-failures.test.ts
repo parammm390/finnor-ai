@@ -5,12 +5,14 @@ import {
   UNDERWRITING_MODEL_SCHEMA_VERSION,
   UnderwritingError,
   buildPeriods,
+  canonicalSerialize,
   compileUnderwritingModel,
   createStandardLboInputSnapshot,
   createStandardLboModel,
   decimal,
   executeSensitivity,
   executeUnderwritingModel,
+  prepareSensitivitySweep,
   sealInputSnapshot,
   type ModelNode,
   type StandardLboInputValues,
@@ -303,6 +305,67 @@ describe("P4 exact typed failure census", () => {
     expect(sensitivity.status).toBe("PARTIAL");
     expect(sensitivity.cells).toHaveLength(2);
     expect(sensitivity.cells[1]).toMatchObject({ rowIndex: 1, status: "FAILED", failureCode: "NEGATIVE_EXIT_EQUITY", outputs: {} });
+  });
+
+  it("preserves independent runs through shared nodes, invalid checks, and failed cells", () => {
+    const ratio = { valueType: "decimal", unit: "ratio", shape: "scalar" } as const;
+    const compiled = compileUnderwritingModel(model([
+      { id: "input.a", kind: "input", required: true, dependencies: [], ...ratio },
+      { id: "input.b", kind: "input", required: true, dependencies: [], ...ratio },
+      constant("constant.one", "ratio", "1"),
+      {
+        id: "calc.row", kind: "expression", ...ratio, dependencies: ["constant.one", "input.a"],
+        expression: { op: "add", args: [{ op: "ref", nodeId: "constant.one" }, { op: "ref", nodeId: "input.a" }] },
+      },
+      {
+        id: "calc.col", kind: "expression", ...ratio, dependencies: ["constant.one", "input.b"],
+        expression: { op: "add", args: [{ op: "ref", nodeId: "constant.one" }, { op: "ref", nodeId: "input.b" }] },
+      },
+      {
+        id: "calc.interaction", kind: "expression", ...ratio, dependencies: ["calc.row", "calc.col"],
+        rounding: { decimalPlaces: 3 },
+        expression: { op: "divide", args: [{ op: "ref", nodeId: "calc.row" }, { op: "ref", nodeId: "calc.col" }] },
+      },
+      {
+        id: "output.interaction", kind: "output", ...ratio, dependencies: ["calc.interaction"],
+        sourceNodeId: "calc.interaction",
+      },
+      {
+        id: "check.minimum", kind: "check", unit: "boolean", valueType: "boolean", shape: "scalar",
+        dependencies: ["output.interaction", "constant.one"], severity: "error", failureCode: "NEGATIVE_EXIT_EQUITY",
+        assertion: { op: "compare", comparison: "gte", left: { op: "ref", nodeId: "output.interaction" }, right: { op: "ref", nodeId: "constant.one" } },
+      },
+    ]));
+    const snapshot = sealInputSnapshot({
+      schemaVersion: "underwriting-input-snapshot.v1", investmentCaseId: "11111111-1111-4111-8111-111111111111",
+      worldAt: "2026-12-31T00:00:00.000Z",
+      values: Object.fromEntries(["input.a", "input.b"].map(nodeId => [nodeId, {
+        ...ratio, nodeId, value: "1", truthClass: "MODEL_PARAMETER", status: "KNOWN", provenance: [],
+      }])),
+    });
+    const definition = {
+      schemaVersion: "underwriting-sensitivity.v1" as const, name: "Interaction",
+      rowAxis: { nodeId: "input.a", values: ["1", "3"] },
+      columnAxis: { nodeId: "input.b", values: ["0", "-1", "2"] },
+      outputNodeIds: ["output.interaction"],
+    };
+    const cells = [...prepareSensitivitySweep(compiled, snapshot, definition).evaluateCells()];
+    expect(cells.map(({ result }) => result.validity)).toEqual(["VALID", "INCOMPLETE", "INVALID", "VALID", "INCOMPLETE", "VALID"]);
+    for (const { rowIndex, columnIndex, overrides, result } of cells) {
+      const independentlyExecuted = executeUnderwritingModel(compiled, snapshot, {
+        schemaVersion: "underwriting-scenario.v1", name: `Interaction [${rowIndex},${columnIndex}]`, overrides,
+      });
+      expect(result).toEqual(independentlyExecuted);
+    }
+    expect(cells[1]?.result.failure?.code).toBe("DIVIDE_BY_ZERO");
+    expect(cells[2]?.result.outputs["output.interaction"]?.value).toBe("0.667");
+  });
+
+  it("keeps canonical JSON bytes for numeric keys, escaped values, and sparse arrays", () => {
+    const sparse = new Array<unknown>(2);
+    sparse[1] = "é\n";
+    expect(canonicalSerialize({ "10": "ten", "2": "two", z: undefined, a: sparse, "02": "string" }))
+      .toBe(String.raw`{"2":"two","10":"ten","02":"string","a":[null,"é\n"]}`);
   });
 
   it("enforces ModelVersion and result payload hard limits", () => {

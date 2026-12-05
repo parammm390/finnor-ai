@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-04T22:44:03.623Z",
-  "sourceBaseCommit": "45657e109d850b3414c19e041bad52cbcf942d52",
+  "generatedAt": "2026-12-05T15:20:08.355Z",
+  "sourceBaseCommit": "c1f2284ffa9d9c06a53e60cd479062a418103941",
   "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -272,7 +272,7 @@
       "file": "src/components/centropy/canvas/UnderwritingSensitivityLab.tsx",
       "route": "underwriting/sensitivities/:ref",
       "method": "GET",
-      "line": 40,
+      "line": 43,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -1428,7 +1428,7 @@
       },
       {
         "file": "src/components/centropy/canvas/UnderwritingSensitivityLab.tsx",
-        "sha256": "0c202a33eee42d8021131fca7fb8ffd983ed82f0ee4117eea050d0a5aae792b2"
+        "sha256": "7ddf716ca2a33b5175e240f542df7e96b54512c2ec9c7bc410945a242223472b"
       },
       {
         "file": "src/components/centropy/product/sensitivity-model.ts",
@@ -1568,7 +1568,7 @@
       },
       {
         "file": "src/components/centropy/canvas/use-canvas-sources.ts",
-        "sha256": "6446bd4c5cd4377489a0a20c7221b001081e2a4a975b6331f27e1740fdb161d7"
+        "sha256": "ea57b38bd2e3ed79ca3bc712eb18e78a72fbb1c76fcdb944a0dafc88a2a52b63"
       },
       {
         "file": "src/components/centropy/world/WorldExplorer.tsx",
@@ -7790,7 +7790,7 @@
           "file": "src/components/centropy/canvas/UnderwritingSensitivityLab.tsx",
           "route": "underwriting/sensitivities/:ref",
           "method": "GET",
-          "line": 40,
+          "line": 43,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -44306,7 +44306,7 @@
           "file": "src/components/centropy/canvas/UnderwritingSensitivityLab.tsx",
           "route": "underwriting/sensitivities",
           "method": "POST",
-          "line": 67,
+          "line": 72,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],

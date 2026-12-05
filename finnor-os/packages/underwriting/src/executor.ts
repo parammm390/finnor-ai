@@ -1,8 +1,9 @@
-import { canonicalSerialize } from "./canonical";
+import { canonicalSerialize, createSweepCanonicalSerializer, deepFreeze } from "./canonical";
 import { add, cmp, decimal, div, max, min, mul, neg, round, sub, type DecimalString } from "./decimal";
+import { affectedNodes } from "./compiler";
 import { UnderwritingError, fail } from "./errors";
 import { finalizeRunResult } from "./result";
-import { applyScenario, assertSnapshotMatchesModel, inputSnapshotHash } from "./snapshot";
+import { applyScenario, assertSnapshotMatchesModel, inputSnapshotHash, prepareScenarioSnapshot, prepareSnapshotValidator } from "./snapshot";
 import { normalizeModelValue, normalizeScalarValue } from "./values";
 import type {
   CheckResult,
@@ -12,6 +13,8 @@ import type {
   ModelValue,
   NodeExecutionResult,
   ScalarValue,
+  SensitivityDefinition,
+  ScenarioOverride,
   UnderwritingInputSnapshot,
   UnderwritingRunResult,
   UnderwritingScenario,
@@ -150,51 +153,85 @@ function aggregate(node: Extract<ModelNode, { kind: "aggregate" }>, source: Node
   return max(...values.map(String));
 }
 
+function evaluateNode(
+  node: ModelNode,
+  model: CompiledUnderwritingModel,
+  snapshot: UnderwritingInputSnapshot,
+  values: Record<string, NodeExecutionResult>,
+): NodeExecutionResult | null {
+  switch (node.kind) {
+    case "input": {
+      const input = snapshot.values[node.id];
+      if (!input || input.value === null) {
+        if (node.required) fail("MISSING_REQUIRED_INPUT", "Required InputNode has no value", { nodeId: node.id });
+        return null;
+      }
+      return resultFor(node, input.value, input.truthClass, `input:${input.status}`);
+    }
+    case "constant":
+      return resultFor(node, node.value, "MODEL_PARAMETER", "constant");
+    case "expression":
+      return resultFor(node, evaluateExpression(node.expression, { model, values }), "DERIVED_VALUE", canonicalSerialize(node.expression));
+    case "series": {
+      const series: Record<string, ScalarValue> = {};
+      for (const [periodIndex, period] of model.periods.entries()) {
+        series[period.id] = evaluateExpression(node.expression, { model, values, periodIndex });
+      }
+      return resultFor(node, series, "DERIVED_VALUE", canonicalSerialize(node.expression));
+    }
+    case "aggregate": {
+      const source = values[node.sourceNodeId];
+      if (!source) fail("MISSING_DEPENDENCY", "Aggregate source has not been evaluated", { nodeId: node.id });
+      return resultFor(node, aggregate(node, source, model), "DERIVED_VALUE", `${node.aggregation}(${node.sourceNodeId})`);
+    }
+    case "check": {
+      const passed = evaluateExpression(node.assertion, { model, values });
+      if (typeof passed !== "boolean") fail("TYPE_MISMATCH", "Check assertion did not evaluate to boolean", { nodeId: node.id });
+      return resultFor(node, passed, "DERIVED_VALUE", canonicalSerialize(node.assertion));
+    }
+    case "output": {
+      const source = values[node.sourceNodeId];
+      if (!source) fail("MISSING_DEPENDENCY", "Output source has not been evaluated", { nodeId: node.id });
+      return resultFor(node, source.value, "DERIVED_VALUE", `output(${node.sourceNodeId})`);
+    }
+    default:
+      fail("UNSUPPORTED_CAPABILITY", "Generic executor cannot execute a specialized schedule", { nodeId: node.id });
+  }
+}
+
+type NodeCache = Map<string, NodeExecutionResult | null>;
+type ReusableNodes = (id: string) => NodeCache | undefined;
+
 function executeGeneric(
   model: CompiledUnderwritingModel,
   snapshot: UnderwritingInputSnapshot,
   scenarioSemanticHash?: string,
+  reuse?: {
+    node: ReusableNodes;
+    validate: (snapshot: UnderwritingInputSnapshot) => void;
+    serialize: typeof canonicalSerialize;
+  },
 ): Readonly<UnderwritingRunResult> {
   const values: Record<string, NodeExecutionResult> = {};
   const outputs: Record<string, NodeExecutionResult> = {};
   const checks: CheckResult[] = [];
   try {
-    assertSnapshotMatchesModel(model, snapshot);
+    if (reuse) reuse.validate(snapshot);
+    else assertSnapshotMatchesModel(model, snapshot);
     for (const nodeId of model.executionOrder) {
       const node = model.nodeById[nodeId]!;
-      if (node.kind === "input") {
-        const input = snapshot.values[node.id];
-        if (!input || input.value === null) {
-          if (node.required) fail("MISSING_REQUIRED_INPUT", "Required InputNode has no value", { nodeId: node.id });
-          continue;
-        }
-        values[node.id] = resultFor(node, input.value, input.truthClass, `input:${input.status}`);
-      } else if (node.kind === "constant") {
-        values[node.id] = resultFor(node, node.value, "MODEL_PARAMETER", "constant");
-      } else if (node.kind === "expression") {
-        values[node.id] = resultFor(node, evaluateExpression(node.expression, { model, values }), "DERIVED_VALUE", canonicalSerialize(node.expression));
-      } else if (node.kind === "series") {
-        const series: Record<string, ScalarValue> = {};
-        for (let index = 0; index < model.periods.length; index += 1) {
-          series[model.periods[index]!.id] = evaluateExpression(node.expression, { model, values, periodIndex: index });
-        }
-        values[node.id] = resultFor(node, series, "DERIVED_VALUE", canonicalSerialize(node.expression));
-      } else if (node.kind === "aggregate") {
-        const source = values[node.sourceNodeId];
-        if (!source) fail("MISSING_DEPENDENCY", "Aggregate source has not been evaluated", { nodeId: node.id });
-        values[node.id] = resultFor(node, aggregate(node, source, model), "DERIVED_VALUE", `${node.aggregation}(${node.sourceNodeId})`);
-      } else if (node.kind === "check") {
-        const passed = evaluateExpression(node.assertion, { model, values });
-        if (typeof passed !== "boolean") fail("TYPE_MISMATCH", "Check assertion did not evaluate to boolean", { nodeId: node.id });
-        values[node.id] = resultFor(node, passed, "DERIVED_VALUE", canonicalSerialize(node.assertion));
-        checks.push({ nodeId: node.id, passed, severity: node.severity, code: node.failureCode, message: passed ? "Check passed" : "Check failed" });
-      } else if (node.kind === "output") {
-        const source = values[node.sourceNodeId];
-        if (!source) fail("MISSING_DEPENDENCY", "Output source has not been evaluated", { nodeId: node.id });
-        values[node.id] = resultFor(node, source.value, "DERIVED_VALUE", `output(${node.sourceNodeId})`);
-        outputs[node.id] = values[node.id]!;
-      } else {
-        fail("UNSUPPORTED_CAPABILITY", "Generic executor cannot execute a specialized schedule", { nodeId: node.id });
+      const cache = reuse?.node(nodeId);
+      let value = cache?.get(nodeId);
+      if (value === undefined) {
+        value = evaluateNode(node, model, snapshot, values);
+        if (cache) cache.set(nodeId, deepFreeze(value));
+      }
+      if (value === null) continue;
+      values[nodeId] = value;
+      if (node.kind === "output") outputs[nodeId] = value;
+      if (node.kind === "check") {
+        const passed = value.value as boolean;
+        checks.push({ nodeId, passed, severity: node.severity, code: node.failureCode, message: passed ? "Check passed" : "Check failed" });
       }
     }
     const invalid = checks.some((check) => !check.passed && check.severity === "error");
@@ -207,7 +244,7 @@ function executeGeneric(
       values,
       outputs,
       checks,
-    });
+    }, reuse?.serialize);
   } catch (error) {
     return finalizeRunResult({
       status: "FAILED",
@@ -219,7 +256,7 @@ function executeGeneric(
       outputs,
       checks,
       failure: error,
-    });
+    }, reuse?.serialize);
   }
 }
 
@@ -244,4 +281,63 @@ export function executeUnderwritingModel(
   return model.model.runtime?.kind === "standard_lbo_v1"
     ? executeStandardLboModel(model, applied.snapshot, applied.scenarioSemanticHash)
     : executeGeneric(model, applied.snapshot, applied.scenarioSemanticHash);
+}
+
+/** Bind reuse to one compiled model, one sealed snapshot and these exact axis values. */
+export function prepareSensitivityEvaluator(
+  model: CompiledUnderwritingModel,
+  source: UnderwritingInputSnapshot,
+  definition: SensitivityDefinition,
+) {
+  const { rowAxis, columnAxis, name } = deepFreeze(structuredClone(definition));
+  const serialize = createSweepCanonicalSerializer();
+  const apply = prepareScenarioSnapshot(model, source, serialize);
+  const validate = prepareSnapshotValidator(model);
+  const specialized = model.model.runtime?.kind === "standard_lbo_v1";
+  const rows = rowAxis.values.length;
+  const columns = columnAxis?.values.length ?? 1;
+  const affectedByRow = new Set(specialized ? [] : affectedNodes(model, [rowAxis.nodeId]));
+  const affectedByColumn = new Set(specialized || !columnAxis ? [] : affectedNodes(model, [columnAxis.nodeId]));
+  const fixed: NodeCache = new Map();
+  const row: NodeCache = new Map();
+  const column: NodeCache[] = Array.from({ length: columns }, () => new Map());
+  const plan = new Map<string, "row" | "column" | "fixed">();
+  let activeRow = -1;
+  // A series occupies one slot per modeled period. Restrict retained values
+  // even when a caller submits a wide axis and a large model.
+  let slots = 50_000;
+  if (!specialized && rows * columns > 1) {
+    for (const nodeId of model.executionOrder) {
+      const byRow = affectedByRow.has(nodeId);
+      const byColumn = affectedByColumn.has(nodeId);
+      if ((byRow && byColumn) || (byRow && columns === 1) || (byColumn && rows === 1)) continue;
+      const cost = (model.nodeById[nodeId]!.shape === "series" ? model.periods.length : 1) * (byColumn ? columns : 1);
+      if (cost > slots) continue;
+      slots -= cost;
+      plan.set(nodeId, byRow ? "row" : byColumn ? "column" : "fixed");
+    }
+  }
+  return (rowIndex: number, columnIndex: number) => {
+    if (rowIndex !== activeRow) { row.clear(); activeRow = rowIndex; }
+    const overrides: ScenarioOverride[] = [{ nodeId: rowAxis.nodeId, value: rowAxis.values[rowIndex]! }];
+    if (columnAxis) overrides.push({ nodeId: columnAxis.nodeId, value: columnAxis.values[columnIndex]! });
+    const scenario: UnderwritingScenario = {
+      schemaVersion: "underwriting-scenario.v1",
+      name: `${name} [${rowIndex},${columnIndex}]`,
+      overrides,
+    };
+    const applied = apply(scenario);
+    // The specialized LBO runtime owns dependencies inside its schedules.
+    const node = (id: string) => {
+      switch (plan.get(id)) {
+        case "row": return row;
+        case "column": return column[columnIndex];
+        case "fixed": return fixed;
+      }
+    };
+    const result = specialized
+      ? executeStandardLboModel(model, applied.snapshot, applied.scenarioSemanticHash)
+      : executeGeneric(model, applied.snapshot, applied.scenarioSemanticHash, { node, serialize, validate });
+    return { ...applied, overrides, result };
+  };
 }
