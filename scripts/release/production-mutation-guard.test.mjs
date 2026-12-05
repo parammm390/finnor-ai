@@ -137,9 +137,27 @@ test("missing or failed exact certification job and unauthorized operations fail
   assert.throws(() => verify({ context: { ...context, dirty: " M package.json" } }), /unmodified canonical checkout/)
 })
 
-test("local, feature-branch, manual-dispatch, and noncanonical workflow contexts never authorize mutation", () => {
+test("manual dispatch requires the same certified main and matching signed and live event", () => {
+  const dispatchedContext = { ...context, eventName: "workflow_dispatch" }
+  const dispatchedClaims = { ...oidcClaims, event_name: "workflow_dispatch" }
+  const dispatchedPayload = { ...payload, eventName: "workflow_dispatch" }
+  const dispatched = {
+    context: dispatchedContext,
+    oidcClaims: dispatchedClaims,
+    authorization: { ...dispatchedPayload, digest: authorizationDigest(dispatchedPayload) },
+    live: { ...live, run: { ...live.run, event: "workflow_dispatch" } },
+  }
+  assert.equal(verify(dispatched).ok, true)
+  assert.throws(() => verify({ ...dispatched, context: { ...dispatchedContext, ref: "refs/heads/feature" } }), /requires refs\/heads\/main/)
+  assert.throws(() => verify({ ...dispatched, oidcClaims }), /GitHub OIDC event/)
+  assert.throws(() => verify({ ...dispatched, live }), /active canonical release/)
+  assert.throws(() => verify({ ...dispatched, authorization }), /wrong workflow, ref, event, or environment/)
+  assert.throws(() => verify({ ...dispatched, live: { ...dispatched.live, jobs: [] } }), /certification job/)
+})
+
+test("local, feature-branch, unrelated-event, and noncanonical workflow contexts never authorize mutation", () => {
   assert.throws(() => verify({ context: { ...context, actions: undefined } }), /restricted to GitHub Actions/)
-  assert.throws(() => verify({ context: { ...context, eventName: "workflow_dispatch" } }), /canonical push event/)
+  assert.throws(() => verify({ context: { ...context, eventName: "pull_request" } }), /requires a push or workflow_dispatch event/)
   assert.throws(() => verify({ context: { ...context, ref: "refs/heads/feature/phase9" } }), /requires refs\/heads\/main/)
   assert.throws(() => verify({ context: { ...context, workflowRef: "parammm390/finnor-ai/.github/workflows/phase9-production-pe-bootstrap.yml@refs/heads/main" } }), /canonical main workflow/)
 })
