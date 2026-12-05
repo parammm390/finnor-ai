@@ -1,0 +1,18 @@
+{
+  "command": [
+    "/workspace/scratch/feff400d81d1/repair-node-runtime/node_modules/node/bin/node",
+    "--max-old-space-size=4096",
+    "node_modules/typescript/bin/tsc",
+    "-p",
+    "tsconfig.json",
+    "--pretty",
+    "false"
+  ],
+  "sourceCommit": "08e8dd70cb905597bc88b19715811d352b8fc9bf",
+  "testHelperPatchSha256": "100470abb273d08ea3bdc9492847745bc8a574b6daff1d7c13371f4265fdc9bc",
+  "exitCode": 0,
+  "status": "PASS",
+  "elapsedSeconds": 59.05856313800001,
+  "maxRssKiB": 3393088,
+  "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}
