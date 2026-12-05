@@ -14,18 +14,29 @@ type DeltaPage = Awaited<ReturnType<typeof readOperationalDeltas>>;
 
 const HEARTBEAT_MS = 15_000;
 const activeSseResponses = new Set<ServerResponse>();
+type GatewayState = { draining: boolean };
+const gateways = new Set<GatewayState>();
+const drainWaiters = new Set<() => void>();
 
 export function activeSseConnectionCount(): number { return activeSseResponses.size; }
 
 /** ALB deregistration cannot by itself make a persistent SSE request finish.
- * Tell clients to reconnect using their durable cursor, then close locally. */
-export function drainSseConnections(): void {
+ * Close admission, tell clients to reconnect using their durable cursor, and
+ * resolve only after response close cleanup observes zero clients.
+ * A timeout or a heartbeat expiry is never evidence of a disconnected client. */
+export function drainSseConnections(): Promise<void> {
+  for (const gateway of gateways) gateway.draining = true;
+  const drained = activeSseResponses.size === 0 ? Promise.resolve()
+    : new Promise<void>((resolve) => { drainWaiters.add(resolve); });
   for (const response of activeSseResponses) {
-    if (!response.destroyed) {
-      response.write("event: reconnect\ndata: {}\n\n");
-      response.end();
+    if (!response.destroyed && !response.writableEnded) {
+      try {
+        response.write("event: reconnect\ndata: {}\n\n");
+        response.end();
+      } catch { response.destroy(); }
     }
   }
+  return drained;
 }
 
 function workerCapabilities(): string[] {
@@ -80,14 +91,28 @@ function statusForError(error: unknown): number {
   return 503;
 }
 
-function handleEvents(req: IncomingMessage, res: ServerResponse, url: URL): void {
+function refuseDraining(res: ServerResponse, requestOrigin: string | undefined): void {
+  if (res.destroyed || res.writableEnded) return;
+  res.writeHead(503, { "content-type": "application/json", "retry-after": "1", ...corsHeaders(requestOrigin) });
+  res.end(JSON.stringify({ error: "Realtime worker is draining; reconnect using the same cursor" }));
+}
+
+function handleEvents(req: IncomingMessage, res: ServerResponse, url: URL, gateway: GatewayState): void {
+  if (gateway.draining) { refuseDraining(res, req.headers.origin); return; }
   authenticate(req, url)
     .then(async (ctx) => {
+      if (gateway.draining) { refuseDraining(res, req.headers.origin); return; }
+      if (res.destroyed || res.writableEnded) return;
       const lastHeader = req.headers["last-event-id"];
       const lastEventId = typeof lastHeader === "string" ? lastHeader : undefined;
       // Resolve/validate before response headers so malformed and cross-tenant
       // cursors fail closed with an ordinary HTTP response.
       let pendingInitial: DeltaPage | null = await readOperationalDeltas(ctx.tenantId, lastEventId);
+
+      // Authentication and initial replay can straddle shutdown. Check admission
+      // again before this request becomes a persistent, counted response.
+      if (gateway.draining) { refuseDraining(res, req.headers.origin); return; }
+      if (res.destroyed || res.writableEnded) return;
 
       res.writeHead(200, {
         "content-type": "text/event-stream",
@@ -105,6 +130,7 @@ function handleEvents(req: IncomingMessage, res: ServerResponse, url: URL): void
       let drainAgain = false;
 
       const writePage = (page: DeltaPage) => {
+        if (closed || gateway.draining || res.destroyed || res.writableEnded) return;
         cursor = page.cursor;
         if (page.status === "resync_required") {
           res.write(`id: ${page.cursor}\n`);
@@ -121,7 +147,7 @@ function handleEvents(req: IncomingMessage, res: ServerResponse, url: URL): void
       };
 
       const drain = async () => {
-        if (closed) return;
+        if (closed || gateway.draining) return;
         if (draining) { drainAgain = true; return; }
         draining = true;
         try {
@@ -133,16 +159,16 @@ function handleEvents(req: IncomingMessage, res: ServerResponse, url: URL): void
             }
             let page = await readOperationalDeltas(ctx.tenantId, cursor);
             writePage(page);
-            while (!closed && page.status === "ok" && page.hasMore) {
+            while (!closed && !gateway.draining && page.status === "ok" && page.hasMore) {
               page = await readOperationalDeltas(ctx.tenantId, cursor);
               writePage(page);
             }
             // This read happens after subscription and therefore closes the
             // read-before-LISTEN race even when the initial page was empty.
-          } while (drainAgain && !closed);
+          } while (drainAgain && !closed && !gateway.draining);
         } catch (error) {
           getLogger().error({ tenantId: ctx.tenantId, error: error instanceof Error ? error.message : String(error) }, "[sse] durable delta drain failed");
-          if (!closed) res.write(`event: resync\ndata: ${JSON.stringify({ status: "resync_required" })}\n\n`);
+          if (!closed && !gateway.draining) res.write(`event: resync\ndata: ${JSON.stringify({ status: "resync_required" })}\n\n`);
         } finally {
           draining = false;
         }
@@ -153,19 +179,27 @@ function handleEvents(req: IncomingMessage, res: ServerResponse, url: URL): void
       });
       void drain();
 
-      const heartbeat = setInterval(() => res.write(": heartbeat\n\n"), HEARTBEAT_MS);
+      const heartbeat = setInterval(() => {
+        if (!gateway.draining && !res.destroyed && !res.writableEnded) res.write(": heartbeat\n\n");
+      }, HEARTBEAT_MS);
       const cleanup = () => {
         if (closed) return;
         closed = true;
         activeSseResponses.delete(res);
         clearInterval(heartbeat);
         unsubscribe();
+        if (activeSseResponses.size === 0) {
+          for (const resolve of drainWaiters) resolve();
+          drainWaiters.clear();
+        }
       };
       res.on("close", cleanup);
-      res.on("error", cleanup);
+      // An error invalidates this stream; observe its actual close before
+      // removing the positive connection evidence used by scale-in safety.
+      res.on("error", () => res.destroy());
     })
     .catch((error) => {
-      if (res.headersSent) return;
+      if (res.headersSent || res.destroyed || res.writableEnded) return;
       const message = error instanceof Error ? error.message : "Realtime unavailable";
       res.writeHead(statusForError(error), { "content-type": "application/json", ...corsHeaders(req.headers.origin) });
       res.end(JSON.stringify({ error: message }));
@@ -173,7 +207,9 @@ function handleEvents(req: IncomingMessage, res: ServerResponse, url: URL): void
 }
 
 export function createSseGateway(): http.Server {
-  return http.createServer((req, res) => {
+  const gateway: GatewayState = { draining: false };
+  gateways.add(gateway);
+  const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://internal");
     if (req.method === "OPTIONS") {
       res.writeHead(204, corsHeaders(req.headers.origin));
@@ -183,7 +219,7 @@ export function createSseGateway(): http.Server {
     if (req.method === "GET" && url.pathname === "/healthz") {
       const release = getRuntimeReleaseMetadata("finnor-worker");
       const capabilities = workerCapabilities();
-      res.writeHead(200, {
+      res.writeHead(gateway.draining ? 503 : 200, {
         "content-type": "application/json",
         "cache-control": "no-store, max-age=0",
         "x-finnor-commit-sha": release.commitSha,
@@ -191,14 +227,16 @@ export function createSseGateway(): http.Server {
         "x-finnor-environment": release.environment,
         "x-finnor-version": release.version,
       });
-      res.end(JSON.stringify({ ok: true, realtime: true, capabilities, release }));
+      res.end(JSON.stringify({ ok: !gateway.draining, realtime: true, capabilities, release }));
       return;
     }
     if (req.method === "GET" && url.pathname === "/events") {
-      handleEvents(req, res, url);
+      handleEvents(req, res, url, gateway);
       return;
     }
     res.writeHead(404, { "content-type": "application/json" });
     res.end(JSON.stringify({ error: "Not found" }));
   });
+  server.on("close", () => gateways.delete(gateway));
+  return server;
 }

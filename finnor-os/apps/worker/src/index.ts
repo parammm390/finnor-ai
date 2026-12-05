@@ -338,7 +338,9 @@ if (isMain) {
   controller.signal.addEventListener("abort", () => {
     setTimeout(async () => {
       log.error({ drainDeadlineMs }, "[worker] drain deadline reached; unfinished jobs remain leased for fenced recovery");
-      await heartbeat.markDraining().catch(() => undefined);
+      // A stalled realtime socket may still own positive connection evidence.
+      // Do not invent a zero or extend ECS's hard stop while waiting for close.
+      void heartbeat.markDraining().catch(() => undefined);
       process.exit(1);
     }, drainDeadlineMs).unref();
   }, { once: true });
