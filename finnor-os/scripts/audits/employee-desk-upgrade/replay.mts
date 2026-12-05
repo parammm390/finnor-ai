@@ -80,6 +80,13 @@ const lsn = async (client: pg.Client): Promise<string> =>
 const wal = async (client: pg.Client, from: string) => Number((await client.query(
   "SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(), $1) AS bytes", [from])).rows[0].bytes);
 const state = async (client: pg.Client) => (await client.query("SELECT * FROM finnor_os.work_event_evidence_upgrade")).rows[0];
+const relationWrites = async (client: pg.Client) => {
+  // Migrations use their own connection and flush on disconnect. Flush the
+  // maintenance session before reading the table and system catalog counters.
+  await client.query("SELECT pg_stat_force_next_flush(), pg_stat_clear_snapshot()");
+  return (await client.query(`SELECT schemaname,relname,n_tup_ins,n_tup_upd,n_tup_del
+    FROM pg_stat_all_tables WHERE n_tup_ins+n_tup_upd+n_tup_del > 0 ORDER BY schemaname,relname`)).rows;
+};
 const dbFingerprint = async (client: pg.Client) => (await client.query(`
   SELECT count(*)::int AS count, (SELECT relfilenode FROM pg_class WHERE oid='finnor_os.work_events'::regclass) AS file,
     md5(string_agg(md5(jsonb_build_array(id,tenant_id,work_id,seq,event_type,from_status,to_status,payload,created_at)::text),'' ORDER BY id)) AS hash FROM finnor_os.work_events event`)).rows[0];
@@ -108,7 +115,7 @@ async function startTraffic(checkout: string, database: string, role = "finnor_a
   });
   assert.deepEqual(ready.role, { role, login: role });
   let sequence = 0;
-  const run = <T = any>(command: Command) => new Promise<T>((done, fail) => {
+  const run = <T = any,>(command: Command) => new Promise<T>((done, fail) => {
     const requestId = ++sequence;
     const timer = setTimeout(() => { cleanup(); fail(Error(`Pinned runtime timed out on ${command.kind}`)); }, 60_000);
     const cleanup = () => { clearTimeout(timer); child.off("message", receive); child.off("exit", exit); };
@@ -202,6 +209,7 @@ async function measureMigration(db: string, checkout: string, migration: string)
   const before = await dbFingerprint(admin);
   await admin.query("CHECKPOINT");
   const from = await lsn(admin);
+  const writesBefore = await relationWrites(admin);
   const lockSamples = await withLockProbes(db, () => migrate(checkout, db, migration === upgradeSql ? [prepareSql, migration] : [migration]));
   const after = await dbFingerprint(admin);
   assert.equal(after.count, before.count);
@@ -213,8 +221,9 @@ async function measureMigration(db: string, checkout: string, migration: string)
     const source = execFileSync("git", ["-C", checkout, "show", `HEAD:finnor-os/packages/db/migrations/${checksum.name}`]);
     assert.equal(checksum.source_sha256, createHash("sha256").update(source).digest("hex"));
   }
+  const writesAfter = await relationWrites(admin);
   await close(admin);
-  return { ...lockSamples, wal: bytes,
+  return { ...lockSamples, wal: bytes, writesBefore, writesAfter,
     eventFileBefore: before.file, eventFileAfter: after.file, checksum: tracked };
 }
 
@@ -255,9 +264,14 @@ async function appendTrial(runtime: Traffic, admin: pg.Client) {
 async function briefTrial(runtime: Traffic, admin: pg.Client) {
   const each: Record<string, unknown> = {};
   for (const a of assignments) {
-    const run = await runtime.run({ kind: "read", actor: a.actor, path: pathFor(a.id), warm: 20, count: 300 });
-    assert.deepEqual(run.body, { work: await expectedBrief(admin, a.id, a.actor) });
-    each[a.id] = { ...stats(run.elapsed), bytes: Buffer.byteLength(JSON.stringify(run.body)) };
+    const expected = { work: await expectedBrief(admin, a.id, a.actor) };
+    const timings: number[] = [];
+    for (let window = 0; window < 5; window++) {
+      const run = await runtime.run({ kind: "read", actor: a.actor, path: pathFor(a.id), warm: window === 0 ? 20 : 0, count: 60 });
+      assert.deepEqual(run.body, expected);
+      timings.push(...run.elapsed);
+    }
+    each[a.id] = { ...stats(timings), bytes: Buffer.byteLength(JSON.stringify(expected)) };
   }
   return each;
 }
@@ -325,7 +339,11 @@ async function mixedVersion() {
   const gate = await owner(database);
   await gate.query("BEGIN; LOCK TABLE finnor_os.work_events IN ROW EXCLUSIVE MODE");
   const attach = migrate(candidate, database, [prepareSql, upgradeSql]);
-  await delay(130);
+  for (let i = 0; i < 100; i++) {
+    const { rows: [ready] } = await admin.query("SELECT to_regclass('finnor_os.work_event_evidence_upgrade') IS NOT NULL AS prepared");
+    if (ready.prepared) break;
+    await delay(25);
+  }
   const stillReadable = await assertBrief(admin, candidateRuntime, assignments[0]);
   const { rows: [beforeAttach] } = await admin.query(`SELECT (SELECT capture_attached FROM finnor_os.work_event_evidence_upgrade) AS attached,
     EXISTS (SELECT 1 FROM finnor_os._migrations WHERE name=$1) AS tracked`, [upgradeSql]);
@@ -513,6 +531,7 @@ try {
   const worst = (name: string) => Math.max(...results.filter(row => row.configuration === name).flatMap(row =>
     [row.measured.read.during.max, row.measured.append.during.max]));
   const online = await owner("desk_online_1");
+  const writesBeforeBackfill = await relationWrites(online);
   const { result: backfill, ...backfillLocks } = await withLockProbes("desk_online_1", () => finishUpgrade(online));
   const activeLsn = await lsn(online);
   const { result: certificate, ...certifyLocks } = await withLockProbes("desk_online_1", () => certify(online));
@@ -524,7 +543,8 @@ try {
     backfillLocks.worstAttributed, certifyLocks.worstAttributed);
   proof.lockSummary = { inclusive: { pr231Worst: worst("pr231"), onlineWorst, multiplier: worst("pr231") / onlineWorst },
     attributed: { pr231Worst: attributedPr231, onlineConservativeMs: attributedOnline, multiplier: attributedPr231 / attributedOnline } };
-  proof.clean = { backfill, certificate, backfillLocks, certifyLocks, certifyWal: await wal(online, activeLsn), indexes };
+  proof.clean = { backfill, certificate, backfillLocks, certifyLocks, certifyWal: await wal(online, activeLsn), indexes,
+    writesBeforeBackfill, writesAfterCertification: await relationWrites(online) };
   assert.equal((await state(online)).certified_event_count, certificate.certified_event_count);
   const { rows: [space] } = await online.query(`SELECT pg_total_relation_size('finnor_os.work_event_evidence') AS side_bytes,
     (SELECT count(*)::int FROM finnor_os.work_event_evidence) AS evidence_rows`);

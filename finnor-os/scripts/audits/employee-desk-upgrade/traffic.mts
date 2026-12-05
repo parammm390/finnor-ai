@@ -61,7 +61,7 @@ async function handle(command: Command) {
   let last: { status: number; body: unknown; cache: string | null } | undefined;
   for (let i = 0; i < warm + count; i++) {
     const start = performance.now();
-    const response = await fetch(auth.origin + command.path, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+    const response: Response = await fetch(auth.origin + command.path, { headers: token ? { authorization: `Bearer ${token}` } : {} });
     const body = await response.json();
     const ms = performance.now() - start;
     last = { status: response.status, cache: response.headers.get("cache-control"), body };
