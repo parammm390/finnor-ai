@@ -480,8 +480,8 @@
     },
     {
       "file": "packages/db/event-fabric.ts",
-      "bytes": 22478,
-      "sha256": "ad78138014eda34a3494a8f4e025a904378ec32676e674b11ca03d4b2bcc690b"
+      "bytes": 20225,
+      "sha256": "def14b3e510aaa395147f0e9177ceeeff3bbd75eee5ed75d5aafd76c1defa8c4"
     },
     {
       "file": "packages/db/execution-deadline.ts",
@@ -545,8 +545,8 @@
     },
     {
       "file": "packages/db/schema.ts",
-      "bytes": 324727,
-      "sha256": "f2dbe89ddc832af38ce922aab9b836d99b55ab2885b70464535dc9e5e289434d"
+      "bytes": 325694,
+      "sha256": "cceed4befacaab403de8048ff1ee1931d41e39d0450105cab2ec56f164ec93be"
     },
     {
       "file": "packages/document-ir/package.json",
