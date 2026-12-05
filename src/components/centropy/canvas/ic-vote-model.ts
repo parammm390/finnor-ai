@@ -11,13 +11,14 @@ const VoteEligibilitySchema = z.object({
   controls: z.object({ recordVote: z.boolean() }).passthrough(),
   controlBlockers: z.object({ recordVote: z.array(z.string()) }).passthrough(),
 }).passthrough()
-export interface IcVoteBasis { caseId: string; recommendationId: string; memoId: string; underwritingRunId: string; votingBasisVersion: number; recommendationOutcome: string; recommendationRationale: string }
+export interface IcVoteBasis { caseId: string; recommendationId: string; memoId: string; underwritingRunId: string; votingBasisVersion: number; recommendationOutcome: string; recommendationRationale: string; evidenceRevision?: string }
 
 /** A vote is available only when every submitted basis identifier is verified against the same IC read. */
 export function icVoteBasis(workspace: IcWorkspace): { basis: IcVoteBasis | null; reasons: string[] } {
   const parsed = VoteEligibilitySchema.safeParse(workspace)
   if (!parsed.success) return { basis: null, reasons: ["IC_VOTE_BASIS_UNVERIFIED"] }
   const reasons = [...parsed.data.controlBlockers.recordVote]
+  if (workspace.canvasEvidence === null) reasons.push("PINNED_EVIDENCE_UNAVAILABLE")
   const record = parsed.data.case
   const recommendation = parsed.data.currentRecommendation
   if (record.state !== "VOTING") reasons.push(`STATE:${record.state}`)
@@ -33,9 +34,10 @@ export function icVoteBasis(workspace: IcWorkspace): { basis: IcVoteBasis | null
     caseId: record.id, recommendationId: recommendation.id, memoId: recommendation.memoId,
     underwritingRunId: recommendation.underwritingRunId, votingBasisVersion: record.votingBasisVersion,
     recommendationOutcome: recommendation.outcome!, recommendationRationale: recommendation.rationale!,
+    evidenceRevision: workspace.canvasEvidence?.revision,
   }, reasons: [] }
 }
 
 export function sameVoteBasis(left: IcVoteBasis, right: IcVoteBasis): boolean {
-  return left.caseId === right.caseId && left.recommendationId === right.recommendationId && left.memoId === right.memoId && left.underwritingRunId === right.underwritingRunId && left.votingBasisVersion === right.votingBasisVersion
+  return left.caseId === right.caseId && left.recommendationId === right.recommendationId && left.memoId === right.memoId && left.underwritingRunId === right.underwritingRunId && left.votingBasisVersion === right.votingBasisVersion && left.evidenceRevision === right.evidenceRevision
 }

@@ -977,10 +977,10 @@ async function canExerciseAuthorityOnDb(ctx: TenantContext, request: AuthorityRe
     return request.policyRequiresApproval !== true && chosen.grant.approvalRequired !== true;
 }
 
-export async function eligibleApproversForActions(tenantId: string, actionIds: string[]): Promise<Record<string, string[]>> {
+export async function eligibleApproversForActions(tenantId: string, actionIds: string[], scopedDb?: Db): Promise<Record<string, string[]>> {
   const uniqueActionIds = [...new Set(actionIds)];
   if (uniqueActionIds.length === 0) return {};
-  return withTenant(tenantId, async (db) => {
+  const read = async (db: Db) => {
     const actions = await db.select({ id: domainActions.id, actionType: domainActions.actionType, authorityContext: domainActions.authorityContext })
       .from(domainActions)
       .where(and(eq(domainActions.tenantId, tenantId), inArray(domainActions.id, uniqueActionIds)))
@@ -1032,7 +1032,8 @@ export async function eligibleApproversForActions(tenantId: string, actionIds: s
       }
     }
     return result;
-  });
+  };
+  return scopedDb ? read(scopedDb) : withTenant(tenantId, read);
 }
 
 export async function eligibleApproversForAction(tenantId: string, actionId: string): Promise<string[]> {

@@ -47,7 +47,7 @@ const effectStage = (effect: WorkEffect, index: number) => {
 }
 
 /** Compose presentation from canonical records. No business fact is persisted in browser state. */
-export function composeCanvasDocument(params: { thread: LoadedConversationThread["thread"]; work: WorkAggregateView | null; projection: CompanyBrainProjection | null; underwriting?: UnderwritingWorkspace | null; ic?: IcWorkspace | null; builtAt?: string }): CanvasDocument {
+export function composeCanvasDocument(params: { thread: LoadedConversationThread["thread"]; work: WorkAggregateView | null; projection: CompanyBrainProjection | null; underwriting?: UnderwritingWorkspace | null; ic?: IcWorkspace | null; cutSignature?: string | null; builtAt?: string }): CanvasDocument {
   const { thread, work, projection, underwriting, ic } = params
   const builtAt = params.builtAt ?? new Date().toISOString()
   const blocks: CanvasBlock[] = []
@@ -207,7 +207,6 @@ export function composeCanvasDocument(params: { thread: LoadedConversationThread
       entityRefs: entityRefs(icNodes), sourceRefs: sourceRefs(icNodes), workRefs: [], truthState: "KNOWN", asOf: ic.asOf, createdAt: ic.asOf, updatedAt: ic.asOf,
     })
   }
-  const newestUnderwritingRun = underwriting?.runs.reduce((newest, run) => !newest || (Date.parse(run.computedAt) > Date.parse(newest.computedAt) || (Date.parse(run.computedAt) === Date.parse(newest.computedAt) && run.id.localeCompare(newest.id) < 0)) ? run : newest, null as UnderwritingWorkspace["runs"][number] | null) ?? null
-  const canonicalSignature = `${thread.revision}:${work?.work.id ?? "none"}:${work?.work.updatedAt ?? "none"}:${projection?.root.entityId ?? "none"}:${projection?.asOf ?? "none"}:${underwriting?.runs.length ?? "unavailable"}:${newestUnderwritingRun?.resultHash ?? underwriting?.investmentCase.updatedAt ?? "none"}:${ic?.case.version ?? "none"}:${ic?.case.voteSetVersion ?? "none"}`
+  const canonicalSignature = params.cutSignature ?? "unverified:" + thread.revision
   return CanvasDocumentSchema.parse({ schemaVersion: 1, threadId: thread.id, title: thread.title ?? "Investigation", revision: { uiRevision: thread.revision, canonicalSignature, builtAt }, layout: { mode: "document", blockIds: blocks.map((block) => block.id) }, blocks })
 }

@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { loadArtifactIRSnapshot } from "@finnor/artifacts";
 import { loadDocumentVersion } from "@finnor/data-platform";
-import { withTenantTransaction } from "@finnor/db";
+import { withTenantTransaction, type Db } from "@finnor/db";
 import type { SemanticIR } from "@finnor/ooxml";
 import type { DocumentForecastSelection, FinancialDocumentReviewRoot, ReviewedFinancialDocuments } from "@finnor/shared-types";
+import type { PoolClient } from "pg";
 import { authorize, principal, unavailable } from "./owner-context";
 import { parseRegisteredFinancialDocument } from "./evidence-execution/documents-parser";
 import { exactBinary, exactCompare } from "./evidence-execution/exact";
@@ -26,9 +27,11 @@ interface CatalogEntry {
   currentVersionBound: boolean;
 }
 
-function currentDocumentCut(ctx: PeMutationContext, root: FinancialDocumentReviewRoot, includeBytes: boolean, committeeCaseId: string | null, forecastTitle?: string) {
+type ReviewSnapshot = { db: Db; client: PoolClient };
+
+function currentDocumentCut(ctx: PeMutationContext, root: FinancialDocumentReviewRoot, includeBytes: boolean, committeeCaseId: string | null, forecastTitle?: string, snapshot?: ReviewSnapshot) {
   const tenant = ctx.auth.tenantId;
-  return withTenantTransaction(tenant, { userId: principal(ctx), isolation: "repeatable read", readOnly: true }, async (db, client) => {
+  const read = async (db: Db, client: PoolClient) => {
     await authorize(ctx, root, committeeCaseId ? [{ type: "pe_ic_case", id: committeeCaseId }] : [], [], client);
     const company = root.entityType === "pe_deal"
       ? await client.query<{ id: string; name: string }>("SELECT target_organization_id::text AS id, name FROM finnor_os.pe_deals WHERE tenant_id=$1 AND id=$2", [tenant, root.entityId])
@@ -100,7 +103,9 @@ function currentDocumentCut(ctx: PeMutationContext, root: FinancialDocumentRevie
         format: source.format, bytes: loaded.bytes, ...(snapshot ? { ir: snapshot.ir } : {}) });
     }
     return { subject, scopeName, catalog, files, gaps };
-  });
+  };
+  return snapshot ? read(snapshot.db, snapshot.client)
+    : withTenantTransaction(tenant, { userId: principal(ctx), isolation: "repeatable read", readOnly: true }, read);
 }
 
 type Finding = ReviewedFinancialDocuments["findings"][number];
@@ -113,16 +118,23 @@ export async function reviewFinancialDocuments(
   signal?: AbortSignal,
   committeeCaseId: string | null = null,
   forecast?: DocumentForecastSelection,
+  snapshot?: ReviewSnapshot,
 ) {
   signal?.throwIfAborted();
-  const cut = await currentDocumentCut(ctx, root, true, committeeCaseId, forecast?.title);
+  const cut = await currentDocumentCut(ctx, root, true, committeeCaseId, forecast?.title, snapshot);
   const review = forecast ? reviewForecast(cut, forecast) : await reviewRegisteredFinancialTables(cut, signal);
   signal?.throwIfAborted();
-  const current = await currentDocumentCut(ctx, root, false, committeeCaseId);
+  const current = snapshot ? cut : await currentDocumentCut(ctx, root, false, committeeCaseId);
   const membership = JSON.stringify({ subject: cut.subject, catalog: cut.catalog });
   if (membership !== JSON.stringify({ subject: current.subject, catalog: current.catalog })) throw unavailable();
   const digest = createHash("sha256").update(membership).update(JSON.stringify(review)).digest("hex");
-  return { review, digest, scopeName: current.scopeName };
+  return { review, digest, scopeName: current.scopeName, ...(snapshot ? {
+    documents: cut.catalog.map(({ id, versionId, sha256 }) => ({ documentId: id, versionId, contentHash: sha256 })),
+    verifyAccess: async (current: PoolClient) => {
+      await authorize(ctx, root, committeeCaseId ? [{ type: "pe_ic_case", id: committeeCaseId }] : [], [], current);
+      await authorize(ctx, cut.subject, cut.catalog.map(row => ({ type: "document", id: row.id })), [], current);
+    },
+  } : {}) };
 }
 
 type DocumentCut = Awaited<ReturnType<typeof currentDocumentCut>>;

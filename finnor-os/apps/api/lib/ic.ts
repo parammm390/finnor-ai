@@ -11,6 +11,7 @@ const idempotencyKey = z.string().trim().min(1).max(240);
 const caseVersion = z.number().int().min(1);
 const childVersion = z.number().int().min(1);
 const voteSetVersion = z.number().int().min(0);
+const evidenceRevision = z.string().regex(/^[a-f0-9]{64}$/).optional();
 const boundedText = (maximum: number) => z.string().trim().min(1).max(maximum);
 const timestamp = z.string().datetime({ offset: true });
 
@@ -142,6 +143,7 @@ export const IcVoteSchema = z.object({
   memoId: IcUuidSchema,
   underwritingRunId: IcUuidSchema,
   expectedVotingBasisVersion: caseVersion,
+  expectedEvidenceRevision: evidenceRevision,
   choice: z.enum(IC_VOTE_CHOICES),
   rationale: z.string().trim().max(10_000).optional(),
   idempotencyKey,
@@ -189,11 +191,12 @@ export const IcDecisionProposalSchema = z.object({
   idempotencyKey,
 }).strict();
 
-export const IcCloseVotingSchema = IcDecisionProposalSchema;
+export const IcCloseVotingSchema = IcDecisionProposalSchema.extend({ expectedEvidenceRevision: evidenceRevision });
 
 export const IcFinalizeDecisionSchema = z.object({
   decisionProposalId: IcUuidSchema,
   expectedCaseVersion: caseVersion,
+  expectedEvidenceRevision: evidenceRevision,
   title: boundedText(500),
   rationale: boundedText(20_000),
   idempotencyKey,

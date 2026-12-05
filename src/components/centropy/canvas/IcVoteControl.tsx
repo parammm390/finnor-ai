@@ -44,13 +44,15 @@ export function IcVoteControl({ workspace, writable, onRefresh }: { workspace: I
     setError(null)
     setNotice(null)
     try {
-      const fresh = await centropyGet<IcWorkspace>(`private-equity/ic/cases/${currentReview.basis.caseId}`)
-      if (fresh.case?.id !== currentReview.basis.caseId) throw new Error("The IC read did not return the reviewed case.")
-      const next = icVoteBasis(fresh).basis
-      if (!next || !sameVoteBasis(next, currentReview.basis)) throw new Error("The official voting basis or your eligibility changed. Refresh and review again.")
+      if (!currentReview.basis.evidenceRevision) {
+        const fresh = await centropyGet<IcWorkspace>(`private-equity/ic/cases/${currentReview.basis.caseId}`)
+        const next = icVoteBasis(fresh).basis
+        if (!next || !sameVoteBasis(next, currentReview.basis)) throw new Error("The official voting basis or your eligibility changed. Refresh and review again.")
+      }
       const result = VoteResponseSchema.parse(await centropyPost<unknown>(`private-equity/ic/cases/${currentReview.basis.caseId}/votes`, {
         recommendationId: currentReview.basis.recommendationId, memoId: currentReview.basis.memoId,
         underwritingRunId: currentReview.basis.underwritingRunId, expectedVotingBasisVersion: currentReview.basis.votingBasisVersion,
+        ...(currentReview.basis.evidenceRevision ? { expectedEvidenceRevision: currentReview.basis.evidenceRevision } : {}),
         choice: currentReview.choice, ...(currentReview.rationale ? { rationale: currentReview.rationale } : {}), idempotencyKey: currentReview.idempotencyKey,
       }))
       if (result.case.id !== currentReview.basis.caseId || result.vote.icCaseId !== currentReview.basis.caseId || result.vote.recommendationId !== currentReview.basis.recommendationId || result.vote.memoId !== currentReview.basis.memoId || result.vote.underwritingRunId !== currentReview.basis.underwritingRunId || result.vote.votingBasisVersion !== currentReview.basis.votingBasisVersion || result.vote.choice !== currentReview.choice) throw new Error("The vote response did not match the reviewed basis. Refresh the IC case before any further action.")

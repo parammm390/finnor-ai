@@ -1502,7 +1502,7 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
   }
   const aggregate = await workAggregate(tenantId, workId);
   if (!aggregate) throw new Error("Objective Work aggregate not found");
-  const work = isRecord(aggregate.work) ? aggregate.work : {};
+  const work = aggregate.work;
   const vertical = await resolveTenantVertical(tenantId);
   const input = await latestWorkInput(tenantId, workId);
   const context = OperatingInteractionContextSchema.safeParse(input?.contextSnapshot ?? work.activeContext);
