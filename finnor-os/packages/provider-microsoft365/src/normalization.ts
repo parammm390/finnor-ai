@@ -201,7 +201,7 @@ function observation(
     observedAt: observed.value,
     retrievedAt: fields.retrievedAt,
     deleted: fields.deleted,
-    payloadHash: microsoftPayloadHash(payload),
+    payloadHash: createHash("sha256").update(JSON.stringify(payload)).digest("hex"),
     payload: Object.freeze(payload),
     providerMetadata: Object.freeze({
       directoryTenantId: context.directoryTenantId,

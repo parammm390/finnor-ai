@@ -9,7 +9,7 @@ import {
 } from "@finnor/db";
 import type { ProviderObservation } from "@finnor/shared-types";
 import { and, eq, sql } from "drizzle-orm";
-import { sourceTruthHash } from "./source-truth";
+import { canonicalSourceTruthJson, sourceTruthHash } from "./source-truth";
 
 export type ProviderRootMappingStatus = "mapped" | "unresolved" | "ambiguous";
 
@@ -37,17 +37,10 @@ export interface ProviderObservationPersistenceResult {
   canonicalTarget: ProviderObservationCanonicalTarget | null;
 }
 
-function stableJson(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
-  return `{${Object.entries(value as Record<string, unknown>)
-    .filter(([, nested]) => nested !== undefined)
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([key, nested]) => `${JSON.stringify(key)}:${stableJson(nested)}`).join(",")}}`;
-}
+type ObservationScope = Pick<ProviderObservation, "tenantId" | "integrationId" | "sourceScopeId" | "provider">;
 
 export function providerObservationKey(observation: ProviderObservation): string {
-  return createHash("sha256").update(stableJson({
+  return sourceTruthHash({
     tenantId: observation.tenantId,
     integrationId: observation.integrationId,
     sourceScopeId: observation.sourceScopeId,
@@ -61,7 +54,7 @@ export function providerObservationKey(observation: ProviderObservation): string
     deleted: observation.deleted,
     payloadHash: observation.payloadHash,
     ...(observation.provider === "nango" ? { accessCut: observation.providerMetadata.finnorAccessCut ?? null } : {}),
-  })).digest("hex");
+  });
 }
 
 function parsedDate(value: string, label: string): Date {
@@ -77,8 +70,9 @@ function parsedSequence(value: string | null | undefined): bigint | null {
 }
 
 function assertBound(value: unknown, maxBytes: number, label: string): void {
-  const encoded = stableJson(value);
-  if (Buffer.byteLength(encoded, "utf8") > maxBytes) throw new Error(`Provider observation ${label} exceeds its durable bound`);
+  if (Buffer.byteLength(canonicalSourceTruthJson(value), "utf8") > maxBytes) {
+    throw new Error(`Provider observation ${label} exceeds its durable bound`);
+  }
 }
 
 async function assertObservationBoundary(db: Db, input: PersistProviderObservationInput): Promise<void> {
@@ -86,39 +80,44 @@ async function assertObservationBoundary(db: Db, input: PersistProviderObservati
   if (!observation.resourceKind.trim() || !observation.externalObjectType.trim() || !observation.externalObjectId.trim() || !observation.traceId.trim()) {
     throw new Error("Provider observation identity and trace fields are required");
   }
-  if (!/^[0-9a-f]{64}$/.test(observation.payloadHash) || sourceTruthHash(observation.payload) !== observation.payloadHash) {
+  const payload = canonicalSourceTruthJson(observation.payload);
+  if (createHash("sha256").update(payload).digest("hex") !== observation.payloadHash) {
     throw new Error("Provider observation payload hash does not match its bounded payload");
   }
   if (observation.externalObjectId.length > 1_024 || observation.externalObjectType.length > 120 || observation.resourceKind.length > 80) {
     throw new Error("Provider observation identity exceeds its durable bound");
   }
-  assertBound(observation.payload, 262_144, "payload");
+  if (Buffer.byteLength(payload, "utf8") > 262_144) throw new Error("Provider observation payload exceeds its durable bound");
   assertBound(observation.providerMetadata, 32_768, "metadata");
   assertBound(observation.providerParentRefs, 32_768, "parent references");
-  const [boundary] = await db.select({
-    scopeId: integrationSourceScopes.id,
-    scopeEnabled: integrationSourceScopes.enabled,
-    scopeProvider: integrationSourceScopes.provider,
-    integrationId: tenantIntegrations.id,
-    integrationBinding: tenantIntegrations.binding,
-  }).from(integrationSourceScopes).innerJoin(tenantIntegrations, and(
-    eq(tenantIntegrations.tenantId, observation.tenantId),
-    eq(tenantIntegrations.id, integrationSourceScopes.integrationId),
-  )).where(and(
-    eq(integrationSourceScopes.tenantId, observation.tenantId),
-    eq(integrationSourceScopes.id, observation.sourceScopeId),
-    eq(integrationSourceScopes.integrationId, observation.integrationId),
-  )).limit(1);
-  if (!boundary || boundary.integrationBinding !== observation.provider || boundary.scopeProvider !== observation.provider) {
-    throw new Error("Provider observation crosses its tenant, integration, provider, or source-scope boundary");
-  }
-  if (!boundary.scopeEnabled) throw new Error("Disabled Microsoft source scope cannot accept a new provider read");
   if (input.canonicalTarget) {
     const target = await db.execute<{ tenant_id: string | null }>(sql`
       SELECT finnor_os.canonical_entity_tenant(${input.canonicalTarget.entityType}, ${input.canonicalTarget.entityId}::uuid)::text tenant_id
     `);
     if (target.rows[0]?.tenant_id !== observation.tenantId) throw new Error("Provider observation canonical target crosses tenant boundary or is missing");
   }
+}
+
+async function loadObservationScopeTx(db: Db, scope: ObservationScope) {
+  const [boundary] = await db.select({
+    scopeEnabled: integrationSourceScopes.enabled,
+    scopeProvider: integrationSourceScopes.provider,
+    integrationBinding: tenantIntegrations.binding,
+    rootBindingType: integrationSourceScopes.rootBindingType,
+    rootBindingId: integrationSourceScopes.rootBindingId,
+  }).from(integrationSourceScopes).innerJoin(tenantIntegrations, and(
+    eq(tenantIntegrations.tenantId, scope.tenantId),
+    eq(tenantIntegrations.id, integrationSourceScopes.integrationId),
+  )).where(and(
+    eq(integrationSourceScopes.tenantId, scope.tenantId),
+    eq(integrationSourceScopes.id, scope.sourceScopeId),
+    eq(integrationSourceScopes.integrationId, scope.integrationId),
+  )).limit(1);
+  if (!boundary || boundary.integrationBinding !== scope.provider || boundary.scopeProvider !== scope.provider) {
+    throw new Error("Provider observation crosses its tenant, integration, provider, or source-scope boundary");
+  }
+  if (!boundary.scopeEnabled) throw new Error("Disabled Microsoft source scope cannot accept a new provider read");
+  return boundary;
 }
 
 async function upsertProjection(
@@ -183,16 +182,15 @@ function providerIdentity(observation: ProviderObservation): string {
   return `${observation.provider}:${observation.resourceKind}:${observation.externalObjectType}:${observation.externalObjectId}`;
 }
 
-export async function openProviderReconciliationTx(
-  db: Db,
-  input: {
-    observation: ProviderObservation;
-    sourceLinkId?: string | null;
-    caseType: "unresolved_world_root" | "mapping_ambiguous" | "coverage_gap" | "provider_permission_drift" | "delete_unverified" | "external_drift";
-    classification: string;
-    details?: Record<string, unknown>;
-  },
-): Promise<string> {
+interface ReconciliationInput {
+  observation: ProviderObservation;
+  sourceLinkId?: string | null;
+  caseType: "unresolved_world_root" | "mapping_ambiguous" | "coverage_gap" | "provider_permission_drift" | "delete_unverified" | "external_drift";
+  classification: string;
+  details?: Record<string, unknown>;
+}
+
+async function ensureProviderReconciliationTx(db: Db, input: ReconciliationInput, observationKey: string) {
   const identity = providerIdentity(input.observation);
   const [existing] = await db.select({ id: reconciliationCases.id }).from(reconciliationCases).where(and(
     eq(reconciliationCases.tenantId, input.observation.tenantId),
@@ -201,13 +199,13 @@ export async function openProviderReconciliationTx(
     eq(reconciliationCases.status, "open"),
     sql`${reconciliationCases.details}->>'providerIdentity'=${identity}`,
   )).limit(1);
-  if (existing) return existing.id;
+  if (existing) return { id: existing.id, changed: false };
   const details = {
     providerIdentity: identity,
     sourceScopeId: input.observation.sourceScopeId,
     externalObjectType: input.observation.externalObjectType,
     externalObjectId: input.observation.externalObjectId,
-    observationKey: providerObservationKey(input.observation),
+    observationKey,
     ...input.details,
   };
   assertBound(details, 32_768, "reconciliation details");
@@ -221,18 +219,23 @@ export async function openProviderReconciliationTx(
     details,
   }).returning({ id: reconciliationCases.id });
   if (!created) throw new Error("Provider reconciliation insert returned no row");
-  await refreshIntegrationConflictCount(db, input.observation.tenantId, input.observation.integrationId);
-  return created.id;
+  return { id: created.id, changed: true };
 }
 
-export async function resolveProviderRootReconciliationTx(db: Db, observation: ProviderObservation): Promise<void> {
+export async function openProviderReconciliationTx(db: Db, input: ReconciliationInput): Promise<string> {
+  const result = await ensureProviderReconciliationTx(db, input, providerObservationKey(input.observation));
+  if (result.changed) await refreshIntegrationConflictCount(db, input.observation.tenantId, input.observation.integrationId);
+  return result.id;
+}
+
+async function closeProviderRootCasesTx(db: Db, observation: ProviderObservation, observationKey: string): Promise<boolean> {
   const identity = providerIdentity(observation);
-  await db.update(reconciliationCases).set({
+  const closed = await db.update(reconciliationCases).set({
     status: "resolved",
     resolvedAt: new Date(observation.retrievedAt),
-    resolution: { mechanism: "deterministic_provider_root_resolution", observationKey: providerObservationKey(observation) },
+    resolution: { mechanism: "deterministic_provider_root_resolution", observationKey },
     resolutionOutcome: "happened_as_intended",
-    resolutionEvidence: { observationKey: providerObservationKey(observation), providerIdentity: identity },
+    resolutionEvidence: { observationKey, providerIdentity: identity },
     resolvedBy: "system:provider-root-observer",
     resolutionProvider: observation.provider,
     resolutionIntegrationId: observation.integrationId,
@@ -243,8 +246,59 @@ export async function resolveProviderRootReconciliationTx(db: Db, observation: P
     eq(reconciliationCases.status, "open"),
     sql`${reconciliationCases.caseType} IN ('unresolved_world_root','mapping_ambiguous')`,
     sql`${reconciliationCases.details}->>'providerIdentity'=${identity}`,
-  ));
-  await refreshIntegrationConflictCount(db, observation.tenantId, observation.integrationId);
+  )).returning({ id: reconciliationCases.id });
+  return closed.length > 0;
+}
+
+export async function resolveProviderRootReconciliationTx(db: Db, observation: ProviderObservation): Promise<void> {
+  if (await closeProviderRootCasesTx(db, observation, providerObservationKey(observation))) {
+    await refreshIntegrationConflictCount(db, observation.tenantId, observation.integrationId);
+  }
+}
+
+export interface ProviderObservationBatch {
+  rootBinding: { type: string | null; id: string | null };
+  persist(input: PersistProviderObservationInput): Promise<ProviderObservationPersistenceResult>;
+  openReconciliation(input: ReconciliationInput, observationKey: string): Promise<string>;
+  resolveRootReconciliation(observation: ProviderObservation, observationKey: string): Promise<void>;
+}
+
+/** Keep the scope check and conflict counter within the caller's transaction.
+ * Process observations in provider order so later inputs can see earlier writes. */
+export async function withProviderObservationBatchTx<T>(
+  db: Db,
+  scope: ObservationScope,
+  write: (batch: ProviderObservationBatch) => Promise<T>,
+): Promise<T> {
+  const boundary = await loadObservationScopeTx(db, scope);
+  let caseCountChanged = false;
+  const checkScope = (observation: ProviderObservation) => {
+    if (observation.tenantId !== scope.tenantId || observation.integrationId !== scope.integrationId
+        || observation.sourceScopeId !== scope.sourceScopeId || observation.provider !== scope.provider) {
+      throw new Error("Provider observation crosses the batch source scope");
+    }
+  };
+  const openReconciliation = async (input: ReconciliationInput, observationKey: string) => {
+    checkScope(input.observation);
+    const result = await ensureProviderReconciliationTx(db, input, observationKey);
+    caseCountChanged ||= result.changed;
+    return result.id;
+  };
+  const result = await write({
+    rootBinding: { type: boundary.rootBindingType, id: boundary.rootBindingId },
+    persist(input) {
+      checkScope(input.observation);
+      return persistObservationTx(db, input, openReconciliation);
+    },
+    openReconciliation,
+    async resolveRootReconciliation(observation, observationKey) {
+      checkScope(observation);
+      const changed = await closeProviderRootCasesTx(db, observation, observationKey);
+      caseCountChanged ||= changed;
+    },
+  });
+  if (caseCountChanged) await refreshIntegrationConflictCount(db, scope.tenantId, scope.integrationId);
+  return result;
 }
 
 /** Persist the immutable provider boundary and current Source Truth projection in
@@ -253,6 +307,14 @@ export async function resolveProviderRootReconciliationTx(db: Db, observation: P
 export async function persistProviderObservationTx(
   db: Db,
   input: PersistProviderObservationInput,
+): Promise<ProviderObservationPersistenceResult> {
+  return withProviderObservationBatchTx(db, input.observation, (batch) => batch.persist(input));
+}
+
+async function persistObservationTx(
+  db: Db,
+  input: PersistProviderObservationInput,
+  openReconciliation: ProviderObservationBatch["openReconciliation"],
 ): Promise<ProviderObservationPersistenceResult> {
   await assertObservationBoundary(db, input);
   const { observation } = input;
@@ -385,13 +447,13 @@ export async function persistProviderObservationTx(
     return { status: "duplicate", observationId: raced.id, observationKey, sourceLinkId, materialChanged: false, canonicalTarget: input.canonicalTarget ?? null };
   }
   if (status === "conflict" || status === "out_of_order") {
-    await openProviderReconciliationTx(db, {
+    await openReconciliation({
       observation,
       sourceLinkId,
       caseType: "external_drift",
       classification: status === "conflict" ? "same_provider_position_divergent" : "older_provider_observation_without_safe_ordering",
       details: { providerVersion: observation.providerVersion ?? null },
-    });
+    }, observationKey);
   }
   return { status, observationId: inserted.id, observationKey, sourceLinkId, materialChanged, canonicalTarget: input.canonicalTarget ?? null };
 }
