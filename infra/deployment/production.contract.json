@@ -10,7 +10,7 @@
     "requireCleanWorktree": true
   },
   "release": {
-    "requiredMigrationHead": "postz_zzzzzz_work_input_order.sql",
+    "requiredMigrationHead": "postz_zzzzzzz_source_snapshot_seals_release.sql",
     "metadata": [
       "FINNOR_COMMIT_SHA",
       "FINNOR_BUILD_ID",
