@@ -78,7 +78,7 @@ import {
 } from "@finnor/db";
 import { startClassHealthServer } from "./class-health";
 import { startComputeTelemetry } from "./telemetry";
-import { installWorkerDrainSignals } from "./drain-signals";
+import { installWorkerDrainSignals, readWorkerDrainObligations } from "./drain-signals";
 
 import {linkInstitutionComponentsJob} from '../../../packages/private-equity/src/project-z/z5-institution-linker/worker';
 export function createWorker(): JobQueue {
@@ -336,10 +336,23 @@ if (isMain) {
       process.exit(1);
     });
   controller.signal.addEventListener("abort", () => {
+    log.info({ event: "worker_drain_started", workerId: queue.instanceId, drainDeadlineMs }, "[worker] admission closed; completing original claims");
     setTimeout(async () => {
-      log.error({ drainDeadlineMs }, "[worker] drain deadline reached; unfinished jobs remain leased for fenced recovery");
-      await heartbeat.markDraining().catch(() => undefined);
-      process.exit(1);
+      // Diagnostic database work cannot extend shutdown beyond the container's
+      // 120-second stop timeout. The original durable claims remain untouched.
+      const exitDeadline = setTimeout(() => process.exit(1), 2_000);
+      log.error({ event: "worker_drain_deadline", workerId: queue.instanceId, drainDeadlineMs }, "[worker] drain deadline reached; unfinished jobs remain leased for fenced recovery");
+      try {
+        const obligations = await readWorkerDrainObligations(queue.instanceId);
+        log.error({ event: "worker_drain_obligations", workerId: queue.instanceId, ...obligations }, "[worker] original delivery obligations retained for recovery");
+        await heartbeat.markDraining();
+      } catch (error) {
+        log.error({ event: "worker_drain_observation_unavailable", workerId: queue.instanceId,
+          err: error instanceof Error ? error.message : String(error) }, "[worker] durable obligations must be read from the original worker identity");
+      } finally {
+        clearTimeout(exitDeadline);
+        process.exit(1);
+      }
     }, drainDeadlineMs).unref();
   }, { once: true });
   }).catch((err) => {

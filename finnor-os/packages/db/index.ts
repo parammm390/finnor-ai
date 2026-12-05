@@ -9,8 +9,10 @@ import * as schema from "./schema";
 import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
 import {connectWithExecutionDeadline,queryWithExecutionDeadline} from "./execution-deadline";
+import { assertJobExecutionLeaseTx, currentJobExecutionLease, JobExecutionLeaseLostError } from "./job-execution";
 import { CURRENT_MIGRATION_HEAD } from "./migration-head";
 import { PRODUCTION_JOB_CONTRACTS, classifyTrustedJobInstance, isProductionJobType } from "./compute-contract";
+import { acceptJobTx, type JobAcceptanceReceipt } from "./execution-contracts";
 import { pgConnectionConfig } from "./postgres-connection.mjs";
 import { decodeKeysetCursor, encodeKeysetCursor, exactInstant, olderThan } from "./keyset";
 export { MAX_BACKGROUND_SCAN_BATCH, MAX_HIGH_EGRESS_ROWS, MAX_INSTRUCTION_EVENT_PAGE, MAX_WORK_AGGREGATE_ROWS } from "./read-limits";
@@ -53,6 +55,8 @@ export * from "./compute-governor";
 export * from "./identification-resources";
 export { pgConnectionConfig } from "./postgres-connection.mjs";
 export * from "./execution-deadline";
+export * from "./job-execution";
+export * from "./execution-contracts";
 export * from "./governed-egress";
 export * from "./conversation-memory";
 export * from "./keyset";
@@ -262,11 +266,17 @@ export async function withTenantClientTransaction<T>(
     if (context.rows[0]?.tenant_id !== tenantId) {
       throw new Error("Tenant RLS context was not established on the query connection");
     }
+    await assertJobExecutionLeaseTx(client, tenantId, false);
     const result = await fn(client);
+    // Some existing authority transactions intentionally span provider IO.
+    // Hold the job share lock only at publication so their physical heartbeat
+    // can renew normally while an independent provider request is in flight.
+    await assertJobExecutionLeaseTx(client, tenantId, !options.readOnly);
     await client.query("COMMIT");
     return result;
   } catch (err) {
     await client.query("ROLLBACK").catch(() => undefined);
+    if (err instanceof Error && err.message.startsWith("JOB_EXECUTION_LEASE_LOST:")) throw new JobExecutionLeaseLostError();
     throw err;
   } finally {
     client.release();
@@ -554,7 +564,7 @@ export async function enqueueJob(
   correlationId?: string,
   lane: "interactive" | "batch" = "batch",
   priority = 0,
-): Promise<void> {
+): Promise<JobAcceptanceReceipt> {
   if (isRetiredWaterJob(type) || (typeof payload.actionType === "string" && isRetiredWaterAction(payload.actionType))) {
     throw new RetiredVerticalError("water");
   }
@@ -566,13 +576,11 @@ export async function enqueueJob(
   const fullPayload = correlationId ? { ...payload, _correlationId: correlationId } : payload;
   const protocolVersion = isProductionJobType(type)
     ? PRODUCTION_JOB_CONTRACTS[type].protocolVersions[0] ?? 1 : 1;
-  const insert = (client: Pick<pg.PoolClient, "query">) => client.query(
-    `INSERT INTO jobs (tenant_id, type, payload, idempotency_key, lane, priority, protocol_version) VALUES ($1, $2, $3, $4, $5, $6, $7)
-     ON CONFLICT (idempotency_key) DO NOTHING`,
-    [tenantId, type, JSON.stringify(fullPayload), idempotencyKey ?? null, lane, priority, protocolVersion],
-  );
-  if (tenantId) await withTenantTransaction(tenantId, {}, (_db, client) => insert(client));
-  else await insert(getPool());
+  const insert = (client: Pick<pg.PoolClient, "query">) => acceptJobTx(client, {
+    tenantId, type, payload: fullPayload, idempotencyKey, lane, priority, protocolVersion,
+    retrySafety: isProductionJobType(type) ? PRODUCTION_JOB_CONTRACTS[type].retrySafety : "unsafe_legacy",
+  });
+  return tenantId ? withTenantTransaction(tenantId, {}, (_db, client) => insert(client)) : insert(getPool());
 }
 
 /** Scheduled variant of enqueueJob. The run time is part of the durable job row,
@@ -585,7 +593,7 @@ export async function enqueueJobAt(
   correlationId?: string,
   lane: "interactive" | "batch" = "batch",
   priority = 0,
-): Promise<void> {
+): Promise<JobAcceptanceReceipt> {
   if (Number.isNaN(runAt.getTime())) throw new Error("Scheduled job runAt is invalid");
   if (isRetiredWaterJob(type) || (typeof payload.actionType === "string" && isRetiredWaterAction(payload.actionType))) {
     throw new RetiredVerticalError("water");
@@ -598,14 +606,11 @@ export async function enqueueJobAt(
   const fullPayload = correlationId ? { ...payload, _correlationId: correlationId } : payload;
   const protocolVersion = isProductionJobType(type)
     ? PRODUCTION_JOB_CONTRACTS[type].protocolVersions[0] ?? 1 : 1;
-  const insert = (client: Pick<pg.PoolClient, "query">) => client.query(
-    `INSERT INTO jobs (tenant_id, type, payload, run_at, idempotency_key, lane, priority, protocol_version) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-     ON CONFLICT (idempotency_key) DO UPDATE SET run_at=LEAST(jobs.run_at, EXCLUDED.run_at)
-     WHERE jobs.status='queued'`,
-    [tenantId, type, JSON.stringify(fullPayload), runAt, idempotencyKey, lane, priority, protocolVersion],
-  );
-  if (tenantId) await withTenantTransaction(tenantId, {}, (_db, client) => insert(client));
-  else await insert(getPool());
+  const insert = (client: Pick<pg.PoolClient, "query">) => acceptJobTx(client, {
+    tenantId, type, payload: fullPayload, idempotencyKey, lane, priority, protocolVersion, runAt,
+    retrySafety: isProductionJobType(type) ? PRODUCTION_JOB_CONTRACTS[type].retrySafety : "unsafe_legacy",
+  });
+  return tenantId ? withTenantTransaction(tenantId, {}, (_db, client) => insert(client)) : insert(getPool());
 }
 
 /** Read-only access to truthful historical Water operation evidence. Runtime
@@ -1700,6 +1705,7 @@ export async function beginWorkPlannerAttempt(params: {
   status: "planning" | "succeeded" | "failed" | "timed_out";
   decisionContextSnapshot: DecisionContextSnapshot | null;
   decisionContextHash: string | null;
+  resumed?: boolean;
 }> {
   return withTenant(params.tenantId, db => beginWorkPlannerAttemptTx(db, params));
 }
@@ -1710,14 +1716,19 @@ export async function beginWorkPlannerAttemptTx(db: Db, params: Parameters<typeo
     const [work] = await db.select().from(schema.works).where(and(eq(schema.works.id, params.workId), eq(schema.works.tenantId, params.tenantId))).limit(1);
     if (!work) throw new Error("Work not found");
     const [existing] = await db.select().from(schema.workPlannerAttempts).where(and(eq(schema.workPlannerAttempts.workId, params.workId), eq(schema.workPlannerAttempts.attemptKey, params.attemptKey))).limit(1);
-    if (existing) return {
-      id: existing.id,
-      attempt: existing.attempt,
-      claimed: false,
-      status: existing.status,
-      decisionContextSnapshot: existing.decisionContextSnapshot as DecisionContextSnapshot | null,
-      decisionContextHash: existing.decisionContextHash,
-    };
+    if (existing) {
+      const resumed = params.attemptKey === `input:${params.workInputId}`
+        && await bindPlannerDeliveryTx(db, params, existing, true);
+      return {
+        id: existing.id,
+        attempt: existing.attempt,
+        claimed: resumed,
+        resumed,
+        status: existing.status,
+        decisionContextSnapshot: existing.decisionContextSnapshot as DecisionContextSnapshot | null,
+        decisionContextHash: existing.decisionContextHash,
+      };
+    }
     if (params.attemptKey.startsWith("retry:") && jsonObject(work.recovery).attemptKey !== params.attemptKey) {
       throw new WorkTransitionConflictError(`Recovery ${params.attemptKey} no longer holds Work ${params.workId}`);
     }
@@ -1735,6 +1746,7 @@ export async function beginWorkPlannerAttemptTx(db: Db, params: Parameters<typeo
       decisionContextHash: provenanceHash(snapshot),
       decisionContextCapturedAt: new Date(snapshot.capturedAt),
     }).returning();
+    await bindPlannerDeliveryTx(db, params, created!, false);
     return {
       id: created!.id,
       attempt: created!.attempt,
@@ -1743,6 +1755,100 @@ export async function beginWorkPlannerAttemptTx(db: Db, params: Parameters<typeo
       decisionContextSnapshot: snapshot,
       decisionContextHash: provenanceHash(snapshot),
     };
+}
+
+/** A physical retry can resume the same unfinished planner attempt only after
+ * the previous delivery lost its lease. Employee retries retain their separate
+ * recovery keys and authorization path. The original immutable snapshot, Work,
+ * input and selected plan are never replaced by a queue redelivery. */
+async function bindPlannerDeliveryTx(
+  db: Db,
+  params: { tenantId: string; workId: string; workInputId: string },
+  attempt: typeof schema.workPlannerAttempts.$inferSelect,
+  resume: boolean,
+): Promise<boolean> {
+  const lease = currentJobExecutionLease();
+  if (!lease) return false;
+  if (resume && !["planning", "succeeded"].includes(attempt.status)) return false;
+  const client = transactionClient(db);
+  // Objective/workforce planners already have their own semantic step claims.
+  // Ambient queue fencing applies to them, but this adapter owns only the
+  // original asynchronous instruction's stable input key.
+  const deliveryJob = await client.query("SELECT type FROM finnor_os.jobs WHERE id=$1", [lease.jobId]);
+  if (deliveryJob.rows[0]?.type !== "process_instruction") return false;
+  const original = await client.query(`
+    SELECT j.id,d.continuation_evidence FROM finnor_os.jobs j
+      JOIN finnor_os.job_delivery_attempts d ON d.job_id=j.id AND d.id=$2
+      JOIN finnor_os.work_inputs i ON i.tenant_id=j.tenant_id
+        AND i.work_id=$4 AND i.id=$5
+    WHERE j.id=$1 AND j.tenant_id=$3 AND j.type='process_instruction'
+      AND j.payload->>'workId'=i.work_id::text AND j.payload->>'workInputId'=i.id::text
+      AND j.payload->>'instructionId'=i.instruction_id::text
+      AND j.payload->>'instruction'=i.instruction_text`,
+  [lease.jobId, lease.deliveryAttemptId, params.tenantId, params.workId, params.workInputId]);
+  if (original.rowCount !== 1) throw new Error("Planner delivery does not own the exact accepted Work input");
+  if (jsonObject(jsonObject(original.rows[0]?.continuation_evidence).planner).attemptId) return false;
+  if (resume) {
+    const prior = await client.query(`
+      SELECT d.id FROM finnor_os.job_delivery_attempts d
+        JOIN finnor_os.jobs j ON j.id=d.job_id
+      WHERE d.job_id=$1 AND d.claim_fence<$2 AND d.outcome='lease_lost'
+        AND d.finished_at IS NOT NULL
+        AND (d.continuation_evidence#>>'{planner,attemptId}'=$3
+          OR (j.contract_provenance='legacy_adopted'
+            AND d.started_at<=$4 AND d.finished_at>=$4
+            AND NOT EXISTS(SELECT 1 FROM finnor_os.jobs other WHERE other.id<>j.id
+              AND other.tenant_id=j.tenant_id AND other.type=j.type
+              AND other.payload->>'workInputId'=j.payload->>'workInputId')))
+      ORDER BY d.claim_fence DESC LIMIT 1`,
+    [lease.jobId, lease.claimFence, attempt.id, attempt.startedAt]);
+    if (prior.rowCount !== 1) return false;
+  }
+  await client.query(`UPDATE finnor_os.job_delivery_attempts
+    SET continuation_evidence=coalesce(continuation_evidence,'{}'::jsonb)||jsonb_build_object('planner',$2::jsonb)
+    WHERE id=$1`, [lease.deliveryAttemptId, JSON.stringify({
+    attemptId: attempt.id, workId: params.workId, workInputId: params.workInputId,
+    mode: resume ? "resume_original_attempt" : "initial_attempt",
+    priorStatus: attempt.status, priorFailure: attempt.failure,
+    selectedPlanRevisionId: attempt.selectedPlanRevisionId,
+  })]);
+  return true;
+}
+
+/** Read the original selected plan before re-entering routing or a proposal
+ * provider. A crash after selection must consume that committed decision. */
+export async function resumeQueuedWorkPlan(params: {
+  tenantId: string; workId: string; workInputId: string;
+}): Promise<{
+  terminal: boolean;
+  plannerAttemptId: string | null;
+  planning: { version: 1; goal: unknown; constraints: unknown; snapshot: unknown; candidates: unknown[]; compilation: unknown } | null;
+} | null> {
+  if (!currentJobExecutionLease()) return null;
+  return withTenant(params.tenantId, async db => {
+    const owner = await transactionClient(db).query("SELECT type FROM finnor_os.jobs WHERE id=$1", [currentJobExecutionLease()!.jobId]);
+    if (owner.rows[0]?.type !== "process_instruction") return null;
+    await db.execute(sql`SELECT id FROM ${schema.works} WHERE ${schema.works.tenantId}=${params.tenantId} AND ${schema.works.id}=${params.workId} FOR NO KEY UPDATE`);
+    const [work] = await db.select().from(schema.works).where(and(eq(schema.works.tenantId, params.tenantId), eq(schema.works.id, params.workId))).limit(1);
+    const [input] = await db.select({ id: schema.workInputs.id }).from(schema.workInputs).where(currentWorkInputMatch(params.tenantId, params.workId));
+    if (!work || input?.id !== params.workInputId) throw new WorkTransitionConflictError("The queued input no longer owns this Work");
+    if (["completed", "cancelled"].includes(work.status)) return { terminal: true, plannerAttemptId: null, planning: null };
+    const [attempt] = await db.select().from(schema.workPlannerAttempts).where(and(
+      eq(schema.workPlannerAttempts.tenantId, params.tenantId), eq(schema.workPlannerAttempts.workId, params.workId),
+      eq(schema.workPlannerAttempts.workInputId, params.workInputId),
+      eq(schema.workPlannerAttempts.attemptKey, `input:${params.workInputId}`),
+    )).limit(1);
+    if (!attempt?.selectedPlanRevisionId) return null;
+    if (!await bindPlannerDeliveryTx(db, params, attempt, true)) throw new WorkTransitionConflictError("The original selected plan is owned by another delivery");
+    if (!attempt.goalSpec || !attempt.constraintSet || !attempt.planningSnapshot
+      || !Array.isArray(attempt.candidatePlans) || !attempt.compilationResult) {
+      throw new Error("The original selected plan has incomplete compilation evidence");
+    }
+    return { terminal: false, plannerAttemptId: attempt.id, planning: {
+      version: 1, goal: attempt.goalSpec, constraints: attempt.constraintSet, snapshot: attempt.planningSnapshot,
+      candidates: attempt.candidatePlans, compilation: attempt.compilationResult,
+    } };
+  });
 }
 
 export async function finishWorkPlannerAttempt(params: {

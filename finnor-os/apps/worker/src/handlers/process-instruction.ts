@@ -4,12 +4,14 @@
 import type { FinnorOrchestrator } from "@finnor/orchestration";
 import { economicReadForInput } from "@finnor/orchestration";
 import { PLACEHOLDER_NEEDS_REAL_VALUE, type TenantContext, type Role } from "@finnor/shared-types";
-import { withTenantTransaction } from "@finnor/db";
+import { withJobExecutionLease, withTenantTransaction } from "@finnor/db";
 import type { JobHandler } from "../queue";
 
 let orchestrator: FinnorOrchestrator | null = null;
 
-export const processInstruction: JobHandler = async (payload) => {
+export const processInstruction: JobHandler = async (payload, execution) => {
+  if (!execution) throw new Error("process_instruction requires its physical delivery fence");
+  return withJobExecutionLease(execution, async () => {
   const tenantId = String(payload.tenantId ?? "");
   const instruction = String(payload.instruction ?? "");
   if (!tenantId || tenantId === PLACEHOLDER_NEEDS_REAL_VALUE) {
@@ -49,5 +51,7 @@ export const processInstruction: JobHandler = async (payload) => {
     workId: typeof payload.workId === "string" ? payload.workId : undefined,
     workInputId: typeof payload.workInputId === "string" ? payload.workInputId : undefined,
     instructionId: typeof payload.instructionId === "string" ? payload.instructionId : undefined,
+    signal: execution.leaseLossSignal,
+  });
   });
 };
