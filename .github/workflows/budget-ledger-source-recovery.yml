@@ -1,0 +1,80 @@
+name: Recover exact budget ledger coverage blob
+
+on:
+  push:
+    branches:
+      - codex/budget-ledger-source-recovery-1432c6f
+
+permissions:
+  contents: read
+
+jobs:
+  recover-coverage-blob:
+    if: github.repository == 'parammm390/finnor-ai' && github.ref == 'refs/heads/codex/budget-ledger-source-recovery-1432c6f'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Read the immutable published source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: parammm390/finnor-ai
+          ref: 697a1d32b73c9eb7f7e2920573d892b16a6c18c4
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Use the existing pinned Node runtime
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.22.3
+      - name: Reconstruct, verify, and store one immutable Git blob
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { createHash } from 'node:crypto';
+          import { readFileSync } from 'node:fs';
+          import { execFileSync } from 'node:child_process';
+
+          const base = '697a1d32b73c9eb7f7e2920573d892b16a6c18c4';
+          const path = 'docs/centropy/capability-coverage.json';
+          const expectedBlob = '0ad9c59f5e34f81b11c6f2b655676d24dae484ce';
+          const expectedSha256 = '1ad865e3967b5c7bf596f819b1ba193fd06cb91ceb19c8069363bafc8c89111a';
+          const hash = (algorithm, bytes) => createHash(algorithm).update(bytes).digest('hex');
+          const blobHash = bytes => createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+          assert.equal(process.version, 'v22.22.3');
+          assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), base);
+          const original = readFileSync(path);
+          assert.equal(original.length, 1919718);
+          assert.equal(hash('sha256', original), 'e025546935e3ec5a782bcbb0b38c32eb76b94186d6a389d5556adad388decf4b');
+          assert.equal(blobHash(original), 'fde3ed5f19bf6ecb2d4ba0e1feb0e8f378214310');
+          const originalText = original.toString('utf8');
+          const coverage = JSON.parse(originalText);
+          assert.equal(JSON.stringify(coverage, null, 2) + '\n', originalText);
+          coverage.generatedAt = '2026-12-05T17:23:57.157Z';
+          coverage.sourceBaseCommit = base;
+          const test = 'finnor-os/tests/integration/provider-budget-second-refusal.test.ts';
+          for (const index of [12, 35, 76, 142]) {
+            const tests = coverage.capabilities[index].tests;
+            assert.ok(Array.isArray(tests));
+            assert.ok(!tests.includes(test));
+            tests.push(test);
+            tests.sort();
+          }
+          const content = JSON.stringify(coverage, null, 2) + '\n';
+          const bytes = Buffer.from(content, 'utf8');
+          assert.equal(bytes.length, 1920030);
+          assert.equal(hash('sha256', bytes), expectedSha256);
+          assert.equal(blobHash(bytes), expectedBlob);
+
+          // This is the only write: an immutable source blob, with no tree,
+          // commit, reference, branch, artifact, or repository-file update.
+          const result = JSON.parse(execFileSync('gh', [
+            'api', '--method', 'POST', 'repos/parammm390/finnor-ai/git/blobs', '--input', '-'
+          ], { input: JSON.stringify({ content, encoding: 'utf-8' }), encoding: 'utf8' }));
+          assert.equal(result.sha, expectedBlob);
+          console.log(JSON.stringify({ status: 'PASS', base, path, bytes: bytes.length,
+            sha256: expectedSha256, blobSha: result.sha, branchUpdated: false }));
+          NODE
