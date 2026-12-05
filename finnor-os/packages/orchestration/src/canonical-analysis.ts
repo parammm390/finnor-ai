@@ -4,7 +4,7 @@ import { validateBeliefViewPin } from "../../private-equity/src/enterprise-belie
 import { ensureSecretsLoaded } from "@finnor/security";
 import { buildConversationModelInput } from "./conversation-prompt";
 import { INFORMATIONAL_QUESTION, hasRequestedBusinessEffect, isReadOnlyConversationQuestion, isSuppliedAnalysisQuestion } from "./conversation-intent";
-import { resolveProviderForPurpose, type LLMChannel } from "./llm";
+import { resolveProviderForPurpose, resolveProviderForRequest, type LLMChannel, type LLMModelSelection } from "./llm";
 import { parseModelJson } from "./model-json";
 import type { AnswerEnvelope, OperationalQueryExecution } from "./fast-read-lane";
 import type { PlanningCapabilityManifestEntry } from "./plugin-registry";
@@ -45,7 +45,7 @@ export async function answerCanonicalAnalysis(input: {
   instruction: string; ctx: TenantContext; execution: OperationalQueryExecution;
   capabilityManifest: readonly PlanningCapabilityManifestEntry[];
   onProgress?: (stage: "preparing_analysis" | "analysing_evidence" | "reviewing_grounded_answer" | "rechecking_source_access") => Promise<void>;
-  conversation?: EmployeeConversationContext; channel?: LLMChannel;
+  conversation?: EmployeeConversationContext; channel?: LLMChannel; modelSelection?: LLMModelSelection;
   signal?: AbortSignal; deadlineAt?: number; deadlineMs?: number;
 }): Promise<AnswerEnvelope> {
   input.signal?.throwIfAborted();
@@ -80,7 +80,9 @@ export async function answerCanonicalAnalysis(input: {
     ({ capability, kind, modelProposable, available, authorityRequirement, externalSideEffect }));
   await input.onProgress?.("preparing_analysis");
   await ensureSecretsLoaded();
-  const answerProvider = resolveProviderForPurpose("answer", channel);
+  const answerProvider = input.modelSelection && input.modelSelection !== "auto"
+    ? resolveProviderForRequest({ purpose: "answer", channel, provider: input.modelSelection })
+    : resolveProviderForPurpose("answer", channel);
   const { provider, ...prompt } = await buildConversationModelInput({
     provider: answerProvider, conversation: input.conversation, outputTokens: 3500,
     system: [

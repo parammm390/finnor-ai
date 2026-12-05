@@ -34,8 +34,8 @@ const DIRECT_VENDOR_KEYS = [
 ] as const;
 
 const MODEL_CONFIGS = [
-  { provider: "glm", modelEnv: "AWS_BEDROCK_GLM_MODEL_ID", defaultModel: "zai.glm-4.7" },
-  { provider: "mistral", modelEnv: "AWS_BEDROCK_MISTRAL_MODEL_ID", defaultModel: "mistral.mistral-small-2402-v1:0" },
+  { provider: "ergo", modelEnv: "AWS_BEDROCK_ERGO_MODEL_ID", defaultModel: "amazon.ergo-1.0" },
+  { provider: "sonnet", modelEnv: "AWS_BEDROCK_SONNET_MODEL_ID", defaultModel: "anthropic.claude-sonnet-5-5" },
   { provider: "deepseek", modelEnv: "AWS_BEDROCK_DEEPSEEK_MODEL_ID", defaultModel: "deepseek.v3.2" },
 ] as const;
 type BedrockProviderName = (typeof MODEL_CONFIGS)[number]["provider"];
@@ -94,9 +94,14 @@ function modelFor(config: (typeof MODEL_CONFIGS)[number]): string {
 }
 
 function expectedRoute(purpose: LLMPurpose, channel: LLMChannel): string[] {
-  if (purpose === "critic" || purpose === "repair") return ["deepseek", "mistral", "glm"];
-  if (channel === "background" && (purpose === "planning" || purpose === "answer")) return ["deepseek", "mistral", "glm"];
-  return ["mistral", "deepseek", "glm"];
+  if (purpose === "classification") return ["deepseek", "sonnet", "ergo"];
+  if (purpose === "answer") {
+    if (channel === "background") return ["ergo", "sonnet", "deepseek"];
+    if (channel === "voice") return ["sonnet", "deepseek", "ergo"];
+    return ["sonnet", "ergo", "deepseek"];
+  }
+  if (purpose === "planning" && channel === "voice") return ["sonnet", "deepseek", "ergo"];
+  return ["ergo", "sonnet", "deepseek"];
 }
 
 async function readLedger(traceIds: string[]): Promise<Array<{
