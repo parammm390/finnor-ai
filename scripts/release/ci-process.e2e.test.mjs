@@ -438,6 +438,9 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["w3-compiler-heap-regressed", "w3-owning-episode.yml", text => text.replace("--max-old-space-size=3072", "--max-old-space-size=2048")],
     ["w3-finite-outcome-omitted", "w3-owning-episode.yml", text => text.replace("name: Retain a finite W3 outcome", "name: Hide the W3 outcome")],
     ["duplicate-main-trigger", "ci.yml", text => text.replace("  workflow_call:", "  push:\n    branches: [main]\n  workflow_call:")],
+    ["worker-cache-export-on-pr", "ci.yml", text => text.replace("github.event_name != 'pull_request' && format('type=gha,mode=max,scope=finnor-worker-{0}'", "format('type=gha,mode=max,scope=finnor-worker-{0}'")],
+    ["worker-cache-producer-not-on-main", "worker-build-cache.yml", text => text.replace("branches: [main]", "branches: [other]")],
+    ["worker-cache-producer-uses-wrong-scope", "worker-build-cache.yml", text => text.replace("cache-to: type=gha,mode=max,scope=finnor-worker-r2-", "cache-to: type=gha,mode=max,scope=finnor-worker-other-")],
     ["unguarded-image-work", "pr-verdict.yml", text => text.replace("needs: [classify, source]", "needs: classify")],
     ...["frontend-artifact", "runtime-artifact", "ec2-stage", "ec2-deploy", "release"].map(job => [
       `skip-certified-${job}`, "production-release.yml", text => {
