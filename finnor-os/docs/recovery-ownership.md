@@ -27,19 +27,22 @@ The job key is the original canonical job UUID. Its digest binds the tenant, job
 type, class, protocol, parsed payload, exact PostgreSQL `payload::text`, and
 resolved Work identities. Native queue claims obtain that text in the owning
 `UPDATE ... RETURNING`, before JavaScript can round large JSONB numbers. The
-ledger retains the complete job envelope, that lossless payload text, and exact
-textual accepted/run-at timestamps. Provider
+ledger retains the admitted job identity, contract, payload, resolved Work scope,
+and exact accepted-at/run-at schedule metadata, including that lossless payload
+text. Provider
 admissions use the canonical semantic key `(tenant, owner type, owner key,
 operation key)` and bind the exact request hash, provider, integration, and target.
 Their independently stored metadata includes original native operation, attempt,
 invocation, and provider-idempotency identities and the original expiry.
 
-The Work scope prevents a replacement from avoiding an old admission by creating
-a different job or action ID for the same Work. Queue scope is resolved from
+For Work identities resolved through the supported canonical references, the
+Work guard prevents a replacement from avoiding an old admission by creating a
+different job or action ID for that Work. Queue scope is resolved from
 canonical Work, action, instruction, workflow-step/run, workforce-assignment, and
 computer-run references. Provider scope is resolved from its native action or
-computer-run owner. Unknown payload conventions must be added through their
-canonical owner; an unrecognized payload is not evidence that Work is independent.
+computer-run owner. Unrecognized payload conventions remain outside this
+automatic Work-scope resolution until their owning path is explicitly integrated;
+an unrecognized payload is not evidence that Work is independent.
 
 | Situation | Result |
 | --- | --- |
@@ -132,6 +135,13 @@ reverse proxy or application ingress control. The rehearsal and deployment must
 actually keep ingress closed until database, exact artifacts, protected receipts,
 identity/authorization, secrets, pending Work, authority, and configured workers
 have passed their owning checks.
+
+The implemented disposable rehearsal holds a real loopback proxy closed until
+the controller/child admission handshake. It checks HTTP 503 before admission,
+then authenticated Work access and anonymous rejection through the opened proxy
+while the serving stack remains live. The recorded endpoint follows those
+traffic probes; a subsequent four-worker liveness check is required for PASS.
+This local proxy exercise does not establish production load-balancer control.
 
 ## Verification
 

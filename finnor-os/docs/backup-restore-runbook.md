@@ -8,10 +8,14 @@ This document records what FINNOR can prove, not what a provider plan might offe
 - The former `backup_db` worker job is retired by the active compute contract and
   retirement migrations. Do not reactivate it or claim its historical six-hour
   schedule is a current backup service.
-- `packages/db/backup.ts` captures an exact logical recovery point under one
-  read-only repeatable-read transaction. Its version 2 format binds schema,
-  complete table contents, artifact bytes and sequence watermarks. A capture
-  function is not a deployed backup scheduler or independently durable storage.
+- `packages/db/backup.ts` captures every supported ordinary `finnor_os` table
+  under one read-only repeatable-read row snapshot. Version 2 binds those values
+  and database-backed artifact bytes to a catalog fingerprint. Sequence
+  watermarks are non-MVCC observations sampled after the row reads.
+  Schema/migration installation, global roles, other databases or schemas, and
+  external recovery sources require their own provisioning or recovery owners.
+  This capture function is not a deployed backup scheduler or independently
+  durable storage.
 - Supabase physical backups/PITR are authoritative only after the read-only Management
   API preflight verifies the production project.
 
@@ -61,14 +65,25 @@ node --import=tsx scripts/restore-drill-from-backup.ts --disposable --samples 20
 ```
 
 This owns new loopback PostgreSQL clusters, fixture identities and provider
-credentials. It captures a signed dependency bundle, loses the original during an
-open transaction, and restores two genuinely empty targets from the same point.
+credentials. It captures a signed dependency bundle, crashes the source
+application PostgreSQL process during an open write transaction, and restores
+two genuinely empty targets from the same point.
 Every measured pair shares the actual loss declaration and checkpoint age. Both
-arms verify complete database values, native protected receipts, managed secret
+arms verify every backed-up ordinary `finnor_os` table value, native protected
+receipts, managed secret
 bootstrap, original signed identity, actual browser sign-in, authorized Work,
 exact cited/current artifact downloads, and real handlers in every configured
 worker class. The independent authority records readiness only after those checks.
-This record does not switch production ingress.
+Worker coverage consists of one existing handler in each of four fresh held
+class-runtime processes. It does not exercise the complete production
+scheduler/provider-polling entrypoints or every business handler.
+
+After verification, the controller proves the loopback ingress returns 503,
+records the readiness digest, opens the proxy, and checks authenticated Work
+access and anonymous rejection while the serving stack remains live. This is an
+actual local admission test; it does not switch production ingress. The timer
+ends after those traffic probes. The subsequent worker liveness confirmation and
+clean exits are required for PASS but occur after that timestamp.
 
 The fast arm copies an offline whole-cluster image prepared from the independently
 verified logical restore. Preparation and storage cost are reported separately.
@@ -76,7 +91,9 @@ It requires the exact PostgreSQL binary/platform and is not a Supabase physical
 restore implementation. The fixture uses the real ledger/witness protocol with
 disposable keys; it does not establish a reviewed protected deployment domain.
 
-See [recovery-stack-contract.md](recovery-stack-contract.md) for source ownership
+See [recovery-rehearsal.md](recovery-rehearsal.md) for measurement boundaries,
+retained evidence, reproduction, and the current result status;
+[recovery-stack-contract.md](recovery-stack-contract.md) for source ownership
 and the employee endpoint, and [recovery-ownership.md](recovery-ownership.md) for
 the independent fence, original-worker enrollment, restricted credentials and
 uncertain-effect reconciliation requirements. `--routes-only` is a deliberately
