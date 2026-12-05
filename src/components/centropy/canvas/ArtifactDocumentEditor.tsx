@@ -23,18 +23,20 @@ export function ArtifactDocumentEditor({ documentId, versionId, pinnedVersionId,
   paragraphs: EditableParagraph[]
   onVersionCreated: (versionId: string) => void
 }) {
-  const [anchor, setAnchor] = useState(paragraphs[0]?.id ?? "")
-  const selected = paragraphs.find((paragraph) => paragraph.id === anchor) ?? null
-  const [replacement, setReplacement] = useState(selected?.text ?? "")
+  const [choice, setChoice] = useState<EditableParagraph | null>(null)
+  const selected = choice ?? paragraphs[0] ?? null
+  const options = choice && !paragraphs.some(paragraph => paragraph.id === choice.id) ? [choice, ...paragraphs] : paragraphs
+  const [draftText, setReplacement] = useState<string | null>(null)
+  const replacement = draftText ?? selected?.text ?? ""
   const [reviewed, setReviewed] = useState<ReviewedChange | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   function chooseParagraph(nextAnchor: string) {
-    const next = paragraphs.find((paragraph) => paragraph.id === nextAnchor)
-    setAnchor(nextAnchor)
-    setReplacement(next?.text ?? "")
+    const next = options.find((paragraph) => paragraph.id === nextAnchor)
+    setChoice(next ?? null)
+    setReplacement(null)
     setReviewed(null)
     setDraft(null)
     setError(null)
@@ -42,6 +44,7 @@ export function ArtifactDocumentEditor({ documentId, versionId, pinnedVersionId,
 
   function review() {
     if (!selected || !replacement.trim() || replacement === selected.text || replacement.length > 100_000) return
+    setChoice(selected)
     setReviewed({ baseVersionId: versionId, anchor: selected.id, expectedHash: selected.hash, before: selected.text, after: replacement })
     setError(null)
   }
@@ -76,15 +79,15 @@ export function ArtifactDocumentEditor({ documentId, versionId, pinnedVersionId,
     <span className="ct-eyebrow">ARTIFACT OS / DOCUMENT DRAFT</span>
     <h3>Edit a paragraph</h3>
     <p>Changes create a new persisted version. {pinnedVersionId ? `The IC case remains pinned to ${pinnedVersionId}.` : "This draft is not pinned to an IC decision."}</p>
-    {paragraphs.length ? <>
+    {options.length ? <>
       <label>Paragraph
-        <select value={anchor} disabled={busy || !!reviewed} onChange={(event) => chooseParagraph(event.target.value)}>
-          {paragraphs.map((paragraph, index) => <option key={paragraph.id} value={paragraph.id}>{index + 1}. {paragraph.text.replace(/\s+/g, " ").slice(0, 72)}</option>)}
+        <select value={selected?.id ?? ""} disabled={busy || !!reviewed} onChange={(event) => chooseParagraph(event.target.value)}>
+          {options.map((paragraph, index) => <option key={paragraph.id} value={paragraph.id}>{index + 1}. {paragraph.text.replace(/\s+/g, " ").slice(0, 72)}</option>)}
         </select>
       </label>
       {selected && !reviewed ? <>
         <label>Replacement text
-          <textarea value={replacement} disabled={busy} maxLength={100_000} onChange={(event) => setReplacement(event.target.value)} rows={6} />
+          <textarea value={replacement} disabled={busy} maxLength={100_000} onChange={(event) => { setChoice(selected); setReplacement(event.target.value) }} rows={6} />
         </label>
         <div className="ct-artifact__editor-actions"><button type="button" disabled={!replacement.trim() || replacement === selected.text || busy} onClick={review}>Review exact change</button></div>
       </> : null}

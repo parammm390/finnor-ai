@@ -28,9 +28,9 @@ export function ArtifactGovernanceDesk({ documentId, versionId, pinnedVersionId,
   reviewCount: number
   onRecorded: () => void
 }) {
-  // Semantic runs and their containing paragraphs can share an anchor ID.
-  // Keep the selected node position so its exact kind/hash survives selection.
-  const [anchorIndex, setAnchorIndex] = useState(0)
+  // Semantic runs and paragraphs can share an ID. Carry the full chosen anchor
+  // across windows so a pending comment remains tied to its recorded hash.
+  const [chosen, setChosen] = useState<Anchor | null>(null)
   const [body, setBody] = useState("")
   const [commentIntent, setCommentIntent] = useState<CommentIntent | null>(null)
   const [reviewState, setReviewState] = useState<ReviewState>("requested")
@@ -38,10 +38,14 @@ export function ArtifactGovernanceDesk({ documentId, versionId, pinnedVersionId,
   const [busy, setBusy] = useState(false)
   const [uncertain, setUncertain] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
-  const selected = anchors[anchorIndex] ?? null
+  const sameAnchor = (anchor: Anchor) => chosen?.id === anchor.id && chosen.kind === anchor.kind && chosen.hash === anchor.hash
+  const options = chosen && !anchors.some(sameAnchor) ? [chosen, ...anchors] : anchors
+  const selected = chosen ?? options[0]
+  const anchorIndex = chosen ? options.findIndex(sameAnchor) : 0
 
   function prepareComment() {
     if (!selected || !body.trim() || body.length > 10_000 || busy) return
+    setChosen(selected)
     setCommentIntent({ versionId, anchorId: selected.id, anchorHash: selected.hash, anchorLabel: anchorLabel(selected), body: body.trim() })
     setReviewIntent(null)
     setMessage(null)
@@ -102,9 +106,9 @@ export function ArtifactGovernanceDesk({ documentId, versionId, pinnedVersionId,
     <div className="ct-artifact__governance-forms">
       <div>
         <h4>Anchored comment</h4>
-        {commentCount >= 200 ? <p>The recorded comment list has reached its 200-row read limit. Additional comments cannot be verified here.</p> : anchors.length ? <>
-          <label>Exact semantic anchor<select value={anchorIndex} disabled={busy || uncertain || !!commentIntent} onChange={(event) => setAnchorIndex(Number(event.target.value))}>{anchors.map((anchor, index) => <option key={`${anchor.kind}:${anchor.id}:${index}`} value={index}>{anchorLabel(anchor)}</option>)}</select></label>
-          <label>Comment<textarea value={body} disabled={busy || uncertain || !!commentIntent} maxLength={10_000} rows={4} onChange={(event) => setBody(event.target.value)} /></label>
+        {commentCount >= 200 ? <p>The recorded comment list has reached its 200-row read limit. Additional comments cannot be verified here.</p> : options.length ? <>
+          <label>Exact semantic anchor<select value={anchorIndex} disabled={busy || uncertain || !!commentIntent} onChange={(event) => setChosen(options[Number(event.target.value)] ?? null)}>{options.map((anchor, index) => <option key={`${anchor.kind}:${anchor.id}:${index}`} value={index}>{anchorLabel(anchor)}</option>)}</select></label>
+          <label>Comment<textarea value={body} disabled={busy || uncertain || !!commentIntent} maxLength={10_000} rows={4} onChange={(event) => { setChosen(selected ?? null); setBody(event.target.value) }} /></label>
           {!commentIntent ? <button type="button" disabled={!body.trim() || busy || uncertain} onClick={prepareComment}>Review comment</button> : <div className="ct-artifact__governance-review"><strong>Exact version and anchor</strong><p>{commentIntent.versionId}</p><p>{commentIntent.anchorLabel}</p><p>{commentIntent.body}</p><div><button type="button" disabled={busy || uncertain} onClick={() => setCommentIntent(null)}>Edit</button><button type="button" disabled={busy || uncertain} onClick={() => void recordComment()}>{busy ? "Recording…" : "Record comment"}</button></div></div>}
         </> : <p>No semantic anchor is present in the loaded page.</p>}
       </div>
