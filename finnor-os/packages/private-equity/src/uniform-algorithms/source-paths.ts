@@ -1540,5 +1540,13 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/runtime/instruction-stream.ts",
   "src/lib/centropy/capability-projection-tags.generated.ts",
   "src/components/centropy/thread/model-catalog.ts",
-  "scripts/release/release-policy.d.mts"
+  "scripts/release/release-policy.d.mts",
+  "finnor-os/apps/api/lib/canvas-cut.ts",
+  "finnor-os/apps/api/lib/work-access.ts",
+  "finnor-os/apps/api/lib/work-presentation.ts",
+  "finnor-os/packages/private-equity/src/document-valuation.ts",
+  "finnor-os/packages/private-equity/src/ic-canvas-evidence.ts",
+  "finnor-os/packages/shared-types/src/canvas-cut.ts",
+  "finnor-os/packages/shared-types/src/work-committee-links.ts",
+  "src/components/centropy/canvas/canvas-read-cut.ts"
 ] as const;
