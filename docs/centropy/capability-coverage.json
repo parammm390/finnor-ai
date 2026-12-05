@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-04T13:36:13.802Z",
-  "sourceBaseCommit": "f50c7102edba0c708e09b115b5542f242756f8cb",
+  "generatedAt": "2026-12-05T15:31:47.139Z",
+  "sourceBaseCommit": "5a93f9813f5a44fb8f26fe48bb4f2cbfbc4af94c",
   "manifestSha256": "e297eb96d1081fbeb2b46c51addbe08fd834cfb225ebb95f16b39bf823712eb5",
   "formsSha256": "da97db6baf761e51e1027059dcf25fc01b7b99bb61ed361b5e67f8f8d3047ae3",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -160,21 +160,21 @@
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "works/:ref/objective",
       "method": "POST",
-      "line": 333,
+      "line": 340,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "instructions/:ref/cancel",
       "method": "POST",
-      "line": 467,
+      "line": 475,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "works/:ref",
       "method": "GET",
-      "line": 598,
+      "line": 606,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -1032,6 +1032,7 @@
       "src/components/centropy/thread/VerifiedUnderwritingOutcome.tsx",
       "src/components/centropy/thread/WorkRecovery.tsx",
       "src/components/centropy/thread/WorkforceAssignments.tsx",
+      "src/components/centropy/thread/model-catalog.ts",
       "src/components/centropy/thread/outcome-pack-model.ts",
       "src/components/centropy/thread/pending-effect-model.ts",
       "src/components/centropy/thread/thread-api.ts",
@@ -1177,7 +1178,7 @@
       },
       {
         "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
-        "sha256": "72b70d105a25b333166807279089e973296e1e53813747b311e000716aa7eb2c"
+        "sha256": "475a5600cd674041e8cbcc6e4ec284a61c87379d4c574a24b68aa7a4e5f80380"
       },
       {
         "file": "src/components/centropy/runtime/instruction-events.ts",
@@ -1349,7 +1350,7 @@
       },
       {
         "file": "src/lib/jarvis/openapi-types.ts",
-        "sha256": "1ed5c5893d3fd6f159ba84578d787127ac5bcd1f644d0f9b901bd35d6d3adf68"
+        "sha256": "778e5a9924ce9dc3ceb58992a8c8fe3f8f288830dbffc10c6e853bba6fc446b4"
       },
       {
         "file": "src/components/centropy/canvas/ProgramSynthesisPanel.tsx",
@@ -1701,7 +1702,11 @@
       },
       {
         "file": "src/components/centropy/thread/Composer.tsx",
-        "sha256": "bcc482dedb9151c0c6e07bb43be919ef15430b60ebb1ba0a09b1a80b55f6fa00"
+        "sha256": "5607a577bdec7e933aaffd299c0aabf63ad8b8731894a1f94fb1d79bb7ce757f"
+      },
+      {
+        "file": "src/components/centropy/thread/model-catalog.ts",
+        "sha256": "6a46d6b8705726b160114e9d3992de3a851e13be4f09521f7ba0d5da5b3c7f99"
       },
       {
         "file": "src/components/centropy/thread/ExecutionObject.tsx",
@@ -2189,7 +2194,6 @@
       "timeoutClass": "READ",
       "tests": [
         "e2e/centropy-ic-deck-work-action.spec.ts",
-        "e2e/centropy-ic-packet-deck-local.spec.ts",
         "finnor-os/tests/integration/actions-pending-cockpit-fields.test.ts",
         "finnor-os/tests/integration/actions-pending-receipts.test.ts",
         "finnor-os/tests/integration/employee-work-visibility.test.ts",
@@ -2336,6 +2340,7 @@
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
         "finnor-os/tests/integration/computer-execution-fabric.test.ts",
         "finnor-os/tests/integration/employee-desk.test.ts",
+        "finnor-os/tests/integration/heartbeat.test.ts",
         "finnor-os/tests/integration/keyset-pagination.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
         "finnor-os/tests/integration/phase6-plan-graph-runtime.test.ts",
@@ -2400,8 +2405,7 @@
       "tests": [
         "e2e/centropy-artifact-controls.spec.ts",
         "e2e/centropy-ic-artifact.spec.ts",
-        "e2e/centropy-ic-deck-work-action.spec.ts",
-        "e2e/centropy-ic-packet-deck-local.spec.ts"
+        "e2e/centropy-ic-deck-work-action.spec.ts"
       ],
       "source": "finnor-os/apps/api/app/api/artifact-templates/route.ts",
       "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
@@ -6038,7 +6042,6 @@
         "e2e/centropy-ic-continuation.spec.ts",
         "e2e/centropy-ic-deck-work-action.spec.ts",
         "e2e/centropy-ic-memo-recommendation.spec.ts",
-        "e2e/centropy-ic-packet-deck-local.spec.ts",
         "e2e/centropy-ic-terminal-completion.spec.ts",
         "e2e/centropy-underwriting-multi-input.spec.ts",
         "finnor-os/tests/integration/private-equity-p4-underwriting.test.ts"
@@ -6950,7 +6953,6 @@
         "e2e/centropy-ic-continuation.spec.ts",
         "e2e/centropy-ic-deck-work-action.spec.ts",
         "e2e/centropy-ic-memo-recommendation.spec.ts",
-        "e2e/centropy-ic-packet-deck-local.spec.ts",
         "e2e/centropy-ic-terminal-completion.spec.ts",
         "e2e/centropy-real-demo.spec.ts",
         "e2e/centropy-workflow-outcome.spec.ts",
@@ -7326,7 +7328,6 @@
         "e2e/centropy-cross-session-active-objective.spec.ts",
         "e2e/centropy-cross-session-draft.spec.ts",
         "e2e/centropy-ic-deck-work-action.spec.ts",
-        "e2e/centropy-ic-packet-deck-local.spec.ts",
         "e2e/centropy-live-host.spec.ts",
         "e2e/centropy-real-demo.spec.ts",
         "finnor-os/tests/integration/keyset-pagination.test.ts",
@@ -7957,7 +7958,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "user-prefs",
           "method": "GET",
-          "line": 161,
+          "line": 168,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -8417,8 +8418,7 @@
         "e2e/centropy-artifact-controls.spec.ts",
         "e2e/centropy-governed-message.spec.ts",
         "e2e/centropy-ic-deck-work-action.spec.ts",
-        "e2e/centropy-ic-memo-recommendation.spec.ts",
-        "e2e/centropy-ic-packet-deck-local.spec.ts"
+        "e2e/centropy-ic-memo-recommendation.spec.ts"
       ],
       "source": "finnor-os/apps/api/app/api/workforce/profiles/route.ts",
       "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
@@ -8503,7 +8503,6 @@
         "e2e/centropy-ic-deck-work-action.spec.ts",
         "e2e/centropy-ic-memo-recommendation.spec.ts",
         "e2e/centropy-ic-objective-recovery.spec.ts",
-        "e2e/centropy-ic-packet-deck-local.spec.ts",
         "e2e/centropy-ic-terminal-completion.spec.ts",
         "e2e/centropy-live-workforce-reassign.spec.ts",
         "e2e/centropy-parallel-deal-recheck.spec.ts",
@@ -8636,7 +8635,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "works/:ref",
           "method": "GET",
-          "line": 598,
+          "line": 606,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -8996,7 +8995,6 @@
         "e2e/centropy-ic-deck-work-action.spec.ts",
         "e2e/centropy-ic-memo-recommendation.spec.ts",
         "e2e/centropy-ic-objective-recovery.spec.ts",
-        "e2e/centropy-ic-packet-deck-local.spec.ts",
         "e2e/centropy-ic-terminal-completion.spec.ts",
         "e2e/centropy-live-workforce-reassign.spec.ts",
         "e2e/centropy-parallel-deal-recheck.spec.ts",
@@ -9056,7 +9054,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "actions",
           "method": "POST",
-          "line": 352,
+          "line": 359,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -10434,8 +10432,7 @@
       "tests": [
         "e2e/centropy-artifact-controls.spec.ts",
         "e2e/centropy-ic-artifact.spec.ts",
-        "e2e/centropy-ic-deck-work-action.spec.ts",
-        "e2e/centropy-ic-packet-deck-local.spec.ts"
+        "e2e/centropy-ic-deck-work-action.spec.ts"
       ],
       "source": "finnor-os/apps/api/app/api/artifact-templates/route.ts",
       "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
@@ -36419,7 +36416,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "instructions/:ref/cancel",
           "method": "POST",
-          "line": 467,
+          "line": 475,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -39149,7 +39146,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "outcome-packs",
           "method": "POST",
-          "line": 417,
+          "line": 425,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -40886,7 +40883,6 @@
         "e2e/centropy-ic-continuation.spec.ts",
         "e2e/centropy-ic-deck-work-action.spec.ts",
         "e2e/centropy-ic-memo-recommendation.spec.ts",
-        "e2e/centropy-ic-packet-deck-local.spec.ts",
         "e2e/centropy-ic-terminal-completion.spec.ts",
         "e2e/centropy-underwriting-multi-input.spec.ts",
         "finnor-os/tests/integration/private-equity-p4-underwriting.test.ts"
@@ -43905,7 +43901,6 @@
         "e2e/centropy-cross-session-active-objective.spec.ts",
         "e2e/centropy-cross-session-draft.spec.ts",
         "e2e/centropy-ic-deck-work-action.spec.ts",
-        "e2e/centropy-ic-packet-deck-local.spec.ts",
         "e2e/centropy-live-host.spec.ts",
         "e2e/centropy-real-demo.spec.ts",
         "finnor-os/tests/integration/keyset-pagination.test.ts",
@@ -46706,8 +46701,7 @@
         "e2e/centropy-artifact-controls.spec.ts",
         "e2e/centropy-governed-message.spec.ts",
         "e2e/centropy-ic-deck-work-action.spec.ts",
-        "e2e/centropy-ic-memo-recommendation.spec.ts",
-        "e2e/centropy-ic-packet-deck-local.spec.ts"
+        "e2e/centropy-ic-memo-recommendation.spec.ts"
       ],
       "source": "finnor-os/apps/api/app/api/workforce/profiles/route.ts",
       "disposition": "ACTIVE_TYPED_HUMAN_CONTROL",
@@ -46923,7 +46917,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "works/:ref/objective",
           "method": "POST",
-          "line": 333,
+          "line": 340,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -48492,8 +48486,7 @@
       "timeoutClass": "RUNTIME",
       "tests": [
         "e2e/centropy-cross-session-draft.spec.ts",
-        "e2e/centropy-ic-deck-work-action.spec.ts",
-        "e2e/centropy-ic-packet-deck-local.spec.ts"
+        "e2e/centropy-ic-deck-work-action.spec.ts"
       ],
       "source": "finnor-os/packages/orchestration/src/plugin-registry.ts",
       "planning": {
@@ -50037,7 +50030,6 @@
         "e2e/centropy-ic-deck-work-action.spec.ts",
         "e2e/centropy-ic-memo-recommendation.spec.ts",
         "e2e/centropy-ic-objective-recovery.spec.ts",
-        "e2e/centropy-ic-packet-deck-local.spec.ts",
         "e2e/centropy-ic-terminal-completion.spec.ts",
         "e2e/centropy-underwriting-multi-input.spec.ts"
       ],

@@ -12,13 +12,34 @@ import { readGit } from "./worktree-state.mjs"
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
 const records = []
+const requiredCases = [
+  "actual-release-session-handler-closure",
+  "same-arm64-native-builder",
+  "production-target-preflight",
+  "production-dispatch-prerequisites",
+  "virginia-bootstrap-control-file",
+  "virginia-staged-frontend-access",
+  "virginia-api-slot-identity",
+  "production-delivery-job-results",
+  "virginia-supplier-canary-publication",
+  "virginia-migration-secret",
+  "actual-image-owner-process-collection",
+  "real-git-diff",
+  "stable-verdict",
+  "git-process-deadline",
+  "actual-workflow-graph",
+  "source-diagnostics-aggregate",
+  "real-owner-export-containment",
+]
 const startedAt = new Date().toISOString()
 test.after(() => {
   const evidence = process.env.FINNOR_CI_PROCESS_EVIDENCE_DIR
   if (!evidence) return
-  const files = ["scripts/release/ci-process.e2e.test.mjs", "scripts/release/pr-verdict-policy.mjs", "scripts/release/ci-process-policy.mjs", "scripts/release/worktree-state.mjs", ...readdirSync(join(root, ".github/workflows")).filter(name => /\.ya?ml$/.test(name)).sort().map(name => `.github/workflows/${name}`)]
+  const files = ["scripts/release/ci-process.e2e.test.mjs", "scripts/release/pr-verdict-policy.mjs", "scripts/release/ci-process-policy.mjs", "scripts/release/worktree-state.mjs", "infra/aws/finnor-virginia-origin/compose.yaml", "infra/aws/finnor-virginia-origin/control.py", ...readdirSync(join(root, ".github/workflows")).filter(name => /\.ya?ml$/.test(name)).sort().map(name => `.github/workflows/${name}`)]
   const inputs = Object.fromEntries(files.map(path => [path, createHash("sha256").update(readFileSync(join(root, path))).digest("hex")]))
-  const receipt = { schema: "finnor.ci-process-e2e.v1", status: records.length === 8 ? "PASS" : "FAIL", startedAt, finishedAt: new Date().toISOString(), inputs, records, rerun: "FINNOR_CI_PROCESS_EVIDENCE_DIR=/absolute/new/evidence node --test scripts/release/ci-process.e2e.test.mjs", applicationTestsExecuted: false }
+  const observed = new Set(records.map(record => record.case))
+  const complete = records.length === requiredCases.length && requiredCases.every(name => observed.has(name))
+  const receipt = { schema: "finnor.ci-process-e2e.v1", status: complete ? "PASS" : "FAIL", startedAt, finishedAt: new Date().toISOString(), inputs, records, rerun: "FINNOR_CI_PROCESS_EVIDENCE_DIR=/absolute/new/evidence node --test scripts/release/ci-process.e2e.test.mjs", applicationTestsExecuted: false }
   mkdirSync(evidence, { recursive: true })
   writeFileSync(join(evidence, "process-e2e.json"), `${JSON.stringify(receipt, null, 2)}\n`)
 })
@@ -26,13 +47,20 @@ test.after(() => {
 test("actual release sessions fit STS and cover CloudFormation ECS replacement handlers", () => {
   const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
   const runtimeArtifact = workflowJob(workflow, "runtime-artifact")
-  assert.match(runtimeArtifact, /needs: \[post-merge-certification, backend-release-gate\]/)
+  assert.match(runtimeArtifact, /needs: \[release-target, post-merge-certification, backend-release-gate\]/)
   assert.doesNotMatch(runtimeArtifact, /FINNOR_LEGACY_DEPLOY_ENABLED|VERCEL_TOKEN|configure-aws-credentials|environment: production|id-token: write/)
   const smoke = runtimeArtifact.indexOf("bash scripts/release/smoke-worker-image.sh")
   const publish = runtimeArtifact.indexOf("bash scripts/release/publish-runtime-image.sh")
   assert.ok(smoke >= 0 && publish > smoke, "the exact runtime image must pass the owner smoke before publication")
-  const serialized = [...workflow.matchAll(/inline-session-policy: >-\n\s+(\{[^\n]+\})/g)].map(match => match[1])
-  assert.equal(serialized.length, 4)
+  const policies = text => [...text.matchAll(/inline-session-policy: >-\n\s+(\{[^\n]+\})/g)].map(match => match[1])
+  const serialized = policies(workflow)
+  const ec2Policies = policies(workflowJob(workflow, "ec2-deploy"))
+  assert.equal(serialized.length, 6)
+  assert.equal(ec2Policies.length, 2)
+  assert.deepEqual(JSON.parse(ec2Policies[1]).Statement, [{
+    Effect: "Allow", Action: "secretsmanager:GetSecretValue",
+    Resource: "arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/migrations-database-url-??????",
+  }])
   for (const policy of serialized) assert.ok(policy.length <= 2048, `STS session policy is ${policy.length} characters`)
   const compute = JSON.parse(serialized.at(-1))
   const actions = compute.Statement.flatMap(statement => [statement.Action].flat())
@@ -44,6 +72,297 @@ test("actual release sessions fit STS and cover CloudFormation ECS replacement h
   assert.deepEqual(cleanup[0].Condition, { StringEquals: { "aws:CalledViaFirst": "cloudformation.amazonaws.com", "aws:CalledViaLast": "cloudformation.amazonaws.com" } })
   assert.ok(!actions.some(action => /^(iam:(?:Put|Create|Attach|Update|Delete)|ec2:(?!Describe)|ecs:\*)/.test(action)))
   records.push({ case: "actual-release-session-handler-closure", sessionLengths: serialized.map(policy => policy.length), requiredActions: required, directDeregistrationNotGranted: true, actualCloudFormationExecutionProven: false })
+})
+
+test("certified main publishes the same native ARM64 image qualified on pull requests", () => {
+  const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
+  const qualification = readFileSync(join(root, ".github/workflows/arm64-runtime-qualification.yml"), "utf8")
+  const release = workflowJob(workflow, "runtime-arm64-artifact")
+  const pr = workflowJob(qualification, "native-runtime")
+  const owner = "./.github/workflows/arm64-runtime-build.yml"
+  assert.ok(release.includes("uses: " + owner))
+  assert.ok(pr.includes("uses: " + owner))
+  assert.match(release, /revision: \$\{\{ github.sha \}\}/)
+  assert.match(release, /publish: true/)
+  assert.doesNotMatch(qualification, /packages: write|publish: true/)
+  assert.deepEqual(verifyCiProcess(root).failures, [])
+  records.push({ case: "same-arm64-native-builder", releaseCommit: "github.sha", publishesFromPullRequest: false })
+})
+
+test("production dispatch uses the exact main history and can publish only from main", () => {
+  const security = readFileSync(join(root, ".github/workflows/security.yml"), "utf8")
+  const historyRange = security.match(/          (if \[\[ -n "\$PR_BASE_SHA"[\s\S]+?\n          fi)\n/)?.[1]
+  const guardRange = security.match(/          (if \[\[ "\$EVENT_NAME" == "workflow_dispatch"[\s\S]+?\n          fi)\n/)?.[1]
+  assert.ok(historyRange && guardRange)
+  const publisher = readFileSync(join(root, "scripts/release/publish-runtime-image.sh"), "utf8")
+    .split("node scripts/release/verify-release.mjs")[0]
+  const { canonicalGit } = JSON.parse(readFileSync(join(root, "infra/deployment/production.contract.json"), "utf8"))
+  const observations = []
+  const directory = mkdtempSync(join(tmpdir(), "finnor-dispatch-"))
+  try {
+    const git = (...args) => readGit(args, directory).trim()
+    git("init", "--quiet", "--initial-branch=main")
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--quiet", "--allow-empty", "-m", "base")
+    const previous = git("rev-parse", "HEAD")
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--quiet", "--allow-empty", "-m", "main")
+    const head = git("rev-parse", "HEAD")
+    const contractPath = "infra/deployment/production.contract.json"
+    mkdirSync(join(directory, dirname(contractPath)), { recursive: true })
+    cpSync(join(root, contractPath), join(directory, contractPath))
+    const env = { ...process.env, EVENT_NAME: "workflow_dispatch", PR_BASE_SHA: "", PR_HEAD_SHA: "", BASE_SHA: "", HEAD_SHA: head,
+      FINNOR_COMMIT_SHA: head, FINNOR_BUILD_ID: "fixture", GHCR_TOKEN: "fixture", RUNNER_TEMP: directory, GITHUB_OUTPUT: "/dev/null",
+      GITHUB_REPOSITORY: canonicalGit.repository, GITHUB_REPOSITORY_ID: String(canonicalGit.repositoryId),
+      GITHUB_REPOSITORY_OWNER_ID: String(canonicalGit.repositoryOwnerId), GITHUB_SHA: head, GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "1" }
+    for (const ref of ["refs/heads/main", "refs/heads/topic", "refs/tags/main"]) {
+      const fixture = { ...env, RELEASE_REF: ref, GITHUB_REF: ref, GITHUB_EVENT_NAME: "workflow_dispatch" }
+      const run = script => spawnSync("bash", ["-ec", script], { cwd: directory, env: fixture, encoding: "utf8", timeout: 1000 })
+      const scan = run(historyRange + '\n[[ "$base" == ' + previous + ' && "$head" == "$HEAD_SHA" ]]')
+      const guards = run(guardRange + '\n[[ "$BASE_SHA" == ' + previous + ' ]]')
+      const publish = run(publisher)
+      const allowed = ref === "refs/heads/main"
+      for (const result of [scan, guards, publish]) assert.equal(result.status, allowed ? 0 : 1, result.stderr)
+      observations.push({ ref, allowed })
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+  records.push({ case: "production-dispatch-prerequisites", observations, registryContacted: false })
+})
+
+test("production target preflight fails before builds when the deployment is unconfigured", () => {
+  const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
+  const preflight = workflowJob(workflow, "release-target")
+  const script = preflight.match(/^ {8}run: \|\n([\s\S]*)/m)?.[1].replace(/^ {10}/gm, "")
+  assert.ok(script)
+  const bindings = {
+    FINNOR_EC2_STAGE_ROLE_ARN: "arn:aws:iam::147192460071:role/stage-role",
+    FINNOR_EC2_ACTIVATE_ROLE_ARN: "arn:aws:iam::147192460071:role/release/activate-role",
+    FINNOR_EC2_STAGE_ACCOUNT: "147192460071",
+    FINNOR_EC2_STAGE_INSTANCE: "i-00000000000000001",
+    FINNOR_EC2_STAGE_BUCKET: "finnor-fixture",
+    FINNOR_EC2_STAGE_DOCUMENT_VERSION: "1",
+    FINNOR_EC2_ACTIVATE_DOCUMENT_VERSION: "2",
+  }
+  const keys = Object.keys(bindings)
+  const empty = Object.fromEntries(keys.map(key => [key, ""]))
+  const cases = [
+    { name: "no configuration", bindings: empty, missing: keys },
+    { name: "complete Virginia configuration", bindings, target: "ec2" },
+    { name: "legacy enabled", bindings: empty, legacy: "true", target: "legacy" },
+    { name: "conflicting targets", bindings, legacy: "true" },
+    ...keys.map(key => ({ name: `missing ${key}`, bindings: { ...bindings, [key]: "" }, missing: [key] })),
+    { name: "old Virginia account", bindings: { ...bindings, FINNOR_EC2_STAGE_ACCOUNT: "236550433442" }, invalid: "FINNOR_EC2_STAGE_ACCOUNT" },
+    ...["FINNOR_EC2_STAGE_ROLE_ARN", "FINNOR_EC2_ACTIVATE_ROLE_ARN"].map(key => ({
+      name: `old account in ${key}`,
+      bindings: { ...bindings, [key]: bindings[key].replace("147192460071", "236550433442") },
+      invalid: key,
+    })),
+  ]
+  const directory = mkdtempSync(join(tmpdir(), "finnor-target-preflight-"))
+  try {
+    const output = join(directory, "out")
+    for (const fixture of cases) {
+      writeFileSync(output, "")
+      const result = spawnSync("bash", ["-c", script], { encoding: "utf8", timeout: 1000, env: {
+        ...process.env, ...fixture.bindings, GITHUB_OUTPUT: output, FINNOR_LEGACY_DEPLOY_ENABLED: fixture.legacy ?? "",
+      } })
+      assert.equal(result.status, fixture.target ? 0 : 1, fixture.name + " " + result.stdout + result.stderr)
+      assert.equal(readFileSync(output, "utf8"), fixture.target ? `target=${fixture.target}\n` : "", fixture.name)
+      for (const missing of fixture.missing ?? []) assert.ok(result.stdout.includes(missing), fixture.name)
+      if (fixture.invalid) assert.ok(result.stdout.includes(fixture.invalid), fixture.name)
+    }
+  } finally { rmSync(directory, { recursive: true, force: true }) }
+  records.push({ case: "production-target-preflight", checks: cases.map(({ name, target }) => ({ name, target: target ?? null })) })
+})
+
+test("Virginia bootstrap prepares the control file for the certified activation inputs", () => {
+  const result = execFileSync("python3", ["-B", "-c", `
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import control
+
+with TemporaryDirectory() as directory:
+    state = Path(directory)
+    control.CONFIG = state
+    control.STATE = state
+    commit = "b" * 40
+    checksum = "c" * 64
+    common = {"migrationHead": "head.sql"}
+    previous = dict(common, commitSha="a" * 40, api="127.0.0.1:13100", frontend="127.0.0.1:13000", realtime="127.0.0.1:18090")
+    candidate = dict(common, commitSha=commit, api="127.0.0.1:23100", frontend="127.0.0.1:23000", realtime="127.0.0.1:28090")
+    baseline = {"slot": previous, "body": {"ok": True}}
+    (state / "previous-readiness.json").write_text(json.dumps(baseline))
+    slot = state / "frontend-slots" / f"{commit}-{checksum}"
+    slot.mkdir(parents=True)
+    (slot / "receipt.json").write_text(json.dumps({"commitSha": commit, "sha256": checksum,
+        "relativeDirectory": str(slot.relative_to(state) / "standalone"), "treeSha256": "d" * 64}))
+    control.initial_config(previous)
+    control.prepare(previous, candidate, SimpleNamespace(frontend_sha=checksum, web_sha="e" * 64,
+        image_digest="sha256:" + "f" * 64, image_id="sha256:" + "0" * 64, api_container="candidate-api"))
+    print(json.dumps([json.loads((state / "caddy.json").read_text()),
+        json.loads((state / "prepared-activation.json").read_text())]))
+`], { cwd: join(root, "infra/aws/finnor-virginia-origin"), encoding: "utf8" })
+  const [caddy, control] = JSON.parse(result)
+  assert.equal(caddy.admin.listen, "unix//admin/admin.sock")
+  assert.equal(control.adminSocket, "/var/lib/finnor-release/caddy-admin/admin.sock")
+  const routes = caddy.apps.http.servers.production.routes
+  for (const role of ["frontend", "realtime"]) {
+    const route = routes.find(route => route.match[0].host[0] === control.plan.hosts[role])
+    assert.equal(route.handle[0]["@id"], control.plan.ids[role])
+    assert.equal(route.handle[0].upstreams[0].dial, control.plan.previous[role])
+    assert.notEqual(control.plan.previous[role], control.plan.candidate[role])
+  }
+  assert.equal(control.plan.schema, "finnor.ec2-traffic.v1")
+  assert.deepEqual(control.previousReadiness, { ok: true })
+  assert.equal(control.apiContainer, "candidate-api")
+  assert.equal(control.staged.frontendSlot.treeSha256, "d".repeat(64))
+  records.push({ case: "virginia-bootstrap-control-file", schema: control.plan.schema })
+})
+
+test("Virginia frontend can read the private root-owned staged tree without write access", () => {
+  const compose = readFileSync(join(root, "infra/aws/finnor-virginia-origin/compose.yaml"), "utf8")
+  const frontend = compose.split("\n  frontend:\n")[1]
+  assert.match(frontend, /^    user: "0:0"$/m)
+  assert.match(frontend, /^        read_only: true$/m)
+  assert.match(frontend, /^    cap_drop: \[ALL\]$/m)
+  assert.match(frontend, /^    security_opt: \[no-new-privileges:true\]$/m)
+  records.push({ case: "virginia-staged-frontend-access", mount: "read-only", uid: 0 })
+})
+
+test("Virginia API keeps slot-specific provenance and hands off one host heartbeat", () => {
+  const compose = readFileSync(join(root, "infra/aws/finnor-virginia-origin/compose.yaml"), "utf8")
+  const api = compose.split("\n  frontend:\n")[0]
+  const lines = api.split("\n")
+  assert.ok(lines.includes('      FINNOR_DEPLOYMENT_ID: "${FINNOR_INSTANCE_ID:?}-${FINNOR_API_CONTAINER:?}"'))
+  assert.ok(lines.includes('      FINNOR_API_INSTANCE_ID: "${FINNOR_INSTANCE_ID:?}-api"'))
+  assert.match(api, /healthcheck:\s+test: .*\/api\/health'/)
+  assert.doesNotMatch(api, /\/api\/ready/)
+  records.push({ case: "virginia-api-slot-identity", deploymentBinding: "host and slot", heartbeatBinding: "host", healthcheck: "liveness only" })
+})
+
+test("production delivery accepts one completed deploy and refuses stage-only runs", () => {
+  const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
+  const delivery = workflowJob(workflow, "production-delivery")
+  const guard = delivery.match(/name: Require successful deployment of certified main[\s\S]*?^ {8}run: \|\n((?:^ {10}[^\n]*\n)+)/m)?.[1]
+  assert.ok(guard)
+  const script = guard.replace(/^ {10}/gm, "")
+  const proofs = [
+    ["stage only", "success", "success", "skipped", "success", "skipped", 1],
+    ["Virginia delivered", "success", "success", "skipped", "success", "success", 0],
+    ["legacy delivered", "success", "success", "success", "skipped", "skipped", 0],
+    ["both participants reported success", "success", "success", "success", "success", "success", 1],
+    ["missing certification", "success", "failure", "skipped", "success", "success", 1],
+    ["missing Virginia stage", "success", "success", "skipped", "skipped", "success", 1],
+    ["missing deploy configuration", "failure", "success", "skipped", "success", "success", 1],
+  ]
+  for (const [name, target, certification, legacy, stage, activation, status] of proofs) {
+    const run = spawnSync("bash", ["-c", script], { encoding: "utf8", env: {
+      ...process.env, TARGET_RESULT: target, CERTIFICATION_RESULT: certification, DEPLOY_RESULT: legacy,
+      EC2_STAGE_RESULT: stage, EC2_DEPLOY_RESULT: activation,
+    } })
+    assert.equal(run.status, status, name + " " + run.stdout + run.stderr)
+  }
+  records.push({ case: "production-delivery-job-results", checks: proofs.map(([name]) => name) })
+})
+
+test("Virginia release prepares both missing supplier canaries before publishing on the verified free plan", () => {
+  const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
+  const deploy = workflowJob(workflow, "ec2-deploy")
+  const step = deploy.match(/name: Publish and verify the certified supplier canaries[\s\S]*?^ {8}run: \|\n((?:^ {10}[^\n]*\n)+)/m)?.[1]
+  assert.ok(step, "Virginia must publish the same canary releases it requires before switching traffic")
+  const script = step.replace(/^ {10}/gm, "")
+  const provider = String.raw`node() {
+  case "$1" in
+    scripts/release/verify-supplier-canary-team.mjs)
+      printf 'plan\n' >> "$TRACE"
+      test "$SCENARIO" != 'paid-plan'
+      ;;
+    scripts/release/deploy-production.mjs)
+      printf '%s %s\n' "$2" "$3" >> "$TRACE"
+      if [ "$3" = '--prepare-only' ]; then
+        [ "$SCENARIO/$2" != 'failed-prepare/supplierCanaryAuth' ]
+      else
+        printf '{"app":"%s","commitSha":"%s","deploymentUrl":"https://%s-fixture.vercel.app"}\n' "$2" "$GITHUB_SHA" "$2" > "$5"
+      fi
+      ;;
+    scripts/release/verify-supplier-canary-release.mjs)
+      printf 'verify %s %s %s\n' "$2" "$3" "$4" >> "$TRACE"
+      [ "$SCENARIO" = 'already-current' ] || [ -s "$RUNNER_TEMP/finnor-$2.json" ]
+      ;;
+    *) "$REAL_NODE" "$@" ;;
+  esac
+}
+`
+  const sha = "a".repeat(40)
+  const observations = []
+  for (const scenario of ["already-current", "paid-plan", "failed-prepare", "publish-both"]) {
+    const directory = mkdtempSync(join(tmpdir(), "finnor-supplier-canary-release-"))
+    try {
+      const trace = join(directory, "trace")
+      const result = spawnSync("bash", ["-c", provider + script], {
+        cwd: root, encoding: "utf8", timeout: 20_000,
+        env: { ...process.env, REAL_NODE: process.execPath, SCENARIO: scenario, GITHUB_SHA: sha, RUNNER_TEMP: directory, TRACE: trace },
+      })
+      const commands = readFileSync(trace, "utf8").trim().split("\n")
+      const plan = commands.indexOf("plan")
+      const mutations = commands.filter(command => /--(?:prepare|deploy)-only$/.test(command))
+      assert.equal(result.status, ["already-current", "publish-both"].includes(scenario) ? 0 : 1, result.stderr)
+      if (scenario === "already-current") assert.equal(plan, -1)
+      else assert.ok(plan >= 0)
+      if (scenario === "failed-prepare" || scenario === "publish-both") {
+        assert.deepEqual(mutations.slice(0, 2), ["supplierCanaryApp --prepare-only", "supplierCanaryAuth --prepare-only"])
+        assert.ok(plan < commands.indexOf(mutations[0]))
+      } else assert.deepEqual(mutations, [])
+      if (scenario === "publish-both") {
+        assert.deepEqual(mutations.slice(2), ["supplierCanaryApp --deploy-only", "supplierCanaryAuth --deploy-only"])
+        for (const component of ["supplierCanaryApp", "supplierCanaryAuth"]) {
+          assert.ok(commands.includes(`verify ${component} https://${component.toLowerCase()}-fixture.vercel.app ${sha}`))
+        }
+        assert.equal(commands.filter(command => command.startsWith("verify ")).length, 6)
+      } else assert.ok(mutations.every(command => command.endsWith("--prepare-only")))
+      observations.push({ scenario, status: result.status, commands })
+    } finally { rmSync(directory, { recursive: true, force: true }) }
+  }
+  records.push({ case: "virginia-supplier-canary-publication", observations, providerTransport: "fixture" })
+})
+
+test("Virginia migration invokes the protected runner only with a retrieved owner URL", () => {
+  const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
+  const deploy = workflowJob(workflow, "ec2-deploy")
+  const step = deploy.match(/name: Migrate production database[\s\S]*?^ {8}run: \|\n((?:^ {10}[^\n]*\n)+)/m)?.[1]
+  assert.ok(step)
+  const fixture = "postgres://postgres.project:fixture%21@pooler:5432/postgres"
+  const provider = String.raw`aws() {
+  [[ "$*" == '--region us-east-1 secretsmanager get-secret-value --secret-id finnor/prod/migrations-database-url --query SecretString --output text' ]] || return 8
+  case "$SCENARIO" in
+    denied) return 9 ;;
+    empty) printf 'None\n' ;;
+    multiline) printf '%s\nextra\n' "$FIXTURE" ;;
+    *) printf '%s\n' "$FIXTURE" ;;
+  esac
+}
+npm() {
+  printf 'runner-called\n'
+  [[ "$*" == 'run release:migrate:production -- --ec2' && "$MIGRATIONS_DATABASE_URL" == "$FIXTURE" && -z "$AWS_ACCESS_KEY_ID$AWS_SECRET_ACCESS_KEY$AWS_SESSION_TOKEN" ]] || return 7
+  [[ "$SCENARIO" != migration-fails ]] || return 6
+}
+`
+  const scenarios = ["denied", "empty", "multiline", "migration-fails", "success"]
+  for (const scenario of scenarios) {
+    const result = spawnSync("bash", ["-c", provider + step.replace(/^ {10}/gm, "")], {
+      env: { ...process.env, FIXTURE: fixture, SCENARIO: scenario, AWS_ACCESS_KEY_ID: "fixture",
+        AWS_SECRET_ACCESS_KEY: "fixture", AWS_SESSION_TOKEN: "fixture" },
+      encoding: "utf8", timeout: 10_000,
+    })
+    assert.equal(result.status, { denied: 9, empty: 1, multiline: 1, "migration-fails": 6, success: 0 }[scenario])
+    const invokesRunner = ["migration-fails", "success"].includes(scenario)
+    assert.equal(result.stdout.includes("runner-called"), invokesRunner)
+    assert.equal(result.stdout.includes("::add-mask::"), invokesRunner)
+    assert.ok(!result.stdout.includes(fixture) && !result.stderr.includes(fixture))
+  }
+  records.push({ case: "virginia-migration-secret", scenarios })
 })
 
 test("actual image-owner shell collects independent R4 evidence and fails closed", () => {
@@ -160,17 +479,28 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["w3-compiler-heap-regressed", "w3-owning-episode.yml", text => text.replace("--max-old-space-size=3072", "--max-old-space-size=2048")],
     ["w3-finite-outcome-omitted", "w3-owning-episode.yml", text => text.replace("name: Retain a finite W3 outcome", "name: Hide the W3 outcome")],
     ["duplicate-main-trigger", "ci.yml", text => text.replace("  workflow_call:", "  push:\n    branches: [main]\n  workflow_call:")],
+    ["worker-cache-export-on-pr", "ci.yml", text => text.replace("github.event_name != 'pull_request' && format('type=gha,mode=max,scope=finnor-worker-{0}'", "format('type=gha,mode=max,scope=finnor-worker-{0}'")],
+    ["worker-cache-producer-not-on-main", "worker-build-cache.yml", text => text.replace("branches: [main]", "branches: [other]")],
+    ["worker-cache-producer-uses-wrong-scope", "worker-build-cache.yml", text => text.replace("cache-to: type=gha,mode=max,scope=finnor-worker-r2-", "cache-to: type=gha,mode=max,scope=finnor-worker-other-")],
     ["unguarded-image-work", "pr-verdict.yml", text => text.replace("needs: [classify, source]", "needs: classify")],
-    ...["frontend-artifact", "runtime-artifact", "ec2-stage", "release"].map(job => [
+    ...["frontend-artifact", "runtime-artifact", "ec2-stage", "ec2-deploy", "release"].map(job => [
       `skip-certified-${job}`, "production-release.yml", text => {
         const block = workflowJob(text, job)
         return text.replace(block, block.replace("!cancelled()", "success()"))
       },
     ]),
     ["stage-without-successful-frontend", "production-release.yml", text => text.replace("needs.frontend-artifact.result == 'success'", "true")],
+    ["arm64-release-without-certification", "production-release.yml", text => {
+      const job = workflowJob(text, "runtime-arm64-artifact")
+      return text.replace(job, job.replace("needs.post-merge-certification.result == 'success'", "true"))
+    }],
+    ["arm64-publish-without-smoke", "arm64-runtime-build.yml", text => text.replace("bash scripts/release/smoke-worker-image.sh", "true")],
+    ["arm64-publish-from-pr", "arm64-runtime-qualification.yml", text => text.replace("contents: read", "packages: write")],
     ["deploy-without-successful-runtime", "production-release.yml", text => text.replace("needs.runtime-artifact.result == 'success'", "true")],
+    ["ec2-without-database-migration", "production-release.yml", text => text.replace("npm run release:migrate:production -- --ec2", "true")],
+    ["ec2-migration-without-preflight", "production-release.yml", text => text.replace("activate-ec2-release.mjs --preflight-only", "activate-ec2-release.mjs")],
     ["ec2-stage-uses-x64-build", "production-release.yml", text => text.replace("runs-on: ubuntu-24.04-arm", "runs-on: ubuntu-latest")],
-    ["ec2-stage-skips-certification", "production-release.yml", text => text.replace("needs: [post-merge-certification, frontend-artifact]", "needs: [frontend-artifact]")],
+    ["ec2-stage-skips-certification", "production-release.yml", text => text.replace("needs: [release-target, post-merge-certification, frontend-artifact]", "needs: [release-target, frontend-artifact]")],
     ["ec2-stage-misses-protected-environment", "production-release.yml", text => text.replace("timeout-minutes: 15\n    environment: production", "timeout-minutes: 15")],
     ["ec2-stage-misses-guard-environment", "production-release.yml", text => {
       const job = workflowJob(text, "ec2-stage")
@@ -179,6 +509,23 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["frontend-build-omits-verified-production-auth", "production-release.yml", text =>
       text.replace('node scripts/release/verify-production-browser-auth.mjs >> "$GITHUB_ENV"', "true")],
     ["ec2-stage-counted-as-deploy", "production-release.yml", text => text.replace("DEPLOY_RESULT: ${{ needs.release.result }}", "DEPLOY_RESULT: ${{ needs.ec2-stage.result }}")],
+    ["ec2-stage-counted-as-activation", "production-release.yml", text => text.replace("EC2_DEPLOY_RESULT: ${{ needs.ec2-deploy.result }}", "EC2_DEPLOY_RESULT: ${{ needs.ec2-stage.result }}")],
+    ...["runtime-arm64-artifact", "ec2-deploy"].map(name => [
+      `${name}-without-staging`, "production-release.yml", text => {
+        const job = workflowJob(text, name)
+        return text.replace(job, job.replace("needs.ec2-stage.result == 'success'", "true"))
+      },
+    ]),
+    ["production-source-checks-before-target", "production-release.yml", text => {
+      const job = workflowJob(text, "source-release-gate")
+      return text.replace(job, job.replace("needs: release-target", "needs: []"))
+    }],
+    ["production-dispatch-with-inputs", "production-release.yml", text => text.replace("  workflow_dispatch:", "  workflow_dispatch:\n    inputs: {}")],
+    ["production-dispatch-off-main", "production-release.yml", text => text.replace("if: ${{ github.ref == 'refs/heads/main' }}", "if: ${{ true }}")],
+    ["production-dispatch-skips-dependency-scan", "production-release.yml", text => text.replace("run_dependency_scan: true", "run_dependency_scan: false")],
+    ["ec2-activation-cannot-publish-missing-supplier-canaries", "production-release.yml", text =>
+      text.replace('node scripts/release/deploy-production.mjs "$component" --deploy-only', 'node scripts/release/deploy-production.mjs "$component" --prepare-only')],
+    ["ec2-activation-uses-amd64", "production-release.yml", text => text.replace("FINNOR_RUNTIME_IMAGE_ID: ${{ needs.runtime-arm64-artifact.outputs.image_id }}", "FINNOR_RUNTIME_IMAGE_ID: ${{ needs.runtime-artifact.outputs.image_id }}")],
     ["release-omits-validated-z4-artifact", "production-release.yml", text => text.replace("needs.backend-release-gate.outputs.z4_native_artifact", "github.run_attempt")],
     ["release-native-installer-dirties-the-checkout", "production-release.yml", text =>
       text.replace("python3 -B finnor-os/scripts/project-z/z4/ci-native.py install", "python3 finnor-os/scripts/project-z/z4/ci-native.py install")],
@@ -192,7 +539,8 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     }],
     ["production-misses-security", "production-release.yml", text => text.replace(", security-release-gate", "")],
     ["delivery-skips-deploy-result", "production-release.yml", text => text.replace("DEPLOY_RESULT: ${{ needs.release.result }}", "DEPLOY_RESULT: success")],
-    ["delivery-skipped-with-deploy", "production-release.yml", text => text.replace("  production-delivery:\n    name: Verify public production delivery\n    if: ${{ always() }}", "  production-delivery:\n    name: Verify public production delivery")],
+    ["delivery-skipped-with-deploy", "production-release.yml", text => text.replace("  production-delivery:\n    name: Verify public production delivery\n    if: ${{ always() && github.ref == 'refs/heads/main' }}", "  production-delivery:\n    name: Verify public production delivery")],
+    ["delivery-dispatch-off-main", "production-release.yml", text => text.replace("always() && github.ref == 'refs/heads/main'", "always()")],
     ["production-cancelled", "production-release.yml", text => text.replace("cancel-in-progress: false", "cancel-in-progress: true")],
     ["missing-test-shard", "ci.yml", text => text.replace("shard: [1, 2, 3]", "shard: [1, 2]")],
     ["s4-unpinned-interpreter", "ci.yml", text => text.replaceAll("3.12.13", "3.14.4")],

@@ -6,6 +6,9 @@ import { expectedProductionOidcSubject } from "./production-mutation-guard.mjs"
 const document = JSON.parse(
   readFileSync(new URL("../../infra/aws/finnor-ec2-stage.json", import.meta.url), "utf8"),
 )
+const activationDocument = JSON.parse(
+  readFileSync(new URL("../../infra/aws/finnor-ec2-activate.json", import.meta.url), "utf8"),
+)
 const ref = (name) => ({ Ref: name })
 const sub = (expression) => ({ "Fn::Sub": expression })
 const context = (why, must) => ({ "com.aws.cloudformation.Context": { why, must } })
@@ -17,11 +20,14 @@ const instanceArn = sub(
 const documentArn = sub(
   "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${StageDocument}",
 )
+const activationDocumentArn = sub(
+  "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${ActivationDocument}",
+)
 const requestedRegion = { StringEquals: { "aws:RequestedRegion": ref("AWS::Region") } }
 
 const stack = {
   AWSTemplateFormatVersion: "2010-09-09",
-  Description: "Let the protected FINNOR release stage certified web archives on the existing origin.",
+  Description: "Let the protected FINNOR release stage and activate certified artifacts on the existing origin.",
   Metadata: { AWSToolsMetrics: { AWSAgentToolkit: "aws-cloudformation@2" } },
   Parameters: {
     ExpectedProject: {
@@ -248,5 +254,65 @@ const stack = {
     StageDocumentName: { Value: ref("StageDocument") },
   },
 }
+
+stack.Resources.ActivationDocument = {
+  Type: "AWS::SSM::Document",
+  Metadata: context("Install the fixed command that activates the certified, prepared runtime.", [
+    "Use the staging lock and invoke only the staged release's verified activation source.",
+  ]),
+  Properties: {
+    ...stack.Resources.StageDocument.Properties,
+    Name: "Finnor-Activate-Certified-Release",
+    Content: activationDocument,
+  },
+}
+const stageRole = stack.Resources.StageRole.Properties
+stack.Resources.ActivationRole = {
+  Type: "AWS::IAM::Role",
+  Metadata: context("Allow the protected release to activate traffic on the verified origin.", [
+    "Restrict command execution to the activation document and the verified instance.",
+  ]),
+  Properties: {
+    AssumeRolePolicyDocument: stageRole.AssumeRolePolicyDocument,
+    Policies: [{
+      PolicyName: "ActivateCertifiedRelease",
+      PolicyDocument: {
+        Version: "2012-10-17",
+        Statement: [
+          ...stageRole.Policies[0].PolicyDocument.Statement.filter(
+            statement => statement.Sid === "CheckPlan" || statement.Sid === "CheckInstanceAndCommand",
+          ),
+          {
+            Sid: "ReadActivationDocument",
+            Effect: "Allow",
+            Action: ["ssm:DescribeDocument", "ssm:GetDocument"],
+            Resource: activationDocumentArn,
+          },
+          {
+            Sid: "ActivateOnOrigin",
+            Effect: "Allow",
+            Action: "ssm:SendCommand",
+            Resource: [activationDocumentArn, instanceArn],
+          },
+        ],
+      },
+    }],
+  },
+}
+stack.Outputs.ActivationRoleArn = { Value: { "Fn::GetAtt": ["ActivationRole", "Arn"] } }
+stack.Outputs.ActivationDocumentName = { Value: ref("ActivationDocument") }
+
+stageRole.Policies.push({
+  PolicyName: "ReadProductionMigrationConnection",
+  PolicyDocument: {
+    Version: "2012-10-17",
+    Statement: [{
+      Effect: "Allow",
+      Action: "secretsmanager:GetSecretValue",
+      Resource: sub("arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:finnor/prod/migrations-database-url-??????"),
+      Condition: requestedRegion,
+    }],
+  },
+})
 
 process.stdout.write(JSON.stringify(stack, null, 2) + "\n")

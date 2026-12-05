@@ -1,6 +1,6 @@
 import { COMPUTE_CLASSES } from "./compute-plane-policy.mjs"
 
-export function evaluateProductionReadiness({ responseOk, status, body, expectedSha }) {
+export function evaluateProductionReadiness({ responseOk, status, body, expectedSha, expectedMigrationHead }) {
   const authority = body?.checks?.productAuthority?.detail
   const release = body?.checks?.runtimeRelease?.detail
   const provenance = body?.provenance
@@ -19,7 +19,8 @@ export function evaluateProductionReadiness({ responseOk, status, body, expected
     runtimeRelease: body?.checks?.runtimeRelease?.ok === true,
     expectedRelease: release?.expectedReleaseSha === expectedSha,
     provenanceRelease: provenance?.commitSha === expectedSha && provenance?.traceable === true,
-    migration: body?.checks?.migrations?.ok === true,
+    migration: body?.checks?.migrations?.ok === true
+      && (expectedMigrationHead === undefined || body.checks.migrations.detail === expectedMigrationHead),
     workerFleet: body?.checks?.workerFleet?.ok === true
       && COMPUTE_CLASSES.every((workload) => Number.isInteger(workerCounts?.[workload]) && workerCounts[workload] > 0),
     managedSecrets: secrets?.ok === true && ["aws-secrets-manager", "mounted-files"].includes(secrets.detail),
