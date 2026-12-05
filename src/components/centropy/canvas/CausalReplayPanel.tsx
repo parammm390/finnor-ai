@@ -36,13 +36,16 @@ function ReplayRead({ workId, storageKey, scope, onClose, returnLabel }: {
     const position = refresh === 0 ? readInspectionPosition(storageKey) : null
     const storedView = ReplayViewSchema.safeParse(position?.section)
     const pinned = position && storedView.success && /^[a-f0-9]{64}$/.test(position.revision) && position.offset % 24 === 0
-    const query: Record<string, string> = pinned ? { revision: position.revision, section: storedView.data, offset: String(position.offset) } : {}
+    const requested = pinned ? { section: storedView.data, offset: position.offset } : { section: "path", offset: 0 }
+    const query: Record<string, string> = pinned
+      ? { revision: position.revision, section: requested.section, offset: String(requested.offset) }
+      : {}
     const current = () => !controller.signal.aborted && isCurrent(key)
     void centropyGet<unknown>(`works/${workId}/replay`, { view: "plan", ...query }, controller.signal).then(raw => {
       if (!current()) return
       const data = ReplayPlanSchema.parse(raw)
       const first = decodePage(data.first, workId, data.plan)
-      if (first.section !== (query.section ?? "path") || first.offset !== Number(query.offset ?? "0")) {
+      if (first.section !== requested.section || first.offset !== requested.offset) {
         throw new Error("The replay opened a different history window.")
       }
       setResult(data)

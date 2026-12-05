@@ -33,9 +33,10 @@ export function ArtifactInspection({
   children: (anchors: ArtifactNode[], locate: (id: string, hash: string) => void) => ReactNode;
 }) {
   const { documentId, versionId, semanticHash, sections, windowSize } = plan
-  const path = `documents/${documentId}/artifact/ir/${versionId}`
+  const readPinnedVersion = (query: Record<string, string>, signal: AbortSignal) =>
+    centropyGet<unknown>(`documents/${documentId}/artifact/ir/${versionId}`, query, signal)
   const windows = useInspectionWindows(decodePage(plan.first), windowSize, isCurrent, async (location, signal) => {
-    const result = ArtifactWindowSchema.parse(await centropyGet<unknown>(path, {
+    const result = ArtifactWindowSchema.parse(await readPinnedVersion({
       view: "window", semanticHash, section: location.section, range: location.range, offset: String(location.offset),
     }, signal))
     if (!validArtifactWindow(plan, result)) throw new Error("The content did not match the pinned artifact version.")
@@ -78,7 +79,7 @@ export function ArtifactInspection({
     setFinding(true)
     setFindError(null)
     const current = () => !controller.signal.aborted && isCurrent()
-    void centropyGet<unknown>(path, { view: "locate", semanticHash, anchorId: id, anchorHash: hash }, controller.signal).then(raw => {
+    void readPinnedVersion({ view: "locate", semanticHash, anchorId: id, anchorHash: hash }, controller.signal).then(raw => {
       if (!current()) return
       const result = ArtifactLocationSchema.parse(raw)
       if (result.anchorId !== id || result.anchorHash !== hash || !sameArtifactIdentity(plan, result) ||

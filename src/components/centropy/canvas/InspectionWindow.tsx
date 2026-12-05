@@ -42,8 +42,11 @@ export function useInspectionWindows<T>(first: InspectionPage<T>, size: number, 
       return
     }
     const key = pageKey(next)
-    cacheBytes.current -= cache.current.get(key)?.bytes ?? 0
-    cache.current.delete(key)
+    const previous = cache.current.get(key)
+    if (previous) {
+      cacheBytes.current -= previous.bytes
+      cache.current.delete(key)
+    }
     while (cache.current.size >= MAX_ADDITIONAL_WINDOWS || firstBytes + cacheBytes.current + bytes > CACHE_LIMIT) {
       const earliest = cache.current.keys().next().value!
       cacheBytes.current -= cache.current.get(earliest)!.bytes

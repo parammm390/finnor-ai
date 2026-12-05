@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "3059f3b1c934eca08beb853fb1fbb83757bb96cf6caed285f9b672e7c3598475"
+      "sha256": "50571fe7255ecaf75fc328e634e531fcc289505fca53518895cc13b88a47db59"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "d6f1dbfbf9c6ac33b07f878053e68dca52bb6b05d05a2728a03d5535dfa14762"
+      "sha256": "6a8bac3e4dd266c2baa72e71e170ce65cfdb5f8c2782c11500ec062a62155ed2"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -580,7 +580,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/artifacts/src/index.ts",
-      "sha256": "499a14b92c760c5188a72424cd5f0116d683fb0ab50b4c6ffaf9cdcff34cbb83"
+      "sha256": "0b9676d092af390a8770832825f1b8162ce421baeabdcbb6ebfcf8aba5976e1c"
     },
     {
       "path": "finnor-os/packages/artifacts/src/provider-operation.ts",
@@ -596,7 +596,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/artifacts/src/service.ts",
-      "sha256": "13b5f7538e2ef78303347185fb7cdf06adc317192abedf9b80a7aab387488c06"
+      "sha256": "a803a46289dbffb7067eeece56cd08b599c8e2397ee08b7e8f09838f74f1cbd3"
     },
     {
       "path": "finnor-os/packages/artifacts/src/telemetry.ts",
@@ -3276,7 +3276,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/read-models/src/causal-replay.ts",
-      "sha256": "921375b5cdbc90e0559111df1ec7c20f685927251919143a52797c0557479367"
+      "sha256": "13f43d4542f084f4c18d104023338b1ca0c6f3e1d1a5ca66d477b7801be4e39d"
     },
     {
       "path": "finnor-os/packages/read-models/src/execution-projection.ts",
@@ -3876,15 +3876,15 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/ArtifactCanvas.tsx",
-      "sha256": "b8019a6a506ae1183efe0f3ce9a27371ccf564bb3f028c5022d48484e7e3f22d"
+      "sha256": "ce76959f57b79b4f5b8755d7534eeed8aa4c47a91b1ad1dab8c6e8f898cc94ec"
     },
     {
       "path": "src/components/centropy/canvas/ArtifactDocumentEditor.tsx",
-      "sha256": "a8acfb74da9be6a994c211cc280817d41899e4014bc5a8d6dc70b5dd5030f9e8"
+      "sha256": "79549e00e92a01998155c33f50d55c96397ce93b3c098548dcba8011f815eb2e"
     },
     {
       "path": "src/components/centropy/canvas/ArtifactGovernanceDesk.tsx",
-      "sha256": "4cf1db95cd3006d57d7b2c6e283bb0b7f412cf40612afed3d6317c77b82409df"
+      "sha256": "f2d4db828c48cfe834db6bc604bbeb980bcdeb94a7f3d99620c4ac365df06dbc"
     },
     {
       "path": "src/components/centropy/canvas/ArtifactIcHandoff.tsx",
@@ -3892,7 +3892,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/ArtifactPresentationEditor.tsx",
-      "sha256": "fa546dd9106e492e14e42e68c773d6c4cb7cc045971440fffb0f53af73f8d5a1"
+      "sha256": "b7fbaa7dfce92faf1692d26770b51cd161d42fdadc0f7ff6b79213f6a3da5b59"
     },
     {
       "path": "src/components/centropy/canvas/ArtifactPublicationDesk.tsx",
@@ -3900,11 +3900,11 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/ArtifactRecordControls.tsx",
-      "sha256": "594ed47ade01383ce159bcab606d80c527ee1646ec202a5cf505da85b4bae099"
+      "sha256": "80dfd2cd4e032707f452c306e4b4bd2760b4764c075d36c2078a9f4d421972b6"
     },
     {
       "path": "src/components/centropy/canvas/ArtifactSpreadsheetEditor.tsx",
-      "sha256": "28194ec311cb8eec768c0ddacf5b0fcaf733775de2b67c33585785263f3ca9da"
+      "sha256": "bbe3f075a156df1dcabad4eebf5ad244a7de968543484ea4d72601c86f3193bd"
     },
     {
       "path": "src/components/centropy/canvas/ArtifactTemplateDesk.tsx",
@@ -3964,7 +3964,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/DocumentCapabilityDesk.tsx",
-      "sha256": "e66c550720058048b87e69a500ea55fe0fe747a8a8fe2f3ff3f9cb4bd4b3c0bb"
+      "sha256": "2908adae3671b282c38b5180d367fcad502e747ee3c8fc991b7c69ac620a391a"
     },
     {
       "path": "src/components/centropy/canvas/ElicitationProtocolReview.tsx",
@@ -4584,7 +4584,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/CausalReplayPanel.tsx",
-      "sha256": "93ddbf6bca5b73de4f6bfe8ceaf4d7c573157793c9c980fcfc4643b96ff673ec"
+      "sha256": "a1566d2065f23c883545aa50e622e6daa0bf7370a7256ba005f4b655698b7ca6"
     },
     {
       "path": "src/components/centropy/canvas/EconomicActionTheoryPanel.tsx",
@@ -4604,7 +4604,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/causal-replay-contract.ts",
-      "sha256": "9197820f4d10fb54f375b0b47c86a3d641fbe6ef85d2e29f354cbf73d41353c0"
+      "sha256": "d9ebf419705ad280981b811d94dcccffef1594a94e6f4de64e045d3745e3c738"
     },
     {
       "path": "src/components/centropy/canvas/use-canvas-sources.ts",
@@ -4676,7 +4676,7 @@ export default {
     },
     {
       "path": "src/components/centropy/shell/centropy.css",
-      "sha256": "7a7d935d38ae5e8e332c2153878e2dcbef0d5d3282fa5b94e3fa83d3d865d2a8"
+      "sha256": "9dad0db898374217aabd7fbf0cf96f0ada0ef504cea9c247cd804bfee2a5abd8"
     },
     {
       "path": "src/components/centropy/thread/Composer.tsx",
@@ -6165,7 +6165,23 @@ export default {
     {
       "path": "scripts/release/release-policy.d.mts",
       "sha256": "c48b8d4eaf623b3c17725714eb98979bcd7c21fff49c2aad3d8336db82b48bc0"
+    },
+    {
+      "path": "finnor-os/packages/artifacts/src/inspection.ts",
+      "sha256": "1a99c2895ee6a8ab30d8c879d17e0a905e229d5bd5b4c6000f72ae58a19d5fe8"
+    },
+    {
+      "path": "src/components/centropy/canvas/ArtifactInspection.tsx",
+      "sha256": "b31d3eb1b55cfe865d8044ee34ae432807f23ba57fa9ea0970770a5f77467a88"
+    },
+    {
+      "path": "src/components/centropy/canvas/InspectionWindow.tsx",
+      "sha256": "7cd135222586671185d10138e9cdf3b0f21be21b2bbb3f8496eda438e143145b"
+    },
+    {
+      "path": "src/components/centropy/canvas/artifact-inspection-contract.ts",
+      "sha256": "ea0f61f196be3d1801f162f3affd8e0b87f0439363f3b4f68fb0a9f17c9fafa0"
     }
   ],
-  "sourceDigest": "444f9097f026967efa06f3fe0905e013b6e96a67df9d3a45d1e4f9bd21597757"
+  "sourceDigest": "82c3d88b60cce3f02f52e4971faec41943fa53b09d443bf925da3261d17b8a59"
 } as const;

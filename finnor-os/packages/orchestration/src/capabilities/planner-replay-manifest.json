@@ -85,8 +85,13 @@
     },
     {
       "file": "packages/artifacts/src/index.ts",
-      "bytes": 450,
-      "sha256": "499a14b92c760c5188a72424cd5f0116d683fb0ab50b4c6ffaf9cdcff34cbb83"
+      "bytes": 480,
+      "sha256": "0b9676d092af390a8770832825f1b8162ce421baeabdcbb6ebfcf8aba5976e1c"
+    },
+    {
+      "file": "packages/artifacts/src/inspection.ts",
+      "bytes": 4873,
+      "sha256": "1a99c2895ee6a8ab30d8c879d17e0a905e229d5bd5b4c6000f72ae58a19d5fe8"
     },
     {
       "file": "packages/artifacts/src/provider-operation.ts",
@@ -105,8 +110,8 @@
     },
     {
       "file": "packages/artifacts/src/service.ts",
-      "bytes": 40201,
-      "sha256": "13b5f7538e2ef78303347185fb7cdf06adc317192abedf9b80a7aab387488c06"
+      "bytes": 40643,
+      "sha256": "a803a46289dbffb7067eeece56cd08b599c8e2397ee08b7e8f09838f74f1cbd3"
     },
     {
       "file": "packages/artifacts/src/telemetry.ts",
@@ -3665,13 +3670,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 270170,
-      "sha256": "954b8235f52fa64b0a478135bb0d46cec450490a06328d15949db186105d56d8"
+      "bytes": 270838,
+      "sha256": "22981228f819a7553b46a02d8dff1ec2fafc96e6d63e43360cf26dc71ec0e354"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 103638,
-      "sha256": "3059f3b1c934eca08beb853fb1fbb83757bb96cf6caed285f9b672e7c3598475"
+      "bytes": 103874,
+      "sha256": "50571fe7255ecaf75fc328e634e531fcc289505fca53518895cc13b88a47db59"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
@@ -3805,8 +3810,8 @@
     },
     {
       "file": "packages/read-models/src/causal-replay.ts",
-      "bytes": 95769,
-      "sha256": "921375b5cdbc90e0559111df1ec7c20f685927251919143a52797c0557479367"
+      "bytes": 95733,
+      "sha256": "13f43d4542f084f4c18d104023338b1ca0c6f3e1d1a5ca66d477b7801be4e39d"
     },
     {
       "file": "packages/read-models/src/execution-projection.ts",
