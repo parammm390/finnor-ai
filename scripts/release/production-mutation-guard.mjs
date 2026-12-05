@@ -187,7 +187,9 @@ export function validateProductionMutationAuthorization({
   if (!policy || policy.schema !== "finnor-production-mutation-authorization.v1") throw new Error("production mutation authorization policy is missing or unsupported")
   if (!policy.allowedOperations?.includes(operation)) throw new Error(`production operation is not allowlisted: ${operation}`)
   if (context.actions !== "true") throw new Error("production mutation is restricted to GitHub Actions")
-  if (context.eventName !== "push") throw new Error(`production mutation requires the canonical push event, received ${context.eventName ?? "<missing>"}`)
+  if (context.eventName !== "push" && context.eventName !== "workflow_dispatch") {
+    throw new Error(`production mutation requires a push or workflow_dispatch event, received ${context.eventName ?? "<missing>"}`)
+  }
   if (context.ref !== `refs/heads/${contract.canonicalGit.branch}`) throw new Error(`production mutation requires refs/heads/${contract.canonicalGit.branch}`)
   if (context.repository !== contract.canonicalGit.repository) throw new Error("production mutation repository does not match the canonical contract")
   if (String(context.repositoryId) !== String(contract.canonicalGit.repositoryId)) throw new Error("production mutation repository id does not match the canonical contract")
@@ -231,7 +233,7 @@ export function validateProductionMutationAuthorization({
   if (
     String(live.run?.id) !== String(context.runId)
     || Number(live.run?.run_attempt) !== Number(context.runAttempt)
-    || live.run?.event !== "push"
+    || live.run?.event !== context.eventName
     || live.run?.head_branch !== contract.canonicalGit.branch
     || live.run?.head_sha?.toLowerCase() !== context.sha
     || live.run?.path !== policy.workflowPath
