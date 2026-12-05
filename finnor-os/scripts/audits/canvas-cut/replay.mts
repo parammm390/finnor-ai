@@ -39,7 +39,8 @@ const next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", 
   },
 });
 const evidence: Record<string, unknown> = { profile: "signed loopback identity, mounted Canvas, canonical owner routes and PostgreSQL",
-  rounds, buckets: [], failures: [], acceptance: { incompatible: 0, missingEligible: 0 } };
+  rounds, resources: { localAppPoolMaximum: 10, postgresMaxConnections: 18, postgresSharedBuffers: "64MB", browsers: 1, loadWriters: 1 },
+  buckets: [], failures: [] };
 
 function workbook(amount: number): Buffer {
   const archive = new OfficePackage(createBlankArtifactBytes("xlsx"));
@@ -122,14 +123,15 @@ async function run(multiplier: number, browser: Awaited<ReturnType<typeof chromi
        CROSS JOIN LATERAL jsonb_array_elements(s.ir->'nodes') n
        WHERE c.tenant_id=$1 AND c.id=$2 AND n->>'hash' ~ '^[a-f0-9]{64}$' LIMIT 1`,
       [auth.tenantId, fixture.icCaseId, original.documentId, original.version.id, randomUUID(), auth.userId]).then(result => assert.equal(result.rowCount, 1));
-    const unrelated = await Promise.all(Array.from({ length: 4 }, async (_, index) => {
+    const unrelated: string[] = [];
+    for (let index = 0; index < 4; index++) {
       const company = randomUUID();
       await db.admin.query("INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind) VALUES($1,$2,$3,$3,'other')",
         [company, auth.tenantId, "unrelated-" + index]);
       const deal = await createDeal(actor, { targetOrganizationId: company, name: "Unrelated " + index, dealLeadEmployeeId: auth.userId,
         signedLoiAt: new Date(Date.now() - 86400000), targetClosingAt: new Date(Date.now() + 86400000 * 30) });
-      return String(deal.row.id);
-    }));
+      unrelated.push(String(deal.row.id));
+    }
     writer = new pg.Client({ connectionString: db.url });
     await writer.connect();
     // Deal graph owners may advance graph_version without rewriting terms
@@ -139,6 +141,7 @@ async function run(multiplier: number, browser: Awaited<ReturnType<typeof chromi
         "UPDATE finnor_os.pe_deals SET graph_version=graph_version+1,updated_at=clock_timestamp() WHERE tenant_id=$2 AND id=$1 RETURNING graph_version",
         [id, auth.tenantId],
       );
+      const committedAt = performance.now();
       const current = await writer!.query<{ version: number }>(
         `SELECT entity_version AS version FROM finnor_os.canonical_entity_versions
           WHERE tenant_id=$1 AND entity_type='pe_deal' AND entity_id=$2
@@ -146,7 +149,7 @@ async function run(multiplier: number, browser: Awaited<ReturnType<typeof chromi
         [auth.tenantId, id, updated.rows[0].graph_version],
       );
       assert.equal(current.rowCount, 1, "Deal graph advance must create durable source history");
-      return current.rows[0]!.version;
+      return { version: current.rows[0]!.version, committedAt };
     };
 
     await page.goto(frontend + "/centropy/login", { timeout: 120_000 });
@@ -172,7 +175,7 @@ async function run(multiplier: number, browser: Awaited<ReturnType<typeof chromi
         if (!envelope || !rootVersion || rootVersion.entityVersion < minimumVersion || workbookHead?.versionId !== headVersion) return false;
         if (voteCount === 0 && !display.officialVoteAvailable) return false;
         if (envelope.sources.ic.votes.length !== voteCount || (voteCount === 3 && !envelope.sources.ic.decision)) return false;
-        return { display, envelope, rootVersion };
+        return { display, envelope, rootVersion, paintedAt: performance.now() };
       });
       const { manifest, sources } = rendered.envelope;
       const { work, projection, underwriting, ic } = manifest.versions;
@@ -225,14 +228,14 @@ async function run(multiplier: number, browser: Awaited<ReturnType<typeof chromi
       assert.equal(rendered.display.officialVoteAvailable, eligible);
       assert.equal(rendered.display.historical, original.version.id !== headVersion);
       if (eligible) assert(rendered.display.committee.includes(ic.pinnedRun.id) && rendered.display.committee.includes(ic.memoId!));
-      if (liveIc.final_decision_id) assert(rendered.display.committee.includes("Persisted Decision"));
+      if (liveIc.final_decision_id) assert(/persisted decision/i.test(rendered.display.committee), rendered.display.committee);
       previous = rendered.display.signature;
       const evidenceEntry = { label, display: rendered.display, manifest, expected: {
         dealVersion: rendered.rootVersion.entityVersion, dealHash: world.rows[0].snapshot_hash, workEvent: workEvent.rows[0].seq,
         run: { id: ic.pinnedRun.id, resultHash: liveRun.result_hash, exact }, verifiedGraphRecordCount: linkedVersions.rows[0].matched, committee: liveIc, evidence: recordedPin, eligible, votes: voteCount,
       } };
       frames.push(evidenceEntry);
-      return rendered.envelope;
+      return { ...rendered.envelope, paintedAt: rendered.paintedAt };
     };
 
     const first = await frame("signed initial review", 1);
@@ -247,7 +250,7 @@ async function run(multiplier: number, browser: Awaited<ReturnType<typeof chromi
       return { status: result.status, body: await result.json() as any };
     };
     // Run the previous four-call critical path at ordinary load against the same
-    // signed proxy, fixture and one-connection pool. Case discovery still waits
+    // signed proxy, fixture and fixed local connection pool. Case discovery still waits
     // for the graph. The two reads above that boundary are genuinely concurrent.
     const legacy: number[] = [];
     if (multiplier === 1) for (let round = 0; round < rounds; round++) {
@@ -263,9 +266,8 @@ async function run(multiplier: number, browser: Awaited<ReturnType<typeof chromi
     const readyToAct: number[] = [];
     let selectedCommits = 0, unrelatedCommits = 0;
     for (let round = 0; round < rounds; round++) {
-      const version = await advance(root.entityId);
+      const { version, committedAt } = await advance(root.entityId);
       selectedCommits++;
-      const committed = performance.now();
       const writes = (async () => {
         for (let i = 0; i < multiplier; i++) {
           await advance(unrelated[i % unrelated.length]!);
@@ -278,10 +280,9 @@ async function run(multiplier: number, browser: Awaited<ReturnType<typeof chromi
       })();
       const started = performance.now();
       await refresh.click();
-      await frame("interleaved source commits " + round, version);
-      const ready = performance.now();
-      readyToAct.push(ready - started);
-      freshness.push(ready - committed);
+      const { paintedAt } = await frame("interleaved source commits " + round, version);
+      readyToAct.push(paintedAt - started);
+      freshness.push(paintedAt - committedAt);
       await writes;
     }
 
@@ -347,7 +348,8 @@ async function run(multiplier: number, browser: Awaited<ReturnType<typeof chromi
     await page.getByText("Persisted Decision", { exact: true }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: resolve(output, "historical-" + multiplier + "x.png") });
     return {
-      multiplier, selectedCommits, unrelatedCommits, frames: frames.length, reversedComponentDelivery: delivered, staleVoteHttp: stale.status,
+      multiplier, selectedCommits, unrelatedCommits, frames: frames.length, incompatible: 0, missingEligible: 0,
+      reversedComponentDelivery: delivered, staleVoteHttp: stale.status,
       outcome: historical.sources.ic.decision.decision, votes: voteCount,
       p99Ms: { freshness: p99(freshness), readyToAct: p99(readyToAct), ordinaryLegacyReadPath: legacy.length ? p99(legacy) : null },
       samplesMs: { freshness, readyToAct, legacy },

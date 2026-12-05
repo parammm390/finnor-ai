@@ -80,7 +80,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-beliefs.ts",
-      "sha256": "ef4207e6b0cc59e4d67267fc7079dc4a154a54347ba22bcddebbd424f7d140cd"
+      "sha256": "809717d4c344db2d1ff88fbc1b5a6ed4fd872d01b4761f1eb1c1c64b1900ebf7"
     },
     {
       "path": "finnor-os/packages/db/compute-contract.ts",
@@ -184,7 +184,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/CanvasDocument.tsx",
-      "sha256": "471bc627c44c752a311c0d9f848bd6628292e390309c2794f245cd223d0b5504"
+      "sha256": "be647a906fb6e8c8449b92244f55292d15423fe809fbfc6bc5c09b5ecfd4fc19"
     },
     {
       "path": "src/components/centropy/canvas/canvas-compose.ts",

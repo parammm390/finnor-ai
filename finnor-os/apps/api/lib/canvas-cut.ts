@@ -5,7 +5,7 @@ import { readCompanyBrainCanvasCut } from "@finnor/private-equity/src/company-br
 import { authorizeBeliefResources, authorizeBeliefSourceScopes } from "@finnor/private-equity/src/enterprise-beliefs";
 import { readIcCanvasEvidenceTx } from "@finnor/private-equity/src/ic-canvas-evidence";
 import { getIcWorkspace } from "@finnor/private-equity/src/ic-repository";
-import { withPeReadClient, type PeClient } from "@finnor/private-equity/src/repository";
+import { withPeReadClient } from "@finnor/private-equity/src/repository";
 import type { PeMutationContext, PeWorldRootRef } from "@finnor/private-equity/src/types";
 import { CanvasCutManifestSchema, type CanvasCutManifest, type CanvasOwner } from "../../../packages/shared-types/src/canvas-cut";
 import { verifiedWorkDeck, verifiedWorkIcCase } from "../../../packages/shared-types/src/work-committee-links";
@@ -80,16 +80,15 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
         const evidence = memoId && recommendationId && pinnedRun && ic.artifacts.memo
           ? await readIcCanvasEvidenceTx(client, tenantId, { caseId: icId, memoId, recommendationId, runId: pinnedRun.id })
           : null;
-        const verifyAccess = async (scoped?: PeClient) => {
+        const verifyAccess = async () => {
           const current = await authorizeBeliefResources(ctx, [
             { type: "pe_ic_case", id: icId },
             ...(evidence?.documents.map(ref => ({ type: "document", id: ref.documentId })) ?? []),
             ...(evidence?.evidence.map(ref => ({ type: "evidence_source", id: ref.sourceId })) ?? []),
-          ], scoped);
-          await authorizeBeliefSourceScopes(ctx, root, evidence?.evidence.map(ref => ref.sourceId) ?? [], scoped);
+          ]);
+          await authorizeBeliefSourceScopes(ctx, root, evidence?.evidence.map(ref => ref.sourceId) ?? []);
           if (current.revision !== graph.projection.beliefView?.rights.revision) throw new Error("Committee access changed");
         };
-        await verifyAccess(client);
         return { ic, evidence, pinnedRun, verifyAccess };
       };
       const committee = await withReadSavepoint(client, readIc).catch(error => withheld("ic", error));

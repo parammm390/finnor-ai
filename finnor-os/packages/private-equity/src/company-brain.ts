@@ -1171,18 +1171,16 @@ export async function readCompanyBrainCanvasCut(ctx: PeMutationContext, root: Pe
     ...nodes.flatMap(node => node.provenanceRefs.map(ref => ({ type: ref.table, id: ref.id }))),
   ];
   const evidenceSourceIds = bundle.world.evidenceSourceIds ?? bundle.world.evidence.map(row => String(row.sourceId));
-  const verifyAccess = async (client?: PeClient) => {
-    await authorizeBeliefSourceScopes(ctx, root, evidenceSourceIds, client);
-    const current = await authorizeBeliefResources(ctx, resources, client);
+  const verifyAccess = async () => {
+    await authorizeBeliefSourceScopes(ctx, root, evidenceSourceIds);
+    const current = await authorizeBeliefResources(ctx, resources);
     if (current.revision !== bundle.world.beliefView?.rights.revision) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "Company Brain scope changed");
     if (bundle.works.length > 0) {
       const ids = bundle.works.map(value => value.work.id);
-      const visible = await readableEmployeeWorkIds(ctx.auth.tenantId, ids, ctx.auth.employeeId ?? ctx.auth.userId,
-        client ? snapshot.db : undefined);
+      const visible = await readableEmployeeWorkIds(ctx.auth.tenantId, ids, ctx.auth.employeeId ?? ctx.auth.userId);
       if (visible.length !== ids.length) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "Company Brain Work scope changed");
     }
   };
-  await verifyAccess(snapshot.client);
   return { projection, bundle, verifyAccess };
 }
 
