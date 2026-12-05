@@ -57,6 +57,10 @@ export async function readTextBody(request: Request, maxBytes: number): Promise<
   return (await readBoundedBody(request, maxBytes)).text()
 }
 
+export async function readByteBody(request: Request, maxBytes: number): Promise<ArrayBuffer> {
+  return (await readBoundedBody(request, maxBytes)).arrayBuffer()
+}
+
 async function readBoundedBody(request: Request, maxBytes: number): Promise<Response> {
   const contentLength = Number(request.headers.get("content-length") || 0)
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {

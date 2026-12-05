@@ -1,6 +1,7 @@
+import { restoreAllocationProblem, restoreAllocationRequest, type StoredAllocationProblem } from '../../epistemic-runtime/src/allocation-evidence-archive';
 import {z} from 'zod';
 import type {AllocationCertificate,AllocationResource,CanonicalAllocationProblem,ExperimentRef,S5ExperienceEvent} from '@finnor/shared-types';
-import {AllocationContractError,AllocationOperationSchemas,allocationRef,sameAllocationRef} from '../../epistemic-runtime/src/allocation-contracts';
+import {AllocationContractError,AllocationOperationSchemas,allocationProblemRef,allocationRef,sameAllocationRef} from '../../epistemic-runtime/src/allocation-contracts';
 import {verifyAllocationCertificateAsync} from '../../epistemic-runtime/src/allocation-verifier';
 import {epistemicHash} from '../../epistemic-runtime/src/source-precedence';
 import {withS5PortfolioTransaction,authorizeAllocationResourceReads} from './allocation-store';
@@ -13,7 +14,7 @@ const requestSchema=z.object({knowledgeCut:z.string().datetime()}).strict();
 const selectionRule='ALL_ORIGINAL_S5_EPISODES_FOR_AUTHENTICATED_PRINCIPAL' as const;
 function fail(message:string):never{throw new AllocationContractError('PERMITTED_CONTEXT_UNAVAILABLE',message);}
 interface EventRow{event_id:string;body:S5ExperienceEvent;recorded_at:Date;known_at:Date|null}
-interface ProposalRow{content_digest:string;problem:CanonicalAllocationProblem;certificate:AllocationCertificate;created_at:Date;known_at:Date|null}
+interface ProposalRow{content_digest:string;problem:StoredAllocationProblem;certificate:AllocationCertificate;created_at:Date;known_at:Date|null}
 export interface AllocationEpisodeCut{
  schema:'finnor.s5.owner-episode-cut.v1';semanticOwner:'S5';tenantId:string;principalId:string;knowledgeCut:string;
  selectionRule:typeof selectionRule;episodes:string[];
@@ -52,7 +53,7 @@ export async function readAllocationEpisodeCut(ctx:PeMutationContext,value:unkno
   if(events.length>1024||proposals.length>64)throw new AllocationContractError('LIMIT_EXCEEDED','S5_EPISODE_COMPLETE_CENSUS_BOUND');
   const episodeIds=new Set(events.map(e=>e.body.episodeId));
   if(episodeIds.size>32||proposals.some(p=>!episodeIds.has(p.problem.episodeId)))fail('S5_EPISODE_COMPLETE_CENSUS_UNAVAILABLE');
-  const requested=events.filter(e=>e.body.type==='REQUEST').map(e=>AllocationOperationSchemas.clear.parse(e.body.detail.input));
+  const requested=events.filter(e=>e.body.type==='REQUEST').map(e=>AllocationOperationSchemas.clear.parse(restoreAllocationRequest(e.body.detail.input)));
   const refs=[...new Map(requested.flatMap(r=>r.resourceRefs).map(r=>[r.contentDigest,r])).values()];
   if(refs.length>128)throw new AllocationContractError('LIMIT_EXCEEDED','S5_EPISODE_RESOURCE_PREIMAGE_BOUND');
   const resources=refs.length?(await c.query<{body:AllocationResource}>(
@@ -72,17 +73,17 @@ export async function readAllocationEpisodeCut(ctx:PeMutationContext,value:unkno
     event.body.tenantId!==ctx.auth.tenantId||event.body.principalId!==principalId||
     event.body.contentDigest!==epistemicHash(event.body.detail))fail('S5_EPISODE_IMMUTABLE_EVENT_INVALID');
   if(event.body.type==='REQUEST'){
-   const request=AllocationOperationSchemas.clear.parse(event.body.detail.input);
+   const request=AllocationOperationSchemas.clear.parse(restoreAllocationRequest(event.body.detail.input));
    await assertEnterpriseAllocationInputVisibility(ctx,request,initial.resources.filter(r=>request.resourceRefs.some(ref=>sameAllocationRef(ref,r.ref))));
   }
  }
  await assertTotalTypedSources(ctx,initial.events.map(row=>({body:row.body,kind:row.body.type,ref:{
   owner:'S5',id:row.event_id,version:'s5-experience-v1',contentDigest:epistemicHash(row.body)}})),deadlineAt);
  const accepted:AllocationEpisodeCut['acceptedAllocations']=[];
- for(const proposal of initial.proposals){
-  budget();const {ref,...body}=proposal.certificate,{ref:problemRef,...problemBody}=proposal.problem;
+ for(const stored of initial.proposals){
+  budget();const proposal={...stored,problem:restoreAllocationProblem(stored.problem)};const {ref,...body}=proposal.certificate,{ref:problemRef,...problemBody}=proposal.problem;
   if(proposal.content_digest!==ref.contentDigest||!sameAllocationRef(ref,allocationRef('S5','allocation-certificate',body))||
-    !sameAllocationRef(problemRef,allocationRef('S5','allocation-problem',problemBody))||
+    !sameAllocationRef(problemRef,allocationProblemRef(problemBody))||
     !sameAllocationRef(proposal.certificate.problemRef,problemRef)||proposal.problem.tenantId!==ctx.auth.tenantId||
     proposal.problem.principalId!==principalId)fail('S5_EPISODE_IMMUTABLE_PROPOSAL_INVALID');
   await assertEnterpriseAllocationSourceVisibility(ctx,proposal.problem);

@@ -645,18 +645,23 @@
     },
     {
       "file": "packages/epistemic-runtime/src/allocation-checker.ts",
-      "bytes": 32249,
-      "sha256": "dbec4ef5bba3860c515cf58ad0412042afa6ae108f3b51fa7aac8516a5493f92"
+      "bytes": 32955,
+      "sha256": "099da9aba3995bb43f54c135b5fadd543ff5e5397a8367be660678e6f1b6f17a"
     },
     {
       "file": "packages/epistemic-runtime/src/allocation-contracts.ts",
-      "bytes": 29005,
-      "sha256": "62bdbf14ad2895262e1ff54fc55e7ee9c3471f78a400aff2fb11e7412a390b24"
+      "bytes": 31465,
+      "sha256": "fcb3c195e742e53b7a55258cd03585f65f6f2a706ecd9f133dcf39de66e79a8c"
+    },
+    {
+      "file": "packages/epistemic-runtime/src/allocation-evidence-archive.ts",
+      "bytes": 5035,
+      "sha256": "047e8eb47f051dc560cfe15fb62052ebfeb3d4f5d3432a52f6dec7c424b1588e"
     },
     {
       "file": "packages/epistemic-runtime/src/allocation-producer.ts",
-      "bytes": 20921,
-      "sha256": "7b9207dd4a388c04ad7b207308414266284edb786ca0c8e2099b276997091329"
+      "bytes": 21516,
+      "sha256": "c4a110968049da21712a6241dd52e6c09bc2e1045339eaaf3e437afbe829388e"
     },
     {
       "file": "packages/epistemic-runtime/src/allocation-resource-check.ts",
@@ -666,17 +671,17 @@
     {
       "file": "packages/epistemic-runtime/src/allocation-solver.py",
       "bytes": 11283,
-      "sha256": "4a199da439c633a1da28eeae9bf1c0faa7ef813c67812732d3cd9f4102d9a653"
+      "sha256": "b5ac17c1f6814f821b00a19226f6ce2680f19053a7d44d4d5cba6bb1817c3847"
     },
     {
       "file": "packages/epistemic-runtime/src/allocation-verifier-worker.mjs",
-      "bytes": 1868,
-      "sha256": "2bcb04a3ff94701f48ff0fcf3d346fa1886aa3f7ab9c1af3042bdbc6bb386a9a"
+      "bytes": 1992,
+      "sha256": "4eee1ca3e94f71a142f6772e2c68a6049b3b2cc21235c3438cba7799924dc3ef"
     },
     {
       "file": "packages/epistemic-runtime/src/allocation-verifier.ts",
-      "bytes": 6402,
-      "sha256": "59c450764a56c6609cdc18a1521a2ad89d85c3a9b6b2a7d57d45ee57e262ecc5"
+      "bytes": 6787,
+      "sha256": "d130cd9f37266ecbbe005baeb18a765ae5c5e5da8c1fbfc326716c1e4e7c7d08"
     },
     {
       "file": "packages/epistemic-runtime/src/belief-update.ts",
@@ -1840,8 +1845,8 @@
     },
     {
       "file": "packages/private-equity/src/allocation-experience.ts",
-      "bytes": 9095,
-      "sha256": "5c9315a3702e4869c5286b9e1707d58f8f56bce83ac3985310cf04bf3f3abeef"
+      "bytes": 9376,
+      "sha256": "db54985d204f2940bbbbd58e3855be12d4c3e62ddf3713f1b541c5c875e3a60b"
     },
     {
       "file": "packages/private-equity/src/allocation-proposal.ts",
@@ -1850,8 +1855,8 @@
     },
     {
       "file": "packages/private-equity/src/allocation-store.ts",
-      "bytes": 120485,
-      "sha256": "b53e31888ce199a27ba2df12429b80cc52307a1e19241354cb59aed75bb4ea85"
+      "bytes": 122255,
+      "sha256": "c7d2cb3922f984d949294bc4fc140ebd9b14018d9792599eb79b5bb97270aba4"
     },
     {
       "file": "packages/private-equity/src/allocation-total-episodes.ts",
@@ -2565,8 +2570,8 @@
     },
     {
       "file": "packages/private-equity/src/enterprise-allocation.ts",
-      "bytes": 54041,
-      "sha256": "3e7c49b0345379ec848d7f444e9638c0e4f3e13ed24e9cd06132970a339aa7ba"
+      "bytes": 58095,
+      "sha256": "fa16122e204b3e370dd655d73b4ae35d568f5f0d85c23eced9663b08fc2ef740"
     },
     {
       "file": "packages/private-equity/src/enterprise-applications/checker.ts",
@@ -2606,7 +2611,7 @@
     {
       "file": "packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
       "bytes": 8809,
-      "sha256": "b0a000098144482f9ccbf9d235d49af5141672146e023273f7a6c7c5f5af9312"
+      "sha256": "c94f4f361d3068f9334284f539e2d8dd22b984111f4da443bd01ce32088b83da"
     },
     {
       "file": "packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -2620,8 +2625,8 @@
     },
     {
       "file": "packages/private-equity/src/enterprise-beliefs.ts",
-      "bytes": 21497,
-      "sha256": "ef4207e6b0cc59e4d67267fc7079dc4a154a54347ba22bcddebbd424f7d140cd"
+      "bytes": 22746,
+      "sha256": "41578ef65546d019ecd2b1474fba8662b45857824a6b15cfe083fdbbbbe4eb12"
     },
     {
       "file": "packages/private-equity/src/enterprise-control.ts",
@@ -3051,7 +3056,7 @@
     {
       "file": "packages/private-equity/src/policy-learning/source-manifest.generated.ts",
       "bytes": 13772,
-      "sha256": "e6d3a286846d227bd269f114efb98b73a75ee5ab1745c77e8d241e1417111cf4"
+      "sha256": "b1ecd9ef44ba5566092a42a77703f6d30090a866843040e883432459db7a32c3"
     },
     {
       "file": "packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3455,8 +3460,8 @@
     },
     {
       "file": "packages/private-equity/src/r1/runtime.ts",
-      "bytes": 6087,
-      "sha256": "b8a0d6d42da8b43051bdad8d47a56ac0288c3f5b9e6369fe7120b24950ad9ec2"
+      "bytes": 6161,
+      "sha256": "9861a874a31779963de55d7592cdbc6e3b3365048bf66d5288471bc5a10f9633"
     },
     {
       "file": "packages/private-equity/src/r1/source.ts",
@@ -3606,7 +3611,7 @@
     {
       "file": "packages/private-equity/src/system-identification/source-manifest.generated.ts",
       "bytes": 19716,
-      "sha256": "4dc0651307473ec755e1a7f82fcbcd56c5b22a405183b9e5f05217dd8211e3fe"
+      "sha256": "cd7b7697ff1dfb8f5fd2a2db4db2f32c47e35a7fe3509f7eb9b92aeaad50b043"
     },
     {
       "file": "packages/private-equity/src/system-identification/source-paths.ts",
@@ -3665,13 +3670,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 270170,
-      "sha256": "954b8235f52fa64b0a478135bb0d46cec450490a06328d15949db186105d56d8"
+      "bytes": 270355,
+      "sha256": "c9b438b6aea9668c0842c9e212067a981bec1b62095a3d2d5364c28ebfc8288b"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 103638,
-      "sha256": "3059f3b1c934eca08beb853fb1fbb83757bb96cf6caed285f9b672e7c3598475"
+      "bytes": 103715,
+      "sha256": "5e751097764728a7b524c2b78ae30da3465a2ce64d3dc48089e62a0ef5269d23"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
@@ -3700,8 +3705,8 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/total-owner.ts",
-      "bytes": 13557,
-      "sha256": "8acf9720f5dea6441d2847a4023a2fbbe8513aa9aad2d6bf623ac17773ae5f1e"
+      "bytes": 13764,
+      "sha256": "409edf90c0d0e74e9ff27d58c44c909a18fdcf08155004ca366ad4cf9f177e4b"
     },
     {
       "file": "packages/private-equity/src/workforce-allocation.ts",

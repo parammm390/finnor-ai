@@ -99,7 +99,7 @@ try:
     if not ((set(p) == base_keys and p.get("schema") == "finnor.s5.milp.v1") or (EXACT_RATIONAL_V2 and set(p) == base_keys | {"quantityEncoding"})):
         raise ValueError("INPUT_SCHEMA")
     n = len(p["c"])
-    if not 1 <= n <= 1024 or any(len(p[k]) != n for k in ("integrality", "lowerBounds", "upperBounds")) or not isinstance(p["rows"], list) or len(p["rows"]) > 30000:
+    if not 1 <= n <= 4609 or any(len(p[k]) != n for k in ("integrality", "lowerBounds", "upperBounds")) or not isinstance(p["rows"], list) or len(p["rows"]) > 30000:
         raise ValueError("STRUCTURAL_LIMIT")
     if any(type(v) is not int or v not in (0, 1) for v in p["integrality"]):
         raise ValueError("INTEGRALITY_SCHEMA")

@@ -5,7 +5,7 @@
 // canApprove RBAC is the sole authorizer, this file makes no authorization decisions
 // beyond "is there a token at all" and "is this path on the allowlist". Only the
 // non-tenant health/liveness path accepts anonymous requests.
-import { ApiRequestError, readTextBody } from "@/lib/api/request"
+import { ApiRequestError, readByteBody, readTextBody } from "@/lib/api/request"
 import { NextRequest } from "next/server"
 import { z } from "zod"
 import { getServiceToken } from "@/lib/centropy/proxy-auth"
@@ -151,7 +151,12 @@ async function doForward(
       const cookie = oauthRequestCookie(req, connection);
       if (cookie) init.headers = { ...init.headers, cookie };
     }
-    if (method === "POST" || method === "PUT" || method === "DELETE") {
+    const compressedAllocation = method === "POST" && capability?.routePattern === "allocations/clear" &&
+      req.headers.get("content-encoding")?.toLowerCase() === "gzip";
+    if (compressedAllocation) {
+      init.headers = { ...init.headers, "content-encoding": "gzip" };
+      init.body = await readByteBody(req, 2 * 1024 * 1024);
+    } else if (method === "POST" || method === "PUT" || method === "DELETE") {
       let body: string;
       if (segments.length === 2 && segments[0] === "company-brain" && [
         "z1-reserve-original-budget","z1-submit-shared-work","z1-read-shared-work",
