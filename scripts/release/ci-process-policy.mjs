@@ -129,12 +129,18 @@ export function verifyCiProcess(root) {
   const certifiedFor = target => `!cancelled() && needs.release-target.outputs.target == '${target}' && needs.post-merge-certification.result == 'success'`
   const jobCondition = job => job.match(/^    if: \$\{\{ (.+) \}\}$/m)?.[1]
   const target = workflowJob(production, "release-target")
+  const canonicalRef = "github.ref == 'refs/heads/main'"
+  require(/^on:\n  push:\n    branches: \[main\]\n  workflow_dispatch:\n\n/m.test(production),
+    "production release must trigger on main pushes and allow manual dispatch without inputs")
   require(target.includes("permissions: {}") && !/environment:|secrets\./.test(target)
+    && jobCondition(target) === canonicalRef
     && workflowJob(production, "release-profile").includes("needs: release-target")
     && workflowJob(production, "source-release-gate").includes("needs: release-target")
     && certificationNeeds.includes("release-target")
     && jobCondition(certification) === "!cancelled() && needs.release-target.result == 'success'",
     "production configuration must be checked before source checks or certification without production authority")
+  require(workflowJob(production, "security-release-gate").includes("run_dependency_scan: true"),
+    "manually dispatched production releases must run the same dependency scan as pushes")
   const runtimeArtifact = workflowJob(production, "runtime-artifact")
   const installNativeImageInputs = /^ +(?:run: )?python3 -B finnor-os\/scripts\/project-z\/z4\/ci-native\.py install [^\n]* --image-context$/m
   const verifyAfterNativeInstall = runtimeArtifact.lastIndexOf("node scripts/release/verify-release.mjs")
@@ -234,7 +240,7 @@ export function verifyCiProcess(root) {
     && deployment.includes('docker pull "$RUNTIME_IMAGE"'),
     "production authority must wait for certification and consume the verified runtime image by digest")
   const delivery = workflowJob(production, "production-delivery")
-  require(delivery.includes("if: ${{ always() }}")
+  require(jobCondition(delivery) === `always() && ${canonicalRef}`
     && delivery.includes("needs: [release-target, post-merge-certification, release, ec2-stage, ec2-deploy]")
     && delivery.includes("TARGET_RESULT: ${{ needs.release-target.result }}")
     && delivery.includes("CERTIFICATION_RESULT: ${{ needs.post-merge-certification.result }}")

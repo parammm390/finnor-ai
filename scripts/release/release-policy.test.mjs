@@ -145,6 +145,12 @@ test("release action references follow the toolchain pin without allowing mutabl
   assert.throws(() => requireReleaseActionPin(workflow, uses, { actions: [{ uses, sha: "v6.3.0" }] }), /full commit SHA/)
 })
 
+test("production release accepts a no-input dispatch through the canonical main gate", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/production-release.yml", import.meta.url), "utf8")
+  assert.match(workflow, /^on:\n  push:\n    branches: \[main\]\n  workflow_dispatch:\n\n/m)
+  assert.match(workflow, /^  release-target:\n    name: [^\n]+\n    if: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}$/m)
+})
+
 test("active release workflow uses the governed four-class AWS compute cutover", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/production-release.yml", import.meta.url), "utf8")
   assert.doesNotMatch(workflow, /azure\/login|AZURE_|deploy-azure|RunCommand|cloudapp\.azure/i)

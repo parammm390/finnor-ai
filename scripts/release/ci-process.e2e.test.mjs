@@ -16,6 +16,7 @@ const requiredCases = [
   "actual-release-session-handler-closure",
   "same-arm64-native-builder",
   "production-target-preflight",
+  "production-dispatch-prerequisites",
   "virginia-bootstrap-control-file",
   "virginia-staged-frontend-access",
   "virginia-api-slot-identity",
@@ -86,6 +87,46 @@ test("certified main publishes the same native ARM64 image qualified on pull req
   assert.doesNotMatch(qualification, /packages: write|publish: true/)
   assert.deepEqual(verifyCiProcess(root).failures, [])
   records.push({ case: "same-arm64-native-builder", releaseCommit: "github.sha", publishesFromPullRequest: false })
+})
+
+test("production dispatch uses the exact main history and can publish only from main", () => {
+  const security = readFileSync(join(root, ".github/workflows/security.yml"), "utf8")
+  const historyRange = security.match(/          (if \[\[ -n "\$PR_BASE_SHA"[\s\S]+?\n          fi)\n/)?.[1]
+  const guardRange = security.match(/          (if \[\[ "\$EVENT_NAME" == "workflow_dispatch"[\s\S]+?\n          fi)\n/)?.[1]
+  assert.ok(historyRange && guardRange)
+  const publisher = readFileSync(join(root, "scripts/release/publish-runtime-image.sh"), "utf8")
+    .split("node scripts/release/verify-release.mjs")[0]
+  const { canonicalGit } = JSON.parse(readFileSync(join(root, "infra/deployment/production.contract.json"), "utf8"))
+  const observations = []
+  const directory = mkdtempSync(join(tmpdir(), "finnor-dispatch-"))
+  try {
+    const git = (...args) => readGit(args, directory).trim()
+    git("init", "--quiet", "--initial-branch=main")
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--quiet", "--allow-empty", "-m", "base")
+    const previous = git("rev-parse", "HEAD")
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--quiet", "--allow-empty", "-m", "main")
+    const head = git("rev-parse", "HEAD")
+    const contractPath = "infra/deployment/production.contract.json"
+    mkdirSync(join(directory, dirname(contractPath)), { recursive: true })
+    cpSync(join(root, contractPath), join(directory, contractPath))
+    const env = { ...process.env, EVENT_NAME: "workflow_dispatch", PR_BASE_SHA: "", PR_HEAD_SHA: "", BASE_SHA: "", HEAD_SHA: head,
+      FINNOR_COMMIT_SHA: head, FINNOR_BUILD_ID: "fixture", GHCR_TOKEN: "fixture", RUNNER_TEMP: directory, GITHUB_OUTPUT: "/dev/null",
+      GITHUB_REPOSITORY: canonicalGit.repository, GITHUB_REPOSITORY_ID: String(canonicalGit.repositoryId),
+      GITHUB_REPOSITORY_OWNER_ID: String(canonicalGit.repositoryOwnerId), GITHUB_SHA: head, GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "1" }
+    for (const ref of ["refs/heads/main", "refs/heads/topic", "refs/tags/main"]) {
+      const fixture = { ...env, RELEASE_REF: ref, GITHUB_REF: ref, GITHUB_EVENT_NAME: "workflow_dispatch" }
+      const run = script => spawnSync("bash", ["-ec", script], { cwd: directory, env: fixture, encoding: "utf8", timeout: 1000 })
+      const scan = run(historyRange + '\n[[ "$base" == ' + previous + ' && "$head" == "$HEAD_SHA" ]]')
+      const guards = run(guardRange + '\n[[ "$BASE_SHA" == ' + previous + ' ]]')
+      const publish = run(publisher)
+      const allowed = ref === "refs/heads/main"
+      for (const result of [scan, guards, publish]) assert.equal(result.status, allowed ? 0 : 1, result.stderr)
+      observations.push({ ref, allowed })
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+  records.push({ case: "production-dispatch-prerequisites", observations, registryContacted: false })
 })
 
 test("production target preflight fails before builds when the deployment is unconfigured", () => {
@@ -479,6 +520,9 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
       const job = workflowJob(text, "source-release-gate")
       return text.replace(job, job.replace("needs: release-target", "needs: []"))
     }],
+    ["production-dispatch-with-inputs", "production-release.yml", text => text.replace("  workflow_dispatch:", "  workflow_dispatch:\n    inputs: {}")],
+    ["production-dispatch-off-main", "production-release.yml", text => text.replace("if: ${{ github.ref == 'refs/heads/main' }}", "if: ${{ true }}")],
+    ["production-dispatch-skips-dependency-scan", "production-release.yml", text => text.replace("run_dependency_scan: true", "run_dependency_scan: false")],
     ["ec2-activation-cannot-publish-missing-supplier-canaries", "production-release.yml", text =>
       text.replace('node scripts/release/deploy-production.mjs "$component" --deploy-only', 'node scripts/release/deploy-production.mjs "$component" --prepare-only')],
     ["ec2-activation-uses-amd64", "production-release.yml", text => text.replace("FINNOR_RUNTIME_IMAGE_ID: ${{ needs.runtime-arm64-artifact.outputs.image_id }}", "FINNOR_RUNTIME_IMAGE_ID: ${{ needs.runtime-artifact.outputs.image_id }}")],
@@ -495,7 +539,8 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     }],
     ["production-misses-security", "production-release.yml", text => text.replace(", security-release-gate", "")],
     ["delivery-skips-deploy-result", "production-release.yml", text => text.replace("DEPLOY_RESULT: ${{ needs.release.result }}", "DEPLOY_RESULT: success")],
-    ["delivery-skipped-with-deploy", "production-release.yml", text => text.replace("  production-delivery:\n    name: Verify public production delivery\n    if: ${{ always() }}", "  production-delivery:\n    name: Verify public production delivery")],
+    ["delivery-skipped-with-deploy", "production-release.yml", text => text.replace("  production-delivery:\n    name: Verify public production delivery\n    if: ${{ always() && github.ref == 'refs/heads/main' }}", "  production-delivery:\n    name: Verify public production delivery")],
+    ["delivery-dispatch-off-main", "production-release.yml", text => text.replace("always() && github.ref == 'refs/heads/main'", "always()")],
     ["production-cancelled", "production-release.yml", text => text.replace("cancel-in-progress: false", "cancel-in-progress: true")],
     ["missing-test-shard", "ci.yml", text => text.replace("shard: [1, 2, 3]", "shard: [1, 2]")],
     ["s4-unpinned-interpreter", "ci.yml", text => text.replaceAll("3.12.13", "3.14.4")],
