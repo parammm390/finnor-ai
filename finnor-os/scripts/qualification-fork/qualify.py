@@ -147,8 +147,8 @@ def main():
                 entry = ["--import=tsx", str(HERE / "run.mts")]
             command = [str(node), *entry, directory, str(output), str(cases)]
             measurements["registration"] = run_stage([*command, "registration"], src, env, log)
-            if measurements["registration"]["exit"] == 0:
-                registration = output / "registered-inputs.json"
+            registration = output / "registered-inputs.json"
+            if measurements["registration"]["exit"] == 0 and registration.is_file():
                 registered_bytes = registration.read_bytes()
                 registered_digest = hashlib.sha256(registered_bytes).hexdigest()
                 expected = json.loads(registered_bytes)["inputs"]["cases"]
@@ -160,10 +160,17 @@ def main():
             if args.runtime == "compiled" and verify_image(image, src) != image_digest:
                 raise SystemExit("Runtime image manifest changed.")
 
-    passed = all(phase in measurements and measurements[phase]["exit"] == 0
-                 for phase in ("registration", "full", "fork"))
-    data = {"schema": 1, "modes": modes, "measurementOrder": mode_order, "runtime": args.runtime}
-    if all(mode in modes for mode in mode_order):
+    required = ["registered-inputs.json", "environment.json", "checkpoint.json"]
+    for mode in mode_order:
+        required.extend([f"{mode}-mode.json", *(f"{mode}-{case['id']}.json" for case in expected)])
+    missing_evidence = [name for name in required if not (output / name).is_file()]
+    passed = bool(expected) and not missing_evidence and all(
+        phase in measurements and measurements[phase]["exit"] == 0 for phase in ("registration", "full", "fork"))
+    data = {"schema": 1, "modes": modes, "measurementOrder": mode_order, "runtime": args.runtime,
+            "missingEvidence": missing_evidence}
+    if expected and all(mode in modes for mode in mode_order):
+        case_ids = [case["id"] for case in expected]
+        passed = passed and all([case["id"] for case in result["cases"]] == case_ids for result in modes.values())
         index = {mode: {case["id"]: case for case in result["cases"]} for mode, result in modes.items()}
         for case in expected:
             case_id = case["id"]
@@ -200,6 +207,7 @@ def main():
     result_path = output / "qualification.json"
     result_path.write_text(json.dumps(data, indent=2) + "\n")
     print(json.dumps({"verificationPassed": passed, "qualificationPassed": data["qualificationPassed"],
+                      "missingEvidence": missing_evidence,
                       **report, "evidence": str(result_path)}, indent=2))
     if not passed or (not args.verify_only and not data["qualificationPassed"]):
         raise SystemExit(1)

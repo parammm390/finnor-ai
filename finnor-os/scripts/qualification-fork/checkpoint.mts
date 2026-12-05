@@ -5,6 +5,7 @@ import { closeSync, lstatSync, openSync, readFileSync, readSync, readdirSync } f
 import { lstat, mkdir, open, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join, dirname } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import EmbeddedPostgres from "embedded-postgres";
 import pg from "pg";
 
@@ -155,13 +156,23 @@ export async function databaseIdentity(admin: pg.Client) {
 
 /** The driver has already fenced input and drained both app processes. */
 export async function verifyCommitBoundary(admin: pg.Client) {
-  const { rows: [row] } = await admin.query(`SELECT
+  const status = () => admin.query(`SELECT
     clock_timestamp() AS observed_at,
     (SELECT count(*)::int FROM pg_stat_activity WHERE pid<>pg_backend_pid()
       AND backend_type='client backend') AS other_clients,
     (SELECT count(*)::int FROM pg_prepared_xacts) AS prepared,
     current_setting('fsync') AS fsync,
     current_setting('synchronous_commit') AS sync_commit`);
+  // A pool's close confirms the client socket closed. PostgreSQL may still be
+  // removing that backend from pg_stat_activity.
+  const deadline = performance.now() + 3_000;
+  let { rows: [row] } = await status();
+  let drainChecks = 1;
+  while (row.other_clients !== 0 && performance.now() < deadline) {
+    await delay(10);
+    ({ rows: [row] } = await status());
+    drainChecks++;
+  }
   assert.equal(row.other_clients, 0, "Open product connection at the cut");
   assert.equal(row.prepared, 0, "Prepared transaction spans the cut");
   assert.equal(row.fsync, "on");
@@ -174,7 +185,7 @@ export async function verifyCommitBoundary(admin: pg.Client) {
     (pg_control_checkpoint()).checkpoint_lsn::text AS checkpoint_lsn,
     pg_current_wal_flush_lsn() >= $1::pg_lsn AS durable`, [cut_lsn]);
   assert(wal.durable, "PostgreSQL WAL is not durable at the cut");
-  return { ...row, ...wal };
+  return { ...row, ...wal, drainChecks };
 }
 
 export interface Snapshot {

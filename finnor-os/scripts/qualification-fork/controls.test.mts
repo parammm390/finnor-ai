@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -62,6 +63,35 @@ test("restoring refuses edited fixture state, database files and environment", a
     await assert.rejects(restoreSnapshot(source, join(root, "exclusive"), sealed.sha256, binding, true),
       /Restored PostgreSQL bytes differ/);
     assert.equal(await readFile(sample, "utf8"), "more data");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a zero exit cannot substitute for missing qualification evidence", async () => {
+  const root = await mkdtemp(join(tmpdir(), "qualification-evidence-control-"));
+  try {
+    const stub = join(root, "node");
+    const output = join(root, "results");
+    await writeFile(stub, `#!/usr/bin/env python3
+import json
+from pathlib import Path
+import sys
+out = Path(sys.argv[4])
+if sys.argv[6] == "registration":
+    (out / "registered-inputs.json").write_text(json.dumps({"inputs": {"cases": [{"id": "ordinary"}]}}))
+    (out / "environment.json").write_text("{}")
+if sys.argv[6] == "full":
+    (out / "full-mode.json").write_text("{}")
+    (out / "full-ordinary.json").write_text("{}")
+`, { mode: 0o700 });
+    const result = spawnSync("python3", [join(import.meta.dirname, "qualify.py"),
+      "--runtime", "source", "--verify-only", "--node", stub, "--out", output], { encoding: "utf8" });
+    assert.equal(result.status, 1, result.stderr);
+    const report = JSON.parse(await readFile(join(output, "qualification.json"), "utf8"));
+    assert.equal(report.measurement.phaseCpu.fork.exit, 0);
+    assert.equal(report.verificationPassed, false);
+    assert.deepEqual(report.missingEvidence, ["checkpoint.json", "fork-mode.json", "fork-ordinary.json"]);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

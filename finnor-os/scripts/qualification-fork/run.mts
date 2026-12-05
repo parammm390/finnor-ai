@@ -415,7 +415,7 @@ async function qualify(mode: "full" | "fork", registeredInputs: RegisteredInputs
     try {
       const start = cpu();
       results.setupCpuSeconds = start - setup;
-      await runPrefix(prefix, fixture, dispatch, ledger);
+      const cutFacts = await runPrefix(prefix, fixture, dispatch, ledger);
       prefixFrames = ledger.frames;
       const cut = cpu();
       results.prefixCpuSeconds = cut - start;
@@ -431,6 +431,7 @@ async function qualify(mode: "full" | "fork", registeredInputs: RegisteredInputs
       }
       const boundary = await verifyCommitBoundary(prefix.db.admin);
       const state = seal(await persisted(prefix.db.admin, tenant));
+      assert.equal(state, seal(cutFacts), "Durable facts changed while fencing the cut");
       await closeDatabase(prefix);
       const snapshot = await sealSnapshot(checkpoint, { ...binding, clock: Date.now(),
         databaseIdentity: registered.manifest.databaseIdentity, state, boundary });
@@ -512,18 +513,13 @@ async function qualify(mode: "full" | "fork", registeredInputs: RegisteredInputs
   return results;
 }
 
-try {
-  if (phase === "registration") {
-    await register();
-  } else {
-    assert(registration);
-    const result = await qualify(phase, registration);
-    await durableJson(join(output!, `${phase}-mode.json`), result);
-    if (result.cases.some(test => !test.passed)) process.exitCode = 1;
-  }
-  assert.equal(sourceDiff(), trackedChangesBefore, "Tracked source changed during qualification");
-  assert.deepEqual(await runnerSource(), runnerFiles, "Runner source changed during qualification");
-} catch (error) {
-  process.stderr.write(errorText(error) + "\n");
-  process.exitCode = 1;
+if (phase === "registration") {
+  await register();
+} else {
+  assert(registration);
+  const result = await qualify(phase, registration);
+  await durableJson(join(output!, `${phase}-mode.json`), result);
+  assert(result.cases.every(test => test.passed), "A qualification case failed");
 }
+assert.equal(sourceDiff(), trackedChangesBefore, "Tracked source changed during qualification");
+assert.deepEqual(await runnerSource(), runnerFiles, "Runner source changed during qualification");

@@ -13,7 +13,8 @@ node --import=tsx --test scripts/qualification-fork/controls.test.mts
 ```
 
 The scored command requires matching verified results and at most 1/100 of the
-unforked batch CPU. It writes the same evidence on failure. `--verify-only`
+unforked batch CPU. A successful phase exit also requires its evidence files.
+The launcher writes the available evidence on failure. `--verify-only`
 requires matching verified results and reports CPU without applying the ratio
 gate. `--reverse` swaps the measurement order. Both modes use one compiled
 runtime image per invocation. `--runtime source` loads the same original
@@ -41,7 +42,9 @@ application connections. The fixture provider fsyncs each commit and its
 request journal before acknowledging.
 
 The launcher fences the application and worker, drains their PostgreSQL
-connections, and stops the provider at the cut. It verifies the PostgreSQL
+connections, and stops the provider at the cut. It waits for PostgreSQL to
+retire the disconnected backends and checks that the durable facts match the
+verified prefix. It verifies the PostgreSQL
 flush position and clean shutdown, then seals the whole physical cluster
 beside the provider image. It records the clock, migration and runtime
 identity, source hashes, exact input tape, and a digest of the persisted jobs,
