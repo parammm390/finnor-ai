@@ -51,6 +51,17 @@ export function verifyCiProcess(root) {
   const projectZAssets = workflowJob(ci, "project-z-native-assets")
   const projectZOwner = workflowJob(ci, "project-z-owner-smoke")
   const imageCheck = workflowJob(ci, "worker-image")
+  const workerCacheWorkflow = workflows["worker-build-cache.yml"] ?? ""
+  const workerCache = workflowJob(workerCacheWorkflow, "warm-worker-cache")
+  require(/cache-from: \|\n {12}type=gha,scope=finnor-worker-\$\{\{ runner\.arch \}\}\n {12}type=gha,scope=finnor-worker-r2-\$\{\{ runner\.arch \}\}/.test(imageCheck)
+    && imageCheck.includes("cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=max,scope=finnor-worker-{0}', runner.arch) || '' }}"),
+    "the worker smoke must read shared build caches without exporting a cache on pull requests")
+  require(/^  push:\n    branches: \[main\]\n    paths:\n      - \.github\/workflows\/worker-build-cache\.yml\n      - \.dockerignore\n      - finnor-os\/Dockerfile\.worker\n      - finnor-os\/scripts\/r2\/build-native\.py$/m.test(workerCacheWorkflow)
+    && workerCache.includes("if: ${{ github.ref == 'refs/heads/main' }}")
+    && workerCache.includes("runs-on: ubuntu-latest") && imageCheck.includes("runs-on: ubuntu-latest")
+    && workerCache.includes("target: r2-scientific-build") && workerCache.includes("outputs: type=cacheonly")
+    && workerCache.includes("cache-to: type=gha,mode=max,scope=finnor-worker-r2-${{ runner.arch }}"),
+    "main must warm the shared native worker cache without waiting on release or publishing an image")
   require(projectZOwner.includes("node scripts/project-z/run-native-ci.mjs")
     && projectZOwner.length > 0 && !/^ {4}if:/m.test(projectZOwner)
     && !/AUTH_DEV_BYPASS/.test(projectZOwner),
