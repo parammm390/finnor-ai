@@ -1,0 +1,34 @@
+name: "Cache - Warm the worker native build"
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/worker-build-cache.yml
+      - .dockerignore
+      - finnor-os/Dockerfile.worker
+      - finnor-os/scripts/r2/build-native.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  warm-worker-cache:
+    name: Cache the pinned R2 native worker stage
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+        with:
+          context: .
+          file: finnor-os/Dockerfile.worker
+          target: r2-scientific-build
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=finnor-worker-r2-${{ runner.arch }}
+          cache-to: type=gha,mode=max,scope=finnor-worker-r2-${{ runner.arch }}

@@ -1,14 +1,18 @@
 import {env as runtimeEnvironment} from 'node:process';
+import { constants } from "node:fs";
+import { open } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
 import { SecretsManagerClient, CreateSecretCommand, GetSecretValueCommand, PutSecretValueCommand } from "@aws-sdk/client-secrets-manager";
 
-type Provider = "env" | "aws-secrets-manager";
+type Provider = "env" | "aws-secrets-manager" | "mounted-files";
 let initialization: Promise<void> | null = null;
 let loadedAt = 0;
 type SecretReferenceReader = (secretId: string, version?: string) => Promise<Record<string, string>>;
 let secretReferenceReaderOverride: SecretReferenceReader | null = null;
 
 function provider(): Provider {
-  return process.env.SECRETS_PROVIDER === "aws-secrets-manager" ? "aws-secrets-manager" : "env";
+  const configured = process.env.SECRETS_PROVIDER;
+  return configured === "aws-secrets-manager" || configured === "mounted-files" ? configured : "env";
 }
 
 function mappings(): Record<string, string> {
@@ -16,10 +20,46 @@ function mappings(): Record<string, string> {
   try {
     const value = JSON.parse(raw) as unknown;
     if (!value || Array.isArray(value) || typeof value !== "object") throw new Error("must be an object");
-    return Object.fromEntries(Object.entries(value as Record<string, unknown>).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+    const entries: Array<[string, unknown]> = Object.entries(value);
+    const references = entries.filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].length > 0);
+    if (references.length !== entries.length) throw new Error("references must be non-empty strings");
+    return Object.fromEntries(references);
   } catch (error) {
     throw new Error(`FINNOR_SECRET_IDS is invalid JSON: ${(error as Error).message}`);
   }
+}
+
+const runtimeControlKeys = new Set([
+  "AUTH_DEV_BYPASS", "ALLOW_PLAINTEXT_ENV_SECRETS", "NODE_ENV", "NODE_OPTIONS",
+  "SECRETS_PROVIDER", "SECRET_REFRESH_MS", "FINNOR_SECRET_IDS", "FINNOR_RUNTIME_SECRETS_DIR",
+  "FINNOR_ENVIRONMENT", "FINNOR_COMMIT_SHA", "FINNOR_BUILD_ID", "FINNOR_VERSION", "FINNOR_RELEASE_SOURCE",
+]);
+
+async function readMountedRuntimeSecrets(map: Record<string, string>): Promise<Record<string, string>> {
+  const directory = process.env.FINNOR_RUNTIME_SECRETS_DIR ?? "/run/secrets/finnor";
+  if (!isAbsolute(directory)) throw new Error("Mounted runtime secret directory must be absolute");
+
+  const secrets: Record<string, string> = {};
+  for (const [name, file] of Object.entries(map)) {
+    if (!/^[A-Z][A-Z0-9_]*$/.test(name) || runtimeControlKeys.has(name) || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(file)) {
+      throw new Error("Invalid mounted runtime secret mapping");
+    }
+    try {
+      const handle = await open(join(directory, file), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      try {
+        const stat = await handle.stat();
+        if (!stat.isFile() || (stat.mode & 0o022) !== 0) throw new Error("Invalid secret file");
+        const value = await handle.readFile("utf8");
+        if (!value || value.includes("\0")) throw new Error("Invalid secret value");
+        secrets[name] = value;
+      } finally {
+        await handle.close();
+      }
+    } catch {
+      throw new Error(`Mounted runtime secret is unavailable for ${name}`);
+    }
+  }
+  return secrets;
 }
 
 function isRetryableAwsError(err: unknown): boolean {
@@ -114,12 +154,8 @@ export function setAwsSecretWriterForTesting(writer: SecretWriter | null): void 
 /** Loads managed secrets into process memory only; never logs a secret value. */
 export async function ensureSecretsLoaded(): Promise<void> {
   const refreshMs = Number(process.env.SECRET_REFRESH_MS ?? 300_000);
-  if (initialization && Date.now() - loadedAt < refreshMs) return initialization;
-  // Stamped BEFORE the fetch starts, not after it completes — a concurrent caller
-  // arriving while this fetch is still in flight must see a "fresh enough" loadedAt
-  // and join this SAME in-flight promise, rather than reading the still-zero/stale
-  // loadedAt from a prior attempt and kicking off a second, redundant fetch.
-  loadedAt = Date.now();
+  if (initialization) return initialization;
+  if (loadedAt && Date.now() - loadedAt < refreshMs) return;
   initialization = (async () => {
     // A5.T3: dev-header auth is test/local-only. Treat *any* configured value as a
     // production configuration error rather than relying on a future parser to
@@ -129,17 +165,22 @@ export async function ensureSecretsLoaded(): Promise<void> {
       console.error("[security] production refused: AUTH_DEV_BYPASS must be unset");
       throw new Error("Production refuses to boot while AUTH_DEV_BYPASS is configured");
     }
-    if (provider() === "env") {
+    const backend = provider();
+    if (backend === "env") {
       if (runtimeEnvironment.NODE_ENV === "production" && process.env.ALLOW_PLAINTEXT_ENV_SECRETS !== "1") {
         // The only env-provider production path is a deliberate, noisy emergency
         // override. Normal production boot must prove its managed provider instead.
-        console.error("[security] production refused: SECRETS_PROVIDER=aws-secrets-manager is required (set ALLOW_PLAINTEXT_ENV_SECRETS=1 only for an emergency override)");
-        throw new Error("Production requires SECRETS_PROVIDER=aws-secrets-manager; ALLOW_PLAINTEXT_ENV_SECRETS=1 is the loud emergency override");
+        console.error("[security] production requires a managed runtime secret provider");
+        throw new Error("Production requires SECRETS_PROVIDER=aws-secrets-manager or mounted-files");
       }
       return;
     }
     const map = mappings();
-    if (Object.keys(map).length === 0) throw new Error("SECRETS_PROVIDER=aws-secrets-manager requires FINNOR_SECRET_IDS");
+    if (Object.keys(map).length === 0) throw new Error(`SECRETS_PROVIDER=${backend} requires FINNOR_SECRET_IDS`);
+    if (backend === "mounted-files") {
+      Object.assign(process.env, await readMountedRuntimeSecrets(map));
+      return;
+    }
     const client = new SecretsManagerClient({ region: process.env.AWS_REGION ?? process.env.AWS_BEDROCK_REGION ?? "us-east-1" });
     for (const [envName, secretId] of Object.entries(map)) {
       const secret = await readAwsSecret(client, secretId);
@@ -150,10 +191,12 @@ export async function ensureSecretsLoaded(): Promise<void> {
   })();
   try {
     await initialization;
+    loadedAt = Date.now();
   } catch (error) {
-    initialization = null;
-    loadedAt = 0; // failed load was never "fresh" — the next call must retry, not skip
+    loadedAt = 0;
     throw error;
+  } finally {
+    initialization = null;
   }
 }
 

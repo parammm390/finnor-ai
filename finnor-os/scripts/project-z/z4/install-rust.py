@@ -8,26 +8,25 @@ import subprocess
 import tarfile
 import urllib.request
 
-VERSION = "1.92.0"
-TARGET = "x86_64-unknown-linux-gnu"
+from reconstruct import DEFAULT_RUST_TARGET, RUST_TARGETS, pinned_rust
+
 BASE = "https://static.rust-lang.org/dist/"
 
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--prefix", type=Path, required=True)
+    p.add_argument("--target", choices=RUST_TARGETS, default=DEFAULT_RUST_TARGET)
     a = p.parse_args()
     prefix = a.prefix
     if not prefix.is_absolute() or prefix.exists():
         raise ValueError("A new absolute owned prefix is required")
     prefix.mkdir(mode=0o700, parents=True)
-    pins = json.loads((Path(__file__).resolve().parent/"toolchain-pins.json").read_text())["rust"]
-    if pins["version"] != VERSION or pins["target"] != TARGET:
-        raise ValueError("declared Rust toolchain pin mismatch")
+    pins = pinned_rust(Path(__file__).resolve().parent / "toolchain-pins.json", a.target)
     pinned = {item["component"]: item for item in pins["components"]}
     receipt = []
     for component in ("rustc", "rust-std", "cargo"):
-        name = f"{component}-{VERSION}-{TARGET}"
+        name = f"{component}-{pins['version']}-{a.target}"
         archive = prefix / f"{name}.tar.xz"
         url = BASE + archive.name
         with urllib.request.urlopen(url + ".sha256", timeout=60) as r:
@@ -49,7 +48,7 @@ def main():
                        cwd=prefix, timeout=180)
         receipt.append({"component": component, "url": url, "sha256": actual, "bytes": count})
         shutil.rmtree(prefix/name)
-    body = {"version": VERSION, "target": TARGET, "components": receipt}
+    body = {"version": pins["version"], "target": a.target, "components": receipt}
     (prefix/"receipt.json").write_text(json.dumps(body, indent=2)+"\n")
     print(json.dumps(body))
 

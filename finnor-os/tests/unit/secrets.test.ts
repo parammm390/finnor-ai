@@ -3,6 +3,9 @@
 // retry — same rigor every other adapter test in this repo holds itself to.
 
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const ENV_KEYS = ["SECRETS_PROVIDER", "FINNOR_SECRET_IDS", "SECRET_REFRESH_MS", "ALLOW_PLAINTEXT_ENV_SECRETS", "AUTH_DEV_BYPASS", "NODE_ENV"] as const;
 let savedEnv: Record<string, string | undefined> = {};
@@ -56,6 +59,45 @@ describe("secrets manager", () => {
     process.env.SECRETS_PROVIDER = "aws-secrets-manager";
     const { ensureSecretsLoaded } = await import("@finnor/security");
     await expect(ensureSecretsLoaded()).rejects.toThrow(/requires FINNOR_SECRET_IDS/);
+  });
+
+  it("boots with mounted production secrets and never installs a partial bundle", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "finnor-mounted-secrets-"));
+    try {
+      vi.stubEnv("NODE_ENV", "production");
+      vi.stubEnv("SECRETS_PROVIDER", "mounted-files");
+      vi.stubEnv("FINNOR_RUNTIME_SECRETS_DIR", directory);
+      vi.stubEnv("FINNOR_SECRET_IDS", JSON.stringify({ TEST_RUNTIME_A: "one", TEST_RUNTIME_B: "two" }));
+      vi.stubEnv("TEST_RUNTIME_A", undefined);
+      vi.stubEnv("TEST_RUNTIME_B", undefined);
+      await writeFile(join(directory, "one"), "first test value", { mode: 0o400 });
+
+      const { ensureSecretsLoaded, secretProviderStatus } = await import("@finnor/security");
+      await expect(ensureSecretsLoaded()).rejects.toThrow(/mounted runtime secret/i);
+      expect(process.env.TEST_RUNTIME_A).toBeUndefined();
+      expect(secretProviderStatus().loaded).toBe(false);
+
+      await writeFile(join(directory, "two"), "second test value", { mode: 0o600 });
+      await chmod(join(directory, "two"), 0o666);
+      await expect(ensureSecretsLoaded()).rejects.toThrow(/mounted runtime secret/i);
+      expect(process.env.TEST_RUNTIME_A).toBeUndefined();
+
+      await chmod(join(directory, "two"), 0o400);
+      vi.stubEnv("FINNOR_SECRET_IDS", JSON.stringify({ AUTH_DEV_BYPASS: "one" }));
+      await expect(ensureSecretsLoaded()).rejects.toThrow(/mounted runtime secret/i);
+      expect(process.env.AUTH_DEV_BYPASS).toBeUndefined();
+
+      vi.stubEnv("FINNOR_SECRET_IDS", JSON.stringify({ TEST_RUNTIME_A: "../unmounted" }));
+      await expect(ensureSecretsLoaded()).rejects.toThrow(/mounted runtime secret/i);
+
+      vi.stubEnv("FINNOR_SECRET_IDS", JSON.stringify({ TEST_RUNTIME_A: "one", TEST_RUNTIME_B: "two" }));
+      await Promise.all([ensureSecretsLoaded(), ensureSecretsLoaded()]);
+      expect(secretProviderStatus()).toMatchObject({ provider: "mounted-files", loaded: true });
+      expect(process.env.TEST_RUNTIME_A).toBe("first test value");
+      expect(process.env.TEST_RUNTIME_B).toBe("second test value");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it("aws-secrets-manager: fetches a secret, sets process.env, dedupes concurrent calls, and retries on a transient failure", async () => {
