@@ -25,7 +25,7 @@ import {
   workflowSteps,
   works,
   users,
-  workEvents,
+  readWorkHistory,
   workInputs,
   workPlannerAttempts,
   workEntityLinks,
@@ -812,7 +812,7 @@ export async function workCasesPage(tenantId: string, options: WorkCasesPageOpti
       : null;
     const workIds = workRows.map((row) => row.id);
 
-    const workEventRows = workIds.length ? bounded(await db.select().from(workEvents).where(and(eq(workEvents.tenantId, tenantId), inArray(workEvents.workId, workIds))).orderBy(asc(workEvents.seq)).limit(MAX_CHILD_ROWS_PER_TABLE + 1)) : [];
+    const workEventRows = bounded(await readWorkHistory(db, tenantId, workIds, { limit: MAX_CHILD_ROWS_PER_TABLE + 1 }));
     const workInputRows = workIds.length ? bounded(await db.select().from(workInputs).where(and(eq(workInputs.tenantId, tenantId), inArray(workInputs.workId, workIds))).orderBy(asc(workInputs.createdAt)).limit(MAX_CHILD_ROWS_PER_TABLE + 1)) : [];
     const plannerAttemptRows = workIds.length ? bounded(await db.select().from(workPlannerAttempts).where(and(eq(workPlannerAttempts.tenantId, tenantId), inArray(workPlannerAttempts.workId, workIds))).orderBy(asc(workPlannerAttempts.attempt)).limit(MAX_CHILD_ROWS_PER_TABLE + 1)) : [];
     const canonicalWorkLinks = workIds.length ? bounded(await db.select().from(workEntityLinks).where(and(eq(workEntityLinks.tenantId, tenantId), inArray(workEntityLinks.workId, workIds))).orderBy(asc(workEntityLinks.createdAt)).limit(MAX_CHILD_ROWS_PER_TABLE + 1)) : [];

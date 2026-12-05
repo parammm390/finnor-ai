@@ -127,8 +127,7 @@ export async function submitContinuation(ctx: PeMutationContext, body: unknown) 
         WHERE i.tenant_id=$1 AND i.work_id=$2 AND i.created_by=$3 AND i.idempotency_key=$4
           AND i.instruction_text=$5
           AND i.id=(SELECT id FROM finnor_os.work_inputs WHERE tenant_id=$1 AND work_id=$2 AND id=finnor_os.current_work_input_id($1,$2))
-          AND EXISTS(SELECT 1 FROM finnor_os.work_events e WHERE e.tenant_id=$1 AND e.work_id=$2
-            AND e.event_type IN('input_received','recovery_input_received') AND e.payload->>'workInputId'=i.id::text)
+          AND EXISTS(SELECT 1 FROM finnor_os.work_input_intakes e WHERE e.tenant_id=$1 AND e.work_id=$2 AND e.work_input_id=i.id)
           AND EXISTS(SELECT 1 FROM finnor_os.work_plan_revisions p WHERE p.tenant_id=$1 AND p.id=$6
             AND p.work_input_id=$7 AND p.status IN('active','completed'))`,
         [q.tenant_id, q.work_id, q.principal_id, 'p7-source:' + eventKey, q.request.instruction,

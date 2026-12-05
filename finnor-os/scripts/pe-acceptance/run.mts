@@ -375,7 +375,7 @@ async function run() {
     boundary = "durable objective observation";
     attempt.work = (await http.read(`works/${workId}`));
     attempt.loop = (await admin.query("SELECT id, state, reason, success_condition FROM finnor_os.work_objective_loops WHERE tenant_id=$1 AND work_id=$2", [tenant, workId])).rows[0];
-    attempt.events = (await admin.query("SELECT event_type, payload FROM finnor_os.work_events WHERE tenant_id=$1 AND work_id=$2 ORDER BY seq", [tenant, workId])).rows;
+    attempt.events = (await admin.query("SELECT event_type, payload FROM finnor_os.work_event_history WHERE tenant_id=$1 AND work_id=$2 ORDER BY seq", [tenant, workId])).rows;
     attempt.plannerAttempts = (await admin.query("SELECT status, failure, compilation_result FROM finnor_os.work_planner_attempts WHERE tenant_id=$1 AND work_id=$2 ORDER BY attempt", [tenant, workId])).rows;
     attempt.steps = (await admin.query("SELECT phase, decision_kind, decision_reason, iteration_outcome FROM finnor_os.work_objective_steps WHERE tenant_id=$1 AND work_id=$2 ORDER BY step_number", [tenant, workId])).rows;
     attempt.actions = (await admin.query("SELECT action_type, status FROM finnor_os.domain_actions WHERE tenant_id=$1 ORDER BY created_at,id", [tenant])).rows;

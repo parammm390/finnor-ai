@@ -1234,7 +1234,7 @@ try {
           if ("error" in settled) throw settled.error;
           const artifacts = (await admin!.query(`SELECT id,body_digest FROM finnor_os.w3_service_artifacts
            WHERE tenant_id=$1 AND request_id=$2`, [tenant, requestId])).rows;
-          const checkedEvents = (await admin!.query(`SELECT seq,event_type FROM finnor_os.work_events
+          const checkedEvents = (await admin!.query(`SELECT seq,event_type FROM finnor_os.work_event_history
            WHERE tenant_id=$1 AND work_id=$2 AND event_type='real_world_service_checked'`, [tenant, intake.workId])).rows;
           const effects = (await admin!.query(`SELECT id,status FROM finnor_os.business_effects
            WHERE tenant_id=$1 AND status<>'compiled'`, [tenant])).rows;
@@ -2320,7 +2320,7 @@ try {
     requests: (await admin.query("SELECT * FROM finnor_os.w3_service_requests WHERE tenant_id=$1", [tenant])).rows,
     jobs: (await admin.query("SELECT * FROM finnor_os.jobs WHERE tenant_id=$1 ORDER BY id", [tenant])).rows,
     deliveries: (await admin.query("SELECT * FROM finnor_os.job_delivery_attempts WHERE tenant_id=$1 ORDER BY started_at,id", [tenant])).rows,
-    workEvents: (await admin.query("SELECT * FROM finnor_os.work_events WHERE tenant_id=$1 ORDER BY seq", [tenant])).rows,
+    workEvents: (await admin.query("SELECT * FROM finnor_os.work_event_history WHERE tenant_id=$1 ORDER BY seq", [tenant])).rows,
     works: (await admin.query("SELECT id,status FROM finnor_os.works WHERE tenant_id=$1 AND id=$2", [tenant, intake.workId])).rows,
     occupations: (await admin.query(`SELECT * FROM finnor_os.work_programme_occupations
      WHERE tenant_id=$1 AND work_id=$2 ORDER BY owner,programme_id`, [tenant, intake.workId])).rows,

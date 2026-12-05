@@ -129,7 +129,7 @@ async function main() {
       const prefixes = (await database.query(`SELECT body FROM finnor_os.z3_viability_events
         WHERE tenant_id=$1 AND principal_id=$2 AND session_id=$3 AND kind='Z3_S4_NATIVE_PREFIX' ORDER BY id`,
         [me.tenantId, me.userId, sessionId])).rows.map(r => r.body);
-      const workObservations = (await database.query(`SELECT payload FROM finnor_os.work_events
+      const workObservations = (await database.query(`SELECT payload FROM finnor_os.work_event_history
         WHERE tenant_id=$1 AND work_id=$2 AND event_type='viability_native_prefix_observed' ORDER BY seq`,
         [me.tenantId, workId])).rows.map(r => r.payload);
       const charges = session ? (await database.query(`SELECT body FROM finnor_os.s5_governed_resource_charges

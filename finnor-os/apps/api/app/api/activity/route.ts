@@ -11,7 +11,7 @@
 // history". Each source is one indexed, tenant-scoped query; merged and re-limited in
 // app code, never a cross-table SQL UNION (five different row shapes).
 
-import { withTenant, actionLog, workflowSteps, computerSteps, calls, domainActions, workEvents, compareKeysetPositions, decodeKeysetCursor, encodeKeysetCursor, exactInstant, InvalidKeysetCursorError, newerThan, type KeysetPosition } from "@finnor/db";
+import { withTenant, actionLog, workflowSteps, computerSteps, calls, domainActions, readWorkActivity, compareKeysetPositions, decodeKeysetCursor, encodeKeysetCursor, exactInstant, InvalidKeysetCursorError, newerThan, type KeysetPosition } from "@finnor/db";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { requireContext, errorResponse, AuthError } from "../../../lib/auth";
@@ -75,12 +75,7 @@ export async function GET(req: Request): Promise<Response> {
           .where(and(eq(computerSteps.tenantId, ctx.tenantId), cursor ? newerThan(computerSteps.createdAt, computerSteps.id, cursor) : undefined))
           .orderBy(asc(computerSteps.createdAt), asc(computerSteps.id))
           .limit(limit);
-      const workEventRows = await db
-          .select({ row: workEvents, at: exactInstant(workEvents.createdAt) })
-          .from(workEvents)
-          .where(and(eq(workEvents.tenantId, ctx.tenantId), cursor ? newerThan(workEvents.createdAt, workEvents.id, cursor) : undefined))
-          .orderBy(asc(workEvents.createdAt), asc(workEvents.id))
-          .limit(limit);
+      const workEventRows = await readWorkActivity(db, ctx.tenantId, cursor, limit);
       return { actionLogRows, stepRows, computerStepRows, workEventRows, callRows };
     });
 

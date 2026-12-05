@@ -1,4 +1,4 @@
-import { autonomyEvaluations, outcomePackRuns, reconcileWorkStatus, withTenant, workAggregate } from "@finnor/db";
+import { autonomyEvaluations, outcomePackRuns, reconcileEmployeeWorkStatus, withTenant, workAggregate } from "@finnor/db";
 import { FinancialDocumentReviewReceiptSchema, type FinancialDocumentReview } from "@finnor/shared-types";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -6,7 +6,7 @@ import { assertPrivateAnswerReadAccess } from "../../../../../../packages/orches
 import { PeDomainError } from "@finnor/private-equity/src/types";
 import { errorResponse, requireContext } from "../../../../lib/auth";
 import { readEmployeeDesk } from "../../../../lib/employee-desk";
-import { requireVisibleWork } from "../../../../lib/work-access";
+import { requestEmployee } from "../../../../lib/work-access";
 
 const ReviewWork = z.object({
   status: z.literal("completed"),
@@ -26,14 +26,15 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   try {
     const { id } = await params;
     const ctx = await requireContext(req);
-    await requireVisibleWork(ctx, id);
     if (deskView) {
       const [work] = await readEmployeeDesk(ctx, id);
       return work ? Response.json({ work }, { headers: privateHeaders })
         : Response.json({ error: "Work not found" }, { status: 404, headers: privateHeaders });
     }
-    await reconcileWorkStatus(ctx.tenantId, id);
-    const work = await workAggregate(ctx.tenantId, id);
+    const employee = requestEmployee(ctx);
+    const status = await reconcileEmployeeWorkStatus(ctx.tenantId, id, employee);
+    if (status === null) return Response.json({ error: "Work not found" }, { status: 404, headers: privateHeaders });
+    const work = await workAggregate(ctx.tenantId, id, employee);
     if (!work) return Response.json({ error: "Work not found" }, { status: 404 });
     const parsedOutcome = z.object({ finalOutcome: z.unknown() }).safeParse(work.work);
     const outcome = parsedOutcome.success ? parsedOutcome.data.finalOutcome : undefined;

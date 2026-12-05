@@ -1,7 +1,7 @@
 import { canExerciseAuthorityBatchTx } from "@finnor/authority";
 import {
   actionLog, authorityApprovalRequests, authorityApprovalRequestSteps, businessEffects, domainActions, employeeVisibleWork,
-  withTenantTransaction, workEvents, works,
+  isUuid, withTenantTransaction, workHistoryRows, works,
 } from "@finnor/db";
 import type { AuthorityRequest, AuthorityResource, TenantContext } from "@finnor/shared-types";
 import { and, desc, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
@@ -39,7 +39,10 @@ export function evidenceFromWorkEvents(events: { type: string; version: unknown 
 }
 
 /** Bound projected sources, rather than discarding the history that establishes each citation. */
-export function employeeDeskEvidenceQuery(tenantId: string, workIds: string[]) {
+export function employeeDeskEvidenceQuery(tenantId: string, workIds: string[], includeArchive = true) {
+  const evidenceHistory = includeArchive
+    ? workHistoryRows(tenantId, workIds, { types: [evidenceCited, evidenceObserved] })
+    : sql`finnor_os.work_events`;
   return sql`
     WITH projected_history AS (
       SELECT work_id, seq, event_type, payload->>'sourceId' AS source_id,
@@ -47,7 +50,7 @@ export function employeeDeskEvidenceQuery(tenantId: string, workIds: string[]) {
           'versionNumber', payload->'versionNumber', 'contentHash', payload->'contentHash', 'asOf', payload->'asOf') AS version,
         CASE WHEN jsonb_typeof(payload->'versionNumber') = 'number'
           THEN (payload->>'versionNumber')::numeric ELSE NULL END AS version_number
-      FROM finnor_os.work_events
+      FROM ${evidenceHistory}
       WHERE tenant_id = ${tenantId}::uuid AND work_id = ANY(ARRAY[${sql.join(workIds.map(id => sql`${id}::uuid`), sql`, `)}]::uuid[])
         AND event_type IN (${evidenceCited}, ${evidenceObserved})
     ), history AS MATERIALIZED (
@@ -96,28 +99,45 @@ type EvidenceRow = { workId: string; sequence: number; type: string; version: un
 export async function readEmployeeDesk(ctx: TenantContext, workId?: string) {
   const { tenantId } = ctx;
   const employeeId = requestEmployee(ctx);
+  if (!isUuid(employeeId) || (workId !== undefined && !isUuid(workId))) return [];
   const visibility = and(eq(works.tenantId, tenantId), employeeVisibleWork(employeeId),
     workId ? eq(works.id, workId) : or(eq(works.currentOwnerId, employeeId), eq(works.assignedTo, employeeId)));
   const { rows, eventRows, evidenceRows, approvals } = await withTenantTransaction(
     tenantId, { userId: employeeId, readOnly: true, isolation: "repeatable read" }, async (db, client) => {
       const rows = await db.select({
         id: works.id, instruction: works.initialInstruction, status: works.status, updatedAt: works.updatedAt,
+        archivedHistory: sql<boolean>`EXISTS (SELECT 1 FROM finnor_os.work_event_archive_bounds b
+          WHERE b.tenant_id = ${works.tenantId} AND b.work_id = ${works.id})`,
       }).from(works).where(visibility).orderBy(desc(works.updatedAt), desc(works.id)).limit(workId ? 1 : 20);
       if (!rows.length) return { rows, eventRows: [], evidenceRows: [], approvals: [] };
       const selected = inArray(works.id, rows.map(row => row.id));
 
-      const recentEvents = db.select({
-        sequence: workEvents.seq, type: workEvents.eventType, status: workEvents.toStatus, createdAt: workEvents.createdAt,
-      }).from(workEvents)
-        .where(and(eq(workEvents.tenantId, tenantId), eq(workEvents.workId, works.id)))
-        .orderBy(desc(workEvents.seq)).limit(5).as("recent_event");
-      const eventRows = await db.select({ workId: works.id, event: {
-        sequence: recentEvents.sequence, type: recentEvents.type, status: recentEvents.status, createdAt: recentEvents.createdAt,
-      } }).from(works)
-        .innerJoinLateral(recentEvents, sql`true`).where(and(visibility, selected))
-        .orderBy(desc(recentEvents.sequence));
-
-      const { rows: evidenceRows } = await db.execute<EvidenceRow>(employeeDeskEvidenceQuery(tenantId, rows.map(row => row.id)));
+      const workIds = rows.map(row => row.id);
+      const includeArchive = rows.some(row => row.archivedHistory);
+      const recentHistory = includeArchive
+        ? sql`finnor_os.work_history_rows(${tenantId}::uuid, ARRAY[scope.work_id], NULL, 5, true)`
+        : sql`finnor_os.work_events`;
+      const { rows: [history] } = await db.execute<{
+        events: { workId: string; event: { sequence: number; type: string; status: string | null; createdAt: string } }[];
+        evidence: EvidenceRow[];
+      }>(sql`
+        WITH recent AS (
+          SELECT scope.work_id AS "workId",
+            jsonb_build_object('sequence', e.seq, 'type', e.event_type, 'status', e.to_status, 'createdAt', e.created_at) AS event,
+            e.seq
+          FROM unnest(ARRAY[${sql.join(workIds.map(id => sql`${id}::uuid`), sql`, `)}]) scope(work_id)
+          CROSS JOIN LATERAL (
+            SELECT seq, event_type, to_status, created_at FROM ${recentHistory}
+            WHERE tenant_id = ${tenantId}::uuid AND work_id = scope.work_id
+            ORDER BY seq DESC LIMIT 5
+          ) e
+        ), evidence AS (${employeeDeskEvidenceQuery(tenantId, workIds, includeArchive)})
+        SELECT coalesce((SELECT jsonb_agg(jsonb_build_object('workId', r."workId", 'event', r.event) ORDER BY r.seq DESC)
+          FROM recent r), '[]'::jsonb) AS events,
+          coalesce((SELECT jsonb_agg(e ORDER BY e."workId", e.sequence) FROM evidence e), '[]'::jsonb) AS evidence
+      `);
+      const eventRows = history!.events.map(({ workId, event }) => ({ workId, event: { ...event, createdAt: new Date(event.createdAt) } }));
+      const evidenceRows = history!.evidence;
 
       const directReview = and(isNull(authorityApprovalRequests.id), eq(domainActions.status, "pending"),
         exists(db.select({ id: actionLog.id }).from(actionLog).where(and(
@@ -183,7 +203,7 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string) {
       }));
       return { rows, eventRows, evidenceRows, approvals };
     });
-  return rows.map(row => {
+  return rows.map(({ archivedHistory: _archivedHistory, ...row }) => {
     const evidence = evidenceRows.filter(item => item.workId === row.id);
     return {
       ...row, href: `/centropy/desk/work?workId=${row.id}`,

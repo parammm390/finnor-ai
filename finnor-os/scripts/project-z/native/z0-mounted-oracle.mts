@@ -112,7 +112,7 @@ export async function mountedOwnerCut(q: Q, parent: any, sessionId: string, afte
       GROUP BY 1,2,3 ORDER BY 1,2,3
     ), work_transitions AS (
       SELECT seq,event_type type,from_status "from",to_status "to"
-      FROM finnor_os.work_events
+      FROM finnor_os.work_event_history
       WHERE tenant_id=$1 AND work_id=$3::uuid AND created_at >= $9::timestamptz
       ORDER BY seq DESC LIMIT 12
     )

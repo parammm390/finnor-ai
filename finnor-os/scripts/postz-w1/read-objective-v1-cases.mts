@@ -135,7 +135,7 @@ export async function runReadObjectiveV1Cases(f: Fixture) {
     const receipts = (await admin.query("SELECT * FROM finnor_os.work_query_executions WHERE tenant_id=$1 AND work_id=$2 AND objective_step_id IS NOT NULL ORDER BY objective_step_id", [tenant, workId])).rows;
     const privateRows = (await admin.query(`SELECT reply_key,response,response::text response_text FROM finnor_os.work_input_responses
       WHERE tenant_id=$1 AND work_input_id=$2 ORDER BY reply_key`, [tenant, workInputId])).rows.map(row => ({ ...row, response_sha256: digest(row.response_text) }));
-    const events = (await admin.query("SELECT event_type,payload FROM finnor_os.work_events WHERE tenant_id=$1 AND work_id=$2 ORDER BY seq", [tenant, workId])).rows;
+    const events = (await admin.query("SELECT event_type,payload FROM finnor_os.work_event_history WHERE tenant_id=$1 AND work_id=$2 ORDER BY seq", [tenant, workId])).rows;
     const traces = (await admin.query("SELECT phase,payload FROM finnor_os.instruction_events WHERE tenant_id=$1 AND instruction_id=$2 ORDER BY seq", [tenant, root.accepted.instructionId])).rows;
     return { work, principals, inputs: inputs.map(row => ({ ...row, row_sha256: digest(row.row_text) })), loop, plans, steps, receipts, privateRows, events, traces };
   }
@@ -904,7 +904,7 @@ export async function runReadObjectiveV1Cases(f: Fixture) {
         const committed = await inputPrivate(firstFault), replay = await http.call("/api/actions", failedBody, "scoped");
         assert.equal(replay.status, 200); assert.equal(replay.body.replayDegraded, true);
         assert.deepEqual(queryOf(replay.body), committed.response.query); assert.deepEqual(await inputPrivate(replay), committed);
-        const diagnostics = (await admin.query(`SELECT event_type,payload FROM finnor_os.work_events
+        const diagnostics = (await admin.query(`SELECT event_type,payload FROM finnor_os.work_event_history
           WHERE tenant_id=$1 AND work_id=$2 AND event_type='economic_read_projection_degraded'`, [tenant, firstFault.body.workId])).rows;
         assert.equal(diagnostics.length, 1); noFacts(diagnostics);
         ancillary = { firstFault, committed, replay, diagnostics, faultKind: "REAL_BEFORE_INSERT_AFTER_ATOMIC_QUERY_COMMIT" };

@@ -62,7 +62,7 @@ export async function runReadReviewV2Cases(f: Fixture) {
       FROM finnor_os.work_query_executions WHERE tenant_id=$1 AND work_id=$2 AND work_input_id=$3`, [tenant, workId, input.id])).rows;
     const responses = (await admin.query("SELECT response FROM finnor_os.work_input_responses WHERE tenant_id=$1 AND work_input_id=$2", [tenant, input.id])).rows;
     const traces = (await admin.query("SELECT phase,payload FROM finnor_os.instruction_events WHERE tenant_id=$1 AND instruction_id=$2 ORDER BY seq", [tenant, input.instruction_id])).rows;
-    const events = (await admin.query("SELECT event_type,payload FROM finnor_os.work_events WHERE tenant_id=$1 AND work_id=$2 ORDER BY seq", [tenant, workId])).rows;
+    const events = (await admin.query("SELECT event_type,payload FROM finnor_os.work_event_history WHERE tenant_id=$1 AND work_id=$2 ORDER BY seq", [tenant, workId])).rows;
     const observed = { work, inputs, input, receipts, responses, traces, events };
     await journal("SQL_CUSTODY", observed); return observed;
   }
