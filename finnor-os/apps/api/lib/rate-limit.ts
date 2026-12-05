@@ -2,7 +2,7 @@
 // 0006_security_controls.sql) — a real composite PK (bucket_key, window_started_at)
 // makes the increment atomic under concurrent requests, not just app-level counting.
 
-import { getPool, queryWithExecutionDeadline, DatabaseExecutionDeadlineError } from "@finnor/db";
+import { getPool, queryWithExecutionDeadline, DatabaseExecutionDeadlineError, RequestReadCancelledError } from "@finnor/db";
 import Redis from "ioredis";
 
 const DEFAULT_LIMIT_PER_MINUTE = 120;
@@ -96,7 +96,7 @@ export async function checkRateLimit(bucketKey: string, limit = Number(process.e
     );
     return (rows[0]?.count ?? 0) <= limit;
   } catch (error) {
-    if (error instanceof DatabaseExecutionDeadlineError) throw error;
+    if (error instanceof DatabaseExecutionDeadlineError || error instanceof RequestReadCancelledError) throw error;
     if (!mayUseProcessLocalFallback()) {
       console.error("[rate-limit] durable counter unavailable; production rate limit failed closed", error instanceof Error ? error.message : error);
       return false;

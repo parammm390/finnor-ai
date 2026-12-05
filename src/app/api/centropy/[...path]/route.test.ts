@@ -56,6 +56,81 @@ describe("Phase 9 CENTROPY proxy boundary", () => {
     expect((await PUT(request("PUT", "workspace-config", { headers: AUTH, body: {} }), params("workspace-config"))).status).toBe(200)
   })
 
+  it("forwards a server-owned deadline and disconnect for a Company Brain read POST", async () => {
+    const controller = new AbortController()
+    const path = "company-brain/projection"
+    const started = Date.now()
+    const forwarded = new Promise<RequestInit>(resolve => {
+      fetchMock.mockImplementation(async (_url, init) => {
+        resolve(init ?? {})
+        return new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true }))
+      })
+    })
+    const pending = POST(new NextRequest(`http://localhost/api/centropy/${path}`, {
+      method: "POST", headers: { ...AUTH, "x-finnor-read-deadline-at": "9999999999999" }, body: "{}", signal: controller.signal,
+    }), params(path))
+    const init = await forwarded
+    const deadline = Number(new Headers(init.headers).get("x-finnor-read-deadline-at"))
+    expect(deadline).toBeGreaterThanOrEqual(started + CENTROPY_PROXY_READ_TIMEOUT_MS)
+    expect(deadline).toBeLessThan(Date.now() + CENTROPY_PROXY_READ_TIMEOUT_MS + 100)
+    controller.abort()
+    expect((await pending).status).toBe(499)
+  })
+
+  it("retries a temporarily locked read once with the same body, caller, and deadline", async () => {
+    const path = "company-brain/projection"
+    const body = { root: { entityType: "pe_deal", entityId: "11111111-1111-4111-8111-111111111111" } }
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 503, headers: { "x-finnor-read-lock-retry": "once" } }))
+    const result = await POST(request("POST", path, { body, headers: AUTH }), params(path))
+    expect(result.status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const [first, second] = fetchMock.mock.calls.map(([, init]) => init)
+    expect(first?.body).toBe(second?.body)
+    expect(first?.signal).toBe(second?.signal)
+    const forwarded = new Headers(first?.headers)
+    const repeated = new Headers(second?.headers)
+    expect(forwarded.get("x-finnor-read-lock-retry")).toBe("once")
+    expect(repeated.has("x-finnor-read-lock-retry")).toBe(false)
+    for (const header of ["authorization", "x-finnor-read-deadline-at", "x-correlation-id"]) {
+      expect(repeated.get(header)).toBe(forwarded.get(header))
+    }
+  })
+
+  it("stops a Work read that loses its caller while waiting to retry", async () => {
+    const controller = new AbortController()
+    const path = "works/11111111-1111-4111-8111-111111111111"
+    const paused = new Promise<void>(resolve => {
+      const body = new ReadableStream({ cancel() { resolve() } })
+      fetchMock.mockResolvedValueOnce(new Response(body, { status: 503, headers: { "x-finnor-read-lock-retry": "once" } }))
+    })
+    const result = GET(new NextRequest(`http://localhost/api/centropy/${path}`, {
+      method: "GET", headers: AUTH, signal: controller.signal,
+    }), params(path))
+    await paused
+    controller.abort()
+    expect((await result).status).toBe(499)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("leaves a durable actions submission attached to its delivery owner after disconnect", async () => {
+    const controller = new AbortController()
+    let finish!: (response: Response) => void
+    const result = new Promise<Response>(resolve => { finish = resolve })
+    const forwarded = new Promise<RequestInit>(resolve => {
+      fetchMock.mockImplementationOnce(async (_url, init) => { resolve(init ?? {}); return result })
+    })
+    const pending = POST(new NextRequest("http://localhost/api/centropy/actions", {
+      method: "POST", headers: { ...AUTH, "x-finnor-read-deadline-at": "1" }, body: "{}", signal: controller.signal,
+    }), params("actions"))
+    const init = await forwarded
+    controller.abort()
+    expect(init.signal?.aborted).toBe(false)
+    expect(new Headers(init.headers).has("x-finnor-read-deadline-at")).toBe(false)
+    expect(new Headers(init.headers).has("x-finnor-read-lock-retry")).toBe(false)
+    finish(Response.json({ workId: "original-work" }, { status: 202 }))
+    await expect((await pending).json()).resolves.toEqual({ workId: "original-work" })
+  })
+
   it.each([
     "policies/r1-projection", "policies/r1-review", "policies/r1-submit",
     "identification-plans/work", "identification-plans/submit",

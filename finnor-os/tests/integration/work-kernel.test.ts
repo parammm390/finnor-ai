@@ -13,6 +13,7 @@ import {
   domainActions,
   finishWorkPlannerAttempt,
   latestWorkInput,
+  readWorkGraph,
   receiveWork,
   reconcileWorkStatus,
   tenants,
@@ -605,5 +606,9 @@ describe.skipIf(!available)("Upgrade 2 durable Work kernel", () => {
     expect(aggregate!.actions).toEqual([expect.objectContaining({ id: action!.id, workId: received.workId })]);
     expect(aggregate!.workflowRuns).toEqual([expect.objectContaining({ id: command.workflowRunId, workId: received.workId })]);
     expect(aggregate!.receipts).toEqual([expect.objectContaining({ workId: received.workId, domainActionId: action!.id })]);
+    expect(await readWorkGraph(TENANT_ID, received.workId)).toEqual({
+      work: aggregate!.work, planRevisions: aggregate!.planRevisions, actions: aggregate!.actions,
+      businessEffects: aggregate!.businessEffects, receipts: aggregate!.receipts,
+    });
   });
 });

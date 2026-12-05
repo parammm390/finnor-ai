@@ -3,13 +3,13 @@
 // AUTH_DEV_BYPASS=1 allows header-based identity for local dev and integration tests only.
 
 import { randomUUID } from "node:crypto";
-import type { TenantContext, Role } from "@finnor/shared-types";
+import { REQUEST_READ_LOCK_RETRY, REQUEST_READ_LOCK_RETRY_HEADER, type TenantContext, type Role } from "@finnor/shared-types";
 import { ensureSecretsLoaded, resolveTenantFromBearerToken, AuthVerificationError, redactText } from "@finnor/security";
 import { initObservability, Sentry } from "@finnor/tools/observability";
 import { logWithTrace } from "@finnor/tools/logger";
 import { checkRateLimit, secondsUntilWindowReset } from "./rate-limit";
 import { canExerciseAuthority, evaluateAuthority } from "@finnor/authority";
-import { ExactWorkIntakeConflict, readProductRuntimeAuthority } from "@finnor/db";
+import { DatabaseExecutionDeadlineError, ExactWorkIntakeConflict, readProductRuntimeAuthority, RequestReadCancelledError, RequestReadLockBusyError, requestReadSignal } from "@finnor/db";
 
 export class AuthError extends Error {
   constructor(
@@ -140,6 +140,16 @@ export async function canApproveReadOnly(ctx: TenantContext, actionType: string)
 }
 
 export function errorResponse(err: unknown): Response {
+  if (err instanceof RequestReadLockBusyError) {
+    return new Response(null, { status: 503,
+      headers: { "cache-control": "private, no-store", [REQUEST_READ_LOCK_RETRY_HEADER]: REQUEST_READ_LOCK_RETRY } });
+  }
+  if (err instanceof RequestReadCancelledError || (err instanceof Error && err.cause instanceof RequestReadCancelledError)) {
+    return new Response(null, { status: 499, headers: { "cache-control": "private, no-store" } });
+  }
+  if ((err instanceof DatabaseExecutionDeadlineError || (err instanceof Error && err.cause instanceof DatabaseExecutionDeadlineError)) && requestReadSignal()) {
+    return Response.json({ error: "Database deadline exceeded" }, { status: 504, headers: { "cache-control": "private, no-store" } });
+  }
   if (err instanceof ExactWorkIntakeConflict) return Response.json({ error: err.message }, { status: 409 });
   if (err instanceof AuthError) {
     return Response.json({ error: err.message }, { status: err.status, headers: err.headers });

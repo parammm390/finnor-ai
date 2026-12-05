@@ -1,4 +1,4 @@
-import { autonomyEvaluations, outcomePackRuns, reconcileWorkStatus, withTenant, workAggregate } from "@finnor/db";
+import { autonomyEvaluations, checkRequestRead, outcomePackRuns, reconcileWorkStatus, withTenant, workAggregate } from "@finnor/db";
 import { FinancialDocumentReviewReceiptSchema, type FinancialDocumentReview } from "@finnor/shared-types";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -7,6 +7,7 @@ import { PeDomainError } from "@finnor/private-equity/src/types";
 import { errorResponse, requireContext } from "../../../../lib/auth";
 import { deskExhibitSelection, readEmployeeDesk } from "../../../../lib/employee-desk";
 import { requireVisibleWork } from "../../../../lib/work-access";
+import { withRequestOwnedRead } from "../../../../lib/request-owned-read";
 
 const ReviewWork = z.object({
   status: z.literal("completed"),
@@ -20,6 +21,10 @@ const ReviewWork = z.object({
 
 /** Canonical Work read: one tenant-scoped aggregate with every durable causal edge. */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
+  return withRequestOwnedRead(req, signal => readWork(req, params, signal));
+}
+
+async function readWork(req: Request, params: Promise<{ id: string }>, signal: AbortSignal): Promise<Response> {
   const searchParams = new URL(req.url).searchParams;
   const deskView = searchParams.get("view") === "desk";
   const privateHeaders = { "cache-control": "private, no-store" };
@@ -51,7 +56,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       const receipt = saved.data.finalOutcome.answer.documentReviewReceipt;
       try {
         const { reviewFinancialDocuments } = await import("@finnor/private-equity/src/document-financial-review");
-        const current = await reviewFinancialDocuments({ auth: ctx }, receipt.root, req.signal, null, receipt.valuation?.forecast);
+        const current = await reviewFinancialDocuments({ auth: ctx }, receipt.root, signal, null, receipt.valuation?.forecast);
         if (current.digest !== receipt.digest) {
           documentReview = { status: "stale" };
         } else {
@@ -72,6 +77,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
           }
         }
       } catch {
+        checkRequestRead();
         documentReview = { status: "unavailable" };
       }
     }

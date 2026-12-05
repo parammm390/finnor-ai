@@ -9,7 +9,7 @@ vi.mock("./centropy-auth", () => ({
   rejectCurrentWorkspaceAccess: rejectAccess,
 }))
 
-import { centropyPost, centropyPostRead } from "./api"
+import { centropyGet, centropyPost, centropyPostRead } from "./api"
 import { publishBusinessInvalidation } from "./business-invalidation"
 
 afterEach(() => { vi.unstubAllGlobals(); rejectAccess.mockClear() })
@@ -61,6 +61,47 @@ it("does not start a read after its Work scope closed", async () => {
     signal: new AbortController().signal, isCurrent: () => false,
   })).rejects.toMatchObject({ status: 401, retryable: false })
   expect(transport).not.toHaveBeenCalled()
+})
+
+it("keeps a shared signed POST alive for the remaining reader", async () => {
+  let finish!: (response: Response) => void
+  const reply = new Promise<Response>(resolve => { finish = resolve })
+  const transport = vi.fn<typeof fetch>().mockReturnValue(reply)
+  vi.stubGlobal("fetch", transport)
+  const leaving = new AbortController(), staying = new AbortController()
+  const input = { root: { entityType: "pe_deal", entityId: "11111111-1111-4111-8111-111111111111" } }
+  const start = (signal: AbortSignal) => centropyPostRead("company-brain/projection", input, { signal, isCurrent: () => true })
+  const one = start(leaving.signal)
+  const two = start(staying.signal)
+  leaving.abort()
+  await expect(one).rejects.toMatchObject({ details: { code: "REQUEST_ABORTED" } })
+  expect(transport).toHaveBeenCalledTimes(1)
+  expect(transport.mock.calls[0]?.[1]?.signal?.aborted).toBe(false)
+  finish(Response.json({ root: input.root }))
+  await expect(two).resolves.toEqual({ root: input.root })
+})
+
+it("aborts the abandoned Work fetch and lets a new reader start fresh", async () => {
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(async (_url, init) => new Promise((_, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true })
+    }))
+    .mockResolvedValueOnce(Response.json({ revision: "current" }))
+  vi.stubGlobal("fetch", transport)
+  const one = new AbortController(), two = new AbortController()
+  const path = "works/11111111-1111-4111-8111-111111111111"
+  const first = centropyGet(path, undefined, one.signal)
+  const second = centropyGet(path, undefined, two.signal)
+  one.abort()
+  expect(transport.mock.calls[0]?.[1]?.signal?.aborted).toBe(false)
+  two.abort()
+  await Promise.all([
+    expect(first).rejects.toMatchObject({ details: { code: "REQUEST_ABORTED" } }),
+    expect(second).rejects.toMatchObject({ details: { code: "REQUEST_ABORTED" } }),
+  ])
+  expect(transport.mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
+  await expect(centropyGet(path)).resolves.toEqual({ revision: "current" })
+  expect(transport).toHaveBeenCalledTimes(2)
 })
 
 it("refuses to use read recovery for a mutation", async () => {

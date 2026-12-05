@@ -99,7 +99,7 @@ function pgCode(error: unknown): string | undefined {
 }
 
 type PeTransactionOptions = { readOnly?: boolean; isolation?: "read committed" | "repeatable read" | "serializable";
-  contentionBackoff?: true };
+  contentionBackoff?: true; retryReadLock?: "snapshot" };
 const mutationClients = new WeakMap<PeMutationContext, Client>();
 
 /** Compose one original mutation and its required Work result under the same
@@ -147,6 +147,7 @@ async function scopedPeTransaction<T>(
         userId: ctx.auth.userId,
         isolation: options.isolation ?? (options.readOnly ? "repeatable read" : "serializable"),
         readOnly: options.readOnly,
+        retryReadLock: options.retryReadLock,
       }, async (client) => {
         await client.query("SELECT set_config('app.pe_actor', $1, true), set_config('app.pe_source', $2, true)", [
           source.createdBy,

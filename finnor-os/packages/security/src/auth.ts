@@ -12,8 +12,8 @@
 // what "Read: packages/security (JWT verify)" implied should already be true.
 
 import { AuthUnknownError, createClient, isAuthRetryableFetchError, type SupabaseClient } from "@supabase/supabase-js";
-import { getPool, queryWithExecutionDeadline, executionDeadlineMilliseconds } from "@finnor/db";
-import type { TenantContext } from "@finnor/shared-types";
+import { checkRequestRead, executionDeadlineMilliseconds, getPool, queryWithExecutionDeadline, requestReadBudget } from "@finnor/db";
+import { REQUEST_READ_TIMEOUT_MS, type TenantContext } from "@finnor/shared-types";
 
 import { verifyWorkOSIdentity } from "./workos-auth";
 
@@ -45,8 +45,14 @@ function supabaseAuthClient(url: string, key: string): SupabaseClient {
         const milliseconds = executionDeadlineMilliseconds();
         if (milliseconds === null) return fetch(input, init);
         const parent = init?.signal ?? (input instanceof Request ? input.signal : null);
-        const timeout = AbortSignal.timeout(milliseconds);
-        return fetch(input, { ...init, signal: parent ? AbortSignal.any([parent, timeout]) : timeout });
+        const endpoint = new URL(input instanceof Request ? input.url : input);
+        // Per-token verification belongs to this caller. A cached JWKS refresh
+        // can also supply a different caller's identity verification.
+        const owned = requestReadBudget();
+        const signal = owned && endpoint.pathname.endsWith("/user") ? owned.signal
+          : AbortSignal.timeout(owned ? REQUEST_READ_TIMEOUT_MS : milliseconds);
+        const signals = [signal, ...(parent ? [parent] : [])];
+        return fetch(input, { ...init, signal: AbortSignal.any(signals) });
       } },
     });
     authClientConfig = config;
@@ -64,7 +70,10 @@ export async function verifyBearerToken(token: string): Promise<VerifiedIdentity
   const provider = process.env.FINNOR_AUTH_PROVIDER ?? "supabase";
   if (provider === "workos") {
     try { return { provider: "workos", ...await verifyWorkOSIdentity(token) }; }
-    catch { throw new AuthVerificationError("Invalid, unavailable or unlinked WorkOS identity", 401); }
+    catch {
+      checkRequestRead();
+      throw new AuthVerificationError("Invalid, unavailable or unlinked WorkOS identity", 401);
+    }
   }
   if (provider !== "supabase") throw new AuthVerificationError("Authentication provider is not configured", 500);
   const url = process.env.SUPABASE_URL;
@@ -75,6 +84,7 @@ export async function verifyBearerToken(token: string): Promise<VerifiedIdentity
   // it still falls back to the Auth server for symmetric signing. Either path
   // cryptographically validates expiry/signature—this is not decode-and-trust.
   const { data, error } = await supabase.auth.getClaims(token);
+  checkRequestRead();
   if (error && (isAuthRetryableFetchError(error) || error instanceof AuthUnknownError
     || error.status === 408 || error.status === 429 || (error.status ?? 0) >= 500)) {
     throw new AuthVerificationError("Authentication verification temporarily unavailable", 503);

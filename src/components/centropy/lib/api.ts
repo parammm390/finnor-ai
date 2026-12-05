@@ -198,30 +198,62 @@ export function centropyControl<T>(operation: string, input: unknown): Promise<T
   return centropyRequest<T>("POST", "live-controls", { operation, input }, undefined, operation === "dispatch")
 }
 
-const pendingReads = new Map<string, Promise<unknown>>()
+interface PendingRead {
+  controller: AbortController
+  result: Promise<unknown>
+  readers: number
+}
+
+const pendingReads = new Map<string, PendingRead>()
+
+function cancelledRead(): CentropyApiError {
+  return new CentropyApiError("Read cancelled.", 0, false, { code: "REQUEST_ABORTED" })
+}
 
 /** Share concurrent canonical reads within one exact authenticated scope epoch.
  * No resolved response is cached, and writes always retain their own request. */
-function sharedRead<T>(method: "GET" | "POST", path: string, body?: unknown, params?: Record<string, string>): Promise<T> {
+function sharedRead<T>(method: "GET" | "POST", path: string, body?: unknown, params?: Record<string, string>, signal?: AbortSignal): Promise<T> {
+  if (signal?.aborted) return Promise.reject(cancelledRead())
   const key = JSON.stringify([getCurrentSessionKey(), getCurrentAccessGeneration(), getPrivateReadGeneration(), authHeaders(), businessInvalidationRevision(), method, path, body, params])
-  const existing = pendingReads.get(key)
-  if (existing) return existing as Promise<T>
-  const request = centropyRequest<T>(method, path, body, params)
-  pendingReads.set(key, request)
-  void request.finally(() => { if (pendingReads.get(key) === request) pendingReads.delete(key) }).catch(() => {})
-  return request
+  const read = pendingReads.get(key) ?? (() => {
+    const controller = new AbortController()
+    const created = { controller, result: centropyRequest<T>(method, path, body, params, false, controller.signal), readers: 0 }
+    pendingReads.set(key, created)
+    void created.result.finally(() => { if (pendingReads.get(key) === created) pendingReads.delete(key) }).catch(() => {})
+    return created
+  })()
+  read.readers += 1
+  return new Promise<T>((resolve, reject) => {
+    let finished = false
+    const finish = () => {
+      if (finished) return false
+      finished = true
+      signal?.removeEventListener("abort", abort)
+      read.readers -= 1
+      return true
+    }
+    const abort = () => {
+      if (!finish()) return
+      if (read.readers === 0 && pendingReads.get(key) === read) {
+        pendingReads.delete(key)
+        read.controller.abort()
+      }
+      reject(cancelledRead())
+    }
+    signal?.addEventListener("abort", abort, { once: true })
+    if (signal?.aborted) abort()
+    void read.result.then(value => { if (finish()) resolve(value as T) }, error => { if (finish()) reject(error) })
+  })
 }
 
 export async function centropyGet<T>(path: string, params?: Record<string, string>, signal?: AbortSignal): Promise<T> {
-  if (signal) return centropyRequest<T>("GET", path, undefined, params, true, signal)
-  return sharedRead<T>("GET", path, undefined, params)
+  return sharedRead<T>("GET", path, undefined, params, signal)
 }
 
 export async function centropyPost<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
   const capability = resolveProductRoute("POST", path.replace(/^\/+/, "").split("/"))
-  if (signal) return centropyRequest<T>("POST", path, body, undefined, capability?.classification !== "READ", signal)
-  if (capability?.classification === "READ") return sharedRead<T>("POST", path, body)
-  return centropyRequest<T>("POST", path, body)
+  if (capability?.classification === "READ") return sharedRead<T>("POST", path, body, undefined, signal)
+  return centropyRequest<T>("POST", path, body, undefined, true, signal)
 }
 
 export async function centropyPostRead<T>(
@@ -231,11 +263,15 @@ export async function centropyPostRead<T>(
     throw new Error("Expected a registered read operation")
   }
   if (!scope.isCurrent()) throw new CentropyApiError("The authenticated Work scope changed.", 401, false)
-  const read = () => centropyRequest<T>("POST", path, body, undefined, false, scope.signal)
+  const read = async () => {
+    const result = await sharedRead<T>("POST", path, body, undefined, scope.signal)
+    if (!scope.isCurrent()) throw new CentropyApiError("The authenticated Work scope changed.", 401, false)
+    return result
+  }
   try {
     return await read()
   } catch (error) {
-    if (!(error instanceof CentropyApiError) || !error.retryable || scope.signal.aborted || !scope.isCurrent()) throw error
+    if (!(error instanceof CentropyApiError) || !error.retryable || error.status === 504 || scope.signal.aborted || !scope.isCurrent()) throw error
     return read()
   }
 }

@@ -1,4 +1,4 @@
-import { readableEmployeeWorkIds, workAggregate, type WorkAggregate } from "@finnor/db";
+import { checkRequestRead, readWorkGraph, readableEmployeeWorkIds, workAggregate, type WorkGraphRead } from "@finnor/db";
 import { executeAttentionQueueQuery, workforceStatus } from "@finnor/read-models";
 import type { AttentionItem, AttentionQueueResult, WorkforceStatusResult } from "@finnor/shared-types";
 import { getIcWorkspace, listIcCases } from "./ic-repository";
@@ -526,7 +526,7 @@ function createNode(input: NodeInput): CompanyBrainNode {
   };
 }
 
-function sourceStatusFor(bundle: CompanyBrainSourceBundle): CompanyBrainProjection["sourceStatus"] {
+function sourceStatusFor(bundle: CompanyBrainSourceBundle<WorkGraphRead>): CompanyBrainProjection["sourceStatus"] {
   if (bundle.sourceStatus) return bundle.sourceStatus;
   return [
     { owner: "P1 Private Equity world", status: "complete" },
@@ -538,7 +538,7 @@ function sourceStatusFor(bundle: CompanyBrainSourceBundle): CompanyBrainProjecti
 }
 
 export function projectCompanyBrain(
-  bundle: CompanyBrainSourceBundle,
+  bundle: CompanyBrainSourceBundle<WorkGraphRead>,
   options: { maxNodes?: number; maxEdges?: number } = {},
 ): CompanyBrainProjection {
   const world = bundle.world;
@@ -1053,10 +1053,11 @@ async function settledMany<T>(
   return values;
 }
 
-async function assembleCompanyBrainSourceBundle(
+async function assembleCompanyBrainSourceBundle<Work extends WorkGraphRead>(
   ctx: PeMutationContext,
   input: { root: PeWorldRootRef; asOf?: string; validAt?: string; knowledgeAt?: string },
-): Promise<CompanyBrainSourceBundle> {
+  readWork: (tenantId: string, workId: string) => Promise<Work | null>,
+): Promise<CompanyBrainSourceBundle<Work>> {
   const world = await loadPrivateEquityWorldState(ctx, input.root,
     input.validAt || input.knowledgeAt
       ? { validAt: input.validAt, knowledgeAt: input.knowledgeAt ?? input.asOf }
@@ -1065,7 +1066,7 @@ async function assembleCompanyBrainSourceBundle(
   const investmentCaseIds = [...new Set(world.investmentCases.map((row) => text(row.id)).filter((id): id is string => Boolean(id)))].slice(0, 50);
   const historical = input.asOf !== undefined || input.validAt !== undefined || input.knowledgeAt !== undefined;
   let underwriting: CompanyBrainSourceBundle["underwriting"] = [];
-  let works: WorkAggregate[] = [];
+  let works: Work[] = [];
   let workforce: WorkforceStatusResult | null = null;
   let attention: AttentionQueueResult | null = null;
 
@@ -1091,7 +1092,7 @@ async function assembleCompanyBrainSourceBundle(
     const visibleWorkIds = employeeRead
       ? await readableEmployeeWorkIds(ctx.auth.tenantId, workIds, actorId)
       : workIds;
-    works = (await settledMany("P6 Work", visibleWorkIds.map((workId) => workAggregate(ctx.auth.tenantId, workId)), statuses)).filter((value): value is WorkAggregate => value !== null);
+    works = (await settledMany("P6 Work", visibleWorkIds.map((workId) => readWork(ctx.auth.tenantId, workId)), statuses)).filter((value): value is Work => value !== null);
     const [workforceResult, attentionResult] = await Promise.allSettled([
       workforceStatus(ctx.auth.tenantId, { page: { limit: 100 } }),
       executeAttentionQueueQuery(ctx.auth.tenantId, { intent: "attention_queue", page: { limit: 100 } }, { employeeId: ctx.auth.employeeId, userId: ctx.auth.userId, verticalKey: "private_equity", maxRows: 100 }, new Date(world.stateAt)),
@@ -1115,7 +1116,7 @@ async function assembleCompanyBrainSourceBundle(
 }
 
 async function authorizeCompanyBrainSources(
-  ctx: PeMutationContext, root: PeWorldRootRef, bundle: CompanyBrainSourceBundle,
+  ctx: PeMutationContext, root: PeWorldRootRef, bundle: CompanyBrainSourceBundle<WorkGraphRead>,
   resourceProjection: CompanyBrainProjection,
 ) {
   const current = await authorizeBeliefResources(ctx, [
@@ -1130,7 +1131,7 @@ export async function loadCompanyBrainSourceBundle(
   ctx: PeMutationContext,
   input: { root: PeWorldRootRef; asOf?: string; validAt?: string; knowledgeAt?: string },
 ): Promise<CompanyBrainSourceBundle> {
-  const bundle = await assembleCompanyBrainSourceBundle(ctx, input);
+  const bundle = await assembleCompanyBrainSourceBundle(ctx, input, workAggregate);
   await authorizeCompanyBrainSources(ctx, input.root, bundle, projectCompanyBrain(bundle));
   await authorizeBeliefCandidateCut(ctx);
   await authorizeBeliefSourceScopes(ctx, input.root, bundle.world.evidence.map(row => String(row.sourceId)));
@@ -1141,7 +1142,8 @@ export async function loadCompanyBrainProjection(
   ctx: PeMutationContext,
   input: { root: PeWorldRootRef; asOf?: string; validAt?: string; knowledgeAt?: string; maxNodes?: number; maxEdges?: number },
 ): Promise<CompanyBrainProjection> {
-  const bundle = await assembleCompanyBrainSourceBundle(ctx, input);
+  const bundle = await assembleCompanyBrainSourceBundle(ctx, input, readWorkGraph);
+  checkRequestRead();
   const fullProjection = projectCompanyBrain(bundle);
   const projection = input.maxNodes === undefined && input.maxEdges === undefined ? fullProjection
     : projectCompanyBrain(bundle, { maxNodes: input.maxNodes, maxEdges: input.maxEdges });
