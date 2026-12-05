@@ -5,7 +5,7 @@ import type {
   ComputerRunnerDecision,
 } from "@finnor/computer/contracts";
 import { ensureSecretsLoaded } from "@finnor/security";
-import { resolveProviderForPurpose, type LLMProvider } from "@finnor/tools";
+import { resolveProviderForPurpose, type LLMProvider, type LLMCallOptions } from "@finnor/tools";
 import type { JobHandler } from "../queue";
 
 const locatorSchema = z.discriminatedUnion("kind", [
@@ -66,7 +66,7 @@ function parseJson(raw: string): unknown {
 export class LLMComputerDecisionEngine implements ComputerDecisionEngine {
   private provider: LLMProvider | null = null;
 
-  constructor(private readonly binding: Readonly<{ tenantId: string; actionId: string; traceId: string }>) {}
+  constructor(private readonly binding: Readonly<{ tenantId: string; actionId: string; traceId: string; accounting?: LLMCallOptions["accounting"] }>) {}
 
   async decide(context: ComputerDecisionContext): Promise<ComputerRunnerDecision> {
     this.provider ??= resolveProviderForPurpose("planning", "text");
@@ -96,6 +96,7 @@ export class LLMComputerDecisionEngine implements ComputerDecisionEngine {
       tenantId: this.binding.tenantId,
       actionId: this.binding.actionId,
       traceId: this.binding.traceId,
+      accounting: this.binding.accounting,
     });
     const decoded = parseJson(raw);
     const directPrimitive = primitiveSchema.safeParse(decoded);
@@ -170,10 +171,11 @@ export class LLMComputerDecisionEngine implements ComputerDecisionEngine {
   }
 }
 
-export const runComputerTask: JobHandler = async (payload) => {
+export const runComputerTask: JobHandler = async (payload, execution) => {
   const tenantId = typeof payload.tenantId === "string" ? payload.tenantId : "";
   const runId = typeof payload.runId === "string" ? payload.runId : "";
   if (!tenantId || !runId) throw new Error("run_computer_task requires tenantId and runId");
+  if (execution && execution.tenantId !== tenantId) throw new Error("computer_task_job_scope_mismatch");
   await ensureSecretsLoaded();
   const apiKey = process.env.STEEL_API_KEY?.trim();
   const computerRepository = await import("@finnor/computer/repository");
@@ -190,7 +192,8 @@ export const runComputerTask: JobHandler = async (payload) => {
   }
   const result = await new ComputerRunner({
     broker,
-    decisionEngine: new LLMComputerDecisionEngine({ tenantId, actionId: before.run.domainActionId, traceId: runId }),
+    decisionEngine: new LLMComputerDecisionEngine({ tenantId, actionId: before.run.domainActionId, traceId: runId,
+      accounting: { workId: before.run.workId ?? undefined, runId: before.run.id, ownerAttemptId: execution?.deliveryAttemptId } }),
   }).run(tenantId, runId);
   // finalizeComputerRun persists computer.run.terminal and atomically claims any
   // exact Work wait. The handler never turns the result into a business command.

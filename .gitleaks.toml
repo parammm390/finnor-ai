@@ -273,3 +273,13 @@ condition = "AND"
 paths = ['''(^|/)scope-postx/y5-uniform-algorithm-discovery/preparation\.json$''']
 regexTarget = "match"
 regexes = ['''^officialReleaseApiDigest": "[0-9a-f]{64}"$''']
+
+# The usage ledger's public evidence-version label is not an authentication key.
+# Permit only the full detector match on its owning runtime path. The same value
+# in a credential field, changed values, and adjacent credentials remain scanned.
+[[rules.allowlists]]
+description = "Exact LLM application-observation evidence version label"
+condition = "AND"
+paths = ['''(^|/)finnor-os/packages/tools/src/llm\.ts$''']
+regexTarget = "match"
+regexes = ['''^key: "application-observation-v1"$''']

@@ -3,11 +3,13 @@
 
 import type { DomainEnginePlugin } from "../shared/plugin-interface";
 import type { DraftAction, ExecutionResult, ValidationResult, DomainPolicy } from "@finnor/shared-types";
-import { resolveProviderForPurpose, type LLMChannel } from "@finnor/tools/llm";
+import { resolveProviderForPurpose, type LLMChannel, type LLMCallOptions } from "@finnor/tools/llm";
 import type { ToolRegistry } from "@finnor/tools/registry";
 import type { FirecrawlScrapeResult, WebCitation } from "@finnor/tools/firecrawl";
 import { z } from "zod";
 import { createHash } from "node:crypto";
+import { withTenant, domainActions } from "@finnor/db";
+import { and, eq } from "drizzle-orm";
 
 const opt = <T extends z.ZodTypeAny>(t: T) => t.nullish().transform((v: unknown) => v ?? undefined);
 const MAX_DISCOVERY_VERIFICATIONS = 3;
@@ -30,6 +32,7 @@ async function synthesizeVerifiedResearch(
   channel: LLMChannel,
   tenantId: string,
   researchContext?: Record<string, unknown>,
+  accounting?: LLMCallOptions["accounting"],
 ): Promise<string> {
   const provider = resolveProviderForPurpose("answer", channel);
   const excerptLimit = channel === "voice" ? 520 : 1_500;
@@ -53,6 +56,7 @@ async function synthesizeVerifiedResearch(
     ].join("\n"),
     user: JSON.stringify({ query, ...(researchContext ? { researchContext } : {}), verifiedSources: sourceProjection }),
     tenantId,
+    accounting,
     purpose: "answer",
     channel,
     // Research synthesis has a larger grounded prompt than a greeting. Give the
@@ -268,7 +272,9 @@ export const webResearchPlugin: DomainEnginePlugin = {
 
   async execute(draft: DraftAction, tools: ToolRegistry): Promise<ExecutionResult> {
     const p = draft.payload;
-    const tenantId = String(p.tenantId ?? "");
+    const runtime = tools.runtimeContext();
+    const tenantId = runtime?.tenantId ?? String(p.tenantId ?? "");
+    if (runtime?.tenantId && p.tenantId && p.tenantId !== runtime.tenantId) throw new Error("research_accounting_scope_mismatch");
     const responseChannel = (p.responseChannel ?? "text") as LLMChannel;
     const query = String(p.query);
 
@@ -285,12 +291,21 @@ export const webResearchPlugin: DomainEnginePlugin = {
     let spokenSummary = verification.spokenSummary;
     if (verification.citedResults.length > 0) {
       try {
+        // Resolve ownership from trusted execution metadata and the stored action.
+        // Planner-proposed payload fields cannot choose an accounting owner.
+        const owner = runtime?.tenantId && runtime.domainActionId
+          ? await withTenant(runtime.tenantId, async db => {
+              const [action] = await db.select({ workId: domainActions.workId }).from(domainActions)
+                .where(and(eq(domainActions.tenantId, runtime.tenantId!), eq(domainActions.id, runtime.domainActionId!))).limit(1);
+              return action;
+            }) : undefined;
         spokenSummary = await synthesizeVerifiedResearch(
           query,
           verification.citedResults.map((result) => ({ title: result.title, url: result.url, excerpt: result.excerpt })),
           responseChannel,
           tenantId,
           p.researchContext as Record<string, unknown> | undefined,
+          { workId: owner?.workId ?? undefined, ownerAttemptId: runtime?.workflowStepClaimId },
         );
       } catch (error) {
         console.warn("[web-research] source synthesis unavailable", {

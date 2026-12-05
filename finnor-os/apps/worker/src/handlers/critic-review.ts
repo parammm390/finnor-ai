@@ -11,10 +11,11 @@ import { criticConfigured, reviewAction } from "@finnor/orchestration/critic";
 import { logWithTrace } from "@finnor/tools";
 import type { JobHandler } from "../queue";
 
-export const criticReview: JobHandler = async (payload) => {
+export const criticReview: JobHandler = async (payload, execution) => {
   const tenantId = String(payload.tenantId ?? "");
   const actionId = String(payload.actionId ?? "");
   if (!tenantId || !actionId) throw new Error("critic_review requires tenantId, actionId");
+  if (execution && execution.tenantId !== tenantId) throw new Error("critic_review_job_scope_mismatch");
 
   const log = logWithTrace({ traceId: payload._correlationId as string | undefined, tenantId, actionId });
   if (!criticConfigured()) {
@@ -54,6 +55,7 @@ export const criticReview: JobHandler = async (payload) => {
     tenantId,
     actionId,
     traceId: payload._correlationId as string | undefined,
+    accounting: { workId: row.workId ?? undefined, runId: execution?.jobId, ownerAttemptId: execution?.deliveryAttemptId },
   });
 
   await appendEpisode(tenantId, actionId, "critic_review", { instruction }, { ...verdict });

@@ -2,7 +2,7 @@ import { assertCurrentClaim, CapabilityJobClaimSchema, type CapabilityJobClaim }
 import { sql } from "drizzle-orm";
 import { withTenant } from "@finnor/db";
 import { runPythonEngine, CapabilityEngineError } from "@finnor/tools/capabilities/python-runner";
-import { reserveBudget, releaseBudget } from "@finnor/tools/provider-budget";
+import { reserveCapabilityBudgetCheckpointTx, settleCapabilityBudgetCheckpointTx, recordCapabilityNotDispatched } from "./budget-accounting";
 import { CAPABILITY_PROVIDERS, type CapabilityActor, type CapabilityRun, type FrozenDocumentSource } from "./contracts";
 import { appendCapabilityEvent, jsonbBytes, loadCapabilitySource, rowToCapabilityRun } from "./repository";
 import { assertCapabilityAuthorityRevision, assertCapabilityOwnerValidity, authorizeCapability, capabilityDigest, requireActiveCapabilityPrincipal } from "./policy";
@@ -53,6 +53,7 @@ function remoteCheckpoint(actor: CapabilityActor, run: CapabilityRun, claim: Cap
           const updated = await db.execute(sql`UPDATE finnor_os.capability_runs SET remote_state=${JSON.stringify(state)}::jsonb,updated_at=clock_timestamp()
             WHERE tenant_id=${actor.tenantId}::uuid AND id=${run.id}::uuid AND job_id=${claim.jobId}::uuid AND status='RUNNING' AND worker_claim_token=${claim.claimToken}::uuid RETURNING id`);
           if (!updated.rows.length) throw new CapabilityEngineError("CAPABILITY_ACCEPTED_RECEIPT_FENCED");
+          await settleCapabilityBudgetCheckpointTx(db, actor, run, state);
           await appendCapabilityEvent(db, actor.tenantId, run.id, event, { state, receipt });
         }, actor.userId);
       } catch (error) {
@@ -61,7 +62,10 @@ function remoteCheckpoint(actor: CapabilityActor, run: CapabilityRun, claim: Cap
         await withTenant(actor.tenantId, async db => {
           const selected = await db.execute(sql`SELECT id FROM finnor_os.capability_runs WHERE tenant_id=${actor.tenantId}::uuid AND principal_id=${actor.userId}::uuid
             AND id=${run.id}::uuid AND request_digest=${run.requestDigest}`);
-          if (selected.rows.length) await appendCapabilityEvent(db, actor.tenantId, run.id, event, { state, receipt: { ...receipt, late: true } });
+          if (selected.rows.length) {
+            await settleCapabilityBudgetCheckpointTx(db, actor, run, state);
+            await appendCapabilityEvent(db, actor.tenantId, run.id, event, { state, receipt: { ...receipt, late: true } });
+          }
         }, actor.userId);
         throw error;
       }
@@ -72,30 +76,11 @@ function remoteCheckpoint(actor: CapabilityActor, run: CapabilityRun, claim: Cap
       return;
     }
     const decision = await authorizeCapability(actor, run.request, run.sources);
-    if (event === "PROVIDER_DISPATCH" && ["parallel_task", "parallel_find", "parallel_monitor", "pageindex_index", "pageindex_retrieve", "modal_execute", "gepa_optimize", "shinka_evolve"].includes(run.kind)) {
-      const provider = CAPABILITY_PROVIDERS[run.kind].provider;
-      const key = provider === "pageindex" ? "FINNOR_PAGEINDEX_MAX_RUNS_PER_TENANT_DAY" : provider === "modal" ? "FINNOR_MODAL_MAX_RUNS_PER_TENANT_DAY"
-        : provider === "gepa" ? "FINNOR_GEPA_MAX_RUNS_PER_TENANT_DAY" : provider === "shinka" ? "FINNOR_SHINKA_MAX_RUNS_PER_TENANT_DAY" : "FINNOR_PARALLEL_MAX_RUNS_PER_TENANT_DAY";
-      const limit = Number(process.env[key] ?? 1);
-      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) throw new CapabilityEngineError("PROVIDER_DAILY_LIMIT_INVALID");
-      const acceptedDay = new Date(Date.parse(run.deadlineAt) - run.request.timeoutMs);
-      const reservation = await reserveBudget(actor.tenantId, provider, "capability_submissions", limit, 1, acceptedDay, run.id);
-      if (!reservation.allowed) throw new CapabilityEngineError("PROVIDER_DAILY_SUBMISSION_LIMIT");
-      if (run.kind === "shinka_evolve" && Array.isArray(state.sandboxes)) {
-        const latest: unknown = state.sandboxes.at(-1);
-        if (latest && typeof latest === "object" && "physicalId" in latest && typeof latest.physicalId === "string" && "state" in latest
-          && latest.state && typeof latest.state === "object" && "phase" in latest.state && latest.state.phase === "dispatching" && !("sandboxId" in latest.state)) {
-          const modalLimit = Number(process.env.FINNOR_MODAL_MAX_RUNS_PER_TENANT_DAY ?? 1);
-          if (!Number.isSafeInteger(modalLimit) || modalLimit < 1 || modalLimit > 1000) throw new CapabilityEngineError("PROVIDER_DAILY_LIMIT_INVALID");
-          const sandboxReservation = await reserveBudget(actor.tenantId, "modal", "capability_submissions", modalLimit, 1, acceptedDay, `${run.id}:${latest.physicalId}`);
-          if (!sandboxReservation.allowed) throw new CapabilityEngineError("MODAL_DAILY_SANDBOX_LIMIT");
-        }
-      }
-    }
     await withTenant(actor.tenantId, async db => {
       await assertCurrentClaim(db, claim, actor.tenantId);
       await requireActiveCapabilityPrincipal(db, actor);
       await assertCapabilityAuthorityRevision(db, actor.tenantId, decision.authorityRevision);
+      if (event === "PROVIDER_DISPATCH") await reserveCapabilityBudgetCheckpointTx(db, actor, run, claim, state);
       const updated = await db.execute(sql`UPDATE finnor_os.capability_runs SET remote_state=${JSON.stringify(state)}::jsonb,updated_at=clock_timestamp()
         WHERE tenant_id=${actor.tenantId}::uuid AND id=${run.id}::uuid AND job_id=${claim.jobId}::uuid AND status='RUNNING'
         AND worker_claim_token=${claim.claimToken}::uuid AND deadline_at>clock_timestamp() RETURNING id`);
@@ -165,11 +150,11 @@ export async function executeCapabilityRun(actor: CapabilityActor, runId: string
       : run.kind === "modal_control" ? await executeModalControlStep(actor, run, checkpoint)
       : run.kind === "gepa_optimize" ? await (async (): Promise<ProviderStep> => {
         await checkpoint({ provider: "gepa", phase: "dispatching", optimizerRunId: run.id, sourceDigest: run.sources[0]?.sha256 }, "PROVIDER_DISPATCH");
-        const result = await executeGepa(actor, run);
+        const result = await executeGepa(actor, run, claim.claimToken);
         await checkpoint({ provider: "gepa", phase: "accepted", optimizerRunId: run.id, candidateDigest: result.candidateDigest }, "PROVIDER_ACCEPTED");
         return { status: "complete", result };
       })()
-      : run.kind === "shinka_evolve" ? { status: "complete", result: await executeShinka(actor, run, checkpoint) }
+      : run.kind === "shinka_evolve" ? { status: "complete", result: await executeShinka(actor, run, checkpoint, claim.claimToken) }
       : { status: "complete", result: await executeEngine(actor, run) };
     if (step.status === "complete") output = step.result;
     else if (step.status === "waiting") pending = step;
@@ -240,7 +225,7 @@ export async function executeCapabilityRun(actor: CapabilityActor, runId: string
     await appendCapabilityEvent(db, actor.tenantId, runId, finalOutput ? "COMPLETED" : unknown ? "UNKNOWN" : "FAILED", { resultDigest: finalOutput ? capabilityDigest(finalOutput) : null, failureCode: finalFailure });
   }, actor.userId);
   if (notDispatched && run.kind === "modal_execute") {
-    try { await releaseBudget(actor.tenantId, "modal", "capability_submissions", 1, new Date(Date.parse(run.deadlineAt) - run.request.timeoutMs), run.id); }
+    try { await recordCapabilityNotDispatched(actor, run, run.id, notDispatched.code); }
     catch { /* A missed refund retains the conservative reservation; no dispatch is retried. */ }
   }
   if (cleanupReason) await cleanupFailedModalRun(actor, run, claim, cleanupReason);

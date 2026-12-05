@@ -1,0 +1,47 @@
+{
+  "schema": "finnor.budget-recovery-fixture.v1",
+  "qualification": "A newly frozen replacement fixture. The original fixture, source tree and per-debit export were lost before publication. The recovered original CPU archive is historical evidence only; this fixture never inherits that run's performance or correctness results.",
+  "baselineRevision": "138d5969c455947318a3954118a828dc98277d4d",
+  "units": ["input_tokens", "output_tokens", "provider_submissions", "money_usd"],
+  "identities": {
+    "busyTenant": "10000000-0000-4000-8000-000000000001",
+    "busyActor": "10000000-0000-4000-8000-000000000002",
+    "busyForeignActor": "10000000-0000-4000-8000-000000000003",
+    "smallTenant": "20000000-0000-4000-8000-000000000001",
+    "smallActor": "20000000-0000-4000-8000-000000000002",
+    "smallForeignActor": "20000000-0000-4000-8000-000000000003",
+    "role": "owner",
+    "authentication": "Signed HS256 fixture tokens verified through actual Supabase-compatible auth readback; AUTH_DEV_BYPASS=0; finnor_app ordinary SQL role"
+  },
+  "busy": {"historicalCalls":250000,"historicalInputTokens":2,"historicalOutputTokens":1,"dailyTokenCap":1000000,"requests":1000,"concurrency":4},
+  "small": {"historicalCalls":10,"historicalInputTokens":2,"historicalOutputTokens":1,"dailyTokenCap":1000000,"requests":100,"concurrency":4},
+  "conversation": {
+    "route":"POST /api/actions",
+    "instruction":"Explain the difference between input tokens and output tokens in a language model.",
+    "provider":"budget-recovery-model",
+    "answer":"Input tokens are the text supplied to the model. Output tokens are the text the model returns.",
+    "inputTokens":2,
+    "outputTokens":1,
+    "moneyUsd":null,
+    "deadlineMs":15000,
+    "warmupRequests":0,
+    "qualification":"Controlled custom provider transport, fresh independent instance per dispatch. Product route, authority, planning, Work persistence and budget handlers are real. This performance fixture is not a live-model billing claim."
+  },
+  "capability": {
+    "route":"POST /api/capabilities/runs",
+    "kind":"parallel_task",
+    "provider":"parallel",
+    "dailySubmissionCap":8,
+    "requests":12,
+    "workers":1,
+    "workerConcurrency":1,
+    "deadlineMs":60000,
+    "processor":"core",
+    "input":"Identify the fixture source with the exact accepted request identity.",
+    "outputSchema":{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"]},
+    "qualification":"Real worker queue/lease/fenced handler and loopback provider create/status/result HTTP; provider acceptance journal independent of database exports."
+  },
+  "resources": {"nodeOldHeapMiB":512,"nodeSemiSpaceMiB":16,"postgresSharedBuffers":"64MB","postgresWorkMem":"4MB","postgresMaxConnections":24,"postgresParallelWorkers":0,"applicationPoolMax":10,"providerWorkerCount":1,"postgresInstrumentation":"log_statement_stats plus pg_stat_statements.track=all in both builds"},
+  "correctness": {"expectedBusyAuthorized":1000,"expectedSmallAuthorized":100,"expectedProviderAccepted":8,"expectedProviderQuotaRefused":4,"expectedInvalidSignatureStatus":401,"expectedForeignReadStatus":404,"unknownConsumptionPolicy":"Retain unresolved reservation; never infer zero money from token/submission evidence","ordinaryCaseRegressionAllowed":false},
+  "cpu": {"metric":"PostgreSQL backend user plus system CPU from log_statement_stats, correlated to exact query tag/PID/order","denominator":"Correctly authorized provider dispatches with correct on-time signed-route result","admissionIncludes":"All accounting reads and writes before dispatch, and every context/setup/BEGIN/COMMIT query in accounting-only transactions","mixedTransactions":"Actual accounting queries charged to admission/settlement; shared transaction setup retained separately and disclosed","settlement":"Measured separately; never removed from all-handler cost","targetRatio":100}
+}

@@ -30,6 +30,8 @@ const candidatePath = "finnor-os/packages/private-equity/src/capital-program/v2-
 const r2AuthPath = "finnor-os/scripts/r2/run-owner.mts"
 const r6ModelPath = "finnor-os/scripts/r6/run-e2e.mts"
 const r8OwnerPath = "finnor-os/scripts/r8/run-owner.mts"
+const llmObservationPath = "finnor-os/packages/tools/src/llm.ts"
+const llmObservationVersion = ["application", "observation", "v1"].join("-")
 const y3CheckerPath = "finnor-os/packages/private-equity/src/interaction-synthesis/checker.py"
 const y3ContinuationPremise = ["Y3", "CONTINUATION", "ORDER", "PREMISE"].join("_")
 const y3ContinuationCheck = `need(key in choices, "${y3ContinuationPremise}")\n`
@@ -94,6 +96,8 @@ const metadata = [
   { name: "y3-continuation-premise", path: y3CheckerPath, fields: ["key in choices"], baselineCount: 1, bytes: y3ContinuationCheck },
   { name: "y5-release-digest", path: y5PreparationPath, fields: [y5DigestField], baselineCount: 1, bytes: json({ [y5DigestField]: y5ReleaseDigest }) },
   ...zMetadata,
+  { name: "llm-evidence-version", path: llmObservationPath, fields: ["key"], baselineCount: 1,
+    bytes: `const evidence={key: "${llmObservationVersion}"};\n` },
 ]
 const scans = []
 const historyScans = []
@@ -196,6 +200,8 @@ try {
     scan(`${fixture.name}-same-line-credential`, fixture.path, sameLine, "configured", 1, [...fixture.fields, "apiKey"])
   }
   scan("y3-continuation-altered-value", y3CheckerPath, `need(key in choices, "${authoredNegative}")\n`, "configured", 1, ["key in choices"])
+  scan("llm-evidence-altered-value", llmObservationPath, `const evidence={key: "${authoredNegative}"};\n`, "configured", 1, ["key"])
+  scan("llm-evidence-wrong-field", llmObservationPath, credential("apiKey", llmObservationVersion), "configured", 1, ["apiKey"])
   scan("y3-continuation-wrong-field", y3CheckerPath, credential("apiKey", y3ContinuationPremise), "configured", 1, ["apiKey"])
   for (const path of [m1Path, p4Path]) scan(`model-value-${path === m1Path ? "m1" : "p4"}`, path, credential("modelKey"), "configured", 1, ["modelKey"])
   scan("model-wrong-field", m1Path, credential("apiKey", cpuModel), "configured", 1, ["apiKey"])

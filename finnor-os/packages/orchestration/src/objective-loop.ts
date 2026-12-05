@@ -361,6 +361,7 @@ export interface ObjectiveDecisionPlanner {
     remaining: { steps: number; actions: number; queries: number };
     tenantId: string;
     workId: string;
+    ownerAttemptId?: string;
     channel: LLMChannel;
     signal?: AbortSignal;
     deadlineAt?: number;
@@ -588,6 +589,7 @@ export class LLMObjectiveDecisionPlanner implements ObjectiveDecisionPlanner {
       json: true,
       tenantId: input.tenantId,
       traceId: input.workId,
+      accounting: { workId: input.workId, ownerAttemptId: input.ownerAttemptId },
       purpose: "planning",
       channel: input.channel,
       signal: input.signal,
@@ -3237,6 +3239,7 @@ export class ObjectiveLoopRuntime {
             remaining: { steps: Math.max(0, loop.maxSteps - loop.stepCount), actions: Math.max(0, loop.maxActions - loop.actionCount), queries: Math.max(0, loop.maxQueries - loop.queryCount) },
             tenantId: params.tenantId,
             workId: params.workId,
+            ownerAttemptId: attempt.id,
             channel: channel(loop.initialChannel),
             signal: params.signal,
             deadlineAt: Math.min(loop.deadlineAt.getTime(), Date.now() + 15_000),

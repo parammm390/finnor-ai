@@ -105,7 +105,7 @@ program.semanticBindings=[{producer:'P4',id:d.id,schema:d.schema,resultDigest:d.
      try{
       if(program.modules.length>=program.bounds.maxCandidates)throw Error('ORIGINAL_CANDIDATE_BOUND_EXHAUSTED');
       await reserve(ctx,q,1,1);await reserveCandidate(ctx,q);await assertProgramCurrent(ctx,q);
-      rawResponse=await provider.complete({tenantId:q.tenant_id,traceId:invocationId,purpose:'planning',channel:'console',deadlineAt:sharedDeadline,json:true,
+      rawResponse=await provider.complete({tenantId:q.tenant_id,traceId:invocationId,accounting:{workId:q.work_id,runId:q.id,ownerAttemptId:execution.deliveryAttemptId},purpose:'planning',channel:'console',deadlineAt:sharedDeadline,json:true,
        system:'Generate an alternate finite analytical implementation or repair its supplied development counterexamples. Return only JSON {targets:[{key,expression,unit,currencyCode}]}. Allowed expression kinds input,literal,add,subtract,multiply,ratio,min,max,if. An if has condition {comparison:lt|lte|eq|gte|gt,left,right}, whenTrue and whenFalse. Keep every required source and exact target key/unit/currency. Acceptance, scope, clocks and constraints stay frozen. Never grant authority, reveal protected tests or request tools, code, URL or credentials.',
        user:stable({instruction:request.instruction,accepted:request.acceptance,sourceSchemas:request.sources,registeredCatalogue:'P1_BOUNDED_EXACT_V1',counterexamples,repair,acceptanceDigest:program.acceptanceDigest})});
       if(Buffer.byteLength(rawResponse)>16384)throw Error('MODEL_PROPOSAL_BYTE_BOUND');

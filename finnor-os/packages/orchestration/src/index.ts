@@ -394,6 +394,7 @@ export class FinnorOrchestrator implements Orchestrator {
     const instructionId = work.instructionId;
     try {
       const answer = await this.conversationResponder.answer(instruction, ctx, memory, {
+        accounting: { workId: work.workId, ownerAttemptId: work.plannerAttemptId },
         channel: opts.channel,
         modelSelection: opts.modelSelection,
         signal: opts.signal,
@@ -863,6 +864,7 @@ export class FinnorOrchestrator implements Orchestrator {
           executionKey: opts.executionKey ?? opts.idempotencyKey ?? instructionId,
           ...(analyticalRead ? { answer: (execution: OperationalQueryExecution) => answerCanonicalAnalysis({
             instruction, ctx, execution, conversation: opts.conversationContext, channel: opts.channel, modelSelection: opts.modelSelection,
+            accounting: { workId },
             capabilityManifest: planningCapabilitiesForVertical(this.plugins, "private_equity"),
             onProgress: async (stage) => { await emitInstructionEvent(ctx.tenantId, instructionId, "step_progress", { stage, sourceKind: "CANONICAL" }); },
             signal: opts.signal, deadlineAt: opts.deadlineAt, deadlineMs: opts.deadlineMs,

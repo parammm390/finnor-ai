@@ -8,7 +8,7 @@
 // wait costs zero added latency (see apps/worker/src/handlers/critic-review.ts).
 
 import { z } from "zod";
-import { isPurposeConfigured, type LLMChannel, type LLMProvider, resolveProviderForPurpose } from "./llm";
+import { isPurposeConfigured, type LLMChannel, type LLMProvider, type LLMCallOptions, resolveProviderForPurpose } from "./llm";
 import { redactStructured } from "@finnor/security";
 
 export interface CriticInput {
@@ -20,6 +20,7 @@ export interface CriticInput {
   tenantId?: string;
   actionId?: string;
   traceId?: string;
+  accounting?: LLMCallOptions["accounting"];
   channel?: LLMChannel;
   signal?: AbortSignal;
   deadlineAt?: number;
@@ -57,7 +58,7 @@ export async function reviewAction(
   let raw: string;
   try {
     const selectedProvider = provider ?? resolveProviderForPurpose("critic", input.channel ?? "text");
-    raw = await selectedProvider.complete({ system: SYSTEM_PROMPT, user: JSON.stringify(redactStructured(input)), json: true, tenantId: input.tenantId, actionId: input.actionId, traceId: input.traceId, purpose: "critic", channel: input.channel, signal: input.signal, deadlineAt: input.deadlineAt, deadlineMs: input.deadlineMs });
+    raw = await selectedProvider.complete({ system: SYSTEM_PROMPT, user: JSON.stringify(redactStructured(input)), json: true, tenantId: input.tenantId, actionId: input.actionId, traceId: input.traceId, accounting: input.accounting, purpose: "critic", channel: input.channel, signal: input.signal, deadlineAt: input.deadlineAt, deadlineMs: input.deadlineMs });
   } catch (err) {
     throw new Error(`Critic LLM call failed: ${(err as Error).message}`);
   }

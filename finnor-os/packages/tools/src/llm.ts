@@ -12,9 +12,13 @@ import Groq from "groq-sdk";
 import { BedrockRuntimeClient, ConverseCommand, type ConverseCommandInput, type ServiceInputTypes, type ServiceOutputTypes } from "@aws-sdk/client-bedrock-runtime";
 import type { DeserializeMiddleware, FinalizeRequestMiddleware } from "@smithy/types";
 import { randomUUID, createHash } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { Readable } from "node:stream";
-import { withTenant, decisionReceipts, llmCalls, tenantLlmBudgets, withGovernedModelInvocation, ComputeCapacityUnavailableError } from "@finnor/db";
-import { and, eq, gte, sql } from "drizzle-orm";
+import { types as nodeTypes } from "node:util";
+import { withTenant, decisionReceipts, llmCalls, withGovernedModelInvocation, ComputeCapacityUnavailableError } from "@finnor/db";
+import { readLlmAdmission, reserveFirstLlmAttempt, reserveLlmAttempt, settleLlmCall, type LLMAccountingOwner,
+  type LLMAdmission, type LLMUsageEvidence } from "./llm-usage-ledger";
+export type { LLMAccountingOwner } from "./llm-usage-ledger";
 import { initObservability, Sentry } from "./observability";
 import { observeAiOperation } from "./langfuse";
 import { orderProvidersByHealth, recordOutcome } from "./provider-health";
@@ -80,6 +84,9 @@ export interface LLMCallOptions {
   tenantId?: string;
   actionId?: string;
   traceId?: string;
+  /** Existing trusted Work/run and its exact owner attempt. This field confers
+   * no authority and never enters model inputs or custom adapter options. */
+  accounting?: LLMAccountingOwner;
   purpose?: LLMPurpose;
   channel?: LLMChannel;
   urgent?: boolean;
@@ -117,6 +124,7 @@ export interface LLMUsage {
   outputTokens: number | null;
   /** Raw response body bytes observed before native SDK parsing, not TLS bytes. */
   responseBytes?: number | null;
+  providerRequestId?: string | null;
 }
 export type LLMProviderQualificationIdentity =
   | { transport: "openai-compatible"; name: string; model: string; endpointSha256: string }
@@ -351,7 +359,7 @@ async function readBoundedNodeResponse(body: unknown, maximum: number, signal: A
 /** Only an authenticated existing-session lease, never a credential chain.
  * This helper grants no admission, credential, refresh or model-spend authority. */
 async function completeBoundedBedrockIam(session: SpecialistIamSessionLease, input: ConverseCommandInput, region: string,
-  opts: LLMCallOptions, capacitySignal: AbortSignal, leases: readonly ComputeResourceLease[]) {
+  opts: LLMCallOptions, capacitySignal: AbortSignal, leases: readonly ComputeResourceLease[], attempt?: PhysicalAttempt) {
   const modelId = input.modelId;
   if (process.env.AWS_BEDROCK_AUTH_MODE !== "iam" || opts.maxResponseBytes === undefined
     || !opts.requireGovernance || !opts.beforeInvocation || !opts.onBoundedUsage || !opts.signal
@@ -389,6 +397,7 @@ async function completeBoundedBedrockIam(session: SpecialistIamSessionLease, inp
     await opts.beforeInvocation!({ signal, leases });
     await assertAdmittedSpecialistIamSessionCurrent(session, signal);
     signal.throwIfAborted();
+    enteredTransport(attempt);
     return next(args);
   };
   client.middlewareStack.addRelativeTo(attestWire,
@@ -445,21 +454,253 @@ export class LLMBudgetUnknownUsageError extends Error {
   }
 }
 
-async function enforceBudget(opts: LLMCallOptions): Promise<void> {
-  if (!opts.tenantId || opts.urgent) return;
-  const start = new Date(); start.setUTCHours(0, 0, 0, 0);
-  const budget = await withTenant(opts.tenantId, async (db) => {
-    const [row] = await db.select().from(tenantLlmBudgets).where(eq(tenantLlmBudgets.tenantId, opts.tenantId!));
-    if (!row) return null;
-    const [usage] = await db.select({
-      tokens: sql<number>`coalesce(sum(${llmCalls.inputTokens} + ${llmCalls.outputTokens}) FILTER (WHERE ${llmCalls.status}='completed'), 0)`,
-      unknown: sql<number>`count(*) FILTER (WHERE ${llmCalls.status}='completed' AND (${llmCalls.inputTokens} IS NULL OR ${llmCalls.outputTokens} IS NULL))`,
-    })
-      .from(llmCalls).where(and(eq(llmCalls.tenantId, opts.tenantId!), gte(llmCalls.createdAt, start)));
-    return { ...row, used: Number(usage?.tokens ?? 0), unknown: Number(usage?.unknown ?? 0) };
+async function enforceBudget(opts: LLMCallOptions, identity?: CallIdentity): Promise<LLMAdmission | undefined> {
+  const tenantId = identity ? identity.tenantId : opts.tenantId;
+  if (!tenantId) return;
+  const budget = await readLlmAdmission(tenantId);
+  assertBudget(opts, budget, tenantId);
+  return budget;
+}
+
+function assertBudget(opts: LLMCallOptions, budget: LLMAdmission, tenantId: string): void {
+  if (!opts.urgent && budget.cap !== null) {
+    if (budget.unknown > 0) throw new LLMBudgetUnknownUsageError(tenantId, budget.unknown);
+    if (budget.used >= budget.cap) throw new LLMBudgetDeferredError(tenantId, budget.used, budget.cap);
+  }
+}
+
+type CallIdentity = Readonly<Pick<LLMCallOptions, "tenantId" | "actionId" | "traceId" | "purpose"> & {
+  accounting?: Readonly<LLMAccountingOwner>;
+}>;
+const callBinding = new AsyncLocalStorage<{ options: LLMCallOptions; identity: CallIdentity | undefined }>();
+
+/** Read data descriptors only: owner metadata must not execute code before the
+ * policy gate. The copied private binding never shares nested caller objects. */
+function plainData(object: object, key: PropertyKey): { value: unknown } | undefined {
+  for (let current: object | null = object; current; current = Object.getPrototypeOf(current)) {
+    if (nodeTypes.isProxy(current)) return undefined;
+    const descriptor = Object.getOwnPropertyDescriptor(current, key);
+    if (descriptor) return "value" in descriptor ? { value: descriptor.value } : undefined;
+  }
+  return { value: undefined };
+}
+
+function captureCallIdentity(options: LLMCallOptions): CallIdentity | undefined {
+  const fields: Record<string, string | undefined> = {};
+  for (const key of ["tenantId", "actionId", "traceId", "purpose"]) {
+    const field = plainData(options, key);
+    if (!field || field.value !== undefined && typeof field.value !== "string") return undefined;
+    fields[key] = field.value as string | undefined;
+  }
+  const descriptor = plainData(options, "accounting");
+  if (!descriptor) return undefined;
+  let accounting: LLMAccountingOwner | undefined;
+  const owner = descriptor.value;
+  if (owner !== undefined && owner !== null) {
+    if (typeof owner !== "object") return undefined;
+    accounting = {};
+    for (const key of ["workId", "runId", "ownerAttemptId"] as const) {
+      const field = plainData(owner, key);
+      if (!field || field.value !== undefined && typeof field.value !== "string") return undefined;
+      accounting[key] = field.value as string | undefined;
+    }
+    const field = plainData(owner, "source");
+    if (!field) return undefined;
+    const source = field.value;
+    if (source !== undefined && source !== null) {
+      if (typeof source !== "object") return undefined;
+      const kind = plainData(source, "kind")?.value, id = plainData(source, "id")?.value;
+      if (typeof kind !== "string" || typeof id !== "string") return undefined;
+      accounting.source = Object.freeze({ kind: kind as NonNullable<LLMAccountingOwner["source"]>["kind"], id });
+    }
+    Object.freeze(accounting);
+  }
+  return Object.freeze({ tenantId: fields.tenantId, actionId: fields.actionId, traceId: fields.traceId,
+    purpose: fields.purpose as LLMCallOptions["purpose"], accounting });
+}
+
+function assertCallIdentity(): void {
+  const binding = callBinding.getStore();
+  if (!binding) return;
+  if (!binding.identity) throw new Error("LLM_ACCOUNTING_IDENTITY_UNSTABLE");
+  const original = binding.identity, current = captureCallIdentity(binding.options);
+  if (!current || original.tenantId !== current.tenantId || original.actionId !== current.actionId
+    || original.traceId !== current.traceId || original.purpose !== current.purpose
+    || original.accounting?.workId !== current.accounting?.workId || original.accounting?.runId !== current.accounting?.runId
+    || original.accounting?.ownerAttemptId !== current.accounting?.ownerAttemptId
+    || original.accounting?.source?.kind !== current.accounting?.source?.kind
+    || original.accounting?.source?.id !== current.accounting?.source?.id) throw new Error("LLM_ACCOUNTING_IDENTITY_CHANGED");
+}
+
+interface PhysicalAttempt {
+  id: string;
+  provider: string;
+  model: string;
+  boundary: "NATIVE_TRANSPORT" | "CUSTOM_ADAPTER_DELIVERY_UNKNOWN";
+  transportEntered: boolean;
+  returned: boolean;
+  usage?: LLMUsage;
+  responseObserved: boolean;
+  errorKind?: string;
+}
+interface CallAccounting {
+  id: string;
+  options: LLMCallOptions;
+  identity: CallIdentity;
+  admission: LLMAdmission;
+  attempts: PhysicalAttempt[];
+  firstReserved?: PhysicalAttempt;
+  selected?: PhysicalAttempt;
+}
+const callAccounting = new AsyncLocalStorage<CallAccounting | undefined>();
+const customCalls = new WeakMap<LLMProvider, Set<{ overlapping: boolean }>>();
+
+async function physicalAttempt<T>(provider: string, model: string,
+  boundary: PhysicalAttempt["boundary"], invoke: (attempt: PhysicalAttempt | undefined) => Promise<T>): Promise<T> {
+  assertCallIdentity();
+  const call = callAccounting.getStore();
+  const tenantId = call?.identity.tenantId;
+  if (!call || !tenantId) return invoke(undefined);
+  const first = call.firstReserved;
+  // Consume the committed intent once. If mutable adapter metadata changed,
+  // its unentered intent remains a witnessed no-send and the actual identity
+  // receives a separate reservation; it is never silently substituted.
+  call.firstReserved = undefined;
+  const attempt = first?.provider === provider && first.model === model && first.boundary === boundary
+    ? first : newPhysicalAttempt(provider, model, boundary);
+  if (attempt !== first) {
+    await reserveLlmAttempt({ id: attempt.id, tenantId, callId: call.id,
+      ordinal: call.attempts.length + 1, owner: call.identity.accounting, actionId: call.identity.actionId,
+      traceId: call.identity.traceId, admission: call.admission, urgent: Boolean(call.options.urgent),
+      purpose: call.identity.purpose ?? "answer", provider, model, boundary });
+    call.attempts.push(attempt);
+  }
+  try {
+    assertCallIdentity();
+    const result = await invoke(attempt);
+    attempt.returned = true;
+    call.selected = attempt;
+    return result;
+  } catch (error) {
+    attempt.errorKind = error instanceof Error ? error.name : "UnknownError";
+    throw error;
+  }
+}
+
+function observePhysicalUsage(attempt: PhysicalAttempt | undefined, usage: LLMUsage): void {
+  if (attempt) { attempt.usage = { ...usage }; attempt.responseObserved = true; }
+}
+function enteredTransport(attempt: PhysicalAttempt | undefined): void {
+  if (!attempt?.transportEntered) assertCallIdentity();
+  if (attempt) attempt.transportEntered = true;
+}
+
+function nativeAccountingBoundary(provider: LLMProvider): boolean {
+  return provider instanceof OpenAICompatibleProvider && provider.complete === nativeOpenAIComplete
+    || provider instanceof BedrockConverseProvider && provider.complete === nativeBedrockComplete
+    || provider instanceof BedrockAnthropicProvider && provider.complete === nativeAnthropicComplete
+    || provider instanceof GroqProvider && provider.complete === nativeGroqComplete
+    || provider instanceof CompositeProvider && provider.complete === nativeCompositeComplete;
+}
+
+function newPhysicalAttempt(provider: string, model: string, boundary: PhysicalAttempt["boundary"]): PhysicalAttempt {
+  return { id: randomUUID(), provider, model, boundary, transportEntered: false, returned: false, responseObserved: false };
+}
+
+/** Only a stable first identity is selected here, never a fallback winner.
+ * Composite health ordering stays at its existing post-policy boundary. */
+function stableFirstAttempt(provider: LLMProvider, opts: LLMCallOptions): PhysicalAttempt | undefined {
+  // Do not invoke user getters or Proxy traps before the policy gate. Ordinary
+  // data properties suffice for all native adapters and normal custom ones;
+  // reflective/unsupported metadata retains the original two-step path.
+  const data = plainData;
+  for (const key of ["tenantId", "model", "accounting", "actionId", "traceId", "urgent", "purpose"])
+    if (!data(opts, key)) return undefined;
+  for (const key of ["tenantId", "model", "actionId", "traceId", "purpose"]) {
+    const value = data(opts, key)!.value;
+    if (value !== undefined && typeof value !== "string") return undefined;
+  }
+  const owner = data(opts, "accounting")!.value;
+  if (owner !== undefined && owner !== null) {
+    if (typeof owner !== "object") return undefined;
+    for (const key of ["workId", "runId", "ownerAttemptId", "source"]) if (!data(owner, key)) return undefined;
+    for (const key of ["workId", "runId", "ownerAttemptId"]) {
+      const value = data(owner, key)!.value;
+      if (value !== undefined && typeof value !== "string") return undefined;
+    }
+    const source = data(owner, "source")!.value;
+    if (source !== undefined && source !== null) {
+      if (typeof source !== "object" || typeof data(source, "kind")?.value !== "string"
+        || typeof data(source, "id")?.value !== "string") return undefined;
+    }
+  }
+  const name = data(provider, "name")?.value, complete = data(provider, "complete")?.value;
+  if (typeof name !== "string" || typeof complete !== "function" || complete === nativeCompositeComplete) return undefined;
+  const override = data(opts, "model")!.value;
+  if (override !== undefined && typeof override !== "string") return undefined;
+  const hasPrototype = (prototype: object) => {
+    for (let current: object | null = provider; current; current = Object.getPrototypeOf(current)) {
+      if (nodeTypes.isProxy(current)) return false;
+      if (current === prototype) return true;
+    }
+    return false;
+  };
+  let model: unknown, native = false;
+  if (complete === nativeOpenAIComplete && hasPrototype(OpenAICompatibleProvider.prototype)) { model = override ?? data(provider, "model")?.value; native = true; }
+  else if (complete === nativeBedrockComplete && hasPrototype(BedrockConverseProvider.prototype)
+    || complete === nativeAnthropicComplete && hasPrototype(BedrockAnthropicProvider.prototype)) { model = data(provider, "modelId")?.value; native = true; }
+  else if (complete === nativeGroqComplete) {
+    if (!hasPrototype(GroqProvider.prototype)) return undefined;
+    const models = data(provider, "models")?.value;
+    if (!Array.isArray(models) || nodeTypes.isProxy(models)) return undefined;
+    model = data(models, "0")?.value; native = true;
+  } else {
+    if (complete === nativeOpenAIComplete || complete === nativeBedrockComplete || complete === nativeAnthropicComplete) return undefined;
+    model = override ?? "unknown";
+  }
+  if (typeof model !== "string") return undefined;
+  return newPhysicalAttempt(name, model, native ? "NATIVE_TRANSPORT" : "CUSTOM_ADAPTER_DELIVERY_UNKNOWN");
+}
+
+/** Custom adapters cannot attest to their physical wire boundary or hidden
+ * retries. Their adapter invocation is retained with that explicit limitation.
+ * Never attribute a concurrently shared lastUsage field to one invocation. */
+async function completeAccountedAdapter(provider: LLMProvider, opts: LLMCallOptions): Promise<string> {
+  assertCallIdentity();
+  const { accounting: _owner, ...adapterOptions } = opts;
+  const identity = callBinding.getStore()?.identity;
+  if (identity) Object.assign(adapterOptions, { tenantId: identity.tenantId, actionId: identity.actionId,
+    traceId: identity.traceId, purpose: identity.purpose });
+  assertCallIdentity();
+  if (nativeAccountingBoundary(provider)) return provider.complete(adapterOptions);
+  return physicalAttempt(provider.name, adapterOptions.model ?? "unknown", "CUSTOM_ADAPTER_DELIVERY_UNKNOWN", async attempt => {
+    const active = customCalls.get(provider) ?? new Set<{ overlapping: boolean }>();
+    const current = { overlapping: active.size > 0 };
+    for (const other of active) other.overlapping = true;
+    active.add(current); customCalls.set(provider, active);
+    try {
+      opts.signal?.throwIfAborted();
+      if (Date.now() >= opts.deadlineAt!) throw new LLMDeadlineExceededError(opts.deadlineAt!);
+      enteredTransport(attempt);
+      const text = await provider.complete(adapterOptions);
+      const usage = !current.overlapping && provider.lastUsage ? { ...provider.lastUsage } : undefined;
+      if (attempt) {
+        attempt.responseObserved = true;
+        attempt.usage = usage && { ...usage, inputTokens: boundedTokenCount(usage.inputTokens), outputTokens: boundedTokenCount(usage.outputTokens) };
+      }
+      return text;
+    } finally { active.delete(current); if (!active.size) customCalls.delete(provider); }
   });
-  if (budget && budget.unknown > 0) throw new LLMBudgetUnknownUsageError(opts.tenantId, budget.unknown);
-  if (budget && budget.used >= budget.dailyTokenBudget) throw new LLMBudgetDeferredError(opts.tenantId, budget.used, budget.dailyTokenBudget);
+}
+
+function physicalEvidence(attempt: PhysicalAttempt): LLMUsageEvidence {
+  const notSent = !attempt.transportEntered;
+  return { key: "application-observation-v1", disposition: notSent ? "NOT_SENT" : attempt.responseObserved ? "COMPLETED" : "UNKNOWN",
+    inputTokens: notSent ? 0 : attempt.usage?.inputTokens ?? null,
+    outputTokens: notSent ? 0 : attempt.usage?.outputTokens ?? null,
+    moneyUsd: notSent ? "0" : null, providerRequestId: attempt.usage?.providerRequestId ?? null,
+    evidence: { boundary: attempt.boundary, transportEntered: attempt.transportEntered, responseObserved: attempt.responseObserved,
+      adapterReturned: attempt.returned, errorKind: attempt.errorKind ?? null, returnedModel: attempt.usage?.returnedModel ?? null } };
 }
 
 function configuredCostUsd(usage: LLMUsage | undefined): number | null {
@@ -471,20 +712,23 @@ function configuredCostUsd(usage: LLMUsage | undefined): number | null {
   return (usage.inputTokens * inputRate + usage.outputTokens * outputRate) / 1_000_000;
 }
 
-type BoundedCallMetering = { usage: LLMUsage | undefined; moneyUnknown: true };
-async function recordCall(provider: LLMProvider, opts: LLMCallOptions, status: "completed" | "deferred" | "failed",
-  detail: Record<string, unknown> = {}, bounded?: BoundedCallMetering): Promise<void> {
-  if (!opts.tenantId) return;
+type BoundedCallMetering = { usage: LLMUsage | undefined; moneyUnknown: boolean };
+async function recordCall(provider: LLMProvider, opts: CallIdentity | undefined, status: "completed" | "deferred" | "failed",
+  detail: Record<string, unknown> = {}, bounded?: BoundedCallMetering,
+  identity?: { callId: string; attemptId: string }): Promise<void> {
+  if (!opts?.tenantId) return;
   const usage = bounded ? bounded.usage : provider.lastUsage;
   const providerName = provider.selectedProviderName ?? provider.name;
   await withTenant(opts.tenantId, async (db) => {
     await db.insert(llmCalls).values({
+      ...(identity ? { id: identity.callId } : {}),
       tenantId: opts.tenantId!, domainActionId: opts.actionId ?? null, traceId: opts.traceId ?? null,
       purpose: opts.purpose ?? "answer", provider: providerName, model: usage?.model ?? "unknown",
       inputTokens: usage?.inputTokens ?? null, outputTokens: usage?.outputTokens ?? null,
       costUsd: bounded?.moneyUnknown ? null : configuredCostUsd(usage), status,
-      detail: bounded ? { ...detail, accountingQualification: "OWN_NATIVE_USAGE_MONEY_UNKNOWN" } : detail,
-    });
+      detail: { ...detail, ...(identity ? { accountingAttemptId: identity.attemptId } : {}),
+        ...(bounded?.moneyUnknown ? { accountingQualification: "OWN_NATIVE_USAGE_MONEY_UNKNOWN" } : {}) },
+    }).onConflictDoNothing();
     // A deferred action has no external effect, but it is still a decision the
     // operator needs to see. This standalone CONFIG receipt makes that explicit.
     if (status === "deferred" && opts.actionId) {
@@ -545,7 +789,7 @@ class OpenAICompatibleProvider implements LLMProvider {
     this.lastUsage = undefined;
     const model = opts.model ?? this.model;
     return withGovernedModelInvocation({ provider: this.name, model, tenantId: opts.tenantId, channel: opts.channel,
-      requireGovernance: opts.requireGovernance, deadlineAt: normalized.deadlineAt }, async (capacitySignal, leases) => {
+      requireGovernance: opts.requireGovernance, deadlineAt: normalized.deadlineAt }, async (capacitySignal, leases) => physicalAttempt(this.name, model, "NATIVE_TRANSPORT", async attempt => {
     const signal = opts.signal ? AbortSignal.any([opts.signal, capacitySignal]) : capacitySignal;
     const res = await fetchWithCallBudget(
       this.endpoint,
@@ -567,7 +811,11 @@ class OpenAICompatibleProvider implements LLMProvider {
       },
       { ...normalized, signal },
       8_000,
-      opts.beforeInvocation ? physicalSignal => opts.beforeInvocation!({ signal: physicalSignal, leases }) : undefined,
+      async physicalSignal => {
+        await opts.beforeInvocation?.({ signal: physicalSignal, leases });
+        physicalSignal.throwIfAborted();
+        enteredTransport(attempt);
+      },
     );
     if (!res.ok) {
       if (opts.maxResponseBytes !== undefined) throw new Error(`LLM_BOUNDED_PROVIDER_HTTP_${res.status}`);
@@ -575,18 +823,19 @@ class OpenAICompatibleProvider implements LLMProvider {
       throw new Error(`${this.name} failed (${res.status}): ${body.slice(0, 300)}`);
     }
     const data = (await res.json()) as OpenAICompatibleResponse;
+    const providerRequestId = res.headers?.get("x-request-id");
     const usage: LLMUsage = {
       model,
       ...(typeof data.model === "string" ? { returnedModel: data.model } : {}),
-      inputTokens: boundedOptions(opts) ? boundedTokenCount(data.usage?.prompt_tokens ?? data.usage?.input_tokens)
-        : data.usage?.prompt_tokens ?? data.usage?.input_tokens ?? null,
-      outputTokens: boundedOptions(opts) ? boundedTokenCount(data.usage?.completion_tokens ?? data.usage?.output_tokens)
-        : data.usage?.completion_tokens ?? data.usage?.output_tokens ?? null,
+      inputTokens: boundedTokenCount(data.usage?.prompt_tokens ?? data.usage?.input_tokens),
+      outputTokens: boundedTokenCount(data.usage?.completion_tokens ?? data.usage?.output_tokens),
+      ...(providerRequestId ? { providerRequestId } : {}),
     };
+    observePhysicalUsage(attempt, usage);
     this.lastUsage = usage;
     opts.onBoundedUsage?.(Object.freeze({ ...usage }));
     return chatContent(data);
-    });
+    }));
   }
 }
 
@@ -632,7 +881,7 @@ export class BedrockAnthropicProvider implements LLMProvider {
     if (!this.apiKey) throw new Error("AWS_BEDROCK_API_KEY or AWS_BEARER_TOKEN_BEDROCK is not set");
     assertSelectedAwsRegion(this.region);
     this.lastUsage = undefined;
-    return withGovernedModelInvocation({ provider: "bedrock", model: this.modelId, tenantId: opts.tenantId, channel: opts.channel }, async () => {
+    return withGovernedModelInvocation({ provider: "bedrock", model: this.modelId, tenantId: opts.tenantId, channel: opts.channel }, async () => physicalAttempt(this.name, this.modelId, "NATIVE_TRANSPORT", async attempt => {
     const res = await fetchWithCallBudget(
       `https://bedrock-runtime.${this.region}.amazonaws.com/model/${this.modelId}/invoke`,
       {
@@ -648,15 +897,20 @@ export class BedrockAnthropicProvider implements LLMProvider {
       },
       opts,
       8_000,
+      async signal => { signal.throwIfAborted(); enteredTransport(attempt); },
     );
     if (!res.ok) {
       const body = await res.text().catch(() => "");
       throw new Error(`Bedrock (${this.modelId}) failed (${res.status}): ${body.slice(0, 300)}`);
     }
     const data = (await res.json()) as { content?: Array<{ text?: string }>; usage?: { input_tokens?: number; output_tokens?: number } };
-    this.lastUsage = { model: this.modelId, inputTokens: data.usage?.input_tokens ?? null, outputTokens: data.usage?.output_tokens ?? null };
+    const providerRequestId = res.headers?.get("x-amzn-requestid");
+    const usage: LLMUsage = { model: this.modelId, inputTokens: boundedTokenCount(data.usage?.input_tokens),
+      outputTokens: boundedTokenCount(data.usage?.output_tokens), ...(providerRequestId ? { providerRequestId } : {}) };
+    observePhysicalUsage(attempt, usage);
+    this.lastUsage = usage;
     return data.content?.[0]?.text ?? "";
-    });
+    }));
   }
 }
 
@@ -702,20 +956,21 @@ export class BedrockConverseProvider implements LLMProvider {
     this.lastUsage = undefined;
     const planningCall = opts.purpose === "planning" && opts.channel !== "voice";
     return withGovernedModelInvocation({ provider: "bedrock", model: this.modelId, tenantId: opts.tenantId, channel: opts.channel,
-      requireGovernance: opts.requireGovernance, deadlineAt: opts.deadlineAt }, async (capacitySignal, leases) => {
+      requireGovernance: opts.requireGovernance, deadlineAt: opts.deadlineAt }, async (capacitySignal, leases) => physicalAttempt(this.name, this.modelId, "NATIVE_TRANSPORT", async attempt => {
       const payload = {
         system: [{ text: opts.system }],
         messages: [{ role: "user" as const, content: [{ text: opts.user }] }],
         inferenceConfig: { maxTokens: opts.maxOutputTokens ?? (planningCall ? 1400 : 700), temperature: 0.1 },
       };
-      let data: { output?: { message?: { content?: Array<{ text?: string }> } }; usage?: { inputTokens?: number; outputTokens?: number }; stopReason?: string };
+      let data: { output?: { message?: { content?: Array<{ text?: string }> } }; usage?: { inputTokens?: number; outputTokens?: number }; stopReason?: string; $metadata?: { requestId?: string } };
       let responseBytes: number | null = null;
+      let providerRequestId: string | null = null;
       let boundedSignal: AbortSignal | undefined;
       if (iam) {
         if (boundedOptions(opts)) {
           if (!opts.specialistIamSession) throw new Error("LLM_BOUNDED_IAM_EXISTING_SESSION_REQUIRED");
           const bounded = await completeBoundedBedrockIam(opts.specialistIamSession,
-            { modelId: this.modelId, ...payload }, this.region, opts, capacitySignal, leases);
+            { modelId: this.modelId, ...payload }, this.region, opts, capacitySignal, leases, attempt);
           data = bounded.output; responseBytes = bounded.responseBytes; boundedSignal = bounded.signal;
         } else {
         const budgetMs = remainingMs(opts, providerCallCeiling(opts, planningCall ? 25_000 : 8_000));
@@ -725,6 +980,8 @@ export class BedrockConverseProvider implements LLMProvider {
           ...dedicatedBedrockCredentials() });
         const signal = AbortSignal.any([AbortSignal.timeout(budgetMs), ...(opts.signal ? [opts.signal] : [])]);
         try {
+          signal.throwIfAborted();
+          enteredTransport(attempt);
           data = await this.client.send(new ConverseCommand({ modelId: this.modelId, ...payload }), { abortSignal: signal });
           if (Date.now() >= opts.deadlineAt!) throw new LLMDeadlineExceededError(opts.deadlineAt!);
         } catch (error) {
@@ -744,14 +1001,18 @@ export class BedrockConverseProvider implements LLMProvider {
           },
           opts,
           planningCall ? 25_000 : 8_000,
+          async signal => { signal.throwIfAborted(); enteredTransport(attempt); },
         );
         if (!response.ok) throw new Error(`Bedrock (${this.modelId}) failed (${response.status})`);
+        providerRequestId = response.headers?.get("x-amzn-requestid") ?? null;
         data = await response.json() as typeof data;
       }
       const usage: LLMUsage = { model: opts.model ?? this.modelId,
-        inputTokens: boundedOptions(opts) ? boundedTokenCount(data.usage?.inputTokens) : data.usage?.inputTokens ?? null,
-        outputTokens: boundedOptions(opts) ? boundedTokenCount(data.usage?.outputTokens) : data.usage?.outputTokens ?? null,
+        inputTokens: boundedTokenCount(data.usage?.inputTokens),
+        outputTokens: boundedTokenCount(data.usage?.outputTokens),
+        ...(data.$metadata?.requestId ?? providerRequestId ? { providerRequestId: data.$metadata?.requestId ?? providerRequestId } : {}),
         ...(boundedOptions(opts) ? { responseBytes } : {}) };
+      observePhysicalUsage(attempt, usage);
       this.lastUsage = usage;
       opts.onBoundedUsage?.(Object.freeze({ ...usage }));
       if (boundedOptions(opts) && (data.stopReason !== "end_turn" && data.stopReason !== "stop_sequence"))
@@ -764,12 +1025,13 @@ export class BedrockConverseProvider implements LLMProvider {
         boundedSignal.throwIfAborted();
       }
       return text;
-    });
+    }));
   }
 }
 // Capture the loaded methods, not mutable prototype properties at assertion time.
 const nativeOpenAIComplete = OpenAICompatibleProvider.prototype.complete;
 const nativeBedrockComplete = BedrockConverseProvider.prototype.complete;
+const nativeAnthropicComplete = BedrockAnthropicProvider.prototype.complete;
 
 // Compatibility export for existing callers. All current non-Anthropic Bedrock
 // routing intentionally uses Converse; new callers should use the explicit name.
@@ -838,7 +1100,7 @@ export class CompositeProvider implements LLMProvider {
       this.selectedProviderName = selectedName;
       const start = Date.now();
       try {
-        const text = await p.complete(sharedOpts);
+        const text = await completeAccountedAdapter(p, sharedOpts);
         this.selectedProviderName = p.selectedProviderName ?? p.name;
         this.lastUsage = p.lastUsage;
         this.lastAttempts.push(...(p.lastAttempts?.length ? p.lastAttempts : [{ invocationId: randomUUID(), provider: selectedName, status: "COMPLETED", usage: p.lastUsage ?? null, scope: "ADAPTER_CALL_PHYSICAL_DELIVERY_UNKNOWN", costUSD: null }]));
@@ -897,9 +1159,13 @@ export class GroqProvider implements LLMProvider {
       const invocationId = randomUUID(), begun = Date.now();
       let invoked = false;
       try {
-        const res = await withGovernedModelInvocation({ provider: this.name, model, tenantId: sharedOpts.tenantId, channel: sharedOpts.channel, ownerId: invocationId }, () => {
+        const res = await withGovernedModelInvocation({ provider: this.name, model, tenantId: sharedOpts.tenantId, channel: sharedOpts.channel, ownerId: invocationId }, () => physicalAttempt(this.name, model, "NATIVE_TRANSPORT", async attempt => {
+          sharedOpts.signal?.throwIfAborted();
+          const physicalTimeout = remainingMs(sharedOpts, timeout);
+          if (physicalTimeout <= 0) throw new LLMDeadlineExceededError(sharedOpts.deadlineAt!);
           invoked = true;
-          return this.client.chat.completions.create(
+          enteredTransport(attempt);
+          const response = await this.client.chat.completions.create(
           {
             model,
             messages: [
@@ -911,10 +1177,13 @@ export class GroqProvider implements LLMProvider {
             ...(/^openai\/gpt-oss-(?:20b|120b)$/.test(model) && sharedOpts.reasoningEffort ? { reasoning_effort: sharedOpts.reasoningEffort } : {}),
             ...(sharedOpts.json ? { response_format: { type: "json_object" as const } } : {}),
           },
-          { signal: sharedOpts.signal, timeout },
+          { signal: sharedOpts.signal, timeout: physicalTimeout },
           );
-        });
-        this.lastUsage = { model, returnedModel: res.model ?? null, inputTokens: res.usage?.prompt_tokens ?? null, outputTokens: res.usage?.completion_tokens ?? null };
+          observePhysicalUsage(attempt, { model, returnedModel: response.model ?? null,
+            inputTokens: boundedTokenCount(response.usage?.prompt_tokens), outputTokens: boundedTokenCount(response.usage?.completion_tokens) });
+          return response;
+        }));
+        this.lastUsage = { model, returnedModel: res.model ?? null, inputTokens: boundedTokenCount(res.usage?.prompt_tokens), outputTokens: boundedTokenCount(res.usage?.completion_tokens) };
         this.lastAttempts.push({ invocationId, provider: this.name, requestedModel: model, returnedModel: res.model ?? null, status: "COMPLETED", invoked, usage: this.lastUsage, elapsedMs: Date.now() - begun, deadlineAt: sharedOpts.deadlineAt, outputTokenBound: sharedOpts.maxOutputTokens ?? 700, costUSD: null });
         return res.choices[0]?.message?.content ?? "";
       } catch (err) {
@@ -932,6 +1201,9 @@ export class GroqProvider implements LLMProvider {
     throw lastError ?? new Error("All Groq models failed");
   }
 }
+
+const nativeGroqComplete = GroqProvider.prototype.complete;
+const nativeCompositeComplete = CompositeProvider.prototype.complete;
 
 const BEDROCK_QWEN_PLANNING_MODEL_ID = () => process.env.AWS_BEDROCK_QWEN_PLANNING_MODEL_ID ?? "qwen.qwen3-235b-a22b-2507-v1:0";
 const BEDROCK_QWEN_FAST_MODEL_ID = () => process.env.AWS_BEDROCK_QWEN_FAST_MODEL_ID ?? "qwen.qwen3-32b-v1:0";
@@ -1033,6 +1305,7 @@ function withObservability(provider: LLMProvider): LLMProvider {
     recordsHealthInternally: true,
     async complete(opts) {
       const sharedOpts = normalizeCallOptions(opts);
+      const identity = captureCallIdentity(sharedOpts);
       const bounded: BoundedCallMetering | undefined = boundedOptions(sharedOpts)
         ? { usage: undefined, moneyUnknown: true } : undefined;
       if (bounded) assertNativeBoundedLLMProvider(provider);
@@ -1043,17 +1316,47 @@ function withObservability(provider: LLMProvider): LLMProvider {
             bounded.usage = { ...usage };
             sharedOpts.onBoundedUsage?.(Object.freeze({ ...usage }));
           } } : sharedOpts;
-      return observeAiOperation({ kind: "generation", name: `llm:${sharedOpts.purpose ?? "answer"}`, tenantId: sharedOpts.tenantId, correlationId: sharedOpts.traceId, actionId: sharedOpts.actionId, purpose: sharedOpts.purpose, channel: sharedOpts.channel, model: sharedOpts.model }, async () => {
+      let accounting: CallAccounting | undefined;
+      let ownUsage: LLMUsage | undefined;
+      return callBinding.run({ options: sharedOpts, identity }, () => observeAiOperation({ kind: "generation", name: `llm:${sharedOpts.purpose ?? "answer"}`, tenantId: sharedOpts.tenantId, correlationId: sharedOpts.traceId, actionId: sharedOpts.actionId, purpose: sharedOpts.purpose, channel: sharedOpts.channel, model: sharedOpts.model }, async () => {
       initObservability();
       const start = Date.now();
       try {
-        await enforceBudget(sharedOpts);
-        const text = await provider.complete(callOpts);
+        const first = identity?.tenantId ? stableFirstAttempt(provider, sharedOpts) : undefined;
+        if (first && identity?.tenantId) {
+          const id = randomUUID();
+          const { admission, reserved } = await reserveFirstLlmAttempt({ id: first.id, callId: id, tenantId: identity.tenantId,
+            owner: identity.accounting, actionId: identity.actionId, traceId: identity.traceId,
+            urgent: Boolean(sharedOpts.urgent), purpose: identity.purpose ?? "answer",
+            provider: first.provider, model: first.model, boundary: first.boundary });
+          accounting = { id, options: sharedOpts, identity, admission, attempts: reserved ? [first] : [], firstReserved: reserved ? first : undefined };
+          assertBudget(sharedOpts, admission, identity.tenantId);
+        } else {
+          const admission = await enforceBudget(sharedOpts, identity);
+          accounting = admission && identity ? { id: randomUUID(), options: sharedOpts, identity, admission, attempts: [] } : undefined;
+        }
+        assertCallIdentity();
+        const text = await callAccounting.run(accounting, () => completeAccountedAdapter(provider, callOpts));
+        const selected = accounting?.selected;
+        ownUsage = accounting ? selected?.usage : bounded?.usage ?? provider.lastUsage;
         const ms = Date.now() - start;
-        const providerName = provider.selectedProviderName ?? provider.name;
+        const providerName = selected?.provider ?? provider.selectedProviderName ?? provider.name;
         Sentry.addBreadcrumb({ category: "llm", message: providerName, data: { ok: true, ms } });
         if (!provider.recordsHealthInternally) recordOutcome(providerName, true, ms);
-        await recordCall(provider, sharedOpts, "completed", {}, bounded).catch(() => undefined);
+        if (accounting && selected && accounting.identity.tenantId) {
+          const completionIdentity = { callId: accounting.id, attemptId: selected.id };
+          await settleLlmCall(accounting.identity.tenantId, accounting.attempts.map(attempt => ({ id: attempt.id, evidence: physicalEvidence(attempt) })),
+            { id: selected.id, completion: { model: ownUsage?.model ?? selected.model,
+              estimatedCostUsd: bounded ? null : configuredCostUsd(ownUsage) } }).catch(async () => {
+              // A successful provider response must never become another dispatch
+              // because its accounting write failed. Retain the pre-wire hold.
+              Sentry.captureMessage("llm_usage_settlement_pending", { level: "warning" });
+              await recordCall({ ...provider, name: providerName, selectedProviderName: providerName }, identity,
+                "completed", { settlementPending: true }, { usage: ownUsage, moneyUnknown: Boolean(bounded) }, completionIdentity).catch(() => undefined);
+            });
+        } else {
+          await recordCall(provider, identity, "completed", {}, { usage: ownUsage, moneyUnknown: Boolean(bounded) }).catch(() => undefined);
+        }
         return text;
       } catch (err) {
         const ms = Date.now() - start;
@@ -1064,11 +1367,16 @@ function withObservability(provider: LLMProvider): LLMProvider {
           || err instanceof LLMBudgetUnknownUsageError
           || err instanceof ComputeCapacityUnavailableError;
         if (!deferred && !provider.recordsHealthInternally) recordOutcome(providerName, false, ms);
-        await recordCall(provider, sharedOpts, deferred ? "deferred" : "failed",
-          { error: (err as Error).message }, bounded).catch(() => undefined);
+        if (accounting?.attempts.length && accounting.identity.tenantId) {
+          await settleLlmCall(accounting.identity.tenantId, accounting.attempts.map(attempt => ({ id: attempt.id, evidence: physicalEvidence(attempt) })))
+            .catch(() => Sentry.captureMessage("llm_usage_settlement_pending", { level: "warning" }));
+        }
+        await recordCall(provider, identity, deferred ? "deferred" : "failed",
+          { error: (err as Error).message }, { usage: accounting?.attempts.at(-1)?.usage ?? bounded?.usage,
+            moneyUnknown: Boolean(bounded) }).catch(() => undefined);
         throw err;
       }
-      }, () => bounded ? bounded.usage : provider.lastUsage);
+      }, () => ownUsage ?? bounded?.usage));
     },
   };
   providerWrappers.set(wrapped, { provider, complete: wrapped.complete });
