@@ -78,7 +78,7 @@ export const defaultArtifactPublicationDependencies: ArtifactPublicationDependen
       mode === "APP_ONLY_FILE_REPLACE" ? "app_only" : "delegated",
     );
   },
-  enqueue: (type, payload, idempotencyKey, correlationId) => enqueueJob(type, payload, idempotencyKey, correlationId, "interactive", 80),
+  enqueue: async (type, payload, idempotencyKey, correlationId) => { await enqueueJob(type, payload, idempotencyKey, correlationId, "interactive", 80); },
 };
 
 interface PublicationBinding {

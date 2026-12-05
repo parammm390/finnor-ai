@@ -1,5 +1,5 @@
 import { workflowStepLeaseSeconds } from "@finnor/workflow-runtime";
-import { claimStep, failStep, heartbeatStepClaim, recoverStaleSteps, stepFence } from "@finnor/workflow-runtime/steps";
+import { claimStep, failStep, heartbeatStepClaim, recoverStaleSteps, stepFence, WorkflowStepJobLeaseLostError } from "@finnor/workflow-runtime/steps";
 import {
   executeAuthorizedEffectStep,
   recordAuthorizedEffectIneligibility,
@@ -7,10 +7,22 @@ import {
 } from "@finnor/orchestration/durable-execution";
 import { resumeObjectiveForAction } from "@finnor/orchestration/objective-loop";
 import type { FinnorOrchestrator } from "@finnor/orchestration";
-import { domainActions, reconcileWorkStatus, resolveTenantVertical, withTenant, workflowSteps } from "@finnor/db";
+import { domainActions, JobExecutionLeaseLostError, reconcileWorkStatus, resolveTenantVertical, withTenant, workflowSteps } from "@finnor/db";
 import { and, eq } from "drizzle-orm";
-import type { JobHandler } from "../queue";
+import { assertOwnedJobExecution, JobContinuationDeferredError, JobLeaseLostError, type JobHandler } from "../queue";
 import {runGovernedObligationStep} from './run-governed-obligation';
+
+async function retainLeasedContinuation(tenantId: string, stepId: string, generation: number): Promise<void> {
+  const [current] = await withTenant(tenantId, db => db.select({
+    status: workflowSteps.status, claimFence: workflowSteps.claimFence,
+    dispatchGeneration: workflowSteps.dispatchGeneration, leaseExpiresAt: workflowSteps.leaseExpiresAt,
+  }).from(workflowSteps).where(and(eq(workflowSteps.tenantId, tenantId), eq(workflowSteps.id, stepId))).limit(1));
+  if (current?.status === "leased" && current.dispatchGeneration === generation && current.leaseExpiresAt) {
+    throw new JobContinuationDeferredError("Original workflow child still owns its claim; retain delivery until recovery", current.leaseExpiresAt, {
+      kind: "workflow_step", id: stepId, claimFence: current.claimFence, dispatchGeneration: current.dispatchGeneration,
+    });
+  }
+}
 
 async function resumeBusinessControllers(
   tenantId: string,
@@ -48,6 +60,7 @@ export const runWorkflowStep: JobHandler = async (payload, jobContext) => {
   if (!tenantId || !stepId) {
     throw new Error("run_workflow_step requires tenantId and workflowStepId");
   }
+  if (jobContext) await assertOwnedJobExecution(jobContext);
 
   // A stale/forged queue payload can name a tenant that no longer exists. Treat
   // that as a harmless no-op at the dispatch boundary; real database failures
@@ -68,12 +81,16 @@ export const runWorkflowStep: JobHandler = async (payload, jobContext) => {
     eq(workflowSteps.id, stepId),
   )).limit(1));
   if (!candidate) return;
+  // Recover only this delivery's child. A worker must not reinterpret unrelated
+  // steps belonging to another release simply because they share a tenant.
+  await recoverStaleSteps(tenantId, { stepId });
+  if (jobContext) await retainLeasedContinuation(tenantId, stepId, requestedGeneration);
   if(candidate.stepType==='execute_governed_obligation'){
     await runGovernedObligationStep(tenantId,stepId,requestedGeneration,jobContext);
+    if (jobContext) await retainLeasedContinuation(tenantId, stepId, requestedGeneration);
     await resumeBusinessControllers(tenantId,candidate.domainActionId);
     return;
   }
-  await recoverStaleSteps(tenantId);
   let eligibilityEvidence: Record<string, unknown> = {
     version: 1,
     checkedAt: new Date().toISOString(),
@@ -115,15 +132,19 @@ export const runWorkflowStep: JobHandler = async (payload, jobContext) => {
       }
     }
   }
+  if (jobContext) await assertOwnedJobExecution(jobContext);
   const claimed = await claimStep(tenantId, stepId, requestedGeneration, jobContext ? {
     workerId: jobContext.workerId,
     jobDeliveryAttemptId: jobContext.deliveryAttemptId,
     jobProtocolVersion: jobContext.protocolVersion,
     eligibilityEvidence,
   } : undefined);
-  if (!claimed) return;
+  if (!claimed) {
+    if (jobContext) await retainLeasedContinuation(tenantId, stepId, requestedGeneration);
+    return;
+  }
   const fence = stepFence(claimed);
-  jobContext?.registerHeartbeat(() => heartbeatStepClaim(tenantId, stepId, fence), { leaseSeconds: workflowStepLeaseSeconds() });
+  const unregisterHeartbeat = jobContext?.registerHeartbeat(() => heartbeatStepClaim(tenantId, stepId, fence), { leaseSeconds: workflowStepLeaseSeconds() });
 
   if (claimed.stepType !== "execute_authorized_effect") {
     await failStep(
@@ -133,13 +154,18 @@ export const runWorkflowStep: JobHandler = async (payload, jobContext) => {
       "conflict",
       fence,
     );
+    unregisterHeartbeat?.();
     return;
   }
 
   try {
-    await executeAuthorizedEffectStep(tenantId, stepId, {}, fence);
+    await executeAuthorizedEffectStep(tenantId, stepId, jobContext ? {
+      assertDispatchOwnership: () => assertOwnedJobExecution(jobContext),
+    } : {}, fence);
+    unregisterHeartbeat?.();
     await resumeBusinessControllers(tenantId, claimed.domainActionId);
   } catch (error) {
+    if (error instanceof JobExecutionLeaseLostError || error instanceof JobLeaseLostError || error instanceof WorkflowStepJobLeaseLostError) throw error;
     await failStep(
       tenantId,
       stepId,
@@ -147,5 +173,7 @@ export const runWorkflowStep: JobHandler = async (payload, jobContext) => {
       "terminal",
       fence,
     );
+  } finally {
+    unregisterHeartbeat?.();
   }
 };

@@ -1,7 +1,7 @@
 // Postgres-backed job queue (§15–16): FOR UPDATE SKIP LOCKED polling, retry with
 // backoff, dead-letter after max attempts. Every handler idempotent.
 
-import { COMPUTE_CUTOVER_EPOCH, ComputeCapacityUnavailableError, classifyTrustedJobInstance, getPool, isProductionJobType, parseWorkloadClass, readProductRuntimeAuthority, resolveTenantVertical, withTenantTransaction, type WorkloadClass } from "@finnor/db";
+import { COMPUTE_CUTOVER_EPOCH, ComputeCapacityUnavailableError, JobExecutionLeaseLostError, acceptJobTx, classifyTrustedJobInstance, getPool, isProductionJobType, parseWorkloadClass, readProductRuntimeAuthority, resolveTenantVertical, withJobExecutionLease, withTenantTransaction, type JobAcceptanceReceipt, type WorkloadClass } from "@finnor/db";
 import { Sentry } from "../../../packages/tools/src/observability";
 import { logWithTrace } from "../../../packages/tools/src/logger";
 import { createHash, randomUUID } from "node:crypto";
@@ -23,6 +23,8 @@ export interface JobExecutionContext {
   workerId: string;
   retrySafety: JobRetrySafety;
   leaseSeconds: number;
+  executionContractId?: string | null;
+  executionArtifactDigest?: string | null;
   /** Aborts on observed job or registered-claim renewal loss, not normal completion. */
   readonly leaseLossSignal?: AbortSignal;
   registerHeartbeat(callback: () => Promise<boolean>, lease?: HeartbeatLease): () => void;
@@ -61,6 +63,37 @@ interface ClaimedJob {
   claimFence: number;
   deliveryAttemptId: string;
   workloadClass: WorkloadClass;
+  executionContractId: string | null;
+  executionArtifactDigest?: string | null;
+}
+
+export class JobLeaseLostError extends JobExecutionLeaseLostError {
+  constructor() { super(); this.name = "JobLeaseLostError"; }
+}
+
+/** A handler must not acquire a child or start a new effect after its physical
+ * owner is stale. Recheck after the database await as lease loss can race it. */
+export async function assertOwnedJobExecution(context: Readonly<JobExecutionContext>): Promise<void> {
+  if (context.leaseLossSignal?.aborted) throw new JobLeaseLostError();
+  const result = await getPool().query(`SELECT 1 FROM finnor_os.jobs j
+    JOIN finnor_os.job_delivery_attempts a ON a.job_id=j.id AND a.id=$6
+    WHERE j.id=$1 AND j.tenant_id IS NOT DISTINCT FROM $2::uuid AND j.status='running'
+      AND j.claim_token=$3 AND j.claim_fence=$4 AND j.lease_owner=$5 AND j.lease_expires_at>clock_timestamp()
+      AND a.claim_token=j.claim_token AND a.claim_fence=j.claim_fence AND a.worker_id=j.lease_owner
+      AND a.finished_at IS NULL`, [context.jobId, context.tenantId, context.claimToken,
+    context.claimFence, context.workerId, context.deliveryAttemptId]);
+  if (context.leaseLossSignal?.aborted || result.rowCount !== 1) throw new JobLeaseLostError();
+}
+
+export class JobContinuationDeferredError extends Error {
+  constructor(message: string, readonly retryAt: Date, readonly continuation: Readonly<{
+    kind: "workflow_step"; id: string; claimFence: number; dispatchGeneration: number;
+  }>) {
+    super(message); this.name = "JobContinuationDeferredError";
+    if (!Number.isFinite(retryAt.getTime()) || !Number.isSafeInteger(continuation.claimFence)
+      || continuation.claimFence < 1 || !Number.isSafeInteger(continuation.dispatchGeneration)
+      || continuation.dispatchGeneration < 0) throw new Error("Invalid original continuation identity");
+  }
 }
 
 /** Provider-neutral durable retry hint. Handlers never sleep while holding a worker
@@ -106,9 +139,12 @@ export const CLASS_CLAIM_SQL = `
       SELECT eligible.* FROM jobs eligible
        WHERE eligible.workload_class=$2 AND eligible.tenant_key=s.tenant_key
          AND eligible.status='queued' AND eligible.run_at<=now()
+         AND finnor_os.execution_job_claimable(eligible.execution_contract_id,eligible.type,
+           current_setting('finnor.worker_instance_id',true),eligible.attempts,eligible.payload,eligible.tenant_id,eligible.workload_class)
          AND EXISTS (
-           SELECT 1 FROM jsonb_to_recordset($1::jsonb) AS supported(type text,"protocolVersion" integer)
+           SELECT 1 FROM jsonb_to_recordset($1::jsonb) AS supported(type text,"protocolVersion" integer,"retrySafety" text)
             WHERE supported.type=eligible.type AND supported."protocolVersion"=eligible.protocol_version
+              AND (eligible.execution_contract_id IS NULL OR supported."retrySafety"=eligible.retry_safety)
          )
        ORDER BY CASE WHEN eligible.run_at<=now()-($3::int || ' seconds')::interval THEN 0 ELSE 1 END,
                 CASE WHEN eligible.run_at<=now()-($3::int || ' seconds')::interval THEN eligible.run_at END,
@@ -202,7 +238,7 @@ export class JobQueue {
     lane: JobLane = "batch",
     priority = 0,
     protocolVersion = 1,
-  ): Promise<void> {
+  ): Promise<JobAcceptanceReceipt> {
     if (isRetiredWaterJob(type)) throw new RetiredVerticalError("water");
     const registration = this.handlers.get(type);
     if (registration && !registration.contract.protocolVersions.includes(protocolVersion)) {
@@ -213,12 +249,8 @@ export class JobQueue {
     if (classification.tenantScope === "tenant" && !tenantId) throw new Error(`${type} requires durable tenant identity`);
     if (isProductionJobType(type) && classification.tenantScope === "global" && tenantId) throw new Error(`${type} is global and cannot carry tenant identity`);
     if (tenantId) await resolveTenantVertical(tenantId);
-    await getPool().query(
-      `INSERT INTO jobs (tenant_id,type,payload,idempotency_key,lane,priority,protocol_version,retry_safety)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-       ON CONFLICT (idempotency_key) DO NOTHING`,
-      [tenantId, type, JSON.stringify(payload), idempotencyKey ?? null, lane, priority, protocolVersion, registration?.contract.retrySafety ?? "unsafe_legacy"],
-    );
+    return acceptJobTx(getPool(), { tenantId, type, payload, idempotencyKey, lane, priority, protocolVersion,
+      retrySafety: registration?.contract.retrySafety ?? "unsafe_legacy" });
   }
 
   /**
@@ -343,7 +375,7 @@ export class JobQueue {
     // lane-specific workers, rolling deploys). It must never claim and poison a job
     // it cannot execute; leave that row queued for a capable worker instead.
     const compatibility = [...this.handlers.entries()].flatMap(([type, registration]) =>
-      registration.contract.protocolVersions.map((protocolVersion) => ({ type, protocolVersion })),
+      registration.contract.protocolVersions.map((protocolVersion) => ({ type, protocolVersion, retrySafety: registration.contract.retrySafety })),
     );
     if (compatibility.length === 0) return false;
     // One process-level idle probe, not N identical empty SELECTs per slot. Claim
@@ -383,8 +415,8 @@ export class JobQueue {
             return false;
           }
         }
-        await client.query("SELECT set_config('finnor.compute_epoch',$1,true), set_config('finnor.workload_class',$2,true)", [
-          String(COMPUTE_CUTOVER_EPOCH), this.workloadClass ?? "",
+        await client.query("SELECT set_config('finnor.compute_epoch',$1,true), set_config('finnor.workload_class',$2,true), set_config('finnor.worker_instance_id',$3,true)", [
+          String(COMPUTE_CUTOVER_EPOCH), this.workloadClass ?? "", this.instanceId,
         ]);
         const compatibilityJson = JSON.stringify(compatibility);
         const { rows } = this.workloadClass
@@ -400,9 +432,11 @@ export class JobQueue {
                     workload_class AS "workloadClass",tenant_key AS "tenantKey"
                FROM jobs
               WHERE status='queued' AND run_at<=now()
+                AND finnor_os.execution_job_claimable(execution_contract_id,type,current_setting('finnor.worker_instance_id',true),attempts,payload,tenant_id,workload_class)
                 AND EXISTS (
-                  SELECT 1 FROM jsonb_to_recordset($1::jsonb) AS supported(type text,"protocolVersion" integer)
+                  SELECT 1 FROM jsonb_to_recordset($1::jsonb) AS supported(type text,"protocolVersion" integer,"retrySafety" text)
                    WHERE supported.type=jobs.type AND supported."protocolVersion"=jobs.protocol_version
+                     AND (jobs.execution_contract_id IS NULL OR supported."retrySafety"=jobs.retry_safety)
                 )
               ORDER BY CASE lane WHEN 'interactive' THEN 0 ELSE 1 END,priority DESC,run_at,id
               FOR UPDATE SKIP LOCKED LIMIT 1`,
@@ -426,7 +460,8 @@ export class JobQueue {
                   lease_owner = $2,
                   lease_expires_at = now() + ($3 || ' seconds')::interval,
                   lease_heartbeat_at = now(),claim_token=$4,
-                  claim_fence=claim_fence+1,retry_safety=$5,
+                  claim_fence=claim_fence+1,
+                  retry_safety=CASE WHEN execution_contract_id IS NULL THEN $5 ELSE retry_safety END,
                   tenant_id=coalesce(tenant_id,$6::uuid)
             WHERE id=$1 AND status='queued' AND protocol_version=$7
               AND ($8::text IS NULL OR workload_class=$8::text)
@@ -434,6 +469,7 @@ export class JobQueue {
                     max_attempts AS "maxAttempts",protocol_version AS "protocolVersion",
                     retry_safety AS "retrySafety",claim_token AS "claimToken",
                     claim_fence AS "claimFence",workload_class AS "workloadClass",
+                    execution_contract_id AS "executionContractId",
                     (extract(epoch FROM started_at)*1000000)::bigint::text AS "originalClaimAcquiredUtcMicros",
                     (extract(epoch FROM lease_expires_at)*1000000)::bigint::text AS "originalClaimExpiresUtcMicros"`,
           [candidate.id, this.instanceId, String(this.leaseSeconds), claimToken,
@@ -460,14 +496,15 @@ export class JobQueue {
           throw new Error("Durable job claim fence exceeds the supported integer range");
         }
         const claimedJob: Omit<ClaimedJob, "deliveryAttemptId"> = { ...rawClaim, claimFence };
-        const delivery = await client.query<{ id: string }>(
+        const delivery = await client.query<{ id: string; executionArtifactDigest: string | null }>(
           `INSERT INTO job_delivery_attempts(
              job_id,tenant_id,claim_token,claim_fence,worker_id,protocol_version,retry_safety,outcome
-           ) VALUES($1,$2,$3,$4,$5,$6,$7,'running') RETURNING id`,
+           ) VALUES($1,$2,$3,$4,$5,$6,$7,'running') RETURNING id,execution_artifact_digest AS "executionArtifactDigest"`,
           [claimedJob.id, claimedJob.tenantId, claimedJob.claimToken, claimedJob.claimFence,
             this.instanceId, claimedJob.protocolVersion, claimedJob.retrySafety],
         );
-        job = { ...claimedJob, deliveryAttemptId: delivery.rows[0]!.id };
+        job = { ...claimedJob, deliveryAttemptId: delivery.rows[0]!.id,
+          executionArtifactDigest: delivery.rows[0]!.executionArtifactDigest };
         captureActualInitialJobClaim(job, {
           schema: "finnor.specialist.actual-initial-job-claim.v1", jobId: job.id,
           deliveryAttemptId: job.deliveryAttemptId, claimFence: job.claimFence, workerId: this.instanceId,
@@ -551,12 +588,14 @@ export class JobQueue {
           protocolVersion: job!.protocolVersion,
           workerId: this.instanceId,
           retrySafety: job!.retrySafety,
+          executionContractId: job!.executionContractId,
+          executionArtifactDigest: job!.executionArtifactDigest,
           leaseSeconds: this.leaseSeconds,
           leaseLossSignal: heartbeat.leaseLossSignal,
           registerHeartbeat: heartbeat.register,
         });
         captureActualJobOrigin(originalExecution, heartbeat, job!);
-        await handler(payload, originalExecution);
+        await withJobExecutionLease(originalExecution, () => handler(payload, originalExecution));
       });
       await heartbeat.stop();
       const ms = Date.now() - start;
@@ -589,7 +628,7 @@ export class JobQueue {
               started_at=NULL,lease_owner=NULL,lease_expires_at=NULL,
               lease_heartbeat_at=NULL,claim_token=NULL
              WHERE id=$1 AND status='running' AND lease_owner=$2
-               AND claim_token=$3 AND claim_fence=$4 RETURNING id
+               AND claim_token=$3 AND claim_fence=$4 AND lease_expires_at>clock_timestamp() RETURNING id
           )
           UPDATE job_delivery_attempts SET outcome='drained_before_dispatch',
             finished_at=clock_timestamp(),failure_kind='worker_draining',
@@ -599,6 +638,36 @@ export class JobQueue {
         if (drained.rowCount !== 1) throw new Error("Worker lost the durable job lease while returning an undispatched claim");
         log.info({ ms }, `job ${job.type} returned to queue before dispatch on shutdown`);
         return false;
+      }
+      if (err instanceof JobContinuationDeferredError) {
+        // This physical delivery did not own the still-live semantic child. Keep
+        // the original physical obligation until that exact child can be claimed
+        // or reconciled. A caller's retry date alone cannot fabricate this state.
+        const deferred = await getPool().query(`
+          WITH returned AS (
+            UPDATE finnor_os.jobs j SET status='queued',attempts=greatest(0,j.attempts-1),
+              run_at=CASE WHEN s.status='leased' AND s.dispatch_generation=$8
+                  AND s.lease_expires_at>clock_timestamp() THEN s.lease_expires_at ELSE clock_timestamp() END,started_at=NULL,
+              lease_owner=NULL,lease_expires_at=NULL,lease_heartbeat_at=NULL,claim_token=NULL
+            FROM finnor_os.workflow_steps s
+            WHERE j.id=$1 AND j.status='running' AND j.lease_owner=$2 AND j.claim_token=$3 AND j.claim_fence=$4
+              AND j.lease_expires_at>clock_timestamp() AND s.tenant_id=j.tenant_id AND s.id=$6
+              AND j.payload->>'workflowStepId'=s.id::text
+              AND coalesce((j.payload->>'workflowStepGeneration')::integer,0)=$8
+              AND s.claim_fence >= $7
+            RETURNING j.id,s.lease_expires_at,s.claim_fence,s.dispatch_generation,s.status
+          )
+          UPDATE finnor_os.job_delivery_attempts a SET outcome='continuation_deferred',
+            finished_at=clock_timestamp(),failure_kind='original_child_still_leased',failure_detail=$9,
+            continuation_evidence=coalesce(a.continuation_evidence,'{}'::jsonb)||jsonb_build_object('kind','workflow_step','id',$6::text,
+              'claimFence',returned.claim_fence,'dispatchGeneration',returned.dispatch_generation,
+              'status',returned.status,'leaseExpiresAt',returned.lease_expires_at)
+          FROM returned WHERE a.id=$5 AND a.job_id=returned.id AND a.claim_token=$3 AND a.finished_at IS NULL`,
+        [job.id, this.instanceId, job.claimToken, job.claimFence, job.deliveryAttemptId,
+          err.continuation.id, err.continuation.claimFence, err.continuation.dispatchGeneration, err.message]);
+        if (deferred.rowCount !== 1) throw new JobLeaseLostError();
+        log.info({ ms }, `job ${job.type} retained for its original leased continuation`);
+        return true;
       }
       const capacityDeferred = err instanceof ComputeCapacityUnavailableError;
       const safelyReplayable = job.retrySafety === "pure"
@@ -685,6 +754,7 @@ export class JobQueue {
               capacity_defer_reason=$6,started_at=NULL,lease_owner=NULL,lease_expires_at=NULL,
               lease_heartbeat_at=NULL,claim_token=NULL
              WHERE id=$1 AND status='running' AND lease_owner=$2 AND claim_token=$3 AND claim_fence=$4
+               AND lease_expires_at>clock_timestamp()
              RETURNING id
           )
           UPDATE job_delivery_attempts SET outcome='capacity_deferred',finished_at=clock_timestamp(),
@@ -714,6 +784,7 @@ export class JobQueue {
            UPDATE jobs SET status=$5,last_error=$6,run_at=now()+($7 || ' milliseconds')::interval,
                            started_at=NULL,lease_owner=NULL,lease_expires_at=NULL,lease_heartbeat_at=NULL,claim_token=NULL
             WHERE id=$1 AND status='running' AND lease_owner=$2 AND claim_token=$3 AND claim_fence=$4
+              AND lease_expires_at>clock_timestamp()
             RETURNING id
          )
          UPDATE job_delivery_attempts
