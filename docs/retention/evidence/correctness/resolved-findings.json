@@ -1,0 +1,28 @@
+{
+  "schema": "finnor.retention-verification-findings.v1",
+  "resolved": [
+    {
+      "owner": "packages/private-equity/src/branch-fabric/worker.ts",
+      "observed": "The actual registered branch job returned known_failed/handler_error before owner intent: Heartbeat lease lifetime must be positive and finite. The initial resource-lease list was empty when its minimum was registered.",
+      "evidenceSha256": "638c2c22f2963a1946ff5984297e0da0a3074455295d6671185b673d250008f3",
+      "change": "Register the resource heartbeat after acquiring actual required leases and unregister before cleanup. The validation of non-finite lifetimes remains.",
+      "finalEvidence": "encrypted-recovery-readback.json",
+      "finalObserved": "Real branch and independent checker COMPLETE; delivery completed on attempt 1; encrypted hold, revoke, erase and snapshot admission assertions passed."
+    },
+    {
+      "owner": "tests/integration/encrypted-source-recovery.test.ts",
+      "observed": "The concurrency injection initially inspected string-only SQL; the real execution deadline owner supplied a pg.QueryConfig. Revocation therefore completed before the expected pause.",
+      "evidenceSha256": "848bf7798ba0e53c640262b5451983705e06158b35b7429e140f51458d86488a",
+      "change": "The gate now recognizes the exact QueryConfig text/values and leaves the actual query intact. No production authority, locks or writer ordering were changed for this test.",
+      "finalEvidence": "encrypted-recovery-readback.json",
+      "finalObserved": "Restore during the real uncommitted revocation refuses current_recovery_busy and preserves the target ciphertext."
+    },
+    {
+      "owner": "packages/db/source-disposition-restore.ts",
+      "observed": "Independent real PostgreSQL probes reported different TCP server addresses for the same system_identifier and database OID. The earlier candidate compared transport address/port, which could misidentify an alias as independent. The alias defect was identified before publication; no successful same-database restore is claimed.",
+      "change": "Require canonical system_identifier plus database OID; unavailable identity fails closed. The integration fixture proves denial through a real alternate TCP listener and through controlled identity-function privilege revocation.",
+      "finalEvidence": "surface-readback.json",
+      "finalObserved": "sameUrlRejected, insufficientMaintenancePrivilegesRejected and alternateTcpAliasRejected are true. Unix socket creation was unavailable in this environment and is explicitly unqualified."
+    }
+  ]
+}

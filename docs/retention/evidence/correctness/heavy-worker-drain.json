@@ -1,0 +1,134 @@
+{
+  "status": "PASS",
+  "hashes": {
+    "apps/worker/src/index.ts": "26621382574fe275d75c9fbf007a8110ecd016cc25bd4995bf6f99c78ef04fc4",
+    "apps/worker/src/queue.ts": "744b416e2c7a092b3656881626e2292afa633874acca7a25329f0ab687e3f616",
+    "apps/worker/src/handlers/purge-retention.ts": "bdc90523227383bf39c49a2a6fff004dcf5b81f49021d08119db70c92ee27569",
+    "packages/db/source-disposition.ts": "bd79be15969dac5746fd0ab8b781383b3e16f2815e7197015ab2fae519f507cf",
+    "packages/db/migrations-bundle.ts": "f3e14c6a64ab60fc99648ec2575931025eebb971dc458a111359b4b004a540d2",
+    "packages/db/migrations/0207_retention_candidates.sql": "51ed5828b857d8ff2d49bca6677be75cd4ecb40f8d1897be779af095b71b6c93",
+    "packages/db/migrations/0208_source_disposition.sql": "e599f17318d3f0788e8b2b9eb9661344952bc7f9aba6cbae1791bd974a6d6796",
+    "packages/db/migrations/0209_source_receipt_lineage.sql": "24e17bec24a6e265ecc7c8a84eb5bba8841ee7aa644a31df192ad1bc42ff1fda",
+    "packages/db/migrations/0210_source_disposition_rights_fence.sql": "715c83abf67499c62e9460670f40773fa7c65629fd2a96073bbd4432e97e8bd2",
+    "packages/db/migrations/0211_source_snapshot_seals.sql": "f3baa39b101485141cd9f813e13003aef72b8b3b3c12ae3afa614d2bca6eae83",
+    "scripts/audits/verify-heavy-worker-drain.mts": "c7261a450b286a8c61348353c07522ea41fa9917bceaa2e8700d18522392e463"
+  },
+  "results": [
+    {
+      "check": "fixture",
+      "observed": {
+        "role": "finnor_worker",
+        "postgres_version": "PostgreSQL 18.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit"
+      }
+    },
+    {
+      "check": "idle exits",
+      "observed": {
+        "code": 0,
+        "signal": null,
+        "durationMs": 12720
+      }
+    },
+    {
+      "check": "wrong class refused",
+      "observed": {
+        "code": 1,
+        "signal": null,
+        "durationMs": 6496
+      }
+    },
+    {
+      "check": "registered retention handler, lane and due-time isolation",
+      "observed": {
+        "completed": {
+          "code": 0,
+          "signal": null,
+          "durationMs": 6338
+        },
+        "due": {
+          "status": "completed",
+          "fence": 1,
+          "worker": null,
+          "outcomes": [
+            "completed"
+          ]
+        }
+      }
+    },
+    {
+      "check": "termination drains the in-flight handler",
+      "observed": {
+        "finished": {
+          "code": 0,
+          "signal": null,
+          "durationMs": 6394
+        },
+        "job": {
+          "status": "completed",
+          "fence": 1,
+          "worker": null,
+          "outcomes": [
+            "completed"
+          ]
+        }
+      }
+    },
+    {
+      "check": "recover physical process loss through the durable lease",
+      "observed": {
+        "recovery": {
+          "code": 0,
+          "signal": null,
+          "durationMs": 6286
+        },
+        "recovered": {
+          "status": "queued",
+          "fence": 1,
+          "worker": null,
+          "outcomes": [
+            "lease_lost"
+          ]
+        },
+        "resumed": {
+          "status": "completed",
+          "fence": 2,
+          "worker": null,
+          "outcomes": [
+            "lease_lost",
+            "completed"
+          ]
+        }
+      }
+    },
+    {
+      "check": "batch limit leaves remaining work durable",
+      "observed": {
+        "firstRunCompleted": 16,
+        "firstRunQueued": 1,
+        "nextRunCompleted": 1
+      }
+    }
+  ],
+  "rerun": "From finnor-os: node --import=tsx scripts/audits/verify-heavy-worker-drain.mts --out <external directory>",
+  "scope": "Production HEAVY worker entrypoint, restricted worker role, disposable PostgreSQL and synthetic retention inputs.",
+  "baselineCommit": "df81c1dbc073de7e28fd7e02e628c6b218d3e02c",
+  "candidateIdentity": "Uncommitted candidate on this baseline. Original audit hashes above are exact. Runtime files below are SHA256 at final receipt collection; candidate source is not represented by baseline HEAD alone.",
+  "originalReceiptSha256": "e76af748524303e2676fa16380d46410974ed99d01c99c5f12b62c05056ad567",
+  "verificationRun": {
+    "startedAt": "2026-12-05T18:23:54.359Z",
+    "exitCode": 0,
+    "durationMs": 72328.78853800001,
+    "scope": "Verification replay including disposable setup, real worker subprocess startup, SIGTERM/SIGKILL, durable lease recovery and independent database assertions. No row-visit performance ratio is attributed to this drill."
+  },
+  "sourceSha256AtCollection": {
+    "finnor-os/apps/worker/src/handlers/purge-retention.ts": "bdc90523227383bf39c49a2a6fff004dcf5b81f49021d08119db70c92ee27569",
+    "finnor-os/packages/db/source-disposition.ts": "bd79be15969dac5746fd0ab8b781383b3e16f2815e7197015ab2fae519f507cf",
+    "finnor-os/packages/db/migrations/0200_postz_w4_demand_to_business.sql": "d4e9393e6140eb31262bc279a77b7e093c270f94307bfa498a5eb843a8c52bcf",
+    "finnor-os/packages/db/migrations/0201_postz_w5_organization_transformation.sql": "cedcfc6a971aef319abda0ed03ded8aaefc47c0ff43adb50cee32b5b349fb621",
+    "finnor-os/packages/db/migrations/0207_retention_candidates.sql": "51ed5828b857d8ff2d49bca6677be75cd4ecb40f8d1897be779af095b71b6c93",
+    "finnor-os/packages/db/migrations/0208_source_disposition.sql": "e599f17318d3f0788e8b2b9eb9661344952bc7f9aba6cbae1791bd974a6d6796",
+    "finnor-os/packages/db/migrations/0209_source_receipt_lineage.sql": "24e17bec24a6e265ecc7c8a84eb5bba8841ee7aa644a31df192ad1bc42ff1fda",
+    "finnor-os/packages/db/migrations/0210_source_disposition_rights_fence.sql": "715c83abf67499c62e9460670f40773fa7c65629fd2a96073bbd4432e97e8bd2",
+    "finnor-os/packages/db/migrations/0211_source_snapshot_seals.sql": "f3baa39b101485141cd9f813e13003aef72b8b3b3c12ae3afa614d2bca6eae83"
+  }
+}

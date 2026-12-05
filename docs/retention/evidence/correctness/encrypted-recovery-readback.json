@@ -1,0 +1,75 @@
+{
+  "schema": "finnor.encrypted-recovery-readback.v1",
+  "tenantId": "c4afa7e7-f3fa-4d10-a147-b538c537612b",
+  "scope": "Actual signed P3 owner routes, native worker/checker, independent AES-GCM plaintext digest verification, and PostgreSQL logical restore. Overall test status is in the separate Vitest receipt.",
+  "observed": {
+    "workerDelivery": [
+      {
+        "id": "a35b372b-b8b3-4790-b4eb-358bead746f1",
+        "status": "completed",
+        "attempts": 1,
+        "last_error": null,
+        "outcome": "completed",
+        "failure_kind": null,
+        "failure_detail": null
+      }
+    ],
+    "completedBranch": {
+      "workId": "7682d8d3-46a2-48c8-b0a2-496f857ff80f",
+      "branchId": "8ca0e5c3-75f9-4bbf-94de-119b44f351c4",
+      "status": "COMPLETE",
+      "independentlyCheckedC01FeeCents": 2000,
+      "unchangedC010FeeCents": 20000
+    },
+    "emptySnapshotRefused": {
+      "code": "RESTORE_CURRENT_RECOVERY_REQUIRED",
+      "reason": "current_recovery_changed"
+    },
+    "checkpoint": {
+      "checkpointId": "7c4c7b47-73c5-4d81-8eb7-5eff8c2b2419",
+      "keyId": "disposable-v1",
+      "ciphertextSha256": "5e3461507abd06ec9924558f0d40b1fd00b8d18c63b5a717ef45673525ff812f",
+      "ciphertextBytes": 4391,
+      "verifiedPlaintextDigest": "18ace826fb5ade04fad6b3c209e318885afdc7cb8e8640bac9b13b52fa579cb5",
+      "immutableArtifacts": 22,
+      "costEvidencePresent": true
+    },
+    "heldBaselineRestore": {
+      "ciphertextSha256": "5e3461507abd06ec9924558f0d40b1fd00b8d18c63b5a717ef45673525ff812f",
+      "exactEncryptedPayloadRetained": true,
+      "holdId": "ac551b10-2e19-454d-9ea5-1021703a143d"
+    },
+    "inFlightWriterRestoreRefused": {
+      "code": "RESTORE_CURRENT_RECOVERY_REQUIRED",
+      "reason": "current_recovery_busy",
+      "targetCiphertextUnchanged": true
+    },
+    "revokedWhileHeld": {
+      "revokeStatus": "REVOKED",
+      "resumeStatus": 409,
+      "resumeCode": "CHECKPOINT_REVOKED",
+      "purgedPayloads": 0,
+      "ciphertextSha256": "5e3461507abd06ec9924558f0d40b1fd00b8d18c63b5a717ef45673525ff812f",
+      "originalHistoryPreserved": true
+    },
+    "preRevocationSnapshotRefused": {
+      "code": "RESTORE_CURRENT_RECOVERY_REQUIRED",
+      "reason": "current_recovery_changed"
+    },
+    "restoredRevokedHold": {
+      "checkpointId": "7c4c7b47-73c5-4d81-8eb7-5eff8c2b2419",
+      "ownerStatus": "REVOKED",
+      "resumeStatus": 409,
+      "resumeCode": "CHECKPOINT_REVOKED",
+      "ciphertextSha256": "5e3461507abd06ec9924558f0d40b1fd00b8d18c63b5a717ef45673525ff812f",
+      "exactImmutableArtifacts": 25,
+      "activeHoldRetained": true
+    },
+    "releasedHoldErasure": {
+      "purgedPayloads": 1,
+      "remainingCiphertextRows": 0,
+      "originalHistoryPreserved": true,
+      "olderHeldSnapshotRefused": "current_recovery_changed"
+    }
+  }
+}

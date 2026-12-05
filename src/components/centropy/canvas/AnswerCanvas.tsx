@@ -59,8 +59,8 @@ function ValuationImpact({ valuation, onDownload }: { valuation: DocumentValuati
   </section>
 }
 
-function DocumentReview({ review, onDownload }: { review: NonNullable<AnswerResult["documentReview"]>; onDownload?: () => Promise<void> }) {
-  if (review.status === "stale") return <p className="ct-answer__basis">The source versions or coverage have changed. Run the comparison again to use the current documents.</p>
+function DocumentReview({ review, currentEvidenceAvailable, onDownload }: { review: NonNullable<AnswerResult["documentReview"]>; currentEvidenceAvailable?: boolean; onDownload?: () => Promise<void> }) {
+  if (review.status === "stale") return <p className="ct-answer__basis">The saved comparison's source versions or coverage have changed. {currentEvidenceAvailable ? "Current document evidence is shown below. Run the comparison again before using a valuation or exporting its brief." : "Run the comparison again to use the current documents."}</p>
   if (review.status === "unavailable") return <p className="ct-answer__basis">The saved source comparison is unavailable under current access or source conditions.</p>
   return <>
     <p className="ct-answer__basis">{review.forecast
@@ -99,11 +99,12 @@ export function AnswerCanvas({ result, onInspectWork, onDownloadBrief }: {
 }) {
   const analysis = result.analysis
   const review = result.documentReview
+  const currentReview = result.currentDocumentReview
   return <article className="ct-answer" aria-label="Answer and supporting calculations">
     <header className="ct-answer__header">
       <span className="ct-eyebrow">{analysis ? "FINANCIAL EXPLANATION" : review ? "DOCUMENT EVIDENCE" : "ANSWER"}</span>
       <h2>{result.title}</h2>
-      <div className="ct-answer__meta"><span>{analysis?.status === "checked" ? "Arithmetic checked" : analysis ? "Inputs needed" : review?.status === "reviewed" ? "Source versions checked" : review ? "Review unavailable" : "Response delivered"}</span><time dateTime={result.asOf}>{new Date(result.asOf).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</time></div>
+      <div className="ct-answer__meta"><span>{analysis?.status === "checked" ? "Arithmetic checked" : analysis ? "Inputs needed" : currentReview ? "Current evidence available" : review?.status === "reviewed" ? "Source versions checked" : review ? "Review unavailable" : "Response delivered"}</span><time dateTime={result.asOf}>{currentReview ? "Saved comparison: " : ""}{new Date(result.asOf).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</time></div>
     </header>
     {analysis ? <>
       <p className="ct-answer__basis">Conditional on the inputs you supplied. Financial interpretation and source assertions have not been independently verified.</p>
@@ -119,7 +120,13 @@ export function AnswerCanvas({ result, onInspectWork, onDownloadBrief }: {
         <dd>Inputs: {item.inputRefs.map(id => analysis.sources.find(source => source.id === id)?.label ?? id).join(", ")}</dd>
       </div>)}</dl></details> : null}
       {analysis.sources.length ? <details className="ct-answer__inspection"><summary>Inspect supplied sources</summary><ul className="ct-answer__sources">{analysis.sources.map(source => <li key={source.id}><strong>{source.label}</strong><blockquote>{source.quote}</blockquote></li>)}</ul></details> : null}
-    </> : review ? <DocumentReview review={review} onDownload={onDownloadBrief} /> : <div className="ct-answer__prose">{result.text}</div>}
+    </> : review ? <>
+      <DocumentReview review={review} currentEvidenceAvailable={Boolean(currentReview)} onDownload={onDownloadBrief} />
+      {currentReview ? <section aria-label="Current document evidence">
+        <h3>Current document evidence</h3>
+        <DocumentReview review={currentReview} />
+      </section> : null}
+    </> : <div className="ct-answer__prose">{result.text}</div>}
     <footer><button type="button" className="ct-answer__work-link" onClick={onInspectWork}>Inspect Work history</button></footer>
   </article>
 }

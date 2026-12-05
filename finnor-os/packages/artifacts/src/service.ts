@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import {
   lockTenantWorkEventFabricTx,
+  lockSourceDispositionTx,
+  transactionClient,
   withTenant,
   type Db,
 } from "@finnor/db";
@@ -257,35 +259,41 @@ export async function ingestArtifact(ctx: ArtifactActor, input: {
   return result;
 }
 
-export async function getArtifact(ctx: ArtifactActor, documentId: string, versionId?: string) {
-  return withTenant(ctx.tenantId, async (db) => {
-    const documentResult = await db.execute(sql`
-      SELECT id::text,title,kind,storage_ref,source_system,external_id,created_at,archived_at
-      FROM finnor_os.documents WHERE tenant_id=${ctx.tenantId}::uuid AND id=${documentId}::uuid
-    `);
-    const document = documentResult.rows[0];
-    ensure(document, "DOCUMENT_NOT_FOUND");
-    const versions = await listDocumentVersions(db, ctx.tenantId, documentId);
-    const heads = await documentHeads(db, ctx.tenantId, documentId);
-    const id = versionId ?? heads.find((head) => head.kind === "current" && head.head_key === "default")?.version_id ?? versions[0]?.id;
-    ensure(id, "DOCUMENT_VERSION_NOT_FOUND");
-    const loaded = await loadDocumentVersion(db, ctx.tenantId, documentId, id);
-    ensure(loaded, "DOCUMENT_VERSION_NOT_FOUND");
-    const snapshot = await loadArtifactIRSnapshot(db, ctx.tenantId, id);
-    const ir = snapshot?.ir ?? await interpret(loaded.bytes);
-    return { document, version: loaded.version, versions, heads, ir, calculationStatus: snapshot?.calculationStatus ?? inferredCalculationStatus(ir) };
-  });
+/** Metadata, semantic snapshot and exact bytes share one source read fence. Archive
+ * withdraws current-use retrieval but does not erase explicit historical artifacts. */
+async function loadArtifactTx(db: Db, ctx: ArtifactActor, documentId: string, versionId?: string) {
+  await lockSourceDispositionTx(transactionClient(db), ctx.tenantId);
+  const documentResult = await db.execute(sql`
+    SELECT id::text,title,kind,storage_ref,source_system,external_id,created_at,archived_at
+    FROM finnor_os.documents WHERE tenant_id=${ctx.tenantId}::uuid AND id=${documentId}::uuid
+  `);
+  const document = documentResult.rows[0];
+  ensure(document, "DOCUMENT_NOT_FOUND");
+  const versions = await listDocumentVersions(db, ctx.tenantId, documentId);
+  const heads = await documentHeads(db, ctx.tenantId, documentId);
+  const id = versionId ?? heads.find((head) => head.kind === "current" && head.head_key === "default")?.version_id ?? versions[0]?.id;
+  ensure(id, "DOCUMENT_VERSION_NOT_FOUND");
+  const loaded = await loadDocumentVersion(db, ctx.tenantId, documentId, id);
+  ensure(loaded, "DOCUMENT_VERSION_NOT_FOUND");
+  const snapshot = await loadArtifactIRSnapshot(db, ctx.tenantId, id);
+  const ir = snapshot?.ir ?? await interpret(loaded.bytes);
+  return { document, version: loaded.version, versions, heads, ir,
+    calculationStatus: snapshot?.calculationStatus ?? inferredCalculationStatus(ir), bytes: loaded.bytes };
+}
+
+export async function getArtifact(ctx: ArtifactActor, documentId: string, versionId?: string, db?: Db) {
+  const read = async (db: Db) => {
+    const { bytes: _bytes, ...artifact } = await loadArtifactTx(db, ctx, documentId, versionId);
+    return artifact;
+  };
+  return db ? read(db) : withTenant(ctx.tenantId, read);
 }
 
 /** Exact native byte reader. Callers retain their current owner authorization.
  * Keep bytes separate from metadata responses and immutable semantic snapshots. */
-export async function getArtifactBytes(ctx: ArtifactActor, documentId: string, versionId: string) {
-  const artifact = await getArtifact(ctx, documentId, versionId);
-  return withTenant(ctx.tenantId, async (db) => {
-    const loaded = await loadDocumentVersion(db, ctx.tenantId, documentId, versionId);
-    ensure(loaded, "DOCUMENT_VERSION_NOT_FOUND");
-    return { ...artifact, bytes: loaded.bytes };
-  });
+export async function getArtifactBytes(ctx: ArtifactActor, documentId: string, versionId: string, db?: Db) {
+  return db ? loadArtifactTx(db, ctx, documentId, versionId)
+    : withTenant(ctx.tenantId, scoped => loadArtifactTx(scoped, ctx, documentId, versionId));
 }
 
 export async function queryArtifactIR(ctx: ArtifactActor, documentId: string, versionId: string, input: {
@@ -299,8 +307,8 @@ export async function queryArtifactIR(ctx: ArtifactActor, documentId: string, ve
   dependentOf?: string;
   offset?: number;
   limit?: number;
-} = {}) {
-  const artifact = await getArtifact(ctx, documentId, versionId);
+} = {}, db?: Db) {
+  const artifact = await getArtifact(ctx, documentId, versionId, db);
   const ids = input.ids?.slice(0, 200);
   const kinds = input.kinds?.slice(0, 20);
   const search = input.search?.trim().toLowerCase().slice(0, 200);
@@ -491,8 +499,11 @@ export async function applyArtifactPatch(ctx: ArtifactActor, documentId: string,
   }
 }
 
-export async function compareArtifacts(ctx: ArtifactActor, documentId: string, left: string, right: string) {
-  const [a, b] = await Promise.all([getArtifact(ctx, documentId, left), getArtifact(ctx, documentId, right)]);
+export async function compareArtifacts(ctx: ArtifactActor, documentId: string, left: string, right: string, db?: Db) {
+  // An authorized route supplies its one scoped client. Keep both version reads
+  // in that transaction instead of acquiring two more pooled clients.
+  const a = await getArtifact(ctx, documentId, left, db);
+  const b = await getArtifact(ctx, documentId, right, db);
   const changes = diffIR(a.ir, b.ir);
   recordArtifactMetric({ tenantId: ctx.tenantId, traceId: ctx.correlationId, documentId }, "artifact_diffs", 1, "count");
   return { left, right, changes };
@@ -706,9 +717,9 @@ export async function instantiateArtifactTemplate(ctx: ArtifactActor, input: { t
   });
 }
 
-export async function artifactContext(ctx: ArtifactActor, documentId: string, versionId: string) {
-  await getArtifact(ctx, documentId, versionId);
-  return withTenant(ctx.tenantId, async (db) => {
+export async function artifactContext(ctx: ArtifactActor, documentId: string, versionId: string, db?: Db) {
+  const read = async (db: Db) => {
+    await getArtifact(ctx, documentId, versionId, db);
     // One transaction-scoped client is intentionally queried serially.
     const comments = await db.execute(sql`SELECT * FROM finnor_os.artifact_comments WHERE tenant_id=${ctx.tenantId}::uuid AND version_id=${versionId}::uuid ORDER BY created_at LIMIT 200`);
     const reviews = await db.execute(sql`SELECT * FROM finnor_os.artifact_reviews WHERE tenant_id=${ctx.tenantId}::uuid AND version_id=${versionId}::uuid ORDER BY created_at,id LIMIT 200`);
@@ -718,7 +729,8 @@ export async function artifactContext(ctx: ArtifactActor, documentId: string, ve
     const publications = await db.execute(sql`SELECT * FROM finnor_os.artifact_publications WHERE tenant_id=${ctx.tenantId}::uuid AND document_id=${documentId}::uuid AND (local_version_id=${versionId}::uuid OR readback_version_id=${versionId}::uuid) ORDER BY created_at DESC LIMIT 50`);
     const providerCreations = await db.execute(sql`SELECT * FROM finnor_os.artifact_provider_creations WHERE tenant_id=${ctx.tenantId}::uuid AND document_id=${documentId}::uuid AND (local_version_id=${versionId}::uuid OR readback_version_id=${versionId}::uuid) ORDER BY created_at DESC LIMIT 50`);
     return { comments: comments.rows, reviews: reviews.rows, bindings: bindings.rows, lineage: lineage.rows, remaps: remaps.rows, publications: publications.rows, providerCreations: providerCreations.rows };
-  });
+  };
+  return db ? read(db) : withTenant(ctx.tenantId, read);
 }
 
 export { ArtifactError };

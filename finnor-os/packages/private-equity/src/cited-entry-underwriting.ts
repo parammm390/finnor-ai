@@ -1,9 +1,10 @@
 import { createBlankArtifactBytes, getArtifact, ingestArtifact } from "@finnor/artifacts";
+import { transactionClient, type Db } from "@finnor/db";
 import { OfficePackage } from "@finnor/ooxml";
 import { add, cmp, compileUnderwritingModel, decimal, div, FINANCIAL_CONVENTION_VERSION, mul, UNDERWRITING_ENGINE_VERSION, type Expression, type ModelNode, type UnderwritingModelIR } from "@finnor/underwriting";
 import { authorizeBeliefResources } from "./enterprise-beliefs";
-import { peTransaction } from "./repository";
-import { PeDomainError, type PeMutationContext } from "./types";
+import { peTransaction, type PeClient } from "./repository";
+import { PeDomainError, PRIVATE_EQUITY_VERTICAL_KEY, type PeMutationContext } from "./types";
 import { createUnderwritingRun, getUnderwritingRun, type ExplicitUnderwritingInput } from "./underwriting-repository";
 
 export interface EntrySourceRef {
@@ -63,11 +64,26 @@ function refuse(code: string, message: string): never {
   throw new PeDomainError(code, message);
 }
 
+/** Reuse the authorized artifact route's scoped client throughout the cited
+ * calculation owner. A read must not wait for another pool slot while holding
+ * the source/authority fence. Preserve the existing active-vertical gate. */
+async function entryRead<T>(ctx: PeMutationContext, db: Db | undefined, read: (db: Db, client: PeClient) => Promise<T>): Promise<T> {
+  if (!db) return peTransaction(ctx, read, { readOnly: true });
+  const client = transactionClient(db);
+  const active = await client.query<{ vertical_key: string | null }>(
+    "SELECT finnor_os.active_tenant_vertical($1::uuid) AS vertical_key", [ctx.auth.tenantId]);
+  if (active.rows[0]?.vertical_key !== PRIVATE_EQUITY_VERTICAL_KEY) {
+    throw new PeDomainError("PE_VERTICAL_INACTIVE", "Private Equity is not the authenticated tenant's active vertical",
+      { activeVertical: active.rows[0]?.vertical_key ?? null });
+  }
+  return read(db, client);
+}
+
 export async function readCitedEntryInputs(ctx: PeMutationContext, input: {
   dealId: string;
   sources: readonly EntrySourceRef[];
   monetaryUnit: { currency: string; scale: "millions" };
-}) {
+}, db?: Db) {
   if (!/^[A-Z]{3}$/.test(input.monetaryUnit.currency) || input.monetaryUnit.scale !== "millions") {
     refuse("ENTRY_UNIT_UNSUPPORTED", "The cited source set must declare one currency and a millions scale.");
   }
@@ -78,8 +94,8 @@ export async function readCitedEntryInputs(ctx: PeMutationContext, input: {
   await authorizeBeliefResources(ctx, [
     { type: "pe_deal", id: input.dealId },
     ...input.sources.map(row => ({ type: "document", id: row.documentId })),
-  ]);
-  const metadata = await peTransaction(ctx, async (_db, client) => (await client.query<{
+  ], db ? transactionClient(db) : undefined);
+  const metadata = await entryRead(ctx, db, async (_db, client) => (await client.query<{
     documentId: string; versionId: string; anchorId: string; anchorHash: string; sourceRef: string;
   }>(`
     SELECT v.document_id::text "documentId", v.id::text "versionId", b.anchor_id "anchorId",
@@ -93,7 +109,7 @@ export async function readCitedEntryInputs(ctx: PeMutationContext, input: {
     JOIN finnor_os.pe_document_links l ON l.tenant_id=v.tenant_id AND l.document_id=v.document_id
       AND l.deal_id=$2 AND l.entity_type='pe_deal' AND l.entity_id=$2 AND l.link_role='source' AND l.archived_at IS NULL
     WHERE v.tenant_id=$1 AND v.id = ANY($3::uuid[])
-  `, [ctx.auth.tenantId, input.dealId, input.sources.map(row => row.versionId)])).rows, { readOnly: true });
+  `, [ctx.auth.tenantId, input.dealId, input.sources.map(row => row.versionId)])).rows);
   const byDefinition = new Map<RegExp[], EntryFigure[]>();
   const exhibitIds = new Set<string>();
   for (const source of input.sources) {
@@ -105,7 +121,7 @@ export async function readCitedEntryInputs(ctx: PeMutationContext, input: {
       refuse("ENTRY_CITATION_INVALID", "A cited exhibit needs a unique exhibit ID and page or section location.");
     }
     exhibitIds.add(exhibitId.toLowerCase());
-    const artifact = await getArtifact(ctx.auth, source.documentId, source.versionId);
+    const artifact = await getArtifact(ctx.auth, source.documentId, source.versionId, db);
     const page = artifact.ir.nodes.find(node => node.kind === "page" && node.id === binding.anchorId && node.hash === binding.anchorHash);
     if (typeof page?.data.text !== "string") refuse("ENTRY_CITATION_INVALID", "The cited source does not resolve to readable page text.");
     const text = page.data.text.trim().replace(/\s+/g, " ");
@@ -195,27 +211,27 @@ function calculationSheet(rows: readonly string[][]) {
   return workbook.patch(new Map([[sheetPart, Buffer.from(sheet)]]), [sheetPart]);
 }
 
-async function calculationVersions(ctx: PeMutationContext, runId: string) {
-  return peTransaction(ctx, async (_db, client) => (await client.query<EntrySourceRef>(`
+async function calculationVersions(ctx: PeMutationContext, runId: string, db?: Db) {
+  return entryRead(ctx, db, async (_db, client) => (await client.query<EntrySourceRef>(`
     SELECT v.document_id::text "documentId", v.id::text "versionId" FROM finnor_os.document_versions v
     JOIN finnor_os.document_version_heads h ON h.tenant_id=v.tenant_id AND h.document_id=v.document_id
       AND h.version_id=v.id AND h.kind='current' AND h.head_key='default'
     WHERE v.tenant_id=$1 AND v.source_system=$2 AND v.source_ref=$3 AND v.origin='finnor_generated' LIMIT 2
-  `, [ctx.auth.tenantId, sheetSystem, runId])).rows, { readOnly: true });
+  `, [ctx.auth.tenantId, sheetSystem, runId])).rows);
 }
 
-export async function readCitedEntryCalculation(ctx: PeMutationContext, runId: string) {
-  const versions = await calculationVersions(ctx, runId);
+export async function readCitedEntryCalculation(ctx: PeMutationContext, runId: string, db?: Db) {
+  const versions = await calculationVersions(ctx, runId, db);
   if (!versions.length) return null;
   if (versions.length !== 1) refuse("ENTRY_CALCULATION_CONFLICT", "More than one calculation sheet exists for the run.");
   const version = versions[0]!;
-  const run = await getUnderwritingRun(ctx, runId);
+  const run = await getUnderwritingRun(ctx, runId, db ? transactionClient(db) : undefined);
   const result = run.result as Awaited<ReturnType<typeof createUnderwritingRun>>["result"];
-  const sources = await peTransaction(ctx, async (_db, client) => (await client.query<{ dealId: string; definition: UnderwritingModelIR }>(`
+  const sources = await entryRead(ctx, db, async (_db, client) => (await client.query<{ dealId: string; definition: UnderwritingModelIR }>(`
     SELECT i.deal_id::text "dealId",v.model_definition definition FROM finnor_os.underwriting_model_versions v
     JOIN finnor_os.pe_investment_cases i ON i.tenant_id=v.tenant_id AND i.id=v.investment_case_id
     WHERE v.tenant_id=$1 AND v.id=$2 AND i.id=$3
-  `, [ctx.auth.tenantId, run.modelVersionId, run.investmentCaseId])).rows[0], { readOnly: true });
+  `, [ctx.auth.tenantId, run.modelVersionId, run.investmentCaseId])).rows[0]);
   const currency = sources?.definition.nodes.find(node => node.id === nodeId("sellerEbitda"))?.currency;
   if (!sources || !currency || result.status !== "SUCCEEDED" || result.validity !== "VALID"
     || result.modelSemanticHash !== compileUnderwritingModel(citedEntryModel(currency, sources.definition.periodDefinition.forecastStart)).semanticHash) {
@@ -225,8 +241,8 @@ export async function readCitedEntryCalculation(ctx: PeMutationContext, runId: s
   const provenance = [...new Map(inputKeys.flatMap(key => snapshot.values[nodeId(key)]?.provenance ?? [])
     .filter(source => source.kind === "cited_entry_exhibit" && source.versionId)
     .map(source => [source.id, { documentId: source.id, versionId: source.versionId! }])).values()];
-  await readCitedEntryInputs(ctx, { dealId: sources.dealId, sources: provenance, monetaryUnit: { currency, scale: "millions" } });
-  const artifact = await getArtifact(ctx.auth, version.documentId, version.versionId);
+  await readCitedEntryInputs(ctx, { dealId: sources.dealId, sources: provenance, monetaryUnit: { currency, scale: "millions" } }, db);
+  const artifact = await getArtifact(ctx.auth, version.documentId, version.versionId, db);
   const cells = new Map(artifact.ir.nodes.filter(node => node.kind === "cell").map(node => [node.data.address, node.data.value]));
   const figures = outputKeys.map((key, index) => {
     const row = index + inputKeys.length + 2;
@@ -242,15 +258,15 @@ export async function readCitedEntryCalculation(ctx: PeMutationContext, runId: s
   return { ...version, figures };
 }
 
-export async function canReadCitedEntryCalculationDocument(ctx: PeMutationContext, documentId: string): Promise<boolean> {
-  const versions = await peTransaction(ctx, async (_db, client) => (await client.query<{ runId: string }>(`
+export async function canReadCitedEntryCalculationDocument(ctx: PeMutationContext, documentId: string, db?: Db): Promise<boolean> {
+  const versions = await entryRead(ctx, db, async (_db, client) => (await client.query<{ runId: string }>(`
     SELECT source_ref "runId" FROM finnor_os.document_versions
     WHERE tenant_id=$1 AND document_id=$2 AND source_system=$3 AND origin='finnor_generated' LIMIT 2
-  `, [ctx.auth.tenantId, documentId, sheetSystem])).rows, { readOnly: true });
+  `, [ctx.auth.tenantId, documentId, sheetSystem])).rows);
   if (!versions.length) return true;
   if (versions.length !== 1) return false;
   try {
-    return (await readCitedEntryCalculation(ctx, versions[0]!.runId))?.documentId === documentId;
+    return (await readCitedEntryCalculation(ctx, versions[0]!.runId, db))?.documentId === documentId;
   } catch (error) {
     if (error instanceof PeDomainError && ["PE_ENTITY_NOT_FOUND", "ENTRY_SOURCE_MISSING", "ENTRY_SOURCE_SUPERSEDED", "ENTRY_CALCULATION_CONFLICT"].includes(error.code)) return false;
     throw error;

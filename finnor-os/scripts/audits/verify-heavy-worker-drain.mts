@@ -24,7 +24,13 @@ const admin: pg.Client = database.admin;
 const children = new Set<ChildProcess>();
 const results: { check: string; observed: unknown }[] = [];
 const release = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
-const sources = ["apps/worker/src/index.ts", "apps/worker/src/queue.ts", "scripts/audits/verify-heavy-worker-drain.mts"];
+const sources = [
+  "apps/worker/src/index.ts", "apps/worker/src/queue.ts", "apps/worker/src/handlers/purge-retention.ts",
+  "packages/db/source-disposition.ts", "packages/db/migrations-bundle.ts",
+  "packages/db/migrations/0207_retention_candidates.sql", "packages/db/migrations/0208_source_disposition.sql",
+  "packages/db/migrations/0209_source_receipt_lineage.sql", "packages/db/migrations/0210_source_disposition_rights_fence.sql",
+  "packages/db/migrations/0211_source_snapshot_seals.sql", "scripts/audits/verify-heavy-worker-drain.mts",
+];
 const hashes = Object.fromEntries(await Promise.all(sources.map(async path =>
   [path, createHash("sha256").update(await readFile(resolve(backend, path))).digest("hex")])));
 let failure: string | undefined;

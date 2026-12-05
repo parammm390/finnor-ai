@@ -1,0 +1,163 @@
+{
+  "schema": "finnor.retention-additional-checks.v1",
+  "identityScope": "The original Vitest result receipts and observed compiler exits are recorded. No execution-time source hashes were captured for these unit/SSR invocations; current source hashes are not backfilled as historical identities. Final collection-time identities are in candidate-files.json.",
+  "testRuns": [
+    {
+      "kind": "memory and planner unit regressions",
+      "status": "PASS",
+      "passed": 12,
+      "failed": 0,
+      "pending": 0,
+      "runStartedAtUtc": "2026-12-05T18:29:04.867000+00:00",
+      "originalReceiptSha256": "c082e2c39916c975c9aec442172530cd4b60f42a80de301850a84c1364af7c42",
+      "reproductionCommand": "node node_modules/vitest/vitest.mjs run tests/unit/chunking.test.ts tests/unit/planner-memory.test.ts",
+      "suites": [
+        {
+          "file": "finnor-os/tests/unit/chunking.test.ts",
+          "status": "passed",
+          "tests": [
+            {
+              "name": "chunkText returns [] for empty or whitespace-only input",
+              "status": "passed",
+              "durationMs": 2.1350310000000263
+            },
+            {
+              "name": "chunkText a short text stays as one chunk",
+              "status": "passed",
+              "durationMs": 0.2966359999999213
+            },
+            {
+              "name": "chunkText packs multiple short paragraphs into one chunk under the max",
+              "status": "passed",
+              "durationMs": 0.8347849999998971
+            },
+            {
+              "name": "chunkText splits into multiple chunks once the max token budget is exceeded",
+              "status": "passed",
+              "durationMs": 0.62796400000002
+            },
+            {
+              "name": "chunkText never splits mid-sentence when a single paragraph exceeds the max",
+              "status": "passed",
+              "durationMs": 0.43200000000001637
+            },
+            {
+              "name": "chunkText merges an undersized trailing chunk into its neighbor rather than shipping a near-empty chunk",
+              "status": "passed",
+              "durationMs": 0.23206900000002406
+            },
+            {
+              "name": "chunkSource stamps every chunk with the source's entityRefs and occurredAt",
+              "status": "passed",
+              "durationMs": 0.4378380000000561
+            },
+            {
+              "name": "chunkSource defaults entityRefs to [] when not given",
+              "status": "passed",
+              "durationMs": 0.15814799999998286
+            },
+            {
+              "name": "ingestMemory \u2014 best effort skips empty text with zero chunks written and no error, with no DB access",
+              "status": "passed",
+              "durationMs": 0.8862030000000232
+            }
+          ]
+        },
+        {
+          "file": "finnor-os/tests/unit/planner-memory.test.ts",
+          "status": "passed",
+          "tests": [
+            {
+              "name": "planner memory boundary is opt-in and emits a bounded serialized canonical summary",
+              "status": "passed",
+              "durationMs": 3.6750969999993686
+            },
+            {
+              "name": "planner memory boundary retains only bounded structured continuation context",
+              "status": "passed",
+              "durationMs": 2.3931790000006004
+            },
+            {
+              "name": "planner memory boundary keeps the exact source version beside a bounded semantic excerpt",
+              "status": "passed",
+              "durationMs": 1.168837999999596
+            }
+          ]
+        }
+      ],
+      "workingDirectory": "finnor-os"
+    },
+    {
+      "kind": "actual answer renderer SSR regression",
+      "status": "PASS",
+      "passed": 2,
+      "failed": 0,
+      "pending": 0,
+      "runStartedAtUtc": "2026-12-05T18:26:36.486000+00:00",
+      "originalReceiptSha256": "8720e163050ffdeb0902466e74cbdfff77a364fc140f0de00aed3f7bbd66d44b",
+      "reproductionCommand": "node node_modules/vitest/vitest.mjs run src/components/centropy/canvas/answer-result.test.tsx",
+      "suites": [
+        {
+          "file": "src/components/centropy/canvas/answer-result.test.tsx",
+          "status": "passed",
+          "tests": [
+            {
+              "name": "current source evidence beside a historical comparison renders retained figures and exact versions while the saved comparison stays stale and cannot export",
+              "status": "passed",
+              "durationMs": 41.15583200000003
+            },
+            {
+              "name": "current source evidence beside a historical comparison does not expose a supplied current review when the owner reports the saved comparison unavailable",
+              "status": "passed",
+              "durationMs": 1.8223600000000033
+            }
+          ]
+        }
+      ],
+      "workingDirectory": "repository root"
+    }
+  ],
+  "typechecks": [
+    {
+      "scope": "Repository root",
+      "status": "PASS",
+      "observedExitCode": 0,
+      "command": "node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit",
+      "evidence": "Actual process exit observed by parent agent; redirected compiler log is empty.",
+      "compilerLogBytes": 0,
+      "compilerLogSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "scope": "finnor-os, including the branch worker heartbeat correction and financial readback additions",
+      "status": "PASS",
+      "observedExitCode": 0,
+      "node": "22.22.3",
+      "command": "node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit --pretty false",
+      "evidence": "Consumer agent observed actual process exit0 with empty stdout/stderr. No file log was captured for this invocation; no other empty log is attributed to it. Later QueryConfig matcher adjustment was test-only.",
+      "contemporaneousPartialSha256": {
+        "finnor-os/packages/private-equity/src/branch-fabric/worker.ts": "fbaf99b817544a66a739aa0bd3071c2986785b9a54f030f31b64dfdc2ec75d07",
+        "finnor-os/tests/integration/encrypted-source-recovery.test.ts": "7cbf0e806c65081380a94574c29995c301f71e1ccc92fc79bf914409380659b9",
+        "finnor-os/tests/integration/financial-source-disposition.test.ts": "a203284a33427702ce6ccd41bae398f6c1d4f5bc0ed81204f00b0222219541da"
+      },
+      "partialIdentityScope": "Concurrent sha256sum in the same tool invocation that launched the compiler; this is a partial source set, not a complete tree or retroactive identity. The subsequent QueryConfig matcher change is covered by the integration replay."
+    },
+    {
+      "scope": "finnor-os, including frozen canonical database identity runtime and original alias regression",
+      "status": "PASS",
+      "observedExitCode": 0,
+      "command": "npm run typecheck",
+      "resolvedScript": "node --max-old-space-size=4096 node_modules/typescript/bin/tsc -p tsconfig.json",
+      "evidence": "Retention agent observed actual process exit0. Tool output only, no file log captured. The later isolated probe-role ACL fixture adjustment was test-only."
+    },
+    {
+      "scope": "finnor-os including new scripts/retention/**/*.mts and restore-only recovery guard before canonical identity followup",
+      "status": "PASS",
+      "observedExitCode": 0,
+      "node": "22.22.3",
+      "command": "node --max-old-space-size=6144 node_modules/typescript/bin/tsc -p tsconfig.json",
+      "evidence": "Verification agent observed actual process exit0; redirected log is empty. Later identity runtime is covered by the separate canonical typecheck above.",
+      "compilerLogBytes": 0,
+      "compilerLogSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}

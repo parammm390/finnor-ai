@@ -484,6 +484,23 @@ export async function assembleOperatingContext(
     errors.push(`identity/access context unavailable: ${error instanceof Error ? error.message : String(error)}`);
   }
 
+  // Directory and canonical reads above may outlast the earlier memory retrieval.
+  // Publish only the source-version members still eligible at this final fence.
+  if (memory.semantic.some(hit => hit.id)) {
+    try {
+      const { refreshCurrentSemanticHits } = await import("@finnor/memory");
+      memory = { ...memory, semantic: await refreshCurrentSemanticHits(ctx.tenantId,
+        opts.includeSemanticMemory === false || opts.conversationContext ? undefined : opts.instruction,
+        memory.semantic, 5) };
+    } catch (error) {
+      memory = { ...memory, semantic: memory.semantic.filter(hit => !hit.id) };
+      errors.push(`semantic memory currentness unavailable: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  if (!memory.semantic.length) {
+    const index = sources.findIndex(source => source.kind === "MEMORY" && source.source === "semantic_memory");
+    if (index >= 0) sources.splice(index, 1);
+  }
   const comparisonDefaults = record(tenantProfile?.comparisonDefaults);
   const context: OperatingContext = {
     version: 1,
@@ -545,6 +562,9 @@ export async function assembleOperatingContext(
       semantic: memory.semantic.map((hit) => ({
         ...(hit.id ? { id: hit.id } : {}),
         sourceDocId: hit.sourceDocId,
+        ...(hit.documentId !== undefined ? { documentId: hit.documentId } : {}),
+        ...(hit.documentVersionId !== undefined ? { documentVersionId: hit.documentVersionId } : {}),
+        ...(hit.contentHash ? { contentHash: hit.contentHash } : {}),
         chunk: hit.chunk,
         similarity: hit.similarity,
         ...(hit.relevanceScore === undefined ? {} : { relevanceScore: hit.relevanceScore }),

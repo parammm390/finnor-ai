@@ -298,6 +298,9 @@ export interface MemorySnapshot {
     id?: string;
     chunk: string;
     sourceDocId: string | null;
+    documentId?: string | null;
+    documentVersionId?: string | null;
+    contentHash?: string;
     similarity: number;
     relevanceScore?: number;
     sourceKind?: string;

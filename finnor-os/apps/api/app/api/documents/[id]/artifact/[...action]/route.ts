@@ -20,7 +20,7 @@ import {
   type ArtifactWriteMode,
 } from "@finnor/artifacts";
 import { requireContext } from "../../../../../../lib/auth";
-import { artifactActor, artifactErrorResponse, boundedJson, requireReadableArtifact, requiredString, requiredUuid, UUID } from "../../../../../../lib/artifacts";
+import { artifactActor, artifactErrorResponse, boundedJson, readAuthorizedArtifact, requireReadableArtifact, requiredString, requiredUuid, UUID } from "../../../../../../lib/artifacts";
 
 export const runtime = "nodejs";
 
@@ -42,48 +42,49 @@ export async function GET(req: Request, { params }: RouteParams): Promise<Respon
     const { id, action } = await params;
     if (!UUID.test(id)) return Response.json({ error: "Invalid Document ID", code: "invalid_id" }, { status: 400 });
     const ctx = await requireContext(req);
-    await requireReadableArtifact(ctx, id);
-    const actor = artifactActor(ctx);
-    const url = new URL(req.url);
-    let result: unknown;
-    if (segment(action, 0) === "versions" && action.length === 2) {
-      const versionId = requiredUuid(segment(action, 1), "INVALID_VERSION_ID");
-      const artifact = await getArtifact(actor, id, versionId);
-      result = { version: artifact.version, heads: artifact.heads, semanticHash: artifact.ir.semanticHash, calculationStatus: artifact.calculationStatus, warnings: artifact.ir.warnings };
-    } else if (segment(action, 0) === "ir" && action.length === 2) {
-      const versionId = requiredUuid(segment(action, 1), "INVALID_VERSION_ID");
-      const ids = url.searchParams.getAll("id").slice(0, 200);
-      const kinds = url.searchParams.getAll("kind").slice(0, 20);
-      result = await queryArtifactIR(actor, id, versionId, {
-        ...(ids.length ? { ids } : {}),
-        ...(kinds.length ? { kinds } : {}),
-        ...(url.searchParams.get("search") ? { search: url.searchParams.get("search")! } : {}),
-        ...(url.searchParams.get("sheetId") ? { sheetId: url.searchParams.get("sheetId")!.slice(0, 512) } : {}),
-        ...(url.searchParams.get("address") ? { address: url.searchParams.get("address")!.slice(0, 128) } : {}),
-        ...(url.searchParams.get("range") ? { range: url.searchParams.get("range")!.slice(0, 256) } : {}),
-        ...(url.searchParams.get("dependencyOf") ? { dependencyOf: url.searchParams.get("dependencyOf")!.slice(0, 2_048) } : {}),
-        ...(url.searchParams.get("dependentOf") ? { dependentOf: url.searchParams.get("dependentOf")!.slice(0, 2_048) } : {}),
-        offset: boundedInteger(url.searchParams.get("offset"), 0),
-        limit: boundedInteger(url.searchParams.get("limit"), 100),
-      });
-    } else if (segment(action, 0) === "diff") {
-      result = await compareArtifacts(actor, id, requiredUuid(url.searchParams.get("left"), "INVALID_LEFT_VERSION"), requiredUuid(url.searchParams.get("right"), "INVALID_RIGHT_VERSION"));
-    } else if (["comments", "reviews", "bindings", "lineage"].includes(segment(action, 0))) {
-      const versionId = requiredUuid(url.searchParams.get("versionId"), "INVALID_VERSION_ID");
-      const context = await artifactContext(actor, id, versionId);
-      result = context[segment(action, 0) as "comments" | "reviews" | "bindings" | "lineage"];
-    } else if (segment(action, 0) === "publications" && action.length === 2) {
-      result = await readArtifactPublication(actor, id, requiredUuid(segment(action, 1), "INVALID_PUBLICATION_ID"));
-      if (!result) return Response.json({ error: "Publication not found", code: "not_found" }, { status: 404 });
-    } else if (segment(action, 0) === "provider-creations" && action.length === 2) {
-      result = await readArtifactProviderCreation(actor, id, requiredUuid(segment(action, 1), "INVALID_PROVIDER_CREATION_ID"));
-      if (!result) return Response.json({ error: "Provider creation not found", code: "not_found" }, { status: 404 });
-    } else if (segment(action, 0) === "context" && action.length === 1) {
-      result = await artifactContext(actor, id, requiredUuid(url.searchParams.get("versionId"), "INVALID_VERSION_ID"));
-    } else {
-      return Response.json({ error: "Unknown artifact operation", code: "not_found" }, { status: 404 });
-    }
-    return Response.json(result, { headers: { "cache-control": "private, no-store" } });
+    return await readAuthorizedArtifact(ctx, id, async (db, current) => {
+      const actor = artifactActor(current);
+      const url = new URL(req.url);
+      let result: unknown;
+      if (segment(action, 0) === "versions" && action.length === 2) {
+        const versionId = requiredUuid(segment(action, 1), "INVALID_VERSION_ID");
+        const artifact = await getArtifact(actor, id, versionId, db);
+        result = { version: artifact.version, heads: artifact.heads, semanticHash: artifact.ir.semanticHash, calculationStatus: artifact.calculationStatus, warnings: artifact.ir.warnings };
+      } else if (segment(action, 0) === "ir" && action.length === 2) {
+        const versionId = requiredUuid(segment(action, 1), "INVALID_VERSION_ID");
+        const ids = url.searchParams.getAll("id").slice(0, 200);
+        const kinds = url.searchParams.getAll("kind").slice(0, 20);
+        result = await queryArtifactIR(actor, id, versionId, {
+          ...(ids.length ? { ids } : {}),
+          ...(kinds.length ? { kinds } : {}),
+          ...(url.searchParams.get("search") ? { search: url.searchParams.get("search")! } : {}),
+          ...(url.searchParams.get("sheetId") ? { sheetId: url.searchParams.get("sheetId")!.slice(0, 512) } : {}),
+          ...(url.searchParams.get("address") ? { address: url.searchParams.get("address")!.slice(0, 128) } : {}),
+          ...(url.searchParams.get("range") ? { range: url.searchParams.get("range")!.slice(0, 256) } : {}),
+          ...(url.searchParams.get("dependencyOf") ? { dependencyOf: url.searchParams.get("dependencyOf")!.slice(0, 2_048) } : {}),
+          ...(url.searchParams.get("dependentOf") ? { dependentOf: url.searchParams.get("dependentOf")!.slice(0, 2_048) } : {}),
+          offset: boundedInteger(url.searchParams.get("offset"), 0),
+          limit: boundedInteger(url.searchParams.get("limit"), 100),
+        }, db);
+      } else if (segment(action, 0) === "diff") {
+        result = await compareArtifacts(actor, id, requiredUuid(url.searchParams.get("left"), "INVALID_LEFT_VERSION"), requiredUuid(url.searchParams.get("right"), "INVALID_RIGHT_VERSION"), db);
+      } else if (["comments", "reviews", "bindings", "lineage"].includes(segment(action, 0))) {
+        const versionId = requiredUuid(url.searchParams.get("versionId"), "INVALID_VERSION_ID");
+        const context = await artifactContext(actor, id, versionId, db);
+        result = context[segment(action, 0) as "comments" | "reviews" | "bindings" | "lineage"];
+      } else if (segment(action, 0) === "publications" && action.length === 2) {
+        result = await readArtifactPublication(actor, id, requiredUuid(segment(action, 1), "INVALID_PUBLICATION_ID"), db);
+        if (!result) return Response.json({ error: "Publication not found", code: "not_found" }, { status: 404 });
+      } else if (segment(action, 0) === "provider-creations" && action.length === 2) {
+        result = await readArtifactProviderCreation(actor, id, requiredUuid(segment(action, 1), "INVALID_PROVIDER_CREATION_ID"), db);
+        if (!result) return Response.json({ error: "Provider creation not found", code: "not_found" }, { status: 404 });
+      } else if (segment(action, 0) === "context" && action.length === 1) {
+        result = await artifactContext(actor, id, requiredUuid(url.searchParams.get("versionId"), "INVALID_VERSION_ID"), db);
+      } else {
+        return Response.json({ error: "Unknown artifact operation", code: "not_found" }, { status: 404 });
+      }
+      return Response.json(result, { headers: { "cache-control": "private, no-store" } });
+    });
   } catch (error) {
     return artifactErrorResponse(error);
   }

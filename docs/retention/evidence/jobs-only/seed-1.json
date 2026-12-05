@@ -1,0 +1,163 @@
+{
+  "schema": "finnor.retention-cost.v1",
+  "phase": "seed",
+  "scale": 1,
+  "tenantId": "11111111-3333-4333-8333-111111111111",
+  "sources": [
+    {
+      "documentId": "75f23948-23e1-4d5d-a937-432dd7290644",
+      "versionId": "6e855c94-6d25-4a69-801d-abee39d07182"
+    },
+    {
+      "documentId": "8f251931-4854-4e94-a519-3ca49e8b9ead",
+      "versionId": "6d1b2971-04e9-498f-9285-0c983c14378c"
+    }
+  ],
+  "unrelatedRows": 1000,
+  "eligibleRows": 8,
+  "heldRows": 1,
+  "seedMs": 107.8129100000001,
+  "seedWalBytes": "858448",
+  "before": {
+    "wal_lsn": "0/BB7A1E8",
+    "database_bytes": "55252671",
+    "index_bytes": "15392768"
+  },
+  "after": {
+    "wal_lsn": "0/BC4BB38",
+    "database_bytes": "55850687",
+    "index_bytes": "15564800"
+  },
+  "retained": {
+    "rowsRead": 1023,
+    "jobs": {
+      "rows": 1009,
+      "digest": "f40e5c7e0af0ae68c53e2d34993fd36555eff95c3ad6459082f7f36124363de9",
+      "affected": [
+        {
+          "id": "10257543-4036-304e-9686-7f3fda772a5c",
+          "payload": {
+            "corpus": "affected",
+            "ordinal": 6,
+            "tenantId": "11111111-3333-4333-8333-111111111111",
+            "sourceVersionId": "6e855c94-6d25-4a69-801d-abee39d07182"
+          },
+          "status": "completed",
+          "completed_at": "2026-08-07 17:40:57.084862+00"
+        },
+        {
+          "id": "2317a1de-7da7-0ae1-4740-29bc86960ed1",
+          "payload": {
+            "corpus": "affected",
+            "ordinal": 1,
+            "tenantId": "11111111-3333-4333-8333-111111111111",
+            "sourceVersionId": "6e855c94-6d25-4a69-801d-abee39d07182"
+          },
+          "status": "completed",
+          "completed_at": "2026-08-07 17:40:57.084308+00"
+        },
+        {
+          "id": "2a3031ac-9fba-a897-838a-ae6ccdce8f35",
+          "payload": {
+            "corpus": "affected",
+            "ordinal": 5,
+            "tenantId": "11111111-3333-4333-8333-111111111111",
+            "sourceVersionId": "6e855c94-6d25-4a69-801d-abee39d07182"
+          },
+          "status": "completed",
+          "completed_at": "2026-08-07 17:40:57.084804+00"
+        },
+        {
+          "id": "75066164-7513-9c94-6ba7-8528b9d2ca66",
+          "payload": {
+            "corpus": "affected",
+            "ordinal": 7,
+            "tenantId": "11111111-3333-4333-8333-111111111111",
+            "sourceVersionId": "6e855c94-6d25-4a69-801d-abee39d07182"
+          },
+          "status": "completed",
+          "completed_at": "2026-08-07 17:40:57.084917+00"
+        },
+        {
+          "id": "80e6430c-2fc5-c23c-4595-1ce729e7c7b7",
+          "payload": {
+            "corpus": "affected",
+            "ordinal": 2,
+            "tenantId": "11111111-3333-4333-8333-111111111111",
+            "sourceVersionId": "6e855c94-6d25-4a69-801d-abee39d07182"
+          },
+          "status": "completed",
+          "completed_at": "2026-08-07 17:40:57.084599+00"
+        },
+        {
+          "id": "96577af7-b0e7-6848-b938-7a15d9e54d84",
+          "payload": {
+            "corpus": "affected",
+            "ordinal": 9,
+            "tenantId": "11111111-3333-4333-8333-111111111111",
+            "sourceVersionId": "6e855c94-6d25-4a69-801d-abee39d07182"
+          },
+          "status": "completed",
+          "completed_at": "2026-08-07 17:40:57.085058+00"
+        },
+        {
+          "id": "a139c4ab-b8ae-eb45-d34f-720ffdcb57a6",
+          "payload": {
+            "corpus": "affected",
+            "ordinal": 4,
+            "tenantId": "11111111-3333-4333-8333-111111111111",
+            "sourceVersionId": "6e855c94-6d25-4a69-801d-abee39d07182"
+          },
+          "status": "completed",
+          "completed_at": "2026-08-07 17:40:57.084746+00"
+        },
+        {
+          "id": "aa28673f-8c0b-a360-a69e-0a5d8f6ae514",
+          "payload": {
+            "corpus": "affected",
+            "ordinal": 8,
+            "tenantId": "11111111-3333-4333-8333-111111111111",
+            "sourceVersionId": "6e855c94-6d25-4a69-801d-abee39d07182"
+          },
+          "status": "completed",
+          "completed_at": "2026-08-07 17:40:57.084972+00"
+        },
+        {
+          "id": "bde1fc3c-f62d-95d9-ac0f-28868bd52a61",
+          "payload": {
+            "corpus": "affected",
+            "ordinal": 3,
+            "tenantId": "11111111-3333-4333-8333-111111111111",
+            "sourceVersionId": "6e855c94-6d25-4a69-801d-abee39d07182"
+          },
+          "status": "completed",
+          "completed_at": "2026-08-07 17:40:57.084681+00"
+        }
+      ]
+    },
+    "held": [
+      {
+        "resource_type": "job",
+        "resource_id": "96577af7-b0e7-6848-b938-7a15d9e54d84",
+        "reason": "Active source investigation",
+        "released_at": null
+      }
+    ],
+    "sourceDigest": "1f57863a778d915ea426fb5d5f6f56d3050465097011209b03ccd7bfc451a341",
+    "sourceVersions": [
+      {
+        "id": "6d1b2971-04e9-498f-9285-0c983c14378c",
+        "document_id": "8f251931-4854-4e94-a519-3ca49e8b9ead",
+        "byte_sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27"
+      },
+      {
+        "id": "6e855c94-6d25-4a69-801d-abee39d07182",
+        "document_id": "75f23948-23e1-4d5d-a937-432dd7290644",
+        "byte_sha256": "fba1c76b66ff30982e5281941ca1111eaeaeb092abb6dfbe1730bed3774f40b6"
+      }
+    ],
+    "chunkDigest": "7f93e39a9b74689d4059834dc76b87ab816ed23336488cd13c279f1913f02b80",
+    "chunkRows": 11,
+    "ms": 9.473997000000054
+  }
+}

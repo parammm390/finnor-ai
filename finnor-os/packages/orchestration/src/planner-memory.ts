@@ -131,15 +131,34 @@ export function plannerMemoryContext(memory: MemorySnapshot, enabled = plannerMe
   const canonicalSummary = withinWordBudget(JSON.stringify(redactStructured(longTerm.canonicalSummary ?? null)), remaining);
   remaining -= canonicalSummary.used;
   const semantic: string[] = [];
+  const semanticSources: Array<{
+    index: number;
+    id?: string;
+    sourceDocId: string | null;
+    documentId?: string | null;
+    documentVersionId?: string | null;
+    contentHash?: string;
+  }> = [];
   for (const hit of memory.semantic.slice(0, 5)) {
     const redacted = redactText(hit.chunk).value;
     const bounded = withinWordBudget(redacted, remaining);
     if (bounded.used === 0) break;
+    semanticSources.push({
+      index: semantic.length,
+      ...(hit.id ? { id: hit.id } : {}),
+      sourceDocId: hit.sourceDocId,
+      ...(hit.documentId !== undefined ? { documentId: hit.documentId } : {}),
+      ...(hit.documentVersionId !== undefined ? { documentVersionId: hit.documentVersionId } : {}),
+      ...(hit.contentHash ? { contentHash: hit.contentHash } : {}),
+    });
     semantic.push(bounded.text);
     remaining -= bounded.used;
   }
   return {
     canonicalSummary: canonicalSummary.text || null,
     semantic,
+    // These references describe the corresponding bounded excerpt. They are
+    // provenance, never a substitute for current source authorization.
+    semanticSources,
   };
 }

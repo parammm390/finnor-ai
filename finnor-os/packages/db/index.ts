@@ -56,6 +56,7 @@ export * from "./execution-deadline";
 export * from "./governed-egress";
 export * from "./conversation-memory";
 export * from "./keyset";
+export * from "./source-disposition";
 export { schema };
 
 export type Db = NodePgDatabase<typeof schema>;

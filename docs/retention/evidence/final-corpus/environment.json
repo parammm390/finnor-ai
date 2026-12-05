@@ -1,0 +1,87 @@
+{
+  "baselineCommit": "df81c1dbc073de7e28fd7e02e628c6b218d3e02c",
+  "candidate": "Uncommitted candidate on the pinned base; exact changed runtime/test/harness files recorded below",
+  "candidateFileSha256": {
+    "finnor-os/apps/api/app/api/documents/[id]/artifact/[...action]/route.ts": "1e839f77ce9eaf0781e5a19786821d4e4b42a05e7783d50670f85153be02aad2",
+    "finnor-os/apps/api/app/api/documents/[id]/artifact/route.ts": "5bc0c3b690bea6a6ba8895a7ad8bec4823c4dd8a2df1fc9147d79807c55219b0",
+    "finnor-os/apps/api/app/api/documents/[id]/route.ts": "892ce8721bdd4b56372c135d23356372c6666ef2164635c3ed6d8491921a427e",
+    "finnor-os/apps/api/app/api/receipts/[id]/route.ts": "ec190d31b016b9f0e9b3cd716a7680f3a916943cd7409fa66397526f12e05b45",
+    "finnor-os/apps/api/app/api/works/[id]/route.ts": "eede7d7dfcf2c715eb4d2ad002a9d052cc67b9332823231deb18af2f863184c4",
+    "finnor-os/apps/api/lib/artifacts.ts": "7838d66762480ca5c8a0253dd0d5739d43a26a5160741d4dd58bbb388b9c85de",
+    "finnor-os/apps/worker/src/handlers/purge-retention.ts": "bdc90523227383bf39c49a2a6fff004dcf5b81f49021d08119db70c92ee27569",
+    "finnor-os/packages/artifacts/src/service.ts": "04a398f61327e19a1fa58dbf2533cd636ef50fe91240104a64a5c026745462ab",
+    "finnor-os/packages/db/backup.ts": "64b8878ebf8f63f44c22871bebb146bb21c438cc054ab71cf678dd33d5d1a7ef",
+    "finnor-os/packages/db/index.ts": "37d107cd920bb7a4e6dd368b077473c7f64319475bfde8128996391ca3967b9e",
+    "finnor-os/packages/db/migration-head.ts": "772e6199cde0aae0463d6db215f137ae3cefd02a1dc99749309c442aefbc7ca5",
+    "finnor-os/packages/db/migration-order.ts": "d754c77f04718c60e6e101f3d0648c21f0f687099705a974ac1f00670a4905b4",
+    "finnor-os/packages/db/migrations-bundle.ts": "f3e14c6a64ab60fc99648ec2575931025eebb971dc458a111359b4b004a540d2",
+    "finnor-os/packages/db/migrations/0207_retention_candidates.sql": "51ed5828b857d8ff2d49bca6677be75cd4ecb40f8d1897be779af095b71b6c93",
+    "finnor-os/packages/db/migrations/0208_source_disposition.sql": "e599f17318d3f0788e8b2b9eb9661344952bc7f9aba6cbae1791bd974a6d6796",
+    "finnor-os/packages/db/migrations/0209_source_receipt_lineage.sql": "24e17bec24a6e265ecc7c8a84eb5bba8841ee7aa644a31df192ad1bc42ff1fda",
+    "finnor-os/packages/db/migrations/0210_source_disposition_rights_fence.sql": "715c83abf67499c62e9460670f40773fa7c65629fd2a96073bbd4432e97e8bd2",
+    "finnor-os/packages/db/migrations/0211_source_snapshot_seals.sql": "f3baa39b101485141cd9f813e13003aef72b8b3b3c12ae3afa614d2bca6eae83",
+    "finnor-os/packages/db/source-disposition-restore-rights.ts": "d86a2d1bf586d6617adb50c568eafd11beb5afa656b2dd935d4df1cbe4a2c9ff",
+    "finnor-os/packages/db/source-disposition-restore.ts": "446388a4d81973fe7aa993de00063f98da2187b1c294a4ae88e548c79a9be1aa",
+    "finnor-os/packages/db/source-disposition.ts": "bd79be15969dac5746fd0ab8b781383b3e16f2815e7197015ab2fae519f507cf",
+    "finnor-os/packages/db/source-snapshot-seal.ts": "dac9d62e700ef6900458c0240a5f8b501f9e733dc7233f30233e6e52d188abbd",
+    "finnor-os/packages/memory/src/semantic.ts": "f8527420445a82b17f3926eb2e3818c9f07bf0c0e5814d84b067a9164b454a83",
+    "finnor-os/packages/memory/src/snapshot.ts": "c006c6118300ab6ab81325a6a0d6b06b1c1e66af5223b99b9c324dadf1aa4447",
+    "finnor-os/packages/orchestration/src/operating-context.ts": "14482e8a0ca1944e0678999ec7a7b544e89a41ec838f45262f112d12d70df6d2",
+    "finnor-os/packages/orchestration/src/planner-memory.ts": "95526b4d9c6ac6da41a1873ac73dd97aeb66c22705c28b8dfcdfebf13dd3132b",
+    "finnor-os/packages/private-equity/src/document-financial-review.ts": "f08a118aded4c180324cc59525bf731e5877511e3be29af9c877f8c7fbd4a195",
+    "finnor-os/packages/shared-types/src/index.ts": "865dbdf82e940efa16fa5cb9647c0693ace92098dcea87e90e3fea58f5be888a",
+    "finnor-os/packages/shared-types/src/operating-context.ts": "2478b043596108e7ba81b4d2a72584bd235c3435599a900e72fa99d6a49d29e8",
+    "finnor-os/scripts/restore-drill-from-backup.ts": "138ce72fb9ff4f86d41ae542459e6ead97d9a16e47b660b97ec295063f85f699",
+    "finnor-os/scripts/retention/cost-replay.mts": "8d2f1c2355e9d2644f3f96a179d343c13d46d9a0251e4bb17dbb3e02eb04dca4",
+    "finnor-os/scripts/retention/paired-cost.mts": "194d370d0d091ee14fa49194578a6fd2a2db6b04e9d360302865f57c4027af2c",
+    "finnor-os/scripts/retention/recovery-cost.mts": "1012ea129365f1de6ed0cb09da9ea53cfdc42bae735ae6e99ac3f80bb82df474",
+    "finnor-os/scripts/retention/restore-cost.mts": "d008519b822b13d5ea7cf2d739b915889c4554d0883dc5fd5f512f787b1e7816",
+    "finnor-os/scripts/retention/source-readback.mts": "d01663c6fbcb7b31a0a6ea2b60107b769fae0ce50face2cb584afdc5405dfdfc",
+    "finnor-os/scripts/retention/summarize-cost.mts": "6c075ccba40c0630443f73e9e44a53e98bff3160e37bbb5ab533993275e3419d",
+    "finnor-os/tests/integration/backup-restore.test.ts": "3041de82fb61683658bf7084e21f3d6fe63b5165f193007530cc728cb5729d71",
+    "finnor-os/tests/integration/computer-execution-fabric.test.ts": "7c980d749761aaa71fe2981ec322f436d09f9e9355061db7f588860f8a686ef7",
+    "finnor-os/tests/integration/data-retention.test.ts": "191a257e7ca861b8819c2ab5e14e6fd09da092abfd28df503870f8ac3f2d8bb9",
+    "finnor-os/tests/integration/financial-source-disposition.test.ts": "4015ea32edb226e1c706aea46ef6fa4f358e70d973c0145809650d9cf2100103",
+    "finnor-os/tests/integration/source-disposition.test.ts": "ab84c009e867a00e99b99d0a38aa0ae307965ac4f922b72236af91011d98b999",
+    "finnor-os/tests/unit/planner-memory.test.ts": "d69cb792a231fd70ff6d001307ccbb77a298635bbc483ddeb7f6b1085f58db26",
+    "src/components/centropy/canvas/AnswerCanvas.tsx": "96d50c9cfcf9644bc8c18156605217abeb620c14d801cef3f20530cc3c783c4e",
+    "src/components/centropy/canvas/answer-result.test.tsx": "f340761932fdccb56317f6701a06e44a83d26ee4a9356a777e47ffd54f8d9a0f",
+    "src/components/centropy/canvas/answer-result.ts": "8975ac4897d57d99a3682aad97e69237c242d872358fb40529507ad6a34c62e1",
+    "src/components/centropy/product/contracts.ts": "21264317fb6147fb7b9caa483514c0b92edd24669301a1dfe1131b426e8c251f"
+  },
+  "settings": [
+    {
+      "name": "fsync",
+      "setting": "on"
+    },
+    {
+      "name": "max_wal_size",
+      "setting": "128"
+    },
+    {
+      "name": "server_version",
+      "setting": "18.4"
+    },
+    {
+      "name": "shared_buffers",
+      "setting": "16384"
+    },
+    {
+      "name": "shared_preload_libraries",
+      "setting": "auto_explain,pg_stat_statements"
+    },
+    {
+      "name": "track_io_timing",
+      "setting": "on"
+    }
+  ],
+  "measurementRole": {
+    "name": "finnor",
+    "superuser": true,
+    "bypass_rls": true
+  },
+  "node": "v22.22.3",
+  "group": "retention_separate_",
+  "roleLimit": "EXPLAIN sessions use the same administrative role on both revisions to load auto_explain. Restricted application and worker roles are exercised by independent functional tests; these timings are not production worker-role latency claims.",
+  "corpus": "One frozen 1x source corpus cloned to 100x; only unrelated retained jobs/artifacts appended with all ordinary triggers enabled. Retained artifacts use a separate action/run and distinct second-source bytes/hash. Baseline and candidate then clone the same seed at each size."
+}
