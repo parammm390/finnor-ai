@@ -68,7 +68,7 @@
     "braces": "file:vendor/finnor-braces-3.0.4-finnor.1.tgz",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.4.5",
-    "minimatch": "file:vendor/finnor-minimatch-compat-11.0.8-finnor.2.tgz",
+    "minimatch": "file:vendor/finnor-minimatch-compat-11.0.10-finnor.1.tgz",
     "openapi-typescript": "7.13.0",
     "picomatch": "file:vendor/finnor-picomatch-4.0.7-finnor.1.tgz",
     "tailwindcss": "^3.4.1",
@@ -107,15 +107,15 @@
     "body-parser": "2.4.0",
     "zod": "$zod",
     "glob": "14.0.6",
-    "cross-spawn": "7.1.0",
+    "cross-spawn": "7.1.1",
     "minimatch@^3": "$minimatch",
     "minimatch@^5": "$minimatch",
-    "minimatch@^10": "11.0.8",
-    "minimatch@^11": "11.0.8",
+    "minimatch@^10": "11.0.10",
+    "minimatch@^11": "11.0.10",
     "terser": "5.51.3",
     "ws": "8.23.0",
     "@redocly/openapi-core": {
-      "minimatch": "file:../../../vendor/finnor-minimatch-compat-11.0.8-finnor.2.tgz"
+      "minimatch": "file:../../../vendor/finnor-minimatch-compat-11.0.10-finnor.1.tgz"
     }
   }
 }
