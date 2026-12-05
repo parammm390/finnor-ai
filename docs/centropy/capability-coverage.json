@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-05T20:37:41.478Z",
-  "sourceBaseCommit": "03d0afdb1500e9f401d089313e748899606dd03e",
+  "generatedAt": "2026-12-05T21:06:58.304Z",
+  "sourceBaseCommit": "273ca49b93198eaa49d3ebe85e5f5214c6536563",
   "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1536,7 +1536,7 @@
       },
       {
         "file": "src/components/centropy/canvas/AnswerCanvas.tsx",
-        "sha256": "96d50c9cfcf9644bc8c18156605217abeb620c14d801cef3f20530cc3c783c4e"
+        "sha256": "ad86092912fb00184975441cf34ccc6089837a39c7855055619bb45cf176d294"
       },
       {
         "file": "finnor-os/packages/shared-types/src/document-financial-review.ts",

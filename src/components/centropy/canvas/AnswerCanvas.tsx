@@ -60,7 +60,7 @@ function ValuationImpact({ valuation, onDownload }: { valuation: DocumentValuati
 }
 
 function DocumentReview({ review, currentEvidenceAvailable, onDownload }: { review: NonNullable<AnswerResult["documentReview"]>; currentEvidenceAvailable?: boolean; onDownload?: () => Promise<void> }) {
-  if (review.status === "stale") return <p className="ct-answer__basis">The saved comparison's source versions or coverage have changed. {currentEvidenceAvailable ? "Current document evidence is shown below. Run the comparison again before using a valuation or exporting its brief." : "Run the comparison again to use the current documents."}</p>
+  if (review.status === "stale") return <p className="ct-answer__basis">The saved comparison&apos;s source versions or coverage have changed. {currentEvidenceAvailable ? "Current document evidence is shown below. Run the comparison again before using a valuation or exporting its brief." : "Run the comparison again to use the current documents."}</p>
   if (review.status === "unavailable") return <p className="ct-answer__basis">The saved source comparison is unavailable under current access or source conditions.</p>
   return <>
     <p className="ct-answer__basis">{review.forecast
