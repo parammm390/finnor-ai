@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-05T15:59:53.176Z",
-  "sourceBaseCommit": "ab4b88aa2d205bdeb5066804c1af6c65230976b1",
+  "generatedAt": "2026-12-05T17:47:31.937Z",
+  "sourceBaseCommit": "3a602217e3546e98d746b009770b8fba676d9de6",
   "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -4247,6 +4247,7 @@
         "finnor-os/tests/integration/microsoft365-administration.test.ts",
         "finnor-os/tests/integration/microsoft365-pe-mapping.test.ts",
         "finnor-os/tests/integration/microsoft365-sync-worker.test.ts",
+        "finnor-os/tests/integration/native-objective-check-batch.test.ts",
         "finnor-os/tests/integration/outcome-pack-week.test.ts",
         "finnor-os/tests/integration/payment-webhook-auth.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
