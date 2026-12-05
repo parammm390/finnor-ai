@@ -3,12 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   ledgerRows: [] as Array<Record<string, unknown>>,
   breadcrumbs: [] as Array<{ category?: string; message?: string }>,
+  attempts: new Map<string, { provider: string }>(),
 }));
 
 vi.mock("@finnor/db", () => {
   const db = {
     select: () => ({ from: () => ({ where: async () => [] }) }),
-    insert: () => ({ values: async (values: Record<string, unknown>) => { state.ledgerRows.push(values); } }),
+    insert: () => ({ values: (values: Record<string, unknown>) => {
+      state.ledgerRows.push(values); return { onConflictDoNothing: async () => undefined };
+    } }),
   };
   return {
     withTenant: async (_tenantId: string, callback: (database: typeof db) => Promise<unknown>) => callback(db),
@@ -18,6 +21,14 @@ vi.mock("@finnor/db", () => {
     ComputeCapacityUnavailableError: class extends Error {},
   };
 });
+
+vi.mock("../../packages/tools/src/llm-usage-ledger", () => ({
+  readLlmAdmission: async () => ({ acceptedAt: new Date(), acceptedDay: new Date().toISOString().slice(0, 10), cap: null, used: 0, unknown: 0 }),
+  reserveLlmAttempt: async (attempt: { id: string; provider: string }) => { state.attempts.set(attempt.id, attempt); },
+  settleLlmCall: async (_tenant: string, _attempts: unknown[], selected?: { id: string; completion: { model: string } }) => {
+    if (selected) state.ledgerRows.push({ provider: state.attempts.get(selected.id)?.provider, model: selected.completion.model });
+  },
+}));
 
 vi.mock("drizzle-orm", () => ({
   and: vi.fn(),
@@ -39,6 +50,7 @@ describe("LLM composite provenance", () => {
   beforeEach(() => {
     state.ledgerRows.length = 0;
     state.breadcrumbs.length = 0;
+    state.attempts.clear();
     resetProviderHealth();
   });
 

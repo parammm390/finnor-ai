@@ -1,7 +1,7 @@
 import { FinancialDocumentReviewRootSchema, type EmployeeConversationContext, type MemorySnapshot, type PeWorldRootRef, type TenantContext } from "@finnor/shared-types";
 import { PeDomainError } from "../../private-equity/src/types";
 import { ensureSecretsLoaded } from "@finnor/security";
-import { resolveProviderForPurpose, resolveProviderForRequest, type LLMChannel, type LLMModelSelection, type LLMProvider } from "./llm";
+import { resolveProviderForPurpose, resolveProviderForRequest, type LLMChannel, type LLMModelSelection, type LLMProvider, type LLMCallOptions } from "./llm";
 import type { AnswerEnvelope } from "./fast-read-lane";
 import { plannerShortTermContext } from "./planner-memory";
 import { buildConversationModelInput } from "./conversation-prompt";
@@ -72,6 +72,7 @@ export function isConversationalTurn(instruction: string, options: ConversationT
 }
 
 export interface ConversationAnswerOptions extends ConversationTurnContext {
+  accounting?: LLMCallOptions["accounting"];
   channel?: LLMChannel;
   modelSelection?: LLMModelSelection;
   signal?: AbortSignal;
@@ -167,7 +168,7 @@ export class LLMConversationResponder implements ConversationResponder {
 
     if (isSuppliedFinancialCalculation(instruction)) return answerSuppliedFinancialQuestion({
       instruction, ctx, provider, channel, conversation: opts.conversationContext, signal: opts.signal,
-      deadlineAt: opts.deadlineAt, deadlineMs: opts.deadlineMs,
+      deadlineAt: opts.deadlineAt, deadlineMs: opts.deadlineMs, accounting: opts.accounting,
     });
 
     const required = {
@@ -191,6 +192,7 @@ export class LLMConversationResponder implements ConversationResponder {
       ...prompt,
       tenantId: ctx.tenantId,
       traceId: ctx.correlationId,
+      accounting: opts.accounting,
       purpose: "answer",
       channel,
       signal: opts.signal,

@@ -4,11 +4,12 @@ import { checkFinancialExplanation, incompleteFinancialExplanation } from "../..
 import { buildConversationModelInput } from "./conversation-prompt";
 import { parseModelJson } from "./model-json";
 import type { AnswerEnvelope } from "./fast-read-lane";
-import type { LLMChannel, LLMProvider } from "./llm";
+import type { LLMChannel, LLMProvider, LLMCallOptions } from "./llm";
 
 export async function answerSuppliedFinancialQuestion(input: {
   instruction: string; ctx: TenantContext; provider: LLMProvider; channel: LLMChannel;
   conversation?: EmployeeConversationContext; signal?: AbortSignal; deadlineAt?: number; deadlineMs?: number;
+  accounting?: LLMCallOptions["accounting"];
 }): Promise<AnswerEnvelope> {
   const deadlineAt = Math.min(input.deadlineAt ?? Infinity, Date.now() + Math.max(0, Math.min(input.deadlineMs ?? (input.channel === "voice" ? 3500 : 30000), 30000)));
   const { provider, ...prompt } = await buildConversationModelInput({
@@ -25,7 +26,7 @@ export async function answerSuppliedFinancialQuestion(input: {
     ].join("\n"),
     required: { phase: "supplied_financial_analysis", instruction: input.instruction },
   });
-  const proposed = await provider.complete({ ...prompt, tenantId: input.ctx.tenantId, traceId: input.ctx.correlationId,
+  const proposed = await provider.complete({ ...prompt, tenantId: input.ctx.tenantId, traceId: input.ctx.correlationId, accounting: input.accounting,
     purpose: "answer", channel: input.channel, signal: input.signal, deadlineAt, timeoutMs: 20000, maxOutputTokens: 3500, json: true });
   input.signal?.throwIfAborted();
   if (Date.now() >= deadlineAt) throw new Error("Financial explanation deadline exceeded");

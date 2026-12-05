@@ -1489,6 +1489,7 @@ export class LLMPlanner implements Planner {
           json: true,
           tenantId: tenantContext.tenantId,
           traceId: tenantContext.correlationId,
+          accounting: { workId: opts.workId, ownerAttemptId: opts.plannerAttemptId },
           purpose: "planning",
           channel: opts.channel ?? "text",
           signal: opts.signal,

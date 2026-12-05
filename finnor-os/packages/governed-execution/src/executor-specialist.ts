@@ -229,6 +229,7 @@ export async function launchWorkforceSpecialistExecutor(request: WorkforceSpecia
     const text = await whileOwned(withDatabaseExecutionDeadline(performance.now() + Math.max(1, deadlineAt - Date.now()),
       () => provider.complete({ system: input.system, user: input.user, json: true,
         model: binding.modelIdentity.model, tenantId: binding.tenantId, purpose: "answer", channel: "background",
+        accounting: { workId: binding.originalWorkId, runId: binding.programmeId, ownerAttemptId: binding.job.deliveryAttemptId },
         deadlineAt, signal, maxOutputTokens: request.computation.limits.maxOutputTokens,
         maxResponseBytes: request.computation.limits.maxResponseBytes, requireGovernance: true,
         specialistIamSession: iamSession,

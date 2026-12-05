@@ -4,7 +4,7 @@ import { validateBeliefViewPin } from "../../private-equity/src/enterprise-belie
 import { ensureSecretsLoaded } from "@finnor/security";
 import { buildConversationModelInput } from "./conversation-prompt";
 import { INFORMATIONAL_QUESTION, hasRequestedBusinessEffect, isReadOnlyConversationQuestion, isSuppliedAnalysisQuestion } from "./conversation-intent";
-import { resolveProviderForPurpose, resolveProviderForRequest, type LLMChannel, type LLMModelSelection } from "./llm";
+import { resolveProviderForPurpose, resolveProviderForRequest, type LLMChannel, type LLMModelSelection, type LLMCallOptions } from "./llm";
 import { parseModelJson } from "./model-json";
 import type { AnswerEnvelope, OperationalQueryExecution } from "./fast-read-lane";
 import type { PlanningCapabilityManifestEntry } from "./plugin-registry";
@@ -47,6 +47,7 @@ export async function answerCanonicalAnalysis(input: {
   onProgress?: (stage: "preparing_analysis" | "analysing_evidence" | "reviewing_grounded_answer" | "rechecking_source_access") => Promise<void>;
   conversation?: EmployeeConversationContext; channel?: LLMChannel; modelSelection?: LLMModelSelection;
   signal?: AbortSignal; deadlineAt?: number; deadlineMs?: number;
+  accounting?: LLMCallOptions["accounting"];
 }): Promise<AnswerEnvelope> {
   input.signal?.throwIfAborted();
   const channel = input.channel ?? "text";
@@ -100,7 +101,7 @@ export async function answerCanonicalAnalysis(input: {
     ].join("\n"),
     required: { phase: "grounded_analysis", instruction: input.instruction, canonicalEvidence, registeredCapabilities },
   });
-  const call = { tenantId: input.ctx.tenantId, traceId: input.ctx.correlationId, channel, signal: input.signal, deadlineAt, timeoutMs: 20_000 };
+  const call = { tenantId: input.ctx.tenantId, traceId: input.ctx.correlationId, accounting: input.accounting, channel, signal: input.signal, deadlineAt, timeoutMs: 20_000 };
   await input.onProgress?.("analysing_evidence");
   const proposed = AnalysisSchema.parse(parseModelJson(await provider.complete({ ...prompt, ...call, purpose: "answer", json: true, maxOutputTokens: 3500 })));
   const available = new Map(claims.map(claim => [claim.id, claim]));
