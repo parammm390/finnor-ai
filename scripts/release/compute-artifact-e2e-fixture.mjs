@@ -251,8 +251,8 @@ export function mockCommand(name, args) {
     if (service === "cloudformation" && command === "describe-stacks") {
       const count = readFileSync(s.log, "utf8").split("\n").filter((line) => line.includes('"describe-stacks"')).length
       const parameters = { ImageUri: `${s.contract.topology.worker.accountId}.dkr.ecr.us-east-1.amazonaws.com/finnor-worker@${DIGEST}`, ReleaseCommitSha: SHA, ReleaseBuildId: `finnor-${SHA.slice(0, 12)}`, ReleaseVersion: `0.1.0+${SHA.slice(0, 12)}`, CoreCertificationId: `post-merge:${SHA}`, SupabaseUrl: s.contract.topology.database.supabaseUrl, ComputePlaneStage: s.scenario === "routing-recovery" ? "preparing" : "finalized", LegacyWorkerTaskDefinitionArn: "" }
-      parameters.GlmModel = s.contract.topology.computePlane.providerRuntime.environment.AWS_BEDROCK_GLM_MODEL_ID
-      parameters.MistralModel = s.contract.topology.computePlane.providerRuntime.environment.AWS_BEDROCK_MISTRAL_MODEL_ID
+      parameters.ErgoModel = s.contract.topology.computePlane.providerRuntime.environment.AWS_BEDROCK_ERGO_MODEL_ID
+      parameters.SonnetModel = s.contract.topology.computePlane.providerRuntime.environment.AWS_BEDROCK_SONNET_MODEL_ID
       parameters.DeepseekModel = s.contract.topology.computePlane.providerRuntime.environment.AWS_BEDROCK_DEEPSEEK_MODEL_ID
       parameters.SecretMap = JSON.stringify(fixtureSecretMap(s.contract, "INTERACTIVE"))
       parameters.RealtimeSecretMap = JSON.stringify(fixtureSecretMap(s.contract, "REALTIME"))

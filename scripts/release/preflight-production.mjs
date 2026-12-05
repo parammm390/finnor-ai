@@ -127,7 +127,7 @@ const computeStage = stackParameters.ComputePlaneStage ?? "legacy"
 const providerRuntime = contract.topology.computePlane.providerRuntime
 const providerStack = awsJson("cloudformation", ["describe-stacks", "--stack-name", providerRuntime.stackName]).Stacks?.[0]
 const providerOutputs = Object.fromEntries((providerStack?.Outputs ?? []).map(entry => [entry.OutputKey, entry.OutputValue]))
-const expectedModels = ["GLM", "MISTRAL", "DEEPSEEK"].map(name => providerRuntime.environment[`AWS_BEDROCK_${name}_MODEL_ID`]).join(",")
+const expectedModels = ["ERGO", "SONNET", "DEEPSEEK"].map(name => providerRuntime.environment[`AWS_BEDROCK_${name}_MODEL_ID`]).join(",")
 if (!["CREATE_COMPLETE", "UPDATE_COMPLETE"].includes(providerStack?.StackStatus)
   || providerOutputs.ModelPolicyArn !== `arn:aws:iam::${worker.accountId}:policy/${providerRuntime.policyName}`
   || providerOutputs.ModelIds !== expectedModels) throw new Error("Approved provider runtime infrastructure is missing or incompatible")

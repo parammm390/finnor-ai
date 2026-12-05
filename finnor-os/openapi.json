@@ -42350,6 +42350,15 @@
                       "console"
                     ]
                   },
+                  "modelSelection": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "ergo",
+                      "sonnet",
+                      "deepseek"
+                    ]
+                  },
                   "reviewBeforeExecution": {
                     "type": "boolean"
                   },

@@ -49,7 +49,7 @@ import {
 import { canExerciseAuthority } from "@finnor/authority";
 import { redactStructured, redactText, restoreTokens } from "@finnor/security";
 import { ACTION_HARDENING_SPEC } from "../../../scripts/release/action-hardening-spec";
-import { resolveProviderForPurpose, type LLMChannel, type LLMProvider } from "./llm";
+import { resolveProviderForPurpose, resolveProviderForRequest, type LLMChannel, type LLMModelSelection, type LLMProvider } from "./llm";
 import { groundEntitiesWithDb, groundReservedActionWithDb } from "./compiler";
 import { validateOperationalQueryRequest } from "./fast-read-lane";
 import { authorityResourcesFromPayload, queryAuthorityRequest } from "./authority-runtime";
@@ -105,6 +105,7 @@ export interface PlannerOptions {
   plannerAttemptId?: string;
   decisionContextHash?: string;
   channel?: LLMChannel;
+  modelSelection?: LLMModelSelection;
   signal?: AbortSignal;
   deadlineAt?: number;
   deadlineMs?: number;
@@ -857,7 +858,7 @@ function sourceHealth(context: OperatingContext | undefined): "complete" | "part
 
 export class LLMPlanner implements Planner {
   private provider: LLMProvider | undefined;
-  private routedProviders = new Map<LLMChannel, LLMProvider>();
+  private routedProviders = new Map<string, LLMProvider>();
   private systemPromptCache = new Map<string, string>();
 
   constructor(private plugins: PluginRegistry, provider?: LLMProvider) {
@@ -1084,12 +1085,16 @@ export class LLMPlanner implements Planner {
     return (await resolveTenantVertical(tenantContext.tenantId)).verticalKey;
   }
 
-  private routedProvider(channel: LLMChannel): LLMProvider {
+  private routedProvider(channel: LLMChannel, modelSelection?: LLMModelSelection): LLMProvider {
     if (this.provider) return this.provider;
-    const cached = this.routedProviders.get(channel);
+    const selection = modelSelection ?? "auto";
+    const cacheKey = `${channel}:${selection}`;
+    const cached = this.routedProviders.get(cacheKey);
     if (cached) return cached;
-    const provider = resolveProviderForPurpose("planning", channel);
-    this.routedProviders.set(channel, provider);
+    const provider = selection !== "auto"
+      ? resolveProviderForRequest({ purpose: "planning", channel, provider: selection })
+      : resolveProviderForPurpose("planning", channel);
+    this.routedProviders.set(cacheKey, provider);
     return provider;
   }
 
@@ -1462,7 +1467,7 @@ export class LLMPlanner implements Planner {
       try {
         const heuristic = process.env.FINNOR_GEPA_PLANNER_CANDIDATES_ENABLED === "1" && !opts.optimizationReplay && opts.channel === "background" && tenantContext.role === "owner"
           ? await (await import("./capabilities/planner-activation")).loadActivePlannerHeuristic({ ...tenantContext, role: "owner" }) : null;
-        const provider = this.routedProvider(opts.channel ?? "text");
+        const provider = this.routedProvider(opts.channel ?? "text", opts.modelSelection);
         const { provider: contextProvider, ...prompt } = await buildConversationModelInput({
           provider, conversation: opts.operatingContext?.conversationContext,
           system: `${this.systemPrompt(verticalKey, allowedActionTypes, goal)}${heuristic ? `\nReviewed planning heuristic (subordinate to every contract above):\n${heuristic.instruction}` : ""}`,

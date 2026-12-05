@@ -19,8 +19,8 @@
     {
       "target": "finnor-os/packages/private-equity/src/closing/check-client.ts",
       "beforeSource": "2.source.txt",
-      "beforeSha256": "3baeefc3f19aa554ebf8e8fdbd9f5ddb8f2535f3ba865a9b3d7abb8a18d0e7f2",
-      "fixedSha256": "e331725c78c4edcb28928f39da0113f68e4350ede0fb4f6b3e73bdc68912d129"
+      "beforeSha256": "27060e129000f15fc046d3911c92353fd4656d9c37d3de9902df07ce0bdd476a",
+      "fixedSha256": "bc88bf4fff4389ad0b19c8ca5b31cb0929aedc842c84bee2f46fdd7542626a94"
     }
   ],
   "atomicPublication": {
@@ -28,8 +28,14 @@
     "introducingCommit": "68f17825381eac740ee739f54c23cb38558c43ed",
     "hunkSource": "3.atomic-publication.source.txt",
     "hunkSha256": "e9def588415afd3ce2d61f997027b542ab54a9f2b92b8d4d0b3eaa0d9c6c5f42",
-    "fixedSha256": "28621bbc7324a32ef839735e8320e2811753f8e46d229b211207b1bdb7254419",
-    "beforeSha256": "5685f1a86fa04ffd0fefdaaa7fd90057385b98aa82fcfa0b57022dc1367f0f0f",
-    "receivingRevision": "installed-certificate-owner-guard-v1"
+    "fixedSha256": "7e510ddd84ca96ea6b7b03bea3d778210cb44c1454453751952953cbd04b40b4",
+    "beforeSha256": "ba5cfaeb6bf3add9e75a2d0078305a929cc4f34a39657a0f0eac88e40e0e76a4",
+    "receivingRevision": "draft-268-owner-integration"
+  },
+  "receivingPreimages": {
+    "historicalSourceRevision": "df81c1dbc073de7e28fd7e02e628c6b218d3e02c",
+    "historicalManifestSha256": "99ec803f015e9a2a2754c0977566dfb022d801244e75fef85be43675048a7254",
+    "wholeFileReversal": "Three-way reversal of historical before and fixed source on the receiving owner. An adjacent closing-check edit can use exact deletion of uniquely retained insertions.",
+    "atomicPublicationReversal": "Remove the unique historical publication hunk from the receiving owner"
   }
 }

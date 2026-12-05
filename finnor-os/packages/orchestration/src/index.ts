@@ -42,7 +42,7 @@ import { selectAndMaterializePlan } from "./plan-runtime";
 import { GatedExecutor, type Executor } from "./executor";
 import { OutcomeReflection, type Reflection } from "./reflection";
 import { createDefaultPluginRegistry, planningCapabilitiesForVertical, PluginRegistry } from "./plugin-registry";
-import { resolveProvider, resolveProviderForPurpose } from "./llm";
+import { resolveProvider, resolveProviderForPurpose, type LLMModelSelection } from "./llm";
 import { AllowlistExecutor } from "./graph/allowlist-executor";
 import { LangGraphExecutor } from "./graph/executor";
 import { buildGateGraph } from "./graph/build-graph";
@@ -166,6 +166,8 @@ export interface InstructionOptions {
   activeContext?: OperatingInteractionContext | Record<string, unknown>;
   conversationContext?: EmployeeConversationContext;
   channel?: "voice" | "text" | "console";
+  /** Optional allowlisted model preference from the frontend picker. */
+  modelSelection?: LLMModelSelection;
   /** Persist a review gate for every consequential node in this PlanGraph. */
   reviewBeforeExecution?: boolean;
   signal?: AbortSignal;
@@ -394,6 +396,7 @@ export class FinnorOrchestrator implements Orchestrator {
     try {
       const answer = await this.conversationResponder.answer(instruction, ctx, memory, {
         channel: opts.channel,
+        modelSelection: opts.modelSelection,
         signal: opts.signal,
         deadlineAt: opts.deadlineAt,
         deadlineMs: opts.deadlineMs,
@@ -860,7 +863,7 @@ export class FinnorOrchestrator implements Orchestrator {
         const result = await this.executeFastOperationalQuery(routeReadDecision.request, ctx, { workId, workInputId, instructionId }, {
           executionKey: opts.executionKey ?? opts.idempotencyKey ?? instructionId,
           ...(analyticalRead ? { answer: (execution: OperationalQueryExecution) => answerCanonicalAnalysis({
-            instruction, ctx, execution, conversation: opts.conversationContext, channel: opts.channel,
+            instruction, ctx, execution, conversation: opts.conversationContext, channel: opts.channel, modelSelection: opts.modelSelection,
             capabilityManifest: planningCapabilitiesForVertical(this.plugins, "private_equity"),
             onProgress: async (stage) => { await emitInstructionEvent(ctx.tenantId, instructionId, "step_progress", { stage, sourceKind: "CANONICAL" }); },
             signal: opts.signal, deadlineAt: opts.deadlineAt, deadlineMs: opts.deadlineMs,
@@ -1001,6 +1004,7 @@ export class FinnorOrchestrator implements Orchestrator {
         plannerAttemptId: plannerAttempt.id,
         decisionContextHash: plannerAttempt.decisionContextHash ?? undefined,
         channel: opts.channel,
+        modelSelection: opts.modelSelection,
         signal: opts.signal,
         deadlineAt: opts.deadlineAt,
         deadlineMs: opts.deadlineMs,
