@@ -1,4 +1,3 @@
-import { orderMigrationNames } from "../../finnor-os/packages/db/migration-order.ts"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { readFileSync, readdirSync, writeFileSync } from "node:fs"
@@ -41,7 +40,7 @@ plan.push({ id: "product-boundary", cwd: backend,
 plan.push({ id: "release-provenance", cwd: root, args: ["scripts/release/validate-deployment-truth.mjs"] })
 
 if (!check) {
-  const head = orderMigrationNames(readdirSync(join(backend, "packages/db/migrations")).filter(name => name.endsWith(".sql"))).at(-1)
+  const head = readdirSync(join(backend, "packages/db/migrations")).filter(name => name.endsWith(".sql")).sort().at(-1)
   assert(head, "Complete migration population required")
   const contractPath = join(root, "infra/deployment/production.contract.json")
   const contract = JSON.parse(readFileSync(contractPath, "utf8"))

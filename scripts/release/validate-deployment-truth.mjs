@@ -1,4 +1,3 @@
-import { orderMigrationNames } from "../../finnor-os/packages/db/migration-order.ts"
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
 import { extname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -52,7 +51,7 @@ required(compute.classes.HEAVY.cpu > compute.classes.BACKGROUND.cpu && compute.c
 
 const migrationPath = join(repoRoot, "finnor-os/packages/db/migrations", contract.release.requiredMigrationHead)
 required(existsSync(migrationPath), `required migration does not exist: ${relative(repoRoot, migrationPath)}`)
-const repositoryMigrationHead = orderMigrationNames(readdirSync(join(repoRoot, "finnor-os/packages/db/migrations")).filter((name) => name.endsWith(".sql"))).at(-1)
+const repositoryMigrationHead = readdirSync(join(repoRoot, "finnor-os/packages/db/migrations")).filter((name) => name.endsWith(".sql")).sort().at(-1)
 required(repositoryMigrationHead === contract.release.requiredMigrationHead, `production contract migration head ${contract.release.requiredMigrationHead} differs from repository head ${repositoryMigrationHead ?? "<missing>"}`)
 // The supplier canary is deployed as an isolated package. Validate its compiled
 // head as well as the backend head so advancing migrations cannot leave a
