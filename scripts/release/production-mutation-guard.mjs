@@ -161,16 +161,54 @@ async function githubJson(path, token) {
 
 async function readLiveRun(context, contract, token) {
   const repository = contract.canonicalGit.repository
+  const runPath = `/repos/${repository}/actions/runs/${context.runId}`
+  const readJobs = async () => {
+    const jobs = []
+    for (let page = 1; ; page++) {
+      const result = await githubJson(`${runPath}/jobs?filter=all&per_page=100&page=${page}`, token)
+      if (!Array.isArray(result.jobs) || !Number.isSafeInteger(result.total_count)) {
+        throw new Error("GitHub certification job history is invalid")
+      }
+      jobs.push(...result.jobs)
+      if (jobs.length >= result.total_count) return jobs
+      if (result.jobs.length < 100) throw new Error("GitHub certification job history is incomplete")
+    }
+  }
   const [repo, run, jobs] = await Promise.all([
     githubJson(`/repos/${repository}`, token),
-    githubJson(`/repos/${repository}/actions/runs/${context.runId}`, token),
-    githubJson(`/repos/${repository}/actions/runs/${context.runId}/jobs?filter=latest&per_page=100`, token),
+    githubJson(runPath, token),
+    readJobs(),
   ])
-  return { repo, run, jobs: jobs.jobs ?? [] }
+  return { repo, run, jobs }
 }
 
 function expectedWorkflowRef(contract) {
   return `${contract.canonicalGit.repository}/${contract.release.mutationAuthorization.workflowPath}@refs/heads/${contract.canonicalGit.branch}`
+}
+
+function exactCertificationJobs(jobs, context, policy, now) {
+  const currentAttempt = Number(context.runAttempt)
+  return policy.certificationJobs.map(name => {
+    const matching = jobs.filter(candidate => candidate.name === name)
+    if (matching.length === 0 || matching.some(job =>
+      !Number.isSafeInteger(job.id) || job.id < 1 || String(job.run_id) !== String(context.runId)
+      || job.head_sha !== context.sha || !Number.isSafeInteger(job.run_attempt)
+      || job.run_attempt < 1 || job.run_attempt > currentAttempt)) {
+      throw new Error(`required release certification job has no exact run and SHA: ${name}`)
+    }
+    const latestAttempt = Math.max(...matching.map(job => job.run_attempt))
+    const latest = matching.filter(job => job.run_attempt === latestAttempt)
+    const job = latest[0]
+    if (latest.length !== 1 || job.status !== "completed" || job.conclusion !== "success") {
+      throw new Error(`required release certification job is not successful: ${name}`)
+    }
+    const completedAt = Date.parse(job.completed_at)
+    if (!Number.isFinite(completedAt) || completedAt > now
+      || latestAttempt < currentAttempt && now - completedAt > Number(policy.maxAgeSeconds) * 1000) {
+      throw new Error(`required release certification job is outside its valid time window: ${name}`)
+    }
+    return { name, id: job.id, runAttempt: latestAttempt, completedAt: job.completed_at, conclusion: job.conclusion }
+  })
 }
 
 export function validateProductionMutationAuthorization({
@@ -239,14 +277,9 @@ export function validateProductionMutationAuthorization({
     || live.run?.path !== policy.workflowPath
     || live.run?.status !== "in_progress"
   ) throw new Error("live GitHub workflow run identity is not the active canonical release")
-  for (const jobName of policy.certificationJobs) {
-    const job = live.jobs.find((candidate) => candidate.name === jobName)
-    if (!job || job.status !== "completed" || job.conclusion !== "success" || job.run_attempt !== undefined && Number(job.run_attempt) !== Number(context.runAttempt)) {
-      throw new Error(`required release certification job is not successful: ${jobName}`)
-    }
-    if (!payload.certifications?.some((candidate) => candidate.name === jobName && candidate.conclusion === "success")) {
-      throw new Error(`authorization evidence omitted successful certification job: ${jobName}`)
-    }
+  const certifications = exactCertificationJobs(live.jobs, context, policy, now)
+  if (canonicalJson(payload.certifications) !== canonicalJson(certifications)) {
+    throw new Error("authorization evidence does not match the current successful certification jobs")
   }
   return { ok: true, operation, commitSha: context.sha, runId: String(context.runId), digest, oidcSubject: oidcIdentity.subject }
 }
@@ -281,7 +314,7 @@ export async function issueProductionMutationAuthorization(outputPath) {
     issuedAt: new Date(issuedAt).toISOString(),
     expiresAt: new Date(issuedAt + Number(policy.maxAgeSeconds) * 1000).toISOString(),
     allowedOperations: [...policy.allowedOperations],
-    certifications: policy.certificationJobs.map((name) => ({ name, conclusion: "success" })),
+    certifications: exactCertificationJobs(live.jobs, context, policy, issuedAt),
   }
   const authorization = { ...payload, digest: authorizationDigest(payload) }
   validateProductionMutationAuthorization({ authorization, operation: policy.allowedOperations[0], context, contract, contractSha256, live, oidcClaims: oidc.claims, now: issuedAt })

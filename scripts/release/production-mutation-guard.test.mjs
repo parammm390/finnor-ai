@@ -66,6 +66,17 @@ const oidcClaims = {
   job_workflow_ref: context.workflowRef,
 }
 const oidcIdentity = validateGitHubOidcClaims({ claims: oidcClaims, context, contract, now })
+const job = {
+  name: "post-merge-certification",
+  id: 7123,
+  run_id: Number(context.runId),
+  head_sha: sha,
+  run_attempt: Number(context.runAttempt),
+  completed_at: new Date(now - 10_000).toISOString(),
+  status: "completed",
+  conclusion: "success",
+}
+const certification = { name: job.name, id: job.id, runAttempt: job.run_attempt, completedAt: job.completed_at, conclusion: job.conclusion }
 const payload = {
   schema: contract.release.mutationAuthorization.schema,
   repository: context.repository,
@@ -84,13 +95,13 @@ const payload = {
   issuedAt: new Date(now - 1_000).toISOString(),
   expiresAt: new Date(now + 60_000).toISOString(),
   allowedOperations: [...contract.release.mutationAuthorization.allowedOperations],
-  certifications: [{ name: "post-merge-certification", conclusion: "success" }],
+  certifications: [certification],
 }
 const authorization = { ...payload, digest: authorizationDigest(payload) }
 const live = {
   repo: { id: Number(context.repositoryId), full_name: context.repository, owner: { id: Number(context.repositoryOwnerId) } },
   run: { id: Number(context.runId), run_attempt: Number(context.runAttempt), event: "push", head_branch: "main", head_sha: sha, path: contract.release.mutationAuthorization.workflowPath, status: "in_progress" },
-  jobs: [{ name: "post-merge-certification", status: "completed", conclusion: "success", run_attempt: Number(context.runAttempt) }],
+  jobs: [job],
 }
 
 function verify(overrides = {}) {
@@ -135,6 +146,27 @@ test("missing or failed exact certification job and unauthorized operations fail
   assert.throws(() => verify({ live: { ...live, run: { ...live.run, status: "completed" } } }), /active canonical release/)
   assert.throws(() => verify({ operation: "unknown-production-write" }), /not allowlisted/)
   assert.throws(() => verify({ context: { ...context, dirty: " M package.json" } }), /unmodified canonical checkout/)
+})
+
+test("retrying failed jobs retains only fresh successful certification of this exact release", () => {
+  const priorJob = { ...job, id: job.id - 1, run_attempt: 1 }
+  const priorCertification = { ...certification, id: priorJob.id, runAttempt: 1 }
+  const retryPayload = { ...payload, certifications: [priorCertification] }
+  const retryAuthorization = { ...retryPayload, digest: authorizationDigest(retryPayload) }
+  const retry = (jobs, evidence = retryAuthorization) => verify({ authorization: evidence, live: { ...live, jobs } })
+  assert.equal(retry([priorJob]).ok, true)
+  assert.throws(() => retry([priorJob, { ...job, conclusion: "failure" }]), /certification job is not successful/)
+  assert.throws(() => retry([priorJob, { ...job, status: "in_progress", conclusion: null }]), /certification job is not successful/)
+  assert.throws(() => retry([priorJob, job]), /does not match the current successful/)
+  assert.throws(() => retry([priorJob, { ...priorJob, id: priorJob.id - 1 }]), /certification job is not successful/)
+  assert.throws(() => retry([{ ...priorJob, head_sha: "d".repeat(40) }]), /no exact run and SHA/)
+  assert.throws(() => retry([{ ...priorJob, run_id: Number(context.runId) + 1 }]), /no exact run and SHA/)
+  assert.throws(() => retry([{ ...priorJob, run_attempt: 3 }]), /no exact run and SHA/)
+  const stale = new Date(now - (contract.release.mutationAuthorization.maxAgeSeconds * 1000 + 1)).toISOString()
+  assert.throws(() => retry([{ ...priorJob, completed_at: stale }]), /outside its valid time window/)
+  assert.throws(() => retry([{ ...priorJob, id: priorJob.id - 1 }]), /does not match the current successful/)
+  const oldAuthorization = { ...retryPayload, runAttempt: 1 }
+  assert.throws(() => retry([priorJob], { ...oldAuthorization, digest: authorizationDigest(oldAuthorization) }), /bound to a different SHA or workflow run/)
 })
 
 test("manual dispatch requires the same certified main and matching signed and live event", () => {
