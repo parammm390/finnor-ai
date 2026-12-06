@@ -1,6 +1,6 @@
-import {readFile,access} from 'node:fs/promises';
+import {access} from 'node:fs/promises';
 import {resolve} from 'node:path';
-import {createHash} from 'node:crypto';
+import {readOwnerSourceCut} from '../owner-source-cut';
 import {IDENTIFICATION_SOURCE_PATHS,X4_MIGRATION_HEAD} from './source-paths';
 import stamp from './source-manifest.generated';
 import {sha,fail,type IdentificationEnvironment} from './contracts';
@@ -11,7 +11,7 @@ export async function identificationSourceRoot(){
  return fail('X4_SOURCE_CLOSURE_UNAVAILABLE',503);
 }
 async function cut():Promise<IdentificationEnvironment>{
- const root=await identificationSourceRoot(),files=await Promise.all(IDENTIFICATION_SOURCE_PATHS.map(async path=>({path,sha256:createHash('sha256').update(await readFile(resolve(root,path))).digest('hex')})));
+ const root=await identificationSourceRoot(),files=await readOwnerSourceCut(root,IDENTIFICATION_SOURCE_PATHS);
  if(sha(files)!==sha(stamp.files))fail('X4_EMITTED_SOURCE_CHANGED_REBUILD_REQUIRED',503);
  const body={schema:'finnor.x4.runtime-cut.v1' as const,files,sourceDigest:sha(files),
   checkerDigest:files.find(f=>f.path.endsWith('/identification-checker.ts'))!.sha256,instrumentDigest:files.find(f=>f.path.endsWith('/system-identification/instrument.ts'))!.sha256,

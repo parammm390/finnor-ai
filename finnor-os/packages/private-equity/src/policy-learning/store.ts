@@ -16,7 +16,7 @@ import {PolicySchema} from './contracts';
 /** A role lock cannot stop wall-clock expiry during a long native walk. The
  * authenticated caller's boundary applies to every X5 read/write transaction. */
 export function tx<T>(ctx:PeMutationContext,body:(c:PoolClient)=>Promise<T>,plan?:MaterialPlan):Promise<T>{
- const authorized=(c:PoolClient)=>withEmployeeAuthorityWindowTx(ctx.auth,c,plan!==undefined,async validUntil=>{
+ const authorized=(c:PoolClient)=>withEmployeeAuthorityWindowTx(ctx.auth,c,async validUntil=>{
   const result=await body(c);
   if(validUntil)await assertAuthorityTemporalBoundsTx(c,[validUntil]);
   return result;
@@ -86,6 +86,43 @@ export async function assertReleaseCurrentTx(ctx:PeMutationContext,c:PoolClient,
 export async function eventTx(c:PoolClient,a:CompilationRow,actor:string,kind:string,key:string,body:unknown){
  return (await c.query<{id:string}>('INSERT INTO finnor_os.x5_events(tenant_id,compilation_id,actor_id,kind,idempotency_key,body) VALUES($1,$2,$3,$4,$5,$6::jsonb) ON CONFLICT(tenant_id,compilation_id,idempotency_key) DO NOTHING RETURNING id::text',[a.tenant_id,a.id,actor,kind,key,JSON.stringify(body)])).rows[0]?.id;
 }
+const learningJobInsert = `INSERT INTO finnor_os.jobs(tenant_id,type,payload,idempotency_key,protocol_version,max_attempts,lane)`;
+const learningJobClaim = `ON CONFLICT(idempotency_key) DO UPDATE SET idempotency_key=EXCLUDED.idempotency_key RETURNING id`;
 export async function enqueueTx(c:PoolClient,p:LearningJob,key:string){
- return (await c.query<{id:string}>("INSERT INTO finnor_os.jobs(tenant_id,type,payload,idempotency_key,protocol_version,max_attempts,lane) VALUES($1,'compile_learned_policy_v1',$2::jsonb,$3,1,8,'interactive') ON CONFLICT(idempotency_key) DO UPDATE SET idempotency_key=EXCLUDED.idempotency_key RETURNING id",[p.tenantId,JSON.stringify(p),key])).rows[0]!.id;
+ return (await c.query<{id:string}>(`${learningJobInsert} VALUES($1,'compile_learned_policy_v1',$2::jsonb,$3,1,8,'interactive') ${learningJobClaim}`,
+  [p.tenantId,JSON.stringify(p),key])).rows[0]!.id;
+}
+
+interface OriginalCompilation {
+ id: string; owner: string; tenant: string; root: PeWorldRootRef; workId: string; inputId: string; inputDigest: string;
+ request: CompilationRow['request']; digest: string; environment: LearningEnvironment; deadlineAt: Date;
+}
+interface OriginalCompilationReceipt {
+ compilationId:string; workId:string; workInputId:string; jobId:string; status:'QUEUED'; replayed:false;
+}
+
+/** The caller holds the Work and request claims and has checked the source cut.
+ * Publish all three original records and return the logged receipt. */
+export async function queueOriginalCompilationTx(c:PoolClient,a:OriginalCompilation):Promise<OriginalCompilationReceipt>{
+ const payload:LearningJob={stage:'TRAIN',tenantId:a.tenant,principalId:a.owner,compilationId:a.id,generation:1};
+ const {rows:[receipt]}=await c.query<{body:OriginalCompilationReceipt}>(`WITH allocated AS (
+   INSERT INTO finnor_os.x5_compilations
+    (tenant_id,id,owner_id,root_type,root_id,work_id,work_input_id,work_input_digest,request,request_digest,environment,
+     deadline_at,max_attempts,max_uses,idempotency_key)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11::jsonb,$12,$13,$14,$15)
+   RETURNING tenant_id,id,owner_id,work_id,work_input_id,status
+  ), scheduled AS (
+   ${learningJobInsert}
+   SELECT tenant_id,'compile_learned_policy_v1',$16::jsonb,$17,1,8,'interactive' FROM allocated
+   ${learningJobClaim}
+  )
+  INSERT INTO finnor_os.x5_events(tenant_id,compilation_id,actor_id,kind,idempotency_key,body)
+  SELECT a.tenant_id,a.id,a.owner_id,'SUBMITTED','submit',jsonb_build_object(
+    'compilationId',a.id,'workId',a.work_id,'workInputId',a.work_input_id,'jobId',j.id,'status',a.status,'replayed',false)
+  FROM allocated a CROSS JOIN scheduled j RETURNING body`,
+ [a.tenant,a.id,a.owner,a.root.entityType,a.root.entityId,a.workId,a.inputId,a.inputDigest,JSON.stringify(a.request),a.digest,
+  JSON.stringify(a.environment),a.deadlineAt,a.request.limits.maxAttempts,a.request.limits.maxUses,a.request.idempotencyKey,
+  JSON.stringify(payload),'x5-train:'+a.id+':1']);
+ if(!receipt)throw new Error('X5 original compilation has no durable receipt');
+ return receipt.body;
 }

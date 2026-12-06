@@ -73,3 +73,18 @@ FINNOR_MATERIAL_PROBES=1 node --import ./finnor-os/node_modules/tsx/dist/loader.
 ```
 
 The independent trace has four fixed request streams. The overlap trace uses matched pairs of conflicting claims plus canonical denial updates at a fixed wave cadence. The low-volume prefix supplies single-request latency. The audit keeps refused attempts, checks all new successes and durable event/job timestamps against a serial history, and records lock edges, PostgreSQL rollback/deadlock counters, and WAL LSN deltas. Deliberate diagnostic blockers and the rolled-back negative upgrade are outside the measured load profiles.
+
+## Throughput changes
+
+- The authority owner reads active roles, grants, and the next assignment activation or expiry at one database instant under the shared gate. The original evaluator still checks each capability and resource against those facts. Mixed mandatory-approval grants retain the original ordered lookup. The final temporal check still runs before commit.
+- Root-only provider authorization takes the root membership path. Requests with exact source IDs also check observations linked to insufficient provider permissions. A passing result is reusable only within the same fenced transaction and for the same principal, root, and source set.
+- The compute governor locks its original policy rows first and reads capacity on the next database snapshot. The allocation statement checks the complete policy set before advancing any fence. For X5 original Work allocation, the compilation, original job, and signed receipt publish together. Readback checks that all three share a transaction and that the original retained-byte accounting includes both native records.
+- A cohort can share a live source file read when all its requests have joined before reading begins. Each manifest independently checks every exact path and digest. A later cohort reads the files again.
+- The existing V3 graph still governs the owner transactions. Additional directed probes verify all-or-nothing resource permits, the foreground reserve, conservative query-deny policy, database timeout rollback, and exact signed rate-limit boundaries.
+
+The signed ingress calibration runs 96 requests on the same four streams against the Company Brain context operation with no selected Work. It authenticates every request, verifies both counters, and checks refusal of a bad signature and a suspended employee. Its throughput measures signed responses. The owner comparison counts only requests with independent durable commit proof.
+
+```bash
+node --import ./finnor-os/node_modules/tsx/dist/loader.mjs \
+  finnor-os/scripts/audits/material-cut/signed-ingress.mts /absolute/path/to/ingress-evidence
+```

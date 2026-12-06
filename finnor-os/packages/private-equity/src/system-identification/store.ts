@@ -20,7 +20,7 @@ export const vref=(owner:string,id:string,contentDigest:string,revision='1'):VRe
 export const allocationRef=(a:IdentificationRow)=>vref('S5_ORIGINAL_IDENTIFICATION_ALLOCATION',a.id,sha({requestDigest:a.request_digest,deadlineAt:a.deadline_at.toISOString(),limits:a.request.limits}));
 export const snapshot=(value:unknown)=>JSON.parse(JSON.stringify(value));
 export function tx<T>(ctx:PeMutationContext,fn:(c:PoolClient,db:Db)=>Promise<T>,plan?:MaterialPlan):Promise<T>{
- const authorized=(c:PoolClient,db:Db)=>withEmployeeAuthorityWindowTx(ctx.auth,c,plan!==undefined,async validUntil=>{
+ const authorized=(c:PoolClient,db:Db)=>withEmployeeAuthorityWindowTx(ctx.auth,c,async validUntil=>{
   const result=await fn(c,db);
   if(validUntil)await assertAuthorityTemporalBoundsTx(c,[validUntil]);
   return result;

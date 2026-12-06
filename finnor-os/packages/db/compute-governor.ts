@@ -45,58 +45,69 @@ export async function acquireComputeResourceLeases(input: {
   const client = await connectWithExecutionDeadline(getPool());
   try {
     await client.query("BEGIN");
-    const policies = await client.query<{
-      resource_key: string; capacity: number; per_tenant_capacity: number;
-      interactive_reserve: number; lease_seconds: number; next_fence: string;
-    }>(`
-      SELECT resource_key,capacity,per_tenant_capacity,interactive_reserve,lease_seconds,next_fence
-        FROM compute_resource_policies WHERE resource_key=ANY($1::text[]) AND enabled
+    const policies = await client.query<{ resource_key: string }>(`
+      SELECT resource_key FROM finnor_os.compute_resource_policies
+       WHERE resource_key=ANY($1::text[]) AND enabled
        ORDER BY resource_key FOR UPDATE`, [keys]);
     const configured = new Set(policies.rows.map((row) => row.resource_key));
     const missingRequired = [...new Set(input.requiredResourceKeys ?? [])].filter((key) => !configured.has(key));
     if (missingRequired.length) {
       throw new Error(`Mandatory compute resource policy is absent or disabled: ${missingRequired.join(", ")}`);
     }
-    for (const policy of policies.rows) {
-      const active = await client.query<{ total: string; tenant: string }>(`
-        SELECT count(*)::text AS total,
-               count(*) FILTER (WHERE tenant_key=$2)::text AS tenant
-          FROM compute_resource_leases
-         WHERE resource_key=$1 AND released_at IS NULL AND expires_at>clock_timestamp()`,
-      [policy.resource_key, tenantKey]);
-      const total = Number(active.rows[0]?.total ?? 0);
-      const tenant = Number(active.rows[0]?.tenant ?? 0);
-      // A low-priority call cannot borrow the foreground reserve: leases are
-      // intentionally non-preemptive, so lending it while idle could strand an
-      // interactive call that arrives one millisecond later.
-      const reserved = policy.interactive_reserve;
-      const classLimit = input.workloadClass === "BACKGROUND" || input.workloadClass === "HEAVY"
-        ? Math.max(0, policy.capacity - reserved) : policy.capacity;
-      if (total >= classLimit || tenant >= policy.per_tenant_capacity) {
-        throw new ComputeCapacityUnavailableError(policy.resource_key);
-      }
-    }
+    // The separate locking statement is intentional. Its successor sees
+    // leases committed by the previous lock holder, even after an MVCC wait.
+    // Check every limit before advancing any fence or writing any permit.
+    const allocated = policies.rows.length ? (await client.query<{
+      resource_key: string; rejected: boolean; lease_token: string | null; fence: string | null; lease_seconds: number | null;
+      initial_acquired_utc_micros: string | null; initial_expires_utc_micros: string | null;
+    }>(`
+      WITH requested AS MATERIALIZED (
+        SELECT p.resource_key,p.capacity,p.interactive_reserve,p.per_tenant_capacity,u.token
+        FROM unnest($1::text[],$2::uuid[]) u(resource_key,token)
+        JOIN finnor_os.compute_resource_policies p USING(resource_key)
+      ), blocked AS MATERIALIZED (
+        SELECT r.resource_key FROM requested r
+        CROSS JOIN LATERAL (
+          SELECT count(*) AS total,count(*) FILTER (WHERE l.tenant_key=$3) AS tenant
+          FROM finnor_os.compute_resource_leases l
+          WHERE l.resource_key=r.resource_key AND l.released_at IS NULL AND l.expires_at>clock_timestamp()
+        ) active
+        WHERE active.total >= CASE WHEN $4::text IN ('BACKGROUND','HEAVY')
+          THEN greatest(0,r.capacity-r.interactive_reserve) ELSE r.capacity END
+          OR active.tenant >= r.per_tenant_capacity
+        ORDER BY r.resource_key LIMIT 1
+      ), advanced AS (
+        UPDATE finnor_os.compute_resource_policies p SET next_fence=p.next_fence+1
+        FROM requested r WHERE p.resource_key=r.resource_key AND NOT EXISTS (SELECT 1 FROM blocked)
+        RETURNING p.resource_key,p.next_fence-1 AS fence,p.lease_seconds,r.token
+      ), granted AS (
+        INSERT INTO finnor_os.compute_resource_leases(resource_key,tenant_key,workload_class,owner_id,lease_token,fence,expires_at)
+        SELECT resource_key,$3,$4,$5,token,fence,clock_timestamp()+make_interval(secs=>lease_seconds)
+        FROM advanced ORDER BY resource_key
+        RETURNING resource_key,lease_token,fence,expires_at
+      )
+      SELECT g.resource_key,false AS rejected,g.lease_token,g.fence::text,a.lease_seconds,
+        (extract(epoch FROM g.expires_at-make_interval(secs=>a.lease_seconds))*1000000)::bigint::text AS initial_acquired_utc_micros,
+        (extract(epoch FROM g.expires_at)*1000000)::bigint::text AS initial_expires_utc_micros
+      FROM granted g JOIN advanced a USING(resource_key)
+      UNION ALL SELECT resource_key,true,NULL,NULL,NULL,NULL,NULL FROM blocked ORDER BY resource_key`,
+    [policies.rows.map(policy => policy.resource_key), policies.rows.map(() => randomUUID()), tenantKey, input.workloadClass, input.ownerId])).rows : [];
+    const blocked = allocated.find(row => row.rejected);
+    if (blocked) throw new ComputeCapacityUnavailableError(blocked.resource_key);
+    if (allocated.length !== policies.rows.length) throw new Error("The compute governor did not allocate the complete policy set");
     const leases: ComputeResourceLease[] = [];
-    for (const policy of policies.rows) {
-      const token = randomUUID();
-      const fence = Number(policy.next_fence);
-      await client.query("UPDATE compute_resource_policies SET next_fence=next_fence+1 WHERE resource_key=$1", [policy.resource_key]);
-      const originalGrant = await client.query<{ initialAcquiredUtcMicros: string; initialExpiresUtcMicros: string }>(`
-        INSERT INTO compute_resource_leases(
-          resource_key,tenant_key,workload_class,owner_id,lease_token,fence,expires_at
-        ) VALUES($1,$2,$3,$4,$5,$6,clock_timestamp()+($7::int || ' seconds')::interval)
-        RETURNING (extract(epoch FROM (expires_at-($7::int || ' seconds')::interval))*1000000)::bigint::text AS "initialAcquiredUtcMicros",
-          (extract(epoch FROM expires_at)*1000000)::bigint::text AS "initialExpiresUtcMicros"`,
-      [policy.resource_key, tenantKey, input.workloadClass, input.ownerId, token, fence, policy.lease_seconds]);
-      const originalLease = { resourceKey: policy.resource_key, token, fence, ownerId: input.ownerId,
-        leaseSeconds: policy.lease_seconds };
-      const initial = originalGrant.rows[0]!;
+    for (const row of allocated) {
+      if (!row.lease_token || !row.fence || !row.lease_seconds || !row.initial_acquired_utc_micros || !row.initial_expires_utc_micros)
+        throw new Error("The compute governor returned an incomplete grant");
+      const fence = Number(row.fence);
+      const originalLease = { resourceKey: row.resource_key, token: row.lease_token, fence, ownerId: input.ownerId,
+        leaseSeconds: row.lease_seconds };
       captureActualInitialP3Grant(originalLease, {
         schema: "finnor.specialist.actual-initial-p3-grant.v1", resourceKey: originalLease.resourceKey,
         tokenSha256: createHash("sha256").update(originalLease.token).digest("hex"),
         fence: originalLease.fence, ownerId: originalLease.ownerId,
-        initialAcquiredUtcMicros: initial.initialAcquiredUtcMicros,
-        initialExpiresUtcMicros: initial.initialExpiresUtcMicros,
+        initialAcquiredUtcMicros: row.initial_acquired_utc_micros,
+        initialExpiresUtcMicros: row.initial_expires_utc_micros,
       });
       leases.push(originalLease);
     }

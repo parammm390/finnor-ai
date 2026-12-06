@@ -20,19 +20,23 @@ describe("distinct provider and model capacity contracts", () => {
     mocked.query.mockReset();
     mocked.release.mockReset();
     mocked.connect.mockClear();
-    mocked.query.mockImplementation(async (statement: string, params?: unknown[]) => {
-      if (statement.includes("FROM compute_resource_policies")) {
-        const keys = params?.[0] as string[];
+    mocked.query.mockImplementation(async (query: string | { text: string; values?: unknown[] }, params?: unknown[]) => {
+      const statement = typeof query === "string" ? query : query.text;
+      const values = typeof query === "string" ? params : query.values;
+      if (statement.includes("FROM finnor_os.compute_resource_policies") && statement.includes("FOR UPDATE")) {
+        const keys = values?.[0] as string[];
         return {
           rows: keys.filter((key) => key === "provider:microsoft-graph" || key === "model-provider:groq")
-            .map((resource_key) => ({ resource_key, capacity: 2, per_tenant_capacity: 1, interactive_reserve: 0, lease_seconds: 120, next_fence: "1" })),
+            .map((resource_key) => ({ resource_key })),
         };
       }
-      if (statement.includes("FROM compute_resource_leases") && statement.includes("count(*)")) {
-        return { rows: [{ total: "0", tenant: "0" }] };
-      }
-      if (statement.includes("INSERT INTO compute_resource_leases")) {
-        return { rows: [{ initialAcquiredUtcMicros: "1000000", initialExpiresUtcMicros: "121000000" }], rowCount: 1 };
+      if (statement.includes("INSERT INTO finnor_os.compute_resource_leases")) {
+        const [keys,tokens]=values as [string[],string[]];
+        const rows=keys.map((resource_key,index)=>({
+          resource_key,rejected:false,lease_token:tokens[index],fence:"1",lease_seconds:120,
+          initial_acquired_utc_micros:"1000000",initial_expires_utc_micros:"121000000",
+        }));
+        return {rows,rowCount:rows.length};
       }
       return { rows: [], rowCount: 1 };
     });
@@ -48,7 +52,7 @@ describe("distinct provider and model capacity contracts", () => {
     await expect(withGovernedProviderInvocation({ provider: "microsoft-graph", tenantId: "tenant-a" }, invoke))
       .resolves.toBe("provider-ok");
     expect(invoke).toHaveBeenCalledOnce();
-    expect(mocked.query).toHaveBeenCalledWith(expect.stringContaining("FROM compute_resource_policies"), [["provider:microsoft-graph"]]);
+    expect(mocked.query).toHaveBeenCalledWith(expect.stringContaining("FOR UPDATE"), [["provider:microsoft-graph"]]);
     expect(mocked.release).toHaveBeenCalledTimes(2);
   });
 

@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
-import { withTenantTransaction } from "@finnor/db";
+import {
+  acquireComputeResourceLeases, ComputeCapacityUnavailableError, DatabaseExecutionDeadlineError, releaseComputeResourceLeases,
+  renewComputeResourceLeases, withDatabaseExecutionDeadline, withTenantTransaction,
+} from "@finnor/db";
 import { appendEvidenceVersion, createEvidenceSource } from "@finnor/memory";
 import { persistProviderObservationTx } from "../../../packages/data-platform/src/provider-observations";
 import { sourceTruthHash } from "../../../packages/data-platform/src/source-truth";
@@ -339,12 +342,134 @@ async function temporalAuthority(f: Fixture) {
   }
 }
 
+async function atomicPermitSets(f: Fixture) {
+  const keys = ["audit:material-a", "audit:material-b"];
+  await f.admin.query(`INSERT INTO finnor_os.compute_resource_policies(resource_key,capacity,per_tenant_capacity,interactive_reserve,lease_seconds,source)
+    VALUES($1,2,2,1,30,'Material replay only'),($2,1,1,0,30,'Material replay only')`, keys);
+  const acquire = (resourceKeys: string[], ownerId:string, workloadClass: "BACKGROUND"|"INTERACTIVE"="INTERACTIVE") =>
+    acquireComputeResourceLeases({resourceKeys,requiredResourceKeys:resourceKeys,tenantId:f.tenant,ownerId,workloadClass});
+  const read = async () => (await f.admin.query(`SELECT p.resource_key,p.next_fence::text,
+    count(*) FILTER (WHERE l.released_at IS NULL AND l.expires_at>clock_timestamp())::int AS active,
+    count(l.id)::int AS issued
+    FROM finnor_os.compute_resource_policies p LEFT JOIN finnor_os.compute_resource_leases l USING(resource_key)
+    WHERE p.resource_key=ANY($1::text[]) GROUP BY p.resource_key,p.next_fence ORDER BY p.resource_key`,[keys])).rows;
+  const empty = await read();
+  await assert.rejects(acquire([...keys,"audit:absent-material-policy"],"missing-policy"),/Mandatory compute resource policy/);
+  assert.deepEqual(await read(),empty);
+  const held = await acquire([keys[1]!],"hold-second");
+  const heldState = await read();
+  await assert.rejects(acquire(keys,"would-be-partial"),error => error instanceof ComputeCapacityUnavailableError);
+  assert.deepEqual(await read(),heldState);
+  await releaseComputeResourceLeases(held,"audit_finished");
+  const contenders = await Promise.allSettled([acquire(keys,"first-pair"),acquire([...keys].reverse(),"second-pair")]);
+  const granted = contenders.filter(result=>result.status==="fulfilled");
+  const refused = contenders.filter(result=>result.status==="rejected");
+  assert.equal(granted.length,1);
+  assert.equal(refused.length,1);
+  assert(refused[0]?.reason instanceof ComputeCapacityUnavailableError);
+  const permits = granted[0]!.value;
+  assert.deepEqual(permits.map(permit=>permit.resourceKey),keys);
+  const twoLive = await read();
+  assert.deepEqual(twoLive.map(row=>[row.active,row.issued,row.next_fence]),[[1,1,"2"],[1,2,"3"]]);
+  const stale=permits.map(permit=>({...permit,ownerId:"wrong-owner"}));
+  assert.equal(await renewComputeResourceLeases(stale),false);
+  await releaseComputeResourceLeases(stale,"audit_wrong_owner");
+  assert.deepEqual(await read(),twoLive);
+  assert.equal(await renewComputeResourceLeases(permits),true);
+  await releaseComputeResourceLeases(permits,"audit_finished");
+  const background=await acquire([keys[0]!],"background-first","BACKGROUND");
+  await assert.rejects(acquire([keys[0]!],"background-second","BACKGROUND"),error=>error instanceof ComputeCapacityUnavailableError);
+  const foreground=await acquire([keys[0]!],"interactive-reserve");
+  const reserve = await read();
+  assert.equal(reserve[0].active,2);
+  await releaseComputeResourceLeases([...background,...foreground],"audit_finished");
+  const final=await read();
+  assert(final.every(row=>row.active===0));
+  return {empty,heldState,twoLive,reserve,final,failedAllocationsLeftNoPartialGrants:true};
+}
+
+async function scopedQueryDeny(f: Fixture) {
+  const lane=0;
+  const person=f.employees[lane]!.id;
+  const role=(await f.admin.query(`INSERT INTO finnor_os.employee_roles(tenant_id,key,name)
+    VALUES($1,'material_cut_query_deny','Scoped query denial') RETURNING id`,[f.tenant])).rows[0];
+  await f.admin.query(`INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,effect,resource_type)
+    VALUES($1,$2,'query:pe_world_state','deny','external_organization')`,[f.tenant,role.id]);
+  const assigned=(await f.admin.query(`INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope)
+    VALUES($1,$2,$3,$4::jsonb) RETURNING id`,[f.tenant,person,role.id,
+       JSON.stringify({kind:"resources",resourceType:"external_organization",resourceIds:[f.scopes[1]!.org.entityId]})])).rows[0];
+  const input=f.consent("learning",lane,"conservative-query-scope");
+  const denied=await f.api(lane,"learning-consent",input);
+  assert.equal(denied.status,404);
+  assert.equal(denied.body.code,"PE_ENTITY_NOT_FOUND");
+  const live = async () => (await f.admin.query(`SELECT id,body_digest FROM finnor_os.x5_training_rights
+    WHERE tenant_id=$1 AND owner_id=$2 AND body->>'idempotencyKey'=$3`,[f.tenant,person,input.idempotencyKey])).rows;
+  assert.deepEqual(await live(),[]);
+  await f.admin.query("UPDATE finnor_os.employee_role_assignments SET active=false WHERE tenant_id=$1 AND id=$2",
+    [f.tenant,assigned.id]);
+  const allowed=accept(await f.api(lane,"learning-consent",input));
+  const exactReplay=accept(await f.api(lane,"learning-consent",input));
+  assert(exactReplay.replayed);
+  assert.equal(exactReplay.consentId,allowed.consentId);
+  assert.deepEqual(exactReplay.ref,allowed.ref);
+  const persisted=await live();
+  assert.deepEqual(persisted,[{id:allowed.consentId,body_digest:allowed.ref.contentDigest}]);
+  return {denied,allowed,exactReplay,persisted};
+}
+
+async function ownerExecutionDeadline(f: Fixture) {
+  const key="audit-material-late-"+f.tenant;
+  let backend:number|undefined;
+  const begin=performance.now();
+  await assert.rejects(withDatabaseExecutionDeadline(begin+200,()=>withTenantTransaction(f.tenant,{userId:f.employees[0]!.id},async (_db,c)=>{
+    backend=(await c.query<{pid:number}>("SELECT pg_backend_pid() AS pid")).rows[0]!.pid;
+    await c.query(`INSERT INTO finnor_os.api_rate_limits(bucket_key,window_started_at,count)
+      SELECT $1,clock_timestamp(),1 FROM pg_sleep(0.6)`,[key]);
+  })),error=>error instanceof DatabaseExecutionDeadlineError);
+  const elapsedMs=performance.now()-begin;
+  assert(backend,"The probe entered the deadline-bound transaction");
+  await delay(650);
+  const rows=(await f.admin.query("SELECT bucket_key FROM finnor_os.api_rate_limits WHERE bucket_key=$1",[key])).rows;
+  assert.deepEqual(rows,[]);
+  const fresh=await withTenantTransaction(f.tenant,{userId:f.employees[0]!.id},(_db,c)=>c.query("SELECT 1 AS alive"));
+  assert.deepEqual(fresh.rows,[{alive:1}]);
+  return {backend,originalDeadlineMs:200,elapsedMs,durableLateWrites:rows,error:"DatabaseExecutionDeadlineError"};
+}
+
+async function signedAdmissionCounts(f: Fixture) {
+  const toReset=60_000-Date.now()%60_000;
+  if(toReset<2500)await delay(toReset+50);
+  const windowStart=new Date(Math.floor(Date.now()/60_000)*60_000);
+  const counts=async()=>{
+    const rows=(await f.admin.query<{bucket_key:string;count:number}>(
+     "SELECT bucket_key,count FROM finnor_os.api_rate_limits WHERE window_started_at=$1 AND bucket_key=ANY($2::text[])",
+     [windowStart,["ip:unknown","tenant:"+f.tenant]])).rows;
+    return {ip:rows.find(row=>row.bucket_key==="ip:unknown")?.count??0,tenant:rows.find(row=>row.bucket_key==="tenant:"+f.tenant)?.count??0};
+  };
+  const before=await counts(), original=process.env.RATE_LIMIT_IP_PER_MINUTE;
+  process.env.RATE_LIMIT_IP_PER_MINUTE=String(before.ip+5);
+  try{
+    const replies=await Promise.all(Array.from({length:17},(_,index)=>
+      f.api(index%4,"context",{root:null,selectedObject:null,workId:null})));
+    assert.equal(replies.filter(reply=>reply.status===200).length,5);
+    assert.equal(replies.filter(reply=>reply.status===429).length,12);
+    const after=await counts();
+    assert.deepEqual(after,{ip:before.ip+17,tenant:before.tenant+5});
+    return {before,after,limit:before.ip+5,statuses:replies.map(reply=>reply.status)};
+  }finally{
+    if(original===undefined)delete process.env.RATE_LIMIT_IP_PER_MINUTE;
+    else process.env.RATE_LIMIT_IP_PER_MINUTE=original;
+  }
+}
+
 export async function verifyRaces(f: Fixture, output: string, legacy: boolean) {
   const passed:string[]=[];
   for (const [key, test] of [
     ["disjoint-and-legacy", () => scopedOverlap(f, legacy)], ["shared-evidence", () => sharedEvidence(f, legacy)],
     ["identification-cohort", () => identificationCohort(f)], ["authority-expiry", () => temporalAuthority(f)],
-    ["unsafe-firm-wide-upgrade", () => forbiddenUpgrade(f)],
+    ["unsafe-firm-wide-upgrade", () => forbiddenUpgrade(f)], ["atomic-permit-sets", () => atomicPermitSets(f)],
+    ["conservative-query-deny", () => scopedQueryDeny(f)], ["database-execution-deadline", () => ownerExecutionDeadline(f)],
+    ["signed-admission-counts", () => signedAdmissionCounts(f)],
   ] as const) {
     console.log("Material cut probe", key);
     await artifact(output, `probe-${key}.json`, await test());

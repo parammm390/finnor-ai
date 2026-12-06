@@ -1,6 +1,6 @@
-import {readFile,access} from 'node:fs/promises';
+import {access} from 'node:fs/promises';
 import {resolve} from 'node:path';
-import {createHash} from 'node:crypto';
+import {readOwnerSourceCut} from '../owner-source-cut';
 import {LEARNING_SOURCE_PATHS,X5_MIGRATION_HEAD} from './source-paths';
 import emitted from './source-manifest.generated';
 import {sha,fail} from './contracts';
@@ -11,7 +11,7 @@ export async function learningSourceRoot(){
  fail('X5_SOURCE_CLOSURE_UNAVAILABLE',503);
 }
 async function readCut(){
- const root=await learningSourceRoot(),files=await Promise.all(LEARNING_SOURCE_PATHS.map(async path=>({path,sha256:createHash('sha256').update(await readFile(resolve(root,path))).digest('hex')})));
+ const root=await learningSourceRoot(),files=await readOwnerSourceCut(root,LEARNING_SOURCE_PATHS);
  if(sha(files)!==sha(emitted.files))fail('X5_EMITTED_SOURCE_CHANGED_REBUILD_REQUIRED',503);
  return {schema:'finnor.x5.runtime-cut.v1' as const,files,sourceDigest:sha(files),lockDigest:files.find(f=>f.path==='finnor-os/package-lock.json')!.sha256,
   migrationHead:X5_MIGRATION_HEAD,schemaDigest:files.find(f=>f.path.endsWith('/'+X5_MIGRATION_HEAD))!.sha256,

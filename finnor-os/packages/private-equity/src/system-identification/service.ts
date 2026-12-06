@@ -29,7 +29,7 @@ export async function grantIdentificationRights(ctx:PeMutationContext,value:unkn
  const input=parse(ConsentSchema,value);assertDomain(input.domain);
  if(new Set(input.targetIds).size!==input.targetIds.length||new Set(input.actorIds).size!==input.actorIds.length||
   !input.actorIds.includes(principal(ctx))||Date.parse(input.validUntil)<=Date.now()||Date.parse(input.validUntil)>Date.now()+3600000)fail('X4_FINITE_CONSENT_SCOPE_REQUIRED',400);
- const id=newId();
+ const id=newId(),digest=sha(input);
  return tx(ctx,async c=>{
   await capabilityTx(ctx,c,input.root,'action:grant_identification_rights');
   const actors=(await c.query("SELECT id FROM finnor_os.users WHERE tenant_id=$1 AND id=ANY($2::uuid[]) AND status='active'",[ctx.auth.tenantId,input.actorIds])).rows;
@@ -39,11 +39,18 @@ export async function grantIdentificationRights(ctx:PeMutationContext,value:unkn
    const target=getTarget(targetId);
    if(target.role!==input.domain.role||target.applicationVersion!==input.domain.applicationVersion)fail('X4_CONSENT_APPLICATION_DOMAIN_MISMATCH');
   }
-  const prior=(await c.query('SELECT id,body_digest FROM finnor_os.x4_consents WHERE tenant_id=$1 AND owner_id=$2 AND body->>\'idempotencyKey\'=$3',[ctx.auth.tenantId,principal(ctx),input.idempotencyKey])).rows[0];
-  if(prior){if(prior.body_digest!==sha(input))fail('X4_IDEMPOTENCY_CONFLICT');return {consentId:prior.id,ref:vref('X4_RIGHTS',prior.id,prior.body_digest),replayed:true};}
-  await c.query('INSERT INTO finnor_os.x4_consents(tenant_id,id,owner_id,root_id,body,body_digest) VALUES($1,$2,$3,$4,$5::jsonb,$6)',[ctx.auth.tenantId,id,principal(ctx),input.root.entityId,JSON.stringify(input),sha(input)]);
+  const {rows:[claim]}=await c.query<{id:string;body_digest:string;replayed:boolean}>(`WITH prior AS MATERIALIZED (
+    SELECT id,body_digest FROM finnor_os.x4_consents WHERE tenant_id=$1 AND owner_id=$2 AND body->>'idempotencyKey'=$3
+  ), inserted AS (
+    INSERT INTO finnor_os.x4_consents(tenant_id,owner_id,id,root_id,body,body_digest)
+    SELECT $1,$2,$4,$5,$6::jsonb,$7 WHERE NOT EXISTS(SELECT 1 FROM prior) RETURNING id,body_digest
+  )
+  SELECT id,body_digest,true AS replayed FROM prior UNION ALL SELECT id,body_digest,false FROM inserted`,
+  [ctx.auth.tenantId,principal(ctx),input.idempotencyKey,id,input.root.entityId,JSON.stringify(input),digest]);
+  if(!claim||claim.body_digest!==digest)fail('X4_IDEMPOTENCY_CONFLICT');
+  if(claim.replayed)return {consentId:claim.id,ref:vref('X4_RIGHTS',claim.id,digest),replayed:true};
   await assertAuthorityTemporalBoundsTx(c,[input.validUntil]);
-  return {consentId:id,ref:vref('X4_RIGHTS',id,sha(input)),replayed:false,protectedAuthority:false};
+  return {consentId:id,ref:vref('X4_RIGHTS',id,digest),replayed:false,protectedAuthority:false};
  },[consentAccess(id,true),materialWrite('x4-consent-request',principal(ctx).toLowerCase(),input.idempotencyKey)]);
 }
 export async function submitIdentification(ctx:PeMutationContext,value:unknown){

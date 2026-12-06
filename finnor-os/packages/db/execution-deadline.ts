@@ -3,6 +3,7 @@ import type pg from "pg";
 
 const execution = new AsyncLocalStorage<{ deadline: number }>();
 const statementSlackMs = 100;
+const simpleBegin = /^\s*BEGIN(?: ISOLATION LEVEL (?:READ COMMITTED|REPEATABLE READ|SERIALIZABLE)(?: READ ONLY)?(?:; SET LOCAL search_path = finnor_os, public; SET LOCAL statement_timeout = 10000)?)?\s*$/i;
 export class DatabaseExecutionDeadlineError extends Error {
   constructor() { super("Database operation exhausted its execution deadline"); this.name = "DatabaseExecutionDeadlineError"; }
 }
@@ -88,20 +89,26 @@ export async function connectWithExecutionDeadline(pool: pg.Pool): Promise<pg.Po
           const left = rollback ? 200 : remaining()!;
           const now = performance.now(), setsTimeout = /^\s*SET LOCAL statement_timeout\b/i.test(text);
           const deadline = execution.getStore()?.deadline ?? 0;
+          // The fixed simple-protocol startup can arm PostgreSQL in the same
+          // round trip. Queries carrying parameters or other SQL retain the
+          // normal per-transaction arm and re-arm behavior.
+          const armAtBegin = !transaction && typeof query === "string" && !values?.length && simpleBegin.test(text);
           if (!rollback && transaction && !setsTimeout &&
             (armed === null || armed.deadline !== deadline || now - armed.at > Math.min(statementSlackMs, left / 8))) {
             const timeoutQuery: pg.QueryConfig & { query_timeout: number } = { text: `SET LOCAL statement_timeout = ${left}`, query_timeout: left };
             await original(timeoutQuery);
             armed = { at: now, deadline };
           }
-          const boundedText = setsTimeout ? `SET LOCAL statement_timeout = ${left}` : text;
+          const boundedText = setsTimeout ? `SET LOCAL statement_timeout = ${left}`
+            : armAtBegin ? `${text}; SET LOCAL statement_timeout = ${left}` : text;
           const boundedQuery: pg.QueryConfig & { query_timeout: number } = { ...(typeof query === "string" ? {} : query), text: boundedText,
             ...(values ? { values } : {}), query_timeout: left };
           const result = await original(boundedQuery);
           if (connectionError) throw connectionError;
           if (setsTimeout) armed = { at: now, deadline };
-          if (/^\s*BEGIN\b/i.test(text)) { transaction = true; armed = null; }
+          if (/^\s*BEGIN\b/i.test(text)) { transaction = true; armed = armAtBegin ? { at: now, deadline } : null; }
           if (/^\s*(COMMIT|ROLLBACK)\b/i.test(text)) { transaction = false; armed = null; }
+          if (armAtBegin && Array.isArray(result)) return result.length === 2 ? result[0] : result.slice(0,-1);
           return result;
         } catch (error) {
           if (error instanceof DatabaseExecutionDeadlineError || (error as { code?: string }).code === "57014" ||

@@ -1,11 +1,10 @@
-import {readFile,access} from 'node:fs/promises';
+import {access} from 'node:fs/promises';
 import {resolve} from 'node:path';
-import {createHash} from 'node:crypto';
+import {readOwnerSourceCut} from '../owner-source-cut';
 import {applicationDigest,ApplicationFault} from './contracts';
 import {APPLICATION_SOURCE_PATHS as paths,X3_MIGRATION_HEAD} from './source-paths';
 import emittedSource from './source-manifest.generated';
 export {X3_MIGRATION_HEAD};
-const bytesHash=(b:Buffer)=>createHash('sha256').update(b).digest('hex');
 export async function applicationSourceRoot(){
  for(let base=resolve(process.cwd()),i=0;i<7;i++,base=resolve(base,'..')){
   try{await access(resolve(base,paths[0]!));return base;}catch{/* Fixed trusted source paths only. */}
@@ -14,7 +13,7 @@ export async function applicationSourceRoot(){
 }
 async function readCut(){
  const root=await applicationSourceRoot();
- const files=await Promise.all(paths.map(async path=>({path,sha256:bytesHash(await readFile(resolve(root,path)))})));
+ const files=await readOwnerSourceCut(root,paths);
  if(applicationDigest(files)!==applicationDigest(emittedSource.files))
   throw new ApplicationFault('APPLICATION_EMITTED_SOURCE_CHANGED','Rebuild and replace the host after source or renderer changes',503);
  return {files,sourceDigest:applicationDigest(files),lockDigest:files.find(f=>f.path==='finnor-os/package-lock.json')!.sha256,

@@ -10,6 +10,7 @@ import {
   domainActions,
   employeeRoleAssignments,
   employeeRoles,
+  hasSharedTenantMaterialCut,
   roleAuthorityGrants,
   rolePermissions,
   users,
@@ -687,7 +688,7 @@ export async function employeeAuthoritySnapshotTx(ctx: TenantContext, client: Po
   const window = checkedAuthorityWindow(ctx, client);
   const revision = window ? window.revision : await lockCurrentAuthorityTx(ctx, client, lock);
   const validUntil = window ? window.validUntil : await authorityTemporalBoundaryTx(ctx, client);
-  const auth = window ? await authorityInWindow(window, client) : await loadAuthority(authorityReadDb(client), ctx.tenantId, ctx.employeeId ?? ctx.userId);
+  const auth = window?.authority ?? await loadAuthority(authorityReadDb(client), ctx.tenantId, ctx.employeeId ?? ctx.userId);
   if (!auth.employee || auth.employee.status !== "active") throw new Error("CURRENT_CANONICAL_AUTHORITY_UNAVAILABLE");
   return { employeeId: auth.employee.id, revision, roles: auth.assignments.map(row => row.roleKey), validUntil };
 }
@@ -696,7 +697,7 @@ interface CheckedAuthorityWindow {
   context: TenantContext;
   revision: number;
   validUntil: string | null;
-  authority?: Promise<LoadedAuthority>;
+  authority: LoadedAuthority;
 }
 const checkedAuthorityWindows = new WeakMap<PoolClient, CheckedAuthorityWindow>();
 
@@ -708,21 +709,72 @@ function checkedAuthorityWindow(ctx: TenantContext, client: PoolClient) {
     && (original.employeeId ?? original.userId) === (ctx.employeeId ?? ctx.userId) && original.role === ctx.role ? window : undefined;
 }
 
-function authorityInWindow(window: CheckedAuthorityWindow, client: PoolClient) {
-  return window.authority ??= loadAuthority(authorityReadDb(client), window.context.tenantId, window.context.employeeId ?? window.context.userId);
+export function hasScopedQueryDenyTx(ctx: TenantContext, client: PoolClient): boolean | undefined {
+  const window = checkedAuthorityWindow(ctx, client);
+  if (!window || window.validUntil && Date.parse(window.validUntil) <= Date.now()) return undefined;
+  return window.authority.grants.some(grant => grant.effect === "deny" && (grant.capability === "*" || grant.capability.startsWith("query:")));
 }
 
-/** Scoped owners hold the material gate, which excludes changes to grants and
- * assignment facts. Reuse only those facts for the same principal and client.
- * Each capability and resource scope is still evaluated, and the caller checks
- * the next effective/expiry boundary before the transaction can commit. */
-export async function withEmployeeAuthorityWindowTx<T>(ctx: TenantContext, client: PoolClient, scoped: boolean,
+/** Read the canonical authority facts at one database instant under the
+ * material fence. The evaluator continues to check each requested resource. */
+async function loadFencedAuthorityWindow(ctx: TenantContext, client: PoolClient): Promise<CheckedAuthorityWindow> {
+  const employeeId = ctx.employeeId ?? ctx.userId;
+  if (!UUID.test(employeeId) || employeeId !== ctx.userId) throw new Error("CURRENT_CANONICAL_AUTHORITY_UNAVAILABLE");
+  const { rows: [row] } = await client.query<{
+    revision: number; employee_id: string; valid_until: Date | null;
+    assignments: Array<Omit<Assignment, "scope"> & { scope: unknown }>; grants: Grant[];
+  }>(`WITH actor AS MATERIALIZED (
+        SELECT a.revision,u.id AS employee_id FROM finnor_os.authority_states a
+        JOIN finnor_os.users u ON u.tenant_id=a.tenant_id
+        WHERE a.tenant_id=$1 AND u.id=$2 AND u.status='active' AND u.role='owner'
+        FOR SHARE OF a,u
+      ), instant AS MATERIALIZED (
+        SELECT revision,employee_id,clock_timestamp() AS at FROM actor
+      ), assignments AS MATERIALIZED (
+        SELECT a.id,a.role_id,a.resource_scope,a.effective_from,a.expires_at
+        FROM finnor_os.employee_role_assignments a
+        WHERE a.tenant_id=$1 AND a.employee_id=$2 AND a.active
+      ), current_roles AS MATERIALIZED (
+        SELECT a.*,r.key AS role_key FROM assignments a
+        JOIN finnor_os.employee_roles r ON r.tenant_id=$1 AND r.id=a.role_id AND r.active
+        CROSS JOIN instant
+        WHERE a.effective_from<=instant.at AND (a.expires_at IS NULL OR a.expires_at>instant.at)
+      )
+      SELECT revision,employee_id,
+        (SELECT least(min(effective_from) FILTER (WHERE effective_from>instant.at),
+                      min(expires_at) FILTER (WHERE expires_at>instant.at)) FROM assignments) AS valid_until,
+        coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'roleId',role_id,'roleKey',role_key,
+                    'scope',resource_scope,'validFrom',effective_from::text,'validUntil',expires_at::text) ORDER BY id)
+                  FROM current_roles),'[]'::jsonb) AS assignments,
+        coalesce((SELECT jsonb_agg(jsonb_build_object('id',g.id,'roleId',g.role_id,'capability',g.capability,
+                    'resourceType',g.resource_type,'effect',g.effect,'maxAmountUsd',g.max_amount_usd::text,
+                    'maxRisk',g.max_risk,'approvalRequired',g.approval_required,'approvalChainId',g.approval_chain_id))
+                  FROM finnor_os.role_authority_grants g
+                  WHERE g.tenant_id=$1 AND g.role_id IN (SELECT role_id FROM current_roles)),'[]'::jsonb) AS grants
+      FROM instant`, [ctx.tenantId, employeeId]);
+  if (!row) throw new Error("CURRENT_CANONICAL_AUTHORITY_UNAVAILABLE");
+  return {
+    context: ctx, revision: row.revision, validUntil: row.valid_until?.toISOString() ?? null,
+    authority: {
+      revision: row.revision,
+      employee: { id: row.employee_id, status: "active", role: "owner" },
+      assignments: row.assignments.map(a => ({...a, scope: scope(a.scope)})),
+      grants: row.grants,
+    },
+  };
+}
+
+/** The database records the shared gate on the same client. Reuse these facts
+ * only until the caller has checked the original activation/expiry boundary. */
+export async function withEmployeeAuthorityWindowTx<T>(ctx: TenantContext, client: PoolClient,
   body: (validUntil: string | null) => Promise<T>): Promise<T> {
-  const revision = await lockCurrentAuthorityTx(ctx, client);
-  const validUntil = await authorityTemporalBoundaryTx(ctx, client);
-  if (!scoped) return body(validUntil);
-  checkedAuthorityWindows.set(client, { context: ctx, revision, validUntil });
-  try { return await body(validUntil); }
+  if (!hasSharedTenantMaterialCut(client)) {
+    await lockCurrentAuthorityTx(ctx, client);
+    return body(await authorityTemporalBoundaryTx(ctx, client));
+  }
+  const window = await loadFencedAuthorityWindow(ctx, client);
+  checkedAuthorityWindows.set(client, window);
+  try { return await body(window.validUntil); }
   finally { checkedAuthorityWindows.delete(client); }
 }
 
@@ -869,7 +921,7 @@ export async function employeeScopedRoleKeysTx(ctx: TenantContext, resources: Au
   const revision = window ? window.revision : await lockCurrentAuthorityTx(ctx, client);
   const validUntil = window ? window.validUntil : await authorityTemporalBoundaryTx(ctx, client);
   const db = authorityReadDb(client);
-  const auth = window ? await authorityInWindow(window, client) : await loadAuthority(db, ctx.tenantId, ctx.employeeId ?? ctx.userId);
+  const auth = window?.authority ?? await loadAuthority(db, ctx.tenantId, ctx.employeeId ?? ctx.userId);
   if (!auth.employee || auth.employee.status !== "active" || resources.length === 0)
     throw new Error("CURRENT_CANONICAL_AUTHORITY_UNAVAILABLE");
   const roles: string[] = [];
@@ -908,7 +960,13 @@ async function readAuthorityBatch(ctx: TenantContext, requests: AuthorityRequest
 
 export async function canExerciseAuthorityTx(ctx: TenantContext, request: AuthorityRequest, client: PoolClient, lock = true): Promise<boolean> {
   const window = checkedAuthorityWindow(ctx, client);
-  if (window) return canExerciseAuthorityOnDb(ctx, request, authorityReadDb(client), false, await authorityInWindow(window, client));
+  if (window) {
+    // The current evaluator uses the first eligible allow. Preserve its existing
+    // grant ordering when eligible grants can differ on mandatory approval.
+    const allows = window.authority.grants.filter(grant => grant.effect === "allow" && capabilityMatches(grant.capability, request.capability));
+    const approvalOrderMatters = allows.some(grant => grant.approvalRequired !== allows[0]?.approvalRequired);
+    return canExerciseAuthorityOnDb(ctx, request, authorityReadDb(client), false, approvalOrderMatters ? undefined : window.authority);
+  }
   await lockCurrentAuthorityTx(ctx, client, lock);
   return canExerciseAuthorityOnDb(ctx, request, authorityReadDb(client));
 }

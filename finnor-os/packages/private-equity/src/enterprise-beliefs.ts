@@ -1,9 +1,9 @@
 import type { BeliefClaim, BeliefDecisionContext, BeliefView, BeliefViewPin, BeliefViewPinValidation } from "@finnor/shared-types";
-import { canExerciseAuthorityBatch, canExerciseAuthorityTx, employeeAuthoritySnapshot, employeeAuthoritySnapshotTx } from "@finnor/authority";
+import { canExerciseAuthorityBatch, canExerciseAuthorityTx, employeeAuthoritySnapshot, employeeAuthoritySnapshotTx, hasScopedQueryDenyTx } from "@finnor/authority";
 import pg, { type PoolClient } from "pg";
 import { channel } from "node:diagnostics_channel";
 import { LedgerFault } from "../../governed-execution/src/protocol";
-import { withTenantTransaction } from "@finnor/db";
+import { hasSharedTenantMaterialCut, withTenantTransaction } from "@finnor/db";
 import {
   beliefOwnerRef,
   boundBeliefView,
@@ -21,7 +21,8 @@ export async function authorizeBeliefResources(ctx: PeMutationContext, resources
   // The authenticated runtime supplies ctx. A service-name prefix or claimed
   // role is insufficient; the existing authority owner must resolve the actor.
   try {
-    const lock = client ? (await client.query('SHOW transaction_read_only')).rows[0]?.transaction_read_only !== 'on' : false;
+    const lock = client ? hasScopedQueryDenyTx(ctx.auth, client) !== undefined
+      || (await client.query('SHOW transaction_read_only')).rows[0]?.transaction_read_only !== 'on' : false;
     const snapshot = client ? await employeeAuthoritySnapshotTx(ctx.auth, client, lock) : await employeeAuthoritySnapshot(ctx.auth);
     // Reject query policies containing any active deny before grouping. The
     // verifier applies one grant to a whole list; homogeneous resource groups
@@ -55,6 +56,9 @@ export async function authorizeBeliefResources(ctx: PeMutationContext, resources
  * subset. Reject this query class based on policy alone, before reading facts.
  * This is conservative S1 query eligibility, not a replacement authorizer. */
 export async function authorizeBeliefCandidateCut(ctx: PeMutationContext, client?: PoolClient): Promise<void> {
+  const fenced = client ? hasScopedQueryDenyTx(ctx.auth, client) : undefined;
+  if (fenced === false) return;
+  if (fenced === true) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "PE world root was not found in the authenticated tenant");
   const read = (c: PoolClient) => c.query<{ restricted: boolean }>(
     `SELECT EXISTS (SELECT 1 FROM finnor_os.employee_role_assignments a
        JOIN finnor_os.employee_roles r ON r.tenant_id=a.tenant_id AND r.id=a.role_id AND r.active
@@ -69,15 +73,33 @@ export async function authorizeBeliefCandidateCut(ctx: PeMutationContext, client
 
 /** Recheck current provider permissions in a fresh transaction after the world
  * snapshot. Revocation changes access, including access to historical records. */
+const fencedProviderAllows = new WeakMap<PoolClient, Set<string>>();
 export async function authorizeBeliefSourceScopes(ctx: PeMutationContext, root: PeWorldRootRef, evidenceSourceIds: string[], client?: PoolClient): Promise<void> {
+  // Scope and observation writers take the exclusive material fence. Only
+  // reuse an allow on the same authenticated transaction client.
+  const key = JSON.stringify([ctx.auth.tenantId,ctx.auth.userId,root.entityType,root.entityId,[...new Set(evidenceSourceIds)].sort()]);
+  let previous: Set<string> | undefined;
+  if (client && hasSharedTenantMaterialCut(client)) {
+    previous = fencedProviderAllows.get(client);
+    if (previous?.has(key)) return;
+    if (!previous) fencedProviderAllows.set(client, previous = new Set());
+  }
+  const deniedRoot = `EXISTS (SELECT 1 FROM finnor_os.integration_source_scopes s
+       WHERE s.tenant_id=$1 AND s.root_binding_type=$2 AND s.root_binding_id=$3::uuid
+         AND (NOT s.enabled OR NOT s.effective_permissions @> s.required_permissions))`;
+  // A root-only check has no observation dependency. With evidence, enter
+  // from the exact referenced observations and join their original scopes.
+  const deniedEvidence = `EXISTS (SELECT 1 FROM finnor_os.external_ref_observations o
+       JOIN finnor_os.integration_source_scopes s ON (s.tenant_id,s.id)=(o.tenant_id,o.source_scope_id)
+       WHERE o.tenant_id=$1 AND o.evidence_source_id=ANY($4::uuid[])
+         AND (NOT s.enabled OR NOT s.effective_permissions @> s.required_permissions))`;
+  const withEvidence = evidenceSourceIds.length > 0;
+  const params = [ctx.auth.tenantId, root.entityType, root.entityId, ...(withEvidence ? [evidenceSourceIds] : [])];
   const read = (c: PoolClient) => c.query<{ revoked: boolean }>(
-    `SELECT EXISTS (SELECT 1 FROM finnor_os.integration_source_scopes s
-       WHERE s.tenant_id=$1 AND (NOT s.enabled OR NOT s.effective_permissions @> s.required_permissions)
-         AND ((s.root_binding_type=$2 AND s.root_binding_id=$3::uuid) OR EXISTS (
-           SELECT 1 FROM finnor_os.external_ref_observations o WHERE o.tenant_id=s.tenant_id AND o.source_scope_id=s.id AND o.evidence_source_id=ANY($4::uuid[])
-         ))) AS revoked`, [ctx.auth.tenantId, root.entityType, root.entityId, evidenceSourceIds]);
+    `SELECT ${deniedRoot}${withEvidence ? ` OR ${deniedEvidence}` : ""} AS revoked`, params);
   const result = client ? await read(client) : await withTenantTransaction(ctx.auth.tenantId, { userId: ctx.auth.userId, readOnly: true }, (_db, c) => read(c));
   if (result.rows[0]?.revoked) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "PE world root was not found in the authenticated tenant");
+  if (previous && previous.size < 64 && result.rows[0]?.revoked === false) previous.add(key);
 }
 
 export interface AuthorizedOwnerSnapshot {

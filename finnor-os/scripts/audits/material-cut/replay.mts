@@ -182,19 +182,30 @@ async function checkSerial(f: Fixture, attempts: Attempt[], permissions: Array<A
     } else {
       assert.equal(reply.status, 404, JSON.stringify(reply));
       assert.equal(reply.body.code, "PE_ENTITY_NOT_FOUND");
-      assert(permissions.some(p => p.lane === attempt.lane && p.state === "deny" && BigInt(p.commitUs) <= BigInt(attempt.endUs) + 3000n),
+      const actionChanges = permissions.filter(p=>p.lane===attempt.lane);
+      assert(actionChanges.some((p,index) => p.state === "deny" && BigInt(p.commitUs) <= BigInt(attempt.endUs) + 3000n
+        && (!actionChanges[index+1] || BigInt(actionChanges[index+1]!.commitUs) >= BigInt(attempt.startUs) - 3000n)),
         "Permission refusal has a matching interval with a canonical deny grant");
     }
   }
-  const receipts = (await f.admin.query(`SELECT a.id,a.generation,a.deadline_at,a.work_input_id,a.request_digest,a.status,e.body,j.payload
+  const receipts = (await f.admin.query(`SELECT a.id,a.generation,a.deadline_at,a.work_input_id,a.work_input_digest,a.request_digest,a.status,e.body,j.payload,
+    a.xmin::text compilation_tx,e.xmin::text receipt_tx,j.xmin::text job_tx,
+    jsonb_build_object('id',i.id,'instruction_text',i.instruction_text,'context_snapshot',i.context_snapshot,
+      'context_snapshot_hash',i.context_snapshot_hash) AS work_basis,
+    a.data_bytes,octet_length(jsonb_set(to_jsonb(a),'{data_bytes}','0')::text)+octet_length(to_jsonb(e)::text) AS original_bytes
     FROM finnor_os.x5_compilations a JOIN finnor_os.x5_events e ON (e.tenant_id,e.compilation_id)=(a.tenant_id,a.id) AND e.kind='SUBMITTED'
     JOIN finnor_os.jobs j ON j.tenant_id=a.tenant_id AND j.id=(e.body->>'jobId')::uuid
+    JOIN finnor_os.work_inputs i ON (i.tenant_id,i.work_id,i.id)=(a.tenant_id,a.work_id,a.work_input_id)
     WHERE a.tenant_id=$1 AND a.id=ANY($2::uuid[]) ORDER BY a.id`, [f.tenant, timeline.filter(row => row.kind === "submit").map(row => row.id)])).rows;
   assert.equal(receipts.length, allocatedWork.size);
   for (const receipt of receipts) {
     const attempt = successful.find(a => a.reply.body.compilationId === receipt.id)!;
     assert.deepEqual(receipt.body, attempt.reply.body);
     assert.equal(receipt.work_input_id, attempt.body.workInputId);
+    assert.equal(receipt.work_input_digest, hash(receipt.work_basis));
+    assert.equal(receipt.compilation_tx, receipt.receipt_tx);
+    assert.equal(receipt.job_tx, receipt.receipt_tx);
+    assert.equal(Number(receipt.data_bytes), receipt.original_bytes);
     assert.equal(receipt.generation, 1);
     assert.equal(receipt.payload.compilationId, receipt.id);
     assert.equal(receipt.payload.generation, 1);

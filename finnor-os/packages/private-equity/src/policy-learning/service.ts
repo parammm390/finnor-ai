@@ -10,7 +10,7 @@ import {currentLearningConsentTx,resolveAcceptedLearningExperienceTx} from '../.
 import {affectedClosure} from '../live-recompilation/contracts';
 import {ConsentBodySchema,ConsentRevokeSchema,SubmitSchema,ReadSchema,ListSchema,ExecuteSchema,EvaluateSchema,ControlSchema,RetrainSchema,RollbackSchema,parse,sha,fail,unknown,FEATURE_ORDER} from './contracts';
 import {currentLearningEnvironment} from './source-cut';
-import {tx,principal,newId,compilationTx,releaseTx,assertAllocation,assertWorkTx,assertReleaseCurrentTx,eventTx,enqueueTx,rootOf,
+import {tx,principal,newId,compilationTx,releaseTx,assertAllocation,assertWorkTx,assertReleaseCurrentTx,eventTx,enqueueTx,queueOriginalCompilationTx,rootOf,
  consentAccess,compilationAccess,allocationAccess,experienceAccess,type CompilationRow} from './store';
 import type {LearningRelease} from './types';
 import {assertUseAssignmentTx} from './assignments';
@@ -19,16 +19,24 @@ export async function grantTrainingRights(ctx:PeMutationContext,value:unknown){
  const input=parse(ConsentBodySchema,value);
  if(Date.parse(input.validUntil)<=Date.now())fail('X5_CONSENT_EXPIRY_INVALID',400);
  if(Date.parse(input.knowledgeCut)>Date.now()||Date.parse(input.knowledgeCut)>Date.parse(input.validUntil))fail('X5_CONSENT_KNOWLEDGE_CUT_INVALID',400);
- const id=newId();
+ const id=newId(),digest=sha(input);
  return tx(ctx,async c=>{
   const a=await applicationTx(ctx,c,input.applicationId,'action:grant_learning_rights',undefined,'SHARE');
   if(a.owner_id!==principal(ctx))fail('X5_DATA_OWNER_CONSENT_REQUIRED',403);
   if(Date.parse(input.validUntil)>a.deadline_at.getTime())fail('X5_CONSENT_EXCEEDS_SOURCE_ALLOCATION');
-  const prior=(await c.query('SELECT id,body_digest FROM finnor_os.x5_training_rights WHERE tenant_id=$1 AND owner_id=$2 AND body->>\'idempotencyKey\'=$3',[a.tenant_id,principal(ctx),input.idempotencyKey])).rows[0];
-  if(prior){if(prior.body_digest!==sha(input))fail('X5_IDEMPOTENCY_CONFLICT');return {consentId:prior.id,ref:{owner:'X5_RIGHTS',id:prior.id,revision:'1',contentDigest:prior.body_digest},replayed:true};}
-  await c.query('INSERT INTO finnor_os.x5_training_rights(tenant_id,id,application_id,owner_id,body,body_digest) VALUES($1,$2,$3,$4,$5::jsonb,$6)',[a.tenant_id,id,a.id,principal(ctx),JSON.stringify(input),sha(input)]);
+  const {rows:[claim]}=await c.query<{id:string;body_digest:string;replayed:boolean}>(`WITH prior AS MATERIALIZED (
+    SELECT id,body_digest FROM finnor_os.x5_training_rights WHERE tenant_id=$1 AND owner_id=$2 AND body->>'idempotencyKey'=$3
+  ), inserted AS (
+    INSERT INTO finnor_os.x5_training_rights(tenant_id,owner_id,id,application_id,body,body_digest)
+    SELECT $1,$2,$4,$5,$6::jsonb,$7 WHERE NOT EXISTS(SELECT 1 FROM prior) RETURNING id,body_digest
+  )
+  SELECT id,body_digest,true AS replayed FROM prior UNION ALL SELECT id,body_digest,false FROM inserted`,
+  [a.tenant_id,principal(ctx),input.idempotencyKey,id,a.id,JSON.stringify(input),digest]);
+  if(!claim||claim.body_digest!==digest)fail('X5_IDEMPOTENCY_CONFLICT');
+  const ref={owner:'X5_RIGHTS',id:claim.id,revision:'1',contentDigest:digest};
+  if(claim.replayed)return {consentId:claim.id,ref,replayed:true};
   await assertAuthorityTemporalBoundsTx(c,[input.validUntil,a.deadline_at.toISOString()]);
-  return {consentId:id,ref:{owner:'X5_RIGHTS',id,revision:'1',contentDigest:sha(input)},replayed:false,protectedAuthority:false};
+  return {consentId:id,ref,replayed:false,protectedAuthority:false};
  },[consentAccess(id,true),materialWrite('x5-consent-request',principal(ctx).toLowerCase(),input.idempotencyKey)]);
 }
 export async function revokeTrainingRights(ctx:PeMutationContext,value:unknown){
@@ -74,19 +82,20 @@ export async function submitLearning(ctx:PeMutationContext,value:unknown){
   const temporalBounds:string[]=[];
   await authorizeIntake(c,temporalBounds);
   await authorize(ctx,input.root,[{type:'work',id:work.workId}],[],c);
-  const prior=(await c.query<CompilationRow>('SELECT * FROM finnor_os.x5_compilations WHERE tenant_id=$1 AND owner_id=$2 AND idempotency_key=$3',[ctx.auth.tenantId,principal(ctx),input.idempotencyKey])).rows[0];
-  if(prior){if(prior.request_digest!==sha(input))fail('X5_IDEMPOTENCY_CONFLICT');return {compilationId:prior.id,workId:prior.work_id,status:prior.status,replayed:true};}
-  if((await c.query('SELECT id FROM finnor_os.x5_compilations WHERE tenant_id=$1 AND work_id=$2 LIMIT 1',[ctx.auth.tenantId,work.workId])).rowCount)
-   fail('X5_ORIGINAL_WORK_ALREADY_ALLOCATED');
+  const digest=sha(input),{rows:[prior]}=await c.query<{id:string;request_digest:string;work_id:string;status:string;replayed:boolean}>(
+   `SELECT id,request_digest,work_id,status,(owner_id=$2 AND idempotency_key=$3) AS replayed
+    FROM finnor_os.x5_compilations WHERE tenant_id=$1 AND ((owner_id=$2 AND idempotency_key=$3) OR work_id=$4)
+    ORDER BY replayed DESC LIMIT 1`,[ctx.auth.tenantId,principal(ctx),input.idempotencyKey,work.workId]);
+  if(prior){
+   if(!prior.replayed)fail('X5_ORIGINAL_WORK_ALREADY_ALLOCATED');
+   if(prior.request_digest!==digest)fail('X5_IDEMPOTENCY_CONFLICT');
+   return {compilationId:prior.id,workId:prior.work_id,status:prior.status,replayed:true};
+  }
   const current=await workCutTx(c,{tenant_id:ctx.auth.tenantId,work_id:work.workId});
   if(work.workInputId&&work.workInputId!==current.id)fail('X5_WORK_INPUT_CHANGED');
-  const a=(await c.query<CompilationRow>(`INSERT INTO finnor_os.x5_compilations
-   (tenant_id,id,owner_id,root_type,root_id,work_id,work_input_id,work_input_digest,request,request_digest,environment,deadline_at,max_attempts,max_uses,idempotency_key)
-   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11::jsonb,$12,$13,$14,$15) RETURNING *`,
-   [ctx.auth.tenantId,id,principal(ctx),input.root.entityType,input.root.entityId,work.workId,current.id,current.digest,JSON.stringify(input),sha(input),JSON.stringify(environment),new Date(Date.now()+input.limits.deadlineMs),input.limits.maxAttempts,input.limits.maxUses,input.idempotencyKey])).rows[0]!;
-  const jobId=await enqueueTx(c,{stage:'TRAIN',tenantId:a.tenant_id,principalId:a.owner_id,compilationId:id,generation:1},'x5-train:'+id+':1');
-  const result={compilationId:id,workId:a.work_id,workInputId:current.id,jobId,status:'QUEUED',replayed:false};
-  await eventTx(c,a,principal(ctx),'SUBMITTED','submit',result);
+  const result=await queueOriginalCompilationTx(c,{tenant:ctx.auth.tenantId,id,owner:principal(ctx),root:input.root,
+   workId:work.workId,inputId:current.id,inputDigest:current.digest,request:input,digest,environment,
+   deadlineAt:new Date(Date.now()+input.limits.deadlineMs)});
   await assertAuthorityTemporalBoundsTx(c,temporalBounds);
   return result;
  },[...sourceAccess,allocationAccess(work.workId,true),compilationAccess(id),materialWrite('x5-submit-request',principal(ctx).toLowerCase(),input.idempotencyKey)]);
