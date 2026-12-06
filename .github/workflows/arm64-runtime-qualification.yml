@@ -18,6 +18,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: pr-arm64-runtime-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   native-runtime:
     name: Qualify the exact pull request runtime on ARM64
