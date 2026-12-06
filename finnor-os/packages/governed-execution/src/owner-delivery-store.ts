@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { withTenantTransaction } from '@finnor/db';
 import { LedgerFault } from './protocol.js';
-import { ownerTransportRoute, ownerTransportHash, signOwnerDeliveryOrigin, verifyOwnerDeliveryOrigin, deliverOwnerTransportIntent, recoverOwnerTransportIntent,
+import { ownerTransportRoute, ownerTransportHash, signStoredOwnerDeliveryOrigin, verifyOwnerDeliveryOrigin, deliverOwnerTransportIntent, recoverOwnerTransportIntent,
  type OwnerTransportScope, type OwnerDeliveryEnvelope } from './owner-transport.js';
 
 const fail=(code:string):never=>{throw new LedgerFault(503,code);};
@@ -19,19 +19,67 @@ export async function enqueueOwnerDeliveryInTransaction(c:pg.PoolClient,identity
  const route=await ownerTransportRoute(identity);if(!route)return {status:'OWNER_TRANSPORT_UNCONFIGURED',protectedReceipt:null};
  await activeOwner(c,identity);
  await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['s6-owner-transport',identity])]);
- const args=identityArgs(identity,input.kind,input.identity),payloadDigest=ownerTransportHash(input.payload);
+ const args=identityArgs(identity,input.kind,input.identity);
  const prior=(await c.query(`SELECT envelope,signature,payload_digest FROM finnor_os.s6_owner_delivery_origins WHERE ${predicate}`,args)).rows[0];
  if(prior){
-  if(prior.payload_digest!==payloadDigest)fail('OWNER_TRANSPORT_IDENTITY_IMMUTABLE');
+  if(prior.payload_digest!==ownerTransportHash(input.payload))fail('OWNER_TRANSPORT_IDENTITY_IMMUTABLE');
   verifyOwnerDeliveryOrigin(route,prior.envelope,prior.signature);
  }else{
   const count=await c.query("SELECT count(*)::int n FROM finnor_os.s6_owner_delivery_states WHERE tenant_id=$1 AND principal_id=$2 AND semantic_owner=$3 AND status<>'ACCEPTED'",args.slice(0,3));
   if(count.rows[0].n>=256)fail('OWNER_TRANSPORT_UNRESOLVED_BACKLOG_LIMIT');
-  const signed=await signOwnerDeliveryOrigin(route,{...identity,...input});
-  await c.query('INSERT INTO finnor_os.s6_owner_delivery_origins(tenant_id,principal_id,semantic_owner,kind,identity,payload_digest,envelope,signature) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8)',[...args,payloadDigest,JSON.stringify(signed.envelope),signed.signature]);
+  const signed=await signStoredOwnerDeliveryOrigin(route,{...identity,...input});
+  await c.query('INSERT INTO finnor_os.s6_owner_delivery_origins(tenant_id,principal_id,semantic_owner,kind,identity,payload_digest,envelope,signature) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8)',[...args,signed.payloadDigest,signed.envelopeJson,signed.signature]);
  }
  await c.query("INSERT INTO finnor_os.s6_owner_delivery_states(tenant_id,principal_id,semantic_owner,kind,identity,status,attempts) VALUES($1,$2,$3,$4,$5,'PENDING',0) ON CONFLICT DO NOTHING",args);
  return {status:'AUTHENTICATED_OWNER_INTENT_PENDING_LEDGER',identity:input.identity,protectedReceipt:null};
+}
+
+/** A bounded native reference cut can persist several separately signed
+ * original intents under one active-owner check and one transaction fence. */
+export async function enqueueOwnerReferenceCutsInTransaction(c:pg.PoolClient,identity:OwnerTransportScope,
+ inputs:ReadonlyArray<{identity:string;payload:Record<string,any>}>){
+ if(!inputs.length)return;
+ if(inputs.length===1){
+  await enqueueOwnerDeliveryInTransaction(c,identity,{...inputs[0]!,kind:'REFERENCE'});return;
+ }
+ const ids=inputs.map(input=>input.identity);
+ if(inputs.length>32||new Set(ids).size!==ids.length)fail('OWNER_TRANSPORT_BATCH_LIMIT_INVALID');
+ const route=await ownerTransportRoute(identity);if(!route)return;
+ await activeOwner(c,identity);
+ await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['s6-owner-transport',identity])]);
+ const scopeArgs=[identity.tenantId,identity.principalId,identity.semanticOwner];
+ const existing=await c.query(`SELECT o.identity,o.envelope,o.signature,o.payload_digest,s.status
+  FROM finnor_os.s6_owner_delivery_origins o LEFT JOIN finnor_os.s6_owner_delivery_states s
+   USING(tenant_id,principal_id,semantic_owner,kind,identity)
+  WHERE o.tenant_id=$1 AND o.principal_id=$2 AND o.semantic_owner=$3 AND o.kind='REFERENCE' AND o.identity=ANY($4::text[])`,
+  [...scopeArgs,ids]);
+ const prior=new Map(existing.rows.map(row=>[row.identity,row]));
+ const count=await c.query("SELECT count(*)::int n FROM finnor_os.s6_owner_delivery_states WHERE tenant_id=$1 AND principal_id=$2 AND semantic_owner=$3 AND status<>'ACCEPTED'",scopeArgs);
+ let unresolved=count.rows[0].n;
+ const signed=[];
+ for(const input of inputs){
+  const stored=prior.get(input.identity);
+  if(stored){
+   if(stored.payload_digest!==ownerTransportHash(input.payload))fail('OWNER_TRANSPORT_IDENTITY_IMMUTABLE');
+   verifyOwnerDeliveryOrigin(route,stored.envelope,stored.signature);
+   if(stored.status===null)unresolved++;
+   continue;
+  }
+  if(unresolved>=256)fail('OWNER_TRANSPORT_UNRESOLVED_BACKLOG_LIMIT');
+  signed.push({id:input.identity,...await signStoredOwnerDeliveryOrigin(route,{...identity,...input,kind:'REFERENCE'})});
+  unresolved++;
+ }
+ const current=await ownerTransportRoute(identity);
+ if(!current||ownerTransportHash(current)!==ownerTransportHash(route))fail('OWNER_TRANSPORT_CONFIGURATION_CHANGED');
+ if(signed.length)await c.query(`INSERT INTO finnor_os.s6_owner_delivery_origins
+  (tenant_id,principal_id,semantic_owner,kind,identity,payload_digest,envelope,signature)
+  SELECT $1,$2,$3,'REFERENCE',input.id,input.digest,input.envelope::jsonb,input.signature
+  FROM unnest($4::text[],$5::text[],$6::text[],$7::text[]) WITH ORDINALITY AS input(id,digest,envelope,signature,n)
+  ORDER BY input.n`,[...scopeArgs,signed.map(row=>row.id),signed.map(row=>row.payloadDigest),
+   signed.map(row=>row.envelopeJson),signed.map(row=>row.signature)]);
+ await c.query(`INSERT INTO finnor_os.s6_owner_delivery_states(tenant_id,principal_id,semantic_owner,kind,identity,status,attempts)
+  SELECT $1,$2,$3,'REFERENCE',id,'PENDING',0 FROM unnest($4::text[]) WITH ORDINALITY AS input(id,n)
+  ORDER BY input.n ON CONFLICT DO NOTHING`,[...scopeArgs,ids]);
 }
 
 interface ClaimedDelivery {kind:'REFERENCE'|'EVENT';identity:string;envelope:OwnerDeliveryEnvelope;signature:string;payload_digest:string;lease_token:string;lease_until:Date;attempts:number;delivery_mode:'APPEND'|'RECOVERY_READ';recovery_checks:number}
@@ -44,24 +92,30 @@ async function claimOne(identity:OwnerTransportScope,leaseMs:number):Promise<Cla
    WHERE tenant_id=$1 AND principal_id=$2 AND semantic_owner=$3 AND status='CLAIMED'
     AND delivery_mode='RECOVERY_READ' AND recovery_checks=64 AND lease_until<=clock_timestamp()`,
    [identity.tenantId,identity.principalId,identity.semanticOwner]);
-  const result=await c.query<ClaimedDelivery>(`SELECT o.kind,o.identity,o.envelope,o.signature,o.payload_digest,s.attempts
+  const token=randomUUID();
+  const claimed=await c.query<ClaimedDelivery>(`WITH candidate AS MATERIALIZED (
+   SELECT s.kind,s.identity
    FROM finnor_os.s6_owner_delivery_origins o JOIN finnor_os.s6_owner_delivery_states s
     USING(tenant_id,principal_id,semantic_owner,kind,identity)
    WHERE o.tenant_id=$1 AND o.principal_id=$2 AND o.semantic_owner=$3
     AND (s.delivery_mode='APPEND' AND s.attempts<64 OR s.attempts=64 AND s.recovery_checks<64)
     AND (s.status IN ('PENDING','RETRY') AND s.next_attempt_at<=clock_timestamp()
       OR s.status='CLAIMED' AND s.lease_until<=clock_timestamp())
-   ORDER BY s.next_attempt_at,o.created_at,o.identity LIMIT 1 FOR UPDATE OF s SKIP LOCKED`,[identity.tenantId,identity.principalId,identity.semanticOwner]);
-  const row=result.rows[0];if(!row)return null;
-  const token=randomUUID();
-  const claimed=await c.query<Pick<ClaimedDelivery,'attempts'|'lease_until'|'delivery_mode'|'recovery_checks'>>(`UPDATE finnor_os.s6_owner_delivery_states SET status='CLAIMED',
-   delivery_mode=CASE WHEN attempts=64 THEN 'RECOVERY_READ' ELSE 'APPEND' END,
-   recovery_checks=recovery_checks+CASE WHEN attempts=64 THEN 1 ELSE 0 END,
-   attempts=attempts+CASE WHEN attempts<64 THEN 1 ELSE 0 END,
-   lease_token=$6::uuid,lease_until=clock_timestamp()+$7::integer*interval '1 millisecond',updated_at=clock_timestamp()
-   WHERE ${predicate} RETURNING attempts,lease_until,delivery_mode,recovery_checks`,[...identityArgs(identity,row.kind,row.identity),token,leaseMs]);
-  if(claimed.rowCount!==1)fail('OWNER_TRANSPORT_LEASE_LOST');
-  return {...row,...claimed.rows[0]!,lease_token:token};
+   ORDER BY s.next_attempt_at,o.created_at,o.identity LIMIT 1 FOR UPDATE OF s SKIP LOCKED
+  ), lease AS (
+   UPDATE finnor_os.s6_owner_delivery_states s SET status='CLAIMED',
+    delivery_mode=CASE WHEN s.attempts=64 THEN 'RECOVERY_READ' ELSE 'APPEND' END,
+    recovery_checks=s.recovery_checks+CASE WHEN s.attempts=64 THEN 1 ELSE 0 END,
+    attempts=s.attempts+CASE WHEN s.attempts<64 THEN 1 ELSE 0 END,
+    lease_token=$4::uuid,lease_until=clock_timestamp()+$5::integer*interval '1 millisecond',updated_at=clock_timestamp()
+   FROM candidate
+   WHERE s.tenant_id=$1 AND s.principal_id=$2 AND s.semantic_owner=$3 AND s.kind=candidate.kind AND s.identity=candidate.identity
+   RETURNING s.kind,s.identity,s.attempts,s.lease_token,s.lease_until,s.delivery_mode,s.recovery_checks
+  )
+  SELECT lease.*,o.envelope,o.signature,o.payload_digest FROM lease JOIN finnor_os.s6_owner_delivery_origins o
+    ON o.tenant_id=$1 AND o.principal_id=$2 AND o.semantic_owner=$3 AND o.kind=lease.kind AND o.identity=lease.identity`,
+    [identity.tenantId,identity.principalId,identity.semanticOwner,token,leaseMs]);
+  return claimed.rows[0]??null;
  });
 }
 
@@ -105,10 +159,8 @@ export async function deliverOwnerTransportBatch(identity:OwnerTransportScope,op
   // entries that are waiting behind another request's full network deadline.
   const claim=await claimOne(identity,route.leaseMs);if(!claim)break;report.inspected++;
   try{
-   verifyOwnerDeliveryOrigin(route,claim.envelope,claim.signature);
-   if(claim.envelope.kind!==claim.kind||claim.envelope.identity!==claim.identity||ownerTransportHash(claim.envelope.payload)!==claim.payload_digest)fail('OWNER_ORIGIN_STORAGE_BINDING_INVALID');
    const deliver=claim.delivery_mode==='RECOVERY_READ'?recoverOwnerTransportIntent:deliverOwnerTransportIntent;
-   const delivery=await deliver(identity,claim.envelope,claim.signature,{deadlineAt:claim.lease_until.getTime()});
+   const delivery=await deliver(identity,claim.envelope,claim.signature,{deadlineAt:claim.lease_until.getTime(),storedOrigin:claim});
    await persistReceipt(identity,claim,delivery);report.accepted++;
   }catch(error){
    const code=boundedError(error);report.failures.push({identity:claim.identity,code});

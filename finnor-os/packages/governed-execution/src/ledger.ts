@@ -5,7 +5,12 @@ import { constants } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { canonical, LedgerFault, referencePreimageDigest } from './protocol.js';
+import {
+ canonical, CanonicalPreimageV1, checkReferenceSnapshotFootprint, EVIDENCE_BYTE_LIMIT, LedgerFault,
+ prepareEvidenceReference, referenceContentFootprint, referencePreimageDigest, referencePreimageReuseKey,
+ REFERENCE_PREIMAGE_HEADER_LIMIT, REFERENCE_PREIMAGE_SCHEMA, REFERENCE_SNAPSHOT_QUALIFICATION,
+ type CanonicalContentSpan, type EvidenceReference, type JsonFootprint, type ReferencePreimageManifest, type ReferencePreimageSlot,
+} from './protocol.js';
 import { verifyGovernedRequest } from './request-verifier.js';
 import {s6AdapterContract} from './adapter-contract.js';
 export { canonical, LedgerFault } from './protocol.js';
@@ -23,7 +28,8 @@ const hash=(v:unknown)=>createHash('sha256').update(canonical(v)).digest('hex');
 const bytesHash=(b:Uint8Array|string)=>createHash('sha256').update(b).digest('hex');
 const nativeRequire=createRequire(import.meta.url);
 interface Owner { tokenHash:string; owner:string; tenantId:string; principalId:string; rightsRefs:string[]; append:boolean; read:boolean; sealedAppend:boolean; sealedRead:boolean; protectedExecution?:boolean; dispatch?:boolean }
-interface Reference { id:string; owner:string; version:string; contentDigest:string; content:Json;digestEncoding?:'NATIVE_UTF8_SHA256_V1' }
+type Reference = EvidenceReference<Json>;
+type VerifiedReference = ReturnType<typeof prepareEvidenceReference>;
 interface Receipt extends ObjectValue { schema:string; kind:'EVENT'|'REFERENCE'; identity:string; tenantId:string; principalId:string; semanticOwner:string; rightsRefs:string[]; episodeId:string|null; sequence:number; previousCheckpoint:string|null; checkpointDigest:string; signature:string; sealed:boolean; contentFile:string; storedDigest:string; requestDigest:string; references:Array<Omit<Reference,'content'>> }
 type ObligationHistory=Array<{event:ObjectValue;receipt:Receipt}>;
 const OBLIGATION_HISTORY_LIMIT=512;
@@ -37,6 +43,14 @@ const preparedTypes:Record<string,string[]>={
  S7:['PREREGISTRATION','ASSIGNMENT','EXPOSURE','MEASUREMENT','VALUATION','COST','ASSESSMENT','AGGREGATION','CORRECTION','INVALIDATION','COMPUTE']
 };
 interface State { receipt:Receipt }
+interface ReferenceFrames {
+ receipt:Receipt;
+ descriptor:Omit<ReferencePreimageSlot,'reused'>;
+ reuseKey:string;
+ content:Buffer;
+ originalReceipt:Buffer;
+ footprint:{content:JsonFootprint;receipt:JsonFootprint};
+}
 interface Configuration { policy:ObjectValue; release:ObjectValue; signerPath:string; protectedDirectory:string; contentDirectory:string; sealedEncryptionKeyPath?:string; dispatchConfigPath?:string }
 async function withStoredFile<T>(path:string,secret:boolean,
  scan:(fd:FileHandle,size:number,limit:number)=>Promise<T>):Promise<T>{
@@ -51,14 +65,15 @@ async function withStoredFile<T>(path:string,secret:boolean,
 }
 async function safeRead(path:string,secret=false):Promise<Buffer>{
  return withStoredFile(path,secret,async(fd,size,limit)=>{
-  const chunks:Buffer[]=[];let total=0;
+  let bytes=Buffer.allocUnsafe(size+1),total=0;
   for(;;){
-   // The initial size only sizes buffers, never establishes EOF.
-   const remaining=size-total,chunk=Buffer.allocUnsafe(Math.min(65536,remaining>=0?remaining+1:65536,limit+1-total));
-   const {bytesRead}=await fd.read(chunk,0,chunk.length,null);
-   if(!bytesRead)return Buffer.concat(chunks,total);
+   if(total===bytes.length){
+    const grown=Buffer.allocUnsafe(Math.min(limit+1,Math.max(65536,2*bytes.length)));
+    bytes.copy(grown,0,0,total);bytes=grown;
+   }
+   const {bytesRead}=await fd.read(bytes,total,bytes.length-total,null);
+   if(!bytesRead)return bytes.subarray(0,total);
    total+=bytesRead;if(total>limit)deny(503,'STORED_BYTE_LIMIT');
-   chunks.push(chunk.subarray(0,bytesRead));
   }
  });
 }
@@ -91,11 +106,15 @@ async function atomic(path:string,bytes:string|Buffer){const tmp=path+'.'+random
 const refKey=(tenant:string,id:string)=>canonical([tenant,id]);
 
 export class ExperienceLedger {
- private readonly states=new Map<string,State>();private readonly refs=new Map<string,{reference:Omit<Reference,'content'>;receipt:Receipt}>();
+ private readonly states=new Map<string,State>();private readonly refs=new Map<string,{reference:Omit<Reference,'content'>;receipt:Receipt;span?:CanonicalContentSpan}>();
  private readonly privateKey;private readonly publicKey;private readonly owners:Owner[];private readonly policyDigest:string;private readonly verifierDigest:string;
  private readonly journalPath:string;private readonly anchorPath:string;private readonly lockPath:string;
  private last:Receipt|null=null;private journalHash=bytesHash('');private anchor:any=null;private lockHandle:FileHandle|null=null;
  private readonly commitments:Receipt[]=[];private witnessedHead:ObjectValue|null=null;
+ private readonly auditBuffers:Buffer[]=[];
+ private readonly contentPaths=new WeakMap<Receipt,{name:string;key:string;path:string}>();
+ private readonly referenceFrames=new Map<string,ReferenceFrames>();
+ private retainedReferenceBytes=0;
  private flockSync:((fd:number,flags:'exnb')=>void)|null=null;
  private queue:Promise<unknown>=Promise.resolve();private queued=0;private sealedKey:Buffer|null=null;
  private constructor(private readonly config:Configuration,private readonly reviewerPublicKey:string,key:Buffer) {
@@ -191,8 +210,12 @@ export class ExperienceLedger {
  private verifiedSignature(value:ObjectValue){const {signature,...body}=value;if(!verify(null,Buffer.from(canonical(body)),this.publicKey,Buffer.from(text(signature),'base64')))deny(503,'COMMITMENT_SIGNATURE_INVALID');return body;}
  private async persistAnchor(){this.anchor=this.signed({schema:'finnor.s6.ledger-head.v1',sequence:this.last?.sequence??0,checkpointDigest:this.last?.checkpointDigest??null});await atomic(this.anchorPath,canonical(this.anchor));}
  private committedContentPath(receipt:Receipt):string{
-  if(receipt.contentFile!==bytesHash(canonical([receipt.kind,receipt.tenantId,receipt.identity]))+'.json')deny(503,'CONTENT_PATH_INVALID');
-  return join(this.config.contentDirectory,receipt.contentFile);
+  const key=this.stateKey(receipt),cached=this.contentPaths.get(receipt);
+  if(cached&&cached.name===receipt.contentFile&&cached.key===key)return cached.path;
+  if(receipt.contentFile!==bytesHash(key)+'.json')deny(503,'CONTENT_PATH_INVALID');
+  const path=join(this.config.contentDirectory,receipt.contentFile);
+  this.contentPaths.set(receipt,{name:receipt.contentFile,key,path});
+  return path;
  }
  private async verifiedContentBytes(receipt:Receipt):Promise<Buffer>{
   const bytes=await safeRead(this.committedContentPath(receipt));
@@ -202,11 +225,13 @@ export class ExperienceLedger {
  private async verifyContentDigest(receipt:Receipt,buffer:Buffer):Promise<void>{
   if(await storedDigest(this.committedContentPath(receipt),buffer)!==receipt.storedDigest)deny(503,'COMMITTED_CONTENT_CHANGED');
  }
- private async loadContent(receipt:Receipt):Promise<ObjectValue>{
-  const bytes=await this.verifiedContentBytes(receipt);
+ private async loadContent(receipt:Receipt,verifiedBytes?:Buffer):Promise<ObjectValue>{
+  const bytes=verifiedBytes??await this.verifiedContentBytes(receipt);
   let content:any=JSON.parse(bytes.toString());
   if(receipt.sealed){if(!this.sealedKey)deny(503,'SEALED_KEY_UNAVAILABLE');const envelope=object(content);const dec=createDecipheriv('aes-256-gcm',this.sealedKey,Buffer.from(envelope.iv,'base64'));dec.setAAD(Buffer.from(receipt.requestDigest));dec.setAuthTag(Buffer.from(envelope.tag,'base64'));content=JSON.parse(Buffer.concat([dec.update(Buffer.from(envelope.ciphertext,'base64')),dec.final()]).toString());}
-  if(hash(content)!==receipt.requestDigest)deny(503,'CONTENT_PREIMAGE_MISMATCH');return object(content);
+  // Cold recovery establishes the request preimage. Hot reads authenticate
+  // the same stored bytes against that installed receipt, then decode once.
+  return object(content);
  }
  private async recover(){
   let anchor:any,bytes:Buffer;
@@ -220,7 +245,7 @@ export class ExperienceLedger {
    if(hash(preimage)!==checkpointDigest||receipt.sequence!==(this.last?.sequence??0)+1||receipt.previousCheckpoint!==(this.last?.checkpointDigest??null)||receipt.schema!=='finnor.s6.ledger-receipt.v1')deny(503,'JOURNAL_CHAIN_INVALID');
    const pins=[{releaseId:this.config.release.releaseId,verifierDigest:this.verifierDigest,policyDigest:this.policyDigest},...(this.config.release.compatibleHistory??[])];
    if(!pins.some(pin=>pin.releaseId===receipt.releaseId&&pin.verifierDigest===receipt.verifierDigest&&pin.policyDigest===receipt.policyDigest))deny(503,'HISTORICAL_RELEASE_UNADMITTED_HISTORY_RETAINED');
-   const request=await this.loadContent(receipt);if(this.states.has(this.stateKey(receipt)))deny(503,'DUPLICATE_COMMITTED_IDENTITY');this.install(receipt,request);this.last=receipt;
+   const request=await this.loadContent(receipt);if(hash(request)!==receipt.requestDigest)deny(503,'CONTENT_PREIMAGE_MISMATCH');if(this.states.has(this.stateKey(receipt)))deny(503,'DUPLICATE_COMMITTED_IDENTITY');this.install(receipt);this.last=receipt;
    if(anchor&&receipt.sequence===anchor.sequence&&receipt.checkpointDigest!==anchor.checkpointDigest)deny(503,'HEAD_FORKED');
   }
   if(anchor&&((this.last?.sequence??0)<anchor.sequence||anchor.sequence===0&&anchor.checkpointDigest!==null))deny(503,'ACKNOWLEDGED_HISTORY_TRUNCATED');
@@ -229,7 +254,14 @@ export class ExperienceLedger {
   this.journalHash=bytesHash(bytes);this.anchor=anchor;await this.ensureWitness();await this.persistAnchor();
  }
  private stateKey(receipt:Pick<Receipt,'kind'|'tenantId'|'identity'>){return canonical([receipt.kind,receipt.tenantId,receipt.identity]);}
- private install(receipt:Receipt,request:ObjectValue){this.states.set(this.stateKey(receipt),{receipt});this.commitments.push(receipt);for(const reference of receipt.references){const key=refKey(receipt.tenantId,reference.id);const prior=this.refs.get(key);if(prior&&hash(prior.reference)!==hash(reference))deny(503,'REFERENCE_HISTORY_CONFLICT');this.refs.set(key,{reference,receipt});}}
+ private install(receipt:Receipt,spans?:ReadonlyMap<string,CanonicalContentSpan>){
+  this.states.set(this.stateKey(receipt),{receipt});this.commitments.push(receipt);
+  for(const reference of receipt.references){
+   const key=refKey(receipt.tenantId,reference.id),prior=this.refs.get(key);
+   if(prior&&hash(prior.reference)!==hash(reference))deny(503,'REFERENCE_HISTORY_CONFLICT');
+   this.refs.set(key,{reference,receipt,span:spans?.get(reference.id)});
+  }
+ }
  async close(){const fd=this.lockHandle;this.lockHandle=null;if(fd)await fd.close();}
  authenticate(token:string):Owner{const d=bytesHash(token);const owner=this.owners.find(o=>timingSafeEqual(Buffer.from(o.tokenHash,'hex'),Buffer.from(d,'hex')));return owner??deny(401,'UNAUTHENTICATED_OWNER');}
  /** A fresh signed nonce response prevents replay; the external witness owns
@@ -248,12 +280,14 @@ export class ExperienceLedger {
    instant(claim.acknowledgedAt);this.witnessedHead=answer;return {sequence:claim.sequence as number,checkpointDigest:claim.checkpointDigest as string|null};
   }catch(error){if(error instanceof LedgerFault)throw error;deny(503,'WITNESS_UNAVAILABLE');}finally{clearTimeout(timer);}
  }
- private async ensureWitness(){
-  if(!this.config.policy.witness)return;
-  const deadlineAt=Date.now()+5000;let head=await this.witnessRequest('READ',null,[],deadlineAt);
-  const localSequence=this.last?.sequence??0,localCheckpoint=this.last?.checkpointDigest??null;
-  if(head.sequence>localSequence)deny(503,'WITNESSED_HISTORY_ROLLED_BACK');
+ private async readWitnessPrefix(deadlineAt:number){
+  const head=await this.witnessRequest('READ',null,[],deadlineAt);
+  if(head.sequence>(this.last?.sequence??0))deny(503,'WITNESSED_HISTORY_ROLLED_BACK');
   if(head.checkpointDigest!==(head.sequence===0?null:this.commitments[head.sequence-1]?.checkpointDigest))deny(503,'WITNESSED_HISTORY_FORKED');
+  return head;
+ }
+ private async finishWitness(head:{sequence:number;checkpointDigest:string|null},deadlineAt:number){
+  const localSequence=this.last?.sequence??0,localCheckpoint=this.last?.checkpointDigest??null;
   while(head.sequence<localSequence){
    const steps=this.commitments.slice(head.sequence,Math.min(localSequence,head.sequence+256)).map(receipt=>({sequence:receipt.sequence,previousCheckpoint:receipt.previousCheckpoint,checkpointDigest:receipt.checkpointDigest}));
    const next=await this.witnessRequest('ADVANCE',head,steps,deadlineAt),last=steps.at(-1)!;
@@ -261,19 +295,66 @@ export class ExperienceLedger {
   }
   if(head.sequence!==localSequence||head.checkpointDigest!==localCheckpoint)deny(503,'WITNESS_HISTORY_CONFLICT');
  }
- private async integrity(){await this.verifyRelease();const journal=await safeRead(this.journalPath,true),anchor=JSON.parse((await safeRead(this.anchorPath,true)).toString());if(bytesHash(journal)!==this.journalHash||hash(anchor)!==hash(this.anchor))deny(503,'PROTECTED_HISTORY_CHANGED');
-  // install receives a canonical-verified preimage from recover or commit.
-  // Every request still verifies every ordinary file's exact committed bytes.
-  // Identical SHA256-bound bytes retain that verified preimage; decoding all
-  // historical requests again adds no acceptance condition. Reads decode again.
-  const states=[...this.states.values()];
-  const buffers=Array.from({length:Math.min(states.length,8)},()=>Buffer.allocUnsafe(1024*1024));
+ private async ensureWitness(){
+  if(!this.config.policy.witness)return;
+  const deadlineAt=Date.now()+5000;
+  await this.finishWitness(await this.readWitnessPrefix(deadlineAt),deadlineAt);
+ }
+ private async acknowledgeAppend(receipt:Receipt){
+  if(!this.config.policy.witness)return;
+  const prior=this.witnessedHead;
+  if(!prior||prior.sequence!==receipt.sequence-1||prior.checkpointDigest!==receipt.previousCheckpoint)deny(503,'WITNESS_HISTORY_CONFLICT');
+  const expectedHead={sequence:prior.sequence,checkpointDigest:prior.checkpointDigest};
+  const next=await this.witnessRequest('ADVANCE',expectedHead,[{
+   sequence:receipt.sequence,previousCheckpoint:receipt.previousCheckpoint,checkpointDigest:receipt.checkpointDigest,
+  }],Date.now()+5000);
+  if(next.sequence!==receipt.sequence||next.checkpointDigest!==receipt.checkpointDigest)deny(503,'WITNESS_ADVANCE_CONFLICT');
+ }
+ private async auditProtectedFiles(){
+  const [release,journal,anchor]=await Promise.allSettled([this.verifyRelease(),safeRead(this.journalPath,true),safeRead(this.anchorPath,true)]);
+  if(release.status==='rejected')throw release.reason;
+  if(journal.status==='rejected')throw journal.reason;
+  if(anchor.status==='rejected')throw anchor.reason;
+  if(bytesHash(journal.value)!==this.journalHash||hash(JSON.parse(anchor.value.toString()))!==hash(this.anchor))deny(503,'PROTECTED_HISTORY_CHANGED');
+ }
+ private async auditOrdinaryFiles(retain?:ReadonlySet<Receipt>){
+  // Ordinary storage remains untrusted. All acknowledged files are read and
+  // hashed even when the requested references are known to the reader.
+  const states=[...this.states.values()],buffers=this.auditBuffers;
+  const bytes=new Map<Receipt,Buffer>();
+  while(buffers.length<Math.min(states.length,8))buffers.push(Buffer.allocUnsafe(1024*1024));
   for(let offset=0;offset<states.length;offset+=buffers.length){
-   const checked=await Promise.allSettled(states.slice(offset,offset+buffers.length)
-    .map((state,index)=>this.verifyContentDigest(state.receipt,buffers[index]!)));
+   const checked=await Promise.allSettled(states.slice(offset,offset+buffers.length).map(async(state,index)=>{
+    if(retain?.has(state.receipt))bytes.set(state.receipt,await this.verifiedContentBytes(state.receipt));
+    else await this.verifyContentDigest(state.receipt,buffers[index]!);
+   }));
    for(const result of checked)if(result.status==='rejected')throw result.reason;
   }
-  await this.ensureWitness();}
+  return bytes;
+ }
+ private async integrity(){
+  await this.auditProtectedFiles();
+  await this.auditOrdinaryFiles();
+  await this.ensureWitness();
+ }
+ private async auditSnapshot(retain:ReadonlySet<Receipt>){
+  await this.auditProtectedFiles();
+  // READ is non-mutating. At a matching witnessed head, the ordinary scan
+  // itself supplies fresh post-witness bytes, including the selected files.
+  if(!this.config.policy.witness)return await this.auditOrdinaryFiles(retain);
+  const deadlineAt=Date.now()+5000,head=await this.readWitnessPrefix(deadlineAt);
+  if(head.sequence===(this.last?.sequence??0)){
+   const audited=await this.auditOrdinaryFiles(retain);
+   if(Date.now()<deadlineAt)return audited;
+   await this.ensureWitness();
+   return undefined;
+  }
+  // Recovering an unacknowledged suffix retains the older ordering. Check
+  // every file before publishing any witness advance, then recheck selected files.
+  await this.auditOrdinaryFiles();
+  await this.finishWitness(head,deadlineAt);
+  return undefined;
+ }
  private serialized<T>(fn:()=>Promise<T>):Promise<T>{if(this.queued>=256)return Promise.reject(new LedgerFault(429,'APPEND_BACKLOG_LIMIT'));this.queued++;const next=this.queue.then(fn,fn);this.queue=next.catch(()=>undefined);return next.finally(()=>{this.queued--;});}
  async health(owner:Owner){if(!owner.read)deny(403,'READ_NOT_AUTHORIZED');return this.serialized(async()=>{await this.integrity();return {status:'AVAILABLE',sequence:this.last?.sequence??0,checkpointDigest:this.last?.checkpointDigest??null,domain:this.config.policy.domain,nonrollbackableWitness:this.config.policy.witness?'PINNED_PROTOCOL_VERIFIED_DEPLOYMENT_QUALIFICATION_EXTERNAL':'REQUIRED_EXTERNAL_DEPENDENCY',witness:this.witnessedHead};});}
  async verifyRequest(owner:Owner,input:unknown){
@@ -292,17 +373,53 @@ export class ExperienceLedger {
   });
  }
  private scope(owner:Owner,event:ObjectValue,sealed:boolean){if(!owner.append||sealed&&!owner.sealedAppend)deny(403,'APPEND_NOT_AUTHORIZED');if(event.tenantId!==owner.tenantId||event.principalId!==owner.principalId||event.semanticOwner!==owner.owner)deny(403,'SEMANTIC_OWNER_IDENTITY_MISMATCH');const rights=event.rightsRefs??(event.rightsRef?[event.rightsRef]:[]);list(rights).forEach(text);if(!rights.length||rights.some((r:string)=>!owner.rightsRefs.includes(r)))deny(403,'RIGHTS_NOT_AUTHORIZED');return [...new Set<string>(rights)].sort();}
- private validateReferences(owner:Owner,refs:any[],rightsRefs:string[],sealed:boolean):Reference[]{
-  const ids=new Set<string>();return refs.map(raw=>{const ref=object(raw);exactKeys(ref,['id','owner','version','contentDigest','content','digestEncoding']);text(ref.id);text(ref.version);hex(ref.contentDigest);if(ids.has(ref.id)||ref.owner!==owner.owner)deny(403,'REFERENCE_OWNER_OR_IDENTITY_MISMATCH');ids.add(ref.id);if(referencePreimageDigest(ref as Reference)!==ref.contentDigest)deny(409,'REFERENCE_PREIMAGE_INVALID');const prior=this.refs.get(refKey(owner.tenantId,ref.id));const {content,...commitment}=ref;
-   if(prior&&(hash(prior.reference)!==hash(commitment)||prior.receipt.sealed!==sealed||prior.receipt.rightsRefs.some(r=>!rightsRefs.includes(r))))deny(409,'REFERENCE_IDENTITY_IMMUTABLE');return ref as Reference;});
+ private validateReferences(owner:Owner,refs:any[],rightsRefs:string[],sealed:boolean):VerifiedReference[]{
+  const ids=new Set<string>();return refs.map(raw=>{
+   const ref=object(raw);exactKeys(ref,['id','owner','version','contentDigest','content','digestEncoding']);text(ref.id);text(ref.version);hex(ref.contentDigest);
+   if(ids.has(ref.id)||ref.owner!==owner.owner)deny(403,'REFERENCE_OWNER_OR_IDENTITY_MISMATCH');
+   ids.add(ref.id);const verified=prepareEvidenceReference(ref as Reference);
+   if(verified.preimage.bytes.digest()!==ref.contentDigest)deny(409,'REFERENCE_PREIMAGE_INVALID');
+   const prior=this.refs.get(refKey(owner.tenantId,ref.id));
+   if(prior&&(hash(prior.reference)!==hash(verified.identity)||prior.receipt.sealed!==sealed||prior.receipt.rightsRefs.some(r=>!rightsRefs.includes(r))))deny(409,'REFERENCE_IDENTITY_IMMUTABLE');
+   return verified;
+  });
  }
- async registerReference(owner:Owner,input:any){const request=object(input);exactKeys(request,['reference','relatedReferences','rightsRefs','sealed']);const sealed=request.sealed===true;if(request.sealed!==undefined&&typeof request.sealed!=='boolean')deny(400,'SEAL_INVALID');const rights=this.scope(owner,{tenantId:owner.tenantId,principalId:owner.principalId,semanticOwner:owner.owner,rightsRefs:request.rightsRefs},sealed);return this.serialized(async()=>{await this.integrity();const related=list(request.relatedReferences??[],255),refs=this.validateReferences(owner,[request.reference,...related],rights,sealed);return this.commit(owner,request,'REFERENCE',refs[0]!.id,null,rights,refs,sealed);});}
+ private requestPreimage(request:ObjectValue,refs:VerifiedReference[],kind:Receipt['kind'],sealed:boolean){
+  const spans=new Map<string,CanonicalContentSpan>();
+  if(sealed||!refs.length){
+   const fields=refs.map(ref=>ref.canonicalFields);
+   const value=kind==='EVENT'?{...request,references:fields}:{...request,reference:fields[0],
+    ...(Array.isArray(request.relatedReferences)?{relatedReferences:fields.slice(1)}:{})};
+   return {preimage:CanonicalPreimageV1.encode(value),spans};
+  }
+  const fields=refs.map(({identity,preimage})=>({...identity,
+   content:preimage.bytes instanceof CanonicalPreimageV1?preimage.bytes:CanonicalPreimageV1.encode(preimage.bytes.text)}));
+  const value=kind==='EVENT'?{...request,references:fields}:{...request,reference:fields[0],
+   ...(Array.isArray(request.relatedReferences)?{relatedReferences:fields.slice(1)}:{})};
+  const indexed=CanonicalPreimageV1.index(value,new Set(fields.map(ref=>ref.content)));
+  for(const {id,content} of fields){
+   const span=indexed.spans.get(content)??deny(500,'EVIDENCE_CONTENT_SPAN_UNAVAILABLE');
+   spans.set(id,span);
+  }
+  return {preimage:indexed.preimage,spans};
+ }
+ async registerReference(owner:Owner,input:any){
+  const request=object(input);exactKeys(request,['reference','relatedReferences','rightsRefs','sealed']);
+  const sealed=request.sealed===true;if(request.sealed!==undefined&&typeof request.sealed!=='boolean')deny(400,'SEAL_INVALID');
+  const rights=this.scope(owner,{tenantId:owner.tenantId,principalId:owner.principalId,semanticOwner:owner.owner,rightsRefs:request.rightsRefs},sealed);
+  return this.serialized(async()=>{
+   await this.integrity();
+   const related=list(request.relatedReferences??[],255),refs=this.validateReferences(owner,[request.reference,...related],rights,sealed);
+   const exact=this.requestPreimage(request,refs,'REFERENCE',sealed);
+   return this.commit(owner,request,'REFERENCE',refs[0]!.identity.id,null,rights,refs,sealed,exact);
+  });
+ }
  async append(owner:Owner,input:any){const request=object(input);exactKeys(request,['event','parents','references','sealed']);const event=object(request.event),sealed=request.sealed===true;if(request.sealed!==undefined&&typeof request.sealed!=='boolean')deny(400,'SEAL_INVALID');const rights=this.scope(owner,event,sealed);
   if(event.detail?.schema==='finnor.s6.protected-execution.v1'&&owner.protectedExecution!==true)deny(403,'PROTECTED_EXECUTION_APPEND_NOT_AUTHORIZED');
   return this.serialized(async()=>{await this.integrity();const identity=text(event.eventId);const existing=this.states.get(canonical(['EVENT',owner.tenantId,identity]));if(existing){if(hash(request)!==existing.receipt.requestDigest)deny(409,'EVENT_IDENTITY_IMMUTABLE');return {receipt:existing.receipt};}
    const ownerNumber=/^S([1-8])$/.exec(owner.owner)?.[1];if(!ownerNumber||event.schema!==`finnor.s${ownerNumber}.experience.v1`||!preparedTypes[owner.owner]?.includes(event.type)||!(owner.owner==='S7'?['H0','H1','H2']:['H0','H1']).includes(event.horizon)||(Object.hasOwn(event,'protectedReceipt')&&event.protectedReceipt!==null)||(Object.hasOwn(event,'appendAuthorityGranted')&&event.appendAuthorityGranted!==false))deny(400,'UNSUPPORTED_PREPARED_EVENT');text(event.type);text(event.uncertainty);text(event.episodeId);text(event.revisionRef);hex(event.contentDigest);instant(event.knowledgeAt);instant(event.validAt);
    const {eventId,...body}=event;if(identity!==`s${ownerNumber}-event:${hash(body)}`)deny(409,'EVENT_IDENTITY_PREIMAGE_INVALID');
-   const refs=this.validateReferences(owner,list(request.references),rights,sealed);const local=new Map(refs.map(r=>[r.id,r]));
+   const refs=this.validateReferences(owner,list(request.references),rights,sealed);const local=new Map(refs.map(r=>[r.identity.id,r.identity]));
    const resolveRef=(id:string)=>{const localRef=local.get(text(id));if(localRef)return localRef;const accepted=this.refs.get(refKey(owner.tenantId,id));if(!accepted||accepted.receipt.sealed&&!owner.sealedRead||accepted.receipt.rightsRefs.some(r=>!owner.rightsRefs.includes(r)))deny(409,'UNCOMMITTED_OR_UNAUTHORIZED_REFERENCE');return accepted.reference;};
    const revision=resolveRef(event.revisionRef);
    // S3–S5 bind contentDigest to detail; revisionRef names a distinct subject.
@@ -316,49 +433,161 @@ export class ExperienceLedger {
    const causal=list(event.causalParents).map(parent=>text(parent));for(const parent of causal){if(!supplied.has(parent))deny(409,'CAUSAL_PARENT_RECEIPT_MISSING');if(parents.find(p=>p.eventId===parent)?.episodeId!==event.episodeId)deny(409,'CAUSAL_PARENT_EPISODE_INVALID');}
    if([...supplied].some(id=>!expectedParents.includes(id)&&!causal.includes(id)))deny(409,'UNBOUND_PARENT');
    for(const dependency of list(event.dependencyRefs,owner.owner==='S1'?5002:256))resolveRef(text(dependency));if(event.freshnessRef)resolveRef(text(event.freshnessRef));for(const freshness of list(event.freshnessRefs??[]))resolveRef(text(freshness));for(const provenance of list(event.provenanceRefs??[],owner.owner==='S1'?1000:256)){const supplied=typeof provenance==='string'?null:object(provenance);const ref=resolveRef(typeof provenance==='string'?provenance:text(supplied!.revisionId??supplied!.id));if(supplied&&supplied.contentDigest&&ref.contentDigest!==supplied.contentDigest)deny(409,'PROVENANCE_REVISION_DIGEST_MISMATCH');}if(event.modelComputeRef)resolveRef(typeof event.modelComputeRef==='string'?event.modelComputeRef:text(object(event.modelComputeRef).id));
-   return this.commit(owner,request,'EVENT',identity,event.episodeId,rights,refs,sealed);
+   const exact=this.requestPreimage(request,refs,'EVENT',sealed);
+   return this.commit(owner,request,'EVENT',identity,event.episodeId,rights,refs,sealed,exact);
   });
  }
- private async commit(owner:Owner,request:ObjectValue,kind:Receipt['kind'],identity:string,episodeId:string|null,rightsRefs:string[],refs:Reference[],sealed:boolean){
-  const key=canonical([kind,owner.tenantId,identity]),requestDigest=hash(request),existing=this.states.get(key);if(existing){if(existing.receipt.requestDigest!==requestDigest)deny(409,'IDENTITY_IMMUTABLE');return {receipt:existing.receipt};}
+ private async commit(owner:Owner,request:ObjectValue,kind:Receipt['kind'],identity:string,episodeId:string|null,rightsRefs:string[],refs:VerifiedReference[],sealed:boolean,exact:ReturnType<ExperienceLedger['requestPreimage']>){
+  const key=canonical([kind,owner.tenantId,identity]),requestDigest=exact.preimage.digest(),existing=this.states.get(key);if(existing){if(existing.receipt.requestDigest!==requestDigest)deny(409,'IDENTITY_IMMUTABLE');return {receipt:existing.receipt};}
   if(this.states.size>=this.config.policy.maxEntries)deny(429,'ENTRY_LIMIT');if(sealed&&!this.sealedKey)deny(503,'SEALED_KEY_UNAVAILABLE');
-  let bytes=Buffer.from(canonical(request));if(sealed){const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',this.sealedKey!,iv);cipher.setAAD(Buffer.from(requestDigest));const ciphertext=Buffer.concat([cipher.update(bytes),cipher.final()]);bytes=Buffer.from(canonical({schema:'finnor.s6.sealed-content.v1',iv:iv.toString('base64'),tag:cipher.getAuthTag().toString('base64'),ciphertext:ciphertext.toString('base64')}));}
-  const contentFile=bytesHash(key)+'.json';await atomic(join(this.config.contentDirectory,contentFile),bytes);
-  const preimage={schema:'finnor.s6.ledger-receipt.v1',kind,identity,...(kind==='EVENT'?{eventId:identity,eventDigest:hash(request.event)}:{}),tenantId:owner.tenantId,principalId:owner.principalId,semanticOwner:owner.owner,protectedExecution:owner.protectedExecution===true,rightsRefs,episodeId,sequence:(this.last?.sequence??0)+1,previousCheckpoint:this.last?.checkpointDigest??null,sealed,requestDigest,contentFile,storedDigest:bytesHash(bytes),references:refs.map(({content,...r})=>r),parentCheckpoints:(request.parents??[]).map((p:Receipt)=>p.checkpointDigest),releaseId:this.config.release.releaseId,verifierDigest:this.verifierDigest,policyDigest:this.policyDigest,appendAt:new Date().toISOString()};
+  let stored=exact.preimage.text,storedDigest=requestDigest;
+  if(sealed){
+   const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',this.sealedKey!,iv);cipher.setAAD(Buffer.from(requestDigest));
+   const ciphertext=Buffer.concat([cipher.update(exact.preimage.text,'utf8'),cipher.final()]);
+   stored=canonical({schema:'finnor.s6.sealed-content.v1',iv:iv.toString('base64'),tag:cipher.getAuthTag().toString('base64'),ciphertext:ciphertext.toString('base64')});
+   storedDigest=bytesHash(stored);
+  }
+  const contentFile=bytesHash(key)+'.json';await atomic(join(this.config.contentDirectory,contentFile),stored);
+  const preimage={schema:'finnor.s6.ledger-receipt.v1',kind,identity,...(kind==='EVENT'?{eventId:identity,eventDigest:hash(request.event)}:{}),tenantId:owner.tenantId,principalId:owner.principalId,semanticOwner:owner.owner,protectedExecution:owner.protectedExecution===true,rightsRefs,episodeId,sequence:(this.last?.sequence??0)+1,previousCheckpoint:this.last?.checkpointDigest??null,sealed,requestDigest,contentFile,storedDigest,references:refs.map(ref=>ref.identity),parentCheckpoints:(request.parents??[]).map((p:Receipt)=>p.checkpointDigest),releaseId:this.config.release.releaseId,verifierDigest:this.verifierDigest,policyDigest:this.policyDigest,appendAt:new Date().toISOString()};
   const receipt=this.signed({...preimage,checkpointDigest:hash(preimage)}) as Receipt;
   const fd=await open(this.journalPath,'a',0o600);try{await fd.writeFile(canonical(receipt)+'\n');await fd.sync();}finally{await fd.close();}
-  this.install(receipt,request);this.last=receipt;this.journalHash=bytesHash(await safeRead(this.journalPath,true));await this.persistAnchor();await this.ensureWitness();return {receipt};
+  this.install(receipt,exact.spans);this.last=receipt;this.journalHash=bytesHash(await safeRead(this.journalPath,true));await this.persistAnchor();await this.acknowledgeAppend(receipt);return {receipt};
  }
  async read(owner:Owner,identity:string){if(!owner.read)deny(403,'READ_NOT_AUTHORIZED');return this.serialized(async()=>{await this.integrity();const state=this.states.get(canonical(['EVENT',owner.tenantId,identity]));if(!state)deny(404,'EVENT_NOT_FOUND');if(state.receipt.sealed&&!owner.sealedRead||state.receipt.rightsRefs.some(r=>!owner.rightsRefs.includes(r)))deny(403,'EVALUATOR_OR_RIGHTS_NOT_AUTHORIZED');return {event:(await this.loadContent(state.receipt)).event,receipt:state.receipt};});}
  async readReference(owner:Owner,id:string){
   if(!owner.read)deny(403,'READ_NOT_AUTHORIZED');text(id);
   return this.serialized(async()=>{
-   await this.integrity();return await this.referenceAtHead(owner,id)??deny(404,'REFERENCE_NOT_FOUND');
+   await this.integrity();
+   const found=await this.referenceAtHead(owner,id)??deny(404,'REFERENCE_NOT_FOUND');
+   return found.wire;
   });
  }
- private async referenceAtHead(owner:Owner,id:string){
+ private readableReference(owner:Owner,id:string){
   const accepted=this.refs.get(refKey(owner.tenantId,id));if(!accepted)return null;
   if(accepted.receipt.sealed&&!owner.sealedRead||accepted.receipt.rightsRefs.some(r=>!owner.rightsRefs.includes(r)))deny(403,'EVALUATOR_OR_RIGHTS_NOT_AUTHORIZED');
-  const committed=await this.loadContent(accepted.receipt);
-  const reference=accepted.receipt.kind==='REFERENCE'?[committed.reference,...list(committed.relatedReferences??[],255)].find(r=>r.id===id):list(committed.references).find(r=>r.id===id);
-  if(!reference||referencePreimageDigest(reference)!==accepted.reference.contentDigest)deny(503,'ACCEPTED_REFERENCE_PREIMAGE_UNAVAILABLE');
-  return {reference,receipt:accepted.receipt};
+  return accepted;
  }
- async readReferenceSnapshot(owner:Owner,input:unknown){
+ private async referenceAtHead(owner:Owner,id:string,requests?:Map<Receipt,ObjectValue>,audited?:ReadonlyMap<Receipt,Buffer>){
+  const accepted=this.readableReference(owner,id);if(!accepted)return null;
+  const committed=requests?.get(accepted.receipt)??await this.loadContent(accepted.receipt,audited?.get(accepted.receipt));
+  requests?.set(accepted.receipt,committed);
+  const reference=accepted.receipt.kind==='REFERENCE'?[committed.reference,...list(committed.relatedReferences??[],255)].find(r=>r.id===id):list(committed.references).find(r=>r.id===id);
+  if(!reference)deny(503,'ACCEPTED_REFERENCE_PREIMAGE_UNAVAILABLE');
+  const verified=prepareEvidenceReference(reference);
+  if(verified.preimage.bytes.digest()!==accepted.reference.contentDigest)deny(503,'ACCEPTED_REFERENCE_PREIMAGE_UNAVAILABLE');
+  return {wire:{reference,receipt:accepted.receipt},verified};
+ }
+ private referenceSnapshotRequest(owner:Owner,input:unknown){
   if(!owner.read)deny(403,'READ_NOT_AUTHORIZED');
   const request=object(input);exactKeys(request,['ids','nonce']);
   const ids=list(request.ids,2).map(text),nonce=hex(request.nonce);
   if(!ids.length||new Set(ids).size!==ids.length)deny(400,'REFERENCE_SNAPSHOT_IDS_INVALID');
+  return {ids,nonce};
+ }
+ private referenceSnapshotBinding(owner:Owner,ids:string[],nonce:string):Omit<ReferencePreimageManifest,'schema'|'results'>{
+  return {nonce,ids,semanticOwner:owner.owner,tenantId:owner.tenantId,principalId:owner.principalId,rightsRefs:[...owner.rightsRefs].sort(),
+   sequence:this.last?.sequence??0,checkpointDigest:this.last?.checkpointDigest??null,checkedAt:new Date().toISOString(),
+   releaseId:this.config.release.releaseId,verifierDigest:this.verifierDigest,policyDigest:this.policyDigest,domain:this.config.policy.domain,
+   executionAuthorityGranted:false as const,qualification:REFERENCE_SNAPSHOT_QUALIFICATION};
+ }
+ async readReferenceSnapshot(owner:Owner,input:unknown){
+  const {ids,nonce}=this.referenceSnapshotRequest(owner,input);
   return this.serialized(async()=>{
    await this.integrity();
-   const results=[];for(const id of ids)results.push(await this.referenceAtHead(owner,id));
-   const snapshot=this.signed({schema:'finnor.s6.reference-snapshot.v1',nonce,ids,
-    semanticOwner:owner.owner,tenantId:owner.tenantId,principalId:owner.principalId,rightsRefs:[...owner.rightsRefs].sort(),
-    sequence:this.last?.sequence??0,checkpointDigest:this.last?.checkpointDigest??null,checkedAt:new Date().toISOString(),
-    releaseId:this.config.release.releaseId,verifierDigest:this.verifierDigest,policyDigest:this.policyDigest,domain:this.config.policy.domain,
-    results,executionAuthorityGranted:false,qualification:'AUTHENTICATED_REFERENCE_SNAPSHOT_ONLY_NO_EFFECT_AUTHORITY_OR_BUSINESS_TRUTH'});
-   if(Buffer.byteLength(canonical({snapshot}))>8*1024*1024)deny(413,'REFERENCE_SNAPSHOT_BYTE_BOUND');
-   return {snapshot};
+   const requests=new Map<Receipt,ObjectValue>(),verified=[];
+   for(const id of ids)verified.push(await this.referenceAtHead(owner,id,requests));
+   const results=verified.map(row=>row?.wire??null);
+   const body={schema:'finnor.s6.reference-snapshot.v1',...this.referenceSnapshotBinding(owner,ids,nonce),results};
+   const exact=CanonicalPreimageV1.encode({...body,results:verified.map(row=>row?{reference:row.verified.canonicalFields,receipt:row.wire.receipt}:null)});
+   const signature=exact.sign(this.privateKey).toString('base64');
+   exact.checkSignedWrapper('snapshot',signature,new LedgerFault(413,'REFERENCE_SNAPSHOT_BYTE_BOUND'));
+   return {snapshot:{...body,signature}};
+  });
+ }
+ private async referenceFramesAtHead(owner:Owner,id:string,requests:Map<Receipt,ObjectValue>,checked:Set<Receipt>,audited?:ReadonlyMap<Receipt,Buffer>){
+  const accepted=this.readableReference(owner,id);if(!accepted)return null;
+  const key=refKey(owner.tenantId,id),previous=this.referenceFrames.get(key);
+  if(previous?.receipt===accepted.receipt){
+   // The complete ordinary history was checked before the witness. Preserve
+   // the selected receipt's fresh content check after the witness as well.
+   if(!audited&&!checked.has(accepted.receipt)){
+    this.auditBuffers[0]??=Buffer.allocUnsafe(1024*1024);
+    await this.verifyContentDigest(accepted.receipt,this.auditBuffers[0]);
+    checked.add(accepted.receipt);
+   }
+   return previous;
+  }
+  let content:Buffer,measured:JsonFootprint;
+  if(accepted.span){
+   // This index was calculated from the exact SHA-bound request at commit.
+   // Extracting a span from freshly matched file bytes preserves that proof.
+   const file=audited?.get(accepted.receipt)??await this.verifiedContentBytes(accepted.receipt);
+   const {offset,byteLength}=accepted.span,span=file.subarray(offset,offset+byteLength);
+   if(span.length!==byteLength)deny(503,'EVIDENCE_CONTENT_SPAN_UNAVAILABLE');
+   if(accepted.reference.digestEncoding==='NATIVE_UTF8_SHA256_V1'){
+    const text=JSON.parse(span.toString('utf8'));
+    if(typeof text!=='string')deny(503,'EVIDENCE_CONTENT_SPAN_UNAVAILABLE');
+    content=Buffer.from(text,'utf8');
+    if(content.toString('utf8')!==text)return undefined;
+   }else content=Buffer.from(span);
+   measured=accepted.span;
+  }else{
+   const row=await this.referenceAtHead(owner,id,requests,audited)??deny(503,'ACCEPTED_REFERENCE_PREIMAGE_UNAVAILABLE');
+   const preimage=row.verified.preimage;
+   content=preimage.bytes.copyBytes();
+   // V1 retains the original spelling of a historical unpaired surrogate.
+   if(preimage.encoding==='NATIVE_UTF8_SHA256_V1'&&content.toString('utf8')!==preimage.bytes.text)return undefined;
+   measured=referenceContentFootprint(row.verified);
+  }
+  checked.add(accepted.receipt);
+  const receipt=CanonicalPreimageV1.encode(accepted.receipt),originalReceipt=receipt.copyBytes();
+  const descriptor={reference:accepted.reference,checkpointDigest:accepted.receipt.checkpointDigest,
+   contentBytes:content.length,receiptBytes:originalReceipt.length,receiptDigest:bytesHash(originalReceipt)};
+  const length=content.length+originalReceipt.length;
+  const frames={receipt:accepted.receipt,descriptor,reuseKey:referencePreimageReuseKey(descriptor),content,originalReceipt,
+   footprint:{content:{nodes:measured.nodes,depth:measured.depth,byteLength:measured.byteLength},
+    receipt:{nodes:receipt.nodes,depth:receipt.depth,byteLength:originalReceipt.length}}};
+  if(!accepted.receipt.sealed&&length<=EVIDENCE_BYTE_LIMIT){
+   const old=this.referenceFrames.get(key);
+   if(old){this.retainedReferenceBytes-=old.content.length+old.originalReceipt.length;this.referenceFrames.delete(key);}
+   while(this.retainedReferenceBytes+length>EVIDENCE_BYTE_LIMIT||this.referenceFrames.size>=2){
+    const oldest=this.referenceFrames.keys().next().value!;
+    const expired=this.referenceFrames.get(oldest)!;
+    this.retainedReferenceBytes-=expired.content.length+expired.originalReceipt.length;
+    this.referenceFrames.delete(oldest);
+   }
+   this.referenceFrames.set(key,frames);this.retainedReferenceBytes+=length;
+  }
+  return frames;
+ }
+ async readReferencePreimages(owner:Owner,input:unknown,offered:string|undefined):Promise<Buffer[]|null>{
+  const {ids,nonce}=this.referenceSnapshotRequest(owner,input);
+  const offers=offered===undefined?ids.map(()=>'-'):offered.split(',');
+  if(offers.length!==ids.length||offers.some(value=>value!=='-'&&!/^[a-f0-9]{64}$/.test(value)))deny(400,'REFERENCE_PREIMAGE_OFFER_INVALID');
+  return this.serialized(async()=>{
+   const retain=new Set<Receipt>();
+   for(const id of ids){
+    const key=refKey(owner.tenantId,id),accepted=this.refs.get(key),receipt=accepted?.receipt;
+    if(receipt&&(!receipt.sealed||owner.sealedRead)&&receipt.rightsRefs.every(ref=>owner.rightsRefs.includes(ref))
+      &&this.referenceFrames.get(key)?.receipt!==receipt)retain.add(receipt);
+   }
+   const audited=await this.auditSnapshot(retain);
+   const requests=new Map<Receipt,ObjectValue>(),checked=new Set<Receipt>(),frames=[];
+   for(const id of ids){
+    const row=await this.referenceFramesAtHead(owner,id,requests,checked,audited);
+    if(row===undefined)return null;
+    frames.push(row);
+   }
+   const manifest:ReferencePreimageManifest={schema:REFERENCE_PREIMAGE_SCHEMA,...this.referenceSnapshotBinding(owner,ids,nonce),
+    results:frames.map((frame,index)=>frame?{...frame.descriptor,reused:!frame.receipt.sealed&&offers[index]===frame.reuseKey}:null)};
+   const tooLarge=new LedgerFault(413,'REFERENCE_SNAPSHOT_BYTE_BOUND');
+   checkReferenceSnapshotFootprint(manifest,frames.map(frame=>frame?.footprint??null),tooLarge);
+   const prefix=Buffer.from(JSON.stringify(this.signed(manifest))),size=Buffer.alloc(4),tail:Buffer[]=[];
+   if(prefix.length>REFERENCE_PREIMAGE_HEADER_LIMIT)return null;
+   size.writeUInt32BE(prefix.length);
+   for(const [index,frame] of frames.entries())if(frame&&!manifest.results[index]?.reused)tail.push(frame.content,frame.originalReceipt);
+   if(tail.reduce((total,part)=>total+part.length,size.length+prefix.length)>EVIDENCE_BYTE_LIMIT) return null;
+   return tail.length?[size,prefix,...tail]:[Buffer.concat([size,prefix])];
   });
  }
  releaseIdentity(){return {releaseId:this.config.release.releaseId,verifierDigest:this.verifierDigest,policyDigest:this.policyDigest,sourceDigests:this.config.release.sourceDigests,runtime:this.config.release.runtime,domain:this.config.policy.domain};}

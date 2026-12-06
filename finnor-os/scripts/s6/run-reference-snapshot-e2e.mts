@@ -6,7 +6,7 @@ import {join,resolve,dirname,isAbsolute} from 'node:path';
 import {createRequire} from 'node:module';
 import {createServer,type Server} from 'node:http';
 import {spawn,type ChildProcess} from 'node:child_process';
-import {canonical} from '../../packages/governed-execution/src/protocol';
+import {canonical,REFERENCE_PREIMAGE_MEDIA_TYPE,REFERENCE_PREIMAGE_REUSE_HEADER} from '../../packages/governed-execution/src/protocol';
 import * as transport from '../../packages/governed-execution/src/owner-transport';
 
 const configuredOut=process.env.FINNOR_S6_REFERENCE_EVIDENCE_DIR;
@@ -32,7 +32,8 @@ const identity={semanticOwner:'S8',tenantId,principalId};
 const credentials=Object.fromEntries(['full','unsealed','noRights','disabled','foreign'].map(name=>[name,randomBytes(32).toString('hex')]));
 const modePath=join(privateDir,'witness-mode.json'),transcript=join(privateDir,'witness-transcript.jsonl');
 const childLog:Record<string,string>={};let base='',proxy:Server|undefined,mode='NORMAL',replay:any;
-let failed=false,ownedStopped=true;
+let failed=false,ownedStopped=true,preimageReplay:Buffer|undefined;
+const preimageWireSizes:number[]=[];
 const receipt:any={schema:'finnor.s6.reference-snapshot-e2e.v1',status:'FAIL',startedAt:new Date().toISOString(),
  node:process.version,command:process.argv,beginning,cases,
  qualification:'SYNTHETIC_REFERENCE_CUSTODY_SEPARATE_HTTP_PROCESSES_NO_NATIVE_OR_PROTECTED_ADMISSION',
@@ -103,7 +104,8 @@ try{
  const reference=(id:string,content:unknown)=>({id,owner:'S8',version:'disposable-snapshot-v1',contentDigest:hash(content),content});
  const plain=reference('snapshot:plain',{fixture:'plain'}),related=reference('snapshot:related',{fixture:'related'}),
   sealed=reference('snapshot:sealed',{fixture:'sealed'}),native={id:'snapshot:native',owner:'S8',version:'disposable-native-text-v1',
-   content:'{"fixture": "native-text"}',digestEncoding:'NATIVE_UTF8_SHA256_V1',contentDigest:bytesHash('{"fixture": "native-text"}')};
+   content:'{"amount": 9007199254740993.000000000001, "at": "2026-10-02T08:30:00.123456+05:30", "note": "₹"}',
+   digestEncoding:'NATIVE_UTF8_SHA256_V1',contentDigest:bytesHash('{"amount": 9007199254740993.000000000001, "at": "2026-10-02T08:30:00.123456+05:30", "note": "₹"}')};
  const registered=await call('/references',{reference:plain,relatedReferences:[related],rightsRefs:[rights]});
  assert.equal(registered.status,200);
  const sealedResult=await call('/references',{reference:sealed,rightsRefs:[rights],sealed:true});assert.equal(sealedResult.status,200);
@@ -116,6 +118,20 @@ try{
   const absent=await call('/references/'+encodeURIComponent(missing));assert.equal(absent.status,404);
   return {present:4,missingStatus:absent.status,originalReceiptDigest:hash(registered.body.receipt)};
  });
+ await challenge('exact-preimage-namespaces-and-aggregate-complexity',async()=>{
+  const before=await head();
+  const wrongNative={...native,id:'snapshot:wrong-native',contentDigest:hash(native.content)};
+  const normalizedNative={...native,id:'snapshot:rounded-native',content:JSON.stringify(JSON.parse(native.content))};
+  const large=Array.from({length:50_100},()=>0);
+  const tooMany={reference:reference('snapshot:large-first',large),relatedReferences:[reference('snapshot:large-second',large)],rightsRefs:[rights]};
+  for(const reference of [wrongNative,normalizedNative]){
+   const denied=await call('/references',{reference,rightsRefs:[rights]});
+   assert.equal(denied.status,409);assert.equal(denied.body.error,'REFERENCE_PREIMAGE_INVALID');
+  }
+  const denied=await call('/references',tooMany);assert.equal(denied.status,413);assert.equal(denied.body.error,'JSON_COMPLEXITY_LIMIT');
+  assert.deepEqual(await head(),before);
+  return {rawNativeDigest:native.contentDigest,canonicalStringDigest:hash(native.content),bundleRejected:true};
+ });
  await challenge('one-integrity-pass-for-ordered-pair',async()=>{
   const before=(await readFile(transcript,'utf8')).trim().split('\n').length;
   const result=await call('/reference-snapshot',{ids,nonce:nonce()});assert.equal(result.status,200);
@@ -125,8 +141,30 @@ try{
  proxy=createServer(async(req,res)=>{
   try{
    const chunks:Buffer[]=[];let length=0;for await(const raw of req){length+=raw.length;assert(length<=8*1024*1024);chunks.push(Buffer.from(raw));}
-   const response=await fetch(base+(req.url??'/'),{method:req.method,headers:{authorization:req.headers.authorization??'','content-type':'application/json'},
+   const forwarded:Record<string,string>={authorization:req.headers.authorization??'','content-type':'application/json'};
+   if(mode!=='LEGACY'&&req.headers.accept===REFERENCE_PREIMAGE_MEDIA_TYPE){
+    forwarded.accept=REFERENCE_PREIMAGE_MEDIA_TYPE;
+    const offered=req.headers[REFERENCE_PREIMAGE_REUSE_HEADER];
+    if(typeof offered==='string')forwarded[REFERENCE_PREIMAGE_REUSE_HEADER]=offered;
+   }
+   const response=await fetch(base+(req.url??'/'),{method:req.method,headers:forwarded,
     ...(chunks.length?{body:Buffer.concat(chunks)}:{}),signal:AbortSignal.timeout(10000)});
+   if(response.headers.get('content-type')===REFERENCE_PREIMAGE_MEDIA_TYPE){
+    let wire:Buffer=Buffer.from(await response.arrayBuffer());
+    preimageWireSizes.push(wire.length);
+    if(mode==='COMPACT_CAPTURE')preimageReplay=wire;
+    if(mode==='COMPACT_REPLAY'){assert(preimageReplay);wire=preimageReplay;}
+    if(mode==='COMPACT_TRUNCATED')wire=wire.subarray(0,wire.length-1);
+    if(mode==='COMPACT_TRAILING')wire=Buffer.concat([wire,Buffer.from('x')]);
+    if(mode==='COMPACT_BYTES')wire[wire.length-1]=wire[wire.length-1]!^1;
+    if(mode==='COMPACT_UNOFFERED'){
+     const {signature:_,...body}=JSON.parse(wire.subarray(4,4+wire.readUInt32BE()).toString());
+     body.results[0].reused=true;
+     const header=Buffer.from(JSON.stringify({...body,signature:sign(null,Buffer.from(canonical(body)),signer.privateKey).toString('base64')}));
+     const length=Buffer.alloc(4);length.writeUInt32BE(header.length);wire=Buffer.concat([length,header]);
+    }
+    res.writeHead(response.status,{'content-type':REFERENCE_PREIMAGE_MEDIA_TYPE});res.end(wire);return;
+   }
    const answer:any=await response.json();
    if(answer.snapshot){
     if(mode==='CAPTURE')replay=structuredClone(answer);
@@ -165,6 +203,48 @@ try{
    const r=await read(identity,requested);assert.deepEqual(r.results.map((v:any)=>v?.reference.id??null),
     requested.map(id=>id===missing?null:id));assert.equal(r.executionAuthorityGranted,false);
   }return {cases:5};
+ });
+ await challenge('compact-exact-preimages-original-receipts-and-fresh-reuse',async()=>{
+  const compact=transport.createOwnerTransportReferenceReader(identity),pair=[native.id,plain.id];
+  const before=(await readFile(transcript,'utf8')).trim().split('\n').length;
+  const cold=await compact.read(pair),warm=await compact.read(pair);
+  assert.equal(cold.format,'PREIMAGES_V2');assert.equal(warm.format,'PREIMAGES_V2');
+  assert.deepEqual(cold.results,warm.results);
+  assert.deepEqual(cold.results.map((r:any)=>r.reference),[native,plain]);
+  assert.deepEqual(cold.results.map((r:any)=>r.receipt),[nativeResult.body.receipt,registered.body.receipt]);
+  assert(cold.snapshot.results.every((r:any)=>r.reused===false));
+  assert(warm.snapshot.results.every((r:any)=>r.reused===true));
+  assert.notEqual(cold.snapshot.nonce,warm.snapshot.nonce);
+  assert.equal(warm.snapshot.checkpointDigest,cold.snapshot.checkpointDigest);
+  assert.equal((await readFile(transcript,'utf8')).trim().split('\n').length-before,2);
+  assert(preimageWireSizes.at(-1)!<preimageWireSizes.at(-2)!);
+  const reversed=await compact.read([...pair].reverse());
+  assert.deepEqual(reversed.results.map((r:any)=>r.reference),[plain,native]);
+  const absent=await compact.read([missing,plain.id]);assert.equal(absent.results[0],null);
+  const sealedCold=await compact.read([sealed.id]),sealedWarm=await compact.read([sealed.id]);
+  assert.deepEqual(sealedCold.results,sealedWarm.results);
+  assert.equal(sealedWarm.snapshot.results[0].reused,false);
+  mode='LEGACY';try{
+   const fallback=await compact.read(pair);assert.equal(fallback.format,'SNAPSHOT_V1');assert.deepEqual(fallback.results,cold.results);
+  }finally{mode='NORMAL';}
+  return {exactReceipts:true,freshWitnessReads:2,legacyFallback:true};
+ });
+ await challenge('compact-reader-refuses-unbound-stale-and-corrupted-frames',async()=>{
+  const pair=[native.id,plain.id],compact=transport.createOwnerTransportReferenceReader(identity);
+  for(const fault of ['COMPACT_BYTES','COMPACT_TRUNCATED','COMPACT_TRAILING','COMPACT_UNOFFERED']){
+   mode=fault;try{await assert.rejects(()=>compact.read(pair));}finally{mode='NORMAL';}
+  }
+  mode='COMPACT_CAPTURE';await compact.read(pair);
+  mode='COMPACT_REPLAY';try{await assert.rejects(()=>compact.read(pair));}finally{mode='NORMAL';}
+  const unrelated=join(privateDir,'content',sealedResult.body.receipt.contentFile),original=await readFile(unrelated);
+  const changed=Buffer.from(original);changed[0]=changed[0]!^1;
+  try{await writeFile(unrelated,changed);await assert.rejects(()=>compact.read(pair),{code:'COMMITTED_CONTENT_CHANGED'});}
+  finally{await writeFile(unrelated,original);}
+  await store(modePath,{mode:'UNAVAILABLE'});
+  try{await assert.rejects(()=>compact.read(pair),{code:'WITNESS_UNAVAILABLE'});}
+  finally{await store(modePath,{mode:'NORMAL'});}
+  assert.equal((await compact.read(pair)).format,'PREIMAGES_V2');
+  return {refusals:7};
  });
  for(const [name,credential,requested,status] of [
   ['unauthenticated','invalid-token',ids,401],['disabled',credentials.disabled!,ids,403],

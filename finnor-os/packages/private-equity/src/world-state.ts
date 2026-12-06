@@ -596,42 +596,48 @@ async function latestTenantHistory(
   knowledgeAt: Date,
 ): Promise<HistoryRow[]> {
   const types = [...new Set<string>([...PE_ENTITY_TYPES, ...INSTITUTIONAL_TYPES, "work_entity_link"])];
-  const payload = await client.query<{ bytes: string }>(
-    `SELECT coalesce(sum(octet_length(snapshot::text)),0)::text AS bytes FROM (
-       SELECT snapshot FROM finnor_os.canonical_entity_versions
+  type ExactCandidate = Omit<HistoryRow, "snapshot" | "entity_type" | "snapshot_json"> & {
+    entity_type: string | null;
+    snapshot_json: string;
+    candidate_bytes: string;
+  };
+  // Use one transaction cut and one PostgreSQL rendering for the bound,
+  // stored hash verification, and exact evidence sent to the application.
+  const result = await client.query<ExactCandidate>(
+    `WITH permitted_cut AS MATERIALIZED (
+       SELECT entity_type,entity_id,entity_version,snapshot,snapshot::text AS snapshot_json,snapshot_hash,recorded_at,origin,
+          CASE WHEN current_setting('track_commit_timestamp')='on' THEN pg_xact_commit_timestamp(xmin) END AS committed_at
+       FROM finnor_os.canonical_entity_versions
        WHERE tenant_id=$1 AND recorded_at<=$2 AND ${commitCutPredicate("$2")} AND entity_type=ANY($3::text[])
          AND (entity_type IN ('pe_metric_observation','pe_benchmark_observation','pe_fact_coverage') OR recorded_at=(
            SELECT max(v.recorded_at) FROM finnor_os.canonical_entity_versions v
            WHERE v.tenant_id=canonical_entity_versions.tenant_id AND v.entity_type=canonical_entity_versions.entity_type
              AND v.entity_id=canonical_entity_versions.entity_id AND v.recorded_at<=$2 AND ${commitCutPredicate("$2", "v")}))
        ORDER BY entity_type,entity_id,recorded_at DESC,entity_version DESC LIMIT $4
-     ) permitted_cut`, [tenantId, knowledgeAt, types, MAX_WORLD_CANDIDATES + 1]);
-  if (BigInt(payload.rows[0]?.bytes ?? "0") > BigInt(MAX_PERMITTED_SNAPSHOT_BYTES)) throw new PeDomainError("PE_PERMITTED_VIEW_BYTES_EXCEEDED", "Permitted world snapshot byte budget exceeded");
-  const result = await client.query<HistoryRow>(
-    `SELECT entity_type,entity_id::text,entity_version,snapshot,snapshot::text AS snapshot_json,snapshot_hash,recorded_at,origin,
-       CASE WHEN current_setting('track_commit_timestamp')='on' THEN pg_xact_commit_timestamp(xmin) END AS committed_at,
-       snapshot_hash=encode(public.digest(convert_to(snapshot::text,'UTF8'),'sha256'),'hex') AS hash_valid,
+     ), budget AS (
+       SELECT coalesce(sum(octet_length(snapshot_json)),0) AS candidate_bytes FROM permitted_cut
+     )
+     SELECT candidate_bytes::text,entity_type,entity_id::text,entity_version,snapshot_json,snapshot_hash,recorded_at,origin,committed_at,
+       snapshot_hash=encode(public.digest(convert_to(snapshot_json,'UTF8'),'sha256'),'hex') AS hash_valid,
        (SELECT jsonb_object_agg(key,value::text) FROM jsonb_each(snapshot) WHERE jsonb_typeof(value)='number' AND key NOT IN ('version','revision','entity_version')) AS decimal_fields
-       FROM finnor_os.canonical_entity_versions
-      WHERE tenant_id=$1 AND recorded_at<=$2 AND ${commitCutPredicate("$2")} AND entity_type=ANY($3::text[])
-        AND (entity_type IN ('pe_metric_observation','pe_benchmark_observation','pe_fact_coverage') OR recorded_at=(
-          SELECT max(v.recorded_at) FROM finnor_os.canonical_entity_versions v
-           WHERE v.tenant_id=canonical_entity_versions.tenant_id
-             AND v.entity_type=canonical_entity_versions.entity_type
-             AND v.entity_id=canonical_entity_versions.entity_id
-             AND v.recorded_at<=$2 AND ${commitCutPredicate("$2", "v")}))
-      ORDER BY entity_type,entity_id,recorded_at DESC,entity_version DESC
-      LIMIT $4`,
-    [tenantId, knowledgeAt, types, MAX_WORLD_CANDIDATES + 1],
+     FROM budget LEFT JOIN permitted_cut ON candidate_bytes<=$5::bigint
+     ORDER BY permitted_cut.entity_type,permitted_cut.entity_id,permitted_cut.recorded_at DESC,permitted_cut.entity_version DESC`,
+    [tenantId, knowledgeAt, types, MAX_WORLD_CANDIDATES + 1, MAX_PERMITTED_SNAPSHOT_BYTES],
   );
-  for (const row of result.rows) {
+  if (BigInt(result.rows[0]?.candidate_bytes ?? "0") > BigInt(MAX_PERMITTED_SNAPSHOT_BYTES)) {
+    throw new PeDomainError("PE_PERMITTED_VIEW_BYTES_EXCEEDED", "Permitted world snapshot byte budget exceeded");
+  }
+  const candidates: HistoryRow[] = [];
+  for (const {candidate_bytes: _budget, ...row} of result.rows) {
+    if (row.entity_type === null) continue;
     if (!row.hash_valid) {
       throw new PeDomainError("PE_HISTORY_HASH_MISMATCH", "Canonical temporal snapshot hash verification failed", {
         entityType: row.entity_type, entityId: row.entity_id, entityVersion: row.entity_version,
       });
     }
+    candidates.push({...row, entity_type:row.entity_type, snapshot:JSON.parse(row.snapshot_json)});
   }
-  return result.rows;
+  return candidates;
 }
 
 function asString(row: HistoryRow, field: string): string | null {
