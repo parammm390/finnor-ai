@@ -216,7 +216,13 @@ export async function POST(req: Request): Promise<Response> {
       const text = typeof action?.payload.question === "string" ? action.payload.question : prepared.context.resolution.clarificationQuestion ?? "Which current target should I use?";
       const clarificationResponse: Record<string, unknown> = { planned: clarified.actions, clarification: prepared.context.resolution, threadId: prepared.threadId, workId: clarifiedWorkId, workInputId: clarifiedWorkInputId, instructionId: received.instructionId, projectionWarnings };
       try {
-        const assistantMessage = await persistEmployeeAssistantTurn({ tenantId: ctx.tenantId, employeeId: prepared.employeeId, threadId: prepared.threadId, instructionId: received.instructionId, channel: parsed.data.channel, text, workId: clarifiedWorkId, workInputId: clarifiedWorkInputId, outcomeRefs: clarified.actions.map((item) => ({ kind: "domain_action", id: item.id, status: item.status })) });
+        const assistantMessage = await persistEmployeeAssistantTurn({
+          tenantId: ctx.tenantId, employeeId: prepared.employeeId, threadId: prepared.threadId,
+          instructionId: received.instructionId, channel: parsed.data.channel, text,
+          workId: clarifiedWorkId, workInputId: clarifiedWorkInputId,
+          outcomeRefs: clarified.actions.map((item) => ({ kind: "domain_action", id: item.id, status: item.status })),
+          referenceText: "This request needs clarification. Open the Work to review what is missing.",
+        });
         clarificationResponse.assistantMessage = assistantMessage;
       } catch (error) {
         reportAncillaryProjectionFailure(projectionWarnings, "clarification assistant message", error);
@@ -266,8 +272,15 @@ export async function POST(req: Request): Promise<Response> {
       threadId: prepared.threadId,
       projectionWarnings,
     };
+    const acknowledgement = "Work started. Open it to see progress and any decisions that need your approval.";
     try {
-      const assistantMessage = await persistEmployeeAssistantTurn({ tenantId: ctx.tenantId, employeeId: prepared.employeeId, threadId: prepared.threadId, instructionId: received.instructionId, channel: parsed.data.channel, text: "I started durable Work for this objective. I’ll report progress from verified outcomes and ask before any required approval.", workId: received.workId, workInputId: received.workInputId, outcomeRefs: [{ kind: "objective_loop", id: result.objectiveLoopId, state: result.state }, { kind: "work", id: received.workId }] });
+      const assistantMessage = await persistEmployeeAssistantTurn({
+        tenantId: ctx.tenantId, employeeId: prepared.employeeId, threadId: prepared.threadId,
+        instructionId: received.instructionId, channel: parsed.data.channel, text: acknowledgement,
+        workId: received.workId, workInputId: received.workInputId,
+        outcomeRefs: [{ kind: "objective_loop", id: result.objectiveLoopId, state: result.state }, { kind: "work", id: received.workId }],
+        referenceText: acknowledgement,
+      });
       Object.assign(objectiveResponse, { assistantMessage });
     } catch (error) {
       reportAncillaryProjectionFailure(projectionWarnings, "assistant message", error);

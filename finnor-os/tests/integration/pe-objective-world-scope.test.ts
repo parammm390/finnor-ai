@@ -711,6 +711,13 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     await record("authenticated-objective-intake", { body, result });
     expect(result.status, JSON.stringify(result.body)).toBe(202);
     expect(result.body.objective?.objectiveLoopId).toBeTruthy();
+    expect(result.body.projectionWarnings).toEqual([]);
+    const thread = await http.read(`threads/${result.body.threadId}`);
+    expect(thread.status).toBe(200);
+    expect(thread.body.messages).toContainEqual(expect.objectContaining({
+      role: "assistant", originalText: "Work started. Open it to see progress and any decisions that need your approval.",
+      workId: result.body.objective.workId, instructionId: result.body.objective.instructionId,
+    }));
     return result.body.objective as { workId: string; objectiveLoopId: string; workInputId: string };
   }
 
