@@ -4,7 +4,7 @@ import { SubmitInstructionSchema } from "@finnor/policy-schema";
 import { requireContext, errorResponse, enforceRouteRateLimit } from "../../../lib/auth";
 import { getOrchestrator } from "../../../lib/orchestrator";
 import { enforceBatchBackpressure } from "../../../lib/backpressure";
-import { requireWorkerFleetReady } from "../../../lib/worker-readiness";
+import { requireInteractiveWorkerReady } from "../../../lib/worker-readiness";
 import { receiveWork, attachValidatedWorkInputContext, recordWorkResponse, readWorkInputResponse, transitionWork, workAggregate, withTenant, workEvents, domainActions, businessEffects, WorkQueryInProgressError, WorkControlAuthorizationError } from "@finnor/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { EconomicReadReplySchema } from "@finnor/shared-types";
@@ -320,7 +320,7 @@ export async function POST(req: Request): Promise<Response> {
     }
     if (instructionRouteDecision.route === "OBJECTIVE" || instructionRouteDecision.route === "ATOMIC_EFFECT") {
       try {
-        await requireWorkerFleetReady();
+        await requireInteractiveWorkerReady();
       } catch (error) {
         return await recoverableWorkError(error, ctx.tenantId, received, 503, { code: "worker_fleet_unavailable" });
       }

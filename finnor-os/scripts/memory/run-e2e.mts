@@ -12,6 +12,7 @@ const output = resolve(process.env.FINNOR_MEMORY_EVIDENCE_DIR ?? "../memory-evid
 await mkdir(output, { recursive: true });
 const sourcePaths = [
   "packages/orchestration/src/conversation.ts", "packages/orchestration/src/conversation-kernel.ts",
+  "packages/orchestration/src/standalone-greeting.ts", "apps/api/app/api/actions/route.ts",
   "packages/orchestration/src/planner.ts", "packages/orchestration/src/objective-loop.ts",
   "packages/db/index.ts", "packages/shared-types/src/conversation-context.ts", "scripts/memory/verification-plan.json"
 ];
@@ -282,6 +283,57 @@ try {
       observations.push({ instruction, ...value, status: response.status });
     }
     return { quotedActionRemainsReadOnly: true, taskRequestsReachedWorkerAdmission: observations, qualification: "Routing and durable acceptance; no execution claim for the deliberately absent fixture fleet" };
+  });
+  await check("eligible-thread-greeting-does-not-enqueue-work", async () => {
+    const greetingThread = await createEmployeeConversationThread({ tenantId, ownerEmployeeId: employeeId, title: "Greeting on existing history" });
+    // This is a disposable database; explicitly qualify authoritative queueing
+    // so the case can also run without the earlier compaction case.
+    await admin.query("UPDATE finnor_os.compute_plane_cutover SET state='authoritative',accepted_job_epoch=3,minimum_claim_epoch=3,enforce_known_job_types=true,legacy_tenant_writes_allowed=false,activated_release_sha=$1,activated_at=clock_timestamp() WHERE singleton", ["f80266f8e50356e8537bc3d4a4475a601225fc1e"]);
+    process.env.FINNOR_MEMORY_COMPACTION_TRIGGER_TOKENS = "1";
+    process.env.FINNOR_MEMORY_EXACT_TAIL_MESSAGES = "8";
+    for (let i = 0; i < 10; i += 1) {
+      await db.appendEmployeeConversationMessage({
+        tenantId, ownerEmployeeId: employeeId, threadId: greetingThread.id, role: "user",
+        channel: "text", originalText: "Fixture: retain review source " + i, idempotencyKey: randomUUID(),
+      });
+    }
+    const countJobs = async () => (await admin.query(
+      "SELECT type,count(*)::int AS n FROM finnor_os.jobs WHERE tenant_id=$1 GROUP BY type ORDER BY type", [tenantId],
+    )).rows as { type: string; n: number }[];
+    const request = (instruction: string, key: string) => POST(new Request("http://localhost/api/actions", {
+      method: "POST", headers: { "content-type": "application/json", "x-tenant-id": tenantId, "x-user-id": employeeId },
+      body: JSON.stringify({ instruction, instructionId: key, idempotencyKey: key, threadId: greetingThread.id, channel: "text" }),
+    }));
+    const before = await countJobs();
+    const priorPrompts = prompts.length;
+    const key = randomUUID();
+    const response = await request("hollaaa", key);
+    const schema = z.object({ workId: z.uuid(), workInputId: z.uuid(), answer: z.object({
+      intent: z.literal("conversation"), readOnly: z.literal(true), spokenSummary: z.literal("¡Hola! ¿En qué puedo ayudarte?"),
+    }) });
+    assert.equal(response.status, 201);
+    const initial = schema.parse(await response.json());
+    const retry = await request("hollaaa", key);
+    assert.equal(retry.status, 200);
+    assert.deepEqual(schema.parse(await retry.json()), initial);
+    const thread = await db.loadEmployeeConversationThread({
+      tenantId, ownerEmployeeId: employeeId, threadId: greetingThread.id, messageLimit: 100,
+    });
+    assert(thread);
+    assert.equal(thread.messages.length, 12, "One user and one assistant turn must survive the retry");
+    assert.equal(thread.messages.filter(m => m.role === "user" && m.originalText === "hollaaa").length, 1);
+    assert.equal(thread.messages.filter(m => m.role === "assistant" && m.workId === initial.workId && m.workInputId === initial.workInputId).length, 1);
+    assert.equal(prompts.length, priorPrompts, "The greeting reached the capture model");
+    assert.deepEqual(await countJobs(), before, "The greeting inserted a queue job");
+    const instruction = "Hello, can you finish the financial model we discussed earlier?";
+    const control = await request(instruction, randomUUID());
+    const controlBody = await control.json();
+    assert.equal(control.status, 503, JSON.stringify(controlBody));
+    const ids = z.object({ code: z.literal("worker_fleet_unavailable"), workId: z.uuid() }).parse(controlBody);
+    assert.equal((await db.latestWorkInput(tenantId, ids.workId))?.instructionText, instruction);
+    const compactions = (rows: { type: string; n: number }[]) => rows.find(row => row.type === "compact_employee_conversation_v1")?.n ?? 0;
+    assert.equal(compactions(await countJobs()), compactions(before) + 1, "The substantive control did not schedule normal compaction");
+    return { greetingQueueJobs: 0, greetingPrompts: 0, durableGreetingMessages: 2, substantiveControlReachedFleetGate: true };
   });
 } finally {
   await save();

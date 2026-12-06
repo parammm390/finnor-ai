@@ -1,7 +1,7 @@
 import { StartObjectiveSchema } from "@finnor/policy-schema";
 import { errorResponse, requireContext } from "../../../lib/auth";
 import { getOrchestrator } from "../../../lib/orchestrator";
-import { requireWorkerFleetReady } from "../../../lib/worker-readiness";
+import { requireInteractiveWorkerReady } from "../../../lib/worker-readiness";
 import { receiveWork, recordWorkResponse, transitionWork, WorkControlAuthorizationError } from "@finnor/db";
 import { ensureObjectiveIterationDelivery, linkEmployeeConversationTurnToWork, OperatingInteractionContextError, parseObjectiveSuccessCondition, persistEmployeeAssistantTurn, prepareEmployeeConversationTurn, resolveOperatingInteractionContext } from "@finnor/orchestration";
 import { randomUUID } from "node:crypto";
@@ -137,7 +137,7 @@ export async function POST(req: Request): Promise<Response> {
       return duplicateWithoutObjectiveReplay(received, received.status);
     }
     try {
-      await requireWorkerFleetReady();
+      await requireInteractiveWorkerReady();
     } catch (error) {
       return await recoverableWorkError(error, ctx.tenantId, received, 503, { code: "worker_fleet_unavailable" });
     }

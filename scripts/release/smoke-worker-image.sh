@@ -115,6 +115,17 @@ else
   docker build --file finnor-os/Dockerfile.worker --tag "$image" . --build-arg "FINNOR_BUILD_ID=$FINNOR_BUILD_ID"
 fi
 docker image inspect --format '{{.Id}}' "$image" > "$evidence/image-id.txt"
+# Prove the installed one-shot entrypoint resolves and refuses an unconfigured
+# launch. No network, credentials or mounts: this is not an EC2 readiness proof.
+preflight_status=0
+docker run --rm --pull never --network none --entrypoint node \
+  "$(cat "$evidence/image-id.txt")" --no-warnings --import tsx \
+  apps/worker/src/ec2-preflight.mts > "$evidence/ec2-preflight-refusal.log" 2>&1 || preflight_status=$?
+if [[ "$preflight_status" != 1 ]] ||
+   [[ "$(<"$evidence/ec2-preflight-refusal.log")" != "EC2 worker preflight failed: configuration" ]]; then
+  echo "::error::The installed EC2 worker preflight did not fail closed without configuration"
+  exit 1
+fi
 if [[ "${FINNOR_REQUIRE_Z4_ASSETS:-0}" == 1 ]]; then
   docker run --rm --network none --entrypoint node "$image" --import tsx --input-type=module -e '
     import { runNative } from "./packages/epistemic-runtime/src/project-z/z4-execution-proof/native.ts"

@@ -29,7 +29,7 @@
     "release:mutation-inventory": "node scripts/release/validate-production-mutation-inventory.mjs",
     "release:generated-preflight": "npm run release:generated:check && npm run release:p8-zero-resurrection",
     "release:preflight": "npm run release:truth && npm run release:generated-preflight && npm run test:release",
-    "test:release": "FINNOR_RELEASE_SOURCE= node --test scripts/release/p8-water-retirement-policy.test.mjs scripts/release/release-policy.test.mjs scripts/release/compute-plane-policy.test.mjs scripts/release/supplier-canary-health.test.mjs scripts/release/production-mutation-guard.test.mjs scripts/release/production-readiness-policy.test.mjs scripts/release/pr-verdict-policy.test.mjs scripts/release/protected-env.test.mjs scripts/release/postgres-connection.test.mjs scripts/release/compute-noop.e2e.test.mjs scripts/release/canary-artifact.e2e.test.mjs scripts/release/vercel-auth.e2e.test.mjs && node scripts/release/validate-production-mutation-inventory.mjs",
+    "test:release": "FINNOR_RELEASE_SOURCE= node --test scripts/release/p8-water-retirement-policy.test.mjs scripts/release/release-policy.test.mjs scripts/release/compute-plane-policy.test.mjs scripts/release/supplier-canary-health.test.mjs scripts/release/production-mutation-guard.test.mjs scripts/release/production-readiness-policy.test.mjs scripts/release/ec2-stage-account-plan.test.mjs scripts/release/pr-verdict-policy.test.mjs scripts/release/protected-env.test.mjs scripts/release/postgres-connection.test.mjs scripts/release/compute-noop.e2e.test.mjs scripts/release/canary-artifact.e2e.test.mjs scripts/release/vercel-auth.e2e.test.mjs && node scripts/release/validate-production-mutation-inventory.mjs",
     "release:generate": "node scripts/release/generate-release-inputs.mjs",
     "release:generated:check": "node scripts/release/generate-release-inputs.mjs --check",
     "release:p0-p4-lineage": "npm run release:truth && npm run test:release",
@@ -65,7 +65,7 @@
     "braces": "file:vendor/finnor-braces-3.0.4-finnor.1.tgz",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.4.5",
-    "minimatch": "file:vendor/finnor-minimatch-compat-11.0.8-finnor.2.tgz",
+    "minimatch": "file:vendor/finnor-minimatch-compat-11.0.10-finnor.3.tgz",
     "openapi-typescript": "7.13.0",
     "picomatch": "file:vendor/finnor-picomatch-4.0.7-finnor.1.tgz",
     "tailwindcss": "^3.4.1",
@@ -104,15 +104,15 @@
     "body-parser": "2.4.0",
     "zod": "$zod",
     "glob": "14.0.6",
-    "cross-spawn": "7.1.0",
+    "cross-spawn": "7.1.1",
     "minimatch@^3": "$minimatch",
     "minimatch@^5": "$minimatch",
-    "minimatch@^10": "11.0.8",
-    "minimatch@^11": "11.0.8",
+    "minimatch@^10": "11.0.10",
+    "minimatch@^11": "11.0.10",
     "terser": "5.51.3",
     "ws": "8.23.0",
     "@redocly/openapi-core": {
-      "minimatch": "file:../../../vendor/finnor-minimatch-compat-11.0.8-finnor.2.tgz"
+      "minimatch": "file:../../../vendor/finnor-minimatch-compat-11.0.10-finnor.3.tgz"
     }
   }
 }

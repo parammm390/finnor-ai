@@ -6,6 +6,7 @@ on:
       - ".github/workflows/arm64-runtime-qualification.yml"
       - ".github/workflows/arm64-runtime-build.yml"
       - "finnor-os/Dockerfile.worker"
+      - "finnor-os/apps/worker/src/ec2-preflight.mts"
       - "finnor-os/scripts/r3/**"
       - "finnor-os/scripts/project-z/z4/**"
       - "finnor-os/packages/epistemic-runtime/native/z4-execution-proof/**"
@@ -17,9 +18,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: pr-arm64-runtime-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   native-runtime:
     name: Qualify the exact pull request runtime on ARM64
     uses: ./.github/workflows/arm64-runtime-build.yml
     with:
       revision: ${{ github.event.pull_request.head.sha }}
+      publish: false

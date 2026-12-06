@@ -4,10 +4,15 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-
-concurrency:
-  group: ${{ github.ref == 'refs/heads/main' && 'finnor-production-release' || format('finnor-production-release-{0}', github.ref) }}
-  cancel-in-progress: false
+    inputs:
+      stage_existing_origin_only:
+        description: "Prepare the existing EC2 origin and runtime image only; accept bounded artifact storage; never activate or migrate"
+        type: boolean
+        default: false
+      recover_existing_origin:
+        description: "Restore the certified release on the existing EC2 host if its billing plan record is unavailable"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,6 +30,8 @@ jobs:
       - name: Select the configured production route
         id: select
         env:
+          PREPARE_ONLY: ${{ inputs.stage_existing_origin_only }}
+          RECOVER_EXISTING: ${{ inputs.recover_existing_origin }}
           FINNOR_LEGACY_DEPLOY_ENABLED: ${{ vars.FINNOR_LEGACY_DEPLOY_ENABLED }}
           FINNOR_EC2_STAGE_ROLE_ARN: ${{ vars.FINNOR_EC2_STAGE_ROLE_ARN }}
           FINNOR_EC2_ACTIVATE_ROLE_ARN: ${{ vars.FINNOR_EC2_ACTIVATE_ROLE_ARN }}
@@ -35,7 +42,15 @@ jobs:
           FINNOR_EC2_ACTIVATE_DOCUMENT_VERSION: ${{ vars.FINNOR_EC2_ACTIVATE_DOCUMENT_VERSION }}
         run: |
           set -euo pipefail
+          if [[ "${PREPARE_ONLY:-false}" == true && "${RECOVER_EXISTING:-false}" == true ]]; then
+            echo '::error::Choose either preparation or recovery on the existing EC2 host.'
+            exit 1
+          fi
           if [[ "$FINNOR_LEGACY_DEPLOY_ENABLED" =~ ^[Tt][Rr][Uu][Ee]$ ]]; then
+            if [[ "${PREPARE_ONLY:-false}" == true || "${RECOVER_EXISTING:-false}" == true ]]; then
+              echo '::error::Existing-host preparation and recovery require the configured EC2 deployment.'
+              exit 1
+            fi
             if [[ -n "$FINNOR_EC2_ACTIVATE_ROLE_ARN" ]]; then
               echo '::error::Both legacy deployment and Virginia EC2 activation are configured.'
               exit 1
@@ -383,6 +398,11 @@ jobs:
     if: ${{ !cancelled() && needs.release-target.outputs.target == 'ec2' && needs.post-merge-certification.result == 'success' && needs.frontend-artifact.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # A protected deployment waiting for review must not hold up source
+    # certification for a newer commit. Serialize only jobs that change production.
+    concurrency:
+      group: finnor-production-release
+      cancel-in-progress: false
     environment: production
     outputs:
       command_id: ${{ steps.stage.outputs.command_id }}
@@ -435,6 +455,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FINNOR_EC2_STAGE_ACCOUNT: ${{ vars.FINNOR_EC2_STAGE_ACCOUNT }}
           FINNOR_EC2_STAGE_INSTANCE: ${{ vars.FINNOR_EC2_STAGE_INSTANCE }}
+          FINNOR_EC2_EXISTING_ORIGIN_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.stage_existing_origin_only || inputs.recover_existing_origin) }}
           FINNOR_EC2_STAGE_BUCKET: ${{ vars.FINNOR_EC2_STAGE_BUCKET }}
           FINNOR_EC2_STAGE_DOCUMENT_VERSION: ${{ vars.FINNOR_EC2_STAGE_DOCUMENT_VERSION }}
         run: node scripts/release/stage-ec2-release.mjs >> "$GITHUB_STEP_SUMMARY"
@@ -442,9 +463,12 @@ jobs:
   ec2-deploy:
     name: Activate the certified release on the Virginia origin
     needs: [release-target, post-merge-certification, runtime-arm64-artifact, ec2-stage]
-    if: ${{ !cancelled() && needs.release-target.outputs.target == 'ec2' && needs.post-merge-certification.result == 'success' && needs.runtime-arm64-artifact.result == 'success' && needs.ec2-stage.result == 'success' }}
+    if: ${{ inputs.stage_existing_origin_only != true && !cancelled() && needs.release-target.outputs.target == 'ec2' && needs.post-merge-certification.result == 'success' && needs.runtime-arm64-artifact.result == 'success' && needs.ec2-stage.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    concurrency:
+      group: finnor-production-release
+      cancel-in-progress: false
     environment: production
     permissions:
       contents: read
@@ -456,6 +480,7 @@ jobs:
       FINNOR_COMMIT_SHA: ${{ github.sha }}
       FINNOR_EC2_STAGE_ACCOUNT: ${{ vars.FINNOR_EC2_STAGE_ACCOUNT }}
       FINNOR_EC2_STAGE_INSTANCE: ${{ vars.FINNOR_EC2_STAGE_INSTANCE }}
+      FINNOR_EC2_RECOVER_EXISTING_ORIGIN: ${{ github.event_name == 'workflow_dispatch' && inputs.recover_existing_origin }}
       FINNOR_EC2_STAGE_DOCUMENT_VERSION: ${{ vars.FINNOR_EC2_STAGE_DOCUMENT_VERSION }}
       FINNOR_EC2_ACTIVATE_DOCUMENT_VERSION: ${{ vars.FINNOR_EC2_ACTIVATE_DOCUMENT_VERSION }}
       FINNOR_EC2_STAGE_COMMAND_ID: ${{ needs.ec2-stage.outputs.command_id }}
@@ -603,7 +628,7 @@ jobs:
     needs: [release-target, post-merge-certification, runtime-artifact]
     # This job still deploys to Vercel (disabled) and the old AWS project. It stays
     # off until the deployment contract targets the server that serves production.
-    if: ${{ !cancelled() && needs.release-target.outputs.target == 'legacy' && needs.post-merge-certification.result == 'success' && needs.runtime-artifact.result == 'success' }}
+    if: ${{ inputs.stage_existing_origin_only != true && !cancelled() && needs.release-target.outputs.target == 'legacy' && needs.post-merge-certification.result == 'success' && needs.runtime-artifact.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -611,6 +636,9 @@ jobs:
       contents: read
       id-token: write
       packages: read
+    concurrency:
+      group: finnor-production-release
+      cancel-in-progress: false
     environment: production
     env:
       FINNOR_RELEASE_SOURCE: github-actions
@@ -1022,9 +1050,29 @@ jobs:
           ACTIONS_ID_TOKEN_REQUEST_URL: ""
           VERCEL_API_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_API_AUTOMATION_BYPASS_SECRET }}
 
+  ec2-recovery-prepared:
+    name: Verify preparation only (no live deployment)
+    if: ${{ always() && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.stage_existing_origin_only }}
+    needs: [release-target, ec2-stage, runtime-arm64-artifact, ec2-deploy, release]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require existing-origin artifacts and no activation
+        env:
+          TARGET: ${{ needs.release-target.outputs.target }}
+          STAGE_RESULT: ${{ needs.ec2-stage.result }}
+          IMAGE_RESULT: ${{ needs.runtime-arm64-artifact.result }}
+          ACTIVATE_RESULT: ${{ needs.ec2-deploy.result }}
+          LEGACY_RESULT: ${{ needs.release.result }}
+        run: |
+          set -euo pipefail
+          [[ "$TARGET" == ec2 && "$STAGE_RESULT" == success && "$IMAGE_RESULT" == success &&
+             "$ACTIVATE_RESULT" == skipped && "$LEGACY_RESULT" == skipped ]]
+          echo "Artifacts prepared; no public routes or database migrations were changed." >> "$GITHUB_STEP_SUMMARY"
+
   production-delivery:
     name: Verify public production delivery
-    if: ${{ always() && github.ref == 'refs/heads/main' }}
+    if: ${{ inputs.stage_existing_origin_only != true && always() && github.ref == 'refs/heads/main' }}
     needs: [release-target, post-merge-certification, release, ec2-stage, ec2-deploy]
     runs-on: ubuntu-latest
     timeout-minutes: 3

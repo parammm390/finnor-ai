@@ -9,7 +9,8 @@ import type { PlanningCapabilityManifestEntry } from "./plugin-registry";
 import { parseDocumentReviewRequest, isSuppliedFinancialCalculation, isSuppliedAnalysisQuestion } from "./conversation-intent";
 import { answerSuppliedFinancialQuestion } from "./financial-explanation";
 
-const GREETING = /^(?:hi|hello|hey|hiya|yo|good\s+(?:morning|afternoon|evening))[!.?,\s]*$/i;
+import { standaloneGreetingLocale } from "./standalone-greeting";
+
 const SOCIAL_TURN = /^(?:thanks?|thank\s+you|how\s+are\s+you|who\s+are\s+you|are\s+you\s+there|help)[!.?,\s]*$/i;
 const CAPABILITY_TURN = /^(?:what(?: all)? can you (?:do|handle)(?: for me)?|what(?: all)? can you help me accomplish|what(?: all)? do you (?:do|handle|support)|how can you help(?: me)?|what can i ask(?: you)?|what are you able to do|help me accomplish)(?: across my business| for private equity| in detail)?$/i;
 const CAPABILITY_LIST = /^(?:(?:list|show|explain)(?: me)? (?:all (?:of )?)?(?:your|finnor'?s|centropy'?s) (?:capabilities|features)|what are your (?:capabilities|features)|(?:tell|show) me everything you can do)$/i;
@@ -51,7 +52,7 @@ function isCapabilityRefinement(instruction: string): boolean {
 export function classifyConversationTurn(instruction: string, options: ConversationTurnContext = {}): ConversationTurn | null {
   const value = normalizedTurn(instruction);
   if (!value || value.length > 500) return null;
-  if (GREETING.test(value) || SOCIAL_TURN.test(value)) return "social";
+  if (standaloneGreetingLocale(value) !== null || SOCIAL_TURN.test(value)) return "social";
   if (isCapabilityQuestion(value)) return "capability_discovery";
   if (!isCapabilityRefinement(value)) return null;
   const context = options.conversationContext;
@@ -154,6 +155,20 @@ export class LLMConversationResponder implements ConversationResponder {
     memory: MemorySnapshot,
     opts: ConversationAnswerOptions,
   ): Promise<AnswerEnvelope> {
+    const greeting = standaloneGreetingLocale(instruction);
+    if (greeting) {
+      const asOf = this.now().toISOString();
+      return {
+        kind: "answer", intent: "conversation", readOnly: true,
+        spokenSummary: {
+          en: "Hi! How can I help?",
+          es: "¡Hola! ¿En qué puedo ayudarte?",
+          pt: "Olá! Como posso ajudar?",
+        }[greeting],
+        display: { title: "CENTROPY", facts: [] },
+        evidence: [], asOf, freshness: { status: "unknown", observedAt: asOf },
+      };
+    }
     if (classifyConversationTurn(instruction, opts) === "capability_discovery") {
       return capabilityAnswer(opts.capabilityManifest, this.now().toISOString());
     }

@@ -20,8 +20,19 @@ const Witness = z.discriminatedUnion("kind", [
 ]);
 const Answer = z.object({
   kind: z.literal("answer"), readOnly: z.literal(true), intent: z.string(),
-  spokenSummary: z.string().min(1).max(60_000), readback: Witness,
+  spokenSummary: z.string().min(1).max(60_000), readback: Witness.optional(),
   analysis: FinancialExplanationSchema.optional(),
+  evidence: z.unknown().optional(),
+  query: z.unknown().optional(),
+  documentReviewReceipt: z.unknown().optional(),
+});
+// The conversational responder emits this single source for answers based on
+// employee conversation context. It never comes from the provider's text.
+const ModelConversation = z.object({
+  kind: z.literal("answer"), readOnly: z.literal(true), intent: z.literal("conversation"),
+  evidence: z.tuple([z.object({ source: z.literal("conversation_model"), kind: z.literal("SESSION"), ref: z.string().min(1) })]),
+  analysis: z.undefined().optional(), readback: z.undefined().optional(),
+  query: z.undefined().optional(), documentReviewReceipt: z.undefined().optional(),
 });
 const Outcome = z.object({ kind: z.literal("answer"), spokenSummary: z.string(), answer: Answer });
 
@@ -32,6 +43,7 @@ async function currentAnswer(ctx: TenantContext, candidate: { instruction_text: 
   const { answer, spokenSummary } = parsed.data;
   if (answer.spokenSummary !== spokenSummary || Buffer.byteLength(spokenSummary) > 60_000) return null;
   const witness = answer.readback;
+  if (!witness) return ModelConversation.safeParse(answer).success ? spokenSummary : null;
   if (witness.kind === "supplied_financial") {
     if (answer.intent !== "conversation" || !answer.analysis
       || witness.instructionDigest !== createHash("sha256").update(candidate.instruction_text).digest("hex")) return null;
@@ -45,17 +57,18 @@ async function currentAnswer(ctx: TenantContext, candidate: { instruction_text: 
   return spokenSummary;
 }
 
-export function isPrivateAnalysisAnswer(value: unknown): boolean {
+export function isPrivateAnswer(value: unknown): boolean {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const answer = value as Record<string, unknown>;
-  return answer.analysis !== undefined || answer.readback !== undefined || answer.intent === "pe_world_state";
+  return answer.analysis !== undefined || answer.readback !== undefined || answer.intent === "pe_world_state"
+    || ModelConversation.safeParse(answer).success;
 }
 
 /** All retained private-answer surfaces validate the exact same accepted Work
  * answer. A missing witness cannot turn a financial reply into generic replay. */
 export async function assertPrivateAnswerReadAccess(ctx: TenantContext, value: unknown,
   input: { workId: string; workInputId?: string; instructionId?: string }): Promise<void> {
-  if (!isPrivateAnalysisAnswer(value)) return;
+  if (!isPrivateAnswer(value)) return;
   const principal = ctx.employeeId ?? ctx.userId;
   const permitted = await withTenantTransaction(ctx.tenantId,
     { userId: principal, isolation: "repeatable read", readOnly: true }, async (_db, client) => {
@@ -102,7 +115,9 @@ export async function hydrateEmployeeConversationAnswers(
           'answer',jsonb_strip_nulls(jsonb_build_object(
             'kind',w.final_outcome #> '{answer,kind}','readOnly',w.final_outcome #> '{answer,readOnly}',
             'intent',w.final_outcome #> '{answer,intent}','spokenSummary',w.final_outcome #> '{answer,spokenSummary}',
-            'readback',w.final_outcome #> '{answer,readback}','analysis',w.final_outcome #> '{answer,analysis}'
+            'readback',w.final_outcome #> '{answer,readback}','analysis',w.final_outcome #> '{answer,analysis}',
+            'evidence',w.final_outcome #> '{answer,evidence}','query',w.final_outcome #> '{answer,query}',
+            'documentReviewReceipt',w.final_outcome #> '{answer,documentReviewReceipt}'
           ))) AS final_outcome
         FROM finnor_os.employee_conversation_messages m
         JOIN finnor_os.employee_conversation_threads t

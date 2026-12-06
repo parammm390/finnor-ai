@@ -9,7 +9,7 @@ const inventory = JSON.parse(read("infra/deployment/production-mutation-inventor
 const contract = JSON.parse(read("infra/deployment/production.contract.json"))
 const fail = (message) => { throw new Error(message) }
 const requireInvariant = (condition, message) => { if (!condition) fail(message) }
-const processFailures = verifyCiProcess(repoRoot).failures
+const processFailures = verifyCiProcess(repoRoot, { productionConcurrencyGroup: contract.release.concurrencyGroup }).failures
 requireInvariant(processFailures.length === 0, processFailures.join("\n"))
 
 requireInvariant(inventory.schema === "finnor-production-mutation-inventory.v1", "unsupported production mutation inventory schema")
@@ -50,7 +50,6 @@ for (const entry of activeMutators.filter((candidate) => candidate.path.endsWith
 const workflow = read(".github/workflows/production-release.yml")
 const workflowName = /^name:[ \t]*["']?([^"'\r\n]+)["']?$/m.exec(workflow)?.[1]?.trim()
 requireInvariant(workflowName === contract.release.mutationAuthorization.workflowName, "production workflow name differs from its signed OIDC claim policy")
-requireInvariant(workflow.includes(`group: \${{ github.ref == 'refs/heads/main' && '${contract.release.concurrencyGroup}' || format('${contract.release.concurrencyGroup}-{0}', github.ref) }}`), "production release must hold the global production mutation lock only on main")
 requireInvariant(workflow.includes("post-merge-certification"), "production release lacks exact post-merge certification")
 requireInvariant(workflow.includes("production-mutation-guard.mjs issue"), "production release does not issue common mutation authorization")
 const mutationGuard = read("scripts/release/production-mutation-guard.mjs")

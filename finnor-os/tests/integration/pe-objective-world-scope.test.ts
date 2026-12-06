@@ -233,6 +233,53 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     }
   }
 
+  it("restores both model answers in the owner's thread and hides an answer after its input changes", async () => {
+    const first = { instruction: "How does a shared glossary help a project?", answer: "A glossary keeps handoffs consistent across teams." };
+    const second = { instruction: "What belongs in an onboarding handbook?", answer: "List the team, setup steps, and first-week goals." };
+    const cases = [first, second];
+    const providerKey = `conversation-readback-${runId}`;
+    const prior = process.env.LLM_PROVIDER_ANSWER_TEXT;
+    let calls = 0;
+    registerProvider(providerKey, () => ({ name: providerKey, contextWindowTokens: 131072, async complete(input) {
+      const { instruction } = JSON.parse(input.user) as { instruction: string };
+      const match = cases.find(testCase => testCase.instruction === instruction);
+      if (!match) throw new Error("Unexpected conversational request");
+      calls++;
+      return match.answer;
+    } }));
+    process.env.LLM_PROVIDER_ANSWER_TEXT = providerKey;
+    try {
+      const submission = { instruction: first.instruction, channel: "text", idempotencyKey: randomUUID() };
+      const started = await http.request("actions", submission);
+      expect(started.status, JSON.stringify(started.body)).toBe(201);
+      expect(started.body.answer.spokenSummary).toBe(first.answer);
+      const { threadId, workId } = started.body;
+      const next = await http.request("actions", { instruction: second.instruction, threadId, channel: "text", idempotencyKey: randomUUID() });
+      expect(next.status, JSON.stringify(next.body)).toBe(201);
+      expect(next.body.answer.spokenSummary).toBe(second.answer);
+
+      const assistantTexts = async () => {
+        const thread = await http.read(`threads/${threadId}`);
+        expect(thread.status).toBe(200);
+        return thread.body.messages.filter((item: { role: string }) => item.role === "assistant")
+          .map((item: { originalText: string }) => item.originalText);
+      };
+      expect(await assistantTexts()).toEqual([first.answer, second.answer]);
+      expect((await http.read(`threads/${threadId}`, "other")).status).toBe(404);
+      const retry = await http.request("actions", submission);
+      expect(retry.status, JSON.stringify(retry.body)).toBe(200);
+      expect(retry.body.answer.spokenSummary).toBe(first.answer);
+      expect(calls).toBe(2);
+
+      await admin.query(`INSERT INTO finnor_os.work_inputs(id,tenant_id,work_id,instruction_id,channel,instruction_text,created_by)
+        VALUES($1,$2,$3,$4,'text','A newer accepted input',$5)`, [randomUUID(), tenantId, workId, randomUUID(), actorId]);
+      expect(await assistantTexts()).toEqual([expect.stringContaining("Outcome recorded for Work"), second.answer]);
+    } finally {
+      if (prior === undefined) delete process.env.LLM_PROVIDER_ANSWER_TEXT;
+      else process.env.LLM_PROVIDER_ANSWER_TEXT = prior;
+    }
+  });
+
   it.each([false, true])("delivers a checked supplied financial explanation without incidental execution, selected Deal %s", async selected => {
     await verifyFinancialExplanation(selected);
   });

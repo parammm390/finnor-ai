@@ -12,6 +12,10 @@
   },
   "cases": [
     {
+      "id": "eligible-thread-greeting-does-not-enqueue-work",
+      "oracle": "On a compaction-eligible thread, a greeting and same-key retry persist one exchange with no modeled answer or queue job; a greeting-prefixed substantive control still reaches worker admission and queues normal compaction."
+    },
+    {
       "id": "answer-history-delivery",
       "oracle": "The actual model request includes the earlier source and latest correction through the current accepted sequence."
     },
