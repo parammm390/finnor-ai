@@ -1415,8 +1415,8 @@
     },
     {
       "file": "packages/orchestration/src/conversation-answer-read.ts",
-      "bytes": 8993,
-      "sha256": "b709668937611ab55da56f4f9676984472b6d9924d1ae72b2f56130aaf58d777"
+      "bytes": 10017,
+      "sha256": "c76e1f7018d497c32b980323a5bf8aa3f683af9104da9d2a4770b2632788695c"
     },
     {
       "file": "packages/orchestration/src/conversation-intent.ts",
@@ -1470,8 +1470,8 @@
     },
     {
       "file": "packages/orchestration/src/economic-read-replay.ts",
-      "bytes": 3263,
-      "sha256": "8d5eaec15b8b7399fa0c889128a0fd42f333f3af3f007ef1db81bacbc56623ca"
+      "bytes": 3239,
+      "sha256": "0d21ef4be6ebb8e57533fde9a1c3ad489b114866d441a8bedc561e9bb36b1722"
     },
     {
       "file": "packages/orchestration/src/eligibility-effect.ts",
@@ -3671,7 +3671,7 @@
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
       "bytes": 270343,
-      "sha256": "1977d1be2a750d0d9acbce4c40a5b2b14b0b1caa552c935371a76aa07976194f"
+      "sha256": "30c4cfb7e6857865d72d86fd5f5412697986e884e3dc3508d72de7d5e692c0a0"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",

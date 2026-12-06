@@ -5092,7 +5092,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/economic-read-replay.ts",
-      "sha256": "8d5eaec15b8b7399fa0c889128a0fd42f333f3af3f007ef1db81bacbc56623ca"
+      "sha256": "0d21ef4be6ebb8e57533fde9a1c3ad489b114866d441a8bedc561e9bb36b1722"
     },
     {
       "path": "finnor-os/packages/orchestration/src/instruction-effects.ts",
@@ -5652,7 +5652,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/conversation-answer-read.ts",
-      "sha256": "b709668937611ab55da56f4f9676984472b6d9924d1ae72b2f56130aaf58d777"
+      "sha256": "c76e1f7018d497c32b980323a5bf8aa3f683af9104da9d2a4770b2632788695c"
     },
     {
       "path": "finnor-os/packages/orchestration/src/project-z/z0-convergence/index.ts",
@@ -6171,5 +6171,5 @@ export default {
       "sha256": "8d1442ef1d69429bd2d109e77be83a36bbd6004ec7a63e144ba19843d09ca278"
     }
   ],
-  "sourceDigest": "3e5edb332e123af0f8a673435dbc45fd6e3ca908ef2b9889b1e1cd02cb14eb97"
+  "sourceDigest": "9c1600d3c5410f31c1a8770eed01fd21c668064c8e493f2263c5c8d9413f3d57"
 } as const;
