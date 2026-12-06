@@ -3860,7 +3860,7 @@ export default {
     },
     {
       "path": "scripts/release/production-mutation-guard.mjs",
-      "sha256": "c1ce873a9e7c78ed5ffe58cbed1b68a8f8067a1adaff8f31a78639e107afff4f"
+      "sha256": "7feb815bf90509cf4ecda0871b461b878267867998c41b1fb25e328e3c413130"
     },
     {
       "path": "scripts/release/release-policy.mjs",
@@ -6171,5 +6171,5 @@ export default {
       "sha256": "8d1442ef1d69429bd2d109e77be83a36bbd6004ec7a63e144ba19843d09ca278"
     }
   ],
-  "sourceDigest": "9c1600d3c5410f31c1a8770eed01fd21c668064c8e493f2263c5c8d9413f3d57"
+  "sourceDigest": "cbca71d83b00c09585ccb0c0dbb612937954231145d21691238f46aefa8946df"
 } as const;

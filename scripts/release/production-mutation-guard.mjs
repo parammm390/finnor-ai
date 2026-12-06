@@ -2,6 +2,7 @@ import { readGit } from "./worktree-state.mjs"
 import { createHash, createPublicKey, verify as verifySignature } from "node:crypto"
 import { chmodSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
 import { loadContract } from "./release-policy.mjs"
 
@@ -10,6 +11,7 @@ const contractPath = resolve(repoRoot, "infra/deployment/production.contract.jso
 const FULL_SHA = /^[0-9a-f]{40}$/
 const GITHUB_OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 const GITHUB_OIDC_JWKS = `${GITHUB_OIDC_ISSUER}/.well-known/jwks`
+const INACTIVE_RUN = "live GitHub workflow run identity is not the active canonical release"
 const productionMutationCapabilities = new WeakMap()
 
 function canonicalize(value) {
@@ -121,18 +123,19 @@ function git(args) {
   return readGit(args, repoRoot).trim()
 }
 
-function currentContext(contract) {
+function currentCheckout(contract) {
   const head = git(["rev-parse", "HEAD"]).toLowerCase()
   const remoteMain = git(["ls-remote", contract.canonicalGit.remote, `refs/heads/${contract.canonicalGit.branch}`])
     .split(/\s+/)[0]?.toLowerCase() ?? ""
+  return { head, remoteMain, dirty: git(["status", "--porcelain=v1", "--untracked-files=normal"]) }
+}
+
+function currentContext() {
   return {
     actions: process.env.GITHUB_ACTIONS,
     eventName: process.env.GITHUB_EVENT_NAME,
     ref: process.env.GITHUB_REF,
     sha: process.env.GITHUB_SHA?.toLowerCase(),
-    head,
-    remoteMain,
-    dirty: git(["status", "--porcelain=v1", "--untracked-files=normal"]),
     repository: process.env.GITHUB_REPOSITORY,
     repositoryId: process.env.GITHUB_REPOSITORY_ID,
     repositoryOwnerId: process.env.GITHUB_REPOSITORY_OWNER_ID,
@@ -149,6 +152,7 @@ async function githubJson(path, token) {
     headers: {
       accept: "application/vnd.github+json",
       authorization: `Bearer ${token}`,
+      "cache-control": "no-cache",
       "x-github-api-version": "2022-11-28",
       "user-agent": "finnor-production-mutation-guard",
     },
@@ -159,12 +163,58 @@ async function githubJson(path, token) {
   return body
 }
 
+function runMismatch(run, context, contract) {
+  const identity = [
+    ["run id", String(run?.id), String(context.runId)],
+    ["event", run?.event, context.eventName],
+    ["branch", run?.head_branch, contract.canonicalGit.branch],
+    ["SHA", String(run?.head_sha ?? "").toLowerCase(), context.sha],
+    ["workflow path", run?.path, contract.release.mutationAuthorization.workflowPath],
+  ]
+  const difference = identity.find(([, observed, expected]) => observed !== expected)
+  if (difference) return { reason: `${difference[0]} differs`, retry: false }
+
+  const attempt = Number(run.run_attempt)
+  const expectedAttempt = Number(context.runAttempt)
+  if (attempt !== expectedAttempt) {
+    return {
+      reason: `expected attempt ${expectedAttempt}, got ${attempt}`,
+      retry: Number.isSafeInteger(attempt) && attempt > 0 && attempt < expectedAttempt,
+    }
+  }
+  if (run.status === "in_progress" && run.conclusion == null) return undefined
+
+  const starting = ["requested", "queued", "pending", "waiting"].includes(run.status)
+  const status = starting || ["completed", "in_progress"].includes(run.status) ? run.status : "unknown"
+  return { reason: `workflow status ${status}${run.conclusion == null ? "" : " has a conclusion"}`, retry: starting && run.conclusion == null }
+}
+
+function inactiveRun(reason) {
+  return new Error(`${INACTIVE_RUN} (${reason})`)
+}
+
+export async function readActiveGitHubRun(readRun, context, contract, pause = delay) {
+  // Protected deployments can start while the run endpoint still shows an older
+  // attempt or a queued review. Wait for an affirmative, current run record.
+  let mismatch
+  for (const interval of [0, 500, 1_000, 2_000, 4_000, 8_000]) {
+    if (interval) await pause(interval)
+    const run = await readRun()
+    mismatch = runMismatch(run, context, contract)
+    if (!mismatch) return run
+    if (!mismatch.retry) break
+  }
+  throw inactiveRun(mismatch.reason)
+}
+
 async function readLiveRun(context, contract, token) {
   const repository = contract.canonicalGit.repository
+  const runPath = `/repos/${repository}/actions/runs/${context.runId}`
+  const liveRun = readActiveGitHubRun(() => githubJson(runPath, token), context, contract)
   const [repo, run, jobs] = await Promise.all([
     githubJson(`/repos/${repository}`, token),
-    githubJson(`/repos/${repository}/actions/runs/${context.runId}`, token),
-    githubJson(`/repos/${repository}/actions/runs/${context.runId}/jobs?filter=latest&per_page=100`, token),
+    liveRun,
+    liveRun.then(() => githubJson(`${runPath}/attempts/${context.runAttempt}/jobs?per_page=100`, token)),
   ])
   return { repo, run, jobs: jobs.jobs ?? [] }
 }
@@ -230,15 +280,8 @@ export function validateProductionMutationAuthorization({
   if (Number(live.repo?.id) !== Number(contract.canonicalGit.repositoryId) || Number(live.repo?.owner?.id) !== Number(contract.canonicalGit.repositoryOwnerId) || live.repo?.full_name !== contract.canonicalGit.repository) {
     throw new Error("live GitHub repository identity differs from the production contract")
   }
-  if (
-    String(live.run?.id) !== String(context.runId)
-    || Number(live.run?.run_attempt) !== Number(context.runAttempt)
-    || live.run?.event !== context.eventName
-    || live.run?.head_branch !== contract.canonicalGit.branch
-    || live.run?.head_sha?.toLowerCase() !== context.sha
-    || live.run?.path !== policy.workflowPath
-    || live.run?.status !== "in_progress"
-  ) throw new Error("live GitHub workflow run identity is not the active canonical release")
+  const mismatch = runMismatch(live.run, context, contract)
+  if (mismatch) throw inactiveRun(mismatch.reason)
   for (const jobName of policy.certificationJobs) {
     const job = live.jobs.find((candidate) => candidate.name === jobName)
     if (!job || job.status !== "completed" || job.conclusion !== "success" || job.run_attempt !== undefined && Number(job.run_attempt) !== Number(context.runAttempt)) {
@@ -258,7 +301,7 @@ function contractState() {
 
 export async function issueProductionMutationAuthorization(outputPath) {
   const { contract, contractSha256 } = contractState()
-  const context = currentContext(contract)
+  const context = currentContext()
   const token = required(process.env.GH_TOKEN || process.env.GITHUB_TOKEN, "GH_TOKEN is required to issue production mutation authorization")
   const [live, oidc] = await Promise.all([readLiveRun(context, contract, token), readGitHubOidcIdentity(context, contract)])
   const policy = contract.release.mutationAuthorization
@@ -284,7 +327,7 @@ export async function issueProductionMutationAuthorization(outputPath) {
     certifications: policy.certificationJobs.map((name) => ({ name, conclusion: "success" })),
   }
   const authorization = { ...payload, digest: authorizationDigest(payload) }
-  validateProductionMutationAuthorization({ authorization, operation: policy.allowedOperations[0], context, contract, contractSha256, live, oidcClaims: oidc.claims, now: issuedAt })
+  validateProductionMutationAuthorization({ authorization, operation: policy.allowedOperations[0], context: { ...context, ...currentCheckout(contract) }, contract, contractSha256, live, oidcClaims: oidc.claims })
   const destination = resolve(required(outputPath, "an output path is required for production mutation authorization"))
   writeFileSync(destination, `${JSON.stringify(authorization, null, 2)}\n`, { mode: 0o600 })
   chmodSync(destination, 0o600)
@@ -293,12 +336,12 @@ export async function issueProductionMutationAuthorization(outputPath) {
 
 export async function authorizeProductionMutation(operation, { authorizationPath = process.env.FINNOR_MUTATION_AUTHORIZATION } = {}) {
   const { contract, contractSha256 } = contractState()
-  const context = currentContext(contract)
+  const context = currentContext()
   const token = required(process.env.GH_TOKEN || process.env.GITHUB_TOKEN, "GH_TOKEN is required for production mutation authorization")
   const path = resolve(required(authorizationPath, "FINNOR_MUTATION_AUTHORIZATION is required for production mutation"))
   const authorization = JSON.parse(readFileSync(path, "utf8"))
   const [live, oidc] = await Promise.all([readLiveRun(context, contract, token), readGitHubOidcIdentity(context, contract)])
-  const result = validateProductionMutationAuthorization({ authorization, operation, context, contract, contractSha256, live, oidcClaims: oidc.claims })
+  const result = validateProductionMutationAuthorization({ authorization, operation, context: { ...context, ...currentCheckout(contract) }, contract, contractSha256, live, oidcClaims: oidc.claims })
   const capability = Object.freeze({ ...result })
   productionMutationCapabilities.set(capability, { operation: result.operation, digest: result.digest })
   return capability
@@ -329,7 +372,11 @@ async function main() {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((error) => {
-    console.error(error instanceof Error ? error.message : String(error))
+    const message = error instanceof Error ? error.message : String(error)
+    const prefix = process.env.GITHUB_ACTIONS === "true" && message.startsWith(INACTIVE_RUN)
+      ? "::error title=Production authorization::"
+      : ""
+    console.error(`${prefix}${message}`)
     process.exitCode = 1
   })
 }

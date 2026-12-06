@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import handler from "../../finnor-os/apps/supplier-canary/api/index.mjs"
 import { loadContract } from "./release-policy.mjs"
+import { verifySupplierCanaryPrerequisites } from "./verify-supplier-canary-team.mjs"
 
 const managedEnvironment = [
   "PORTAL_ROLE",
@@ -14,6 +15,9 @@ const managedEnvironment = [
   "FINNOR_ENVIRONMENT",
   "FINNOR_RELEASE_SOURCE",
   "VERCEL_DEPLOYMENT_ID",
+  "VERCEL_TOKEN",
+  "VERCEL_SUPPLIER_CANARY_APP_AUTOMATION_BYPASS_SECRET",
+  "VERCEL_SUPPLIER_CANARY_AUTH_AUTOMATION_BYPASS_SECRET",
 ]
 
 function response() {
@@ -26,11 +30,11 @@ function response() {
   }
 }
 
-function withEnvironment(values, run) {
+async function withEnvironment(values, run) {
   const previous = Object.fromEntries(managedEnvironment.map((name) => [name, process.env[name]]))
   for (const name of managedEnvironment) delete process.env[name]
   Object.assign(process.env, values)
-  try { return run() } finally {
+  try { return await run() } finally {
     for (const name of managedEnvironment) {
       if (previous[name] === undefined) delete process.env[name]
       else process.env[name] = previous[name]
@@ -39,7 +43,7 @@ function withEnvironment(values, run) {
 }
 
 test("supplier canary health exposes exact Phase 8 release provenance", () => {
-  withEnvironment({
+  return withEnvironment({
     PORTAL_ROLE: "app",
     CANARY_SIGNING_KEY: "test-key",
     APP_ORIGIN: "https://app.example.invalid",
@@ -72,7 +76,7 @@ test("supplier canary health exposes exact Phase 8 release provenance", () => {
 })
 
 test("supplier canary health fails closed when portal or release provenance is incomplete", () => {
-  withEnvironment({}, () => {
+  return withEnvironment({}, () => {
     const res = response()
     handler({ url: "/health", headers: {} }, res)
     assert.equal(res.statusCode, 503)
@@ -81,3 +85,51 @@ test("supplier canary health fails closed when portal or release provenance is i
     assert.equal(body.traceable, false)
   })
 })
+
+const canaryProtection = {
+  VERCEL_SUPPLIER_CANARY_APP_AUTOMATION_BYPASS_SECRET: "app-fixture",
+  VERCEL_SUPPLIER_CANARY_AUTH_AUTOMATION_BYPASS_SECRET: "auth-fixture",
+}
+const sha = "a".repeat(40)
+const { topology, release } = loadContract()
+
+test("both current canary aliases allow staging without publication access", t => withEnvironment(canaryProtection, async () => {
+  t.mock.method(globalThis, "fetch", async (url, { headers }) => {
+    const target = [topology.supplierCanaryApp, topology.supplierCanaryAuth].find(
+      item => url === `${item.productionUrl}${item.releasePath}`,
+    )
+    assert.ok(target)
+    assert.equal(headers["x-vercel-protection-bypass"], `${target.portalRole}-fixture`)
+    assert.equal(headers.authorization, undefined)
+    return Response.json({
+      ok: true, service: "supplier-canary", role: target.portalRole, commitSha: sha,
+      buildId: `finnor-${sha.slice(0, 12)}`, version: `0.1.0+${sha.slice(0, 12)}`,
+      environment: "production", source: "github-actions", deploymentId: "dpl_fixture",
+      migrationHead: release.requiredMigrationHead, cutoverProtocol: 5, traceable: true,
+    })
+  })
+  assert.deepEqual(await verifySupplierCanaryPrerequisites(sha), { provider: "vercel", aliases: "current" })
+}))
+
+test("an unverified alias needs working protected credentials and an active free team", t => withEnvironment({
+  ...canaryProtection, VERCEL_TOKEN: "team-fixture",
+}, async () => {
+  const teamId = topology.supplierCanaryApp.organizationId
+  let plan = "hobby"
+  const fetch = t.mock.method(globalThis, "fetch", async (url, { headers }) => {
+    if (url === `${topology.supplierCanaryApp.productionUrl}/health` || url === `${topology.supplierCanaryAuth.productionUrl}/health`) {
+      assert.equal(headers.authorization, undefined)
+      return new Response(null, { status: 404 })
+    }
+    assert.equal(url, `https://api.vercel.com/v2/teams/${teamId}`)
+    assert.equal(headers.authorization, "Bearer team-fixture")
+    return Response.json({ id: teamId, billing: { plan, status: "active" } })
+  })
+  assert.deepEqual(await verifySupplierCanaryPrerequisites(sha), { provider: "vercel", plan: "hobby", active: true })
+  plan = "pro"
+  await assert.rejects(verifySupplierCanaryPrerequisites(sha), /verified active Hobby team/)
+  fetch.mock.resetCalls()
+  delete process.env.VERCEL_SUPPLIER_CANARY_AUTH_AUTOMATION_BYPASS_SECRET
+  await assert.rejects(verifySupplierCanaryPrerequisites(sha), /VERCEL_SUPPLIER_CANARY_AUTH_AUTOMATION_BYPASS_SECRET is required/)
+  assert.equal(fetch.mock.callCount(), 0)
+}))
