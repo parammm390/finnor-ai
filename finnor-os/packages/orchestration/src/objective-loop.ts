@@ -2364,6 +2364,39 @@ function readyRootNode(graph: PlanGraph): PlanNode {
   return ready[0];
 }
 
+async function standardClosingReadinessEvidence(
+  tenantId: string,
+  workId: string,
+  loopId: string,
+  condition: ObjectiveSuccessCondition,
+) {
+  const criterion = condition.criteria.find(item => item.kind === "canonical_query"
+    && item.request.intent === "closing_readiness");
+  if (criterion?.kind !== "canonical_query" || !("dealId" in criterion.request)
+    || typeof criterion.request.dealId !== "string") return null;
+  const [run] = await withTenant(tenantId, db => db.select({
+    mode: outcomePackRuns.mode,
+    version: outcomePackRuns.packVersion,
+    condition: outcomePackRuns.successCondition,
+  }).from(outcomePackRuns).where(and(
+    eq(outcomePackRuns.tenantId, tenantId),
+    eq(outcomePackRuns.workId, workId),
+    eq(outcomePackRuns.objectiveLoopId, loopId),
+    eq(outcomePackRuns.packId, "deal_to_verified_closing_readiness"),
+  )).limit(1));
+  if (!run || planningHash(run.condition) !== planningHash(condition)) return null;
+  const { bindOutcomePack } = await import("./outcome-packs");
+  const stock = bindOutcomePack("deal_to_verified_closing_readiness", {
+    dealId: criterion.request.dealId,
+    mode: run.mode,
+  });
+  // Derive evidence only for the unchanged built-in goal. A free-text goal
+  // or a request-list snapshot needs its own evidence of fulfillment.
+  return run.version === stock.packVersion && planningHash(stock.successCondition) === planningHash(condition)
+    ? { kind: "canonical_query" as const, request: { ...criterion.request }, assertion: criterion.assertion }
+    : null;
+}
+
 function completionEvidenceRefs(verification: ObjectiveSuccessVerification): Array<{ type: string; id: string }> {
   const refs = verification.results.flatMap((result) => result.evidenceRefs ?? []);
   refs.push(...verification.queryExecutionIds.map((id) => ({ type: "work_query_execution", id })));
@@ -3575,7 +3608,7 @@ export class ObjectiveLoopRuntime {
       const evidence = parseObjectiveCompletionEvidence(decision.evidence);
       const completionInspection = await inspectCurrentObjectiveSuccessState(params.tenantId, params.workId, loop.id);
       const acceptsEffect = condition.criteria.some((criterion) => criterion.kind === "decision_evidence" && criterion.accepted.includes("business_effect"));
-      const derivedEvidence = evidence.length === 0 && acceptsEffect
+      const derivedEffect = evidence.length === 0 && acceptsEffect
         ? condition.criteria.some((criterion) => criterion.kind === "private_equity_ic_deck_draft")
           ? icDeckCompletionEvidence(completionInspection)
           : condition.criteria.some((criterion) => criterion.kind === "private_equity_underwriting_scenario")
@@ -3584,6 +3617,9 @@ export class ObjectiveLoopRuntime {
             ? icReviewCompletionEvidence(completionInspection)
             : null
         : null;
+      const derivedEvidence = derivedEffect ?? (evidence.length === 0
+        ? await standardClosingReadinessEvidence(params.tenantId, params.workId, loop.id, condition)
+        : null);
       if (derivedEvidence) evidence.push(derivedEvidence);
       const completionDecision = derivedEvidence
         ? { ...decision, evidence: [...(decision.evidence ?? []), derivedEvidence] }

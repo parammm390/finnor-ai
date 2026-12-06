@@ -9,10 +9,10 @@ on:
         description: "Prepare the existing EC2 origin and runtime image only; accept bounded artifact storage; never activate or migrate"
         type: boolean
         default: false
-
-concurrency:
-  group: ${{ github.ref == 'refs/heads/main' && 'finnor-production-release' || format('finnor-production-release-{0}', github.ref) }}
-  cancel-in-progress: false
+      recover_existing_origin:
+        description: "Restore the certified release on the existing EC2 host if its billing plan record is unavailable"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -30,6 +30,8 @@ jobs:
       - name: Select the configured production route
         id: select
         env:
+          PREPARE_ONLY: ${{ inputs.stage_existing_origin_only }}
+          RECOVER_EXISTING: ${{ inputs.recover_existing_origin }}
           FINNOR_LEGACY_DEPLOY_ENABLED: ${{ vars.FINNOR_LEGACY_DEPLOY_ENABLED }}
           FINNOR_EC2_STAGE_ROLE_ARN: ${{ vars.FINNOR_EC2_STAGE_ROLE_ARN }}
           FINNOR_EC2_ACTIVATE_ROLE_ARN: ${{ vars.FINNOR_EC2_ACTIVATE_ROLE_ARN }}
@@ -40,7 +42,15 @@ jobs:
           FINNOR_EC2_ACTIVATE_DOCUMENT_VERSION: ${{ vars.FINNOR_EC2_ACTIVATE_DOCUMENT_VERSION }}
         run: |
           set -euo pipefail
+          if [[ "${PREPARE_ONLY:-false}" == true && "${RECOVER_EXISTING:-false}" == true ]]; then
+            echo '::error::Choose either preparation or recovery on the existing EC2 host.'
+            exit 1
+          fi
           if [[ "$FINNOR_LEGACY_DEPLOY_ENABLED" =~ ^[Tt][Rr][Uu][Ee]$ ]]; then
+            if [[ "${PREPARE_ONLY:-false}" == true || "${RECOVER_EXISTING:-false}" == true ]]; then
+              echo '::error::Existing-host preparation and recovery require the configured EC2 deployment.'
+              exit 1
+            fi
             if [[ -n "$FINNOR_EC2_ACTIVATE_ROLE_ARN" ]]; then
               echo '::error::Both legacy deployment and Virginia EC2 activation are configured.'
               exit 1
@@ -388,6 +398,11 @@ jobs:
     if: ${{ !cancelled() && needs.release-target.outputs.target == 'ec2' && needs.post-merge-certification.result == 'success' && needs.frontend-artifact.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # A protected deployment waiting for review must not hold up source
+    # certification for a newer commit. Serialize only jobs that change production.
+    concurrency:
+      group: finnor-production-release
+      cancel-in-progress: false
     environment: production
     outputs:
       command_id: ${{ steps.stage.outputs.command_id }}
@@ -440,7 +455,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FINNOR_EC2_STAGE_ACCOUNT: ${{ vars.FINNOR_EC2_STAGE_ACCOUNT }}
           FINNOR_EC2_STAGE_INSTANCE: ${{ vars.FINNOR_EC2_STAGE_INSTANCE }}
-          FINNOR_EC2_EXISTING_ORIGIN_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.stage_existing_origin_only }}
+          FINNOR_EC2_EXISTING_ORIGIN_ONLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.stage_existing_origin_only || inputs.recover_existing_origin) }}
           FINNOR_EC2_STAGE_BUCKET: ${{ vars.FINNOR_EC2_STAGE_BUCKET }}
           FINNOR_EC2_STAGE_DOCUMENT_VERSION: ${{ vars.FINNOR_EC2_STAGE_DOCUMENT_VERSION }}
         run: node scripts/release/stage-ec2-release.mjs >> "$GITHUB_STEP_SUMMARY"
@@ -451,6 +466,9 @@ jobs:
     if: ${{ inputs.stage_existing_origin_only != true && !cancelled() && needs.release-target.outputs.target == 'ec2' && needs.post-merge-certification.result == 'success' && needs.runtime-arm64-artifact.result == 'success' && needs.ec2-stage.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    concurrency:
+      group: finnor-production-release
+      cancel-in-progress: false
     environment: production
     permissions:
       contents: read
@@ -462,6 +480,7 @@ jobs:
       FINNOR_COMMIT_SHA: ${{ github.sha }}
       FINNOR_EC2_STAGE_ACCOUNT: ${{ vars.FINNOR_EC2_STAGE_ACCOUNT }}
       FINNOR_EC2_STAGE_INSTANCE: ${{ vars.FINNOR_EC2_STAGE_INSTANCE }}
+      FINNOR_EC2_RECOVER_EXISTING_ORIGIN: ${{ github.event_name == 'workflow_dispatch' && inputs.recover_existing_origin }}
       FINNOR_EC2_STAGE_DOCUMENT_VERSION: ${{ vars.FINNOR_EC2_STAGE_DOCUMENT_VERSION }}
       FINNOR_EC2_ACTIVATE_DOCUMENT_VERSION: ${{ vars.FINNOR_EC2_ACTIVATE_DOCUMENT_VERSION }}
       FINNOR_EC2_STAGE_COMMAND_ID: ${{ needs.ec2-stage.outputs.command_id }}
@@ -617,6 +636,9 @@ jobs:
       contents: read
       id-token: write
       packages: read
+    concurrency:
+      group: finnor-production-release
+      cancel-in-progress: false
     environment: production
     env:
       FINNOR_RELEASE_SOURCE: github-actions

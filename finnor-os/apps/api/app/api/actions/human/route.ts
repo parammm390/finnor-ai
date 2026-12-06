@@ -5,7 +5,7 @@ import { attachWorkToDealGraph } from "../../../../../../packages/private-equity
 import { linkEmployeeConversationTurnToWork, OperatingInteractionContextError, persistEmployeeAssistantTurn, prepareEmployeeConversationTurn, resolveCanonicalHumanPrincipal, resolveOperatingInteractionContext } from "@finnor/orchestration";
 import { errorResponse, requireContext, enforceRouteRateLimit } from "../../../../lib/auth";
 import { getOrchestrator } from "../../../../lib/orchestrator";
-import { requireWorkerFleetReady } from "../../../../lib/worker-readiness";
+import { requireInteractiveWorkerReady } from "../../../../lib/worker-readiness";
 import { HumanClosingActionSchema } from "../../../../lib/product-control-schemas";
 
 // Explicit human-authored decisions. These types remain forbidden to the model
@@ -36,7 +36,7 @@ export async function POST(req: Request): Promise<Response> {
       ], excludedEntities: [], filters: [], surface: { id: "deals", route: "/centropy/world", spatialState: "canvas" },
     } });
     const contextSnapshot = activeContext ? { ...activeContext } : undefined;
-    await requireWorkerFleetReady();
+    await requireInteractiveWorkerReady();
     received = await receiveWork({ tenantId: ctx.tenantId, userId: employeeId, instruction, channel: "text",
       instructionId: input.idempotencyKey, idempotencyKey: input.idempotencyKey, activeContext: contextSnapshot,
       authorityContext: { employeeId, principal: employeeId, revision: ctx.authorityRevision ?? null, roles: ctx.authorityRoles ?? [ctx.role], humanRequestHash: requestHash } });

@@ -145,9 +145,9 @@ test("release action references follow the toolchain pin without allowing mutabl
   assert.throws(() => requireReleaseActionPin(workflow, uses, { actions: [{ uses, sha: "v6.3.0" }] }), /full commit SHA/)
 })
 
-test("production release accepts normal dispatch and default-off preparation through the canonical main gate", () => {
+test("existing-host preparation and recovery are default-off on canonical main", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/production-release.yml", import.meta.url), "utf8")
-  assert.match(workflow, /^on:\n  push:\n    branches: \[main\]\n  workflow_dispatch:\n    inputs:\n      stage_existing_origin_only:\n        description: "[^"\n]+"\n        type: boolean\n        default: false\n\n/m)
+  assert.match(workflow, /^on:\n  push:\n    branches: \[main\]\n  workflow_dispatch:\n    inputs:\n      stage_existing_origin_only:\n        description: "[^"\n]+"\n        type: boolean\n        default: false\n      recover_existing_origin:\n        description: "[^"\n]+"\n        type: boolean\n        default: false\n\n/m)
   assert.match(workflow, /^  release-target:\n    name: [^\n]+\n    if: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}$/m)
 })
 

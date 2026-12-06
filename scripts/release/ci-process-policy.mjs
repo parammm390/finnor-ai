@@ -132,8 +132,10 @@ export function verifyCiProcess(root) {
   const canonicalRef = "github.ref == 'refs/heads/main'"
   const normalDeployment = "inputs.stage_existing_origin_only != true"
   const prepDispatch = "github.event_name == 'workflow_dispatch' && inputs.stage_existing_origin_only"
-  require(/^on:\n  push:\n    branches: \[main\]\n  workflow_dispatch:\n    inputs:\n      stage_existing_origin_only:\n        description: "[^"\n]+"\n        type: boolean\n        default: false\n\n/m.test(production),
-    "production release must trigger on main pushes and only accept the explicit default-off preparation input")
+  const recoveryDispatch = "github.event_name == 'workflow_dispatch' && inputs.recover_existing_origin"
+  const existingStage = "github.event_name == 'workflow_dispatch' && (inputs.stage_existing_origin_only || inputs.recover_existing_origin)"
+  require(/^on:\n  push:\n    branches: \[main\]\n  workflow_dispatch:\n    inputs:\n      stage_existing_origin_only:\n        description: "[^"\n]+"\n        type: boolean\n        default: false\n      recover_existing_origin:\n        description: "[^"\n]+"\n        type: boolean\n        default: false\n\n/m.test(production),
+    "production release must trigger on main and accept existing-host preparation and recovery only as default-off dispatch inputs")
   require(target.includes("permissions: {}") && !/environment:|secrets\./.test(target)
     && jobCondition(target) === canonicalRef
     && workflowJob(production, "release-profile").includes("needs: release-target")
@@ -242,7 +244,8 @@ export function verifyCiProcess(root) {
     && deployment.includes('docker pull "$RUNTIME_IMAGE"'),
     "production authority must wait for certification and consume the verified runtime image by digest")
   const prepReceipt = workflowJob(production, "ec2-recovery-prepared")
-  require(ec2Stage.includes(`FINNOR_EC2_EXISTING_ORIGIN_ONLY: ${'$'}{{ ${prepDispatch} }}`)
+  require(ec2Stage.includes(`FINNOR_EC2_EXISTING_ORIGIN_ONLY: ${'$'}{{ ${existingStage} }}`)
+    && ec2Deploy.includes(`FINNOR_EC2_RECOVER_EXISTING_ORIGIN: ${'$'}{{ ${recoveryDispatch} }}`)
     && jobCondition(prepReceipt) === `always() && ${canonicalRef} && ${prepDispatch}`
     && prepReceipt.includes("permissions: {}")
     && !/environment:|secrets\.|continue-on-error:/.test(prepReceipt)
@@ -252,6 +255,9 @@ export function verifyCiProcess(root) {
     && prepReceipt.includes('"$LEGACY_RESULT" == skipped'),
     "recovery preparation must keep protected staging and cannot count activation or legacy deploy as preparation")
   const delivery = workflowJob(production, "production-delivery")
+  const productionMutationLock = /^    concurrency:\n      group: finnor-production-release\n      cancel-in-progress: false$/m
+  require(!/^concurrency:/m.test(production) && [ec2Stage, ec2Deploy, deployment].every(job => productionMutationLock.test(job)),
+    "certification must run independently while production mutations share a non-cancelling lock")
   require(jobCondition(delivery) === `${normalDeployment} && always() && ${canonicalRef}`
     && delivery.includes("needs: [release-target, post-merge-certification, release, ec2-stage, ec2-deploy]")
     && delivery.includes("TARGET_RESULT: ${{ needs.release-target.result }}")

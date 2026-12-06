@@ -27,7 +27,9 @@ async function main() {
   }
   const imageDigest = requireMatch(env.FINNOR_RUNTIME_IMAGE_REF.slice(imageRepository.length), /^sha256:[0-9a-f]{64}$/, "certified runtime digest")
   const { commitSha } = await authorizeProductionMutation(operation)
-  requireHealthyTarget(region, account, instance)
+  requireHealthyTarget(region, account, instance, {
+    existingOriginOnly: env.FINNOR_EC2_RECOVER_EXISTING_ORIGIN === "true",
+  })
 
   const contractSha256 = await digest(CONTRACT_PATH)
   const stage = await waitForCommand(region, instance, stageCommand, stageDocument.name, stageVersion)

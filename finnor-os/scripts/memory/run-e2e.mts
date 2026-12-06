@@ -311,7 +311,7 @@ try {
     const schema = z.object({ workId: z.uuid(), workInputId: z.uuid(), answer: z.object({
       intent: z.literal("conversation"), readOnly: z.literal(true), spokenSummary: z.literal("¡Hola! ¿En qué puedo ayudarte?"),
     }) });
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 201);
     const initial = schema.parse(await response.json());
     const retry = await request("hollaaa", key);
     assert.equal(retry.status, 200);

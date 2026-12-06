@@ -45,9 +45,9 @@ export async function digest(path) {
   return hash.digest("hex")
 }
 
-// This exception is preparation-only. Activation never supplies it and keeps
-// the normal billing guard. The caller must already hold production mutation
-// authorization, and the upload is separately bounded before its first write.
+// Explicit protected dispatch on the existing origin can recover when AWS has
+// no plan record for the same project. All explicit plan states still go
+// through the normal guard. The caller must hold production authorization.
 export function verifyStageAccountPlan(region, account, {
   existingOriginOnly = false, readAws = aws,
 } = {}) {

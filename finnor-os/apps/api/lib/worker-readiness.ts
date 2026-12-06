@@ -121,20 +121,20 @@ function workerUnavailable(message: string): Error & { status: number; code: str
   return error;
 }
 
-/** Fail closed before accepting business Work that needs the worker fleet. */
-export async function requireWorkerFleetReady(): Promise<void> {
+/** Admit Work only when the worker that takes its first queued step is available. */
+export async function requireInteractiveWorkerReady(): Promise<void> {
   let readiness: WorkerFleetReadiness;
   try {
     readiness = await readWorkerFleetReadiness();
   } catch {
-    throw workerUnavailable("Worker fleet readiness could not be verified");
+    throw workerUnavailable("Interactive worker readiness could not be verified");
   }
   const eligible = readiness.computeCutoverState === "authoritative"
-    ? readiness.computeReady === true
-    : (readiness.legacyCompatibleWorkers ?? 0) >= 1 || readiness.computeReady === true;
+    ? (readiness.computeClassCounts?.INTERACTIVE ?? 0) >= 1
+    : (readiness.legacyCompatibleWorkers ?? 0) >= 1;
   if (readiness.migrationHead !== CURRENT_MIGRATION_HEAD || !eligible) {
     throw workerUnavailable(
-      `Compute fleet is unavailable (migration=${readiness.migrationHead ?? "none"}, cutover=${readiness.computeCutoverState ?? "unknown"}, classCounts=${JSON.stringify(readiness.computeClassCounts ?? {})})`,
+      "FINNOR cannot start this work because its interactive workers are unavailable. Try again when they recover.",
     );
   }
 }

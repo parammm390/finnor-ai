@@ -27,7 +27,7 @@ describe("real conversational lane", () => {
     const responder = new LLMConversationResponder(provider, () => new Date("2026-08-10T10:00:00.000Z"));
 
     const answer = await responder.answer(
-      "hey",
+      "How are you?",
       { tenantId: "tenant-a", userId: "owner-a", role: "owner", correlationId: "trace-a" },
       memory,
       { channel: "text", capabilityManifest: [] },
@@ -47,6 +47,22 @@ describe("real conversational lane", () => {
       evidence: [{ source: "conversation_model", ref: "test-answer-model", timestamp: "2026-08-10T10:00:00.000Z" }],
     });
     expect(answer.spokenSummary).not.toMatch(/^(?:heard|(?:Centropy|Jarvis) is ready)/i);
+  });
+
+  it("answers a standalone greeting when the configured provider is unavailable", async () => {
+    const complete = vi.fn(async () => { throw new Error("Answer provider unavailable"); });
+    const responder = new LLMConversationResponder({ name: "unavailable-answer-model", complete });
+
+    const answer = await responder.answer(
+      "Hello!",
+      { tenantId: "tenant-a", userId: "owner-a", role: "owner" },
+      memory,
+      { channel: "text", capabilityManifest: [] },
+    );
+
+    expect(answer).toMatchObject({ kind: "answer", intent: "conversation", readOnly: true });
+    expect(answer.spokenSummary).toBe("Hi! How can I help?");
+    expect(complete).not.toHaveBeenCalled();
   });
 });
 

@@ -501,7 +501,10 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["ec2-migration-without-preflight", "production-release.yml", text => text.replace("activate-ec2-release.mjs --preflight-only", "activate-ec2-release.mjs")],
     ["ec2-stage-uses-x64-build", "production-release.yml", text => text.replace("runs-on: ubuntu-24.04-arm", "runs-on: ubuntu-latest")],
     ["ec2-stage-skips-certification", "production-release.yml", text => text.replace("needs: [release-target, post-merge-certification, frontend-artifact]", "needs: [release-target, frontend-artifact]")],
-    ["ec2-stage-misses-protected-environment", "production-release.yml", text => text.replace("timeout-minutes: 15\n    environment: production", "timeout-minutes: 15")],
+    ["ec2-stage-misses-protected-environment", "production-release.yml", text => {
+      const stage = workflowJob(text, "ec2-stage")
+      return text.replace(stage, stage.replace(/^    environment: production\n/m, ""))
+    }],
     ["ec2-stage-misses-guard-environment", "production-release.yml", text => {
       const job = workflowJob(text, "ec2-stage")
       return text.replace(job, job.replace("FINNOR_ENVIRONMENT: production", "FINNOR_ENVIRONMENT: preview"))
@@ -521,6 +524,7 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
       return text.replace(job, job.replace("needs: release-target", "needs: []"))
     }],
     ["production-dispatch-with-inputs", "production-release.yml", text => text.replace("  workflow_dispatch:", "  workflow_dispatch:\n    inputs: {}")],
+    ["recovery-granted-on-push", "production-release.yml", text => text.replace("FINNOR_EC2_RECOVER_EXISTING_ORIGIN: ${{ github.event_name == 'workflow_dispatch' && inputs.recover_existing_origin }}", "FINNOR_EC2_RECOVER_EXISTING_ORIGIN: true")],
     ["production-dispatch-off-main", "production-release.yml", text => text.replace("if: ${{ github.ref == 'refs/heads/main' }}", "if: ${{ true }}")],
     ["production-dispatch-skips-dependency-scan", "production-release.yml", text => text.replace("run_dependency_scan: true", "run_dependency_scan: false")],
     ["ec2-activation-cannot-publish-missing-supplier-canaries", "production-release.yml", text =>
@@ -539,7 +543,14 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     }],
     ["production-misses-security", "production-release.yml", text => text.replace(", security-release-gate", "")],
     ["delivery-skips-deploy-result", "production-release.yml", text => text.replace("DEPLOY_RESULT: ${{ needs.release.result }}", "DEPLOY_RESULT: success")],
-    ["delivery-skipped-with-deploy", "production-release.yml", text => text.replace("  production-delivery:\n    name: Verify public production delivery\n    if: ${{ always() && github.ref == 'refs/heads/main' }}", "  production-delivery:\n    name: Verify public production delivery")],
+    ["delivery-skipped-with-deploy", "production-release.yml", text => {
+      const delivery = workflowJob(text, "production-delivery")
+      return text.replace(delivery, delivery.replace(/^    if: .*\n/m, ""))
+    }],
+    ["overlapping-production-mutations", "production-release.yml", text => {
+      const deploy = workflowJob(text, "ec2-deploy")
+      return text.replace(deploy, deploy.replace("group: finnor-production-release", "group: isolated-deploy"))
+    }],
     ["delivery-dispatch-off-main", "production-release.yml", text => text.replace("always() && github.ref == 'refs/heads/main'", "always()")],
     ["production-cancelled", "production-release.yml", text => text.replace("cancel-in-progress: false", "cancel-in-progress: true")],
     ["missing-test-shard", "ci.yml", text => text.replace("shard: [1, 2, 3]", "shard: [1, 2]")],
