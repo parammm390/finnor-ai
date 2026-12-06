@@ -24,7 +24,7 @@ export function workflowJob(text, name) {
   return text.match(new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  [\\w-]+:|(?![\\s\\S]))`, "m"))?.[1] ?? ""
 }
 
-export function verifyCiProcess(root) {
+export function verifyCiProcess(root, { productionConcurrencyGroup = "finnor-production-release" } = {}) {
   const directory = join(root, ".github/workflows")
   const workflows = Object.fromEntries(readdirSync(directory).filter(name => /\.ya?ml$/.test(name)).map(name => [name, readFileSync(join(directory, name), "utf8")]))
   const failures = []
@@ -255,8 +255,8 @@ export function verifyCiProcess(root) {
     && prepReceipt.includes('"$LEGACY_RESULT" == skipped'),
     "recovery preparation must keep protected staging and cannot count activation or legacy deploy as preparation")
   const delivery = workflowJob(production, "production-delivery")
-  const productionMutationLock = /^    concurrency:\n      group: finnor-production-release\n      cancel-in-progress: false$/m
-  require(!/^concurrency:/m.test(production) && [ec2Stage, ec2Deploy, deployment].every(job => productionMutationLock.test(job)),
+  const productionMutationLock = `    concurrency:\n      group: ${productionConcurrencyGroup}\n      cancel-in-progress: false\n`
+  require(!/^concurrency:/m.test(production) && [ec2Stage, ec2Deploy, deployment].every(job => job.includes(productionMutationLock)),
     "certification must run independently while production mutations share a non-cancelling lock")
   require(jobCondition(delivery) === `${normalDeployment} && always() && ${canonicalRef}`
     && delivery.includes("needs: [release-target, post-merge-certification, release, ec2-stage, ec2-deploy]")

@@ -1472,7 +1472,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-loop.ts",
-      "sha256": "05530feba84b82b42678486e7565f44e314b471526fc08533f2026ad9683b4b0"
+      "sha256": "f6b6251ff549feef1cb97c17be6831e2011d840e0556a9da3aecfb395fdfdd0c"
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-success.ts",
@@ -4576,7 +4576,7 @@ export default {
     },
     {
       "path": "package.json",
-      "sha256": "0ff2b908143dac58c7c622474c2f41858af6bca3dc55d6c3e35dd15ba4dc3b69"
+      "sha256": "1a5a079cad71d3ffcb37624a3c8b16e5ac05a2414b19dd911a09de4d259b7c3c"
     },
     {
       "path": "scope-frontier5/x1-institutional-programme-compiler/profile.json",
@@ -6171,5 +6171,5 @@ export default {
       "sha256": "8d1442ef1d69429bd2d109e77be83a36bbd6004ec7a63e144ba19843d09ca278"
     }
   ],
-  "sourceDigest": "4fdce5d6c627249992f0dcd0ed4a7853e39f88ff0669b51c4635fca63f5d0c51"
+  "sourceDigest": "45416bffc220d9ea16339dadf830e79757e5b9473bf461bcbb37fdf0ae1508df"
 } as const;
