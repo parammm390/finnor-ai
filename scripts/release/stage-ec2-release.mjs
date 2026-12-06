@@ -45,13 +45,35 @@ export async function digest(path) {
   return hash.digest("hex")
 }
 
-export function requireHealthyTarget(region, account, instance) {
-  const identity = aws(region, "sts", "get-caller-identity")
-  if (identity.Account !== account) throw new Error("AWS session belongs to a different production project")
-  const plan = aws(region, "freetier", "get-account-plan-state")
-  if (plan.accountPlanType !== "FREE" || plan.accountPlanStatus !== "ACTIVE") {
+// This exception is preparation-only. Activation never supplies it and keeps
+// the normal billing guard. The caller must already hold production mutation
+// authorization, and the upload is separately bounded before its first write.
+export function verifyStageAccountPlan(region, account, {
+  existingOriginOnly = false, readAws = aws,
+} = {}) {
+  let plan
+  try {
+    plan = readAws(region, "freetier", "get-account-plan-state")
+  } catch (error) {
+    if (!existingOriginOnly || !/^\d{12}$/.test(account) ||
+        !/(?:\(ResourceNotFoundException\)|ResourceNotFoundException:)/.test(String(error.stderr)) ||
+        !String(error.stderr).split(/\r?\n/).some(line => line.trim().endsWith("Missing data for account: " + account))) throw error
+    return "member-plan-unavailable"
+  }
+  if (plan?.accountPlanType !== "FREE" || plan?.accountPlanStatus !== "ACTIVE") {
     throw new Error("The production AWS project needs a verified active Free plan before artifact storage")
   }
+  return "free-active"
+}
+
+export const EXISTING_ORIGIN_ARTIFACT_LIMIT = 1024 ** 3
+
+export function requireHealthyTarget(region, account, instance, {
+  existingOriginOnly = false,
+} = {}) {
+  const identity = aws(region, "sts", "get-caller-identity")
+  if (identity.Account !== account) throw new Error("AWS session belongs to a different production project")
+  verifyStageAccountPlan(region, account, { existingOriginOnly })
   const reservations = aws(region, "ec2", "describe-instances", "--instance-ids", instance).Reservations
   const [machine] = reservations.flatMap(entry => entry.Instances)
   if (reservations.length !== 1 || machine?.InstanceId !== instance ||
@@ -125,7 +147,9 @@ async function main() {
     throw new Error("The live FINNOR frontend does not identify the configured EC2 host")
   }
 
-  requireHealthyTarget(region, account, instance)
+  const existingOriginOnly = env.GITHUB_EVENT_NAME === "workflow_dispatch"
+    && env.FINNOR_EC2_EXISTING_ORIGIN_ONLY === "true"
+  requireHealthyTarget(region, account, instance, { existingOriginOnly })
   const location = aws(region, "s3api", "get-bucket-location", "--bucket", bucket,
     "--expected-bucket-owner", account)
   if (location.LocationConstraint !== null) throw new Error("The artifact bucket is outside the production Region")
@@ -157,6 +181,9 @@ async function main() {
       "-C", frontendDirectory, frontendName])
     const archiveHash = await digest(archive)
     const contentLength = statSync(archive).size
+    if (existingOriginOnly && contentLength > EXISTING_ORIGIN_ARTIFACT_LIMIT) {
+      throw new Error("Preparation-only archive exceeds the 1 GiB limit")
+    }
     const checksum = Buffer.from(archiveHash, "hex").toString("base64")
     const key = "production-candidates/" + commitSha + "/" + archiveHash + ".tar"
     await authorizeProductionMutation(operation)
