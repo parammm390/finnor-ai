@@ -59,6 +59,8 @@ jobs:
       - name: Require exact current main for publication
         if: ${{ inputs.publish }}
         run: node scripts/release/verify-release.mjs
+      - name: Reject stale planner inputs before native compilation
+        run: node scripts/release/verify-declared-planner-inputs.mjs
       - name: Install source-locked dependencies
         run: npm ci --prefix finnor-os --no-audit --no-fund
       - name: Prepare a disposable worker database
@@ -98,7 +100,9 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ env.FINNOR_COMMIT_SHA }}
             ai.finnor.build-id=${{ env.FINNOR_BUILD_ID }}
-          cache-from: type=gha,scope=finnor-worker-ARM64
+          cache-from: |
+            type=gha,scope=finnor-worker-ARM64
+            type=gha,scope=finnor-worker-r2-ARM64
           cache-to: type=gha,mode=max,scope=finnor-worker-ARM64
       - name: Exercise the compiled API and four worker classes
         env:

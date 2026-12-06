@@ -482,6 +482,9 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["worker-cache-export-on-pr", "ci.yml", text => text.replace("github.event_name != 'pull_request' && format('type=gha,mode=max,scope=finnor-worker-{0}'", "format('type=gha,mode=max,scope=finnor-worker-{0}'")],
     ["worker-cache-producer-not-on-main", "worker-build-cache.yml", text => text.replace("branches: [main]", "branches: [other]")],
     ["worker-cache-producer-uses-wrong-scope", "worker-build-cache.yml", text => text.replace("cache-to: type=gha,mode=max,scope=finnor-worker-r2-", "cache-to: type=gha,mode=max,scope=finnor-worker-other-")],
+    ["native-cache-missing-arm64", "worker-build-cache.yml", text => text.replace(", ubuntu-24.04-arm", "")],
+    ["arm64-native-cache-ignored", "arm64-runtime-build.yml", text => text.replace("scope=finnor-worker-r2-ARM64", "scope=finnor-worker-r2-X64")],
+    ["arm64-stale-planner-preflight-omitted", "arm64-runtime-build.yml", text => text.replace("node scripts/release/verify-declared-planner-inputs.mjs", "true")],
     ["unguarded-image-work", "pr-verdict.yml", text => text.replace("needs: [classify, source]", "needs: classify")],
     ...["frontend-artifact", "runtime-artifact", "ec2-stage", "ec2-deploy", "release"].map(job => [
       `skip-certified-${job}`, "production-release.yml", text => {

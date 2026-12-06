@@ -58,7 +58,8 @@ export function verifyCiProcess(root, { productionConcurrencyGroup = "finnor-pro
     "the worker smoke must read shared build caches without exporting a cache on pull requests")
   require(/^  push:\n    branches: \[main\]\n    paths:\n      - \.github\/workflows\/worker-build-cache\.yml\n      - \.dockerignore\n      - finnor-os\/Dockerfile\.worker\n      - finnor-os\/scripts\/r2\/build-native\.py$/m.test(workerCacheWorkflow)
     && workerCache.includes("if: ${{ github.ref == 'refs/heads/main' }}")
-    && workerCache.includes("runs-on: ubuntu-latest") && imageCheck.includes("runs-on: ubuntu-latest")
+    && workerCache.includes("runner: [ubuntu-latest, ubuntu-24.04-arm]") && workerCache.includes("runs-on: ${{ matrix.runner }}")
+    && imageCheck.includes("runs-on: ubuntu-latest")
     && workerCache.includes("target: r2-scientific-build") && workerCache.includes("outputs: type=cacheonly")
     && workerCache.includes("cache-to: type=gha,mode=max,scope=finnor-worker-r2-${{ runner.arch }}"),
     "main must warm the shared native worker cache without waiting on release or publishing an image")
@@ -103,6 +104,8 @@ export function verifyCiProcess(root, { productionConcurrencyGroup = "finnor-pro
   const certificates = workflowJob(readiness, "phase5-readiness")
   require(certificates.includes("certification: [scope4, scope5]") && certificates.includes("fail-fast: false") && certificates.includes("${{ matrix.certification }}"), "independent readiness certifications must run in two complete, isolated matrix jobs")
   const sourceWorkflow = workflows["source-checks.yml"] ?? ""
+  require(workflowJob(sourceWorkflow, "validate").includes("node scripts/release/verify-declared-planner-inputs.mjs"),
+    "source validation must catch stale planner inputs before installing dependencies")
   for (const name of ["source", "governance"]) {
     require(/needs: validate\b/.test(workflowJob(sourceWorkflow, name)), `${name}: workflow validation must precede parallel source/governance work`)
   }
@@ -172,6 +175,10 @@ export function verifyCiProcess(root, { productionConcurrencyGroup = "finnor-pro
   const armOwner = "uses: ./.github/workflows/arm64-runtime-build.yml"
   const armSmoke = armBuilder.indexOf("bash scripts/release/smoke-worker-image.sh")
   const armPublish = armBuilder.indexOf("bash scripts/release/publish-runtime-image.sh arm64")
+  const armInputs = armBuilder.indexOf("node scripts/release/verify-declared-planner-inputs.mjs")
+  require(armInputs >= 0 && armInputs < armBuilder.indexOf("npm ci --prefix finnor-os")
+    && armBuilder.includes("type=gha,scope=finnor-worker-r2-ARM64"),
+    "ARM64 must reject stale planner inputs early and read the architecture-matched native cache")
   require(armBuilder.includes("runs-on: ubuntu-24.04-arm") && armBuilder.includes("platforms: linux/arm64")
     && armBuilder.includes("FINNOR_WORKER_PREBUILT_IMAGE_ID: ${{ steps.image.outputs.imageid }}")
     && armBuilder.includes("if: ${{ success() && inputs.publish }}")

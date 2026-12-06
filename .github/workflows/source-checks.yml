@@ -26,6 +26,9 @@ jobs:
         run: node scripts/release/verify-ci-workflows.mjs
         env:
           FINNOR_CI_PROCESS_EVIDENCE_DIR: ${{ runner.temp }}/finnor-ci-process
+      - name: Reject stale planner inputs before dependency installation
+        if: ${{ inputs.backend }}
+        run: node scripts/release/verify-declared-planner-inputs.mjs
       - name: Retain workflow evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
