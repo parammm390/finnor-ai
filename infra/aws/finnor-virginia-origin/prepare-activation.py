@@ -74,6 +74,13 @@ def release_env(sha, source):
             "FINNOR_RELEASE_SOURCE": source}
 
 
+def frontend_deployment_id(container):
+    deployment_id = selected_env(container, ("FINNOR_DEPLOYMENT_ID",)).get("FINNOR_DEPLOYMENT_ID")
+    if not deployment_id or not re.fullmatch(r"i-[0-9a-f]{17}-frontend", deployment_id):
+        raise RuntimeError("Previous frontend does not have the stable EC2 host identity")
+    return deployment_id
+
+
 def read(address, path, expected_status):
     try:
         response = urlopen(f"http://{address}{path}", timeout=5)
@@ -236,6 +243,7 @@ def main():
     previous_slot_spec = control.slot(previous_slot_file)
     api, web = (inspect(previous["containers"][role]) for role in ("api", "frontend"))
     api_env, web_env = selected_env(api, API_ENV), selected_env(web, FRONTEND_ENV)
+    frontend_identity = frontend_deployment_id(web)
     if api_env.get("SECRETS_PROVIDER") != "aws-secrets-manager" or "FINNOR_API_INSTANCE_ID" not in api_env:
         raise RuntimeError("Previous slot does not have the expected managed API configuration")
     api_port, web_port, realtime_port = fresh_ports(3)
@@ -260,7 +268,7 @@ def main():
               ("--health-cmd", liveness.strip()))
         started.append(names[0])
         wait_release(candidate["slot"]["api"], "/api/health", 200, full_sha)
-        start(names[1], web["Image"], {**web_env, **identity, "FINNOR_DEPLOYMENT_ID": names[1], "HOSTNAME": "127.0.0.1",
+        start(names[1], web["Image"], {**web_env, **identity, "FINNOR_DEPLOYMENT_ID": frontend_identity, "HOSTNAME": "127.0.0.1",
               "PORT": str(web_port), "FINNOR_OS_API_URL": f"http://127.0.0.1:{api_port}"}, web_command, mounts)
         started.append(names[1])
         start_unavailable_realtime(names[2], image, realtime_port, full_sha, "github-actions")

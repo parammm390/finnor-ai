@@ -9,6 +9,7 @@ import { createHash } from "node:crypto"
 import { changedPullRequestFiles, classifyPullRequestFiles, evaluateRequiredPrVerdict } from "./pr-verdict-policy.mjs"
 import { ownerExportPath, sourceCheckFailures, verifyCiProcess, workflowJob } from "./ci-process-policy.mjs"
 import { readGit } from "./worktree-state.mjs"
+import { verifyLiveEc2Frontend } from "./stage-ec2-release.mjs"
 import { verifyEc2Origins } from "./verify-ec2-origins.mjs"
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
@@ -259,6 +260,25 @@ test("Virginia API keeps slot-specific provenance and hands off one host heartbe
   assert.ok(lines.includes('      FINNOR_API_INSTANCE_ID: "${FINNOR_INSTANCE_ID:?}-api"'))
   assert.match(api, /healthcheck:\s+test: .*\/api\/health'/)
   assert.doesNotMatch(api, /\/api\/ready/)
+  const instance = "i-0123456789abcdef0"
+  const prepareScript = join(root, "infra/aws/finnor-virginia-origin/prepare-activation.py")
+  const identities = JSON.parse(execFileSync("python3", ["-B", "-c", `
+import json, runpy, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]).parent))
+prepare = runpy.run_path(sys.argv[1])
+def container(deployment_id):
+    return {"Config": {"Env": ["FINNOR_DEPLOYMENT_ID=" + deployment_id]}}
+first = prepare["frontend_deployment_id"](container(sys.argv[2] + "-frontend"))
+second = prepare["frontend_deployment_id"](container(first))
+print(json.dumps([first, second]))
+`, prepareScript, instance], { encoding: "utf8" }))
+  for (const [index, deploymentId] of identities.entries()) {
+    verifyLiveEc2Frontend({ service: "finnor-frontend", environment: "production", traceable: true,
+      deploymentId, commitSha: String(index + 1).repeat(40) }, instance)
+  }
+  assert.throws(() => verifyLiveEc2Frontend({ service: "finnor-frontend", environment: "production",
+    traceable: true, deploymentId: "finnor-111111111111-frontend" }, instance), /configured EC2 host/)
   records.push({ case: "virginia-api-slot-identity", deploymentBinding: "host and slot", heartbeatBinding: "host", healthcheck: "liveness only" })
 })
 
