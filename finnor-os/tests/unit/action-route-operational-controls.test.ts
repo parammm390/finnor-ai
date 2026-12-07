@@ -144,14 +144,20 @@ describe("POST /api/actions deterministic-vs-planner controls", () => {
     }
   });
 
-  it.each(["ergo", "sonnet"])("rejects an unavailable saved %s choice on Mantle before claiming Work", async (modelSelection) => {
+  it.each(["ergo", "sonnet"])("rejects an unavailable saved %s choice only on Mantle requests that need a model", async (modelSelection) => {
     vi.stubEnv("FINNOR_LLM_TRANSPORT", "bedrock-mantle");
     const response = await actionsPOST(new Request("http://localhost/api/actions", {
-      method: "POST", body: JSON.stringify({ instruction: "Check the packet", channel: "text", modelSelection }),
+      method: "POST", body: JSON.stringify({ instruction: "Record a diligence finding for the Apex deal", channel: "text", modelSelection }),
     }));
     expect(response.status).toBe(422);
     await expect(response.json()).resolves.toMatchObject({ code: "model_unavailable", error: "This model is unavailable. Choose another model." });
-    expect(mocks.receiveWork).not.toHaveBeenCalled();
+    expect(mocks.handleInstructionResult).not.toHaveBeenCalled();
+    const direct = await actionsPOST(new Request("http://localhost/api/actions", {
+      method: "POST", body: JSON.stringify({ instruction: "Find company context for Apex Holdings", channel: "text", modelSelection }),
+    }));
+    expect(direct.status).toBe(201);
+    expect(mocks.handleInstructionResult).toHaveBeenCalledWith(expect.anything(), expect.anything(),
+      expect.objectContaining({ modelSelection: undefined }));
   });
 
   it("reports declared AI capacity as unavailable without dispatching planner work or disabling direct reads", async () => {

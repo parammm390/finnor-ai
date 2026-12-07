@@ -27,12 +27,17 @@ test("Golden Flow 1 answers from canonical blockers and opens their exact WORLD 
       return response.json() as Promise<T>
     }
     const root = encodeURIComponent(JSON.stringify({ entityType: "pe_deal", entityId: dealId }))
+    await page.evaluate(() => localStorage.setItem("centropy.modelSelection", "sonnet"))
+    await page.route("**/api/centropy/health", route => route.fulfill({ json: { ok: true, modelTransport: "bedrock-mantle" } }))
     await page.goto(`/centropy?root=${root}`)
     await expect(page.locator(".ct-composer__context")).toContainText("Atlas", { timeout: 30_000 })
+    await expect(page.getByLabel("Intelligence model")).toHaveValue("")
+    await expect(page.getByRole("option", { name: "GPT-OSS 120B" })).toHaveCount(1)
     await page.getByLabel("Message CENTROPY").fill(instruction)
     const submitted = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/centropy/actions" && r.request().method() === "POST")
     await page.getByRole("button", { name: "Send instruction" }).click()
     const response = await submitted
+    expect(response.request().postDataJSON()).toMatchObject({ modelSelection: "sonnet" })
     expect(response.status()).toBe(201)
     const intake = await response.json() as { workId: string; threadId: string }
     observed.intake = intake

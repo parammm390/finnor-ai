@@ -24,7 +24,7 @@ import { createInvestigation, listInvestigationPage } from "../thread/thread-api
 import type { ConversationThreadSummary } from "../thread/thread-contract"
 import { useInvestigation } from "../thread/use-investigation"
 import { Composer } from "../thread/Composer"
-import { modelOptionById, readStoredModelSelection, writeStoredModelSelection, type ModelSelection } from "../thread/model-catalog"
+import { readStoredModelSelection, writeStoredModelSelection, type ModelSelection } from "../thread/model-catalog"
 import { ExecutionObject } from "../thread/ExecutionObject"
 import { ObjectiveControl } from "../thread/ObjectiveControl"
 import { VerifiedIcOutcome } from "../thread/VerifiedIcOutcome"
@@ -341,11 +341,6 @@ function CentropyWorkspaceContent() {
 
   async function submit(instruction: string, channel: "text" | "voice", selectedModel: ModelSelection = modelSelection): Promise<void> {
     if (busy) return
-    if (!redirecting && !modelOptionById(selectedModel, modelTransport)) {
-      const message = "This model is unavailable. Choose another model."
-      setSubmissionError({ scope: threadId ?? noticeScope, message })
-      throw new Error(message)
-    }
     const current = () => mutationIsCurrent(mutationScopeKey)
     if (!current()) return
     setBusy(true)

@@ -148,9 +148,6 @@ export async function POST(req: Request): Promise<Response> {
         { status: 400 },
       );
     }
-    if (modelSelectionUnavailable(body.data.modelSelection)) {
-      return Response.json({ code: "model_unavailable", error: "This model is unavailable. Choose another model." }, { status: 422 });
-    }
     const instructionId = body.data.instructionId ?? randomUUID();
     // The Work/Input claim is the first durable operation after auth and schema
     // validation. Everything below it is enrichment, policy, or orchestration and
@@ -313,7 +310,12 @@ export async function POST(req: Request): Promise<Response> {
     } catch (error) {
       return await recoverableWorkError(error, ctx.tenantId, received);
     }
-    if (productionAiCapacityDisabled() && instructionRouteDecision.route !== "QUERY") {
+    const requiresModel = instructionRouteDecision.route !== "QUERY";
+    if (requiresModel && modelSelectionUnavailable(body.data.modelSelection)) {
+      return recoverableWorkError(new Error("This model is unavailable. Choose another model."),
+        ctx.tenantId, received, 422, { code: "model_unavailable" });
+    }
+    if (productionAiCapacityDisabled() && requiresModel) {
       return recoverableWorkError(
         new Error(aiCapacityUnavailable.error),
         ctx.tenantId, received, aiCapacityUnavailable.status, aiCapacityUnavailable.detail,
@@ -366,7 +368,7 @@ export async function POST(req: Request): Promise<Response> {
         workInputId: received.workInputId,
         idempotencyKey: body.data.idempotencyKey,
         channel: body.data.channel,
-        modelSelection: body.data.modelSelection,
+        modelSelection: requiresModel ? body.data.modelSelection : undefined,
         reviewBeforeExecution: body.data.reviewBeforeExecution,
         activeContext,
         conversationContext: prepared.context,
