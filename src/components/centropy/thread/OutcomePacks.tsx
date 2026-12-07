@@ -47,7 +47,7 @@ function verificationState(value: unknown): string | null {
 export function OutcomePacks({ root, run, onStart }: {
   root: PeWorldRootRef | null
   run: WorkAggregateView["outcomePack"]
-  onStart: (packId: PackIdValue, mode: PackMode, title: string, input: Record<string, unknown>) => Promise<void>
+  onStart?: (packId: PackIdValue, mode: PackMode, title: string, input: Record<string, unknown>) => Promise<void>
 }) {
   const [open, setOpen] = useState(false)
   const [catalog, setCatalog] = useState<OutcomePack[] | null>(null)
@@ -59,9 +59,10 @@ export function OutcomePacks({ root, run, onStart }: {
   const [generalObjective, setGeneralObjective] = useState("")
   const [generalCheck, setGeneralCheck] = useState<DealMissionCheck>("closing_readiness")
   const dealId = root?.entityType === "pe_deal" ? root.entityId : null
+  const canStart = Boolean(onStart)
 
   useEffect(() => {
-    if (!open) return
+    if (!open || !canStart) return
     let active = true
     setCatalog(null)
     setError(null)
@@ -73,7 +74,7 @@ export function OutcomePacks({ root, run, onStart }: {
       if (active) setError(userMessage(cause, "Outcome Pack catalog unavailable"))
     })
     return () => { active = false }
-  }, [open, reload])
+  }, [open, reload, canStart])
 
   useEffect(() => {
     setSelected(null)
@@ -81,7 +82,7 @@ export function OutcomePacks({ root, run, onStart }: {
   }, [dealId])
 
   async function start(pack: OutcomePack) {
-    if (!dealId || busy) return
+    if (!dealId || busy || !onStart) return
     setBusy(true)
     setError(null)
     try {
@@ -97,7 +98,7 @@ export function OutcomePacks({ root, run, onStart }: {
     } finally { setBusy(false) }
   }
 
-  if (!dealId && !run) return null
+  if ((!dealId || !onStart) && !run) return null
   return <section className="ct-missions" aria-label="Outcome Pack missions">
     {run ? <div className="ct-missions__current">
       <span className="ct-eyebrow">BOUND MISSION · {words(run.mode)}</span>
@@ -112,8 +113,8 @@ export function OutcomePacks({ root, run, onStart }: {
       {run.latestAutonomyDecision?.reasonCodes.length ? <p className="ct-missions__caveat">Authority reasons: {run.latestAutonomyDecision.reasonCodes.map(words).join(", ")}</p> : null}
       <small>Progress and verification are read from this Work and its persisted Outcome Pack run.</small>
     </div> : null}
-    {dealId ? <button type="button" className="ct-missions__toggle" aria-expanded={open} onClick={() => setOpen((value) => !value)}><ShieldCheck size={15} aria-hidden /> {open ? "Close bounded missions" : "Explore bounded missions"} <ArrowRight size={14} aria-hidden /></button> : null}
-    {open ? <div className="ct-missions__catalog">
+    {dealId && onStart ? <button type="button" className="ct-missions__toggle" aria-expanded={open} onClick={() => setOpen((value) => !value)}><ShieldCheck size={15} aria-hidden /> {open ? "Close bounded missions" : "Explore bounded missions"} <ArrowRight size={14} aria-hidden /></button> : null}
+    {open && onStart ? <div className="ct-missions__catalog">
       <p>Deal missions bind one exact Deal to durable Work, an explicit success condition, and recorded evidence. Starting one changes the active Work in this Investigation.</p>
       {!catalog && !error ? <p role="status">Reading mission readiness…</p> : null}
       {error ? <p className="ct-missions__error" role="alert">{error} <button type="button" onClick={() => { setError(null); setReload((value) => value + 1) }}>Retry</button></p> : null}

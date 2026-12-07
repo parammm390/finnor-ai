@@ -81,7 +81,13 @@ test("recorded workflow recovery preserves partial evidence and a bounded shadow
     observed.workerResumed = true
 
     const dealId = "90000000-0000-4000-8000-000000000001"
-    await page.goto(`/centropy?root=${encodeURIComponent(JSON.stringify({ entityType: "pe_deal", entityId: dealId }))}`)
+    const dealUrl = `/centropy?root=${encodeURIComponent(JSON.stringify({ entityType: "pe_deal", entityId: dealId }))}`
+    await page.route("**/api/centropy/health", route => route.fulfill({ json: { ok: true, aiCapacity: "disabled" } }))
+    await page.goto(dealUrl)
+    await expect(page.getByRole("status").filter({ hasText: "AI is unavailable." })).toBeVisible()
+    await expect(page.getByRole("button", { name: "Explore bounded missions", exact: true })).toHaveCount(0)
+    await page.unroute("**/api/centropy/health")
+    await page.goto(dealUrl)
     await page.getByRole("button", { name: "Explore bounded missions", exact: true }).click()
     const catalog = await page.request.get("/api/centropy/outcome-packs", { headers })
     expect(catalog.status()).toBe(200)
