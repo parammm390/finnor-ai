@@ -4,6 +4,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join, dirname } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { pgConnectionConfig } from "./index";
@@ -25,15 +26,21 @@ export interface MigrationFile {
 }
 
 async function withMigrationLock<T>(client: pg.Client, apply: () => Promise<T>): Promise<T> {
-  await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
-  try {
-    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('finnor_os._migrations', 0))");
-    const result = await apply();
-    await client.query("COMMIT");
-    return result;
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => undefined);
-    throw error;
+  const maxAttempts = 3;
+  for (let attempt = 1; ; attempt++) {
+    await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+    try {
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended('finnor_os._migrations', 0))");
+      const result = await apply();
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      const rolledBack = await client.query("ROLLBACK").then(() => true, () => false);
+      if (!rolledBack || !(error instanceof pg.DatabaseError) || error.code !== "40P01" || attempt >= maxAttempts) {
+        throw error;
+      }
+      await delay(100 * attempt);
+    }
   }
 }
 

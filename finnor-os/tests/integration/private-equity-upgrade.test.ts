@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { migrate, type MigrationFile } from "../../packages/db/migrate";
 import { MIGRATIONS } from "../../packages/db/migrations-bundle";
 
@@ -127,5 +127,42 @@ describe.skipIf(!available)("Private Equity Phase 2 populated database upgrade",
       [broken.name],
     );
     expect(result.rows[0]).toEqual({ probe: null, tracked: 0 });
+  });
+
+  it("retries a migration transaction that deadlocks with a table maintenance lock", async () => {
+    const migration: MigrationFile = {
+      name: "9999_pe2_deadlock_recovery_probe.sql",
+      sql: `SET LOCAL deadlock_timeout = '2s';
+        UPDATE finnor_os.pe2_deadlock_counter SET value = value + 1;
+        LOCK TABLE finnor_os.pe2_deadlock_target IN ACCESS EXCLUSIVE MODE;`,
+    };
+    await client.query(`CREATE TABLE finnor_os.pe2_deadlock_counter(value int);
+      INSERT INTO finnor_os.pe2_deadlock_counter VALUES (0);
+      CREATE TABLE finnor_os.pe2_deadlock_target(id int);`);
+    const maintenance = new pg.Client({ connectionString: targetUrl });
+    await maintenance.connect();
+    const { rows: [{ pid }] } = await maintenance.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+    await maintenance.query(`BEGIN;
+      SET LOCAL deadlock_timeout = '10s';
+      SET LOCAL statement_timeout = '10s';
+      LOCK TABLE finnor_os.pe2_deadlock_target IN SHARE UPDATE EXCLUSIVE MODE;`);
+    const result = Promise.allSettled([migrate(targetUrl, [migration])]);
+    try {
+      await vi.waitFor(async () => {
+        const { rows } = await client.query(`SELECT pid FROM pg_stat_activity
+          WHERE $1 = ANY(pg_blocking_pids(pid)) AND position($2 IN query) > 0`,
+        [pid, "LOCK TABLE finnor_os.pe2_deadlock_target IN ACCESS EXCLUSIVE MODE"]);
+        expect(rows).toHaveLength(1);
+      }, { timeout: 5_000 });
+      await maintenance.query("UPDATE finnor_os.pe2_deadlock_counter SET value = value + 10");
+      await maintenance.query("COMMIT");
+      expect(await result).toEqual([{ status: "fulfilled", value: [migration.name] }]);
+      expect((await client.query("SELECT value FROM finnor_os.pe2_deadlock_counter")).rows).toEqual([{ value: 11 }]);
+      expect((await client.query("SELECT name FROM finnor_os._migrations WHERE name = $1", [migration.name])).rows)
+        .toEqual([{ name: migration.name }]);
+    } finally {
+      await maintenance.end();
+      await result;
+    }
   });
 });
