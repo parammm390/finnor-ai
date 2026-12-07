@@ -1,9 +1,12 @@
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { constants } from "node:fs"
+import { constants, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { mkdir, open } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { setTimeout } from "node:timers/promises"
 import { pathToFileURL } from "node:url"
+import { pgConnectionConfig } from "../../finnor-os/packages/db/postgres-connection.mjs"
 import { activateEc2Traffic } from "./activate-ec2-traffic.mjs"
 import { evaluateProductionReadiness } from "./production-readiness-policy.mjs"
 import { loadContract } from "./release-policy.mjs"
@@ -12,6 +15,46 @@ import { publicEc2Origins, readEc2OriginJson, requestEc2Origin, verifyEc2Origins
 // The database considers a heartbeat fresh for 90 seconds.
 const heartbeatDrainMs = 100_000
 const readinessPollMs = 2_000
+
+export function readHostLedgerProof(contract, execute = execFileSync) {
+  let directory
+  try {
+    const url = new URL(execute("aws", ["secretsmanager", "get-secret-value", "--region", "us-east-1",
+      "--secret-id", contract.topology.worker.secretMap.DATABASE_URL, "--query", "SecretString", "--output", "text"],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 10_000 }).trim())
+    const database = contract.topology.database
+    const project = new URL(database.supabaseUrl).hostname.split(".")[0]
+    if (!["postgres:", "postgresql:"].includes(url.protocol) || url.hostname !== database.host ||
+      url.port !== "5432" || url.pathname !== "/postgres" || url.username !== `finnor_worker.${project}` ||
+      url.search !== "?sslmode=verify-full" || !url.password) throw new Error("Invalid worker credential")
+    const ca = pgConnectionConfig(url.href).ssl?.ca
+    if (!ca) throw new Error("Missing pinned worker database CA")
+    directory = mkdtempSync(join(tmpdir(), "finnor-ledger-ca-"))
+    const certificate = join(directory, "root.crt")
+    writeFileSync(certificate, ca, { flag: "wx", mode: 0o600 })
+    const result = execute("psql", ["--no-psqlrc", "--no-password", "--quiet", "--tuples-only", "--no-align",
+      "--set", "ON_ERROR_STOP=1", "--command", `
+      BEGIN READ ONLY;
+      SELECT json_build_object('head', (SELECT max(name COLLATE "C") FROM finnor_os._migrations),
+        'restricted', current_user = 'finnor_worker' AND count(*) = 2 AND bool_and(
+          has_table_privilege(oid, 'finnor_os._migrations', 'SELECT')
+          AND NOT has_table_privilege(oid, 'finnor_os._migrations', 'INSERT,UPDATE,DELETE,TRUNCATE')
+          AND NOT has_any_column_privilege(oid, 'finnor_os._migrations', 'INSERT,UPDATE')
+          AND NOT has_schema_privilege(oid, 'finnor_os', 'CREATE')
+          AND NOT (rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole OR rolreplication)))
+      FROM pg_roles WHERE rolname IN ('finnor_app', 'finnor_worker');
+      ROLLBACK;`],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 10_000,
+      env: { PATH: process.env.PATH, PGHOST: url.hostname, PGPORT: url.port, PGDATABASE: "postgres",
+        PGUSER: url.username, PGPASSWORD: decodeURIComponent(url.password), PGSSLMODE: "verify-full",
+        PGSSLROOTCERT: certificate, PGCONNECT_TIMEOUT: "5" } })
+    return JSON.parse(result.trim())
+  } catch {
+    throw new Error("The host could not probe the rollback migration ledger and runtime ACL")
+  } finally {
+    if (directory) rmSync(directory, { recursive: true, force: true })
+  }
+}
 
 function loopback(address) {
   const port = /^127\.0\.0\.1:([1-9][0-9]{0,4})$/.exec(address ?? "")?.[1]
@@ -32,11 +75,25 @@ function assertReady(result, slot) {
 }
 
 export async function activatePreparedEc2Release({ plan, adminSocket, journalPath, previousReadiness, previousReadinessStatus = 200,
-  readPublic, ec2AiCapacity, ec2BootstrapRollbackSha, recoveryMigrationHead }) {
+  readPublic, ec2AiCapacity, ec2BootstrapRollbackSha, ec2AiDisabledRollbackSha, recoveryMigrationHead,
+  verifyCandidateContainers = () => {},
+  readLedgerProof,
+  restoreWorkers = async () => {} }) {
+  let rollbackLedgerProof
   const policy = slot => ({
-    ec2AiCapacity,
+    ec2AiCapacity: slot === plan.previous && [ec2AiDisabledRollbackSha, ec2BootstrapRollbackSha].includes(slot.commitSha)
+      ? "disabled" : ec2AiCapacity,
     bootstrapRollback: slot === plan.previous && slot.commitSha === ec2BootstrapRollbackSha,
+    rollbackLedgerProof,
   })
+  const needsLedgerProof = plan.previous.commitSha === ec2AiDisabledRollbackSha
+  const certified = slot => slot === plan.candidate || needsLedgerProof || !policy(slot).bootstrapRollback && ec2AiCapacity === "disabled"
+  if (needsLedgerProof) {
+    rollbackLedgerProof = await readLedgerProof?.()
+    if (rollbackLedgerProof?.head !== plan.migrationHead || rollbackLedgerProof?.restricted !== true) {
+      throw new Error("The host could not independently verify the rollback migration ledger and runtime ACL")
+    }
+  }
   const verifyReady = async (slot, waitForHeartbeatDrain = false) => {
     const origin = loopback(slot.api)
     const deadline = performance.now() + (waitForHeartbeatDrain ? heartbeatDrainMs : 20_000)
@@ -47,7 +104,9 @@ export async function activatePreparedEc2Release({ plan, adminSocket, journalPat
       return assessSlotReadiness(await response.json().catch(() => null), readinessSlot, response, policy(slot))
     }
     let result = await read()
-    while (waitForHeartbeatDrain && result.retryable && deadline - performance.now() > readinessPollMs) {
+    const retry = () => result.retryable || result.release?.mixedRuntimes > 0
+      || (slot === plan.candidate && result.checks.workerFleet === false)
+    while (waitForHeartbeatDrain && retry() && deadline - performance.now() > readinessPollMs) {
       await setTimeout(readinessPollMs)
       result = await read()
     }
@@ -55,18 +114,26 @@ export async function activatePreparedEc2Release({ plan, adminSocket, journalPat
   }
   return activateEc2Traffic({
     plan, adminSocket, journalPath, recoverOnly: recoveryMigrationHead !== undefined,
+    beforeRollback: restoreWorkers,
     verifyPrepared: async slot => {
       const read = readEc2OriginJson({ frontend: loopback(slot.frontend), realtime: loopback(slot.realtime) })
-      await verifyEc2Origins(slot.commitSha, read, { certified: !policy(slot).bootstrapRollback && (slot === plan.candidate || ec2AiCapacity === "disabled"), ec2AiCapacity })
-      if (slot === plan.previous) {
-        assertReady(assessSlotReadiness(previousReadiness, slot,
-          { ok: previousReadinessStatus === 200, status: previousReadinessStatus }, policy(slot)), slot)
-        if (recoveryMigrationHead !== undefined) await verifyReady(slot)
-      } else await verifyReady(slot, true)
+      try {
+        if (slot === plan.candidate) verifyCandidateContainers()
+        await verifyEc2Origins(slot.commitSha, read, { certified: certified(slot), ec2AiCapacity: policy(slot).ec2AiCapacity })
+        if (slot === plan.previous) {
+          assertReady(assessSlotReadiness(previousReadiness, slot,
+            { ok: previousReadinessStatus === 200, status: previousReadinessStatus }, policy(slot)), slot)
+          if (recoveryMigrationHead !== undefined) await verifyReady(slot, true)
+        } else await verifyReady(slot, true)
+      } catch (error) {
+        await restoreWorkers()
+        throw error
+      }
     },
     verifyPublic: async slot => {
-      await verifyEc2Origins(slot.commitSha, readPublic, { certified: !policy(slot).bootstrapRollback && (slot === plan.candidate || ec2AiCapacity === "disabled"), ec2AiCapacity })
-      await verifyReady(slot, ec2AiCapacity === "disabled")
+      if (slot === plan.candidate) verifyCandidateContainers()
+      await verifyEc2Origins(slot.commitSha, readPublic, { certified: certified(slot), ec2AiCapacity: policy(slot).ec2AiCapacity })
+      await verifyReady(slot, policy(slot).ec2AiCapacity === "disabled" || slot === plan.previous)
     },
   })
 }
@@ -76,9 +143,10 @@ async function recoverInterruptedActivation() {
     throw new Error("Traffic recovery requires the Linux ARM64 release host")
   }
   const prepared = await readControlFile("/etc/finnor-release/prepared-activation.json")
-  const { release } = loadContract()
+  const contract = loadContract()
+  const { release } = contract
   const origins = publicEc2Origins()
-  if (release.ec2AiCapacity !== "disabled" || !/^[0-9a-f]{64}$/.test(prepared.artifactIdentity ?? "") ||
+  if (!/^[0-9a-f]{64}$/.test(prepared.artifactIdentity ?? "") ||
       Object.entries(origins).some(([name, url]) => new URL(url).hostname !== prepared.plan?.hosts?.[name])) {
     throw new Error("Interrupted transaction does not describe the declared EC2 origin")
   }
@@ -86,6 +154,9 @@ async function recoverInterruptedActivation() {
     ...prepared,
     ec2AiCapacity: release.ec2AiCapacity,
     ec2BootstrapRollbackSha: release.ec2BootstrapRollbackSha,
+    ec2AiDisabledRollbackSha: release.ec2AiDisabledRollbackSha,
+    restoreWorkers: workerRestorer(prepared),
+    readLedgerProof: () => readHostLedgerProof(contract),
     recoveryMigrationHead: release.requiredMigrationHead,
     journalPath: "/var/lib/finnor-release/activation/" + prepared.artifactIdentity + ".json",
     readPublic: readEc2OriginJson(origins),
@@ -103,6 +174,24 @@ async function readControlFile(path) {
   } finally { await file.close() }
 }
 
+function workerRestorer({ plan, candidateWorkers = [], previousWorkers = [] }) {
+  const commands = ["realtime", "interactive", "background", "heavy"]
+  for (const [slot, names] of [[plan.candidate, candidateWorkers], [plan.previous, previousWorkers]]) {
+    if (!Array.isArray(names) || (names.length !== 0 && (names.length !== commands.length || names.some((name, index) =>
+      !new RegExp(`^finnor-${slot.commitSha.slice(0, 12)}-[0-9a-f]{16}-worker-${commands[index]}$`).test(name))))) {
+      throw new Error("Invalid prepared worker container identities")
+    }
+  }
+  return async () => {
+    const running = candidateWorkers.length
+      ? execFileSync("docker", ["ps", "--format", "{{.Names}}"], { encoding: "utf8", timeout: 5_000 }).split("\n")
+      : []
+    const toStop = candidateWorkers.filter(name => running.includes(name))
+    if (toStop.length) execFileSync("docker", ["stop", "--time", "120", ...toStop], { stdio: "ignore", timeout: 135_000 })
+    if (previousWorkers.length) execFileSync("docker", ["start", ...previousWorkers], { stdio: "ignore", timeout: 135_000 })
+  }
+}
+
 async function main() {
   const [commit, webSha256, imageDigest, imageId, frontendSha256, frontendTreeSha256] = process.argv.slice(2)
   if (process.platform !== "linux" || process.arch !== "arm64" || process.getuid() !== 0 ||
@@ -112,7 +201,7 @@ async function main() {
     throw new Error("Activation requires the exact certified artifacts on the Linux ARM64 release host")
   }
   const { plan, previousReadiness, previousReadinessStatus, staged, adminSocket, apiContainer, realtimeContainer,
-    artifactIdentity } = await readControlFile("/etc/finnor-release/prepared-activation.json")
+    artifactIdentity, candidateWorkers, previousWorkers } = await readControlFile("/etc/finnor-release/prepared-activation.json")
   const directory = `frontend-slots/${commit}-${frontendSha256}`
   const frontend = await readControlFile(`/var/lib/finnor-release/${directory}/receipt.json`)
   if (frontend.commitSha !== commit || frontend.sha256 !== frontendSha256 || frontend.treeSha256 !== frontendTreeSha256 ||
@@ -136,23 +225,27 @@ async function main() {
   const inspect = (kind, format, target) => execFileSync("docker", [kind, "inspect", "--format", format, target], {
     encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000,
   }).trim()
-  const [localId, platform] = inspect("image", "{{.Id}} {{.Os}}/{{.Architecture}}", imageRef).split(" ")
-  const { ec2AiCapacity, ec2BootstrapRollbackSha } = contract.release
+  const { ec2AiCapacity, ec2BootstrapRollbackSha, ec2AiDisabledRollbackSha } = contract.release
   const artifact = createHash("sha256").update([commit, webSha256, imageDigest, imageId, frontendSha256, frontendTreeSha256].join(":")).digest("hex")
-  if (ec2AiCapacity === "disabled" && artifactIdentity !== artifact) {
+  if (artifactIdentity !== artifact || (ec2AiCapacity !== "disabled" && candidateWorkers?.length !== 4)) {
     throw new Error("Prepared traffic transaction differs from the exact certified artifacts")
   }
-  const containers = ec2AiCapacity === "disabled" ? [apiContainer, realtimeContainer] : [apiContainer]
-  if (localId !== imageId || platform !== "linux/arm64" ||
+  const containers = [apiContainer, realtimeContainer, ...(candidateWorkers ?? [])]
+  const restoreWorkers = workerRestorer({ plan, candidateWorkers, previousWorkers })
+  const verifyCandidateContainers = () => {
+    const [localId, platform] = inspect("image", "{{.Id}} {{.Os}}/{{.Architecture}}", imageRef).split(" ")
+    if (localId !== imageId || platform !== "linux/arm64" ||
       containers.some(container => !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(container ?? "") ||
         inspect("container", "{{.Image}} {{.State.Running}}", container) !== localId + " true")) {
-    throw new Error("Prepared origins are not running the certified Linux ARM64 image")
+      throw new Error("Prepared origins are not running the certified Linux ARM64 image")
+    }
   }
   const receipts = "/var/lib/finnor-release/activation"
   await mkdir(receipts, { mode: 0o700, recursive: true })
   const result = await activatePreparedEc2Release({
-    plan, adminSocket, previousReadiness, previousReadinessStatus, ec2AiCapacity, ec2BootstrapRollbackSha,
-    journalPath: receipts + "/" + (ec2AiCapacity === "disabled" ? artifact : commit) + ".json",
+    plan, adminSocket, previousReadiness, previousReadinessStatus, ec2AiCapacity, ec2BootstrapRollbackSha, ec2AiDisabledRollbackSha,
+    restoreWorkers, verifyCandidateContainers, readLedgerProof: () => readHostLedgerProof(contract),
+    journalPath: receipts + "/" + artifact + ".json",
     readPublic: readEc2OriginJson(origins),
   })
   console.log(JSON.stringify({ ...result, webSha256, imageDigest, imageId, frontendTreeSha256 }))

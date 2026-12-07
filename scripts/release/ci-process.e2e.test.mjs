@@ -63,7 +63,14 @@ test("actual release sessions fit STS and cover CloudFormation ECS replacement h
   assert.deepEqual(JSON.parse(ec2Policies[1]).Statement, [{
     Effect: "Allow", Action: "secretsmanager:GetSecretValue",
     Resource: "arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/migrations-database-url-??????",
+  }, {
+    Effect: "Allow", Action: ["secretsmanager:GetSecretValue", "secretsmanager:CreateSecret", "secretsmanager:PutSecretValue"],
+    Resource: "arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/worker-database-url-??????",
   }])
+  const ec2Deploy = workflowJob(workflow, "ec2-deploy")
+  const phases = ["release:migrate:production -- --ec2", "node scripts/release/ec2-worker-credential.mjs", "node scripts/release/activate-ec2-release.mjs"]
+  const positions = phases.map(phase => ec2Deploy.lastIndexOf(phase))
+  assert.ok(positions[0] >= 0 && positions[0] < positions[1] && positions[1] < positions[2])
   for (const policy of serialized) assert.ok(policy.length <= 2048, `STS session policy is ${policy.length} characters`)
   const compute = JSON.parse(serialized.at(-1))
   const actions = compute.Statement.flatMap(statement => [statement.Action].flat())
@@ -240,9 +247,8 @@ test("the protected SSM command prepares both slots from the verified staged sou
   const locked = run.indexOf("fcntl.flock")
   const authenticated = run.indexOf("if remaining:")
   const prepare = run.indexOf("'python3', str(root / 'infra/aws/finnor-virginia-origin/prepare-activation.py')")
-  const switchRoutes = run.indexOf("'node', str(root / 'scripts/release/activate-prepared-ec2-release.mjs')")
   const cleanup = run.indexOf("'--cleanup'")
-  assert.ok(locked >= 0 && locked < authenticated && authenticated < prepare && prepare < switchRoutes && switchRoutes < cleanup)
+  assert.ok(locked >= 0 && locked < authenticated && authenticated < prepare && prepare < cleanup)
   const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
   const activate = workflowJob(workflow, "ec2-deploy")
   assert.match(activate, /^    environment: production$/m)
@@ -300,6 +306,22 @@ with tempfile.TemporaryDirectory() as directory:
     else:
         raise AssertionError("Cleanup should refuse while the previous slot is live")
     assert not removed
+    restore = prepare["restore_on_failure"]
+    restarted = []
+    restore.__globals__["caddy"] = lambda method: (routing(candidate["slot"]), None)
+    def restore_docker(*args):
+        if args[0] == "start":
+            restarted.append(args[1])
+        else:
+            docker(*args)
+    restore.__globals__["docker"] = restore_docker
+    assert not restore(previous["slot"], ["candidate-worker"], ["previous-worker"])
+    assert not removed and not restarted
+    restore.__globals__["caddy"] = lambda method: (routing(previous["slot"]), None)
+    assert restore(previous["slot"], ["candidate-worker"], ["previous-worker"])
+    assert removed == ["candidate-worker"] and restarted == ["previous-worker"]
+    removed.clear()
+    cleanup.__globals__["docker"] = docker
     cleanup(records, plan, routing(candidate["slot"]))
     assert set(removed) == set(stale["containers"].values())
     assert len(list(records.glob("*.json"))) == 2

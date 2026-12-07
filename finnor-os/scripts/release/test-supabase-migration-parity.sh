@@ -69,6 +69,24 @@ BEGIN
   END IF;
 END
 $$;
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT FROM unnest(ARRAY['finnor_app', 'finnor_worker']) AS runtime(role_name)
+    WHERE NOT has_table_privilege(runtime.role_name, 'finnor_os._migrations', 'SELECT')
+       OR has_table_privilege(runtime.role_name, 'finnor_os._migrations', 'INSERT,UPDATE,DELETE,TRUNCATE')
+       OR has_any_column_privilege(runtime.role_name, 'finnor_os._migrations', 'INSERT,UPDATE')
+  ) THEN
+    RAISE EXCEPTION 'Unexpected migration ledger runtime privileges';
+  END IF;
+END
+$$;
+SET ROLE finnor_app;
+SELECT name FROM finnor_os._migrations ORDER BY name COLLATE "C" DESC LIMIT 1;
+RESET ROLE;
+SET ROLE finnor_worker;
+SELECT name FROM finnor_os._migrations ORDER BY name COLLATE "C" DESC LIMIT 1;
+RESET ROLE;
 SET ROLE finnor_specialist_reader;
 DO $$
 BEGIN

@@ -145,7 +145,7 @@ async function writeJournal(path, value) {
 /** The host release owner serializes this transaction with its
  * activation lock. It supplies the verified live head and prepared slot
  * checks. The traffic owner never advances a schema or starts workers. */
-export async function activateEc2Traffic({ adminSocket, journalPath, plan, verifyPrepared, verifyPublic, recoverOnly = false }) {
+export async function activateEc2Traffic({ adminSocket, journalPath, plan, verifyPrepared, verifyPublic, recoverOnly = false, beforeRollback = async () => {} }) {
   validatePlan(plan, adminSocket, journalPath)
   const { previous, candidate, migrationHead } = plan
   const planDigest = createHash("sha256").update(canonicalJson(plan)).digest("hex")
@@ -171,6 +171,11 @@ export async function activateEc2Traffic({ adminSocket, journalPath, plan, verif
   if (recorded?.state === "reverted") throw new Error("This traffic transaction was already reverted")
 
   async function revert() {
+    const current = await snapshot(adminSocket, plan)
+    if (!pointsTo(current, candidate) && !pointsTo(current, previous)) {
+      throw new Error("A different release now owns routing")
+    }
+    await beforeRollback()
     await verifyPrepared(previous)
     const live = await snapshot(adminSocket, plan)
     if (pointsTo(live, candidate)) {

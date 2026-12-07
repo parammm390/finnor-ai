@@ -101,6 +101,8 @@ def prepare(previous, candidate, args):
         "artifactIdentity": checked(SHA, args.artifact_identity) if getattr(args, "artifact_identity", None) else None,
         "realtimeContainer": checked(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}", args.realtime_container)
         if getattr(args, "realtime_container", None) else None,
+        "candidateWorkers": getattr(args, "candidate_workers", []),
+        "previousWorkers": getattr(args, "previous_workers", []),
         "staged": {
             "webSha256": checked(SHA, args.web_sha),
             "imageDigest": checked("sha256:" + SHA, args.image_digest),

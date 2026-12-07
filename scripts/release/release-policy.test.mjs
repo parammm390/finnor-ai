@@ -27,7 +27,7 @@ const contract = loadContract()
 const sha = "a".repeat(40)
 const expected = expectedRelease(sha)
 
-test("the protected stage role can read only the production migration connection", () => {
+test("the protected stage role can read the migration connection and provision only the worker connection", () => {
   const template = JSON.parse(execFileSync(process.execPath, [
     new URL("render-ec2-stage-stack.mjs", import.meta.url).pathname,
   ], { encoding: "utf8" }))
@@ -44,6 +44,11 @@ test("the protected stage role can read only the production migration connection
     Effect: "Allow",
     Action: "secretsmanager:GetSecretValue",
     Resource: { "Fn::Sub": "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:finnor/prod/migrations-database-url-??????" },
+    Condition: { StringEquals: { "aws:RequestedRegion": { Ref: "AWS::Region" } } },
+  }, {
+    Effect: "Allow",
+    Action: ["secretsmanager:GetSecretValue", "secretsmanager:CreateSecret", "secretsmanager:PutSecretValue"],
+    Resource: { "Fn::Sub": "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:finnor/prod/worker-database-url-??????" },
     Condition: { StringEquals: { "aws:RequestedRegion": { Ref: "AWS::Region" } } },
   }])
   assert.deepEqual(secretPermissions(ActivationRole), [])

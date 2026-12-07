@@ -101,12 +101,12 @@ describe.skipIf(!available)("Upgrade 2 durable Work kernel", () => {
   });
 
   it("uses durable intake sequence when Work input timestamps are reversed", async () => {
-    const intake = (instruction: string, workId?: string, instructionId?: string) => receiveWork({
-      tenantId: TENANT_ID, userId: RECOVERY_OWNER_ID, instruction, workId, instructionId, channel: "text",
+    const intake = (instruction: string, workId?: string, instructionId?: string, modelSelection?: "sonnet") => receiveWork({
+      tenantId: TENANT_ID, userId: RECOVERY_OWNER_ID, instruction, workId, instructionId, channel: "text", modelSelection,
     });
     const first = await intake("Start the review");
     const earlier = await intake("Review the original report", first.workId);
-    const later = await intake("Review the revised report", first.workId, "A" + randomUUID().toUpperCase().slice(1));
+    const later = await intake("Review the revised report", first.workId, "A" + randomUUID().toUpperCase().slice(1), "sonnet");
     await withTenant(TENANT_ID, async db => {
       await db.update(workInputs).set({ createdAt: new Date("2000-01-02T00:00:00Z") }).where(eq(workInputs.id, earlier.workInputId));
       await db.update(workInputs).set({ createdAt: new Date("2000-01-01T00:00:00Z") }).where(eq(workInputs.id, later.workInputId));
@@ -138,6 +138,7 @@ describe.skipIf(!available)("Upgrade 2 durable Work kernel", () => {
     expect(latestTransition).toBe("accepted");
     expect(earlierTransition).toMatch(/is no longer active/);
     expect(recovery.input?.id).toBe(later.workInputId);
+    expect(recovery.input?.modelSelection).toBe("sonnet");
   });
 
   it("keeps the timestamp and identity ordering for legacy Work input rows", async () => {

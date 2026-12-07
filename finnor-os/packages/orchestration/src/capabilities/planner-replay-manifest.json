@@ -500,8 +500,8 @@
     },
     {
       "file": "packages/db/index.ts",
-      "bytes": 192022,
-      "sha256": "6d15d1c6678817cc95be5217849e5ce19b59be99579f877b6d806aaafb715920"
+      "bytes": 193622,
+      "sha256": "0891faa649d8ffa6013955050853593849f2131aff56046669575aa990cea052"
     },
     {
       "file": "packages/db/keyset.ts",
@@ -510,8 +510,8 @@
     },
     {
       "file": "packages/db/migration-head.ts",
-      "bytes": 150,
-      "sha256": "e96513beb227b5072d9a44eda7b9d4e9c8a0288b3b6a08dda76b2288188a2135"
+      "bytes": 163,
+      "sha256": "7f02366e73185db7d804a8bac6c823843fab9acb462025a028765369e8fced3f"
     },
     {
       "file": "packages/db/migration-order.ts",
@@ -545,8 +545,8 @@
     },
     {
       "file": "packages/db/schema.ts",
-      "bytes": 324727,
-      "sha256": "f2dbe89ddc832af38ce922aab9b836d99b55ab2885b70464535dc9e5e289434d"
+      "bytes": 325251,
+      "sha256": "7ac0a621908ec7fc6d102b51d187adcbd9810e0ddad2d6eb6273a0495e5d2770"
     },
     {
       "file": "packages/document-ir/package.json",
@@ -1425,8 +1425,8 @@
     },
     {
       "file": "packages/orchestration/src/conversation-kernel.ts",
-      "bytes": 19200,
-      "sha256": "e9f7b6af018aef14e01bf55578f7a9ae614bdee6dad271280856db125047e8bf"
+      "bytes": 21418,
+      "sha256": "a67c11a3eb95eccf3f8aee7a8601f953aee69b1104cf423564066980ea615271"
     },
     {
       "file": "packages/orchestration/src/conversation-memory.ts",
@@ -1440,8 +1440,8 @@
     },
     {
       "file": "packages/orchestration/src/conversation.ts",
-      "bytes": 13384,
-      "sha256": "a90938b386af54d9603963dfcbef2f1e02f521f9bc35651eb6e8342e06676995"
+      "bytes": 13466,
+      "sha256": "7cf135785bc373d7d82fb002361b1b245922bb0c2ef1a0b3a5b141532c02b2ed"
     },
     {
       "file": "packages/orchestration/src/critic.ts",
@@ -1825,8 +1825,8 @@
     },
     {
       "file": "packages/policy-schema/src/index.ts",
-      "bytes": 16148,
-      "sha256": "a916df1eebf49db53edf4ceac802a09125d5dd0e4700692f8cb3a87f2b0012b1"
+      "bytes": 16184,
+      "sha256": "76247f8e3906dba32881573d799637f9bf4c116c0ebc5112c989740329dd9125"
     },
     {
       "file": "packages/presentation-ir/package.json",
@@ -2611,7 +2611,7 @@
     {
       "file": "packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
       "bytes": 8809,
-      "sha256": "51bff7a260b395d6d516fb67c49da400438430e44342a3277926d7bba4af2955"
+      "sha256": "21ce45f4ebf8b91e2c2a39c1994747442ffb2e3abc492ed8cd65bba198f9f98e"
     },
     {
       "file": "packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -3056,7 +3056,7 @@
     {
       "file": "packages/private-equity/src/policy-learning/source-manifest.generated.ts",
       "bytes": 13772,
-      "sha256": "0b787c6d32245f357d5483c521c1608bbab9217b00de7c0c792f25185d991ea2"
+      "sha256": "3cfd69a62c097413498c3431087052795b6ed4d99d61781ac4a78499676b36d2"
     },
     {
       "file": "packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3611,7 +3611,7 @@
     {
       "file": "packages/private-equity/src/system-identification/source-manifest.generated.ts",
       "bytes": 19716,
-      "sha256": "46a85fec01c695f32f7a1c8563400764050fc48cc9234b5189c00c4fbb306799"
+      "sha256": "c8bc3702f7c614b862b9402de4979b610dfe1c694d4519d340597720d8fe1d5b"
     },
     {
       "file": "packages/private-equity/src/system-identification/source-paths.ts",
@@ -3671,7 +3671,7 @@
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
       "bytes": 270343,
-      "sha256": "dfb3b24fa7d3bd38860678a4a337f8d8af2c1d00a46a922e98c11c1357355e3e"
+      "sha256": "c346622a43bf1b4a967627aae424e13718518c31b2173b719a5fa1846c109664"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
@@ -4290,8 +4290,8 @@
     },
     {
       "file": "packages/tools/src/llm.ts",
-      "bytes": 69013,
-      "sha256": "f53fd87dd937f9a4f7a68eaf415053decf6d1fefc84cde51f619af1e5bd7a98c"
+      "bytes": 71964,
+      "sha256": "6eb0ff57d72102a2aab04416ef10fb1ffb552d7efa823ce56e65a348179c2e29"
     },
     {
       "file": "packages/tools/src/logger.ts",

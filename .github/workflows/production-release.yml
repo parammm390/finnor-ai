@@ -530,7 +530,7 @@ jobs:
           evidence="$RUNNER_TEMP/finnor-ec2-preflight.json"
           node scripts/release/activate-ec2-release.mjs --preflight-only "$evidence"
           echo "FINNOR_PREFLIGHT_EVIDENCE=$evidence" >> "$GITHUB_ENV"
-      - name: Assume the Virginia stage role for the migration connection only
+      - name: Assume the Virginia stage role for the migration and worker connections
         uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
         with:
           role-to-assume: ${{ vars.FINNOR_EC2_STAGE_ROLE_ARN }}
@@ -538,7 +538,7 @@ jobs:
           aws-region: us-east-1
           unset-current-credentials: true
           inline-session-policy: >-
-            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"secretsmanager:GetSecretValue","Resource":"arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/migrations-database-url-??????"}]}
+            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"secretsmanager:GetSecretValue","Resource":"arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/migrations-database-url-??????"},{"Effect":"Allow","Action":["secretsmanager:GetSecretValue","secretsmanager:CreateSecret","secretsmanager:PutSecretValue"],"Resource":"arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/worker-database-url-??????"}]}
       - name: Migrate production database
         working-directory: finnor-os
         env:
@@ -562,6 +562,10 @@ jobs:
           printf '::add-mask::%s\n' "${url//%/%25}"
           AWS_ACCESS_KEY_ID= AWS_SECRET_ACCESS_KEY= AWS_SESSION_TOKEN= MIGRATIONS_DATABASE_URL="$url" \
             npm run release:migrate:production -- --ec2
+      - name: Verify ledger isolation and provision the restricted EC2 worker connection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/ec2-worker-credential.mjs
       - name: Assume the dedicated Virginia activation role
         uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
         with:

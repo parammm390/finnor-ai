@@ -42356,7 +42356,9 @@
                       "auto",
                       "ergo",
                       "sonnet",
-                      "deepseek"
+                      "deepseek",
+                      "mantle-openai-oss",
+                      "mantle-qwen"
                     ]
                   },
                   "reviewBeforeExecution": {

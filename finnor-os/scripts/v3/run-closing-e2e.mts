@@ -13,6 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
 import pg from "pg";
 import { migrate } from "../../packages/db/migrate";
+import { MIGRATIONS } from "../../packages/db/migrations-bundle";
 import { closePool, DOCUMENT_SOURCE_REVISION_EVENT, withTenantTransaction, receiveWork, attachWorkEntity, withTenant, workObjectiveLoops } from "@finnor/db";
 import { startWorkObjective, closingWorkGoalDigest } from "../../packages/orchestration/src/objective-loop";
 import { and, eq as dbEq } from "drizzle-orm";
@@ -52,6 +53,8 @@ const fullAcquisitionClose = selected === "acquisition-full-closing";
 const lostPayment = exitProof || fullAcquisitionClose;
 const compensationCase = (process.env.FINNOR_W2_COMPENSATION_CASE ?? "exact") as CompensationCase;
 if (workforceCompensation) assert(compensationCases.includes(compensationCase), "Registered compensation control required");
+const verifyModelSelectionUpgrade = selected === "authenticated-positive" || workforceCompensation && compensationCase === "exact";
+const modelSelectionMigration = "0208_work_input_model_selection.sql";
 await mkdir(output, { recursive: true });
 const privateDirectory = await mkdtemp(join(tmpdir(), "finnor-v3-runtime-private-"));
 const dbDirectory = await mkdtemp(join(tmpdir(), "finnor-v3-runtime-pg-"));
@@ -295,6 +298,26 @@ async function projection(f: any) {
       await sleep(delayMs);
     }
   }
+}
+async function assertClosingSurvivesModelSelectionMigration(f: any, ownerUrl: string) {
+  const certificate = async () => {
+    const view = await projection(f);
+    assert.equal(view.status, "CLOSED");
+    assert.equal(view.certificate?.currentlyValid, true);
+    assert.equal(view.checkCurrent, true);
+    return view.certificate.id;
+  };
+  const before = await certificate();
+  assert.deepEqual(await migrate(ownerUrl), [modelSelectionMigration]);
+  assert.equal(await certificate(), before);
+  const { status, reopened } = (await admin!.query(`
+    SELECT q.status, EXISTS (SELECT 1 FROM finnor_os.pe_closing_events e
+      WHERE e.tenant_id=q.tenant_id AND e.programme_id=q.id AND e.kind='REOPENED') reopened
+    FROM finnor_os.pe_closing_programmes q WHERE q.tenant_id=$1 AND q.id=$2
+  `, [f.tenant, f.programmeId])).rows[0];
+  assert.equal(status, "CLOSED");
+  assert.equal(reopened, false);
+  await save("model-selection-migration-currentness.json", { status, reopened, certificateUnchanged: true });
 }
 async function waitFor(f: any, predicate: (q: any, state: any) => boolean, limitMs = 240000) {
   const deadline = Date.now() + limitMs; let last: any;
@@ -797,7 +820,9 @@ try {
   process.env.NODE_ENV = "test"; process.env.FINNOR_TEST_MANAGED_EXTENSIONS = "omit";
   await postgres.initialise(); await postgres.start(); postgresRunning = true; await postgres.createDatabase("v3_runtime");
   const databaseUrl = (role: string) => `postgres://${role}:${password}@127.0.0.1:${databasePort}/v3_runtime`;
-  const migrations = await migrate(databaseUrl("finnor_v3"));
+  const migrations = await migrate(databaseUrl("finnor_v3"), verifyModelSelectionUpgrade
+    ? MIGRATIONS.filter(migration => migration.name !== modelSelectionMigration)
+    : undefined);
   admin = new pg.Client({ connectionString: databaseUrl("finnor_v3") }); await admin.connect();
   for (const role of ["finnor_app", "finnor_worker", "finnor_closing_checker", "finnor_closing_broker"])
     await admin.query(`ALTER ROLE ${role} LOGIN PASSWORD '${password}'`);
@@ -1188,6 +1213,7 @@ try {
       });
     }
     const nativeCompletion = await completedNativeWork(f);
+    if (verifyModelSelectionUpgrade) await assertClosingSurvivesModelSelectionMigration(f, databaseUrl("finnor_v3"));
     // Diagnostic only: replay the real canonical receiving-link evaluator inside
     // a transaction that is always rolled back. This cannot repair the owner
     // episode, seed a payment, or turn the failing acceptance into a false pass.
@@ -1518,6 +1544,7 @@ try {
     const terminalProjection = await projection(f);
     assert.equal(terminalProjection.status, "CLOSED");
     assert.equal(terminalProjection.certificate.currentlyValid, true, "Native completion invalidated its own certificate");
+    if (verifyModelSelectionUpgrade) await assertClosingSurvivesModelSelectionMigration(f, databaseUrl("finnor_v3"));
     const ordinary = await withTenantTransaction(f.tenant, { userId: f.principal, readOnly: true }, async (_db, c) =>
       (await c.query("SELECT current_user,rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user")).rows[0]);
     assert.equal(ordinary.rolsuper, false); assert.equal(ordinary.rolbypassrls, false);

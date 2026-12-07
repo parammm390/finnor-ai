@@ -4,6 +4,8 @@ Use a standard Amazon Linux 2023 **ARM64** AMI in us-east-1, encrypted gp3, IMDS
 
 Run `bootstrap.sh <approved Compose vX.Y.Z> <its Linux aarch64 SHA-256>` as root over SSM. Provide these files through a reviewed artifact, not a mutable URL or unverified cloud-init. The profile can read specific object versions under `bootstrap/` in `finnor-virginia-bootstrap-<account>` if that transport is used. No secret value belongs in the artifact, userdata, or Compose env files. `bootstrap.sh` installs prerequisites and local files; it does not start the public application or change traffic. Caddy is installed as the pinned image when the proxy starts.
 
+Before the Mantle transition on an existing Amazon Linux 2023 host, install the `postgresql15` client package. The protected activation and recovery command uses the restricted worker login in a read-only transaction to verify the rollback migration ledger independently of the candidate containers.
+
 ### Start a verified baseline
 
 1. Prepare the certified Linux ARM64 GHCR runtime and matching ARM64 standalone frontend artifact; make `server.js`, `.next/static` and `public` available in the standalone directory. Supply approved registry authentication out of band if required. Select immutable ARM64 image digests for the runtime, Node 22.22.3 and Caddy. Obtain the instance ID through IMDSv2 or SSM inventory.
@@ -16,6 +18,39 @@ Run `bootstrap.sh <approved Compose vX.Y.Z> <its Linux aarch64 SHA-256>` as root
 5. Run `python3 /etc/finnor-release/control.py init-caddy baseline.json` once, then start the proxy using `docker compose -p finnor-proxy --env-file proxy.env -f /etc/finnor-release/proxy.yaml up -d`; `proxy.env` sets `FINNOR_CADDY_IMAGE` to the certified Caddy image reference. Preserve the Caddy volumes across reloads; startup resumes the last saved routing state. The Caddy admin listener is a Unix socket under a root-only directory, never a TCP port.
 
 ### Prepare a release without switching traffic
+
+AI-enabled activation starts a loopback realtime gateway and one certified worker for each class after the
+candidate API proves its database, ledger ACL, managed secrets, and model routes. HEAVY stays resident at
+concurrency 1; the staging drain mode is unchanged. The previous slot keeps separate API, web, and realtime
+listeners; its workers, if any, stop before the candidate workers start and restart on rollback. The one-time
+transition for `f572d3e1` accepts only its expected compiled-head mismatch, with independent proof of the exact
+ACL migration and read-only runtime ledger access.
+
+On the t4g.xlarge, the read-only host snapshot reported 15.40 GiB usable and 12.90 GiB available, including the
+live and retained bootstrap slots, Redis, Caddy, and OS. Of the 2.50 GiB already unavailable, the live API and
+web used 372 and 99 MiB; the retained bootstrap API and web used 381 and 147 MiB; both disabled realtime
+listeners, Redis, and Caddy used about 43 MiB combined. The candidate caps are 1.50 GiB API, 0.50 GiB web,
+0.50 GiB realtime, and 1/2/1/4 GiB for REALTIME/INTERACTIVE/BACKGROUND/HEAVY. Those limits total 10.50 GiB,
+giving a snapshot-based dual-slot peak budget of 13.00 GiB and 2.40 GiB headroom, not a measured load peak.
+Activation refuses to start the candidate unless current MemAvailable is at least 12.00 GiB after stopping any
+previous workers (10.50 GiB candidate limits plus 1.50 GiB reserve).
+
+To smoke-test Mantle locally, inject `FINNOR_BEDROCK_MANTLE_API_KEY` through the environment and, from
+`finnor-os`, run the following with an approved non-sensitive prompt. This does not print the key or model text:
+
+```sh
+FINNOR_LLM_TRANSPORT=bedrock-mantle node --import=tsx --input-type=module -e '
+  import { resolveProviderForPurpose } from "./packages/tools/src/llm.ts";
+  try {
+    const answer = await resolveProviderForPurpose("answer").complete({ system: "", user: "say ok" });
+    if (answer.replace(/[\p{P}\s]/gu, "").toLowerCase() !== "ok") throw new Error();
+    console.log("Mantle smoke passed");
+  } catch {
+    console.error("Mantle smoke failed");
+    process.exitCode = 1;
+  }
+'
+```
 
 When the reviewed production contract declares `release.ec2AiCapacity: disabled`, the protected activation
 document prepares the slots automatically after migration. It adopts only the pinned bootstrap revision

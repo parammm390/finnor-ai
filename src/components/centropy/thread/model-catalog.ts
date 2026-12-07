@@ -1,4 +1,4 @@
-export type ModelSelection = "auto" | "ergo" | "sonnet" | "deepseek"
+export type ModelSelection = "auto" | "ergo" | "sonnet" | "deepseek" | "mantle-openai-oss" | "mantle-qwen"
 
 export interface ModelOption {
   id: ModelSelection
@@ -41,12 +41,25 @@ export const MODEL_OPTIONS: readonly ModelOption[] = [
   },
 ] as const
 
-export function isModelSelection(value: unknown): value is ModelSelection {
-  return value === "auto" || value === "ergo" || value === "sonnet" || value === "deepseek"
+const MANTLE_OPTIONS: readonly ModelOption[] = [
+  { ...MODEL_OPTIONS[0]!, description: "Backend picks a model for each task from DeepSeek, GPT-OSS, and Qwen." },
+  MODEL_OPTIONS[3]!,
+  { id: "mantle-openai-oss", label: "GPT-OSS 120B", shortLabel: "GPT-OSS 120B",
+    tierLabel: "Balanced", description: "OpenAI GPT-OSS 120B for interactive analysis and answers." },
+  { id: "mantle-qwen", label: "Qwen3 32B", shortLabel: "Qwen3 32B",
+    tierLabel: "Fast", description: "Qwen3 32B for lightweight tasks and classification." },
+]
+
+export function modelOptions(transport?: string): readonly ModelOption[] {
+  return transport === "bedrock-mantle" ? MANTLE_OPTIONS : MODEL_OPTIONS
 }
 
-export function modelOptionById(id: ModelSelection): ModelOption {
-  return MODEL_OPTIONS.find((option) => option.id === id) ?? MODEL_OPTIONS[0]!
+export function isModelSelection(value: unknown): value is ModelSelection {
+  return MODEL_OPTIONS.some((option) => option.id === value) || MANTLE_OPTIONS.some((option) => option.id === value)
+}
+
+export function modelOptionById(id: ModelSelection, transport?: string): ModelOption | undefined {
+  return modelOptions(transport).find((option) => option.id === id)
 }
 
 export function readStoredModelSelection(): ModelSelection {

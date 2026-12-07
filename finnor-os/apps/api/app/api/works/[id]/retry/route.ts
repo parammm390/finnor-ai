@@ -1,9 +1,10 @@
-import { assertCurrentEmployeeWorkOwner, WorkControlAuthorizationError, WorkRecoveryAuthorizationError, claimWorkRecovery, WorkTransitionConflictError, WorkQueryInProgressError, workAggregate, latestWorkInput, readWorkInputResponse } from "@finnor/db";
+import { assertCurrentEmployeeWorkOwner, WorkControlAuthorizationError, WorkRecoveryAuthorizationError, claimWorkRecovery, WorkTransitionConflictError, WorkQueryInProgressError, workAggregate, latestRoutedWorkInput, readWorkInputResponse } from "@finnor/db";
 import { z } from "zod";
 import { errorResponse, requireContext } from "../../../../../lib/auth";
 import { getOrchestrator } from "../../../../../lib/orchestrator";
 import { economicReadForInput, storedEconomicQuery, assertEconomicReadReplyAccess, answerEconomicQuery, OperationalQueryReplayUnavailable } from "@finnor/orchestration";
 import { PeDomainError } from "@finnor/private-equity/src/types";
+import { modelSelectionUnavailable, unavailableModelResponse } from "../../../../../lib/ai-capacity";
 
 const RetryWorkSchema = z.object({ idempotencyKey: z.string().min(1).max(200) });
 
@@ -38,7 +39,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         ?? (prior.work as { createdBy?: string | null }).createdBy
       : null;
     if (!prior || currentOwner !== actorId) return Response.json({ error: "Work not found" }, { status: 404 });
-    const latest = await latestWorkInput(ctx.tenantId, id);
+    const latest = await latestRoutedWorkInput(ctx.tenantId, id);
     if (latest && (economicReadForInput(latest.instructionText)
         || /^Typed (?:economic query v1:|operational query:\s*(?:company_revenue|stock_quote)\b)/.test(latest.instructionText))) {
       // Original employee/input custody is checked BEFORE the tenant-wide Work
@@ -62,6 +63,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         ? (prior.work as { status?: unknown }).status : null;
       return Response.json({ work: prior, duplicate: true, activeAttemptKey: attemptKey }, { status: status === "recovery" ? 202 : 200 });
     }
+    if (modelSelectionUnavailable(latest?.modelSelection)) return unavailableModelResponse();
     const claim = await claimWorkRecovery({
       tenantId: ctx.tenantId,
       workId: id,
@@ -96,6 +98,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       instructionId: input.instructionId,
       sessionId: input.sessionId ?? undefined,
       channel: input.channel,
+      modelSelection: input.modelSelection ?? undefined,
       plannerAttemptKey: attemptKey,
     });
     return Response.json({

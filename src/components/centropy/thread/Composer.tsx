@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
 import { ArrowUp, CornerDownLeft, Mic, RotateCcw, Sparkles, X } from "lucide-react"
 import { userMessage } from "../lib/user-message"
-import { MODEL_OPTIONS, isModelSelection, modelOptionById, type ModelSelection } from "./model-catalog"
+import { modelOptions, isModelSelection, modelOptionById, type ModelSelection } from "./model-catalog"
 
 interface RecognitionResultLike { 0: { transcript: string }; isFinal: boolean }
 interface RecognitionEventLike { results: ArrayLike<RecognitionResultLike> }
@@ -20,7 +20,7 @@ function browserRecognition(): RecognitionConstructor | null {
   return voice.SpeechRecognition ?? voice.webkitSpeechRecognition ?? null
 }
 
-export function Composer({ onSubmit, busy, contextLabel, onClearContext, redirecting, onRedirectToggle, suggestion, onVoiceListeningChange, modelSelection = "auto", onModelSelectionChange }: {
+export function Composer({ onSubmit, busy, contextLabel, onClearContext, redirecting, onRedirectToggle, suggestion, onVoiceListeningChange, modelSelection = "auto", modelTransport, onModelSelectionChange }: {
   onSubmit: (instruction: string, channel: "text" | "voice", modelSelection: ModelSelection) => Promise<void>
   busy: boolean
   contextLabel: string | null
@@ -30,9 +30,10 @@ export function Composer({ onSubmit, busy, contextLabel, onClearContext, redirec
   suggestion?: { id: string; text: string } | null
   onVoiceListeningChange?: (listening: boolean) => void
   modelSelection?: ModelSelection
+  modelTransport?: string
   onModelSelectionChange?: (selection: ModelSelection) => void
 }) {
-  const selectedModel = modelOptionById(modelSelection)
+  const selectedModel = modelOptionById(modelSelection, modelTransport)
   const [value, setValue] = useState("")
   const [channel, setChannel] = useState<"text" | "voice">("text")
   const [voiceSupported, setVoiceSupported] = useState(false)
@@ -133,18 +134,19 @@ export function Composer({ onSubmit, busy, contextLabel, onClearContext, redirec
     <footer>
       <div className="ct-composer__tools">
         <span className="ct-composer__hint"><CornerDownLeft size={13} aria-hidden /> Enter to send · Shift+Enter for a new line</span>
-        <label className="ct-composer__model" title={selectedModel.description}>
+        <label className="ct-composer__model" title={selectedModel?.description}>
           <Sparkles size={13} aria-hidden />
           <span className="ct-visually-hidden">Intelligence model</span>
           <select
             aria-label="Intelligence model"
-            value={modelSelection}
+            value={selectedModel ? modelSelection : ""}
             disabled={busy}
             onChange={(event) => {
               if (isModelSelection(event.target.value)) onModelSelectionChange?.(event.target.value)
             }}
           >
-            {MODEL_OPTIONS.map((option) => (
+            {!selectedModel ? <option value="" disabled>Choose another model</option> : null}
+            {modelOptions(modelTransport).map((option) => (
               <option key={option.id} value={option.id}>{option.label}</option>
             ))}
           </select>

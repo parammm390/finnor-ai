@@ -25,6 +25,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { PE_WORLD_ROOT_TYPES, type PeWorldRootType } from "@finnor/shared-types";
+import type { ModelSelectionInput } from "@finnor/policy-schema";
 import { money, provenanceColumns, archivable, bytea } from "./columns";
 
 // Everything Finnor owns lives in its own Postgres schema — this is what lets it
@@ -1009,6 +1010,19 @@ export const workInputs = pgTable(
     unique("work_inputs_tenant_instruction_idx").on(t.tenantId, t.instructionId),
     unique("work_inputs_work_idempotency_idx").on(t.workId, t.idempotencyKey),
     index("work_inputs_work_created_idx").on(t.workId, t.createdAt),
+  ],
+);
+
+export const workInputModelSelections = pgTable(
+  "work_input_model_selections",
+  {
+    tenantId: uuid("tenant_id").notNull(),
+    workInputId: uuid("work_input_id").notNull(),
+    modelSelection: text("model_selection").$type<ModelSelectionInput>().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.tenantId, t.workInputId] }),
+    foreignKey({ columns: [t.tenantId, t.workInputId], foreignColumns: [workInputs.tenantId, workInputs.id] }),
   ],
 );
 

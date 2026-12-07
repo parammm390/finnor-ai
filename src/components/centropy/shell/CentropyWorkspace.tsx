@@ -120,11 +120,17 @@ function CentropyWorkspaceContent() {
   const recentGeneration = useRef(0)
   const [busy, setBusy] = useState(false)
   const [aiCapacityDisabled, setAiCapacityDisabled] = useState<boolean | null>(null)
+  const [modelTransport, setModelTransport] = useState<string>()
   useEffect(() => {
     const controller = new AbortController()
     void fetch("/api/centropy/health", { cache: "no-store", signal: controller.signal })
       .then(response => response.ok ? response.json() : null)
-      .then(status => { if (status && !controller.signal.aborted) setAiCapacityDisabled(status.aiCapacity === "disabled") })
+      .then(status => {
+        if (status && !controller.signal.aborted) {
+          setAiCapacityDisabled(status.aiCapacity === "disabled")
+          setModelTransport(status.modelTransport)
+        }
+      })
       .catch(() => undefined)
     return () => controller.abort()
   }, [])
@@ -608,7 +614,7 @@ function CentropyWorkspaceContent() {
           <div ref={messagesEnd} />
         </div>
         {aiCapacityDisabled ? <p role="status">AI is unavailable. You can still browse your workspace and ask direct data questions.</p> : null}
-        <Composer onSubmit={submit} busy={busy} contextLabel={focusedObject && canonicalWorldFocus(focusedObject) ? `${focusedObject.type.replaceAll("_", " ")} · ${focusedObject.id.slice(0, 8)}` : contextLabel} onClearContext={focusedObject || canvasRoot ? clearOperatingContext : undefined} redirecting={redirecting} onRedirectToggle={activeWorkId && activeObjectiveId ? () => setRedirecting((value) => !value) : undefined} suggestion={composerSuggestion} onVoiceListeningChange={setVoiceListening} modelSelection={modelSelection} onModelSelectionChange={selectModel} />
+        <Composer onSubmit={submit} busy={busy} contextLabel={focusedObject && canonicalWorldFocus(focusedObject) ? `${focusedObject.type.replaceAll("_", " ")} · ${focusedObject.id.slice(0, 8)}` : contextLabel} onClearContext={focusedObject || canvasRoot ? clearOperatingContext : undefined} redirecting={redirecting} onRedirectToggle={activeWorkId && activeObjectiveId ? () => setRedirecting((value) => !value) : undefined} suggestion={composerSuggestion} onVoiceListeningChange={setVoiceListening} modelSelection={modelSelection} modelTransport={modelTransport} onModelSelectionChange={selectModel} />
       </section>
 
       <main className="ct-canvas" aria-label={worldMode ? "WORLD explorer" : "Investigation Canvas"}>
