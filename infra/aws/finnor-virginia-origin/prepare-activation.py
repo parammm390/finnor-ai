@@ -3,6 +3,7 @@ import http.client
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -296,6 +297,8 @@ def main():
     full_sha = control.checked("[0-9a-f]{40}", commit)
     bootstrap_sha = control.checked("[0-9a-f]{40}", release["ec2BootstrapRollbackSha"])
     migration = control.checked("[a-z0-9][a-z0-9_-]*\\.sql", release["requiredMigrationHead"])
+    if release.get("ec2AiDisabledRollbackSha") and not shutil.which("psql"):
+        raise RuntimeError("Install the PostgreSQL client on the origin host before activation")
     image = f"ghcr.io/{contract['canonicalGit']['repository']}/runtime@{digest}"
     prepared = control.CONFIG / "prepared-activation.json"
     records = control.CONFIG / "slots"

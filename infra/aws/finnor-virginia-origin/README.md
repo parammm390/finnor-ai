@@ -4,6 +4,8 @@ Use a standard Amazon Linux 2023 **ARM64** AMI in us-east-1, encrypted gp3, IMDS
 
 Run `bootstrap.sh <approved Compose vX.Y.Z> <its Linux aarch64 SHA-256>` as root over SSM. Provide these files through a reviewed artifact, not a mutable URL or unverified cloud-init. The profile can read specific object versions under `bootstrap/` in `finnor-virginia-bootstrap-<account>` if that transport is used. No secret value belongs in the artifact, userdata, or Compose env files. `bootstrap.sh` installs prerequisites and local files; it does not start the public application or change traffic. Caddy is installed as the pinned image when the proxy starts.
 
+Before the Mantle transition on an existing Amazon Linux 2023 host, install the `postgresql15` client package. The protected activation and recovery command uses the restricted worker login in a read-only transaction to verify the rollback migration ledger independently of the candidate containers.
+
 ### Start a verified baseline
 
 1. Prepare the certified Linux ARM64 GHCR runtime and matching ARM64 standalone frontend artifact; make `server.js`, `.next/static` and `public` available in the standalone directory. Supply approved registry authentication out of band if required. Select immutable ARM64 image digests for the runtime, Node 22.22.3 and Caddy. Obtain the instance ID through IMDSv2 or SSM inventory.

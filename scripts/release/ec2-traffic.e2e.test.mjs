@@ -118,7 +118,8 @@ async function fixture(t, { candidateGatewaySha = nextSha, candidateReady = read
     res.setHeader("Content-Type", "application/json")
     res.end(JSON.stringify(body))
   })
-  candidate.api = "127.0.0.1:" + (await readyApi(candidateReady)).address().port
+  const candidateApi = await readyApi(candidateReady)
+  candidate.api = "127.0.0.1:" + candidateApi.address().port
   if (previousReady) previous.api = "127.0.0.1:" + (await readyApi(previousReady)).address().port
   const unrelated = await backend(t, "untouched", "unrelated")
   const ids = { frontend: "finnor-production-frontend", realtime: "finnor-production-realtime" }
@@ -207,7 +208,7 @@ async function fixture(t, { candidateGatewaySha = nextSha, candidateReady = read
     assert.match(await events.text(), new RegExp(slot.commitSha))
   }
   const inputs = { adminSocket: socket, journalPath, plan, verifyPrepared, verifyPublic: slot => verifyPublic(slot.commitSha) }
-  return { inputs, directory, socket, plan, verifyPrepared, verifyPublic, readPublic, journalPath,
+  return { inputs, directory, socket, plan, verifyPrepared, verifyPublic, readPublic, journalPath, candidateApi,
     restart: async () => { await stop(); await runCaddy(["--resume"]) } }
 }
 
@@ -296,6 +297,7 @@ for (const outcome of ["active", "reverted", "writable-ledger"]) {
     const activate = () => activatePreparedEc2Release({
       plan, journalPath, adminSocket: socket, previousReadiness: previousReady, previousReadinessStatus: 503,
       ec2AiDisabledRollbackSha: previousSha, restoreWorkers: async () => { restores += 1 },
+      readLedgerProof: () => candidateReady.checks.migrationLedgerAcl.detail,
       readPublic: async (...args) => {
         const body = await read(...args)
         if (outcome === "reverted" && body?.release?.commitSha === nextSha) return { ...body, realtime: false }
@@ -321,6 +323,33 @@ test("real Caddy promotes the site, API and SSE together, preserves unrelated ro
   await fixtureState.restart()
   await fixtureState.verifyPublic(nextSha)
   assert.deepEqual(await activateEc2Traffic(fixtureState.inputs), receipt)
+})
+
+test("after a rejected journaled switch, recovery verifies the pinned rollback without the cleaned-up API", { skip: !caddy }, async t => {
+  const previousSha = "f572d3e185d95c6ff15603e307ba4ce090cea16d"
+  const migrationHead = "postz_zzzzzzz_migration_ledger_runtime_acl.sql"
+  const previousReadiness = degradedReady(previousSha)
+  previousReadiness.state = "not-ready"
+  previousReadiness.checks.migrations = { ok: false, detail: migrationHead }
+  const f = await fixture(t, { previousSha, migrationHead, previousDisabled: true, previousReady: previousReadiness,
+    candidateReady: readiness(nextSha, migrationHead) })
+  const relayPath = join(f.directory, "reject.sock")
+  await listen(t, async (req, res) => {
+    if (req.method === "PATCH") return res.writeHead(500).end()
+    const result = await admin(f.socket)
+    res.writeHead(result.status, result.headers).end(result.body)
+  }, relayPath)
+  const readPublic = (origin, path, status) => f.readPublic(hosts[origin], path, status).then(result => result.json())
+  const inputs = { plan: f.plan, journalPath: f.journalPath, previousReadiness, previousReadinessStatus: 503,
+    ec2AiDisabledRollbackSha: previousSha, readPublic,
+    readLedgerProof: () => ({ head: migrationHead, restricted: true }) }
+  await assert.rejects(() => activatePreparedEc2Release({ ...inputs, adminSocket: relayPath }), /rejected.*HTTP 500/)
+  assert.equal(JSON.parse(await readFile(f.journalPath, "utf8")).state, "prepared")
+  await new Promise(resolve => f.candidateApi.close(resolve))
+  await assert.rejects(() => fetch("http://" + f.plan.candidate.api + "/api/ready"))
+  const recovery = await activatePreparedEc2Release({ ...inputs, adminSocket: f.socket, recoveryMigrationHead: migrationHead })
+  assert.equal(recovery.state, "reverted")
+  await verifyEc2Origins(previousSha, readPublic, { certified: true, ec2AiCapacity: "disabled" })
 })
 
 test("a new protected release recovers an interrupted switch by restoring the verified previous origins", { skip: !caddy }, async t => {

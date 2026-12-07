@@ -13,6 +13,38 @@ import { publicEc2Origins, readEc2OriginJson, requestEc2Origin, verifyEc2Origins
 const heartbeatDrainMs = 100_000
 const readinessPollMs = 2_000
 
+function readHostLedgerProof(contract) {
+  try {
+    const url = new URL(execFileSync("aws", ["secretsmanager", "get-secret-value", "--region", "us-east-1",
+      "--secret-id", contract.topology.worker.secretMap.DATABASE_URL, "--query", "SecretString", "--output", "text"],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 10_000 }).trim())
+    const database = contract.topology.database
+    const project = new URL(database.supabaseUrl).hostname.split(".")[0]
+    if (!["postgres:", "postgresql:"].includes(url.protocol) || url.hostname !== database.host ||
+      url.port !== "5432" || url.pathname !== "/postgres" || url.username !== `finnor_worker.${project}` ||
+      url.search !== "?sslmode=verify-full" || !url.password) throw new Error("Invalid worker credential")
+    const result = execFileSync("psql", ["--no-psqlrc", "--no-password", "--quiet", "--tuples-only", "--no-align",
+      "--set", "ON_ERROR_STOP=1", "--command", `
+      BEGIN READ ONLY;
+      SELECT json_build_object('head', (SELECT max(name COLLATE "C") FROM finnor_os._migrations),
+        'restricted', current_user = 'finnor_worker' AND count(*) = 2 AND bool_and(
+          has_table_privilege(oid, 'finnor_os._migrations', 'SELECT')
+          AND NOT has_table_privilege(oid, 'finnor_os._migrations', 'INSERT,UPDATE,DELETE,TRUNCATE')
+          AND NOT has_any_column_privilege(oid, 'finnor_os._migrations', 'INSERT,UPDATE')
+          AND NOT has_schema_privilege(oid, 'finnor_os', 'CREATE')
+          AND NOT (rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole OR rolreplication)))
+      FROM pg_roles WHERE rolname IN ('finnor_app', 'finnor_worker');
+      ROLLBACK;`],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 10_000,
+      env: { PATH: process.env.PATH, PGHOST: url.hostname, PGPORT: url.port, PGDATABASE: "postgres",
+        PGUSER: url.username, PGPASSWORD: decodeURIComponent(url.password), PGSSLMODE: "verify-full",
+        PGSSLROOTCERT: "/etc/pki/tls/certs/ca-bundle.crt", PGCONNECT_TIMEOUT: "5" } })
+    return JSON.parse(result.trim())
+  } catch {
+    throw new Error("The host could not probe the rollback migration ledger and runtime ACL")
+  }
+}
+
 function loopback(address) {
   const port = /^127\.0\.0\.1:([1-9][0-9]{0,4})$/.exec(address ?? "")?.[1]
   if (!port || Number(port) > 65535) throw new Error("Prepared release requires a loopback origin")
@@ -34,6 +66,7 @@ function assertReady(result, slot) {
 export async function activatePreparedEc2Release({ plan, adminSocket, journalPath, previousReadiness, previousReadinessStatus = 200,
   readPublic, ec2AiCapacity, ec2BootstrapRollbackSha, ec2AiDisabledRollbackSha, recoveryMigrationHead,
   verifyCandidateContainers = () => {},
+  readLedgerProof,
   restoreWorkers = async () => {} }) {
   let rollbackLedgerProof
   const policy = slot => ({
@@ -45,14 +78,10 @@ export async function activatePreparedEc2Release({ plan, adminSocket, journalPat
   const needsLedgerProof = plan.previous.commitSha === ec2AiDisabledRollbackSha
   const certified = slot => slot === plan.candidate || needsLedgerProof || !policy(slot).bootstrapRollback && ec2AiCapacity === "disabled"
   if (needsLedgerProof) {
-    const response = await requestEc2Origin(loopback(plan.candidate.api), "/api/ready", 20_000)
-    const body = await response.json()
-    const acl = body.checks?.migrationLedgerAcl
-    if (body.provenance?.commitSha !== plan.candidate.commitSha || body.provenance?.source !== "github-actions"
-        || acl?.ok !== true || acl.detail?.head !== plan.migrationHead || acl.detail?.restricted !== true) {
-      throw new Error("The candidate could not independently verify the rollback migration ledger and runtime ACL")
+    rollbackLedgerProof = await readLedgerProof?.()
+    if (rollbackLedgerProof?.head !== plan.migrationHead || rollbackLedgerProof?.restricted !== true) {
+      throw new Error("The host could not independently verify the rollback migration ledger and runtime ACL")
     }
-    rollbackLedgerProof = acl.detail
   }
   const verifyReady = async (slot, waitForHeartbeatDrain = false) => {
     const origin = loopback(slot.api)
@@ -103,7 +132,8 @@ async function recoverInterruptedActivation() {
     throw new Error("Traffic recovery requires the Linux ARM64 release host")
   }
   const prepared = await readControlFile("/etc/finnor-release/prepared-activation.json")
-  const { release } = loadContract()
+  const contract = loadContract()
+  const { release } = contract
   const origins = publicEc2Origins()
   if (!/^[0-9a-f]{64}$/.test(prepared.artifactIdentity ?? "") ||
       Object.entries(origins).some(([name, url]) => new URL(url).hostname !== prepared.plan?.hosts?.[name])) {
@@ -115,6 +145,7 @@ async function recoverInterruptedActivation() {
     ec2BootstrapRollbackSha: release.ec2BootstrapRollbackSha,
     ec2AiDisabledRollbackSha: release.ec2AiDisabledRollbackSha,
     restoreWorkers: workerRestorer(prepared),
+    readLedgerProof: () => readHostLedgerProof(contract),
     recoveryMigrationHead: release.requiredMigrationHead,
     journalPath: "/var/lib/finnor-release/activation/" + prepared.artifactIdentity + ".json",
     readPublic: readEc2OriginJson(origins),
@@ -202,7 +233,7 @@ async function main() {
   await mkdir(receipts, { mode: 0o700, recursive: true })
   const result = await activatePreparedEc2Release({
     plan, adminSocket, previousReadiness, previousReadinessStatus, ec2AiCapacity, ec2BootstrapRollbackSha, ec2AiDisabledRollbackSha,
-    restoreWorkers, verifyCandidateContainers,
+    restoreWorkers, verifyCandidateContainers, readLedgerProof: () => readHostLedgerProof(contract),
     journalPath: receipts + "/" + artifact + ".json",
     readPublic: readEc2OriginJson(origins),
   })

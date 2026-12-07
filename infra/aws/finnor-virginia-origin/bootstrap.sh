@@ -13,7 +13,7 @@ source_dir="$(dirname "$(realpath "$0")")"
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
 
-dnf install -y docker python3.12 tar gzip xz
+dnf install -y docker python3.12 tar gzip xz postgresql15
 command -v aws >/dev/null || dnf install -y awscli-2
 if ! rpm -q amazon-ssm-agent >/dev/null; then
   dnf install -y https://s3.us-east-1.amazonaws.com/amazon-ssm-us-east-1/latest/linux_arm64/amazon-ssm-agent.rpm
