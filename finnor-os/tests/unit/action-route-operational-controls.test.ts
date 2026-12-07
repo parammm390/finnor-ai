@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => {
     correlationId: "test-correlation",
   }));
   const enforceRouteRateLimit = vi.fn(async () => undefined);
+  const startOutcomePack = vi.fn();
+  const bindOutcomePack = vi.fn();
   const enforceBatchBackpressure = vi.fn(async () => ({ action: "admit", saturated: false, reasons: [] }));
   const receiveWork = vi.fn(async () => ({
     workId: "00000000-0000-4000-8000-0000000000a3",
@@ -54,6 +56,8 @@ const mocks = vi.hoisted(() => {
   const errorResponse = vi.fn((err: unknown) => Response.json({ error: String(err) }, { status: 500 }));
   return {
     requireContext,
+    startOutcomePack,
+    bindOutcomePack,
     enforceRouteRateLimit,
     enforceBatchBackpressure,
     receiveWork,
@@ -85,6 +89,8 @@ vi.mock("@finnor/db", () => ({
   workAggregate: mocks.workAggregate,
 }));
 vi.mock("@finnor/orchestration", () => ({
+  startOutcomePack: mocks.startOutcomePack,
+  bindOutcomePack: mocks.bindOutcomePack,
   interpretOperationalQuery: mocks.interpretOperationalQuery,
   classifyInstructionRoute: vi.fn(({ fastReadDecision }: { fastReadDecision: { route: string } }) => fastReadDecision.route === "fast_read"
     ? { version: 1, route: "QUERY", reasonCodes: ["deterministic_canonical_read"], queryDecision: fastReadDecision }
@@ -100,6 +106,7 @@ vi.mock("@finnor/orchestration", () => ({
 vi.mock("@finnor/authority", () => ({ employeeAuthoritySnapshot: vi.fn(async () => ({})) }));
 
 import { POST as actionsPOST } from "../../apps/api/app/api/actions/route";
+import { POST as outcomePacksPOST } from "../../apps/api/app/api/outcome-packs/route";
 
 function request(instruction: string): Request {
   return new Request("http://localhost/api/actions", {
@@ -113,6 +120,23 @@ describe("POST /api/actions deterministic-vs-planner controls", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.unstubAllEnvs();
+  });
+
+  it("rejects Outcome Pack intake before binding or queueing work in declared AI-disabled production", async () => {
+    vi.stubEnv("FINNOR_ENVIRONMENT", "production");
+    vi.stubEnv("FINNOR_EC2_AI_CAPACITY", "disabled");
+    try {
+      const response = await outcomePacksPOST(new Request("http://localhost/api/outcome-packs", {
+        method: "POST",
+        body: JSON.stringify({ packId: "general_operator_objective", input: {} }),
+      }));
+      expect(response.status).toBe(503);
+      await expect(response.json()).resolves.toMatchObject({ state: "disabled", code: "ai_capacity_disabled" });
+      expect(mocks.bindOutcomePack).not.toHaveBeenCalled();
+      expect(mocks.startOutcomePack).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("reports declared AI capacity as unavailable without dispatching planner work or disabling direct reads", async () => {
