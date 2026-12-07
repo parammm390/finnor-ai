@@ -10,11 +10,19 @@ test("CENTROPY owner signs in and restores the same session after reload", async
 
   const observed: Record<string, unknown> = {
     signInPage: false,
+    submitted: false,
+    credentialStatus: null,
     ownerMeStatus: null,
     ownerRole: null,
     authenticatedShell: false,
     restoredAfterReload: false,
   }
+  page.on("response", response => {
+    const url = new URL(response.url())
+    if (response.request().method() === "POST" && url.pathname === "/auth/v1/token" && url.searchParams.get("grant_type") === "password") {
+      observed.credentialStatus = response.status()
+    }
+  })
   const screenshotPath = testInfo.outputPath("centropy-owner-login.png")
   const proofPath = testInfo.outputPath("centropy-owner-login.proof.json")
   try {
@@ -26,6 +34,7 @@ test("CENTROPY owner signs in and restores the same session after reload", async
     await page.getByLabel("Password").fill(password!)
     const meResponse = page.waitForResponse((response) => response.request().method() === "GET" && new URL(response.url()).pathname === "/api/centropy/me")
     await page.getByRole("button", { name: "Sign in", exact: true }).click()
+    observed.submitted = true
     const me = await meResponse
     observed.ownerMeStatus = me.status()
     const body = await me.json() as { role?: string }
