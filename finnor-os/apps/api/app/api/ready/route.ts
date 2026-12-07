@@ -6,7 +6,7 @@ import {
   type ProductRuntimeAuthoritySnapshot,
 } from "@finnor/db";
 import { ensureSecretsLoaded, secretProviderStatus } from "@finnor/security";
-import { describeLLMReadiness } from "@finnor/tools/llm";
+import { verifyLLMReadiness } from "@finnor/tools/llm";
 import { productionAiCapacityDisabled } from "../../../lib/ai-capacity";
 import { evaluateFinalPeReadiness, explicitDeploymentEnvironment } from "../../../lib/product-readiness";
 import { getReleaseMetadata } from "../../../lib/release";
@@ -34,7 +34,7 @@ export async function GET(): Promise<Response> {
       detail: status.provider,
     };
     if (!aiDisabled && explicitDeploymentEnvironment() === "production") {
-      const modelRoutes = describeLLMReadiness();
+      const modelRoutes = await verifyLLMReadiness();
       checks.modelRoutes = { ok: modelRoutes.configured, detail: modelRoutes };
     }
   } catch {

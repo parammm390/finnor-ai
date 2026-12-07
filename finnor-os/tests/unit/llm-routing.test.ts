@@ -11,6 +11,7 @@ import {
   resolveProviderForPurpose,
   resolveProviderForRequest,
 } from "@finnor/tools";
+import { verifyLLMReadiness } from "@finnor/tools/llm";
 import { SubmitInstructionSchema } from "@finnor/policy-schema";
 
 describe("Centropy model routing", () => {
@@ -93,6 +94,49 @@ describe("Centropy model routing", () => {
     expect(seen[1]!.deadlineAt).toBe(deadlineAt);
     expect(seen[0]!.signal).toBe(signal);
     expect(seen[1]!.signal).toBe(signal);
+  });
+
+  it("routes through Mantle without falling back to another transport", async () => {
+    vi.stubEnv("FINNOR_LLM_TRANSPORT", "bedrock-mantle");
+    vi.stubEnv("FINNOR_BEDROCK_MANTLE_API_KEY", "unit-test-only");
+    vi.stubEnv("AWS_BEDROCK_API_KEY", "other-provider");
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ choices: [{ message: { content: "ok" } }] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(describeLLMRoute("answer").providerNames).toEqual(["mantle-openai-oss", "mantle-qwen"]);
+    expect(resolveProvider("deepseek").name).toBe("mantle-deepseek");
+    expect(() => resolveProvider("sonnet")).toThrow(LLMProviderSelectionError);
+    const provider = resolveProviderForPurpose("answer");
+    await expect(provider.complete({ system: "", user: "say ok", json: true })).resolves.toBe("ok");
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://bedrock-mantle.us-east-1.api.aws/v1/chat/completions");
+    expect(init.headers).toMatchObject({ Authorization: "Bearer unit-test-only" });
+    expect(JSON.parse(String(init.body))).toMatchObject({ model: "openai.gpt-oss-120b", response_format: { type: "json_object" } });
+    await expect(resolveProvider("deepseek").complete({ system: "", user: "say ok", model: "other" }))
+      .rejects.toThrow(/configured model/);
+    vi.stubEnv("FINNOR_BEDROCK_MANTLE_API_KEY", "");
+    expect(describeLLMRoute("answer").providerNames).toEqual([]);
+  });
+
+  it.each([
+    ["none", true], ["default", true], ["aws_review", true],
+    ["provider_data_share", false], [null, false],
+  ])("reports routed Mantle retention evidence (%s)", async (mode, configured) => {
+    vi.stubEnv("FINNOR_LLM_TRANSPORT", "bedrock-mantle");
+    vi.stubEnv("FINNOR_BEDROCK_MANTLE_API_KEY", "unit-test-only");
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({
+      data: [
+        { id: "deepseek.v3.2", data_retention: { mode: "none" } },
+        { id: "openai.gpt-oss-120b", data_retention: { mode: "none" } },
+        ...(mode ? [{ id: "qwen.qwen3-32b", data_retention: { mode } }] : []),
+      ],
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await verifyLLMReadiness()).toMatchObject({
+      configured, mantleModels: expect.arrayContaining([{ model: "qwen.qwen3-32b", mode, ok: configured }]),
+    });
+    expect(fetchMock).toHaveBeenCalledWith("https://bedrock-mantle.us-east-1.api.aws/v1/models",
+      expect.objectContaining({ headers: { Authorization: "Bearer unit-test-only" } }));
   });
 
   it("moves a predictably slow provider behind a fast one for voice", async () => {

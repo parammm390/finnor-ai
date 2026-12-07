@@ -523,6 +523,7 @@ class OpenAICompatibleProvider implements LLMProvider {
     private readonly apiKey: string | undefined,
     private readonly model: string,
     private readonly endpoint: string,
+    private readonly fixedModel = false,
   ) { nativeBoundedAdapters.set(this, JSON.stringify(this.qualificationIdentity)); }
 
   get qualificationIdentity(): LLMProviderQualificationIdentity {
@@ -532,6 +533,9 @@ class OpenAICompatibleProvider implements LLMProvider {
 
   async complete(opts: LLMCallOptions): Promise<string> {
     const normalized = normalizeCallOptions(opts);
+    if (this.fixedModel && opts.model !== undefined && opts.model !== this.model) {
+      throw new LLMProviderSelectionError("The selected provider requires its configured model");
+    }
     if (opts.specialistIamSession !== undefined) throw new Error("LLM_BOUNDED_IAM_PROVIDER_REQUIRED");
     if (boundedOptions(normalized)) {
       const identity = assertNativeBoundedLLMProvider(this);
@@ -589,6 +593,15 @@ class OpenAICompatibleProvider implements LLMProvider {
     });
   }
 }
+
+const MANTLE_BASE = "https://bedrock-mantle.us-east-1.api.aws/v1";
+const MANTLE_MODELS = {
+  "mantle-deepseek": "deepseek.v3.2",
+  "mantle-openai-oss": "openai.gpt-oss-120b",
+  "mantle-qwen": "qwen.qwen3-32b",
+} as const;
+const mantleSelected = () => process.env.FINNOR_LLM_TRANSPORT === "bedrock-mantle";
+const mantleKey = () => process.env.FINNOR_BEDROCK_MANTLE_API_KEY;
 
 export class MistralProvider extends OpenAICompatibleProvider {
   constructor(
@@ -969,6 +982,11 @@ function addProvider(name: string, factory: () => LLMProvider, configured: () =>
 }
 
 const bedrockConfigured = () => process.env.AWS_BEDROCK_AUTH_MODE === "iam" || Boolean(bedrockApiKey());
+for (const [name, model] of Object.entries(MANTLE_MODELS)) {
+  addProvider(name, () => new OpenAICompatibleProvider(name, mantleSelected() ? mantleKey() : undefined, model,
+    `${MANTLE_BASE}/chat/completions`, true),
+    () => mantleSelected() && Boolean(mantleKey()));
+}
 const mistralConfigured = () => Boolean(process.env.MISTRAL_API_KEY);
 const deepseekConfigured = () => Boolean(process.env.DEEPSEEK_API_KEY || bedrockConfigured());
 const groqConfigured = () => process.env.AWS_BEDROCK_AUTH_MODE !== "iam" && Boolean(process.env.GROQ_API_KEY);
@@ -1077,6 +1095,12 @@ function withObservability(provider: LLMProvider): LLMProvider {
 
 function resolveRawProvider(name?: string): LLMProvider {
   if (!name) throw new LLMProviderSelectionError("No LLM provider selected; use resolveProviderForPurpose() or provide an explicit provider name");
+  if (mantleSelected()) {
+    if (name === "deepseek") name = "mantle-deepseek";
+    if (!Object.hasOwn(MANTLE_MODELS, name)) {
+      throw new LLMProviderSelectionError(`Provider "${name}" is unavailable with the selected model transport`);
+    }
+  }
   const registration = providers.get(name);
   if (!registration) throw new LLMProviderSelectionError(`Unknown LLM provider "${name}"`);
   return registration.factory();
@@ -1137,6 +1161,14 @@ const DEFAULT_ROUTE_ORDER: Record<LLMPurpose, Record<LLMChannel, string[]>> = {
   },
 };
 
+const MANTLE_ROUTES: Record<LLMPurpose, string[]> = {
+  planning: ["mantle-deepseek", "mantle-openai-oss"],
+  critic: ["mantle-openai-oss", "mantle-deepseek"],
+  repair: ["mantle-openai-oss", "mantle-deepseek"],
+  classification: ["mantle-qwen", "mantle-openai-oss"],
+  answer: ["mantle-openai-oss", "mantle-qwen"],
+};
+
 /** Returns null only when no route override key exists. An explicitly set but
  * unknown/unconfigured override is intentionally returned as an empty route so
  * it cannot silently fall through to the safe defaults. */
@@ -1155,14 +1187,15 @@ function envRouteOverride(purpose: LLMPurpose, channel: LLMChannel): string[] | 
 
 function routeNames(purpose: LLMPurpose, channel: LLMChannel): string[] {
   const override = envRouteOverride(purpose, channel);
-  const configured = (candidates: string[]) => [...new Set(candidates)].filter((name) => providers.get(name)?.configured() === true);
+  const isConfigured = (name: string) => (!mantleSelected() || Object.hasOwn(MANTLE_MODELS, name))
+    && providers.get(name)?.configured() === true;
   // An explicit route is authoritative: unknown/unconfigured names yield an
   // unavailable route instead of silently switching to a different provider.
   if (override !== null) {
-    const names = [...new Set(override)];
-    return names.length > 0 && names.every((name) => providers.get(name)?.configured() === true) ? names : [];
+    const names = [...new Set(override.map(name => mantleSelected() && name === "deepseek" ? "mantle-deepseek" : name))];
+    return names.length > 0 && names.every(isConfigured) ? names : [];
   }
-  return configured(DEFAULT_ROUTE_ORDER[purpose][channel]);
+  return (mantleSelected() ? MANTLE_ROUTES[purpose] : DEFAULT_ROUTE_ORDER[purpose][channel]).filter(isConfigured);
 }
 
 export function describeLLMRoute(purpose: LLMPurpose, channel: LLMChannel = "text"): LLMRouteDescription {
@@ -1189,6 +1222,37 @@ export function describeLLMReadiness(): { configured: boolean; unavailableRoutes
     }
   }
   return { configured: unavailableRoutes.length === 0, unavailableRoutes };
+}
+
+export async function verifyLLMReadiness() {
+  const base = describeLLMReadiness();
+  const aliases = new Set(Object.entries(DEFAULT_ROUTE_ORDER).flatMap(([purpose, channels]) =>
+    Object.keys(channels).flatMap(channel => routeNames(purpose as LLMPurpose, channel as LLMChannel))));
+  const models = Object.entries(MANTLE_MODELS).filter(([alias]) => aliases.has(alias)).map(([, model]) => model);
+  if (!models.length) return base;
+  const modes = new Map<string, string>();
+  try {
+    const response = await fetch(`${MANTLE_BASE}/models`, {
+      headers: { Authorization: `Bearer ${mantleKey()}` },
+      redirect: "error",
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (response.ok) {
+      const body = await response.json() as { data?: Array<{ id?: string; data_retention?: { mode?: string } }> };
+      for (const entry of body.data ?? []) {
+        if (typeof entry.id === "string" && typeof entry.data_retention?.mode === "string") {
+          modes.set(entry.id, entry.data_retention.mode);
+        }
+      }
+    }
+  } catch {
+    modes.clear();
+  }
+  const mantleModels = models.map(model => {
+    const mode = modes.get(model) ?? null;
+    return { model, mode, ok: mode === "none" || mode === "default" || mode === "aws_review" };
+  });
+  return { ...base, configured: base.configured && mantleModels.every(model => model.ok), mantleModels };
 }
 
 export function resolveProviderForRequest(request: LLMRouteRequest): LLMProvider {

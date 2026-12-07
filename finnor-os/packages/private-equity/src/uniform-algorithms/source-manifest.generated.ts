@@ -3600,7 +3600,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/tools/src/llm.ts",
-      "sha256": "f53fd87dd937f9a4f7a68eaf415053decf6d1fefc84cde51f619af1e5bd7a98c"
+      "sha256": "f77174858991bb4d9f1d03bad28e38d9eda27a352de8d12436ccb951ec69ab4c"
     },
     {
       "path": "finnor-os/packages/tools/src/logger.ts",
@@ -6171,5 +6171,5 @@ export default {
       "sha256": "8d1442ef1d69429bd2d109e77be83a36bbd6004ec7a63e144ba19843d09ca278"
     }
   ],
-  "sourceDigest": "0a43f58ec1d28ad2cb2255eac3e23558a926f79ec243b7ec756015b1a9192b6b"
+  "sourceDigest": "8fc7d9347bcae5d5dd52bc55ab9fed4ae499322092f333966807727686560288"
 } as const;
