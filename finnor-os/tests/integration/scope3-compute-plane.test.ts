@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 import { resolve } from "node:path";
@@ -24,6 +24,7 @@ import { startHeartbeat, WORKER_HEARTBEAT_ID } from "../../apps/worker/src/heart
 import { migrate } from "../../packages/db/migrate";
 import { assertDisposableDatabaseTarget } from "../../packages/db/production-target-guard";
 import { seed, SEED_TENANT_ID } from "../../packages/db/seed";
+import { resolveProvider } from "@finnor/tools";
 
 const DB_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@127.0.0.1:5432/finnor";
 const OTHER_TENANT_ID = "00000000-0000-4000-8000-0000000000c3";
@@ -679,6 +680,35 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
       else process.env.P3_GOVERNORS = prior;
     }
   }, 15_000);
+
+  it.each([
+    ["mantle-deepseek", "deepseek.v3.2"],
+    ["mantle-openai-oss", "openai.gpt-oss-120b"],
+    ["mantle-qwen", "qwen.qwen3-32b"],
+  ])("acquires migrated production governor leases before generating through %s", async (provider, model) => {
+    vi.stubEnv("FINNOR_LLM_TRANSPORT", "bedrock-mantle");
+    vi.stubEnv("FINNOR_BEDROCK_MANTLE_API_KEY", "fixture-only");
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ model,
+      choices: [{ message: { content: "Ok." } }], usage: { prompt_tokens: 2, completion_tokens: 1 },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await expect(resolveProvider(provider).complete({
+        system: "", user: "say ok", tenantId: SEED_TENANT_ID, requireGovernance: true,
+        deadlineAt: Date.now() + 10_000, signal: AbortSignal.timeout(10_000),
+        maxResponseBytes: 1024, maxOutputTokens: 16,
+        beforeInvocation: async ({ leases }) => {
+          expect(leases.map(lease => lease.resourceKey)).toEqual(expect.arrayContaining([
+            "model:global", `model-provider:${provider}`, `model:${provider}:${model}`,
+          ]));
+        },
+      })).resolves.toBe("Ok.");
+      expect(JSON.parse(fetchMock.mock.calls[0]![1].body).model).toBe(model);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
 
   it("reserves model capacity for foreground and enforces per-tenant limits", async () => {
     await getPool().query(
