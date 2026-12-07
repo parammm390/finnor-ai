@@ -6,7 +6,7 @@
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import * as schema from "./schema";
-import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gt, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
 import {connectWithExecutionDeadline,queryWithExecutionDeadline} from "./execution-deadline";
 import { CURRENT_MIGRATION_HEAD } from "./migration-head";
@@ -669,7 +669,7 @@ export class WorkTransitionConflictError extends Error {
 export interface ReceiveWorkParams {
   tenantId: string;
   instruction: string;
-  modelSelection?: NonNullable<typeof schema.workInputs.$inferInsert.modelSelection>;
+  modelSelection?: typeof schema.workInputModelSelections.$inferInsert.modelSelection;
   channel: "voice" | "text" | "console";
   sessionId?: string;
   instructionId?: string;
@@ -1002,7 +1002,8 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
       if (input.createdBy !== (requesterId ?? null)) throw new ExactWorkIntakeConflict();
       if (params.requireExactIntake && (
         input.createdBy !== requesterId || input.channel !== params.channel ||
-        input.instructionText !== params.instruction || input.modelSelection !== (params.modelSelection ?? null) ||
+        input.instructionText !== params.instruction ||
+        await readWorkInputModelSelection(db, input) !== (params.modelSelection ?? null) ||
         (requestedInstructionId !== undefined && input.instructionId !== requestedInstructionId) ||
         input.idempotencyKey !== (params.idempotencyKey ?? null) ||
         canonicalJson(input.contextSnapshot) !== canonicalJson(contextSnapshot)
@@ -1145,7 +1146,6 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
       channel: params.channel,
       sessionId: params.sessionId ?? work.sessionId,
       instructionText: params.instruction,
-      modelSelection: params.modelSelection ?? null,
       createdBy: validUser?.id ?? null,
       idempotencyKey: params.idempotencyKey ?? null,
       contextSnapshot,
@@ -1162,6 +1162,11 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
       )).limit(1);
       if (!raced) throw new Error("Unable to persist Work input");
       return duplicateForInput(raced);
+    }
+    if (params.modelSelection != null) {
+      await db.insert(schema.workInputModelSelections).values({
+        tenantId: params.tenantId, workInputId: input.id, modelSelection: params.modelSelection,
+      });
     }
 
     // instruction_sessions remains the backward-compatible trace projection. Every
@@ -1610,7 +1615,7 @@ export async function claimWorkRecovery(params: {
   claimed: boolean;
   activeAttemptKey: string;
   status: "claimed" | "planning" | "succeeded" | "failed" | "timed_out";
-  input: typeof schema.workInputs.$inferSelect | null;
+  input: RoutedWorkInput | null;
 }> {
   return withTenant(params.tenantId, async (db) => {
     await db.execute(sql`SELECT id FROM ${schema.works} WHERE ${schema.works.id}=${params.workId} AND ${schema.works.tenantId}=${params.tenantId} FOR NO KEY UPDATE`);
@@ -1654,7 +1659,7 @@ export async function claimWorkRecovery(params: {
       throw new WorkTransitionConflictError(`Work ${params.workId} is ${work.status}; only failed Work can be retried`);
     }
 
-    const [input] = await db.select().from(schema.workInputs).where(currentWorkInputMatch(params.tenantId, params.workId));
+    const input = await readLatestRoutedWorkInput(db, params.tenantId, params.workId);
     if (!input) throw new WorkTransitionConflictError("Work has no durable input to retry");
     if (params.expectedWorkInputId !== undefined && input.id !== params.expectedWorkInputId) {
       throw new WorkTransitionConflictError("The Work input changed. Read the current Work before retrying.");
@@ -2156,9 +2161,33 @@ export function currentWorkInputMatch(tenantId: string, workId: string): SQL {
   return eq(schema.workInputs.id, sql`(SELECT finnor_os.current_work_input_id(${tenantId}::uuid, ${workId}::uuid))`);
 }
 
+async function readWorkInputModelSelection(db: Db, input: typeof schema.workInputs.$inferSelect) {
+  const routing = schema.workInputModelSelections;
+  const [row] = await db.select({ modelSelection: routing.modelSelection }).from(routing)
+    .where(and(eq(routing.tenantId, input.tenantId), eq(routing.workInputId, input.id)));
+  return row?.modelSelection ?? null;
+}
+
+type RoutedWorkInput = typeof schema.workInputs.$inferSelect & {
+  modelSelection: typeof schema.workInputModelSelections.$inferSelect.modelSelection | null;
+};
+
+async function readLatestRoutedWorkInput(db: Db, tenantId: string, workId: string): Promise<RoutedWorkInput | null> {
+  const routing = schema.workInputModelSelections;
+  const [row] = await db.select({ ...getTableColumns(schema.workInputs), modelSelection: routing.modelSelection })
+    .from(schema.workInputs)
+    .leftJoin(routing, and(eq(routing.tenantId, schema.workInputs.tenantId), eq(routing.workInputId, schema.workInputs.id)))
+    .where(currentWorkInputMatch(tenantId, workId));
+  return row ?? null;
+}
+
 export async function latestWorkInput(tenantId: string, workId: string): Promise<typeof schema.workInputs.$inferSelect | null> {
   const [row] = await withTenant(tenantId, db => db.select().from(schema.workInputs).where(currentWorkInputMatch(tenantId, workId)));
   return row ?? null;
+}
+
+export function latestRoutedWorkInput(tenantId: string, workId: string): Promise<RoutedWorkInput | null> {
+  return withTenant(tenantId, db => readLatestRoutedWorkInput(db, tenantId, workId));
 }
 
 /** Cheap tenant-scoped existence check for routes that must reconcile before

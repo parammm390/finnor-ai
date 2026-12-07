@@ -1,4 +1,4 @@
-import { assertCurrentEmployeeWorkOwner, WorkControlAuthorizationError, WorkRecoveryAuthorizationError, claimWorkRecovery, WorkTransitionConflictError, WorkQueryInProgressError, workAggregate, latestWorkInput, readWorkInputResponse } from "@finnor/db";
+import { assertCurrentEmployeeWorkOwner, WorkControlAuthorizationError, WorkRecoveryAuthorizationError, claimWorkRecovery, WorkTransitionConflictError, WorkQueryInProgressError, workAggregate, latestRoutedWorkInput, readWorkInputResponse } from "@finnor/db";
 import { z } from "zod";
 import { errorResponse, requireContext } from "../../../../../lib/auth";
 import { getOrchestrator } from "../../../../../lib/orchestrator";
@@ -39,7 +39,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         ?? (prior.work as { createdBy?: string | null }).createdBy
       : null;
     if (!prior || currentOwner !== actorId) return Response.json({ error: "Work not found" }, { status: 404 });
-    const latest = await latestWorkInput(ctx.tenantId, id);
+    const latest = await latestRoutedWorkInput(ctx.tenantId, id);
     if (latest && (economicReadForInput(latest.instructionText)
         || /^Typed (?:economic query v1:|operational query:\s*(?:company_revenue|stock_quote)\b)/.test(latest.instructionText))) {
       // Original employee/input custody is checked BEFORE the tenant-wide Work

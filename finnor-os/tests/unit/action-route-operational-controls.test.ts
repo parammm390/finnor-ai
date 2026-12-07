@@ -28,7 +28,7 @@ const mocks = vi.hoisted(() => {
   const recordWorkResponse = vi.fn(async () => undefined);
   const transitionWork = vi.fn(async () => undefined);
   const workAggregate = vi.fn(async () => null);
-  const latestWorkInput = vi.fn();
+  const latestRoutedWorkInput = vi.fn();
   const claimWorkRecovery = vi.fn();
   const prepareEmployeeConversationTurn = vi.fn(async () => ({
     threadId: "00000000-0000-4000-8000-0000000000a6",
@@ -71,7 +71,7 @@ const mocks = vi.hoisted(() => {
     recordWorkResponse,
     transitionWork,
     workAggregate,
-    latestWorkInput,
+    latestRoutedWorkInput,
     claimWorkRecovery,
     prepareEmployeeConversationTurn,
     linkEmployeeConversationTurnToWork,
@@ -96,7 +96,7 @@ vi.mock("@finnor/db", () => ({
   recordWorkResponse: mocks.recordWorkResponse,
   transitionWork: mocks.transitionWork,
   workAggregate: mocks.workAggregate,
-  latestWorkInput: mocks.latestWorkInput,
+  latestRoutedWorkInput: mocks.latestRoutedWorkInput,
   claimWorkRecovery: mocks.claimWorkRecovery,
 }));
 vi.mock("@finnor/orchestration", () => ({
@@ -186,7 +186,7 @@ describe("POST /api/actions deterministic-vs-planner controls", () => {
     const input = { id: workInputId, instructionId, instructionText: instruction, channel: "text", modelSelection: "sonnet" };
     const owner = (await mocks.requireContext()).userId;
     mocks.workAggregate.mockResolvedValue({ work: { currentOwnerId: owner } } as never);
-    mocks.latestWorkInput.mockResolvedValue(input);
+    mocks.latestRoutedWorkInput.mockResolvedValue(input);
     mocks.claimWorkRecovery.mockResolvedValue({ claimed: true, input });
     mocks.handleInstructionResult.mockClear();
     const retry = () => retryPOST(new Request(`http://localhost/api/works/${workId}/retry`, {

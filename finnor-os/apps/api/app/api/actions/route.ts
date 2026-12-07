@@ -156,7 +156,7 @@ export async function POST(req: Request): Promise<Response> {
       prepareEmployeeConversationTurn({
         ctx, threadId: body.data.threadId, instruction: body.data.instruction, instructionId: id,
         workId, workInputId, idempotencyKey: body.data.idempotencyKey, channel: body.data.channel,
-        transportSessionId: body.data.sessionId, activeContext,
+        transportSessionId: body.data.sessionId, activeContext: activeContext && { ...activeContext },
       });
     const enrichContext = async (activeContext: Awaited<ReturnType<typeof resolveContext>>, { resolution }: Pick<EmployeeConversationContext, "resolution">, workId?: string) => {
       if (resolution.status === "clarification_required" || resolution.resolvedReferences.length === 0) return activeContext;
@@ -196,7 +196,7 @@ export async function POST(req: Request): Promise<Response> {
         const baseContext = await resolveContext(body.data.activeContext, workId);
         const preview = await previewEmployeeConversationTurn({
           ctx, threadId: body.data.threadId, instruction: body.data.instruction, instructionId,
-          workId, activeContext: baseContext,
+          workId, activeContext: baseContext && { ...baseContext },
         });
         const activeContext = await enrichContext(baseContext, preview, workId);
         preflight = { baseContext, activeContext, route: classify(activeContext, preview, instructionId) };

@@ -998,7 +998,6 @@ export const workInputs = pgTable(
     channel: text("channel", { enum: ["voice", "text", "console"] }).notNull(),
     sessionId: text("session_id"),
     instructionText: text("instruction_text").notNull(),
-    modelSelection: text("model_selection").$type<ModelSelectionInput>(),
     createdBy: uuid("created_by").references(() => users.id),
     idempotencyKey: text("idempotency_key"),
     contextSnapshot: jsonb("context_snapshot"),
@@ -1011,6 +1010,19 @@ export const workInputs = pgTable(
     unique("work_inputs_tenant_instruction_idx").on(t.tenantId, t.instructionId),
     unique("work_inputs_work_idempotency_idx").on(t.workId, t.idempotencyKey),
     index("work_inputs_work_created_idx").on(t.workId, t.createdAt),
+  ],
+);
+
+export const workInputModelSelections = pgTable(
+  "work_input_model_selections",
+  {
+    tenantId: uuid("tenant_id").notNull(),
+    workInputId: uuid("work_input_id").notNull(),
+    modelSelection: text("model_selection").$type<ModelSelectionInput>().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.tenantId, t.workInputId] }),
+    foreignKey({ columns: [t.tenantId, t.workInputId], foreignColumns: [workInputs.tenantId, workInputs.id] }),
   ],
 );
 
