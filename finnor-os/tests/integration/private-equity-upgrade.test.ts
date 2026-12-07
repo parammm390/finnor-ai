@@ -141,7 +141,9 @@ describe.skipIf(!available)("Private Equity Phase 2 populated database upgrade",
       CREATE TABLE finnor_os.pe2_deadlock_target(id int);`);
     const maintenance = new pg.Client({ connectionString: targetUrl });
     await maintenance.connect();
-    const { rows: [{ pid }] } = await maintenance.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+    const { rows } = await maintenance.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+    const pid = rows[0]?.pid;
+    if (pid === undefined) throw new Error("Missing maintenance backend PID");
     await maintenance.query(`BEGIN;
       SET LOCAL deadlock_timeout = '10s';
       SET LOCAL statement_timeout = '10s';
