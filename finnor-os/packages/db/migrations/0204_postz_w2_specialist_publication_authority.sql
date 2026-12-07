@@ -24,21 +24,24 @@ GRANT USAGE ON SCHEMA finnor_specialist TO finnor_specialist_adapter,finnor_spec
  finnor_specialist_proof,finnor_specialist_projection,finnor_specialist_reader;
 GRANT USAGE ON SCHEMA finnor_os TO finnor_specialist_owner;
 -- The migration owner can read the control functions but cannot delegate them.
--- Expose only the fixed, read-only primary identity to the specialist roles.
-CREATE FUNCTION finnor_specialist.primary_identity() RETURNS jsonb
+CREATE FUNCTION finnor_os.specialist_primary_control()
+RETURNS TABLE(system_identifier bigint,timeline_id integer)
 LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
- SELECT jsonb_build_object('systemIdentifier',s.system_identifier::text,'databaseOid',d.oid::text,
-  'timeline',c.timeline_id::text,'postmasterStartedAt',pg_postmaster_start_time()::text,
-  'incarnation',encode(sha256(convert_to(concat_ws(':',s.system_identifier::text,d.oid::text,
-   c.timeline_id::text,pg_postmaster_start_time()::text),'UTF8')),'hex'))
+ SELECT s.system_identifier,c.timeline_id
  FROM pg_control_system() s CROSS JOIN pg_control_checkpoint() c
- JOIN pg_database d ON d.datname=current_database()
- WHERE NOT pg_is_in_recovery()
 $$;
-REVOKE ALL ON FUNCTION finnor_specialist.primary_identity() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION finnor_specialist.primary_identity() TO finnor_specialist_owner,
- finnor_specialist_adapter,finnor_specialist_candidate,finnor_specialist_proof,
- finnor_specialist_projection,finnor_specialist_reader;
+REVOKE ALL ON FUNCTION finnor_os.specialist_primary_control() FROM PUBLIC;
+DO $control_acl$
+DECLARE grantee name;
+BEGIN
+ FOR grantee IN SELECT DISTINCT r.rolname FROM pg_proc p
+  CROSS JOIN LATERAL aclexplode(p.proacl) a JOIN pg_roles r ON r.oid=a.grantee
+  WHERE p.oid='finnor_os.specialist_primary_control()'::regprocedure AND a.grantee<>p.proowner
+ LOOP
+  EXECUTE format('REVOKE ALL ON FUNCTION finnor_os.specialist_primary_control() FROM %I',grantee);
+ END LOOP;
+END $control_acl$;
+GRANT EXECUTE ON FUNCTION finnor_os.specialist_primary_control() TO finnor_specialist_owner;
 SET ROLE finnor_specialist_owner;
 ALTER DEFAULT PRIVILEGES IN SCHEMA finnor_specialist REVOKE ALL ON TABLES FROM PUBLIC;
 ALTER DEFAULT PRIVILEGES IN SCHEMA finnor_specialist REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
@@ -125,6 +128,17 @@ BEGIN
  LOOP EXECUTE format('CREATE TRIGGER immutable BEFORE UPDATE OR DELETE ON finnor_specialist.%I
   FOR EACH ROW EXECUTE FUNCTION finnor_specialist.immutable()',n);END LOOP;
 END $immutable$;
+CREATE FUNCTION finnor_specialist.primary_identity() RETURNS jsonb
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+ SELECT jsonb_build_object('systemIdentifier',c.system_identifier::text,'databaseOid',d.oid::text,
+  'timeline',c.timeline_id::text,'postmasterStartedAt',pg_postmaster_start_time()::text,
+  'incarnation',encode(sha256(convert_to(concat_ws(':',c.system_identifier::text,d.oid::text,
+   c.timeline_id::text,pg_postmaster_start_time()::text),'UTF8')),'hex'))
+ FROM finnor_os.specialist_primary_control() c
+ JOIN pg_database d ON d.datname=current_database()
+ WHERE NOT pg_is_in_recovery()
+$$;
+REVOKE ALL ON FUNCTION finnor_specialist.primary_identity() FROM PUBLIC;
 CREATE FUNCTION finnor_specialist.assert_role(t uuid,p uuid,kind text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,finnor_specialist,pg_temp AS $$
 DECLARE expected text;
@@ -615,7 +629,7 @@ GRANT EXECUTE ON FUNCTION finnor_specialist.decide_original(uuid,uuid,text,jsonb
 GRANT EXECUTE ON FUNCTION finnor_specialist.project_original(uuid,uuid,text) TO finnor_specialist_projection;
 GRANT EXECUTE ON FUNCTION finnor_specialist.list_original_publications(uuid,uuid,text,integer)
  TO finnor_specialist_proof,finnor_specialist_projection,finnor_specialist_reader;
-GRANT EXECUTE ON FUNCTION finnor_specialist.read_domain(uuid,uuid),
+GRANT EXECUTE ON FUNCTION finnor_specialist.read_domain(uuid,uuid),finnor_specialist.primary_identity(),
  finnor_specialist.observe_original(uuid,uuid,text) TO finnor_specialist_adapter,finnor_specialist_candidate,
  finnor_specialist_proof,finnor_specialist_projection,finnor_specialist_reader;
 RESET ROLE;

@@ -52,6 +52,21 @@ BEGIN
   THEN
     RAISE EXCEPTION 'Unexpected specialist migration or runtime privileges';
   END IF;
+  IF EXISTS (SELECT FROM pg_proc
+    WHERE pronamespace = 'finnor_specialist'::regnamespace AND proowner <> 'finnor_specialist_owner'::regrole)
+  THEN
+    RAISE EXCEPTION 'Specialist definitions violate database custody';
+  END IF;
+  IF NOT EXISTS (SELECT FROM pg_proc
+    WHERE oid = 'finnor_os.specialist_primary_control()'::regprocedure AND proowner = 'postgres'::regrole AND prosecdef)
+    OR NOT has_function_privilege('finnor_specialist_owner', 'finnor_os.specialist_primary_control()', 'EXECUTE')
+    OR EXISTS (SELECT FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) a
+      WHERE p.oid = 'finnor_os.specialist_primary_control()'::regprocedure
+        AND a.grantee NOT IN (p.proowner, 'finnor_specialist_owner'::regrole))
+    OR has_function_privilege('finnor_specialist_candidate', 'finnor_os.specialist_primary_control()', 'EXECUTE')
+  THEN
+    RAISE EXCEPTION 'Specialist control helper escapes definer custody';
+  END IF;
 END
 $$;
 SET ROLE finnor_specialist_reader;
