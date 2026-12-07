@@ -49,12 +49,12 @@ export async function activatePreparedEc2Release({ plan, adminSocket, journalPat
     plan, adminSocket, journalPath,
     verifyPrepared: async slot => {
       const read = readEc2OriginJson({ frontend: loopback(slot.frontend), realtime: loopback(slot.realtime) })
-      await verifyEc2Origins(slot.commitSha, read)
+      await verifyEc2Origins(slot.commitSha, read, { certified: slot === plan.candidate })
       if (slot === plan.previous) assertReady(assessSlotReadiness(previousReadiness, slot), slot)
       else await verifyReady(slot, true)
     },
     verifyPublic: async slot => {
-      await verifyEc2Origins(slot.commitSha, readPublic)
+      await verifyEc2Origins(slot.commitSha, readPublic, { certified: slot === plan.candidate })
       await verifyReady(slot)
     },
   })

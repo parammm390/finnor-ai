@@ -9,13 +9,18 @@ const checks = [
     provenance: body => body?.ok === true && body.realtime === true && body.release },
 ]
 
-export async function verifyEc2Origins(expectedSha, readJson) {
+export async function verifyEc2Origins(expectedSha, readJson, { certified = false } = {}) {
   if (!/^[0-9a-f]{40}$/.test(expectedSha ?? "")) throw new Error("Missing exact merged release revision")
+  const shortSha = expectedSha.slice(0, 12)
   const results = await Promise.allSettled(checks.map(async check => {
     const release = check.provenance(await readJson(check.origin, check.path))
     if (release?.service !== check.service || release.environment !== "production" ||
         release.traceable !== true || release.commitSha !== expectedSha) {
       throw new Error(`${check.service} did not report the certified revision ${expectedSha}`)
+    }
+    if (certified && (release.source !== "github-actions" || release.buildId !== `finnor-${shortSha}` ||
+        release.version !== `0.1.0+${shortSha}`)) {
+      throw new Error(`${check.service} did not report the certified build identity`)
     }
   }))
   const failures = results.flatMap((result, index) => {

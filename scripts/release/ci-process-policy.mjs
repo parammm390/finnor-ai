@@ -209,10 +209,7 @@ export function verifyCiProcess(root, { productionConcurrencyGroup = "finnor-pro
     && ec2Stage.includes("needs.frontend-artifact.outputs.artifact_name"),
     "EC2 staging must use protected main authorization and the certified frontend archive")
   const ec2Deploy = workflowJob(production, "ec2-deploy")
-  const canaryPlanAt = ec2Deploy.indexOf("node scripts/release/verify-supplier-canary-team.mjs")
-  const canaryPrepareAt = ec2Deploy.indexOf('node scripts/release/deploy-production.mjs "$component" --prepare-only')
-  const canaryPublishAt = ec2Deploy.indexOf('node scripts/release/deploy-production.mjs "$component" --deploy-only')
-  const canaryVerifyAt = ec2Deploy.indexOf("verify-supplier-canary-release.mjs")
+  const ec2AuthorizationAt = ec2Deploy.indexOf("production-mutation-guard.mjs issue")
   const ec2PreflightAt = ec2Deploy.indexOf("activate-ec2-release.mjs --preflight-only")
   const ec2SecretAt = ec2Deploy.indexOf("--secret-id finnor/prod/migrations-database-url")
   const ec2MigrationAt = ec2Deploy.indexOf("npm run release:migrate:production -- --ec2")
@@ -222,21 +219,16 @@ export function verifyCiProcess(root, { productionConcurrencyGroup = "finnor-pro
     && ec2Deploy.includes("role-to-assume: ${{ vars.FINNOR_EC2_ACTIVATE_ROLE_ARN }}")
     && /^ {4}environment: production$/m.test(ec2Deploy)
     && /^ {6}FINNOR_ENVIRONMENT: production$/m.test(ec2Deploy)
-    && ec2Deploy.includes("production-mutation-guard.mjs issue")
-    && ec2Deploy.includes("for component in supplierCanaryApp supplierCanaryAuth")
-    && canaryVerifyAt >= 0 && canaryPlanAt > canaryVerifyAt && canaryPrepareAt > canaryPlanAt
-    && canaryPublishAt > canaryPrepareAt && ec2PreflightAt > canaryPublishAt
+    && ec2AuthorizationAt >= 0 && ec2PreflightAt > ec2AuthorizationAt
     && ec2SecretAt > ec2PreflightAt && ec2MigrationAt > ec2SecretAt && switchAt > ec2MigrationAt
     && ec2Deploy.includes("role-to-assume: ${{ vars.FINNOR_EC2_STAGE_ROLE_ARN }}")
     && ec2Deploy.includes("FINNOR_PREFLIGHT_EVIDENCE=$evidence")
-    && !ec2Deploy.includes("continue-on-error:")
-    && ec2Deploy.includes('verify_canary "$component" "$url"')
-    && ec2Deploy.includes('verify_canary "$component" "$alias"')
+    && !/continue-on-error:|vercel|supplier.?canar|deploy-production\.mjs/i.test(ec2Deploy)
     && ec2Deploy.includes("${{ needs.ec2-stage.outputs.command_id }}")
     && ec2Deploy.includes("${{ needs.ec2-stage.outputs.web_sha256 }}")
     && ec2Deploy.includes("${{ needs.runtime-arm64-artifact.outputs.image_ref }}")
     && ec2Deploy.includes("${{ needs.runtime-arm64-artifact.outputs.image_id }}"),
-    "Virginia activation must consume the verified stage command and exact certified ARM64 runtime, preflight, and migrate in protected CI")
+    "Virginia activation must preflight and migrate in protected CI using the certified ARM64 runtime and no Vercel dependency")
   const deployment = workflowJob(production, "release")
   require(deployment.includes("needs: [release-target, post-merge-certification, runtime-artifact]")
     && jobCondition(deployment) === `${normalDeployment} && ${certifiedFor("legacy")} && needs.runtime-artifact.result == 'success'`

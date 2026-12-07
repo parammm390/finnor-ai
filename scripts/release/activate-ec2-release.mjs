@@ -64,7 +64,7 @@ async function main() {
       receipt.migrationHead !== loadContract().release.requiredMigrationHead) {
     throw new Error("The host did not activate the same certified release and schema")
   }
-  await verifyEc2Origins(commitSha, readEc2OriginJson(publicEc2Origins()))
+  await verifyEc2Origins(commitSha, readEc2OriginJson(publicEc2Origins()), { certified: true })
   console.log(JSON.stringify({ ...receipt, instance, commandId }))
 }
 
