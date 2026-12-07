@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-04T22:44:03.623Z",
-  "sourceBaseCommit": "45657e109d850b3414c19e041bad52cbcf942d52",
+  "generatedAt": "2026-12-07T14:56:36.648Z",
+  "sourceBaseCommit": "981778f645819043a19449fd467bde608ea17098",
   "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -160,21 +160,21 @@
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "works/:ref/objective",
       "method": "POST",
-      "line": 340,
+      "line": 349,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "instructions/:ref/cancel",
       "method": "POST",
-      "line": 475,
+      "line": 484,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "works/:ref",
       "method": "GET",
-      "line": 606,
+      "line": 616,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -1156,7 +1156,7 @@
       },
       {
         "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
-        "sha256": "475a5600cd674041e8cbcc6e4ec284a61c87379d4c574a24b68aa7a4e5f80380"
+        "sha256": "95eb60903f8e2c4ce8f610b691ca19dd98f9cb58dbd721d4259c80b9089c1c4a"
       },
       {
         "file": "src/components/centropy/runtime/instruction-events.ts",
@@ -7858,7 +7858,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "user-prefs",
           "method": "GET",
-          "line": 168,
+          "line": 177,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -8535,7 +8535,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "works/:ref",
           "method": "GET",
-          "line": 606,
+          "line": 616,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -8954,7 +8954,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "actions",
           "method": "POST",
-          "line": 359,
+          "line": 368,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -36316,7 +36316,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "instructions/:ref/cancel",
           "method": "POST",
-          "line": 475,
+          "line": 484,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -39046,7 +39046,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "outcome-packs",
           "method": "POST",
-          "line": 425,
+          "line": 434,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -46746,7 +46746,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "works/:ref/objective",
           "method": "POST",
-          "line": 340,
+          "line": 349,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {

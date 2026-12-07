@@ -101,8 +101,8 @@ export function pinnedDocument(region, version, { name, source }) {
   return requireMatch(description.Hash, fullSha, "SSM document hash")
 }
 
-export async function waitForCommand(region, instance, commandId, documentName, documentVersion) {
-  const deadline = Date.now() + 7 * 60_000
+export async function waitForCommand(region, instance, commandId, documentName, documentVersion, timeoutMs = 7 * 60_000) {
+  const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     await setTimeout(5_000)
     let invocation

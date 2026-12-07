@@ -19,6 +19,7 @@ const requiredCases = [
   "production-target-preflight",
   "production-dispatch-prerequisites",
   "virginia-bootstrap-control-file",
+  "virginia-protected-slot-preparation",
   "virginia-staged-frontend-access",
   "virginia-api-slot-identity",
   "production-delivery-job-results",
@@ -36,7 +37,7 @@ const startedAt = new Date().toISOString()
 test.after(() => {
   const evidence = process.env.FINNOR_CI_PROCESS_EVIDENCE_DIR
   if (!evidence) return
-  const files = ["scripts/release/ci-process.e2e.test.mjs", "scripts/release/pr-verdict-policy.mjs", "scripts/release/ci-process-policy.mjs", "scripts/release/worktree-state.mjs", "infra/aws/finnor-virginia-origin/compose.yaml", "infra/aws/finnor-virginia-origin/control.py", ...readdirSync(join(root, ".github/workflows")).filter(name => /\.ya?ml$/.test(name)).sort().map(name => `.github/workflows/${name}`)]
+  const files = ["scripts/release/ci-process.e2e.test.mjs", "scripts/release/pr-verdict-policy.mjs", "scripts/release/ci-process-policy.mjs", "scripts/release/worktree-state.mjs", "infra/aws/finnor-ec2-activate.json", "infra/aws/finnor-virginia-origin/compose.yaml", "infra/aws/finnor-virginia-origin/control.py", "infra/aws/finnor-virginia-origin/prepare-activation.py", ...readdirSync(join(root, ".github/workflows")).filter(name => /\.ya?ml$/.test(name)).sort().map(name => `.github/workflows/${name}`)]
   const inputs = Object.fromEntries(files.map(path => [path, createHash("sha256").update(readFileSync(join(root, path))).digest("hex")]))
   const observed = new Set(records.map(record => record.case))
   const complete = records.length === requiredCases.length && requiredCases.every(name => observed.has(name))
@@ -230,6 +231,21 @@ test("Virginia frontend can read the private root-owned staged tree without writ
   assert.match(frontend, /^    cap_drop: \[ALL\]$/m)
   assert.match(frontend, /^    security_opt: \[no-new-privileges:true\]$/m)
   records.push({ case: "virginia-staged-frontend-access", mount: "read-only", uid: 0 })
+})
+
+test("the protected SSM command prepares both slots from the verified staged source before switching", () => {
+  const doc = JSON.parse(readFileSync(join(root, "infra/aws/finnor-ec2-activate.json"), "utf8"))
+  const run = doc.mainSteps[0].inputs.runCommand.join("\n")
+  const locked = run.indexOf("fcntl.flock")
+  const authenticated = run.indexOf("if remaining:")
+  const prepare = run.indexOf("'python3', str(root / 'infra/aws/finnor-virginia-origin/prepare-activation.py')")
+  const switchRoutes = run.indexOf("'node', str(root / 'scripts/release/activate-prepared-ec2-release.mjs')")
+  assert.ok(locked >= 0 && locked < authenticated && authenticated < prepare && prepare < switchRoutes)
+  const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
+  const activate = workflowJob(workflow, "ec2-deploy")
+  assert.match(activate, /^    environment: production$/m)
+  assert.ok(activate.indexOf("activate-ec2-release.mjs --preflight-only") < activate.indexOf("release:migrate:production -- --ec2"))
+  records.push({ case: "virginia-protected-slot-preparation", locked: true, stagedSource: true })
 })
 
 test("Virginia API keeps slot-specific provenance and hands off one host heartbeat", () => {

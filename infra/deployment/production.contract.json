@@ -11,6 +11,8 @@
   },
   "release": {
     "requiredMigrationHead": "postz_zzzzzz_work_input_order.sql",
+    "ec2AiCapacity": "disabled",
+    "ec2BootstrapRollbackSha": "290f077d5df0619b974cd736ec831e56f3a1d1e9",
     "metadata": [
       "FINNOR_COMMIT_SHA",
       "FINNOR_BUILD_ID",

@@ -82,3 +82,30 @@ test("a successful HTTP response still needs four workers, managed secrets and m
     assert.equal(evaluateProductionReadiness({ responseOk: true, status: 200, body, expectedSha: SHA }).ok, false)
   }
 })
+
+test("a degraded release needs the certified declaration and every non-AI dependency", () => {
+  const body = readiness()
+  body.ok = false
+  body.state = "degraded-ai-disabled"
+  body.checks.workerFleet = { ok: false, state: "disabled" }
+  body.checks.modelRoutes = { ok: false, state: "disabled" }
+  body.checks.database = { ok: true }
+  body.checks.runtimeHeartbeat = { ok: true }
+  body.provenance = { ...body.provenance, service: "finnor-api", environment: "production", source: "github-actions",
+    buildId: "finnor-" + SHA.slice(0, 12), version: "0.1.0+" + SHA.slice(0, 12) }
+  const args = { responseOk: false, status: 503, expectedSha: SHA, expectedMigrationHead: body.checks.migrations.detail }
+  assert.equal(evaluateProductionReadiness({ ...args, body }).ok, false)
+  const evaluate = body => evaluateProductionReadiness({ ...args, body, ec2AiCapacity: "disabled" })
+  assert.equal(evaluate(body).ok, true)
+  for (const key of ["migrations", "database", "runtimeHeartbeat", "secrets", "modelRoutes", "workerFleet"]) {
+    const changed = structuredClone(body)
+    changed.checks[key] = { ok: false }
+    assert.equal(evaluate(changed).ok, false, key)
+  }
+  assert.equal(evaluate({ ...body, provenance: { ...body.provenance, buildId: "wrong" } }).ok, false)
+  assert.equal(evaluateProductionReadiness({ ...args, body, expectedMigrationHead: undefined, ec2AiCapacity: "disabled" }).ok, false)
+  const mixed = structuredClone(body)
+  mixed.state = "not-ready"
+  mixed.checks.runtimeRelease = readiness({ mixed: true }).checks.runtimeRelease
+  assert.equal(evaluate(mixed).retryable, true)
+})

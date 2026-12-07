@@ -18,9 +18,10 @@ function loopback(address) {
   return "http://" + address
 }
 
-function assessSlotReadiness(body, slot, { ok, status } = { ok: true, status: 200 }) {
+function assessSlotReadiness(body, slot, { ok, status }, policy) {
   return evaluateProductionReadiness({
     responseOk: ok, status, body, expectedSha: slot.commitSha, expectedMigrationHead: slot.migrationHead,
+    ...policy,
   })
 }
 
@@ -29,14 +30,19 @@ function assertReady(result, slot) {
   if (failures.length) throw new Error("Release " + slot.commitSha + " failed readiness: " + failures.join(", "))
 }
 
-export async function activatePreparedEc2Release({ plan, adminSocket, journalPath, previousReadiness, readPublic }) {
+export async function activatePreparedEc2Release({ plan, adminSocket, journalPath, previousReadiness, previousReadinessStatus = 200,
+  readPublic, ec2AiCapacity, ec2BootstrapRollbackSha }) {
+  const policy = slot => ({
+    ec2AiCapacity,
+    bootstrapRollback: slot === plan.previous && slot.commitSha === ec2BootstrapRollbackSha,
+  })
   const verifyReady = async (slot, waitForHeartbeatDrain = false) => {
     const origin = loopback(slot.api)
     const deadline = performance.now() + (waitForHeartbeatDrain ? heartbeatDrainMs : 20_000)
     const read = async () => {
       const remaining = Math.max(1, Math.ceil(deadline - performance.now()))
       const response = await requestEc2Origin(origin, "/api/ready", Math.min(20_000, remaining))
-      return assessSlotReadiness(await response.json().catch(() => null), slot, response)
+      return assessSlotReadiness(await response.json().catch(() => null), slot, response, policy(slot))
     }
     let result = await read()
     while (waitForHeartbeatDrain && result.retryable && deadline - performance.now() > readinessPollMs) {
@@ -49,13 +55,14 @@ export async function activatePreparedEc2Release({ plan, adminSocket, journalPat
     plan, adminSocket, journalPath,
     verifyPrepared: async slot => {
       const read = readEc2OriginJson({ frontend: loopback(slot.frontend), realtime: loopback(slot.realtime) })
-      await verifyEc2Origins(slot.commitSha, read, { certified: slot === plan.candidate })
-      if (slot === plan.previous) assertReady(assessSlotReadiness(previousReadiness, slot), slot)
+      await verifyEc2Origins(slot.commitSha, read, { certified: !policy(slot).bootstrapRollback && (slot === plan.candidate || ec2AiCapacity === "disabled"), ec2AiCapacity })
+      if (slot === plan.previous) assertReady(assessSlotReadiness(previousReadiness, slot,
+        { ok: previousReadinessStatus === 200, status: previousReadinessStatus }, policy(slot)), slot)
       else await verifyReady(slot, true)
     },
     verifyPublic: async slot => {
-      await verifyEc2Origins(slot.commitSha, readPublic, { certified: slot === plan.candidate })
-      await verifyReady(slot)
+      await verifyEc2Origins(slot.commitSha, readPublic, { certified: !policy(slot).bootstrapRollback && (slot === plan.candidate || ec2AiCapacity === "disabled"), ec2AiCapacity })
+      await verifyReady(slot, ec2AiCapacity === "disabled")
     },
   })
 }
@@ -79,7 +86,7 @@ async function main() {
       ![imageDigest, imageId].every(value => /^sha256:[0-9a-f]{64}$/.test(value ?? ""))) {
     throw new Error("Activation requires the exact certified artifacts on the Linux ARM64 release host")
   }
-  const { plan, previousReadiness, staged, adminSocket, apiContainer } = await readControlFile("/etc/finnor-release/prepared-activation.json")
+  const { plan, previousReadiness, previousReadinessStatus, staged, adminSocket, apiContainer, realtimeContainer } = await readControlFile("/etc/finnor-release/prepared-activation.json")
   const directory = `frontend-slots/${commit}-${frontendSha256}`
   const frontend = await readControlFile(`/var/lib/finnor-release/${directory}/receipt.json`)
   if (frontend.commitSha !== commit || frontend.sha256 !== frontendSha256 || frontend.treeSha256 !== frontendTreeSha256 ||
@@ -104,14 +111,18 @@ async function main() {
     encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000,
   }).trim()
   const [localId, platform] = inspect("image", "{{.Id}} {{.Os}}/{{.Architecture}}", imageRef).split(" ")
-  if (!/^sha256:[0-9a-f]{64}$/.test(localId) || platform !== "linux/arm64" ||
-      inspect("container", "{{.Image}} {{.State.Running}}", apiContainer) !== localId + " true") {
-    throw new Error("Prepared API is not running the certified Linux ARM64 image")
+  const { ec2AiCapacity, ec2BootstrapRollbackSha } = contract.release
+  const containers = ec2AiCapacity === "disabled" ? [apiContainer, realtimeContainer] : [apiContainer]
+  if (localId !== imageId || platform !== "linux/arm64" ||
+      containers.some(container => !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(container ?? "") ||
+        inspect("container", "{{.Image}} {{.State.Running}}", container) !== localId + " true")) {
+    throw new Error("Prepared origins are not running the certified Linux ARM64 image")
   }
   const receipts = "/var/lib/finnor-release/activation"
   await mkdir(receipts, { mode: 0o700, recursive: true })
   const result = await activatePreparedEc2Release({
-    plan, adminSocket, previousReadiness, journalPath: receipts + "/" + commit + ".json",
+    plan, adminSocket, previousReadiness, previousReadinessStatus, ec2AiCapacity, ec2BootstrapRollbackSha,
+    journalPath: receipts + "/" + commit + ".json",
     readPublic: readEc2OriginJson(origins),
   })
   console.log(JSON.stringify({ ...result, webSha256, imageDigest, imageId, frontendTreeSha256 }))

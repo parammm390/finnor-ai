@@ -112,6 +112,22 @@ function request(instruction: string): Request {
 describe("POST /api/actions deterministic-vs-planner controls", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it("reports declared AI capacity as unavailable without dispatching planner work or disabling direct reads", async () => {
+    vi.stubEnv("FINNOR_ENVIRONMENT", "production");
+    vi.stubEnv("FINNOR_EC2_AI_CAPACITY", "disabled");
+    try {
+      const unavailable = await actionsPOST(request("Record a diligence finding for the Apex deal"));
+      expect(unavailable.status).toBe(503);
+      expect(await unavailable.json()).toMatchObject({ state: "disabled", code: "ai_capacity_disabled" });
+      expect(mocks.handleInstructionResult).not.toHaveBeenCalled();
+      const direct = await actionsPOST(request("Find company context for Apex Holdings"));
+      expect(direct.status).toBe(201);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("passes a supported read to the fast path without planner-only gates", async () => {

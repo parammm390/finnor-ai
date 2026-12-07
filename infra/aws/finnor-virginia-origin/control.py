@@ -4,6 +4,7 @@ import os
 import re
 import tempfile
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import urlopen
 
 CONFIG = Path("/etc/finnor-release")
@@ -60,10 +61,18 @@ def initial_config(active):
         json.dump(caddy_config(active), file)
 
 
-def capture_readiness(previous):
-    with urlopen(f"http://{previous['api']}/api/ready", timeout=10) as response:
+def capture_readiness(previous, allow_degraded=False):
+    try:
+        response = urlopen(f"http://{previous['api']}/api/ready", timeout=10)
+    except HTTPError as error:
+        if not allow_degraded or error.code != 503:
+            raise
+        response = error
+    with response:
         readiness = json.load(response)
-    atomic_json(CONFIG / "previous-readiness.json", {"slot": previous, "body": readiness})
+    result = {"slot": previous, "body": readiness, "status": response.code}
+    atomic_json(CONFIG / "previous-readiness.json", result)
+    return result
 
 
 def prepare(previous, candidate, args):
@@ -86,8 +95,11 @@ def prepare(previous, candidate, args):
         "plan": {"schema": "finnor.ec2-traffic.v1", "hosts": HOSTS, "ids": IDS,
                  "previous": previous, "candidate": candidate, "migrationHead": candidate["migrationHead"]},
         "previousReadiness": readiness["body"],
+        "previousReadinessStatus": readiness.get("status", 200),
         "adminSocket": str(SOCKET),
         "apiContainer": checked(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}", args.api_container),
+        "realtimeContainer": checked(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}", args.realtime_container)
+        if getattr(args, "realtime_container", None) else None,
         "staged": {
             "webSha256": checked(SHA, args.web_sha),
             "imageDigest": checked("sha256:" + SHA, args.image_digest),

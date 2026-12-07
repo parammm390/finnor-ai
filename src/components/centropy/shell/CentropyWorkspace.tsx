@@ -119,6 +119,15 @@ function CentropyWorkspaceContent() {
   const [answerWorkDetails, setAnswerWorkDetails] = useState<string | null>(null)
   const recentGeneration = useRef(0)
   const [busy, setBusy] = useState(false)
+  const [aiCapacityDisabled, setAiCapacityDisabled] = useState(false)
+  useEffect(() => {
+    const controller = new AbortController()
+    void fetch("/api/centropy/health", { cache: "no-store", signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(status => { if (!controller.signal.aborted) setAiCapacityDisabled(status?.aiCapacity === "disabled") })
+      .catch(() => undefined)
+    return () => controller.abort()
+  }, [])
   const [stopping, setStopping] = useState(false)
   const [pending, setPending] = useState<PendingTurn | null>(null)
   const [submissionError, setSubmissionError] = useState<{ scope: string; message: string } | null>(null)
@@ -597,6 +606,7 @@ function CentropyWorkspaceContent() {
           {submissionError?.scope === noticeScope ? <p className="ct-thread__notice ct-thread__notice--error" role="alert">{submissionError.message}</p> : null}
           <div ref={messagesEnd} />
         </div>
+        {aiCapacityDisabled ? <p role="status">AI is unavailable. You can still browse your workspace and ask direct data questions.</p> : null}
         <Composer onSubmit={submit} busy={busy} contextLabel={focusedObject && canonicalWorldFocus(focusedObject) ? `${focusedObject.type.replaceAll("_", " ")} · ${focusedObject.id.slice(0, 8)}` : contextLabel} onClearContext={focusedObject || canvasRoot ? clearOperatingContext : undefined} redirecting={redirecting} onRedirectToggle={activeWorkId && activeObjectiveId ? () => setRedirecting((value) => !value) : undefined} suggestion={composerSuggestion} onVoiceListeningChange={setVoiceListening} modelSelection={modelSelection} onModelSelectionChange={selectModel} />
       </section>
 
