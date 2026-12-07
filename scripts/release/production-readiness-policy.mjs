@@ -1,6 +1,9 @@
 import { COMPUTE_CLASSES } from "./compute-plane-policy.mjs"
 
-export function evaluateProductionReadiness({ responseOk, status, body, expectedSha, expectedMigrationHead, ec2AiCapacity, bootstrapRollback = false }) {
+const ledgerTransitionSha = "f572d3e185d95c6ff15603e307ba4ce090cea16d"
+const ledgerTransitionHead = "postz_zzzzzzz_migration_ledger_runtime_acl.sql"
+
+export function evaluateProductionReadiness({ responseOk, status, body, expectedSha, expectedMigrationHead, ec2AiCapacity, bootstrapRollback = false, rollbackLedgerProof }) {
   const authority = body?.checks?.productAuthority?.detail
   const release = body?.checks?.runtimeRelease?.detail
   const provenance = body?.provenance
@@ -10,8 +13,14 @@ export function evaluateProductionReadiness({ responseOk, status, body, expected
   const workerFleet = body?.checks?.workerFleet
   const aiDisabled = ec2AiCapacity === "disabled"
   const marksDisabled = check => check?.ok === false && check.state === "disabled"
+  const transition = aiDisabled && !bootstrapRollback && expectedSha === ledgerTransitionSha
+    && expectedMigrationHead === ledgerTransitionHead && rollbackLedgerProof?.head === ledgerTransitionHead
+    && rollbackLedgerProof?.restricted === true && body?.checks?.migrations?.ok === false
+    && body.checks.migrations.detail === ledgerTransitionHead && body.state === "not-ready"
+    && Object.entries(body.checks).every(([name, check]) => name === "migrations" || check?.ok === true
+      || (["modelRoutes", "workerFleet"].includes(name) && marksDisabled(check)))
   const degraded = body?.ok === false && (bootstrapRollback
-    ? body?.state === undefined : body?.state === "degraded-ai-disabled")
+    ? body?.state === undefined : body?.state === "degraded-ai-disabled" || transition)
   const shortSha = expectedSha?.slice(0, 12)
 
   const checks = {
@@ -25,7 +34,7 @@ export function evaluateProductionReadiness({ responseOk, status, body, expected
     runtimeRelease: body?.checks?.runtimeRelease?.ok === true,
     expectedRelease: release?.expectedReleaseSha === expectedSha,
     provenanceRelease: provenance?.commitSha === expectedSha && provenance?.traceable === true,
-    migration: body?.checks?.migrations?.ok === true
+    migration: (body?.checks?.migrations?.ok === true || transition)
       && (expectedMigrationHead === undefined || body.checks.migrations.detail === expectedMigrationHead),
     workerFleet: aiDisabled ? (bootstrapRollback
       ? workerFleet?.ok === false && COMPUTE_CLASSES.every(workload => workerCounts?.[workload] === 0)

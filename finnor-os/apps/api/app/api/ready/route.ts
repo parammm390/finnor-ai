@@ -1,5 +1,6 @@
 import {
   CURRENT_MIGRATION_HEAD,
+  getPool,
   PHASE5_CUTOVER_PROTOCOL,
   readProductRuntimeAuthoritySnapshot,
   recordCutoverCompatibleHeartbeat,
@@ -96,6 +97,22 @@ export async function GET(): Promise<Response> {
   } else {
     checks.migrations = { ok: false, detail: "unknown" };
     checks.workerFleet = { ok: false, detail: { compatibleWorkers: 0, freshRuntimes: 0 } };
+  }
+
+  if (!aiDisabled && process.env.FINNOR_LLM_TRANSPORT === "bedrock-mantle" && checks.database.ok) {
+    try {
+      const { rows: [ledger] } = await getPool().query(`
+        SELECT (SELECT max(name COLLATE "C") FROM finnor_os._migrations) AS head,
+          count(*) = 2 AND bool_and(
+            has_table_privilege(oid,'finnor_os._migrations','SELECT')
+            AND NOT has_table_privilege(oid,'finnor_os._migrations','INSERT,UPDATE,DELETE,TRUNCATE')
+            AND NOT has_any_column_privilege(oid,'finnor_os._migrations','INSERT,UPDATE')
+          ) AS restricted
+        FROM pg_roles WHERE rolname IN ('finnor_app','finnor_worker')`);
+      checks.migrationLedgerAcl = { ok: ledger?.restricted === true && ledger.head === CURRENT_MIGRATION_HEAD, detail: ledger };
+    } catch {
+      checks.migrationLedgerAcl = { ok: false, detail: "unavailable" };
+    }
   }
 
   const finalPe = evaluateFinalPeReadiness({

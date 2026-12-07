@@ -63,7 +63,14 @@ test("actual release sessions fit STS and cover CloudFormation ECS replacement h
   assert.deepEqual(JSON.parse(ec2Policies[1]).Statement, [{
     Effect: "Allow", Action: "secretsmanager:GetSecretValue",
     Resource: "arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/migrations-database-url-??????",
+  }, {
+    Effect: "Allow", Action: ["secretsmanager:GetSecretValue", "secretsmanager:CreateSecret", "secretsmanager:PutSecretValue"],
+    Resource: "arn:aws:secretsmanager:us-east-1:147192460071:secret:finnor/prod/worker-database-url-??????",
   }])
+  const ec2Deploy = workflowJob(workflow, "ec2-deploy")
+  const phases = ["release:migrate:production -- --ec2", "node scripts/release/ec2-worker-credential.mjs", "node scripts/release/activate-ec2-release.mjs"]
+  const positions = phases.map(phase => ec2Deploy.lastIndexOf(phase))
+  assert.ok(positions[0] >= 0 && positions[0] < positions[1] && positions[1] < positions[2])
   for (const policy of serialized) assert.ok(policy.length <= 2048, `STS session policy is ${policy.length} characters`)
   const compute = JSON.parse(serialized.at(-1))
   const actions = compute.Statement.flatMap(statement => [statement.Action].flat())

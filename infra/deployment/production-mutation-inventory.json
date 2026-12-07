@@ -55,7 +55,8 @@
       "path": "finnor-os/scripts/release/migrate-production.ts",
       "supportingPaths": [
         "finnor-os/packages/db/migrate.ts",
-        "finnor-os/scripts/release/workspace-v3-repair.ts"
+        "finnor-os/scripts/release/workspace-v3-repair.ts",
+        "scripts/release/ec2-worker-credential.mjs"
       ],
       "classification": "PRODUCTION_MUTATOR",
       "state": "ACTIVE",

@@ -44,7 +44,7 @@
         ]
       },
       "inputs": {
-        "timeoutSeconds": "540",
+        "timeoutSeconds": "900",
         "runCommand": [
           "set -eu",
           "export PATH=/usr/local/bin:/usr/bin:/bin",

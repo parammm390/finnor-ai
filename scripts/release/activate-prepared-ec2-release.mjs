@@ -32,11 +32,27 @@ function assertReady(result, slot) {
 }
 
 export async function activatePreparedEc2Release({ plan, adminSocket, journalPath, previousReadiness, previousReadinessStatus = 200,
-  readPublic, ec2AiCapacity, ec2BootstrapRollbackSha, recoveryMigrationHead }) {
+  readPublic, ec2AiCapacity, ec2BootstrapRollbackSha, ec2AiDisabledRollbackSha, recoveryMigrationHead,
+  restoreWorkers = async () => {} }) {
+  let rollbackLedgerProof
   const policy = slot => ({
-    ec2AiCapacity,
+    ec2AiCapacity: slot === plan.previous && [ec2AiDisabledRollbackSha, ec2BootstrapRollbackSha].includes(slot.commitSha)
+      ? "disabled" : ec2AiCapacity,
     bootstrapRollback: slot === plan.previous && slot.commitSha === ec2BootstrapRollbackSha,
+    rollbackLedgerProof,
   })
+  const needsLedgerProof = plan.previous.commitSha === ec2AiDisabledRollbackSha
+  const certified = slot => slot === plan.candidate || needsLedgerProof || !policy(slot).bootstrapRollback && ec2AiCapacity === "disabled"
+  if (needsLedgerProof) {
+    const response = await requestEc2Origin(loopback(plan.candidate.api), "/api/ready", 20_000)
+    const body = await response.json()
+    const acl = body.checks?.migrationLedgerAcl
+    if (body.provenance?.commitSha !== plan.candidate.commitSha || body.provenance?.source !== "github-actions"
+        || acl?.ok !== true || acl.detail?.head !== plan.migrationHead || acl.detail?.restricted !== true) {
+      throw new Error("The candidate could not independently verify the rollback migration ledger and runtime ACL")
+    }
+    rollbackLedgerProof = acl.detail
+  }
   const verifyReady = async (slot, waitForHeartbeatDrain = false) => {
     const origin = loopback(slot.api)
     const deadline = performance.now() + (waitForHeartbeatDrain ? heartbeatDrainMs : 20_000)
@@ -47,7 +63,9 @@ export async function activatePreparedEc2Release({ plan, adminSocket, journalPat
       return assessSlotReadiness(await response.json().catch(() => null), readinessSlot, response, policy(slot))
     }
     let result = await read()
-    while (waitForHeartbeatDrain && result.retryable && deadline - performance.now() > readinessPollMs) {
+    const retry = () => result.retryable || result.release?.mixedRuntimes > 0
+      || (slot === plan.candidate && result.checks.workerFleet === false)
+    while (waitForHeartbeatDrain && retry() && deadline - performance.now() > readinessPollMs) {
       await setTimeout(readinessPollMs)
       result = await read()
     }
@@ -55,18 +73,24 @@ export async function activatePreparedEc2Release({ plan, adminSocket, journalPat
   }
   return activateEc2Traffic({
     plan, adminSocket, journalPath, recoverOnly: recoveryMigrationHead !== undefined,
+    beforeRollback: restoreWorkers,
     verifyPrepared: async slot => {
       const read = readEc2OriginJson({ frontend: loopback(slot.frontend), realtime: loopback(slot.realtime) })
-      await verifyEc2Origins(slot.commitSha, read, { certified: !policy(slot).bootstrapRollback && (slot === plan.candidate || ec2AiCapacity === "disabled"), ec2AiCapacity })
-      if (slot === plan.previous) {
-        assertReady(assessSlotReadiness(previousReadiness, slot,
-          { ok: previousReadinessStatus === 200, status: previousReadinessStatus }, policy(slot)), slot)
-        if (recoveryMigrationHead !== undefined) await verifyReady(slot)
-      } else await verifyReady(slot, true)
+      try {
+        await verifyEc2Origins(slot.commitSha, read, { certified: certified(slot), ec2AiCapacity: policy(slot).ec2AiCapacity })
+        if (slot === plan.previous) {
+          assertReady(assessSlotReadiness(previousReadiness, slot,
+            { ok: previousReadinessStatus === 200, status: previousReadinessStatus }, policy(slot)), slot)
+          if (recoveryMigrationHead !== undefined) await verifyReady(slot, true)
+        } else await verifyReady(slot, true)
+      } catch (error) {
+        await restoreWorkers()
+        throw error
+      }
     },
     verifyPublic: async slot => {
-      await verifyEc2Origins(slot.commitSha, readPublic, { certified: !policy(slot).bootstrapRollback && (slot === plan.candidate || ec2AiCapacity === "disabled"), ec2AiCapacity })
-      await verifyReady(slot, ec2AiCapacity === "disabled")
+      await verifyEc2Origins(slot.commitSha, readPublic, { certified: certified(slot), ec2AiCapacity: policy(slot).ec2AiCapacity })
+      await verifyReady(slot, policy(slot).ec2AiCapacity === "disabled" || slot === plan.previous)
     },
   })
 }
@@ -78,7 +102,7 @@ async function recoverInterruptedActivation() {
   const prepared = await readControlFile("/etc/finnor-release/prepared-activation.json")
   const { release } = loadContract()
   const origins = publicEc2Origins()
-  if (release.ec2AiCapacity !== "disabled" || !/^[0-9a-f]{64}$/.test(prepared.artifactIdentity ?? "") ||
+  if (!/^[0-9a-f]{64}$/.test(prepared.artifactIdentity ?? "") ||
       Object.entries(origins).some(([name, url]) => new URL(url).hostname !== prepared.plan?.hosts?.[name])) {
     throw new Error("Interrupted transaction does not describe the declared EC2 origin")
   }
@@ -86,6 +110,8 @@ async function recoverInterruptedActivation() {
     ...prepared,
     ec2AiCapacity: release.ec2AiCapacity,
     ec2BootstrapRollbackSha: release.ec2BootstrapRollbackSha,
+    ec2AiDisabledRollbackSha: release.ec2AiDisabledRollbackSha,
+    restoreWorkers: workerRestorer(prepared),
     recoveryMigrationHead: release.requiredMigrationHead,
     journalPath: "/var/lib/finnor-release/activation/" + prepared.artifactIdentity + ".json",
     readPublic: readEc2OriginJson(origins),
@@ -103,6 +129,21 @@ async function readControlFile(path) {
   } finally { await file.close() }
 }
 
+function workerRestorer({ plan, candidateWorkers = [], previousWorkers = [] }) {
+  const commands = ["realtime", "interactive", "background", "heavy"]
+  for (const [slot, names] of [[plan.candidate, candidateWorkers], [plan.previous, previousWorkers]]) {
+    if (!Array.isArray(names) || (names.length !== 0 && (names.length !== commands.length || names.some((name, index) =>
+      !new RegExp(`^finnor-${slot.commitSha.slice(0, 12)}-[0-9a-f]{16}-worker-${commands[index]}$`).test(name))))) {
+      throw new Error("Invalid prepared worker container identities")
+    }
+  }
+  return async () => {
+    for (const [operation, names] of [[["stop", "--time", "120"], candidateWorkers], [["start"], previousWorkers]]) {
+      if (names.length) execFileSync("docker", [...operation, ...names], { stdio: "ignore", timeout: 135_000 })
+    }
+  }
+}
+
 async function main() {
   const [commit, webSha256, imageDigest, imageId, frontendSha256, frontendTreeSha256] = process.argv.slice(2)
   if (process.platform !== "linux" || process.arch !== "arm64" || process.getuid() !== 0 ||
@@ -112,7 +153,7 @@ async function main() {
     throw new Error("Activation requires the exact certified artifacts on the Linux ARM64 release host")
   }
   const { plan, previousReadiness, previousReadinessStatus, staged, adminSocket, apiContainer, realtimeContainer,
-    artifactIdentity } = await readControlFile("/etc/finnor-release/prepared-activation.json")
+    artifactIdentity, candidateWorkers, previousWorkers } = await readControlFile("/etc/finnor-release/prepared-activation.json")
   const directory = `frontend-slots/${commit}-${frontendSha256}`
   const frontend = await readControlFile(`/var/lib/finnor-release/${directory}/receipt.json`)
   if (frontend.commitSha !== commit || frontend.sha256 !== frontendSha256 || frontend.treeSha256 !== frontendTreeSha256 ||
@@ -137,12 +178,12 @@ async function main() {
     encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000,
   }).trim()
   const [localId, platform] = inspect("image", "{{.Id}} {{.Os}}/{{.Architecture}}", imageRef).split(" ")
-  const { ec2AiCapacity, ec2BootstrapRollbackSha } = contract.release
+  const { ec2AiCapacity, ec2BootstrapRollbackSha, ec2AiDisabledRollbackSha } = contract.release
   const artifact = createHash("sha256").update([commit, webSha256, imageDigest, imageId, frontendSha256, frontendTreeSha256].join(":")).digest("hex")
-  if (ec2AiCapacity === "disabled" && artifactIdentity !== artifact) {
+  if (artifactIdentity !== artifact || (ec2AiCapacity !== "disabled" && candidateWorkers?.length !== 4)) {
     throw new Error("Prepared traffic transaction differs from the exact certified artifacts")
   }
-  const containers = ec2AiCapacity === "disabled" ? [apiContainer, realtimeContainer] : [apiContainer]
+  const containers = [apiContainer, realtimeContainer, ...(candidateWorkers ?? [])]
   if (localId !== imageId || platform !== "linux/arm64" ||
       containers.some(container => !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(container ?? "") ||
         inspect("container", "{{.Image}} {{.State.Running}}", container) !== localId + " true")) {
@@ -151,8 +192,9 @@ async function main() {
   const receipts = "/var/lib/finnor-release/activation"
   await mkdir(receipts, { mode: 0o700, recursive: true })
   const result = await activatePreparedEc2Release({
-    plan, adminSocket, previousReadiness, previousReadinessStatus, ec2AiCapacity, ec2BootstrapRollbackSha,
-    journalPath: receipts + "/" + (ec2AiCapacity === "disabled" ? artifact : commit) + ".json",
+    plan, adminSocket, previousReadiness, previousReadinessStatus, ec2AiCapacity, ec2BootstrapRollbackSha, ec2AiDisabledRollbackSha,
+    restoreWorkers: workerRestorer({ plan, candidateWorkers, previousWorkers }),
+    journalPath: receipts + "/" + artifact + ".json",
     readPublic: readEc2OriginJson(origins),
   })
   console.log(JSON.stringify({ ...result, webSha256, imageDigest, imageId, frontendTreeSha256 }))

@@ -18,9 +18,11 @@ import control
 ROOT = Path(__file__).resolve().parents[3]
 SERVERS = "/config/apps/http/servers"
 BOOTSTRAP = ("finnor-recovery-api", "finnor-recovery-frontend", "finnor-recovery-realtime")
+CLASSES = ("REALTIME", "INTERACTIVE", "BACKGROUND", "HEAVY")
+API_MEMORY, FRONTEND_MEMORY, SSE_MEMORY, HEADROOM = 1536, 512, 512, 1536
 API_ENV = (
     "SECRETS_PROVIDER", "FINNOR_SECRET_IDS", "AWS_REGION", "AWS_EC2_METADATA_V1_DISABLED", "SUPABASE_URL",
-    "WORKOS_CLIENT_ID", "WORKOS_ISSUER", "WORKOS_ENVIRONMENT", "FINNOR_AUTH_PROVIDER",
+    "WORKOS_CLIENT_ID", "WORKOS_ISSUER", "WORKOS_ENVIRONMENT", "FINNOR_AUTH_PROVIDER", "WORKOS_IDENTITY_BINDINGS",
     "FINNOR_API_INSTANCE_ID", "REDIS_URL",
 )
 FRONTEND_ENV = (
@@ -68,9 +70,9 @@ def fresh_ports(count):
             sock.close()
 
 
-def release_env(sha, source):
+def release_env(sha, source, disabled=True):
     return {"FINNOR_ENVIRONMENT": "production", "NODE_ENV": "production",
-            "FINNOR_EC2_AI_CAPACITY": "disabled", "FINNOR_COMMIT_SHA": sha,
+            **({"FINNOR_EC2_AI_CAPACITY": "disabled"} if disabled else {}), "FINNOR_COMMIT_SHA": sha,
             "FINNOR_BUILD_ID": f"finnor-{sha[:12]}", "FINNOR_VERSION": f"0.1.0+{sha[:12]}",
             "FINNOR_RELEASE_SOURCE": source}
 
@@ -82,13 +84,13 @@ def frontend_deployment_id(container):
     return deployment_id
 
 
-def read(address, path, expected_status):
+def read(address, path, expected_status, timeout=5):
     try:
-        response = urlopen(f"http://{address}{path}", timeout=5)
+        response = urlopen(f"http://{address}{path}", timeout=timeout)
     except HTTPError as error:
         response = error
     with response:
-        if response.code != expected_status:
+        if response.code not in ((expected_status,) if isinstance(expected_status, int) else expected_status):
             raise RuntimeError("Loopback origin returned an unexpected status")
         return json.load(response)
 
@@ -106,6 +108,21 @@ def wait_release(address, path, status, sha):
             if time.monotonic() >= deadline:
                 raise RuntimeError("Loopback release origin did not start") from None
             time.sleep(1)
+
+
+def require_memory(worker_mib):
+    available = re.search(r"^MemAvailable:\s+(\d+) kB$", Path("/proc/meminfo").read_text(), re.MULTILINE)
+    required = API_MEMORY + FRONTEND_MEMORY + SSE_MEMORY + worker_mib + HEADROOM
+    if not available or int(available[1]) < required * 1024:
+        raise RuntimeError(f"EC2 activation needs {required} MiB available for candidate limits and host headroom")
+
+
+def memory_limit(mib):
+    return ("--memory", f"{mib}m", "--memory-swap", f"{mib}m")
+
+
+def worker_names(prefix):
+    return [f"{prefix}-worker-{workload.lower()}" for workload in CLASSES]
 
 
 class CaddyConnection(http.client.HTTPConnection):
@@ -237,17 +254,18 @@ def cleanup_superseded(records, plan, config):
         expected = {role: f"finnor-{commit[:12]}-{matched[1][:16]}-{role}" for role in control.ORIGINS}
         if names != expected or protected_containers.intersection(names.values()):
             raise RuntimeError("Refusing cleanup of containers without unique artifact ownership")
-        for name in names.values():
+        extra = record.get("workers", [])
+        if extra and extra != worker_names(f"finnor-{commit[:12]}-{matched[1][:16]}"):
+            raise RuntimeError("Refusing cleanup of workers without unique artifact ownership")
+        for name in [*names.values(), *extra]:
             if docker("ps", "-a", "--filter", f"name=^/{name}$", "--format", "{{.Names}}") == name:
                 docker("rm", "-f", name)
         path.unlink()
 
 
 def cleanup():
-    contract = json.loads((ROOT / "infra/deployment/production.contract.json").read_text())
-    if contract["release"].get("ec2AiCapacity") == "disabled":
-        record = json.loads((control.CONFIG / "prepared-activation.json").read_text())
-        cleanup_superseded(control.CONFIG / "slots", record["plan"], caddy("GET")[0])
+    record = json.loads((control.CONFIG / "prepared-activation.json").read_text())
+    cleanup_superseded(control.CONFIG / "slots", record["plan"], caddy("GET")[0])
 
 
 def main():
@@ -255,8 +273,7 @@ def main():
     commit, archive, digest, image_id, frontend_sha, frontend_tree = sys.argv[1:]
     contract = json.loads((ROOT / "infra/deployment/production.contract.json").read_text())
     release = contract["release"]
-    if release.get("ec2AiCapacity") != "disabled":
-        return
+    disabled = release.get("ec2AiCapacity") == "disabled"
     full_sha = control.checked("[0-9a-f]{40}", commit)
     bootstrap_sha = control.checked("[0-9a-f]{40}", release["ec2BootstrapRollbackSha"])
     migration = control.checked("[a-z0-9][a-z0-9_-]*\\.sql", release["requiredMigrationHead"])
@@ -285,6 +302,9 @@ def main():
     if docker("image", "inspect", "--format", "{{.Id}} {{.Os}}/{{.Architecture}}", image) != f"{image_id} linux/arm64":
         raise RuntimeError("Pulled runtime config does not match the certified ARM64 image")
     previous, migrate_caddy = previous_slot(records, bootstrap_sha, migration)
+    previous_disabled = (disabled or previous["slot"]["commitSha"] in
+                         (bootstrap_sha, release.get("ec2AiDisabledRollbackSha")))
+    previous["slot"]["migrationHead"] = migration
     previous_slot_file = control.CONFIG / "previous-slot.json"
     candidate_slot_file = control.CONFIG / "candidate-slot.json"
     control.atomic_json(previous_slot_file, previous["slot"])
@@ -295,9 +315,35 @@ def main():
     if api_env.get("SECRETS_PROVIDER") != "aws-secrets-manager" or "FINNOR_API_INSTANCE_ID" not in api_env:
         raise RuntimeError("Previous slot does not have the expected managed API configuration")
     api_port, web_port, realtime_port = fresh_ports(3)
-    names = tuple(f"finnor-{full_sha[:12]}-{artifact[:16]}-{role}" for role in control.ORIGINS)
+    prefix = f"finnor-{full_sha[:12]}-{artifact[:16]}"
+    names = tuple(f"{prefix}-{role}" for role in control.ORIGINS)
     candidate = slot_record(full_sha, migration, (api_port, web_port, realtime_port), names)
-    identity = release_env(full_sha, "github-actions")
+    identity = release_env(full_sha, "github-actions", disabled)
+    profiles = contract["topology"]["computePlane"]["classes"]
+    old_workers = previous.get("workers", [])
+    workers = [] if disabled else worker_names(prefix)
+    if not disabled:
+        api_env["FINNOR_SECRET_IDS"] = json.dumps({**json.loads(api_env["FINNOR_SECRET_IDS"]),
+            "FINNOR_BEDROCK_MANTLE_API_KEY": "finnor/prod/bedrock-mantle-api-key"})
+        api_env["FINNOR_LLM_TRANSPORT"] = "bedrock-mantle"
+        worker_env = {key: api_env[key] for key in (
+            "AWS_REGION", "AWS_EC2_METADATA_V1_DISABLED", "SUPABASE_URL", "REDIS_URL") if key in api_env}
+        api_secrets = json.loads(api_env["FINNOR_SECRET_IDS"])
+        worker_env.update({**identity, "PORT": "", "FINNOR_LLM_TRANSPORT": "bedrock-mantle", "SECRETS_PROVIDER": "aws-secrets-manager",
+            "FINNOR_WORKER_RUNTIME": "ec2", "FINNOR_DB_POOL_MAX": "2", "FINNOR_SECRET_IDS": json.dumps({
+                **{key: api_secrets[key] for key in ("REDIS_URL", "SUPABASE_SERVICE_ROLE_KEY") if key in api_secrets},
+                "DATABASE_URL": contract["topology"]["worker"]["secretMap"]["DATABASE_URL"],
+                "FINNOR_BEDROCK_MANTLE_API_KEY": "finnor/prod/bedrock-mantle-api-key",
+            })})
+        candidate["workers"] = workers
+        sse_env = {**worker_env, **{key: api_env[key] for key in ("FINNOR_AUTH_PROVIDER",
+                   "WORKOS_CLIENT_ID", "WORKOS_ISSUER", "WORKOS_ENVIRONMENT", "WORKOS_IDENTITY_BINDINGS") if key in api_env}}
+        sse_secrets = {key: api_secrets[key] for key in (
+            "WORKOS_API_KEY", "WORKOS_IDENTITY_BINDINGS", "SUPABASE_SERVICE_ROLE_KEY") if key in api_secrets}
+        sse_env["FINNOR_SECRET_IDS"] = json.dumps({**sse_secrets,
+            "DATABASE_URL": contract["topology"]["worker"]["secretMap"]["DATABASE_URL"]})
+        if sse_env.get("FINNOR_AUTH_PROVIDER") == "workos" and "WORKOS_API_KEY" not in sse_secrets:
+            raise RuntimeError("The realtime slot requires the managed WorkOS configuration")
     mounts = ["--mount", f"type=bind,src={directory / 'standalone'},dst=/app,readonly", "--workdir", "/app", "--user", "0:0"]
     web_command = web["Config"]["Cmd"]
     if web_command == ["node", "--import", "/opt/finnor-managed/preload.mjs", "server.js"]:
@@ -309,22 +355,53 @@ def main():
     elif web_command != ["node", "server.js"]:
         raise RuntimeError("The previous frontend has an unsupported startup command")
     started = []
+    stopped = []
     try:
+        captured = control.capture_readiness(previous_slot_spec, allow_degraded=previous_disabled)
+        if (captured["status"] != (503 if previous_disabled else 200)
+                or captured["body"].get("checks", {}).get("migrations", {}).get("detail") != migration):
+            raise RuntimeError("Previous slot did not prove the same production migration head")
+        for name in old_workers:
+            docker("stop", "--time", "120", name, timeout=130)
+            stopped.append(name)
+        if not disabled:
+            require_memory(sum(profiles[workload]["memory"] for workload in CLASSES))
         liveness = f"""node -e "fetch('http://127.0.0.1:{api_port}/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" """
         start(names[0], image, {**api_env, **identity, "FINNOR_DEPLOYMENT_ID": names[0]},
               ("node_modules/.bin/next", "start", "apps/api", "--hostname", "127.0.0.1", "--port", str(api_port)),
-              ("--health-cmd", liveness.strip()))
+              ("--health-cmd", liveness.strip(), *memory_limit(API_MEMORY)))
         started.append(names[0])
         wait_release(candidate["slot"]["api"], "/api/health", 200, full_sha)
+        if not disabled:
+            readiness = read(candidate["slot"]["api"], "/api/ready", (200, 503), timeout=20)
+            checks = readiness.get("checks", {})
+            if (readiness.get("provenance", {}).get("commitSha") != full_sha
+                    or any(checks.get(key, {}).get("ok") is not True for key in
+                           ("secrets", "database", "migrations", "migrationLedgerAcl", "modelRoutes",
+                            "productAuthority", "runtimeHeartbeat"))):
+                raise RuntimeError("Candidate API failed dependency readiness before worker start")
         start(names[1], web["Image"], {**web_env, **identity, "FINNOR_DEPLOYMENT_ID": frontend_identity, "HOSTNAME": "127.0.0.1",
-              "PORT": str(web_port), "FINNOR_OS_API_URL": f"http://127.0.0.1:{api_port}"}, web_command, mounts)
+              "PORT": str(web_port), "FINNOR_OS_API_URL": f"http://127.0.0.1:{api_port}",
+              "CENTROPY_SSE_GATEWAY_URL": f"http://127.0.0.1:{realtime_port}"}, web_command,
+              (*mounts, *memory_limit(FRONTEND_MEMORY)))
         started.append(names[1])
-        start_unavailable_realtime(names[2], image, realtime_port, full_sha, "github-actions")
-        started.append(names[2])
+        if disabled:
+            start_unavailable_realtime(names[2], image, realtime_port, full_sha, "github-actions")
+            started.append(names[2])
+        else:
+            start(names[2], image, {**sse_env, "SSE_PORT": str(realtime_port), "FINNOR_DEPLOYMENT_ID": names[2]},
+                  ("node_modules/.bin/tsx", "apps/worker/src/sse-server.ts"), ("--no-healthcheck", *memory_limit(SSE_MEMORY)))
+            started.append(names[2])
+            wait_release(candidate["slot"]["realtime"], "/healthz", 200, full_sha)
+            for workload, name in zip(CLASSES, workers):
+                profile = profiles[workload]
+                start(name, image, {**worker_env, "FINNOR_WORKLOAD_CLASS": workload,
+                      "FINNOR_DEPLOYMENT_ID": name, "FINNOR_WORKER_DEPLOYMENT_ID": name,
+                      "WORKER_CONCURRENCY": str(profile["workerConcurrency"])},
+                      ("node_modules/.bin/tsx", "apps/worker/src/index.ts"),
+                      ("--no-healthcheck", *memory_limit(profile["memory"])))
+                started.append(name)
         wait_release(candidate["slot"]["frontend"], "/api/release", 200, full_sha)
-        captured = control.capture_readiness(previous_slot_spec, allow_degraded=True)
-        if (captured["status"] != 503 or captured["body"].get("checks", {}).get("migrations", {}).get("detail") != migration):
-            raise RuntimeError("Previous slot did not prove the same production migration head")
         control.atomic_json(candidate_slot_file, candidate["slot"])
         control.atomic_json(candidate_path, candidate)
         if migrate_caddy:
@@ -333,6 +410,7 @@ def main():
         control.prepare(previous_slot_spec, control.slot(candidate_slot_file), Namespace(
             frontend_sha=frontend_sha, web_sha=archive, image_digest=digest, image_id=image_id,
             api_container=names[0], realtime_container=names[2], artifact_identity=artifact,
+            candidate_workers=workers, previous_workers=old_workers,
         ))
     except Exception:
         candidate_path.unlink(missing_ok=True)
@@ -341,6 +419,8 @@ def main():
                 docker("rm", "-f", name)
             except RuntimeError:
                 pass
+        for name in stopped:
+            docker("start", name)
         raise
 
 

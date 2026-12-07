@@ -9,6 +9,7 @@ import "dotenv/config";
 
 import type http from "node:http";
 import { initObservability, getLogger } from "@finnor/tools";
+import { ensureSecretsLoaded } from "@finnor/security";
 import { startCentropyEventListener, stopCentropyEventListener, onCentropyEvent } from "./sse/listener";
 import { createSseGateway, drainSseConnections } from "./sse/gateway";
 import { onCentropyEventMarkProjectionsDirty } from "@finnor/projections";
@@ -25,7 +26,7 @@ export async function startSseServer(port: number, signal?: AbortSignal): Promis
   // which the edge proxy can't reach (observed as a real 502 "Application failed to
   // respond" in staging even though the process itself was confirmed alive via a real
   // job completing). Binding "0.0.0.0" explicitly is the documented fix.
-  await new Promise<void>((resolve) => server.listen(port, "0.0.0.0", resolve));
+  await new Promise<void>((resolve) => server.listen(port, process.env.FINNOR_WORKER_RUNTIME === "ec2" ? "127.0.0.1" : "0.0.0.0", resolve));
   signal?.addEventListener("abort", () => {
     drainSseConnections();
     server.close();
@@ -41,7 +42,7 @@ if (isMain) {
   process.on("SIGTERM", () => controller.abort());
   process.on("SIGINT", () => controller.abort());
   const port = Number(process.env.SSE_PORT ?? process.env.PORT ?? 8090);
-  startSseServer(port, controller.signal)
+  ensureSecretsLoaded().then(() => startSseServer(port, controller.signal))
     .then(() => log.info({ port }, "[sse] gateway listening"))
     .catch((err) => {
       log.fatal({ err: err instanceof Error ? err.message : String(err) }, "[sse] gateway failed to start");

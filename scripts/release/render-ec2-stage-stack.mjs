@@ -315,4 +315,17 @@ stageRole.Policies.push({
   },
 })
 
+stageRole.Policies.push({
+  PolicyName: "ProvisionProductionWorkerConnection",
+  PolicyDocument: {
+    Version: "2012-10-17",
+    Statement: [{
+      Effect: "Allow",
+      Action: ["secretsmanager:GetSecretValue", "secretsmanager:CreateSecret", "secretsmanager:PutSecretValue"],
+      Resource: sub("arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:finnor/prod/worker-database-url-??????"),
+      Condition: requestedRegion,
+    }],
+  },
+})
+
 process.stdout.write(JSON.stringify(stack, null, 2) + "\n")

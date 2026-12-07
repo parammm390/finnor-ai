@@ -109,3 +109,30 @@ test("a degraded release needs the certified declaration and every non-AI depend
   mixed.checks.runtimeRelease = readiness({ mixed: true }).checks.runtimeRelease
   assert.equal(evaluate(mixed).retryable, true)
 })
+
+test("only the pinned disabled rollback can accept the exact ACL-only migration transition", () => {
+  const sha = "f572d3e185d95c6ff15603e307ba4ce090cea16d"
+  const head = "postz_zzzzzzz_migration_ledger_runtime_acl.sql"
+  const body = readiness()
+  Object.assign(body, { ok: false, state: "not-ready", provenance: {
+    commitSha: sha, traceable: true, service: "finnor-api", environment: "production", source: "github-actions",
+    buildId: "finnor-" + sha.slice(0, 12), version: "0.1.0+" + sha.slice(0, 12),
+  } })
+  Object.assign(body.checks, {
+    migrations: { ok: false, detail: head },
+    modelRoutes: { ok: false, state: "disabled" }, workerFleet: { ok: false, state: "disabled" },
+    database: { ok: true }, runtimeHeartbeat: { ok: true },
+    runtimeRelease: { ok: true, detail: { expectedReleaseSha: sha } },
+  })
+  const args = { responseOk: false, status: 503, body, ec2AiCapacity: "disabled", expectedSha: sha,
+    expectedMigrationHead: head, rollbackLedgerProof: { head, restricted: true } }
+  assert.equal(evaluateProductionReadiness(args).ok, true)
+  for (const changed of [
+    { ec2AiCapacity: undefined }, { expectedSha: OLD_SHA }, { expectedMigrationHead: "another.sql" },
+    { rollbackLedgerProof: { head: "another.sql", restricted: true } },
+    { rollbackLedgerProof: { head, restricted: false } }, { rollbackLedgerProof: undefined },
+  ]) assert.equal(evaluateProductionReadiness({ ...args, ...changed }).ok, false)
+  const unhealthy = structuredClone(body)
+  unhealthy.checks.runtimeHeartbeat.ok = false
+  assert.equal(evaluateProductionReadiness({ ...args, body: unhealthy }).ok, false)
+})

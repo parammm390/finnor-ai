@@ -56,7 +56,7 @@ async function main() {
       FrontendSha256: [frontendSlot.sha256], FrontendTreeSha256: [frontendSlot.treeSha256],
     }))
   const commandId = requireMatch(Command?.CommandId, commandPattern, "activation command ID")
-  const receipt = await waitForCommand(region, instance, commandId, activationDocument.name, version, 10 * 60_000)
+  const receipt = await waitForCommand(region, instance, commandId, activationDocument.name, version, 16 * 60_000)
   if (receipt?.schema !== "finnor.ec2-traffic-receipt.v1" || receipt.state !== "active" ||
       receipt.commitSha !== commitSha || receipt.webSha256 !== webSha256 ||
       receipt.imageDigest !== imageDigest || receipt.imageId !== imageId ||
