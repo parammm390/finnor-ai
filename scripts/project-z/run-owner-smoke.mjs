@@ -43,12 +43,18 @@ function browserProgress() {
   if (proofs.length !== 1) return null
   const observed = JSON.parse(readFileSync(join(proofs[0].parentPath, proofs[0].name), "utf8")).observed
   const httpStatus = value => Number.isInteger(value) && value >= 100 && value <= 599 ? value : null
+  const elapsed = value => Number.isInteger(value) && value >= 0 && value <= 180_000 ? value : null
   return {
     signInPage: observed?.signInPage === true,
     submitted: observed?.submitted === true,
     credentialStatus: httpStatus(observed?.credentialStatus),
     ownerMeStatus: httpStatus(observed?.ownerMeStatus),
     authenticatedShell: observed?.authenticatedShell === true,
+    reloadDocumentStatus: httpStatus(observed?.reloadDocumentStatus),
+    reloadDocumentMs: elapsed(observed?.reloadDocumentMs),
+    reloadOwnerMeStatus: httpStatus(observed?.reloadOwnerMeStatus),
+    reloadOwnerMeMs: elapsed(observed?.reloadOwnerMeMs),
+    reloadSameSession: observed?.reloadSameSession === true,
     restoredAfterReload: observed?.restoredAfterReload === true,
   }
 }
