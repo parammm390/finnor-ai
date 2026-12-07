@@ -290,6 +290,23 @@ test("real Caddy promotes the site, API and SSE together, preserves unrelated ro
   assert.deepEqual(await activateEc2Traffic(fixtureState.inputs), receipt)
 })
 
+test("a new protected release recovers an interrupted switch by restoring the verified previous origins", { skip: !caddy }, async t => {
+  const previousReadiness = degradedReady(oldSha, true)
+  const { plan, journalPath, socket, readPublic } = await fixture(t, {
+    disabled: true, candidateReady: degradedReady(nextSha), previousReady: previousReadiness,
+  })
+  const read = (origin, path, status) => readPublic(hosts[origin], path, status).then(result => result.json())
+  const inputs = { plan, journalPath, adminSocket: socket, previousReadiness, previousReadinessStatus: 503,
+    ec2AiCapacity: "disabled", ec2BootstrapRollbackSha: oldSha, readPublic: read }
+  const active = await activatePreparedEc2Release(inputs)
+  await writeFile(journalPath, JSON.stringify({ ...active, state: "prepared", commitSha: oldSha }))
+  await assert.rejects(() => activatePreparedEc2Release({ ...inputs, recoveryMigrationHead: "different.sql" }), /migration/)
+  await verifyEc2Origins(nextSha, read, { certified: true, ec2AiCapacity: "disabled" })
+  const reverted = await activatePreparedEc2Release({ ...inputs, recoveryMigrationHead: head })
+  assert.equal(reverted.state, "reverted")
+  await verifyEc2Origins(oldSha, read, { certified: false, ec2AiCapacity: "disabled" })
+})
+
 test("failed public verification restores both previous origins and records the reverted outcome", { skip: !caddy }, async t => {
   const fixtureState = await fixture(t)
   await assert.rejects(() => activateEc2Traffic({

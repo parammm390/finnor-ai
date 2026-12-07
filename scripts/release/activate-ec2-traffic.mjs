@@ -145,7 +145,7 @@ async function writeJournal(path, value) {
 /** The host release owner serializes this transaction with its
  * activation lock. It supplies the verified live head and prepared slot
  * checks. The traffic owner never advances a schema or starts workers. */
-export async function activateEc2Traffic({ adminSocket, journalPath, plan, verifyPrepared, verifyPublic }) {
+export async function activateEc2Traffic({ adminSocket, journalPath, plan, verifyPrepared, verifyPublic, recoverOnly = false }) {
   validatePlan(plan, adminSocket, journalPath)
   const { previous, candidate, migrationHead } = plan
   const planDigest = createHash("sha256").update(canonicalJson(plan)).digest("hex")
@@ -160,6 +160,9 @@ export async function activateEc2Traffic({ adminSocket, journalPath, plan, verif
     return receipt
   }
   const current = await snapshot(adminSocket, plan)
+  if (recoverOnly && !["prepared", "rolling-back"].includes(recorded?.state)) {
+    throw new Error("Recovery requires an interrupted traffic transaction")
+  }
   if (recorded?.state === "active") {
     if (!pointsTo(current, candidate)) throw new Error("Recorded activation no longer owns live routing")
     await verifyPublic(candidate)
@@ -170,10 +173,18 @@ export async function activateEc2Traffic({ adminSocket, journalPath, plan, verif
   async function revert() {
     await verifyPrepared(previous)
     const live = await snapshot(adminSocket, plan)
-    if (pointsTo(live, candidate)) await changeRoutes(adminSocket, plan, live, previous)
+    if (pointsTo(live, candidate)) {
+      if (recoverOnly && recorded.state === "prepared") await persist("rolling-back", candidate)
+      await changeRoutes(adminSocket, plan, live, previous)
+    }
     else if (!pointsTo(live, previous)) throw new Error("A different release now owns routing")
     await verifyPublic(previous)
     await persist("reverted", previous)
+  }
+
+  if (recoverOnly) {
+    await revert()
+    return readJournal(journalPath)
   }
 
   if (recorded?.state === "rolling-back") {

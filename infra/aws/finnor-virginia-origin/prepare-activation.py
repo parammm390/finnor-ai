@@ -243,7 +243,8 @@ def main():
         previous_artifact = record.get("artifactIdentity") or record["plan"]["candidate"]["commitSha"]
         journal = control.STATE / "activation" / f"{previous_artifact}.json"
         if journal.exists() and json.loads(journal.read_text())["state"] not in ("active", "reverted"):
-            raise RuntimeError("Finish or revert the interrupted activation before preparing different artifacts")
+            subprocess.run(["node", str(ROOT / "scripts/release/activate-prepared-ec2-release.mjs"),
+                            "--recover-interrupted"], check=True, cwd=ROOT)
     directory = control.STATE / f"frontend-slots/{full_sha}-{frontend_sha}"
     receipt = json.loads((directory / "receipt.json").read_text())
     if (receipt["treeSha256"] != frontend_tree or receipt["commitSha"] != full_sha

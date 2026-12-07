@@ -32,7 +32,7 @@ function assertReady(result, slot) {
 }
 
 export async function activatePreparedEc2Release({ plan, adminSocket, journalPath, previousReadiness, previousReadinessStatus = 200,
-  readPublic, ec2AiCapacity, ec2BootstrapRollbackSha }) {
+  readPublic, ec2AiCapacity, ec2BootstrapRollbackSha, recoveryMigrationHead }) {
   const policy = slot => ({
     ec2AiCapacity,
     bootstrapRollback: slot === plan.previous && slot.commitSha === ec2BootstrapRollbackSha,
@@ -43,7 +43,8 @@ export async function activatePreparedEc2Release({ plan, adminSocket, journalPat
     const read = async () => {
       const remaining = Math.max(1, Math.ceil(deadline - performance.now()))
       const response = await requestEc2Origin(origin, "/api/ready", Math.min(20_000, remaining))
-      return assessSlotReadiness(await response.json().catch(() => null), slot, response, policy(slot))
+      const readinessSlot = recoveryMigrationHead === undefined ? slot : { ...slot, migrationHead: recoveryMigrationHead }
+      return assessSlotReadiness(await response.json().catch(() => null), readinessSlot, response, policy(slot))
     }
     let result = await read()
     while (waitForHeartbeatDrain && result.retryable && deadline - performance.now() > readinessPollMs) {
@@ -53,18 +54,41 @@ export async function activatePreparedEc2Release({ plan, adminSocket, journalPat
     assertReady(result, slot)
   }
   return activateEc2Traffic({
-    plan, adminSocket, journalPath,
+    plan, adminSocket, journalPath, recoverOnly: recoveryMigrationHead !== undefined,
     verifyPrepared: async slot => {
       const read = readEc2OriginJson({ frontend: loopback(slot.frontend), realtime: loopback(slot.realtime) })
       await verifyEc2Origins(slot.commitSha, read, { certified: !policy(slot).bootstrapRollback && (slot === plan.candidate || ec2AiCapacity === "disabled"), ec2AiCapacity })
-      if (slot === plan.previous) assertReady(assessSlotReadiness(previousReadiness, slot,
-        { ok: previousReadinessStatus === 200, status: previousReadinessStatus }, policy(slot)), slot)
-      else await verifyReady(slot, true)
+      if (slot === plan.previous) {
+        assertReady(assessSlotReadiness(previousReadiness, slot,
+          { ok: previousReadinessStatus === 200, status: previousReadinessStatus }, policy(slot)), slot)
+        if (recoveryMigrationHead !== undefined) await verifyReady(slot)
+      } else await verifyReady(slot, true)
     },
     verifyPublic: async slot => {
       await verifyEc2Origins(slot.commitSha, readPublic, { certified: !policy(slot).bootstrapRollback && (slot === plan.candidate || ec2AiCapacity === "disabled"), ec2AiCapacity })
       await verifyReady(slot, ec2AiCapacity === "disabled")
     },
+  })
+}
+
+async function recoverInterruptedActivation() {
+  if (process.platform !== "linux" || process.arch !== "arm64" || process.getuid() !== 0) {
+    throw new Error("Traffic recovery requires the Linux ARM64 release host")
+  }
+  const prepared = await readControlFile("/etc/finnor-release/prepared-activation.json")
+  const { release } = loadContract()
+  const origins = publicEc2Origins()
+  if (release.ec2AiCapacity !== "disabled" || !/^[0-9a-f]{64}$/.test(prepared.artifactIdentity ?? "") ||
+      Object.entries(origins).some(([name, url]) => new URL(url).hostname !== prepared.plan?.hosts?.[name])) {
+    throw new Error("Interrupted transaction does not describe the declared EC2 origin")
+  }
+  await activatePreparedEc2Release({
+    ...prepared,
+    ec2AiCapacity: release.ec2AiCapacity,
+    ec2BootstrapRollbackSha: release.ec2BootstrapRollbackSha,
+    recoveryMigrationHead: release.requiredMigrationHead,
+    journalPath: "/var/lib/finnor-release/activation/" + prepared.artifactIdentity + ".json",
+    readPublic: readEc2OriginJson(origins),
   })
 }
 
@@ -135,7 +159,8 @@ async function main() {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  await main().catch(error => {
+  const task = process.argv.length === 3 && process.argv[2] === "--recover-interrupted" ? recoverInterruptedActivation : main
+  await task().catch(error => {
     console.error(error.message)
     process.exitCode = 1
   })
