@@ -1,0 +1,678 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taste · Linked source and fields</title>
+<link rel="stylesheet" href="../inspora-components/fonts.css">
+<link rel="icon" href="data:,">
+<style data-taste-values>
+  :root { --canvas: #ededee; --canvas-ink: #5e5d64; }
+  :root {
+    --taste-ground: #f7f7f7;
+    --taste-panel: #ffffff;
+    --taste-ink: #29303a;
+    --taste-muted: #65717f;
+    --taste-line: #ebebeb;
+    --taste-accent: #71a9da;
+    --taste-radius: 10px;
+    --taste-sans: Inter, system-ui, sans-serif;
+    --taste-ease: cubic-bezier(.22,.78,.22,1);
+    --taste-focus: #6592e1;
+  }
+  html[data-demo] { background:var(--taste-ground); }
+  html[data-demo] .tc-frame {width:100%!important;max-width:var(--piece-width);margin-inline:auto;background:var(--taste-ground);}
+</style>
+<script src="canvas.js"></script>
+<script>
+  const params=new URLSearchParams(location.search);
+  const soloPiece=params.get('solo');
+  if(params.has('embedded') && ['signature','application'].includes(soloPiece)){
+    document.documentElement.dataset.demo='';
+    document.documentElement.style.setProperty('--piece-width',soloPiece==='signature'?'704px':'602px');
+  }
+</script>
+</head>
+<body>
+<!--
+Taste · Linked source and fields
+Source: https://www.inspora.design/posts/source-map-component · sampled 69 frames at 0.2s intervals.
+Feels: Two paper plates connected by fine, color-matched traces, with a restrained dark surface.
+Rules:
+  - Separate #fff plates from #f7f7f7 with a 1px outline. Keep the dark variant at #202124 on #151619.
+  - Use a matched tint on the source token, field key and its 1px connector. Leave absent values unlinked.
+  - Set paragraph text at 11/22 so adjacent inline tokens stay distinct.
+  - Fill each value as its 640ms trace arrives. Bring 1 trace forward on focus or selection.
+Swaps: Inter 4.1 is the open-licensed substitute for the unidentified type inside the clip.
+Avoid: Thick arrows, fabricated missing values, using color as the only indication of selection.
+Measurements: Palette card lists sampled pixels and nearest-role shares across 21 frames.
+Scale: Component shown at practical control size. Type, optical radii and tracking are fitted from rendered frames.
+Motion: Numbered traces build from the source to the fields through the first six seconds. An alternate dark example appears around 8s.
+Use in FINNOR: Anchor each field to a real source span. Leave missing evidence visibly absent and remove its trace.
+Reference: The source card links to the post. Keep local comparison captures out of Git.
+-->
+<template id="source" data-name="Source · desktop post" data-w="720">
+  <style>
+    :host {display:block;background:var(--taste-ground);color:var(--taste-ink);padding:14px 16px;font:400 13px/20px var(--taste-sans)}
+    a {color:inherit;text-underline-offset:3px}
+    a:focus-visible {outline:2px solid var(--taste-focus,var(--taste-accent));outline-offset:4px;border-radius:2px}
+    span {display:block;color:var(--taste-muted);font-size:11px}
+  </style>
+  <a href="https://www.inspora.design/posts/source-map-component" target="_blank" rel="noopener noreferrer">Open reference post ↗</a>
+  <span>1440 × 900 reference capture</span>
+</template>
+<template id="palette" data-name="Palette · rendered motion frames" data-w="550">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .palette{padding:21px}
+    .strip{height:62px;display:flex;overflow:hidden;border-radius:8px;box-shadow:0 0 0 1px var(--taste-line)}
+    .strip i{min-width:0}
+    .keys{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 8px;list-style:none;padding:14px 0 0}
+    .keys li{display:flex;gap:6px;align-items:flex-start;min-width:0}
+    .keys i{display:block;flex:none;width:14px;height:14px;border-radius:3px;box-shadow:0 0 0 1px var(--taste-line)}
+    .keys strong,.keys span{display:block;font-size:10px;line-height:15px;overflow-wrap:anywhere;font-weight:500}
+    .keys span,.measure{color:var(--taste-muted);font-weight:400;}
+    code{font:10px/15px ui-monospace,monospace}
+    .measure{font-size:10px;margin-top:13px}
+
+  </style>
+  <div class="palette"><div class="strip" role="img" aria-label="Relative color coverage across sampled frames"><i title="Stage ground · 44.61%" style="flex:44.61;background:#f7f7f7"></i><i title="Dark surface · 35.96%" style="flex:35.96;background:#161619"></i><i title="Primary ink · 10.92%" style="flex:10.92;background:#28303a"></i><i title="Surface fill · 4.77%" style="flex:4.77;background:#ffffff"></i><i title="Hairline · 1.61%" style="flex:1.61;background:#ebebeb"></i><i title="Secondary ink · 0.98%" style="flex:0.98;background:#64707e"></i><i title="Main state accent · 0.38%" style="flex:0.38;background:#78a5da"></i><i title="Source blue · 0.21%" style="flex:0.21;background:#e9f3ff"></i><i title="Source rose · 0.19%" style="flex:0.19;background:#ffedf3"></i><i title="Source lilac · 0.18%" style="flex:0.18;background:#f0e8fc"></i><i title="Source teal · 0.17%" style="flex:0.17;background:#e7f4f1"></i></div>
+      <ul class="keys"><li><i style="background:#f7f7f7"></i><div><code>#f7f7f7</code><strong>Stage ground</strong>
+        <span>44.61% · in #f7f7f7 role group</span></div></li><li><i style="background:#161619"></i><div><code>#161619</code><strong>Dark surface</strong>
+        <span>35.96% · in #151619 role group</span></div></li><li><i style="background:#28303a"></i><div><code>#28303a</code><strong>Primary ink</strong>
+        <span>10.92% · in #29303a role group</span></div></li><li><i style="background:#ffffff"></i><div><code>#ffffff</code><strong>Surface fill</strong>
+        <span>4.77% · in #ffffff role group</span></div></li><li><i style="background:#ebebeb"></i><div><code>#ebebeb</code><strong>Hairline</strong>
+        <span>1.61% · in #ebebeb role group</span></div></li><li><i style="background:#64707e"></i><div><code>#64707e</code><strong>Secondary ink</strong>
+        <span>0.98% · in #65717f role group</span></div></li><li><i style="background:#78a5da"></i><div><code>#78a5da</code><strong>Main state accent</strong>
+        <span>0.38% · in #71a9da role group</span></div></li><li><i style="background:#e9f3ff"></i><div><code>#e9f3ff</code><strong>Source blue</strong>
+        <span>0.21% · in #e9f3ff role group</span></div></li><li><i style="background:#ffedf3"></i><div><code>#ffedf3</code><strong>Source rose</strong>
+        <span>0.19% · in #ffedf4 role group</span></div></li><li><i style="background:#f0e8fc"></i><div><code>#f0e8fc</code><strong>Source lilac</strong>
+        <span>0.18% · in #f0e8fc role group</span></div></li><li><i style="background:#e7f4f1"></i><div><code>#e7f4f1</code><strong>Source teal</strong>
+        <span>0.17% · in #e7f4f1 role group</span></div></li></ul><p class="measure">21 frames · nearest role-color groups · sampled hex on each band</p></div>
+</template>
+<template id="fonts" data-name="Fonts · rendered specimens" data-w="488">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .face{padding:18px 24px;display:grid;grid-template-columns:100px 1fr;gap:6px 18px;align-items:center}
+    .face+.face{border-top:1px solid var(--taste-line)}
+    .letters{font-size:68px;line-height:1;letter-spacing:-.068em;font-weight:500}
+    .face-info{min-width:0;font-size:10px;line-height:15px;color:var(--taste-muted)}
+    .face-info strong{display:block;font-size:13px;color:var(--taste-ink);}
+    .alphabet{word-break:break-all;color:var(--taste-ink);margin:4px 0}
+    .mono,.mono .letters{font-family:ui-monospace,monospace}
+    ul{grid-column:1/-1;list-style:none;padding:0;}
+    li{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--taste-line);padding:5px 0;}
+    li span:last-child{font:10px/14px var(--taste-sans);color:var(--taste-muted);}
+
+  </style>
+  <section class="face sans"><div class="letters">Aa</div><div class="face-info"><strong>Inter</strong>
+          <p class="alphabet">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz<br>0123456789</p>
+          <p>Open-licensed swap for the unidentified clip type.</p></div><ul><li><span style="font-weight:400">Weight 400</span><span>source body</span></li><li><span style="font-weight:510">Weight 510</span><span>field key</span></li><li><span style="font-weight:610">Weight 610</span><span>source title</span></li></ul></section>
+</template>
+<template id="type-scale" data-name="Type scale · fitted text styles" data-w="440">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .types{padding:12px 21px}
+    .type{padding:8px 0;border-bottom:1px solid var(--taste-line)}
+    .type:last-child{border-bottom:0}
+    .type span{display:block;margin-top:4px;font-size:10px;color:var(--taste-muted);}
+
+  </style>
+  <div class="types"><div class="type"><p style="font:610 13px/18px var(--taste-sans);letter-spacing:-.023em">Review record</p><span>Source title · 610 · ≈13/18 · -.023em</span></div><div class="type"><p style="font:400 11px/22px var(--taste-sans);letter-spacing:0">Read the record alongside its fields.</p><span>Source body · 400 · ≈11/22 · 0</span></div><div class="type"><p style="font:510 10px/14px var(--taste-sans);letter-spacing:0">Responsible owner</p><span>Field key · 510 · ≈10/14 · 0</span></div></div>
+</template>
+<template id="signature" data-name="Signature · linked source and fields" data-w="704">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .map-stage{--paper:#fff;--ground:var(--taste-ground);--edge:#ebebeb;--ink:#29303a;--soft:#65717f;
+      --blue:#244c7a;--blue-fill:#e9f3ff;--blue-wire:#71a9da;--lilac:#5a437a;--lilac-fill:#f0e8fc;--lilac-wire:#ab83d6;
+      --rose:#612e4a;--rose-fill:#ffedf4;--rose-wire:#d883a6;--gold:#785521;--gold-fill:#fff4dc;--gold-wire:#ceab57;
+      --teal:#1f6558;--teal-fill:#e7f4f1;--teal-wire:#60ab9b;--neutral:#5a646f;--neutral-fill:#f2f2f2;--source-inset:#fafafa;
+      background:var(--ground);color:var(--ink);padding:25px 20px 18px;min-height:312px;transition:background 220ms,color 220ms;}
+    .map-stage[data-theme="dark"]{--paper:#202124;--ground:#151619;--edge:#2e3035;--ink:#e2e6ec;--soft:#aab1bf;
+      --blue:#c6dfff;--blue-fill:#2c4159;--blue-wire:#709fda;--lilac:#dec7f8;--lilac-fill:#473458;--lilac-wire:#af87c9;
+      --rose:#fac4d9;--rose-fill:#502f43;--gold:#f1d6a3;--gold-fill:#50412b;--teal:#b7eadf;--teal-fill:#21443e;
+      --neutral:#b0b6c0;--neutral-fill:#2b2c30;--source-inset:#252629;}
+    .blue{--tint:var(--blue);--fill:var(--blue-fill);--strand:var(--blue-wire)}
+    .lilac{--tint:var(--lilac);--fill:var(--lilac-fill);--strand:var(--lilac-wire)}
+    .teal{--tint:var(--teal);--fill:var(--teal-fill);--strand:var(--teal-wire)}
+    .rose{--tint:var(--rose);--fill:var(--rose-fill);--strand:var(--rose-wire)}
+    .gold{--tint:var(--gold);--fill:var(--gold-fill);--strand:var(--gold-wire)}
+    .neutral{--tint:var(--neutral);--fill:var(--neutral-fill)}
+    .map-mount{position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1.17fr) minmax(0,.91fr);
+      gap:clamp(19px,6vw,48px);align-items:start;max-width:652px;margin:0 auto;}
+    .source-plate,.fields{position:relative;border:1px solid var(--edge);background:var(--paper);border-radius:var(--taste-radius);
+      box-shadow:0 1px 3px #0000000b,0 5px 15px #00000006;transition:background 220ms;border-collapse:separate;}
+    header{min-height:48px;display:flex;align-items:center;gap:7px;padding:8px;border-bottom:1px solid var(--edge);}
+    .letter-icon{border:1px solid var(--edge);border-radius:5px;color:var(--blue);background:var(--blue-fill);width:23px;height:23px;flex:none;display:grid;place-items:center}
+    .field-icon{background:var(--neutral-fill);color:var(--neutral)}
+    header strong,header span:not(.letter-icon){display:block}
+    header strong{font-size:11px;line-height:15px;font-weight:620;letter-spacing:-.02em;}
+    header span:not(.letter-icon){font-size:9px;line-height:13px;color:var(--soft);}
+    .source-body{padding:10px 9px 14px;margin:6px 5px 5px;min-height:149px;
+      border-radius:6px;background:var(--source-inset);}
+    header .field-count{margin-left:auto;text-align:right;padding:2px 5px;background:var(--blue-fill);
+      color:var(--blue);border-radius:4px;font-variant-numeric:tabular-nums;}
+    .field-kind{color:var(--soft);font:8px/1 ui-monospace,monospace}
+    @media(max-width:570px){.field-kind{display:none}}
+    .source-body h2{font-size:13px;line-height:18px;font-weight:610;letter-spacing:-.023em;margin-bottom:8px;}
+    .source-body p{font-size:11px;line-height:22px;color:var(--soft);}
+    .mark{border:0;border-radius:3px;padding:0 2px;background:var(--fill);color:var(--tint);font-size:inherit;font-weight:510;white-space:nowrap;cursor:pointer}
+    .mark{transition:box-shadow 160ms,background 160ms}
+    .mark:is(:hover,[data-active]){box-shadow:0 0 0 1px var(--strand)}
+    .mark:active{background:color-mix(in srgb,var(--strand),var(--paper) 70%)}
+    .mapped-list{display:grid;gap:2px;padding:5px}
+    .mapped{display:grid;grid-template-columns:max-content auto minmax(0,1fr);align-items:center;gap:3px;min-height:27px;padding:3px 4px;background:transparent;
+      width:100%;text-align:left;border:1px solid transparent;color:var(--ink);border-radius:5px;font-size:10px;line-height:14px;}
+    .mapped:is(:hover,[data-active]):not(:disabled){border-color:var(--edge);background:var(--fill)}
+    .mapped .key{color:var(--tint);background:var(--fill);border-radius:3px;padding:1px 4px;line-height:14px;font-weight:510}
+    .mapped .value,.mapped .missing{grid-column:3;justify-self:end;font-variant-numeric:tabular-nums}
+    .mapped .value{position:relative;font-weight:560;text-align:right;overflow-wrap:anywhere;transition:color 170ms;}
+    .mapped[data-pending] .value{color:transparent}
+    .mapped[data-pending] .value::after{content:"";position:absolute;inset:calc(50% - 2px) 0 auto auto;width:min(33px,100%);height:4px;
+      border-radius:2px;background:var(--edge);}
+    .mapped[data-arrived]{animation:field-ink 490ms var(--taste-ease) both;}
+    @keyframes field-ink{from{background:var(--fill)}to{background:transparent}}
+    .missing{color:var(--soft);font-size:9px}
+    .mapping-svg{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;overflow:visible;}
+    .thread{opacity:.59;transition:opacity 230ms}
+    .thread[data-muted]{opacity:.14}
+    .thread[data-active]{opacity:1}
+    .wire{fill:none;stroke:var(--strand);stroke-width:1;stroke-dasharray:1;stroke-dashoffset:1;transition:stroke-dashoffset 640ms var(--taste-ease),stroke-width 170ms}
+    .thread[data-drawn] .wire{stroke-dashoffset:0}
+    .thread[data-active] .wire{stroke-width:1.65}
+    .tip{fill:var(--paper);stroke:var(--strand);stroke-width:1px;opacity:0;transition:opacity 200ms;}
+    .bead{fill:var(--strand);opacity:0;transition:opacity 130ms}
+    .thread[data-pulse] .bead{opacity:.9}
+    .thread[data-drawn] .tip{opacity:1}
+    .tool{background:var(--paper);border-color:var(--edge);color:var(--ink)}
+    .tool[aria-pressed="true"]{box-shadow:inset 0 0 0 1px var(--edge);}
+    @media(max-width:430px){.map-stage{padding:15px 11px}.map-mount{gap:15px}.source-body{padding:9px 6px 12px}.source-body p{font-size:10px;line-height:21px}.mapped .key{padding-inline:2px}.mapped{font-size:9px}.mapped-list{padding:4px}.missing{font-size:8px}}
+    @media(pointer:coarse){.mapped{min-height:39px}.toolbar .tool{min-height:44px}}
+
+  </style>
+  <div class="map-stage" data-theme="light">
+      <div class="map-mount">
+        <svg aria-hidden="true" class="mapping-svg"><g class="thread blue" data-thread="0"><path class="wire" pathLength="1"/><circle r="2" class="tip"/><circle r="2.6" class="bead"/></g><g class="thread lilac" data-thread="1"><path class="wire" pathLength="1"/><circle r="2" class="tip"/><circle r="2.6" class="bead"/></g><g class="thread teal" data-thread="2"><path class="wire" pathLength="1"/><circle r="2" class="tip"/><circle r="2.6" class="bead"/></g><g class="thread gold" data-thread="3"><path class="wire" pathLength="1"/><circle r="2" class="tip"/><circle r="2.6" class="bead"/></g><g class="thread rose" data-thread="4"><path class="wire" pathLength="1"/><circle r="2" class="tip"/><circle r="2.6" class="bead"/></g></svg>
+        <article class="source-plate">
+          <header><span class="letter-icon"><svg viewBox="0 0 16 16" width="14" height="14" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='M4 2.5h5.5L12 5v8.5H4zm5.3.1V5H12M6 8h4m-4 2h4'/></svg></span><div><strong>Message</strong><span>Recorded notes from the logistics review.</span></div></header>
+          <div class="source-body"><h2>Supplier confirmation</h2><p><button type="button" class="mark rose" data-token="4" aria-label="Contact: Nora Chen">Nora Chen</button> from <button type="button" class="mark blue" data-token="0" aria-label="Counterparty: Sable Transit">Sable Transit</button> sent the estimate for <button type="button" class="mark lilac" data-token="1" aria-label="Reference: FR-184">FR-184</button>. The quoted total is <button type="button" class="mark teal" data-token="2" aria-label="Quoted total: $16,240">$16,240</button> with delivery requested by <button type="button" class="mark gold" data-token="3" aria-label="Delivery date: 12 May">12 May</button>. Please check the consignee before release.</p></div>
+        </article>
+        <section class="fields">
+          <header><span class="letter-icon field-icon"><svg viewBox="0 0 16 16" width="14" height="14" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m2.5 6 5.5-3 5.5 3L8 9zm0 3 5.5 3 5.5-3'/></svg></span><div><strong>Extracted fields</strong><span>Evidence links</span></div><span class="field-count" data-field-count></span></header>
+          <div class="mapped-list"><button type="button" class="mapped blue" data-target="0"><span class="key">Counterparty</span><span class="field-kind" aria-hidden="true">text</span><span class="value">Sable Transit</span></button><button type="button" class="mapped lilac" data-target="1"><span class="key">Reference</span><span class="field-kind" aria-hidden="true">text</span><span class="value">FR-184</span></button><button type="button" class="mapped teal" data-target="2"><span class="key">Quoted total</span><span class="field-kind" aria-hidden="true">money</span><span class="value">$16,240</span></button><button type="button" class="mapped gold" data-target="3"><span class="key">Delivery date</span><span class="field-kind" aria-hidden="true">date</span><span class="value">12 May</span></button><button type="button" class="mapped rose" data-target="4"><span class="key">Contact</span><span class="field-kind" aria-hidden="true">text</span><span class="value">Nora Chen</span></button><button type="button" class="mapped neutral" data-target="5" disabled><span class="key">Acceptance</span><span class="field-kind" aria-hidden="true">flag</span><span class="missing">Absent</span></button></div>
+        </section>
+      </div>
+      <div class="toolbar"><button type="button" class="tool" data-mode aria-pressed="false">Dark surface</button>
+        <button type="button" class="tool" data-all aria-pressed="true">Show paths</button>
+        <button type="button" class="tool" data-replay aria-pressed="false">Play demo</button>
+      </div>
+      <output class="sr" aria-live="polite">Evidence fields ready</output>
+    </div>
+</template>
+<template id="application" data-name="Application · diligence evidence links" data-w="602">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .map-stage{--paper:#fff;--ground:var(--taste-ground);--edge:#ebebeb;--ink:#29303a;--soft:#65717f;
+      --blue:#244c7a;--blue-fill:#e9f3ff;--blue-wire:#71a9da;--lilac:#5a437a;--lilac-fill:#f0e8fc;--lilac-wire:#ab83d6;
+      --rose:#612e4a;--rose-fill:#ffedf4;--rose-wire:#d883a6;--gold:#785521;--gold-fill:#fff4dc;--gold-wire:#ceab57;
+      --teal:#1f6558;--teal-fill:#e7f4f1;--teal-wire:#60ab9b;--neutral:#5a646f;--neutral-fill:#f2f2f2;--source-inset:#fafafa;
+      background:var(--ground);color:var(--ink);padding:25px 20px 18px;min-height:312px;transition:background 220ms,color 220ms;}
+    .map-stage[data-theme="dark"]{--paper:#202124;--ground:#151619;--edge:#2e3035;--ink:#e2e6ec;--soft:#aab1bf;
+      --blue:#c6dfff;--blue-fill:#2c4159;--blue-wire:#709fda;--lilac:#dec7f8;--lilac-fill:#473458;--lilac-wire:#af87c9;
+      --rose:#fac4d9;--rose-fill:#502f43;--gold:#f1d6a3;--gold-fill:#50412b;--teal:#b7eadf;--teal-fill:#21443e;
+      --neutral:#b0b6c0;--neutral-fill:#2b2c30;--source-inset:#252629;}
+    .blue{--tint:var(--blue);--fill:var(--blue-fill);--strand:var(--blue-wire)}
+    .lilac{--tint:var(--lilac);--fill:var(--lilac-fill);--strand:var(--lilac-wire)}
+    .teal{--tint:var(--teal);--fill:var(--teal-fill);--strand:var(--teal-wire)}
+    .rose{--tint:var(--rose);--fill:var(--rose-fill);--strand:var(--rose-wire)}
+    .gold{--tint:var(--gold);--fill:var(--gold-fill);--strand:var(--gold-wire)}
+    .neutral{--tint:var(--neutral);--fill:var(--neutral-fill)}
+    .map-mount{position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1.17fr) minmax(0,.91fr);
+      gap:clamp(19px,6vw,48px);align-items:start;max-width:652px;margin:0 auto;}
+    .source-plate,.fields{position:relative;border:1px solid var(--edge);background:var(--paper);border-radius:var(--taste-radius);
+      box-shadow:0 1px 3px #0000000b,0 5px 15px #00000006;transition:background 220ms;border-collapse:separate;}
+    header{min-height:48px;display:flex;align-items:center;gap:7px;padding:8px;border-bottom:1px solid var(--edge);}
+    .letter-icon{border:1px solid var(--edge);border-radius:5px;color:var(--blue);background:var(--blue-fill);width:23px;height:23px;flex:none;display:grid;place-items:center}
+    .field-icon{background:var(--neutral-fill);color:var(--neutral)}
+    header strong,header span:not(.letter-icon){display:block}
+    header strong{font-size:11px;line-height:15px;font-weight:620;letter-spacing:-.02em;}
+    header span:not(.letter-icon){font-size:9px;line-height:13px;color:var(--soft);}
+    .source-body{padding:10px 9px 14px;margin:6px 5px 5px;min-height:149px;
+      border-radius:6px;background:var(--source-inset);}
+    header .field-count{margin-left:auto;text-align:right;padding:2px 5px;background:var(--blue-fill);
+      color:var(--blue);border-radius:4px;font-variant-numeric:tabular-nums;}
+    .field-kind{color:var(--soft);font:8px/1 ui-monospace,monospace}
+    @media(max-width:570px){.field-kind{display:none}}
+    .source-body h2{font-size:13px;line-height:18px;font-weight:610;letter-spacing:-.023em;margin-bottom:8px;}
+    .source-body p{font-size:11px;line-height:22px;color:var(--soft);}
+    .mark{border:0;border-radius:3px;padding:0 2px;background:var(--fill);color:var(--tint);font-size:inherit;font-weight:510;white-space:nowrap;cursor:pointer}
+    .mark{transition:box-shadow 160ms,background 160ms}
+    .mark:is(:hover,[data-active]){box-shadow:0 0 0 1px var(--strand)}
+    .mark:active{background:color-mix(in srgb,var(--strand),var(--paper) 70%)}
+    .mapped-list{display:grid;gap:2px;padding:5px}
+    .mapped{display:grid;grid-template-columns:max-content auto minmax(0,1fr);align-items:center;gap:3px;min-height:27px;padding:3px 4px;background:transparent;
+      width:100%;text-align:left;border:1px solid transparent;color:var(--ink);border-radius:5px;font-size:10px;line-height:14px;}
+    .mapped:is(:hover,[data-active]):not(:disabled){border-color:var(--edge);background:var(--fill)}
+    .mapped .key{color:var(--tint);background:var(--fill);border-radius:3px;padding:1px 4px;line-height:14px;font-weight:510}
+    .mapped .value,.mapped .missing{grid-column:3;justify-self:end;font-variant-numeric:tabular-nums}
+    .mapped .value{position:relative;font-weight:560;text-align:right;overflow-wrap:anywhere;transition:color 170ms;}
+    .mapped[data-pending] .value{color:transparent}
+    .mapped[data-pending] .value::after{content:"";position:absolute;inset:calc(50% - 2px) 0 auto auto;width:min(33px,100%);height:4px;
+      border-radius:2px;background:var(--edge);}
+    .mapped[data-arrived]{animation:field-ink 490ms var(--taste-ease) both;}
+    @keyframes field-ink{from{background:var(--fill)}to{background:transparent}}
+    .missing{color:var(--soft);font-size:9px}
+    .mapping-svg{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;overflow:visible;}
+    .thread{opacity:.59;transition:opacity 230ms}
+    .thread[data-muted]{opacity:.14}
+    .thread[data-active]{opacity:1}
+    .wire{fill:none;stroke:var(--strand);stroke-width:1;stroke-dasharray:1;stroke-dashoffset:1;transition:stroke-dashoffset 640ms var(--taste-ease),stroke-width 170ms}
+    .thread[data-drawn] .wire{stroke-dashoffset:0}
+    .thread[data-active] .wire{stroke-width:1.65}
+    .tip{fill:var(--paper);stroke:var(--strand);stroke-width:1px;opacity:0;transition:opacity 200ms;}
+    .bead{fill:var(--strand);opacity:0;transition:opacity 130ms}
+    .thread[data-pulse] .bead{opacity:.9}
+    .thread[data-drawn] .tip{opacity:1}
+    .tool{background:var(--paper);border-color:var(--edge);color:var(--ink)}
+    .tool[aria-pressed="true"]{box-shadow:inset 0 0 0 1px var(--edge);}
+    @media(max-width:430px){.map-stage{padding:15px 11px}.map-mount{gap:15px}.source-body{padding:9px 6px 12px}.source-body p{font-size:10px;line-height:21px}.mapped .key{padding-inline:2px}.mapped{font-size:9px}.mapped-list{padding:4px}.missing{font-size:8px}}
+    @media(pointer:coarse){.mapped{min-height:39px}.toolbar .tool{min-height:44px}}
+
+  </style>
+  <div class="map-stage" data-theme="light">
+      <div class="map-mount">
+        <svg aria-hidden="true" class="mapping-svg"><g class="thread lilac" data-thread="0"><path class="wire" pathLength="1"/><circle r="2" class="tip"/><circle r="2.6" class="bead"/></g><g class="thread teal" data-thread="1"><path class="wire" pathLength="1"/><circle r="2" class="tip"/><circle r="2.6" class="bead"/></g><g class="thread blue" data-thread="2"><path class="wire" pathLength="1"/><circle r="2" class="tip"/><circle r="2.6" class="bead"/></g></svg>
+        <article class="source-plate">
+          <header><span class="letter-icon"><svg viewBox="0 0 16 16" width="14" height="14" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='M4 2.5h5.5L12 5v8.5H4zm5.3.1V5H12M6 8h4m-4 2h4'/></svg></span><div><strong>Evidence note</strong><span>An excerpt from the closing checklist.</span></div></header>
+          <div class="source-body"><h2>Counsel handoff</h2><p>Please send the <button type="button" class="mark blue" data-token="2" aria-label="Document: Escrow letter">Escrow letter</button> draft back to the <button type="button" class="mark lilac" data-token="0" aria-label="Owner: North legal team">North legal team</button> before <button type="button" class="mark teal" data-token="1" aria-label="Cutoff: 18 Dec">18 Dec</button>. Ask if any exhibits are still pending.</p></div>
+        </article>
+        <section class="fields">
+          <header><span class="letter-icon field-icon"><svg viewBox="0 0 16 16" width="14" height="14" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m2.5 6 5.5-3 5.5 3L8 9zm0 3 5.5 3 5.5-3'/></svg></span><div><strong>Extracted fields</strong><span>Evidence links</span></div><span class="field-count" data-field-count></span></header>
+          <div class="mapped-list"><button type="button" class="mapped lilac" data-target="0"><span class="key">Owner</span><span class="field-kind" aria-hidden="true">text</span><span class="value">North legal team</span></button><button type="button" class="mapped teal" data-target="1"><span class="key">Cutoff</span><span class="field-kind" aria-hidden="true">date</span><span class="value">18 Dec</span></button><button type="button" class="mapped blue" data-target="2"><span class="key">Document</span><span class="field-kind" aria-hidden="true">text</span><span class="value">Escrow letter</span></button><button type="button" class="mapped gold" data-target="3" disabled><span class="key">Authority</span><span class="field-kind" aria-hidden="true">text</span><span class="missing">Absent</span></button></div>
+        </section>
+      </div>
+      <div class="toolbar"><button type="button" class="tool" data-mode aria-pressed="false">Dark surface</button>
+        <button type="button" class="tool" data-all aria-pressed="true">Show paths</button>
+
+      </div>
+      <output class="sr" aria-live="polite">Evidence fields ready</output>
+    </div>
+</template>
+<script data-demo-runtime>
+function mountDemo(root, factory) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const el = selector => root.querySelector(selector);
+  const all = selector => [...root.querySelectorAll(selector)];
+  const on = (target, event, handler, options = {}) =>
+    target?.addEventListener(event, handler, {...options,signal});
+  const clock = new Set();
+  const later = (callback, ms) => {
+    const timer = setTimeout(() => {clock.delete(timer);callback();},ms);
+    clock.add(timer);
+    return timer;
+  };
+  const clear = timer => {clearTimeout(timer);clock.delete(timer);};
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const stop = factory({root,el,all,on,later,clear,reduced,signal});
+  return () => {
+    controller.abort();
+    for (const timer of clock) clearTimeout(timer);
+    stop?.();
+  };
+}
+function observedReplay(ctx, start, stop, interval) {
+  const {root,el,on,later,clear,reduced}=ctx;
+  const button=el('[data-replay]');
+  if(!button) return;
+  const autoplay=!new URLSearchParams(location.search).has('hands-on');
+  let running=false, timer=null, seen=false;
+  const sync=()=>{
+    button.setAttribute('aria-pressed',String(running));
+    button.textContent=running?'Pause demo':'Play demo';
+  };
+  const quit=()=>{
+    if(!running)return;
+    running=false;
+    clear(timer);
+    stop?.();
+    sync();
+  };
+  const step=()=>{
+    if(!running)return;
+    start();
+    timer=later(step,interval);
+  };
+  const play=(autostart=false)=>{
+    if(reduced.matches || running)return;
+    running=true;
+    sync();
+    if(autostart)timer=later(step,520);
+    else step();
+  };
+  on(button,'click',()=>running?quit():play());
+  on(root,'pointerdown',event=>{if(!event.composedPath().includes(button))quit();},{capture:true});
+  on(root,'keydown',event=>{if(event.key!=='Tab'&&!event.composedPath().includes(button))quit();},{capture:true});
+  const motionChange=()=>{
+    button.disabled=reduced.matches;
+    if(reduced.matches)quit();
+  };
+  on(reduced,'change',motionChange);
+  on(document,'visibilitychange',()=>{if(document.hidden)quit();});
+  motionChange();
+  sync();
+  const observer=new IntersectionObserver(([entry])=>{
+    if(entry.isIntersecting&&!seen){seen=true;if(autoplay)play(true);}
+    else if(!entry.isIntersecting&&running){quit();}
+  },{threshold:.6});
+  observer.observe(root.host);
+  on(ctx.signal,'abort',()=>observer.disconnect(),{once:true});
+}
+</script>
+<script data-piece-script="signature">
+taste.setup("signature",root=>mountDemo(root,ctx=>{
+      const {el,all,on,later,clear,reduced}=ctx;
+      const stage=el('.map-stage'), mount=el('.map-mount'), svg=el('svg.mapping-svg'), mode=el('[data-mode]'), show=el('[data-all]');
+      let locked=null,draw=true,timers=[],pulseFrame=0,pulsing=null;
+      const links=all('.thread').map(group=>{
+        const index=group.dataset.thread;
+        return {group,token:el('[data-token="'+index+'"]'),field:el('[data-target="'+index+'"]'),index};
+      });
+      const layout=()=>{
+        const r=mount.getBoundingClientRect(), w=mount.clientWidth||1, h=mount.clientHeight||1;
+        const sx=w/(r.width||1),sy=h/(r.height||1);
+        svg.setAttribute('viewBox','0 0 '+w+' '+h);
+        for(const {token,field,group} of links){
+          const a=token.getBoundingClientRect(), b=field.getBoundingClientRect(), letter=token.closest('article').getBoundingClientRect();
+          const x1=(a.right-r.left)*sx+1,y1=(a.bottom-r.top)*sy-3,x2=(b.left-r.left)*sx-2,y2=(b.top+b.height/2-r.top)*sy;
+          const bend=(letter.right-r.left)*sx+7, dx=x2-bend;
+          const d='M'+x1+' '+y1+' C'+((x1+bend)*.5)+' '+y1+' '+(bend-14)+' '+y1+' '+bend+' '+(y1+(y2-y1)*.44)
+            +' S'+(x2-dx*.29)+' '+y2+' '+x2+' '+y2;
+          group.querySelector('path').setAttribute('d',d);
+          group.querySelector('circle').setAttribute('cx',x2);group.querySelector('circle').setAttribute('cy',y2);
+        }
+      };
+      const highlight=index=>{
+        for(const link of links){
+          const lit=link.index===index;
+          for(const item of [link.token,link.field,link.group])item.toggleAttribute('data-active',lit);
+          link.group.toggleAttribute('data-muted',index!==null&&!lit);
+        }
+      };
+      const paths=value=>{
+        draw=value;show.setAttribute('aria-pressed',String(value));
+        for(const {group} of links)group.toggleAttribute('data-drawn',value);
+      };
+      const endPulse=()=>{
+        cancelAnimationFrame(pulseFrame);pulsing?.removeAttribute('data-pulse');pulsing=null;
+      };
+      const pulse=group=>{
+        endPulse();
+        if(!draw||reduced.matches)return;
+        const path=group.querySelector('path'),bead=group.querySelector('.bead'),length=path.getTotalLength();
+        if(!length)return;
+        pulsing=group;group.dataset.pulse='';const start=performance.now();
+        const travel=now=>{
+          const t=Math.min((now-start)/490,1),point=path.getPointAtLength(length*(t*t*(3-2*t)));
+          bead.setAttribute('cx',point.x);bead.setAttribute('cy',point.y);
+          if(t<1)pulseFrame=requestAnimationFrame(travel);else endPulse();
+        };
+        pulseFrame=requestAnimationFrame(travel);
+      };
+      const theme=dark=>{stage.dataset.theme=dark?'dark':'light';mode.setAttribute('aria-pressed',String(dark));mode.textContent=dark?'Light surface':'Dark surface';};
+      const connect=({index,token,field,group})=>{
+        for(const button of [token,field]){
+          on(button,'pointerenter',()=>highlight(index));
+          on(button,'pointerleave',()=>highlight(locked));
+          on(button,'focus',()=>highlight(index));
+          on(button,'blur',()=>highlight(locked));
+          on(button,'click',()=>{
+            locked=locked===index?null:index;highlight(locked);
+            if(locked!==null&&!draw)paths(true);
+            if(locked!==null)pulse(group);else endPulse();
+            el('output').value=locked===null?'Evidence link cleared':field.textContent.trim()+' linked to source';
+          });
+        }
+      };
+      links.forEach(connect);paths(true);layout();
+      el('[data-field-count]').textContent=links.length+'/'+all('.mapped').length+' linked';
+      on(mode,'click',()=>theme(stage.dataset.theme!=='dark'));
+      on(show,'click',()=>{endPulse();paths(!draw);});
+      on(stage,'keydown',event=>{if(event.key==='Escape'){locked=null;highlight(null);}});
+      const resize=new ResizeObserver(layout);resize.observe(mount);
+      document.fonts.ready.then(()=>{if(!ctx.signal.aborted)layout();});
+      const stop=()=>{
+        timers.forEach(clear);timers=[];highlight(locked);
+        for(const {field} of links){delete field.dataset.pending;delete field.dataset.arrived;}
+        paths(true);
+      };
+      observedReplay(ctx,()=>{
+        stop();paths(false);
+        for(const [i,link] of links.entries()){
+          link.field.dataset.pending='';
+          const start=235+i*640;
+          timers.push(later(()=>{
+            draw=true;show.setAttribute('aria-pressed','true');link.group.dataset.drawn='';
+            highlight(link.index);
+          },start));
+          timers.push(later(()=>{
+            delete link.field.dataset.pending;link.field.dataset.arrived='';
+          },start+600));
+        }
+        timers.push(later(()=>highlight(null),3700));
+      },stop,5600);
+      return ()=>{endPulse();resize.disconnect();};
+    }));
+</script>
+<script data-piece-script="application">
+taste.setup("application",root=>mountDemo(root,ctx=>{
+      const {el,all,on,later,clear,reduced}=ctx;
+      const stage=el('.map-stage'), mount=el('.map-mount'), svg=el('svg.mapping-svg'), mode=el('[data-mode]'), show=el('[data-all]');
+      let locked=null,draw=true,timers=[],pulseFrame=0,pulsing=null;
+      const links=all('.thread').map(group=>{
+        const index=group.dataset.thread;
+        return {group,token:el('[data-token="'+index+'"]'),field:el('[data-target="'+index+'"]'),index};
+      });
+      const layout=()=>{
+        const r=mount.getBoundingClientRect(), w=mount.clientWidth||1, h=mount.clientHeight||1;
+        const sx=w/(r.width||1),sy=h/(r.height||1);
+        svg.setAttribute('viewBox','0 0 '+w+' '+h);
+        for(const {token,field,group} of links){
+          const a=token.getBoundingClientRect(), b=field.getBoundingClientRect(), letter=token.closest('article').getBoundingClientRect();
+          const x1=(a.right-r.left)*sx+1,y1=(a.bottom-r.top)*sy-3,x2=(b.left-r.left)*sx-2,y2=(b.top+b.height/2-r.top)*sy;
+          const bend=(letter.right-r.left)*sx+7, dx=x2-bend;
+          const d='M'+x1+' '+y1+' C'+((x1+bend)*.5)+' '+y1+' '+(bend-14)+' '+y1+' '+bend+' '+(y1+(y2-y1)*.44)
+            +' S'+(x2-dx*.29)+' '+y2+' '+x2+' '+y2;
+          group.querySelector('path').setAttribute('d',d);
+          group.querySelector('circle').setAttribute('cx',x2);group.querySelector('circle').setAttribute('cy',y2);
+        }
+      };
+      const highlight=index=>{
+        for(const link of links){
+          const lit=link.index===index;
+          for(const item of [link.token,link.field,link.group])item.toggleAttribute('data-active',lit);
+          link.group.toggleAttribute('data-muted',index!==null&&!lit);
+        }
+      };
+      const paths=value=>{
+        draw=value;show.setAttribute('aria-pressed',String(value));
+        for(const {group} of links)group.toggleAttribute('data-drawn',value);
+      };
+      const endPulse=()=>{
+        cancelAnimationFrame(pulseFrame);pulsing?.removeAttribute('data-pulse');pulsing=null;
+      };
+      const pulse=group=>{
+        endPulse();
+        if(!draw||reduced.matches)return;
+        const path=group.querySelector('path'),bead=group.querySelector('.bead'),length=path.getTotalLength();
+        if(!length)return;
+        pulsing=group;group.dataset.pulse='';const start=performance.now();
+        const travel=now=>{
+          const t=Math.min((now-start)/490,1),point=path.getPointAtLength(length*(t*t*(3-2*t)));
+          bead.setAttribute('cx',point.x);bead.setAttribute('cy',point.y);
+          if(t<1)pulseFrame=requestAnimationFrame(travel);else endPulse();
+        };
+        pulseFrame=requestAnimationFrame(travel);
+      };
+      const theme=dark=>{stage.dataset.theme=dark?'dark':'light';mode.setAttribute('aria-pressed',String(dark));mode.textContent=dark?'Light surface':'Dark surface';};
+      const connect=({index,token,field,group})=>{
+        for(const button of [token,field]){
+          on(button,'pointerenter',()=>highlight(index));
+          on(button,'pointerleave',()=>highlight(locked));
+          on(button,'focus',()=>highlight(index));
+          on(button,'blur',()=>highlight(locked));
+          on(button,'click',()=>{
+            locked=locked===index?null:index;highlight(locked);
+            if(locked!==null&&!draw)paths(true);
+            if(locked!==null)pulse(group);else endPulse();
+            el('output').value=locked===null?'Evidence link cleared':field.textContent.trim()+' linked to source';
+          });
+        }
+      };
+      links.forEach(connect);paths(true);layout();
+      el('[data-field-count]').textContent=links.length+'/'+all('.mapped').length+' linked';
+      on(mode,'click',()=>theme(stage.dataset.theme!=='dark'));
+      on(show,'click',()=>{endPulse();paths(!draw);});
+      on(stage,'keydown',event=>{if(event.key==='Escape'){locked=null;highlight(null);}});
+      const resize=new ResizeObserver(layout);resize.observe(mount);
+      document.fonts.ready.then(()=>{if(!ctx.signal.aborted)layout();});
+      const stop=()=>{
+        timers.forEach(clear);timers=[];highlight(locked);
+        for(const {field} of links){delete field.dataset.pending;delete field.dataset.arrived;}
+        paths(true);
+      };
+      observedReplay(ctx,()=>{
+        stop();paths(false);
+        for(const [i,link] of links.entries()){
+          link.field.dataset.pending='';
+          const start=235+i*640;
+          timers.push(later(()=>{
+            draw=true;show.setAttribute('aria-pressed','true');link.group.dataset.drawn='';
+            highlight(link.index);
+          },start));
+          timers.push(later(()=>{
+            delete link.field.dataset.pending;link.field.dataset.arrived='';
+          },start+600));
+        }
+        timers.push(later(()=>highlight(null),3700));
+      },stop,5600);
+      return ()=>{endPulse();resize.disconnect();};
+    }));
+</script>
+</body>
+</html>
