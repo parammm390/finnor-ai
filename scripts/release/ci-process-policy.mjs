@@ -46,6 +46,13 @@ export function verifyCiProcess(root, { productionConcurrencyGroup = "finnor-pro
     "S4 must verify the actual Python, NumPy, SciPy and HiGHS identity before owner execution")
   const pr = workflows["pr-verdict.yml"] ?? ""
   const production = workflows["production-release.yml"] ?? ""
+  const migrationParity = workflowJob(ci, "supabase-migration-parity")
+  require(migrationParity.includes("pgvector/pgvector:pg17@sha256:")
+    && migrationParity.includes("bash scripts/release/test-supabase-migration-parity.sh")
+    && !/^\s+(?:if|continue-on-error):/m.test(migrationParity)
+    && workflowJob(pr, "backend").includes("uses: ./.github/workflows/ci.yml")
+    && workflowJob(production, "backend-release-gate").includes("uses: ./.github/workflows/ci.yml"),
+    "Supabase PostgreSQL 17 migration parity must run in both required backend gates")
   const projectZ = workflowJob(ci, "project-z-public")
   const projectZ4 = workflowJob(ci, "project-z-public-z4")
   const projectZAssets = workflowJob(ci, "project-z-native-assets")

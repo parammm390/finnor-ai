@@ -14,13 +14,34 @@ BEGIN
    RAISE EXCEPTION 'SPECIALIST_ROLE_UNSAFE';
   END IF;
  END LOOP;
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname=current_user AND rolsuper) THEN
+  EXECUTE format('GRANT finnor_specialist_owner TO %I WITH INHERIT TRUE, SET TRUE',current_user);
+ END IF;
 END $roles$;
 CREATE SCHEMA finnor_specialist AUTHORIZATION finnor_specialist_owner;
 REVOKE ALL ON SCHEMA finnor_specialist FROM PUBLIC;
 GRANT USAGE ON SCHEMA finnor_specialist TO finnor_specialist_adapter,finnor_specialist_candidate,
  finnor_specialist_proof,finnor_specialist_projection,finnor_specialist_reader;
 GRANT USAGE ON SCHEMA finnor_os TO finnor_specialist_owner;
-GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system(),pg_catalog.pg_control_checkpoint() TO finnor_specialist_owner;
+-- The migration owner can read the control functions but cannot delegate them.
+CREATE FUNCTION finnor_os.specialist_primary_control()
+RETURNS TABLE(system_identifier bigint,timeline_id integer)
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+ SELECT s.system_identifier,c.timeline_id
+ FROM pg_control_system() s CROSS JOIN pg_control_checkpoint() c
+$$;
+REVOKE ALL ON FUNCTION finnor_os.specialist_primary_control() FROM PUBLIC;
+DO $control_acl$
+DECLARE grantee name;
+BEGIN
+ FOR grantee IN SELECT DISTINCT r.rolname FROM pg_proc p
+  CROSS JOIN LATERAL aclexplode(p.proacl) a JOIN pg_roles r ON r.oid=a.grantee
+  WHERE p.oid='finnor_os.specialist_primary_control()'::regprocedure AND a.grantee<>p.proowner
+ LOOP
+  EXECUTE format('REVOKE ALL ON FUNCTION finnor_os.specialist_primary_control() FROM %I',grantee);
+ END LOOP;
+END $control_acl$;
+GRANT EXECUTE ON FUNCTION finnor_os.specialist_primary_control() TO finnor_specialist_owner;
 SET ROLE finnor_specialist_owner;
 ALTER DEFAULT PRIVILEGES IN SCHEMA finnor_specialist REVOKE ALL ON TABLES FROM PUBLIC;
 ALTER DEFAULT PRIVILEGES IN SCHEMA finnor_specialist REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
@@ -109,14 +130,15 @@ BEGIN
 END $immutable$;
 CREATE FUNCTION finnor_specialist.primary_identity() RETURNS jsonb
 LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
- SELECT jsonb_build_object('systemIdentifier',s.system_identifier::text,'databaseOid',d.oid::text,
+ SELECT jsonb_build_object('systemIdentifier',c.system_identifier::text,'databaseOid',d.oid::text,
   'timeline',c.timeline_id::text,'postmasterStartedAt',pg_postmaster_start_time()::text,
-  'incarnation',encode(sha256(convert_to(concat_ws(':',s.system_identifier::text,d.oid::text,
+  'incarnation',encode(sha256(convert_to(concat_ws(':',c.system_identifier::text,d.oid::text,
    c.timeline_id::text,pg_postmaster_start_time()::text),'UTF8')),'hex'))
- FROM pg_control_system() s CROSS JOIN pg_control_checkpoint() c
+ FROM finnor_os.specialist_primary_control() c
  JOIN pg_database d ON d.datname=current_database()
  WHERE NOT pg_is_in_recovery()
 $$;
+REVOKE ALL ON FUNCTION finnor_specialist.primary_identity() FROM PUBLIC;
 CREATE FUNCTION finnor_specialist.assert_role(t uuid,p uuid,kind text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,finnor_specialist,pg_temp AS $$
 DECLARE expected text;
@@ -888,3 +910,8 @@ RESET ROLE;
 
 CREATE TRIGGER candidate_transactions_immutable BEFORE UPDATE OR DELETE
  ON finnor_specialist.candidate_transactions FOR EACH ROW EXECUTE FUNCTION finnor_specialist.immutable();
+DO $roles$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname=current_user AND rolsuper) THEN
+  EXECUTE format('GRANT finnor_specialist_owner TO %I WITH INHERIT FALSE, SET FALSE',current_user);
+ END IF;
+END $roles$;

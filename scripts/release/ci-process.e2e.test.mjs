@@ -433,6 +433,10 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
   const mutations = [
     ["unreadable-workflow-title", "ci.yml", text => text.replace(/^name:.*$/m, "name: backend-ci")],
     ["unnamed-workflow-job", "ci.yml", text => text.replace(/^    name:.*\n/m, "")],
+    ["supabase-migration-parity-optional", "ci.yml", text => {
+      const block = workflowJob(text, "supabase-migration-parity")
+      return text.replace(block, block.replace("    runs-on:", "    continue-on-error: true\n    runs-on:"))
+    }],
     ["w1-integration-branch-omitted", "w1-owning-verification.yml", text => text.replace(", codex/zw-integration-quality-20261115", "")],
     ["w3-integration-branch-omitted", "w3-owning-verification.yml", text => text.replace(", codex/zw-integration-quality-20261115", "")],
     ["w1-controls-omitted", "w1-owning-verification.yml", text => text.replace(", owning-regressions]", "]")],

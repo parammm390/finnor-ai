@@ -4236,7 +4236,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/migrations-bundle.ts",
-      "sha256": "f310dbb35e7a6a8cf27a8cc5f2e21a67baad5f38e230e9e789d7dfee7ed240d9"
+      "sha256": "62e1094c6581a5b83ae47f526294bac6eb8b6cd4b06837537ec88e9edc995608"
     },
     {
       "path": "finnor-os/packages/db/migrations/0150_portfolio_resource_clearing.sql",
@@ -4948,7 +4948,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/migrations/0204_postz_w2_specialist_publication_authority.sql",
-      "sha256": "282bb7d1d9024e8f974bc8ecd1b87baf550259925156d2daf6ee75f6eeec701a"
+      "sha256": "9b83d8fdb55fbd459505347db99725b9f10b04eb2ae21ab51607866b5acaf32a"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/metalevel-policy/checker.ts",
@@ -6171,5 +6171,5 @@ export default {
       "sha256": "8d1442ef1d69429bd2d109e77be83a36bbd6004ec7a63e144ba19843d09ca278"
     }
   ],
-  "sourceDigest": "19ce007be4234d7152a040f0faceaebcb9eef3647e20e1e42ef8a8f3b7183734"
+  "sourceDigest": "d6f7abe939a4c3675407b65eff41067be0ec1f1760f3fcff762948186d4df18e"
 } as const;

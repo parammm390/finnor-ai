@@ -19,6 +19,37 @@ defaults:
   run:
     working-directory: finnor-os
 jobs:
+  supabase-migration-parity:
+    name: "Database - Supabase PostgreSQL 17 migration parity"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+        env:
+          POSTGRES_USER: supabase_admin
+          POSTGRES_PASSWORD: local-fixture-only
+        ports: ["5432/tcp"]
+        options: >-
+          --health-cmd "pg_isready -U supabase_admin" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.22.3
+          cache: npm
+          cache-dependency-path: finnor-os/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Apply all migrations as the Supabase-shaped owner
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
+        run: bash scripts/release/test-supabase-migration-parity.sh
+
   project-z-native-assets:
     name: "Z4 setup - Build locked proof binaries"
     runs-on: ubuntu-latest
