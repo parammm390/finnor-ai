@@ -25,6 +25,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { PE_WORLD_ROOT_TYPES, type PeWorldRootType } from "@finnor/shared-types";
+import type { ModelSelectionInput } from "@finnor/policy-schema";
 import { money, provenanceColumns, archivable, bytea } from "./columns";
 
 // Everything Finnor owns lives in its own Postgres schema — this is what lets it
@@ -997,6 +998,7 @@ export const workInputs = pgTable(
     channel: text("channel", { enum: ["voice", "text", "console"] }).notNull(),
     sessionId: text("session_id"),
     instructionText: text("instruction_text").notNull(),
+    modelSelection: text("model_selection").$type<ModelSelectionInput>(),
     createdBy: uuid("created_by").references(() => users.id),
     idempotencyKey: text("idempotency_key"),
     contextSnapshot: jsonb("context_snapshot"),

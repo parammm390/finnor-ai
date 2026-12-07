@@ -1,16 +1,16 @@
 // POST /api/actions — submit a new instruction (voice transcript or text) (§8).
 
-import { SubmitInstructionSchema } from "@finnor/policy-schema";
+import { SubmitInstructionSchema, type ModelSelectionInput } from "@finnor/policy-schema";
 import { requireContext, errorResponse, enforceRouteRateLimit } from "../../../lib/auth";
 import { getOrchestrator } from "../../../lib/orchestrator";
 import { enforceBatchBackpressure } from "../../../lib/backpressure";
 import { requireInteractiveWorkerReady } from "../../../lib/worker-readiness";
-import { aiCapacityUnavailable, modelSelectionUnavailable, productionAiCapacityDisabled } from "../../../lib/ai-capacity";
-import { receiveWork, attachValidatedWorkInputContext, recordWorkResponse, readWorkInputResponse, transitionWork, workAggregate, withTenant, workEvents, domainActions, businessEffects, WorkQueryInProgressError, WorkControlAuthorizationError } from "@finnor/db";
+import { aiCapacityUnavailable, modelSelectionUnavailable, productionAiCapacityDisabled, unavailableModelResponse } from "../../../lib/ai-capacity";
+import { assertCurrentEmployeeWorkOwner, receiveWork, attachValidatedWorkInputContext, recordWorkResponse, readWorkInputResponse, transitionWork, workAggregate, withTenant, workEvents, domainActions, businessEffects, WorkQueryInProgressError, WorkControlAuthorizationError } from "@finnor/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { EconomicReadReplySchema } from "@finnor/shared-types";
+import { EconomicReadReplySchema, type EmployeeConversationContext } from "@finnor/shared-types";
 import { classifyInstructionRoute, interactionAwareOperationalDecision, interpretOperationalQuery, isConversationalTurn, OperatingInteractionContextError, resolveOperatingInteractionContext } from "@finnor/orchestration";
-import { linkEmployeeConversationTurnToWork, persistEmployeeAssistantTurn, prepareEmployeeConversationTurn } from "@finnor/orchestration";
+import { linkEmployeeConversationTurnToWork, persistEmployeeAssistantTurn, prepareEmployeeConversationTurn, previewEmployeeConversationTurn } from "@finnor/orchestration";
 import { randomUUID } from "node:crypto";
 import { assertEconomicReadReplyAccess, storedEconomicQuery, answerEconomicQuery, economicReadForInput } from "@finnor/orchestration";
 import { PeDomainError } from "@finnor/private-equity/src/types";
@@ -149,9 +149,69 @@ export async function POST(req: Request): Promise<Response> {
       );
     }
     const instructionId = body.data.instructionId ?? randomUUID();
-    // The Work/Input claim is the first durable operation after auth and schema
-    // validation. Everything below it is enrichment, policy, or orchestration and
-    // must be recoverable from these identifiers if it fails.
+    const resolveContext = (context: unknown, workId?: string) => resolveOperatingInteractionContext({
+      tenantId: ctx.tenantId, context, channel: body.data.channel, workId,
+    });
+    const prepareTurn = (activeContext: Awaited<ReturnType<typeof resolveContext>>, id: string, workId?: string, workInputId?: string) =>
+      prepareEmployeeConversationTurn({
+        ctx, threadId: body.data.threadId, instruction: body.data.instruction, instructionId: id,
+        workId, workInputId, idempotencyKey: body.data.idempotencyKey, channel: body.data.channel,
+        transportSessionId: body.data.sessionId, activeContext,
+      });
+    const enrichContext = async (activeContext: Awaited<ReturnType<typeof resolveContext>>, { resolution }: Pick<EmployeeConversationContext, "resolution">, workId?: string) => {
+      if (resolution.status === "clarification_required" || resolution.resolvedReferences.length === 0) return activeContext;
+      // Persist canonical conversation resolution alongside the canvas selection.
+      const base = activeContext ?? {
+        version: 1 as const, capturedAt: new Date().toISOString(), source: body.data.channel,
+        selectedEntities: [], excludedEntities: [],
+        surface: { id: "home" as const, route: "/centropy", spatialState: "canvas" as const }, filters: [],
+      };
+      const excluded = new Set(base.excludedEntities.map((ref) => `${ref.entityType}:${ref.entityId}`));
+      const selected = new Map(base.selectedEntities.map((ref) => [`${ref.entityType}:${ref.entityId}`, ref]));
+      for (const { entityType, entityId } of resolution.resolvedReferences) {
+        if (base.businessRoot?.entityType === entityType && base.businessRoot.entityId === entityId) continue;
+        if (!excluded.has(`${entityType}:${entityId}`)) selected.set(`${entityType}:${entityId}`, { entityType, entityId });
+      }
+      return resolveContext({ ...base, selectedEntities: [...selected.values()] }, workId);
+    };
+    const classify = (activeContext: Awaited<ReturnType<typeof resolveContext>>, conversationContext: Pick<EmployeeConversationContext, "exactRecentMessages">, id: string) => {
+      const fastReadDecision = interactionAwareOperationalDecision(interpretOperationalQuery(body.data.instruction), activeContext, body.data.instruction);
+      const instructionRouteDecision = classifyInstructionRoute({ instruction: body.data.instruction, fastReadDecision, activeContext,
+        conversational: fastReadDecision.route === "fast_read" && (fastReadDecision.request.intent === "company_revenue" || fastReadDecision.request.intent === "stock_quote")
+          ? false : isConversationalTurn(body.data.instruction, { conversationContext, instructionId: id }) });
+      return { fastReadDecision, instructionRouteDecision };
+    };
+    let preflight: {
+      baseContext: Awaited<ReturnType<typeof resolveContext>>;
+      activeContext: Awaited<ReturnType<typeof resolveContext>>;
+      route: ReturnType<typeof classify>;
+    } | undefined;
+    let modelSelection: ModelSelectionInput | undefined;
+    const selection = body.data.modelSelection;
+    if (selection && selection !== "auto") {
+      const workId = body.data.workId;
+      if (workId) await assertCurrentEmployeeWorkOwner(ctx.tenantId, workId, ctx.employeeId ?? ctx.userId);
+      const unavailable = modelSelectionUnavailable(selection);
+      try {
+        const baseContext = await resolveContext(body.data.activeContext, workId);
+        const preview = await previewEmployeeConversationTurn({
+          ctx, threadId: body.data.threadId, instruction: body.data.instruction, instructionId,
+          workId, activeContext: baseContext,
+        });
+        const activeContext = await enrichContext(baseContext, preview, workId);
+        preflight = { baseContext, activeContext, route: classify(activeContext, preview, instructionId) };
+      } catch (error) {
+        // An available selection can still be accepted for recovery if enrichment fails.
+        if (unavailable) throw error;
+      }
+      if (preflight?.route.instructionRouteDecision.route !== "QUERY") {
+        if (unavailable) {
+          await enforceRouteRateLimit(`intake:${ctx.tenantId}`, Number(process.env.RATE_LIMIT_INTAKE_PER_MINUTE ?? 20));
+          return unavailableModelResponse();
+        }
+        modelSelection = selection;
+      }
+    }
     const received = await receiveWork({
       tenantId: ctx.tenantId,
       instruction: body.data.instruction,
@@ -162,6 +222,7 @@ export async function POST(req: Request): Promise<Response> {
       userId: ctx.employeeId ?? ctx.userId,
       requireCurrentEmployeeOwner: Boolean(body.data.workId),
       idempotencyKey: body.data.idempotencyKey,
+      modelSelection,
       // The request context is structurally schema-validated above, but its
       // tenant ownership is only established by resolveOperatingInteractionContext.
       // Do not persist it on the initial claim before that check succeeds.
@@ -225,14 +286,9 @@ export async function POST(req: Request): Promise<Response> {
           : { "Server-Timing": `query;dur=${Number(replayQuery.metadata.durationMs).toFixed(1)}` }) },
       });
     }
-    let activeContext = body.data.activeContext;
+    let activeContext = preflight?.activeContext;
     try {
-      activeContext = await resolveOperatingInteractionContext({
-        tenantId: ctx.tenantId,
-        context: body.data.activeContext,
-        channel: body.data.channel,
-        workId: received.workId,
-      });
+      if (!preflight) activeContext = await resolveContext(body.data.activeContext, received.workId);
     } catch (error) {
       if (error instanceof OperatingInteractionContextError) {
         return await recoverableWorkError(error, ctx.tenantId, received, error.status, { code: error.code });
@@ -241,18 +297,7 @@ export async function POST(req: Request): Promise<Response> {
     }
     let prepared;
     try {
-      prepared = await prepareEmployeeConversationTurn({
-        ctx,
-        threadId: body.data.threadId,
-        instruction: body.data.instruction,
-        instructionId: received.instructionId,
-        workId: received.workId,
-        workInputId: received.workInputId,
-        idempotencyKey: body.data.idempotencyKey,
-        channel: body.data.channel,
-        transportSessionId: body.data.sessionId,
-        activeContext,
-      });
+      prepared = await prepareTurn(preflight ? preflight.baseContext : activeContext, received.instructionId, received.workId, received.workInputId);
     } catch (error) {
       const message = error instanceof Error ? error.message : "conversation_context_failed";
       const status = message === "conversation_thread_not_found" ? 404 : message.startsWith("canonical_human_principal") ? 403 : 500;
@@ -260,27 +305,10 @@ export async function POST(req: Request): Promise<Response> {
     }
     const humanCtx = { ...ctx, userId: prepared.employeeId, employeeId: prepared.employeeId };
     const projectionWarnings: ProjectionWarning[] = [];
-    if (prepared.context.resolution.status !== "clarification_required" && prepared.context.resolution.resolvedReferences.length > 0) {
-      // Persist canonical conversation resolution alongside an existing Deal
-      // selection. Otherwise a later worker loses the named party while the
-      // Thread still claims that identity was resolved.
-      const base = activeContext ?? {
-        version: 1 as const, capturedAt: new Date().toISOString(), source: body.data.channel,
-        selectedEntities: [], excludedEntities: [],
-        surface: { id: "home" as const, route: "/centropy", spatialState: "canvas" as const }, filters: [],
-      };
-      const excluded = new Set(base.excludedEntities.map((ref) => `${ref.entityType}:${ref.entityId}`));
-      const selected = new Map(base.selectedEntities.map((ref) => [`${ref.entityType}:${ref.entityId}`, ref]));
-      for (const { entityType, entityId } of prepared.context.resolution.resolvedReferences) {
-        if (base.businessRoot?.entityType === entityType && base.businessRoot.entityId === entityId) continue;
-        if (!excluded.has(`${entityType}:${entityId}`)) selected.set(`${entityType}:${entityId}`, { entityType, entityId });
-      }
-      try {
-        activeContext = await resolveOperatingInteractionContext({ tenantId: ctx.tenantId,
-          context: { ...base, selectedEntities: [...selected.values()] }, channel: body.data.channel, workId: received.workId });
-      } catch (error) {
-        return await recoverableWorkError(error, ctx.tenantId, received);
-      }
+    try {
+      if (!preflight) activeContext = await enrichContext(activeContext, prepared.context, received.workId);
+    } catch (error) {
+      return await recoverableWorkError(error, ctx.tenantId, received);
     }
     if (activeContext) {
       try {
@@ -300,10 +328,7 @@ export async function POST(req: Request): Promise<Response> {
       // Classify once before planner-only gates. Authentication and the generic
       // authenticated-route limiter already ran in requireContext; this tighter
       // intake bucket and batch backpressure are reserved for planner work.
-      fastReadDecision = interactionAwareOperationalDecision(interpretOperationalQuery(body.data.instruction), activeContext, body.data.instruction);
-      instructionRouteDecision = classifyInstructionRoute({ instruction: body.data.instruction, fastReadDecision, activeContext,
-        conversational: fastReadDecision.route === "fast_read" && (fastReadDecision.request.intent === "company_revenue" || fastReadDecision.request.intent === "stock_quote")
-          ? false : isConversationalTurn(body.data.instruction, { conversationContext: prepared.context, instructionId: received.instructionId }) });
+      ({ fastReadDecision, instructionRouteDecision } = preflight?.route ?? classify(activeContext, prepared.context, received.instructionId));
       if (instructionRouteDecision.route !== "QUERY") {
         await enforceRouteRateLimit(`intake:${ctx.tenantId}`, Number(process.env.RATE_LIMIT_INTAKE_PER_MINUTE ?? 20));
       }
@@ -311,10 +336,6 @@ export async function POST(req: Request): Promise<Response> {
       return await recoverableWorkError(error, ctx.tenantId, received);
     }
     const requiresModel = instructionRouteDecision.route !== "QUERY";
-    if (requiresModel && modelSelectionUnavailable(body.data.modelSelection)) {
-      return recoverableWorkError(new Error("This model is unavailable. Choose another model."),
-        ctx.tenantId, received, 422, { code: "model_unavailable" });
-    }
     if (productionAiCapacityDisabled() && requiresModel) {
       return recoverableWorkError(
         new Error(aiCapacityUnavailable.error),
@@ -368,7 +389,7 @@ export async function POST(req: Request): Promise<Response> {
         workInputId: received.workInputId,
         idempotencyKey: body.data.idempotencyKey,
         channel: body.data.channel,
-        modelSelection: requiresModel ? body.data.modelSelection : undefined,
+        modelSelection: requiresModel ? (modelSelection ?? body.data.modelSelection) : undefined,
         reviewBeforeExecution: body.data.reviewBeforeExecution,
         activeContext,
         conversationContext: prepared.context,
@@ -489,6 +510,9 @@ export async function POST(req: Request): Promise<Response> {
     });
   } catch (err) {
     if (err instanceof WorkControlAuthorizationError) return Response.json({ error: "Work not found" }, { status: 404, headers: { "Cache-Control": "no-store" } });
+    if (err instanceof OperatingInteractionContextError) return Response.json({ error: err.message, code: err.code }, { status: err.status });
+    if (err instanceof Error && err.message === "conversation_thread_not_found") return Response.json({ error: err.message }, { status: 404 });
+    if (err instanceof Error && err.message.startsWith("canonical_human_principal")) return Response.json({ error: err.message }, { status: 403 });
     return errorResponse(err);
   }
 }

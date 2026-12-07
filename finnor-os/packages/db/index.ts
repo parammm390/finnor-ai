@@ -669,6 +669,7 @@ export class WorkTransitionConflictError extends Error {
 export interface ReceiveWorkParams {
   tenantId: string;
   instruction: string;
+  modelSelection?: NonNullable<typeof schema.workInputs.$inferInsert.modelSelection>;
   channel: "voice" | "text" | "console";
   sessionId?: string;
   instructionId?: string;
@@ -1001,7 +1002,7 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
       if (input.createdBy !== (requesterId ?? null)) throw new ExactWorkIntakeConflict();
       if (params.requireExactIntake && (
         input.createdBy !== requesterId || input.channel !== params.channel ||
-        input.instructionText !== params.instruction ||
+        input.instructionText !== params.instruction || input.modelSelection !== (params.modelSelection ?? null) ||
         (requestedInstructionId !== undefined && input.instructionId !== requestedInstructionId) ||
         input.idempotencyKey !== (params.idempotencyKey ?? null) ||
         canonicalJson(input.contextSnapshot) !== canonicalJson(contextSnapshot)
@@ -1144,6 +1145,7 @@ export async function receiveWork(params: ReceiveWorkParams): Promise<ReceivedWo
       channel: params.channel,
       sessionId: params.sessionId ?? work.sessionId,
       instructionText: params.instruction,
+      modelSelection: params.modelSelection ?? null,
       createdBy: validUser?.id ?? null,
       idempotencyKey: params.idempotencyKey ?? null,
       contextSnapshot,

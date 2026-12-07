@@ -7,6 +7,7 @@ import {
   createEmployeeConversationThread,
   listEmployeePersonalMemories,
   loadEmployeeConversationThread,
+  readConversationCheckpoint,
   searchEmployeeConversationMessages,
   updateEmployeeConversationMessageContext,
   updateEmployeeConversationThreadContext,
@@ -153,6 +154,121 @@ export interface PreparedEmployeeConversationTurn {
   context: EmployeeConversationContext;
 }
 
+function unique<T extends ConversationReference>(rows: T[]): T[] {
+  return [...new Map(rows.map((row) => [key(row), row])).values()];
+}
+
+async function resolveTurnReferences(params: {
+  ctx: TenantContext;
+  instruction: string;
+  employeeId: string;
+  sequence: number;
+  activeReferences: Array<Record<string, unknown>>;
+  activeContext?: Record<string, unknown>;
+  workId?: string;
+}, named = extractNamedExpressions(params.instruction)) {
+  const activeContext = record(params.activeContext);
+  const rawExplicit = [
+    ...(activeContext.businessRoot ? [activeContext.businessRoot] : []),
+    ...(Array.isArray(activeContext.selectedEntities) ? activeContext.selectedEntities : []),
+    ...(activeContext.focusedEntity ? [activeContext.focusedEntity] : []),
+  ];
+  const explicit = rawExplicit.flatMap((value) => {
+    const ref = validReference(value, "explicit_context");
+    return ref ? [ref] : [];
+  });
+  const carried = params.activeReferences.flatMap((value) => {
+    if (typeof value.mentionedAtSequence !== "number" || value.mentionedAtSequence >= params.sequence) return [];
+    const ref = validReference(value, "thread");
+    return ref ? [ref] : [];
+  });
+
+  const partyCandidates: ConversationReference[] = [];
+  const unresolvedExpressions: string[] = [];
+  const trace: ConversationResolutionProvenance[] = [];
+  for (const expression of named) {
+    const resolution = await resolveParty(
+      params.ctx.tenantId,
+      { query: expression.organization ? `${expression.name} ${expression.organization}` : expression.name },
+      { requesterEmployeeId: params.employeeId, workId: params.workId },
+    );
+    const candidates = resolution.candidates.map((candidate): ConversationReference => {
+      const ref = partyRefToCanonicalEntityRef(candidate.ref);
+      return {
+        ...ref,
+        label: candidate.displayName,
+        source: expression.cue === "history" ? "history_search" : "company_twin",
+        currentTruthAsOf: new Date().toISOString(),
+      };
+    });
+    for (const candidate of candidates) {
+      partyCandidates.push(candidate);
+      trace.push(provenance("company_twin", "active_party_directory", "candidate", key(candidate)));
+    }
+    if (resolution.status !== "resolved") unresolvedExpressions.push(expression.name);
+  }
+
+  const resolvedParties = named.flatMap((expression) => {
+    const matching = partyCandidates.filter((candidate) =>
+      candidate.label.toLocaleLowerCase().includes(expression.name.toLocaleLowerCase()),
+    );
+    return matching.length === 1 ? matching : [];
+  });
+  const selected = unique([...explicit, ...resolvedParties]);
+  const candidates = unique([...explicit, ...partyCandidates, ...carried]);
+  const consequential = CONSEQUENTIAL.test(params.instruction) && !isReadOnlyConversationQuestion(params.instruction);
+
+  if (PRONOUN.test(params.instruction) && explicit.length === 0) {
+    if (carried.length === 1) selected.push(carried[0]!);
+    else if (consequential) unresolvedExpressions.push("referenced target");
+  }
+  const unresolved = [...new Set(unresolvedExpressions)];
+  const ambiguous = consequential && unresolved.length > 0;
+  const resolution: ConversationReferenceResolution = {
+    status: ambiguous ? "clarification_required" : selected.length ? "resolved" : "none",
+    originalInstruction: params.instruction,
+    resolvedReferences: unique(selected),
+    candidates,
+    unresolvedExpressions: unresolved,
+    clarificationQuestion: ambiguous
+      ? `Which active target do you mean for ${unresolved[0]}?`
+      : null,
+    consequential,
+    senderIdentityRef: null,
+    provenance: trace,
+  };
+  return { resolution, carried };
+}
+
+export async function previewEmployeeConversationTurn(params: {
+  ctx: TenantContext;
+  threadId?: string;
+  instruction: string;
+  instructionId: string;
+  activeContext?: Record<string, unknown>;
+  workId?: string;
+}): Promise<Pick<EmployeeConversationContext, "resolution" | "exactRecentMessages">> {
+  const employeeId = await resolveCanonicalHumanPrincipal(params.ctx);
+  const loaded = params.threadId ? await loadEmployeeConversationThread({
+    tenantId: params.ctx.tenantId, ownerEmployeeId: employeeId, threadId: params.threadId, messageLimit: 199,
+  }) : null;
+  if (params.threadId && !loaded) throw new Error("conversation_thread_not_found");
+  const sequence = (loaded?.messages.at(-1)?.sequence ?? 0) + 1;
+  const checkpoint = loaded ? await readConversationCheckpoint({
+    tenantId: params.ctx.tenantId, ownerEmployeeId: employeeId, threadId: loaded.thread.id, throughSequence: sequence - 1,
+  }) : null;
+  const { resolution } = await resolveTurnReferences({
+    ...params, employeeId, sequence, activeReferences: loaded?.thread.activeReferences ?? [],
+  });
+  const exactRecentMessages = loaded ? [
+    ...loaded.messages.filter(message => message.sequence > (checkpoint?.throughSequence ?? 0)),
+    { id: params.instructionId, instructionId: params.instructionId, threadId: loaded.thread.id, sequence,
+      role: "user" as const, channel: "text" as const, originalText: params.instruction,
+      workId: params.workId ?? null, workInputId: null, outcomeRefs: [], createdAt: new Date().toISOString() },
+  ] : [];
+  return { resolution, exactRecentMessages };
+}
+
 export async function prepareEmployeeConversationTurn(params: {
   ctx: TenantContext;
   threadId?: string;
@@ -232,82 +348,14 @@ export async function prepareEmployeeConversationTurn(params: {
     for (const row of rows) if (!history.some((candidate) => candidate.id === row.id)) history.push(row);
   }
 
-  const activeContext = record(params.activeContext);
-  const rawExplicit = [
-    ...(activeContext.businessRoot ? [activeContext.businessRoot] : []),
-    ...(Array.isArray(activeContext.selectedEntities) ? activeContext.selectedEntities : []),
-    ...(activeContext.focusedEntity ? [activeContext.focusedEntity] : []),
-  ];
-  const explicit = rawExplicit.flatMap((value) => {
-    const ref = validReference(value, "explicit_context");
-    return ref ? [ref] : [];
-  });
-  const carried = loaded.thread.activeReferences.flatMap((value) => {
-    if (typeof value.mentionedAtSequence !== "number" || value.mentionedAtSequence >= appended.message.sequence) return [];
-    const ref = validReference(value, "thread");
-    return ref ? [ref] : [];
-  });
-
-  const partyCandidates: ConversationReference[] = [];
-  const unresolvedExpressions: string[] = [];
-  const trace: ConversationResolutionProvenance[] = [];
-  for (const expression of named) {
-    const resolution = await resolveParty(
-      params.ctx.tenantId,
-      { query: expression.organization ? `${expression.name} ${expression.organization}` : expression.name },
-      { requesterEmployeeId: employeeId, workId: params.workId },
-    );
-    const candidates = resolution.candidates.map((candidate): ConversationReference => {
-      const ref = partyRefToCanonicalEntityRef(candidate.ref);
-      return {
-        ...ref,
-        label: candidate.displayName,
-        source: expression.cue === "history" ? "history_search" : "company_twin",
-        currentTruthAsOf: new Date().toISOString(),
-      };
-    });
-    for (const candidate of candidates) {
-      partyCandidates.push(candidate);
-      trace.push(provenance("company_twin", "active_party_directory", "candidate", key(candidate)));
-    }
-    if (resolution.status !== "resolved") unresolvedExpressions.push(expression.name);
-  }
-
-  const resolvedParties = named.flatMap((expression) => {
-    const matching = partyCandidates.filter((candidate) =>
-      candidate.label.toLocaleLowerCase().includes(expression.name.toLocaleLowerCase()),
-    );
-    return matching.length === 1 ? matching : [];
-  });
-  const unique = <T extends ConversationReference>(rows: T[]) =>
-    [...new Map(rows.map((row) => [key(row), row])).values()];
-  const selected = unique([...explicit, ...resolvedParties]);
-  const candidates = unique([...explicit, ...partyCandidates, ...carried]);
-  const consequential = CONSEQUENTIAL.test(params.instruction) && !isReadOnlyConversationQuestion(params.instruction);
-
-  if (PRONOUN.test(params.instruction) && explicit.length === 0) {
-    if (carried.length === 1) selected.push(carried[0]!);
-    else if (consequential) unresolvedExpressions.push("referenced target");
-  }
-  const unresolved = [...new Set(unresolvedExpressions)];
-  const ambiguous = consequential && unresolved.length > 0;
-  const resolution: ConversationReferenceResolution = {
-    status: ambiguous ? "clarification_required" : selected.length ? "resolved" : "none",
-    originalInstruction: params.instruction,
-    resolvedReferences: unique(selected),
-    candidates,
-    unresolvedExpressions: unresolved,
-    clarificationQuestion: ambiguous
-      ? `Which active target do you mean for ${unresolved[0]}?`
-      : null,
-    consequential,
-    senderIdentityRef: null,
-    provenance: trace,
-  };
+  const { resolution, carried } = await resolveTurnReferences({
+    ...params, employeeId, sequence: appended.message.sequence, activeReferences: loaded.thread.activeReferences,
+  }, named);
+  const trace = resolution.provenance;
   const truthSnapshot = {
     asOf: new Date().toISOString(),
     source: "active_company_twin",
-    references: candidates.map((ref) => ({
+    references: resolution.candidates.map((ref) => ({
       entityType: ref.entityType,
       entityId: ref.entityId,
       label: ref.label,
@@ -337,7 +385,7 @@ export async function prepareEmployeeConversationTurn(params: {
     threadId: thread.id,
     throughSequence: appended.message.sequence,
     activeReferences: activeReferences as unknown as Array<Record<string, unknown>>,
-    unresolvedReferences: unresolved.map((expression) => ({
+    unresolvedReferences: resolution.unresolvedExpressions.map((expression) => ({
       expression,
       messageId: appended.message.id,
       sequence: appended.message.sequence,

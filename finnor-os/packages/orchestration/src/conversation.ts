@@ -18,7 +18,7 @@ const REFINEMENT_WORDS = new Set("no actually please tell show give me like all 
 const REFINEMENT_SUBJECT = /\b(?:all|everything|every|precise|specific|detail|details|elaborate|capability|capabilities)\b/i;
 
 export interface ConversationTurnContext {
-  conversationContext?: EmployeeConversationContext;
+  conversationContext?: Pick<EmployeeConversationContext, "exactRecentMessages">;
   instructionId?: string;
 }
 
@@ -73,6 +73,7 @@ export function isConversationalTurn(instruction: string, options: ConversationT
 }
 
 export interface ConversationAnswerOptions extends ConversationTurnContext {
+  conversationContext?: EmployeeConversationContext;
   channel?: LLMChannel;
   modelSelection?: LLMModelSelection;
   signal?: AbortSignal;

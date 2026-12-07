@@ -4,6 +4,7 @@ import { errorResponse, requireContext } from "../../../../../lib/auth";
 import { getOrchestrator } from "../../../../../lib/orchestrator";
 import { economicReadForInput, storedEconomicQuery, assertEconomicReadReplyAccess, answerEconomicQuery, OperationalQueryReplayUnavailable } from "@finnor/orchestration";
 import { PeDomainError } from "@finnor/private-equity/src/types";
+import { modelSelectionUnavailable, unavailableModelResponse } from "../../../../../lib/ai-capacity";
 
 const RetryWorkSchema = z.object({ idempotencyKey: z.string().min(1).max(200) });
 
@@ -62,6 +63,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         ? (prior.work as { status?: unknown }).status : null;
       return Response.json({ work: prior, duplicate: true, activeAttemptKey: attemptKey }, { status: status === "recovery" ? 202 : 200 });
     }
+    if (modelSelectionUnavailable(latest?.modelSelection)) return unavailableModelResponse();
     const claim = await claimWorkRecovery({
       tenantId: ctx.tenantId,
       workId: id,
@@ -96,6 +98,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       instructionId: input.instructionId,
       sessionId: input.sessionId ?? undefined,
       channel: input.channel,
+      modelSelection: input.modelSelection ?? undefined,
       plannerAttemptKey: attemptKey,
     });
     return Response.json({

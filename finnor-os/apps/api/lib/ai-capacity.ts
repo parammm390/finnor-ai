@@ -4,10 +4,15 @@ export function mantleModelTransport(): boolean {
   return process.env.FINNOR_LLM_TRANSPORT === "bedrock-mantle";
 }
 
-export function modelSelectionUnavailable(selection?: string): boolean {
+export function modelSelectionUnavailable(selection?: string | null): boolean {
   return mantleModelTransport()
     ? selection === "ergo" || selection === "sonnet"
     : selection === "mantle-openai-oss" || selection === "mantle-qwen";
+}
+
+export function unavailableModelResponse(): Response {
+  return Response.json({ code: "model_unavailable", error: "This model is unavailable. Choose another model." },
+    { status: 422, headers: { "Cache-Control": "no-store" } });
 }
 
 const release: { requiredMigrationHead: string; ec2AiCapacity?: string } = productionContract.release;

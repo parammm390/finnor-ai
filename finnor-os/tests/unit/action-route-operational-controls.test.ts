@@ -28,6 +28,8 @@ const mocks = vi.hoisted(() => {
   const recordWorkResponse = vi.fn(async () => undefined);
   const transitionWork = vi.fn(async () => undefined);
   const workAggregate = vi.fn(async () => null);
+  const latestWorkInput = vi.fn();
+  const claimWorkRecovery = vi.fn();
   const prepareEmployeeConversationTurn = vi.fn(async () => ({
     threadId: "00000000-0000-4000-8000-0000000000a6",
     employeeId: "00000000-0000-4000-8000-0000000000a2",
@@ -69,6 +71,8 @@ const mocks = vi.hoisted(() => {
     recordWorkResponse,
     transitionWork,
     workAggregate,
+    latestWorkInput,
+    claimWorkRecovery,
     prepareEmployeeConversationTurn,
     linkEmployeeConversationTurnToWork,
     persistEmployeeAssistantTurn,
@@ -92,6 +96,8 @@ vi.mock("@finnor/db", () => ({
   recordWorkResponse: mocks.recordWorkResponse,
   transitionWork: mocks.transitionWork,
   workAggregate: mocks.workAggregate,
+  latestWorkInput: mocks.latestWorkInput,
+  claimWorkRecovery: mocks.claimWorkRecovery,
 }));
 vi.mock("@finnor/orchestration", () => ({
   startOutcomePack: mocks.startOutcomePack,
@@ -104,14 +110,17 @@ vi.mock("@finnor/orchestration", () => ({
   resolveOperatingInteractionContext: vi.fn(async ({ context }: { context?: unknown }) => context),
   interactionAwareOperationalDecision: vi.fn((decision: unknown) => decision),
   OperatingInteractionContextError: class OperatingInteractionContextError extends Error {},
+  previewEmployeeConversationTurn: vi.fn(async () => ({ resolution: { resolvedReferences: [] }, exactRecentMessages: [] })),
   prepareEmployeeConversationTurn: mocks.prepareEmployeeConversationTurn,
   linkEmployeeConversationTurnToWork: mocks.linkEmployeeConversationTurnToWork,
   persistEmployeeAssistantTurn: mocks.persistEmployeeAssistantTurn,
+  economicReadForInput: vi.fn(() => null),
 }));
 vi.mock("@finnor/authority", () => ({ employeeAuthoritySnapshot: vi.fn(async () => ({})) }));
 
 import { POST as actionsPOST } from "../../apps/api/app/api/actions/route";
 import { POST as outcomePacksPOST } from "../../apps/api/app/api/outcome-packs/route";
+import { POST as retryPOST } from "../../apps/api/app/api/works/[id]/retry/route";
 
 function request(instruction: string): Request {
   return new Request("http://localhost/api/actions", {
@@ -151,13 +160,51 @@ describe("POST /api/actions deterministic-vs-planner controls", () => {
     }));
     expect(response.status).toBe(422);
     await expect(response.json()).resolves.toMatchObject({ code: "model_unavailable", error: "This model is unavailable. Choose another model." });
+    expect(mocks.receiveWork).not.toHaveBeenCalled();
+    expect(mocks.prepareEmployeeConversationTurn).not.toHaveBeenCalled();
+    expect(mocks.transitionWork).not.toHaveBeenCalled();
     expect(mocks.handleInstructionResult).not.toHaveBeenCalled();
     const direct = await actionsPOST(new Request("http://localhost/api/actions", {
       method: "POST", body: JSON.stringify({ instruction: "Find company context for Apex Holdings", channel: "text", modelSelection }),
     }));
     expect(direct.status).toBe(201);
+    expect(mocks.receiveWork).toHaveBeenCalledWith(expect.objectContaining({ modelSelection: undefined }));
     expect(mocks.handleInstructionResult).toHaveBeenCalledWith(expect.anything(), expect.anything(),
       expect.objectContaining({ modelSelection: undefined }));
+  });
+
+  it("stores the chosen model at intake and requires that same model on Work retry", async () => {
+    const instruction = "Record a diligence finding for the Apex deal";
+    const response = await actionsPOST(new Request("http://localhost/api/actions", {
+      method: "POST",
+      body: JSON.stringify({ instruction, channel: "text", modelSelection: "sonnet" }),
+    }));
+    expect(response.status).toBe(201);
+    expect(mocks.receiveWork).toHaveBeenCalledWith(expect.objectContaining({ modelSelection: "sonnet" }));
+
+    const { workId, workInputId, instructionId } = await response.json();
+    const input = { id: workInputId, instructionId, instructionText: instruction, channel: "text", modelSelection: "sonnet" };
+    const owner = (await mocks.requireContext()).userId;
+    mocks.workAggregate.mockResolvedValue({ work: { currentOwnerId: owner } } as never);
+    mocks.latestWorkInput.mockResolvedValue(input);
+    mocks.claimWorkRecovery.mockResolvedValue({ claimed: true, input });
+    mocks.handleInstructionResult.mockClear();
+    const retry = () => retryPOST(new Request(`http://localhost/api/works/${workId}/retry`, {
+      method: "POST", body: JSON.stringify({ idempotencyKey: "retry-original-model" }),
+    }), { params: Promise.resolve({ id: workId }) });
+
+    vi.stubEnv("FINNOR_LLM_TRANSPORT", "bedrock-mantle");
+    const rejected = await retry();
+    expect(rejected.status).toBe(422);
+    await expect(rejected.json()).resolves.toMatchObject({ code: "model_unavailable" });
+    expect(mocks.claimWorkRecovery).not.toHaveBeenCalled();
+    expect(mocks.handleInstructionResult).not.toHaveBeenCalled();
+
+    vi.unstubAllEnvs();
+    expect((await retry()).status).toBe(201);
+    expect(mocks.claimWorkRecovery).toHaveBeenCalledWith(expect.objectContaining({ expectedWorkInputId: workInputId }));
+    expect(mocks.handleInstructionResult).toHaveBeenCalledWith(instruction, expect.anything(),
+      expect.objectContaining({ modelSelection: "sonnet" }));
   });
 
   it("reports declared AI capacity as unavailable without dispatching planner work or disabling direct reads", async () => {
