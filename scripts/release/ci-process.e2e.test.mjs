@@ -9,6 +9,7 @@ import { createHash } from "node:crypto"
 import { changedPullRequestFiles, classifyPullRequestFiles, evaluateRequiredPrVerdict } from "./pr-verdict-policy.mjs"
 import { ownerExportPath, sourceCheckFailures, verifyCiProcess, workflowJob } from "./ci-process-policy.mjs"
 import { readGit } from "./worktree-state.mjs"
+import { verifyEc2Origins } from "./verify-ec2-origins.mjs"
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
 const records = []
@@ -21,7 +22,7 @@ const requiredCases = [
   "virginia-staged-frontend-access",
   "virginia-api-slot-identity",
   "production-delivery-job-results",
-  "virginia-supplier-canary-publication",
+  "virginia-certified-origin-readback",
   "virginia-migration-secret",
   "actual-image-owner-process-collection",
   "real-git-diff",
@@ -267,65 +268,29 @@ test("production delivery accepts one completed deploy and refuses stage-only ru
   records.push({ case: "production-delivery-job-results", checks: proofs.map(([name]) => name) })
 })
 
-test("Virginia release prepares both missing supplier canaries before publishing on the verified free plan", () => {
-  const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
-  const deploy = workflowJob(workflow, "ec2-deploy")
-  const step = deploy.match(/name: Publish and verify the certified supplier canaries[\s\S]*?^ {8}run: \|\n((?:^ {10}[^\n]*\n)+)/m)?.[1]
-  assert.ok(step, "Virginia must publish the same canary releases it requires before switching traffic")
-  const script = step.replace(/^ {10}/gm, "")
-  const provider = String.raw`node() {
-  case "$1" in
-    scripts/release/verify-supplier-canary-team.mjs)
-      printf 'plan\n' >> "$TRACE"
-      test "$SCENARIO" != 'paid-plan'
-      ;;
-    scripts/release/deploy-production.mjs)
-      printf '%s %s\n' "$2" "$3" >> "$TRACE"
-      if [ "$3" = '--prepare-only' ]; then
-        [ "$SCENARIO/$2" != 'failed-prepare/supplierCanaryAuth' ]
-      else
-        printf '{"app":"%s","commitSha":"%s","deploymentUrl":"https://%s-fixture.vercel.app"}\n' "$2" "$GITHUB_SHA" "$2" > "$5"
-      fi
-      ;;
-    scripts/release/verify-supplier-canary-release.mjs)
-      printf 'verify %s %s %s\n' "$2" "$3" "$4" >> "$TRACE"
-      [ "$SCENARIO" = 'already-current' ] || [ -s "$RUNNER_TEMP/finnor-$2.json" ]
-      ;;
-    *) "$REAL_NODE" "$@" ;;
-  esac
-}
-`
-  const sha = "a".repeat(40)
-  const observations = []
-  for (const scenario of ["already-current", "paid-plan", "failed-prepare", "publish-both"]) {
-    const directory = mkdtempSync(join(tmpdir(), "finnor-supplier-canary-release-"))
-    try {
-      const trace = join(directory, "trace")
-      const result = spawnSync("bash", ["-c", provider + script], {
-        cwd: root, encoding: "utf8", timeout: 20_000,
-        env: { ...process.env, REAL_NODE: process.execPath, SCENARIO: scenario, GITHUB_SHA: sha, RUNNER_TEMP: directory, TRACE: trace },
-      })
-      const commands = readFileSync(trace, "utf8").trim().split("\n")
-      const plan = commands.indexOf("plan")
-      const mutations = commands.filter(command => /--(?:prepare|deploy)-only$/.test(command))
-      assert.equal(result.status, ["already-current", "publish-both"].includes(scenario) ? 0 : 1, result.stderr)
-      if (scenario === "already-current") assert.equal(plan, -1)
-      else assert.ok(plan >= 0)
-      if (scenario === "failed-prepare" || scenario === "publish-both") {
-        assert.deepEqual(mutations.slice(0, 2), ["supplierCanaryApp --prepare-only", "supplierCanaryAuth --prepare-only"])
-        assert.ok(plan < commands.indexOf(mutations[0]))
-      } else assert.deepEqual(mutations, [])
-      if (scenario === "publish-both") {
-        assert.deepEqual(mutations.slice(2), ["supplierCanaryApp --deploy-only", "supplierCanaryAuth --deploy-only"])
-        for (const component of ["supplierCanaryApp", "supplierCanaryAuth"]) {
-          assert.ok(commands.includes(`verify ${component} https://${component.toLowerCase()}-fixture.vercel.app ${sha}`))
-        }
-        assert.equal(commands.filter(command => command.startsWith("verify ")).length, 6)
-      } else assert.ok(mutations.every(command => command.endsWith("--prepare-only")))
-      observations.push({ scenario, status: result.status, commands })
-    } finally { rmSync(directory, { recursive: true, force: true }) }
+test("Virginia validates the release identity of the actual frontend, API and realtime origins", async () => {
+  const commitSha = "a".repeat(40)
+  const identity = { commitSha, environment: "production", traceable: true, source: "github-actions",
+    buildId: "finnor-aaaaaaaaaaaa", version: "0.1.0+aaaaaaaaaaaa" }
+  const endpoints = {
+    "frontend/api/release": ["finnor-frontend", release => release],
+    "frontend/api/centropy/health": ["finnor-api", provenance => ({ ok: true, release: commitSha, provenance })],
+    "realtime/healthz": ["finnor-worker", release => ({ ok: true, realtime: true, release })],
   }
-  records.push({ case: "virginia-supplier-canary-publication", observations, providerTransport: "fixture" })
+  const read = (badPath, fields) => async (origin, path) => {
+    const target = origin + path
+    const [service, body] = endpoints[target]
+    return body({ ...identity, service, ...(target === badPath ? fields : {}) })
+  }
+  const receipt = await verifyEc2Origins(commitSha, read(), { certified: true })
+  assert.deepEqual(receipt.origins, Object.keys(endpoints))
+  await assert.rejects(verifyEc2Origins(commitSha, read("frontend/api/release", { source: "aws-bootstrap-uncertified" }),
+    { certified: true }), /frontend\/api\/release: .*certified build identity/)
+  await assert.rejects(verifyEc2Origins(commitSha, read("frontend/api/centropy/health", { buildId: "stale" }),
+    { certified: true }), /frontend\/api\/centropy\/health: .*certified build identity/)
+  await assert.rejects(verifyEc2Origins(commitSha, read("realtime/healthz", { version: "stale" }),
+    { certified: true }), /realtime\/healthz: .*certified build identity/)
+  records.push({ case: "virginia-certified-origin-readback", origins: receipt.origins })
 })
 
 test("Virginia migration invokes the protected runner only with a retrieved owner URL", () => {
@@ -527,8 +492,11 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["recovery-granted-on-push", "production-release.yml", text => text.replace("FINNOR_EC2_RECOVER_EXISTING_ORIGIN: ${{ github.event_name == 'workflow_dispatch' && inputs.recover_existing_origin }}", "FINNOR_EC2_RECOVER_EXISTING_ORIGIN: true")],
     ["production-dispatch-off-main", "production-release.yml", text => text.replace("if: ${{ github.ref == 'refs/heads/main' }}", "if: ${{ true }}")],
     ["production-dispatch-skips-dependency-scan", "production-release.yml", text => text.replace("run_dependency_scan: true", "run_dependency_scan: false")],
-    ["ec2-activation-cannot-publish-missing-supplier-canaries", "production-release.yml", text =>
-      text.replace('node scripts/release/deploy-production.mjs "$component" --deploy-only', 'node scripts/release/deploy-production.mjs "$component" --prepare-only')],
+    ["ec2-activation-depends-on-vercel-canaries", "production-release.yml", text => {
+      const job = workflowJob(text, "ec2-deploy")
+      return text.replace(job, job.replace("      - name: Preflight the staged Virginia release",
+        "      - run: node scripts/release/verify-supplier-canary-release.mjs supplierCanaryApp\n      - name: Preflight the staged Virginia release"))
+    }],
     ["ec2-activation-uses-amd64", "production-release.yml", text => text.replace("FINNOR_RUNTIME_IMAGE_ID: ${{ needs.runtime-arm64-artifact.outputs.image_id }}", "FINNOR_RUNTIME_IMAGE_ID: ${{ needs.runtime-artifact.outputs.image_id }}")],
     ["release-omits-validated-z4-artifact", "production-release.yml", text => text.replace("needs.backend-release-gate.outputs.z4_native_artifact", "github.run_attempt")],
     ["release-native-installer-dirties-the-checkout", "production-release.yml", text =>

@@ -15,7 +15,11 @@ const oldSha = "1".repeat(40)
 const nextSha = "2".repeat(40)
 const head = "postz_zzzzzz_work_input_order.sql"
 const hosts = { frontend: "finnor.test", realtime: "realtime.finnor.test", unrelated: "unrelated.finnor.test" }
-const provenance = (service, commitSha) => ({ service, environment: "production", traceable: true, commitSha })
+const provenance = (service, commitSha) => ({
+  service, environment: "production", traceable: true, commitSha,
+  source: commitSha === oldSha ? "aws-bootstrap-uncertified" : "github-actions",
+  buildId: "finnor-" + commitSha.slice(0, 12), version: "0.1.0+" + commitSha.slice(0, 12),
+})
 
 function admin(socketPath, method = "GET", path = "/config/apps/http/servers", headers = {}, body) {
   return new Promise((resolve, reject) => {

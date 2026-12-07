@@ -6,6 +6,7 @@ import { join } from "node:path"
 import { worktreeStatus } from "./worktree-state.mjs"
 import test from "node:test"
 import { requireReleaseActionPin } from "./release-action-pin.mjs"
+import { workflowJob } from "./ci-process-policy.mjs"
 import {
   assertAlbTargetsHealthy,
   assertAwsTarget,
@@ -229,8 +230,10 @@ test("active release workflow uses the governed four-class AWS compute cutover",
   assert.match(workflow, /uses: \.\/\.github\/workflows\/release-readiness\.yml/)
   assert.match(readinessWorkflow, /release:scope4-digital-twin\b/)
   assert.match(readinessWorkflow, /release:scope5-epistemic-impact\b/)
-  assert.match(workflow, /deploy-production\.mjs supplierCanaryApp/)
-  assert.match(workflow, /deploy-production\.mjs supplierCanaryAuth/)
+  const legacy = workflowJob(workflow, "release")
+  assert.match(legacy, /deploy-production\.mjs supplierCanaryApp/)
+  assert.match(legacy, /deploy-production\.mjs supplierCanaryAuth/)
+  assert.doesNotMatch(workflowJob(workflow, "ec2-deploy"), /vercel|supplier.?canar|deploy-production\.mjs/i)
   assert.doesNotMatch(workflow, /run-p8-production-water-retirement\.mjs|release:scope5:rollout/)
   assert.match(workflow, /Verify final PE product authority readiness/)
   assert.match(readinessWorkflow, /phase5-readiness/)
