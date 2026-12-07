@@ -232,7 +232,7 @@ test("preparation adopts the live Caddy 503 placeholder without changing the HTT
   const before = await readPublic("redirect.finnor.test", "/preserve", 308)
   assert.equal(await (await readPublic(hosts.realtime, "/healthz", 503)).text(), "Realtime is not available on this origin.")
   await writeFile(join(directory, oldSha + ".json"), JSON.stringify({ slot: plan.previous }))
-  const module = new URL("../../infra/aws/finnor-virginia-origin/prepare-activation.py", import.meta.url).pathname
+  const prepareScript = new URL("../../infra/aws/finnor-virginia-origin/prepare-activation.py", import.meta.url).pathname
   await promisify(execFile)("python3", ["-c", `
 import json, runpy, sys
 from pathlib import Path
@@ -245,7 +245,7 @@ record, edit = prepare["previous_slot"](Path(sys.argv[4]), sys.argv[5], sys.argv
 assert record["slot"]["commitSha"] == sys.argv[5]
 config, etag = edit
 prepare["caddy"]("PATCH", json.dumps(config), {"If-Match": etag, "Content-Type": "application/json"})
-`, module, socket, JSON.stringify(plan.hosts), directory, oldSha, head], {
+`, prepareScript, socket, JSON.stringify(plan.hosts), directory, oldSha, head], {
     env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" }, timeout: 12000,
   })
   const realtime = await (await readPublic(hosts.realtime, "/healthz", 503)).json()
