@@ -268,6 +268,25 @@ def cleanup():
     cleanup_superseded(control.CONFIG / "slots", record["plan"], caddy("GET")[0])
 
 
+def activate(release_args):
+    subprocess.run(["node", str(ROOT / "scripts/release/activate-prepared-ec2-release.mjs"), *release_args],
+                   check=True, cwd=ROOT)
+
+
+def restore_on_failure(previous, started, stopped):
+    routes = live_routes(caddy("GET")[0])
+    if any(target(routes[role], role) != previous[role] for role in control.HOSTS):
+        return False
+    for name in reversed(started):
+        try:
+            docker("rm", "-f", name)
+        except RuntimeError:
+            pass
+    for name in stopped:
+        docker("start", name)
+    return True
+
+
 def main():
     os.umask(0o077)
     commit, archive, digest, image_id, frontend_sha, frontend_tree = sys.argv[1:]
@@ -287,6 +306,7 @@ def main():
         record = json.loads(prepared.read_text())
         if (candidate_path.exists() and record.get("artifactIdentity") == artifact
                 and preparation_matches(record, full_sha, archive, digest, image_id, frontend_sha, frontend_tree)):
+            activate(sys.argv[1:])
             return
         previous_artifact = record.get("artifactIdentity") or record["plan"]["candidate"]["commitSha"]
         journal = control.STATE / "activation" / f"{previous_artifact}.json"
@@ -356,6 +376,7 @@ def main():
         raise RuntimeError("The previous frontend has an unsupported startup command")
     started = []
     stopped = []
+    activation_started = False
     try:
         captured = control.capture_readiness(previous_slot_spec, allow_degraded=previous_disabled)
         if (captured["status"] != (503 if previous_disabled else 200)
@@ -412,15 +433,20 @@ def main():
             api_container=names[0], realtime_container=names[2], artifact_identity=artifact,
             candidate_workers=workers, previous_workers=old_workers,
         ))
+        activation_started = True
+        activate(sys.argv[1:])
     except Exception:
-        candidate_path.unlink(missing_ok=True)
-        for name in reversed(started):
-            try:
-                docker("rm", "-f", name)
-            except RuntimeError:
-                pass
-        for name in stopped:
-            docker("start", name)
+        if not activation_started:
+            for name in reversed(started):
+                try:
+                    docker("rm", "-f", name)
+                except RuntimeError:
+                    pass
+            for name in stopped:
+                docker("start", name)
+            candidate_path.unlink(missing_ok=True)
+        elif restore_on_failure(previous["slot"], started, stopped):
+            candidate_path.unlink(missing_ok=True)
         raise
 
 
