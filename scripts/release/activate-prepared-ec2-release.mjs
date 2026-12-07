@@ -1,9 +1,12 @@
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { constants } from "node:fs"
+import { constants, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { mkdir, open } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { setTimeout } from "node:timers/promises"
 import { pathToFileURL } from "node:url"
+import { pgConnectionConfig } from "../../finnor-os/packages/db/postgres-connection.mjs"
 import { activateEc2Traffic } from "./activate-ec2-traffic.mjs"
 import { evaluateProductionReadiness } from "./production-readiness-policy.mjs"
 import { loadContract } from "./release-policy.mjs"
@@ -13,9 +16,10 @@ import { publicEc2Origins, readEc2OriginJson, requestEc2Origin, verifyEc2Origins
 const heartbeatDrainMs = 100_000
 const readinessPollMs = 2_000
 
-function readHostLedgerProof(contract) {
+export function readHostLedgerProof(contract, execute = execFileSync) {
+  let directory
   try {
-    const url = new URL(execFileSync("aws", ["secretsmanager", "get-secret-value", "--region", "us-east-1",
+    const url = new URL(execute("aws", ["secretsmanager", "get-secret-value", "--region", "us-east-1",
       "--secret-id", contract.topology.worker.secretMap.DATABASE_URL, "--query", "SecretString", "--output", "text"],
     { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 10_000 }).trim())
     const database = contract.topology.database
@@ -23,7 +27,12 @@ function readHostLedgerProof(contract) {
     if (!["postgres:", "postgresql:"].includes(url.protocol) || url.hostname !== database.host ||
       url.port !== "5432" || url.pathname !== "/postgres" || url.username !== `finnor_worker.${project}` ||
       url.search !== "?sslmode=verify-full" || !url.password) throw new Error("Invalid worker credential")
-    const result = execFileSync("psql", ["--no-psqlrc", "--no-password", "--quiet", "--tuples-only", "--no-align",
+    const ca = pgConnectionConfig(url.href).ssl?.ca
+    if (!ca) throw new Error("Missing pinned worker database CA")
+    directory = mkdtempSync(join(tmpdir(), "finnor-ledger-ca-"))
+    const certificate = join(directory, "root.crt")
+    writeFileSync(certificate, ca, { flag: "wx", mode: 0o600 })
+    const result = execute("psql", ["--no-psqlrc", "--no-password", "--quiet", "--tuples-only", "--no-align",
       "--set", "ON_ERROR_STOP=1", "--command", `
       BEGIN READ ONLY;
       SELECT json_build_object('head', (SELECT max(name COLLATE "C") FROM finnor_os._migrations),
@@ -38,10 +47,12 @@ function readHostLedgerProof(contract) {
     { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 10_000,
       env: { PATH: process.env.PATH, PGHOST: url.hostname, PGPORT: url.port, PGDATABASE: "postgres",
         PGUSER: url.username, PGPASSWORD: decodeURIComponent(url.password), PGSSLMODE: "verify-full",
-        PGSSLROOTCERT: "/etc/pki/tls/certs/ca-bundle.crt", PGCONNECT_TIMEOUT: "5" } })
+        PGSSLROOTCERT: certificate, PGCONNECT_TIMEOUT: "5" } })
     return JSON.parse(result.trim())
   } catch {
     throw new Error("The host could not probe the rollback migration ledger and runtime ACL")
+  } finally {
+    if (directory) rmSync(directory, { recursive: true, force: true })
   }
 }
 

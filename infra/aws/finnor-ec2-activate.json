@@ -73,7 +73,7 @@
           "image_id = parameter('ImageId', 'sha256:[0-9a-f]{64}')",
           "staging = Path('/var/lib/finnor-release')",
           "files = {'infra/deployment/production.contract.json', 'infra/aws/finnor-virginia-origin/control.py',",
-          "    'infra/aws/finnor-virginia-origin/prepare-activation.py'} | {'scripts/release/' + name + '.mjs' for name in (",
+          "    'infra/aws/finnor-virginia-origin/prepare-activation.py', 'finnor-os/packages/db/postgres-connection.mjs'} | {'scripts/release/' + name + '.mjs' for name in (",
           "    'activate-prepared-ec2-release', 'activate-ec2-traffic', 'verify-ec2-origins',",
           "    'production-readiness-policy', 'compute-plane-policy', 'production-mutation-guard',",
           "    'release-policy', 'worktree-state', 'ec2-disabled-realtime',",
