@@ -245,6 +245,9 @@ test("the protected SSM command prepares both slots from the verified staged sou
   const activate = workflowJob(workflow, "ec2-deploy")
   assert.match(activate, /^    environment: production$/m)
   assert.ok(activate.indexOf("activate-ec2-release.mjs --preflight-only") < activate.indexOf("release:migrate:production -- --ec2"))
+  assert.throws(() => readFileSync(join(root, "src/app/api/ready/route.ts")), { code: "ENOENT" })
+  assert.match(readFileSync(join(root, "scripts/release/activate-prepared-ec2-release.mjs"), "utf8"),
+    /requestEc2Origin\(origin, "\/api\/ready"/)
   records.push({ case: "virginia-protected-slot-preparation", locked: true, stagedSource: true })
 })
 
