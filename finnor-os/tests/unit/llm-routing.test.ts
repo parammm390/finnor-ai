@@ -105,7 +105,9 @@ describe("Centropy model routing", () => {
 
     expect(describeLLMRoute("answer").providerNames).toEqual(["mantle-openai-oss", "mantle-qwen"]);
     expect(resolveProvider("deepseek").name).toBe("mantle-deepseek");
-    expect(() => resolveProvider("sonnet")).toThrow(LLMProviderSelectionError);
+    expect(resolveProvider("ergo").name).toBe("mantle-deepseek");
+    expect(resolveProvider("sonnet").name).toBe("mantle-openai-oss");
+    expect(() => resolveProvider("mistral")).toThrow(LLMProviderSelectionError);
     const provider = resolveProviderForPurpose("answer");
     await expect(provider.complete({ system: "", user: "say ok", json: true })).resolves.toBe("ok");
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];

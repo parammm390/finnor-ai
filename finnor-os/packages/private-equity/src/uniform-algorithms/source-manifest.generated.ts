@@ -3600,7 +3600,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/tools/src/llm.ts",
-      "sha256": "f77174858991bb4d9f1d03bad28e38d9eda27a352de8d12436ccb951ec69ab4c"
+      "sha256": "d4afd4dd70b1f805c8cd6a08194d2a77e543cfbde44f52ef8ce4e3a6d4db2612"
     },
     {
       "path": "finnor-os/packages/tools/src/logger.ts",
@@ -4236,7 +4236,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/migrations-bundle.ts",
-      "sha256": "81282f43adad914b97d0bf6aeda7d20115e0cbd8e1d1aa63252fd0783c6f94b3"
+      "sha256": "c2b1a2327c282e48bc79fe21cfa3db675d281fd710e0390e27f50f9b799b154b"
     },
     {
       "path": "finnor-os/packages/db/migrations/0150_portfolio_resource_clearing.sql",
@@ -6171,5 +6171,5 @@ export default {
       "sha256": "8d1442ef1d69429bd2d109e77be83a36bbd6004ec7a63e144ba19843d09ca278"
     }
   ],
-  "sourceDigest": "eba04f62c8dfc06ae98a75d3b329b89f4f6ecb37701fac19fff632ecc86869a5"
+  "sourceDigest": "4f2073ec4f64706e2dd9f4499821661aed492a152b2c5f3f55370ba4b7a6cde8"
 } as const;

@@ -600,6 +600,11 @@ const MANTLE_MODELS = {
   "mantle-openai-oss": "openai.gpt-oss-120b",
   "mantle-qwen": "qwen.qwen3-32b",
 } as const;
+const MANTLE_CATALOG_ROUTES = new Map([
+  ["ergo", "mantle-deepseek"],
+  ["sonnet", "mantle-openai-oss"],
+  ["deepseek", "mantle-deepseek"],
+]);
 const mantleSelected = () => process.env.FINNOR_LLM_TRANSPORT === "bedrock-mantle";
 const mantleKey = () => process.env.FINNOR_BEDROCK_MANTLE_API_KEY;
 
@@ -1096,7 +1101,7 @@ function withObservability(provider: LLMProvider): LLMProvider {
 function resolveRawProvider(name?: string): LLMProvider {
   if (!name) throw new LLMProviderSelectionError("No LLM provider selected; use resolveProviderForPurpose() or provide an explicit provider name");
   if (mantleSelected()) {
-    if (name === "deepseek") name = "mantle-deepseek";
+    name = MANTLE_CATALOG_ROUTES.get(name) ?? name;
     if (!Object.hasOwn(MANTLE_MODELS, name)) {
       throw new LLMProviderSelectionError(`Provider "${name}" is unavailable with the selected model transport`);
     }
@@ -1192,7 +1197,7 @@ function routeNames(purpose: LLMPurpose, channel: LLMChannel): string[] {
   // An explicit route is authoritative: unknown/unconfigured names yield an
   // unavailable route instead of silently switching to a different provider.
   if (override !== null) {
-    const names = [...new Set(override.map(name => mantleSelected() && name === "deepseek" ? "mantle-deepseek" : name))];
+    const names = [...new Set(override.map(name => mantleSelected() ? MANTLE_CATALOG_ROUTES.get(name) ?? name : name))];
     return names.length > 0 && names.every(isConfigured) ? names : [];
   }
   return (mantleSelected() ? MANTLE_ROUTES[purpose] : DEFAULT_ROUTE_ORDER[purpose][channel]).filter(isConfigured);

@@ -3671,7 +3671,7 @@
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
       "bytes": 270343,
-      "sha256": "d46b9b7c6f82d5e61fca27cfd411fa94082f508f3eca2558e45ef736495149c1"
+      "sha256": "5e888448f58c07d9beba7116da1072a4fda3a76a093b25666277a10ff9485273"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
@@ -4290,8 +4290,8 @@
     },
     {
       "file": "packages/tools/src/llm.ts",
-      "bytes": 71945,
-      "sha256": "f77174858991bb4d9f1d03bad28e38d9eda27a352de8d12436ccb951ec69ab4c"
+      "bytes": 72086,
+      "sha256": "d4afd4dd70b1f805c8cd6a08194d2a77e543cfbde44f52ef8ce4e3a6d4db2612"
     },
     {
       "file": "packages/tools/src/logger.ts",
