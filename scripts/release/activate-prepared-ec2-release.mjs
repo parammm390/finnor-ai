@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import { constants } from "node:fs"
 import { mkdir, open } from "node:fs/promises"
 import { setTimeout } from "node:timers/promises"
@@ -86,7 +87,8 @@ async function main() {
       ![imageDigest, imageId].every(value => /^sha256:[0-9a-f]{64}$/.test(value ?? ""))) {
     throw new Error("Activation requires the exact certified artifacts on the Linux ARM64 release host")
   }
-  const { plan, previousReadiness, previousReadinessStatus, staged, adminSocket, apiContainer, realtimeContainer } = await readControlFile("/etc/finnor-release/prepared-activation.json")
+  const { plan, previousReadiness, previousReadinessStatus, staged, adminSocket, apiContainer, realtimeContainer,
+    artifactIdentity } = await readControlFile("/etc/finnor-release/prepared-activation.json")
   const directory = `frontend-slots/${commit}-${frontendSha256}`
   const frontend = await readControlFile(`/var/lib/finnor-release/${directory}/receipt.json`)
   if (frontend.commitSha !== commit || frontend.sha256 !== frontendSha256 || frontend.treeSha256 !== frontendTreeSha256 ||
@@ -112,6 +114,10 @@ async function main() {
   }).trim()
   const [localId, platform] = inspect("image", "{{.Id}} {{.Os}}/{{.Architecture}}", imageRef).split(" ")
   const { ec2AiCapacity, ec2BootstrapRollbackSha } = contract.release
+  const artifact = createHash("sha256").update([commit, webSha256, imageDigest, imageId, frontendSha256, frontendTreeSha256].join(":")).digest("hex")
+  if (ec2AiCapacity === "disabled" && artifactIdentity !== artifact) {
+    throw new Error("Prepared traffic transaction differs from the exact certified artifacts")
+  }
   const containers = ec2AiCapacity === "disabled" ? [apiContainer, realtimeContainer] : [apiContainer]
   if (localId !== imageId || platform !== "linux/arm64" ||
       containers.some(container => !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(container ?? "") ||
@@ -122,7 +128,7 @@ async function main() {
   await mkdir(receipts, { mode: 0o700, recursive: true })
   const result = await activatePreparedEc2Release({
     plan, adminSocket, previousReadiness, previousReadinessStatus, ec2AiCapacity, ec2BootstrapRollbackSha,
-    journalPath: receipts + "/" + commit + ".json",
+    journalPath: receipts + "/" + (ec2AiCapacity === "disabled" ? artifact : commit) + ".json",
     readPublic: readEc2OriginJson(origins),
   })
   console.log(JSON.stringify({ ...result, webSha256, imageDigest, imageId, frontendTreeSha256 }))

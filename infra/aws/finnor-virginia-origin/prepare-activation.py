@@ -1,3 +1,4 @@
+import hashlib
 import http.client
 import json
 import os
@@ -167,6 +168,18 @@ def start_unavailable_realtime(name, image, port, sha, source):
         raise
 
 
+def artifact_identity(commit, archive, digest, image_id, frontend_sha, frontend_tree):
+    return hashlib.sha256(":".join((commit, archive, digest, image_id, frontend_sha, frontend_tree)).encode()).hexdigest()
+
+
+def preparation_matches(record, commit, archive, digest, image_id, frontend_sha, frontend_tree):
+    return record["plan"]["candidate"]["commitSha"] == commit and record["staged"] == {
+        "webSha256": archive, "imageDigest": digest, "imageId": image_id,
+        "frontendSlot": {"relativeDirectory": f"frontend-slots/{commit}-{frontend_sha}/standalone",
+                         "treeSha256": frontend_tree},
+    }
+
+
 def previous_slot(records, bootstrap_sha, migration):
     config, etag = caddy("GET")
     routes = live_routes(config)
@@ -220,12 +233,17 @@ def main():
     prepared = control.CONFIG / "prepared-activation.json"
     records = control.CONFIG / "slots"
     records.mkdir(mode=0o700, exist_ok=True)
-    candidate_path = records / f"{full_sha}.json"
-    # A completed handoff (including a journaled retry) must keep its original slot pair.
-    if prepared.exists() and candidate_path.exists():
+    artifact = artifact_identity(full_sha, archive, digest, image_id, frontend_sha, frontend_tree)
+    candidate_path = records / f"{full_sha}-{artifact}.json"
+    if prepared.exists():
         record = json.loads(prepared.read_text())
-        if record["plan"]["candidate"]["commitSha"] == full_sha:
+        if (candidate_path.exists() and record.get("artifactIdentity") == artifact
+                and preparation_matches(record, full_sha, archive, digest, image_id, frontend_sha, frontend_tree)):
             return
+        previous_artifact = record.get("artifactIdentity") or record["plan"]["candidate"]["commitSha"]
+        journal = control.STATE / "activation" / f"{previous_artifact}.json"
+        if journal.exists() and json.loads(journal.read_text())["state"] not in ("active", "reverted"):
+            raise RuntimeError("Finish or revert the interrupted activation before preparing different artifacts")
     directory = control.STATE / f"frontend-slots/{full_sha}-{frontend_sha}"
     receipt = json.loads((directory / "receipt.json").read_text())
     if (receipt["treeSha256"] != frontend_tree or receipt["commitSha"] != full_sha
@@ -235,8 +253,6 @@ def main():
     if docker("image", "inspect", "--format", "{{.Id}} {{.Os}}/{{.Architecture}}", image) != f"{image_id} linux/arm64":
         raise RuntimeError("Pulled runtime config does not match the certified ARM64 image")
     previous, migrate_caddy = previous_slot(records, bootstrap_sha, migration)
-    if previous["slot"]["commitSha"] == full_sha:
-        raise RuntimeError("The requested revision already serves traffic")
     previous_slot_file = control.CONFIG / "previous-slot.json"
     candidate_slot_file = control.CONFIG / "candidate-slot.json"
     control.atomic_json(previous_slot_file, previous["slot"])
@@ -247,7 +263,7 @@ def main():
     if api_env.get("SECRETS_PROVIDER") != "aws-secrets-manager" or "FINNOR_API_INSTANCE_ID" not in api_env:
         raise RuntimeError("Previous slot does not have the expected managed API configuration")
     api_port, web_port, realtime_port = fresh_ports(3)
-    names = tuple(f"finnor-{full_sha[:12]}-{role}" for role in control.ORIGINS)
+    names = tuple(f"finnor-{full_sha[:12]}-{artifact[:16]}-{role}" for role in control.ORIGINS)
     candidate = slot_record(full_sha, migration, (api_port, web_port, realtime_port), names)
     identity = release_env(full_sha, "github-actions")
     mounts = ["--mount", f"type=bind,src={directory / 'standalone'},dst=/app,readonly", "--workdir", "/app", "--user", "0:0"]
@@ -284,7 +300,7 @@ def main():
             caddy("PATCH", json.dumps(config), {"If-Match": etag, "Content-Type": "application/json"})
         control.prepare(previous_slot_spec, control.slot(candidate_slot_file), Namespace(
             frontend_sha=frontend_sha, web_sha=archive, image_digest=digest, image_id=image_id,
-            api_container=names[0], realtime_container=names[2],
+            api_container=names[0], realtime_container=names[2], artifact_identity=artifact,
         ))
     except Exception:
         candidate_path.unlink(missing_ok=True)

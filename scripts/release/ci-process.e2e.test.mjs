@@ -249,6 +249,26 @@ test("the protected SSM command prepares both slots from the verified staged sou
   assert.throws(() => readFileSync(join(root, "src/app/api/ready/route.ts")), { code: "ENOENT" })
   assert.match(readFileSync(join(root, "scripts/release/activate-prepared-ec2-release.mjs"), "utf8"),
     /requestEc2Origin\(origin, "\/api\/ready"/)
+  const prepareScript = join(root, "infra/aws/finnor-virginia-origin/prepare-activation.py")
+  execFileSync("python3", ["-B", "-c", `
+import runpy, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]).parent))
+prepare = runpy.run_path(sys.argv[1])
+artifact_id = prepare["artifact_identity"]
+matches = prepare["preparation_matches"]
+args = ["a" * 40, "b" * 64, "sha256:" + "c" * 64, "sha256:" + "d" * 64, "e" * 64, "f" * 64]
+record = {"plan": {"candidate": {"commitSha": args[0]}}, "staged": {
+    "webSha256": args[1], "imageDigest": args[2], "imageId": args[3],
+    "frontendSlot": {"relativeDirectory": f"frontend-slots/{args[0]}-{args[4]}/standalone", "treeSha256": args[5]},
+}}
+assert matches(record, *args)
+for index, original in enumerate(args):
+    changed = args.copy()
+    changed[index] = original[:-1] + "0"
+    assert not matches(record, *changed)
+    assert artifact_id(*args) != artifact_id(*changed)
+`, prepareScript])
   records.push({ case: "virginia-protected-slot-preparation", locked: true, stagedSource: true })
 })
 
