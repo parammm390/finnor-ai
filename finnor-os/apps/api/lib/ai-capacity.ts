@@ -1,5 +1,15 @@
 import productionContract from "../../../../infra/deployment/production.contract.json";
 
+export function mantleModelTransport(): boolean {
+  return process.env.FINNOR_LLM_TRANSPORT === "bedrock-mantle";
+}
+
+export function modelSelectionUnavailable(selection?: string): boolean {
+  return mantleModelTransport()
+    ? selection === "ergo" || selection === "sonnet"
+    : selection === "mantle-openai-oss" || selection === "mantle-qwen";
+}
+
 const release: { requiredMigrationHead: string; ec2AiCapacity?: string } = productionContract.release;
 
 export const aiCapacityUnavailable = {

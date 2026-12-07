@@ -26,7 +26,7 @@ export { countPromptTokensUpperBound, resolveLLMContextBudget, LLMContextBudgetE
 
 export type LLMPurpose = "planning" | "critic" | "repair" | "classification" | "answer";
 export type LLMChannel = "voice" | "text" | "console" | "background";
-export type LLMSelectableProvider = "ergo" | "sonnet" | "deepseek";
+export type LLMSelectableProvider = "ergo" | "sonnet" | "deepseek" | "mantle-openai-oss" | "mantle-qwen";
 export type LLMModelSelection = "auto" | LLMSelectableProvider;
 
 export interface LLMModelCatalogEntry {
@@ -600,11 +600,6 @@ const MANTLE_MODELS = {
   "mantle-openai-oss": "openai.gpt-oss-120b",
   "mantle-qwen": "qwen.qwen3-32b",
 } as const;
-const MANTLE_CATALOG_ROUTES = new Map([
-  ["ergo", "mantle-deepseek"],
-  ["sonnet", "mantle-openai-oss"],
-  ["deepseek", "mantle-deepseek"],
-]);
 const mantleSelected = () => process.env.FINNOR_LLM_TRANSPORT === "bedrock-mantle";
 const mantleKey = () => process.env.FINNOR_BEDROCK_MANTLE_API_KEY;
 
@@ -1101,9 +1096,9 @@ function withObservability(provider: LLMProvider): LLMProvider {
 function resolveRawProvider(name?: string): LLMProvider {
   if (!name) throw new LLMProviderSelectionError("No LLM provider selected; use resolveProviderForPurpose() or provide an explicit provider name");
   if (mantleSelected()) {
-    name = MANTLE_CATALOG_ROUTES.get(name) ?? name;
+    if (name === "deepseek") name = "mantle-deepseek";
     if (!Object.hasOwn(MANTLE_MODELS, name)) {
-      throw new LLMProviderSelectionError(`Provider "${name}" is unavailable with the selected model transport`);
+      throw new LLMProviderSelectionError("This model is unavailable. Choose another model.");
     }
   }
   const registration = providers.get(name);
@@ -1197,7 +1192,7 @@ function routeNames(purpose: LLMPurpose, channel: LLMChannel): string[] {
   // An explicit route is authoritative: unknown/unconfigured names yield an
   // unavailable route instead of silently switching to a different provider.
   if (override !== null) {
-    const names = [...new Set(override.map(name => mantleSelected() ? MANTLE_CATALOG_ROUTES.get(name) ?? name : name))];
+    const names = [...new Set(override.map(name => mantleSelected() && name === "deepseek" ? "mantle-deepseek" : name))];
     return names.length > 0 && names.every(isConfigured) ? names : [];
   }
   return (mantleSelected() ? MANTLE_ROUTES[purpose] : DEFAULT_ROUTE_ORDER[purpose][channel]).filter(isConfigured);

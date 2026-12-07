@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("../../../infra/deployment/production.contract.json", async (importOriginal) => {
+  const { default: contract } = await importOriginal<{ default: { release: Record<string, unknown> } }>();
+  return { default: { ...contract, release: { ...contract.release, ec2AiCapacity: "disabled" } } };
+});
+
 const mocks = vi.hoisted(() => {
   const requireContext = vi.fn(async () => ({
     tenantId: "00000000-0000-4000-8000-0000000000a1",
@@ -137,6 +142,16 @@ describe("POST /api/actions deterministic-vs-planner controls", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it.each(["ergo", "sonnet"])("rejects an unavailable saved %s choice on Mantle before claiming Work", async (modelSelection) => {
+    vi.stubEnv("FINNOR_LLM_TRANSPORT", "bedrock-mantle");
+    const response = await actionsPOST(new Request("http://localhost/api/actions", {
+      method: "POST", body: JSON.stringify({ instruction: "Check the packet", channel: "text", modelSelection }),
+    }));
+    expect(response.status).toBe(422);
+    await expect(response.json()).resolves.toMatchObject({ code: "model_unavailable", error: "This model is unavailable. Choose another model." });
+    expect(mocks.receiveWork).not.toHaveBeenCalled();
   });
 
   it("reports declared AI capacity as unavailable without dispatching planner work or disabling direct reads", async () => {

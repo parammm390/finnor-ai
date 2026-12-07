@@ -5,7 +5,7 @@ import { requireContext, errorResponse, enforceRouteRateLimit } from "../../../l
 import { getOrchestrator } from "../../../lib/orchestrator";
 import { enforceBatchBackpressure } from "../../../lib/backpressure";
 import { requireInteractiveWorkerReady } from "../../../lib/worker-readiness";
-import { aiCapacityUnavailable, productionAiCapacityDisabled } from "../../../lib/ai-capacity";
+import { aiCapacityUnavailable, modelSelectionUnavailable, productionAiCapacityDisabled } from "../../../lib/ai-capacity";
 import { receiveWork, attachValidatedWorkInputContext, recordWorkResponse, readWorkInputResponse, transitionWork, workAggregate, withTenant, workEvents, domainActions, businessEffects, WorkQueryInProgressError, WorkControlAuthorizationError } from "@finnor/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { EconomicReadReplySchema } from "@finnor/shared-types";
@@ -147,6 +147,9 @@ export async function POST(req: Request): Promise<Response> {
         { error: body.error.issues.map((i) => i.message).join("; ") },
         { status: 400 },
       );
+    }
+    if (modelSelectionUnavailable(body.data.modelSelection)) {
+      return Response.json({ code: "model_unavailable", error: "This model is unavailable. Choose another model." }, { status: 422 });
     }
     const instructionId = body.data.instructionId ?? randomUUID();
     // The Work/Input claim is the first durable operation after auth and schema
