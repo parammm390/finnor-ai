@@ -117,6 +117,9 @@
           "                    'node', str(root / 'scripts/release/activate-prepared-ec2-release.mjs'),",
           "                    commit, archive_hash, image_digest, image_id, frontend_hash, frontend_tree_hash,",
           "                ], check=True, cwd=root)",
+          "                subprocess.run([",
+          "                    'python3', str(root / 'infra/aws/finnor-virginia-origin/prepare-activation.py'), '--cleanup',",
+          "                ], check=True, cwd=root)",
           "PY"
         ]
       }

@@ -219,6 +219,37 @@ def previous_slot(records, bootstrap_sha, migration):
     return matching[0], None
 
 
+def cleanup_superseded(records, plan, config):
+    routes = live_routes(config)
+    protected = (plan["previous"], plan["candidate"])
+    candidate = plan["candidate"]
+    if any(target(routes[role], role) != candidate[role] for role in control.HOSTS):
+        raise RuntimeError("Refusing slot cleanup while production routing differs from the activated candidate")
+    commit = control.checked("[0-9a-f]{40}", candidate["commitSha"])
+    slots = [(path, json.loads(path.read_text())) for path in records.glob("*.json")]
+    protected_containers = {name for _, record in slots if record["slot"] in protected
+                            for name in record["containers"].values()}
+    for path, record in slots:
+        matched = re.fullmatch(rf"{commit}-([0-9a-f]{{64}})\.json", path.name)
+        if not matched or record["slot"] in protected:
+            continue
+        names = record["containers"]
+        expected = {role: f"finnor-{commit[:12]}-{matched[1][:16]}-{role}" for role in control.ORIGINS}
+        if names != expected or protected_containers.intersection(names.values()):
+            raise RuntimeError("Refusing cleanup of containers without unique artifact ownership")
+        for name in names.values():
+            if docker("ps", "-a", "--filter", f"name=^/{name}$", "--format", "{{.Names}}") == name:
+                docker("rm", "-f", name)
+        path.unlink()
+
+
+def cleanup():
+    contract = json.loads((ROOT / "infra/deployment/production.contract.json").read_text())
+    if contract["release"].get("ec2AiCapacity") == "disabled":
+        record = json.loads((control.CONFIG / "prepared-activation.json").read_text())
+        cleanup_superseded(control.CONFIG / "slots", record["plan"], caddy("GET")[0])
+
+
 def main():
     os.umask(0o077)
     commit, archive, digest, image_id, frontend_sha, frontend_tree = sys.argv[1:]
@@ -315,6 +346,9 @@ def main():
 
 if __name__ == "__main__":
     try:
-        main()
+        if sys.argv[1:] == ["--cleanup"]:
+            cleanup()
+        else:
+            main()
     except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as error:
         sys.exit(str(error))

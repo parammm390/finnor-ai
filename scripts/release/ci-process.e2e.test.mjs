@@ -241,7 +241,8 @@ test("the protected SSM command prepares both slots from the verified staged sou
   const authenticated = run.indexOf("if remaining:")
   const prepare = run.indexOf("'python3', str(root / 'infra/aws/finnor-virginia-origin/prepare-activation.py')")
   const switchRoutes = run.indexOf("'node', str(root / 'scripts/release/activate-prepared-ec2-release.mjs')")
-  assert.ok(locked >= 0 && locked < authenticated && authenticated < prepare && prepare < switchRoutes)
+  const cleanup = run.indexOf("'--cleanup'")
+  assert.ok(locked >= 0 && locked < authenticated && authenticated < prepare && prepare < switchRoutes && switchRoutes < cleanup)
   const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
   const activate = workflowJob(workflow, "ec2-deploy")
   assert.match(activate, /^    environment: production$/m)
@@ -251,7 +252,7 @@ test("the protected SSM command prepares both slots from the verified staged sou
     /requestEc2Origin\(origin, "\/api\/ready"/)
   const prepareScript = join(root, "infra/aws/finnor-virginia-origin/prepare-activation.py")
   execFileSync("python3", ["-B", "-c", `
-import runpy, sys
+import json, runpy, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(sys.argv[1]).parent))
 prepare = runpy.run_path(sys.argv[1])
@@ -268,6 +269,40 @@ for index, original in enumerate(args):
     changed[index] = original[:-1] + "0"
     assert not matches(record, *changed)
     assert artifact_id(*args) != artifact_id(*changed)
+cleanup = prepare["cleanup_superseded"]
+control = prepare["control"]
+with tempfile.TemporaryDirectory() as directory:
+    records = Path(directory)
+    commit = args[0]
+    slots = []
+    for index, artifact in enumerate(["1" * 64, "2" * 64, "3" * 64]):
+        names = tuple(f"finnor-{commit[:12]}-{artifact[:16]}-{role}" for role in control.ORIGINS)
+        record = prepare["slot_record"](commit, "migration.sql", (11000+index, 12000+index, 13000+index), names)
+        (records / f"{commit}-{artifact}.json").write_text(json.dumps(record))
+        slots.append(record)
+    previous, candidate, stale = slots
+    plan = {"previous": previous["slot"], "candidate": candidate["slot"]}
+    def routing(slot):
+        return {"production": {"routes": [{"match": [{"host": [host]}], "handle": [{
+            "@id": control.IDS[role], "handler": "reverse_proxy", "upstreams": [{"dial": slot[role]}],
+        }]} for role, host in control.HOSTS.items()]}}
+    removed = []
+    def docker(*args):
+        if args[0] == "ps":
+            return args[3].removeprefix("name=^/").removesuffix("$")
+        assert args[:2] == ("rm", "-f")
+        removed.append(args[2])
+    cleanup.__globals__["docker"] = docker
+    try:
+        cleanup(records, plan, routing(previous["slot"]))
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("Cleanup should refuse while the previous slot is live")
+    assert not removed
+    cleanup(records, plan, routing(candidate["slot"]))
+    assert set(removed) == set(stale["containers"].values())
+    assert len(list(records.glob("*.json"))) == 2
 `, prepareScript])
   records.push({ case: "virginia-protected-slot-preparation", locked: true, stagedSource: true })
 })
