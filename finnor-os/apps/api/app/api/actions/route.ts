@@ -5,6 +5,7 @@ import { requireContext, errorResponse, enforceRouteRateLimit } from "../../../l
 import { getOrchestrator } from "../../../lib/orchestrator";
 import { enforceBatchBackpressure } from "../../../lib/backpressure";
 import { requireInteractiveWorkerReady } from "../../../lib/worker-readiness";
+import { aiCapacityUnavailable, productionAiCapacityDisabled } from "../../../lib/ai-capacity";
 import { receiveWork, attachValidatedWorkInputContext, recordWorkResponse, readWorkInputResponse, transitionWork, workAggregate, withTenant, workEvents, domainActions, businessEffects, WorkQueryInProgressError, WorkControlAuthorizationError } from "@finnor/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { EconomicReadReplySchema } from "@finnor/shared-types";
@@ -308,6 +309,12 @@ export async function POST(req: Request): Promise<Response> {
       }
     } catch (error) {
       return await recoverableWorkError(error, ctx.tenantId, received);
+    }
+    if (productionAiCapacityDisabled() && instructionRouteDecision.route !== "QUERY") {
+      return recoverableWorkError(
+        new Error(aiCapacityUnavailable.error),
+        ctx.tenantId, received, aiCapacityUnavailable.status, aiCapacityUnavailable.detail,
+      );
     }
     if (body.data.reviewBeforeExecution && instructionRouteDecision.route === "OBJECTIVE") {
       return recoverableWorkError(

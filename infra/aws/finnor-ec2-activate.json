@@ -44,7 +44,7 @@
         ]
       },
       "inputs": {
-        "timeoutSeconds": "240",
+        "timeoutSeconds": "540",
         "runCommand": [
           "set -eu",
           "export PATH=/usr/local/bin:/usr/bin:/bin",
@@ -72,10 +72,11 @@
           "image_digest = parameter('ImageDigest', 'sha256:[0-9a-f]{64}')",
           "image_id = parameter('ImageId', 'sha256:[0-9a-f]{64}')",
           "staging = Path('/var/lib/finnor-release')",
-          "files = {'infra/deployment/production.contract.json'} | {'scripts/release/' + name + '.mjs' for name in (",
+          "files = {'infra/deployment/production.contract.json', 'infra/aws/finnor-virginia-origin/control.py',",
+          "    'infra/aws/finnor-virginia-origin/prepare-activation.py'} | {'scripts/release/' + name + '.mjs' for name in (",
           "    'activate-prepared-ec2-release', 'activate-ec2-traffic', 'verify-ec2-origins',",
           "    'production-readiness-policy', 'compute-plane-policy', 'production-mutation-guard',",
-          "    'release-policy', 'worktree-state',",
+          "    'release-policy', 'worktree-state', 'ec2-disabled-realtime',",
           ")}",
           "",
           "with (staging / 'stage.lock').open('r+') as lock:",
@@ -109,8 +110,15 @@
           "                if remaining:",
           "                    raise SystemExit('Activation source is missing from the staged release')",
           "                subprocess.run([",
+          "                    'python3', str(root / 'infra/aws/finnor-virginia-origin/prepare-activation.py'),",
+          "                    commit, archive_hash, image_digest, image_id, frontend_hash, frontend_tree_hash,",
+          "                ], check=True, cwd=root)",
+          "                subprocess.run([",
           "                    'node', str(root / 'scripts/release/activate-prepared-ec2-release.mjs'),",
           "                    commit, archive_hash, image_digest, image_id, frontend_hash, frontend_tree_hash,",
+          "                ], check=True, cwd=root)",
+          "                subprocess.run([",
+          "                    'python3', str(root / 'infra/aws/finnor-virginia-origin/prepare-activation.py'), '--cleanup',",
           "                ], check=True, cwd=root)",
           "PY"
         ]

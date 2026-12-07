@@ -1,11 +1,12 @@
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
 import { createServer, request } from "node:http"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setTimeout as wait } from "node:timers/promises"
 import { test } from "node:test"
+import { promisify } from "node:util"
 import { activateEc2Traffic } from "./activate-ec2-traffic.mjs"
 import { activatePreparedEc2Release } from "./activate-prepared-ec2-release.mjs"
 import { verifyEc2Origins } from "./verify-ec2-origins.mjs"
@@ -49,11 +50,17 @@ async function listen(t, handler, path) {
   return server
 }
 
-async function backend(t, commitSha, role, gatewaySha = commitSha) {
+async function backend(t, commitSha, role, gatewaySha = commitSha, disabled = false) {
   const server = await listen(t, (req, res) => {
     if (role === "realtime") {
       if (req.url === "/healthz") {
         res.setHeader("Content-Type", "application/json")
+        if (disabled) {
+          res.statusCode = 503
+          res.end(JSON.stringify({ ok: false, realtime: false, state: "disabled", code: "no_upstream",
+            release: provenance("finnor-realtime-origin", gatewaySha) }))
+          return
+        }
         res.end(JSON.stringify({ ok: true, realtime: true, release: provenance("finnor-worker", gatewaySha) }))
         return
       }
@@ -90,7 +97,8 @@ function readiness(commitSha, migrationHead) {
   }
 }
 
-async function fixture(t, { candidateGatewaySha = nextSha, candidateReady = readiness(nextSha, head) } = {}) {
+async function fixture(t, { candidateGatewaySha = nextSha, candidateReady = readiness(nextSha, head), previousReady,
+  disabled = false, bootstrapStatic = false } = {}) {
   // Keep Unix socket names below the OS pathname limit.
   const directory = await mkdtemp(join(tmpdir(), "fcaddy-"))
   t.after(() => rm(directory, { recursive: true, force: true }))
@@ -98,19 +106,20 @@ async function fixture(t, { candidateGatewaySha = nextSha, candidateReady = read
   const sentinel = await listen(t, (_, res) => res.end())
   const publicPort = sentinel.address().port
   await new Promise(resolve => sentinel.close(resolve))
-  const previous = { commitSha: oldSha, migrationHead: head, frontend: await backend(t, oldSha, "frontend"), realtime: await backend(t, oldSha, "realtime") }
-  const candidate = { commitSha: nextSha, migrationHead: head, frontend: await backend(t, nextSha, "frontend"), realtime: await backend(t, nextSha, "realtime", candidateGatewaySha) }
-  const api = await listen(t, async (req, res) => {
+  const previous = { commitSha: oldSha, migrationHead: head, frontend: await backend(t, oldSha, "frontend"), realtime: await backend(t, oldSha, "realtime", oldSha, disabled) }
+  const candidate = { commitSha: nextSha, migrationHead: head, frontend: await backend(t, nextSha, "frontend"), realtime: await backend(t, nextSha, "realtime", candidateGatewaySha, disabled) }
+  const readyApi = async readiness => listen(t, async (req, res) => {
     if (req.url !== "/api/ready") {
       res.writeHead(404).end()
       return
     }
-    const body = typeof candidateReady === "function" ? await candidateReady() : candidateReady
+    const body = typeof readiness === "function" ? await readiness() : readiness
     res.statusCode = body.ok === true ? 200 : 503
     res.setHeader("Content-Type", "application/json")
     res.end(JSON.stringify(body))
   })
-  candidate.api = "127.0.0.1:" + api.address().port
+  candidate.api = "127.0.0.1:" + (await readyApi(candidateReady)).address().port
+  if (previousReady) previous.api = "127.0.0.1:" + (await readyApi(previousReady)).address().port
   const unrelated = await backend(t, "untouched", "unrelated")
   const ids = { frontend: "finnor-production-frontend", realtime: "finnor-production-realtime" }
   const route = (host, id, dial) => ({
@@ -124,8 +133,12 @@ async function fixture(t, { candidateGatewaySha = nextSha, candidateReady = read
       automatic_https: { disable: true },
       routes: [
         route(hosts.frontend, ids.frontend, previous.frontend),
-        route(hosts.realtime, ids.realtime, previous.realtime),
+        bootstrapStatic
+          ? { match: [{ host: [hosts.realtime] }], handle: [{ handler: "static_response", status_code: 503, body: "Realtime is not available on this origin." }] }
+          : route(hosts.realtime, ids.realtime, previous.realtime),
         route(hosts.unrelated, "unrelated", unrelated),
+        { match: [{ host: ["redirect.finnor.test"] }], handle: [{ handler: "static_response", status_code: 308,
+          headers: { Location: ["https://finnor.test{http.request.uri}"] } }] },
       ],
     } } } },
   }
@@ -161,7 +174,7 @@ async function fixture(t, { candidateGatewaySha = nextSha, candidateReady = read
   const plan = { schema: "finnor.ec2-traffic.v1", hosts: { frontend: hosts.frontend, realtime: hosts.realtime }, ids, previous, candidate, migrationHead: head }
   const journalPath = join(directory, "activation.json")
   const socket = socketPath
-  async function readPublic(host, path) {
+  async function readPublic(host, path, expectedStatus = 200) {
     const response = await new Promise((resolve, reject) => {
       const call = request({
         host: "127.0.0.1", port: publicPort, path,
@@ -179,7 +192,7 @@ async function fixture(t, { candidateGatewaySha = nextSha, candidateReady = read
       call.on("error", reject)
       call.end()
     })
-    assert.equal(response.status, 200)
+    assert.equal(response.status, expectedStatus)
     return response
   }
   async function verifyPublic(revision) {
@@ -198,6 +211,72 @@ async function fixture(t, { candidateGatewaySha = nextSha, candidateReady = read
     restart: async () => { await stop(); await runCaddy(["--resume"]) } }
 }
 
+function degradedReady(sha, bootstrap = false) {
+  const body = readiness(sha, head)
+  body.ok = false
+  body.checks.database = { ok: true }
+  body.checks.runtimeHeartbeat = { ok: true }
+  if (bootstrap) {
+    body.checks.workerFleet = { ok: false, detail: { computeClassCounts: { REALTIME: 0, INTERACTIVE: 0, BACKGROUND: 0, HEAVY: 0 } } }
+    body.checks.modelRoutes = { ok: false, detail: { configured: false } }
+  } else {
+    body.state = "degraded-ai-disabled"
+    body.checks.workerFleet = { ok: false, state: "disabled" }
+    body.checks.modelRoutes = { ok: false, state: "disabled" }
+  }
+  return body
+}
+
+test("preparation adopts the live Caddy 503 placeholder without changing the HTTPS redirect", { skip: !caddy }, async t => {
+  const { directory, plan, socket, readPublic } = await fixture(t, { bootstrapStatic: true, disabled: true })
+  const before = await readPublic("redirect.finnor.test", "/preserve", 308)
+  assert.equal(await (await readPublic(hosts.realtime, "/healthz", 503)).text(), "Realtime is not available on this origin.")
+  await writeFile(join(directory, oldSha + ".json"), JSON.stringify({ slot: plan.previous }))
+  const prepareScript = new URL("../../infra/aws/finnor-virginia-origin/prepare-activation.py", import.meta.url).pathname
+  await promisify(execFile)("python3", ["-c", `
+import json, runpy, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]).parent))
+prepare = runpy.run_path(sys.argv[1])
+control = prepare["control"]
+control.SOCKET = Path(sys.argv[2])
+control.HOSTS = json.loads(sys.argv[3])
+record, edit = prepare["previous_slot"](Path(sys.argv[4]), sys.argv[5], sys.argv[6])
+assert record["slot"]["commitSha"] == sys.argv[5]
+config, etag = edit
+prepare["caddy"]("PATCH", json.dumps(config), {"If-Match": etag, "Content-Type": "application/json"})
+`, prepareScript, socket, JSON.stringify(plan.hosts), directory, oldSha, head], {
+    env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" }, timeout: 12000,
+  })
+  const realtime = await (await readPublic(hosts.realtime, "/healthz", 503)).json()
+  assert.equal(realtime.release.commitSha, oldSha)
+  const after = await readPublic("redirect.finnor.test", "/preserve", 308)
+  assert.equal(after.headers.get("location"), before.headers.get("location"))
+})
+
+for (const outcome of ["active", "reverted", "previous-rejected"]) {
+  test(`real Caddy keeps both origins consistent for a declared disabled release: ${outcome}`, { skip: !caddy }, async t => {
+    const previousReady = degradedReady(oldSha, true)
+    const candidateReady = degradedReady(nextSha)
+    if (outcome === "previous-rejected") previousReady.checks.runtimeHeartbeat.ok = false
+    const { plan, journalPath, socket, readPublic } = await fixture(t, { disabled: true, candidateReady, previousReady })
+    const read = async (origin, path, status) => (await readPublic(hosts[origin], path, status)).json()
+    const activate = () => activatePreparedEc2Release({
+      plan, journalPath, adminSocket: socket, previousReadiness: previousReady, previousReadinessStatus: 503,
+      ec2AiCapacity: "disabled", ec2BootstrapRollbackSha: oldSha,
+      readPublic: async (...args) => {
+        const body = await read(...args)
+        if (outcome === "reverted" && body?.release?.commitSha === nextSha) return { ...body, code: "not_the_certified_listener" }
+        return body
+      },
+    })
+    if (outcome === "active") assert.equal((await activate()).state, "active")
+    else await assert.rejects(activate, outcome === "reverted" ? /reverted/ : /runtimeHeartbeat/)
+    const served = outcome === "active" ? nextSha : oldSha
+    await verifyEc2Origins(served, read, { certified: outcome === "active", ec2AiCapacity: "disabled" })
+  })
+}
+
 test("real Caddy promotes the site, API and SSE together, preserves unrelated routes and resumes the same config", { skip: !caddy }, async t => {
   const fixtureState = await fixture(t)
   await fixtureState.verifyPublic(oldSha)
@@ -209,6 +288,23 @@ test("real Caddy promotes the site, API and SSE together, preserves unrelated ro
   await fixtureState.restart()
   await fixtureState.verifyPublic(nextSha)
   assert.deepEqual(await activateEc2Traffic(fixtureState.inputs), receipt)
+})
+
+test("a new protected release recovers an interrupted switch by restoring the verified previous origins", { skip: !caddy }, async t => {
+  const previousReadiness = degradedReady(oldSha, true)
+  const { plan, journalPath, socket, readPublic } = await fixture(t, {
+    disabled: true, candidateReady: degradedReady(nextSha), previousReady: previousReadiness,
+  })
+  const read = (origin, path, status) => readPublic(hosts[origin], path, status).then(result => result.json())
+  const inputs = { plan, journalPath, adminSocket: socket, previousReadiness, previousReadinessStatus: 503,
+    ec2AiCapacity: "disabled", ec2BootstrapRollbackSha: oldSha, readPublic: read }
+  const active = await activatePreparedEc2Release(inputs)
+  await writeFile(journalPath, JSON.stringify({ ...active, state: "prepared", commitSha: oldSha }))
+  await assert.rejects(() => activatePreparedEc2Release({ ...inputs, recoveryMigrationHead: "different.sql" }), /migration/)
+  await verifyEc2Origins(nextSha, read, { certified: true, ec2AiCapacity: "disabled" })
+  const reverted = await activatePreparedEc2Release({ ...inputs, recoveryMigrationHead: head })
+  assert.equal(reverted.state, "reverted")
+  await verifyEc2Origins(oldSha, read, { certified: false, ec2AiCapacity: "disabled" })
 })
 
 test("failed public verification restores both previous origins and records the reverted outcome", { skip: !caddy }, async t => {

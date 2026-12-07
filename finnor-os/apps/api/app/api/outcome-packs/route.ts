@@ -3,6 +3,7 @@ import { OUTCOME_PACK_IDS, type OutcomePackId } from "@finnor/shared-types";
 import { OUTCOME_PACK_DEFINITIONS, bindOutcomePack, evaluateOutcomeAutonomyReadiness, linkEmployeeConversationTurnToWork, outcomePackFingerprint, persistEmployeeAssistantTurn, prepareEmployeeConversationTurn, resolveCanonicalHumanPrincipal, startOutcomePack } from "@finnor/orchestration";
 import { loadEmployeeConversationThread, outcomePackCertifications, tenantOutcomePackSettings, withTenant, workInputs, WorkControlAuthorizationError } from "@finnor/db";
 import { and, eq } from "drizzle-orm";
+import { aiCapacityUnavailable, productionAiCapacityDisabled } from "../../../lib/ai-capacity";
 import { errorResponse, requireContext } from "../../../lib/auth";
 
 export async function GET(req: Request): Promise<Response> {
@@ -36,6 +37,10 @@ export async function POST(req: Request): Promise<Response> {
     const ctx = await requireContext(req);
     const parsed = StartOutcomePackSchema.safeParse(await req.json().catch(() => ({})));
     if (!parsed.success) return Response.json({ error: parsed.error.issues.map((issue) => issue.message).join("; ") }, { status: 400 });
+    if (productionAiCapacityDisabled()) {
+      const { error, detail, status } = aiCapacityUnavailable;
+      return Response.json({ error, ...detail }, { status });
+    }
     const budgets = parsed.data.budgets;
     const input = { ...parsed.data.input, mode: parsed.data.input.mode ?? "approval" };
     let binding: ReturnType<typeof bindOutcomePack>;

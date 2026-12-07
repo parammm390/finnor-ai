@@ -82,8 +82,10 @@
       "path": "scripts/release/activate-ec2-release.mjs",
       "supportingPaths": [
         "infra/aws/finnor-ec2-activate.json",
+        "infra/aws/finnor-virginia-origin/prepare-activation.py",
         "scripts/release/activate-ec2-traffic.mjs",
         "scripts/release/activate-prepared-ec2-release.mjs",
+        "scripts/release/ec2-disabled-realtime.mjs",
         "scripts/release/verify-ec2-origins.mjs"
       ],
       "classification": "PRODUCTION_MUTATOR",

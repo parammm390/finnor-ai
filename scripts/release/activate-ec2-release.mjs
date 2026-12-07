@@ -56,7 +56,7 @@ async function main() {
       FrontendSha256: [frontendSlot.sha256], FrontendTreeSha256: [frontendSlot.treeSha256],
     }))
   const commandId = requireMatch(Command?.CommandId, commandPattern, "activation command ID")
-  const receipt = await waitForCommand(region, instance, commandId, activationDocument.name, version)
+  const receipt = await waitForCommand(region, instance, commandId, activationDocument.name, version, 10 * 60_000)
   if (receipt?.schema !== "finnor.ec2-traffic-receipt.v1" || receipt.state !== "active" ||
       receipt.commitSha !== commitSha || receipt.webSha256 !== webSha256 ||
       receipt.imageDigest !== imageDigest || receipt.imageId !== imageId ||
@@ -64,7 +64,8 @@ async function main() {
       receipt.migrationHead !== loadContract().release.requiredMigrationHead) {
     throw new Error("The host did not activate the same certified release and schema")
   }
-  await verifyEc2Origins(commitSha, readEc2OriginJson(publicEc2Origins()), { certified: true })
+  await verifyEc2Origins(commitSha, readEc2OriginJson(publicEc2Origins()),
+    { certified: true, ec2AiCapacity: loadContract().release.ec2AiCapacity })
   console.log(JSON.stringify({ ...receipt, instance, commandId }))
 }
 

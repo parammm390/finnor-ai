@@ -7,11 +7,12 @@ import {
 } from "@finnor/db";
 import { ensureSecretsLoaded, secretProviderStatus } from "@finnor/security";
 import { describeLLMReadiness } from "@finnor/tools/llm";
+import { productionAiCapacityDisabled } from "../../../lib/ai-capacity";
 import { evaluateFinalPeReadiness, explicitDeploymentEnvironment } from "../../../lib/product-readiness";
 import { getReleaseMetadata } from "../../../lib/release";
 import { readWorkerFleetReadiness, type WorkerFleetReadiness } from "../../../lib/worker-readiness";
 
-type ReadinessCheck = { ok: boolean; detail?: unknown };
+type ReadinessCheck = { ok: boolean; state?: "disabled"; detail?: unknown };
 
 /** Dependency readiness, deliberately separate from /api/health liveness. Optional
  * provider connections are tenant-level degradation and never make the whole API
@@ -19,6 +20,7 @@ type ReadinessCheck = { ok: boolean; detail?: unknown };
  * configured secret backend are process-level dependencies. */
 export async function GET(): Promise<Response> {
   const checks: Record<string, ReadinessCheck> = {};
+  const aiDisabled = productionAiCapacityDisabled();
   const release = getReleaseMetadata("finnor-api");
   const expectedReleaseSha = release.traceable ? release.commitSha : null;
   let authority: ProductRuntimeAuthoritySnapshot | null = null;
@@ -31,7 +33,7 @@ export async function GET(): Promise<Response> {
       ok: status.loaded && (process.env.NODE_ENV !== "production" || status.provider !== "env"),
       detail: status.provider,
     };
-    if (explicitDeploymentEnvironment() === "production") {
+    if (!aiDisabled && explicitDeploymentEnvironment() === "production") {
       const modelRoutes = describeLLMReadiness();
       checks.modelRoutes = { ok: modelRoutes.configured, detail: modelRoutes };
     }
@@ -134,9 +136,17 @@ export async function GET(): Promise<Response> {
     },
   };
 
+  if (aiDisabled) {
+    checks.modelRoutes = { ok: false, state: "disabled" };
+    checks.workerFleet = { ok: false, state: "disabled" };
+  }
   const ok = Object.values(checks).every((check) => check.ok);
+  const state = aiDisabled
+    ? Object.values(checks).every((check) => check.ok || check.state === "disabled")
+      ? "degraded-ai-disabled" : "not-ready"
+    : undefined;
   return Response.json(
-    { ok, service: "finnor-api", checks, provenance: release },
+    { ok, state, service: "finnor-api", checks, provenance: release },
     { status: ok ? 200 : 503, headers: { "cache-control": "no-store" } },
   );
 }

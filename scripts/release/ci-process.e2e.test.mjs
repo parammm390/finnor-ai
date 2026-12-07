@@ -9,6 +9,7 @@ import { createHash } from "node:crypto"
 import { changedPullRequestFiles, classifyPullRequestFiles, evaluateRequiredPrVerdict } from "./pr-verdict-policy.mjs"
 import { ownerExportPath, sourceCheckFailures, verifyCiProcess, workflowJob } from "./ci-process-policy.mjs"
 import { readGit } from "./worktree-state.mjs"
+import { verifyLiveEc2Frontend } from "./stage-ec2-release.mjs"
 import { verifyEc2Origins } from "./verify-ec2-origins.mjs"
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
@@ -19,6 +20,7 @@ const requiredCases = [
   "production-target-preflight",
   "production-dispatch-prerequisites",
   "virginia-bootstrap-control-file",
+  "virginia-protected-slot-preparation",
   "virginia-staged-frontend-access",
   "virginia-api-slot-identity",
   "production-delivery-job-results",
@@ -36,7 +38,7 @@ const startedAt = new Date().toISOString()
 test.after(() => {
   const evidence = process.env.FINNOR_CI_PROCESS_EVIDENCE_DIR
   if (!evidence) return
-  const files = ["scripts/release/ci-process.e2e.test.mjs", "scripts/release/pr-verdict-policy.mjs", "scripts/release/ci-process-policy.mjs", "scripts/release/worktree-state.mjs", "infra/aws/finnor-virginia-origin/compose.yaml", "infra/aws/finnor-virginia-origin/control.py", ...readdirSync(join(root, ".github/workflows")).filter(name => /\.ya?ml$/.test(name)).sort().map(name => `.github/workflows/${name}`)]
+  const files = ["scripts/release/ci-process.e2e.test.mjs", "scripts/release/pr-verdict-policy.mjs", "scripts/release/ci-process-policy.mjs", "scripts/release/worktree-state.mjs", "infra/aws/finnor-ec2-activate.json", "infra/aws/finnor-virginia-origin/compose.yaml", "infra/aws/finnor-virginia-origin/control.py", "infra/aws/finnor-virginia-origin/prepare-activation.py", ...readdirSync(join(root, ".github/workflows")).filter(name => /\.ya?ml$/.test(name)).sort().map(name => `.github/workflows/${name}`)]
   const inputs = Object.fromEntries(files.map(path => [path, createHash("sha256").update(readFileSync(join(root, path))).digest("hex")]))
   const observed = new Set(records.map(record => record.case))
   const complete = records.length === requiredCases.length && requiredCases.every(name => observed.has(name))
@@ -232,6 +234,79 @@ test("Virginia frontend can read the private root-owned staged tree without writ
   records.push({ case: "virginia-staged-frontend-access", mount: "read-only", uid: 0 })
 })
 
+test("the protected SSM command prepares both slots from the verified staged source before switching", () => {
+  const doc = JSON.parse(readFileSync(join(root, "infra/aws/finnor-ec2-activate.json"), "utf8"))
+  const run = doc.mainSteps[0].inputs.runCommand.join("\n")
+  const locked = run.indexOf("fcntl.flock")
+  const authenticated = run.indexOf("if remaining:")
+  const prepare = run.indexOf("'python3', str(root / 'infra/aws/finnor-virginia-origin/prepare-activation.py')")
+  const switchRoutes = run.indexOf("'node', str(root / 'scripts/release/activate-prepared-ec2-release.mjs')")
+  const cleanup = run.indexOf("'--cleanup'")
+  assert.ok(locked >= 0 && locked < authenticated && authenticated < prepare && prepare < switchRoutes && switchRoutes < cleanup)
+  const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
+  const activate = workflowJob(workflow, "ec2-deploy")
+  assert.match(activate, /^    environment: production$/m)
+  assert.ok(activate.indexOf("activate-ec2-release.mjs --preflight-only") < activate.indexOf("release:migrate:production -- --ec2"))
+  assert.throws(() => readFileSync(join(root, "src/app/api/ready/route.ts")), { code: "ENOENT" })
+  assert.match(readFileSync(join(root, "scripts/release/activate-prepared-ec2-release.mjs"), "utf8"),
+    /requestEc2Origin\(origin, "\/api\/ready"/)
+  const prepareScript = join(root, "infra/aws/finnor-virginia-origin/prepare-activation.py")
+  execFileSync("python3", ["-B", "-c", `
+import json, runpy, sys, tempfile
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]).parent))
+prepare = runpy.run_path(sys.argv[1])
+artifact_id = prepare["artifact_identity"]
+matches = prepare["preparation_matches"]
+args = ["a" * 40, "b" * 64, "sha256:" + "c" * 64, "sha256:" + "d" * 64, "e" * 64, "f" * 64]
+record = {"plan": {"candidate": {"commitSha": args[0]}}, "staged": {
+    "webSha256": args[1], "imageDigest": args[2], "imageId": args[3],
+    "frontendSlot": {"relativeDirectory": f"frontend-slots/{args[0]}-{args[4]}/standalone", "treeSha256": args[5]},
+}}
+assert matches(record, *args)
+for index, original in enumerate(args):
+    changed = args.copy()
+    changed[index] = original[:-1] + "0"
+    assert not matches(record, *changed)
+    assert artifact_id(*args) != artifact_id(*changed)
+cleanup = prepare["cleanup_superseded"]
+control = prepare["control"]
+with tempfile.TemporaryDirectory() as directory:
+    records = Path(directory)
+    commit = args[0]
+    slots = []
+    for index, artifact in enumerate(["1" * 64, "2" * 64, "3" * 64]):
+        names = tuple(f"finnor-{commit[:12]}-{artifact[:16]}-{role}" for role in control.ORIGINS)
+        record = prepare["slot_record"](commit, "migration.sql", (11000+index, 12000+index, 13000+index), names)
+        (records / f"{commit}-{artifact}.json").write_text(json.dumps(record))
+        slots.append(record)
+    previous, candidate, stale = slots
+    plan = {"previous": previous["slot"], "candidate": candidate["slot"]}
+    def routing(slot):
+        return {"production": {"routes": [{"match": [{"host": [host]}], "handle": [{
+            "@id": control.IDS[role], "handler": "reverse_proxy", "upstreams": [{"dial": slot[role]}],
+        }]} for role, host in control.HOSTS.items()]}}
+    removed = []
+    def docker(*args):
+        if args[0] == "ps":
+            return args[3].removeprefix("name=^/").removesuffix("$")
+        assert args[:2] == ("rm", "-f")
+        removed.append(args[2])
+    cleanup.__globals__["docker"] = docker
+    try:
+        cleanup(records, plan, routing(previous["slot"]))
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("Cleanup should refuse while the previous slot is live")
+    assert not removed
+    cleanup(records, plan, routing(candidate["slot"]))
+    assert set(removed) == set(stale["containers"].values())
+    assert len(list(records.glob("*.json"))) == 2
+`, prepareScript])
+  records.push({ case: "virginia-protected-slot-preparation", locked: true, stagedSource: true })
+})
+
 test("Virginia API keeps slot-specific provenance and hands off one host heartbeat", () => {
   const compose = readFileSync(join(root, "infra/aws/finnor-virginia-origin/compose.yaml"), "utf8")
   const api = compose.split("\n  frontend:\n")[0]
@@ -240,6 +315,25 @@ test("Virginia API keeps slot-specific provenance and hands off one host heartbe
   assert.ok(lines.includes('      FINNOR_API_INSTANCE_ID: "${FINNOR_INSTANCE_ID:?}-api"'))
   assert.match(api, /healthcheck:\s+test: .*\/api\/health'/)
   assert.doesNotMatch(api, /\/api\/ready/)
+  const instance = "i-0123456789abcdef0"
+  const prepareScript = join(root, "infra/aws/finnor-virginia-origin/prepare-activation.py")
+  const identities = JSON.parse(execFileSync("python3", ["-B", "-c", `
+import json, runpy, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]).parent))
+prepare = runpy.run_path(sys.argv[1])
+def container(deployment_id):
+    return {"Config": {"Env": ["FINNOR_DEPLOYMENT_ID=" + deployment_id]}}
+first = prepare["frontend_deployment_id"](container(sys.argv[2] + "-frontend"))
+second = prepare["frontend_deployment_id"](container(first))
+print(json.dumps([first, second]))
+`, prepareScript, instance], { encoding: "utf8" }))
+  for (const [index, deploymentId] of identities.entries()) {
+    verifyLiveEc2Frontend({ service: "finnor-frontend", environment: "production", traceable: true,
+      deploymentId, commitSha: String(index + 1).repeat(40) }, instance)
+  }
+  assert.throws(() => verifyLiveEc2Frontend({ service: "finnor-frontend", environment: "production",
+    traceable: true, deploymentId: "finnor-111111111111-frontend" }, instance), /configured EC2 host/)
   records.push({ case: "virginia-api-slot-identity", deploymentBinding: "host and slot", heartbeatBinding: "host", healthcheck: "liveness only" })
 })
 

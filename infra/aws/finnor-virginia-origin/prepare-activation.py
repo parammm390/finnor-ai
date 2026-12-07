@@ -1,0 +1,354 @@
+import hashlib
+import http.client
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+from argparse import Namespace
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import urlopen
+
+import control
+
+
+ROOT = Path(__file__).resolve().parents[3]
+SERVERS = "/config/apps/http/servers"
+BOOTSTRAP = ("finnor-recovery-api", "finnor-recovery-frontend", "finnor-recovery-realtime")
+API_ENV = (
+    "SECRETS_PROVIDER", "FINNOR_SECRET_IDS", "AWS_REGION", "AWS_EC2_METADATA_V1_DISABLED", "SUPABASE_URL",
+    "WORKOS_CLIENT_ID", "WORKOS_ISSUER", "WORKOS_ENVIRONMENT", "FINNOR_AUTH_PROVIDER",
+    "FINNOR_API_INSTANCE_ID", "REDIS_URL",
+)
+FRONTEND_ENV = (
+    "SECRETS_PROVIDER", "FINNOR_SECRET_IDS", "AWS_REGION", "AWS_EC2_METADATA_V1_DISABLED",
+    "WORKOS_CLIENT_ID", "WORKOS_ISSUER", "WORKOS_ENVIRONMENT", "NEXT_PUBLIC_WORKOS_REDIRECT_URI",
+    "NEXT_PUBLIC_FINNOR_AUTH_PROVIDER", "NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    "NEXT_PUBLIC_CENTROPY_SSE_URL",
+)
+
+
+def docker(*args, env=None, timeout=15):
+    result = subprocess.run(["docker", *args], env=env, timeout=timeout, capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError(f"Docker {args[0]} failed; inspect the release host for details")
+    return result.stdout.strip()
+
+
+def inspect(name):
+    result = json.loads(docker("container", "inspect", name))[0]
+    if not result["State"]["Running"] or result["HostConfig"]["NetworkMode"] != "host":
+        raise RuntimeError("Release container must be running using host loopback")
+    return result
+
+
+def selected_env(container, keys):
+    entries = dict(value.split("=", 1) for value in container["Config"]["Env"])
+    return {key: entries[key] for key in keys if key in entries}
+
+
+def start(name, image, env, command, extra=()):
+    docker("run", "-d", "--name", name, "--platform", "linux/arm64", "--network", "host",
+           "--restart", "unless-stopped", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+           *[arg for key in env for arg in ("--env", key)], *extra, image, *command,
+           env={**os.environ, **env})
+
+
+def fresh_ports(count):
+    sockets = [socket.socket() for _ in range(count)]
+    try:
+        for sock in sockets:
+            sock.bind(("127.0.0.1", 0))
+        return [sock.getsockname()[1] for sock in sockets]
+    finally:
+        for sock in sockets:
+            sock.close()
+
+
+def release_env(sha, source):
+    return {"FINNOR_ENVIRONMENT": "production", "NODE_ENV": "production",
+            "FINNOR_EC2_AI_CAPACITY": "disabled", "FINNOR_COMMIT_SHA": sha,
+            "FINNOR_BUILD_ID": f"finnor-{sha[:12]}", "FINNOR_VERSION": f"0.1.0+{sha[:12]}",
+            "FINNOR_RELEASE_SOURCE": source}
+
+
+def frontend_deployment_id(container):
+    deployment_id = selected_env(container, ("FINNOR_DEPLOYMENT_ID",)).get("FINNOR_DEPLOYMENT_ID")
+    if not deployment_id or not re.fullmatch(r"i-[0-9a-f]{17}-frontend", deployment_id):
+        raise RuntimeError("Previous frontend does not have the stable EC2 host identity")
+    return deployment_id
+
+
+def read(address, path, expected_status):
+    try:
+        response = urlopen(f"http://{address}{path}", timeout=5)
+    except HTTPError as error:
+        response = error
+    with response:
+        if response.code != expected_status:
+            raise RuntimeError("Loopback origin returned an unexpected status")
+        return json.load(response)
+
+
+def wait_release(address, path, status, sha):
+    deadline = time.monotonic() + 40
+    while True:
+        try:
+            body = read(address, path, status)
+            release = body.get("release") if path == "/healthz" else body.get("provenance") if path == "/api/health" else body
+            if not isinstance(release, dict) or release.get("commitSha") != sha:
+                raise RuntimeError("Loopback origin reports a different release")
+            return
+        except (URLError, TimeoutError):
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Loopback release origin did not start") from None
+            time.sleep(1)
+
+
+class CaddyConnection(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(str(control.SOCKET))
+
+
+def caddy(method, body=None, headers=None):
+    connection = CaddyConnection("localhost", timeout=8)
+    try:
+        connection.request(method, SERVERS, body, headers or {})
+        response = connection.getresponse()
+        data = response.read()
+        if response.status != 200:
+            raise RuntimeError(f"Caddy rejected {method} with HTTP {response.status}")
+        return (json.loads(data), response.getheader("ETag")) if method == "GET" else None
+    finally:
+        connection.close()
+
+
+def live_routes(config):
+    handlers = {}
+    for server in config.values():
+        for route in server.get("routes", []):
+            for role, host in control.HOSTS.items():
+                if route.get("match") != [{"host": [host]}]:
+                    continue
+                if role in handlers or len(route.get("handle", [])) != 1:
+                    raise RuntimeError("Caddy release routes are not uniquely identified")
+                handlers[role] = route
+    if handlers.keys() != control.HOSTS.keys():
+        raise RuntimeError("Caddy is missing a production release route")
+    return handlers
+
+
+def target(route, role):
+    handler = route["handle"][0]
+    if (handler.get("@id") != control.IDS[role] or handler.get("handler") != "reverse_proxy"
+            or handler.get("dynamic_upstreams") or len(handler.get("upstreams", [])) != 1):
+        raise RuntimeError(f"Invalid owned Caddy {role} handler")
+    return handler["upstreams"][0]["dial"]
+
+
+def slot_record(sha, migration, ports, names):
+    return {"slot": {"commitSha": sha, "migrationHead": migration,
+                     **{role: f"127.0.0.1:{port}" for role, port in zip(control.ORIGINS, ports)}},
+            "containers": dict(zip(control.ORIGINS, names))}
+
+
+def start_unavailable_realtime(name, image, port, sha, source):
+    program = (ROOT / "scripts/release/ec2-disabled-realtime.mjs").read_text()
+    start(name, image, {**release_env(sha, source), "PORT": str(port)},
+          ("node", "--input-type=module", "-e", program), ("--no-healthcheck",))
+    try:
+        wait_release(f"127.0.0.1:{port}", "/healthz", 503, sha)
+    except (RuntimeError, OSError, ValueError):
+        docker("rm", "-f", name)
+        raise
+
+
+def artifact_identity(commit, archive, digest, image_id, frontend_sha, frontend_tree):
+    return hashlib.sha256(":".join((commit, archive, digest, image_id, frontend_sha, frontend_tree)).encode()).hexdigest()
+
+
+def preparation_matches(record, commit, archive, digest, image_id, frontend_sha, frontend_tree):
+    return record["plan"]["candidate"]["commitSha"] == commit and record["staged"] == {
+        "webSha256": archive, "imageDigest": digest, "imageId": image_id,
+        "frontendSlot": {"relativeDirectory": f"frontend-slots/{commit}-{frontend_sha}/standalone",
+                         "treeSha256": frontend_tree},
+    }
+
+
+def previous_slot(records, bootstrap_sha, migration):
+    config, etag = caddy("GET")
+    routes = live_routes(config)
+    frontend = target(routes["frontend"], "frontend")
+    realtime = routes["realtime"]["handle"][0]
+    if realtime == {"handler": "static_response", "status_code": 503,
+                    "body": "Realtime is not available on this origin."}:
+        path = records / f"{bootstrap_sha}.json"
+        if path.exists():
+            previous = json.loads(path.read_text())
+        else:
+            api, web = (inspect(name) for name in BOOTSTRAP[:2])
+            web_env = selected_env(web, ("PORT", "FINNOR_OS_API_URL"))
+            api_address = re.fullmatch(r"http://(127\.0\.0\.1:[1-9][0-9]{3,4})", web_env["FINNOR_OS_API_URL"])
+            if not api_address or frontend != f"127.0.0.1:{web_env['PORT']}" or not etag:
+                raise RuntimeError("The installed bootstrap slot differs from its owned routes")
+            api_port = int(api_address[1].split(":")[1])
+            wait_release(frontend, "/api/release", 200, bootstrap_sha)
+            port, = fresh_ports(1)
+            start_unavailable_realtime(BOOTSTRAP[2], api["Image"], port, bootstrap_sha, "aws-bootstrap-uncertified")
+            previous = slot_record(bootstrap_sha, migration, (api_port, int(web_env["PORT"]), port), BOOTSTRAP)
+            control.atomic_json(path, previous)
+        slot = previous["slot"]
+        if slot["frontend"] != frontend:
+            raise RuntimeError("Bootstrap traffic no longer points to the recorded rollback frontend")
+        wait_release(slot["realtime"], "/healthz", 503, bootstrap_sha)
+        routes["realtime"]["handle"][0] = {
+            "@id": control.IDS["realtime"], "handler": "reverse_proxy", "upstreams": [{"dial": slot["realtime"]}],
+        }
+        return previous, (config, etag)
+    active_realtime = target(routes["realtime"], "realtime")
+    matching = [record for path in records.glob("*.json") if
+                (record := json.loads(path.read_text()))["slot"]["frontend"] == frontend
+                and record["slot"]["realtime"] == active_realtime]
+    if len(matching) != 1:
+        raise RuntimeError("Caddy does not point to one registered previous slot")
+    return matching[0], None
+
+
+def cleanup_superseded(records, plan, config):
+    routes = live_routes(config)
+    protected = (plan["previous"], plan["candidate"])
+    candidate = plan["candidate"]
+    if any(target(routes[role], role) != candidate[role] for role in control.HOSTS):
+        raise RuntimeError("Refusing slot cleanup while production routing differs from the activated candidate")
+    commit = control.checked("[0-9a-f]{40}", candidate["commitSha"])
+    slots = [(path, json.loads(path.read_text())) for path in records.glob("*.json")]
+    protected_containers = {name for _, record in slots if record["slot"] in protected
+                            for name in record["containers"].values()}
+    for path, record in slots:
+        matched = re.fullmatch(rf"{commit}-([0-9a-f]{{64}})\.json", path.name)
+        if not matched or record["slot"] in protected:
+            continue
+        names = record["containers"]
+        expected = {role: f"finnor-{commit[:12]}-{matched[1][:16]}-{role}" for role in control.ORIGINS}
+        if names != expected or protected_containers.intersection(names.values()):
+            raise RuntimeError("Refusing cleanup of containers without unique artifact ownership")
+        for name in names.values():
+            if docker("ps", "-a", "--filter", f"name=^/{name}$", "--format", "{{.Names}}") == name:
+                docker("rm", "-f", name)
+        path.unlink()
+
+
+def cleanup():
+    contract = json.loads((ROOT / "infra/deployment/production.contract.json").read_text())
+    if contract["release"].get("ec2AiCapacity") == "disabled":
+        record = json.loads((control.CONFIG / "prepared-activation.json").read_text())
+        cleanup_superseded(control.CONFIG / "slots", record["plan"], caddy("GET")[0])
+
+
+def main():
+    os.umask(0o077)
+    commit, archive, digest, image_id, frontend_sha, frontend_tree = sys.argv[1:]
+    contract = json.loads((ROOT / "infra/deployment/production.contract.json").read_text())
+    release = contract["release"]
+    if release.get("ec2AiCapacity") != "disabled":
+        return
+    full_sha = control.checked("[0-9a-f]{40}", commit)
+    bootstrap_sha = control.checked("[0-9a-f]{40}", release["ec2BootstrapRollbackSha"])
+    migration = control.checked("[a-z0-9][a-z0-9_-]*\\.sql", release["requiredMigrationHead"])
+    image = f"ghcr.io/{contract['canonicalGit']['repository']}/runtime@{digest}"
+    prepared = control.CONFIG / "prepared-activation.json"
+    records = control.CONFIG / "slots"
+    records.mkdir(mode=0o700, exist_ok=True)
+    artifact = artifact_identity(full_sha, archive, digest, image_id, frontend_sha, frontend_tree)
+    candidate_path = records / f"{full_sha}-{artifact}.json"
+    if prepared.exists():
+        record = json.loads(prepared.read_text())
+        if (candidate_path.exists() and record.get("artifactIdentity") == artifact
+                and preparation_matches(record, full_sha, archive, digest, image_id, frontend_sha, frontend_tree)):
+            return
+        previous_artifact = record.get("artifactIdentity") or record["plan"]["candidate"]["commitSha"]
+        journal = control.STATE / "activation" / f"{previous_artifact}.json"
+        if journal.exists() and json.loads(journal.read_text())["state"] not in ("active", "reverted"):
+            subprocess.run(["node", str(ROOT / "scripts/release/activate-prepared-ec2-release.mjs"),
+                            "--recover-interrupted"], check=True, cwd=ROOT)
+    directory = control.STATE / f"frontend-slots/{full_sha}-{frontend_sha}"
+    receipt = json.loads((directory / "receipt.json").read_text())
+    if (receipt["treeSha256"] != frontend_tree or receipt["commitSha"] != full_sha
+            or receipt["sha256"] != frontend_sha or not (directory / "standalone/server.js").is_file()):
+        raise RuntimeError("Missing certified standalone slot")
+    docker("pull", image, timeout=300)
+    if docker("image", "inspect", "--format", "{{.Id}} {{.Os}}/{{.Architecture}}", image) != f"{image_id} linux/arm64":
+        raise RuntimeError("Pulled runtime config does not match the certified ARM64 image")
+    previous, migrate_caddy = previous_slot(records, bootstrap_sha, migration)
+    previous_slot_file = control.CONFIG / "previous-slot.json"
+    candidate_slot_file = control.CONFIG / "candidate-slot.json"
+    control.atomic_json(previous_slot_file, previous["slot"])
+    previous_slot_spec = control.slot(previous_slot_file)
+    api, web = (inspect(previous["containers"][role]) for role in ("api", "frontend"))
+    api_env, web_env = selected_env(api, API_ENV), selected_env(web, FRONTEND_ENV)
+    frontend_identity = frontend_deployment_id(web)
+    if api_env.get("SECRETS_PROVIDER") != "aws-secrets-manager" or "FINNOR_API_INSTANCE_ID" not in api_env:
+        raise RuntimeError("Previous slot does not have the expected managed API configuration")
+    api_port, web_port, realtime_port = fresh_ports(3)
+    names = tuple(f"finnor-{full_sha[:12]}-{artifact[:16]}-{role}" for role in control.ORIGINS)
+    candidate = slot_record(full_sha, migration, (api_port, web_port, realtime_port), names)
+    identity = release_env(full_sha, "github-actions")
+    mounts = ["--mount", f"type=bind,src={directory / 'standalone'},dst=/app,readonly", "--workdir", "/app", "--user", "0:0"]
+    web_command = web["Config"]["Cmd"]
+    if web_command == ["node", "--import", "/opt/finnor-managed/preload.mjs", "server.js"]:
+        managed = [mount for mount in web["Mounts"] if mount["Type"] == "bind"
+                   and mount["Destination"] == "/opt/finnor-managed" and not mount["RW"]]
+        if len(managed) != 1 or not (Path(managed[0]["Source"]) / "preload.mjs").is_file():
+            raise RuntimeError("The verified frontend secret preload is missing")
+        mounts.extend(("--mount", f"type=bind,src={managed[0]['Source']},dst=/opt/finnor-managed,readonly"))
+    elif web_command != ["node", "server.js"]:
+        raise RuntimeError("The previous frontend has an unsupported startup command")
+    started = []
+    try:
+        liveness = f"""node -e "fetch('http://127.0.0.1:{api_port}/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" """
+        start(names[0], image, {**api_env, **identity, "FINNOR_DEPLOYMENT_ID": names[0]},
+              ("node_modules/.bin/next", "start", "apps/api", "--hostname", "127.0.0.1", "--port", str(api_port)),
+              ("--health-cmd", liveness.strip()))
+        started.append(names[0])
+        wait_release(candidate["slot"]["api"], "/api/health", 200, full_sha)
+        start(names[1], web["Image"], {**web_env, **identity, "FINNOR_DEPLOYMENT_ID": frontend_identity, "HOSTNAME": "127.0.0.1",
+              "PORT": str(web_port), "FINNOR_OS_API_URL": f"http://127.0.0.1:{api_port}"}, web_command, mounts)
+        started.append(names[1])
+        start_unavailable_realtime(names[2], image, realtime_port, full_sha, "github-actions")
+        started.append(names[2])
+        wait_release(candidate["slot"]["frontend"], "/api/release", 200, full_sha)
+        captured = control.capture_readiness(previous_slot_spec, allow_degraded=True)
+        if (captured["status"] != 503 or captured["body"].get("checks", {}).get("migrations", {}).get("detail") != migration):
+            raise RuntimeError("Previous slot did not prove the same production migration head")
+        control.atomic_json(candidate_slot_file, candidate["slot"])
+        control.atomic_json(candidate_path, candidate)
+        if migrate_caddy:
+            config, etag = migrate_caddy
+            caddy("PATCH", json.dumps(config), {"If-Match": etag, "Content-Type": "application/json"})
+        control.prepare(previous_slot_spec, control.slot(candidate_slot_file), Namespace(
+            frontend_sha=frontend_sha, web_sha=archive, image_digest=digest, image_id=image_id,
+            api_container=names[0], realtime_container=names[2], artifact_identity=artifact,
+        ))
+    except Exception:
+        candidate_path.unlink(missing_ok=True)
+        for name in reversed(started):
+            try:
+                docker("rm", "-f", name)
+            except RuntimeError:
+                pass
+        raise
+
+
+if __name__ == "__main__":
+    try:
+        if sys.argv[1:] == ["--cleanup"]:
+            cleanup()
+        else:
+            main()
+    except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        sys.exit(str(error))

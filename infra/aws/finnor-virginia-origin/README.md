@@ -17,6 +17,18 @@ Run `bootstrap.sh <approved Compose vX.Y.Z> <its Linux aarch64 SHA-256>` as root
 
 ### Prepare a release without switching traffic
 
+When the reviewed production contract declares `release.ec2AiCapacity: disabled`, the protected activation
+document prepares the slots automatically after migration. It adopts only the pinned bootstrap revision
+listed in `release.ec2BootstrapRollbackSha`, captures its live API checks at the required schema head, and
+replaces the known Caddy realtime 503 placeholder with an independently verified loopback listener. The
+listener reports HTTP 503 (`no_upstream`) with slot provenance; it does not run worker jobs or pretend that
+realtime is available. The conditional Caddy update leaves unrelated routes and HTTPS redirects intact.
+Candidate services use the staged standalone frontend and the certified ARM64 runtime digest. Activation
+still verifies both slots and restores the previous frontend and realtime routes on a failed public readback.
+An updated activation document must be installed and pinned before dispatching the first release using it.
+
+With no such declaration, use the full-capacity preparation below.
+
 Before starting any candidate workers, run `python3 /etc/finnor-release/control.py capture-readiness baseline.json` against the healthy baseline. After the guarded staging job, bind the candidate frontend to the verified `/var/lib/finnor-release/frontend-slots/<commit>-<frontend-sha>/standalone`. The frontend uses UID 0 with all capabilities dropped, a read-only asset mount, and no privilege escalation so it can read the private root-owned staged tree without changing its certified modes. Start a second Compose project with new API and frontend container names and different loopback ports (e.g. 23100 and 23000), and wire a distinct candidate realtime listener (e.g. 28090). All three candidate origins must report the certified commit, source `github-actions`, build ID `finnor-<12-character SHA>`, and version `0.1.0+<12-character SHA>`. The JSON for each slot must describe what is actually listening.
 
 Run `python3 /etc/finnor-release/control.py prepare baseline.json candidate.json --frontend-sha <sha> --web-sha <sha> --image-digest sha256:<digest> --image-id sha256:<id> --api-container <candidate-container>` using the certified workflow outputs. This writes the root-only activation control file; it does not modify Caddy routes. The existing guarded SSM activation independently verifies the bundle, running image, migrations, worker readiness, and public readbacks and handles route rollback. Poll `/api/health` for liveness during handoff, not `/api/ready`: the readiness probe writes the shared API heartbeat. Capture baseline readiness first, then let activation probe the candidate without a competing baseline readiness probe.

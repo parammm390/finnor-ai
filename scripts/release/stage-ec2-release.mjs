@@ -101,8 +101,8 @@ export function pinnedDocument(region, version, { name, source }) {
   return requireMatch(description.Hash, fullSha, "SSM document hash")
 }
 
-export async function waitForCommand(region, instance, commandId, documentName, documentVersion) {
-  const deadline = Date.now() + 7 * 60_000
+export async function waitForCommand(region, instance, commandId, documentName, documentVersion, timeoutMs = 7 * 60_000) {
+  const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     await setTimeout(5_000)
     let invocation
@@ -127,6 +127,13 @@ export async function waitForCommand(region, instance, commandId, documentName, 
   throw new Error(documentName + " did not return a receipt before the deadline")
 }
 
+export function verifyLiveEc2Frontend(live, instance) {
+  if (live?.service !== "finnor-frontend" || live.environment !== "production" ||
+      live.traceable !== true || live.deploymentId !== instance + "-frontend") {
+    throw new Error("The live FINNOR frontend does not identify the configured EC2 host")
+  }
+}
+
 async function main() {
   const region = "us-east-1"
   const env = process.env
@@ -142,10 +149,7 @@ async function main() {
     cache: "no-store", redirect: "error", signal: AbortSignal.timeout(8_000),
   })
   const live = response.ok ? await response.json() : null
-  if (live?.service !== "finnor-frontend" || live.environment !== "production" ||
-      live.traceable !== true || live.deploymentId !== instance + "-frontend") {
-    throw new Error("The live FINNOR frontend does not identify the configured EC2 host")
-  }
+  verifyLiveEc2Frontend(live, instance)
 
   const existingOriginOnly = env.GITHUB_EVENT_NAME === "workflow_dispatch"
     && env.FINNOR_EC2_EXISTING_ORIGIN_ONLY === "true"

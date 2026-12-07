@@ -9,12 +9,16 @@ const checks = [
     provenance: body => body?.ok === true && body.realtime === true && body.release },
 ]
 
-export async function verifyEc2Origins(expectedSha, readJson, { certified = false } = {}) {
+export async function verifyEc2Origins(expectedSha, readJson, { certified = false, ec2AiCapacity } = {}) {
   if (!/^[0-9a-f]{40}$/.test(expectedSha ?? "")) throw new Error("Missing exact merged release revision")
   const shortSha = expectedSha.slice(0, 12)
   const results = await Promise.allSettled(checks.map(async check => {
-    const release = check.provenance(await readJson(check.origin, check.path))
-    if (release?.service !== check.service || release.environment !== "production" ||
+    const disabledRealtime = check.origin === "realtime" && ec2AiCapacity === "disabled"
+    const body = await readJson(check.origin, check.path, disabledRealtime ? 503 : undefined)
+    const release = disabledRealtime
+      ? body?.ok === false && body.realtime === false && body.state === "disabled" && body.code === "no_upstream" && body.release
+      : check.provenance(body)
+    if (release?.service !== (disabledRealtime ? "finnor-realtime-origin" : check.service) || release.environment !== "production" ||
         release.traceable !== true || release.commitSha !== expectedSha) {
       throw new Error(`${check.service} did not report the certified revision ${expectedSha}`)
     }
@@ -43,9 +47,11 @@ export function requestEc2Origin(origin, path, timeoutMs = 20_000) {
 }
 
 export function readEc2OriginJson(origins) {
-  return async (name, path) => {
+  return async (name, path, expectedStatus) => {
     const response = await requestEc2Origin(origins[name], path)
-    if (!response.ok) throw new Error(`returned HTTP ${response.status}`)
+    if (expectedStatus === undefined ? !response.ok : response.status !== expectedStatus) {
+      throw new Error(`returned HTTP ${response.status}`)
+    }
     return response.json()
   }
 }
@@ -56,7 +62,8 @@ export function publicEc2Origins() {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  await verifyEc2Origins(process.argv[2], readEc2OriginJson(publicEc2Origins()))
+  await verifyEc2Origins(process.argv[2], readEc2OriginJson(publicEc2Origins()),
+    { ec2AiCapacity: loadContract().release.ec2AiCapacity })
     .then(receipt => console.log(JSON.stringify(receipt)))
     .catch(error => {
       console.error(error.message)

@@ -1,0 +1,15 @@
+import productionContract from "../../../../infra/deployment/production.contract.json";
+
+const release: { requiredMigrationHead: string; ec2AiCapacity?: string } = productionContract.release;
+
+export const aiCapacityUnavailable = {
+  status: 503,
+  error: "AI is unavailable in this deployment. You can still browse your workspace and use direct data reads.",
+  detail: { code: "ai_capacity_disabled", state: "disabled" },
+} as const;
+
+export function productionAiCapacityDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return release.ec2AiCapacity === "disabled"
+    && env.FINNOR_ENVIRONMENT === "production"
+    && env.FINNOR_EC2_AI_CAPACITY === "disabled";
+}
