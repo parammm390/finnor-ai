@@ -16,7 +16,7 @@ path = "src/field_falsifier.rs"
 nova-snark = { git = "https://github.com/microsoft/Nova", rev = "01b1e2d662a847ed7029770ecbaf6687398899dd", default-features = false }
 ff = "=0.13.1"
 serde = { version = "=1.0.228", features = ["derive"] }
-serde_json = "=1.0.149"
+serde_json = "=1.0.157"
 sha2 = "=0.10.9"
 hex = "=0.4.3"
 bincode = { version = "=2.0.1", features = ["serde", "std"] }

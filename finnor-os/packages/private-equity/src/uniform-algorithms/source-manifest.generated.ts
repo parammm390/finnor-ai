@@ -5536,7 +5536,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/native/z4-execution-proof/build-identity.json",
-      "sha256": "5c78ee8573b0359ebc4ff0cccd3b817d8d9b65f97e7566cba6cea4fbfdab5744"
+      "sha256": "8b271d9d4c521af913853b7e4aaaa2ea6a5ea0147d4f157197af90fa4b9a007f"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/native/z4-execution-proof/supervise.py",
@@ -6171,5 +6171,5 @@ export default {
       "sha256": "8d1442ef1d69429bd2d109e77be83a36bbd6004ec7a63e144ba19843d09ca278"
     }
   ],
-  "sourceDigest": "d6f7abe939a4c3675407b65eff41067be0ec1f1760f3fcff762948186d4df18e"
+  "sourceDigest": "0df0c1a27841fc1854d8df103d07c82125d8ebf3e40f5ca99998e417b68e9b26"
 } as const;
