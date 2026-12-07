@@ -840,7 +840,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/migrate.ts",
-      "sha256": "f56534ffd95921d30d0c38c4283d32e005f3faffd9377ae071bd82663a4410d8"
+      "sha256": "fdb5ba1f3a2ddef21f2228e20137bc83a956475ba57045d42aa9a825a8f0ad34"
     },
     {
       "path": "finnor-os/packages/db/migration-head.ts",
@@ -6171,5 +6171,5 @@ export default {
       "sha256": "8d1442ef1d69429bd2d109e77be83a36bbd6004ec7a63e144ba19843d09ca278"
     }
   ],
-  "sourceDigest": "9c1600d3c5410f31c1a8770eed01fd21c668064c8e493f2263c5c8d9413f3d57"
+  "sourceDigest": "19ce007be4234d7152a040f0faceaebcb9eef3647e20e1e42ef8a8f3b7183734"
 } as const;

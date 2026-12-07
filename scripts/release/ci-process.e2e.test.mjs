@@ -302,7 +302,7 @@ test("Virginia migration invokes the protected runner only with a retrieved owne
   const provider = String.raw`aws() {
   [[ "$*" == '--region us-east-1 secretsmanager get-secret-value --secret-id finnor/prod/migrations-database-url --query SecretString --output text' ]] || return 8
   case "$SCENARIO" in
-    denied) return 9 ;;
+    denied) printf 'An error occurred (AccessDeniedException) for %s\n' "$FIXTURE" >&2; return 9 ;;
     empty) printf 'None\n' ;;
     multiline) printf '%s\nextra\n' "$FIXTURE" ;;
     *) printf '%s\n' "$FIXTURE" ;;
@@ -325,6 +325,7 @@ npm() {
     const invokesRunner = ["migration-fails", "success"].includes(scenario)
     assert.equal(result.stdout.includes("runner-called"), invokesRunner)
     assert.equal(result.stdout.includes("::add-mask::"), invokesRunner)
+    if (scenario === "denied") assert.match(result.stderr, /::error title=Production migration credential::.*AccessDeniedException/)
     assert.ok(!result.stdout.includes(fixture) && !result.stderr.includes(fixture))
   }
   records.push({ case: "virginia-migration-secret", scenarios })
