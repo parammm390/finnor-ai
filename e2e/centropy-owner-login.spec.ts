@@ -45,7 +45,7 @@ test("CENTROPY owner signs in and restores the same session after reload", async
       observed.credentialStatus = response.status()
     }
   })
-  const workspace = page.getByRole("heading", { name: "What needs to move forward?", exact: true })
+  const homeHeading = page.getByRole("heading", { name: "What needs to move forward?", exact: true })
   const screenshotPath = testInfo.outputPath("centropy-owner-login.png")
   const proofPath = testInfo.outputPath("centropy-owner-login.proof.json")
   try {
@@ -64,7 +64,7 @@ test("CENTROPY owner signs in and restores the same session after reload", async
     expect(await me.json()).toMatchObject({ role: "owner" })
     observed.ownerRole = "owner"
     const ownerSession = await sessionOn(me.request())
-    await expect(workspace).toBeVisible()
+    await expect(homeHeading).toBeVisible()
     observed.authenticatedShell = true
 
     let reloadCommitted = false
@@ -79,7 +79,7 @@ test("CENTROPY owner signs in and restores the same session after reload", async
         const response = await request.response()
         observed.reloadOwnerMeStatus = response?.status() ?? null
         observed.reloadOwnerMeMs = Math.round(performance.now() - reloadStarted)
-        if (!response) throw new Error("The reloaded workspace did not receive an owner identity response")
+        if (!response) throw new Error("The reloaded page did not receive an owner identity response")
         expect(response.status()).toBe(200)
         return sessionOn(request)
       })
@@ -93,7 +93,7 @@ test("CENTROPY owner signs in and restores the same session after reload", async
     ])
     expect(restored).toEqual(ownerSession)
     observed.reloadSameSession = true
-    await expect(workspace).toBeVisible()
+    await expect(homeHeading).toBeVisible()
     observed.restoredAfterReload = true
   } finally {
     const screenshot = await page.screenshot({ path: screenshotPath, fullPage: true, animations: "disabled" }).catch(() => null)
