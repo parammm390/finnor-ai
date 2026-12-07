@@ -100,7 +100,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 1
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         timeout-minutes: 5
         with:
           node-version: 22.22.3
@@ -219,7 +219,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
           cache: npm
@@ -241,7 +241,7 @@ jobs:
           tar -C finnor-frontend -czf "frontend-$GITHUB_SHA.tar.gz" .
           sha256sum "frontend-$GITHUB_SHA.tar.gz" > "frontend-$GITHUB_SHA.sha256"
       - name: Retain the frontend bundle for release deployment
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: standalone-frontend-arm64-${{ github.sha }}-${{ github.run_attempt }}
           path: |
@@ -283,7 +283,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
           cache: npm
@@ -313,7 +313,7 @@ jobs:
           FINNOR_TEST_MANAGED_EXTENSIONS: omit
 
       - name: Retrieve the exact native proof build
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: ${{ needs.backend-release-gate.outputs.z4_native_artifact }}
           path: ${{ runner.temp }}/z4-image-assets
@@ -326,19 +326,19 @@ jobs:
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
 
       - name: Set up pinned QEMU for ARM64 image stages
-        uses: docker/setup-qemu-action@96fe6ef7f33517b61c61be40b68a1882f3264fb8
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
         with:
           platforms: arm64
 
       - name: Set up pinned cached image builder
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
 
       - name: Check Docker build definition before compiling
         run: docker buildx build --check --file finnor-os/Dockerfile.worker .
 
       - name: Build exact application-worker image
         id: worker_image
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
         with:
           context: .
           file: finnor-os/Dockerfile.worker
@@ -365,7 +365,7 @@ jobs:
 
       - name: Retain exact Linux worker smoke evidence
         if: ${{ always() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: production-worker-image-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -422,13 +422,13 @@ jobs:
         env:
           ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
           ACTIONS_ID_TOKEN_REQUEST_URL: ""
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
         env:
           ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
           ACTIONS_ID_TOKEN_REQUEST_URL: ""
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: ${{ needs.frontend-artifact.outputs.artifact_name }}
           path: ${{ runner.temp }}/finnor-arm64-frontend
@@ -443,7 +443,7 @@ jobs:
           node scripts/release/production-mutation-guard.mjs issue --output "$authorization"
           echo "FINNOR_MUTATION_AUTHORIZATION=$authorization" >> "$GITHUB_ENV"
       - name: Assume the dedicated EC2 staging role
-        uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
         with:
           role-to-assume: ${{ vars.FINNOR_EC2_STAGE_ROLE_ARN }}
           allowed-account-ids: ${{ vars.FINNOR_EC2_STAGE_ACCOUNT }}
@@ -495,7 +495,7 @@ jobs:
         env:
           ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
           ACTIONS_ID_TOKEN_REQUEST_URL: ""
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
         env:
@@ -514,7 +514,7 @@ jobs:
           ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
           ACTIONS_ID_TOKEN_REQUEST_URL: ""
       - name: Assume the Virginia activation role for read-only preflight
-        uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
         with:
           role-to-assume: ${{ vars.FINNOR_EC2_ACTIVATE_ROLE_ARN }}
           allowed-account-ids: "147192460071"
@@ -531,7 +531,7 @@ jobs:
           node scripts/release/activate-ec2-release.mjs --preflight-only "$evidence"
           echo "FINNOR_PREFLIGHT_EVIDENCE=$evidence" >> "$GITHUB_ENV"
       - name: Assume the Virginia stage role for the migration and worker connections
-        uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
         with:
           role-to-assume: ${{ vars.FINNOR_EC2_STAGE_ROLE_ARN }}
           allowed-account-ids: "147192460071"
@@ -567,7 +567,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release/ec2-worker-credential.mjs
       - name: Assume the dedicated Virginia activation role
-        uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
         with:
           role-to-assume: ${{ vars.FINNOR_EC2_ACTIVATE_ROLE_ARN }}
           allowed-account-ids: "147192460071"
@@ -605,7 +605,7 @@ jobs:
           ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
           ACTIONS_ID_TOKEN_REQUEST_URL: ""
 
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
           cache: npm
@@ -733,7 +733,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
       - name: Authenticate exact AWS project with GitHub OIDC for ECR
-        uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
         with:
           role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::147192460071:role/finnor-github-actions-deploy' }}
           aws-region: ${{ env.AWS_REGION }}
@@ -796,7 +796,7 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
       - name: Authenticate exact AWS project with GitHub OIDC for preflight
-        uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
         with:
           role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::147192460071:role/finnor-github-actions-deploy' }}
           aws-region: ${{ env.AWS_REGION }}
@@ -928,7 +928,7 @@ jobs:
           ACTIONS_ID_TOKEN_REQUEST_URL: ""
           VERCEL_API_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_API_AUTOMATION_BYPASS_SECRET }}
       - name: Authenticate exact AWS project with GitHub OIDC for fresh compute preflight
-        uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
         with:
           role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::147192460071:role/finnor-github-actions-deploy' }}
           aws-region: ${{ env.AWS_REGION }}
@@ -947,7 +947,7 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
       - name: Authenticate exact AWS project with GitHub OIDC for ECS
-        uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
         with:
           role-to-assume: ${{ vars.AWS_GITHUB_ACTIONS_ROLE_ARN || 'arn:aws:iam::147192460071:role/finnor-github-actions-deploy' }}
           aws-region: ${{ env.AWS_REGION }}
@@ -1053,7 +1053,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
 
