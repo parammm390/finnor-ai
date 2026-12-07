@@ -33,6 +33,7 @@ function assertReady(result, slot) {
 
 export async function activatePreparedEc2Release({ plan, adminSocket, journalPath, previousReadiness, previousReadinessStatus = 200,
   readPublic, ec2AiCapacity, ec2BootstrapRollbackSha, ec2AiDisabledRollbackSha, recoveryMigrationHead,
+  verifyCandidateContainers = () => {},
   restoreWorkers = async () => {} }) {
   let rollbackLedgerProof
   const policy = slot => ({
@@ -77,6 +78,7 @@ export async function activatePreparedEc2Release({ plan, adminSocket, journalPat
     verifyPrepared: async slot => {
       const read = readEc2OriginJson({ frontend: loopback(slot.frontend), realtime: loopback(slot.realtime) })
       try {
+        if (slot === plan.candidate) verifyCandidateContainers()
         await verifyEc2Origins(slot.commitSha, read, { certified: certified(slot), ec2AiCapacity: policy(slot).ec2AiCapacity })
         if (slot === plan.previous) {
           assertReady(assessSlotReadiness(previousReadiness, slot,
@@ -89,6 +91,7 @@ export async function activatePreparedEc2Release({ plan, adminSocket, journalPat
       }
     },
     verifyPublic: async slot => {
+      if (slot === plan.candidate) verifyCandidateContainers()
       await verifyEc2Origins(slot.commitSha, readPublic, { certified: certified(slot), ec2AiCapacity: policy(slot).ec2AiCapacity })
       await verifyReady(slot, policy(slot).ec2AiCapacity === "disabled" || slot === plan.previous)
     },
@@ -138,9 +141,12 @@ function workerRestorer({ plan, candidateWorkers = [], previousWorkers = [] }) {
     }
   }
   return async () => {
-    for (const [operation, names] of [[["stop", "--time", "120"], candidateWorkers], [["start"], previousWorkers]]) {
-      if (names.length) execFileSync("docker", [...operation, ...names], { stdio: "ignore", timeout: 135_000 })
-    }
+    const running = candidateWorkers.length
+      ? execFileSync("docker", ["ps", "--format", "{{.Names}}"], { encoding: "utf8", timeout: 5_000 }).split("\n")
+      : []
+    const toStop = candidateWorkers.filter(name => running.includes(name))
+    if (toStop.length) execFileSync("docker", ["stop", "--time", "120", ...toStop], { stdio: "ignore", timeout: 135_000 })
+    if (previousWorkers.length) execFileSync("docker", ["start", ...previousWorkers], { stdio: "ignore", timeout: 135_000 })
   }
 }
 
@@ -177,23 +183,26 @@ async function main() {
   const inspect = (kind, format, target) => execFileSync("docker", [kind, "inspect", "--format", format, target], {
     encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 5000,
   }).trim()
-  const [localId, platform] = inspect("image", "{{.Id}} {{.Os}}/{{.Architecture}}", imageRef).split(" ")
   const { ec2AiCapacity, ec2BootstrapRollbackSha, ec2AiDisabledRollbackSha } = contract.release
   const artifact = createHash("sha256").update([commit, webSha256, imageDigest, imageId, frontendSha256, frontendTreeSha256].join(":")).digest("hex")
   if (artifactIdentity !== artifact || (ec2AiCapacity !== "disabled" && candidateWorkers?.length !== 4)) {
     throw new Error("Prepared traffic transaction differs from the exact certified artifacts")
   }
   const containers = [apiContainer, realtimeContainer, ...(candidateWorkers ?? [])]
-  if (localId !== imageId || platform !== "linux/arm64" ||
+  const restoreWorkers = workerRestorer({ plan, candidateWorkers, previousWorkers })
+  const verifyCandidateContainers = () => {
+    const [localId, platform] = inspect("image", "{{.Id}} {{.Os}}/{{.Architecture}}", imageRef).split(" ")
+    if (localId !== imageId || platform !== "linux/arm64" ||
       containers.some(container => !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(container ?? "") ||
         inspect("container", "{{.Image}} {{.State.Running}}", container) !== localId + " true")) {
-    throw new Error("Prepared origins are not running the certified Linux ARM64 image")
+      throw new Error("Prepared origins are not running the certified Linux ARM64 image")
+    }
   }
   const receipts = "/var/lib/finnor-release/activation"
   await mkdir(receipts, { mode: 0o700, recursive: true })
   const result = await activatePreparedEc2Release({
     plan, adminSocket, previousReadiness, previousReadinessStatus, ec2AiCapacity, ec2BootstrapRollbackSha, ec2AiDisabledRollbackSha,
-    restoreWorkers: workerRestorer({ plan, candidateWorkers, previousWorkers }),
+    restoreWorkers, verifyCandidateContainers,
     journalPath: receipts + "/" + artifact + ".json",
     readPublic: readEc2OriginJson(origins),
   })

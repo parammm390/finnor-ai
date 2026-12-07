@@ -362,8 +362,8 @@ def main():
                 or captured["body"].get("checks", {}).get("migrations", {}).get("detail") != migration):
             raise RuntimeError("Previous slot did not prove the same production migration head")
         for name in old_workers:
-            docker("stop", "--time", "120", name, timeout=130)
             stopped.append(name)
+            docker("stop", "--time", "120", name, timeout=130)
         if not disabled:
             require_memory(sum(profiles[workload]["memory"] for workload in CLASSES))
         liveness = f"""node -e "fetch('http://127.0.0.1:{api_port}/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" """

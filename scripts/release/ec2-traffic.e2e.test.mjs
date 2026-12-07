@@ -379,6 +379,19 @@ test("the host caller reads runtime readiness before real Caddy accepts the stag
   await fixtureState.verifyPublic(nextSha)
 })
 
+test("a worker exiting before candidate inspection restores the previous fleet without switching real Caddy", { skip: !caddy }, async t => {
+  const { plan, journalPath, socket, verifyPublic, readPublic } = await fixture(t)
+  let restored = false
+  await assert.rejects(() => activatePreparedEc2Release({
+    plan, journalPath, adminSocket: socket, previousReadiness: readiness(oldSha, head),
+    verifyCandidateContainers: () => { throw new Error("candidate worker exited") },
+    restoreWorkers: async () => { restored = true },
+    readPublic: (origin, path) => readPublic(hosts[origin], path).then(result => result.json()),
+  }), /candidate worker exited/)
+  assert.equal(restored, true)
+  await verifyPublic(oldSha)
+})
+
 test("real Caddy stays on the previous origins while the matching candidate waits for old heartbeats to expire", { skip: !caddy }, async t => {
   const mixed = readiness(nextSha, head)
   mixed.ok = false
