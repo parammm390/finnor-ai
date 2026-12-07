@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "3a8fc3cf914076ef82793999045ac2059e5883dcd359a47b99909652600bc818"
+      "sha256": "ba8680c08ec82aeba8270e3ea5534640df6c2924191739ca9d0f5a9441f3cea5"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -4668,7 +4668,7 @@ export default {
     },
     {
       "path": "src/components/centropy/shell/CentropyWorkspace.tsx",
-      "sha256": "95eb60903f8e2c4ce8f610b691ca19dd98f9cb58dbd721d4259c80b9089c1c4a"
+      "sha256": "ced7beb015caae4bbcd8dc249051dd9b90d3e7c82c0e959042c085e25a83c428"
     },
     {
       "path": "src/components/centropy/shell/HomeCanvas.tsx",
@@ -4692,7 +4692,7 @@ export default {
     },
     {
       "path": "src/components/centropy/thread/OutcomePacks.tsx",
-      "sha256": "6990a2bb5ff432482ff291de5806cafd4fe42813a35f0e7d6245661c0f826773"
+      "sha256": "b6fae0b50ecee88340265ab09b949043d56a4c132a6acafd1e9476d781791021"
     },
     {
       "path": "src/components/centropy/thread/PendingEffects.tsx",
@@ -6171,5 +6171,5 @@ export default {
       "sha256": "8d1442ef1d69429bd2d109e77be83a36bbd6004ec7a63e144ba19843d09ca278"
     }
   ],
-  "sourceDigest": "cc315f76e646904174a7431f32524b739d471015ce29def5f04812a7833197e7"
+  "sourceDigest": "0a43f58ec1d28ad2cb2255eac3e23558a926f79ec243b7ec756015b1a9192b6b"
 } as const;
