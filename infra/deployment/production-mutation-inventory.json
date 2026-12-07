@@ -215,6 +215,7 @@
         "finnor-os/scripts/release/run-pe-p5-actions-ic-certification.ts",
         "finnor-os/scripts/release/run-pe5-water-retirement-certification.ts",
         "finnor-os/scripts/release/staging-guards.ts",
+        "finnor-os/scripts/release/test-supabase-migration-parity.sh",
         "finnor-os/scripts/release/verify-action-manifest.ts",
         "finnor-os/scripts/release/verify-p8-runtime-contract.ts",
         "finnor-os/scripts/release/verify-pe-domain-boundary.ts"
