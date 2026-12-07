@@ -14,6 +14,8 @@ import { authorizeProductionMutation } from "../../../scripts/release/production
 import { assertMigrationLineage } from "../../../scripts/release/release-policy.mjs";
 import { assertProductionDatabaseTarget } from "../../packages/db/production-database-admission.mjs";
 
+let phase = "check the protected release inputs";
+
 async function main(): Promise<void> {
   const envPath = process.argv[2];
   const ec2 = envPath === "--ec2";
@@ -27,7 +29,9 @@ async function main(): Promise<void> {
   if (!evidencePath || !commitSha) {
     throw new Error("Production migration requires FINNOR_PREFLIGHT_EVIDENCE and FINNOR_COMMIT_SHA");
   }
+  phase = "authorize the exact release";
   const productionMutationCapability = await authorizeProductionMutation("database-migrate");
+  phase = "validate the release preflight evidence";
   const [evidenceRaw, contractRaw] = await Promise.all([
     readFile(evidencePath, "utf8"),
     readFile(fileURLToPath(new URL("../../../infra/deployment/production.contract.json", import.meta.url))),
@@ -100,18 +104,22 @@ async function main(): Promise<void> {
     throw new Error("Production migration refused: preflight evidence is stale or does not match this release/topology");
   }
 
+  phase = "validate the canonical database owner URL";
   const databaseUrl = ec2 ? process.env.MIGRATIONS_DATABASE_URL : parse(await readFile(envPath)).MIGRATIONS_DATABASE_URL;
   if (!databaseUrl) throw new Error("MIGRATIONS_DATABASE_URL is missing from the protected production environment");
 
   assertProductionDatabaseTarget(databaseUrl, contract.topology.database, "owner");
 
   if (ec2) {
+    phase = "connect to the production database";
     const database = new pg.Client({ ...pgConnectionConfig(databaseUrl), connectionTimeoutMillis: 15_000 });
     try {
       await database.connect();
+      phase = "verify the effective database owner";
       await database.query("BEGIN READ ONLY");
       const owner = await database.query("SELECT current_user AS role");
       if (owner.rows[0]?.role !== "postgres") throw new Error("Production migration requires the postgres owner role");
+      phase = "verify the current migration history";
       const migrations = await database.query("SELECT name FROM finnor_os._migrations ORDER BY name");
       const repository = (await readdir(new URL("../../packages/db/migrations/", import.meta.url)))
         .filter((name) => name.endsWith(".sql"));
@@ -122,8 +130,11 @@ async function main(): Promise<void> {
     }
   }
 
+  phase = "apply the checked-in migrations";
   const applied = await migrate(databaseUrl, undefined, productionMutationCapability);
+  phase = "repair the saved workspace configuration";
   const workspaceV3 = await repairWorkspaceV3Rows(databaseUrl, productionMutationCapability);
+  phase = "prepare the database checkpointer";
   const pool = new pg.Pool(pgConnectionConfig(databaseUrl));
   try {
     await new PostgresSaver(pool, undefined, { schema: "finnor_langgraph" }).setup();
@@ -135,6 +146,15 @@ async function main(): Promise<void> {
 }
 
 void main().catch((error) => {
-  console.error(error instanceof Error ? error.message : String(error));
+  const message = error instanceof Error ? error.message : String(error);
+  console.error(message);
+  if (process.env.GITHUB_ACTIONS === "true") {
+    const failure: unknown = error instanceof Error && error.cause !== undefined ? error.cause : error;
+    const rawCode = failure && typeof failure === "object" && "code" in failure ? failure.code : undefined;
+    const code = typeof rawCode === "string" && /^[A-Z0-9_]{4,32}$/.test(rawCode) ? rawCode : undefined;
+    const file = /^Migration ([a-zA-Z0-9_-]+\.sql) failed:/.exec(message)?.[1];
+    const details = [file, code].filter(Boolean).join(", ");
+    console.error(`::error title=Production database migration::Could not ${phase}${details ? ` (${details})` : ""}.`);
+  }
   process.exit(1);
 });

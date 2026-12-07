@@ -187,7 +187,7 @@ export async function migrate(
         });
         if (didApply) applied.push(file);
       } catch (err) {
-        throw new Error(`Migration ${file} failed: ${(err as Error).message}`);
+        throw new Error(`Migration ${file} failed: ${(err as Error).message}`, { cause: err });
       }
     }
   } finally {

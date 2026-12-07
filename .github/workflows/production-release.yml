@@ -545,8 +545,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          credential_error="$(mktemp)"
+          trap 'rm -f -- "$credential_error"' EXIT
           url="$(aws --region us-east-1 secretsmanager get-secret-value \
-            --secret-id finnor/prod/migrations-database-url --query SecretString --output text)"
+            --secret-id finnor/prod/migrations-database-url --query SecretString --output text 2>"$credential_error")" || {
+            status=$?
+            reason="$(sed -nE 's/.*\((AccessDeniedException|ResourceNotFoundException|DecryptionFailure|InvalidRequestException|ThrottlingException|ExpiredTokenException)\).*/\1/p' "$credential_error")"
+            reason="${reason%%$'\n'*}"
+            printf '::error title=Production migration credential::AWS Secrets Manager could not read the migration credential (%s).\n' "${reason:-AWS CLI error}" >&2
+            exit "$status"
+          }
           if [[ -z "$url" || "$url" == None || "$url" == *$'\n'* || "$url" == *$'\r'* ]]; then
             echo '::error::The production migration secret must contain a single database URL.'
             exit 1
