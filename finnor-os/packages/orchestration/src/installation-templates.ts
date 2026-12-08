@@ -864,7 +864,7 @@ export async function evaluateInstallationPreflight(
   const actorEmployeeId = ctx.employeeId ?? (/^[0-9a-f-]{36}$/i.test(ctx.userId) ? ctx.userId : null);
 
   const snapshot = await withTenant(ctx.tenantId, async (db) => {
-    const [settingRows, integrationRows, reconciliationRows, runRows, receiptRows] = await Promise.all([
+    const [settingRows, integrationRows, runRows, receiptRows] = await Promise.all([
       db.select({ enabled: tenantOutcomePackSettings.enabled })
         .from(tenantOutcomePackSettings)
         .where(and(eq(tenantOutcomePackSettings.tenantId, ctx.tenantId), eq(tenantOutcomePackSettings.packId, packId)))
@@ -875,11 +875,6 @@ export async function evaluateInstallationPreflight(
           eq(tenantIntegrations.tenantId, ctx.tenantId),
           inArray(tenantIntegrations.capability, requiredCapabilities as Array<typeof tenantIntegrations.$inferSelect.capability>),
         )),
-      db.select({ id: reconciliationCases.id }).from(reconciliationCases).where(and(
-        eq(reconciliationCases.tenantId, ctx.tenantId),
-        eq(reconciliationCases.status, "open"),
-        inArray(reconciliationCases.caseType, [...BLOCKING_RECONCILIATION_TYPES]),
-      )).limit(MAX_HIGH_EGRESS_ROWS),
       db.select({
         id: outcomePackRuns.id,
         workId: outcomePackRuns.workId,
@@ -906,23 +901,34 @@ export async function evaluateInstallationPreflight(
       )).orderBy(desc(decisionReceipts.createdAt)).limit(50),
     ]);
 
+    const integrationIds = integrationRows.map((row) => row.id);
     const authProfileIds = integrationRows
       .map((row) => row.authProfileId)
       .filter((id): id is string => typeof id === "string" && id.length > 0);
-    const profileRows = authProfileIds.length === 0
-      ? []
-      : await db.select({
-        id: authProfiles.id,
-        authProfileRef: authProfiles.authProfileRef,
-        status: authProfiles.status,
-        connectionStatus: authProfiles.connectionStatus,
-        requiredScopes: authProfiles.requiredScopes,
-        grantedScopes: authProfiles.grantedScopes,
-        tokenExpiresAt: authProfiles.tokenExpiresAt,
-      }).from(authProfiles).where(and(
-        eq(authProfiles.tenantId, ctx.tenantId),
-        inArray(authProfiles.id, authProfileIds),
-      ));
+    const [reconciliationRows, profileRows] = await Promise.all([
+      integrationIds.length === 0
+        ? Promise.resolve([])
+        : db.select({ id: reconciliationCases.id }).from(reconciliationCases).where(and(
+          eq(reconciliationCases.tenantId, ctx.tenantId),
+          eq(reconciliationCases.status, "open"),
+          inArray(reconciliationCases.integrationId, integrationIds),
+          inArray(reconciliationCases.caseType, [...BLOCKING_RECONCILIATION_TYPES]),
+        )).limit(MAX_HIGH_EGRESS_ROWS),
+      authProfileIds.length === 0
+        ? Promise.resolve([])
+        : db.select({
+          id: authProfiles.id,
+          authProfileRef: authProfiles.authProfileRef,
+          status: authProfiles.status,
+          connectionStatus: authProfiles.connectionStatus,
+          requiredScopes: authProfiles.requiredScopes,
+          grantedScopes: authProfiles.grantedScopes,
+          tokenExpiresAt: authProfiles.tokenExpiresAt,
+        }).from(authProfiles).where(and(
+          eq(authProfiles.tenantId, ctx.tenantId),
+          inArray(authProfiles.id, authProfileIds),
+        )),
+    ]);
 
     return {
       setting: settingRows[0] ?? { enabled: true },
