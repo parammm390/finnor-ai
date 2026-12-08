@@ -20,8 +20,17 @@ describe("Objective business-success contract", () => {
     "Set exit at 9x, but do not take growth down 300bps",
     "Take growth down 300bps and exit at 9x. Never change growth.",
     "Take growth down 300bps, but don't set exit at 9x",
+    "Do not run growth -300bps and exit 9x",
   ])("does not bind an exact scenario from a negated change: %s", instruction => {
     expect(exactGrowthAndExitRequest(instruction)).toBeNull();
+  });
+
+  it("binds both scenario changes while preserving the base case", () => {
+    const objective = "Run growth -300bps and exit 9x without changing the base case";
+    const condition = privateEquityObjectiveSuccessCondition({ objective, dealId: "152e20ce-7cfc-48b4-9d65-a084ed2ce633" });
+    expect(condition.criteria).toContainEqual(expect.objectContaining({
+      kind: "private_equity_underwriting_scenario", growthDecreaseBps: 300, exitMultiple: "9",
+    }));
   });
 
   it.each([

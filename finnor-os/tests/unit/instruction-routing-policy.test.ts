@@ -35,6 +35,7 @@ describe("instruction-routing policy", () => {
 
   it.each([
     ["Take growth down 300bps and exit at 9x", "exact_underwriting_scenario"],
+    ["Run growth -300bps and exit 9x without changing the base case", "exact_underwriting_scenario"],
     ["Could you bring EBITDA margin up 250 basis points?", "business_parameter_change"],
     ["Rebase the discount rate to 12.5%", "business_parameter_change"],
     ["Summarize the memo. Then lower growth 300bps and exit at 9x", "business_parameter_change"],

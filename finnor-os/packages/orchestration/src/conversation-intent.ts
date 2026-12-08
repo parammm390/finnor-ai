@@ -12,7 +12,7 @@ function unquotedInstruction(instruction: string): string {
 const BUSINESS_PARAMETER = "(?:growth(?:\\s+rate)?|(?:entry|exit)(?:\\s+multiple)?|leverage|(?:ebitda\\s+)?margin|discount\\s+rate|interest\\s+rate)";
 const PARAMETER_VALUE = "[+-]?\\d+(?:\\.\\d+)?\\s*(?:%|x\\b|bps\\b|basis\\s+points\\b)";
 const PARAMETER_CHANGE = new RegExp(
-  `\\b${BUSINESS_PARAMETER}\\s+(?:(?:up|down)\\s+(?:by\\s+)?|at\\s+|to\\s+|by\\s+|=\\s*)${PARAMETER_VALUE}|^(?:lower|reduce|cut|raise|increase|decrease)\\s+(?:the\\s+)?(?:revenue\\s+)?${BUSINESS_PARAMETER}\\s+(?:by\\s+)?${PARAMETER_VALUE}`,
+  `\\b${BUSINESS_PARAMETER}\\s+(?:(?:up|down)\\s+(?:by\\s+)?|at\\s+|to\\s+|by\\s+|=\\s*)${PARAMETER_VALUE}|^(?:lower|reduce|cut|raise|increase|decrease)\\s+(?:the\\s+)?(?:revenue\\s+)?${BUSINESS_PARAMETER}\\s+(?:by\\s+)?${PARAMETER_VALUE}|^run\\s+(?:the\\s+)?(?:revenue\\s+)?growth(?:\\s+rate)?\\s+[-−]\\s*\\d{1,5}\\s*(?:bps|basis\\s+points)\\b`,
   "i",
 );
 
@@ -27,6 +27,11 @@ export function textInterpretationInstruction(instruction: string): string | und
 
 export function hasTextInterpretationClause(instruction: string): boolean {
   return /(?:^|[.!?;,\n]|\b(?:and|then|also)\b)\s*(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:summari[sz]e|rephrase|translate|explain)\b/i.test(unquotedInstruction(instruction));
+}
+
+export function negatesUnderwritingParameterChange(instruction: string): boolean {
+  const value = textInterpretationInstruction(instruction) ?? unquotedInstruction(instruction);
+  return /\b(?:not|never|without|avoid|skip|instead\s+of|rather\s+than|\w+n['’]t)\s+(?:ever\s+)?(?:(?:lower|reduce|cut|decrease|change|adjust|set|take|move|run|apply|lowering|reducing|cutting|decreasing|changing|adjusting|setting|taking|moving|running|applying)\s+)?(?:the\s+)?(?:revenue\s+)?(?:growth|exit)\b|\b(?:leave|keep)\s+(?:the\s+)?(?:revenue\s+)?(?:growth(?:\s+rate)?|exit(?:\s+multiple)?)\s+unchanged\b/i.test(value);
 }
 
 export function businessParameterChangeClauses(instruction: string): string[] {
