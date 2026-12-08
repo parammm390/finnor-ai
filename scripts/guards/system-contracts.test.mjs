@@ -114,6 +114,18 @@ test("only the packaging step's working directory affects the standalone build",
   assert.ok(verifySystemContracts(root, ref).some(message => message.includes('conflicting standalone frontend build directory: "apps/console"')))
 })
 
+test("the packaging steps key can be quoted", t => {
+  const { root, replace } = fixture(t)
+  const release = ".github/workflows/production-release.yml"
+  const steps = "      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.FINNOR_PRODUCTION_SUPABASE_PUBLISHABLE_KEY }}\n    "
+  let key = "steps:"
+  for (const quoted of ['"steps":', "'steps':"]) {
+    replace(release, steps + key, steps + quoted)
+    assert.deepEqual(verifySystemContracts(root, ref), [])
+    key = quoted
+  }
+})
+
 test("current pointers conflict across authorities and native deployment inputs", t => {
   const { root, replace } = fixture(t)
   appendFileSync(join(root, "AGENTS.md"), "\nCurrent contract `frontend`: `finnor-os/apps/console`.\n")

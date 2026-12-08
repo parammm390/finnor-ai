@@ -211,7 +211,7 @@ export function verifySystemContracts(root, registry) {
   const releaseWorkflow = read(production)
   const artifact = workflowJob(releaseWorkflow, "frontend-artifact")
   const build = read(standalone)
-  const [jobSettings, steps = ""] = artifact.split(/^    steps:[ \t]*(?:#.*)?$/m, 2)
+  const [jobSettings, steps = ""] = artifact.split(/^    (?:steps|"steps"|'steps')[ \t]*:[ \t]*(?:#[^\r\n]*)?\r?$/m, 2)
   const packaging = steps.split(/^(?= {6}- )/m).find(step => step.split("\n")
     .some(line => line.trimStart().replace(/^(?:- )?run: */, "").startsWith("bash " + standalone + " ")))
   const npmBuild = build.split("\n").find(line => line.includes("FINNOR_FRONTEND_STANDALONE=1") && /\bnpm\b/.test(line) && /\brun build\b/.test(line))
