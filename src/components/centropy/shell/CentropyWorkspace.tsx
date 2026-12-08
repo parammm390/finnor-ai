@@ -18,7 +18,7 @@ import { AnswerCanvas } from "../canvas/AnswerCanvas"
 import { readAnswerResult } from "../canvas/answer-result"
 import { CausalReplayPanel } from "../canvas/CausalReplayPanel"
 import { composeCanvasDocument } from "../canvas/canvas-compose"
-import { investigationProgress } from "../canvas/investigation-progress"
+import { investigationProgress, objectiveReasonForDisplay } from "../canvas/investigation-progress"
 import { useCanvasSources } from "../canvas/use-canvas-sources"
 import { WorldExplorer } from "../world/WorldExplorer"
 import { LiveInstitutionalControl } from "../controls/LiveInstitutionalControl"
@@ -345,6 +345,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
       trace: visibleTrace?.lifecycle?.workId && activeWorkId && visibleTrace.lifecycle.workId !== activeWorkId ? null : visibleTrace,
       workStatus: visiblePending && !visiblePending.failed && visiblePending.instructionId !== latestInstructionId && !responseWork ? null : canvasWork?.work.status ?? null,
       hasPendingReview: Boolean(pendingActionSignature),
+      blockedReason: objectiveReasonForDisplay(canvasWork?.objectiveLoop?.reason ?? null, canvasWork?.objectiveSteps.at(-1)?.failure),
     }) : null
   const detailsKey = `${auth.session?.user.id ?? "signed-out"}:${threadId ?? "home"}:${visiblePending?.instructionId ?? latestInstructionId ?? "none"}:${activeWorkId ?? "none"}`
   const workDetailsOpen = workDetailsKey === detailsKey

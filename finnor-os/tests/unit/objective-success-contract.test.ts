@@ -10,6 +10,27 @@ import { exactGrowthAndExitRequest, privateEquityObjectiveSuccessCondition } fro
 import openapi from "../../openapi.json";
 
 describe("Objective business-success contract", () => {
+  it("verifies a closing-conditions summary with one read and keeps the effect guards", () => {
+    const dealId = "152e20ce-7cfc-48b4-9d65-a084ed2ce633";
+    const condition = privateEquityObjectiveSuccessCondition({ objective: "Prepare a short summary of open closing conditions for Project Cedar", dealId });
+    expect(parseObjectiveSuccessCondition(condition).criteria).toEqual([
+      { kind: "no_open_execution" },
+      { kind: "all_objective_effects_verified", minimumCount: 0 },
+      { kind: "canonical_query", request: { intent: "closing_readiness", dealId }, assertion: { path: ["blockingConditions"], operator: "exists" } },
+    ]);
+    expect(evaluateObjectiveAssertion({ blockingConditions: [] }, { path: ["blockingConditions"], operator: "exists" }).satisfied).toBe(true);
+  });
+
+  it.each([
+    "Close the deal for Project Cedar",
+    "Prepare a short summary of open closing conditions for Project Cedar and waive the lender condition",
+    "Prepare a short summary of open closing conditions for Project Cedar waive the lender condition",
+  ])("does not use a summary receipt for consequential or mixed Work: %s", objective => {
+    const condition = privateEquityObjectiveSuccessCondition({ objective, dealId: "152e20ce-7cfc-48b4-9d65-a084ed2ce633" });
+    expect(condition.criteria).toContainEqual(expect.objectContaining({ kind: "decision_evidence" }));
+    expect(condition.criteria).not.toContainEqual(expect.objectContaining({ kind: "canonical_query" }));
+  });
+
   it("does not bind underwriting values from pasted note content", () => {
     expect(exactGrowthAndExitRequest("Summarize this note: growth down 50bps, exit at 7x. Then lower growth 300bps and exit at 9x"))
       .toBeNull();

@@ -7,13 +7,14 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closePool, configureTenantVertical, recordWorkResponse, transitionWork, WorkControlAuthorizationError } from "@finnor/db";
 import { observeOriginalWork } from "../../packages/orchestration/src/project-z/z0-convergence/original-work-observation";
-import { FinnorOrchestrator, prepareEmployeeConversationTurn, registerProvider } from "@finnor/orchestration";
+import { createDefaultPluginRegistry, FinnorOrchestrator, prepareEmployeeConversationTurn, registerProvider } from "@finnor/orchestration";
+import { configureAgentProfile } from "../../packages/orchestration/src/workforce-runtime";
 import { assertDisposableDatabaseTarget } from "../../packages/db/production-target-guard";
 import { CURRENT_MIGRATION_HEAD } from "../../packages/db/migration-head";
 import { browserHttpFixture } from "../../scripts/v2/browser-http-fixture.mjs";
 import { startHeartbeat } from "../../apps/worker/src/heartbeat";
 import { readWorkerFleetReadiness } from "../../apps/api/lib/worker-readiness";
-import { createDeal } from "@finnor/private-equity";
+import { createClosingCondition, createDeal, createWorkstream } from "@finnor/private-equity";
 
 // This real intake regression owns routing, persisted thread continuity and the
 // read-only result. Phrase tests and context-loader tests cannot observe them.
@@ -457,6 +458,57 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     await record("PE typed query date snapshot replay", replay);
     expect(replay.status, JSON.stringify(replay.body)).toBe(200);
     expect(replay.body).toMatchObject({ ...first.body, duplicate: true });
+  });
+
+  it("completes the default Project Cedar summary with verified closing readiness evidence", async () => {
+    const auth = { tenantId, userId: actorId, employeeId: actorId, role: "owner" } as const;
+    const owner = { partyType: "employee", partyId: actorId } as const;
+    const companyId = randomUUID();
+    const roleId = randomUUID();
+    await admin.query("INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind) VALUES($1,$2,$3,'Cedar target','other')", [companyId, tenantId, companyId]);
+    await admin.query("INSERT INTO finnor_os.employee_roles(id,tenant_id,key,name) VALUES($1,$2,'cedar-fixture','Cedar authority')", [roleId, tenantId]);
+    await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,'{\"kind\":\"tenant\"}')", [tenantId, actorId, roleId]);
+    await admin.query("INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required) VALUES($1,$2,'*','*','allow','high',false)", [tenantId, roleId]);
+    const dealId = String((await createDeal({ auth }, { name: "Project Cedar", targetOrganizationId: companyId, dealLeadEmployeeId: actorId, signedLoiAt: new Date(), targetClosingAt: new Date(Date.now() + 86_400_000) })).row.id);
+    const workstreamId = String((await createWorkstream({ auth }, { dealId, kind: "closing", name: "Closing conditions", owner })).row.id);
+    const conditionText = "Obtain signed lender consent";
+    const conditionId = String((await createClosingCondition({ auth }, { dealId, workstreamId, conditionText, category: "financing", owner })).row.id);
+    await configureAgentProfile(tenantId, createDefaultPluginRegistry(), {
+      key: "cedar-summary", name: "Cedar summary worker", actor: auth,
+      capabilityGrants: [{ kind: "query", capability: "query:closing_readiness" }, { kind: "check", capability: "check:objective_success" }],
+      autonomyLimits: { maxActions: 1, maxQueries: 3, maxReplans: 1, maxPlannerCalls: 1, maxWallClockMs: 120_000 },
+    });
+
+    const started = performance.now();
+    const result = await submit("Prepare a short summary of open closing conditions for Project Cedar");
+    expect(result.status, JSON.stringify(result.body)).toBe(202);
+    const { workId, objective } = result.body;
+    expect(objective?.objectiveLoopId).toBeTruthy();
+    const runtime = new FinnorOrchestrator();
+    expect(await runtime.runObjectiveIteration({ tenantId, workId, objectiveLoopId: objective.objectiveLoopId })).toBe("completed");
+    const elapsedMs = Math.round(performance.now() - started);
+
+    const response = await http.read(`works/${workId}`);
+    expect(response.status).toBe(200);
+    expect(response.body.work).toMatchObject({
+      work: { status: "completed", finalOutcome: { kind: "objective", spokenSummary: expect.stringContaining(conditionText),
+        successVerification: { state: "verified" } } },
+      objectiveLoop: { state: "completed" },
+      actions: [],
+      queryExecutions: [
+        { intent: "closing_readiness", status: "succeeded" },
+        { intent: "closing_readiness", status: "succeeded" },
+      ],
+      planRevisions: [{ status: "completed", completionProof: { verified: true, evidenceRefs: [
+        { type: "work_query_execution", id: expect.any(String) },
+      ] } }],
+    });
+    const [plan] = response.body.work.planRevisions;
+    expect(plan.goalSpec).toMatchObject({ source: "objective_first_policy" });
+    expect(plan.completionProof.evidenceRefs[0].id).toBe(response.body.work.queryExecutions[1].id);
+    expect(response.body.work.work.finalOutcome.successVerification.results.find((entry: { kind: string }) => entry.kind === "canonical_query"))
+      .toMatchObject({ satisfied: true, observed: { actual: [{ id: conditionId, condition: conditionText, state: "open" }] } });
+    console.log(`DEFAULT_CEDAR_COMPLETION_MS ${elapsedMs}`);
   });
 
   it("stops capability continuation at a changed business topic", async () => {

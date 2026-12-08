@@ -5,6 +5,7 @@ import { Pause, Play, RotateCcw } from "lucide-react"
 import { centropyPost } from "@/components/centropy/lib/api"
 import type { WorkAggregateView } from "../product/contracts"
 import { userMessage } from "../lib/user-message"
+import { objectiveReasonForDisplay } from "../canvas/investigation-progress"
 
 export function ObjectiveControl({ workId, source, compact = false, redirecting, onRedirectToggle, onChanged }: {
   workId: string
@@ -40,10 +41,11 @@ export function ObjectiveControl({ workId, source, compact = false, redirecting,
   const blocked = objective.state === "blocked" || objective.state === "failed"
   const workTerminal = workStatus === "completed" || workStatus === "failed" || workStatus === "cancelled"
   const needsWorkRecovery = workStatus === "failed" || workStatus === "recovery"
+  const reason = objectiveReasonForDisplay(objective.reason, work.objectiveSteps.at(-1)?.failure)
   return <section className="ct-objective" aria-label="Durable Objective controls">
     <div className="ct-objective__top"><span>{compact ? "WORK" : `OBJECTIVE · REVISION ${objective.revision}`}</span><strong>{objective.state.replaceAll("_", " ")}</strong></div>
     {!compact ? <p>{objective.objective}</p> : null}
-    {objective.reason ? <small>{objective.reason}</small> : null}
+    {reason ? <small>{reason}</small> : null}
     {workTerminal && !terminal && !blocked ? <p className="ct-objective__mismatch" role="status">Work is {workStatus}, while this Objective still reports {objective.state}. These are separate persisted states; inspect Work and recovery before proceeding.</p> : null}
     {needsWorkRecovery ? <p className="ct-objective__mismatch" role="status">Recover this Work through its recorded retry control before continuing the Objective.</p> : null}
     {!terminal && !needsWorkRecovery ? <div className="ct-objective__actions">

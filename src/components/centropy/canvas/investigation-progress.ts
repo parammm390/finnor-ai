@@ -3,11 +3,20 @@ import type { InstructionTraceSnapshot } from "../runtime/instruction-events"
 
 const preparing = ["received", "understanding", "planning", "ready", "actionable"]
 
-export function investigationProgress({ submitting, trace, workStatus, hasPendingReview }: {
+export function objectiveReasonForDisplay(reason: string | null, failure?: unknown): string | null {
+  if ((failure && typeof failure === "object" && "code" in failure && failure.code === "WORKFORCE_ASSIGNMENT_UNAVAILABLE")
+      || reason?.includes("No enabled AgentProfileRevision is eligible")) {
+    return "No available AI worker can take the next step. Ask your workspace admin to check worker availability and limits."
+  }
+  return reason
+}
+
+export function investigationProgress({ submitting, trace, workStatus, hasPendingReview, blockedReason }: {
   submitting: boolean
   trace: InstructionTraceSnapshot | null
   workStatus: string | null
   hasPendingReview: boolean
+  blockedReason?: string | null
 }): { title: string; detail: string } | null {
   if (submitting) return { title: "Sending your request", detail: "Progress will appear here once your request is received." }
   const status = workStatus ?? trace?.lifecycle?.status
@@ -15,7 +24,7 @@ export function investigationProgress({ submitting, trace, workStatus, hasPendin
   if (terminal && terminal !== "failed") return null
   if (hasPendingReview || status === "awaiting_approval")
     return { title: "Needs your review", detail: "Open the Thread to review the pending action." }
-  if (status === "blocked") return { title: "Work is blocked", detail: "Check the Thread or open work details to see what’s blocking it." }
+  if (status === "blocked") return { title: "Work is blocked", detail: blockedReason ?? "Check the Thread or open work details to see what’s blocking it." }
   if (status === "recovery" || status === "failed" || (!workStatus && trace?.terminal && trace.phase === "failed"))
     return { title: "Work needs attention", detail: "Open the Thread to see the available recovery options." }
   if (!workStatus && trace?.terminal) return null

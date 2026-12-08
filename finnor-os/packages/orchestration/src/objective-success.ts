@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { EconomicReadRequestSchema, OBJECTIVE_DOCUMENT_DECISION_KINDS, isEconomicReadIntent, isEconomicReadMetadataAssertion } from "@finnor/shared-types";
 import { economicObjectiveQueryObservation } from "./objective-economic-reads";
-import { businessParameterChangeClauses, hasTextInterpretationClause, negatesUnderwritingParameterChange } from "./conversation-intent";
+import { businessParameterChangeClauses, hasRequestedBusinessEffect, hasTextInterpretationClause, negatesUnderwritingParameterChange } from "./conversation-intent";
 import type {
   BusinessEffectSet,
   BusinessEffectVerification,
@@ -211,6 +211,25 @@ export function growthRateLessBps(value: unknown, decreaseBps: number): string |
   return `${result < 0n ? "-" : ""}${absolute / factor}${fraction ? `.${fraction}` : ""}`;
 }
 
+export function isClosingConditionsSummary(objective: string): boolean {
+  const match = /^(?:(?:prepare|give me|provide) (?:a )?(?:(?:short|brief) )?summary of|summari[sz]e) (?:the )?open closing conditions(?: for ([\p{L}\p{N}][\p{L}\p{N} &'’-]{0,99}))?[.?!]?$/iu
+    .exec(objective.trim().replace(/\s+/g, " "));
+  const target = match?.[1] ?? "";
+  return Boolean(match) && !/\b(?:and|then|also|after|before|including|plus)\b/i.test(target)
+    && !target.split(" ").some((_, index, words) => hasRequestedBusinessEffect(words.slice(index).join(" ")));
+}
+
+export function closingConditionsSummaryDealId(condition: unknown): string | null {
+  const parsed = ObjectiveSuccessConditionSchema.safeParse(condition);
+  if (!parsed.success || parsed.data.source !== "objective_first_policy" || !isClosingConditionsSummary(parsed.data.statement)) return null;
+  const [settled, effects, check] = parsed.data.criteria;
+  if (parsed.data.criteria.length !== 3 || settled?.kind !== "no_open_execution"
+    || effects?.kind !== "all_objective_effects_verified" || effects.minimumCount !== 0 || check?.kind !== "canonical_query"
+    || check.request.intent !== "closing_readiness" || check.assertion.operator !== "exists"
+    || check.assertion.path.length !== 1 || check.assertion.path[0] !== "blockingConditions") return null;
+  return typeof check.request.dealId === "string" ? check.request.dealId : null;
+}
+
 /** Canonical PE completion contract. Mutation success alone never satisfies this:
  * the verifier re-reads the PE2 graph/eligibility and, for close, requires the
  * canonical close timestamp, close event, and finalized receipt. */
@@ -219,6 +238,15 @@ export function privateEquityObjectiveSuccessCondition(params: {
   dealId: string;
   subject?: { entityType: "pe_request" | "pe_finding" | "pe_deal_risk" | "pe_closing_condition" | "pe_closing_item"; entityId: string };
 }): ObjectiveSuccessCondition {
+  if (!params.subject && isClosingConditionsSummary(params.objective)) {
+    const condition = defaultObjectiveSuccessCondition(params.objective);
+    return { ...condition, criteria: [
+      { kind: "no_open_execution" },
+      { kind: "all_objective_effects_verified", minimumCount: 0 },
+      { kind: "canonical_query", request: { intent: "closing_readiness", dealId: params.dealId },
+        assertion: { path: ["blockingConditions"], operator: "exists" } },
+    ] };
+  }
   const normalized = params.objective.toLocaleLowerCase();
   const icPreparation = /\b(?:prepare|preparing|preparation)\b.{0,120}\b(?:ic|investment committee)\b|\b(?:ic|investment committee)\b.{0,120}\b(?:prepare|preparing|preparation)\b/.test(normalized);
   const revenueChallenge = /\bchallenge\b.{0,120}\b(?:revenue|assumption)\b|\b(?:revenue|assumption)\b.{0,120}\bchallenge\b/.test(normalized);
@@ -305,6 +333,8 @@ export function privateEquityObjectiveSuccessCondition(params: {
 /** A redirect may change the requested outcome, but a Deal-scoped Objective
  * must retain its canonical Deal scope when no new explicit contract is given. */
 export function redirectedObjectiveSuccessCondition(current: ObjectiveSuccessCondition, objective: string): ObjectiveSuccessCondition {
+  const summaryDealId = closingConditionsSummaryDealId(current);
+  if (summaryDealId) return privateEquityObjectiveSuccessCondition({ objective, dealId: summaryDealId });
   const scoped = current.criteria.find((criterion) => criterion.kind === "private_equity_ic_preparation" || criterion.kind === "private_equity_ic_deck_draft" || criterion.kind === "private_equity_underwriting_scenario" || criterion.kind === "private_equity_truth");
   if (!scoped) return current.criteria.some(criterion => criterion.kind === "manual_verification" && criterion.reason === WORLD_OUTCOME_VERIFICATION)
     ? privateEquityWorldObjectiveSuccessCondition(objective) : defaultObjectiveSuccessCondition(objective);

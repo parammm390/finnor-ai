@@ -119,6 +119,7 @@ import { ingestIntegrationEvent, markObjectiveWakeConsumed, objectiveWakeContext
 import { effectiveInteractionTargets, interactionBusinessRoot, resolveOperatingInteractionContext, validateInteractionBusinessScope } from "./interaction-context";
 import {
   defaultObjectiveSuccessCondition,
+  closingConditionsSummaryDealId,
   redirectedObjectiveSuccessCondition,
   evaluateObjectiveSuccessCondition,
   evaluateObjectiveQueryCriterion,
@@ -1913,6 +1914,7 @@ async function finishIteration(params: {
   actionIncrement?: number;
   queryIncrement?: number;
   successVerification?: ObjectiveSuccessVerification;
+  spokenSummary?: string;
   criterionVerification?: ObjectiveSuccessCriterionResult;
   portfolioCompletionProof?: CompletionProof;
   economicReadBoundary?: boolean;
@@ -2215,6 +2217,7 @@ async function finishIteration(params: {
       }, outcome === "completed"
         ? { ...(params.economicReadCompletion ? { expectedWorkInputId: params.economicReadCompletion.workInputId } : {}),
           finalOutcome: { kind: "objective", objectiveLoopId: params.loop.id, successVerification: params.successVerification,
+            ...(params.spokenSummary ? { spokenSummary: params.spokenSummary } : {}),
             observation: bounded(redactEconomicReadPayload(params.observation)), reason: finalLoop.reason } }
         : outcome === "failed" ? { failure: { kind: "objective", objectiveLoopId: params.loop.id, reason: finalLoop.reason, detail: bounded(params.failure) } }
           : outcome === "cancelled" ? { finalOutcome: { kind: "objective", objectiveLoopId: params.loop.id, state: "cancelled", reason: finalLoop.reason } } : {});
@@ -2411,6 +2414,20 @@ function completionEvidenceRefs(verification: ObjectiveSuccessVerification): Arr
     seen.add(key);
     return true;
   }).sort((left, right) => `${left.type}:${left.id}`.localeCompare(`${right.type}:${right.id}`));
+}
+
+function verifiedOpenClosingConditionsSummary(condition: unknown, verification: ObjectiveSuccessVerification): string | undefined {
+  if (!closingConditionsSummaryDealId(condition)) return undefined;
+  const observation = verification.results.find(result => result.kind === "canonical_query" && result.satisfied)?.observed;
+  if (!isRecord(observation) || !Array.isArray(observation.actual)) return undefined;
+  const conditions = observation.actual;
+  if (!conditions.length) return "The readiness record shows no open conditions required for closing.";
+  const listed = conditions.slice(0, 5).map(row => {
+    const label = isRecord(row) && typeof row.condition === "string" ? row.condition.trim().slice(0, 250) : "";
+    return `• ${label || "Unnamed closing condition"}`;
+  });
+  return ["Open conditions required for closing:",
+    ...listed, ...(conditions.length > listed.length ? ["See closing readiness for more."] : [])].join("\n");
 }
 
 async function objectivePlanningInputs(params: {
@@ -3004,6 +3021,7 @@ export class ObjectiveLoopRuntime {
           decision: DecisionSchema.safeParse(step.decision).success ? step.decision as ObjectiveDecision : undefined,
           observation: { recoveredCompletionProof: proof },
           successVerification: verification,
+          spokenSummary: verifiedOpenClosingConditionsSummary(loop.successCondition, verification),
           progressMade: true,
           economicReadBoundary: Boolean(economicReadAcceptanceRequests(loop.successCondition)),
           ...(economicReadAcceptanceRequests(loop.successCondition)
@@ -3629,7 +3647,7 @@ export class ObjectiveLoopRuntime {
             ? icReviewCompletionEvidence(completionInspection)
             : null
         : null;
-      const derivedEvidence = derivedEffect ?? (evidence.length === 0
+      const derivedEvidence = derivedEffect ?? (evidence.length === 0 && !closingConditionsSummaryDealId(condition)
         ? await standardClosingReadinessEvidence(params.tenantId, params.workId, loop.id, condition)
         : null);
       if (derivedEvidence) evidence.push(derivedEvidence);
@@ -3688,6 +3706,7 @@ export class ObjectiveLoopRuntime {
         }
         return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "completed", reason: decision.reason,
           decision: completionDecision, observation: { ...decision.outcome, successVerification, completionProof }, successVerification,
+          spokenSummary: verifiedOpenClosingConditionsSummary(condition, successVerification),
           ...(isPortfolioRebate ? { portfolioCompletionProof: completionProof } : {}),
           progressMade: true, queryIncrement: successVerification.queryExecutionIds.length })).outcome;
       }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { InstructionEvent } from "../product/instruction-event-model"
-import { investigationProgress } from "./investigation-progress"
+import { investigationProgress, objectiveReasonForDisplay } from "./investigation-progress"
+import { readAnswerResult } from "./answer-result"
 import { inFlightAtomicStopId } from "../thread/ExecutionObject"
 
 const idle = { submitting: false, trace: null, workStatus: null, hasPendingReview: false }
@@ -12,6 +13,21 @@ function trace(phase: InstructionEvent["phase"], payload: InstructionEvent["payl
 }
 
 describe("Investigation Canvas progress", () => {
+  it("explains a workforce blocker without exposing internal profile configuration", () => {
+    const detail = "No available AI worker can take the next step. Ask your workspace admin to check worker availability and limits."
+    expect(objectiveReasonForDisplay(null, { code: "WORKFORCE_ASSIGNMENT_UNAVAILABLE" })).toBe(detail)
+    expect(investigationProgress({ ...idle, workStatus: "blocked", blockedReason:
+      objectiveReasonForDisplay("No enabled AgentProfileRevision is eligible for query:closing_readiness.") })).toEqual({
+      title: "Work is blocked", detail,
+    })
+  })
+
+  it("shows a verified Objective summary as the result, not an unverified claim", () => {
+    const finalOutcome = { kind: "objective", spokenSummary: "Obtain signed lender consent", successVerification: { state: "verified" } }
+    const work = { status: "completed", finalOutcome, updatedAt: "2026-12-08T20:25:36Z" }
+    expect(readAnswerResult({ work })).toMatchObject({ title: "Verified result", text: finalOutcome.spokenSummary })
+    expect(readAnswerResult({ work: { ...work, finalOutcome: { ...finalOutcome, successVerification: { state: "unverified" } } } })).toBeNull()
+  })
   it("offers Stop before submit returns only for the matching routed atomic instruction", () => {
     const atomic = trace("planning", { route: "atomic_effect" })
     expect(inFlightAtomicStopId(atomic, "instruction")).toBe("instruction")
