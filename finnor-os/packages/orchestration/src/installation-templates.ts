@@ -19,13 +19,15 @@ import {
 import {
   MAX_HIGH_EGRESS_ROWS,
   authProfiles,
+  canReadEmployeeWork,
   decisionReceipts,
   outcomePackRuns,
+  readableEmployeeWorkIds,
   reconciliationCases,
   tenantIntegrations,
   tenantOutcomePackSettings,
   withTenant,
-  workInputs,
+  workObjectiveLoops,
 } from "@finnor/db";
 import { and, desc, eq, inArray, like } from "drizzle-orm";
 import { OUTCOME_PACK_DEFINITIONS, outcomePackFingerprint } from "./outcome-packs";
@@ -462,6 +464,7 @@ export interface InstallationRunSnapshot {
   certificationFingerprint: string;
   finalVerification: unknown;
   input: unknown;
+  initiatorEmployeeId?: string | null;
   createdAt: Date;
   completedAt: Date | null;
 }
@@ -750,7 +753,10 @@ export function evaluateInstallationPreflightFromSnapshot(
     stage = "preview_ready";
   }
 
-  const eligibleReviewRunId = verifiedRealRuns
+  const reviewableRuns = template.humanPermissions.requireIndependentReviewer && snapshot.actor.employeeId
+    ? verifiedRealRuns.filter((run) => run.initiatorEmployeeId !== snapshot.actor.employeeId)
+    : verifiedRealRuns;
+  const eligibleReviewRunId = reviewableRuns
     .slice()
     .sort((a, b) => (b.completedAt?.getTime() ?? b.createdAt.getTime()) - (a.completedAt?.getTime() ?? a.createdAt.getTime()))[0]?.id ?? null;
 
@@ -847,6 +853,8 @@ export async function evaluateInstallationPreflight(
   const requiredCapabilities = template.requiredSources.map((source) => source.capability);
   const correlationPrefix = `${REVIEWER_RECEIPT_KIND}:${packId}:%`;
 
+  const actorEmployeeId = ctx.employeeId ?? (/^[0-9a-f-]{36}$/i.test(ctx.userId) ? ctx.userId : null);
+
   const snapshot = await withTenant(ctx.tenantId, async (db) => {
     const [settingRows, integrationRows, reconciliationRows, runRows, receiptRows] = await Promise.all([
       db.select({ enabled: tenantOutcomePackSettings.enabled })
@@ -874,13 +882,16 @@ export async function evaluateInstallationPreflight(
         certificationFingerprint: outcomePackRuns.certificationFingerprint,
         finalVerification: outcomePackRuns.finalVerification,
         input: outcomePackRuns.input,
+        initiatorEmployeeId: workObjectiveLoops.createdBy,
         createdAt: outcomePackRuns.createdAt,
         completedAt: outcomePackRuns.completedAt,
-      }).from(outcomePackRuns).where(and(
-        eq(outcomePackRuns.tenantId, ctx.tenantId),
-        eq(outcomePackRuns.packId, packId),
-        eq(outcomePackRuns.packVersion, template.packVersion),
-      )).orderBy(desc(outcomePackRuns.createdAt)).limit(50),
+      }).from(outcomePackRuns)
+        .leftJoin(workObjectiveLoops, eq(outcomePackRuns.objectiveLoopId, workObjectiveLoops.id))
+        .where(and(
+          eq(outcomePackRuns.tenantId, ctx.tenantId),
+          eq(outcomePackRuns.packId, packId),
+          eq(outcomePackRuns.packVersion, template.packVersion),
+        )).orderBy(desc(outcomePackRuns.createdAt)).limit(50),
       db.select().from(decisionReceipts).where(and(
         eq(decisionReceipts.tenantId, ctx.tenantId),
         like(decisionReceipts.correlationId, correlationPrefix),
@@ -915,18 +926,28 @@ export async function evaluateInstallationPreflight(
     };
   });
 
+  const candidateWorkIds = [
+    ...snapshot.runs.map((run) => run.workId),
+    ...snapshot.reviewerReceipts.map((receipt) => receipt.workId),
+  ];
+  const visibleWorkIds = actorEmployeeId && candidateWorkIds.length > 0
+    ? new Set(await readableEmployeeWorkIds(ctx.tenantId, candidateWorkIds, actorEmployeeId))
+    : new Set<string>();
+  const visibleRuns = snapshot.runs.filter((run) => visibleWorkIds.has(run.workId));
+  const visibleReceipts = snapshot.reviewerReceipts.filter((receipt) => visibleWorkIds.has(receipt.workId));
+
   return evaluateInstallationPreflightFromSnapshot(template, {
     actor: {
       role: ctx.role,
-      employeeId: ctx.employeeId ?? (/^[0-9a-f-]{36}$/i.test(ctx.userId) ? ctx.userId : null),
+      employeeId: actorEmployeeId,
     },
     dealId: options.dealId ?? null,
     setting: snapshot.setting,
     integrations: snapshot.integrations,
     authProfiles: snapshot.authProfiles,
     openReconciliationCount: snapshot.openReconciliationCount,
-    runs: snapshot.runs,
-    reviewerReceipts: snapshot.reviewerReceipts,
+    runs: visibleRuns,
+    reviewerReceipts: visibleReceipts,
   });
 }
 
@@ -1019,22 +1040,20 @@ export async function recordInstallationReviewerReceipt(params: {
       certificationFingerprint: outcomePackRuns.certificationFingerprint,
       finalVerification: outcomePackRuns.finalVerification,
       input: outcomePackRuns.input,
+      initiatorEmployeeId: workObjectiveLoops.createdBy,
       createdAt: outcomePackRuns.createdAt,
       completedAt: outcomePackRuns.completedAt,
-    }).from(outcomePackRuns).where(and(
-      eq(outcomePackRuns.tenantId, params.ctx.tenantId),
-      eq(outcomePackRuns.id, params.runId),
-      eq(outcomePackRuns.packId, params.packId),
-    )).limit(1);
+    }).from(outcomePackRuns)
+      .leftJoin(workObjectiveLoops, eq(outcomePackRuns.objectiveLoopId, workObjectiveLoops.id))
+      .where(and(
+        eq(outcomePackRuns.tenantId, params.ctx.tenantId),
+        eq(outcomePackRuns.id, params.runId),
+        eq(outcomePackRuns.packId, params.packId),
+      )).limit(1);
 
-    let runInitiatorEmployeeId: string | null = null;
-    if (run) {
-      const [firstInput] = await db.select({ createdBy: workInputs.createdBy })
-        .from(workInputs)
-        .where(and(eq(workInputs.tenantId, params.ctx.tenantId), eq(workInputs.workId, run.workId)))
-        .limit(1);
-      runInitiatorEmployeeId = firstInput?.createdBy ?? null;
-    }
+    const visibleRun = run && reviewerEmployeeId && await canReadEmployeeWork(params.ctx.tenantId, run.workId, reviewerEmployeeId)
+      ? run
+      : null;
 
     const validated = validateInstallationReviewerReceipt({
       template,
@@ -1043,8 +1062,8 @@ export async function recordInstallationReviewerReceipt(params: {
         employeeId: reviewerEmployeeId,
         authorityRevision: params.ctx.authorityRevision ?? null,
       },
-      run: run ?? null,
-      runInitiatorEmployeeId,
+      run: visibleRun,
+      runInitiatorEmployeeId: visibleRun?.initiatorEmployeeId ?? null,
       outcome: params.outcome,
       expectedTemplateFingerprint: params.expectedTemplateFingerprint,
     });
