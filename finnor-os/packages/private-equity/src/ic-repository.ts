@@ -463,6 +463,9 @@ async function readPacketRevisionTx(
          SELECT snapshot_hash FROM finnor_os.canonical_entity_versions
           WHERE tenant_id=link.tenant_id AND entity_type=COALESCE(link.world_entity_type,'pe_deal_risk')
             AND entity_id=COALESCE(link.world_entity_id,link.pe_risk_id)
+            AND (link.world_entity_type IS DISTINCT FROM 'pe_ic_case'
+              OR link.world_entity_id IS DISTINCT FROM link.ic_case_id
+              OR recorded_at<=link.created_at)
           ORDER BY entity_version DESC LIMIT 1
        ) world ON true
       WHERE link.tenant_id=$1 AND link.ic_case_id=$2 AND (

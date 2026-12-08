@@ -1064,6 +1064,28 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     }
   }, 120_000);
 
+  it("keeps a same-case world citation stable across opening voting and casting a vote", async () => {
+    const fixture = await buildRaceFixture({ stage: "READY_FOR_VOTE" });
+    const before = await votingBasis(fixture);
+    const recommendation = await createIcRecommendation(ctxA, {
+      icCaseId: fixture.icCaseId, expectedCaseVersion: before.caseVersion, outcome: "INVEST",
+      rationale: "References the case record at citation time.",
+      sources: [{ source: { kind: "P1_WORLD", entityType: "pe_ic_case", entityId: fixture.icCaseId },
+        relationship: "REFERENCES", idempotencyKey: randomUUID() }],
+      idempotencyKey: randomUUID(),
+    });
+    const ready = await markIcReadyForVote(ctxA, { icCaseId: fixture.icCaseId, expectedVersion: Number(recommendation.case.version) });
+    const packet = (await votingBasis(fixture)).workspace.packetRevision!;
+    const basis = { icCaseId: fixture.icCaseId, recommendationId: idOf(recommendation.recommendation),
+      memoId: fixture.memoId, underwritingRunId: fixture.runId, expectedPacketRevision: packet.id };
+    const opened = await openIcVotingExact(ctxA, { ...basis, expectedCaseVersion: Number(ready.row.version), idempotencyKey: randomUUID() });
+    const vote = await recordIcVoteExact(context(tenantA, members[0]!), {
+      ...basis, expectedVotingBasisVersion: Number(opened.case.votingBasisVersion), choice: "APPROVE", idempotencyKey: randomUUID(),
+    });
+    expect(vote.vote.packetRevisionId).toBe(packet.id);
+    expect((await votingBasis(fixture)).workspace.packetRevision).toMatchObject({ id: packet.id, blockedReasons: [] });
+  }, 120_000);
+
   it("does not open a current packet with expired recommendation evidence", async () => {
     const fixture = await buildRaceFixture({ stage: "READY_FOR_VOTE" });
     const before = await votingBasis(fixture);
