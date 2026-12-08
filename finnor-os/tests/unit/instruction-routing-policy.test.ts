@@ -55,6 +55,21 @@ describe("semantic instruction intake", () => {
     expect(result.reasonCodes).not.toContain("semantic_intent");
   });
 
+  it("checks clauses against the redacted input without falling back to chat", async () => {
+    const instruction = "The Cedar team needs a final pass prepared for reviewer@example.invalid.";
+    const input = { instruction, fastReadDecision: { route: "planner", reason: "unsupported" } as const, ctx: { tenantId: "tenant" } };
+    expect(classifyInstructionRoute(input).route).toBe("CONVERSATION");
+    expect(await resolveInstructionRoute(input, async (_input, user) => {
+      const { currentTurn } = JSON.parse(user);
+      expect(currentTurn).toContain("[EMAIL_1]");
+      expect(currentTurn).not.toContain("reviewer@example.invalid");
+      return JSON.stringify({ route: "OBJECTIVE", confidence: "high", executableClauses: [{ text: currentTurn, mode: "requested" }] });
+    })).toMatchObject({ route: "OBJECTIVE", reasonCodes: ["semantic_intent"] });
+    expect(await resolveInstructionRoute(input, async () => JSON.stringify({
+      route: "CONVERSATION", confidence: "high", executableClauses: [{ text: "invented clause", mode: "prohibited" }],
+    }))).toMatchObject({ route: "OBJECTIVE", reasonCodes: ["unverified_semantic_clauses"] });
+  });
+
   it("does not call a model for an exact typed read or an explicitly linked turn", async () => {
     const complete = async () => JSON.stringify({ route: "OBJECTIVE", confidence: "high", executableClauses: [{ text: "Show", mode: "requested" }] });
     const input = { instruction: "Show the deal context", ctx: { tenantId: "tenant" } };

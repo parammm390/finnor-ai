@@ -163,12 +163,16 @@ export async function resolveInstructionRoute(
   const prior = current && input.messages?.filter(message => message.role === "user" && message.threadId === current.threadId
     && message.sequence < current.sequence).sort((a, b) => a.sequence - b.sequence).slice(-2).map(message => message.originalText.slice(0, 500));
   try {
-    const raw = await complete(input, JSON.stringify(redactStructured({
+    const modelInput = redactStructured({
       currentTurn: input.instruction, priorUserTurns: prior, hasSelectedContext: Boolean(input.activeContext),
       typedRead: input.fastReadDecision.route === "fast_read" ? input.fastReadDecision.request.intent : null,
-    })));
+    });
+    const raw = await complete(input, JSON.stringify(modelInput));
     const intent = IntentClassification.parse(parseModelJson(raw));
-    if (intent.confidence !== "high" || intent.executableClauses.some(clause => !input.instruction.includes(clause.text))) return fallback();
+    if (intent.executableClauses.some(clause => !modelInput.currentTurn.includes(clause.text))) {
+      return { version: 1, route: "OBJECTIVE", reasonCodes: ["unverified_semantic_clauses"] };
+    }
+    if (intent.confidence !== "high") return fallback();
     const requested = intent.executableClauses.filter(clause => clause.mode !== "prohibited");
     const route = intent.route === "ATOMIC_EFFECT" || intent.route === "OBJECTIVE"
       ? (requested.length ? intent.route === "ATOMIC_EFFECT" && requested.length === 1 && requested[0]?.mode === "requested"
