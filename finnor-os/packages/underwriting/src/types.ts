@@ -161,12 +161,12 @@ export interface InteractionOutputDecomposition {
   unit: ValueUnit;
   currency?: string;
   changedInputIds: readonly string[];
-  classification: "SINGLE_INPUT_EFFECT" | "EXACTLY_ADDITIVE" | "NON_ADDITIVE_INTERACTION";
+  classification: "SINGLE_INPUT_EFFECT" | "EXACTLY_ADDITIVE" | "NON_ADDITIVE_INTERACTION" | "INDETERMINATE_STANDALONE_FAILURE";
   baseValue: ModelValue;
   jointValue: ModelValue;
   jointDelta: DecimalString | Readonly<Record<string, DecimalString>>;
-  sumOfStandaloneDeltas: DecimalString | Readonly<Record<string, DecimalString>>;
-  interactionResidual: DecimalString | Readonly<Record<string, DecimalString>>;
+  sumOfStandaloneDeltas: DecimalString | Readonly<Record<string, DecimalString>> | null;
+  interactionResidual: DecimalString | Readonly<Record<string, DecimalString>> | null;
   standaloneEffects: readonly StandaloneInputEffect[];
 }
 

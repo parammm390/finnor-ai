@@ -167,12 +167,12 @@ export interface UnderwritingInteractionOutputDecomposition {
   unit: string
   currency?: string
   changedInputIds: string[]
-  classification: "SINGLE_INPUT_EFFECT" | "EXACTLY_ADDITIVE" | "NON_ADDITIVE_INTERACTION"
+  classification: "SINGLE_INPUT_EFFECT" | "EXACTLY_ADDITIVE" | "NON_ADDITIVE_INTERACTION" | "INDETERMINATE_STANDALONE_FAILURE"
   baseValue: UnderwritingValue
   jointValue: UnderwritingValue
   jointDelta: UnderwritingValue
-  sumOfStandaloneDeltas: UnderwritingValue
-  interactionResidual: UnderwritingValue
+  sumOfStandaloneDeltas: UnderwritingValue | null
+  interactionResidual: UnderwritingValue | null
   standaloneEffects: UnderwritingStandaloneInputEffect[]
 }
 

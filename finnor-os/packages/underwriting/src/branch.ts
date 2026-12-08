@@ -510,13 +510,15 @@ export function analyzeScenarioInteractions(
         standaloneEffects.push({ nodeId: inputId, overrideValue: entry.overrideValue, standaloneValue: singleOut.value, standaloneDelta: delta });
       }
 
-      const sumOfStandaloneDeltas = deltas.length ? add(...deltas) : ZERO;
-      const interactionResidual = allStandaloneSucceeded ? sub(jointDelta, sumOfStandaloneDeltas) : ZERO;
+      const sumOfStandaloneDeltas = allStandaloneSucceeded ? (deltas.length ? add(...deltas) : ZERO) : null;
+      const interactionResidual = allStandaloneSucceeded && sumOfStandaloneDeltas !== null ? sub(jointDelta, sumOfStandaloneDeltas) : null;
       const classification = changedInputIds.length <= 1
-        ? "SINGLE_INPUT_EFFECT"
-        : allStandaloneSucceeded && cmp(interactionResidual, ZERO) !== 0
-          ? "NON_ADDITIVE_INTERACTION"
-          : "EXACTLY_ADDITIVE";
+        ? (allStandaloneSucceeded ? "SINGLE_INPUT_EFFECT" : "INDETERMINATE_STANDALONE_FAILURE")
+        : !allStandaloneSucceeded || interactionResidual === null
+          ? "INDETERMINATE_STANDALONE_FAILURE"
+          : cmp(interactionResidual, ZERO) !== 0
+            ? "NON_ADDITIVE_INTERACTION"
+            : "EXACTLY_ADDITIVE";
       if (classification === "NON_ADDITIVE_INTERACTION") hasNonAdditiveInteraction = true;
 
       outputs[outputNodeId] = {
@@ -564,19 +566,23 @@ export function analyzeScenarioInteractions(
       let nonZeroResidual = false;
       for (const periodId of periods) {
         jointDelta[periodId] = sub(jointSeries[periodId]!, baseSeries[periodId]!);
-        const periodStandalone = changedInputIds
-          .map((inputId) => perInputDeltas[inputId]?.[periodId])
-          .filter((item): item is DecimalString => item !== undefined);
-        sumOfStandaloneDeltas[periodId] = periodStandalone.length ? add(...periodStandalone) : ZERO;
-        interactionResidual[periodId] = allStandaloneSucceeded ? sub(jointDelta[periodId]!, sumOfStandaloneDeltas[periodId]!) : ZERO;
-        if (allStandaloneSucceeded && cmp(interactionResidual[periodId]!, ZERO) !== 0) nonZeroResidual = true;
+        if (allStandaloneSucceeded) {
+          const periodStandalone = changedInputIds
+            .map((inputId) => perInputDeltas[inputId]?.[periodId])
+            .filter((item): item is DecimalString => item !== undefined);
+          sumOfStandaloneDeltas[periodId] = periodStandalone.length ? add(...periodStandalone) : ZERO;
+          interactionResidual[periodId] = sub(jointDelta[periodId]!, sumOfStandaloneDeltas[periodId]!);
+          if (cmp(interactionResidual[periodId]!, ZERO) !== 0) nonZeroResidual = true;
+        }
       }
 
       const classification = changedInputIds.length <= 1
-        ? "SINGLE_INPUT_EFFECT"
-        : nonZeroResidual
-          ? "NON_ADDITIVE_INTERACTION"
-          : "EXACTLY_ADDITIVE";
+        ? (allStandaloneSucceeded ? "SINGLE_INPUT_EFFECT" : "INDETERMINATE_STANDALONE_FAILURE")
+        : !allStandaloneSucceeded
+          ? "INDETERMINATE_STANDALONE_FAILURE"
+          : nonZeroResidual
+            ? "NON_ADDITIVE_INTERACTION"
+            : "EXACTLY_ADDITIVE";
       if (classification === "NON_ADDITIVE_INTERACTION") hasNonAdditiveInteraction = true;
 
       outputs[outputNodeId] = {
@@ -589,8 +595,8 @@ export function analyzeScenarioInteractions(
         baseValue: baseOut.value,
         jointValue: jointOut.value,
         jointDelta,
-        sumOfStandaloneDeltas,
-        interactionResidual,
+        sumOfStandaloneDeltas: allStandaloneSucceeded ? sumOfStandaloneDeltas : null,
+        interactionResidual: allStandaloneSucceeded ? interactionResidual : null,
         standaloneEffects,
       };
     }
