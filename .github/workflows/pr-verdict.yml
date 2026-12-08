@@ -20,6 +20,7 @@ jobs:
     outputs:
       backend: ${{ steps.scope.outputs.backend }}
       root: ${{ steps.scope.outputs.root }}
+      source: ${{ steps.scope.outputs.source }}
       dependencies: ${{ steps.scope.outputs.dependencies }}
       manifest_sha256: ${{ steps.scope.outputs.manifest_sha256 }}
       artifact_name: ${{ steps.scope.outputs.artifact_name }}
@@ -40,15 +41,16 @@ jobs:
           node --input-type=module <<'NODE'
           const { appendFileSync, mkdirSync, copyFileSync } = await import("node:fs")
           const { join } = await import("node:path")
-          const { changedPullRequestFiles, classifyPullRequestFiles, writeChangedFilesEvidence } = await import("./scripts/release/pr-verdict-policy.mjs")
+          const { changedPullRequestFiles, classifyPullRequestFiles, requiresSourceChecks, writeChangedFilesEvidence } = await import("./scripts/release/pr-verdict-policy.mjs")
           const files = changedPullRequestFiles({ base: process.env.BASE_SHA, head: process.env.HEAD_SHA })
           const { backend, root, dependencies } = classifyPullRequestFiles(files)
+          const source = requiresSourceChecks(files, { backend, root })
           const directory = join(process.env.RUNNER_TEMP, "pr-verdict-input")
           mkdirSync(directory)
           const digest = writeChangedFilesEvidence({ path: join(directory, "changed-files.json"), files, head: process.env.HEAD_SHA, base: process.env.BASE_SHA })
           for (const name of ["pr-verdict-policy.mjs", "worktree-state.mjs"]) copyFileSync(join("scripts/release", name), join(directory, name))
           const output = process.env.GITHUB_OUTPUT
-          appendFileSync(output, `backend=${backend}\nroot=${root}\ndependencies=${dependencies}\nmanifest_sha256=${digest}\nartifact_name=pr-verdict-input-${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}\n`)
+          appendFileSync(output, `backend=${backend}\nroot=${root}\nsource=${source}\ndependencies=${dependencies}\nmanifest_sha256=${digest}\nartifact_name=pr-verdict-input-${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}\n`)
           NODE
       - name: Retain complete SHA-bound changed-file evidence
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -61,7 +63,7 @@ jobs:
   source:
     name: "Source and CI rules"
     needs: classify
-    if: ${{ needs.classify.outputs.backend == 'true' || needs.classify.outputs.root == 'true' }}
+    if: ${{ needs.classify.outputs.source == 'true' }}
     uses: ./.github/workflows/source-checks.yml
     with:
       backend: ${{ needs.classify.outputs.backend == 'true' }}

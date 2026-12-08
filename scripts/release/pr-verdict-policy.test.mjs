@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { readFileSync } from "node:fs"
-import { classifyPullRequestFiles, decodeChangedFiles, encodeChangedFiles, evaluateRequiredPrVerdict } from "./pr-verdict-policy.mjs"
+import { classifyPullRequestFiles, decodeChangedFiles, encodeChangedFiles, evaluateRequiredPrVerdict, requiresSourceChecks } from "./pr-verdict-policy.mjs"
 import { evaluateDependencyScan } from "./verify-dependency-scan.mjs"
 
 function evaluate(files, results = {}) {
@@ -9,7 +9,7 @@ function evaluate(files, results = {}) {
   return evaluateRequiredPrVerdict({
     files,
     classifyResult: "success",
-    sourceResult: scope.backend || scope.root ? "success" : "skipped",
+    sourceResult: requiresSourceChecks(files, scope) ? "success" : "skipped",
     backendApplicable: scope.backend,
     backendResult: scope.backend ? "success" : "skipped",
     rootApplicable: scope.root,
@@ -31,6 +31,18 @@ test("docs-only and unrelated pull requests still receive a passing verdict with
     assert.deepEqual(verdict.gates.root, { applicability: "N/A", result: "not_applicable" })
     assert.deepEqual(verdict.gates.gitleaks, { applicability: "REQUIRED_EVERY_PR", result: "success" })
   }
+})
+
+test("system contract documents require source checks without requiring runtime checks", () => {
+  for (const path of ["README.md", "AGENTS.md", "docs/release/system-contract-map.md", "docs/release/private-equity-phase4.md"]) {
+    const files = [path]
+    assert.equal(requiresSourceChecks(files, classifyPullRequestFiles(files)), true, path)
+    const { verdict, failures } = evaluate(files, { sourceResult: "skipped" })
+    assert.deepEqual(failures, ["source checks"], path)
+    assert.equal(verdict.gates.backend.applicability, "N/A")
+    assert.equal(verdict.gates.root.applicability, "N/A")
+  }
+  assert.equal(requiresSourceChecks(["docs/architecture.md"], classifyPullRequestFiles(["docs/architecture.md"])), false)
 })
 
 test("backend, root, workflow, and dependency scopes select only their applicable gates", () => {

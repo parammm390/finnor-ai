@@ -31,6 +31,11 @@ export function encodeChangedFiles(files) {
   return Buffer.from(JSON.stringify(files), "utf8").toString("base64")
 }
 
+export function requiresSourceChecks(files, { backend, root }) {
+  return backend || root || files.some(path =>
+    ["README.md", "AGENTS.md", "docs/release/system-contract-map.md", "docs/release/private-equity-phase4.md"].includes(path))
+}
+
 export function decodeChangedFiles(value) {
   if (!value) return []
   const parsed = JSON.parse(Buffer.from(value, "base64").toString("utf8"))
@@ -47,7 +52,7 @@ export function evaluateRequiredPrVerdict({ files, classifyResult, sourceResult,
     changedFiles: files,
     gates: {
       classify: { applicability: "REQUIRED", result: classifyResult },
-      source: requiredOrNa(backendApplicable || rootApplicable, sourceResult),
+      source: requiredOrNa(requiresSourceChecks(files, { backend: backendApplicable, root: rootApplicable }), sourceResult),
       backend: requiredOrNa(backendApplicable, backendResult),
       root: requiredOrNa(rootApplicable, rootResult),
       gitleaks: { applicability: "REQUIRED_EVERY_PR", result: securityResult },
