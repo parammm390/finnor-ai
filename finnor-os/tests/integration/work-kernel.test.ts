@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { migrate } from "../../packages/db/migrate";
+import { installVerticalFixtureSeam } from "../vertical-fixture-seam";
 import {
   beginWorkPlannerAttempt,
   claimWorkRecovery,
@@ -29,7 +30,7 @@ import { openReceipt, submitCommand } from "@finnor/workflow-runtime";
 import { eq } from "drizzle-orm";
 
 const DB_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
-const TENANT_ID = "00000000-0000-4000-8000-0000000092f2";
+const TENANT_ID = randomUUID();
 const RECOVERY_OWNER_ID = randomUUID();
 const RECOVERY_PEER_ID = randomUUID();
 
@@ -51,7 +52,8 @@ describe.skipIf(!available)("Upgrade 2 durable Work kernel", () => {
     process.env.DATABASE_URL = DB_URL;
     process.env.SECRETS_PROVIDER = "env";
     await migrate(DB_URL);
-    await withTenant(TENANT_ID, (db) => db.insert(tenants).values({ id: TENANT_ID, name: "Work Kernel Test Dealer" }).onConflictDoNothing());
+    await installVerticalFixtureSeam(DB_URL);
+    await withTenant(TENANT_ID, (db) => db.insert(tenants).values({ id: TENANT_ID, name: "Work Kernel Test Dealer" }));
     await withTenant(TENANT_ID, (db) => db.insert(users).values([
       { id: RECOVERY_OWNER_ID, tenantId: TENANT_ID, email: `recovery-owner-${RECOVERY_OWNER_ID}@example.test`, role: "owner" },
       { id: RECOVERY_PEER_ID, tenantId: TENANT_ID, email: `recovery-peer-${RECOVERY_PEER_ID}@example.test`, role: "dispatcher" },
