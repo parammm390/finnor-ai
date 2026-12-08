@@ -20,6 +20,8 @@ export async function runEvidenceDerivationJob(payload:Record<string,unknown>,ex
  if(request.mode!=='ordinary_disposable'||process.env.NODE_ENV==='production'||process.env.FINNOR_P4_PROFILE!=='ordinary_disposable')throw Error('PROTECTED_FUNDING_ADMISSION_AND_RUNTIME_BINDINGS_UNAVAILABLE');
  const handles=await tx(ctx,async c=>{
   const current=await query(ctx,q.id,true,c);const claimed=(await c.query('SELECT id FROM finnor_os.jobs WHERE id=$1 AND tenant_id=$2 AND status=\'running\' AND claim_token=$3 AND claim_fence=$4 AND protocol_version=1 FOR SHARE',[execution.jobId,ctx.auth.tenantId,execution.claimToken,execution.claimFence])).rows[0];if(!claimed||current.generation!==q.generation||['CANCELLED','INVALIDATED'].includes(current.status))throw Error('JOB_OR_QUERY_CLAIM_FENCED');
+  const orphaned=(await c.query<{attempt_id:string;body:unknown}>("SELECT DISTINCT ON(e.attempt_id) e.attempt_id::text,e.body FROM finnor_os.p4_attempt_events e WHERE e.tenant_id=$1 AND e.principal_id=$2 AND e.query_id=$3 AND e.kind='STARTED' AND NOT EXISTS(SELECT 1 FROM finnor_os.p4_attempt_events f WHERE f.tenant_id=e.tenant_id AND f.query_id=e.query_id AND f.attempt_id=e.attempt_id AND f.kind IN('FINISHED','FAILED','FENCED')) ORDER BY e.attempt_id,e.created_at DESC",[ctx.auth.tenantId,principal(ctx),q.id])).rows;
+  for(const lost of orphaned)await event(ctx,q.id,lost.attempt_id,'FAILED',{predicate:'PRIOR_DURABLE_JOB_CLAIM_LOST',lastObserved:lost.body,finalPhysicalCostUnknown:true,costUSD:null,usableResult:false},c);
   let retained:EvidenceHandle[];
   try{
    await authorize(ctx,q.root,[{type:'work',id:q.work_id}],[],c);
@@ -32,7 +34,8 @@ export async function runEvidenceDerivationJob(payload:Record<string,unknown>,ex
     [ctx.auth.tenantId,principal(ctx),q.id]);
    return null;
   }
-  await c.query("UPDATE finnor_os.p4_queries SET status='RUNNING',active_claim_token=$4,active_claim_fence=$5,updated_at=clock_timestamp() WHERE tenant_id=$1 AND principal_id=$2 AND id=$3",[ctx.auth.tenantId,principal(ctx),q.id,execution.claimToken,execution.claimFence]);const orphaned=(await c.query<{attempt_id:string;body:unknown}>("SELECT DISTINCT ON(e.attempt_id) e.attempt_id::text,e.body FROM finnor_os.p4_attempt_events e WHERE e.tenant_id=$1 AND e.principal_id=$2 AND e.query_id=$3 AND e.kind='STARTED' AND NOT EXISTS(SELECT 1 FROM finnor_os.p4_attempt_events f WHERE f.tenant_id=e.tenant_id AND f.query_id=e.query_id AND f.attempt_id=e.attempt_id AND f.kind IN('FINISHED','FAILED','FENCED')) ORDER BY e.attempt_id,e.created_at DESC",[ctx.auth.tenantId,principal(ctx),q.id])).rows;for(const lost of orphaned)await event(ctx,q.id,lost.attempt_id,'FAILED',{predicate:'PRIOR_DURABLE_JOB_CLAIM_LOST',lastObserved:lost.body,finalPhysicalCostUnknown:true,costUSD:null,usableResult:false},c);await event(ctx,q.id,attemptId,'STARTED',{jobId:execution.jobId,deliveryAttemptId:execution.deliveryAttemptId,claimFence:execution.claimFence,workerId:execution.workerId,generation:q.generation,costUSD:null},c);
+  await c.query("UPDATE finnor_os.p4_queries SET status='RUNNING',active_claim_token=$4,active_claim_fence=$5,updated_at=clock_timestamp() WHERE tenant_id=$1 AND principal_id=$2 AND id=$3",[ctx.auth.tenantId,principal(ctx),q.id,execution.claimToken,execution.claimFence]);
+  await event(ctx,q.id,attemptId,'STARTED',{jobId:execution.jobId,deliveryAttemptId:execution.deliveryAttemptId,claimFence:execution.claimFence,workerId:execution.workerId,generation:q.generation,costUSD:null},c);
   return retained;
  });
  if(!handles)return;

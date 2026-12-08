@@ -88,11 +88,13 @@ try{
   await test('duplicate-worker-and-restart',{},'idempotent submission/delivery retains one immutable published generation and actual attempts',async()=>{const hs=await handles('B'),key=randomUUID(),opts={handles:hs,idempotencyKey:key};const [one,two]=await Promise.all([submit('B',opts),submit('B',opts)]);assert.equal(one.queryId,two.queryId);const done=await finish(one);assert.equal(done.status,'TESTED');const duplicate=await handler({tenantId:tenant,queryId:one.queryId,generation:1},{jobId:randomUUID(),deliveryAttemptId:randomUUID(),claimToken:randomUUID(),fence:1,protocolVersion:1,workerId:'duplicate-observation'}).catch((e:any)=>({refused:e.message}));const reloaded=await api('evidence-read',{queryId:one.queryId});assert.equal(reloaded.body.derivation.id,done.derivation.id);return {one,two,done,duplicate,reloaded};});
   await (await import('./incremental-e2e.mts')).incrementalE2E({test,api,submit,finish,original,admin,tenant,actor});
   let workerLogin:Promise<unknown>|undefined;
-  const tickWorker=async()=>{
+  const launchWorker=async()=>{
     await (workerLogin??=admin.query("ALTER ROLE finnor_worker LOGIN PASSWORD 'p4_permission_fixture'"));
-    return promisify(execFile)(process.execPath,['--import=tsx',join(import.meta.dirname,'physical-worker.mts')],
+    const done=promisify(execFile)(process.execPath,['--import=tsx',join(import.meta.dirname,'physical-worker.mts')],
       {env:{...process.env,DATABASE_URL:`postgres://finnor_worker:p4_permission_fixture@127.0.0.1:${port}/p4_e2e`}});
+    return {child:done.child,done};
   };
+  const tickWorker=async()=>(await launchWorker()).done;
   await (await import('./extended-e2e.mts')).extendedE2E({test,api,handles,submit,finish,descriptor,root,ctx,admin,tenant,actor,companies,series,observations,sourceRef,evidence,queue,periodStart,periodEnd,validAt,repo,tickWorker});
   await (await import('./adversarial-e2e.mts')).adversarialE2E({test,api,handles,submit,finish,descriptor,root,ctx,admin,tenant,actor,companies,sourceRef,evidence,periodStart,periodEnd,validAt,repo});
   await (await import('./final-source-challenges.mts')).finalSourceChallenges({test,api,handles,submit,finish,descriptor,root,ctx,admin,tenant,actor,companies,foreignTenant,foreignActor,sourceRef,evidence,queue,periodStart,periodEnd,validAt,repo});
@@ -166,10 +168,48 @@ try{
     assert.equal(restored.status,200);
     assert.equal(restored.body.status,'INVALIDATED');
     assert.equal(restored.body.derivation,null);
+    const abandoned=await submit('B',{...options,handles:await handles('B',[descriptorB,{inputId:'baseline',source:descriptor('B','EV')}])});
+    let started:{attempt_id:string;body:unknown}|undefined;
+    await admin.query('BEGIN');
+    await admin.query('LOCK TABLE finnor_os.p4_source_revisions IN ACCESS EXCLUSIVE MODE');
+    try{
+      const {child,done}=await launchWorker();
+      const stopped=done.then(()=>null,(error:NodeJS.ErrnoException&{signal?:string})=>error);
+      try{
+        const deadline=Date.now()+15000;
+        while(Date.now()<deadline&&child.exitCode===null){
+          started=(await admin.query("SELECT attempt_id,body FROM finnor_os.p4_attempt_events WHERE query_id=$1 AND kind='STARTED'",[abandoned.queryId])).rows[0];
+          if(started)break;
+          await new Promise(resolve=>setTimeout(resolve,25));
+        }
+        assert(started,'The physical worker must record a start before it is killed');
+        assert(child.kill('SIGKILL'));
+        assert.equal((await stopped)?.signal,'SIGKILL');
+      }finally{
+        if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');
+        await stopped;
+      }
+    }finally{await admin.query('ROLLBACK');}
+    await admin.query("UPDATE finnor_os.integration_source_scopes SET enabled=false,disabled_at=now() WHERE id=$1",[scope]);
+    assert.equal((await admin.query("UPDATE finnor_os.jobs SET lease_expires_at=now()-interval '1 second' WHERE payload->>'queryId'=$1 AND status='running'",[abandoned.queryId])).rowCount,1);
+    await tick();
+    assert.equal((await admin.query("UPDATE finnor_os.jobs SET run_at=now() WHERE payload->>'queryId'=$1 AND status='queued'",[abandoned.queryId])).rowCount,1);
+    await tick();
+    assert.deepEqual((await admin.query(`SELECT a.outcome FROM finnor_os.job_delivery_attempts a JOIN finnor_os.jobs j ON j.id=a.job_id
+      WHERE j.payload->>'queryId'=$1 ORDER BY a.started_at`,[abandoned.queryId])).rows,[{outcome:'lease_lost'},{outcome:'completed'}]);
+    assert.deepEqual(await api('evidence-read',{queryId:abandoned.queryId}),await api('evidence-read',{queryId:randomUUID()}));
+    const history=(await admin.query('SELECT attempt_id,kind,body FROM finnor_os.p4_attempt_events WHERE query_id=$1 ORDER BY created_at',[abandoned.queryId])).rows;
+    assert.deepEqual(history,[{...started,kind:'STARTED'},{attempt_id:started.attempt_id,kind:'FAILED',body:{
+      predicate:'PRIOR_DURABLE_JOB_CLAIM_LOST',lastObserved:started.body,finalPhysicalCostUnknown:true,costUSD:null,usableResult:false,
+    }}]);
+    await admin.query("UPDATE finnor_os.integration_source_scopes SET enabled=true,disabled_at=NULL WHERE id=$1",[scope]);
+    const recovered=await api('evidence-read',{queryId:abandoned.queryId});
+    assert.equal(recovered.body.status,'INVALIDATED');
+    assert.equal(recovered.body.derivation,null);
     const replay=await api('evidence-replay',{queryId:queued.queryId,idempotencyKey:randomUUID()});
     assert.equal(replay.status,202,JSON.stringify(replay.body));
     assert.notEqual(replay.body.queryId,queued.queryId);
-    return {sourceDenied:true,preservedOutputDenied:true,queuedAttempts:attempts.rowCount,restoredStatus:restored.body.status};
+    return {sourceDenied:true,preservedOutputDenied:true,queuedAttempts:attempts.rowCount,restoredStatus:restored.body.status,abandonedAttemptAccounted:true};
   });
   await test('rights-revocation',{},'fresh read/witness denies suspended actor and returns no private result, count, title or trace',async()=>{await admin.query("UPDATE finnor_os.users SET status='suspended' WHERE tenant_id=$1 AND id=$2",[tenant,actor]);const read=await api('evidence-read',{queryId:original.B.queryId});const witness=await api('evidence-witness',{queryId:original.B.queryId,output:'equity'});assert([401,403,404].includes(read.status));assert([401,403,404].includes(witness.status));assert(!JSON.stringify(read.body).includes('DERIVED_VALUE'));assert(!JSON.stringify(witness.body).includes('120'));await admin.query("UPDATE finnor_os.users SET status='active' WHERE tenant_id=$1 AND id=$2",[tenant,actor]);return {read,witness};});
   }
