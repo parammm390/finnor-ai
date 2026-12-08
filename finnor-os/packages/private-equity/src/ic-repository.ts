@@ -1142,6 +1142,7 @@ async function insertSourceLinkTx(client: PeClient, params: {
   ownerKind: "QUESTION" | "RECOMMENDATION" | "DISSENT" | "CONDITION";
   ownerId: string;
   input: IcSourceLinkInput;
+  verificationAttempt?: number;
 }): Promise<{ row: SqlRow; inserted: boolean }> {
   assertIdempotencyKey(params.input.idempotencyKey);
   const existing = (await client.query<SqlRow>("SELECT * FROM finnor_os.pe_ic_source_links WHERE tenant_id=$1 AND idempotency_key=$2", [params.ctx.auth.tenantId, params.input.idempotencyKey])).rows[0];
@@ -1172,14 +1173,15 @@ async function insertSourceLinkTx(client: PeClient, params: {
     `INSERT INTO finnor_os.pe_ic_source_links(
       tenant_id,deal_id,investment_case_id,ic_case_id,owner_kind,owner_id,source_kind,evidence_version_id,
       document_id,document_version_id,anchor_id,anchor_hash,underwriting_run_id,world_entity_type,world_entity_id,
-      question_id,pe_risk_id,condition_id,relationship,truth_status,idempotency_key,created_by,expires_at
-     ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
+      question_id,pe_risk_id,condition_id,relationship,truth_status,idempotency_key,created_by,expires_at,verification_attempt
+     ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
      RETURNING *`,
     [params.ctx.auth.tenantId, params.process.deal_id, params.process.investment_case_id, params.process.id,
       params.ownerKind, params.ownerId, source.sourceKind, source.evidenceVersionId, source.documentId, source.documentVersionId,
       source.anchorId, source.anchorHash, source.underwritingRunId, source.worldEntityType, source.worldEntityId,
       source.questionId, source.riskId, source.conditionId, params.input.relationship,
-      params.input.truthStatus ?? "ATTACHED", params.input.idempotencyKey, actorId, params.input.expiresAt ?? null],
+      params.input.truthStatus ?? "ATTACHED", params.input.idempotencyKey, actorId, params.input.expiresAt ?? null,
+      params.verificationAttempt ?? 1],
   )).rows[0]!;
   return { row, inserted: true };
 }
@@ -1808,7 +1810,10 @@ export async function satisfyIcCondition(ctx: PeMutationContext, input: {
     }
     expectedVersion(Number(condition.version), input.expectedConditionVersion, "IC Condition");
     if (!reverify && !IC_CONDITION_TRANSITIONS[condition.state].includes("SATISFIED")) throw new PeDomainError("IC_INVALID_TRANSITION", `Condition cannot be satisfied from ${condition.state}`);
-    const linked = await insertSourceLinkTx(client, { ctx: bound, process, ownerKind: "CONDITION", ownerId: condition.id, input: input.verification });
+    const linked = await insertSourceLinkTx(client, {
+      ctx: bound, process, ownerKind: "CONDITION", ownerId: condition.id, input: input.verification,
+      verificationAttempt: reverify ? input.expectedConditionVersion + 1 : undefined,
+    });
     process = await loadCaseForUpdate(client, bound.auth.tenantId, process.id);
     const row = (await client.query<SqlRow>(
       `WITH verification_time AS (SELECT clock_timestamp() AS at)

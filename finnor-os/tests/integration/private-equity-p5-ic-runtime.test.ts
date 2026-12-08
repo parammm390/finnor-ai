@@ -11,12 +11,14 @@ import {
   beginIcPreparation as beginIcPreparationExact,
   closeIcVoting as closeIcVotingExact,
   createDeal,
+  createDealRisk,
   createIcCase,
   createIcCommitteeConfiguration,
   createIcCondition,
   createIcQuestion,
   createIcRecommendation,
   createInvestmentCase,
+  createWorkstream,
   finalizeIcDecision as finalizeIcDecisionExact,
   getIcWorkspace,
   groundIcMemoDocumentVersion,
@@ -27,8 +29,10 @@ import {
   recordIcDissent,
   recordIcVote as recordIcVoteExact,
   resolveIcQuestion,
+  resolveDealRisk,
   satisfyIcCondition,
   selectIcMemoVersion as selectIcMemoVersionExact,
+  startMitigatingDealRisk,
   supersedeIcCondition,
   withdrawIcCase,
   waiveIcQuestion,
@@ -1128,7 +1132,14 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     const conditionId = idOf(created.condition);
     const active = await activateIcCondition(ctxA, { icCaseId: fixture.icCaseId, conditionId, expectedConditionVersion: 1 });
     const satisfaction = { icCaseId: fixture.icCaseId, conditionId, expectedConditionVersion: Number(active.row.version) };
-    const verification = { source: { kind: "UNDERWRITING_RUN" as const, underwritingRunId: fixture.runId },
+    const owner = { partyType: "employee" as const, partyId: ownerA };
+    const workstream = await createWorkstream(ctxA, { dealId: fixture.dealId, kind: "financing", name: "Liquidity review", owner });
+    const risk = await createDealRisk(ctxA, {
+      dealId: fixture.dealId, workstreamId: idOf(workstream.row), statement: "Downside liquidity is below target.", severity: "high", owner,
+    });
+    const dealRiskId = idOf(risk.row);
+    const mitigating = await startMitigatingDealRisk(ctxA, { dealRiskId, expectedVersion: Number(risk.row.version), response: "Monitor committed liquidity." });
+    const verification = { source: { kind: "PE_RISK" as const, riskId: dealRiskId },
       relationship: "VERIFIES" as const, idempotencyKey: randomUUID() };
     await expect(satisfyIcCondition(ctxA, {
       ...satisfaction, verification: { ...verification, expiresAt: new Date(Date.now() - 1_000).toISOString() },
@@ -1151,10 +1162,9 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
       expectedVoteSetVersion: satisfied.voteSetVersion, expectedPacketRevision: satisfied.workspace.packetRevision!.id };
     const proposal = await prepareIcDecisionProposalExact(ctxA, { ...prepare, idempotencyKey: randomUUID() });
     expect(proposal.aggregation.process.status).toBe("PROCESS_ELIGIBLE");
-    const freshRunId = await seedRun(tenantA, fixture.investmentCaseId, "e");
     const refresh = {
       ...satisfaction, expectedConditionVersion: Number(first.condition.version),
-      verification: { ...verification, source: { ...verification.source, underwritingRunId: freshRunId }, idempotencyKey: randomUUID() },
+      verification: { ...verification, idempotencyKey: randomUUID() },
     };
     await expect(satisfyIcCondition(ctxA, refresh)).rejects.toMatchObject({ code: "IC_CONDITION_VERIFICATION_BLOCKED" });
     await admin.query("SELECT pg_sleep(GREATEST(0, EXTRACT(EPOCH FROM ($1::timestamptz-clock_timestamp()))))", [expiresAt.toISOString()]);
@@ -1173,6 +1183,7 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     await expect(supersedeIcCondition(ctxA, refresh)).rejects.toMatchObject({ code: "IC_CONDITION_VERIFICATION_BLOCKED" });
     await expect(satisfyIcCondition(ctxA, { ...refresh, expectedConditionVersion: satisfaction.expectedConditionVersion }))
       .rejects.toMatchObject({ code: "IC_STALE_PRECONDITION" });
+    await resolveDealRisk(ctxA, { dealRiskId, expectedVersion: Number(mitigating.row.version), response: "Committed liquidity now covers the downside." });
     await expect(satisfyIcCondition(ctxA, { ...refresh, verification: { ...refresh.verification, expiresAt: expiresAt.toISOString() } }))
       .rejects.toMatchObject({ code: "IC_CONDITION_VERIFICATION_BLOCKED" });
     const renewed = await satisfyIcCondition(ctxA, refresh);
