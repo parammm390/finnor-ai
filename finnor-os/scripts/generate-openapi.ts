@@ -42,6 +42,7 @@ import {
 import {
   IcAnswerQuestionSchema,
   IcCaseTransitionSchema,
+  IcPacketTransitionSchema,
   IcCloseVotingSchema,
   IcCommitteeConfigurationSchema,
   IcConditionSchema,
@@ -554,10 +555,10 @@ const paths = {
   "/api/private-equity/ic/cases/{id}/decision-proof": {
     get: { security: secured, parameters: [icCaseIdParameter], responses: { "200": { description: "Canonical P1 Decision, immutable DecisionProposal, Core Authority decision, and Core DecisionReceipt proof" } } },
   },
-  "/api/private-equity/ic/cases/{id}/begin-preparation": { post: icMutation(IcCaseTransitionSchema, "ICCase entered PREPARING") },
-  "/api/private-equity/ic/cases/{id}/ready-for-review": { post: icMutation(IcCaseTransitionSchema, "ICCase entered READY_FOR_REVIEW") },
+  "/api/private-equity/ic/cases/{id}/begin-preparation": { post: icMutation(IcPacketTransitionSchema, "ICCase entered PREPARING") },
+  "/api/private-equity/ic/cases/{id}/ready-for-review": { post: icMutation(IcPacketTransitionSchema, "Enter review or renew a changed voting packet under Core Authority") },
   "/api/private-equity/ic/cases/{id}/open-questions": { post: icMutation(IcCaseTransitionSchema, "ICCase entered QUESTIONS_OPEN") },
-  "/api/private-equity/ic/cases/{id}/ready-for-vote": { post: icMutation(IcCaseTransitionSchema, "ICCase entered READY_FOR_VOTE after deterministic prerequisites") },
+  "/api/private-equity/ic/cases/{id}/ready-for-vote": { post: icMutation(IcPacketTransitionSchema, "ICCase entered READY_FOR_VOTE after deterministic prerequisites") },
   "/api/private-equity/ic/cases/{id}/withdraw": { post: icMutation(IcCaseTransitionSchema, "ICCase entered terminal WITHDRAWN") },
   "/api/private-equity/ic/cases/{id}/memos": { post: icMutation(IcSelectMemoSchema, "Exact P3 Memo or Deck DocumentVersion revision selected") },
   "/api/private-equity/ic/cases/{id}/underwriting-run": { post: icMutation(IcSelectUnderwritingRunSchema, "Exact immutable P4 UnderwritingRun selected as the primary run") },

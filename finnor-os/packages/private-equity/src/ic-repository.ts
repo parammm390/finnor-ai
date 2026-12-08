@@ -1,6 +1,6 @@
 import {assertEvidenceRunTransactionCurrent} from './evidence-execution/consumer';
 import { randomUUID } from "node:crypto";
-import { canExerciseAuthority, evaluateAuthority } from "@finnor/authority";
+import { canExerciseAuthority, evaluateAuthority, evaluateAuthorityTx } from "@finnor/authority";
 import { attachWorkEntityTx, type Db } from "@finnor/db";
 import type { AuthorityDecision, TenantContext } from "@finnor/shared-types";
 import { finalizeReceiptTx, openReceiptTx } from "@finnor/workflow-runtime/receipts";
@@ -19,6 +19,7 @@ import {
   type IcConditionState,
   type IcConditionType,
   type IcPolicySnapshot,
+  type IcPacketRevision,
   type IcQuestionSnapshot,
   type IcQuestionState,
   type IcRecommendationOutcome,
@@ -60,6 +61,8 @@ interface IcCaseRow extends SqlRow {
   voting_basis_version: number | null;
   voting_opened_at: Date | null;
   voting_closed_at: Date | null;
+  voting_open_receipt_id: string | null;
+  voting_close_receipt_id: string | null;
   voting_open_idempotency_key: string | null;
   voting_close_idempotency_key: string | null;
 }
@@ -96,6 +99,7 @@ export type IcSourceRef =
   | { kind: "IC_CONDITION"; conditionId: string };
 
 export interface IcSourceLinkInput {
+  expiresAt?: string;
   source: IcSourceRef;
   relationship: "SUPPORTS" | "CONTRADICTS" | "ANSWERS" | "VERIFIES" | "REQUIRES" | "REFERENCES";
   truthStatus?: "ATTACHED" | "CONFLICTING" | "STALE" | "UNKNOWN";
@@ -291,14 +295,15 @@ async function requireMemoDocumentVersionTx(
   return row;
 }
 
-async function authority(ctx: PeMutationContext, capability: string, caseId: string, risk: "medium" | "high" = "high"): Promise<AuthorityDecision> {
+async function authority(ctx: PeMutationContext, capability: string, caseId: string, risk: "medium" | "high" = "high", client?: PeClient): Promise<AuthorityDecision> {
   canonicalActor(ctx);
-  const decision = await evaluateAuthority(ctx.auth, {
+  const request = {
     operation: "action",
     capability,
     resource: { type: "pe_ic_case", id: caseId },
     risk,
-  });
+  } as const;
+  const decision = await (client ? evaluateAuthorityTx(ctx.auth, request, client) : evaluateAuthority(ctx.auth, request));
   if (decision.outcome !== "allowed") {
     throw new PeDomainError("IC_AUTHORITY_DENIED", `Core Authority denied ${capability}`, { authorityDecisionId: decision.id, outcome: decision.outcome, reasonCode: decision.reasonCode });
   }
@@ -350,6 +355,7 @@ async function inspectUnderwritingBasisTx(
   investmentCaseId: string,
   runId: string,
   policy: IcPolicySnapshot,
+  projectBlocked = false,
   allowSupersededExhibit = false,
 ): Promise<IcUnderwritingBasis> {
   const row = (await client.query<SqlRow>(
@@ -362,17 +368,21 @@ async function inspectUnderwritingBasisTx(
   )).rows[0];
   if (!row) throw new PeDomainError("IC_RUN_NOT_FOUND", "Exact P4 UnderwritingRun was not found for the P1 InvestmentCase");
   const blockers: string[] = [];
-  try {
-    await assertEvidenceRunTransactionCurrent(client,tenantId,runId);
-  } catch (error) {
-    if (!allowSupersededExhibit || !(error instanceof PeDomainError) || error.code !== "ENTRY_SOURCE_SUPERSEDED") throw error;
-    blockers.push(error.code);
+  if (row.status === "SUCCEEDED") {
+    try {
+      await assertEvidenceRunTransactionCurrent(client, tenantId, runId);
+    } catch (error) {
+      if (!projectBlocked || !(error instanceof Error)
+        || (!(error instanceof PeDomainError) && !/^[A-Z][A-Z_0-9]+$/.test(error.message))) throw error;
+      blockers.push(allowSupersededExhibit && error instanceof PeDomainError && error.code === "ENTRY_SOURCE_SUPERSEDED"
+        ? error.code : "UNDERWRITING_SOURCE_NOT_CURRENT");
+    }
   }
   const checks = Array.isArray(row.checks) ? row.checks.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object" && !Array.isArray(item)) : [];
-  if (!String(row.result_hash ?? "").match(/^sha256:[0-9a-f]{64}$/)
+  if (row.status === "SUCCEEDED" && (!String(row.result_hash ?? "").match(/^sha256:[0-9a-f]{64}$/)
     || !String(row.model_semantic_hash ?? "").match(/^sha256:[0-9a-f]{64}$/)
     || !String(row.input_hash ?? "").match(/^sha256:[0-9a-f]{64}$/)
-    || !row.world_at || !row.model_version_id || !row.computed_at) {
+    || !row.world_at || !row.model_version_id || !row.computed_at)) {
     throw new PeDomainError("IC_CORRUPT_TRUTH", "P4 UnderwritingRun is missing required immutable identity or hash proof");
   }
   if (row.status !== "SUCCEEDED") blockers.push(`UNDERWRITING_STATUS:${String(row.status)}`);
@@ -383,6 +393,170 @@ async function inspectUnderwritingBasisTx(
     throw new PeDomainError("IC_CORRUPT_TRUTH", "P4 Run claims VALID while a required error check failed");
   }
   return { row, checks, eligible: blockers.length === 0, blockers };
+}
+
+type ExpectedPacket = { expectedPacketRevision: string };
+
+async function readPacketRevisionTx(
+  client: PeClient,
+  process: IcCaseRow,
+  at: Date,
+  underwriting: IcUnderwritingBasis | null,
+): Promise<IcPacketRevision> {
+  const args = [process.tenant_id, process.id, at];
+  const packet = (await client.query<SqlRow>(
+    `SELECT
+        jsonb_build_object('investmentCaseVersion', investment.version, 'investmentCaseState', investment.state,
+          'entityId', deal.target_organization_id, 'opportunityId', deal.opportunity_id,
+          'mandateId', strategy.id, 'mandateVersion', strategy.version, 'mandateState', strategy.state) scope,
+        to_jsonb(config) policy,
+        (SELECT COALESCE(jsonb_agg(to_jsonb(member) ORDER BY member.employee_id),'[]')
+           FROM finnor_os.pe_ic_committee_membership_versions member
+           JOIN finnor_os.users employee ON employee.tenant_id=member.tenant_id AND employee.id=member.employee_id
+          WHERE member.tenant_id=p.tenant_id AND member.committee_config_version_id=config.id AND member.voting_eligible
+            AND member.effective_from<=$3 AND (member.effective_until IS NULL OR member.effective_until>$3)
+            AND employee.status='active') signers,
+        (SELECT COALESCE(jsonb_agg(to_jsonb(selection)||jsonb_build_object(
+            'byteSha256', version.byte_sha256, 'head', head.version_id,
+            'citations', (SELECT COALESCE(jsonb_agg(to_jsonb(binding) ORDER BY binding.id),'[]')
+              FROM finnor_os.artifact_bindings binding WHERE binding.tenant_id=version.tenant_id AND binding.version_id=version.id),
+            'available', document.archived_at IS NULL AND EXISTS (
+              SELECT 1 FROM finnor_os.pe_document_links link WHERE link.tenant_id=p.tenant_id
+                AND link.document_id=document.id AND link.world_root_type='pe_deal'
+                AND link.world_root_id=p.deal_id AND link.deal_id=p.deal_id AND link.archived_at IS NULL)
+          ) ORDER BY selection.id),'[]')
+           FROM finnor_os.pe_ic_memos selection
+           JOIN finnor_os.document_versions version ON version.tenant_id=selection.tenant_id AND version.id=selection.document_version_id
+           JOIN finnor_os.documents document ON document.tenant_id=version.tenant_id AND document.id=version.document_id
+           LEFT JOIN finnor_os.document_version_heads head ON head.tenant_id=document.tenant_id
+             AND head.document_id=document.id AND head.kind='current' AND head.head_key='default'
+          WHERE selection.tenant_id=p.tenant_id AND selection.ic_case_id=p.id
+            AND selection.id IN (p.current_memo_id,p.current_deck_id)) artifacts,
+        (SELECT to_jsonb(rec) FROM finnor_os.pe_ic_recommendations rec
+          WHERE rec.tenant_id=p.tenant_id AND rec.ic_case_id=p.id AND rec.id=p.current_recommendation_id) recommendation,
+        (SELECT COALESCE(jsonb_agg(to_jsonb(question) ORDER BY question.id),'[]') FROM finnor_os.pe_ic_questions question
+          WHERE question.tenant_id=p.tenant_id AND question.ic_case_id=p.id AND question.state<>'SUPERSEDED') questions,
+        receipt.actual_result->>'packetRevisionId' opened_revision_id,
+        receipt.actual_result->'packetSectionHashes' opened_sections
+      FROM finnor_os.pe_ic_cases p
+      JOIN finnor_os.pe_investment_cases investment ON investment.tenant_id=p.tenant_id AND investment.id=p.investment_case_id
+      JOIN finnor_os.pe_deals deal ON deal.tenant_id=p.tenant_id AND deal.id=p.deal_id AND investment.deal_id=deal.id
+      JOIN finnor_os.pe_ic_committee_config_versions config ON config.tenant_id=p.tenant_id AND config.id=p.committee_config_version_id
+      LEFT JOIN finnor_os.pe_opportunities opportunity ON opportunity.tenant_id=deal.tenant_id AND opportunity.id=deal.opportunity_id
+      LEFT JOIN finnor_os.pe_strategies strategy ON strategy.tenant_id=opportunity.tenant_id AND strategy.id=opportunity.strategy_id
+      LEFT JOIN finnor_os.decision_receipts receipt ON receipt.tenant_id=p.tenant_id AND receipt.id=p.voting_open_receipt_id
+     WHERE p.tenant_id=$1 AND p.id=$2`, args,
+  )).rows[0];
+  if (!packet) throw new PeDomainError("IC_BASIS_MISMATCH", "Packet truth could not be resolved within the case scope");
+  const sources = (await client.query<SqlRow>(
+    `SELECT to_jsonb(link) manifest, evidence.content_hash,
+            evidence.id IS NOT NULL evidence_available,
+            EXISTS (SELECT 1 FROM finnor_os.evidence_source_versions newer
+                     WHERE newer.source_id=evidence.source_id AND newer.version_number>evidence.version_number) evidence_superseded,
+            head.version_id::text artifact_head,
+            world.snapshot_hash world_hash,
+            link.expires_at<=$3 source_expired
+       FROM finnor_os.pe_ic_source_links link
+       LEFT JOIN finnor_os.evidence_source_versions evidence ON evidence.id=link.evidence_version_id
+         AND (evidence.scope='public' OR evidence.tenant_id=link.tenant_id)
+       LEFT JOIN finnor_os.document_version_heads head ON head.tenant_id=link.tenant_id
+         AND head.document_id=link.document_id AND head.kind='current' AND head.head_key='default'
+       LEFT JOIN LATERAL (
+         SELECT snapshot_hash FROM finnor_os.canonical_entity_versions
+          WHERE tenant_id=link.tenant_id AND entity_type=COALESCE(link.world_entity_type,'pe_deal_risk')
+            AND entity_id=COALESCE(link.world_entity_id,link.pe_risk_id)
+            AND (link.world_entity_type IS DISTINCT FROM 'pe_ic_case'
+              OR link.world_entity_id IS DISTINCT FROM link.ic_case_id
+              OR recorded_at<=link.created_at)
+          ORDER BY entity_version DESC LIMIT 1
+       ) world ON true
+      WHERE link.tenant_id=$1 AND link.ic_case_id=$2 AND (
+        (link.owner_kind='RECOMMENDATION' AND link.owner_id=$4)
+        OR (link.owner_kind='QUESTION' AND EXISTS (SELECT 1 FROM finnor_os.pe_ic_questions question
+          WHERE question.tenant_id=link.tenant_id AND question.ic_case_id=link.ic_case_id
+            AND question.id=link.owner_id AND question.state NOT IN ('WAIVED', 'SUPERSEDED')))
+      ) ORDER BY link.id`, [...args, process.current_recommendation_id],
+  )).rows;
+  const blockedReasons = underwriting ? [...underwriting.blockers] : ["UNDERWRITING_UNPINNED"];
+  const scope = record(packet.scope);
+  if (scope.mandateState === "retired") blockedReasons.push("MANDATE_RETIRED");
+  if (["superseded", "archived"].includes(String(scope.investmentCaseState))) blockedReasons.push("INVESTMENT_CASE_NOT_CURRENT");
+  const artifacts = array(packet.artifacts).map(record);
+  if (!process.current_memo_id) blockedReasons.push("MEMO_UNPINNED");
+  for (const artifact of artifacts) {
+    if (!artifact.available) blockedReasons.push(`ARTIFACT_UNAVAILABLE:${artifact.id}`);
+    if (artifact.head && artifact.head !== artifact.document_version_id) blockedReasons.push(`ARTIFACT_VERSION_CHANGED:${artifact.id}`);
+    if (artifact.source_completeness !== "COMPLETE") blockedReasons.push(`ARTIFACT_SOURCES_${artifact.source_completeness}:${artifact.id}`);
+  }
+  const recommendation = record(packet.recommendation);
+  if (!process.current_recommendation_id) blockedReasons.push("RECOMMENDATION_MISSING");
+  else if (recommendation.memo_id !== process.current_memo_id || recommendation.underwriting_run_id !== process.primary_underwriting_run_id) {
+    blockedReasons.push("RECOMMENDATION_BASIS_STALE");
+  }
+  if (array(packet.signers).length === 0) blockedReasons.push("NO_ELIGIBLE_SIGNERS");
+  for (const question of array(packet.questions).map(record)) {
+    if (question.required_before_vote && !["RESOLVED", "WAIVED"].includes(String(question.state))) {
+      blockedReasons.push(`REQUIRED_QUESTION:${question.id}`);
+    }
+  }
+  for (const source of sources) {
+    const link = record(source.manifest);
+    if (source.source_expired) blockedReasons.push(`SOURCE_EXPIRED:${link.id}`);
+    if (link.truth_status !== "ATTACHED") blockedReasons.push(`SOURCE_${link.truth_status}:${link.id}`);
+    if ((link.source_kind === "EVIDENCE_VERSION" && (!source.evidence_available || source.evidence_superseded))
+      || (link.source_kind === "ARTIFACT_ANCHOR" && source.artifact_head && source.artifact_head !== link.document_version_id)
+      || (["P1_WORLD", "PE_RISK"].includes(String(link.source_kind)) && !source.world_hash)) {
+      blockedReasons.push(`SOURCE_NOT_CURRENT:${link.id}`);
+    }
+  }
+  const sectionHashes = Object.fromEntries(Object.entries({
+    scope: packet.scope,
+    policy: packet.policy,
+    eligibleSigners: packet.signers,
+    artifacts: packet.artifacts,
+    recommendation: packet.recommendation,
+    claims: packet.questions,
+    sources,
+    run: underwriting ? JSON.parse(JSON.stringify(underwriting.row)) : null,
+    eligibility: blockedReasons,
+  }).map(([section, material]) => [section, icSemanticHash(material)]));
+  const id = icSemanticHash({
+    schema: "pe-ic-packet.v1",
+    tenantId: process.tenant_id, caseId: process.id, dealId: process.deal_id, investmentCaseId: process.investment_case_id,
+    sectionHashes,
+  });
+  const openedRevisionId = typeof packet.opened_revision_id === "string" ? packet.opened_revision_id : null;
+  const openedSections = record(packet.opened_sections);
+  const changedSections = openedRevisionId ? Object.keys(sectionHashes).filter((key) => sectionHashes[key] !== openedSections[key]) : [];
+  if (["VOTING", "CONDITIONS_PENDING"].includes(process.state) && openedRevisionId !== id) {
+    blockedReasons.push("VOTING_PACKET_CHANGED_RENEW_REVIEW");
+  }
+  return { id, openedRevisionId, sectionHashes, changedSections, blockedReasons };
+}
+
+async function requirePacketRevisionTx(
+  client: PeClient,
+  process: IcCaseRow,
+  input: ExpectedPacket,
+  { ready = false, at = new Date() }: { ready?: boolean; at?: Date } = {},
+): Promise<IcPacketRevision> {
+  const actor = await client.query(
+    `SELECT 1 FROM finnor_os.users WHERE tenant_id=$1 AND status='active'
+      AND id=NULLIF(current_setting('app.user_id',true),'')::uuid`, [process.tenant_id],
+  );
+  if (actor.rowCount !== 1) throw new PeDomainError("IC_AUTHORITY_DENIED", "The authenticated employee is no longer active");
+  const policy = await policyForCase(client, process.tenant_id, process.id);
+  const basis = process.primary_underwriting_run_id
+    ? await inspectUnderwritingBasisTx(client, process.tenant_id, process.investment_case_id, process.primary_underwriting_run_id, policy.snapshot, true)
+    : null;
+  const packet = await readPacketRevisionTx(client, process, at, basis);
+  if (packet.id !== input.expectedPacketRevision || (ready && packet.blockedReasons.length)) {
+    throw new PeDomainError("IC_PACKET_REVISION_CONFLICT", "Review the current committee packet before retrying", {
+      expectedPacketRevision: input.expectedPacketRevision, actualPacketRevision: packet.id, blockers: packet.blockedReasons,
+      changedSections: packet.changedSections,
+    });
+  }
+  return packet;
 }
 
 async function requireEligibleUnderwritingBasisTx(
@@ -641,15 +815,23 @@ async function transitionCase(ctx: PeMutationContext, input: {
   icCaseId: string;
   expectedVersion: number;
   targetState: IcCaseState;
+  expectedPacketRevision?: string;
 }): Promise<PeMutationResult> {
   const bound = actorBoundContext(ctx);
   try {
-    return await peTransaction(bound, async (_db, client) => {
+    return await peTransaction(bound, async (db, client) => {
       const current = await loadCaseForUpdate(client, bound.auth.tenantId, input.icCaseId);
+      let packet: IcPacketRevision | undefined;
+      if (input.targetState === "PREPARING" || input.targetState === "READY_FOR_REVIEW") {
+        packet = await requirePacketRevisionTx(client, current, { expectedPacketRevision: input.expectedPacketRevision ?? "" });
+      }
       if (current.state === input.targetState) return mutation(current, false, true);
       expectedVersion(Number(current.version), input.expectedVersion, "ICCase");
       if (!IC_CASE_TRANSITIONS[current.state].includes(input.targetState)) {
         throw new PeDomainError("IC_INVALID_TRANSITION", `Invalid ICCase transition ${current.state} -> ${input.targetState}`);
+      }
+      if (packet && input.targetState === "READY_FOR_REVIEW" && hasOpenOrClosedVoting(current.state)) {
+        return renewVotingReviewTx(db, client, bound, current, packet);
       }
       const closedAt = ["WITHDRAWN", "SUPERSEDED"].includes(input.targetState) ? new Date() : null;
       const row = (await client.query<SqlRow>(
@@ -666,25 +848,69 @@ async function transitionCase(ctx: PeMutationContext, input: {
   }
 }
 
-export const beginIcPreparation = (ctx: PeMutationContext, input: { icCaseId: string; expectedVersion: number }) =>
+function hasOpenOrClosedVoting(state: IcCaseState): boolean {
+  return state === "VOTING" || state === "CONDITIONS_PENDING";
+}
+
+async function renewVotingReviewTx(db: Db, client: PeClient, ctx: PeMutationContext, process: IcCaseRow, packet: IcPacketRevision): Promise<PeMutationResult> {
+  if (packet.openedRevisionId === packet.id) {
+    throw new PeDomainError("IC_INVALID_TRANSITION", "Review can be renewed only when the voting packet has changed");
+  }
+  const decision = await authority(ctx, "ic:open_voting", process.id, "high", client);
+  const policy = await policyForCase(client, process.tenant_id, process.id);
+  const at = new Date().toISOString();
+  const row = (await client.query<SqlRow>(
+    `UPDATE finnor_os.pe_ic_cases SET state='READY_FOR_REVIEW',current_recommendation_id=NULL,
+       primary_underwriting_run_id=CASE WHEN $4 THEN NULL ELSE primary_underwriting_run_id END,
+       voting_basis_version=NULL,voting_opened_by=NULL,voting_open_authority_decision_id=NULL,
+       voting_open_receipt_id=NULL,voting_open_idempotency_key=NULL,voting_opened_at=NULL,
+       voting_closed_by=NULL,voting_close_authority_decision_id=NULL,voting_close_receipt_id=NULL,
+       voting_close_idempotency_key=NULL,voting_closed_at=NULL,version=version+1,updated_at=clock_timestamp()
+     WHERE tenant_id=$1 AND id=$2 AND version=$3 RETURNING *`,
+    [process.tenant_id, process.id, process.version,
+      packet.blockedReasons.some((reason) => /^UNDERWRITING_(STATUS|VALIDITY):/.test(reason))],
+  )).rows[0];
+  if (!row) throw new PeDomainError("IC_STALE_PRECONDITION", "ICCase changed while renewing review");
+  await governanceReceiptTx(db, {
+    tenantId: process.tenant_id,
+    actorId: canonicalActor(ctx),
+    objective: "Return a changed IC voting packet to governed review",
+    evidence: [
+      ...(process.voting_open_receipt_id ? [{ source: "decision_receipt", ref: process.voting_open_receipt_id, timestamp: at }] : []),
+      ...(process.voting_close_receipt_id ? [{ source: "decision_receipt", ref: process.voting_close_receipt_id, timestamp: at }] : []),
+      { source: "authority_decision", ref: decision.id, timestamp: at },
+    ],
+    policy: { id: policy.id, version: policy.version },
+    proposedAction: { action: "renew_ic_review", icCaseId: process.id, expectedVersion: process.version, expectedPacketRevision: packet.id },
+    actualResult: { icCaseId: process.id, state: "READY_FOR_REVIEW", priorPacketRevisionId: packet.openedRevisionId, priorVotingBasisVersion: process.voting_basis_version },
+    correlationId: ctx.auth.correlationId,
+  });
+  return mutation(row);
+}
+
+export const beginIcPreparation = (ctx: PeMutationContext, input: { icCaseId: string; expectedVersion: number } & ExpectedPacket) =>
   transitionCase(ctx, { ...input, targetState: "PREPARING" });
-export const markIcReadyForReview = (ctx: PeMutationContext, input: { icCaseId: string; expectedVersion: number }) =>
+export const markIcReadyForReview = (ctx: PeMutationContext, input: { icCaseId: string; expectedVersion: number } & ExpectedPacket) =>
   transitionCase(ctx, { ...input, targetState: "READY_FOR_REVIEW" });
 export const openIcQuestions = (ctx: PeMutationContext, input: { icCaseId: string; expectedVersion: number }) =>
   transitionCase(ctx, { ...input, targetState: "QUESTIONS_OPEN" });
 export async function markIcReadyForVote(
   ctx: PeMutationContext,
-  input: { icCaseId: string; expectedVersion: number },
+  input: { icCaseId: string; expectedVersion: number } & ExpectedPacket,
 ): Promise<PeMutationResult> {
   const bound = actorBoundContext(ctx);
   return peTransaction(bound, async (_db, client) => {
     const process = await loadCaseForUpdate(client, bound.auth.tenantId, input.icCaseId);
-    if (process.state === "READY_FOR_VOTE") return mutation(process, false, true);
+    if (process.state === "READY_FOR_VOTE") {
+      await requirePacketRevisionTx(client, process, input, { ready: true });
+      return mutation(process, false, true);
+    }
     expectedVersion(Number(process.version), input.expectedVersion, "ICCase");
     if (!IC_CASE_TRANSITIONS[process.state].includes("READY_FOR_VOTE")) {
       throw new PeDomainError("IC_INVALID_TRANSITION", `Invalid ICCase transition ${process.state} -> READY_FOR_VOTE`);
     }
     await requireVotingBasisTx(client, process);
+    await requirePacketRevisionTx(client, process, input, { ready: true });
     const row = (await client.query<SqlRow>(
       `UPDATE finnor_os.pe_ic_cases SET state='READY_FOR_VOTE',version=version+1,updated_at=clock_timestamp()
         WHERE tenant_id=$1 AND id=$2 AND version=$3 RETURNING *`,
@@ -710,7 +936,7 @@ export async function selectIcMemoVersion(ctx: PeMutationContext, input: {
   changeClassification?: "INITIAL" | "MATERIAL" | "NON_MATERIAL" | "MANUAL_REVIEW_REQUIRED";
   semanticChecks?: Record<string, unknown>;
   idempotencyKey: string;
-}): Promise<{ memo: Record<string, unknown>; case: Record<string, unknown>; idempotent: boolean }> {
+} & ExpectedPacket): Promise<{ memo: Record<string, unknown>; case: Record<string, unknown>; idempotent: boolean }> {
   const bound = actorBoundContext(ctx);
   const actorId = canonicalActor(bound);
   [input.icCaseId, input.documentId, input.documentVersionId].forEach((id) => assertPeUuid(id, "IC Memo reference"));
@@ -735,6 +961,7 @@ export async function selectIcMemoVersion(ctx: PeMutationContext, input: {
     }
     const process = await loadCaseForUpdate(client, bound.auth.tenantId, input.icCaseId);
     expectedVersion(Number(process.version), input.expectedCaseVersion, "ICCase");
+    await requirePacketRevisionTx(client, process, input);
     if (["DECIDED", "WITHDRAWN", "SUPERSEDED"].includes(process.state)) {
       throw new PeDomainError("IC_TERMINAL", "An exact memo or deck version cannot be selected into a terminal IC case");
     }
@@ -789,17 +1016,16 @@ export async function selectPrimaryIcUnderwritingRun(ctx: PeMutationContext, inp
   icCaseId: string;
   expectedCaseVersion: number;
   underwritingRunId: string;
-}): Promise<PeMutationResult> {
+} & ExpectedPacket): Promise<PeMutationResult> {
   const bound = actorBoundContext(ctx);
   assertPeUuid(input.underwritingRunId, "underwritingRunId");
   return peTransaction(bound, async (_db, client) => {
     const process = await loadCaseForUpdate(client, bound.auth.tenantId, input.icCaseId);
+    expectedVersion(Number(process.version), input.expectedCaseVersion, "ICCase");
+    await requirePacketRevisionTx(client, process, input);
     const sameRun = process.primary_underwriting_run_id === input.underwritingRunId.toLowerCase();
-    if (!sameRun) {
-      expectedVersion(Number(process.version), input.expectedCaseVersion, "ICCase");
-      if (["DECIDED", "WITHDRAWN", "SUPERSEDED"].includes(process.state)) {
-        throw new PeDomainError("IC_TERMINAL", "An underwriting run cannot be selected into a terminal IC case");
-      }
+    if (!sameRun && ["DECIDED", "WITHDRAWN", "SUPERSEDED"].includes(process.state)) {
+      throw new PeDomainError("IC_TERMINAL", "An underwriting run cannot be selected into a terminal IC case");
     }
     const policy = await policyForCase(client, bound.auth.tenantId, process.id);
     await requireEligibleUnderwritingBasisTx(client, bound.auth.tenantId, process.investment_case_id, input.underwritingRunId, policy.snapshot);
@@ -919,6 +1145,7 @@ async function insertSourceLinkTx(client: PeClient, params: {
   ownerKind: "QUESTION" | "RECOMMENDATION" | "DISSENT" | "CONDITION";
   ownerId: string;
   input: IcSourceLinkInput;
+  verificationAttempt?: number;
 }): Promise<{ row: SqlRow; inserted: boolean }> {
   assertIdempotencyKey(params.input.idempotencyKey);
   const existing = (await client.query<SqlRow>("SELECT * FROM finnor_os.pe_ic_source_links WHERE tenant_id=$1 AND idempotency_key=$2", [params.ctx.auth.tenantId, params.input.idempotencyKey])).rows[0];
@@ -938,6 +1165,7 @@ async function insertSourceLinkTx(client: PeClient, params: {
       && existing.pe_risk_id === source.riskId
       && existing.condition_id === source.conditionId
       && existing.relationship === params.input.relationship
+      && sameInstant(existing.expires_at, params.input.expiresAt)
       && existing.truth_status === (params.input.truthStatus ?? "ATTACHED");
     if (!exact) throw new PeDomainError("IC_IDEMPOTENCY_CONFLICT", "IC source-link idempotency key has different immutable input");
     return { row: existing, inserted: false };
@@ -948,14 +1176,15 @@ async function insertSourceLinkTx(client: PeClient, params: {
     `INSERT INTO finnor_os.pe_ic_source_links(
       tenant_id,deal_id,investment_case_id,ic_case_id,owner_kind,owner_id,source_kind,evidence_version_id,
       document_id,document_version_id,anchor_id,anchor_hash,underwriting_run_id,world_entity_type,world_entity_id,
-      question_id,pe_risk_id,condition_id,relationship,truth_status,idempotency_key,created_by
-     ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
+      question_id,pe_risk_id,condition_id,relationship,truth_status,idempotency_key,created_by,expires_at,verification_attempt
+     ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
      RETURNING *`,
     [params.ctx.auth.tenantId, params.process.deal_id, params.process.investment_case_id, params.process.id,
       params.ownerKind, params.ownerId, source.sourceKind, source.evidenceVersionId, source.documentId, source.documentVersionId,
       source.anchorId, source.anchorHash, source.underwritingRunId, source.worldEntityType, source.worldEntityId,
       source.questionId, source.riskId, source.conditionId, params.input.relationship,
-      params.input.truthStatus ?? "ATTACHED", params.input.idempotencyKey, actorId],
+      params.input.truthStatus ?? "ATTACHED", params.input.idempotencyKey, actorId, params.input.expiresAt ?? null,
+      params.verificationAttempt ?? 1],
   )).rows[0]!;
   return { row, inserted: true };
 }
@@ -1214,19 +1443,24 @@ export async function openIcVoting(ctx: PeMutationContext, input: {
   memoId: string;
   underwritingRunId: string;
   idempotencyKey: string;
-}): Promise<{ case: Record<string, unknown>; receiptId: string; idempotent: boolean }> {
+} & ExpectedPacket): Promise<{ case: Record<string, unknown>; receiptId: string; idempotent: boolean }> {
   const bound = actorBoundContext(ctx);
   const actorId = canonicalActor(bound);
   [input.recommendationId, input.memoId, input.underwritingRunId].forEach((id) => assertPeUuid(id, "voting basis reference"));
   assertIdempotencyKey(input.idempotencyKey);
-  const authorityDecision = await authority(bound, "ic:open_voting", input.icCaseId);
   const result = await peTransaction(bound, async (db, client) => {
     const process = await loadCaseForUpdate(client, bound.auth.tenantId, input.icCaseId);
+    const authorityDecision = await authority(bound, "ic:open_voting", input.icCaseId, "high", client);
     if (process.voting_open_idempotency_key === input.idempotencyKey && process.state === "VOTING") {
+      const receipt = (await client.query<SqlRow>(
+        "SELECT actual_result FROM finnor_os.decision_receipts WHERE tenant_id=$1 AND id=$2",
+        [process.tenant_id, process.voting_open_receipt_id],
+      )).rows[0];
       if (process.current_recommendation_id !== input.recommendationId
         || process.current_memo_id !== input.memoId
         || process.primary_underwriting_run_id !== input.underwritingRunId
-        || Number(process.voting_basis_version) !== input.expectedCaseVersion + 1) {
+        || Number(process.voting_basis_version) !== input.expectedCaseVersion + 1
+        || record(receipt?.actual_result).packetRevisionId !== input.expectedPacketRevision) {
         throw new PeDomainError("IC_IDEMPOTENCY_CONFLICT", "Voting-open idempotency key has a different immutable basis");
       }
       return { case: shapePeRow(process), receiptId: String(process.voting_open_receipt_id), idempotent: true };
@@ -1236,11 +1470,14 @@ export async function openIcVoting(ctx: PeMutationContext, input: {
     await requireVotingBasisTx(client, process, input);
     const policy = await policyForCase(client, bound.auth.tenantId, process.id);
     const at = new Date();
+    const packet = await requirePacketRevisionTx(client, process, input, { ready: true, at });
     const basisVersion = Number(process.version) + 1;
     const actual = {
       icCaseId: process.id,
       state: "VOTING",
       votingBasisVersion: basisVersion,
+      packetRevisionId: packet.id,
+      packetSectionHashes: packet.sectionHashes,
       recommendationId: input.recommendationId,
       memoId: input.memoId,
       underwritingRunId: input.underwritingRunId,
@@ -1295,7 +1532,7 @@ export async function recordIcVote(ctx: PeMutationContext, input: {
   choice: IcVoteChoice;
   rationale?: string;
   idempotencyKey: string;
-}): Promise<{ vote: Record<string, unknown>; case: Record<string, unknown>; idempotent: boolean }> {
+} & ExpectedPacket): Promise<{ vote: Record<string, unknown>; case: Record<string, unknown>; idempotent: boolean }> {
   const bound = actorBoundContext(ctx);
   const actorId = canonicalActor(bound);
   [input.icCaseId, input.recommendationId, input.memoId, input.underwritingRunId].forEach((id) => assertPeUuid(id, "Vote basis reference"));
@@ -1313,6 +1550,7 @@ export async function recordIcVote(ctx: PeMutationContext, input: {
       if (existing.employee_id !== actorId || existing.ic_case_id !== input.icCaseId || existing.recommendation_id !== input.recommendationId
         || existing.choice !== input.choice || existing.memo_id !== input.memoId || existing.underwriting_run_id !== input.underwritingRunId
         || Number(existing.voting_basis_version) !== input.expectedVotingBasisVersion
+        || existing.packet_revision_id !== input.expectedPacketRevision
         || (existing.rationale ?? null) !== (input.rationale?.trim() || null)) {
         throw new PeDomainError("IC_IDEMPOTENCY_CONFLICT", "Vote idempotency key has different immutable input");
       }
@@ -1326,10 +1564,13 @@ export async function recordIcVote(ctx: PeMutationContext, input: {
       throw new PeDomainError("IC_BASIS_MISMATCH", "Vote does not pin the exact currently-open Recommendation/Memo/UnderwritingRun basis");
     }
     const recordedAt = new Date();
+    const packet = await requirePacketRevisionTx(client, process, input, { ready: true, at: recordedAt });
     const member = (await client.query<{ voting_eligible: boolean; effective_from: Date; effective_until: Date | null }>(
       `SELECT membership.voting_eligible,membership.effective_from,membership.effective_until
          FROM finnor_os.pe_ic_committee_membership_versions membership
-        WHERE membership.tenant_id=$1 AND membership.committee_config_version_id=$2 AND membership.employee_id=$3`,
+         JOIN finnor_os.users employee ON employee.tenant_id=membership.tenant_id AND employee.id=membership.employee_id
+        WHERE membership.tenant_id=$1 AND membership.committee_config_version_id=$2 AND membership.employee_id=$3
+          AND employee.status='active'`,
       [bound.auth.tenantId, process.committee_config_version_id, actorId],
     )).rows[0];
     if (!member || !member.voting_eligible || member.effective_from > recordedAt
@@ -1345,11 +1586,11 @@ export async function recordIcVote(ctx: PeMutationContext, input: {
     const row = (await client.query<SqlRow>(
       `INSERT INTO finnor_os.pe_ic_votes(
         id,tenant_id,deal_id,investment_case_id,ic_case_id,recommendation_id,memo_id,underwriting_run_id,
-        voting_basis_version,employee_id,choice,rationale,idempotency_key,recorded_at
-       ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+        voting_basis_version,employee_id,choice,rationale,idempotency_key,recorded_at,packet_revision_id
+       ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
       [id, bound.auth.tenantId, process.deal_id, process.investment_case_id, process.id, input.recommendationId,
         input.memoId, input.underwritingRunId, input.expectedVotingBasisVersion, actorId, input.choice,
-        input.rationale?.trim() || null, input.idempotencyKey, recordedAt],
+        input.rationale?.trim() || null, input.idempotencyKey, recordedAt, packet.id],
     )).rows[0]!;
     const refreshed = await loadCaseForUpdate(client, bound.auth.tenantId, process.id);
     return { vote: shapePeRow(row), case: shapePeRow(refreshed), idempotent: false };
@@ -1508,6 +1749,10 @@ async function transitionCondition(ctx: PeMutationContext, input: {
     if (condition.ic_case_id !== input.icCaseId) throw new PeDomainError("IC_ROOT_MISMATCH", "Condition does not belong to the exact ICCase");
     if (condition.state === input.targetState) return mutation(condition, false, true);
     expectedVersion(Number(condition.version), input.expectedConditionVersion, "IC Condition");
+    if (input.targetState === "SUPERSEDED" && condition.state === "SATISFIED"
+      && condition.required && condition.condition_type === "PRE_DECISION") {
+      throw new PeDomainError("IC_CONDITION_VERIFICATION_BLOCKED", "Re-verify expired evidence on the exact required Condition");
+    }
     if (!IC_CONDITION_TRANSITIONS[condition.state].includes(input.targetState)) throw new PeDomainError("IC_INVALID_TRANSITION", `Condition cannot transition ${condition.state} -> ${input.targetState}`);
     const row = (await client.query<SqlRow>(
       `UPDATE finnor_os.pe_ic_conditions SET state=$3,verified_by=coalesce($4,verified_by),
@@ -1551,24 +1796,41 @@ export async function satisfyIcCondition(ctx: PeMutationContext, input: {
     let process = await loadCaseForUpdate(client, bound.auth.tenantId, input.icCaseId);
     const condition = await loadConditionForUpdate(client, bound.auth.tenantId, input.conditionId);
     if (condition.ic_case_id !== process.id) throw new PeDomainError("IC_ROOT_MISMATCH", "Condition does not belong to the exact ICCase");
-    if (condition.state === "SATISFIED") {
+    const reverify = condition.state === "SATISFIED";
+    if (reverify) {
       const existing = (await client.query<SqlRow>("SELECT * FROM finnor_os.pe_ic_source_links WHERE tenant_id=$1 AND idempotency_key=$2", [bound.auth.tenantId, input.verification.idempotencyKey])).rows[0];
-      if (!existing || existing.owner_kind !== "CONDITION" || existing.owner_id !== condition.id || existing.relationship !== "VERIFIES") {
+      if (existing) {
+        await insertSourceLinkTx(client, { ctx: bound, process, ownerKind: "CONDITION", ownerId: condition.id, input: input.verification });
+        return { condition: shapePeRow(condition), sourceLink: shapePeRow(existing), case: shapePeRow(process), idempotent: true };
+      }
+      if (!condition.required || condition.condition_type !== "PRE_DECISION"
+        || ["DECIDED", "WITHDRAWN", "SUPERSEDED"].includes(process.state)) {
         throw new PeDomainError("IC_IDEMPOTENCY_CONFLICT", "Satisfied Condition does not contain the exact retried verification source");
       }
-      await insertSourceLinkTx(client, { ctx: bound, process, ownerKind: "CONDITION", ownerId: condition.id, input: input.verification });
-      return { condition: shapePeRow(condition), sourceLink: shapePeRow(existing), case: shapePeRow(process), idempotent: true };
+      const { at } = (await client.query<{ at: string }>("SELECT clock_timestamp()::text AS at")).rows[0]!;
+      if (!(await expiredConditionVerificationsTx(client, process.tenant_id, process.id, at)).has(condition.id)) {
+        throw new PeDomainError("IC_CONDITION_VERIFICATION_BLOCKED", "Current verification already satisfies the exact required IC Condition");
+      }
     }
     expectedVersion(Number(condition.version), input.expectedConditionVersion, "IC Condition");
-    if (!IC_CONDITION_TRANSITIONS[condition.state].includes("SATISFIED")) throw new PeDomainError("IC_INVALID_TRANSITION", `Condition cannot be satisfied from ${condition.state}`);
-    const linked = await insertSourceLinkTx(client, { ctx: bound, process, ownerKind: "CONDITION", ownerId: condition.id, input: input.verification });
+    if (!reverify && !IC_CONDITION_TRANSITIONS[condition.state].includes("SATISFIED")) throw new PeDomainError("IC_INVALID_TRANSITION", `Condition cannot be satisfied from ${condition.state}`);
+    const linked = await insertSourceLinkTx(client, {
+      ctx: bound, process, ownerKind: "CONDITION", ownerId: condition.id, input: input.verification,
+      verificationAttempt: reverify ? input.expectedConditionVersion + 1 : undefined,
+    });
     process = await loadCaseForUpdate(client, bound.auth.tenantId, process.id);
     const row = (await client.query<SqlRow>(
-      `UPDATE finnor_os.pe_ic_conditions SET state='SATISFIED',verified_by=$3,resolved_at=clock_timestamp(),version=version+1,updated_at=clock_timestamp()
-       WHERE tenant_id=$1 AND id=$2 AND version=$4 RETURNING *`,
-      [bound.auth.tenantId, condition.id, actorId, input.expectedConditionVersion],
+      `WITH verification_time AS (SELECT clock_timestamp() AS at)
+       UPDATE finnor_os.pe_ic_conditions condition
+          SET state='SATISFIED',verified_by=$3,resolved_at=verification_time.at,version=condition.version+1,updated_at=verification_time.at
+         FROM finnor_os.pe_ic_source_links link, verification_time
+        WHERE condition.tenant_id=$1 AND condition.id=$2 AND condition.version=$4
+          AND link.tenant_id=condition.tenant_id AND link.id=$5
+          AND (link.expires_at IS NULL OR link.expires_at>verification_time.at)
+       RETURNING condition.*`,
+      [bound.auth.tenantId, condition.id, actorId, input.expectedConditionVersion, linked.row.id],
     )).rows[0];
-    if (!row) throw new PeDomainError("IC_STALE_PRECONDITION", "IC Condition changed concurrently");
+    if (!row) throw new PeDomainError("IC_CONDITION_VERIFICATION_BLOCKED", "Expired or unavailable verification cannot satisfy an IC Condition");
     process = await loadCaseForUpdate(client, bound.auth.tenantId, process.id);
     return { condition: shapePeRow(row), sourceLink: shapePeRow(linked.row), case: shapePeRow(process), idempotent: false };
   });
@@ -1665,7 +1927,17 @@ function sourceSummaries(rows: SqlRow[], ownerKind: string, ownerId: string): Re
     .sort((left, right) => String(left.id).localeCompare(String(right.id)));
 }
 
-async function buildProposalMaterialTx(client: PeClient, process: IcCaseRow, at: Date): Promise<IcProposalMaterial> {
+async function expiredConditionVerificationsTx(client: PeClient, tenantId: string, caseId: string, at: Date | string): Promise<Set<string>> {
+  const result = await client.query<{ owner_id: string }>(
+    `SELECT owner_id::text FROM finnor_os.pe_ic_source_links
+      WHERE tenant_id=$1 AND ic_case_id=$2 AND owner_kind='CONDITION' AND relationship='VERIFIES' AND created_at<=$3
+      GROUP BY owner_id HAVING bool_and(expires_at IS NOT NULL AND expires_at<=$3)`,
+    [tenantId, caseId, at],
+  );
+  return new Set(result.rows.map((row) => row.owner_id));
+}
+
+async function buildProposalMaterialTx(client: PeClient, process: IcCaseRow, at: Date, packetRevisionId: string): Promise<IcProposalMaterial> {
   if (!process.current_recommendation_id || !process.current_memo_id || !process.primary_underwriting_run_id || !process.voting_basis_version) {
     throw new PeDomainError("IC_PREREQUISITE_MISSING", "Decision proposal requires an exact open voting basis");
   }
@@ -1681,15 +1953,16 @@ async function buildProposalMaterialTx(client: PeClient, process: IcCaseRow, at:
   // A node-postgres client executes one query at a time. Keep this exact-snapshot
   // read sequential so concurrent callers never share an already-executing client.
   const memberRows = await client.query<SqlRow>(
-      `SELECT * FROM finnor_os.pe_ic_committee_membership_versions
-        WHERE tenant_id=$1 AND committee_config_version_id=$2 ORDER BY employee_id`,
+      `SELECT member.* FROM finnor_os.pe_ic_committee_membership_versions member
+        JOIN finnor_os.users employee ON employee.tenant_id=member.tenant_id AND employee.id=member.employee_id
+        WHERE member.tenant_id=$1 AND member.committee_config_version_id=$2 AND employee.status='active' ORDER BY member.employee_id`,
       [process.tenant_id, process.committee_config_version_id],
     );
   const voteRows = await client.query<SqlRow>(
       `SELECT * FROM finnor_os.pe_ic_votes
         WHERE tenant_id=$1 AND ic_case_id=$2 AND recommendation_id=$3 AND voting_basis_version=$4
-          AND recorded_at<=$5 ORDER BY employee_id,id`,
-      [process.tenant_id, process.id, process.current_recommendation_id, process.voting_basis_version, at],
+          AND recorded_at<=$5 AND packet_revision_id=$6 ORDER BY employee_id,id`,
+      [process.tenant_id, process.id, process.current_recommendation_id, process.voting_basis_version, at, packetRevisionId],
     );
   const dissentRows = await client.query<SqlRow>(
       `SELECT * FROM finnor_os.pe_ic_dissents
@@ -1732,11 +2005,13 @@ async function buildProposalMaterialTx(client: PeClient, process: IcCaseRow, at:
     requiredBeforeVote: Boolean(row.required_before_vote),
     requiredBeforeDecision: Boolean(row.required_before_decision),
   }));
+  const expiredVerifications = await expiredConditionVerificationsTx(client, process.tenant_id, process.id, at);
   const conditions: IcConditionSnapshot[] = conditionRows.rows.map((row) => ({
     id: String(row.id),
     type: row.condition_type as IcConditionType,
     state: row.state as IcConditionState,
     required: Boolean(row.required),
+    ...(expiredVerifications.has(String(row.id)) ? { verificationExpired: true as const } : {}),
   }));
   const aggregationInput: IcAggregationInput = {
     asOf: at.toISOString(),
@@ -1760,6 +2035,7 @@ async function buildProposalMaterialTx(client: PeClient, process: IcCaseRow, at:
     memoId: row.memo_id,
     underwritingRunId: row.underwriting_run_id,
     votingBasisVersion: Number(row.voting_basis_version),
+    packetRevisionId,
     choice: row.choice,
     rationaleHash: row.rationale ? icSemanticHash(row.rationale) : null,
     recordedAt: isoTimestamp(row.recorded_at, "Vote recordedAt"),
@@ -1800,6 +2076,7 @@ async function buildProposalMaterialTx(client: PeClient, process: IcCaseRow, at:
   }));
   const proposedDecision = {
     schemaVersion: "pe-ic-decision-proposal.v1",
+    packetRevisionId,
     processStatus: aggregation.process.status,
     outcome: aggregation.proposedOutcome,
     recommendationId: process.current_recommendation_id,
@@ -1866,7 +2143,7 @@ export async function prepareIcDecisionProposal(ctx: PeMutationContext, input: {
   expectedCaseVersion: number;
   expectedVoteSetVersion: number;
   idempotencyKey: string;
-}): Promise<{ proposal: Record<string, unknown>; aggregation: IcAggregationResult; idempotent: boolean }> {
+} & ExpectedPacket): Promise<{ proposal: Record<string, unknown>; aggregation: IcAggregationResult; idempotent: boolean }> {
   const bound = actorBoundContext(ctx);
   const actorId = canonicalActor(bound);
   assertIdempotencyKey(input.idempotencyKey);
@@ -1878,7 +2155,8 @@ export async function prepareIcDecisionProposal(ctx: PeMutationContext, input: {
     )).rows[0];
     if (keyed) {
       if (keyed.ic_case_id !== input.icCaseId || Number(keyed.case_version) !== input.expectedCaseVersion
-        || Number(keyed.vote_set_version) !== input.expectedVoteSetVersion) {
+        || Number(keyed.vote_set_version) !== input.expectedVoteSetVersion
+        || record(keyed.proposed_decision).packetRevisionId !== input.expectedPacketRevision) {
         throw new PeDomainError("IC_IDEMPOTENCY_CONFLICT", "DecisionProposal idempotency key has different immutable input");
       }
       return { proposal: shapePeRow(keyed), aggregation: keyed.aggregation as IcAggregationResult, idempotent: true };
@@ -1891,7 +2169,9 @@ export async function prepareIcDecisionProposal(ctx: PeMutationContext, input: {
     if (!(["VOTING", "CONDITIONS_PENDING"] as IcCaseState[]).includes(process.state)) {
       throw new PeDomainError("IC_INVALID_TRANSITION", `DecisionProposal requires VOTING or CONDITIONS_PENDING, found ${process.state}`);
     }
-    const material = await buildProposalMaterialTx(client, process, new Date());
+    const at = new Date();
+    const packet = await requirePacketRevisionTx(client, process, input, { ready: true, at });
+    const material = await buildProposalMaterialTx(client, process, at, packet.id);
     if (input.id) assertPeUuid(input.id, "decisionProposalId");
     const inserted = await insertDecisionProposalTx(client, { process, material, idempotencyKey: persistedKey, actorId, id: input.id });
     return { proposal: shapePeRow(inserted.row), aggregation: inserted.row.aggregation as IcAggregationResult, idempotent: inserted.idempotent };
@@ -1903,15 +2183,15 @@ export async function closeIcVoting(ctx: PeMutationContext, input: {
   expectedCaseVersion: number;
   expectedVoteSetVersion: number;
   idempotencyKey: string;
-}): Promise<{ case: Record<string, unknown>; proposal: Record<string, unknown>; receiptId: string; aggregation: IcAggregationResult; idempotent: boolean }> {
+} & ExpectedPacket): Promise<{ case: Record<string, unknown>; proposal: Record<string, unknown>; receiptId: string; aggregation: IcAggregationResult; idempotent: boolean }> {
   const bound = actorBoundContext(ctx);
   const actorId = canonicalActor(bound);
   assertIdempotencyKey(input.idempotencyKey);
-  const authorityDecision = await authority(bound, "ic:close_voting", input.icCaseId);
   const persistedProposalKey = proposalIdempotencyKey("close", input.idempotencyKey);
   try {
     return await peTransaction(bound, async (db, client) => {
     let process = await loadCaseForUpdate(client, bound.auth.tenantId, input.icCaseId);
+    const authorityDecision = await authority(bound, "ic:close_voting", input.icCaseId, "high", client);
     if (process.voting_close_idempotency_key === input.idempotencyKey && ["CONDITIONS_PENDING", "DECIDED", "SUPERSEDED"].includes(process.state)) {
       const proposal = (await client.query<SqlRow>(
         "SELECT * FROM finnor_os.pe_ic_decision_proposals WHERE tenant_id=$1 AND idempotency_key=$2",
@@ -1924,7 +2204,8 @@ export async function closeIcVoting(ctx: PeMutationContext, input: {
       )).rows[0];
       const proposed = record(receipt?.proposed_action);
       if (Number(proposed.expectedCaseVersion) !== input.expectedCaseVersion
-        || Number(proposed.expectedVoteSetVersion) !== input.expectedVoteSetVersion) {
+        || Number(proposed.expectedVoteSetVersion) !== input.expectedVoteSetVersion
+        || proposed.expectedPacketRevision !== input.expectedPacketRevision) {
         throw new PeDomainError("IC_IDEMPOTENCY_CONFLICT", "Voting was closed by a different immutable request");
       }
       return {
@@ -1938,7 +2219,8 @@ export async function closeIcVoting(ctx: PeMutationContext, input: {
     }
     if (process.state !== "VOTING") throw new PeDomainError("IC_VOTING_NOT_OPEN", `Voting can close only from VOTING, found ${process.state}`);
     const at = new Date();
-    const material = await buildProposalMaterialTx(client, process, at);
+    const packet = await requirePacketRevisionTx(client, process, input, { ready: true, at });
+    const material = await buildProposalMaterialTx(client, process, at, packet.id);
     if (material.aggregation.process.status !== "PROCESS_ELIGIBLE") {
       throw new PeDomainError("IC_DECISION_BLOCKED", "Pinned IC policy blocks voting closure", {
         blockers: material.aggregation.process.blockers,
@@ -1964,7 +2246,7 @@ export async function closeIcVoting(ctx: PeMutationContext, input: {
         { source: "authority_decision", ref: authorityDecision.id, timestamp: at.toISOString() },
       ],
       policy: { id: material.policy.id, version: material.policy.version },
-      proposedAction: { action: "close_ic_voting", icCaseId: process.id, expectedCaseVersion: input.expectedCaseVersion, expectedVoteSetVersion: input.expectedVoteSetVersion, idempotencyKey: input.idempotencyKey },
+      proposedAction: { action: "close_ic_voting", icCaseId: process.id, expectedCaseVersion: input.expectedCaseVersion, expectedVoteSetVersion: input.expectedVoteSetVersion, expectedPacketRevision: packet.id, idempotencyKey: input.idempotencyKey },
       actualResult: actual,
       correlationId: bound.auth.correlationId,
     });
@@ -2019,7 +2301,7 @@ export async function finalizeIcDecision(ctx: PeMutationContext, input: {
   title: string;
   rationale: string;
   idempotencyKey: string;
-}): Promise<{
+} & ExpectedPacket): Promise<{
   case: Record<string, unknown>;
   proposal: Record<string, unknown>;
   decision: Record<string, unknown>;
@@ -2036,10 +2318,10 @@ export async function finalizeIcDecision(ctx: PeMutationContext, input: {
   if (input.title.length > 500) throw new PeDomainError("IC_INVALID_INPUT", "IC Decision title exceeds 500 characters");
   if (input.rationale.length > 20_000) throw new PeDomainError("IC_INVALID_INPUT", "IC Decision rationale exceeds 20,000 characters");
   assertIdempotencyKey(input.idempotencyKey);
-  const authorityDecision = await authority(bound, "ic:finalize_decision", input.icCaseId);
   try {
     const result = await peTransaction(bound, async (db, client) => {
     let process = await loadCaseForUpdate(client, bound.auth.tenantId, input.icCaseId);
+    const authorityDecision = await authority(bound, "ic:finalize_decision", input.icCaseId, "high", client);
     const existing = (await client.query<SqlRow>(
       `SELECT relation.*,decision.state decision_state,decision.decision,decision.title decision_title,
               decision.rationale decision_rationale,receipt.actual_result receipt_actual_result,
@@ -2057,6 +2339,7 @@ export async function finalizeIcDecision(ctx: PeMutationContext, input: {
       const proposed = record(existing.receipt_proposed_action);
       if (proposed.idempotencyKey !== input.idempotencyKey
         || Number(proposed.expectedCaseVersion) !== input.expectedCaseVersion
+        || proposed.expectedPacketRevision !== input.expectedPacketRevision
         || existing.decision_title !== input.title.trim()
         || existing.decision_rationale !== input.rationale.trim()) {
         throw new PeDomainError("IC_IDEMPOTENCY_CONFLICT", "ICCase was finalized by a different immutable request");
@@ -2076,7 +2359,9 @@ export async function finalizeIcDecision(ctx: PeMutationContext, input: {
       [bound.auth.tenantId, process.id, input.decisionProposalId],
     )).rows[0];
     if (!proposal) throw new PeDomainError("IC_PROPOSAL_NOT_FOUND", "Exact IC DecisionProposal was not found");
-    if (proposal.process_status !== "PROCESS_ELIGIBLE" || Number(proposal.case_version) !== Number(process.version)
+    const packet = await requirePacketRevisionTx(client, process, input, { ready: true });
+    if (record(proposal.proposed_decision).packetRevisionId !== packet.id
+      || proposal.process_status !== "PROCESS_ELIGIBLE" || Number(proposal.case_version) !== Number(process.version)
       || Number(proposal.vote_set_version) !== Number(process.vote_set_version)) {
       throw new PeDomainError("IC_STALE_PROPOSAL", "DecisionProposal is blocked or stale; prepare a proposal from current process truth", {
         proposalCaseVersion: proposal.case_version, actualCaseVersion: process.version,
@@ -2086,7 +2371,7 @@ export async function finalizeIcDecision(ctx: PeMutationContext, input: {
     const storedAggregation = proposal.aggregation as IcAggregationResult;
     const proofAt = new Date(storedAggregation.asOf);
     if (!Number.isFinite(proofAt.valueOf())) throw new PeDomainError("IC_CORRUPT_TRUTH", "DecisionProposal aggregation timestamp is invalid");
-    const replay = await buildProposalMaterialTx(client, process, proofAt);
+    const replay = await buildProposalMaterialTx(client, process, proofAt, packet.id);
     const replayExact = replay.aggregation.inputHash === proposal.input_hash
       && icSemanticHash(replay.aggregation) === icSemanticHash(proposal.aggregation)
       && icSemanticHash(replay.voteSnapshot) === icSemanticHash(proposal.vote_snapshot)
@@ -2102,6 +2387,14 @@ export async function finalizeIcDecision(ctx: PeMutationContext, input: {
     const decisionId = randomUUID();
     const linkId = randomUUID();
     const at = new Date();
+    const expiredVerifications = await expiredConditionVerificationsTx(client, process.tenant_id, process.id, at);
+    const expiredConditions = replay.conditionSnapshot.filter((condition) => condition.required
+      && condition.type === "PRE_DECISION" && condition.state === "SATISFIED" && expiredVerifications.has(String(condition.id)));
+    if (expiredConditions.length) {
+      throw new PeDomainError("IC_CONDITION_VERIFICATION_BLOCKED", "Required pre-decision verification expired after the proposal was prepared", {
+        blockers: expiredConditions.map((condition) => `CONDITION_VERIFICATION_EXPIRED:${condition.id}`),
+      });
+    }
     const policy = await policyForCase(client, bound.auth.tenantId, process.id);
     const receiptId = await governanceReceiptTx(db, {
       tenantId: bound.auth.tenantId,
@@ -2115,6 +2408,7 @@ export async function finalizeIcDecision(ctx: PeMutationContext, input: {
       proposedAction: {
         action: "finalize_ic_decision", icCaseId: process.id, decisionProposalId: proposal.id,
         expectedCaseVersion: input.expectedCaseVersion, title: input.title.trim(), rationale: input.rationale.trim(),
+        expectedPacketRevision: packet.id,
         idempotencyKey: input.idempotencyKey,
       },
       actualResult: {
@@ -2507,9 +2801,11 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
     )).rows[0];
     if (!configRaw) throw new PeDomainError("IC_BLOCKED_CONFIG", "Pinned committee configuration did not exist at the requested asOf time");
     const memberRaw = (await client.query<SqlRow>(
-      `SELECT * FROM finnor_os.pe_ic_committee_membership_versions
-        WHERE tenant_id=$1 AND committee_config_version_id=$2 AND created_at<=$3 ORDER BY employee_id`,
-      [ctx.auth.tenantId, configId, queryAt],
+      `SELECT member.* FROM finnor_os.pe_ic_committee_membership_versions member
+        JOIN finnor_os.users employee ON employee.tenant_id=member.tenant_id AND employee.id=member.employee_id
+        WHERE member.tenant_id=$1 AND member.committee_config_version_id=$2 AND member.created_at<=$3
+          AND ($4 OR employee.status='active') ORDER BY member.employee_id`,
+      [ctx.auth.tenantId, configId, queryAt, Boolean(requestedAt)],
     )).rows;
     const sourceRaw = (await client.query<SqlRow>(
       `SELECT * FROM finnor_os.pe_ic_source_links
@@ -2541,12 +2837,15 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
         `SELECT document.id::text document_id,document.title document_title,
                 version.id::text document_version_id,version.version_ordinal,version.origin,version.format,
                 version.media_type,version.byte_sha256,version.size_bytes,version.created_at,
+                head.version_id::text current_head_version_id,
                 review.state review_state,review.created_at review_recorded_at,
                 ir.semantic_hash,ir.parse_status,ir.fidelity_status,ir.calculation_status,
                 (SELECT count(*)::int FROM finnor_os.artifact_bindings binding
                   WHERE binding.tenant_id=version.tenant_id AND binding.version_id=version.id AND binding.created_at<=$4) citation_count
            FROM finnor_os.document_versions version
            JOIN finnor_os.documents document ON document.tenant_id=version.tenant_id AND document.id=version.document_id
+           LEFT JOIN finnor_os.document_version_heads head ON NOT $5 AND head.tenant_id=document.tenant_id
+             AND head.document_id=document.id AND head.kind='current' AND head.head_key='default'
            LEFT JOIN LATERAL (
              SELECT state,created_at FROM finnor_os.artifact_reviews
               WHERE tenant_id=version.tenant_id AND version_id=version.id AND created_at<=$4
@@ -2559,7 +2858,7 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
               ORDER BY created_at DESC,parser_schema DESC LIMIT 1
            ) ir ON true
           WHERE version.tenant_id=$1 AND version.document_id=$2 AND version.id=$3 AND version.created_at<=$4`,
-        [ctx.auth.tenantId, String(selection.documentId), String(selection.documentVersionId), queryAt],
+        [ctx.auth.tenantId, String(selection.documentId), String(selection.documentVersionId), queryAt, Boolean(requestedAt)],
       )).rows[0];
       if (!row) throw new PeDomainError("IC_CORRUPT_TRUTH", "Pinned P3 DocumentVersion is unavailable at the requested asOf time");
       return shapePeRow(row);
@@ -2583,10 +2882,12 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
         String(process.investmentCaseId),
         String(process.primaryUnderwritingRunId),
         policySnapshot,
+        true,
         input.allowSupersededExhibit,
       )
       : null;
-    const staleExhibit = underwritingBasis?.blockers.includes("ENTRY_SOURCE_SUPERSEDED") ?? false;
+    const staleExhibit = underwritingBasis?.blockers.some(blocker => blocker === "ENTRY_SOURCE_SUPERSEDED"
+      || blocker === "UNDERWRITING_SOURCE_NOT_CURRENT") ?? false;
     const underwriting = underwritingBasis ? (() => {
       const shaped = shapePeRow(underwritingBasis.row);
       delete shaped.checks;
@@ -2597,8 +2898,10 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
         eligibilityBlockers: underwritingBasis.blockers,
       };
     })() : null;
+    const packetRevision = requestedAt ? null : await readPacketRevisionTx(client, processRaw as IcCaseRow, at, underwritingBasis);
     let aggregation: IcAggregationResult | null = null;
     if (!staleExhibit && currentRecommendation && process.currentMemoId && process.primaryUnderwritingRunId) {
+      const expiredVerifications = await expiredConditionVerificationsTx(client, ctx.auth.tenantId, input.icCaseId, queryAt);
       aggregation = aggregateIcDecision({
         asOf: at.toISOString(),
         committeeConfigVersionId: configId,
@@ -2608,7 +2911,8 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
         underwritingRunId: String(process.primaryUnderwritingRunId),
         policy: policySnapshot,
         members: memberSnapshots,
-        votes: votes.filter((row) => row.recommendationId === currentRecommendation.id).map((row) => ({
+        votes: votes.filter((row) => row.recommendationId === currentRecommendation.id
+          && (!packetRevision || (packetRevision.blockedReasons.length === 0 && packetRevision.id === row.packetRevisionId))).map((row) => ({
           id: String(row.id), employeeId: String(row.employeeId), choice: row.choice as IcVoteChoice,
           recordedAt: isoTimestamp(row.recordedAt, "Vote recordedAt"),
         })),
@@ -2619,6 +2923,7 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
         conditions: conditions.map((row) => ({
           id: String(row.id), type: row.conditionType as IcConditionType,
           state: row.state as IcConditionState, required: Boolean(row.required),
+          ...(expiredVerifications.has(String(row.id)) ? { verificationExpired: true as const } : {}),
         })),
       });
     }
@@ -2662,21 +2967,28 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
     const currentProposalExact = Boolean(currentProposal
       && Number(currentProposal.caseVersion) === Number(process.version)
       && Number(currentProposal.voteSetVersion) === Number(process.voteSetVersion)
-      && currentProposal.processStatus === "PROCESS_ELIGIBLE");
+      && currentProposal.processStatus === "PROCESS_ELIGIBLE"
+      && packetRevision && record(currentProposal.proposedDecision).packetRevisionId === packetRevision.id
+      && packetRevision.blockedReasons.length === 0);
     const actorId = ctx.auth.employeeId;
     const actorMember = actorId ? memberSnapshots.find((member) => member.employeeId === actorId
       && member.votingEligible && Date.parse(member.effectiveFrom) <= at.valueOf()
       && (!member.effectiveUntil || at.valueOf() < Date.parse(member.effectiveUntil))) : undefined;
-    const actorVote = actorId ? votes.find((row) => row.employeeId === actorId && row.recommendationId === process.currentRecommendationId) : undefined;
-    const actorDissent = actorId ? dissents.find((row) => row.employeeId === actorId && row.recommendationId === process.currentRecommendationId) : undefined;
+    const actorVote = actorId ? votes.find((row) => row.employeeId === actorId && row.recommendationId === process.currentRecommendationId
+      && row.votingBasisVersion === process.votingBasisVersion && (!packetRevision || row.packetRevisionId === packetRevision.id)) : undefined;
+    const actorDissent = actorVote ? dissents.find((row) => row.voteId === actorVote.id) : undefined;
     const commonBasisBlockers = [
       ...(!basisComplete ? ["MISSING_EXACT_MEMO_RECOMMENDATION_OR_RUN"] : []),
       ...(basisComplete && !recommendationExact ? ["RECOMMENDATION_BASIS_STALE"] : []),
       ...(underwriting?.eligibilityBlockers ?? []),
       ...requiredVoteQuestions.map((row) => `REQUIRED_QUESTION:${String(row.id)}`),
     ];
+    const packetBlockers = packetRevision?.blockedReasons ?? ["HISTORICAL_PACKET_READ_ONLY"];
     const controlBlockers: Record<string, string[]> = {
       beginPreparation: state === "DRAFT" ? [] : [`STATE:${state}`],
+      readyForReview: hasOpenOrClosedVoting(state)
+        ? (!packetRevision ? ["HISTORICAL_PACKET_READ_ONLY"] : packetRevision.openedRevisionId === packetRevision.id ? ["VOTING_PACKET_UNCHANGED"] : [])
+        : (IC_CASE_TRANSITIONS[state].includes("READY_FOR_REVIEW") ? [] : [`STATE:${state}`]),
       createQuestion: ["PREPARING", "READY_FOR_REVIEW", "QUESTIONS_OPEN"].includes(state) ? [] : [`STATE:${state}`],
       createRecommendation: ["DECIDED", "WITHDRAWN", "SUPERSEDED"].includes(state) ? [`STATE:${state}`] : (!currentMemo || !process.primaryUnderwritingRunId ? ["MISSING_MEMO_OR_RUN"] : []),
       markReadyForVote: ["READY_FOR_REVIEW", "QUESTIONS_OPEN"].includes(state) ? commonBasisBlockers : [`STATE:${state}`],
@@ -2685,18 +2997,27 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
       recordDissent: state !== "VOTING" ? [`STATE:${state}`] : (!actorVote ? ["ACTOR_VOTE_REQUIRED"] : actorDissent ? ["ACTOR_DISSENT_ALREADY_RECORDED"] : []),
       prepareDecisionProposal: ["VOTING", "CONDITIONS_PENDING"].includes(state) ? [] : [`STATE:${state}`],
       closeVoting: state !== "VOTING" ? [`STATE:${state}`] : aggregation?.process.blockers ?? ["AGGREGATION_UNAVAILABLE"],
-      finalizeDecision: state !== "CONDITIONS_PENDING" ? [`STATE:${state}`] : (!currentProposalExact ? ["CURRENT_ELIGIBLE_PROPOSAL_REQUIRED"] : []),
+      finalizeDecision: state !== "CONDITIONS_PENDING" ? [`STATE:${state}`] : [
+        ...(!currentProposalExact ? ["CURRENT_ELIGIBLE_PROPOSAL_REQUIRED"] : []),
+        ...(aggregation?.process.blockers ?? ["AGGREGATION_UNAVAILABLE"]),
+      ],
     };
     if (staleExhibit) {
+      const sourceBlocker = underwritingBasis!.blockers.includes("ENTRY_SOURCE_SUPERSEDED")
+        ? "ENTRY_SOURCE_SUPERSEDED" : "UNDERWRITING_SOURCE_NOT_CURRENT";
       for (const [control, blockers] of Object.entries(controlBlockers)) {
-        if (!blockers.includes("ENTRY_SOURCE_SUPERSEDED")) controlBlockers[control] = [...blockers, "ENTRY_SOURCE_SUPERSEDED"];
+        if (!blockers.includes(sourceBlocker)) controlBlockers[control] = [...blockers, sourceBlocker];
       }
+    }
+    for (const key of ["markReadyForVote", "openVoting", "recordVote", "prepareDecisionProposal", "closeVoting", "finalizeDecision"]) {
+      controlBlockers[key] = [...new Set([...controlBlockers[key]!, ...packetBlockers])];
     }
     const controls = Object.fromEntries(Object.entries(controlBlockers).map(([key, blockers]) => [key, blockers.length === 0]));
     const readinessBlockers = state === "CONDITIONS_PENDING" && !staleExhibit
       ? (aggregation?.process.blockers ?? ["AGGREGATION_UNAVAILABLE"])
       : commonBasisBlockers;
     return {
+      packetRevision,
       viewer: { employeeId: actorId ?? null },
       case: process,
       investmentCase,
@@ -2715,9 +3036,9 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
       decision,
       decisionProof,
       readiness: {
-        votingEligible: state === "READY_FOR_VOTE" && commonBasisBlockers.length === 0,
-        decisionEligible: !staleExhibit && state === "CONDITIONS_PENDING" && currentProposalExact && (aggregation?.process.status === "PROCESS_ELIGIBLE"),
-        blockers: readinessBlockers,
+        votingEligible: controls.openVoting === true,
+        decisionEligible: controls.finalizeDecision === true && (aggregation?.process.status === "PROCESS_ELIGIBLE"),
+        blockers: [...new Set([...readinessBlockers, ...packetBlockers])],
         aggregation,
       },
       controls,

@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 3978b2c27e921a8e31c5f36e201511e9f3e4982ea85743adda39dfff0ba11871.
+// Generated from finnor-os/openapi.json, SHA-256 524adc3e280614c485ef36f1c1c6b7e0ca77e82339c97b87f21a9b04ab018046.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -5140,6 +5140,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         expectedVersion: number;
+                        expectedPacketRevision: string;
                     };
                 };
             };
@@ -5209,11 +5210,12 @@ export interface paths {
                 content: {
                     "application/json": {
                         expectedVersion: number;
+                        expectedPacketRevision: string;
                     };
                 };
             };
             responses: {
-                /** @description ICCase entered READY_FOR_REVIEW */
+                /** @description Enter review or renew a changed voting packet under Core Authority */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -5347,6 +5349,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         expectedVersion: number;
+                        expectedPacketRevision: string;
                     };
                 };
             };
@@ -5484,6 +5487,7 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        expectedPacketRevision: string;
                         expectedCaseVersion: number;
                         /** @enum {string} */
                         artifactRole: "MEMO" | "DECK";
@@ -5571,6 +5575,7 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        expectedPacketRevision: string;
                         expectedCaseVersion: number;
                         /** Format: uuid */
                         underwritingRunId: string;
@@ -5768,6 +5773,8 @@ export interface paths {
                             relationship: "SUPPORTS" | "CONTRADICTS" | "ANSWERS" | "VERIFIES" | "REQUIRES" | "REFERENCES";
                             /** @enum {string} */
                             truthStatus?: "ATTACHED" | "CONFLICTING" | "STALE" | "UNKNOWN";
+                            /** Format: date-time */
+                            expiresAt?: string;
                             idempotencyKey: string;
                         };
                     };
@@ -6176,6 +6183,8 @@ export interface paths {
                             relationship: "SUPPORTS" | "CONTRADICTS" | "ANSWERS" | "VERIFIES" | "REQUIRES" | "REFERENCES";
                             /** @enum {string} */
                             truthStatus?: "ATTACHED" | "CONFLICTING" | "STALE" | "UNKNOWN";
+                            /** Format: date-time */
+                            expiresAt?: string;
                             idempotencyKey: string;
                         }[];
                         idempotencyKey: string;
@@ -6247,6 +6256,7 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        expectedPacketRevision: string;
                         expectedCaseVersion: number;
                         /** Format: uuid */
                         recommendationId: string;
@@ -6323,6 +6333,7 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        expectedPacketRevision: string;
                         /** Format: uuid */
                         recommendationId: string;
                         /** Format: uuid */
@@ -6452,6 +6463,8 @@ export interface paths {
                             relationship: "SUPPORTS" | "CONTRADICTS" | "ANSWERS" | "VERIFIES" | "REQUIRES" | "REFERENCES";
                             /** @enum {string} */
                             truthStatus?: "ATTACHED" | "CONFLICTING" | "STALE" | "UNKNOWN";
+                            /** Format: date-time */
+                            expiresAt?: string;
                             idempotencyKey: string;
                         }[];
                         idempotencyKey: string;
@@ -6726,6 +6739,8 @@ export interface paths {
                             relationship: "SUPPORTS" | "CONTRADICTS" | "ANSWERS" | "VERIFIES" | "REQUIRES" | "REFERENCES";
                             /** @enum {string} */
                             truthStatus?: "ATTACHED" | "CONFLICTING" | "STALE" | "UNKNOWN";
+                            /** Format: date-time */
+                            expiresAt?: string;
                             idempotencyKey: string;
                         };
                     };
@@ -7008,6 +7023,7 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        expectedPacketRevision: string;
                         expectedCaseVersion: number;
                         expectedVoteSetVersion: number;
                         idempotencyKey: string;
@@ -7079,6 +7095,7 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        expectedPacketRevision: string;
                         expectedCaseVersion: number;
                         expectedVoteSetVersion: number;
                         idempotencyKey: string;
@@ -7150,6 +7167,7 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        expectedPacketRevision: string;
                         /** Format: uuid */
                         decisionProposalId: string;
                         expectedCaseVersion: number;
