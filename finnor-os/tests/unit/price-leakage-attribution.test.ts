@@ -130,6 +130,15 @@ describe('S7 price-leakage pilot', () => {
     expect(result.fieldAttributionLedger.attributableNetProfitAfterCosts).toEqual({lower: '-53', upper: '-47'});
   });
 
+  it('nets signed operating costs on a refused offer without a change', () => {
+    const input = fixture();
+    input.accountingLines.find((line) => line.lineId === 'effort')!.interventionId = 'refused';
+    const result = reconcileFieldTestAttribution(input);
+    expect(result.fieldAttributionLedger.attributableNetProfitAfterCosts).toEqual({lower: '47', upper: '53'});
+    expect(result.fieldAttributionLedger.interventions.find((item) => item.interventionId === 'refused')
+      ?.attributableNetProfitAfterCosts).toEqual(money('-5'));
+  });
+
   it.each([
     ['missing validation', (r: FieldTestReconciliationInput) => { r.priceLeakage!.validations = []; }, 'PRICE_POSTING_CHAIN_UNPROVEN'],
     ['authorization revoked', (r: FieldTestReconciliationInput) => { r.authorizations[0]!.revokedAt = date(8); }, 'PRICE_POSTING_CHAIN_UNPROVEN'],

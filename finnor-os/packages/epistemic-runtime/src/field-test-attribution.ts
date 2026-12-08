@@ -767,8 +767,7 @@ export function reconcileFieldTestAttribution(value: unknown): FieldTestReconcil
     let itemCausal: 'DESIGN_BASED_CONDITIONAL' | 'UNIDENTIFIED' = 'UNIDENTIFIED';
 
     if (!actionChanged) {
-      // Adopted original plan: zero FINNOR attributable profit (no change from incumbent).
-      attributable = zeroI();
+      attributable = price ? subI(zeroI(), costs) : zeroI();
       itemCausal = 'DESIGN_BASED_CONDITIONAL';
     } else if (!intendedBeforeChange) {
       // Post-hoc registration invalidates causal attribution.
