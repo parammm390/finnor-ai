@@ -102,7 +102,7 @@ import { ConversationContextCapacityError } from "./conversation-prompt";
 import { resolveProviderForPurpose, type LLMChannel, type LLMProvider } from "./llm";
 import { plannerActionTypesForVertical, planningCapabilitiesForVertical, type PluginRegistry } from "./plugin-registry";
 import { LLMPlanner, type Planner, type PlanningResult } from "./planner";
-import { parseModelJson } from "./model-json";
+import { InvalidPlannerOutputError, parseModelJson, readPlannerJson } from "./model-json";
 import { PlanCompilationError, deterministicPlanActionId, selectPlanRevision } from "./plan-runtime";
 import { ELIGIBILITY_ACTION } from "./eligibility-effect";
 import { reserveObjectiveActionTx } from "./objective-action-budget";
@@ -586,8 +586,9 @@ export class LLMObjectiveDecisionPlanner implements ObjectiveDecisionPlanner {
       required: { objective: input.objective, remainingBudget: input.remaining, canonicalInspection: redactEconomicReadPayload(input.inspection) },
     });
     this.lastProvider = contextProvider;
-    const raw = await contextProvider.complete({
+    const output = await readPlannerJson(retry => contextProvider.complete({
       ...prompt,
+      system: retry ? `${prompt.system}\nReturn only one complete JSON object with quoted property names.` : prompt.system,
       json: true,
       tenantId: input.tenantId,
       traceId: input.workId,
@@ -595,8 +596,8 @@ export class LLMObjectiveDecisionPlanner implements ObjectiveDecisionPlanner {
       channel: input.channel,
       signal: input.signal,
       deadlineAt: input.deadlineAt,
-    });
-    const parsed = DecisionSchema.safeParse(parseObjectiveModelJson(raw));
+    }));
+    const parsed = DecisionSchema.safeParse(output);
     if (!parsed.success) throw new Error(`Objective decision failed schema validation: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`);
     return parsed.data;
   }
@@ -3389,6 +3390,10 @@ export class ObjectiveLoopRuntime {
         if (error instanceof LLMProviderContextCapacityError || error instanceof ConversationContextCapacityError || error instanceof LLMContextBudgetError) {
           const reason = "Planning stopped because no available model can use the required context. Try a shorter request in a new Investigation, or ask your workspace admin to check the model configuration.";
           return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked", reason, progressMade: false, failure })).outcome;
+        }
+        if (error instanceof InvalidPlannerOutputError) {
+          return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked",
+            reason: "Planning stopped because the model could not return a valid plan. Try again or choose another model.", progressMade: false, failure })).outcome;
         }
         const [updated] = await withTenant(params.tenantId, (db) => db.update(workObjectiveLoops).set({ plannerFailureCount: sql`${workObjectiveLoops.plannerFailureCount} + 1`, reason: String(failure.message), updatedAt: new Date() }).where(eq(workObjectiveLoops.id, loop.id)).returning());
         if ((updated?.plannerFailureCount ?? loop.plannerFailureCount + 1) >= loop.maxPlannerFailures) {

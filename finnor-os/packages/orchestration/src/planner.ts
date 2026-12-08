@@ -61,7 +61,7 @@ import { applyOperatingInteractionTargets } from "./interaction-targeting";
 import { interactionBusinessRoot } from "./interaction-context";
 import { defaultObjectiveSuccessCondition, growthRateLessBps, objectiveForbidsCommunication } from "./objective-success";
 import { planningHealthForAction } from "./planning-health";
-import { parseModelJson } from "./model-json";
+import { readPlannerJson } from "./model-json";
 
 export { clarificationContinuationAction, enforceExternalResearchRoute, safeReadFallbackForInstruction } from "./read-routing";
 
@@ -1484,8 +1484,9 @@ export class LLMPlanner implements Planner {
               ? boundedPromptValue(redactStructured(opts.proposalFeedback), 12_000) : null,
           },
         });
-        const raw = await contextProvider.complete({
+        const parsed = await readPlannerJson(retry => contextProvider.complete({
           ...prompt,
+          system: retry ? `${prompt.system}\nThe previous response was not valid JSON. Return only one complete JSON object, with quoted property names and no surrounding text.` : prompt.system,
           json: true,
           tenantId: tenantContext.tenantId,
           traceId: tenantContext.correlationId,
@@ -1494,8 +1495,7 @@ export class LLMPlanner implements Planner {
           signal: opts.signal,
           deadlineAt: opts.deadlineAt,
           deadlineMs: opts.deadlineMs,
-        });
-        const parsed = parseModelJson(raw);
+        }));
         const envelope = CandidateEnvelopeSchema.safeParse(parsed);
         candidates = envelope.success
           ? envelope.data.candidates.map((candidate) => this.normalizeCandidate(candidate, redacted.tokens, opts.channel ?? "text", opts.operatingContext?.interactionContext, opts.planningContext))

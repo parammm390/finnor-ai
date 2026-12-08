@@ -25,6 +25,7 @@ import {
 import type { MemorySnapshot, ObjectiveSuccessCondition, TenantContext } from "@finnor/shared-types";
 import { LLMProviderContextCapacityError } from "@finnor/tools/llm";
 import { migrate } from "../../packages/db/migrate";
+import { InvalidPlannerOutputError } from "../../packages/orchestration/src/model-json";
 import { assertDisposableDatabaseTarget } from "../../packages/db/production-target-guard";
 
 const DB_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
@@ -153,11 +154,14 @@ describe.skipIf(!available)("Phase 6 PlanGraph + ObjectiveLoop runtime", () => {
     await admin?.end();
   });
 
-  it("blocks an Objective without retrying when its planner has no context capacity", async () => {
+  it.each([
+    ["has no context capacity", new LLMProviderContextCapacityError(), "no available model"],
+    ["returns malformed JSON after repair", new InvalidPlannerOutputError(), "could not return a valid plan"],
+  ] as const)("blocks an Objective without retrying when its planner %s", async (_case, error, reason) => {
     const planner = new MultiNodeQueryPlanner();
     planner.plan = async () => {
       planner.calls += 1;
-      throw new LLMProviderContextCapacityError();
+      throw error;
     };
     const runtime = new FinnorOrchestrator({ planner });
     const ctx: TenantContext = { tenantId, userId: "system:p6-runtime-certification", role: "owner" };
@@ -173,7 +177,7 @@ describe.skipIf(!available)("Phase 6 PlanGraph + ObjectiveLoop runtime", () => {
       `SELECT w.status, l.state, l.reason FROM finnor_os.work_objective_loops l JOIN finnor_os.works w ON w.id=l.work_id WHERE l.id=$1`,
       [job.objectiveLoopId],
     ).then(({ rows }) => rows);
-    expect(result).toMatchObject({ status: "blocked", state: "blocked", reason: expect.stringContaining("no available model") });
+    expect(result).toMatchObject({ status: "blocked", state: "blocked", reason: expect.stringContaining(reason) });
   });
 
   it("continues one immutable multi-node graph and completes only through the selected check", async () => {
