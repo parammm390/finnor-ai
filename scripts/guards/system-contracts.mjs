@@ -88,6 +88,11 @@ function inspectRoutes({ list, read, json, has, entries, contracts, components, 
   }
 }
 
+function withoutSourceComments(text) {
+  return text.replace(/"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|(\/\/[^\r\n]*|\/\*[\s\S]*?\*\/)/g,
+    (token, comment) => comment ? token.replace(/[^\r\n]/g, " ") : token)
+}
+
 function inspectWriters({ list, read, contracts, check }) {
   const writes = new Map([
     ["ic-basis", /\b(?:insert\s+into|update|delete\s+from|merge\s+into)\s+(?:(?:finnor_os|"finnor_os")\s*\.\s*)?(?:"pe_ic_cases"|pe_ic_cases(?![\w$]))|\.(?:insert|update|delete)\(\s*peIcCases\s*\)/i],
@@ -98,7 +103,7 @@ function inspectWriters({ list, read, contracts, check }) {
   const seen = new Set()
   for (const path of ["finnor-os/apps", "finnor-os/packages"].flatMap(directory => filesUnder(directory, list))) {
     if (!/\.[cm]?[jt]sx?$/.test(path) || /(?:\.test\.|\.spec\.|\/migrations-bundle\.ts$)/.test(path)) continue
-    const text = read(path)
+    const text = withoutSourceComments(read(path))
     for (const [id, pattern] of writes) {
       if (!pattern.test(text)) continue
       const owner = contracts.get(id)?.owners[0]

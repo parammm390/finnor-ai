@@ -175,3 +175,14 @@ await query('INSERT INTO finnor_os."underwriting_runs" (id) VALUES ($1)');\n`)
   assert.ok(errors.includes("ic-basis: write outside registered owner " + path), errors.join("\n"))
   assert.ok(errors.includes("underwriting-runs: write outside registered owner " + path), errors.join("\n"))
 })
+
+test("source comments are not writers, while comment-like text in a literal does not hide a write", t => {
+  const { root } = fixture(t)
+  const path = "finnor-os/apps/api/other-writer.ts"
+  writeFileSync(join(root, path), "// UPDATE finnor_os.pe_ic_cases SET primary_underwriting_run_id = $1\n"
+    + "/* INSERT INTO finnor_os.underwriting_runs (id) VALUES ($1); */\n"
+    + "// writePrivate(ctx, 'heads', key, value);\n")
+  assert.deepEqual(verifySystemContracts(root, ref), [])
+  appendFileSync(join(root, path), 'const url = "https://example.com"; await query("UPDATE finnor_os.pe_ic_cases SET primary_underwriting_run_id = $1");\n')
+  assert.ok(verifySystemContracts(root, ref).includes("ic-basis: write outside registered owner " + path))
+})
