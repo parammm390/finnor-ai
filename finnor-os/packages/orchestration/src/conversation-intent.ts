@@ -30,8 +30,8 @@ export function hasTextInterpretationClause(instruction: string): boolean {
 }
 
 export function negatesUnderwritingParameterChange(instruction: string): boolean {
-  const value = textInterpretationInstruction(instruction) ?? unquotedInstruction(instruction);
-  return value.split(/[.!?](?=\s|$)|[;\n]/).some(clause => {
+  const value = (textInterpretationInstruction(instruction) ?? unquotedInstruction(instruction)).replace(/\s+/g, " ");
+  return value.split(/[.!?](?=\s|$)|;/).some(clause => {
     const change = clause.replace(/\bwithout changing the base case\s*$/i, "");
     return /\b(?:growth|exit)\b/i.test(change)
       && /\b(?:no|not|never|avoid|without|instead of|rather than|except|skip|unchanged|\w+n['’]t)\b/i.test(change);
