@@ -38,6 +38,21 @@ import { grantResourcesApply } from "./resource-composition";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const RISK_RANK: Record<AuthorityRisk, number> = { low: 1, medium: 2, high: 3 };
 
+export async function resolveCanonicalHumanPrincipal(ctx: TenantContext): Promise<string> {
+  const candidate = ctx.employeeId ?? (UUID.test(ctx.userId) ? ctx.userId : null);
+  if (!candidate || ctx.userId.startsWith("system:")) throw new Error("canonical_human_principal_required");
+  const active = await withTenant(ctx.tenantId, async (db) => {
+    const [row] = await db.select({ id: users.id }).from(users).where(and(
+      eq(users.tenantId, ctx.tenantId),
+      eq(users.id, candidate),
+      eq(users.status, "active"),
+    )).limit(1);
+    return row?.id ?? null;
+  }, candidate);
+  if (!active) throw new Error("canonical_human_principal_not_active");
+  return active;
+}
+
 type Scope =
   | { kind: "tenant" }
   | { kind: "resources"; resourceType?: string; resourceIds?: string[] }

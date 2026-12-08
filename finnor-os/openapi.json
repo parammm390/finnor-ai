@@ -42438,7 +42438,10 @@
                       "sonnet",
                       "deepseek",
                       "mantle-openai-oss",
-                      "mantle-qwen"
+                      "mantle-qwen",
+                      "mantle-glm-5",
+                      "mantle-kimi-k2-5",
+                      "mantle-minimax-m2-5"
                     ]
                   },
                   "reviewBeforeExecution": {

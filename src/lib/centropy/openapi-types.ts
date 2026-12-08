@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 f5af96ff7ab50dc2028242021cb72540b88ba6bdbc8f7f2556fd336618a00967.
+// Generated from finnor-os/openapi.json, SHA-256 3978b2c27e921a8e31c5f36e201511e9f3e4982ea85743adda39dfff0ba11871.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -8085,7 +8085,7 @@ export interface paths {
                          */
                         channel?: "voice" | "text" | "console";
                         /** @enum {string} */
-                        modelSelection?: "auto" | "ergo" | "sonnet" | "deepseek" | "mantle-openai-oss" | "mantle-qwen";
+                        modelSelection?: "auto" | "ergo" | "sonnet" | "deepseek" | "mantle-openai-oss" | "mantle-qwen" | "mantle-glm-5" | "mantle-kimi-k2-5" | "mantle-minimax-m2-5";
                         reviewBeforeExecution?: boolean;
                         sessionId?: string;
                         idempotencyKey?: string;
