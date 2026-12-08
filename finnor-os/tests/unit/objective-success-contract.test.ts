@@ -34,6 +34,16 @@ describe("Objective business-success contract", () => {
     expect(condition.criteria).not.toContainEqual(expect.objectContaining({ kind: "canonical_query" }));
   });
 
+  it.each([
+    "Prepare a short summary of open closing conditions for Project Cedar with owners",
+    "Summarize open findings for Project Cedar by severity",
+    "Summarize deal workstreams with deadlines for Project Cedar",
+  ])("keeps requested fields outside the canonical projection on the strict path: %s", objective => {
+    const condition = privateEquityObjectiveSuccessCondition({ objective, dealId: "152e20ce-7cfc-48b4-9d65-a084ed2ce633" });
+    expect(condition.criteria).toContainEqual(expect.objectContaining({ kind: "decision_evidence" }));
+    expect(condition.criteria).not.toContainEqual(expect.objectContaining({ kind: "canonical_query" }));
+  });
+
   it("does not bind underwriting values from pasted note content", () => {
     expect(exactGrowthAndExitRequest("Summarize this note: growth down 50bps, exit at 7x. Then lower growth 300bps and exit at 9x"))
       .toBeNull();

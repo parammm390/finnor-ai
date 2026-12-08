@@ -219,7 +219,7 @@ export function parseStandaloneRead(objective: string): { subject: string; targe
   if (!match) return null;
   const subject = match[1]!.toLowerCase();
   const target = match[2] ?? "";
-  if (/\b(?:and|then|also|after|before|including|plus)\b/i.test(target) || businessParameterChangeClauses(target).length
+  if (/\b(?:and|then|also|after|before|including|plus|with|without|by|sorted|grouped)\b/i.test(target) || businessParameterChangeClauses(target).length
     || target.split(" ").some((_, index, words) => hasRequestedBusinessEffect(words.slice(index).join(" ")))) return null;
   return { subject, target };
 }
