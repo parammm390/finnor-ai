@@ -47,6 +47,7 @@ import {
   jobs,
   receiveWork,
   tenantSettings,
+  transactionClient,
   transitionWork,
   transitionWorkTx,
   users,
@@ -66,6 +67,7 @@ import {
   works,
   pendingConfirmations,
   outcomePackRuns,
+  underwritingAcceptanceReceipts,
   tenantOutcomePackSettings,
   type Db,
   resolveTenantVertical,
@@ -89,6 +91,9 @@ import {
   type PlanningWorldSnapshot,
 } from "@finnor/planning";
 import { attachWorkToDealGraph } from "@finnor/private-equity/src/repository";
+import { assertRecurringUnderwritingEvidenceCurrentTx, verifyRecurringUnderwritingCut } from "@finnor/private-equity/src/underwriting-repository";
+import { PeDomainError } from "@finnor/private-equity/src/types";
+import { underwritingAttemptTx, underwritingObligationTx, UnderwritingResponsibilityError } from "./underwriting-responsibility";
 import { evaluateEligibilityDistributionWake, PORTFOLIO_REBATE_METHOD } from "@finnor/private-equity/src/economic-orchestration/eligibility-distribution";
 import { evaluateSourcingWake } from "@finnor/private-equity/src/economic-orchestration/sourcing-indication";
 import { evaluateAcquisitionWake } from "@finnor/private-equity/src/economic-orchestration/acquisition-wake";
@@ -406,6 +411,7 @@ export interface StartObjectiveOptions extends ObjectiveBudgets {
   successCondition?: ObjectiveSuccessCondition;
   /** Phase 5 binding only. The existing Objective controller remains the runtime. */
   outcomePack?: OutcomePackStartBinding;
+  underwritingObligationId?: string;
   /** Internal producer prepares a selected method before native controller delivery. */
   deferInitialIteration?: boolean;
   /** An actual native P1 owner drives institution actions before this controller
@@ -667,15 +673,17 @@ async function scheduleIteration(loop: SchedulableObjectiveLoop, runAt: Date, co
 }
 
 export async function ensureObjectiveIterationDelivery(tenantId: string, objectiveLoopId: string, correlationId?: string): Promise<boolean> {
-  return withTenant(tenantId, async (db) => {
-    await db.execute(sql`SELECT id FROM ${workObjectiveLoops} WHERE ${workObjectiveLoops.tenantId}=${tenantId} AND ${workObjectiveLoops.id}=${objectiveLoopId} FOR NO KEY UPDATE`);
-    const [loop] = await db.select().from(workObjectiveLoops).where(and(
-      eq(workObjectiveLoops.tenantId, tenantId),
-      eq(workObjectiveLoops.id, objectiveLoopId),
-    )).limit(1);
-    if (!loop || loop.state !== "continue") return false;
-    return scheduleIterationTx(db, loop, new Date(), correlationId);
-  });
+  return withTenant(tenantId, db => ensureObjectiveIterationDeliveryTx(db, tenantId, objectiveLoopId, correlationId));
+}
+
+export async function ensureObjectiveIterationDeliveryTx(db: Db, tenantId: string, objectiveLoopId: string, correlationId?: string): Promise<boolean> {
+  await db.execute(sql`SELECT id FROM ${workObjectiveLoops} WHERE ${workObjectiveLoops.tenantId}=${tenantId} AND ${workObjectiveLoops.id}=${objectiveLoopId} FOR NO KEY UPDATE`);
+  const [loop] = await db.select().from(workObjectiveLoops).where(and(
+    eq(workObjectiveLoops.tenantId, tenantId),
+    eq(workObjectiveLoops.id, objectiveLoopId),
+  )).limit(1);
+  if (!loop || loop.state !== "continue") return false;
+  return scheduleIterationTx(db, loop, new Date(), correlationId);
 }
 
 export async function startWorkObjective(objective: string, ctx: TenantContext, options: StartObjectiveOptions = {}): Promise<StartObjectiveResult> {
@@ -764,6 +772,18 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
     // Objective on a Work now owned by a different employee.
     if (humanOwner) await assertCurrentEmployeeWorkOwnerTx(db, ctx.tenantId, input.workId, humanOwner);
     const [currentWork] = await db.select().from(works).where(and(eq(works.tenantId, ctx.tenantId), eq(works.id, input.workId))).limit(1);
+    const underwriting = options.underwritingObligationId
+      ? await underwritingObligationTx(db, ctx.tenantId, options.underwritingObligationId, input.workId)
+      : null;
+    if (underwriting && (!["eligible", "paused"].includes(underwriting.status)
+        || underwriting.definition.ownerId !== (ctx.employeeId ?? ctx.userId))) {
+      throw new UnderwritingResponsibilityError(`Underwriting responsibility cannot start: ${underwriting.status}`, 409);
+    }
+    if (underwriting && (!options.outcomePack || options.outcomePack.mode !== "shadow"
+        || options.outcomePack.packId !== "general_operator_objective" || options.maxActions !== 0
+        || options.deadlineAt?.getTime() !== underwriting.obligation.deadlineAt.getTime())) {
+      throw new Error("Underwriting responsibility requires its original read-only Outcome Pack contract");
+    }
     const [latestInput] = await db.select({ id: workInputs.id }).from(workInputs)
       .where(currentWorkInputMatch(ctx.tenantId, input.workId));
     if (!currentWork || latestInput?.id !== input.workInputId) throw new Error("Objective input is no longer the active Work input");
@@ -784,7 +804,8 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
       if (canonicalJson(existing.successCondition) !== canonicalJson(successCondition) && !input.duplicate) throw new Error("Work already owns a different objective success condition; use redirect explicitly");
       if (options.outcomePack) {
         const [existingPack] = await db.select().from(outcomePackRuns).where(and(eq(outcomePackRuns.tenantId, ctx.tenantId), eq(outcomePackRuns.workId, input.workId))).limit(1);
-        if (!existingPack || existingPack.packId !== options.outcomePack.packId || existingPack.packVersion !== options.outcomePack.packVersion
+        if (!existingPack || existingPack.underwritingObligationId !== (options.underwritingObligationId ?? null)
+          || existingPack.packId !== options.outcomePack.packId || existingPack.packVersion !== options.outcomePack.packVersion
           || existingPack.mode !== options.outcomePack.mode || existingPack.certificationFingerprint !== options.outcomePack.certificationFingerprint) {
           throw new Error("Work is already bound to a different Outcome Pack contract");
         }
@@ -809,7 +830,7 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
             payload: { objectiveLoopId: existing.id, duplicate: true },
           });
         }
-        if (!options.deferInitialIteration) await scheduleIterationTx(db, existing, new Date(), ctx.correlationId);
+        if (!options.deferInitialIteration && underwriting?.status !== "paused") await scheduleIterationTx(db, existing, new Date(), ctx.correlationId);
       }
       return { loop: existing, created: false } as const;
     }
@@ -852,12 +873,13 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
         tenantId: ctx.tenantId,
         workId: input.workId,
         objectiveLoopId: created.id,
+        underwritingObligationId: options.underwritingObligationId,
         packId: options.outcomePack.packId,
         packVersion: options.outcomePack.packVersion,
         mode: options.outcomePack.mode,
         certificationFingerprint: options.outcomePack.certificationFingerprint,
         objective: options.outcomePack.objective,
-        input: options.outcomePack.input,
+        input: underwriting ? { ...options.outcomePack.input, workInputId: input.workInputId } : options.outcomePack.input,
         subjectRefs: options.outcomePack.subjectRefs,
         successCondition: options.outcomePack.successCondition,
       });
@@ -886,7 +908,7 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
         budgets: { maxSteps: created.maxSteps, maxActions: created.maxActions, maxQueries: created.maxQueries },
       },
     });
-    if (!options.deferInitialIteration) await scheduleIterationTx(db, created, new Date(), ctx.correlationId);
+    if (!options.deferInitialIteration && underwriting?.status !== "paused") await scheduleIterationTx(db, created, new Date(), ctx.correlationId);
     return { loop: created, created: true } as const;
   });
   const loop = loopClaim.loop;
@@ -1365,6 +1387,18 @@ async function claimStep(tenantId: string, loopId: string, leaseOwner: string, e
         return {loop,step:null,terminal:true} as const;
     }
     if (expectedRevision !== undefined && expectedRevision !== loop.revision) return { loop, step: null, terminal: true } as const;
+    const underwriting = await underwritingAttemptTx(db, tenantId, loop.id, loop.workId);
+    if (underwriting && underwriting.status !== "eligible") {
+      if (underwriting.status === "paused") return { loop, step: null, terminal: true } as const;
+      const reason = `Underwriting responsibility is ${underwriting.status}; no work was dispatched.`;
+      const [blocked] = await db.update(workObjectiveLoops).set({ state: "blocked", reason, updatedAt: new Date() })
+        .where(and(eq(workObjectiveLoops.tenantId, tenantId), eq(workObjectiveLoops.id, loop.id))).returning();
+      await db.update(outcomePackRuns).set({ status: "blocked", blockedReason: reason, updatedAt: new Date() })
+        .where(and(eq(outcomePackRuns.tenantId, tenantId), eq(outcomePackRuns.id, underwriting.pack.id)));
+      await transitionWorkTx(db, tenantId, loop.workId, "blocked", "objective_iteration_finished",
+        { objectiveLoopId: loop.id, outcome: "blocked", reason });
+      return { loop: blocked!, step: null, terminal: true } as const;
+    }
     const [unfinished] = await db.select().from(workObjectiveSteps).where(and(
       eq(workObjectiveSteps.tenantId, tenantId),
       eq(workObjectiveSteps.objectiveLoopId, loop.id),
@@ -1912,6 +1946,7 @@ async function finishIteration(params: {
   criterionVerification?: ObjectiveSuccessCriterionResult;
   portfolioCompletionProof?: CompletionProof;
   economicReadBoundary?: boolean;
+  underwritingVerification?: NonNullable<Awaited<ReturnType<typeof verifyRecurringUnderwritingCut>>>;
   // A native private read can finish only as the checked discriminated
   // variant: the original accepted input, its original CompletionProof and
   // the verified result arrive together, or the completion is rejected.
@@ -1971,6 +2006,34 @@ async function finishIteration(params: {
     if (current.revision !== params.loop.revision || !ownsAttempt || !planCurrent || currentStep?.completedAt
         || params.economicReadBoundary && current.state !== "continue") {
       return { outcome: current.state, loop: current, superseded: true as const };
+    }
+    if (params.underwritingVerification && params.outcome === "completed") {
+      const attempt = await underwritingAttemptTx(db, params.tenantId, current.id, current.workId);
+      if (!attempt || attempt.receipt || current.state !== "continue") {
+        return { outcome: current.state, loop: current, superseded: true as const };
+      }
+      if (attempt.status === "paused") return { outcome: current.state, loop: current, superseded: true as const };
+      const ownerId = attempt.definition.ownerId;
+      const client = transactionClient(db);
+      if (attempt.status === "eligible") await client.query("SELECT set_config('app.user_id', $1, true)", [ownerId]);
+      const evidenceCurrent = attempt.status === "eligible" && await assertRecurringUnderwritingEvidenceCurrentTx({
+        auth: { tenantId: params.tenantId, userId: ownerId, employeeId: ownerId, role: "owner", correlationId: current.workId },
+      }, { baselineRunId: attempt.definition.baselineRunId, sourceRunId: attempt.obligation.sourceRunId }, client).then(() => true, error => {
+        if (error instanceof PeDomainError) return false;
+        throw error;
+      });
+      if (attempt.status !== "eligible") {
+        params = { ...params, outcome: "blocked", successVerification: undefined, observation: undefined,
+          reason: `Underwriting result withheld: ${attempt.status}.`, progressMade: false };
+      } else if (!evidenceCurrent) {
+        params = { ...params, outcome: "blocked", successVerification: undefined, observation: undefined,
+          reason: "Underwriting result withheld: bound evidence is no longer current or accessible.", progressMade: false };
+      } else {
+        await db.insert(underwritingAcceptanceReceipts).values({
+          tenantId: params.tenantId, obligationId: attempt.obligation.id, packRunId: attempt.pack.id,
+          objectiveStepId: params.step.id, verification: params.underwritingVerification,
+        });
+      }
     }
     if (params.portfolioCompletionProof) {
       const proof = params.portfolioCompletionProof;
@@ -2908,6 +2971,38 @@ export class ObjectiveLoopRuntime {
     const loop = claimed.loop;
     const step = claimed.step;
     if (loop.workId !== params.workId) throw new Error("Objective job Work does not match its loop");
+    const underwriting = await withTenant(params.tenantId, db => underwritingAttemptTx(db, params.tenantId, loop.id, loop.workId));
+    if (underwriting) {
+      try {
+        if (underwriting.receipt || underwriting.status === "paused") return loop.state;
+        const evidence = underwriting.status === "eligible" ? await verifyRecurringUnderwritingCut({
+          auth: { tenantId: params.tenantId, userId: underwriting.definition.ownerId, employeeId: underwriting.definition.ownerId,
+            role: "owner", correlationId: params.workId },
+        }, {
+          baselineRunId: underwriting.definition.baselineRunId,
+          sourceRunId: underwriting.obligation.sourceRunId,
+          investmentCaseId: underwriting.definition.investmentCaseId,
+          modelId: underwriting.definition.modelId,
+          sourceModelVersionId: underwriting.obligation.sourceModelVersionId,
+          sourceInputHash: underwriting.obligation.sourceInputHash,
+        }).catch(error => {
+          if (error instanceof PeDomainError) return null;
+          throw error;
+        }) : null;
+        const reason = evidence ? "The exact baseline and source cut passed underwriting replay."
+          : underwriting.status === "eligible" ? "The bound underwriting cut did not pass independent replay." : `Underwriting responsibility is ${underwriting.status}.`;
+        return (await finishIteration({ tenantId: params.tenantId, loop, step, progressMade: Boolean(evidence),
+          outcome: evidence ? "completed" : "blocked", reason, observation: evidence ?? undefined,
+          ...(evidence ? { underwritingVerification: evidence, queryIncrement: 1,
+            successVerification: { version: 1, state: "verified", conditionHash: planningHash(loop.successCondition), checkedAt: new Date().toISOString(),
+              evidence: [], queryExecutionIds: [], results: [{ index: 0, kind: "manual_verification", satisfied: true, basis: reason,
+                evidenceRefs: [{ type: "underwriting_run", id: evidence.baselineRunId }, { type: "underwriting_run", id: evidence.sourceRunId }] }] },
+          } : {}),
+        })).outcome;
+      } finally {
+        await releaseLease(params.tenantId, loop.id, leaseOwner);
+      }
+    }
     if (step.executionRole !== "node" && step.stepNumber > loop.maxSteps) {
       return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked", reason: `Objective stopped at the configured ${loop.maxSteps}-step limit.`, progressMade: false,
         economicReadBoundary: Boolean(economicReadAcceptanceRequests(loop.successCondition)) })).outcome;
@@ -3884,6 +3979,9 @@ export async function controlWorkObjective(params: {
     await db.execute(sql`SELECT id FROM ${workObjectiveLoops} WHERE ${workObjectiveLoops.workId}=${params.workId} AND ${workObjectiveLoops.tenantId}=${params.tenantId} FOR NO KEY UPDATE`);
     const [current] = await db.select().from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, params.tenantId), eq(workObjectiveLoops.workId, params.workId))).limit(1);
     if (!current) throw new Error("Work has no objective loop");
+    if (params.command !== "cancel" && await underwritingAttemptTx(db, params.tenantId, current.id, current.workId)) {
+      throw new UnderwritingResponsibilityError("Control this Work through its underwriting responsibility", 409);
+    }
     // The authenticated HTTP control must still belong to the current employee
     // at the actual Objective transaction, after any concurrent handoff.
     // Service-originated controls continue through their existing authority path.

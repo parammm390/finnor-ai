@@ -72,7 +72,7 @@ export function diffModels(left: UnderwritingModelIR, right: UnderwritingModelIR
     solverChanged: canonicalSerialize(left.circularBlocks) !== canonicalSerialize(right.circularBlocks),
     periodDefinitionChanged: canonicalSerialize(left.periodDefinition) !== canonicalSerialize(right.periodDefinition),
     financialConventionChanged: left.financialConventionVersion !== right.financialConventionVersion,
-    runtimeConventionChanged: canonicalSerialize(left.runtime) !== canonicalSerialize(right.runtime),
+    runtimeConventionChanged: canonicalSerialize(left.runtime ?? null) !== canonicalSerialize(right.runtime ?? null),
   });
 }
 
