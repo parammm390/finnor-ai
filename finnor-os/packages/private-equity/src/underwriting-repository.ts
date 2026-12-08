@@ -808,7 +808,7 @@ export async function prepareUnderwritingRun(ctx: PeMutationContext, input: Omit
             || declared.modelVersionId !== parentBasis.modelVersionId
             || declared.modelSemanticHash !== parentBasis.modelSemanticHash
             || declared.engineVersion !== parentBasis.engineVersion
-            || declared.worldAt !== parentBasis.worldAt
+            || asIso(declared.worldAt) !== asIso(parentBasis.worldAt)
             || declared.sourceCutDigest !== parentBasis.sourceCutDigest
             || canonicalSerialize(declared.patch) !== canonicalSerialize(branchBasis.patch)) {
             fail("SCENARIO_INVALID_TARGET", "Scenario branchBasis does not match the pinned parent run or typed assumption patches");
