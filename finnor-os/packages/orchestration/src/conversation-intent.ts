@@ -18,6 +18,10 @@ export function isPastedTextInterpretation(instruction: string): boolean {
   return /^\s*(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:summari[sz]e|rephrase|translate|explain)\b[^:.!?;\r\n]*:/i.test(unquotedInstruction(instruction));
 }
 
+export function hasTextInterpretationClause(instruction: string): boolean {
+  return /(?:^|[.!?;,\n]|\b(?:and|then|also)\b)\s*(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:summari[sz]e|rephrase|translate|explain)\b/i.test(unquotedInstruction(instruction));
+}
+
 export function businessParameterChangeClauses(instruction: string): string[] {
   if (isPastedTextInterpretation(instruction)) return [];
   return unquotedInstruction(instruction)

@@ -37,7 +37,7 @@ describe("instruction-routing policy", () => {
     ["Take growth down 300bps and exit at 9x", "exact_underwriting_scenario"],
     ["Could you bring EBITDA margin up 250 basis points?", "business_parameter_change"],
     ["Rebase the discount rate to 12.5%", "business_parameter_change"],
-    ["Summarize the memo. Then lower growth 300bps and exit at 9x", "exact_underwriting_scenario"],
+    ["Summarize the memo. Then lower growth 300bps and exit at 9x", "business_parameter_change"],
     ["Explain the hypothetical example and lower growth 300bps", "business_parameter_change"],
   ])("governs a business parameter change for a selected deal: %s", (instruction, reasonCode) => {
     expect(routeAsIntake(instruction, { selectedEntities: [{ entityType: "pe_deal", entityId: "152e20ce-7cfc-48b4-9d65-a084ed2ce633" }] }))

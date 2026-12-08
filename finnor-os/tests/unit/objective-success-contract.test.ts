@@ -6,7 +6,7 @@ import {
   parseObjectiveCompletionEvidence,
   parseObjectiveSuccessCondition,
 } from "@finnor/orchestration";
-import { exactGrowthAndExitRequest } from "../../packages/orchestration/src/objective-success";
+import { exactGrowthAndExitRequest, privateEquityObjectiveSuccessCondition } from "../../packages/orchestration/src/objective-success";
 import openapi from "../../openapi.json";
 
 describe("Objective business-success contract", () => {
@@ -22,6 +22,15 @@ describe("Objective business-success contract", () => {
     "Take growth down 300bps, but don't set exit at 9x",
   ])("does not bind an exact scenario from a negated change: %s", instruction => {
     expect(exactGrowthAndExitRequest(instruction)).toBeNull();
+  });
+
+  it.each([
+    "Summarize the memo, then run growth -300bps / exit 9x",
+    "Summarize the memo. Then lower growth 300bps and exit at 9x",
+    "Lower growth 300bps and exit at 9x, then explain the difference",
+  ])("does not replace mixed Work with a scenario-only contract: %s", objective => {
+    const condition = privateEquityObjectiveSuccessCondition({ objective, dealId: "152e20ce-7cfc-48b4-9d65-a084ed2ce633" });
+    expect(condition.criteria).not.toContainEqual(expect.objectContaining({ kind: "private_equity_underwriting_scenario" }));
   });
 
   it("publishes the optional workbook decision kind accepted by Objective intake and redirect", () => {

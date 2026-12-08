@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { EconomicReadRequestSchema, OBJECTIVE_DOCUMENT_DECISION_KINDS, isEconomicReadIntent, isEconomicReadMetadataAssertion } from "@finnor/shared-types";
 import { economicObjectiveQueryObservation } from "./objective-economic-reads";
-import { businessParameterChangeClauses } from "./conversation-intent";
+import { businessParameterChangeClauses, hasTextInterpretationClause } from "./conversation-intent";
 import type {
   BusinessEffectSet,
   BusinessEffectVerification,
@@ -185,6 +185,7 @@ export function privateEquityWorldObjectiveSuccessCondition(objective: string): 
 
 /** Only an explicit growth-rate decrease and exit multiple qualify for this exact financial contract. */
 export function exactGrowthAndExitRequest(objective: string): { growthDecreaseBps: number; exitMultiple: string } | null {
+  if (hasTextInterpretationClause(objective)) return null;
   if (/\b(?:not|no|never|without|avoid|skip|unchanged|instead\s+of|rather\s+than)\b|\b\w+n['’]t\b/i.test(objective)) return null;
   const changes = businessParameterChangeClauses(objective).join("; ");
   const growth = /\b(?:(?:revenue\s+)?growth\s+(?:down(?:\s+by)?|lower(?:ed)?\s+by|reduc(?:e|ed)\s+by)\s+|(?:lower|reduce|cut|decrease)\s+(?:the\s+)?(?:revenue\s+)?growth(?:\s+rate)?\s+(?:by\s+)?)(\d{1,5})\s*(?:bps|basis\s+points)\b/i.exec(changes);
