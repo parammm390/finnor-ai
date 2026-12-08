@@ -770,9 +770,9 @@ export async function prepareUnderwritingRun(ctx: PeMutationContext, input: Omit
     if (scenario?.committeeEbitdaBasis && input.baseRunId !== scenario.committeeEbitdaBasis.baseRunId) {
       throw new PeDomainError("IC_SCENARIO_MODEL_CONFLICT", "The source scenario requires its exact base run");
     }
-    if (scenario?.branchBasis && input.baseRunId !== scenario.branchBasis.parent.parentRunId) {
+    if (scenario?.branchBasis && input.baseRunId !== scenario.branchBasis.parentRunId) {
       fail("SCENARIO_INVALID_TARGET", "Scenario declares an immutable parent run and requires that exact baseRunId", {
-        expectedParentRunId: scenario.branchBasis.parent.parentRunId,
+        expectedParentRunId: scenario.branchBasis.parentRunId,
         actualBaseRunId: input.baseRunId ?? null,
       });
     }
@@ -802,15 +802,15 @@ export async function prepareUnderwritingRun(ctx: PeMutationContext, input: Omit
         });
         if (scenario.branchBasis) {
           const declared = scenario.branchBasis;
-          if (declared.parent.parentRunId !== parentBasis.parentRunId
-            || declared.parent.parentInputHash !== parentBasis.parentInputHash
-            || declared.parent.parentResultHash !== parentBasis.parentResultHash
-            || declared.parent.modelVersionId !== parentBasis.modelVersionId
-            || declared.parent.modelSemanticHash !== parentBasis.modelSemanticHash
-            || declared.parent.engineVersion !== parentBasis.engineVersion
-            || declared.parent.worldAt !== parentBasis.worldAt
-            || declared.parent.sourceCutDigest !== parentBasis.sourceCutDigest
-            || canonicalSerialize(declared.patches) !== canonicalSerialize(branchBasis.patches)) {
+          if (declared.parentRunId !== parentBasis.parentRunId
+            || declared.parentInputHash !== parentBasis.parentInputHash
+            || declared.parentResultHash !== parentBasis.parentResultHash
+            || declared.modelVersionId !== parentBasis.modelVersionId
+            || declared.modelSemanticHash !== parentBasis.modelSemanticHash
+            || declared.engineVersion !== parentBasis.engineVersion
+            || declared.worldAt !== parentBasis.worldAt
+            || declared.sourceCutDigest !== parentBasis.sourceCutDigest
+            || canonicalSerialize(declared.patch) !== canonicalSerialize(branchBasis.patch)) {
             fail("SCENARIO_INVALID_TARGET", "Scenario branchBasis does not match the pinned parent run or typed assumption patches");
           }
         }
