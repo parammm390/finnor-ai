@@ -465,9 +465,15 @@ export function operationalQueryPresentation(result: OperationalQueryResult) {
     summary += " This readiness check covers conditions required for closing; optional open conditions are not included.";
   } else if (result.intent === "deal_context" && result.deal) {
     summary = [result.deal.name, result.deal.status].filter((value): value is string => typeof value === "string").join(" — ") || summary;
-  } else if ("rows" in result && Array.isArray(result.rows)) {
+  } else if (result.intent === "critical_dependencies") {
+    const label = (ref: { entityType: string; entityId: string }, state: string | null) =>
+      `${ref.entityType.replace(/^pe_/, "").replaceAll("_", " ")} ${ref.entityId}${state ? ` (${state.replaceAll("_", " ")})` : ""}`;
+    const dependencies = result.rows.slice(0, 5).map(row =>
+      `• ${label(row.blocker, row.blockerState)} ${row.resolved ? "previously blocked" : "blocks"} ${label(row.blocked, row.blockedState)}`);
+    if (dependencies.length) summary += "\n" + dependencies.join("\n");
+  } else if (result.intent === "deal_workstreams" || result.intent === "open_requests" || result.intent === "open_findings" || result.intent === "open_deal_risks") {
     const labels = result.rows.slice(0, 5).flatMap(row => {
-      const label = [row.title, row.name, row.statement, row.requestText, row.description].find(value => typeof value === "string" && value.trim());
+      const label = [row.name, row.statement, row.requestText].find(value => typeof value === "string" && value.trim());
       return typeof label === "string" ? [label.trim().slice(0, 250)] : [];
     });
     if (labels.length) summary += "\n" + labels.map(label => `• ${label}`).join("\n");

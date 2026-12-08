@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isCanonicalAnalysisRead } from "../../packages/orchestration/src/canonical-analysis";
+import { operationalQueryPresentation, type OperationalQueryResult } from "../../packages/orchestration/src/fast-read-lane";
 import { exactGrowthAndExitRequest } from "../../packages/orchestration/src/objective-success";
 import type { DomainAction } from "@finnor/shared-types";
 import { classifyInstructionRoute, finalizeInstructionRoute, interpretOperationalQuery, isConversationalTurn } from "@finnor/orchestration";
@@ -26,6 +27,17 @@ function action(overrides: Partial<DomainAction> = {}): DomainAction {
 }
 
 describe("instruction-routing policy", () => {
+  it("presents the relationship proved by a critical dependency read", () => {
+    const result = {
+      intent: "critical_dependencies", status: "ok", count: 1, rows: [{
+        blocker: { entityType: "pe_request", entityId: "request-1" },
+        blocked: { entityType: "pe_workstream", entityId: "workstream-1" },
+        blockerState: "open", blockedState: "active", resolved: false,
+      }],
+    } as OperationalQueryResult;
+    expect(operationalQueryPresentation(result).summary).toContain("request request-1 (open) blocks workstream workstream-1 (active)");
+  });
+
   it("does not answer an owner breakdown with unqualified closing readiness", () => {
     const instruction = "List open closing conditions by owner";
     const fastReadDecision = interpretOperationalQuery(instruction, { dealId: query.request.dealId });
