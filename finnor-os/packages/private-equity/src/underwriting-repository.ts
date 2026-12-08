@@ -1176,7 +1176,9 @@ export async function compareUnderwritingRuns(ctx: PeMutationContext, leftRunId:
         outputId,
         [...recursiveDependencies(compiled, outputId)].filter((id) => changedIds.has(id)).sort(),
       ]));
-      if (right.scenario_id && left.result.status === "SUCCEEDED" && !inputChangesByKind.sourceCutChanged) {
+      const leftIsRightParentBase = left.scenario_id === null
+        && (!right.input_snapshot.parentBasis || right.input_snapshot.parentBasis.parentRunId === leftRunId);
+      if (right.scenario_id && leftIsRightParentBase && left.result.status === "SUCCEEDED" && !inputChangesByKind.sourceCutChanged) {
         const rightScenario = await loadScenario(client, ctx.auth.tenantId, right.scenario_id, modelRow);
         if (rightScenario && rightScenario.overrides.length > 0) {
           interactionAnalysis = analyzeScenarioInteractions(compiled, left.input_snapshot, left.result, rightScenario);
