@@ -7,6 +7,7 @@ import {
   LLMProviderSelectionError,
   recordOutcome,
   resetProviderHealth,
+  resolveLLMContextBudget,
   resolveProvider,
   resolveProviderForPurpose,
   resolveProviderForRequest,
@@ -103,19 +104,31 @@ describe("Centropy model routing", () => {
     const fetchMock = vi.fn().mockResolvedValue(Response.json({ choices: [{ message: { content: "ok" } }] }));
     vi.stubGlobal("fetch", fetchMock);
 
-    expect(describeLLMRoute("answer").providerNames).toEqual(["mantle-openai-oss", "mantle-qwen"]);
+    expect(describeLLMRoute("planning").providerNames).toEqual(["mantle-glm-5", "mantle-deepseek", "mantle-openai-oss"]);
+    expect(describeLLMRoute("answer").providerNames).toEqual(["mantle-kimi-k2-5", "mantle-openai-oss", "mantle-qwen"]);
+    expect(describeLLMRoute("repair").providerNames).toEqual(["mantle-minimax-m2-5", "mantle-openai-oss", "mantle-deepseek"]);
+    expect(describeLLMRoute("classification").providerNames).toEqual(["mantle-qwen", "mantle-openai-oss"]);
     expect(resolveProvider("deepseek").name).toBe("mantle-deepseek");
     expect(() => resolveProvider("ergo")).toThrow(/unavailable. Choose another model/);
     expect(() => resolveProvider("sonnet")).toThrow(/unavailable. Choose another model/);
     expect(resolveProvider("mantle-openai-oss").name).toBe("mantle-openai-oss");
     expect(resolveProvider("mantle-qwen").name).toBe("mantle-qwen");
+    for (const modelSelection of ["mantle-glm-5", "mantle-kimi-k2-5", "mantle-minimax-m2-5"]) {
+      expect(SubmitInstructionSchema.safeParse({ instruction: "Analyze Q4 margin", modelSelection }).success).toBe(true);
+      expect(resolveProvider(modelSelection).name).toBe(modelSelection);
+    }
+    for (const modelSelection of ["display:claude-fable-5.2", "display:gpt-6.2-astra", "anthropic.claude-fable-5-2", "openai.gpt-6.2-astra"]) {
+      expect(SubmitInstructionSchema.safeParse({ instruction: "Analyze Q4 margin", modelSelection }).success).toBe(false);
+      expect(() => resolveProvider(modelSelection)).toThrow(LLMProviderSelectionError);
+    }
     expect(() => resolveProvider("mistral")).toThrow(LLMProviderSelectionError);
     const provider = resolveProviderForPurpose("answer");
+    await expect(resolveLLMContextBudget(provider)).resolves.toMatchObject({ contextWindowTokens: 32_000 });
     await expect(provider.complete({ system: "", user: "say ok", json: true })).resolves.toBe("ok");
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("https://bedrock-mantle.us-east-1.api.aws/v1/chat/completions");
     expect(init.headers).toMatchObject({ Authorization: "Bearer unit-test-only" });
-    expect(JSON.parse(String(init.body))).toMatchObject({ model: "openai.gpt-oss-120b", response_format: { type: "json_object" } });
+    expect(JSON.parse(String(init.body))).toMatchObject({ model: "moonshotai.kimi-k2.5", response_format: { type: "json_object" } });
     await expect(resolveProvider("deepseek").complete({ system: "", user: "say ok", model: "other" }))
       .rejects.toThrow(/configured model/);
     vi.stubEnv("FINNOR_BEDROCK_MANTLE_API_KEY", "");
@@ -130,6 +143,9 @@ describe("Centropy model routing", () => {
     vi.stubEnv("FINNOR_BEDROCK_MANTLE_API_KEY", "unit-test-only");
     const fetchMock = vi.fn().mockResolvedValue(Response.json({
       data: [
+        { id: "zai.glm-5", data_retention: { mode: "none" } },
+        { id: "moonshotai.kimi-k2.5", data_retention: { mode: "none" } },
+        { id: "minimax.minimax-m2.5", data_retention: { mode: "none" } },
         { id: "deepseek.v3.2", data_retention: { mode: "none" } },
         { id: "openai.gpt-oss-120b", data_retention: { mode: "none" } },
         ...(mode ? [{ id: "qwen.qwen3-32b", data_retention: { mode } }] : []),
