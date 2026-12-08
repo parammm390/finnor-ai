@@ -4,6 +4,8 @@ import EmbeddedPostgres from 'embedded-postgres';
 import pg from 'pg';
 import {strict as assert} from 'node:assert';
 import {randomUUID,createHash} from 'node:crypto';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {mkdtemp,mkdir,writeFile,appendFile,readFile,rm,readdir,realpath} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {resolve,join} from 'node:path';
@@ -12,7 +14,7 @@ import {performance} from 'node:perf_hooks';
 import {migrate} from '../../packages/db/migrate';
 import {closePool,configureTenantVertical,withTenantTransaction} from '@finnor/db';
 import {createEvidenceSource,appendEvidenceVersion} from '@finnor/memory';
-import {createMetricSeries,recordMetricObservation,restateMetricObservation,type PeMutationContext} from '@finnor/private-equity';
+import {createMetricSeries,loadPrivateEquityWorldState,recordMetricObservation,restateMetricObservation,type PeMutationContext} from '@finnor/private-equity';
 
 const repo=resolve(import.meta.dirname,'../../..');
 const evidence=resolve(process.env.FINNOR_P4_EVIDENCE_DIR??join(repo,'scope-pm/phase-01-p4-evidence-execution/scope-evidence',`run-${new Date().toISOString().replace(/[:.]/g,'-')}`));
@@ -43,7 +45,7 @@ const descriptor=(name:keyof typeof companies,metricKey:string,overrides:any={})
 const program={schema:'finnor.derivation-ir.v1',nodes:[{id:'evrows',op:'source',inputId:'EV'},{id:'ev',op:'unique',input:'evrows'},{id:'drows',op:'source',inputId:'debt'},{id:'debt',op:'unique',input:'drows'},{id:'erows',op:'source',inputId:'EBITDA'},{id:'ebitda',op:'unique',input:'erows'},{id:'equity',op:'subtract',left:'ev',right:'debt'},{id:'leverage',op:'ratio',left:'debt',right:'ebitda',decimalPlaces:18}],outputs:['equity','leverage']};
 async function handles(name:keyof typeof companies,descriptors:any[]=['EV','debt','EBITDA'].map(m=>({inputId:m,source:descriptor(name,m)}))){const h=await api('evidence-handles',{root:root(name),validAt,inputs:descriptors});assert.equal(h.status,200,JSON.stringify(h.body));return h.body.handles;}
 async function submit(name:keyof typeof companies,options:any={}){const hs=options.handles??await handles(name);const request={schema:'finnor.evidence-request.v1',question:'Calculate equity as EV minus debt and leverage as debt divided by EBITDA for the exact registered annual subject.',root:root(name),validAt,idempotencyKey:randomUUID(),mode:'ordinary_disposable',inputs:hs.map((h:any)=>({inputId:h.inputId,handleId:h.id})),program,acceptance:{selectedUniverse:'COMPLETE',absoluteTolerance:'0',materialOutputs:['equity','leverage']},...options};delete request.handles;const response=await api('evidence-submit',request);assert.equal(response.status,202,JSON.stringify(response.body));return response.body;}
-async function finish(submitted:any){for(let i=0;i<12;i++){await queue.tick();const r=await api('evidence-read',{queryId:submitted.queryId});assert.equal(r.status,200,JSON.stringify(r.body));if(['TESTED','FAILED','INVALIDATED','CANCELLED','PARTIAL'].includes(r.body.status)){const events=(await admin.query('SELECT kind,body FROM finnor_os.p4_attempt_events WHERE query_id=$1 ORDER BY created_at',[submitted.queryId])).rows;await writeFile(join(evidence,'trace-'+submitted.queryId+'.json'),JSON.stringify(events,null,2));return r.body;}await new Promise(r=>setTimeout(r,25));}throw new Error('Real queue did not complete bounded query');}
+async function finish(submitted:any,tick=()=>queue.tick()){for(let i=0;i<12;i++){await tick();const r=await api('evidence-read',{queryId:submitted.queryId});assert.equal(r.status,200,JSON.stringify(r.body));if(['TESTED','FAILED','INVALIDATED','CANCELLED','PARTIAL'].includes(r.body.status)){const events=(await admin.query('SELECT kind,body FROM finnor_os.p4_attempt_events WHERE query_id=$1 ORDER BY created_at',[submitted.queryId])).rows;await writeFile(join(evidence,'trace-'+submitted.queryId+'.json'),JSON.stringify(events,null,2));return r.body;}await new Promise(r=>setTimeout(r,25));}const job=(await admin.query("SELECT status,attempts,last_error FROM finnor_os.jobs WHERE tenant_id=$1 AND payload->>'queryId'=$2",[tenant,submitted.queryId])).rows[0];throw new Error('Real queue did not complete bounded query: '+JSON.stringify(job));}
 const value=(result:any,key:string)=>result.derivation?.result?.outputs?.[key]?.value;
 try{
  process.env.FINNOR_TEST_MANAGED_EXTENSIONS='omit'; process.env.AUTH_DEV_BYPASS='1';process.env.NODE_ENV='test'; process.env.FINNOR_P4_PROFILE='ordinary_disposable';
@@ -88,6 +90,75 @@ try{
   await (await import('./extended-e2e.mts')).extendedE2E({test,api,handles,submit,finish,descriptor,root,ctx,admin,tenant,actor,companies,series,observations,sourceRef,evidence,queue,periodStart,periodEnd,validAt,repo});
   await (await import('./adversarial-e2e.mts')).adversarialE2E({test,api,handles,submit,finish,descriptor,root,ctx,admin,tenant,actor,companies,sourceRef,evidence,periodStart,periodEnd,validAt,repo});
   await (await import('./final-source-challenges.mts')).finalSourceChallenges({test,api,handles,submit,finish,descriptor,root,ctx,admin,tenant,actor,companies,foreignTenant,foreignActor,sourceRef,evidence,queue,periodStart,periodEnd,validAt,repo});
+  await test('connected-source-revoked-before-queue-start',{},'revoked immutable source blocks reads, witnesses and queued native start without revealing result existence',async()=>{
+    await admin.query("ALTER ROLE finnor_worker LOGIN PASSWORD 'p4_permission_fixture'");
+    const tick=()=>promisify(execFile)(process.execPath,['--import=tsx',join(import.meta.dirname,'physical-worker.mts')],
+      {env:{...process.env,DATABASE_URL:`postgres://finnor_worker:p4_permission_fixture@127.0.0.1:${port}/p4_e2e`}});
+    const source=await createEvidenceSource(tenant,{sourceKey:'p4-restricted-b',sourceType:'manual',title:'Restricted B fixture'});
+    const version=await appendEvidenceVersion(tenant,source.id,{content:'B restricted metric: 127',snapshot:{},asOf:new Date(periodStart)});
+    const metric='restricted_metric';
+    const metricSeries=await createMetricSeries(ctx,{subjectType:'external_organization',subjectId:companies.B,metricKey:metric,name:metric,unit:'currency',currencyCode:'USD',frequency:'annual'});
+    await recordMetricObservation(ctx,{metricSeriesId:String(metricSeries.row.id),periodStart:new Date(periodStart),periodEnd:new Date(periodEnd),
+      value:{type:'number',value:'127'},evidence:{evidenceSourceId:source.id,evidenceVersionId:version.versionId}});
+    const integration=randomUUID(),scope=randomUUID();
+    await admin.query("INSERT INTO finnor_os.tenant_integrations(id,tenant_id,capability,binding) VALUES($1,$2,'connected_source','microsoft_graph')",[integration,tenant]);
+    await admin.query(`INSERT INTO finnor_os.integration_source_scopes(id,tenant_id,integration_id,provider,source_kind,provider_scope_type,provider_resource_id,scope_key,sync_strategy,recovery_strategy,required_permissions,effective_permissions,configured_by)
+      VALUES($1,$2,$3,'microsoft_graph','sharepoint_drive','drive','restricted-b','restricted-b','delta','EXACT_DELTA',ARRAY['Sites.Selected'],ARRAY['Sites.Selected'],$4)`,[scope,tenant,integration,actor]);
+    await admin.query(`INSERT INTO finnor_os.external_ref_observations(tenant_id,integration_id,source_scope_id,provider,external_object_type,external_id,canonical_entity_type,canonical_entity_id,observed_at,retrieved_at,observed_hash,observed_state,materialization_status,evidence_source_id,evidence_version_id,resource_kind,observation_key,ingestion_mode,trace_id)
+      VALUES($1,$2,$3,'microsoft_graph','drive_item','restricted-b','external_organization',$4,now(),now(),repeat('a',64),'{}','observed',$5,$6,'drive_item',repeat('b',64),'exact_read','restricted-b')`,[tenant,integration,scope,companies.B,source.id,version.versionId]);
+    const descriptorB={inputId:'EV',source:descriptor('B',metric)};
+    const scopedActors=await Promise.all((['A','B'] as const).map(async name=>{
+      const world=await loadPrivateEquityWorldState(ctx,root(name));
+      return {name,userId:randomUUID(),roleId:randomUUID(),resourceIds:[tenant,companies[name],
+        ...world.provenance.map(ref=>ref.entityId),...world.evidence.map(ref=>String(ref.sourceId)),
+        ...world.documents.map(ref=>String(ref.id)),...world.sourceCoverage.map(ref=>String(ref.sourceScopeId))]};
+    }));
+    for(const {name,userId,roleId,resourceIds} of scopedActors){
+      await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role,status) VALUES($1,$2,$3,'owner','active')",[userId,tenant,`${userId}@test.invalid`]);
+      await admin.query("UPDATE finnor_os.employee_role_assignments SET active=false WHERE tenant_id=$1 AND employee_id=$2",[tenant,userId]);
+      await admin.query("INSERT INTO finnor_os.employee_roles(id,tenant_id,key,name) VALUES($1,$2,$3,$3)",[roleId,tenant,'restricted-'+name]);
+      await admin.query("INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability) VALUES($1,$2,'query:pe_world_state')",[tenant,roleId]);
+      await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,$4)",
+        [tenant,userId,roleId,JSON.stringify({kind:'resources',resourceIds})]);
+      const identity={tenant,actor:userId},other=name==='A'?'B':'A';
+      const read=(entity:'A'|'B')=>api('evidence-handles',{root:root(entity),validAt,inputs:[{inputId:'EV',source:descriptor(entity,'EV')}]},identity);
+      assert.equal((await read(name)).status,200);
+      assert.equal((await read(other)).status,404);
+    }
+    const options={program:{schema:'finnor.derivation-ir.v1',nodes:[{id:'rows',op:'source',inputId:'EV'},{id:'total',op:'unique',input:'rows'},
+      {id:'baselineRows',op:'source',inputId:'baseline'},{id:'baseline',op:'unique',input:'baselineRows'},
+      {id:'delta',op:'subtract',left:'total',right:'baseline'}],outputs:['total','delta']},
+      acceptance:{selectedUniverse:'COMPLETE',absoluteTolerance:'0',materialOutputs:['total','delta']},
+      handles:await handles('B',[descriptorB,{inputId:'baseline',source:descriptor('B','EV')}])};
+    const published=await submit('B',options);
+    const result=await finish(published,tick);
+    assert.equal(value(result,'total'),'127');
+    assert.equal(value(result,'delta'),'27');
+    const reused=await finish(await submit('B',options),tick);
+    assert.equal(value(reused,'total'),'127');
+    assert(reused.derivation.recomputation.nodes.some((node:any)=>node.state==='KEPT'));
+    const queued=await submit('B',options);
+    await admin.query("UPDATE finnor_os.integration_source_scopes SET enabled=false,disabled_at=now() WHERE id=$1",[scope]);
+    await tick();
+    const delivery=await admin.query(`SELECT a.outcome FROM finnor_os.job_delivery_attempts a JOIN finnor_os.jobs j ON j.id=a.job_id
+      WHERE j.tenant_id=$1 AND j.payload->>'queryId'=$2`,[tenant,queued.queryId]);
+    assert.deepEqual(delivery.rows,[{outcome:'known_failed'}]);
+    const attempts=await admin.query("SELECT kind FROM finnor_os.p4_attempt_events WHERE query_id=$1",[queued.queryId]);
+    assert.deepEqual(attempts.rows,[]);
+    for(const [operation,extra] of [
+      ['evidence-read',{}],['evidence-witness',{output:'total'}],['evidence-witness',{output:'delta'}],
+      ['evidence-replay',{idempotencyKey:randomUUID()}],['evidence-cancel',{}],
+    ] as const){
+      const absent=await api(operation,{queryId:randomUUID(),...extra});
+      assert.equal(absent.status,404);
+      assert.deepEqual(await api(operation,{queryId:published.queryId,...extra}),absent);
+      assert.deepEqual(await api(operation,{queryId:queued.queryId,...extra}),absent);
+    }
+    const unavailable=await api('evidence-handles',{root:root('A'),validAt,inputs:[descriptorB]});
+    assert.equal(unavailable.status,404);
+    assert.equal((await handles('A',[{inputId:'EV',source:descriptor('A','EV')}])).length,1);
+    return {sourceDenied:true,preservedOutputDenied:true,queuedAttempts:attempts.rowCount};
+  });
   await test('rights-revocation',{},'fresh read/witness denies suspended actor and returns no private result, count, title or trace',async()=>{await admin.query("UPDATE finnor_os.users SET status='suspended' WHERE tenant_id=$1 AND id=$2",[tenant,actor]);const read=await api('evidence-read',{queryId:original.B.queryId});const witness=await api('evidence-witness',{queryId:original.B.queryId,output:'equity'});assert([401,403,404].includes(read.status));assert([401,403,404].includes(witness.status));assert(!JSON.stringify(read.body).includes('DERIVED_VALUE'));assert(!JSON.stringify(witness.body).includes('120'));await admin.query("UPDATE finnor_os.users SET status='active' WHERE tenant_id=$1 AND id=$2",[tenant,actor]);return {read,witness};});
   }
   await writeFile(join(evidence,'runtime-manifests.json'),JSON.stringify((await admin.query('SELECT digest,body,created_at FROM finnor_os.p4_runtime_manifests ORDER BY created_at')).rows,null,2));

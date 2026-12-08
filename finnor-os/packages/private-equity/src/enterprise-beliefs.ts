@@ -4,6 +4,7 @@ import pg, { type PoolClient } from "pg";
 import { channel } from "node:diagnostics_channel";
 import { LedgerFault } from "../../governed-execution/src/protocol";
 import { withTenantTransaction } from "@finnor/db";
+import { connectedEvidenceAvailable } from "../../security/src/connections";
 import {
   beliefOwnerRef,
   boundBeliefView,
@@ -69,15 +70,15 @@ export async function authorizeBeliefCandidateCut(ctx: PeMutationContext, client
 
 /** Recheck current provider permissions in a fresh transaction after the world
  * snapshot. Revocation changes access, including access to historical records. */
-export async function authorizeBeliefSourceScopes(ctx: PeMutationContext, root: PeWorldRootRef, evidenceSourceIds: string[], client?: PoolClient): Promise<void> {
-  const read = (c: PoolClient) => c.query<{ revoked: boolean }>(
-    `SELECT EXISTS (SELECT 1 FROM finnor_os.integration_source_scopes s
-       WHERE s.tenant_id=$1 AND (NOT s.enabled OR NOT s.effective_permissions @> s.required_permissions)
-         AND ((s.root_binding_type=$2 AND s.root_binding_id=$3::uuid) OR EXISTS (
-           SELECT 1 FROM finnor_os.external_ref_observations o WHERE o.tenant_id=s.tenant_id AND o.source_scope_id=s.id AND o.evidence_source_id=ANY($4::uuid[])
-         ))) AS revoked`, [ctx.auth.tenantId, root.entityType, root.entityId, evidenceSourceIds]);
-  const result = client ? await read(client) : await withTenantTransaction(ctx.auth.tenantId, { userId: ctx.auth.userId, readOnly: true }, (_db, c) => read(c));
-  if (result.rows[0]?.revoked) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "PE world root was not found in the authenticated tenant");
+export async function authorizeBeliefSourceScopes(ctx: PeMutationContext, root: PeWorldRootRef, evidenceSourceIds: string[], client?: PoolClient, versionIds?: string[]): Promise<void> {
+  if (!await connectedEvidenceAvailable({ tenantId: ctx.auth.tenantId, actorId: ctx.auth.employeeId ?? ctx.auth.userId,
+    root, sourceIds: evidenceSourceIds, versionIds }, client))
+    throw new PeDomainError("PE_ENTITY_NOT_FOUND", "PE world root was not found in the authenticated tenant");
+}
+
+export function authorizeRetainedBeliefViewSources(ctx: PeMutationContext, view: BeliefView, client?: PoolClient) {
+  return authorizeBeliefSourceScopes(ctx, view.root as PeWorldRootRef, [], client, view.claims
+    .filter(claim => claim.ownerRef.entityType === 'evidence_source_version').map(claim => claim.ownerRef.id));
 }
 
 export interface AuthorizedOwnerSnapshot {
