@@ -6,6 +6,7 @@ import { withTenantTransaction, type LoadedEmployeeConversationThread } from "@f
 import { FinancialExplanationSchema, type TenantContext } from "@finnor/shared-types";
 import { validateBeliefViewPin } from "../../private-equity/src/enterprise-beliefs";
 import { PeDomainError } from "@finnor/private-equity/src/types";
+import { standaloneGreetingReply } from "./standalone-greeting";
 
 const Pin = z.object({
   tenantId: z.uuid(), principalId: z.uuid(),
@@ -28,11 +29,22 @@ const Answer = z.object({
 });
 // The conversational responder emits this single source for answers based on
 // employee conversation context. It never comes from the provider's text.
-const ModelConversation = z.object({
+const ConversationAnswerFields = {
   kind: z.literal("answer"), readOnly: z.literal(true), intent: z.literal("conversation"),
-  evidence: z.tuple([z.object({ source: z.literal("conversation_model"), kind: z.literal("SESSION"), ref: z.string().min(1) })]),
   analysis: z.undefined().optional(), readback: z.undefined().optional(),
   query: z.undefined().optional(), documentReviewReceipt: z.undefined().optional(),
+};
+const ModelConversation = z.object({
+  ...ConversationAnswerFields,
+  evidence: z.tuple([z.object({ source: z.literal("conversation_model"), kind: z.literal("SESSION"), ref: z.string().min(1) })]),
+});
+const CapabilityConversation = z.object({
+  ...ConversationAnswerFields,
+  evidence: z.tuple([z.object({ source: z.literal("planning_capability_manifest"), kind: z.literal("CANONICAL"), ref: z.literal("planningCapabilitiesForVertical") })]),
+});
+const GreetingConversation = z.object({
+  ...ConversationAnswerFields,
+  evidence: z.array(z.never()).length(0),
 });
 const Outcome = z.object({ kind: z.literal("answer"), spokenSummary: z.string(), answer: Answer });
 
@@ -43,7 +55,11 @@ async function currentAnswer(ctx: TenantContext, candidate: { instruction_text: 
   const { answer, spokenSummary } = parsed.data;
   if (answer.spokenSummary !== spokenSummary || Buffer.byteLength(spokenSummary) > 60_000) return null;
   const witness = answer.readback;
-  if (!witness) return ModelConversation.safeParse(answer).success ? spokenSummary : null;
+  if (!witness) {
+    if (ModelConversation.safeParse(answer).success || CapabilityConversation.safeParse(answer).success) return spokenSummary;
+    return GreetingConversation.safeParse(answer).success && standaloneGreetingReply(candidate.instruction_text) === spokenSummary
+      ? spokenSummary : null;
+  }
   if (witness.kind === "supplied_financial") {
     if (answer.intent !== "conversation" || !answer.analysis
       || witness.instructionDigest !== createHash("sha256").update(candidate.instruction_text).digest("hex")) return null;

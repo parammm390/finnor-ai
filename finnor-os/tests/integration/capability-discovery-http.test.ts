@@ -129,6 +129,22 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     }
   });
 
+  it.each(["What can you do?", "Hey"])("rehydrates %s as a reply without selecting Work", async instruction => {
+    const result = await submit(instruction);
+    expectDiscovery(result);
+    expect(result.body.conversationOnly).toBe(true);
+    const thread = await http.read(`threads/${result.body.threadId}`);
+    expect(thread.status).toBe(200);
+    expect(thread.body.thread).toMatchObject({ activeWorkId: null, activeObjectiveLoopId: null });
+    expect(thread.body.messages.find((message: { role: string }) => message.role === "assistant")).toMatchObject({
+      originalText: result.body.answer.spokenSummary,
+      hydratedText: result.body.answer.spokenSummary,
+      workId: null,
+      workInputId: null,
+      outcomeRefs: [],
+    });
+  });
+
   it("keeps a business command after a capability question on the objective boundary", async () => {
     for (const instruction of [
       "What can you do? Then coordinate diligence and wait for the investment committee's approval.",
