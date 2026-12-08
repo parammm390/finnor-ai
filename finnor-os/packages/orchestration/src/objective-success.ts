@@ -333,9 +333,10 @@ export function privateEquityObjectiveSuccessCondition(params: {
     ],
   };
   let criterion: ObjectiveSuccessCriterion | null = null;
-  if (/\bready\s+to\s+close\b|\bclose[- ]ready\b/.test(normalized)) {
+  const closingInstruction = normalized.replace(/(\b(?:as\s+of|since|by|at)\s+)(?:the\s+)?(?:close\s+of\s+business|cob)\b/g, "$1");
+  if (/\bready\s+to\s+close\b|\bclose[- ]ready\b/.test(closingInstruction)) {
     criterion = { kind: "private_equity_truth", dealId: params.dealId, entityType: "pe_deal", entityId: params.dealId, requirement: { kind: "close_eligible" } };
-  } else if (/\bclose(?:d|ing)?\b/.test(normalized) && !params.subject) {
+  } else if (/\bclose(?:d|ing)?\b/.test(closingInstruction) && !params.subject) {
     criterion = { kind: "private_equity_truth", dealId: params.dealId, entityType: "pe_deal", entityId: params.dealId, requirement: { kind: "deal_closed" } };
   } else if (params.subject?.entityType === "pe_request") {
     criterion = { kind: "private_equity_truth", dealId: params.dealId, ...params.subject, requirement: { kind: "state_in", states: ["fulfilled"] } };

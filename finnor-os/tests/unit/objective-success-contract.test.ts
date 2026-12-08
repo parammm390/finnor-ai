@@ -25,6 +25,14 @@ describe("Objective business-success contract", () => {
     ]);
   });
 
+  it.each(["close of business", "COB"])("treats %s as a time qualifier, while still verifying an actual close request", qualifier => {
+    const dealId = "152e20ce-7cfc-48b4-9d65-a084ed2ce633";
+    const read = privateEquityObjectiveSuccessCondition({ objective: `Prepare a summary of open findings for Project Cedar as of ${qualifier} yesterday`, dealId });
+    expect(read.criteria).toEqual(defaultObjectiveSuccessCondition(read.statement).criteria);
+    const close = privateEquityObjectiveSuccessCondition({ objective: `Close the deal by ${qualifier} tomorrow`, dealId });
+    expect(close.criteria).toContainEqual(expect.objectContaining({ kind: "private_equity_truth", requirement: { kind: "deal_closed" } }));
+  });
+
   it.each([
     "Close the deal for Project Cedar",
     "Prepare a short summary of open closing conditions for Project Cedar and waive the lender condition",
