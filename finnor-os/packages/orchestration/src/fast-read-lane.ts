@@ -458,6 +458,7 @@ export function operationalQueryPresentation(result: OperationalQueryResult) {
       : reasons.length > 0
         ? `The deal is not ready to close. Recorded blockers: ${listedBlockers}${/[.!?]$/.test(listedBlockers) ? "" : "."}`
         : "The deal is not ready to close. The readiness record has no named closing blocker; inspect its status, dependencies, and evidence coverage.";
+    summary += " This readiness check covers conditions required for closing; optional open conditions are not included.";
   } else if (result.intent === "deal_context" && result.deal) {
     summary = [result.deal.name, result.deal.status].filter((value): value is string => typeof value === "string").join(" — ") || summary;
   } else if ("rows" in result && Array.isArray(result.rows)) {

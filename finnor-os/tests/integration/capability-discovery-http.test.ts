@@ -517,7 +517,10 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
       .toMatchObject({ satisfied: true, observed: { actual: "ok", spokenSummary: expect.stringContaining(summary) } });
     expect(response.body.work.queryExecutions[1].request).toEqual({ intent, dealId });
     expect(response.body.work.queryExecutions[1].workInputId).toBe(result.body.workInputId);
-    console.log(`DEFAULT_CEDAR_COMPLETION_MS ${elapsedMs}`);
+    if (intent === "closing_readiness") {
+      expect(response.body.work.work.finalOutcome.spokenSummary).toContain("optional open conditions are not included");
+    }
+    console.log(`DEFAULT_SUMMARY_COMPLETION_MS ${intent} ${elapsedMs}`);
   });
 
   it("stops capability continuation at a changed business topic", async () => {
