@@ -1140,7 +1140,7 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     const questionId = fixture.questionId!;
     const expired = await attachIcQuestionSource(ctxA, {
       icCaseId: fixture.icCaseId, questionId, expectedQuestionVersion: fixture.questionVersion!,
-      link: { source: { kind: "UNDERWRITING_RUN", underwritingRunId: fixture.runId }, relationship: "ANSWERS",
+      link: { source: { kind: "UNDERWRITING_RUN", underwritingRunId: fixture.runId }, relationship: "REFERENCES",
         expiresAt: new Date(Date.now() - 1_000).toISOString(), idempotencyKey: randomUUID() },
     });
     const blocker = `SOURCE_EXPIRED:${expired.link.id}`;
