@@ -53,6 +53,7 @@ export async function POST(req: Request): Promise<Response> {
       return Response.json({ error, ...detail }, { status });
     }
     const budgets = parsed.data.budgets;
+    const templateBudget = INSTALLATION_TEMPLATE_CONTRACTS[parsed.data.packId as OutcomePackId].runBudget;
     const input = { ...parsed.data.input, mode: parsed.data.input.mode ?? "approval" };
     let binding: ReturnType<typeof bindOutcomePack>;
     try {
@@ -88,12 +89,14 @@ export async function POST(req: Request): Promise<Response> {
         workId: parsed.data.workId,
         idempotencyKey: parsed.data.idempotencyKey,
         activeContext: parsed.data.activeContext,
-        maxSteps: budgets?.maxSteps,
-        maxActions: budgets?.maxActions,
-        maxQueries: budgets?.maxQueries,
-        maxPlannerFailures: budgets?.maxPlannerFailures,
-        maxConsecutiveNoProgress: budgets?.maxConsecutiveNoProgress,
-        deadlineAt: budgets?.deadlineAt ? new Date(budgets.deadlineAt) : undefined,
+        maxSteps: budgets?.maxSteps ?? templateBudget.maxSteps,
+        maxActions: budgets?.maxActions ?? templateBudget.maxActions,
+        maxQueries: budgets?.maxQueries ?? templateBudget.maxQueries,
+        maxPlannerFailures: budgets?.maxPlannerFailures ?? templateBudget.maxPlannerFailures,
+        maxConsecutiveNoProgress: budgets?.maxConsecutiveNoProgress ?? templateBudget.maxConsecutiveNoProgress,
+        deadlineAt: budgets?.deadlineAt
+          ? new Date(budgets.deadlineAt)
+          : new Date(Date.now() + templateBudget.defaultDeadlineMinutes * 60_000),
       });
     } catch (error) {
       if (!parsed.data.instructionId) throw error;
