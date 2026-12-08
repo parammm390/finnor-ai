@@ -101,7 +101,8 @@ export function pinnedDocument(region, version, { name, source }) {
   return requireMatch(description.Hash, fullSha, "SSM document hash")
 }
 
-export async function waitForCommand(region, instance, commandId, documentName, documentVersion, timeoutMs = 7 * 60_000) {
+export async function waitForCommand(region, instance, commandId, documentName, documentVersion, timeoutMs = 7 * 60_000,
+  observeFailure) {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     await setTimeout(5_000)
@@ -121,6 +122,10 @@ export async function waitForCommand(region, instance, commandId, documentName, 
       return JSON.parse(invocation.StandardOutputContent)
     }
     if (!["Pending", "InProgress", "Delayed"].includes(invocation.Status)) {
+      if (invocation.Status === "Failed" && invocation.InstanceId === instance && invocation.CommandId === commandId &&
+          invocation.DocumentName === documentName && invocation.DocumentVersion === documentVersion) {
+        observeFailure?.(invocation.StandardOutputContent)
+      }
       throw new Error(documentName + " failed with status " + invocation.Status)
     }
   }

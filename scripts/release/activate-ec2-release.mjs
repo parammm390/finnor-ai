@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs"
+import { appendFileSync, writeFileSync } from "node:fs"
 import { authorizeProductionMutation } from "./production-mutation-guard.mjs"
 import { CONTRACT_PATH, loadContract } from "./release-policy.mjs"
 import { aws, digest, pinnedDocument, requireFrontendSlot, requireHealthyTarget, requireMatch, stageDocument, waitForCommand } from "./stage-ec2-release.mjs"
@@ -56,14 +56,25 @@ async function main() {
       FrontendSha256: [frontendSlot.sha256], FrontendTreeSha256: [frontendSlot.treeSha256],
     }))
   const commandId = requireMatch(Command?.CommandId, commandPattern, "activation command ID")
-  const receipt = await waitForCommand(region, instance, commandId, activationDocument.name, version, 16 * 60_000)
+  const migrationHead = loadContract().release.requiredMigrationHead
+  const receipt = await waitForCommand(region, instance, commandId, activationDocument.name, version, 16 * 60_000, stdout => {
+    let rollback
+    try { rollback = JSON.parse(stdout) } catch { return }
+    if (env.GITHUB_OUTPUT && rollback?.schema === "finnor.ec2-traffic-receipt.v1" && rollback.state === "reverted" &&
+        rollback.attemptedCommitSha === commitSha && /^[0-9a-f]{40}$/.test(rollback.commitSha) &&
+        rollback.commitSha !== commitSha && rollback.migrationHead === migrationHead) {
+      const priorCompatible = { commitSha: rollback.commitSha, migrationHead }
+      appendFileSync(env.GITHUB_OUTPUT, "delivery_readback=" + JSON.stringify({ priorCompatible }) + "\n")
+    }
+  })
   if (receipt?.schema !== "finnor.ec2-traffic-receipt.v1" || receipt.state !== "active" ||
       receipt.commitSha !== commitSha || receipt.webSha256 !== webSha256 ||
       receipt.imageDigest !== imageDigest || receipt.imageId !== imageId ||
       receipt.frontendTreeSha256 !== frontendSlot.treeSha256 ||
-      receipt.migrationHead !== loadContract().release.requiredMigrationHead) {
+      receipt.migrationHead !== migrationHead) {
     throw new Error("The host did not activate the same certified release and schema")
   }
+  if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, "delivery_readback=" + JSON.stringify(receipt.observed ?? null) + "\n")
   await verifyEc2Origins(commitSha, readEc2OriginJson(publicEc2Origins()),
     { certified: true, ec2AiCapacity: loadContract().release.ec2AiCapacity })
   console.log(JSON.stringify({ ...receipt, instance, commandId }))

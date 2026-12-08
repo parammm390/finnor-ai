@@ -371,18 +371,40 @@ test("a new protected release recovers an interrupted switch by restoring the ve
 
 test("failed public verification restores both previous origins and records the reverted outcome", { skip: !caddy }, async t => {
   const fixtureState = await fixture(t)
+  let rollback
   await assert.rejects(() => activateEc2Traffic({
     ...fixtureState.inputs,
     verifyPublic: async slot => {
       await fixtureState.verifyPublic(slot.commitSha)
       if (slot.commitSha === nextSha) throw new Error("fixture failed public product readback")
     },
-  }), /reverted/)
+  }), error => {
+    assert.match(error.message, /reverted/)
+    rollback = error.rollback
+    return true
+  })
   await fixtureState.verifyPublic(oldSha)
   const receipt = JSON.parse(await readFile(fixtureState.journalPath))
   assert.equal(receipt.state, "reverted")
+  assert.deepEqual(rollback, receipt)
+  assert.equal(rollback.commitSha, oldSha)
+  assert.equal(rollback.migrationHead, head)
   await assert.rejects(() => activateEc2Traffic(fixtureState.inputs), /reverted/)
   await fixtureState.verifyPublic(oldSha)
+})
+
+test("resuming a rolling-back transaction reports the verified previous release and still fails", { skip: !caddy }, async t => {
+  const f = await fixture(t)
+  const active = await activateEc2Traffic(f.inputs)
+  await writeFile(f.journalPath, JSON.stringify({ ...active, state: "rolling-back" }))
+  await assert.rejects(() => activateEc2Traffic(f.inputs), error => {
+    assert.match(error.message, /Interrupted traffic transaction reverted/)
+    assert.equal(error.rollback.state, "reverted")
+    assert.equal(error.rollback.commitSha, oldSha)
+    assert.equal(error.rollback.migrationHead, head)
+    return true
+  })
+  await f.verifyPublic(oldSha)
 })
 
 test("a stale realtime release read through real Caddy reverts the two production routes", { skip: !caddy }, async t => {

@@ -8,7 +8,7 @@ import { setTimeout } from "node:timers/promises"
 import { pathToFileURL } from "node:url"
 import { pgConnectionConfig } from "../../finnor-os/packages/db/postgres-connection.mjs"
 import { activateEc2Traffic } from "./activate-ec2-traffic.mjs"
-import { evaluateProductionReadiness } from "./production-readiness-policy.mjs"
+import { evaluateProductionReadiness, observedRuntimeReadiness } from "./production-readiness-policy.mjs"
 import { loadContract } from "./release-policy.mjs"
 import { publicEc2Origins, readEc2OriginJson, requestEc2Origin, verifyEc2Origins } from "./verify-ec2-origins.mjs"
 
@@ -78,7 +78,8 @@ export async function activatePreparedEc2Release({ plan, adminSocket, journalPat
   readPublic, ec2AiCapacity, ec2BootstrapRollbackSha, ec2AiDisabledRollbackSha, recoveryMigrationHead,
   verifyCandidateContainers = () => {},
   readLedgerProof,
-  restoreWorkers = async () => {} }) {
+  restoreWorkers = async () => {},
+  observeReadiness = () => {} }) {
   let rollbackLedgerProof
   const policy = slot => ({
     ec2AiCapacity: slot === plan.previous && [ec2AiDisabledRollbackSha, ec2BootstrapRollbackSha].includes(slot.commitSha)
@@ -99,9 +100,12 @@ export async function activatePreparedEc2Release({ plan, adminSocket, journalPat
     const deadline = performance.now() + (waitForHeartbeatDrain ? heartbeatDrainMs : 20_000)
     const read = async () => {
       const remaining = Math.max(1, Math.ceil(deadline - performance.now()))
+      const observedAt = new Date().toISOString()
       const response = await requestEc2Origin(origin, "/api/ready", Math.min(20_000, remaining))
       const readinessSlot = recoveryMigrationHead === undefined ? slot : { ...slot, migrationHead: recoveryMigrationHead }
-      return assessSlotReadiness(await response.json().catch(() => null), readinessSlot, response, policy(slot))
+      const body = await response.json().catch(() => null)
+      return { ...assessSlotReadiness(body, readinessSlot, response, policy(slot)),
+        observation: observedRuntimeReadiness(body, response.status, observedAt) }
     }
     let result = await read()
     const retry = () => result.retryable || result.release?.mixedRuntimes > 0
@@ -111,6 +115,7 @@ export async function activatePreparedEc2Release({ plan, adminSocket, journalPat
       result = await read()
     }
     assertReady(result, slot)
+    return result.observation
   }
   return activateEc2Traffic({
     plan, adminSocket, journalPath, recoverOnly: recoveryMigrationHead !== undefined,
@@ -124,6 +129,7 @@ export async function activatePreparedEc2Release({ plan, adminSocket, journalPat
           assertReady(assessSlotReadiness(previousReadiness, slot,
             { ok: previousReadinessStatus === 200, status: previousReadinessStatus }, policy(slot)), slot)
           if (recoveryMigrationHead !== undefined) await verifyReady(slot, true)
+          observeReadiness({ priorCompatible: { commitSha: slot.commitSha, migrationHead: slot.migrationHead } })
         } else await verifyReady(slot, true)
       } catch (error) {
         await restoreWorkers()
@@ -133,7 +139,8 @@ export async function activatePreparedEc2Release({ plan, adminSocket, journalPat
     verifyPublic: async slot => {
       if (slot === plan.candidate) verifyCandidateContainers()
       await verifyEc2Origins(slot.commitSha, readPublic, { certified: certified(slot), ec2AiCapacity: policy(slot).ec2AiCapacity })
-      await verifyReady(slot, policy(slot).ec2AiCapacity === "disabled" || slot === plan.previous)
+      const observation = await verifyReady(slot, policy(slot).ec2AiCapacity === "disabled" || slot === plan.previous)
+      if (slot === plan.candidate) observeReadiness({ runtime: observation })
     },
   })
 }
@@ -242,13 +249,20 @@ async function main() {
   }
   const receipts = "/var/lib/finnor-release/activation"
   await mkdir(receipts, { mode: 0o700, recursive: true })
+  const observed = {}
   const result = await activatePreparedEc2Release({
     plan, adminSocket, previousReadiness, previousReadinessStatus, ec2AiCapacity, ec2BootstrapRollbackSha, ec2AiDisabledRollbackSha,
     restoreWorkers, verifyCandidateContainers, readLedgerProof: () => readHostLedgerProof(contract),
     journalPath: receipts + "/" + artifact + ".json",
     readPublic: readEc2OriginJson(origins),
+    observeReadiness: evidence => Object.assign(observed, evidence),
+  }).catch(error => {
+    if (error.rollback) {
+      console.log(JSON.stringify({ ...error.rollback, attemptedCommitSha: commit }))
+    }
+    throw error
   })
-  console.log(JSON.stringify({ ...result, webSha256, imageDigest, imageId, frontendTreeSha256 }))
+  console.log(JSON.stringify({ ...result, webSha256, imageDigest, imageId, frontendTreeSha256, observed }))
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

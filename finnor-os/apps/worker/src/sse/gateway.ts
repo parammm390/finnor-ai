@@ -183,6 +183,8 @@ export function createSseGateway(): http.Server {
     if (req.method === "GET" && url.pathname === "/healthz") {
       const release = getRuntimeReleaseMetadata("finnor-worker");
       const capabilities = workerCapabilities();
+      const target = process.env.FINNOR_WORKER_RUNTIME === "ec2" && !process.env.ECS_CONTAINER_METADATA_URI_V4
+        ? "ec2" : process.env.ECS_CONTAINER_METADATA_URI_V4 ? "legacy" : null;
       res.writeHead(200, {
         "content-type": "application/json",
         "cache-control": "no-store, max-age=0",
@@ -191,7 +193,7 @@ export function createSseGateway(): http.Server {
         "x-finnor-environment": release.environment,
         "x-finnor-version": release.version,
       });
-      res.end(JSON.stringify({ ok: true, realtime: true, capabilities, release }));
+      res.end(JSON.stringify({ ok: true, realtime: true, capabilities, release, target }));
       return;
     }
     if (req.method === "GET" && url.pathname === "/events") {
