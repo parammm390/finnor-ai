@@ -47,6 +47,15 @@ describe("instruction-routing policy", () => {
   });
 
   it.each([
+    "Summarize this note: growth down 300bps, exit at 9x",
+    "Could you translate this note: growth down 300bps, exit at 9x?",
+    "Please explain this statement: growth down 300bps, exit at 9x",
+  ])("does not treat a request to interpret supplied text as a parameter change: %s", (instruction) => {
+    expect(routeAsIntake(instruction, { selectedEntities: [{ entityType: "pe_deal", entityId: "152e20ce-7cfc-48b4-9d65-a084ed2ce633" }] }).route)
+      .toBe("CONVERSATION");
+  });
+
+  it.each([
     "Hey, update the closing condition after the lender confirms",
     "Research current private-equity diligence trends",
     "What is blocking this deal?",

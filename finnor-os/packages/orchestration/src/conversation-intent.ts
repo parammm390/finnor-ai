@@ -10,7 +10,7 @@ function unquotedInstruction(instruction: string): string {
 export function isBusinessParameterChange(instruction: string): boolean {
   const value = unquotedInstruction(instruction).trim()
     .replace(/^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?/i, "");
-  if (/^(?:what|how|which|why|when|where|who|is|are|do|does|did|can|could|would|if|explain)\b/i.test(value)) return false;
+  if (/^(?:what|how|which|why|when|where|who|is|are|do|does|did|can|could|would|if|summari[sz]e|rephrase|translate|explain)\b/i.test(value)) return false;
   return /\b(?:growth(?:\s+rate)?|(?:entry|exit)(?:\s+multiple)?|leverage|(?:ebitda\s+)?margin|discount\s+rate|interest\s+rate)\s+(?:(?:up|down)\s+(?:by\s+)?|at\s+|to\s+|by\s+|=\s*)(?:[+-]?\d+(?:\.\d+)?)\s*(?:%|x\b|bps\b|basis\s+points\b)/i.test(value);
 }
 
