@@ -178,6 +178,7 @@ export function evaluatePriceLeakage(input: FieldTestReconciliationInput, candid
       const observedAt = outcome ? time(outcome.observedAt) : Infinity;
       if (!isEnrolled || !changed || !validated || !approval || !outcome ||
           !['VERIFIED_READBACK', 'REVERSED'].includes(outcome.status) ||
+          outcome.providerKey !== posting.canonicalObjectId ||
           !corroborated(outcome.providerReadbackRef) || !corroborated(approval.signedAuthorizationRef) ||
           approval.authorizedActionDigest !== change!.changedActionDigest ||
           time(approval.authorizedAt) < decisionAt || time(approval.authorizedAt) > time(posting.accrualAt) ||

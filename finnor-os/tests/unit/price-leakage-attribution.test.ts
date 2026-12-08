@@ -58,7 +58,7 @@ function fixture(): FieldTestReconciliationInput {
       signedAuthorizationRef: ref('signed-auth'),
     }],
     executionOutcomes: [
-      {interventionId: 'treated', status: 'VERIFIED_READBACK', observedAt: date(11), providerKey: 'post-A',
+      {interventionId: 'treated', status: 'VERIFIED_READBACK', observedAt: date(11), providerKey: 'posted-item-A',
         providerReadbackRef: ref('dest-read'), manualAttestationRef: null, overrideOrFailureNote: null, partialEffectRatio: null},
       {interventionId: 'holdout', status: 'NONADOPTED', observedAt: date(12), providerKey: null,
         providerReadbackRef: null, manualAttestationRef: null, overrideOrFailureNote: null, partialEffectRatio: null},
@@ -137,6 +137,16 @@ describe('S7 price-leakage pilot', () => {
     expect(result.fieldAttributionLedger.attributableNetProfitAfterCosts).toEqual({lower: '47', upper: '53'});
     expect(result.fieldAttributionLedger.interventions.find((item) => item.interventionId === 'refused')
       ?.attributableNetProfitAfterCosts).toEqual(money('-5'));
+  });
+
+  it('does not recognize a posting when the destination readback names another object', () => {
+    const input = fixture();
+    input.executionOutcomes[0]!.providerKey = 'unrelated-posting';
+    const result = reconcileFieldTestAttribution(input);
+    expect(result.priceLeakage).toMatchObject({
+      financeRecognized: false, reasons: expect.arrayContaining(['PRICE_POSTING_CHAIN_UNPROVEN']),
+    });
+    expect(result.fieldAttributionLedger.attributableNetProfitAfterCosts).toBeNull();
   });
 
   it.each([
