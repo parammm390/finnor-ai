@@ -58,6 +58,14 @@ function review(runs: UnderwritingRun[], overrides: Partial<Parameters<typeof co
 }
 
 describe("Canvas committee basis", () => {
+  it("keeps the superseded exhibit pin visible without offering an action or exposing outputs", () => {
+    const staleIc: IcWorkspace = { ...ic, underwriting: { ...ic.underwriting!, eligibleUnderPinnedPolicy: false, eligibilityBlockers: ["ENTRY_SOURCE_SUPERSEDED"] } }
+    const { basis, candidate } = review([pin], { ic: staleIc })
+    expect(basis).toMatchObject({ truthState: "STALE", payload: { runId: PIN_ID, modelVersionId: pin.modelVersionId, state: "stale", reason: expect.stringContaining("cited exhibit"), outputs: [], nextAction: null } })
+    expect(candidate?.payload).toMatchObject({ runId: PIN_ID, evidenceFreshness: "stale", outputs: [] })
+    expect(review([], { ic: staleIc, underwriting: null }).basis?.payload).toMatchObject({ runId: PIN_ID, state: "stale" })
+  })
+
   it("keeps the older IC pin separate from a known failed, invalid candidate", () => {
     const failed: UnderwritingRun = { ...newer, status: "FAILED", validity: "INVALID", result: { ...newer.result, status: "FAILED", validity: "INVALID" } }
     const { basis, candidate } = review([failed, pin])

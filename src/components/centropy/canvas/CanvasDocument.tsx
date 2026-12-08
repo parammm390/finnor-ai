@@ -47,6 +47,7 @@ function Truth({ state }: { state: CanvasBlock["truthState"] }) { return <span c
 function readinessBlockerLabel(code: string): string {
   if (code === "MISSING_EXACT_MEMO_RECOMMENDATION_OR_RUN") return "The committee basis is missing a current memo, matching recommendation, or pinned underwriting run."
   if (code === "RECOMMENDATION_BASIS_STALE") return "The recommendation does not match the current memo and underwriting run."
+  if (code === "ENTRY_SOURCE_SUPERSEDED") return "A cited exhibit for the pinned underwriting run was superseded."
   if (code.startsWith("REQUIRED_QUESTION:")) return `Required question ${code.slice("REQUIRED_QUESTION:".length)} is unresolved.`
   return code.replaceAll("_", " ").toLowerCase()
 }
@@ -178,7 +179,10 @@ function BlockContent({ root, workId, onSelectProgramWork, block, onInspectEntit
     case "decision_receipt": return <div className="ct-decision-receipt"><FileCheck2 size={24} /><div><strong>{block.payload.status}</strong><p>{block.payload.result}</p>{block.payload.failure ? <p className="ct-canvas-block__warning">{block.payload.failure}</p> : null}<small>{block.payload.finalizedAt ? `Finalized ${dateLabel(block.payload.finalizedAt)}` : "Awaiting finalization"}</small></div></div>
     case "decision_basis": return <BasisContent payload={block.payload} workspace={ic} writable={icReady && basisReview?.canVote} href={basisReview?.href} onOpenArtifact={onOpenArtifact} />
     case "underwriting_summary": return <UnderwritingContent payload={block.payload} workspace={underwriting} writable={underwritingReady && !basisReview?.historical} onRefresh={onRefresh} workId={workId} />
-    case "ic_governance": return <IcContent payload={block.payload} workspace={ic} basisReview={basisReview} writable={icReady && !basisReview?.historical} onRefresh={basisReview?.historical ? undefined : onRefresh} onSelectIcCase={onSelectIcCase} onInspectEntity={onInspectEntity} onOpenArtifact={onOpenArtifact} onOpenDraft={basisReview?.historical ? undefined : onOpenDraft} createdDeck={createdDeck} workDeck={workDeck} onDeckCreated={onDeckCreated} />
+    case "ic_governance": {
+      const readOnly = basisReview?.historical || ic?.underwriting?.eligibilityBlockers.includes("ENTRY_SOURCE_SUPERSEDED")
+      return <IcContent payload={block.payload} workspace={ic} basisReview={basisReview} writable={icReady && !readOnly} onRefresh={readOnly ? undefined : onRefresh} onSelectIcCase={readOnly ? undefined : onSelectIcCase} onInspectEntity={onInspectEntity} onOpenArtifact={onOpenArtifact} onOpenDraft={readOnly ? undefined : onOpenDraft} createdDeck={createdDeck} workDeck={workDeck} onDeckCreated={onDeckCreated} />
+    }
   }
 }
 

@@ -38,8 +38,9 @@ function decisionBasis(underwriting: (UnderwritingWorkspace & { exactPin?: Run }
   const pin = ic.underwriting?.run
   const ref = { ...result, modelVersionId: pin?.id === runId ? pin?.modelVersionId ?? null : null, votingBasisVersion: ic.case.votingBasisVersion ?? null }
   if (!runId) return { ...ref, state: "blocked", reason: "This committee case has no pinned underwriting run." }
+  if (underwriting && (ic.case.investmentCaseId !== underwriting.investmentCase.id || ic.case.dealId !== underwriting.investmentCase.dealId)) return { ...ref, state: "blocked", reason: "The committee and underwriting reads refer to different investment cases or deals." }
+  if (pin?.id === runId && ic.underwriting?.eligibilityBlockers.includes("ENTRY_SOURCE_SUPERSEDED")) return { ...ref, state: "stale", reason: "A cited exhibit for the pinned run was superseded. Its outputs cannot be used for this decision." }
   if (!underwriting) return { ...ref, state: "blocked", reason: "The underwriting read needed to verify this pin is unavailable." }
-  if (ic.case.investmentCaseId !== underwriting.investmentCase.id || ic.case.dealId !== underwriting.investmentCase.dealId) return { ...ref, state: "blocked", reason: "The committee and underwriting reads refer to different investment cases or deals." }
   const run = underwriting.runs.find((item) => item.id === runId) ?? (underwriting.exactPin?.id === runId ? underwriting.exactPin : null)
   const invalidated = underwriting.invalidatedRuns?.find((item) => item.id === runId)
   if (!run && invalidated && pin?.id === runId && invalidated.modelVersionId === pin.modelVersionId) return { ...ref, state: "stale", reason: "The pinned run’s evidence no longer qualifies for the underwriting read." }
@@ -219,12 +220,13 @@ export function composeCanvasDocument(params: { thread: LoadedConversationThread
     .filter((item) => item.computedAt && Number.isFinite(Date.parse(item.computedAt)))
     .sort((left, right) => Date.parse(right.computedAt!) - Date.parse(left.computedAt!) || left.id.localeCompare(right.id))[0] ?? null
   if (underwriting) {
-    const run = candidate?.status !== "INVALIDATED" ? candidate : null
+    const sameCase = ic?.case.investmentCaseId === underwriting.investmentCase.id && ic.case.dealId === underwriting.investmentCase.dealId
+    const candidateStale = candidate?.status === "INVALIDATED" || Boolean(candidate && sameCase && candidate.id === basis.runId && basis.state === "stale")
+    const run = candidateStale ? null : candidate
     const version = underwriting.modelVersions.find((item) => item.id === candidate?.modelVersionId) ?? null
     const model = underwriting.models.find((item) => item.id === version?.modelId) ?? null
     const scenario = underwriting.scenarios.find((item) => item.id === run?.scenarioId) ?? null
     const caseNodes = projection?.nodes.filter((node) => node.ref.id === underwriting.investmentCase.id || node.ref.id === run?.id) ?? []
-    const sameCase = ic?.case.investmentCaseId === underwriting.investmentCase.id && ic.case.dealId === underwriting.investmentCase.dealId
     const asOf = candidate?.computedAt ?? underwriting.investmentCase.updatedAt
     blocks.push({
       id: `underwriting:${underwriting.investmentCase.id}`, type: "underwriting_summary", schemaVersion: 1, sourceKind: "underwriting", title: "Latest underwriting candidate", payload: {
@@ -234,13 +236,13 @@ export function composeCanvasDocument(params: { thread: LoadedConversationThread
         scenarioName: scenario?.name ?? (run ? run.scenarioId ? "Scenario name unavailable" : "Base case" : "Scenario unavailable"),
         runId: candidate?.id ?? null,
         basisRelation: sameCase && candidate ? candidate.id === basis.runId ? "pinned" : "not_pinned" : "unverified",
-        evidenceFreshness: candidate?.status === "INVALIDATED" ? "stale" : run ? "current" : "unknown",
+        evidenceFreshness: candidateStale ? "stale" : run ? "current" : "unknown",
         status: candidate?.status ?? "NO RUN", validity: candidate?.validity ?? "UNKNOWN",
         outputs: outputsOf(run),
         failedChecks: run?.result?.checks.filter((check) => !check.passed).map((check) => ({ nodeId: check.nodeId, code: check.code, message: check.message, severity: check.severity })) ?? [],
       },
       entityRefs: entityRefs(caseNodes), sourceRefs: sourceRefs(caseNodes), workRefs: run?.workId ? [{ workId: run.workId, recordType: "underwriting_run", recordId: run.id }] : [],
-      truthState: candidate?.status === "INVALIDATED" ? "STALE" : run ? "KNOWN" : underwriting.invalidatedRuns?.length ? "PARTIAL" : "KNOWN_EMPTY", asOf, createdAt: underwriting.investmentCase.createdAt, updatedAt: asOf,
+      truthState: candidateStale ? "STALE" : run ? "KNOWN" : underwriting.invalidatedRuns?.length ? "PARTIAL" : "KNOWN_EMPTY", asOf, createdAt: underwriting.investmentCase.createdAt, updatedAt: asOf,
     })
   }
   if (ic) {

@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "129a93eba6b373aae96432fa798fce27ca3a06420649c1c58290484ca32b6f61"
+      "sha256": "25bb9b40bb316edcd42625749456f8dcfe61c6c819270569bd25f6b6c50ea5b2"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -340,7 +340,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/CanvasDocument.tsx",
-      "sha256": "6bb571d739470a48941715fd5f04eb7a1d69d87a899b5890b93ccdbcb27d6575"
+      "sha256": "f8033d5e5259d82afe65591a1c3ff75651ef33e76ded9c61cd726f3dbcfaf51f"
     },
     {
       "path": "src/components/centropy/lib/centropy-auth.tsx",
@@ -2304,7 +2304,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "c1557281c0b2560a15a936c37863c86899507ac486bec3917e02ee16ecb38350"
+      "sha256": "ac25bdadcd3a1aab621652fed8b972f02c876e74791f41054b5a52924cebddaf"
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -2360,7 +2360,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/evidence-execution/consumer.ts",
-      "sha256": "2853f6220332affc1f064ac571f423e06f523827086be97c58c307445e509771"
+      "sha256": "f034818458b8868512f0cd0a2f4972126c9e2fdea4b110a42c786c4ed4e05e3c"
     },
     {
       "path": "finnor-os/packages/private-equity/src/evidence-execution/continuation.ts",
@@ -2416,7 +2416,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/ic-repository.ts",
-      "sha256": "301641a15d555bc407e46db64ad2c9e8a5c0d08ddbb137992a90c149fb3b133c"
+      "sha256": "7f3d43d2373815a69adc4a2f789441dd9671b34b65a22bb6dbf530ebb7369e0b"
     },
     {
       "path": "finnor-os/packages/private-equity/src/ic-telemetry.ts",
@@ -2748,7 +2748,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "12a7d68e7da487870380b5bdb4c37a3dce3392632167bf62cb496599995319d0"
+      "sha256": "a5dda1b85fccf542b5de502adf4f5914d605dd411dd4b4ed0503f552b6cf2a7d"
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3168,7 +3168,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-manifest.generated.ts",
-      "sha256": "7d8fdbdb97859c96305d52f4c6221a3fbb5566ade6fd820c95bd024d1872520d"
+      "sha256": "97ed70e19eee4cdcac2238206ec3583267a2f5fc0117b534161caa39edd484bc"
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-paths.ts",
@@ -4600,7 +4600,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/canvas-compose.ts",
-      "sha256": "d91e69a599a31864c7235489347c4b710abafe7109544b63140a02b51c1c991a"
+      "sha256": "6a6359f0d368db1d689488802745a7864f5c70922f6822ff5e86a46876fb309f"
     },
     {
       "path": "src/components/centropy/canvas/causal-replay-contract.ts",
@@ -6243,5 +6243,5 @@ export default {
       "sha256": "58ff4173ce9c682dadb5797622c14f3a0549f488b58d5dcb7566def825d1cc4d"
     }
   ],
-  "sourceDigest": "7a7f84b84e903f7dbf6fe293999a7e850fa1e5c0cf71800e2428ecc1c5b48614"
+  "sourceDigest": "fd14f841897e04082196ba46625786244317ccb258c16d6c5bcad7ee72f73652"
 } as const;
