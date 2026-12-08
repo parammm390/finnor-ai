@@ -7,6 +7,8 @@ Choose the entry point for the person doing the work.
 | Person and task | Entry point | What opens |
 | --- | --- | --- |
 | Owner investigating a deal | `/centropy` | Thread, composer and persisted Canvas. WORLD opens Company Brain, Digital Twin, Work and workforce inspection in context. |
+| Owner starting or resuming bot work | `/centropy/bots` | Bot responsibilities, private conversations and mission review for a selected deal. |
+| Owner reviewing running work and decisions | `/centropy?view=work` | Active Work, attention, workflow recovery and artifact creation. |
 | Employee picking up assigned work | `/centropy/desk` | The employee's scoped Work list, with links to individual briefs. |
 | Employee returning to a brief | `/centropy/desk/work?workId=<uuid>` | The current brief and affected review for an accessible Work record. A direct link still requires server-side visibility. |
 | Workforce participant inspecting their contracts | `/centropy/workforce` | The participant workspace under that person's current authority. |

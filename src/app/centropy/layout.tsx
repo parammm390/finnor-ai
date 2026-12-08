@@ -4,5 +4,5 @@ import { CentropyAuthProvider } from "@/components/centropy/lib/centropy-auth"
 import { CentropyHost } from "@/components/centropy/shell/CentropyHost"
 
 export default function CentropyLayout({ children }: { children: ReactNode }) {
-  return <CentropyAuthProvider><Suspense fallback={<div style={{ minHeight: "100vh", background: "#03070c" }} />}><CentropyHost>{children}</CentropyHost></Suspense></CentropyAuthProvider>
+  return <CentropyAuthProvider><Suspense fallback={<div style={{ minHeight: "100vh", background: "#141414" }} />}><CentropyHost>{children}</CentropyHost></Suspense></CentropyAuthProvider>
 }
