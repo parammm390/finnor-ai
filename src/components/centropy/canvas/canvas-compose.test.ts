@@ -57,6 +57,7 @@ const ic: IcWorkspace = {
   questions: [], recommendations: [], currentRecommendation: null, votes: [], dissents: [], conditions: [],
   decisionProposal: null, decision: null, decisionProof: null, readiness: { votingEligible: false, decisionEligible: false, blockers: [], aggregation: null },
   controls: {}, controlBlockers: {}, asOf: REVIEW_AT,
+  packetRevision: null,
 }
 
 function review(runs: UnderwritingRun[], overrides: Partial<Parameters<typeof composeCanvasDocument>[0]> = {}, invalidatedRuns?: UnderwritingWorkspace["invalidatedRuns"], exactPin?: UnderwritingRun) {

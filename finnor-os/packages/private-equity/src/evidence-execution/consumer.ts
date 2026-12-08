@@ -127,12 +127,11 @@ export async function assertEvidenceSnapshotCurrent(ctx:PeMutationContext,snapsh
  await assertCommitteeFinancialInputsCurrent(ctx,snapshot,client,lock);
  await assertConfidentialSnapshotCurrent(ctx,snapshot,client,lock);
  await assertPrimarySnapshotCurrent(ctx,snapshot,client,lock);
- await assertCitedEntryExhibits(ctx,snapshot,client,lock,options?.allowHistoricalCitedEntry);
  for(const input of Object.values(snapshot.values))for(const ref of input.provenance.filter(r=>r.kind==='evidence_derivation')){
   const derivation=await currentDerivation(ctx,ref.id,client),output=derivation.result?.outputs[ref.anchorId??''];if(!output||output.kind!=='scalar'||output.value!==input.value||input.truthClass!=='DERIVED_VALUE'||input.status!=='KNOWN'||ref.semanticHash!==derivation.result?.digest)throw Error('DERIVATION_CONSUMER_PROVENANCE_OR_CURRENTNESS_FAILED');
   if(client)await assertDependencies(ctx,derivation.invalidationKeys,client,lock);
  }
- await assertCitedEntryExhibitsCurrent(ctx,snapshot,client,lock);
+ await assertCitedEntryExhibits(ctx,snapshot,client,lock,options?.allowHistoricalCitedEntry);
 }
 /** For existing IC transaction helpers without a context parameter, use only
  * the principal already bound by Core withTenantTransaction. Legacy runs have
