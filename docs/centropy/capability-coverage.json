@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-08T11:45:09.830Z",
-  "sourceBaseCommit": "9a853f5f3dc369001ca0a860d650e8a520aa704c",
+  "generatedAt": "2026-12-08T12:05:04.707Z",
+  "sourceBaseCommit": "21237127e30c3345a6d6ab7283e85c7a3a478078",
   "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -160,21 +160,21 @@
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "works/:ref/objective",
       "method": "POST",
-      "line": 390,
+      "line": 394,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "instructions/:ref/cancel",
       "method": "POST",
-      "line": 537,
+      "line": 541,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "works/:ref",
       "method": "GET",
-      "line": 772,
+      "line": 776,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -1190,7 +1190,7 @@
       },
       {
         "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
-        "sha256": "7b3c85303ef027fe24369b9c505a23cdee2a7ce647225d8cef8296f218bfffb6"
+        "sha256": "e42f854b2b7d28c4ca334c5a1fe616b6c5fd1e1e4d1a7550c91c7f3ab3e3d584"
       },
       {
         "file": "src/components/centropy/runtime/instruction-events.ts",
@@ -2228,7 +2228,6 @@
       "timeoutClass": "WRITE",
       "tests": [
         "e2e/centropy-human-controls.spec.ts",
-        "e2e/centropy-owner-login.spec.ts",
         "finnor-os/tests/integration/user-prefs-route.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/user-prefs/route.ts",
@@ -7359,7 +7358,6 @@
         "e2e/centropy-cross-session-draft.spec.ts",
         "e2e/centropy-ic-deck-work-action.spec.ts",
         "e2e/centropy-live-host.spec.ts",
-        "e2e/centropy-owner-login.spec.ts",
         "e2e/centropy-real-demo.spec.ts",
         "finnor-os/tests/integration/keyset-pagination.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
@@ -7979,7 +7977,6 @@
       "timeoutClass": "READ",
       "tests": [
         "e2e/centropy-human-controls.spec.ts",
-        "e2e/centropy-owner-login.spec.ts",
         "finnor-os/tests/integration/user-prefs-route.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/user-prefs/route.ts",
@@ -7990,7 +7987,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "user-prefs",
           "method": "GET",
-          "line": 228,
+          "line": 232,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -8667,7 +8664,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "works/:ref",
           "method": "GET",
-          "line": 772,
+          "line": 776,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -9086,7 +9083,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "actions",
           "method": "POST",
-          "line": 409,
+          "line": 413,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -36448,7 +36445,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "instructions/:ref/cancel",
           "method": "POST",
-          "line": 537,
+          "line": 541,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -39178,7 +39175,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "outcome-packs",
           "method": "POST",
-          "line": 482,
+          "line": 486,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -43863,7 +43860,6 @@
         "e2e/centropy-cross-session-draft.spec.ts",
         "e2e/centropy-ic-deck-work-action.spec.ts",
         "e2e/centropy-live-host.spec.ts",
-        "e2e/centropy-owner-login.spec.ts",
         "e2e/centropy-real-demo.spec.ts",
         "finnor-os/tests/integration/keyset-pagination.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
@@ -46879,7 +46875,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "works/:ref/objective",
           "method": "POST",
-          "line": 390,
+          "line": 394,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -47201,7 +47197,6 @@
       "timeoutClass": "WRITE",
       "tests": [
         "e2e/centropy-human-controls.spec.ts",
-        "e2e/centropy-owner-login.spec.ts",
         "finnor-os/tests/integration/user-prefs-route.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/user-prefs/route.ts",
