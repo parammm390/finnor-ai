@@ -225,6 +225,13 @@ export async function appendEnterpriseFieldTestEntry(
   if (pilot && 'interventionId' in parsed && parsed.interventionId !== null &&
       !pilot.eligibleLines.some((line) => line.interventionId === parsed.interventionId))
     fail('PRICE_CASE_NOT_ENROLLED');
+  if (pilot && input.entryKind === 'INTERVENTION_CHANGE' && input.revisionOf) {
+    const parent = await readStoredEconomicRecord(ctx, input.revisionOf);
+    if (parent.estimandId !== mandateRecord.ref.id || parent.payload.entryKind !== 'INTERVENTION_CHANGE' ||
+        !('interventionId' in parsed) ||
+        parseFieldTestInterventionChange(parent.payload.entry).interventionId !== parsed.interventionId)
+      fail('PRICE_INTERVENTION_CHANGE_HISTORY_CONFLICT');
+  }
   const freezeBefore = pilot && input.entryKind === 'INTENDED_ACTION' ? mandate.periodStartAt : undefined;
   if (freezeBefore && 'registeredAt' in parsed && Date.parse(parsed.registeredAt) >= Date.parse(freezeBefore))
     fail('PRICE_INTENDED_ACTION_REGISTRATION_LATE');
