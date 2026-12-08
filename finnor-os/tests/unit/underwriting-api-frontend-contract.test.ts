@@ -83,6 +83,37 @@ describe("P4 underwriting API and frontend truth contracts", () => {
     expect(UnderwritingCreateScenarioSchema.parse(body)).toEqual(body);
     expect(UnderwritingCreateScenarioSchema.safeParse({ ...body, parentScenarioId: UUID_2 }).success).toBe(false);
     expect(UnderwritingCreateScenarioSchema.safeParse({ ...body, scenario: { ...body.scenario, overrides: Array.from({ length: 101 }, () => body.scenario.overrides[0]) } }).success).toBe(false);
+
+    const withBasis = {
+      ...body,
+      scenario: {
+        ...body.scenario,
+        branchBasis: {
+          parentRunId: UUID,
+          parentInputHash: SEMANTIC_HASH,
+          parentResultHash: SEMANTIC_HASH,
+          modelVersionId: UUID_2,
+          modelSemanticHash: SEMANTIC_HASH,
+          engineVersion: "1.0.0",
+          worldAt: "2026-06-30T23:59:59.000Z",
+          sourceCutDigest: SEMANTIC_HASH,
+          rebased: false as const,
+          promoted: false as const,
+          patch: [{
+            nodeId: "exit.multiple",
+            unit: "multiple" as const,
+            shape: "scalar" as const,
+            valueType: "decimal" as const,
+            fromValue: "9",
+            toValue: "7",
+            reason: "Explicit downside",
+          }],
+        },
+      },
+    };
+    expect(UnderwritingCreateScenarioSchema.parse(withBasis)).toEqual(withBasis);
+    expect(UnderwritingCreateScenarioSchema.safeParse({ ...withBasis, scenario: { ...withBasis.scenario, branchBasis: { ...withBasis.scenario.branchBasis, rebased: true } } }).success).toBe(false);
+    expect(UnderwritingCreateScenarioSchema.safeParse({ ...withBasis, scenario: { ...withBasis.scenario, branchBasis: { ...withBasis.scenario.branchBasis, promoted: true } } }).success).toBe(false);
   });
 
   it("enforces the exact 2,500-cell sensitivity ceiling and explicit output nodes", () => {

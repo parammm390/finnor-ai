@@ -94,6 +94,96 @@ export interface UnderwritingNodeResult {
   calculation: string
 }
 
+export interface UnderwritingBranchParentRef {
+  parentRunId: string
+  parentInputHash: string
+  parentResultHash: string
+  modelVersionId: string
+  modelSemanticHash: string
+  engineVersion: string
+  worldAt: string
+  sourceCutDigest: string
+  rebased: false
+  promoted: false
+}
+
+export interface UnderwritingBranchExecutionProof {
+  mode: "EXACT_INCREMENTAL" | "FULL_FALLBACK"
+  fallbackReason?: string
+  affectedNodeIds: string[]
+  recomputedNodeCount: number
+  reusedNodeCount: number
+  totalNodeCount: number
+  parentRunId?: string
+  parentResultHash?: string
+  oracleVerified?: boolean
+}
+
+export type UnderwritingInputChangeKind =
+  | "ASSUMPTION_OVERRIDE"
+  | "SOURCE_DATA_UPDATE"
+  | "TRUTH_STATUS_CHANGE"
+  | "MIXED"
+
+export interface UnderwritingInputChangeClassification {
+  worldAtChanged: boolean
+  sourceCutChanged: boolean
+  assumptionChangedIds: string[]
+  sourceDataChangedIds: string[]
+  truthStatusChangedIds: string[]
+  mixedChangedIds: string[]
+  byNodeId: Record<string, {
+    nodeId: string
+    kind: UnderwritingInputChangeKind
+    valueChanged: boolean
+    provenanceChanged: boolean
+    truthClassChanged: boolean
+    statusChanged: boolean
+  }>
+}
+
+export interface UnderwritingFormulaDiff {
+  leftModelHash: string
+  rightModelHash: string
+  addedNodes: string[]
+  removedNodes: string[]
+  changedFormulas: string[]
+  changedDependencies: string[]
+  changedUnitsOrTypes: string[]
+  changedChecks: string[]
+  changedPolicies: string[]
+}
+
+export interface UnderwritingStandaloneInputEffect {
+  nodeId: string
+  overrideValue: UnderwritingValue
+  standaloneValue: UnderwritingValue | null
+  standaloneDelta: UnderwritingValue | null
+}
+
+export interface UnderwritingInteractionOutputDecomposition {
+  outputNodeId: string
+  shape: "scalar" | "series"
+  unit: string
+  currency?: string
+  changedInputIds: string[]
+  classification: "SINGLE_INPUT_EFFECT" | "EXACTLY_ADDITIVE" | "NON_ADDITIVE_INTERACTION" | "INDETERMINATE_STANDALONE_FAILURE"
+  baseValue: UnderwritingValue
+  jointValue: UnderwritingValue
+  jointDelta: UnderwritingValue
+  sumOfStandaloneDeltas: UnderwritingValue | null
+  interactionResidual: UnderwritingValue | null
+  standaloneEffects: UnderwritingStandaloneInputEffect[]
+}
+
+export interface UnderwritingScenarioInteractionAnalysis {
+  schemaVersion: "underwriting-interaction-analysis.v1"
+  multiInput: boolean
+  overrideNodeIds: string[]
+  hasNonAdditiveInteraction: boolean
+  outputs: Record<string, UnderwritingInteractionOutputDecomposition>
+}
+
 export interface UnderwritingRun {
   id: string
   modelVersionId: string
@@ -110,7 +200,14 @@ export interface UnderwritingRun {
   status: "SUCCEEDED" | "FAILED"
   validity: "VALID" | "INVALID" | "INCOMPLETE" | "NON_CONVERGENT"
   failureCode: string | null
-  inputSnapshot: { schemaVersion: string; investmentCaseId: string; worldAt: string; semanticHash: string; values: Record<string, UnderwritingInput> }
+  inputSnapshot: {
+    schemaVersion: string
+    investmentCaseId: string
+    worldAt: string
+    semanticHash: string
+    parentBasis?: UnderwritingBranchParentRef
+    values: Record<string, UnderwritingInput>
+  }
   result: {
     status: "SUCCEEDED" | "FAILED"
     validity: "VALID" | "INVALID" | "INCOMPLETE" | "NON_CONVERGENT"
@@ -134,10 +231,21 @@ export interface UnderwritingRunDiff {
   modelSemanticHashChanged: boolean
   engineVersionChanged: boolean
   scenarioIdentityChanged: boolean
+  worldAtChanged?: boolean
+  sourceCutChanged?: boolean
+  isolatedAssumptionComparison?: boolean
   artifactBindingChanged: boolean
+  parentReference?: {
+    explicitParentRunId: string | null
+    matchesLeftParent: boolean
+    parentBasis: UnderwritingBranchParentRef | null
+  }
+  formulaDiff?: UnderwritingFormulaDiff | null
   changedInputs: Record<string, { left: UnderwritingInput | null; right: UnderwritingInput | null }>
+  inputChangesByKind?: UnderwritingInputChangeClassification
   causalAttribution: "DEPENDENCY_GRAPH" | "MODEL_CHANGED"
   causalChangedInputsByOutput: Record<string, string[]>
+  interactionAnalysis?: UnderwritingScenarioInteractionAnalysis | null
   changedOutputs: Record<string, { left: UnderwritingValue | null; right: UnderwritingValue | null }>
   changedChecks: string[]
   sponsorCashFlowsChanged: boolean

@@ -98,7 +98,17 @@ test("Atlas growth falls exactly 300bps and exit rises to 9x in one persisted br
     const unchangedBase = after.runs.find((run) => run.id === baseRunId)
     expect(unchangedBase?.inputHash).toBe(base?.inputHash)
     observed.baseHashAfter = unchangedBase?.inputHash
-    const diff = await get<{ changedInputs: Record<string, unknown>; changedOutputs: Record<string, { left: unknown; right: unknown }>; causalAttribution: string; causalChangedInputsByOutput: Record<string, string[]> }>(`underwriting/runs/diff?left=${baseRunId}&right=${branchRunId}`)
+    const diff = await get<{
+      changedInputs: Record<string, unknown>
+      changedOutputs: Record<string, { left: unknown; right: unknown }>
+      causalAttribution: string
+      causalChangedInputsByOutput: Record<string, string[]>
+      isolatedAssumptionComparison?: boolean
+      sourceCutChanged?: boolean
+      parentReference?: { explicitParentRunId: string | null; matchesLeftParent: boolean; parentBasis: { rebased: boolean; promoted: boolean } | null }
+      inputChangesByKind?: { assumptionChangedIds: string[]; sourceDataChangedIds: string[] }
+      interactionAnalysis?: { multiInput: boolean; hasNonAdditiveInteraction: boolean } | null
+    }>(`underwriting/runs/diff?left=${baseRunId}&right=${branchRunId}`)
     expect(Object.keys(diff.changedInputs).sort()).toEqual(["exit.multiple", "operating.revenue_growth"])
     expect(diff.causalAttribution).toBe("DEPENDENCY_GRAPH")
     expect(diff.changedOutputs["output.forecast.revenue"]).toMatchObject({ left: { [period]: "110" }, right: { [period]: "107" } })
@@ -109,14 +119,32 @@ test("Atlas growth falls exactly 300bps and exit rises to 9x in one persisted br
     const exitLineage = await explain("output.exit.enterprise_value")
     expect(JSON.stringify(revenueLineage)).toContain("operating.revenue_growth")
     expect(JSON.stringify(exitLineage)).toContain("exit.multiple")
+    expect(diff.isolatedAssumptionComparison).toBe(true)
+    expect(diff.sourceCutChanged).toBe(false)
+    expect(diff.parentReference?.explicitParentRunId).toBe(baseRunId)
+    expect(diff.parentReference?.matchesLeftParent).toBe(true)
+    expect(diff.parentReference?.parentBasis?.rebased).toBe(false)
+    expect(diff.parentReference?.parentBasis?.promoted).toBe(false)
+    expect(diff.inputChangesByKind?.assumptionChangedIds).toEqual(["exit.multiple", "operating.revenue_growth"])
+    expect(diff.inputChangesByKind?.sourceDataChangedIds).toEqual([])
+    expect(diff.interactionAnalysis?.multiInput).toBe(true)
+    expect(diff.interactionAnalysis?.hasNonAdditiveInteraction).toBe(true)
     observed.changedInputs = Object.keys(diff.changedInputs).sort()
     observed.changedOutputs = Object.keys(diff.changedOutputs).sort()
     observed.revenueDelta = diff.changedOutputs["output.forecast.revenue"]
     observed.exitValueDelta = diff.changedOutputs["output.exit.enterprise_value"]
     observed.revenueLineage = { nodeId: revenueLineage.nodeId, value: revenueLineage.value }
     observed.exitLineage = { nodeId: exitLineage.nodeId, value: exitLineage.value }
+    observed.nonAdditiveInteraction = diff.interactionAnalysis?.hasNonAdditiveInteraction ?? false
     await expect(lab.getByLabel("Persisted branch")).toContainText("Atlas growth down 300bps and exit 9x")
     await expect(lab.locator(".ct-scenario-lab__outputs")).toContainText("forecast revenue")
+    await expect(lab).toContainText("immutable, never rebased or promoted")
+    await expect(lab).toContainText("Non-additive multi-input interaction detected")
+    await lab.getByRole("button", { name: "Return to parent" }).click()
+    await expect(lab).toContainText("Viewing the immutable parent basis")
+    await lab.getByLabel("Persisted branch").selectOption(branchRunId)
+    await expect(lab.locator(".ct-scenario-lab__outputs")).toContainText("forecast revenue")
+    observed.reversibleReturnToParent = true
     observed.canvasComparison = true
     await page.reload()
     await page.getByRole("button", { name: "Open scenario laboratory" }).click()

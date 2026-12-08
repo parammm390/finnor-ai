@@ -81,7 +81,37 @@ export function formatUnderwritingDisplayValue(value: UnderwritingValue | null |
 
 export function matchingBaseRun(runs: UnderwritingRun[], branch: UnderwritingRun, preferredBaseId?: string | null): UnderwritingRun | null {
   const eligible = runs.filter((run) => !run.scenarioId && !run.sensitivityCell && run.modelVersionId === branch.modelVersionId && run.worldAt === branch.worldAt)
-  return preferredBaseId ? eligible.find((run) => run.id === preferredBaseId) ?? null : eligible[0] ?? null
+  const pinnedParentId = branch.inputSnapshot.parentBasis?.parentRunId
+  if (preferredBaseId) {
+    if (pinnedParentId && pinnedParentId !== preferredBaseId) return null
+    return eligible.find((run) => run.id === preferredBaseId) ?? null
+  }
+  if (pinnedParentId) return eligible.find((run) => run.id === pinnedParentId) ?? null
+  return eligible[0] ?? null
+}
+
+export function formatSignedUnderwritingDelta(delta: UnderwritingValue | null | undefined, unit?: string): string {
+  if (delta === null || delta === undefined) return "UNKNOWN"
+  if (typeof delta === "object") {
+    return Object.entries(delta)
+      .map(([period, amount]) => `${underwritingPeriodLabel(period)}: ${formatSignedUnderwritingDelta(amount, unit)}`)
+      .join("; ")
+  }
+  if (typeof delta !== "string" || !/^-?\d+(?:\.\d+)?$/.test(delta)) return String(delta)
+  const numeric = Number(delta)
+  if (!Number.isFinite(numeric)) return delta
+  const sign = numeric > 0 ? "+" : ""
+  if (unit === "rate") return `${sign}${(numeric * 100).toFixed(2)}%`
+  if (unit === "multiple") return `${sign}${numeric.toFixed(2)}×`
+  return `${sign}${numeric.toLocaleString(undefined, { maximumFractionDigits: unit === "money" ? 2 : 4 })}`
+}
+
+export function inputChangeKindLabel(kind: string | undefined): string {
+  if (kind === "ASSUMPTION_OVERRIDE") return "Assumption override"
+  if (kind === "SOURCE_DATA_UPDATE") return "Source data update"
+  if (kind === "TRUTH_STATUS_CHANGE") return "Truth status change"
+  if (kind === "MIXED") return "Mixed source + assumption"
+  return "Changed input"
 }
 
 export function resolveScenarioBranch(workspace: UnderwritingWorkspace, requestedRunId?: string | null, requestedBaseId?: string | null, requestedScenarioId?: string | null): { base: UnderwritingRun; branch: UnderwritingRun } | null {
