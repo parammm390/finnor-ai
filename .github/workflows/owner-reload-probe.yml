@@ -14,7 +14,6 @@ jobs:
         settle: ["0", "1"]
     env:
       PYTHONDONTWRITEBYTECODE: "1"
-      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/project-z-browsers
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -28,7 +27,22 @@ jobs:
             finnor-os/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm ci --prefix finnor-os --no-audit --no-fund
-      - run: timeout --kill-after=10s 3m npx --no-install playwright install chromium
+      - name: Install and verify the pinned Chromium
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/project-z-browsers
+        run: |
+          timeout --kill-after=10s 3m npx --no-install playwright install chromium
+          verify_chromium() {
+            node --input-type=module -e '
+              import { chromium } from "playwright"
+              const browser = await chromium.launch({ executablePath: chromium.executablePath(), timeout: 30_000 })
+              await browser.close()
+            '
+          }
+          if ! verify_chromium; then
+            timeout --kill-after=10s 3m npx --no-install playwright install-deps chromium
+            verify_chromium
+          fi
       - name: Prepare and install the locked disposable runtime
         run: |
           set -euo pipefail
@@ -37,6 +51,7 @@ jobs:
       - name: Run the signed browser flow on two cores
         env:
           PROBE_SETTLE: ${{ matrix.settle }}
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/project-z-browsers
         run: taskset -c 0,1 node scripts/project-z/run-native-ci.mjs --name=owner-reload-probe --evidence="$RUNNER_TEMP/owner-reload-probe" --browsers="$PLAYWRIGHT_BROWSERS_PATH" --probe-settled="$PROBE_SETTLE"
       - name: Report safe network and compilation observations
         if: ${{ always() }}
