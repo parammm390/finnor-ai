@@ -67,7 +67,7 @@ export function buildTypedAssumptionPatch(
       const baseRecord = fromValue && typeof fromValue === "object" ? (fromValue as Record<string, unknown>) : {};
       const nextRecord = override.value as Record<string, unknown>;
       const changedPeriods = Object.keys(nextRecord)
-        .filter((periodId) => canonicalSerialize(baseRecord[periodId]) !== canonicalSerialize(nextRecord[periodId]))
+        .filter((periodId) => canonicalSerialize(baseRecord[periodId] ?? null) !== canonicalSerialize(nextRecord[periodId] ?? null))
         .sort();
       periodIds = changedPeriods.length ? changedPeriods : Object.keys(nextRecord).sort();
     }
