@@ -1,3 +1,4 @@
+import { resolveCanonicalHumanPrincipal } from "@finnor/authority";
 import { standaloneGreetingLocale } from "./standalone-greeting";
 import { hydrateConversationMemory, scheduleConversationCompaction } from "./conversation-memory";
 import { isReadOnlyConversationQuestion } from "./conversation-intent";
@@ -11,8 +12,6 @@ import {
   searchEmployeeConversationMessages,
   updateEmployeeConversationMessageContext,
   updateEmployeeConversationThreadContext,
-  users,
-  withTenant,
 } from "@finnor/db";
 import { mirrorConversationMessageToZep, queryConsolidatedFacts } from "@finnor/memory";
 import { resolveParty } from "@finnor/read-models";
@@ -27,7 +26,8 @@ import {
   type EmployeeConversationMessage,
   type TenantContext,
 } from "@finnor/shared-types";
-import { and, eq } from "drizzle-orm";
+
+export { resolveCanonicalHumanPrincipal };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const CONSEQUENTIAL = /\b(?:email|call|text|contact|message|ask|tell|send|create|update|delete|remove|notify|handoff|delegate|assign|schedule|reschedule|share|approve|reject|close|waive|continue|finish|repeat|do\s+that)\b/i;
@@ -87,21 +87,6 @@ function validReference(value: unknown, source: ConversationReference["source"])
     ...(typeof candidate.mentionedAtSequence === "number" ? { mentionedAtSequence: candidate.mentionedAtSequence } : {}),
     currentTruthAsOf: new Date().toISOString(),
   };
-}
-
-export async function resolveCanonicalHumanPrincipal(ctx: TenantContext): Promise<string> {
-  const candidate = ctx.employeeId ?? (UUID.test(ctx.userId) ? ctx.userId : null);
-  if (!candidate || ctx.userId.startsWith("system:")) throw new Error("canonical_human_principal_required");
-  const active = await withTenant(ctx.tenantId, async (db) => {
-    const [row] = await db.select({ id: users.id }).from(users).where(and(
-      eq(users.tenantId, ctx.tenantId),
-      eq(users.id, candidate),
-      eq(users.status, "active"),
-    )).limit(1);
-    return row?.id ?? null;
-  }, candidate);
-  if (!active) throw new Error("canonical_human_principal_not_active");
-  return active;
 }
 
 /**

@@ -1,7 +1,7 @@
 import { createEmployeeConversationThread, InvalidKeysetCursorError, pageEmployeeConversationThreads } from "@finnor/db";
-import { resolveCanonicalHumanPrincipal } from "@finnor/orchestration";
+import { resolveCanonicalHumanPrincipal } from "@finnor/authority";
 import { errorResponse, requireContext } from "../../../lib/auth";
-import { ConversationBotPackSchema, CreateThreadSchema } from "../../../lib/product-control-schemas";
+import { ConversationBotPackSchema, CreateThreadSchema } from "../../../lib/conversation-thread-schemas";
 
 export async function GET(req: Request): Promise<Response> {
   try {

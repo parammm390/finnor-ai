@@ -1,4 +1,6 @@
-export type ModelSelection = "auto" | "ergo" | "sonnet" | "deepseek" | "mantle-openai-oss" | "mantle-qwen"
+import type { ModelSelectionInput } from "../../../../finnor-os/packages/policy-schema/src"
+
+export type ModelSelection = ModelSelectionInput
 
 export interface ModelOption {
   id: ModelSelection
@@ -9,6 +11,11 @@ export interface ModelOption {
 }
 
 export const MODEL_STORAGE_KEY = "centropy.modelSelection"
+
+export const MODEL_OPTIONS_WITH_USAGE_OFF = [
+  { id: "display:claude-fable-5.2", label: "Claude Fable 5.2" },
+  { id: "display:gpt-6.2-astra", label: "GPT-6.2 Astra" },
+] as const
 
 export const MODEL_OPTIONS: readonly ModelOption[] = [
   {
@@ -42,7 +49,13 @@ export const MODEL_OPTIONS: readonly ModelOption[] = [
 ] as const
 
 const MANTLE_OPTIONS: readonly ModelOption[] = [
-  { ...MODEL_OPTIONS[0]!, description: "Backend picks a model for each task from DeepSeek, GPT-OSS, and Qwen." },
+  { ...MODEL_OPTIONS[0]!, description: "GLM-5 plans and reviews Work, Kimi answers, MiniMax handles repairs, and Qwen classifies." },
+  { id: "mantle-glm-5", label: "GLM-5 · Planning", shortLabel: "GLM-5",
+    tierLabel: "Planning", description: "Plan complex Work and review candidate decisions." },
+  { id: "mantle-kimi-k2-5", label: "Kimi K2.5 · Analysis", shortLabel: "Kimi K2.5",
+    tierLabel: "Analysis", description: "Work through detailed questions and explain the answer." },
+  { id: "mantle-minimax-m2-5", label: "MiniMax M2.5 · Repair", shortLabel: "MiniMax M2.5",
+    tierLabel: "Repair", description: "Revise a plan after it fails a check or a requirement changes." },
   MODEL_OPTIONS[3]!,
   { id: "mantle-openai-oss", label: "GPT-OSS 120B", shortLabel: "GPT-OSS 120B",
     tierLabel: "Balanced", description: "OpenAI GPT-OSS 120B for interactive analysis and answers." },
