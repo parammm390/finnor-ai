@@ -1169,7 +1169,7 @@ export async function verifyRecurringUnderwritingCut(ctx: PeMutationContext, inp
       if (replay.status !== "SUCCEEDED" || replay.validity !== "VALID" || replay.resultSemanticHash !== run.result_hash) return null;
       models.push(row.model_definition);
     }
-    await assertEvidenceSnapshotCurrent(ctx, source.input_snapshot, client);
+    for (const run of [baseline, source]) await assertEvidenceSnapshotCurrent(ctx, run.input_snapshot, client);
     const difference = diffRuns(baseline.result, source.result);
     return {
       verifier: "underwriting_replay_v1",
