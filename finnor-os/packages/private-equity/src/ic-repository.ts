@@ -1746,7 +1746,7 @@ async function transitionCondition(ctx: PeMutationContext, input: {
     if (!IC_CONDITION_TRANSITIONS[condition.state].includes(input.targetState)) throw new PeDomainError("IC_INVALID_TRANSITION", `Condition cannot transition ${condition.state} -> ${input.targetState}`);
     const row = (await client.query<SqlRow>(
       `UPDATE finnor_os.pe_ic_conditions SET state=$3,verified_by=coalesce($4,verified_by),
-         resolved_at=CASE WHEN $3 IN ('SATISFIED','FAILED') THEN clock_timestamp() ELSE resolved_at END,
+         resolved_at=CASE WHEN $3 IN ('SATISFIED','FAILED') THEN clock_timestamp() WHEN $3='SUPERSEDED' THEN NULL ELSE resolved_at END,
          version=version+1,updated_at=clock_timestamp()
        WHERE tenant_id=$1 AND id=$2 AND version=$5 RETURNING *`,
       [bound.auth.tenantId, condition.id, input.targetState, input.verifiedBy ?? null, input.expectedConditionVersion],
