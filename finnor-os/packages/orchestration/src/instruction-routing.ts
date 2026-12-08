@@ -2,7 +2,7 @@ import type { DomainAction, OperatingInteractionContext } from "@finnor/shared-t
 import type { PlanGraph } from "@finnor/planning";
 import type { OperationalQueryDecision } from "./fast-read-lane";
 import { isConsequentialAction } from "./compiler";
-import { INFORMATIONAL_QUESTION, REQUESTED_WORK, businessParameterChangeClauses, hasRequestedBusinessEffect, isDocumentFinancialReviewQuestion, isPastedTextInterpretation, isReadOnlyConversationQuestion, isSuppliedAnalysisQuestion } from "./conversation-intent";
+import { INFORMATIONAL_QUESTION, REQUESTED_WORK, businessParameterChangeClauses, hasRequestedBusinessEffect, isDocumentFinancialReviewQuestion, isReadOnlyConversationQuestion, isSuppliedAnalysisQuestion, textInterpretationInstruction } from "./conversation-intent";
 import { ATOMIC_VERB } from "./instruction-effects";
 import { exactGrowthAndExitRequest } from "./objective-success";
 
@@ -29,7 +29,7 @@ const OBJECTIVE_SIGNALS = [
 const DIRECT_TARGET = /(?:\b[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b|\+\d{8,15}\b|\b[^\s@]+@[^\s@]+\.[^\s@]+\b)/i;
 const NAMED_TARGET = /\b(?:to|for|on)\s+(?:the\s+)?[\p{L}\d][\p{L}\d'’&.-]*(?:\s+[\p{L}\d][\p{L}\d'’&.-]*){0,5}\s*$/iu;
 const PREPARED_EFFECT = /\b(?:this|that|already[- ]prepared|exact)\b.*\b(?:message|task|document|finding|risk|condition|record)\b/i;
-const DELEGATED_WORK_REQUEST = /(?:^|[.!?;,\n]\s*|\b(?:and then|then|also)\s+)(?:(?:please|can you|could you|would you|will you|i (?:need|want) you to)\s+)*(?:research|investigate|monitor|track|audit|recheck|verify|check|build|handle|ensure|make sure|keep (?:checking|watching)|wait|follow up|recover|retry|replan|escalate|use (?:the )?browser)\b/i;
+const DELEGATED_WORK_REQUEST = /(?:^|[.!?;,\n]\s*|\b(?:and(?: then)?|then|also)\s+)(?:(?:please|can you|could you|would you|will you|i (?:need|want) you to)\s+)*(?:research|investigate|monitor|track|audit|recheck|verify|check|build|handle|ensure|make sure|keep (?:checking|watching)|wait|follow up|recover|retry|replan|escalate|use (?:the )?browser)\b/i;
 const QUESTION_OBJECTIVE_LANGUAGE = [
   /\b(?:and then|then|after|before|once|until|unless|if|whenever)\b/i,
   ...OBJECTIVE_SIGNALS.slice(1),
@@ -66,10 +66,16 @@ export function classifyInstructionRoute(input: {
   conversational?: boolean;
 }): InstructionRouteDecision {
   if (input.conversational) return { version: 1, route: "CONVERSATION", reasonCodes: ["non_business_conversation"] };
-  if (isPastedTextInterpretation(input.instruction)) return { version: 1, route: "CONVERSATION", reasonCodes: ["pasted_text_interpretation"] };
+  const afterInterpretation = textInterpretationInstruction(input.instruction);
   if (isDocumentFinancialReviewQuestion(input.instruction)) return { version: 1, route: "CONVERSATION", reasonCodes: ["document_financial_review"] };
   if (businessParameterChangeClauses(input.instruction).length) {
     return { version: 1, route: "OBJECTIVE", reasonCodes: [exactGrowthAndExitRequest(input.instruction) ? "exact_underwriting_scenario" : "business_parameter_change"] };
+  }
+  if (afterInterpretation !== undefined) {
+    const continuation = afterInterpretation.replace(/^(?:[.!?;,\s]|\b(?:and|then|also)\b)+/i, "");
+    return continuation
+      ? { version: 1, route: "OBJECTIVE", reasonCodes: ["business_work_detected"] }
+      : { version: 1, route: "CONVERSATION", reasonCodes: ["pasted_text_interpretation"] };
   }
   if (isSuppliedAnalysisQuestion(input.instruction)) return { version: 1, route: "CONVERSATION", reasonCodes: ["supplied_conditional_analysis"] };
   const requestedEffect = hasRequestedBusinessEffect(input.instruction);

@@ -3,8 +3,10 @@ import { DocumentValuationAssumptionsSchema, type DocumentValuationAssumptions }
 export const INFORMATIONAL_QUESTION = /^(?:(?:please\s+)?(?:how|what|which|where|when|who|is|are|do|does|did|can|could|would)\b|(?:please\s+)?(?:tell me|show(?:\s+me)?|pull\s+up|find|get|give me|list|summarize|explain)\b)|\?\s*$/i;
 export const REQUESTED_WORK = /^(?:please\s+)?(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:finish|complete|draft|share|assign|schedule|reschedule|continue|resume|prepare|build|analyze|review|calculate|reconcile|compare|create|update|delete|remove|send|email|call|approve|pay|execute|run|start)\b/i;
 
+const QUOTED_TEXT = /"(?:\\.|[^"\\])*"|“[^”]*”|‘[^’]*’|```[\s\S]*?```|`[^`]*`|(?<!\w)'(?:\\.|[^'\\])*'(?!\w)/g;
+
 function unquotedInstruction(instruction: string): string {
-  return instruction.replace(/"(?:\\.|[^"\\])*"|“[^”]*”|‘[^’]*’|`[^`]*`|(?<!\w)'(?:\\.|[^'\\])*'(?!\w)/g, " ");
+  return instruction.replace(QUOTED_TEXT, " ");
 }
 
 const BUSINESS_PARAMETER = "(?:growth(?:\\s+rate)?|(?:entry|exit)(?:\\s+multiple)?|leverage|(?:ebitda\\s+)?margin|discount\\s+rate|interest\\s+rate)";
@@ -14,8 +16,13 @@ const PARAMETER_CHANGE = new RegExp(
   "i",
 );
 
-export function isPastedTextInterpretation(instruction: string): boolean {
-  return /^\s*(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:summari[sz]e|rephrase|translate|explain)\b[^:.!?;\r\n]*:/i.test(unquotedInstruction(instruction));
+export function textInterpretationInstruction(instruction: string): string | undefined {
+  const unquoted = instruction.replace(QUOTED_TEXT, quote => " ".repeat(quote.length));
+  const prefix = /^\s*(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:summari[sz]e|rephrase|translate|explain)\b[^:.!?;\r\n]*:/i.exec(unquoted);
+  if (!prefix) return undefined;
+  const content = instruction.slice(prefix[0].length).trimStart();
+  const quote = content.matchAll(QUOTED_TEXT).next().value;
+  return quote?.index === 0 ? unquotedInstruction(content.slice(quote[0].length)).trim() : "";
 }
 
 export function hasTextInterpretationClause(instruction: string): boolean {
@@ -23,10 +30,9 @@ export function hasTextInterpretationClause(instruction: string): boolean {
 }
 
 export function businessParameterChangeClauses(instruction: string): string[] {
-  if (isPastedTextInterpretation(instruction)) return [];
-  return unquotedInstruction(instruction)
+  return (textInterpretationInstruction(instruction) ?? unquotedInstruction(instruction))
     .split(/[.!?](?=\s|$)|[;\n]|\b(?:and\s+then|then)\s+|\band\s+(?=(?:lower|reduce|cut|raise|increase|decrease)\b)/i)
-    .map(clause => clause.trim().replace(/^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?/i, ""))
+    .map(clause => clause.trim().replace(/^(?:and\s+|also\s+)?(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?/i, ""))
     .filter(clause => !/^(?:what|how|which|why|when|where|who|is|are|do|does|did|can|could|would|if|assum(?:e|ing)|summari[sz]e|rephrase|translate|explain)\b/i.test(clause)
       && !(clause && isSuppliedAnalysisQuestion(clause))
       && PARAMETER_CHANGE.test(clause));

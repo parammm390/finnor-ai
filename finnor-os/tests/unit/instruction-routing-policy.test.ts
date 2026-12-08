@@ -39,6 +39,7 @@ describe("instruction-routing policy", () => {
     ["Rebase the discount rate to 12.5%", "business_parameter_change"],
     ["Summarize the memo. Then lower growth 300bps and exit at 9x", "business_parameter_change"],
     ["Explain the hypothetical example and lower growth 300bps", "business_parameter_change"],
+    ['Summarize this note: "Growth down 20bps, exit at 7x." Then lower growth 300bps and exit at 9x', "business_parameter_change"],
   ])("governs a business parameter change for a selected deal: %s", (instruction, reasonCode) => {
     expect(routeAsIntake(instruction, { selectedEntities: [{ entityType: "pe_deal", entityId: "152e20ce-7cfc-48b4-9d65-a084ed2ce633" }] }))
       .toMatchObject({ route: "OBJECTIVE", reasonCodes: [reasonCode] });
@@ -53,6 +54,7 @@ describe("instruction-routing policy", () => {
     "Summarize this note:\nGrowth down 300bps.\nThen set exit at 9x.",
     "Could you translate this note: growth down 300bps, exit at 9x?",
     "Please explain this statement: growth down 300bps, exit at 9x",
+    'Summarize this note: "Growth down 300bps. Then set exit at 9x."',
   ])("does not treat a request to interpret supplied text as a parameter change: %s", (instruction) => {
     expect(routeAsIntake(instruction, { selectedEntities: [{ entityType: "pe_deal", entityId: "152e20ce-7cfc-48b4-9d65-a084ed2ce633" }] }).route)
       .toBe("CONVERSATION");
@@ -65,6 +67,7 @@ describe("instruction-routing policy", () => {
     "Prepare the committee memo for Project Atlas",
     "Draft a follow-up to the seller about missing exhibits",
     "Compare revision 3 and 4 of the model",
+    'Translate this note: "Send the minutes." Then prepare the committee memo for Project Atlas',
   ])("preserves the governed route for nontrivial or unscoped business requests: %s",
     (instruction) => expect(routeAsIntake(instruction).route).toBe("OBJECTIVE"),
   );
