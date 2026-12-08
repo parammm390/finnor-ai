@@ -203,12 +203,17 @@ export function verifySystemContracts(root, registry) {
     if (exception && typeof exception.reason === "string" && exception.reason.trim()) exceptionUses.add(exception)
     else errors.add(path + ": conflicting " + claim + ": " + JSON.stringify(actual) + " (expected " + JSON.stringify(expected) + ")")
   }
-  const artifact = workflowJob(read(production), "frontend-artifact")
+  const releaseWorkflow = read(production)
+  const artifact = workflowJob(releaseWorkflow, "frontend-artifact")
   const build = read(standalone)
-  const packaging = artifact.split("\n").some(line => line.trimStart().startsWith("bash " + standalone + " "))
+  const [jobSettings, steps = ""] = artifact.split(/^    steps:[ \t]*(?:#.*)?$/m, 2)
+  const packaging = steps.split(/^(?= {6}- )/m).find(step => step.split("\n")
+    .some(line => line.trimStart().replace(/^(?:- )?run: */, "").startsWith("bash " + standalone + " ")))
   const npmBuild = build.split("\n").find(line => line.includes("FINNOR_FRONTEND_STANDALONE=1") && /\bnpm\b/.test(line) && /\brun build\b/.test(line))
   const prefix = text => text?.match(/--(?:prefix|workspace)(?:[=\s]+)["']?([^\s"']+)/)?.[1]
-  const directory = artifact.match(/^\s*working-directory:\s*["']?([^\s"'#]+)/m)?.[1]
+  const directory = packaging?.match(/^ {8}working-directory:[ \t]*["']?([^\s"'#]+)/m)?.[1]
+    ?? jobSettings.match(/^ {8}working-directory:[ \t]*["']?([^\s"'#]+)/m)?.[1]
+    ?? releaseWorkflow.split(/^jobs:/m, 1)[0].match(/^ {4}working-directory:[ \t]*["']?([^\s"'#]+)/m)?.[1]
   const cd = build.match(/^\s*cd\s+["']?([^\s"']+)/m)?.[1]
   compare(standalone, "standalone frontend build directory", packaging && npmBuild ? (prefix(npmBuild) ?? cd ?? directory ?? ".") : null, current("frontend"))
   const topology = json(deployment)?.topology

@@ -94,6 +94,17 @@ test("standalone build cannot silently point to the alternate console", t => {
   assert.ok(verifySystemContracts(root, ref).some(message => message.includes('conflicting standalone frontend build directory: "finnor-os/apps/console"')))
 })
 
+test("only the packaging step's working directory affects the standalone build", t => {
+  const { root, replace } = fixture(t)
+  const release = ".github/workflows/production-release.yml"
+  const neighbor = "      - name: Install locked frontend and workspace dependencies\n"
+  const packaging = "      - name: Package the standalone server and its static assets\n"
+  replace(release, neighbor, neighbor + "        working-directory: finnor-os\n")
+  assert.deepEqual(verifySystemContracts(root, ref), [])
+  replace(release, packaging, packaging + "        working-directory: apps/console\n")
+  assert.ok(verifySystemContracts(root, ref).some(message => message.includes('conflicting standalone frontend build directory: "apps/console"')))
+})
+
 test("current pointers conflict across authorities and native deployment inputs", t => {
   const { root, replace } = fixture(t)
   appendFileSync(join(root, "AGENTS.md"), "\nCurrent contract `frontend`: `finnor-os/apps/console`.\n")
