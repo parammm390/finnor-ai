@@ -45,7 +45,11 @@ function exhibit(): Parameters<typeof projectCurrentClaims>[0] {
     }},
     invalidationKeys: sourceHandles.flatMap(h => h.dependencies.map(dep => ({ ...dep, nodeIds: [h.inputId + "Rows"] }))),
     independentChecks: [
-      ...ids.flatMap(id => ["raw-fields:" + id, "coverage:" + id, "source-table:" + id + "Rows"].map(check)),
+      ...ids.flatMap(id => [
+        { ...check("raw-fields:" + id), witnessIds: [id] },
+        check("coverage:" + id),
+        check("source-table:" + id + "Rows"),
+      ]),
       ...["revenueValue", "adjustmentValue", "otherValue", "adjustedRevenue"].flatMap(id => ["numeric:" + id, "output-semantics:" + id].map(check)),
     ],
   };
@@ -76,6 +80,17 @@ describe("P4 revenue exhibit claim projection", () => {
     expect(projectCurrentClaims(d, ["adjustedRevenue"])[0]).toMatchObject({
       presence: "PRESENT", checkOutcome: "NOT_CHECKED", sufficiency: "BLOCKED", output: null,
     });
+  });
+
+  it("attributes an inherited witness only to the current input whose checker receipt records it", () => {
+    const d = exhibit();
+    d.sourceHandles[0]!.source = { kind: "derivation", derivationId: "upstream", output: "revenue" };
+    d.witnesses[0]!.modulePath = ["P4:node:adjustmentRows", "P4:derivation:upstream", "P4:node:revenueRows"];
+    const [claim] = projectCurrentClaims(d, ["adjustedRevenue"]);
+    expect(claim!.inputs.map(input => [input.inputId, input.witnesses.map(w => w.id)])).toEqual([
+      ["revenue", ["revenue"]], ["adjustment", ["adjustment"]],
+    ]);
+    expect(claim!.sufficiency).toBe("SUFFICIENT_FOR_CALCULATION");
   });
 
   it("blocks planted contradictory and missing sources even if all retained check receipts say PASS", () => {

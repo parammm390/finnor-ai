@@ -74,10 +74,11 @@ export function projectCurrentClaims(d:ClaimDerivation,outputs:readonly string[]
   const cone=claimCone(d.queryProgram,claimId),output=d.result?.outputs[claimId];
   const checksById=new Map(d.independentChecks.map(check=>[check.id,check]));
   const inputIds=new Set(cone.sources.map(node=>node.inputId)),nodes=new Set(cone.transformations.map(node=>node.id));
-  const inputs=d.sourceHandles.filter(handle=>inputIds.has(handle.inputId)).map(handle=>({
-   inputId:handle.inputId,handleId:handle.id,source:handle.source,digest:handle.digest,validAt:handle.validAt,knowledgeAt:handle.knowledgeAt,
-   witnesses:d.witnesses.filter(w=>cone.sources.some(node=>node.inputId===handle.inputId&&w.modulePath.includes('P4:node:'+node.id))),
-  }));
+  const inputs=d.sourceHandles.filter(handle=>inputIds.has(handle.inputId)).map(handle=>{
+   const witnessIds=new Set(checksById.get('raw-fields:'+handle.inputId)?.witnessIds);
+   return {inputId:handle.inputId,handleId:handle.id,source:handle.source,digest:handle.digest,validAt:handle.validAt,knowledgeAt:handle.knowledgeAt,
+    witnesses:d.witnesses.filter(w=>witnessIds.has(w.id))};
+  });
   const checks=d.independentChecks.filter(check=>{
    const split=check.id.indexOf(':'),kind=check.id.slice(0,split),target=check.id.slice(split+1);
    return ['count','raw-fields','coverage'].includes(kind)?inputIds.has(target):nodes.has(target);
