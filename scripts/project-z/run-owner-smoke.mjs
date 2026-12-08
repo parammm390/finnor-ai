@@ -85,7 +85,8 @@ try {
   receipt.stage = "MOUNTED_BROWSER_LOGIN_AND_RELOAD"
   save()
   const browserEnv = { ...env, PLAYWRIGHT_BROWSERS_PATH: browsers, PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3001",
-    PLAYWRIGHT_OUTPUT_DIR: join(evidence, "browser-output"), CENTROPY_DISPOSABLE_E2E: "1" }
+    PLAYWRIGHT_OUTPUT_DIR: join(evidence, "browser-output"), CENTROPY_DISPOSABLE_E2E: "1",
+    CENTROPY_OWNER_PROBE_SETTLED: process.env.CENTROPY_OWNER_PROBE_SETTLED === "1" ? "1" : "0" }
   const stdout = createWriteStream(join(evidence, "playwright.private.json"), { flags: "wx", mode: 0o600 })
   const stderr = createWriteStream(join(evidence, "playwright.private.stderr"), { flags: "wx", mode: 0o600 })
   const child = spawn(process.execPath, [join(root, "node_modules/@playwright/test/cli.js"), "test",

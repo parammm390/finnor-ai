@@ -22,7 +22,8 @@ assert.ok(!existsSync(state) && state !== evidence && !state.startsWith(evidence
 mkdirSync(evidence, { mode: 0o700 })
 const env = { PATH: dirname(process.execPath) + ":/usr/bin:/bin", HOME: evidence, TMPDIR: evidence,
   CI: "1", LANG: "C.UTF-8", PYTHONDONTWRITEBYTECODE: "1", NEXT_TELEMETRY_DISABLED: "1",
-  NODE_OPTIONS: "--max-old-space-size=4096", RAYON_NUM_THREADS: "2", TSX_DISABLE_CACHE: "1" }
+  NODE_OPTIONS: "--max-old-space-size=4096", RAYON_NUM_THREADS: "2", TSX_DISABLE_CACHE: "1",
+  CENTROPY_OWNER_PROBE_SETTLED: option("probe-settled") === "1" ? "1" : "0" }
 const receipt = { schema: "finnor.project-z.native-ci.v1", status: "RUNNING", stage: "PINNED_AUTH_INSTALL",
   startedAt: new Date().toISOString(), sourceRoot: root, state, node: process.version,
   scope: "REAL_AUTH_OWNER_LOGIN_RELOAD_TRANSPORT_ONLY", children: [], authBypass: false,

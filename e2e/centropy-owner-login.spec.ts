@@ -46,6 +46,29 @@ test("CENTROPY owner signs in and restores the same session after reload", async
     }
   })
   const homeHeading = page.getByRole("heading", { name: "What needs to move forward?", exact: true })
+  const traceStarted = performance.now()
+  const paths = new Set(["/api/centropy/health", "/api/centropy/me", "/api/centropy/threads", "/api/centropy/user-prefs"])
+  type Read = { path: string; phase: string; startMs: number; endMs?: number; status?: number; aborted?: boolean }
+  const reads = new Map<Request, Read>()
+  let phase = "initial"
+  const clock = () => Math.round(performance.now() - traceStarted)
+  page.on("request", request => {
+    const pathname = new URL(request.url()).pathname
+    if (!pathname.startsWith("/api/centropy/")) return
+    reads.set(request, { path: paths.has(pathname) ? pathname : "other", phase, startMs: clock() })
+  })
+  page.on("response", response => {
+    const read = reads.get(response.request())
+    if (read) read.status = response.status()
+  })
+  page.on("requestfinished", request => {
+    const read = reads.get(request)
+    if (read) read.endMs = clock()
+  })
+  page.on("requestfailed", request => {
+    const read = reads.get(request)
+    if (read) { read.endMs = clock(); read.aborted = true }
+  })
   const screenshotPath = testInfo.outputPath("centropy-owner-login.png")
   const proofPath = testInfo.outputPath("centropy-owner-login.proof.json")
   try {
@@ -66,10 +89,15 @@ test("CENTROPY owner signs in and restores the same session after reload", async
     const ownerSession = await sessionOn(me.request())
     await expect(homeHeading).toBeVisible()
     observed.authenticatedShell = true
+    if (process.env.CENTROPY_OWNER_PROBE_SETTLED === "1") {
+      await expect.poll(() => ["/api/centropy/threads", "/api/centropy/user-prefs"]
+        .every(path => [...reads.values()].some(read => read.path === path && read.endMs !== undefined)),
+      { timeout: 32_000 }).toBe(true)
+    }
 
     let reloadCommitted = false
     page.on("framenavigated", frame => {
-      if (frame === page.mainFrame()) reloadCommitted = true
+      if (frame === page.mainFrame()) { reloadCommitted = true; phase = "reload" }
     })
     const reloadStarted = performance.now()
     // Only accept an owner read started by the reloaded document. The prior
@@ -80,6 +108,11 @@ test("CENTROPY owner signs in and restores the same session after reload", async
         observed.reloadOwnerMeStatus = response?.status() ?? null
         observed.reloadOwnerMeMs = Math.round(performance.now() - reloadStarted)
         if (!response) throw new Error("The reloaded page did not receive an owner identity response")
+        if (response.status() === 504) {
+          const body = await response.text().catch(() => "")
+          observed.reloadTimeoutSource = body.includes("Centropy backend timed out") ? "proxy-upstream"
+            : body.includes("Centropy proxy auth timed out") ? "proxy-auth" : "unspecified"
+        }
         expect(response.status()).toBe(200)
         return sessionOn(request)
       })
@@ -96,6 +129,7 @@ test("CENTROPY owner signs in and restores the same session after reload", async
     await expect(homeHeading).toBeVisible()
     observed.restoredAfterReload = true
   } finally {
+    observed.centropyReads = [...reads.values()].slice(0, 40)
     const screenshot = await page.screenshot({ path: screenshotPath, fullPage: true, animations: "disabled" }).catch(() => null)
     const proof = {
       schema: "finnor.centropy.e2e-proof/v1",

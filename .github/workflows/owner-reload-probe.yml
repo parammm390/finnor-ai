@@ -1,0 +1,64 @@
+name: Owner reload diagnosis
+on:
+  push:
+    branches: [codex/centropy-owner-reload-probe]
+permissions:
+  contents: read
+jobs:
+  owner-reload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        settle: ["0", "1"]
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/project-z-browsers
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.22.3
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            finnor-os/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm ci --prefix finnor-os --no-audit --no-fund
+      - run: timeout --kill-after=10s 3m npx --no-install playwright install chromium
+      - name: Prepare and install the locked disposable runtime
+        run: |
+          set -euo pipefail
+          python3 finnor-os/scripts/project-z/z4/ci-native.py prepare --repository "$GITHUB_WORKSPACE" --expected-sha "$GITHUB_SHA" --output "$RUNNER_TEMP/z4-assets" --work "$RUNNER_TEMP/z4-build"
+          python3 finnor-os/scripts/project-z/z4/ci-native.py install --repository "$GITHUB_WORKSPACE" --expected-sha "$GITHUB_SHA" --artifact "$RUNNER_TEMP/z4-assets"
+      - name: Run the signed browser flow on two cores
+        env:
+          PROBE_SETTLE: ${{ matrix.settle }}
+        run: taskset -c 0,1 node scripts/project-z/run-native-ci.mjs --name=owner-reload-probe --evidence="$RUNNER_TEMP/owner-reload-probe" --browsers="$PLAYWRIGHT_BROWSERS_PATH" --probe-settled="$PROBE_SETTLE"
+      - name: Report safe network and compilation observations
+        if: ${{ always() }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, re
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"owner-reload-probe"
+          candidates=list((root/"owner"/"browser-output").rglob("centropy-owner-login.proof.json"))
+          if len(candidates)==1:
+              observed=json.loads(candidates[0].read_text())["observed"]
+              keys=("centropyReads","ownerMeStatus","reloadDocumentMs","reloadOwnerMeMs","reloadOwnerMeStatus",
+                    "reloadTimeoutSource","reloadSameSession","restoredAfterReload")
+              print(json.dumps({key:observed.get(key) for key in keys}))
+          state=pathlib.Path(".centropy-certification/owner-reload-probe")
+          for path in (state/"api-01.private.log",state/"frontend-01.private.log"):
+              print(path.name)
+              if not path.exists(): continue
+              for line in path.read_text().splitlines():
+                  line=re.sub(r"\x1b\[[0-9;]*m","",line)
+                  safe=re.search(r"\b(GET /api/(?:centropy/)?(?:threads|user-prefs|me|health))(?:\?[^ ]*|) (\d{3}) in (\S+)",line)
+                  compile=re.search(r"\bCompiling (/api/(?:centropy/)?(?:threads|user-prefs|me|health))\b",line)
+                  if safe: print(*safe.groups())
+                  if compile: print("Compiling",compile[1])
+                  if "restarting" in line.lower() and "server" in line.lower(): print("Development server restarted")
+          PY
