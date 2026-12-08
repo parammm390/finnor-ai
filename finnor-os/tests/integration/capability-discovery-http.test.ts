@@ -474,6 +474,10 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     await admin.query("INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required) VALUES($1,$2,'*','*','allow','high',false)", [tenantId, roleId]);
     const dealId = String((await createDeal({ auth }, { name: dealName, targetOrganizationId: companyId, dealLeadEmployeeId: actorId, signedLoiAt: new Date(), targetClosingAt: new Date(Date.now() + 86_400_000) })).row.id);
     const workstreamId = String((await createWorkstream({ auth }, { dealId, kind: "closing", name: "Closing conditions", owner })).row.id);
+    const unknown = await submit(`Prepare a short summary of ${subject} for ${dealName} Unregistered`);
+    expect(unknown.status, JSON.stringify(unknown.body)).toBe(422);
+    expect(unknown.body.error).toContain("identify the named deal");
+    expect(unknown.state).toMatchObject({ loops: [], queries: [] });
     const conditionText = "Obtain signed lender consent";
     await createClosingCondition({ auth }, { dealId, workstreamId, conditionText, category: "financing", owner });
     await configureAgentProfile(tenantId, createDefaultPluginRegistry(), {

@@ -120,6 +120,7 @@ import { effectiveInteractionTargets, interactionBusinessRoot, resolveOperatingI
 import {
   defaultObjectiveSuccessCondition,
   standaloneCanonicalRead,
+  explicitStandaloneReadDeal,
   redirectedObjectiveSuccessCondition,
   evaluateObjectiveSuccessCondition,
   evaluateObjectiveQueryCriterion,
@@ -147,6 +148,11 @@ export const OBJECTIVE_ITERATION_OUTCOMES = ["continue", "awaiting_approval", "w
 export type ObjectiveIterationOutcome = (typeof OBJECTIVE_ITERATION_OUTCOMES)[number];
 
 class EconomicReadCompletionSuperseded extends Error {}
+
+class StandaloneReadScopeError extends Error {
+  readonly status = 422;
+  constructor() { super("I couldn’t identify the named deal. Check the deal name and try again."); }
+}
 
 const PE_OBJECTIVE_ENTITY_TYPES = new Set<string>([...PE_WORLD_ROOT_TYPES, "pe_request", "pe_finding", "pe_deal_risk", "pe_closing_condition", "pe_closing_item"]);
 
@@ -738,10 +744,14 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
   const businessRoot = financialAcceptance ? null : await validateInteractionBusinessScope(ctx, interaction);
   const activeDeal = financialAcceptance ? undefined : businessRoot ? businessRoot.entityType === "pe_deal" ? businessRoot.entityId : null
     : activeRefs.find((ref) => ref.entityType === "pe_deal")?.entityId;
-  const resolution = !financialAcceptance && vertical.verticalKey === "private_equity" && !businessRoot && !activeDeal
-    ? await resolvePrivateEquityDealReference(ctx.tenantId, objective, { workId: input.workId, userId: ctx.userId })
+  const exactName = !options.successCondition && vertical.verticalKey === "private_equity" ? explicitStandaloneReadDeal(objective) : null;
+  const resolution = exactName || (!financialAcceptance && vertical.verticalKey === "private_equity" && !businessRoot && !activeDeal)
+    ? await resolvePrivateEquityDealReference(ctx.tenantId, objective, { workId: input.workId, userId: ctx.userId, ...(exactName ? { exactName } : {}) })
     : null;
-  const dealId = activeDeal ?? (resolution?.status === "resolved" ? resolution.dealId : null);
+  if (exactName && (resolution?.status !== "resolved" || (businessRoot && activeDeal !== resolution.dealId)
+    || (activeDeal && activeDeal !== resolution.dealId))) throw new StandaloneReadScopeError();
+  const dealId = exactName && resolution?.status === "resolved" ? resolution.dealId
+    : activeDeal ?? (resolution?.status === "resolved" ? resolution.dealId : null);
   if (vertical.verticalKey === "private_equity" && dealId) {
     await attachWorkToDealGraph({ auth: ctx }, {
       dealId,
@@ -1520,6 +1530,13 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
   const standaloneRead = standaloneCanonicalRead(success);
   if (standaloneRead) {
     businessRequest = standaloneRead.request;
+    const exactName = explicitStandaloneReadDeal(loop.objective);
+    if (exactName) {
+      const resolution = await resolvePrivateEquityDealReference(tenantId, loop.objective, { userId: ctx.userId, exactName });
+      if (resolution.status !== "resolved" || !("dealId" in businessRequest) || resolution.dealId !== businessRequest.dealId) {
+        throw new StandaloneReadScopeError();
+      }
+    }
   } else if (harnessRequest) {
     // Analytical programme objectives have a registered current owner reader;
     // a deal-free company objective is never treated as IC readiness.
@@ -2969,7 +2986,7 @@ export class ObjectiveLoopRuntime {
       inspectionHash = inspected.inspectionHash;
     } catch (error) {
       const failure = failureShape(error);
-      if (/^Authority denied/i.test(String(failure.message))) {
+      if (error instanceof StandaloneReadScopeError || /^Authority denied/i.test(String(failure.message))) {
         return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked", reason: String(failure.message), progressMade: false, failure })).outcome;
       }
       const [updated] = await withTenant(params.tenantId, async (db) => {

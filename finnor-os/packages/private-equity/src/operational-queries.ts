@@ -625,10 +625,10 @@ export type PrivateEquityDealResolution =
 export async function resolvePrivateEquityDealReference(
   tenantId: string,
   instruction: string,
-  options: { workId?: string; userId?: string } = {},
+  options: { workId?: string; userId?: string; exactName?: string } = {},
 ): Promise<PrivateEquityDealResolution> {
   return withTenantTransaction(tenantId, { userId: options.userId, readOnly: true, isolation: "repeatable read" }, async (_db, client) => {
-    const candidatesForIds = async (ids?: string[]) => {
+    const candidatesForIds = async (ids?: string[], exactName?: string) => {
       if (ids && ids.length === 0) return [];
       const result = await client.query<{
         deal_id: string; name: string; code_name: string | null; target_name: string; lifecycle_state: string;
@@ -637,8 +637,13 @@ export async function resolvePrivateEquityDealReference(
            FROM finnor_os.pe_deals d
            JOIN finnor_os.external_organizations o ON o.tenant_id=d.tenant_id AND o.id=d.target_organization_id
           WHERE d.tenant_id=$1 AND ($2::uuid[] IS NULL OR d.id=ANY($2::uuid[]))
+            AND ($3::text IS NULL OR $3 IN (
+              lower(regexp_replace(trim(d.name),'[[:space:]]+',' ','g')),
+              lower(regexp_replace(trim(d.code_name),'[[:space:]]+',' ','g')),
+              lower(regexp_replace(trim(o.name),'[[:space:]]+',' ','g'))
+            ))
           ORDER BY d.target_closing_at,d.id LIMIT 101`,
-        [tenantId, ids?.length ? ids : null],
+        [tenantId, ids?.length ? ids : null, exactName ?? null],
       );
       return result.rows.map((row): PrivateEquityDealCandidate => ({
         dealId: row.deal_id,
@@ -648,6 +653,13 @@ export async function resolvePrivateEquityDealReference(
         lifecycleState: row.lifecycle_state,
       }));
     };
+
+    if (options.exactName !== undefined) {
+      const name = options.exactName.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+      const matches = await candidatesForIds(undefined, name);
+      if (matches.length === 1) return { status: "resolved", dealId: matches[0]!.dealId, matchedBy: "name", candidates: [matches[0]!] };
+      return matches.length ? { status: "ambiguous", candidates: matches.slice(0, 10) } : { status: "not_found", candidates: [] };
+    }
 
     if (options.workId) {
       const anchored = await client.query<{ deal_id: string }>(
