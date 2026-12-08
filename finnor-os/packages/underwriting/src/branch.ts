@@ -485,11 +485,12 @@ export function analyzeScenarioInteractions(
     const baseOut = baseResult.outputs[outputNodeId];
     const jointOut = joint.outputs[outputNodeId];
     if (!baseOut || !jointOut || jointOut.valueType !== "decimal") continue;
-    if (canonicalSerialize(baseOut.value) === canonicalSerialize(jointOut.value)) continue;
+    const jointUnchanged = canonicalSerialize(baseOut.value) === canonicalSerialize(jointOut.value);
 
     const deps = recursiveInputDependencies(model, outputNodeId);
     const changedInputIds = overrideNodeIds.filter((id) => deps.has(id));
     if (changedInputIds.length === 0) continue;
+    if (jointUnchanged && changedInputIds.length <= 1) continue;
 
     if (jointOut.shape === "scalar") {
       const jointDelta = sub(jointOut.value as DecimalString, baseOut.value as DecimalString);
@@ -512,6 +513,8 @@ export function analyzeScenarioInteractions(
 
       const sumOfStandaloneDeltas = allStandaloneSucceeded ? (deltas.length ? add(...deltas) : ZERO) : null;
       const interactionResidual = allStandaloneSucceeded && sumOfStandaloneDeltas !== null ? sub(jointDelta, sumOfStandaloneDeltas) : null;
+      const hasStandaloneEffect = !allStandaloneSucceeded || deltas.some((delta) => cmp(delta, ZERO) !== 0);
+      if (jointUnchanged && !hasStandaloneEffect) continue;
       const classification = changedInputIds.length <= 1
         ? (allStandaloneSucceeded ? "SINGLE_INPUT_EFFECT" : "INDETERMINATE_STANDALONE_FAILURE")
         : !allStandaloneSucceeded || interactionResidual === null
@@ -564,17 +567,20 @@ export function analyzeScenarioInteractions(
       }
 
       let nonZeroResidual = false;
+      let hasStandaloneEffect = !allStandaloneSucceeded;
       for (const periodId of periods) {
         jointDelta[periodId] = sub(jointSeries[periodId]!, baseSeries[periodId]!);
         if (allStandaloneSucceeded) {
           const periodStandalone = changedInputIds
             .map((inputId) => perInputDeltas[inputId]?.[periodId])
             .filter((item): item is DecimalString => item !== undefined);
+          if (periodStandalone.some((delta) => cmp(delta, ZERO) !== 0)) hasStandaloneEffect = true;
           sumOfStandaloneDeltas[periodId] = periodStandalone.length ? add(...periodStandalone) : ZERO;
           interactionResidual[periodId] = sub(jointDelta[periodId]!, sumOfStandaloneDeltas[periodId]!);
           if (cmp(interactionResidual[periodId]!, ZERO) !== 0) nonZeroResidual = true;
         }
       }
+      if (jointUnchanged && !hasStandaloneEffect) continue;
 
       const classification = changedInputIds.length <= 1
         ? (allStandaloneSucceeded ? "SINGLE_INPUT_EFFECT" : "INDETERMINATE_STANDALONE_FAILURE")
