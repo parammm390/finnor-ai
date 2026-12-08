@@ -14,6 +14,7 @@ describe("Objective business-success contract", () => {
     ["Prepare a short summary of open closing conditions for Project Cedar", "closing_readiness"],
     ["Prepare a short summary of open findings for Project Cedar", "open_findings"],
     ["Summarize critical dependencies for Project Cedar", "critical_dependencies"],
+    ["Prepare a short summary of open findings for this deal", "open_findings"],
   ])("verifies a standalone canonical read and keeps the effect guards: %s", (objective, intent) => {
     const dealId = "152e20ce-7cfc-48b4-9d65-a084ed2ce633";
     const condition = privateEquityObjectiveSuccessCondition({ objective, dealId });
@@ -38,6 +39,7 @@ describe("Objective business-success contract", () => {
     "Prepare a short summary of open closing conditions for Project Cedar with owners",
     "Summarize open findings for Project Cedar by severity",
     "Summarize deal workstreams with deadlines for Project Cedar",
+    "Prepare a short summary of open closing conditions for Project Cedar as of yesterday",
   ])("keeps requested fields outside the canonical projection on the strict path: %s", objective => {
     const condition = privateEquityObjectiveSuccessCondition({ objective, dealId: "152e20ce-7cfc-48b4-9d65-a084ed2ce633" });
     expect(condition.criteria).toContainEqual(expect.objectContaining({ kind: "decision_evidence" }));

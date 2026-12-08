@@ -213,13 +213,15 @@ export function growthRateLessBps(value: unknown, decreaseBps: number): string |
   return `${result < 0n ? "-" : ""}${absolute / factor}${fraction ? `.${fraction}` : ""}`;
 }
 
-export function parseStandaloneRead(objective: string): { subject: string; target: string } | null {
+const CONTEXTUAL_DEAL = /^(?:this|that|the selected|the current) deal$/i;
+
+function parseStandaloneRead(objective: string): { subject: string; target: string } | null {
   const match = /^(?:(?:prepare|give me|provide) (?:a )?(?:(?:short|brief) )?summary of|summari[sz]e|show|list) (?:the )?([\p{L} ]+?)(?: for ([\p{L}\p{N}][\p{L}\p{N} &'’-]{0,99}))?[.?!]?$/iu
     .exec(objective.trim().replace(/\s+/g, " "));
   if (!match) return null;
   const subject = match[1]!.toLowerCase();
   const target = match[2] ?? "";
-  if (/\b(?:and|then|also|after|before|including|plus|with|without|by|sorted|grouped)\b/i.test(target) || businessParameterChangeClauses(target).length
+  if (/\b(?:and|then|also|after|before|including|plus|with|without|by|sorted|grouped|as of|since)\b/i.test(target) || businessParameterChangeClauses(target).length
     || target.split(" ").some((_, index, words) => hasRequestedBusinessEffect(words.slice(index).join(" ")))) return null;
   return { subject, target };
 }
@@ -237,7 +239,12 @@ function scopedSummaryRequest(objective: string, dealId?: string): OperationalQu
 
 export function explicitStandaloneReadDeal(objective: string): string | null {
   const parsed = parseStandaloneRead(objective);
-  return parsed?.target && interpretDealReadSubject(parsed.subject, "scope") ? parsed.target : null;
+  return parsed?.target && !CONTEXTUAL_DEAL.test(parsed.target) && interpretDealReadSubject(parsed.subject, "scope") ? parsed.target : null;
+}
+
+export function requiresSelectedStandaloneReadDeal(objective: string): boolean {
+  const parsed = parseStandaloneRead(objective);
+  return Boolean(parsed && CONTEXTUAL_DEAL.test(parsed.target) && interpretDealReadSubject(parsed.subject, "scope"));
 }
 
 function canonicalReadSuccessCondition(objective: string, dealId?: string): ObjectiveSuccessCondition | null {
