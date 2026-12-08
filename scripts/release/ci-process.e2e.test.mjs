@@ -11,6 +11,9 @@ import { ownerExportPath, sourceCheckFailures, verifyCiProcess, workflowJob } fr
 import { readGit } from "./worktree-state.mjs"
 import { verifyLiveEc2Frontend } from "./stage-ec2-release.mjs"
 import { verifyEc2Origins } from "./verify-ec2-origins.mjs"
+import { observedRuntimeReadiness } from "./production-readiness-policy.mjs"
+import { expectedRelease, loadContract } from "./release-policy.mjs"
+import { collectDeliveryObservations, verifyObservedDelivery } from "./verify-observed-delivery.mjs"
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
 const records = []
@@ -359,28 +362,98 @@ print(json.dumps([first, second]))
   records.push({ case: "virginia-api-slot-identity", deploymentBinding: "host and slot", heartbeatBinding: "host", healthcheck: "liveness only" })
 })
 
-test("production delivery accepts one completed deploy and refuses stage-only runs", () => {
+test("production delivery proves one exclusive target from fresh independent readbacks", async t => {
   const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
   const delivery = workflowJob(workflow, "production-delivery")
-  const guard = delivery.match(/name: Require successful deployment of certified main[\s\S]*?^ {8}run: \|\n((?:^ {10}[^\n]*\n)+)/m)?.[1]
-  assert.ok(guard)
-  const script = guard.replace(/^ {10}/gm, "")
-  const proofs = [
-    ["stage only", "success", "success", "skipped", "success", "skipped", 1],
-    ["Virginia delivered", "success", "success", "skipped", "success", "success", 0],
-    ["legacy delivered", "success", "success", "success", "skipped", "skipped", 0],
-    ["both participants reported success", "success", "success", "success", "success", "success", 1],
-    ["missing certification", "success", "failure", "skipped", "success", "success", 1],
-    ["missing Virginia stage", "success", "success", "skipped", "skipped", "success", 1],
-    ["missing deploy configuration", "failure", "success", "skipped", "success", "success", 1],
-  ]
-  for (const [name, target, certification, legacy, stage, activation, status] of proofs) {
-    const run = spawnSync("bash", ["-c", script], { encoding: "utf8", env: {
-      ...process.env, TARGET_RESULT: target, CERTIFICATION_RESULT: certification, DEPLOY_RESULT: legacy,
-      EC2_STAGE_RESULT: stage, EC2_DEPLOY_RESULT: activation,
-    } })
-    assert.equal(run.status, status, name + " " + run.stdout + run.stderr)
+  assert.match(delivery, /run: node scripts\/release\/verify-observed-delivery\.mjs --output/)
+  const contract = loadContract()
+  const commitSha = "a".repeat(40)
+  const previousSha = "b".repeat(40)
+  const instance = "i-0123456789abcdef0"
+  const now = Date.parse("2026-10-01T10:00:00Z")
+  const observedAt = new Date(now - 1_000).toISOString()
+  const migrationHead = contract.release.requiredMigrationHead
+  const priorCompatible = { commitSha: previousSha, migrationHead }
+  const identity = { ...expectedRelease(commitSha), traceable: true }
+  async function observe(target) {
+    const ec2 = target === "ec2"
+    const providerProfile = ec2 ? "bedrock-mantle" : "bedrock-iam"
+    const api = { ...identity, service: "finnor-api",
+      deploymentId: ec2 ? "finnor-aaaaaaaaaaaa-1234567890abcdef-api" : "dpl_api" }
+    const { worker } = contract.topology
+    const runtime = observedRuntimeReadiness({ ok: true, provenance: api, checks: {
+      runtimeRelease: { ok: true, detail: { releaseShas: [commitSha] } },
+      runtimeEpoch: { ok: true },
+      workerFleet: { ok: true, detail: {
+        computeClassCounts: { REALTIME: 1, INTERACTIVE: 1, BACKGROUND: 1, HEAVY: 1 },
+        computePlacements: [ec2 ? `ec2:147192460071:${worker.region}:${instance}` : `ecs:${worker.region}:${worker.accountId}`],
+        oldestComputeHeartbeatAt: observedAt,
+      } },
+      migrations: { ok: true, detail: migrationHead },
+      productAuthority: { ok: true, detail: { finalPeGateRequired: true } },
+      modelRoutes: { ok: true, detail: { configured: true, providerProfile, mantleModels: [{ ok: true }] } },
+    } }, 200, observedAt)
+    const bodies = {
+      "/api/release": { ...identity, service: "finnor-frontend", deploymentId: ec2 ? instance + "-frontend" : "dpl_web" },
+      "/api/centropy/health": { ok: true, release: commitSha, provenance: api },
+      "/healthz": { ok: true, realtime: true, capabilities: ["jobs", "realtime", "sse"], target,
+        release: { ...identity, service: "finnor-worker" } },
+    }
+    return collectDeliveryObservations({ contract, commitSha, instance, runtime,
+      read: async (_, path) => ({ observedAt, status: 200, body: bodies[path] }) })
   }
+  const ec2 = await observe("ec2")
+  const legacy = await observe("legacy")
+  const ec2Config = { legacyEnabled: "false", ec2Configured: true }
+  const legacyConfig = { legacyEnabled: "True", ec2Configured: false }
+  const success = { target: "success", certification: "success", legacy: "skipped", stage: "success", activation: "success" }
+  const proofs = [
+    ["stage only", {}, { activation: "skipped" }, "activation", "ec2"],
+    ["activation failed", {}, { activation: "failure" }, "activation", "ec2"],
+    ["Virginia delivered", {}, {}, null],
+    ["both participants reported success", {}, { legacy: "success" }, "configuration", "unselected deploy"],
+    ["legacy configured alongside EC2", { configuration: { ...ec2Config, legacyEnabled: "true" } }, {}, "configuration", "target"],
+    ["missing certification", {}, { certification: "failure" }, "certification", "source certification"],
+    ["missing Virginia stage", {}, { stage: "skipped" }, "staging", "EC2 stage"],
+    ["missing deploy configuration", {}, { target: "failure" }, "configuration", "target selection"],
+    ["legacy delivered", { target: "legacy", configuration: legacyConfig, observations: legacy },
+      { stage: "skipped", legacy: "success", activation: "skipped" }, null],
+    ["no readbacks despite success", { observations: {} }, {}, "readback", "frontend"],
+    ["unexpected component", { observations: { ...ec2, legacyWorker: ec2.worker } }, {}, "readback", "unexpected components"],
+    ["stale worker", { observations: { ...ec2, worker: { ...ec2.worker, observedAt: new Date(now - 91_000).toISOString() } } },
+      {}, "freshness", "worker"],
+    ["wrong revision", { observations: { ...ec2, realtime: { ...ec2.realtime, commitSha: previousSha } } }, {}, "readback", "realtime"],
+    ["wrong target profile", { observations: { ...ec2, worker: legacy.worker } }, {}, "readback", "worker"],
+    ["wrong migration head", { observations: { ...ec2, policySchema: { ...ec2.policySchema, migrationHead: "old.sql" } } },
+      {}, "readback", "policySchema"],
+    ["wrong model provider", { observations: { ...ec2, aiProvider: { ...ec2.aiProvider, providerProfile: "bedrock-iam" } } },
+      {}, "readback", "aiProvider"],
+  ]
+  for (const [name, input, jobs, stage, component] of proofs) {
+    const result = verifyObservedDelivery({ contract, commitSha, priorCompatible, now, target: "ec2",
+      configuration: ec2Config, observations: ec2, jobs: { ...success, ...jobs }, ...input })
+    assert.equal(result.verdict, stage ? "not_delivered" : "delivered", name)
+    assert.equal(result.firstFailure?.stage ?? null, stage, name)
+    assert.equal(result.firstFailure?.component, component, name)
+    assert.deepEqual(result.priorCompatible, priorCompatible)
+    assert.deepEqual(result.intended, {
+      commitSha, target: input.target ?? "ec2", migrationHead,
+      providerProfile: input.target === "legacy" ? "bedrock-iam" : "bedrock-mantle",
+    })
+  }
+  const evidence = mkdtempSync(join(tmpdir(), "finnor-observed-delivery-"))
+  t.after(() => rmSync(evidence, { recursive: true, force: true }))
+  const output = join(evidence, "receipt.json")
+  const summary = join(evidence, "summary.md")
+  const failed = spawnSync(process.execPath, ["scripts/release/verify-observed-delivery.mjs", "--output", output], {
+    cwd: root, encoding: "utf8", env: { GITHUB_SHA: commitSha, RELEASE_TARGET: "ec2", EC2_CONFIGURED: "true",
+      TARGET_RESULT: "success", CERTIFICATION_RESULT: "success", DEPLOY_RESULT: "skipped",
+      EC2_STAGE_RESULT: "success", EC2_DEPLOY_RESULT: "failure", GITHUB_STEP_SUMMARY: summary },
+  })
+  assert.equal(failed.status, 1, failed.stderr)
+  assert.deepEqual(JSON.parse(readFileSync(output, "utf8")).firstFailure,
+    { stage: "activation", component: "ec2", expected: "success", observed: "failure" })
+  assert.match(readFileSync(summary, "utf8"), /Production delivery: not_delivered/)
   records.push({ case: "production-delivery-job-results", checks: proofs.map(([name]) => name) })
 })
 

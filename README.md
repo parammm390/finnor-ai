@@ -66,7 +66,7 @@ node scripts/centropy/run-local-e2e.mjs e2e/centropy-browser-sweep.spec.ts --wor
 
 Production deployment is governed by `infra/deployment/production.contract.json` and `.github/workflows/production-release.yml`. The workflow resolves the exact frontend, API, worker, orchestrator, database, release SHA, migration head, protocol, and product-authority state before mutation.
 
-For a deployment claim, inspect the deploy job on the exact revision and its runtime parity evidence. The workflow gates the deploy job on `FINNOR_LEGACY_DEPLOY_ENABLED`. A successful prerequisite with a skipped deploy establishes a checked revision only. Final Phase 8 activation must use the existing privileged retirement protocol and must not bypass blockers with application-side updates.
+For a delivery claim, inspect the `observed-delivery` receipt from the exact revision's production delivery job. The workflow selects either Virginia EC2 activation or the explicitly enabled legacy route (`FINNOR_LEGACY_DEPLOY_ENABLED`); staging or activation success alone does not prove delivery. Final Phase 8 activation must use the existing privileged retirement protocol and must not bypass blockers with application-side updates.
 
 ## UI credits
 

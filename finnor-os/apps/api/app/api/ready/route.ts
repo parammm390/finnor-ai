@@ -36,7 +36,10 @@ export async function GET(): Promise<Response> {
     };
     if (!aiDisabled && explicitDeploymentEnvironment() === "production") {
       const modelRoutes = await verifyLLMReadiness();
-      checks.modelRoutes = { ok: modelRoutes.configured, detail: modelRoutes };
+      const providerProfile = process.env.FINNOR_LLM_TRANSPORT === "bedrock-mantle"
+        ? "bedrock-mantle"
+        : process.env.AWS_BEDROCK_AUTH_MODE === "iam" ? "bedrock-iam" : "other";
+      checks.modelRoutes = { ok: modelRoutes.configured, detail: { ...modelRoutes, providerProfile } };
     }
   } catch {
     checks.secrets = { ok: false, detail: "unavailable" };
@@ -88,7 +91,8 @@ export async function GET(): Promise<Response> {
           : (fleet.legacyCompatibleWorkers ?? 0) > 0 || fleet.computeReady === true,
         detail: { compatibleWorkers: fleet.healthyWorkers, freshRuntimes: fleet.freshRuntimes,
           legacyCompatibleWorkers: fleet.legacyCompatibleWorkers,
-          computeCutoverState: fleet.computeCutoverState, computeClassCounts: fleet.computeClassCounts },
+          computeCutoverState: fleet.computeCutoverState, computeClassCounts: fleet.computeClassCounts,
+          computePlacements: fleet.computePlacements, oldestComputeHeartbeatAt: fleet.oldestComputeHeartbeatAt },
       };
     } catch {
       checks.migrations = { ok: false, detail: "unknown" };

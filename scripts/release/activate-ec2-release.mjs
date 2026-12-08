@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs"
+import { appendFileSync, writeFileSync } from "node:fs"
 import { authorizeProductionMutation } from "./production-mutation-guard.mjs"
 import { CONTRACT_PATH, loadContract } from "./release-policy.mjs"
 import { aws, digest, pinnedDocument, requireFrontendSlot, requireHealthyTarget, requireMatch, stageDocument, waitForCommand } from "./stage-ec2-release.mjs"
@@ -64,6 +64,7 @@ async function main() {
       receipt.migrationHead !== loadContract().release.requiredMigrationHead) {
     throw new Error("The host did not activate the same certified release and schema")
   }
+  if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, "delivery_readback=" + JSON.stringify(receipt.observed ?? null) + "\n")
   await verifyEc2Origins(commitSha, readEc2OriginJson(publicEc2Origins()),
     { certified: true, ec2AiCapacity: loadContract().release.ec2AiCapacity })
   console.log(JSON.stringify({ ...receipt, instance, commandId }))
