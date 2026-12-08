@@ -1559,5 +1559,6 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/thread/PromptBoxMotion.tsx",
   "src/components/centropy/thread/PromptBoxMotion.module.css",
   "src/components/centropy/thread/AgentMotion.tsx",
-  "src/components/centropy/thread/AgentMotion.module.css"
+  "src/components/centropy/thread/AgentMotion.module.css",
+  "finnor-os/packages/private-equity/src/evidence-execution/claim-projection.ts"
 ] as const;
