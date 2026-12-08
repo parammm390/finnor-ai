@@ -26,6 +26,8 @@ jobs:
         run: node scripts/release/verify-ci-workflows.mjs
         env:
           FINNOR_CI_PROCESS_EVIDENCE_DIR: ${{ runner.temp }}/finnor-ci-process
+      - name: Verify system contract ownership before dependency or image work
+        run: npm run system:contracts:check && npm run system:contracts:test
       - name: Retain workflow evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
