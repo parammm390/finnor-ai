@@ -58,7 +58,12 @@ export default function IcWorkspaceClient({ icCaseId }: { icCaseId: string }) {
     setBusy(label);
     setError(null);
     try {
-      await api(path, { method: "POST", body: JSON.stringify(body) });
+      const packetBound = ["begin-preparation", "ready-for-review", "ready-for-vote", "voting/open", "votes", "decision-proposals", "voting/close", "finalize"]
+        .some((action) => path.endsWith(`/${action}`));
+      if (packetBound && !workspace?.packetRevision) throw new Error("Refresh to review the current committee packet.");
+      await api(path, { method: "POST", body: JSON.stringify(packetBound
+        ? { ...body, expectedPacketRevision: workspace?.packetRevision?.id }
+        : body) });
       await load();
       return true;
     } catch (reason) {

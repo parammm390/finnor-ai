@@ -12,6 +12,7 @@ export interface IcAggregation {
 }
 
 export interface IcWorkspace {
+  packetRevision: { id: string; openedRevisionId: string | null; sectionHashes: Record<string, string>; changedSections: string[]; blockedReasons: string[] } | null;
   viewer: { employeeId: string | null };
   case: IcRecord & {
     id: string;

@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 55b0cc5f26befbcdcba8c8e0666ff564712570319342ba0b3b83a56b90e8daf1.
+// Generated from finnor-os/openapi.json, SHA-256 3561731efff4be68741ff177cbca0770955006d6a38723facaadb818b31e77fc.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -5091,6 +5091,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         expectedVersion: number;
+                        expectedPacketRevision: string;
                     };
                 };
             };
@@ -5160,6 +5161,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         expectedVersion: number;
+                        expectedPacketRevision: string;
                     };
                 };
             };
@@ -5298,6 +5300,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         expectedVersion: number;
+                        expectedPacketRevision: string;
                     };
                 };
             };
@@ -5435,6 +5438,7 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        expectedPacketRevision: string;
                         expectedCaseVersion: number;
                         /** @enum {string} */
                         artifactRole: "MEMO" | "DECK";
@@ -5522,6 +5526,7 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        expectedPacketRevision: string;
                         expectedCaseVersion: number;
                         /** Format: uuid */
                         underwritingRunId: string;
@@ -5719,6 +5724,8 @@ export interface paths {
                             relationship: "SUPPORTS" | "CONTRADICTS" | "ANSWERS" | "VERIFIES" | "REQUIRES" | "REFERENCES";
                             /** @enum {string} */
                             truthStatus?: "ATTACHED" | "CONFLICTING" | "STALE" | "UNKNOWN";
+                            /** Format: date-time */
+                            expiresAt?: string;
                             idempotencyKey: string;
                         };
                     };
@@ -6127,6 +6134,8 @@ export interface paths {
                             relationship: "SUPPORTS" | "CONTRADICTS" | "ANSWERS" | "VERIFIES" | "REQUIRES" | "REFERENCES";
                             /** @enum {string} */
                             truthStatus?: "ATTACHED" | "CONFLICTING" | "STALE" | "UNKNOWN";
+                            /** Format: date-time */
+                            expiresAt?: string;
                             idempotencyKey: string;
                         }[];
                         idempotencyKey: string;
@@ -6198,6 +6207,7 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        expectedPacketRevision: string;
                         expectedCaseVersion: number;
                         /** Format: uuid */
                         recommendationId: string;
@@ -6274,6 +6284,7 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        expectedPacketRevision: string;
                         /** Format: uuid */
                         recommendationId: string;
                         /** Format: uuid */
@@ -6403,6 +6414,8 @@ export interface paths {
                             relationship: "SUPPORTS" | "CONTRADICTS" | "ANSWERS" | "VERIFIES" | "REQUIRES" | "REFERENCES";
                             /** @enum {string} */
                             truthStatus?: "ATTACHED" | "CONFLICTING" | "STALE" | "UNKNOWN";
+                            /** Format: date-time */
+                            expiresAt?: string;
                             idempotencyKey: string;
                         }[];
                         idempotencyKey: string;
@@ -6677,6 +6690,8 @@ export interface paths {
                             relationship: "SUPPORTS" | "CONTRADICTS" | "ANSWERS" | "VERIFIES" | "REQUIRES" | "REFERENCES";
                             /** @enum {string} */
                             truthStatus?: "ATTACHED" | "CONFLICTING" | "STALE" | "UNKNOWN";
+                            /** Format: date-time */
+                            expiresAt?: string;
                             idempotencyKey: string;
                         };
                     };
@@ -6959,6 +6974,7 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        expectedPacketRevision: string;
                         expectedCaseVersion: number;
                         expectedVoteSetVersion: number;
                         idempotencyKey: string;
@@ -7030,6 +7046,7 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        expectedPacketRevision: string;
                         expectedCaseVersion: number;
                         expectedVoteSetVersion: number;
                         idempotencyKey: string;
@@ -7101,6 +7118,7 @@ export interface paths {
             requestBody?: {
                 content: {
                     "application/json": {
+                        expectedPacketRevision: string;
                         /** Format: uuid */
                         decisionProposalId: string;
                         expectedCaseVersion: number;

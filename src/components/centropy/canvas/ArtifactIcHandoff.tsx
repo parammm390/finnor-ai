@@ -17,7 +17,7 @@ const SelectionSchema = z.object({ memo: z.object({ id: UUID, documentId: UUID, 
 const SELECTABLE = new Set(["DRAFT", "PREPARING", "READY_FOR_REVIEW", "QUESTIONS_OPEN", "READY_FOR_VOTE"])
 const COMPLETENESS = ["UNKNOWN", "INCOMPLETE", "CONFLICTING", "COMPLETE"] as const
 type Completeness = typeof COMPLETENESS[number]
-type Review = { caseId: string; caseVersion: number; dealId: string; investmentCaseId: string; documentId: string; versionId: string; reviewId: string; sourceCompleteness: Completeness; evidenceCutoffAt: string; idempotencyKey: string }
+type Review = { caseId: string; caseVersion: number; packetRevisionId: string; dealId: string; investmentCaseId: string; documentId: string; versionId: string; reviewId: string; sourceCompleteness: Completeness; evidenceCutoffAt: string; idempotencyKey: string }
 function rowField(row: Record<string, unknown>, key: string): string | null {
   const raw = row[key] ?? row[key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)]
   return typeof raw === "string" && raw.trim() ? raw : null
@@ -40,8 +40,8 @@ export function ArtifactIcHandoff({ documentId, versionId, format, reviews, bind
     rowField(row, "readbackVersionId") === versionId && ["verified", "verified_provider_normalized"].includes(rowField(row, "status") ?? ""))
 
   function prepare() {
-    if (!ic || !eligible || !writable || !approved || format !== "pptx" || busy || uncertain) return
-    setReview({ caseId: ic.case.id, caseVersion: ic.case.version, dealId: ic.case.dealId, investmentCaseId: ic.case.investmentCaseId,
+    if (!ic?.packetRevision || !eligible || !writable || !approved || format !== "pptx" || busy || uncertain) return
+    setReview({ caseId: ic.case.id, caseVersion: ic.case.version, packetRevisionId: ic.packetRevision.id, dealId: ic.case.dealId, investmentCaseId: ic.case.investmentCaseId,
       documentId, versionId, reviewId: approved.id, sourceCompleteness, evidenceCutoffAt: new Date().toISOString(), idempotencyKey: crypto.randomUUID() })
     setNotice(null)
   }
@@ -52,7 +52,7 @@ export function ArtifactIcHandoff({ documentId, versionId, format, reviews, bind
     setNotice(null)
     try {
       const fresh = await centropyGet<IcWorkspace>(`private-equity/ic/cases/${review.caseId}`)
-      if (fresh.case.id !== review.caseId || fresh.case.version !== review.caseVersion || fresh.case.dealId !== review.dealId || fresh.case.investmentCaseId !== review.investmentCaseId || !SELECTABLE.has(fresh.case.state)) throw new Error("The IC basis changed. Refresh and review the exact case again.")
+      if (fresh.case.id !== review.caseId || fresh.case.version !== review.caseVersion || fresh.packetRevision?.id !== review.packetRevisionId || fresh.case.dealId !== review.dealId || fresh.case.investmentCaseId !== review.investmentCaseId || !SELECTABLE.has(fresh.case.state)) throw new Error("The IC basis changed. Refresh and review the exact case again.")
       const artifact = ArtifactSchema.parse(await centropyGet<unknown>(`documents/${review.documentId}/artifact`, { versionId: review.versionId }))
       if (artifact.documentId !== review.documentId || artifact.version.id !== review.versionId || artifact.semantic.kind !== "pptx") throw new Error("The exact deck version is no longer verifiable as PPTX.")
       const freshReviews = ReviewsSchema.parse(await centropyGet<unknown>(`documents/${review.documentId}/artifact/reviews`, { versionId: review.versionId }))
@@ -62,6 +62,7 @@ export function ArtifactIcHandoff({ documentId, versionId, format, reviews, bind
       }))
       if (linked.link.documentId !== review.documentId || linked.link.dealId !== review.dealId || linked.link.entityId !== review.investmentCaseId) throw new Error("The Deal-root link did not match the reviewed deck and Investment Case.")
       const selectedVersion = SelectionSchema.parse(await centropyPost<unknown>(`private-equity/ic/cases/${review.caseId}/memos`, {
+        expectedPacketRevision: review.packetRevisionId,
         expectedCaseVersion: review.caseVersion, artifactRole: "DECK", documentId: review.documentId, documentVersionId: review.versionId,
         evidenceCutoffAt: review.evidenceCutoffAt, sourceCompleteness: review.sourceCompleteness, idempotencyKey: review.idempotencyKey,
       }))

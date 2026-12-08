@@ -8,8 +8,8 @@ import {
   answerIcQuestion,
   attachCanonicalDocument,
   attachIcQuestionSource,
-  beginIcPreparation,
-  closeIcVoting,
+  beginIcPreparation as beginIcPreparationExact,
+  closeIcVoting as closeIcVotingExact,
   createDeal,
   createIcCase,
   createIcCommitteeConfiguration,
@@ -17,28 +17,49 @@ import {
   createIcQuestion,
   createIcRecommendation,
   createInvestmentCase,
-  finalizeIcDecision,
+  finalizeIcDecision as finalizeIcDecisionExact,
   getIcWorkspace,
   groundIcMemoDocumentVersion,
-  markIcReadyForReview,
-  markIcReadyForVote,
-  openIcVoting,
-  prepareIcDecisionProposal,
+  markIcReadyForReview as markIcReadyForReviewExact,
+  markIcReadyForVote as markIcReadyForVoteExact,
+  openIcVoting as openIcVotingExact,
+  prepareIcDecisionProposal as prepareIcDecisionProposalExact,
   recordIcDissent,
-  recordIcVote,
+  recordIcVote as recordIcVoteExact,
   resolveIcQuestion,
   satisfyIcCondition,
-  selectIcMemoVersion,
+  selectIcMemoVersion as selectIcMemoVersionExact,
   withdrawIcCase,
   type IcPolicySnapshot,
   type PeMutationContext,
-  selectPrimaryIcUnderwritingRun,
+  selectPrimaryIcUnderwritingRun as selectPrimaryIcUnderwritingRunExact,
 } from "@finnor/private-equity";
 import { migrate } from "../../packages/db/migrate";
 import { executeAttentionQueueQuery } from "@finnor/read-models";
 
 const SUPER_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
 const APP_URL = SUPER_URL.replace(/\/\/[^@]+@/, "//finnor_app:finnor_app@");
+
+function withPacket<I extends { icCaseId: string; expectedPacketRevision: string }, R>(
+  operation: (ctx: PeMutationContext, input: I) => Promise<R>,
+) {
+  return async (ctx: PeMutationContext, input: Omit<I, "expectedPacketRevision"> & { expectedPacketRevision?: string }): Promise<R> => {
+    const expectedPacketRevision = input.expectedPacketRevision
+      ?? (await getIcWorkspace(ctx, { icCaseId: input.icCaseId })).packetRevision!.id;
+    return operation(ctx, { ...input, expectedPacketRevision } as I);
+  };
+}
+
+const beginIcPreparation = withPacket(beginIcPreparationExact);
+const closeIcVoting = withPacket(closeIcVotingExact);
+const finalizeIcDecision = withPacket(finalizeIcDecisionExact);
+const markIcReadyForReview = withPacket(markIcReadyForReviewExact);
+const markIcReadyForVote = withPacket(markIcReadyForVoteExact);
+const openIcVoting = withPacket(openIcVotingExact);
+const prepareIcDecisionProposal = withPacket(prepareIcDecisionProposalExact);
+const recordIcVote = withPacket(recordIcVoteExact);
+const selectIcMemoVersion = withPacket(selectIcMemoVersionExact);
+const selectPrimaryIcUnderwritingRun = withPacket(selectPrimaryIcUnderwritingRunExact);
 
 async function canConnect(url: string): Promise<boolean> {
   const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 2_000 });
@@ -912,8 +933,10 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     const fixture = await buildRaceFixture({ stage: "READY_FOR_VOTE" });
     const before = await getIcWorkspace(ctxA, { icCaseId: fixture.icCaseId });
     const expected = Number(before.case.version);
+    const expectedPacketRevision = before.packetRevision!.id;
     const results = await Promise.allSettled([
       selectIcMemoVersion(ctxA, {
+        expectedPacketRevision,
         id: randomUUID(), icCaseId: fixture.icCaseId, expectedCaseVersion: expected,
         artifactRole: "MEMO", documentId: memoDocumentId, documentVersionId: memoVersionId,
         underwritingRunId: fixture.runId, evidenceCutoffAt: new Date(Date.now() - 1_000).toISOString(),
@@ -921,6 +944,7 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
         idempotencyKey: `p5-memo-open-race-${randomUUID()}`,
       }),
       openIcVoting(ctxA, {
+        expectedPacketRevision,
         icCaseId: fixture.icCaseId, expectedCaseVersion: expected,
         recommendationId: fixture.recommendationId, memoId: fixture.memoId, underwritingRunId: fixture.runId,
         idempotencyKey: `p5-memo-open-race-open-${randomUUID()}`,
@@ -931,6 +955,87 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     expect(["VOTING", "READY_FOR_REVIEW"]).toContain(after.case.state);
     if (after.case.state === "VOTING") expect(after.memo?.id).toBe(fixture.memoId);
     else expect(after.currentRecommendation).toBeNull();
+  }, 120_000);
+
+  it("rejects a foreign or stale packet revision even when the submitted case version is current", async () => {
+    const fixture = await buildRaceFixture({ stage: "READY_FOR_VOTE" });
+    const foreign = await buildRaceFixture({ stage: "READY_FOR_VOTE" });
+    const [before, other] = await Promise.all([votingBasis(fixture), votingBasis(foreign)]);
+    const alternate = await seedRun(tenantA, fixture.investmentCaseId, "e");
+    const pin = { icCaseId: fixture.icCaseId, expectedCaseVersion: before.caseVersion, underwritingRunId: alternate };
+    await expect(selectPrimaryIcUnderwritingRunExact(ctxA, { ...pin, expectedPacketRevision: other.workspace.packetRevision!.id }))
+      .rejects.toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
+    await selectPrimaryIcUnderwritingRunExact(ctxA, { ...pin, expectedPacketRevision: before.workspace.packetRevision!.id });
+    const after = await votingBasis(fixture);
+    expect(after.workspace.packetRevision!.id).not.toBe(before.workspace.packetRevision!.id);
+    await expect(markIcReadyForReviewExact(ctxA, {
+      icCaseId: fixture.icCaseId, expectedVersion: after.caseVersion, expectedPacketRevision: before.workspace.packetRevision!.id,
+    })).rejects.toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
+    await expect(selectPrimaryIcUnderwritingRunExact(ctxA, {
+      ...pin, expectedCaseVersion: after.caseVersion, underwritingRunId: fixture.runId, expectedPacketRevision: before.workspace.packetRevision!.id,
+    })).rejects.toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
+  }, 120_000);
+
+  it("keeps a vote on its original packet and refuses new reliance after the memo document head changes", async () => {
+    const fixture = await buildRaceFixture({ stage: "VOTING" });
+    const before = await votingBasis(fixture);
+    const expectedPacketRevision = before.workspace.packetRevision!.id;
+    const voteInput = {
+      expectedPacketRevision, icCaseId: fixture.icCaseId, recommendationId: fixture.recommendationId,
+      memoId: fixture.memoId, underwritingRunId: fixture.runId, expectedVotingBasisVersion: before.votingBasisVersion,
+      choice: "APPROVE" as const,
+    };
+    const first = await recordIcVoteExact(context(tenantA, members[0]!), { ...voteInput, idempotencyKey: randomUUID() });
+    expect(first.vote.packetRevisionId).toBe(expectedPacketRevision);
+
+    const revised = randomUUID();
+    await admin.query(
+      `INSERT INTO finnor_os.document_versions(id,tenant_id,document_id,version_ordinal,origin,format,media_type,byte_sha256,size_bytes,created_by)
+       VALUES($1,$2,$3,2,'finnor_generated','docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document',$4,100,$5)`,
+      [revised, tenantA, memoDocumentId, "b".repeat(64), ownerA],
+    );
+    await admin.query(
+      `INSERT INTO finnor_os.document_version_heads(tenant_id,document_id,kind,head_key,version_id)
+       VALUES($1,$2,'current','default',$3)
+       ON CONFLICT (tenant_id,document_id,kind,head_key) DO UPDATE SET version_id=EXCLUDED.version_id`,
+      [tenantA, memoDocumentId, revised],
+    );
+    try {
+      const after = await votingBasis(fixture);
+      expect(after.caseVersion).toBe(Number(first.case.version));
+      expect(after.workspace.packetRevision?.blockedReasons).toContain(`ARTIFACT_VERSION_CHANGED:${fixture.memoId}`);
+      expect(after.workspace.packetRevision?.changedSections).toEqual(["artifacts", "eligibility"]);
+      expect(after.workspace.votes).toEqual([expect.objectContaining({ id: first.vote.id, packetRevisionId: expectedPacketRevision })]);
+      expect(after.workspace.readiness.aggregation?.counts.approve).toBe(0);
+      await expect(recordIcVoteExact(context(tenantA, members[1]!), { ...voteInput, idempotencyKey: randomUUID() }))
+        .rejects.toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
+      await expect(prepareIcDecisionProposalExact(ctxA, {
+        icCaseId: fixture.icCaseId, expectedCaseVersion: after.caseVersion, expectedVoteSetVersion: after.voteSetVersion,
+        expectedPacketRevision: after.workspace.packetRevision!.id, idempotencyKey: randomUUID(),
+      })).rejects.toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
+    } finally {
+      await admin.query("UPDATE finnor_os.document_version_heads SET version_id=$3 WHERE tenant_id=$1 AND document_id=$2 AND kind='current' AND head_key='default'",
+        [tenantA, memoDocumentId, memoVersionId]);
+    }
+  }, 120_000);
+
+  it("does not open a current packet with expired recommendation evidence", async () => {
+    const fixture = await buildRaceFixture({ stage: "READY_FOR_VOTE" });
+    const before = await votingBasis(fixture);
+    const recommendation = await createIcRecommendation(ctxA, {
+      icCaseId: fixture.icCaseId, expectedCaseVersion: before.caseVersion, outcome: "INVEST",
+      rationale: "This evidence is no longer eligible for a committee vote.",
+      sources: [{ source: { kind: "UNDERWRITING_RUN", underwritingRunId: fixture.runId }, relationship: "SUPPORTS",
+        expiresAt: new Date(Date.now() - 1_000).toISOString(), idempotencyKey: randomUUID() }],
+      idempotencyKey: randomUUID(),
+    });
+    const after = await votingBasis(fixture);
+    expect(after.workspace.packetRevision?.blockedReasons).toContain(`SOURCE_EXPIRED:${recommendation.sourceLinks[0]!.id}`);
+    await expect(markIcReadyForVoteExact(ctxA, {
+      icCaseId: fixture.icCaseId, expectedVersion: after.caseVersion,
+      expectedPacketRevision: after.workspace.packetRevision!.id,
+    })).rejects.toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
+    expect((await votingBasis(fixture)).workspace.votes).toHaveLength(0);
   }, 120_000);
 
   it("races Question resolution against opening voting and retains both truths when ordered safely", async () => {

@@ -85,6 +85,7 @@ export const PRIVATE_EQUITY_ACTION_SCHEMAS = {
     reconsidersDecisionId: uuid.optional(),
   }).strict(),
   begin_ic_preparation: z.object({
+    expectedPacketRevision: z.string().regex(/^sha256:[0-9a-f]{64}$/).optional(),
     dealId: uuid,
     icCaseId: uuid,
     expectedCaseVersion: version,
@@ -106,6 +107,7 @@ export const PRIVATE_EQUITY_ACTION_SCHEMAS = {
       .refine(ids => new Set(ids).size === ids.length, "Choose distinct underwriting runs").optional(),
   }).strict(),
   select_ic_memo_version: z.object({
+    expectedPacketRevision: z.string().regex(/^sha256:[0-9a-f]{64}$/).optional(),
     dealId: uuid,
     icCaseId: uuid,
     memoSelectionId: uuid.optional(),
@@ -119,6 +121,7 @@ export const PRIVATE_EQUITY_ACTION_SCHEMAS = {
     changeClassification: z.enum(["INITIAL", "MATERIAL", "NON_MATERIAL", "MANUAL_REVIEW_REQUIRED"]).optional(),
   }).strict(),
   select_ic_underwriting_run: z.object({
+    expectedPacketRevision: z.string().regex(/^sha256:[0-9a-f]{64}$/).optional(),
     dealId: uuid,
     icCaseId: uuid,
     expectedCaseVersion: version,
@@ -144,6 +147,7 @@ export const PRIVATE_EQUITY_ACTION_SCHEMAS = {
     truthStatus: z.enum(["ATTACHED", "CONFLICTING", "STALE", "UNKNOWN"]).optional(),
   }).strict(),
   request_ic_memo_review: z.object({
+    expectedPacketRevision: z.string().regex(/^sha256:[0-9a-f]{64}$/).optional(),
     dealId: uuid,
     icCaseId: uuid,
     expectedCaseVersion: version,
@@ -163,6 +167,7 @@ export const PRIVATE_EQUITY_ACTION_SCHEMAS = {
     source: IC_SOURCE_REFERENCE_SCHEMA,
   }).strict(),
   prepare_ic_decision_proposal: z.object({
+    expectedPacketRevision: z.string().regex(/^sha256:[0-9a-f]{64}$/).optional(),
     dealId: uuid,
     icCaseId: uuid,
     decisionProposalId: uuid.optional(),
