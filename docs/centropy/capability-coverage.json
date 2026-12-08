@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-07T22:26:40.622Z",
-  "sourceBaseCommit": "48dd70e1b688fd1b6afdb9ed551c819ce4e187e4",
+  "generatedAt": "2026-12-08T13:34:16.834Z",
+  "sourceBaseCommit": "f80e5ee9e24019e71a928555b0ac982f1a5f93af",
   "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -265,7 +265,7 @@
       "file": "src/components/centropy/canvas/UnderwritingScenarioLab.tsx",
       "route": "underwriting/runs/:ref/explain",
       "method": "GET",
-      "line": 81,
+      "line": 84,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -1214,7 +1214,7 @@
       },
       {
         "file": "src/components/centropy/product/contracts.ts",
-        "sha256": "9dbf916972ed69ef735f6e388228d290447b978a57c91f86517bf3ee0ebc6b7d"
+        "sha256": "16831b886b80b858501b83cc0808cfc3b163b048c1115ffde5eefd4f4c585c16"
       },
       {
         "file": "src/components/centropy/product/source-health.ts",
@@ -1458,11 +1458,11 @@
       },
       {
         "file": "src/components/centropy/canvas/UnderwritingScenarioLab.tsx",
-        "sha256": "f8fd84224207bfeea8822bafcf0c23d89222c8c49fae492fb72332b24a3eb19e"
+        "sha256": "9d92f828ac33bbd4a5e0df7dfd2c62679b849034c80f0c94724d793b0f2866b8"
       },
       {
         "file": "src/components/centropy/product/scenario-branch-model.ts",
-        "sha256": "1a6886d9c4e51e729b9d9d0acfb6dd6e39f7bc758e99863b83976ace0e03c7a3"
+        "sha256": "16e7717cb31ba1383a7f90db70ec9d9234c96d2f252beb54655bca5e578211e5"
       },
       {
         "file": "src/components/centropy/product/useProductRequest.ts",
@@ -7716,7 +7716,7 @@
           "file": "src/components/centropy/canvas/UnderwritingScenarioLab.tsx",
           "route": "underwriting/runs/diff",
           "method": "GET",
-          "line": 72,
+          "line": 75,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -7783,7 +7783,7 @@
           "file": "src/components/centropy/canvas/UnderwritingScenarioLab.tsx",
           "route": "underwriting/runs/:ref/explain",
           "method": "GET",
-          "line": 81,
+          "line": 84,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -7852,7 +7852,7 @@
           "file": "src/components/centropy/canvas/UnderwritingScenarioLab.tsx",
           "route": "underwriting/runs/diff",
           "method": "GET",
-          "line": 72,
+          "line": 75,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -44294,7 +44294,7 @@
           "file": "src/components/centropy/canvas/UnderwritingScenarioLab.tsx",
           "route": "underwriting/runs",
           "method": "POST",
-          "line": 131,
+          "line": 134,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -44366,7 +44366,7 @@
           "file": "src/components/centropy/canvas/UnderwritingScenarioLab.tsx",
           "route": "underwriting/scenarios",
           "method": "POST",
-          "line": 150,
+          "line": 168,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],

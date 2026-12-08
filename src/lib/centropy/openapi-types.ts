@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 f5af96ff7ab50dc2028242021cb72540b88ba6bdbc8f7f2556fd336618a00967.
+// Generated from finnor-os/openapi.json, SHA-256 bef27bb5775c0166a46e8f6eca80100517e23bc905412105b54ac114813d7eed.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -7474,6 +7474,44 @@ export interface paths {
                                 };
                                 reason?: string;
                             }[];
+                            branchBasis?: {
+                                /** Format: uuid */
+                                parentRunId: string;
+                                parentInputHash: string;
+                                parentResultHash: string;
+                                /** Format: uuid */
+                                modelVersionId: string;
+                                modelSemanticHash: string;
+                                engineVersion: string;
+                                /** Format: date-time */
+                                worldAt: string;
+                                sourceCutDigest: string;
+                                /** @constant */
+                                rebased: false;
+                                /** @constant */
+                                promoted: false;
+                                patch: {
+                                    nodeId: string;
+                                    entityId?: string;
+                                    periodIds?: string[];
+                                    /** @enum {string} */
+                                    unit: "money" | "rate" | "multiple" | "ratio" | "count" | "date" | "period" | "boolean" | "text";
+                                    currency?: string;
+                                    /** @enum {string} */
+                                    shape: "scalar" | "series";
+                                    /** @enum {string} */
+                                    valueType: "decimal" | "date" | "boolean" | "text";
+                                    fromValue: ((string | boolean) | {
+                                        [key: string]: string | boolean;
+                                    }) | null;
+                                    toValue: (string | boolean) | {
+                                        [key: string]: string | boolean;
+                                    };
+                                    sourceKind?: string;
+                                    sourceCutRef?: string;
+                                    reason?: string;
+                                }[];
+                            };
                             semanticHash?: string;
                         };
                     };

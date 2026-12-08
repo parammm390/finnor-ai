@@ -3640,8 +3640,8 @@
     },
     {
       "file": "packages/private-equity/src/underwriting-repository.ts",
-      "bytes": 79457,
-      "sha256": "1137c6016846b1fac9effe4097cc0c5e93a77ab764c6adf9f545b2771ac37fcc"
+      "bytes": 84818,
+      "sha256": "d0d68296ef2f744caaa7fa557207fb3af57fadfa89fc1258ea57a9d9997d5ad1"
     },
     {
       "file": "packages/private-equity/src/underwriting-telemetry.ts",
@@ -4394,6 +4394,11 @@
       "sha256": "8de6b683f7b48b0fa40bc5f6f44c69f9b49832c6aaa47488d631fe7e1da3f185"
     },
     {
+      "file": "packages/underwriting/src/branch.ts",
+      "bytes": 25552,
+      "sha256": "aea59c5c66209e4f3cd4258429fcf08543144254952a2b2567779e7e0da1d01a"
+    },
+    {
       "file": "packages/underwriting/src/canonical.ts",
       "bytes": 1637,
       "sha256": "c76ee7fe1d6fa804a19059b263259484e27bdb167546402c047e70c21efbdd69"
@@ -4410,8 +4415,8 @@
     },
     {
       "file": "packages/underwriting/src/diff.ts",
-      "bytes": 6195,
-      "sha256": "97e604ab885898e6d04072fdc0546c56aaa2b71e1b4eeb5551680273c6ee84af"
+      "bytes": 6211,
+      "sha256": "2009e332f921ad87f6aa648cfe61c942a7805f39fc8ea1631ae855dac73b7af3"
     },
     {
       "file": "packages/underwriting/src/errors.ts",
@@ -4420,13 +4425,13 @@
     },
     {
       "file": "packages/underwriting/src/executor.ts",
-      "bytes": 12109,
-      "sha256": "7cf7f09933cb98c136fa45d8dd5b55384c953343fbdbbf64cfb1e5fcbac98f80"
+      "bytes": 12989,
+      "sha256": "640e757bab0f0d7b22e3d182550cbfadbc027a9ac2546126e10cf51b59a30633"
     },
     {
       "file": "packages/underwriting/src/index.ts",
-      "bytes": 454,
-      "sha256": "90d626a09a62cf063ced2e793653d7d0d31ba406d49f5090d71a2229a65a3cda"
+      "bytes": 480,
+      "sha256": "63cce5a336d6bbce12a2c88213ddb621fa0ffb3316d3bd29aa6dc0834201db2f"
     },
     {
       "file": "packages/underwriting/src/lineage.ts",
@@ -4460,8 +4465,8 @@
     },
     {
       "file": "packages/underwriting/src/snapshot.ts",
-      "bytes": 9544,
-      "sha256": "90ae1020b2f0ba693fd4b87675f5c58c13a2c9c77636d40873ed0044f44b6dd9"
+      "bytes": 10215,
+      "sha256": "b43cb21e15648ff665b0580e89dc7698a83d6f022df647ca79b3c4a01b6c5973"
     },
     {
       "file": "packages/underwriting/src/standard-lbo.ts",
@@ -4470,8 +4475,8 @@
     },
     {
       "file": "packages/underwriting/src/types.ts",
-      "bytes": 13070,
-      "sha256": "522707a5e3960a105337761b2983c93d0ab60713851fb65c6293eef56a4c7430"
+      "bytes": 16047,
+      "sha256": "b0e14851dc3ee22e4f051715cc77cf56e2b2524e60eb63b24d87b97c394f868e"
     },
     {
       "file": "packages/underwriting/src/values.ts",
