@@ -1474,6 +1474,7 @@ export class LLMPlanner implements Planner {
         const provider = this.routedProvider(opts.channel ?? "text", opts.modelSelection);
         const { provider: contextProvider, ...prompt } = await buildConversationModelInput({
           provider, conversation: opts.operatingContext?.conversationContext,
+          ...(provider.name === "mantle-openai-oss" ? { outputTokens: 2800 } : {}),
           system: `${this.systemPrompt(verticalKey, allowedActionTypes, goal)}${heuristic ? `\nReviewed planning heuristic (subordinate to every contract above):\n${heuristic.instruction}` : ""}`,
           required: {
             instruction: redacted.value,
@@ -1491,6 +1492,7 @@ export class LLMPlanner implements Planner {
         });
         const parsed = await readPlannerJson(retry => contextProvider.complete({
           ...prompt,
+          ...(provider.name === "mantle-openai-oss" && prompt.maxOutputTokens === undefined ? { maxOutputTokens: 2800 } : {}),
           system: retry ? `${prompt.system}\nThe previous response was not valid JSON. Return only one complete JSON object, with quoted property names and no surrounding text.` : prompt.system,
           json: true,
           tenantId: tenantContext.tenantId,

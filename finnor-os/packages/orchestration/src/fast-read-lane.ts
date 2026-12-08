@@ -207,6 +207,11 @@ export function interpretDealReadSubject(subject: string, dealId: string): Opera
 
 export function namedDealRead(instruction: string) {
   const text = instruction.trim();
+  const growth = /^what happens to (?:the )?returns(?: for (.+?))? if revenue growth drops from (\d{1,3}(?:\.\d{1,2})?)% to (\d{1,3}(?:\.\d{1,2})?)%[?.]?$/i.exec(text);
+  if (growth) {
+    const fromBps = Math.round(Number(growth[2]) * 100), toBps = Math.round(Number(growth[3]) * 100);
+    if (fromBps <= 10_000 && toBps < fromBps) return { kind: "growth" as const, name: growth[1], fromBps, toBps };
+  }
   const committee = /^(?:show(?: me)?|what is) (?:the )?committee basis(?: for (.+?))? and what changed since (?:it was )?approved[?.]?$/i.exec(text);
   if (committee) return { kind: "committee" as const, name: committee[1] };
   const close = /^what (?:still )?blocks (.+?) from closing[?.]?$/i.exec(text);
@@ -232,6 +237,8 @@ export function interpretOperationalQuery(instruction: string, scope?: { busines
     if (!scopedDealId) return { route: "planner", reason: "external_or_ambiguous" };
     const request: OperationalQueryRequest = dealRead.kind === "committee"
       ? { intent: "pe_world_state", root: { entityType: "pe_deal", entityId: scopedDealId }, compareWindow: "since_committee_approval" }
+      : dealRead.kind === "growth" ? { intent: "pe_world_state", root: { entityType: "pe_deal", entityId: scopedDealId },
+        revenueGrowthPreview: { fromBps: dealRead.fromBps, toBps: dealRead.toBps } }
       : { intent: dealRead.kind === "closing" ? "closing_readiness" : "open_requests", dealId: scopedDealId };
     return { route: "fast_read", confidence: "high", request };
   }
@@ -405,6 +412,13 @@ export function validateOperationalQueryRequest(
     if (value?.compareWindow && (value.at || value.validAt || value.knowledgeAt)) {
       return { success: false, error: "A rolling PE comparison cannot use a separate historical instant" };
     }
+    if (value?.revenueGrowthPreview !== undefined) {
+      const preview = object(value.revenueGrowthPreview);
+      const from = preview?.fromBps, to = preview?.toBps;
+      if (root.entityType !== "pe_deal" || value.compareWindow || value.at || value.validAt || value.knowledgeAt
+          || typeof from !== "number" || typeof to !== "number" || !Number.isInteger(from) || !Number.isInteger(to)
+          || to < 0 || to >= from || from > 10_000) return { success: false, error: "A revenue-growth preview requires one Deal and exact declining rates" };
+    }
   } else if (PE_INTENTS.has(intent)) {
     if (typeof value?.dealId !== "string" || !UUID.test(value.dealId)) {
       return { success: false, error: "Private Equity operational queries require a valid dealId" };
@@ -504,6 +518,11 @@ export function operationalQueryPresentation(result: OperationalQueryResult) {
     });
     if (labels.length) summary += "\n" + labels.map(label => `• ${label}`).join("\n");
   } else if (result.intent === "pe_world_state") {
+    if (result.revenueGrowthPreview) {
+      const preview = result.revenueGrowthPreview;
+      return { facts, summary: "unavailable" in preview ? preview.unavailable
+        : `Revenue growth downside, with all other inputs unchanged: ${preview.outputs.map(item => `${item.label}: ${item.before} → ${item.after}`).join("; ")}. Based on underwriting run ${preview.baseRunId}. This is a read-only scenario; the base case was not changed.` };
+    }
     facts.push({ label: "Temporal completeness", value: result.temporalCompleteness.status });
     facts.push({ label: "State at", value: result.stateAt });
     const basis = result.committeeBasis;
@@ -592,7 +611,8 @@ function answerOperationalQuery(execution: OperationalQueryExecution): AnswerEnv
     intent: result.intent,
     readOnly: true,
     spokenSummary: summary,
-    display: { title: result.intent === "pe_world_state" && result.committeeBasis ? "Committee basis" : title(result.intent), facts },
+    display: { title: result.intent === "pe_world_state" && result.revenueGrowthPreview ? "Revenue growth downside"
+      : result.intent === "pe_world_state" && result.committeeBasis ? "Committee basis" : title(result.intent), facts },
     evidence: temporalEvidence?.length ? temporalEvidence : source.tables.map((table) => ({
       source: table,
       ref: "tenant-scoped",

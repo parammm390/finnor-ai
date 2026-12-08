@@ -18,6 +18,7 @@ import { resolvePrivateEquityDealReference } from "@finnor/private-equity/src/op
 import { namedDealRead, interactionBusinessRoot } from "@finnor/orchestration";
 import { captureComputeReceipt, DeterministicComputeViolation, recordComputeLane, rejectLaneChange, runDeterministicRead, type ComputeReceipt } from "@finnor/tools/provider-budget";
 import { getLogger } from "@finnor/tools/logger";
+import { demoModelSelection } from "@finnor/tools/llm";
 
 function intakeAuthorityContext(ctx: {
   userId: string;
@@ -239,7 +240,7 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
       route: Awaited<ReturnType<typeof classify>>;
     } | undefined;
     let modelSelection: ModelSelectionInput | undefined;
-    const selection = body.data.modelSelection;
+    const selection = demoModelSelection() ?? body.data.modelSelection;
     if (selection && selection !== "auto") {
       const workId = body.data.workId;
       if (workId) await assertCurrentEmployeeWorkOwner(ctx.tenantId, workId, ctx.employeeId ?? ctx.userId);

@@ -135,6 +135,20 @@ describe("Centropy model routing", () => {
     expect(describeLLMRoute("answer").providerNames).toEqual([]);
   });
 
+  it("routes stale explicit and automatic demo requests to the working model", async () => {
+    vi.stubEnv("FINNOR_ENVIRONMENT", "ordinary_disposable");
+    vi.stubEnv("FINNOR_LLM_TRANSPORT", "bedrock-mantle");
+    vi.stubEnv("FINNOR_BEDROCK_MANTLE_API_KEY", "unit-test-only");
+    vi.stubEnv("FINNOR_DEMO_MODEL", "mantle-openai-oss");
+    for (const purpose of ["planning", "answer"] as const) {
+      expect(describeLLMRoute(purpose).providerNames).toEqual(["mantle-openai-oss"]);
+      await expect(resolveLLMContextBudget(resolveProviderForRequest({ purpose, provider: "deepseek" })))
+        .resolves.toMatchObject({ contextWindowTokens: 128_000 });
+    }
+    vi.stubEnv("FINNOR_ENVIRONMENT", "production");
+    expect(resolveProviderForRequest({ purpose: "answer", provider: "deepseek" }).name).toBe("mantle-deepseek");
+  });
+
   it("keeps the configured Mantle planner eligible for bounded conversation context", () => {
     vi.stubEnv("FINNOR_LLM_TRANSPORT", "bedrock-mantle");
     vi.stubEnv("FINNOR_BEDROCK_MANTLE_API_KEY", "unit-test-only");

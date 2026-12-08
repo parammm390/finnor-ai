@@ -5,6 +5,7 @@ import { getOrchestrator } from "../../../../../lib/orchestrator";
 import { economicReadForInput, storedEconomicQuery, assertEconomicReadReplyAccess, answerEconomicQuery, OperationalQueryReplayUnavailable } from "@finnor/orchestration";
 import { PeDomainError } from "@finnor/private-equity/src/types";
 import { modelSelectionUnavailable, unavailableModelResponse } from "../../../../../lib/ai-capacity";
+import { demoModelSelection } from "@finnor/tools/llm";
 import { captureComputeReceipt, DeterministicComputeViolation, recordComputeLane, rejectLaneChange, runDeterministicRead, type ComputeReceipt } from "@finnor/tools/provider-budget";
 import { getLogger } from "@finnor/tools/logger";
 
@@ -116,7 +117,7 @@ async function retry(req: Request, params: Promise<{ id: string }>, compute: Com
         ? (prior.work as { status?: unknown }).status : null;
       return Response.json({ work: prior, duplicate: true, activeAttemptKey: attemptKey }, { status: status === "recovery" ? 202 : 200 });
     }
-    if (!deterministic && modelSelectionUnavailable(latest?.modelSelection)) return unavailableModelResponse();
+    if (!deterministic && modelSelectionUnavailable(demoModelSelection() ?? latest?.modelSelection)) return unavailableModelResponse();
     const claim = await claimWorkRecovery({
       tenantId: ctx.tenantId,
       workId: id,

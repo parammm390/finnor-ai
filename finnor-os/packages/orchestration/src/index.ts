@@ -505,7 +505,7 @@ export class FinnorOrchestrator implements Orchestrator {
       };
       const answer = opts.answer ? await opts.answer(normalizedExecution) : this.fastReadOnlyRouter.answer?.(normalizedExecution);
       const showScopedAnswer = request.intent === "open_requests" || request.intent === "closing_readiness"
-        || (request.intent === "pe_world_state" && request.compareWindow === "since_committee_approval");
+        || (request.intent === "pe_world_state" && (request.compareWindow === "since_committee_approval" || request.revenueGrowthPreview));
       if (opts.answer) {
         // Existing transactional publication fence protects both Work completion
         // and the answer event against cancellation or a superseded input.

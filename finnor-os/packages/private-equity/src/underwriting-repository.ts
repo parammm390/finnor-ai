@@ -894,6 +894,56 @@ export async function persistPreparedUnderwritingRun(ctx: PeMutationContext, ori
   });
 }
 
+export async function previewRevenueGrowth(ctx: PeMutationContext, dealId: string, fromBps: number, toBps: number) {
+  const base = await peTransaction(ctx, async (_db, client) => (await client.query<{
+    id: string; investment_case_id: string; model_version_id: string; world_at: Date;
+  }>(
+    `SELECT run.id,run.investment_case_id,run.model_version_id,run.world_at
+       FROM finnor_os.underwriting_runs run
+       JOIN finnor_os.pe_investment_cases investment ON investment.tenant_id=run.tenant_id AND investment.id=run.investment_case_id
+      WHERE run.tenant_id=$1 AND investment.deal_id=$2 AND run.scenario_id IS NULL
+        AND run.status='SUCCEEDED' AND run.validity='VALID'
+        AND NOT EXISTS (SELECT 1 FROM finnor_os.underwriting_sensitivity_cells cell WHERE cell.tenant_id=run.tenant_id AND cell.run_id=run.id)
+      ORDER BY run.computed_at DESC,run.id LIMIT 1`,
+    [ctx.auth.tenantId, dealId],
+  )).rows[0], { readOnly: true });
+  if (!base) return { unavailable: "No verified underwriting base run was found for this Deal." };
+  const prepared = await prepareUnderwritingRun(ctx, { investmentCaseId: base.investment_case_id,
+    modelVersionId: base.model_version_id, worldAt: asIso(base.world_at), baseRunId: base.id });
+  if (!prepared.parentRun || hasConfidentialSnapshot(prepared.baseSnapshot)) return { unavailable: "The selected base run cannot be used for this preview." };
+  const nodeId = "operating.revenue_growth";
+  const growth = prepared.baseSnapshot.values[nodeId]?.value;
+  const expected = String(fromBps / 10_000), replacement = String(toBps / 10_000);
+  if (!growth || typeof growth !== "object" || !Object.keys(growth).length
+      || Object.values(growth).some(value => typeof value !== "string" || cmp(decimal(value), decimal(expected)) !== 0)) {
+    return { unavailable: `The latest verified model does not have ${fromBps / 100}% growth in every forecast period. Select the intended base in the Scenario lab.` };
+  }
+  const result = executeUnderwritingBranchIncremental(prepared.compiled, prepared.baseSnapshot, prepared.parentRun.result, {
+    schemaVersion: "underwriting-scenario.v1", name: "Revenue growth downside preview",
+    overrides: [{ nodeId, value: Object.fromEntries(Object.keys(growth).map(period => [period, replacement])), reason: "Requested revenue growth downside" }],
+  }, { parentRunId: base.id, parentBasis: prepared.parentBasis }).result;
+  if (result.status !== "SUCCEEDED" || result.validity !== "VALID") return { unavailable: "The scenario could not produce verified financial outputs." };
+  const outputs = [{ label: "Revenue growth", before: `${fromBps / 100}%`, after: `${toBps / 100}%` }];
+  const display = (value: ModelValue, rate: boolean, multiple: boolean): string =>
+    typeof value === "object" && value ? Object.entries(value).map(([period, v]) => `${period}: ${v}`).join(", ")
+      : rate ? `${(Number(value) * 100).toFixed(2)}%` : multiple ? `${Number(value).toFixed(2)}×` : String(value);
+  for (const [id, after] of Object.entries(result.outputs)) {
+    const before = prepared.parentRun.result.outputs[id];
+    if (!before || before.value == null || after.value == null) continue;
+    const irr = /(?:^|[._])x?irr(?:$|[._])/i.test(id);
+    const moic = /(?:^|[._])moic(?:$|[._])/i.test(id);
+    if (!irr && !moic && id !== "output.forecast.revenue" && id !== "output.exit.enterprise_value") continue;
+    outputs.push({ label: irr ? (id.endsWith("xirr") ? "Sponsor XIRR" : "Sponsor IRR")
+      : moic ? "Sponsor MOIC" : id === "output.forecast.revenue" ? "Forecast revenue" : "Exit enterprise value",
+      before: display(before.value, irr, moic), after: display(after.value, irr, moic) });
+  }
+  if (outputs.length === 1) return { unavailable: "The model does not expose any supported return or valuation outputs." };
+  if (!outputs.some(output => output.label.startsWith("Sponsor"))) {
+    outputs.push({ label: "Sponsor IRR/MOIC", before: "not modeled", after: "not modeled" });
+  }
+  return { baseRunId: base.id, outputs };
+}
+
 export async function createUnderwritingRun(ctx: PeMutationContext, input: CreateUnderwritingRunInput) {
   const started = Date.now();
   const prepared = await prepareUnderwritingRun(ctx, input);

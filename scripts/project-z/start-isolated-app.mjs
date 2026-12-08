@@ -414,12 +414,13 @@ try {
     apiEnv.NODE_OPTIONS = "--max-old-space-size=6144"
     receipt.apiDevHeapMiB = 6144
     if (previewModelKey) {
-      Object.assign(apiEnv, {
+      const previewModelEnv = {
         FINNOR_BEDROCK_MANTLE_API_KEY: previewModelKey,
         FINNOR_LLM_TRANSPORT: "bedrock-mantle",
-        ...Object.fromEntries(["ANSWER", "CLASSIFICATION", "PLANNING", "CRITIC", "REPAIR"]
-          .map(purpose => [`LLM_PROVIDER_${purpose}`, "mantle-openai-oss"])),
-      })
+        FINNOR_DEMO_MODEL: "mantle-openai-oss",
+      }
+      Object.assign(apiEnv, previewModelEnv)
+      Object.assign(workerEnv, previewModelEnv)
     }
   } else if (compiledFrontend && profiles.has("z0") && process.platform === "linux") {
     // Next dev can restart its serving process during open browser reads when

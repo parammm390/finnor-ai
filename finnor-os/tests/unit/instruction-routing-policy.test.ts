@@ -13,6 +13,16 @@ const query = {
 } as const;
 
 describe("semantic instruction intake", () => {
+  it("routes a scoped revenue growth downside as a read-only scenario preview", () => {
+    const prompt = "What happens to returns if revenue growth drops from 10% to 7%?";
+    const dealId = query.request.dealId;
+    expect(interpretOperationalQuery(prompt, { dealId })).toMatchObject({
+      route: "fast_read", request: { intent: "pe_world_state", root: { entityType: "pe_deal", entityId: dealId },
+        revenueGrowthPreview: { fromBps: 1000, toBps: 700 } },
+    });
+    expect(interpretOperationalQuery(prompt)).toMatchObject({ route: "planner" });
+  });
+
   it.each([
     { instruction: "wassup", route: "CONVERSATION", expected: "CONVERSATION", executableClauses: [] },
     { instruction: "hi", route: "CONVERSATION", expected: "CONVERSATION", executableClauses: [] },

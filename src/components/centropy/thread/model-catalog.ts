@@ -65,6 +65,8 @@ const MANTLE_OPTIONS: readonly ModelOption[] = [
 ]
 
 export function modelOptions(transport?: string): readonly ModelOption[] {
+  const demoModel = process.env.NEXT_PUBLIC_CENTROPY_MODEL_DEFAULT
+  if (demoModel) return MANTLE_OPTIONS.filter(option => option.id === demoModel)
   return transport === "bedrock-mantle" ? MANTLE_OPTIONS : MODEL_OPTIONS
 }
 
@@ -78,21 +80,20 @@ export function modelOptionById(id: ModelSelection, transport?: string): ModelOp
 
 export function readStoredModelSelection(): ModelSelection {
   const configuredDefault = process.env.NEXT_PUBLIC_CENTROPY_MODEL_DEFAULT
-  const fallback = isModelSelection(configuredDefault) ? configuredDefault : "auto"
+  if (isModelSelection(configuredDefault)) return configuredDefault
   if (typeof window === "undefined") return "auto"
   try {
-    const raw = window.localStorage.getItem(configuredDefault ? `${MODEL_STORAGE_KEY}:${configuredDefault}` : MODEL_STORAGE_KEY)
-    return isModelSelection(raw) ? raw : fallback
+    const raw = window.localStorage.getItem(MODEL_STORAGE_KEY)
+    return isModelSelection(raw) ? raw : "auto"
   } catch {
-    return fallback
+    return "auto"
   }
 }
 
 export function writeStoredModelSelection(selection: ModelSelection): void {
   if (typeof window === "undefined") return
   try {
-    const configuredDefault = process.env.NEXT_PUBLIC_CENTROPY_MODEL_DEFAULT
-    window.localStorage.setItem(configuredDefault ? `${MODEL_STORAGE_KEY}:${configuredDefault}` : MODEL_STORAGE_KEY, selection)
+    if (!process.env.NEXT_PUBLIC_CENTROPY_MODEL_DEFAULT) window.localStorage.setItem(MODEL_STORAGE_KEY, selection)
   } catch {
     // Storage may be unavailable in restricted browser contexts.
   }

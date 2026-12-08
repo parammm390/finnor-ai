@@ -591,6 +591,8 @@ class OpenAICompatibleProvider implements LLMProvider {
           ],
           temperature: 0.1,
           max_tokens: opts.maxOutputTokens ?? 700,
+          ...(model === "openai.gpt-oss-120b" && demoModelSelection() && opts.purpose === "planning"
+            ? { reasoning_effort: "low" } : {}),
           // Preserve the existing contract: callers validate/parse the returned JSON;
           // the adapter only asks the provider for an object-shaped response.
           ...(opts.json ? { response_format: { type: "json_object" } } : {}),
@@ -630,6 +632,10 @@ const MANTLE_MODELS = {
   "mantle-minimax-m2-5": "minimax.minimax-m2.5",
 } as const;
 const mantleSelected = () => process.env.FINNOR_LLM_TRANSPORT === "bedrock-mantle";
+export function demoModelSelection() {
+  return process.env.FINNOR_ENVIRONMENT === "ordinary_disposable" && mantleSelected()
+    && mantleKey() && process.env.FINNOR_DEMO_MODEL === "mantle-openai-oss" ? "mantle-openai-oss" as const : undefined;
+}
 const mantleKey = () => process.env.FINNOR_BEDROCK_MANTLE_API_KEY;
 
 export class MistralProvider extends OpenAICompatibleProvider {
@@ -1222,6 +1228,8 @@ function envRouteOverride(purpose: LLMPurpose, channel: LLMChannel): string[] | 
 }
 
 function routeNames(purpose: LLMPurpose, channel: LLMChannel): string[] {
+  const demoModel = demoModelSelection();
+  if (demoModel) return [demoModel];
   const override = envRouteOverride(purpose, channel);
   const isConfigured = (name: string) => (!mantleSelected() || Object.hasOwn(MANTLE_MODELS, name))
     && providers.get(name)?.configured() === true;
@@ -1293,7 +1301,7 @@ export async function verifyLLMReadiness() {
 
 export function resolveProviderForRequest(request: LLMRouteRequest): LLMProvider {
   const channel = request.channel ?? "text";
-  if (request.provider && request.provider !== "auto") {
+  if (!demoModelSelection() && request.provider && request.provider !== "auto") {
     return withObservability(bindProviderToRequest(resolveRawProvider(request.provider), request));
   }
   const names = routeNames(request.purpose, channel);

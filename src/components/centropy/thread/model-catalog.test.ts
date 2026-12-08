@@ -8,7 +8,8 @@ it("uses the preview model by default without inheriting the old picker choice",
   try {
     expect(readStoredModelSelection()).toBe("mantle-openai-oss")
     writeStoredModelSelection("auto")
-    expect(readStoredModelSelection()).toBe("auto")
+    expect(readStoredModelSelection()).toBe("mantle-openai-oss")
+    expect(modelOptions().map(option => option.id)).toEqual(["mantle-openai-oss"])
   } finally {
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()

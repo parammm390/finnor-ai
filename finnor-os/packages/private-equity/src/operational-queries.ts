@@ -36,6 +36,7 @@ import { loadPrivateEquityAssertions } from "./source-mapping";
 import { PeDomainError, type DealCloseEligibility, type DealExecutionGraph, type PeMutationContext } from "./types";
 import { readVerifiedClosing } from "./closing/store";
 import { getIcWorkspace } from "./ic-repository";
+import { previewRevenueGrowth } from "./underwriting-repository";
 
 async function closingProjection(ctx: PeMutationContext, dealId: string) {
   try {
@@ -410,6 +411,8 @@ async function runQuery(
         : request.at);
     const committeeBasis = request.compareWindow === "since_committee_approval"
       ? await readCommitteeBasis(ctx, request.root.entityId) : undefined;
+    const revenueGrowthPreview = request.revenueGrowthPreview && request.root.entityType === "pe_deal"
+      ? await previewRevenueGrowth(ctx, request.root.entityId, request.revenueGrowthPreview.fromBps, request.revenueGrowthPreview.toBps) : undefined;
     const sinceAt = request.compareWindow === "previous_24h"
       ? new Date(now.getTime() - 24 * 60 * 60_000).toISOString()
       : committeeBasis?.status === "available" ? committeeBasis.approvalAt : null;
@@ -463,9 +466,11 @@ async function runQuery(
         "pe_outcomes", "pe_exits", "pe_fact_coverage",
         ...(temporalReview?.changes.flatMap((change) => change.sourceRefs.map((source) => source.table)) ?? []),
         ...(temporalReview ? ["pe_ic_cases", "pe_ic_recommendations", "underwriting_runs"] : []),
+        ...(revenueGrowthPreview ? ["underwriting_runs", "underwriting_model_versions"] : []),
       ], world.stateAt, page),
       ...world,
       ...(committeeBasis ? { committeeBasis } : {}),
+      ...(revenueGrowthPreview ? { revenueGrowthPreview } : {}),
       ...(temporalReview ? { temporalReview } : {}),
       ...(temporalReview && (temporalReview.baselineStatus !== "complete" || temporalReview.activityTruncated || temporalReview.basisCoverage.status !== "complete" || temporalReview.activitySources.some((source) => source.status !== "complete"))
         ? { status: "partial" as const, truncated: temporalReview.activityTruncated }
