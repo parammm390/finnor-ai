@@ -35,6 +35,7 @@ async function ownedSourceCut(db: Db, tenantId: string, runId: string) {
     FROM finnor_os.underwriting_runs r JOIN finnor_os.underwriting_model_versions v
       ON v.tenant_id=r.tenant_id AND v.id=r.model_version_id
     WHERE r.tenant_id=${tenantId} AND r.id=${runId} AND r.scenario_id IS NULL
+      AND NOT (r.result ? 'scenarioSemanticHash')
       AND r.status='SUCCEEDED' AND r.validity='VALID'
       AND finnor_os.active_tenant_vertical(r.tenant_id)='private_equity'`);
   if (!rows[0]) throw new UnderwritingResponsibilityError("Eligible canonical underwriting run not found", 404);

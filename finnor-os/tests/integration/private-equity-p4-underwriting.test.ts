@@ -522,6 +522,10 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
       if (response.kind !== "control") throw new Error("Expected enrolled responsibility");
       return response.responsibility.id;
     };
+    const matrix = await getUnderwritingSensitivity(ctxA, sensitivityId) as { cells: Array<{ runId: string }> };
+    await expect(manageUnderwritingResponsibility(ctxA.auth, {
+      command: "create", baselineRunId: matrix.cells[0]!.runId, deadlineSeconds: 600,
+    })).rejects.toThrow("Eligible canonical underwriting run not found");
     const changedInputs = structuredClone(explicitInputs);
     changedInputs["entry.transaction_fees"]!.value = decimal("1");
     const createSource = (key: string, worldAt = knownWorldAt) => createUnderwritingRun(ctxA, {
