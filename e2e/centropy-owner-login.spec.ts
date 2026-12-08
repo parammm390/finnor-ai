@@ -46,6 +46,10 @@ test("CENTROPY owner signs in and restores the same session after reload", async
     }
   })
   const homeHeading = page.getByRole("heading", { name: "What needs to move forward?", exact: true })
+  const initialHomeReads = new Set(["/api/centropy/threads", "/api/centropy/user-prefs"])
+  page.on("requestfinished", request => {
+    if (request.method() === "GET") initialHomeReads.delete(new URL(request.url()).pathname)
+  })
   const screenshotPath = testInfo.outputPath("centropy-owner-login.png")
   const proofPath = testInfo.outputPath("centropy-owner-login.proof.json")
   try {
@@ -66,6 +70,12 @@ test("CENTROPY owner signs in and restores the same session after reload", async
     const ownerSession = await sessionOn(me.request())
     await expect(homeHeading).toBeVisible()
     observed.authenticatedShell = true
+
+    // The disposable dev server compiles the initial data routes on demand.
+    await expect.poll(() => [...initialHomeReads], {
+      message: "Initial home reads finish before the reload",
+      timeout: 32_000,
+    }).toEqual([])
 
     let reloadCommitted = false
     page.on("framenavigated", frame => {

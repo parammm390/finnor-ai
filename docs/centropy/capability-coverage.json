@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-07T22:26:40.622Z",
-  "sourceBaseCommit": "48dd70e1b688fd1b6afdb9ed551c819ce4e187e4",
+  "generatedAt": "2026-12-08T11:45:09.830Z",
+  "sourceBaseCommit": "9a853f5f3dc369001ca0a860d650e8a520aa704c",
   "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -2228,6 +2228,7 @@
       "timeoutClass": "WRITE",
       "tests": [
         "e2e/centropy-human-controls.spec.ts",
+        "e2e/centropy-owner-login.spec.ts",
         "finnor-os/tests/integration/user-prefs-route.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/user-prefs/route.ts",
@@ -7358,6 +7359,7 @@
         "e2e/centropy-cross-session-draft.spec.ts",
         "e2e/centropy-ic-deck-work-action.spec.ts",
         "e2e/centropy-live-host.spec.ts",
+        "e2e/centropy-owner-login.spec.ts",
         "e2e/centropy-real-demo.spec.ts",
         "finnor-os/tests/integration/keyset-pagination.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
@@ -7977,6 +7979,7 @@
       "timeoutClass": "READ",
       "tests": [
         "e2e/centropy-human-controls.spec.ts",
+        "e2e/centropy-owner-login.spec.ts",
         "finnor-os/tests/integration/user-prefs-route.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/user-prefs/route.ts",
@@ -43860,6 +43863,7 @@
         "e2e/centropy-cross-session-draft.spec.ts",
         "e2e/centropy-ic-deck-work-action.spec.ts",
         "e2e/centropy-live-host.spec.ts",
+        "e2e/centropy-owner-login.spec.ts",
         "e2e/centropy-real-demo.spec.ts",
         "finnor-os/tests/integration/keyset-pagination.test.ts",
         "finnor-os/tests/integration/pe-objective-world-scope.test.ts",
@@ -47197,6 +47201,7 @@
       "timeoutClass": "WRITE",
       "tests": [
         "e2e/centropy-human-controls.spec.ts",
+        "e2e/centropy-owner-login.spec.ts",
         "finnor-os/tests/integration/user-prefs-route.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/user-prefs/route.ts",
