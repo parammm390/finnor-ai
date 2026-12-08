@@ -184,15 +184,15 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/CanvasDocument.tsx",
-      "sha256": "830dd6b2565adb9ed93d7189fecb5c04317ceea864348454447c6c5ae63dc92e"
+      "sha256": "6bb571d739470a48941715fd5f04eb7a1d69d87a899b5890b93ccdbcb27d6575"
     },
     {
       "path": "src/components/centropy/canvas/canvas-compose.ts",
-      "sha256": "f60ab455a165b2b97645e395f50d4276859736b65278deb66158d03410060472"
+      "sha256": "d91e69a599a31864c7235489347c4b710abafe7109544b63140a02b51c1c991a"
     },
     {
       "path": "src/components/centropy/canvas/canvas-contract.ts",
-      "sha256": "71f62f7607a277f941c8fec6298b4cb98b24a9183a2702dc57a1976d9e5fd248"
+      "sha256": "377284f9101bc52322ef50abf732bbc9402f8927325af76146579cb75ffaf6fe"
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",

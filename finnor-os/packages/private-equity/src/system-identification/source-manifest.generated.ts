@@ -140,7 +140,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "23610208d0af0ef075757f9e515bdf0b39d04e4a1cd0d324a20d5542e5587b10"
+      "sha256": "c1557281c0b2560a15a936c37863c86899507ac486bec3917e02ee16ecb38350"
     },
     {
       "path": "finnor-os/packages/authority/src/index.ts",
@@ -196,7 +196,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/CanvasDocument.tsx",
-      "sha256": "830dd6b2565adb9ed93d7189fecb5c04317ceea864348454447c6c5ae63dc92e"
+      "sha256": "6bb571d739470a48941715fd5f04eb7a1d69d87a899b5890b93ccdbcb27d6575"
     },
     {
       "path": "finnor-os/scripts/x5/stamp-source.mts",
@@ -304,11 +304,11 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/canvas-compose.ts",
-      "sha256": "f60ab455a165b2b97645e395f50d4276859736b65278deb66158d03410060472"
+      "sha256": "d91e69a599a31864c7235489347c4b710abafe7109544b63140a02b51c1c991a"
     },
     {
       "path": "src/components/centropy/canvas/canvas-contract.ts",
-      "sha256": "71f62f7607a277f941c8fec6298b4cb98b24a9183a2702dc57a1976d9e5fd248"
+      "sha256": "377284f9101bc52322ef50abf732bbc9402f8927325af76146579cb75ffaf6fe"
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",
@@ -372,7 +372,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "7f931b17dca2242061f1558d41f30ad9db11d2c802ceb26a905dcb213d65d3a8"
+      "sha256": "12a7d68e7da487870380b5bdb4c37a3dce3392632167bf62cb496599995319d0"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/identification.ts",
