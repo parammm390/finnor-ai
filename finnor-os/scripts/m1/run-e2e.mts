@@ -274,6 +274,21 @@ try{
       return {responses};
     }finally{await admin!.query('DELETE FROM finnor_os.role_authority_grants WHERE id=$1',[deny]);slice=success(await api(f,'decision-slice-compile',request)).slice;}
   });
+  await challenge('cancel-without-retained-input-access','The Work owner can cancel the exact generation after losing input read access',async()=>{
+    const role=(await admin!.query("SELECT role_id FROM finnor_os.employee_role_assignments WHERE employee_id=$1 AND active LIMIT 1",[f.principal])).rows[0].role_id;
+    const deny=(await admin!.query("INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,resource_type,effect) VALUES($1,$2,'query:pe_world_state','pe_assumption','deny') RETURNING id",[f.tenant,role])).rows[0].id;
+    try{
+      assert.equal((await api(f,'decision-slice-read',{sliceRef:slice.ref})).status,404);
+      const cancelled=await api(f,'decision-slice-cancel',{sliceRef:slice.ref});
+      assert.equal(cancelled.status,200,JSON.stringify(cancelled.body));
+      assert.equal(cancelled.body.executionAuthorityGranted,false);
+      assert.equal(cancelled.body.attemptsAndCostLiabilityRetained,true);
+    }finally{await admin!.query('DELETE FROM finnor_os.role_authority_grants WHERE id=$1',[deny]);}
+    const fenced=await api(f,'decision-slice-read',{sliceRef:slice.ref});
+    assert.equal(fenced.status,409);
+    slice=success(await api(f,'decision-slice-compile',request)).slice;
+    return {cancelledWithoutInputAccess:true,fenced:fenced.status};
+  });
   await challenge('new-financing-collateral-dependency-and-stale-work','Same numeric model with a new financing Work revision invalidates old slice and requires collateral/account-restriction evidence',async()=>{
     const old=slice;await receiveWork({tenantId:f.tenant,userId:f.principal,workId:f.workId,instruction:'New financing cross-collateralizes the restricted account',channel:'console',idempotencyKey:'m1-financing'});
     const stale=await api(f,'decision-slice-consume',{sliceRef:old.ref,use:'NUMERICAL_ONLY'});assert([409,422].includes(stale.status));

@@ -242,9 +242,6 @@ export async function cancelDecisionSlice(ctx:PeMutationContext,value:unknown){
   const publication=await readPrivate<Publication>(ctx,'publications',(value as M1Ref).contentDigest);
   if(!same(publication.sliceRef,value)||publication.headKey!==headKey(body.envelope.work.id))throw unavailable();
   await resolveDecisionWork(ctx,body.envelope.work.id);
-  const binding=await readRecord<NativeBinding>(ctx,'bindings',publication.bindingRef);
-  if(body.envelope.inputDigest!==epistemicHash(binding))throw unavailable();
-  await authorizeNativeBinding(ctx,binding);
   return withStoreLock(ctx,publication.headKey,async()=>{
     const head=await readPrivate<WorkHead>(ctx,'heads',publication.headKey);
     if(head.publishedGeneration!==publication.generation||!same(head.publishedRef,value))
