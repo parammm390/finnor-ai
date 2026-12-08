@@ -2,15 +2,18 @@ import { resolveCanonicalHumanPrincipal } from "@finnor/authority";
 import { hydrateConversationMemory, scheduleConversationCompaction } from "./conversation-memory";
 import { isReadOnlyConversationQuestion } from "./conversation-intent";
 import { logWithTrace } from "@finnor/tools";
+import { and, eq, isNull, or } from "drizzle-orm";
 import {
   appendEmployeeConversationMessage,
   createEmployeeConversationThread,
+  employeeConversationMessages,
   listEmployeePersonalMemories,
   loadEmployeeConversationThread,
   readConversationCheckpoint,
   searchEmployeeConversationMessages,
   updateEmployeeConversationMessageContext,
   updateEmployeeConversationThreadContext,
+  withTenant,
 } from "@finnor/db";
 import { mirrorConversationMessageToZep, queryConsolidatedFacts } from "@finnor/memory";
 import { resolveParty } from "@finnor/read-models";
@@ -458,6 +461,29 @@ export async function linkEmployeeConversationTurnToWork(params: {
     ...(params.objectiveLoopId ? { activeObjectiveLoopId: params.objectiveLoopId } : {}),
     sourceUserMessage: { id: params.userMessageId },
   });
+}
+
+export async function linkRetriedObjectiveToConversation(params: {
+  tenantId: string;
+  employeeId: string;
+  instructionId: string;
+  workId: string;
+  workInputId: string;
+  objectiveLoopId: string;
+}): Promise<void> {
+  const messages = employeeConversationMessages;
+  const [message, duplicate] = await withTenant(params.tenantId, db => db.select({
+    id: messages.id, threadId: messages.threadId,
+  }).from(messages).where(and(
+    eq(messages.tenantId, params.tenantId),
+    eq(messages.ownerEmployeeId, params.employeeId),
+    eq(messages.role, "user"),
+    eq(messages.instructionId, params.instructionId),
+    or(isNull(messages.workId), eq(messages.workId, params.workId)),
+    or(isNull(messages.workInputId), eq(messages.workInputId, params.workInputId)),
+  )).limit(2), params.employeeId);
+  if (!message || duplicate) return;
+  await linkEmployeeConversationTurnToWork({ ...params, threadId: message.threadId, userMessageId: message.id });
 }
 
 export async function persistEmployeeAssistantTurn(params: {

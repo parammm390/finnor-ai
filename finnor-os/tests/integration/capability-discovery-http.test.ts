@@ -577,12 +577,18 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     const instruction = "The Cedar team needs a final pass prepared.";
     expect(classifyInstructionRoute({ instruction, fastReadDecision: { route: "planner", reason: "unsupported" } }).route).toBe("CONVERSATION");
     const input = await receiveWork({ tenantId, instruction, channel: "text", userId: actorId });
+    const original = await prepareEmployeeConversationTurn({
+      ctx: { tenantId, employeeId: actorId, userId: actorId, role: "owner" },
+      instruction, instructionId: input.instructionId, channel: "text",
+    });
     await recordWorkInputRoute({ tenantId, workId: input.workId, workInputId: input.workInputId, status: input.status,
       decision: { version: 1, route: "OBJECTIVE", reasonCodes: ["semantic_intent"] },
     });
     await transitionWork(tenantId, input.workId, "failed", "intake_pre_orchestration_failed", {}, {
       expectedStatus: "received", expectedWorkInputId: input.workInputId,
     });
+    const before = await http.read(`threads/${original.threadId}`);
+    expect(before.body.thread).toMatchObject({ activeWorkId: null, activeObjectiveLoopId: null });
 
     const retried = await http.request(`works/${input.workId}/retry`, { idempotencyKey: randomUUID() });
     expect(retried.status, JSON.stringify(retried.body)).toBe(202);
@@ -590,6 +596,11 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
       objective: { objectiveLoopId: expect.any(String), route: "OBJECTIVE" },
     });
     expect(retried.body.answer).toBeUndefined();
+    const thread = await http.read(`threads/${original.threadId}`);
+    expect(thread.body.thread).toMatchObject({ activeWorkId: input.workId, activeObjectiveLoopId: retried.body.objective.objectiveLoopId });
+    expect(thread.body.messages).toContainEqual(expect.objectContaining({
+      id: original.userMessage.id, workId: input.workId, workInputId: input.workInputId,
+    }));
   });
 
   it("uses exact thread context through the production orchestrator embedding too", async () => {

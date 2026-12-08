@@ -2,7 +2,7 @@ import { assertCurrentEmployeeWorkOwner, WorkControlAuthorizationError, WorkReco
 import { z } from "zod";
 import { errorResponse, requireContext } from "../../../../../lib/auth";
 import { getOrchestrator } from "../../../../../lib/orchestrator";
-import { AcceptedInstructionRouteSchema, economicReadForInput, storedEconomicQuery, assertEconomicReadReplyAccess, answerEconomicQuery, OperationalQueryReplayUnavailable } from "@finnor/orchestration";
+import { AcceptedInstructionRouteSchema, economicReadForInput, storedEconomicQuery, assertEconomicReadReplyAccess, answerEconomicQuery, linkRetriedObjectiveToConversation, OperationalQueryReplayUnavailable } from "@finnor/orchestration";
 import { PeDomainError } from "@finnor/private-equity/src/types";
 import { modelSelectionUnavailable, unavailableModelResponse } from "../../../../../lib/ai-capacity";
 
@@ -108,6 +108,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       } : {}),
       plannerAttemptKey: attemptKey,
     });
+    if (result.objective && input.createdBy === actorId) {
+      try {
+        await linkRetriedObjectiveToConversation({ tenantId: ctx.tenantId, employeeId: actorId, instructionId: input.instructionId,
+          workId: id, workInputId: input.id, objectiveLoopId: result.objective.objectiveLoopId });
+      } catch {
+        console.warn("Retry accepted but the original Investigation could not be linked");
+      }
+    }
     return Response.json({
       planned: result.actions,
       ...(result.answer ? { answer: result.answer } : {}),
