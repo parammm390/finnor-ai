@@ -49,6 +49,14 @@ export async function authorizeEvidenceHandles(ctx:PeMutationContext,handles:Evi
         const [kind,type,id]=key.split(':');
         return kind==='canonical'&&type&&id?[{type,id}]:[];
       }):[];
+    if(source.kind==='model'){
+     const read=async(c:PoolClient)=>(await c.query<{work_id:string|null}>(
+       'SELECT work_id::text FROM finnor_os.underwriting_runs WHERE tenant_id=$1 AND id=$2 AND model_version_id=$3',
+       [ctx.auth.tenantId,source.runId,source.modelVersionId])).rows[0];
+     const run=client?await read(client):await tx(ctx,read,true);
+     if(!run)throw unavailable();
+     if(run.work_id)resources.push({type:'work',id:run.work_id});
+    }
     await authorize(ctx,subject,resources,[],client);
     try{await loadEnterpriseBeliefView(ctx,{root:subject,validAt:handle.validAt,knowledgeAt:handle.knowledgeAt},
       {client,recordExperience:false});}catch{throw unavailable();}
