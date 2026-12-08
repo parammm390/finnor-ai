@@ -138,6 +138,7 @@ export * from "./external-observation";
 export * from "./conversation-kernel";
 export * from "./conversation-answer-read";
 export * from "./outcome-packs";
+export * from "./installation-templates";
 export * from "./autonomy";
 export * from "./operational-query-runtime";
 export * from "./workforce-runtime";

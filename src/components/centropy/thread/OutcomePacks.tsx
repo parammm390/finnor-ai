@@ -1,17 +1,91 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { ArrowRight, CircleAlert, ShieldCheck } from "lucide-react"
+import { ArrowRight, CheckCircle2, CircleAlert, ShieldCheck } from "lucide-react"
 import { z } from "zod"
-import { centropyGet } from "@/components/centropy/lib/api"
+import { centropyGet, centropyPost } from "@/components/centropy/lib/api"
 import type { PeWorldRootRef } from "@/components/centropy/pe/contracts"
 import type { WorkAggregateView } from "@/components/centropy/product/contracts"
-import { buildGeneralDealMissionInput, type DealMissionCheck } from "./outcome-pack-model"
+import { buildGeneralDealMissionInput, buildReviewerReceiptPayload, formatInstallationStage, isInstallationStageAccepted, type DealMissionCheck } from "./outcome-pack-model"
 import { userMessage } from "../lib/user-message"
-import { OUTCOME_PACK_IDS, type OutcomePackId } from "../../../../finnor-os/packages/shared-types/src/outcome-packs"
+import { INSTALLATION_READINESS_STAGES, OUTCOME_PACK_IDS, type OutcomePackId } from "../../../../finnor-os/packages/shared-types/src/outcome-packs"
 
 const PackId = z.enum(OUTCOME_PACK_IDS)
 const Mode = z.enum(["shadow", "approval", "autopilot"])
+const InstallationStage = z.enum(INSTALLATION_READINESS_STAGES)
+const InstallationTemplate = z.object({
+  templateVersion: z.number().int(),
+  templateFingerprint: z.string(),
+  responsibilitySummary: z.string(),
+  runBudget: z.object({
+    maxSteps: z.number().int(),
+    maxActions: z.number().int(),
+    maxQueries: z.number().int(),
+    defaultDeadlineMinutes: z.number().int(),
+  }),
+  reviewerContract: z.object({
+    roleDescription: z.string(),
+    acceptanceCriteria: z.array(z.string()),
+    requireIndependentReviewer: z.boolean(),
+  }),
+  rollbackPolicy: z.object({
+    pauseBehavior: z.string(),
+    revokeBehavior: z.string(),
+  }),
+})
+const InstallationPreflight = z.object({
+  stage: InstallationStage,
+  readyForActivation: z.boolean(),
+  templateFingerprint: z.string(),
+  missingItems: z.array(z.string()),
+  sourceChecks: z.array(z.object({
+    capability: z.string(),
+    label: z.string(),
+    required: z.boolean(),
+    status: z.enum(["ready", "missing", "blocked", "warning"]),
+    connectionStatus: z.string().nullable(),
+    freshnessState: z.string().nullable(),
+    missingScopes: z.array(z.string()),
+    reasonCodes: z.array(z.string()),
+    remediation: z.string().nullable(),
+  })),
+  permissionCheck: z.object({
+    actorRole: z.enum(["owner", "participant"]),
+    canRequest: z.boolean(),
+    canReview: z.boolean(),
+    canApproveEffects: z.boolean(),
+    requireIndependentReviewer: z.boolean(),
+    visibilityBoundary: z.string(),
+  }),
+  preview: z.object({
+    mode: z.enum(["restricted_sample", "labeled_fixture"]),
+    countsTowardReadiness: z.literal(false),
+    label: z.string(),
+    description: z.string(),
+    reads: z.array(z.string()),
+    produces: z.array(z.string()),
+    visibleTo: z.array(z.string()),
+    requiresApprovalFor: z.array(z.string()),
+    blockedByPreflight: z.boolean(),
+  }),
+  latestReviewerReceipt: z.object({
+    receiptId: z.string(),
+    runId: z.string(),
+    outcome: z.enum(["accepted", "rejected"]),
+    reviewerEmployeeId: z.string(),
+    reviewerRole: z.enum(["owner", "participant"]),
+    evidenceDigest: z.string(),
+    note: z.string(),
+    acceptedAt: z.string(),
+  }).nullable(),
+  eligibleReviewRunId: z.string().nullable(),
+  metrics: z.object({
+    acceptedRealResultsCount: z.number().int(),
+    verifiedShadowRunsCount: z.number().int(),
+    verifiedRealRunsCount: z.number().int(),
+    kickoffToFirstAcceptedMinutes: z.number().nullable(),
+  }),
+})
 const Pack = z.object({
   definition: z.object({
     id: PackId,
@@ -28,6 +102,8 @@ const Pack = z.object({
     gates: z.array(z.object({ code: z.string(), passed: z.boolean() })),
     metrics: z.object({ totalRuns: z.number(), verifiedRuns: z.number(), verificationCoverage: z.number() }),
   }),
+  template: InstallationTemplate.optional(),
+  installation: InstallationPreflight.optional(),
 })
 type OutcomePack = z.infer<typeof Pack>
 type PackIdValue = z.infer<typeof PackId>
@@ -52,6 +128,9 @@ export function OutcomePacks({ root, run, onStart, preferredPack }: {
   const [selected, setSelected] = useState<PackIdValue | null>(null)
   const [mode, setMode] = useState<PackMode>("approval")
   const [busy, setBusy] = useState(false)
+  const [reviewBusy, setReviewBusy] = useState(false)
+  const [reviewNote, setReviewNote] = useState("")
+  const [reviewNotice, setReviewNotice] = useState<string | null>(null)
   const [reload, setReload] = useState(0)
   const [generalObjective, setGeneralObjective] = useState("")
   const [generalCheck, setGeneralCheck] = useState<DealMissionCheck>("closing_readiness")
@@ -63,7 +142,7 @@ export function OutcomePacks({ root, run, onStart, preferredPack }: {
     let active = true
     setCatalog(null)
     setError(null)
-    void centropyGet<unknown>("outcome-packs").then((result) => {
+    void centropyGet<unknown>("outcome-packs", dealId ? { dealId } : undefined).then((result) => {
       if (!active) return
       setCatalog(z.object({ packs: Pack.array() }).parse(result).packs)
       setError(null)
@@ -71,12 +150,39 @@ export function OutcomePacks({ root, run, onStart, preferredPack }: {
       if (active) setError(userMessage(cause, "Outcome Pack catalog unavailable"))
     })
     return () => { active = false }
-  }, [open, reload, canStart])
+  }, [open, reload, canStart, dealId])
 
   useEffect(() => {
     setSelected(null)
     setGeneralObjective("")
+    setReviewNote("")
+    setReviewNotice(null)
   }, [dealId])
+
+  async function submitReviewerReceipt(pack: OutcomePack, outcome: "accepted" | "rejected") {
+    const runId = pack.installation?.eligibleReviewRunId
+    if (!runId || reviewBusy) return
+    setReviewBusy(true)
+    setError(null)
+    setReviewNotice(null)
+    try {
+      const payload = buildReviewerReceiptPayload({
+        packId: pack.definition.id,
+        runId,
+        outcome,
+        note: reviewNote,
+        expectedTemplateFingerprint: pack.installation?.templateFingerprint,
+      })
+      await centropyPost("outcome-packs/installations/review", payload)
+      setReviewNote("")
+      setReviewNotice(outcome === "accepted" ? "Independent reviewer acceptance recorded." : "Reviewer rejection recorded.")
+      setReload((value) => value + 1)
+    } catch (cause) {
+      setError(userMessage(cause, "Reviewer receipt was not accepted"))
+    } finally {
+      setReviewBusy(false)
+    }
+  }
 
   async function start(pack: OutcomePack) {
     if (!dealId || busy || !onStart) return
@@ -115,9 +221,54 @@ export function OutcomePacks({ root, run, onStart, preferredPack }: {
       <p>Deal missions bind one exact Deal to durable Work, an explicit success condition, and recorded evidence. Starting one changes the active Work in this Investigation.</p>
       {!catalog && !error ? <p role="status">Reading mission readiness…</p> : null}
       {error ? <p className="ct-missions__error" role="alert">{error} <button type="button" onClick={() => { setError(null); setReload((value) => value + 1) }}>Retry</button></p> : null}
+      {reviewNotice ? <p className="ct-missions__notice" role="status">{reviewNotice}</p> : null}
       {catalog?.filter(pack => !preferredPack || pack.definition.id === preferredPack).map((pack) => <article key={pack.definition.id}>
-        <button type="button" className="ct-missions__pack" aria-expanded={selected === pack.definition.id} onClick={() => { setSelected(selected === pack.definition.id ? null : pack.definition.id); setMode(["APPROVAL_CERTIFIED", "AUTOPILOT_ELIGIBLE"].includes(pack.readiness.state) ? "approval" : "shadow") }}><span><strong>{pack.definition.title}</strong><small>{pack.readiness.state.replaceAll("_", " ")} · {pack.setting.enabled ? "enabled" : "disabled"}</small></span><ArrowRight size={15} aria-hidden /></button>
+        <button type="button" className="ct-missions__pack" aria-expanded={selected === pack.definition.id} onClick={() => { setSelected(selected === pack.definition.id ? null : pack.definition.id); setReviewNote(""); setReviewNotice(null); setMode(["APPROVAL_CERTIFIED", "AUTOPILOT_ELIGIBLE"].includes(pack.readiness.state) ? "approval" : "shadow") }}><span><strong>{pack.definition.title}</strong><small>{pack.installation ? `${formatInstallationStage(pack.installation.stage)} · ` : ""}{pack.readiness.state.replaceAll("_", " ")} · {pack.setting.enabled ? "enabled" : "disabled"}</small></span><ArrowRight size={15} aria-hidden /></button>
         {selected === pack.definition.id ? <div className="ct-missions__review">
+          {pack.template && pack.installation ? <div className="ct-missions__install">
+            <div className="ct-missions__install-head">
+              <span className={`ct-missions__stage ${isInstallationStageAccepted(pack.installation.stage) ? "ct-missions__stage--ready" : pack.installation.preview.blockedByPreflight ? "ct-missions__stage--blocked" : ""}`}>
+                {isInstallationStageAccepted(pack.installation.stage) ? <CheckCircle2 size={12} aria-hidden /> : <CircleAlert size={12} aria-hidden />}
+                {formatInstallationStage(pack.installation.stage)}
+              </span>
+              <small>Template v{pack.template.templateVersion} · Budget {pack.template.runBudget.maxSteps} steps / {pack.template.runBudget.maxActions} actions · {pack.template.runBudget.defaultDeadlineMinutes}m deadline</small>
+            </div>
+            <p>{pack.template.responsibilitySummary}</p>
+            {pack.installation.missingItems.length > 0 ? <ul className="ct-missions__checks">
+              {pack.installation.missingItems.map((item) => <li key={item} className="ct-missions__caveat"><CircleAlert size={12} aria-hidden /> {item}</li>)}
+            </ul> : null}
+            {pack.installation.sourceChecks.length > 0 ? <dl className="ct-missions__sources">
+              {pack.installation.sourceChecks.map((source) => <div key={source.capability}>
+                <dt>{source.label} ({source.required ? "required" : "optional"})</dt>
+                <dd>{words(source.status)}{source.connectionStatus ? ` · conn ${words(source.connectionStatus)}` : ""}{source.freshnessState ? ` · ${words(source.freshnessState)}` : ""}{source.missingScopes.length > 0 ? ` · missing scopes: ${source.missingScopes.join(", ")}` : ""}</dd>
+              </div>)}
+            </dl> : null}
+            <div className="ct-missions__preview">
+              <strong>{pack.installation.preview.label}</strong>
+              <p>{pack.installation.preview.description}</p>
+              <p>Reads: {pack.installation.preview.reads.join(" · ")}</p>
+              <p>Produces: {pack.installation.preview.produces.join(" · ")}</p>
+              <p>Visible to: {pack.installation.preview.visibleTo.join(" · ")}</p>
+              <p>Requires approval for: {pack.installation.preview.requiresApprovalFor.join(" · ")}</p>
+              <small>Rollback: {pack.template.rollbackPolicy.pauseBehavior} Simulated previews never count toward readiness.</small>
+            </div>
+            {pack.installation.latestReviewerReceipt ? <div className="ct-missions__receipt">
+              <strong>Latest reviewer receipt: {words(pack.installation.latestReviewerReceipt.outcome)}</strong>
+              <p>Run {pack.installation.latestReviewerReceipt.runId.slice(0, 8)} · Reviewer {pack.installation.latestReviewerReceipt.reviewerEmployeeId.slice(0, 8)} ({pack.installation.latestReviewerReceipt.reviewerRole}) · Digest {pack.installation.latestReviewerReceipt.evidenceDigest.slice(0, 12)}</p>
+              <p>{pack.installation.latestReviewerReceipt.note}</p>
+            </div> : null}
+            {pack.installation.eligibleReviewRunId ? <div className="ct-missions__receipt">
+              <strong>Independent reviewer acceptance (run {pack.installation.eligibleReviewRunId.slice(0, 8)})</strong>
+              <small>{pack.template.reviewerContract.roleDescription}. {pack.installation.permissionCheck.visibilityBoundary}</small>
+              {pack.installation.permissionCheck.canReview ? <>
+                <label>Reviewer acceptance note <textarea value={reviewNote} maxLength={2_000} onChange={(event) => setReviewNote(event.target.value)} placeholder="Record what you verified on this real run before accepting installation readiness" /></label>
+                <div className="ct-missions__actions">
+                  <button type="button" className="ct-missions__start" disabled={reviewBusy || !reviewNote.trim()} onClick={() => void submitReviewerReceipt(pack, "accepted")}>{reviewBusy ? "Recording…" : "Accept first real result"}</button>
+                  <button type="button" className="ct-missions__reject" disabled={reviewBusy || !reviewNote.trim()} onClick={() => void submitReviewerReceipt(pack, "rejected")}>Reject result</button>
+                </div>
+              </> : <small>Current role ({pack.installation.permissionCheck.actorRole}) cannot sign installation acceptance; an eligible workspace owner must review this real run.</small>}
+            </div> : <small>Installation readiness requires a verified real run accepted by an independent reviewer ({pack.installation.metrics.verifiedShadowRunsCount} shadow, {pack.installation.metrics.verifiedRealRunsCount} verified real, {pack.installation.metrics.acceptedRealResultsCount} accepted).</small>}
+          </div> : null}
           <p>Evidence: {pack.definition.evidenceRequirements.join(" · ")}</p>
           <p>Human boundaries: {pack.definition.approvalBoundaries.join(" · ")}</p>
           <p>Verification: {pack.definition.verificationRules.join(" · ")}</p>
