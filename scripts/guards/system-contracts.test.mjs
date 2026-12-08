@@ -165,3 +165,13 @@ test("checker rejects a stale generated map and accepts regeneration", t => {
   assert.equal(after.status, 1, after.stdout)
   assert.match(after.stderr, /system-contract-map\.md is out of date/)
 })
+
+test("quoting SQL identifiers does not hide a second writer", t => {
+  const { root } = fixture(t)
+  const path = "finnor-os/apps/api/other-writer.ts"
+  writeFileSync(join(root, path), `await query('UPDATE "finnor_os"."pe_ic_cases" SET primary_underwriting_run_id = $1');
+await query('INSERT INTO finnor_os."underwriting_runs" (id) VALUES ($1)');\n`)
+  const errors = verifySystemContracts(root, ref)
+  assert.ok(errors.includes("ic-basis: write outside registered owner " + path), errors.join("\n"))
+  assert.ok(errors.includes("underwriting-runs: write outside registered owner " + path), errors.join("\n"))
+})

@@ -90,8 +90,8 @@ function inspectRoutes({ list, read, json, has, entries, contracts, components, 
 
 function inspectWriters({ list, read, contracts, check }) {
   const writes = new Map([
-    ["ic-basis", /\b(?:insert\s+into|update|delete\s+from|merge\s+into)\s+(?:finnor_os\.)?pe_ic_cases\b|\.(?:insert|update|delete)\(\s*peIcCases\s*\)/i],
-    ["underwriting-runs", /\b(?:insert\s+into|update|delete\s+from|merge\s+into)\s+(?:finnor_os\.)?underwriting_runs\b|\.(?:insert|update|delete)\(\s*underwritingRuns\s*\)/i],
+    ["ic-basis", /\b(?:insert\s+into|update|delete\s+from|merge\s+into)\s+(?:(?:finnor_os|"finnor_os")\s*\.\s*)?(?:"pe_ic_cases"|pe_ic_cases(?![\w$]))|\.(?:insert|update|delete)\(\s*peIcCases\s*\)/i],
+    ["underwriting-runs", /\b(?:insert\s+into|update|delete\s+from|merge\s+into)\s+(?:(?:finnor_os|"finnor_os")\s*\.\s*)?(?:"underwriting_runs"|underwriting_runs(?![\w$]))|\.(?:insert|update|delete)\(\s*underwritingRuns\s*\)/i],
     ["decision-slice-publication", /\b(?:writePrivate|writeRecord)\(\s*[^,]+,\s*["'](?:publications|heads)["']/],
     ["decision-slice-context", /\b(?:writePrivate|writeRecord)\(\s*[^,]+,\s*["'](?:contexts|context-heads|working)["']/],
   ])
