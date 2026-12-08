@@ -770,6 +770,12 @@ export async function prepareUnderwritingRun(ctx: PeMutationContext, input: Omit
     if (scenario?.committeeEbitdaBasis && input.baseRunId !== scenario.committeeEbitdaBasis.baseRunId) {
       throw new PeDomainError("IC_SCENARIO_MODEL_CONFLICT", "The source scenario requires its exact base run");
     }
+    if (scenario?.branchBasis && input.baseRunId !== scenario.branchBasis.parent.parentRunId) {
+      fail("SCENARIO_INVALID_TARGET", "Scenario declares an immutable parent run and requires that exact baseRunId", {
+        expectedParentRunId: scenario.branchBasis.parent.parentRunId,
+        actualBaseRunId: input.baseRunId ?? null,
+      });
+    }
     let parentRun: PreparedRun["parentRun"];
     let parentBasis: Readonly<BranchParentRef> | undefined;
     let branchBasis: Readonly<BranchParentBasis> | undefined;
@@ -794,6 +800,20 @@ export async function prepareUnderwritingRun(ctx: PeMutationContext, input: Omit
           modelVersionId: row.id,
           entityId: input.investmentCaseId,
         });
+        if (scenario.branchBasis) {
+          const declared = scenario.branchBasis;
+          if (declared.parent.parentRunId !== parentBasis.parentRunId
+            || declared.parent.parentInputHash !== parentBasis.parentInputHash
+            || declared.parent.parentResultHash !== parentBasis.parentResultHash
+            || declared.parent.modelVersionId !== parentBasis.modelVersionId
+            || declared.parent.modelSemanticHash !== parentBasis.modelSemanticHash
+            || declared.parent.engineVersion !== parentBasis.engineVersion
+            || declared.parent.worldAt !== parentBasis.worldAt
+            || declared.parent.sourceCutDigest !== parentBasis.sourceCutDigest
+            || canonicalSerialize(declared.patches) !== canonicalSerialize(branchBasis.patches)) {
+            fail("SCENARIO_INVALID_TARGET", "Scenario branchBasis does not match the pinned parent run or typed assumption patches");
+          }
+        }
       }
       return sealedBase;
     })() : await resolveInputSnapshot(client, ctx.auth.tenantId, row, compiled, worldAt, input.explicitInputs ?? {},derivedInputs);
