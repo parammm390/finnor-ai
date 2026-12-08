@@ -3,6 +3,7 @@ import type { CompanyBrainNode, CompanyBrainProjection } from "@/components/cent
 import type { LoadedConversationThread } from "../thread/thread-contract"
 import type { BeliefView } from "../../../../finnor-os/packages/shared-types/src/enterprise-beliefs"
 import { CanvasDocumentSchema, type CanvasBlock, type CanvasDocument, type CanvasEntityRef, type CanvasSourceRef, type CanvasTruthState } from "./canvas-contract"
+import { icVoteBasis } from "./ic-vote-model"
 
 const stateOf = (value: string): "verified" | "active" | "waiting" | "blocked" => /fail|block|reject|cancel/i.test(value) ? "blocked" : /complete|final|succeed|verif|pass/i.test(value) ? "verified" : /active|running|progress|pending|queued/i.test(value) ? "active" : "waiting"
 const oneLine = (value: unknown): string | null => {
@@ -20,6 +21,37 @@ const projectionTruth = (projection: CompanyBrainProjection, nodes: CompanyBrain
 const rows = (nodes: CompanyBrainNode[]) => nodes.map((node) => ({ id: `${node.ref.type}:${node.ref.id}`, label: node.label, state: node.state ?? node.epistemicState, ...(node.epistemicWarnings.length ? { detail: node.epistemicWarnings[0]?.reason ?? "Coverage caveat" } : {}) }))
 const nodeLabel = (value: string) => value.replace(/^output[._]/i, "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[._]/g, " ").toLowerCase()
 const financialValue = (value: UnderwritingValue) => typeof value === "object" ? Object.entries(value).map(([key, item]) => `${key}: ${item}`).join(" · ").slice(0, 300) : String(value)
+type Run = UnderwritingWorkspace["runs"][number]
+const outputsOf = (run: Run | null) => run?.result ? Object.entries(run.result.outputs).map(([nodeId, output]) => ({ nodeId, label: nodeLabel(nodeId), value: financialValue(output.value), unit: output.currency ? `${output.currency} · ${output.unit}` : output.unit, truthClass: output.truthClass })) : []
+
+export type CommitteeBasisIntent = { caseId: string | null; runId: string | null; asOf: string | null }
+
+export function matchesCommitteeBasis(ic: IcWorkspace | null | undefined, intent: CommitteeBasisIntent) {
+  return Boolean(intent.caseId && intent.runId && intent.asOf && ic?.case.id === intent.caseId && ic.case.primaryUnderwritingRunId === intent.runId && ic.asOf === intent.asOf)
+}
+
+function decisionBasis(underwriting: UnderwritingWorkspace | null | undefined, ic: IcWorkspace | null | undefined, intent: CommitteeBasisIntent | null | undefined): Extract<CanvasBlock, { type: "decision_basis" }>["payload"] {
+  const runId = intent?.runId ?? ic?.case.primaryUnderwritingRunId ?? null
+  const result = { runId, modelVersionId: null, votingBasisVersion: null, status: null, validity: null, outputs: [], nextAction: null }
+  if (intent && !matchesCommitteeBasis(ic, intent)) return { ...result, state: "blocked", reason: "The exact linked committee revision is not available. No other revision has been substituted." }
+  if (!ic) return { ...result, state: "blocked", reason: "The committee record is unavailable. Underwriting candidates cannot establish the committee basis." }
+  const pin = ic.underwriting?.run
+  const ref = { ...result, modelVersionId: pin?.id === runId ? pin?.modelVersionId ?? null : null, votingBasisVersion: ic.case.votingBasisVersion ?? null }
+  if (!runId) return { ...ref, state: "blocked", reason: "This committee case has no pinned underwriting run." }
+  if (!underwriting) return { ...ref, state: "blocked", reason: "The underwriting read needed to verify this pin is unavailable." }
+  if (ic.case.investmentCaseId !== underwriting.investmentCase.id || ic.case.dealId !== underwriting.investmentCase.dealId) return { ...ref, state: "blocked", reason: "The committee and underwriting reads refer to different investment cases or deals." }
+  const run = underwriting.runs.find((item) => item.id === runId) ?? null
+  const invalidated = underwriting.invalidatedRuns?.find((item) => item.id === runId)
+  if (!run && invalidated && pin?.id === runId && invalidated.modelVersionId === pin.modelVersionId) return { ...ref, state: "stale", reason: "The pinned run’s evidence no longer qualifies for the underwriting read." }
+  if (!run || !pin || pin.id !== runId) return { ...ref, state: "blocked", reason: "The pinned run is missing from the authorized reads." }
+  if (run.modelVersionId !== pin.modelVersionId || !pin.resultHash || run.resultHash !== pin.resultHash || run.status !== pin.status || run.validity !== pin.validity || run.inputSnapshot.investmentCaseId !== ic.case.investmentCaseId) return { ...ref, state: "blocked", reason: "The committee and underwriting reads disagree on the exact pinned run or version." }
+  const observed = { ...ref, status: run.status, validity: run.validity, outputs: outputsOf(run) }
+  const memo = ic.artifacts.memo
+  const canInspectMemo = Boolean(ic.case.currentMemoId && ic.memo?.id === ic.case.currentMemoId && typeof memo?.documentId === "string" && typeof memo.documentVersionId === "string")
+  if (!ic.underwriting?.eligibleUnderPinnedPolicy) return { ...observed, state: "blocked", reason: "The pinned run is not eligible under the committee’s pinned policy.", nextAction: canInspectMemo ? "inspect_memo" : null }
+  const canReviewVote = !intent && ic.case.state === "VOTING" && Boolean(icVoteBasis(ic).basis)
+  return { ...observed, state: intent ? "historical" : "current", reason: null, nextAction: canReviewVote ? "review_vote" : canInspectMemo ? "inspect_memo" : null }
+}
 const record = (value: unknown): Record<string, unknown> | null => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null
 type WorkEffect = WorkAggregateView["businessEffects"][number]
 const verifiedEffect = (effect: WorkEffect): boolean => {
@@ -47,8 +79,9 @@ const effectStage = (effect: WorkEffect, index: number) => {
 }
 
 /** Compose presentation from canonical records. No business fact is persisted in browser state. */
-export function composeCanvasDocument(params: { thread: LoadedConversationThread["thread"]; work: WorkAggregateView | null; projection: CompanyBrainProjection | null; underwriting?: UnderwritingWorkspace | null; ic?: IcWorkspace | null; builtAt?: string }): CanvasDocument {
-  const { thread, work, projection, underwriting, ic } = params
+export function composeCanvasDocument(params: { thread: LoadedConversationThread["thread"]; work: WorkAggregateView | null; projection: CompanyBrainProjection | null; underwriting?: UnderwritingWorkspace | null; ic?: IcWorkspace | null; basisIntent?: CommitteeBasisIntent | null; builtAt?: string }): CanvasDocument {
+  const { thread, work, projection, underwriting, basisIntent } = params
+  const ic = basisIntent && !matchesCommitteeBasis(params.ic, basisIntent) ? null : params.ic
   const builtAt = params.builtAt ?? new Date().toISOString()
   const blocks: CanvasBlock[] = []
   if (work) {
@@ -170,23 +203,44 @@ export function composeCanvasDocument(params: { thread: LoadedConversationThread
     if (questions.length || decisions.length) blocks.push(makeBlock("ic", "ic_readiness", "Investment committee", [...questions, ...decisions], { questions: rows(questions), decisions: rows(decisions) }))
     if (evidence.length) blocks.push(makeBlock("evidence", "evidence_matrix", "Evidence and source coverage", evidence, { items: rows(evidence), conflicts: evidence.filter((node) => node.type === "source_conflict").length }))
   }
+  const basis = decisionBasis(underwriting, ic, basisIntent)
+  if (underwriting || ic || basisIntent) {
+    const asOf = ic?.asOf ?? underwriting?.investmentCase.updatedAt ?? builtAt
+    const basisNodes = basis.outputs.length ? projection?.nodes.filter((node) => node.ref.id === basis.runId) ?? [] : []
+    blocks.unshift({
+      id: `decision-basis:${ic?.case.id ?? basisIntent?.caseId ?? underwriting?.investmentCase.id ?? "unavailable"}`, type: "decision_basis", schemaVersion: 1, sourceKind: "ic", title: "Committee basis", payload: basis,
+      entityRefs: entityRefs(basisNodes), sourceRefs: sourceRefs(basisNodes), workRefs: [],
+      truthState: basis.state === "stale" ? "STALE" : basis.status ? "KNOWN" : ic && !basis.runId ? "KNOWN_EMPTY" : "UNAVAILABLE",
+      asOf, createdAt: asOf, updatedAt: asOf,
+    })
+  }
+  const candidate = [...(underwriting?.runs ?? []), ...(underwriting?.invalidatedRuns ?? [])]
+    .filter((item) => item.sensitivityCell === false || (!item.sensitivityCell && item.status !== "INVALIDATED"))
+    .filter((item) => item.computedAt && Number.isFinite(Date.parse(item.computedAt)))
+    .sort((left, right) => Date.parse(right.computedAt!) - Date.parse(left.computedAt!) || left.id.localeCompare(right.id))[0] ?? null
   if (underwriting) {
-    const run = underwriting.runs.filter((candidate) => !candidate.sensitivityCell).sort((left, right) => Date.parse(right.computedAt) - Date.parse(left.computedAt) || left.id.localeCompare(right.id))[0] ?? null
-    const version = underwriting.modelVersions.find((item) => item.id === run?.modelVersionId) ?? null
+    const run = candidate?.status !== "INVALIDATED" ? candidate : null
+    const version = underwriting.modelVersions.find((item) => item.id === candidate?.modelVersionId) ?? null
     const model = underwriting.models.find((item) => item.id === version?.modelId) ?? null
     const scenario = underwriting.scenarios.find((item) => item.id === run?.scenarioId) ?? null
     const caseNodes = projection?.nodes.filter((node) => node.ref.id === underwriting.investmentCase.id || node.ref.id === run?.id) ?? []
+    const sameCase = ic?.case.investmentCaseId === underwriting.investmentCase.id && ic.case.dealId === underwriting.investmentCase.dealId
+    const asOf = candidate?.computedAt ?? underwriting.investmentCase.updatedAt
     blocks.push({
-      id: `underwriting:${underwriting.investmentCase.id}`, type: "underwriting_summary", schemaVersion: 1, sourceKind: "underwriting", title: "Underwriting model", payload: {
+      id: `underwriting:${underwriting.investmentCase.id}`, type: "underwriting_summary", schemaVersion: 1, sourceKind: "underwriting", title: "Latest underwriting candidate", payload: {
         investmentCaseTitle: underwriting.investmentCase.title,
         modelName: model?.name ?? "Model name unavailable", modelVersion: version?.versionKey ?? null,
-        scenarioName: scenario?.name ?? (run?.scenarioId ? "Scenario name unavailable" : "Base case"),
-        runId: run?.id ?? null, status: run?.status ?? (underwriting.invalidatedRuns?.length?"INVALIDATED":"NO RUN"), validity: run?.validity ?? "UNKNOWN",
-        outputs: run?.result ? Object.entries(run.result.outputs).map(([nodeId, output]) => ({ nodeId, label: nodeLabel(nodeId), value: financialValue(output.value), unit: output.currency ? `${output.currency} · ${output.unit}` : output.unit, truthClass: output.truthClass })) : [],
+        modelVersionId: candidate?.modelVersionId ?? null,
+        scenarioName: scenario?.name ?? (run ? run.scenarioId ? "Scenario name unavailable" : "Base case" : "Scenario unavailable"),
+        runId: candidate?.id ?? null,
+        basisRelation: sameCase && candidate ? candidate.id === basis.runId ? "pinned" : "not_pinned" : "unverified",
+        evidenceFreshness: candidate?.status === "INVALIDATED" ? "stale" : run ? "current" : "unknown",
+        status: candidate?.status ?? "NO RUN", validity: candidate?.validity ?? "UNKNOWN",
+        outputs: outputsOf(run),
         failedChecks: run?.result?.checks.filter((check) => !check.passed).map((check) => ({ nodeId: check.nodeId, code: check.code, message: check.message, severity: check.severity })) ?? [],
       },
       entityRefs: entityRefs(caseNodes), sourceRefs: sourceRefs(caseNodes), workRefs: run?.workId ? [{ workId: run.workId, recordType: "underwriting_run", recordId: run.id }] : [],
-      truthState: !run&&underwriting.invalidatedRuns?.length?"STALE":run ? "KNOWN" : "KNOWN_EMPTY", asOf: run?.computedAt ?? underwriting.investmentCase.updatedAt, createdAt: underwriting.investmentCase.createdAt, updatedAt: run?.computedAt ?? underwriting.investmentCase.updatedAt,
+      truthState: candidate?.status === "INVALIDATED" ? "STALE" : run ? "KNOWN" : underwriting.invalidatedRuns?.length ? "PARTIAL" : "KNOWN_EMPTY", asOf, createdAt: underwriting.investmentCase.createdAt, updatedAt: asOf,
     })
   }
   if (ic) {
@@ -207,7 +261,6 @@ export function composeCanvasDocument(params: { thread: LoadedConversationThread
       entityRefs: entityRefs(icNodes), sourceRefs: sourceRefs(icNodes), workRefs: [], truthState: "KNOWN", asOf: ic.asOf, createdAt: ic.asOf, updatedAt: ic.asOf,
     })
   }
-  const newestUnderwritingRun = underwriting?.runs.reduce((newest, run) => !newest || (Date.parse(run.computedAt) > Date.parse(newest.computedAt) || (Date.parse(run.computedAt) === Date.parse(newest.computedAt) && run.id.localeCompare(newest.id) < 0)) ? run : newest, null as UnderwritingWorkspace["runs"][number] | null) ?? null
-  const canonicalSignature = `${thread.revision}:${work?.work.id ?? "none"}:${work?.work.updatedAt ?? "none"}:${projection?.root.entityId ?? "none"}:${projection?.asOf ?? "none"}:${underwriting?.runs.length ?? "unavailable"}:${newestUnderwritingRun?.resultHash ?? underwriting?.investmentCase.updatedAt ?? "none"}:${ic?.case.version ?? "none"}:${ic?.case.voteSetVersion ?? "none"}`
+  const canonicalSignature = `${thread.revision}:${work?.work.id ?? "none"}:${work?.work.updatedAt ?? "none"}:${projection?.root.entityId ?? "none"}:${projection?.asOf ?? "none"}:${candidate?.id ?? "none"}:${candidate?.status ?? "none"}:${candidate && "resultHash" in candidate ? candidate.resultHash : underwriting?.investmentCase.updatedAt ?? "none"}:${basis.runId ?? "none"}:${basis.state}:${ic?.case.version ?? "none"}:${ic?.case.voteSetVersion ?? "none"}`
   return CanvasDocumentSchema.parse({ schemaVersion: 1, threadId: thread.id, title: thread.title ?? "Investigation", revision: { uiRevision: thread.revision, canonicalSignature, builtAt }, layout: { mode: "document", blockIds: blocks.map((block) => block.id) }, blocks })
 }
