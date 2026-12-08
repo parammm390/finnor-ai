@@ -1541,5 +1541,6 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/lib/centropy/capability-projection-tags.generated.ts",
   "src/components/centropy/thread/model-catalog.ts",
   "scripts/release/release-policy.d.mts",
-  "finnor-os/packages/orchestration/src/standalone-greeting.ts"
+  "finnor-os/packages/orchestration/src/standalone-greeting.ts",
+  "finnor-os/packages/tools/src/compute-receipt.ts"
 ] as const;

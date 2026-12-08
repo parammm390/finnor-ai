@@ -60,6 +60,7 @@ const mocks = vi.hoisted(() => {
       : undefined,
   }));
   const getOrchestrator = vi.fn(() => ({ handleInstructionResult }));
+  const logInfo = vi.fn();
   const errorResponse = vi.fn((err: unknown) => Response.json({ error: String(err) }, { status: 500 }));
   return {
     requireContext,
@@ -79,6 +80,7 @@ const mocks = vi.hoisted(() => {
     interpretOperationalQuery,
     handleInstructionResult,
     getOrchestrator,
+    logInfo,
     errorResponse,
   };
 });
@@ -91,7 +93,9 @@ vi.mock("../../apps/api/lib/auth", () => ({
 vi.mock("../../apps/api/lib/backpressure", () => ({ enforceBatchBackpressure: mocks.enforceBatchBackpressure }));
 vi.mock("../../apps/api/lib/worker-readiness", () => ({ requireInteractiveWorkerReady: vi.fn(async () => undefined) }));
 vi.mock("../../apps/api/lib/orchestrator", () => ({ getOrchestrator: mocks.getOrchestrator }));
+vi.mock("@finnor/tools/logger", () => ({ getLogger: () => ({ info: mocks.logInfo }) }));
 vi.mock("@finnor/db", () => ({
+  WorkQueryInProgressError: class WorkQueryInProgressError extends Error {},
   receiveWork: mocks.receiveWork,
   recordWorkResponse: mocks.recordWorkResponse,
   transitionWork: mocks.transitionWork,
@@ -102,6 +106,7 @@ vi.mock("@finnor/db", () => ({
 vi.mock("@finnor/orchestration", () => ({
   startOutcomePack: mocks.startOutcomePack,
   bindOutcomePack: mocks.bindOutcomePack,
+  deterministicQueryHash: () => "original-query-hash",
   interpretOperationalQuery: mocks.interpretOperationalQuery,
   classifyInstructionRoute: vi.fn(({ fastReadDecision }: { fastReadDecision: { route: string } }) => fastReadDecision.route === "fast_read"
     ? { version: 1, route: "QUERY", reasonCodes: ["deterministic_canonical_read"], queryDecision: fastReadDecision }
@@ -121,6 +126,7 @@ vi.mock("@finnor/authority", () => ({ employeeAuthoritySnapshot: vi.fn(async () 
 import { POST as actionsPOST } from "../../apps/api/app/api/actions/route";
 import { POST as outcomePacksPOST } from "../../apps/api/app/api/outcome-packs/route";
 import { POST as retryPOST } from "../../apps/api/app/api/works/[id]/retry/route";
+import { DeepSeekProvider } from "@finnor/tools/llm";
 
 function request(instruction: string): Request {
   return new Request("http://localhost/api/actions", {
@@ -237,6 +243,86 @@ describe("POST /api/actions deterministic-vs-planner controls", () => {
       }),
     );
     expect((await response.json()).query).toMatchObject({ result: { intent: "company_context" } });
+    expect(mocks.logInfo).toHaveBeenCalledWith({ event: "instruction_compute_receipt", compute: expect.objectContaining({
+      selectedLane: "deterministic_read", executedLane: "deterministic_read", resultId: "query-1",
+      modelCalls: 0, modelAttempts: [], configuredModelCostUsd: 0, workerStarted: false, fastRouteMismatch: false,
+    }) });
+  });
+
+  it("blocks real adapter entry even if a read handler swallows the error", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const normal = mocks.handleInstructionResult.getMockImplementation()!;
+      mocks.handleInstructionResult.mockImplementationOnce(async (...args) => {
+        await new DeepSeekProvider("test-not-a-secret").complete({ system: "fixture", user: "fixture" }).catch(() => undefined);
+        return normal(...args);
+      });
+      const response = await actionsPOST(request("Find company context for Apex Holdings"));
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toMatchObject({ code: "deterministic_route_mismatch" });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(mocks.recordWorkResponse).not.toHaveBeenCalled();
+      expect(mocks.transitionWork).toHaveBeenCalledWith(expect.any(String), expect.any(String), "failed",
+        "intake_processing_failed", expect.objectContaining({ deterministicRequestHash: "original-query-hash" }), expect.anything());
+      expect(mocks.logInfo).toHaveBeenCalledWith({ event: "instruction_compute_receipt", compute: expect.objectContaining({
+        selectedLane: "deterministic_read", status: 409, blockedModelAttempts: 1, modelCalls: 0,
+        modelAttempts: [], fastRouteMismatch: true,
+      }) });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not publish a non-query result from a declared deterministic route", async () => {
+    mocks.handleInstructionResult.mockResolvedValueOnce({ actions: [{ id: "incorrect-plan" }], query: undefined });
+    const response = await actionsPOST(request("Find company context for Apex Holdings"));
+    expect(response.status).toBe(409);
+    expect(mocks.recordWorkResponse).not.toHaveBeenCalled();
+    expect(mocks.logInfo).toHaveBeenCalledWith({ event: "instruction_compute_receipt", compute: expect.objectContaining({
+      fastRouteMismatch: true, blockedModelAttempts: 0,
+    }) });
+  });
+
+  it("pins a deterministic retry to the original input and excludes its stored model preference", async () => {
+    const owner = (await mocks.requireContext()).userId;
+    const { workId, workInputId, instructionId } = await mocks.receiveWork();
+    const input = { id: workInputId, instructionId, instructionText: "Find company context for Apex Holdings", channel: "text", modelSelection: "sonnet",
+      createdBy: owner, contextSnapshot: { originalScope: "only-this-record" } };
+    mocks.workAggregate.mockResolvedValueOnce({ work: { currentOwnerId: owner }, events: [
+      { eventType: "intake_processing_failed", payload: { workInputId, deterministicRequestHash: "original-query-hash" } },
+    ] } as never);
+    mocks.workAggregate.mockResolvedValueOnce(null);
+    mocks.latestRoutedWorkInput.mockResolvedValueOnce(input);
+    mocks.claimWorkRecovery.mockResolvedValueOnce({ claimed: true, input });
+    mocks.handleInstructionResult.mockResolvedValueOnce({ actions: [], query: undefined });
+    const response = await retryPOST(new Request(`http://localhost/api/works/${workId}/retry`, {
+      method: "POST", body: JSON.stringify({ idempotencyKey: "retry-original-read" }),
+    }), { params: Promise.resolve({ id: workId }) });
+    expect(response.status).toBe(409);
+    expect(mocks.handleInstructionResult).toHaveBeenCalledWith(input.instructionText, expect.anything(), expect.objectContaining({
+      expectedDeterministicRequestHash: "original-query-hash", workInputId, modelSelection: undefined, activeContext: input.contextSnapshot,
+    }));
+    expect(mocks.logInfo).toHaveBeenCalledWith({ event: "instruction_compute_receipt", compute: expect.objectContaining({
+      endpoint: "retry", fastRouteMismatch: true,
+    }) });
+  });
+
+  it("does not claim a deterministic retry under an authority revision different from the original", async () => {
+    const owner = (await mocks.requireContext()).userId;
+    const { workId, workInputId, instructionId } = await mocks.receiveWork();
+    mocks.workAggregate.mockResolvedValueOnce({ work: { currentOwnerId: owner }, events: [
+      { eventType: "understanding_started", payload: { workInputId, deterministicRequestHash: "original-query-hash", authorityRevision: 3 } },
+    ] } as never);
+    mocks.latestRoutedWorkInput.mockResolvedValueOnce({ id: workInputId, instructionId, createdBy: owner,
+      instructionText: "Find company context for Apex Holdings", channel: "text" });
+    const response = await retryPOST(new Request(`http://localhost/api/works/${workId}/retry`, {
+      method: "POST", body: JSON.stringify({ idempotencyKey: "retry-after-authority-change" }),
+    }), { params: Promise.resolve({ id: workId }) });
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({ code: "original_read_authority_changed" });
+    expect(mocks.claimWorkRecovery).not.toHaveBeenCalled();
+    expect(mocks.handleInstructionResult).not.toHaveBeenCalled();
   });
 
   it("keeps mutation/advice instructions on the planner path and observes pressure without rejecting accepted Work", async () => {

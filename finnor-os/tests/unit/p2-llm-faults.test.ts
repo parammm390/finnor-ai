@@ -2,6 +2,8 @@
 // file never has a provider credential and never permits network egress.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { captureComputeReceipt } from "@finnor/tools/provider-budget";
+import { meterModelCall } from "../../packages/tools/src/compute-receipt";
 import {
   CompositeProvider,
   DeepSeekProvider,
@@ -73,6 +75,28 @@ describe("Phase 2 deterministic LLM fault matrix", () => {
     await expect(provider.complete({ system: "s", user: "u", json: true, purpose: "repair", channel: "console", deadlineMs: 2_000 }))
       .resolves.toBe('{"repaired_by":"fallback"}');
     expect(provider.selectedProviderName).toBe("deepseek");
+  });
+
+  it("accounts for failed and successful fallback attempts without pricing unknown usage as zero", async () => {
+    vi.stubEnv("LLM_INPUT_USD_PER_MILLION", "2");
+    vi.stubEnv("LLM_OUTPUT_USD_PER_MILLION", "4");
+    const fetchMock = vi.fn().mockResolvedValueOnce(response(500, "fixture failure")).mockResolvedValueOnce(successResponse());
+    vi.stubGlobal("fetch", fetchMock);
+    const save = vi.fn();
+    await captureComputeReceipt("actions", save, async () => {
+      const provider = new CompositeProvider([new MistralProvider(), new DeepSeekProvider()]);
+      await meterModelCall(() => provider.complete({ system: "s", user: "u", deadlineMs: 2_000 }));
+      return new Response(null, { status: 201 });
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({
+      status: 201, modelCalls: 1, modelRetries: 1, configuredModelCostUsd: null,
+      modelAttempts: [
+        expect.objectContaining({ provider: "mistral", status: "failed", admitted: true, costUsd: null }),
+        expect.objectContaining({ provider: "deepseek", status: "completed", admitted: true,
+          inputTokens: 7, outputTokens: 5, costUsd: 0.000034 }),
+      ],
+    }));
   });
 
   it("converts an abortable provider timeout into a shared deadline error", async () => {

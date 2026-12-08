@@ -36,6 +36,7 @@ import {
 } from "@finnor/db";
 import { buildMemorySnapshot, appendEpisode, appendShortTerm } from "@finnor/memory";
 import { createDefaultRegistry, type ToolRegistry } from "@finnor/tools";
+import { recordComputeLane, rejectLaneChange, runDeterministicRead } from "@finnor/tools/provider-budget";
 import { and, desc, eq, inArray, lte, sql } from "drizzle-orm";
 import { LLMPlanner, type Planner, type PlanningResult } from "./planner";
 import { selectAndMaterializePlan } from "./plan-runtime";
@@ -53,6 +54,7 @@ import { plannerMemoryEnabled } from "./planner-memory";
 import { createInstructionTraceAnswerEnvelope, createInstructionTraceResultEnvelope, ensureInstructionSession, emitInstructionEvent, isInstructionCancelled, isReadOnlyAnswerAction, publishInstructionAnswer } from "./instruction-trace";
 import {
   defaultFastReadOnlyRouter,
+  deterministicQueryHash,
   type AnswerEnvelope,
   type FastReadOnlyRouter,
   type OperationalQueryDecision,
@@ -175,6 +177,7 @@ export interface InstructionOptions {
   deadlineMs?: number;
   /** Set by an API boundary that already performed the pure read classification. */
   fastReadDecision?: OperationalQueryDecision;
+  expectedDeterministicRequestHash?: string;
   /** Skip the legacy router classification entirely after a planner decision. */
   skipFastReadClassification?: boolean;
   /** Set by an intake boundary that already applied the one execution-model policy. */
@@ -727,6 +730,9 @@ export class FinnorOrchestrator implements Orchestrator {
     const workInputId = received.workInputId;
     const instructionId = received.instructionId;
     const recoveryAttemptKey = opts.plannerAttemptKey?.startsWith("retry:") ? opts.plannerAttemptKey : undefined;
+    const deterministicRequestHash = opts.expectedDeterministicRequestHash ??
+      (opts.instructionRouteDecision?.route === "QUERY" && opts.fastReadDecision?.route === "fast_read"
+        ? deterministicQueryHash(opts.fastReadDecision.request) : undefined);
     let interactionContext: Awaited<ReturnType<typeof resolveOperatingInteractionContext>>;
     try {
       interactionContext = await resolveOperatingInteractionContext({
@@ -743,7 +749,10 @@ export class FinnorOrchestrator implements Orchestrator {
         workId,
       });
       await emitInstructionEvent(ctx.tenantId, instructionId, "received", { workId });
-      await transitionWork(ctx.tenantId, workId, "understanding", "understanding_started", { instructionId, workInputId }, {
+      await transitionWork(ctx.tenantId, workId, "understanding", "understanding_started", {
+        instructionId, workInputId,
+        ...(deterministicRequestHash ? { deterministicRequestHash, authorityRevision: ctx.authorityRevision } : {}),
+      }, {
         ...(opts.activeContext ? { activeContext: opts.activeContext as Record<string, unknown> } : {}),
         expectedWorkInputId: workInputId, expectedRecoveryAttemptKey: recoveryAttemptKey,
       });
@@ -838,13 +847,24 @@ export class FinnorOrchestrator implements Orchestrator {
       if (!economicRead && opts.conversationContext?.resolution.status === "clarification_required") {
         instructionRoute = { version: 1, route: "ATOMIC_EFFECT", reasonCodes: ["phase6_reference_or_sender_ambiguous"] };
       }
+      if (deterministicRequestHash && (analyticalRead || instructionRoute.route !== "QUERY"
+        || routeReadDecision.route !== "fast_read" || !this.fastReadOnlyRouter.execute
+        || deterministicQueryHash(routeReadDecision.request) !== deterministicRequestHash)) rejectLaneChange();
+      recordComputeLane(instructionRoute.route === "QUERY"
+        ? analyticalRead ? "bounded_analysis" : "deterministic_read"
+        : ({ CONVERSATION: "conversation", ATOMIC_EFFECT: "atomic_effect", OBJECTIVE: "objective" } as const)[instructionRoute.route]);
+      if (instructionRoute.route === "QUERY" && opts.instructionRouteDecision?.route === "QUERY" &&
+        (routeReadDecision.route !== "fast_read" || !this.fastReadOnlyRouter.execute)) rejectLaneChange();
       // Durable startup validates its own accepted scope. Other lanes validate
       // here before any synchronous read, planning or conversational response.
       if (!economicRead && instructionRoute.route !== "OBJECTIVE") await validateInteractionBusinessScope(ctx, interactionContext);
       await transitionWork(ctx.tenantId, workId, "understanding", "instruction_routed", {
+        workInputId,
         policyVersion: instructionRoute.version,
         route: instructionRoute.route,
         reasonCodes: instructionRoute.reasonCodes,
+        ...(!analyticalRead && instructionRoute.route === "QUERY" && routeReadDecision.route === "fast_read"
+          ? { deterministicRequestHash: deterministicQueryHash(routeReadDecision.request), authorityRevision: ctx.authorityRevision } : {}),
       }, instructionRoute.route === "CONVERSATION"
         ? { expectedWorkInputId: workInputId, expectedRecoveryAttemptKey: recoveryAttemptKey }
         : { executionModel: instructionRoute.route === "QUERY" ? "query" : instructionRoute.route === "ATOMIC_EFFECT" ? "atomic_effect" : "objective", expectedWorkInputId: workInputId, expectedRecoveryAttemptKey: recoveryAttemptKey });
@@ -859,7 +879,8 @@ export class FinnorOrchestrator implements Orchestrator {
           includeMemory: false,
           includeCanonicalBusinessState: false,
         })).context;
-        const result = await this.executeFastOperationalQuery(routeReadDecision.request, ctx, { workId, workInputId, instructionId }, {
+        const request = routeReadDecision.request;
+        const runQuery = () => this.executeFastOperationalQuery(request, ctx, { workId, workInputId, instructionId }, {
           executionKey: opts.executionKey ?? opts.idempotencyKey ?? instructionId,
           ...(analyticalRead ? { answer: (execution: OperationalQueryExecution) => answerCanonicalAnalysis({
             instruction, ctx, execution, conversation: opts.conversationContext, channel: opts.channel, modelSelection: opts.modelSelection,
@@ -869,6 +890,7 @@ export class FinnorOrchestrator implements Orchestrator {
           }) } : {}),
           recoveryAttemptKey: opts.plannerAttemptKey,
         });
+        const result = analyticalRead ? await runQuery() : await runDeterministicRead(runQuery);
         fastQuery = result.execution;
         fastAnswer = result.answer ?? null;
       } else if (!opts.skipFastReadClassification && fastDecision === undefined && !isDocumentFinancialReviewQuestion(instruction)) {
@@ -1049,6 +1071,7 @@ export class FinnorOrchestrator implements Orchestrator {
         status: "succeeded",
         plannerResult: { route: "OBJECTIVE", reasonCodes: finalRoute.reasonCodes, materializedActionIds: [] },
       });
+      recordComputeLane("objective");
       await transitionWork(ctx.tenantId, workId, "planning", "instruction_route_refined", { from: instructionRoute!.route, to: "OBJECTIVE", reasonCodes: finalRoute.reasonCodes }, { executionModel: "objective", expectedWorkInputId: workInputId, expectedRecoveryAttemptKey: recoveryAttemptKey });
       const started = await this.startObjective(instruction, ctx, {
         channel: opts.channel ?? "console",

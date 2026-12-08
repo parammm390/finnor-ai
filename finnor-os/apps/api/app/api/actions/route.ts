@@ -9,11 +9,13 @@ import { aiCapacityUnavailable, modelSelectionUnavailable, productionAiCapacityD
 import { assertCurrentEmployeeWorkOwner, receiveWork, attachValidatedWorkInputContext, recordWorkResponse, readWorkInputResponse, transitionWork, workAggregate, withTenant, workEvents, domainActions, businessEffects, WorkQueryInProgressError, WorkControlAuthorizationError } from "@finnor/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { EconomicReadReplySchema, type EmployeeConversationContext } from "@finnor/shared-types";
-import { classifyInstructionRoute, interactionAwareOperationalDecision, interpretOperationalQuery, isConversationalTurn, OperatingInteractionContextError, resolveOperatingInteractionContext } from "@finnor/orchestration";
+import { classifyInstructionRoute, deterministicQueryHash, interactionAwareOperationalDecision, interpretOperationalQuery, isConversationalTurn, OperatingInteractionContextError, resolveOperatingInteractionContext } from "@finnor/orchestration";
 import { linkEmployeeConversationTurnToWork, persistEmployeeAssistantTurn, prepareEmployeeConversationTurn, previewEmployeeConversationTurn } from "@finnor/orchestration";
 import { randomUUID } from "node:crypto";
 import { assertEconomicReadReplyAccess, storedEconomicQuery, answerEconomicQuery, economicReadForInput } from "@finnor/orchestration";
 import { PeDomainError } from "@finnor/private-equity/src/types";
+import { captureComputeReceipt, DeterministicComputeViolation, recordComputeLane, rejectLaneChange, runDeterministicRead, type ComputeReceipt } from "@finnor/tools/provider-budget";
+import { getLogger } from "@finnor/tools/logger";
 
 function intakeAuthorityContext(ctx: {
   userId: string;
@@ -134,9 +136,19 @@ function assistantText(result: Awaited<ReturnType<ReturnType<typeof getOrchestra
   return "I recorded this turn, but no business action was created.";
 }
 
+const computeLanes = { QUERY: "deterministic_read", CONVERSATION: "conversation", ATOMIC_EFFECT: "atomic_effect", OBJECTIVE: "objective" } as const;
+const routeToComputeLane = (route: keyof typeof computeLanes) => computeLanes[route];
+
 export async function POST(req: Request): Promise<Response> {
+  return captureComputeReceipt("actions", compute => {
+    getLogger().info({ event: "instruction_compute_receipt", compute });
+  }, compute => submit(req, compute));
+}
+
+async function submit(req: Request, compute: ComputeReceipt): Promise<Response> {
   try {
     const ctx = await requireContext(req);
+    compute.tenantId = ctx.tenantId;
     const body = SubmitInstructionSchema.safeParse(await req.json().catch(() => ({})));
     if (!body.success) {
       // Invalid/unknown intake cannot be proven to be a deterministic read, so it
@@ -200,6 +212,7 @@ export async function POST(req: Request): Promise<Response> {
         });
         const activeContext = await enrichContext(baseContext, preview, workId);
         preflight = { baseContext, activeContext, route: classify(activeContext, preview, instructionId) };
+        compute.selectedLane = routeToComputeLane(preflight.route.instructionRouteDecision.route);
       } catch (error) {
         // An available selection can still be accepted for recovery if enrichment fails.
         if (unavailable) throw error;
@@ -229,7 +242,11 @@ export async function POST(req: Request): Promise<Response> {
       activeContext: undefined,
       authorityContext: intakeAuthorityContext(ctx),
     });
+    compute.work = { workId: received.workId, workInputId: received.workInputId, instructionId: received.instructionId };
     if (received.duplicate) {
+      compute.selectedLane = "replay";
+      recordComputeLane("replay");
+      compute.workerStarted = false;
       // A duplicate is already a durable claim. Replay its stored response (or a
       // bounded aggregate fallback) before context, conversation, classification,
       // rate limiting, or any other fallible/mutating enrichment can run again.
@@ -267,12 +284,22 @@ export async function POST(req: Request): Promise<Response> {
           : received.status;
         return duplicateWithoutReplay(received, aggregateStatus);
       }
-      try { await assertEconomicReadReplyAccess(ctx, replay, received); }
+      if (financial) compute.reuse = "checking";
+      const authorizeReplay = () => assertEconomicReadReplyAccess(ctx, replay, received);
+      try {
+        if (financial) await runDeterministicRead(authorizeReplay);
+        else await authorizeReplay();
+      }
       catch (error) {
+        if (financial) compute.reuse = "denied";
         if (error instanceof PeDomainError && error.code === "PE_ENTITY_NOT_FOUND")
           return Response.json({ code: "ECONOMIC_READ_UNAVAILABLE", error: "The economic read is unavailable under current source and permissions. Request a new read." },
             { status: 404, headers: { "Cache-Control": "no-store" } });
         throw error;
+      }
+      if (financial) {
+        compute.reuse = "hit";
+        compute.resultId = storedEconomicQuery(owned.response)?.metadata.queryId ?? null;
       }
       const replayResponse = {
         ...replay,
@@ -329,6 +356,7 @@ export async function POST(req: Request): Promise<Response> {
       // authenticated-route limiter already ran in requireContext; this tighter
       // intake bucket and batch backpressure are reserved for planner work.
       ({ fastReadDecision, instructionRouteDecision } = preflight?.route ?? classify(activeContext, prepared.context, received.instructionId));
+      compute.selectedLane = routeToComputeLane(instructionRouteDecision.route);
       if (instructionRouteDecision.route !== "QUERY") {
         await enforceRouteRateLimit(`intake:${ctx.tenantId}`, Number(process.env.RATE_LIMIT_INTAKE_PER_MINUTE ?? 20));
       }
@@ -382,7 +410,7 @@ export async function POST(req: Request): Promise<Response> {
           obligationKind: "required",
         });
       }
-      result = await getOrchestrator().handleInstructionResult(body.data.instruction, humanCtx, {
+      const handle = () => getOrchestrator().handleInstructionResult(body.data.instruction, humanCtx, {
         sessionId: body.data.sessionId,
         instructionId: received.instructionId,
         workId: received.workId,
@@ -397,6 +425,15 @@ export async function POST(req: Request): Promise<Response> {
         instructionRouteDecision,
         skipFastReadClassification: true,
       });
+      result = requiresModel ? await handle() : await runDeterministicRead(async () => {
+        recordComputeLane("deterministic_read");
+        compute.workerStarted = false;
+        const direct = await handle();
+        if (!direct.query || direct.actions.length || direct.objective) rejectLaneChange();
+        return direct;
+      });
+      compute.resultId = result.query?.metadata.queryId ?? result.objective?.objectiveLoopId ?? null;
+      compute.durableSubmitted = Boolean(result.objective);
     } catch (err) {
       if (err instanceof WorkQueryInProgressError) return Response.json({ error: err.message, workId: received.workId,
         workInputId: received.workInputId, instructionId: received.instructionId, duplicate: true, inProgress: true },
@@ -410,15 +447,21 @@ export async function POST(req: Request): Promise<Response> {
         await transitionWork(ctx.tenantId, received.workId, "failed", "intake_processing_failed", {
           message,
           recoverable: true,
+          ...(!requiresModel && fastReadDecision.route === "fast_read" ? {
+            workInputId: received.workInputId,
+            deterministicRequestHash: deterministicQueryHash(fastReadDecision.request),
+            authorityRevision: ctx.authorityRevision,
+          } : {}),
         }, { failure: { message, recoverable: true, at: new Date().toISOString() }, expectedWorkInputId: received.workInputId }).catch(() => undefined);
       }
       return Response.json({
         error: message,
+        ...(err instanceof DeterministicComputeViolation ? { code: "deterministic_route_mismatch" } : {}),
         recoverable: true,
         workId: received.workId,
         workInputId: received.workInputId,
         instructionId: received.instructionId,
-      }, { status: financial && err instanceof PeDomainError && err.code === "PE_ENTITY_NOT_FOUND" ? 404 : timeout ? 504 : statusFromError(err),
+      }, { status: err instanceof DeterministicComputeViolation ? 409 : financial && err instanceof PeDomainError && err.code === "PE_ENTITY_NOT_FOUND" ? 404 : timeout ? 504 : statusFromError(err),
         headers: financial ? { "Cache-Control": "no-store" } : undefined });
     }
 

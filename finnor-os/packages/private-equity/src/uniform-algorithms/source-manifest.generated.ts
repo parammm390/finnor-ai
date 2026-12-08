@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "1e7551ca2e294bb65120b1b8512b5c76d46ed32cf406b6a28888ba6306194049"
+      "sha256": "8c87ee34a261af0486b19d74bf2251d57ee9d340a4631217e507efd26819a3e1"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -1408,7 +1408,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/fast-read-lane.ts",
-      "sha256": "6111d105dbe63aa2c7eebdb2e80fe651b0334ec2a4455b3d91d5b7f28c38584d"
+      "sha256": "584778975838d903b1d640f15c66f2ace94a0a870e5087cb0c6cc07a05a300d1"
     },
     {
       "path": "finnor-os/packages/orchestration/src/graph/allowlist-executor.ts",
@@ -1436,7 +1436,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/index.ts",
-      "sha256": "3008210a1be232b8026c2d08b1bd7a55db5d9a4bfc74bd792606a37bd529b2df"
+      "sha256": "2c1db9f2a209bcf8611a2f7704172f0cf17443be2165b14801d5bcc35eb6e7d0"
     },
     {
       "path": "finnor-os/packages/orchestration/src/instruction-routing.ts",
@@ -3600,7 +3600,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/tools/src/llm.ts",
-      "sha256": "6eb0ff57d72102a2aab04416ef10fb1ffb552d7efa823ce56e65a348179c2e29"
+      "sha256": "4d84ddb8e2157c478588ab20760def9fdddfd540613e2d69fcaaface42b19d7e"
     },
     {
       "path": "finnor-os/packages/tools/src/logger.ts",
@@ -3632,7 +3632,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/tools/src/provider-budget.ts",
-      "sha256": "943c0cc4729a349e16e0db84a9d527bc8c888f56c51d8bc4a7e2b519b6bd6135"
+      "sha256": "d97198468976653e2ef7e0c8b68b64089e1f056dec676aaf1005fdf59c8b4efc"
     },
     {
       "path": "finnor-os/packages/tools/src/provider-circuit-breaker.ts",
@@ -6169,7 +6169,11 @@ export default {
     {
       "path": "finnor-os/packages/orchestration/src/standalone-greeting.ts",
       "sha256": "8d1442ef1d69429bd2d109e77be83a36bbd6004ec7a63e144ba19843d09ca278"
+    },
+    {
+      "path": "finnor-os/packages/tools/src/compute-receipt.ts",
+      "sha256": "be1e66a17f8f56185ba79ac4852bfc40b5e1eeb768b8bac09ecfa9f88297745a"
     }
   ],
-  "sourceDigest": "4a88c40cb3f2ee852578c21fd2039abf62595579f0af0a10dc7504ce598463fe"
+  "sourceDigest": "7f8b91dc11f779f9010e1d66cb97487a3fd64d3e14a33c64beb150d27ecb2c91"
 } as const;

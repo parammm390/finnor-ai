@@ -1495,8 +1495,8 @@
     },
     {
       "file": "packages/orchestration/src/fast-read-lane.ts",
-      "bytes": 33343,
-      "sha256": "6111d105dbe63aa2c7eebdb2e80fe651b0334ec2a4455b3d91d5b7f28c38584d"
+      "bytes": 33669,
+      "sha256": "584778975838d903b1d640f15c66f2ace94a0a870e5087cb0c6cc07a05a300d1"
     },
     {
       "file": "packages/orchestration/src/financial-explanation.ts",
@@ -1535,8 +1535,8 @@
     },
     {
       "file": "packages/orchestration/src/index.ts",
-      "bytes": 122015,
-      "sha256": "3008210a1be232b8026c2d08b1bd7a55db5d9a4bfc74bd792606a37bd529b2df"
+      "bytes": 123788,
+      "sha256": "2c1db9f2a209bcf8611a2f7704172f0cf17443be2165b14801d5bcc35eb6e7d0"
     },
     {
       "file": "packages/orchestration/src/instruction-effects.ts",
@@ -3670,13 +3670,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 270343,
-      "sha256": "c346622a43bf1b4a967627aae424e13718518c31b2173b719a5fa1846c109664"
+      "bytes": 270504,
+      "sha256": "96ca1f3b6718ad77600e22e849c0aac6b72d10d9e266e53651a515219a757575"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 103703,
-      "sha256": "1e7551ca2e294bb65120b1b8512b5c76d46ed32cf406b6a28888ba6306194049"
+      "bytes": 103756,
+      "sha256": "8c87ee34a261af0486b19d74bf2251d57ee9d340a4631217e507efd26819a3e1"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
@@ -4224,6 +4224,11 @@
       "sha256": "ae7079a8214cd28bc90aa0b5cca6bdf249e6a78f1dbf3dcd9466678f314d7f8f"
     },
     {
+      "file": "packages/tools/src/compute-receipt.ts",
+      "bytes": 5839,
+      "sha256": "be1e66a17f8f56185ba79ac4852bfc40b5e1eeb768b8bac09ecfa9f88297745a"
+    },
+    {
       "file": "packages/tools/src/eligibility-test-provider.ts",
       "bytes": 4708,
       "sha256": "382d9acacdd9c56d4299e57f8675cfdba3a025c572461bd4c4e03d821faa518d"
@@ -4290,8 +4295,8 @@
     },
     {
       "file": "packages/tools/src/llm.ts",
-      "bytes": 71964,
-      "sha256": "6eb0ff57d72102a2aab04416ef10fb1ffb552d7efa823ce56e65a348179c2e29"
+      "bytes": 73263,
+      "sha256": "4d84ddb8e2157c478588ab20760def9fdddfd540613e2d69fcaaface42b19d7e"
     },
     {
       "file": "packages/tools/src/logger.ts",
@@ -4320,8 +4325,8 @@
     },
     {
       "file": "packages/tools/src/provider-budget.ts",
-      "bytes": 8231,
-      "sha256": "943c0cc4729a349e16e0db84a9d527bc8c888f56c51d8bc4a7e2b519b6bd6135"
+      "bytes": 8933,
+      "sha256": "d97198468976653e2ef7e0c8b68b64089e1f056dec676aaf1005fdf59c8b4efc"
     },
     {
       "file": "packages/tools/src/provider-circuit-breaker.ts",
