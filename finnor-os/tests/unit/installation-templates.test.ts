@@ -165,13 +165,79 @@ describe("Installation template contracts and preflight", () => {
     expect(simulatedRunOnly.eligibleReviewRunId).toBeNull();
     expect(simulatedRunOnly.metrics.verifiedRealRunsCount).toBe(0);
 
+    const unverifiedShadowProposal = evaluateInstallationPreflightFromSnapshot(template, healthySnapshot({
+      runs: [realVerifiedRun({ mode: "shadow", status: "shadow_recorded", finalVerification: null })],
+    }));
+    expect(unverifiedShadowProposal.stage).toBe("preview_ready");
+    expect(unverifiedShadowProposal.metrics.verifiedShadowRunsCount).toBe(0);
+
     const shadowRunOnly = evaluateInstallationPreflightFromSnapshot(template, healthySnapshot({
-      runs: [realVerifiedRun({ mode: "shadow", status: "shadow_recorded" })],
+      runs: [realVerifiedRun({ mode: "shadow", status: "completed", finalVerification: { state: "verified" } })],
     }));
     expect(shadowRunOnly.stage).toBe("shadow_verified");
     expect(shadowRunOnly.readyForActivation).toBe(false);
     expect(shadowRunOnly.eligibleReviewRunId).toBeNull();
     expect(shadowRunOnly.metrics.verifiedShadowRunsCount).toBe(1);
+  });
+
+  it("scopes runs and receipts to the selected deal and skips self-initiated runs when picking eligibleReviewRunId", () => {
+    const template = INSTALLATION_TEMPLATE_CONTRACTS.deal_to_verified_closing_readiness;
+    const otherDealId = "88888888-8888-4888-8888-888888888888";
+    const earlierRunId = "99999999-9999-4999-8999-999999999999";
+
+    const otherDealRun = realVerifiedRun({
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      input: { dealId: otherDealId, mode: "approval" },
+      initiatorEmployeeId: INITIATOR_ID,
+    });
+    const otherDealReceipt: InstallationReviewerReceipt = {
+      receiptId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      packId: template.packId,
+      packVersion: template.packVersion,
+      templateVersion: template.templateVersion,
+      templateFingerprint: template.templateFingerprint,
+      runId: otherDealRun.id,
+      workId: WORK_ID,
+      dealId: otherDealId,
+      outcome: "accepted",
+      reviewerEmployeeId: REVIEWER_ID,
+      reviewerRole: "owner",
+      reviewerAuthorityRevision: 1,
+      runMode: "approval",
+      simulated: false,
+      evidenceDigest: "b".repeat(64),
+      note: "Accepted on another deal.",
+      kickoffAt: null,
+      acceptedAt: "2026-12-08T11:50:00.000Z",
+    };
+
+    const crossDealCheck = evaluateInstallationPreflightFromSnapshot(template, healthySnapshot({
+      dealId: DEAL_ID,
+      runs: [otherDealRun],
+      reviewerReceipts: [otherDealReceipt],
+    }));
+    expect(crossDealCheck.stage).toBe("preview_ready");
+    expect(crossDealCheck.readyForActivation).toBe(false);
+    expect(crossDealCheck.eligibleReviewRunId).toBeNull();
+    expect(crossDealCheck.latestReviewerReceipt).toBeNull();
+
+    const newestSelfRun = realVerifiedRun({
+      id: RUN_ID,
+      initiatorEmployeeId: REVIEWER_ID,
+      completedAt: new Date("2026-12-08T11:55:00.000Z"),
+    });
+    const earlierOtherRun = realVerifiedRun({
+      id: earlierRunId,
+      initiatorEmployeeId: INITIATOR_ID,
+      completedAt: new Date("2026-12-08T11:40:00.000Z"),
+    });
+    const independentSelection = evaluateInstallationPreflightFromSnapshot(template, healthySnapshot({
+      actor: { role: "owner", employeeId: REVIEWER_ID },
+      dealId: DEAL_ID,
+      runs: [newestSelfRun, earlierOtherRun],
+    }));
+    expect(independentSelection.stage).toBe("awaiting_reviewer_acceptance");
+    expect(independentSelection.eligibleReviewRunId).toBe(earlierRunId);
   });
 
   it("advances to ready_first_result_accepted only after an independent reviewer accepts a verified real run", () => {
