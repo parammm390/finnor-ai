@@ -4576,7 +4576,7 @@ export default {
     },
     {
       "path": "package.json",
-      "sha256": "ae66b04ecceeabf94d40762fade8587f49a65446c6d070d95c097d9a0a505c73"
+      "sha256": "f321b6dd12e2ee6966d069b59cc5c6216f86aeb5762a503563ec2fb5a3887781"
     },
     {
       "path": "scope-frontier5/x1-institutional-programme-compiler/profile.json",
@@ -6243,5 +6243,5 @@ export default {
       "sha256": "58ff4173ce9c682dadb5797622c14f3a0549f488b58d5dcb7566def825d1cc4d"
     }
   ],
-  "sourceDigest": "b2c87caa4e055e03415219d73f54310aed08615c859de0493cb74bfe782e6da4"
+  "sourceDigest": "c47eecd873a17ea8fa7f790e3076fc0d0b3706088283e001366904b498a73dc2"
 } as const;
