@@ -1,0 +1,773 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taste · Reviewed execution plan</title>
+<link rel="stylesheet" href="../inspora-components/fonts.css">
+<link rel="icon" href="data:,">
+<style data-taste-values>
+  :root { --canvas: #ededee; --canvas-ink: #5e5d64; }
+  :root {
+    --taste-ground: #ffffff;
+    --taste-panel: #f4f4f4;
+    --taste-ink: #24252b;
+    --taste-muted: #646673;
+    --taste-line: #ebebed;
+    --taste-accent: #009764;
+    --taste-radius: 12px;
+    --taste-sans: Inter, system-ui, sans-serif;
+    --taste-ease: cubic-bezier(.22,.78,.22,1);
+    --taste-focus: #6592e1;
+  }
+  html[data-demo] { background:var(--taste-ground); }
+  html[data-demo] .tc-frame {width:100%!important;max-width:var(--piece-width);margin-inline:auto;background:var(--taste-ground);}
+</style>
+<script src="canvas.js"></script>
+<script>
+  const params=new URLSearchParams(location.search);
+  const soloPiece=params.get('solo');
+  if(params.has('embedded') && ['signature','application'].includes(soloPiece)){
+    document.documentElement.dataset.demo='';
+    document.documentElement.style.setProperty('--piece-width',soloPiece==='signature'?'542px':'459px');
+  }
+</script>
+</head>
+<body>
+<!--
+Taste · Reviewed execution plan
+Source: https://www.inspora.design/posts/agent-plan · sampled 92 frames at 0.2s intervals.
+Feels: A compact paper review becomes a quiet timeline as approved steps begin to run.
+Rules:
+  - Use a #f4f4f4 shell and white 36px rows. Let details expand in the same surface.
+  - Set the row at 11/16 with a 9/13 status, right aligned.
+  - Keep green #009764 for approvals. Use #fff4c6 hatching for the running step.
+  - Open the active decision over 260ms. Make review count track actual decisions.
+Swaps: Inter 4.1 is the open-licensed substitute for the unidentified type inside the clip.
+Avoid: Bright approval green across the rows, running a skipped step, clearing decisions after one opens.
+Measurements: Palette card lists sampled pixels and nearest-role shares across 21 frames.
+Scale: Component shown at practical control size. Type, optical radii and tracking are fitted from rendered frames.
+Motion: The recorded decisions expand a row at a time, then yellow running states advance through approved rows. The local receipt keeps those rows visible.
+Use in FINNOR: Use durable plan decision IDs during integration. Run only approved steps and reflect actual completion.
+Reference: The source card links to the post. Keep local comparison captures out of Git.
+-->
+<template id="source" data-name="Source · desktop post" data-w="720">
+  <style>
+    :host {display:block;background:var(--taste-ground);color:var(--taste-ink);padding:14px 16px;font:400 13px/20px var(--taste-sans)}
+    a {color:inherit;text-underline-offset:3px}
+    a:focus-visible {outline:2px solid var(--taste-focus,var(--taste-accent));outline-offset:4px;border-radius:2px}
+    span {display:block;color:var(--taste-muted);font-size:11px}
+  </style>
+  <a href="https://www.inspora.design/posts/agent-plan" target="_blank" rel="noopener noreferrer">Open reference post ↗</a>
+  <span>1440 × 900 reference capture</span>
+</template>
+<template id="palette" data-name="Palette · rendered motion frames" data-w="550">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .palette{padding:21px}
+    .strip{height:62px;display:flex;overflow:hidden;border-radius:8px;box-shadow:0 0 0 1px var(--taste-line)}
+    .strip i{min-width:0}
+    .keys{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 8px;list-style:none;padding:14px 0 0}
+    .keys li{display:flex;gap:6px;align-items:flex-start;min-width:0}
+    .keys i{display:block;flex:none;width:14px;height:14px;border-radius:3px;box-shadow:0 0 0 1px var(--taste-line)}
+    .keys strong,.keys span{display:block;font-size:10px;line-height:15px;overflow-wrap:anywhere;font-weight:500}
+    .keys span,.measure{color:var(--taste-muted);font-weight:400;}
+    code{font:10px/15px ui-monospace,monospace}
+    .measure{font-size:10px;margin-top:13px}
+
+  </style>
+  <div class="palette"><div class="strip" role="img" aria-label="Relative color coverage across sampled frames"><i title="Stage ground · 87.12%" style="flex:87.12;background:#ffffff"></i><i title="Surface fill · 10.13%" style="flex:10.13;background:#f4f4f4"></i><i title="Hairline · 1.32%" style="flex:1.32;background:#ebebed"></i><i title="Secondary ink · 0.46%" style="flex:0.46;background:#66656d"></i><i title="Primary ink · 0.37%" style="flex:0.37;background:#262629"></i><i title="Completion tint · 0.29%" style="flex:0.29;background:#e5f7ee"></i><i title="Running hatch · 0.2%" style="flex:0.2;background:#fff4c6"></i><i title="Main state accent / Approval · 0.11%" style="flex:0.11;background:#009764"></i></div>
+      <ul class="keys"><li><i style="background:#ffffff"></i><div><code>#ffffff</code><strong>Stage ground</strong>
+        <span>87.12% · in #ffffff role group</span></div></li><li><i style="background:#f4f4f4"></i><div><code>#f4f4f4</code><strong>Surface fill</strong>
+        <span>10.13% · in #f4f4f4 role group</span></div></li><li><i style="background:#ebebed"></i><div><code>#ebebed</code><strong>Hairline</strong>
+        <span>1.32% · in #ebebed role group</span></div></li><li><i style="background:#66656d"></i><div><code>#66656d</code><strong>Secondary ink</strong>
+        <span>0.46% · in #646673 role group</span></div></li><li><i style="background:#262629"></i><div><code>#262629</code><strong>Primary ink</strong>
+        <span>0.37% · in #24252b role group</span></div></li><li><i style="background:#e5f7ee"></i><div><code>#e5f7ee</code><strong>Completion tint</strong>
+        <span>0.29% · in #e6f7ee role group</span></div></li><li><i style="background:#fff4c6"></i><div><code>#fff4c6</code><strong>Running hatch</strong>
+        <span>0.20% · in #fff4c6 role group</span></div></li><li><i style="background:#009764"></i><div><code>#009764</code><strong>Main state accent / Approval</strong>
+        <span>0.11% · in #009764 role group</span></div></li></ul><p class="measure">21 frames · nearest role-color groups · sampled hex on each band</p></div>
+</template>
+<template id="fonts" data-name="Fonts · rendered specimens" data-w="488">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .face{padding:18px 24px;display:grid;grid-template-columns:100px 1fr;gap:6px 18px;align-items:center}
+    .face+.face{border-top:1px solid var(--taste-line)}
+    .letters{font-size:68px;line-height:1;letter-spacing:-.068em;font-weight:500}
+    .face-info{min-width:0;font-size:10px;line-height:15px;color:var(--taste-muted)}
+    .face-info strong{display:block;font-size:13px;color:var(--taste-ink);}
+    .alphabet{word-break:break-all;color:var(--taste-ink);margin:4px 0}
+    .mono,.mono .letters{font-family:ui-monospace,monospace}
+    ul{grid-column:1/-1;list-style:none;padding:0;}
+    li{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--taste-line);padding:5px 0;}
+    li span:last-child{font:10px/14px var(--taste-sans);color:var(--taste-muted);}
+
+  </style>
+  <section class="face sans"><div class="letters">Aa</div><div class="face-info"><strong>Inter</strong>
+          <p class="alphabet">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz<br>0123456789</p>
+          <p>Open-licensed swap for the unidentified clip type.</p></div><ul><li><span style="font-weight:500">Weight 500</span><span>row state</span></li><li><span style="font-weight:530">Weight 530</span><span>decision row</span></li><li><span style="font-weight:620">Weight 620</span><span>panel title</span></li></ul></section>
+</template>
+<template id="type-scale" data-name="Type scale · fitted text styles" data-w="440">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .types{padding:12px 21px}
+    .type{padding:8px 0;border-bottom:1px solid var(--taste-line)}
+    .type:last-child{border-bottom:0}
+    .type span{display:block;margin-top:4px;font-size:10px;color:var(--taste-muted);}
+
+  </style>
+  <div class="types"><div class="type"><p style="font:620 13px/19px var(--taste-sans);letter-spacing:-.025em">Prepare handoff</p><span>Panel title · 620 · ≈13/19 · -.025em</span></div><div class="type"><p style="font:530 11px/16px var(--taste-sans);letter-spacing:0">Review linked notes</p><span>Decision row · 530 · ≈11/16 · 0</span></div><div class="type"><p style="font:500 9px/13px var(--taste-sans);letter-spacing:0">Waiting</p><span>Row state · 500 · ≈9/13 · 0</span></div></div>
+</template>
+<template id="signature" data-name="Signature · reviewed execution plan" data-w="542">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .plan-stage{padding:28px 19px 18px;display:grid;justify-items:center;min-height:353px;align-content:start}
+    .plan{width:min(100%,374px);border-radius:var(--taste-radius);background:#f4f4f4;padding:6px;isolation:isolate;overflow:hidden;
+      border:1px solid #efeff1;box-shadow:0 1px 1px #1e233414,0 9px 21px #1e233410;}
+    .plan-head,.plan-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 6px;color:#666873;font-size:10px;}
+    .plan-head>div{display:flex;gap:7px;align-items:baseline;white-space:nowrap}
+    .plan-head>div>span{padding:1px 5px;background:#e7e7ea;border-radius:999px;color:#60616a;font-size:9px}
+    .plan[data-executing] .plan-head output{background:#fff0be;color:#7c5709;padding:1px 5px;border-radius:999px;}
+    .plan-head h2{font-size:13px;line-height:19px;letter-spacing:-.025em;font-weight:620;color:#24252b}
+    .plan-head output{font-variant-numeric:tabular-nums;text-align:right}
+    .plan-rows{list-style:none;padding:2px 4px;margin:0;display:grid;gap:0;background:#fff;
+      border:1px solid #ededee;border-radius:9px;}
+    .plan-row{position:relative;background:#fff;overflow:hidden;}
+    .plan-row+.plan-row{border-top:1px solid #f1f1f2;}
+    .row-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:6px;padding:5px 6px;min-height:36px;
+      width:100%;background:transparent;border:0;text-align:left;color:#303139;font-size:11px;font-weight:530;line-height:16px;}
+    .row-head{transition:background 155ms,transform 174ms var(--taste-ease);}
+    .row-head:hover{background:#f8f8f8}
+    .row-head:active{transform:scale(.99);background:#f3f3f5;}
+    .row-head:focus-visible{outline-offset:-2px;border-radius:5px}
+    .step-icon{display:grid;place-items:center;width:17px;height:17px;border-radius:4px;background:#f2f2f4;color:#62646a}
+    .status{font-size:9px;line-height:13px;font-weight:520;color:#646673;white-space:nowrap;padding:1px 5px;border-radius:999px;
+      background:#f3f3f5;transition:background 230ms,color 230ms;}
+    .row-head>.icon{color:#7c7e88;transition:transform 180ms}
+    .row-head[aria-expanded="true"]>.icon{transform:rotate(180deg)}
+    .plan-row[data-state="approved"] .status{color:#13724e;background:#e8f7ee;}
+    .plan-row[data-state="approved"] .step-icon{color:#168154;background:#f0faf4;}
+    .plan-row[data-state="skipped"] .status{color:#6f7077;background:#efeff2;}
+    .plan-row[data-state="skipped"] .step-icon{opacity:.5;}
+    .plan-row[data-state="running"] .status{color:#835900;background:repeating-linear-gradient(130deg,#fff4c6 0 3px,#fff8df 3px 6px);padding:1px 4px;border-radius:3px}
+    .plan-row[data-state="done"] .status{color:#167550;background:#e8f7ee}
+    .plan-row[data-state="running"] .step-icon{color:#a97d26;background:#fff4d2;}
+    .plan-row[data-state="running"]::after{content:"";position:absolute;bottom:0;left:0;width:100%;height:1px;
+      pointer-events:none;background:linear-gradient(90deg,#e6bd6370,#dba947b5);transform-origin:left;
+      animation:check-step 520ms linear both;}
+    @keyframes check-step{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+    .plan-row[data-state="done"] .step-icon{background:#e5f6ee;color:#138258}
+    .detail{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows 260ms var(--taste-ease),opacity 190ms;}
+    .detail:not([inert]){grid-template-rows:1fr;opacity:1}
+    .detail>div{overflow:hidden}
+    .detail p{padding:0 24px 7px 29px;font-size:10px;line-height:15px;color:#636671}
+    .decision{display:flex;gap:4px;padding:0 5px 8px 29px}
+    .decision button,.plan-footer button{min-height:25px;border:1px solid transparent;border-radius:5px;
+      display:inline-flex;align-items:center;gap:4px;justify-content:center;font-size:10px;line-height:14px;font-weight:530;padding:2px 7px}
+    .decision .approve{background:#0a754e;color:white;border-color:#11714f;border-radius:999px;}
+    .decision .approve:hover{background:#176b49}
+    .decision .skip,.decision .reopen,.approve-all{background:#f5f5f6;border-color:#e7e7e9;color:#53535e}
+    .decision .skip:hover,.decision .reopen:hover,.approve-all:hover{background:#ebebee}
+    .plan-footer{min-height:40px;padding-bottom:2px;}
+    .plan-footer>div{display:flex;align-items:center;gap:4px;flex:none;}
+    .decision button,.plan-footer button{transition:transform 174ms var(--taste-ease),background 160ms;}
+    .decision button:active,.plan-footer button:active{transform:scale(.958);}
+    .plan-footer .run{background:#18181b;color:#f7f7fa;min-height:25px;border-radius:999px;}
+    .plan-footer .run:hover{background:#393940}
+    .plan-footer .run:disabled{background:#ebebee;color:#70717b}
+    .plan[data-executing] .run{background:repeating-linear-gradient(129deg,#fff1bd 0 4px,#fff6d5 4px 8px);color:#745111;}
+    .plan[data-complete] :is(.plan-footer,.decision){display:none;}
+    .completion{display:flex;align-items:center;gap:7px;min-height:42px;padding:6px 7px;margin-top:5px;background:#fff;border:1px solid #e9e9ec;border-radius:6px;}
+    .completion>span{display:grid;place-items:center;background:#e6f7ee;color:#177f56;width:30px;height:30px;border-radius:6px;flex:none}
+    .completion strong{font-size:12px;font-weight:620;}
+    .completion p{font-size:10px;line-height:15px;color:#61636c}
+    .completion .tool{margin-left:auto;flex:none;font-size:10px;padding-inline:6px}
+    @media(max-width:400px){.plan-stage{padding-inline:9px}.plan-head,.plan-footer{padding-inline:3px}.plan-head>div{gap:3px}.row-head{gap:3px}.detail p{padding-right:8px}}
+    @media(pointer:coarse){.row-head,.decision button,.plan-footer button{min-height:44px}.row-head{line-height:15px}}
+
+  </style>
+  <div class="plan-stage"><section class="plan">
+      <header class="plan-head"><div><h2>Review plan</h2><span>5 steps</span></div><output aria-live="polite">0 of 5 reviewed</output></header>
+      <ol class="plan-rows">
+        <li class="plan-row" data-index="0" data-state="pending">
+          <button type="button" class="row-head" aria-expanded="true" aria-controls="step-0">
+            <span class="step-icon"><svg viewBox="0 0 16 16" width="13" height="13" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><circle cx='7' cy='7' r='3.6'/><path d='m9.7 9.7 2.8 2.8'/></svg></span><span>Review incoming material</span><span class="status">Needs review</span><svg viewBox="0 0 16 16" width="11" height="11" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4.5 6 3.5 3.5L11.5 6'/></svg>
+          </button>
+          <div class="detail" id="step-0" aria-hidden="false" ><div>
+            <p>Read the new notes and record what changed since the previous review.</p><div class="decision">
+              <button type="button" class="approve" data-decision="approved"><svg viewBox="0 0 16 16" width="12" height="12" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg> Approve</button>
+              <button type="button" class="skip" data-decision="skipped">Skip</button>
+              <button type="button" class="reopen" data-decision="pending" hidden>Change decision</button>
+            </div>
+          </div></div>
+        </li>
+        <li class="plan-row" data-index="1" data-state="pending">
+          <button type="button" class="row-head" aria-expanded="false" aria-controls="step-1">
+            <span class="step-icon"><svg viewBox="0 0 16 16" width="13" height="13" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m2.5 6 5.5-3 5.5 3L8 9zm0 3 5.5 3 5.5-3'/></svg></span><span>Group related evidence</span><span class="status">Needs review</span><svg viewBox="0 0 16 16" width="11" height="11" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4.5 6 3.5 3.5L11.5 6'/></svg>
+          </button>
+          <div class="detail" id="step-1" aria-hidden="true" inert><div>
+            <p>Organize source items by question and note where they overlap.</p><div class="decision">
+              <button type="button" class="approve" data-decision="approved"><svg viewBox="0 0 16 16" width="12" height="12" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg> Approve</button>
+              <button type="button" class="skip" data-decision="skipped">Skip</button>
+              <button type="button" class="reopen" data-decision="pending" hidden>Change decision</button>
+            </div>
+          </div></div>
+        </li>
+        <li class="plan-row" data-index="2" data-state="pending">
+          <button type="button" class="row-head" aria-expanded="false" aria-controls="step-2">
+            <span class="step-icon"><svg viewBox="0 0 16 16" width="13" height="13" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='M8 2.6 12 4v4c0 2-1.6 3.6-4 5-2.4-1.4-4-3-4-5V4z'/><path d='m6.4 7.8 1.2 1.2L10 6.6'/></svg></span><span>Check unresolved details</span><span class="status">Needs review</span><svg viewBox="0 0 16 16" width="11" height="11" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4.5 6 3.5 3.5L11.5 6'/></svg>
+          </button>
+          <div class="detail" id="step-2" aria-hidden="true" inert><div>
+            <p>Mark gaps that require a person or a new source.</p><div class="decision">
+              <button type="button" class="approve" data-decision="approved"><svg viewBox="0 0 16 16" width="12" height="12" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg> Approve</button>
+              <button type="button" class="skip" data-decision="skipped">Skip</button>
+              <button type="button" class="reopen" data-decision="pending" hidden>Change decision</button>
+            </div>
+          </div></div>
+        </li>
+        <li class="plan-row" data-index="3" data-state="pending">
+          <button type="button" class="row-head" aria-expanded="false" aria-controls="step-3">
+            <span class="step-icon"><svg viewBox="0 0 16 16" width="13" height="13" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='M4 2.5h5.5L12 5v8.5H4zm5.3.1V5H12M6 8h4m-4 2h4'/></svg></span><span>Prepare a short summary</span><span class="status">Needs review</span><svg viewBox="0 0 16 16" width="11" height="11" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4.5 6 3.5 3.5L11.5 6'/></svg>
+          </button>
+          <div class="detail" id="step-3" aria-hidden="true" inert><div>
+            <p>Draft a one-screen outline with conclusions and supporting facts.</p><div class="decision">
+              <button type="button" class="approve" data-decision="approved"><svg viewBox="0 0 16 16" width="12" height="12" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg> Approve</button>
+              <button type="button" class="skip" data-decision="skipped">Skip</button>
+              <button type="button" class="reopen" data-decision="pending" hidden>Change decision</button>
+            </div>
+          </div></div>
+        </li>
+        <li class="plan-row" data-index="4" data-state="pending">
+          <button type="button" class="row-head" aria-expanded="false" aria-controls="step-4">
+            <span class="step-icon"><svg viewBox="0 0 16 16" width="13" height="13" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='M6.5 4h6m-6 4h6m-6 4h6M3.5 4h.01m-.01 4h.01m-.01 4h.01'/></svg></span><span>Outline the handoff</span><span class="status">Needs review</span><svg viewBox="0 0 16 16" width="11" height="11" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4.5 6 3.5 3.5L11.5 6'/></svg>
+          </button>
+          <div class="detail" id="step-4" aria-hidden="true" inert><div>
+            <p>List the agreed owners and next steps for the review.</p><div class="decision">
+              <button type="button" class="approve" data-decision="approved"><svg viewBox="0 0 16 16" width="12" height="12" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg> Approve</button>
+              <button type="button" class="skip" data-decision="skipped">Skip</button>
+              <button type="button" class="reopen" data-decision="pending" hidden>Change decision</button>
+            </div>
+          </div></div>
+        </li></ol>
+      <footer class="plan-footer"><p class="total" aria-live="polite">5 to review</p>
+        <div><button type="button" class="approve-all">Approve all</button><button type="button" class="run" disabled><svg viewBox="0 0 16 16" width="12" height="12" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='M6 4v8l6-4z'/></svg> Run preview</button></div>
+      </footer>
+      <div class="completion" hidden>
+        <span><svg viewBox="0 0 16 16" width="18" height="18" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg></span><div><strong>Preview finished</strong><p></p></div><button class="tool" type="button" data-return>Review steps</button>
+      </div>
+    </section><footer class="toolbar"><button class="tool" type="button" data-replay aria-pressed="false">Play demo</button></footer></div>
+</template>
+<template id="application" data-name="Application · evidence review plan" data-w="459">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .plan-stage{padding:28px 19px 18px;display:grid;justify-items:center;min-height:353px;align-content:start}
+    .plan{width:min(100%,374px);border-radius:var(--taste-radius);background:#f4f4f4;padding:6px;isolation:isolate;overflow:hidden;
+      border:1px solid #efeff1;box-shadow:0 1px 1px #1e233414,0 9px 21px #1e233410;}
+    .plan-head,.plan-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 6px;color:#666873;font-size:10px;}
+    .plan-head>div{display:flex;gap:7px;align-items:baseline;white-space:nowrap}
+    .plan-head>div>span{padding:1px 5px;background:#e7e7ea;border-radius:999px;color:#60616a;font-size:9px}
+    .plan[data-executing] .plan-head output{background:#fff0be;color:#7c5709;padding:1px 5px;border-radius:999px;}
+    .plan-head h2{font-size:13px;line-height:19px;letter-spacing:-.025em;font-weight:620;color:#24252b}
+    .plan-head output{font-variant-numeric:tabular-nums;text-align:right}
+    .plan-rows{list-style:none;padding:2px 4px;margin:0;display:grid;gap:0;background:#fff;
+      border:1px solid #ededee;border-radius:9px;}
+    .plan-row{position:relative;background:#fff;overflow:hidden;}
+    .plan-row+.plan-row{border-top:1px solid #f1f1f2;}
+    .row-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:6px;padding:5px 6px;min-height:36px;
+      width:100%;background:transparent;border:0;text-align:left;color:#303139;font-size:11px;font-weight:530;line-height:16px;}
+    .row-head{transition:background 155ms,transform 174ms var(--taste-ease);}
+    .row-head:hover{background:#f8f8f8}
+    .row-head:active{transform:scale(.99);background:#f3f3f5;}
+    .row-head:focus-visible{outline-offset:-2px;border-radius:5px}
+    .step-icon{display:grid;place-items:center;width:17px;height:17px;border-radius:4px;background:#f2f2f4;color:#62646a}
+    .status{font-size:9px;line-height:13px;font-weight:520;color:#646673;white-space:nowrap;padding:1px 5px;border-radius:999px;
+      background:#f3f3f5;transition:background 230ms,color 230ms;}
+    .row-head>.icon{color:#7c7e88;transition:transform 180ms}
+    .row-head[aria-expanded="true"]>.icon{transform:rotate(180deg)}
+    .plan-row[data-state="approved"] .status{color:#13724e;background:#e8f7ee;}
+    .plan-row[data-state="approved"] .step-icon{color:#168154;background:#f0faf4;}
+    .plan-row[data-state="skipped"] .status{color:#6f7077;background:#efeff2;}
+    .plan-row[data-state="skipped"] .step-icon{opacity:.5;}
+    .plan-row[data-state="running"] .status{color:#835900;background:repeating-linear-gradient(130deg,#fff4c6 0 3px,#fff8df 3px 6px);padding:1px 4px;border-radius:3px}
+    .plan-row[data-state="done"] .status{color:#167550;background:#e8f7ee}
+    .plan-row[data-state="running"] .step-icon{color:#a97d26;background:#fff4d2;}
+    .plan-row[data-state="running"]::after{content:"";position:absolute;bottom:0;left:0;width:100%;height:1px;
+      pointer-events:none;background:linear-gradient(90deg,#e6bd6370,#dba947b5);transform-origin:left;
+      animation:check-step 520ms linear both;}
+    @keyframes check-step{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+    .plan-row[data-state="done"] .step-icon{background:#e5f6ee;color:#138258}
+    .detail{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows 260ms var(--taste-ease),opacity 190ms;}
+    .detail:not([inert]){grid-template-rows:1fr;opacity:1}
+    .detail>div{overflow:hidden}
+    .detail p{padding:0 24px 7px 29px;font-size:10px;line-height:15px;color:#636671}
+    .decision{display:flex;gap:4px;padding:0 5px 8px 29px}
+    .decision button,.plan-footer button{min-height:25px;border:1px solid transparent;border-radius:5px;
+      display:inline-flex;align-items:center;gap:4px;justify-content:center;font-size:10px;line-height:14px;font-weight:530;padding:2px 7px}
+    .decision .approve{background:#0a754e;color:white;border-color:#11714f;border-radius:999px;}
+    .decision .approve:hover{background:#176b49}
+    .decision .skip,.decision .reopen,.approve-all{background:#f5f5f6;border-color:#e7e7e9;color:#53535e}
+    .decision .skip:hover,.decision .reopen:hover,.approve-all:hover{background:#ebebee}
+    .plan-footer{min-height:40px;padding-bottom:2px;}
+    .plan-footer>div{display:flex;align-items:center;gap:4px;flex:none;}
+    .decision button,.plan-footer button{transition:transform 174ms var(--taste-ease),background 160ms;}
+    .decision button:active,.plan-footer button:active{transform:scale(.958);}
+    .plan-footer .run{background:#18181b;color:#f7f7fa;min-height:25px;border-radius:999px;}
+    .plan-footer .run:hover{background:#393940}
+    .plan-footer .run:disabled{background:#ebebee;color:#70717b}
+    .plan[data-executing] .run{background:repeating-linear-gradient(129deg,#fff1bd 0 4px,#fff6d5 4px 8px);color:#745111;}
+    .plan[data-complete] :is(.plan-footer,.decision){display:none;}
+    .completion{display:flex;align-items:center;gap:7px;min-height:42px;padding:6px 7px;margin-top:5px;background:#fff;border:1px solid #e9e9ec;border-radius:6px;}
+    .completion>span{display:grid;place-items:center;background:#e6f7ee;color:#177f56;width:30px;height:30px;border-radius:6px;flex:none}
+    .completion strong{font-size:12px;font-weight:620;}
+    .completion p{font-size:10px;line-height:15px;color:#61636c}
+    .completion .tool{margin-left:auto;flex:none;font-size:10px;padding-inline:6px}
+    @media(max-width:400px){.plan-stage{padding-inline:9px}.plan-head,.plan-footer{padding-inline:3px}.plan-head>div{gap:3px}.row-head{gap:3px}.detail p{padding-right:8px}}
+    @media(pointer:coarse){.row-head,.decision button,.plan-footer button{min-height:44px}.row-head{line-height:15px}}
+
+  </style>
+  <div class="plan-stage"><section class="plan">
+      <header class="plan-head"><div><h2>Evidence review plan</h2><span>4 steps</span></div><output aria-live="polite">0 of 4 reviewed</output></header>
+      <ol class="plan-rows">
+        <li class="plan-row" data-index="0" data-state="pending">
+          <button type="button" class="row-head" aria-expanded="true" aria-controls="step-0">
+            <span class="step-icon"><svg viewBox="0 0 16 16" width="13" height="13" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='M4 2.5h5.5L12 5v8.5H4zm5.3.1V5H12M6 8h4m-4 2h4'/></svg></span><span>Collect linked evidence</span><span class="status">Needs review</span><svg viewBox="0 0 16 16" width="11" height="11" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4.5 6 3.5 3.5L11.5 6'/></svg>
+          </button>
+          <div class="detail" id="step-0" aria-hidden="false" ><div>
+            <p>Read the notes and source files already attached to this review.</p><div class="decision">
+              <button type="button" class="approve" data-decision="approved"><svg viewBox="0 0 16 16" width="12" height="12" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg> Approve</button>
+              <button type="button" class="skip" data-decision="skipped">Skip</button>
+              <button type="button" class="reopen" data-decision="pending" hidden>Change decision</button>
+            </div>
+          </div></div>
+        </li>
+        <li class="plan-row" data-index="1" data-state="pending">
+          <button type="button" class="row-head" aria-expanded="false" aria-controls="step-1">
+            <span class="step-icon"><svg viewBox="0 0 16 16" width="13" height="13" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><circle cx='7' cy='7' r='3.6'/><path d='m9.7 9.7 2.8 2.8'/></svg></span><span>Confirm missing fields</span><span class="status">Needs review</span><svg viewBox="0 0 16 16" width="11" height="11" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4.5 6 3.5 3.5L11.5 6'/></svg>
+          </button>
+          <div class="detail" id="step-1" aria-hidden="true" inert><div>
+            <p>Identify which facts still require evidence.</p><div class="decision">
+              <button type="button" class="approve" data-decision="approved"><svg viewBox="0 0 16 16" width="12" height="12" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg> Approve</button>
+              <button type="button" class="skip" data-decision="skipped">Skip</button>
+              <button type="button" class="reopen" data-decision="pending" hidden>Change decision</button>
+            </div>
+          </div></div>
+        </li>
+        <li class="plan-row" data-index="2" data-state="pending">
+          <button type="button" class="row-head" aria-expanded="false" aria-controls="step-2">
+            <span class="step-icon"><svg viewBox="0 0 16 16" width="13" height="13" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='M6.5 4h6m-6 4h6m-6 4h6M3.5 4h.01m-.01 4h.01m-.01 4h.01'/></svg></span><span>Draft the decision brief</span><span class="status">Needs review</span><svg viewBox="0 0 16 16" width="11" height="11" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4.5 6 3.5 3.5L11.5 6'/></svg>
+          </button>
+          <div class="detail" id="step-2" aria-hidden="true" inert><div>
+            <p>Assemble a short brief with sources and open questions.</p><div class="decision">
+              <button type="button" class="approve" data-decision="approved"><svg viewBox="0 0 16 16" width="12" height="12" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg> Approve</button>
+              <button type="button" class="skip" data-decision="skipped">Skip</button>
+              <button type="button" class="reopen" data-decision="pending" hidden>Change decision</button>
+            </div>
+          </div></div>
+        </li>
+        <li class="plan-row" data-index="3" data-state="pending">
+          <button type="button" class="row-head" aria-expanded="false" aria-controls="step-3">
+            <span class="step-icon"><svg viewBox="0 0 16 16" width="13" height="13" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='M8 2.6 12 4v4c0 2-1.6 3.6-4 5-2.4-1.4-4-3-4-5V4z'/><path d='m6.4 7.8 1.2 1.2L10 6.6'/></svg></span><span>Review the outline</span><span class="status">Needs review</span><svg viewBox="0 0 16 16" width="11" height="11" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4.5 6 3.5 3.5L11.5 6'/></svg>
+          </button>
+          <div class="detail" id="step-3" aria-hidden="true" inert><div>
+            <p>Check the draft outline against the approved scope.</p><div class="decision">
+              <button type="button" class="approve" data-decision="approved"><svg viewBox="0 0 16 16" width="12" height="12" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg> Approve</button>
+              <button type="button" class="skip" data-decision="skipped">Skip</button>
+              <button type="button" class="reopen" data-decision="pending" hidden>Change decision</button>
+            </div>
+          </div></div>
+        </li></ol>
+      <footer class="plan-footer"><p class="total" aria-live="polite">4 to review</p>
+        <div><button type="button" class="approve-all">Approve all</button><button type="button" class="run" disabled><svg viewBox="0 0 16 16" width="12" height="12" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='M6 4v8l6-4z'/></svg> Run preview</button></div>
+      </footer>
+      <div class="completion" hidden>
+        <span><svg viewBox="0 0 16 16" width="18" height="18" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg></span><div><strong>Preview finished</strong><p></p></div><button class="tool" type="button" data-return>Review steps</button>
+      </div>
+    </section></div>
+</template>
+<script data-demo-runtime>
+function mountDemo(root, factory) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const el = selector => root.querySelector(selector);
+  const all = selector => [...root.querySelectorAll(selector)];
+  const on = (target, event, handler, options = {}) =>
+    target?.addEventListener(event, handler, {...options,signal});
+  const clock = new Set();
+  const later = (callback, ms) => {
+    const timer = setTimeout(() => {clock.delete(timer);callback();},ms);
+    clock.add(timer);
+    return timer;
+  };
+  const clear = timer => {clearTimeout(timer);clock.delete(timer);};
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const stop = factory({root,el,all,on,later,clear,reduced,signal});
+  return () => {
+    controller.abort();
+    for (const timer of clock) clearTimeout(timer);
+    stop?.();
+  };
+}
+function observedReplay(ctx, start, stop, interval) {
+  const {root,el,on,later,clear,reduced}=ctx;
+  const button=el('[data-replay]');
+  if(!button) return;
+  const autoplay=!new URLSearchParams(location.search).has('hands-on');
+  let running=false, timer=null, seen=false;
+  const sync=()=>{
+    button.setAttribute('aria-pressed',String(running));
+    button.textContent=running?'Pause demo':'Play demo';
+  };
+  const quit=()=>{
+    if(!running)return;
+    running=false;
+    clear(timer);
+    stop?.();
+    sync();
+  };
+  const step=()=>{
+    if(!running)return;
+    start();
+    timer=later(step,interval);
+  };
+  const play=(autostart=false)=>{
+    if(reduced.matches || running)return;
+    running=true;
+    sync();
+    if(autostart)timer=later(step,520);
+    else step();
+  };
+  on(button,'click',()=>running?quit():play());
+  on(root,'pointerdown',event=>{if(!event.composedPath().includes(button))quit();},{capture:true});
+  on(root,'keydown',event=>{if(event.key!=='Tab'&&!event.composedPath().includes(button))quit();},{capture:true});
+  const motionChange=()=>{
+    button.disabled=reduced.matches;
+    if(reduced.matches)quit();
+  };
+  on(reduced,'change',motionChange);
+  on(document,'visibilitychange',()=>{if(document.hidden)quit();});
+  motionChange();
+  sync();
+  const observer=new IntersectionObserver(([entry])=>{
+    if(entry.isIntersecting&&!seen){seen=true;if(autoplay)play(true);}
+    else if(!entry.isIntersecting&&running){quit();}
+  },{threshold:.6});
+  observer.observe(root.host);
+  on(ctx.signal,'abort',()=>observer.disconnect(),{once:true});
+}
+</script>
+<script data-piece-script="signature">
+taste.setup("signature",root=>mountDemo(root,ctx=>{
+      const {el,all,on,later,clear,reduced}=ctx;
+      const panel=el('.plan'),rows=all('.plan-row'), button=el('.run'), approveAll=el('.approve-all');
+      const outcome=el('.completion'), output=el('output'), totalLabel=el('.total');
+      let expanded=0,timers=[],replayTimers=[],auto=false,acting=false,progress=0,executionCount=0;
+      const statements={pending:'Needs review',approved:'Approved',skipped:'Skipped',running:'Checking',done:'Checked'};
+      const reveal=index=>{
+        expanded=index;
+        rows.forEach((row,i)=>{
+          const head=row.querySelector('.row-head'), detail=row.querySelector('.detail');
+          head.setAttribute('aria-expanded',String(index===i));detail.inert=index!==i;detail.setAttribute('aria-hidden',String(index!==i));
+        });
+      };
+      const render=()=>{
+        const approved=rows.filter(row=>row.dataset.state==='approved').length;
+        const reviewed=rows.filter(row=>row.dataset.state!=='pending').length;
+        const pending=rows.length-reviewed;
+        output.value=acting?'Running preview':reviewed+' of '+rows.length+' reviewed';
+        totalLabel.textContent=acting?'Checking '+progress+' of '+executionCount:pending?pending+' to review':approved+' approved';
+        button.disabled=acting||pending!==0||approved===0;
+        approveAll.disabled=acting||pending===0;
+        for(const row of rows){
+          const state=row.dataset.state;
+          row.querySelector('.status').textContent=statements[state];
+          for(const choice of row.querySelectorAll('.decision button')){
+            choice.hidden=state==='pending'?choice.dataset.decision==='pending':choice.dataset.decision!=='pending';
+            choice.disabled=acting;
+          }
+        }
+      };
+      const decide=(i,state,advance=false)=>{
+        rows[i].dataset.state=state;
+        if(advance){
+          const next=rows.findIndex((row,n)=>row.dataset.state==='pending'&&n>i);
+          const fallback=rows.findIndex(row=>row.dataset.state==='pending');
+          reveal(next>=0?next:fallback);
+        }
+        render();
+      };
+      const backup=()=>{
+        timers.forEach(clear);timers=[];
+        panel.removeAttribute('data-complete');panel.removeAttribute('data-executing');
+        button.textContent='Run preview';
+        outcome.hidden=true;acting=false;
+        rows.forEach(row=>{if(row.dataset.state==='done'||row.dataset.state==='running')row.dataset.state='approved';});
+        reveal(rows.findIndex(row=>row.dataset.state==='pending'));
+        render();
+      };
+      const run=(preview=false)=>{
+        const indices=rows.map((row,i)=>row.dataset.state==='approved'?i:-1).filter(i=>i!==-1);
+        if(!indices.length||button.disabled)return;
+        acting=true;auto=preview;progress=1;executionCount=indices.length;panel.dataset.executing='';reveal(-1);render();
+        button.textContent='Checking…';
+        const stage=(index,total)=>{
+          if(index>0)decide(indices[index-1],'done');
+          if(index===total){
+            acting=false;panel.removeAttribute('data-executing');panel.dataset.complete='';outcome.hidden=false;output.value='Preview finished';
+            outcome.querySelector('p').textContent=total+' approved steps checked locally.';
+            button.textContent='Run preview';if(!preview)el('[data-return]').focus({preventScroll:true});
+            return;
+          }
+          progress=index+1;decide(indices[index],'running');
+          timers.push(later(()=>stage(index+1,total),reduced.matches?120:520));
+        };
+        stage(0,indices.length);
+      };
+      rows.forEach((row,i)=>{
+        const header=row.querySelector('.row-head');
+        on(header,'click',()=>{if(!acting)reveal(expanded===i?-1:i);});
+        on(header,'keydown',event=>{
+          const next={ArrowDown:Math.min(rows.length-1,i+1),ArrowUp:Math.max(0,i-1),Home:0,End:rows.length-1};
+          if(!(event.key in next))return;
+          event.preventDefault();rows[next[event.key]].querySelector('.row-head').focus({preventScroll:true});
+        });
+        for(const choice of row.querySelectorAll('.decision button'))on(choice,'click',()=>{
+          const state=choice.dataset.decision;decide(i,state,state!=='pending');
+          if(state==='pending')row.querySelector('.approve').focus({preventScroll:true});
+          else if(expanded!==-1)rows[expanded].querySelector('.row-head').focus({preventScroll:true});
+          else if(!button.disabled)button.focus({preventScroll:true});
+          else row.querySelector('.row-head').focus({preventScroll:true});
+        });
+      });
+      on(approveAll,'click',()=>{
+        rows.forEach(row=>{if(row.dataset.state==='pending')row.dataset.state='approved';});
+        reveal(-1);render();if(!button.disabled)button.focus();
+      });
+      on(button,'click',()=>run());
+      on(el('[data-return]'),'click',()=>{backup();rows[0].querySelector('.row-head').focus();});
+      const stop=()=>{
+        replayTimers.forEach(clear);replayTimers=[];
+        if(auto){backup();button.textContent='Run preview';}auto=false;
+      };
+      observedReplay(ctx,()=>{
+        stop();backup();reveal(0);rows.forEach(row=>row.dataset.state='pending');render();
+        replayTimers=rows.map((row,i)=>later(()=>decide(i,i===2?'skipped':'approved',true),580+530*i));
+        replayTimers.push(later(()=>run(true),3550));
+      },stop,7700);
+    }));
+</script>
+<script data-piece-script="application">
+taste.setup("application",root=>mountDemo(root,ctx=>{
+      const {el,all,on,later,clear,reduced}=ctx;
+      const panel=el('.plan'),rows=all('.plan-row'), button=el('.run'), approveAll=el('.approve-all');
+      const outcome=el('.completion'), output=el('output'), totalLabel=el('.total');
+      let expanded=0,timers=[],replayTimers=[],auto=false,acting=false,progress=0,executionCount=0;
+      const statements={pending:'Needs review',approved:'Approved',skipped:'Skipped',running:'Checking',done:'Checked'};
+      const reveal=index=>{
+        expanded=index;
+        rows.forEach((row,i)=>{
+          const head=row.querySelector('.row-head'), detail=row.querySelector('.detail');
+          head.setAttribute('aria-expanded',String(index===i));detail.inert=index!==i;detail.setAttribute('aria-hidden',String(index!==i));
+        });
+      };
+      const render=()=>{
+        const approved=rows.filter(row=>row.dataset.state==='approved').length;
+        const reviewed=rows.filter(row=>row.dataset.state!=='pending').length;
+        const pending=rows.length-reviewed;
+        output.value=acting?'Running preview':reviewed+' of '+rows.length+' reviewed';
+        totalLabel.textContent=acting?'Checking '+progress+' of '+executionCount:pending?pending+' to review':approved+' approved';
+        button.disabled=acting||pending!==0||approved===0;
+        approveAll.disabled=acting||pending===0;
+        for(const row of rows){
+          const state=row.dataset.state;
+          row.querySelector('.status').textContent=statements[state];
+          for(const choice of row.querySelectorAll('.decision button')){
+            choice.hidden=state==='pending'?choice.dataset.decision==='pending':choice.dataset.decision!=='pending';
+            choice.disabled=acting;
+          }
+        }
+      };
+      const decide=(i,state,advance=false)=>{
+        rows[i].dataset.state=state;
+        if(advance){
+          const next=rows.findIndex((row,n)=>row.dataset.state==='pending'&&n>i);
+          const fallback=rows.findIndex(row=>row.dataset.state==='pending');
+          reveal(next>=0?next:fallback);
+        }
+        render();
+      };
+      const backup=()=>{
+        timers.forEach(clear);timers=[];
+        panel.removeAttribute('data-complete');panel.removeAttribute('data-executing');
+        button.textContent='Run preview';
+        outcome.hidden=true;acting=false;
+        rows.forEach(row=>{if(row.dataset.state==='done'||row.dataset.state==='running')row.dataset.state='approved';});
+        reveal(rows.findIndex(row=>row.dataset.state==='pending'));
+        render();
+      };
+      const run=(preview=false)=>{
+        const indices=rows.map((row,i)=>row.dataset.state==='approved'?i:-1).filter(i=>i!==-1);
+        if(!indices.length||button.disabled)return;
+        acting=true;auto=preview;progress=1;executionCount=indices.length;panel.dataset.executing='';reveal(-1);render();
+        button.textContent='Checking…';
+        const stage=(index,total)=>{
+          if(index>0)decide(indices[index-1],'done');
+          if(index===total){
+            acting=false;panel.removeAttribute('data-executing');panel.dataset.complete='';outcome.hidden=false;output.value='Preview finished';
+            outcome.querySelector('p').textContent=total+' approved steps checked locally.';
+            button.textContent='Run preview';if(!preview)el('[data-return]').focus({preventScroll:true});
+            return;
+          }
+          progress=index+1;decide(indices[index],'running');
+          timers.push(later(()=>stage(index+1,total),reduced.matches?120:520));
+        };
+        stage(0,indices.length);
+      };
+      rows.forEach((row,i)=>{
+        const header=row.querySelector('.row-head');
+        on(header,'click',()=>{if(!acting)reveal(expanded===i?-1:i);});
+        on(header,'keydown',event=>{
+          const next={ArrowDown:Math.min(rows.length-1,i+1),ArrowUp:Math.max(0,i-1),Home:0,End:rows.length-1};
+          if(!(event.key in next))return;
+          event.preventDefault();rows[next[event.key]].querySelector('.row-head').focus({preventScroll:true});
+        });
+        for(const choice of row.querySelectorAll('.decision button'))on(choice,'click',()=>{
+          const state=choice.dataset.decision;decide(i,state,state!=='pending');
+          if(state==='pending')row.querySelector('.approve').focus({preventScroll:true});
+          else if(expanded!==-1)rows[expanded].querySelector('.row-head').focus({preventScroll:true});
+          else if(!button.disabled)button.focus({preventScroll:true});
+          else row.querySelector('.row-head').focus({preventScroll:true});
+        });
+      });
+      on(approveAll,'click',()=>{
+        rows.forEach(row=>{if(row.dataset.state==='pending')row.dataset.state='approved';});
+        reveal(-1);render();if(!button.disabled)button.focus();
+      });
+      on(button,'click',()=>run());
+      on(el('[data-return]'),'click',()=>{backup();rows[0].querySelector('.row-head').focus();});
+      const stop=()=>{
+        replayTimers.forEach(clear);replayTimers=[];
+        if(auto){backup();button.textContent='Run preview';}auto=false;
+      };
+      observedReplay(ctx,()=>{
+        stop();backup();reveal(0);rows.forEach(row=>row.dataset.state='pending');render();
+        replayTimers=rows.map((row,i)=>later(()=>decide(i,i===2?'skipped':'approved',true),580+530*i));
+        replayTimers.push(later(()=>run(true),3550));
+      },stop,7700);
+    }));
+</script>
+</body>
+</html>

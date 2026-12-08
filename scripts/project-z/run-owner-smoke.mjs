@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { createHash } from "node:crypto"
-import { createWriteStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -35,6 +35,29 @@ const receipt = { schema: "finnor.project-z.owner-smoke.v1", status: "RUNNING",
   originalWorkCreated: false, nativeMechanismAdmission: "NOT_RUN",
   physicalRecovery: "NOT_RUN", installedAcceptance: "NOT_RUN", phasesAccepted: [] }
 function save() { writeFileSync(join(evidence, "result.json"), JSON.stringify(receipt, null, 2) + "\n", { mode: 0o600 }) }
+function browserProgress() {
+  const directory = join(evidence, "browser-output")
+  if (!existsSync(directory)) return null
+  const proofs = readdirSync(directory, { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile() && entry.name === "centropy-owner-login.proof.json")
+  if (proofs.length !== 1) return null
+  const observed = JSON.parse(readFileSync(join(proofs[0].parentPath, proofs[0].name), "utf8")).observed
+  const httpStatus = value => Number.isInteger(value) && value >= 100 && value <= 599 ? value : null
+  const elapsed = value => Number.isInteger(value) && value >= 0 && value <= 180_000 ? value : null
+  return {
+    signInPage: observed?.signInPage === true,
+    submitted: observed?.submitted === true,
+    credentialStatus: httpStatus(observed?.credentialStatus),
+    ownerMeStatus: httpStatus(observed?.ownerMeStatus),
+    authenticatedShell: observed?.authenticatedShell === true,
+    reloadDocumentStatus: httpStatus(observed?.reloadDocumentStatus),
+    reloadDocumentMs: elapsed(observed?.reloadDocumentMs),
+    reloadOwnerMeStatus: httpStatus(observed?.reloadOwnerMeStatus),
+    reloadOwnerMeMs: elapsed(observed?.reloadOwnerMeMs),
+    reloadSameSession: observed?.reloadSameSession === true,
+    restoredAfterReload: observed?.restoredAfterReload === true,
+  }
+}
 save()
 try {
   const login = await fetch(env.SUPABASE_URL + "/auth/v1/token?grant_type=password", {
@@ -88,6 +111,8 @@ try {
   if (escalation) clearTimeout(escalation)
   await Promise.all([new Promise(done => stdout.end(done)), new Promise(done => stderr.end(done))])
   receipt.browserProcess = { ...result, timedOut: timeout }
+  try { receipt.observations.browserProgress = browserProgress() }
+  catch { receipt.observations.browserProgress = null }
   assert.equal(result.code, 0, "MOUNTED_OWNER_BROWSER_PROCESS_FAILED")
   assert.ok(!timeout && !result.signal)
   const browser = JSON.parse(readFileSync(join(evidence, "playwright.private.json"), "utf8"))

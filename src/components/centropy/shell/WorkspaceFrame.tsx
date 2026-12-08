@@ -1,0 +1,176 @@
+"use client"
+
+import Link from "next/link"
+import { ArrowDown, ArrowRight, ArrowUp, Bot, BriefcaseBusiness, ChevronDown, CornerDownLeft, Globe2, History, House, LogOut, PanelLeft, PanelsTopLeft, Plus, Search, Settings, X } from "lucide-react"
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"
+import { botTint, type BotAppearanceControls } from "../bots/BotDirectory"
+import { botProfiles } from "../bots/bot-profiles"
+import type { ConversationDraft } from "../thread/Composer"
+import type { useInvestigationDirectory } from "../thread/use-investigation-directory"
+
+export type WorkspaceView = "home" | "investigation" | "bots" | "work" | "world"
+type Directory = ReturnType<typeof useInvestigationDirectory>
+
+function searchable(text: string) {
+  return text.normalize("NFKD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase()
+}
+
+function ThreadList({ directory, selected, onOpen, drafts, appearance, filter = "" }: {
+  directory: Directory
+  selected: string | null
+  onOpen: (id: string) => void
+  drafts: ReadonlyMap<string, ConversationDraft>
+  appearance: BotAppearanceControls["appearance"]
+  filter?: string
+}) {
+  const terms = searchable(filter.trim()).split(/\s+/).filter(Boolean)
+  const threads = terms.length
+    ? directory.threads.filter(thread => {
+      const profile = thread.botPackId && botProfiles[thread.botPackId]
+      const entry = searchable([thread.title, thread.summary, profile ? profile.name : ""].join(" "))
+      return terms.every(term => entry.includes(term))
+    })
+    : directory.threads
+  return <>
+    {directory.loading ? <div className="ct-list-skeleton" role="status"><span className="ct-visually-hidden">Loading Investigations…</span><i /><i /><i /></div> : null}
+    {directory.error ? <p className="ct-session-state" role="alert">{directory.error} <button type="button" onClick={() => void (directory.nextCursor ? directory.loadOlder() : directory.refresh())}>Retry</button></p> : null}
+    {!directory.loading && !threads.length && !directory.error ? <p className="ct-session-state">{terms.length ? "No matches in loaded Investigations." : "Your Investigations will appear here."}</p> : null}
+    <ul className="ct-session-list">
+      {threads.map(thread => {
+        const profile = thread.botPackId && botProfiles[thread.botPackId]
+        return <li key={thread.id}><button data-thread-option type="button" style={profile ? botTint(appearance(profile)) : undefined} aria-current={thread.id === selected ? "page" : undefined} onClick={() => onOpen(thread.id)} title={thread.title ?? undefined}>
+          {profile ? <Bot className="ct-session-bot" size={15} aria-hidden /> : <span className="ct-session-dot" aria-hidden />}
+          <span><strong>{thread.title || "Untitled Investigation"}</strong>
+          <small>{profile ? profile.name : thread.activeWorkId ? "Linked Work" : "Investigation"} <span aria-hidden>·</span> <time dateTime={thread.lastActivityAt}>{new Date(thread.lastActivityAt).toLocaleDateString([], { month: "short", day: "numeric" })}</time>{drafts.get(thread.id)?.text.trim() ? <em className="ct-session-draft">Draft</em> : null}</small></span>
+        </button></li>
+      })}
+    </ul>
+    {directory.nextCursor ? <button className="ct-session-more" type="button" onClick={() => void directory.loadOlder()} disabled={directory.olderLoading}>{directory.olderLoading ? "Loading older Investigations…" : "Load older Investigations"} <ChevronDown size={13} aria-hidden /></button> : null}
+  </>
+}
+
+export function WorkspaceFrame({
+  view, density, mobilePane, onPaneChange, directory, threadId, email, appearance, drafts,
+  onNew, onOpen, onWorld, onCanvas, onSettings, onSignOut, children,
+}: {
+  view: WorkspaceView
+  density: "comfortable" | "compact"
+  mobilePane: "thread" | "canvas"
+  onPaneChange: (pane: "thread" | "canvas") => void
+  directory: Directory
+  appearance: BotAppearanceControls["appearance"]
+  drafts: ReadonlyMap<string, ConversationDraft>
+  threadId: string | null
+  email?: string
+  onNew: () => void
+  onOpen: (id: string) => void
+  onWorld: () => void
+  onCanvas: () => void
+  onSettings: () => void
+  onSignOut: () => void
+  children: ReactNode
+}) {
+  const [sidebar, setSidebar] = useState(true)
+  const [filter, setFilter] = useState("")
+  const search = useRef<HTMLDialogElement>(null)
+  const searchInput = useRef<HTMLInputElement>(null)
+  const account = useRef<HTMLDetailsElement>(null)
+
+  const showFinder = useCallback(() => {
+    const dialog = search.current
+    if (!dialog) return
+    if (!dialog.open) {
+      if (document.querySelector("dialog[open]")) return
+      setFilter("")
+      dialog.showModal()
+    }
+    searchInput.current?.focus({ preventScroll: true })
+  }, [])
+
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (event.key.toLocaleLowerCase() !== "k" || !(event.ctrlKey || event.metaKey) || event.repeat) return
+      const dialog = search.current
+      if (!dialog || document.querySelector("dialog[open]") && !dialog.open) return
+      event.preventDefault()
+      showFinder()
+    }
+    window.addEventListener("keydown", shortcut)
+    return () => window.removeEventListener("keydown", shortcut)
+  }, [showFinder])
+
+  function open(id: string) {
+    search.current?.close()
+    onOpen(id)
+  }
+  function start() {
+    search.current?.close()
+    onNew()
+  }
+
+  function navigateResults(event: ReactKeyboardEvent<HTMLDialogElement>) {
+    if (event.nativeEvent.isComposing) return
+    const results = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-thread-option]"))
+    const index = results.findIndex(button => button === event.target)
+    const inInput = event.target === searchInput.current
+    if (!results.length || (!inInput && index === -1)) return
+    if (event.key === "Enter" && inInput) {
+      event.preventDefault()
+      results[0].click()
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault()
+      const next = index + (event.key === "ArrowDown" ? 1 : -1)
+      if (next < 0) searchInput.current?.focus()
+      else results[Math.min(next, results.length - 1)].focus()
+    }
+  }
+
+  return <div className="ct-app ct-workspace" data-view={view} data-mobile-pane={mobilePane} data-density={density} data-sidebar={sidebar ? "open" : "closed"}>
+    <header className="ct-topbar">
+      <button type="button" className="ct-side-toggle" aria-label={sidebar ? "Hide sidebar" : "Show sidebar"} aria-expanded={sidebar} aria-controls="ct-workspace-sidebar" onClick={() => setSidebar(value => !value)}><PanelLeft size={17} aria-hidden /></button>
+      <Link className="ct-brand" href="/centropy" aria-label="CENTROPY new Investigation"><span className="ct-brand__mark" aria-hidden /><strong>Centropy</strong></Link>
+      <span className="ct-topbar__path" aria-hidden><span>/</span>{({ home: "Home", investigation: "Investigation", bots: "Bots", work: "Work", world: "WORLD" })[view]}</span>
+      <div className="ct-topbar__actions">
+        <button type="button" aria-label="Investigations" title="Find an Investigation" aria-keyshortcuts="Control+K Meta+K" onClick={showFinder}><Search size={16} aria-hidden /><span>Find</span><kbd>⌘ K</kbd></button>
+        {view === "world" ? <button type="button" aria-label="Open Canvas" onClick={onCanvas}><PanelsTopLeft size={16} aria-hidden /><span>Canvas</span></button> : null}
+        <details className="ct-account" ref={account}>
+          <summary aria-label="Account menu">{email?.slice(0, 1).toUpperCase() ?? "•"}</summary>
+          <div><span>{email}</span><button type="button" onClick={() => { if (account.current) account.current.open = false; onSettings() }}><Settings size={15} aria-hidden /> Settings</button>
+          <Link href="/centropy/desk"><BriefcaseBusiness size={15} aria-hidden /> Employee desk</Link>
+          <Link href="/centropy/workforce"><Bot size={15} aria-hidden /> Workforce contracts</Link>
+          <button type="button" onClick={onSignOut}><LogOut size={15} aria-hidden /> Sign out</button></div>
+        </details>
+      </div>
+    </header>
+
+    <nav className="ct-rail" aria-label="Workspace">
+      <Link href="/centropy" aria-label="Home" title="Home" aria-current={view === "home" ? "page" : undefined}><House size={18} aria-hidden /><span>Home</span></Link>
+      <Link href="/centropy/bots" aria-label="Bots" title="Bots" aria-current={view === "bots" ? "page" : undefined}><Bot size={19} aria-hidden /><span>Bots</span></Link>
+      <Link href="/centropy?view=work" aria-label="Work" title="Work" aria-current={view === "work" ? "page" : undefined}><BriefcaseBusiness size={18} aria-hidden /><span>Work</span></Link>
+      <button type="button" aria-label="Open WORLD" title="WORLD" aria-current={view === "world" ? "page" : undefined} onClick={onWorld}><Globe2 size={18} aria-hidden /><span>WORLD</span></button>
+    </nav>
+
+    <aside className="ct-sidebar" id="ct-workspace-sidebar" aria-label="Investigation history" inert={!sidebar}>
+      <div className="ct-sidebar__head"><h2>Investigations</h2><History size={15} aria-hidden /></div>
+      <button type="button" className="ct-sidebar__new" onClick={start}><Plus size={16} aria-hidden /> New Investigation</button>
+      <p className="ct-sidebar__group">Recent</p>
+      <div className="ct-sidebar__list"><ThreadList directory={directory} selected={threadId} onOpen={open} appearance={appearance} drafts={drafts} /></div>
+    </aside>
+
+    <div className="ct-mobile-switch" role="group" aria-label="Workspace view">
+      <button type="button" aria-pressed={mobilePane === "thread"} onClick={() => onPaneChange("thread")}>Thread</button>
+      <button type="button" aria-pressed={mobilePane === "canvas"} onClick={() => onPaneChange("canvas")}>{view === "world" ? "WORLD" : "Canvas"}</button>
+    </div>
+    <div className="ct-workspace__body">{children}</div>
+
+    <dialog className="ct-investigations ct-finder" ref={search} onKeyDown={navigateResults} aria-label="Recent Investigations">
+      <header>
+        <label><Search size={16} aria-hidden /><input ref={searchInput} autoFocus value={filter} onChange={event => setFilter(event.target.value)} placeholder="Find an Investigation…" aria-label="Filter loaded Investigations" /></label>
+        <button type="button" onClick={() => search.current?.close()} aria-label="Close Investigations"><X size={17} aria-hidden /></button>
+      </header>
+      <button type="button" className="ct-investigations__new" onClick={start}><Plus size={16} aria-hidden /> New Investigation <ArrowRight size={14} aria-hidden /></button>
+      <ThreadList directory={directory} selected={threadId} onOpen={open} filter={filter} appearance={appearance} drafts={drafts} />
+      <footer aria-hidden><span><ArrowUp size={12} /><ArrowDown size={12} /> Navigate</span><span><CornerDownLeft size={12} /> Open</span></footer>
+    </dialog>
+  </div>
+}

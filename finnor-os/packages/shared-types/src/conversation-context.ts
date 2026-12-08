@@ -1,5 +1,6 @@
 import type { CanonicalEntityRef } from "./company-graph";
 import type { ConversationMemoryBinding, ConversationMemoryCheckpoint } from "./conversation-memory";
+import type { OutcomePackId } from "./outcome-packs";
 
 export type EmployeeConversationRole = "user" | "assistant";
 export type EmployeeConversationChannel = "voice" | "text" | "console";
@@ -62,6 +63,7 @@ export interface EmployeeConversationThreadSummary {
   activeObjectiveLoopId: string | null;
   lastActivityAt: string;
   createdAt: string;
+  botPackId?: OutcomePackId;
   messageCount?: number;
   lastMessage?: Pick<EmployeeConversationMessage, "role" | "originalText" | "createdAt"> | null;
 }
