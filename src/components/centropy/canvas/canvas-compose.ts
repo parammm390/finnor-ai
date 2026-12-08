@@ -30,7 +30,7 @@ export function matchesCommitteeBasis(ic: IcWorkspace | null | undefined, intent
   return Boolean(intent.caseId && intent.runId && intent.asOf && ic?.case.id === intent.caseId && ic.case.primaryUnderwritingRunId === intent.runId && ic.asOf === intent.asOf)
 }
 
-function decisionBasis(underwriting: UnderwritingWorkspace | null | undefined, ic: IcWorkspace | null | undefined, intent: CommitteeBasisIntent | null | undefined): Extract<CanvasBlock, { type: "decision_basis" }>["payload"] {
+function decisionBasis(underwriting: (UnderwritingWorkspace & { exactPin?: Run }) | null | undefined, ic: IcWorkspace | null | undefined, intent: CommitteeBasisIntent | null | undefined): Extract<CanvasBlock, { type: "decision_basis" }>["payload"] {
   const runId = intent?.runId ?? ic?.case.primaryUnderwritingRunId ?? null
   const result = { runId, modelVersionId: null, votingBasisVersion: null, status: null, validity: null, outputs: [], nextAction: null }
   if (intent && !matchesCommitteeBasis(ic, intent)) return { ...result, state: "blocked", reason: "The exact linked committee revision is not available. No other revision has been substituted." }
@@ -40,7 +40,7 @@ function decisionBasis(underwriting: UnderwritingWorkspace | null | undefined, i
   if (!runId) return { ...ref, state: "blocked", reason: "This committee case has no pinned underwriting run." }
   if (!underwriting) return { ...ref, state: "blocked", reason: "The underwriting read needed to verify this pin is unavailable." }
   if (ic.case.investmentCaseId !== underwriting.investmentCase.id || ic.case.dealId !== underwriting.investmentCase.dealId) return { ...ref, state: "blocked", reason: "The committee and underwriting reads refer to different investment cases or deals." }
-  const run = underwriting.runs.find((item) => item.id === runId) ?? null
+  const run = underwriting.runs.find((item) => item.id === runId) ?? (underwriting.exactPin?.id === runId ? underwriting.exactPin : null)
   const invalidated = underwriting.invalidatedRuns?.find((item) => item.id === runId)
   if (!run && invalidated && pin?.id === runId && invalidated.modelVersionId === pin.modelVersionId) return { ...ref, state: "stale", reason: "The pinned run’s evidence no longer qualifies for the underwriting read." }
   if (!run || !pin || pin.id !== runId) return { ...ref, state: "blocked", reason: "The pinned run is missing from the authorized reads." }
@@ -79,7 +79,7 @@ const effectStage = (effect: WorkEffect, index: number) => {
 }
 
 /** Compose presentation from canonical records. No business fact is persisted in browser state. */
-export function composeCanvasDocument(params: { thread: LoadedConversationThread["thread"]; work: WorkAggregateView | null; projection: CompanyBrainProjection | null; underwriting?: UnderwritingWorkspace | null; ic?: IcWorkspace | null; basisIntent?: CommitteeBasisIntent | null; builtAt?: string }): CanvasDocument {
+export function composeCanvasDocument(params: { thread: LoadedConversationThread["thread"]; work: WorkAggregateView | null; projection: CompanyBrainProjection | null; underwriting?: (UnderwritingWorkspace & { exactPin?: Run }) | null; ic?: IcWorkspace | null; basisIntent?: CommitteeBasisIntent | null; builtAt?: string }): CanvasDocument {
   const { thread, work, projection, underwriting, basisIntent } = params
   const ic = basisIntent && !matchesCommitteeBasis(params.ic, basisIntent) ? null : params.ic
   const builtAt = params.builtAt ?? new Date().toISOString()

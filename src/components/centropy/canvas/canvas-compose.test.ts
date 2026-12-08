@@ -48,10 +48,10 @@ const ic: IcWorkspace = {
   controls: {}, controlBlockers: {}, asOf: REVIEW_AT,
 }
 
-function review(runs: UnderwritingRun[], overrides: Partial<Parameters<typeof composeCanvasDocument>[0]> = {}, invalidatedRuns?: UnderwritingWorkspace["invalidatedRuns"]) {
-  const underwriting: UnderwritingWorkspace = {
+function review(runs: UnderwritingRun[], overrides: Partial<Parameters<typeof composeCanvasDocument>[0]> = {}, invalidatedRuns?: UnderwritingWorkspace["invalidatedRuns"], exactPin?: UnderwritingRun) {
+  const underwriting: NonNullable<Parameters<typeof composeCanvasDocument>[0]["underwriting"]> = {
     investmentCase: { id: INVESTMENT_CASE_ID, dealId: DEAL_ID, title: "Investment case", summary: null, state: "DRAFT", version: 1, createdAt: AT, updatedAt: AT },
-    models: [], modelVersions: [], modelInputBindings: [], scenarios: [], runs, invalidatedRuns, sensitivities: [], artifactBindings: [], artifactProjections: [], complete: true,
+    models: [], modelVersions: [], modelInputBindings: [], scenarios: [], runs, invalidatedRuns, exactPin, sensitivities: [], artifactBindings: [], artifactProjections: [], complete: true,
   }
   const { blocks } = composeCanvasDocument({ thread: THREAD, work: null, projection: null, builtAt: REVIEW_AT, ic, underwriting, ...overrides })
   return { basis: blocks.find(block => block.type === "decision_basis"), candidate: blocks.find(block => block.type === "underwriting_summary"), governance: blocks.find(block => block.type === "ic_governance") }
@@ -81,6 +81,13 @@ describe("Canvas committee basis", () => {
     const { basis, candidate } = review([pin, sensitivity, newer])
     expect(basis?.payload).toMatchObject({ runId: PIN_ID, state: "current" })
     expect(candidate?.payload).toMatchObject({ runId: CANDIDATE_ID, validity: "VALID", basisRelation: "not_pinned" })
+  })
+
+  it("uses the exact authorized read for a pin outside the recent-run window without turning it into a candidate", () => {
+    const sensitivityRuns = Array.from({ length: 200 }, (_, index) => ({ ...newer, id: `10000000-0000-4000-8000-${String(100 + index).padStart(12, "0")}`, sensitivityCell: true }))
+    const { basis, candidate } = review(sensitivityRuns, {}, undefined, pin)
+    expect(basis?.payload).toMatchObject({ runId: PIN_ID, state: "current" })
+    expect(candidate?.payload).toMatchObject({ runId: null })
   })
 
   it("does not hide a newer invalidated run behind an older readable run", () => {
