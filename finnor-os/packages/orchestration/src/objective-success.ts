@@ -215,20 +215,22 @@ export function growthRateLessBps(value: unknown, decreaseBps: number): string |
 
 const CONTEXTUAL_DEAL = /^(?:this|that|the selected|the current) deal$/i;
 
-function parseStandaloneRead(objective: string): { subject: string; target: string } | null {
+function parseStandaloneRead(objective: string): { subject: string; target: string; historical: boolean } | null {
+  const text = objective.trim().replace(/\s+/g, " ");
+  const timeQualifier = /\s+(?:as of|since)\s+\S/i.exec(text);
   const match = /^(?:(?:prepare|give me|provide) (?:a )?(?:(?:short|brief) )?summary of|summari[sz]e|show|list) (?:the )?([\p{L} ]+?)(?: for ([\p{L}\p{N}][\p{L}\p{N} &'’-]{0,99}))?[.?!]?$/iu
-    .exec(objective.trim().replace(/\s+/g, " "));
+    .exec(timeQualifier ? text.slice(0, timeQualifier.index) : text);
   if (!match) return null;
   const subject = match[1]!.toLowerCase();
   const target = match[2] ?? "";
-  if (/\b(?:and|then|also|after|before|including|plus|with|without|by|sorted|grouped|as of|since)\b/i.test(target) || businessParameterChangeClauses(target).length
+  if (/\b(?:and|then|also|after|before|including|plus|with|without|by|sorted|grouped)\b/i.test(target) || businessParameterChangeClauses(target).length
     || target.split(" ").some((_, index, words) => hasRequestedBusinessEffect(words.slice(index).join(" ")))) return null;
-  return { subject, target };
+  return { subject, target, historical: Boolean(timeQualifier) };
 }
 
 function scopedSummaryRequest(objective: string, dealId?: string): OperationalQueryRequest | null {
   const parsed = parseStandaloneRead(objective);
-  if (!parsed) return null;
+  if (!parsed || parsed.historical) return null;
   const { subject, target } = parsed;
   if (!target && /^(?:workforce status|agent activity)$/.test(subject)) {
     const interpreted = interpretOperationalQuery(`Show ${subject}`);

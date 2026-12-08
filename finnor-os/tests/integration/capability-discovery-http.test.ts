@@ -43,8 +43,8 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     }, null, 2) + "\n");
   }
 
-  async function submit(instruction: string, threadId?: string, identity: "actor" | "other" = "actor") {
-    const input = { instruction, channel: "text", idempotencyKey: randomUUID(), ...(threadId ? { threadId } : {}) };
+  async function submit(instruction: string, threadId?: string, identity: "actor" | "other" = "actor", activeContext?: unknown) {
+    const input = { instruction, channel: "text", idempotencyKey: randomUUID(), ...(threadId ? { threadId } : {}), ...(activeContext ? { activeContext } : {}) };
     const response = await http.request("actions", input, identity);
     const workId = response.body.workId;
     const state = workId ? {
@@ -478,6 +478,16 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     expect(unknown.status, JSON.stringify(unknown.body)).toBe(422);
     expect(unknown.body.error).toContain("identify the named deal");
     expect(unknown.state).toMatchObject({ loops: [], queries: [] });
+    const selectedDeal = String((await createDeal({ auth }, { name: `${dealName} Alternate`, targetOrganizationId: companyId,
+      dealLeadEmployeeId: actorId, signedLoiAt: new Date(), targetClosingAt: new Date(Date.now() + 86_400_000) })).row.id);
+    const selected = { entityType: "pe_deal", entityId: selectedDeal };
+    const historical = await submit(`Prepare a short summary of ${subject} for ${dealName} as of yesterday`, undefined, "actor", {
+      version: 1, capturedAt: new Date().toISOString(), source: "text", selectedEntities: [selected], businessRoot: selected,
+      excludedEntities: [], filters: [], surface: { id: "home", spatialState: "canvas", route: "/centropy" },
+    });
+    expect(historical.status, JSON.stringify(historical.body)).toBe(422);
+    expect(historical.body.error).toContain("identify the named deal");
+    expect(historical.state).toMatchObject({ loops: [], queries: [] });
     const conditionText = "Obtain signed lender consent";
     await createClosingCondition({ auth }, { dealId, workstreamId, conditionText, category: "financing", owner });
     await configureAgentProfile(tenantId, createDefaultPluginRegistry(), {
