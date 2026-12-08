@@ -114,6 +114,22 @@ describe("P4 revenue exhibit claim projection", () => {
     });
   });
 
+  it("does not report a formula-only exhibit as a missing source", () => {
+    const d = exhibit();
+    d.sourceHandles[0]!.coverage = {
+      status: "PARTIAL", rowCount: 0,
+      reasons: ["XLSX_MATERIAL_FORMULA_CACHE_UNVERIFIED", "EXACT_REGISTERED_DOCUMENT_VALUE_UNAVAILABLE"],
+    };
+    d.status = "PARTIAL";
+    d.result = null;
+    d.independentChecks = [];
+    d.coverage.status = "PARTIAL";
+    expect(projectCurrentClaims(d, ["revenueValue"])[0]).toMatchObject({
+      presence: "UNKNOWN", checkOutcome: "NOT_CHECKED", reason: "INCOMPLETE_SOURCE_COVERAGE",
+      sufficiency: "BLOCKED", output: null,
+    });
+  });
+
   it("redacts prior witnesses on loss of access and blocks conservatively on incomplete coverage", () => {
     const d = exhibit();
     const [revoked] = projectBlockedClaims(["revenueValue"], "SOURCE_ACCESS_UNAVAILABLE", { prior: d, freshness: "UNAVAILABLE" });
