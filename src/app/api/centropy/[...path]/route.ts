@@ -128,6 +128,11 @@ async function doForward(
     return response;
   };
   const controller = new AbortController();
+  const connection = oauthTransport(req, method, segments);
+  // OAuth callbacks consume one-time authorization state even though they use GET.
+  const cancelOnDisconnect = method === "GET" && !connection
+    && (capability?.classification === "READ" || isPublicGet(segments));
+  const signal = cancelOnDisconnect ? AbortSignal.any([controller.signal, req.signal]) : controller.signal;
   const timeoutMs = capability?.routePattern === "real-world-services/read" && capability.timeoutClass === "READ"
     ? CENTROPY_PROXY_W3_WORK_READ_TIMEOUT_MS
     : capability
@@ -142,10 +147,9 @@ async function doForward(
       "content-type": "application/json",
     },
     cache: "no-store",
-    signal: controller.signal,
+    signal,
   };
   try {
-    const connection = oauthTransport(req, method, segments);
     if (connection) {
       init.redirect = "manual";
       const cookie = oauthRequestCookie(req, connection);
@@ -202,6 +206,7 @@ async function doForward(
     if (controller.signal.aborted) {
       return traced(proxyError(`Centropy backend timed out after ${timeoutMs / 1000} seconds`, 504));
     }
+    if (cancelOnDisconnect && req.signal.aborted) return traced(new Response(null, { status: 499 }));
     // Keep upstream failures as stable retryable boundary responses. Letting a
     // rejected fetch escape turns a recoverable outage into an opaque Next.js 500.
     return traced(proxyError("Centropy backend is unavailable", 502));

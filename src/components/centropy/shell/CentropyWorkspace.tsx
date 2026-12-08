@@ -166,18 +166,22 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
   const [aiCapacityDisabled, setAiCapacityDisabled] = useState<boolean | null>(null)
   const [modelTransport, setModelTransport] = useState<string>()
   useEffect(() => {
+    if (!ready) return
     const controller = new AbortController()
-    void fetch("/api/centropy/health", { cache: "no-store", signal: controller.signal })
-      .then(response => response.ok ? response.json() : null)
-      .then(status => {
-        if (status && !controller.signal.aborted) {
-          setAiCapacityDisabled(status.aiCapacity === "disabled")
-          setModelTransport(status.modelTransport)
-        }
-      })
-      .catch(() => undefined)
+    queueMicrotask(() => {
+      if (controller.signal.aborted) return
+      void fetch("/api/centropy/health", { cache: "no-store", signal: controller.signal })
+        .then(response => response.ok ? response.json() : null)
+        .then(status => {
+          if (status && !controller.signal.aborted) {
+            setAiCapacityDisabled(status.aiCapacity === "disabled")
+            setModelTransport(status.modelTransport)
+          }
+        })
+        .catch(() => undefined)
+    })
     return () => controller.abort()
-  }, [])
+  }, [ready])
   const [stopping, setStopping] = useState(false)
   const [pending, setPending] = useState<PendingTurn | null>(null)
   const [submittedInstruction, setSubmittedInstruction] = useState<{ threadId: string; instructionId: string } | null>(null)
