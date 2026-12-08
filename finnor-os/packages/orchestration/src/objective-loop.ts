@@ -745,16 +745,16 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
   const businessRoot = financialAcceptance ? null : await validateInteractionBusinessScope(ctx, interaction);
   const activeDeal = financialAcceptance ? undefined : businessRoot ? businessRoot.entityType === "pe_deal" ? businessRoot.entityId : null
     : activeRefs.find((ref) => ref.entityType === "pe_deal")?.entityId;
-  const exactName = !options.successCondition && vertical.verticalKey === "private_equity" ? explicitStandaloneReadDeal(objective) : null;
+  const exactReference = !options.successCondition && vertical.verticalKey === "private_equity" ? explicitStandaloneReadDeal(objective) : null;
   if (!options.successCondition && vertical.verticalKey === "private_equity" && !activeDeal && requiresSelectedStandaloneReadDeal(objective)) {
     throw new StandaloneReadScopeError("Select the deal you want to summarize and try again.");
   }
-  const resolution = exactName || (!financialAcceptance && vertical.verticalKey === "private_equity" && !businessRoot && !activeDeal)
-    ? await resolvePrivateEquityDealReference(ctx.tenantId, objective, { workId: input.workId, userId: ctx.userId, ...(exactName ? { exactName } : {}) })
+  const resolution = exactReference || (!financialAcceptance && vertical.verticalKey === "private_equity" && !businessRoot && !activeDeal)
+    ? await resolvePrivateEquityDealReference(ctx.tenantId, objective, { workId: input.workId, userId: ctx.userId, ...(exactReference ? { exactReference } : {}) })
     : null;
-  if (exactName && (resolution?.status !== "resolved" || (businessRoot && activeDeal !== resolution.dealId)
+  if (exactReference && (resolution?.status !== "resolved" || (businessRoot && activeDeal !== resolution.dealId)
     || (activeDeal && activeDeal !== resolution.dealId))) throw new StandaloneReadScopeError();
-  const dealId = exactName && resolution?.status === "resolved" ? resolution.dealId
+  const dealId = exactReference && resolution?.status === "resolved" ? resolution.dealId
     : activeDeal ?? (resolution?.status === "resolved" ? resolution.dealId : null);
   if (vertical.verticalKey === "private_equity" && dealId) {
     await attachWorkToDealGraph({ auth: ctx }, {
@@ -1534,9 +1534,9 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
   const standaloneRead = standaloneCanonicalRead(success);
   if (standaloneRead) {
     businessRequest = standaloneRead.request;
-    const exactName = explicitStandaloneReadDeal(loop.objective);
-    if (exactName) {
-      const resolution = await resolvePrivateEquityDealReference(tenantId, loop.objective, { userId: ctx.userId, exactName });
+    const exactReference = explicitStandaloneReadDeal(loop.objective);
+    if (exactReference) {
+      const resolution = await resolvePrivateEquityDealReference(tenantId, loop.objective, { userId: ctx.userId, exactReference });
       if (resolution.status !== "resolved" || !("dealId" in businessRequest) || resolution.dealId !== businessRequest.dealId) {
         throw new StandaloneReadScopeError();
       }

@@ -488,6 +488,15 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     expect(historical.status, JSON.stringify(historical.body)).toBe(422);
     expect(historical.body.error).toContain("identify the named deal");
     expect(historical.state).toMatchObject({ loops: [], queries: [] });
+    const historicalById = await submit(`Prepare a short summary of ${subject} for ${dealId} as of yesterday`);
+    expect(historicalById.status, JSON.stringify(historicalById.body)).toBe(202);
+    expect(historicalById.state).toMatchObject({ loops: [{ id: historicalById.body.objective.objectiveLoopId }], queries: [] });
+    const { rows: [historicalWork] } = await admin.query(
+      "SELECT success_condition FROM finnor_os.work_objective_loops WHERE tenant_id=$1 AND id=$2",
+      [tenantId, historicalById.body.objective.objectiveLoopId],
+    );
+    expect(historicalWork.success_condition.criteria).toContainEqual(expect.objectContaining({ kind: "decision_evidence" }));
+    expect(historicalWork.success_condition.criteria).not.toContainEqual(expect.objectContaining({ kind: "canonical_query" }));
     const conditionText = "Obtain signed lender consent";
     await createClosingCondition({ auth }, { dealId, workstreamId, conditionText, category: "financing", owner });
     await configureAgentProfile(tenantId, createDefaultPluginRegistry(), {

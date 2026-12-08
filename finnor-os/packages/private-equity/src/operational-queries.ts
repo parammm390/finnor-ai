@@ -625,7 +625,7 @@ export type PrivateEquityDealResolution =
 export async function resolvePrivateEquityDealReference(
   tenantId: string,
   instruction: string,
-  options: { workId?: string; userId?: string; exactName?: string } = {},
+  options: { workId?: string; userId?: string; exactReference?: string } = {},
 ): Promise<PrivateEquityDealResolution> {
   return withTenantTransaction(tenantId, { userId: options.userId, readOnly: true, isolation: "repeatable read" }, async (_db, client) => {
     const candidatesForIds = async (ids?: string[], exactName?: string) => {
@@ -654,10 +654,11 @@ export async function resolvePrivateEquityDealReference(
       }));
     };
 
-    if (options.exactName !== undefined) {
-      const name = options.exactName.trim().replace(/\s+/g, " ").toLocaleLowerCase();
-      const matches = await candidatesForIds(undefined, name);
-      if (matches.length === 1) return { status: "resolved", dealId: matches[0]!.dealId, matchedBy: "name", candidates: [matches[0]!] };
+    if (options.exactReference !== undefined) {
+      const reference = options.exactReference.trim().replace(/\s+/g, " ").toLocaleLowerCase();
+      const isId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(reference);
+      const matches = isId ? await candidatesForIds([reference]) : await candidatesForIds(undefined, reference);
+      if (matches.length === 1) return { status: "resolved", dealId: matches[0]!.dealId, matchedBy: isId ? "id" : "name", candidates: [matches[0]!] };
       return matches.length ? { status: "ambiguous", candidates: matches.slice(0, 10) } : { status: "not_found", candidates: [] };
     }
 
