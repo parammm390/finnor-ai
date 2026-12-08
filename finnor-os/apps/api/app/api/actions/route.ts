@@ -164,11 +164,12 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
     const resolveContext = (context: unknown, workId?: string) => resolveOperatingInteractionContext({
       tenantId: ctx.tenantId, context, channel: body.data.channel, workId,
     });
-    const prepareTurn = (activeContext: Awaited<ReturnType<typeof resolveContext>>, id: string, workId?: string, workInputId?: string) =>
+    const prepareTurn = (activeContext: Awaited<ReturnType<typeof resolveContext>>, id: string, workId: string, workInputId: string, deterministicRead: boolean) =>
       prepareEmployeeConversationTurn({
         ctx, threadId: body.data.threadId, instruction: body.data.instruction, instructionId: id,
         workId, workInputId, idempotencyKey: body.data.idempotencyKey, channel: body.data.channel,
         transportSessionId: body.data.sessionId, activeContext: activeContext && { ...activeContext },
+        deterministicRead,
       });
     const enrichContext = async (activeContext: Awaited<ReturnType<typeof resolveContext>>, { resolution }: Pick<EmployeeConversationContext, "resolution">, workId?: string) => {
       if (resolution.status === "clarification_required" || resolution.resolvedReferences.length === 0) return activeContext;
@@ -193,6 +194,15 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
           ? false : isConversationalTurn(body.data.instruction, { conversationContext, instructionId: id }) });
       return { fastReadDecision, instructionRouteDecision };
     };
+    const inspectRoute = async (id: string, workId?: string) => {
+      const baseContext = await resolveContext(body.data.activeContext, workId);
+      const preview = await previewEmployeeConversationTurn({
+        ctx, threadId: body.data.threadId, instruction: body.data.instruction, instructionId: id,
+        workId, activeContext: baseContext && { ...baseContext },
+      });
+      const activeContext = await enrichContext(baseContext, preview, workId);
+      return { baseContext, activeContext, route: classify(activeContext, preview, id) };
+    };
     let preflight: {
       baseContext: Awaited<ReturnType<typeof resolveContext>>;
       activeContext: Awaited<ReturnType<typeof resolveContext>>;
@@ -205,13 +215,7 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
       if (workId) await assertCurrentEmployeeWorkOwner(ctx.tenantId, workId, ctx.employeeId ?? ctx.userId);
       const unavailable = modelSelectionUnavailable(selection);
       try {
-        const baseContext = await resolveContext(body.data.activeContext, workId);
-        const preview = await previewEmployeeConversationTurn({
-          ctx, threadId: body.data.threadId, instruction: body.data.instruction, instructionId,
-          workId, activeContext: baseContext && { ...baseContext },
-        });
-        const activeContext = await enrichContext(baseContext, preview, workId);
-        preflight = { baseContext, activeContext, route: classify(activeContext, preview, instructionId) };
+        preflight = await inspectRoute(instructionId, workId);
         compute.selectedLane = routeToComputeLane(preflight.route.instructionRouteDecision.route);
       } catch (error) {
         // An available selection can still be accepted for recovery if enrichment fails.
@@ -313,30 +317,29 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
           : { "Server-Timing": `query;dur=${Number(replayQuery.metadata.durationMs).toFixed(1)}` }) },
       });
     }
-    let activeContext = preflight?.activeContext;
+    let routing;
+    let prepared;
     try {
-      if (!preflight) activeContext = await resolveContext(body.data.activeContext, received.workId);
+      routing = preflight ?? await inspectRoute(received.instructionId, received.workId);
+      const deterministicRead = routing.route.instructionRouteDecision.route === "QUERY";
+      compute.selectedLane = routeToComputeLane(routing.route.instructionRouteDecision.route);
+      const baseContext = routing.baseContext;
+      const prepare = () => prepareTurn(baseContext, received.instructionId, received.workId, received.workInputId, deterministicRead);
+      prepared = deterministicRead ? await runDeterministicRead(prepare) : await prepare();
     } catch (error) {
       if (error instanceof OperatingInteractionContextError) {
         return await recoverableWorkError(error, ctx.tenantId, received, error.status, { code: error.code });
       }
-      return await recoverableWorkError(error, ctx.tenantId, received);
-    }
-    let prepared;
-    try {
-      prepared = await prepareTurn(preflight ? preflight.baseContext : activeContext, received.instructionId, received.workId, received.workInputId);
-    } catch (error) {
+      if (error instanceof DeterministicComputeViolation) {
+        return await recoverableWorkError(error, ctx.tenantId, received, 409, { code: "deterministic_route_mismatch" });
+      }
       const message = error instanceof Error ? error.message : "conversation_context_failed";
       const status = message === "conversation_thread_not_found" ? 404 : message.startsWith("canonical_human_principal") ? 403 : 500;
       return await recoverableWorkError(error, ctx.tenantId, received, status);
     }
     const humanCtx = { ...ctx, userId: prepared.employeeId, employeeId: prepared.employeeId };
     const projectionWarnings: ProjectionWarning[] = [];
-    try {
-      if (!preflight) activeContext = await enrichContext(activeContext, prepared.context, received.workId);
-    } catch (error) {
-      return await recoverableWorkError(error, ctx.tenantId, received);
-    }
+    const { activeContext, route: { fastReadDecision, instructionRouteDecision } } = routing;
     if (activeContext) {
       try {
         await attachValidatedWorkInputContext({
@@ -349,14 +352,7 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
         return await recoverableWorkError(error, ctx.tenantId, received);
       }
     }
-    let fastReadDecision;
-    let instructionRouteDecision;
     try {
-      // Classify once before planner-only gates. Authentication and the generic
-      // authenticated-route limiter already ran in requireContext; this tighter
-      // intake bucket and batch backpressure are reserved for planner work.
-      ({ fastReadDecision, instructionRouteDecision } = preflight?.route ?? classify(activeContext, prepared.context, received.instructionId));
-      compute.selectedLane = routeToComputeLane(instructionRouteDecision.route);
       if (instructionRouteDecision.route !== "QUERY") {
         await enforceRouteRateLimit(`intake:${ctx.tenantId}`, Number(process.env.RATE_LIMIT_INTAKE_PER_MINUTE ?? 20));
       }

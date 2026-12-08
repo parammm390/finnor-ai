@@ -1372,11 +1372,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/conversation-kernel.ts",
-      "sha256": "a67c11a3eb95eccf3f8aee7a8601f953aee69b1104cf423564066980ea615271"
+      "sha256": "91cc2966662d9b76f41db96f7b8f2d82b6c6f075d63a840db50b38d75c7e8507"
     },
     {
       "path": "finnor-os/packages/orchestration/src/conversation-memory.ts",
-      "sha256": "bcf861e7e2766c80ac5a9fc17c16cc9e986f6797ca9e94fa0a358d1ef7ccff2a"
+      "sha256": "70606f3d9adc128683585356775a918c39103ee68b722bcb4c104d07c5e91e1d"
     },
     {
       "path": "finnor-os/packages/orchestration/src/conversation-prompt.ts",
@@ -6247,5 +6247,5 @@ export default {
       "sha256": "be1e66a17f8f56185ba79ac4852bfc40b5e1eeb768b8bac09ecfa9f88297745a"
     }
   ],
-  "sourceDigest": "7a66d92c51f3d1c8b196a2e3553a7c3da4da1c4571679e4ac63b47910ecad5fe"
+  "sourceDigest": "aa0cdb6d2e94ae81df8a6a0f4b881168bc63ff39ee5c2f72f2f3655d11049f2e"
 } as const;

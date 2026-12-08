@@ -131,6 +131,7 @@ vi.mock("@finnor/orchestration", () => ({
   isConversationalTurn: vi.fn(() => false),
   resolveOperatingInteractionContext: mocks.resolveOperatingInteractionContext,
   OperatingInteractionContextError: class OperatingInteractionContextError extends Error {},
+  previewEmployeeConversationTurn: vi.fn(async () => ({ resolution: { resolvedReferences: [] }, exactRecentMessages: [] })),
   prepareEmployeeConversationTurn: mocks.prepareEmployeeConversationTurn,
   linkEmployeeConversationTurnToWork: mocks.linkEmployeeConversationTurnToWork,
   persistEmployeeAssistantTurn: mocks.persistEmployeeAssistantTurn,
