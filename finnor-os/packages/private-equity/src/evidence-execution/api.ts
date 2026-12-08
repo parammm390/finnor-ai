@@ -5,7 +5,7 @@ import {loadEnterpriseBeliefView} from '../enterprise-beliefs';
 import type {PeMutationContext,PeWorldRootRef} from '../types';
 import {parseRequest} from './contracts';
 import {createHandle,loadHandle,readUnexpiredHandle} from './sources';
-import {assertDependencies,assertUnexpiredSources,authorize,authorizeDerivationSources,codeIdentity,currentDerivation,event,newId,principal,query,revisions,sameRevisions,schemaIdentity,sha,stable,storedDerivation,tx,unavailable} from './store';
+import {assertDependencies,assertUnexpiredSources,authorize,authorizeDerivationSources,codeIdentity,currentDerivation,event,newId,principal,query,recheckSourceDerivations,revisions,sameRevisions,schemaIdentity,sha,stable,storedDerivation,tx,unavailable} from './store';
 import {consumeEvidenceUnderwriting,EvidenceConsumeRequestSchema} from './consumer';
 import {affectedClaims,projectBlockedClaims,projectCurrentClaims} from './claim-projection';
 export const EVIDENCE_OPERATIONS = ['evidence-handles','evidence-submit','evidence-read','evidence-witness','evidence-replay','evidence-cancel','evidence-consume'] as const;
@@ -49,7 +49,7 @@ export async function readEvidence(ctx:PeMutationContext,id:string){
   if(q.status==='INVALIDATED')throw Error('DERIVATION_INVALIDATED');
   if(q.status==='TESTED')await currentDerivation(ctx,d.id);
   else {
-   for(const handle of d.sourceHandles)if(handle.source.kind==='derivation')await currentDerivation(ctx,handle.source.derivationId);
+   await recheckSourceDerivations(d,parent=>currentDerivation(ctx,parent));
    await assertDependencies(ctx,d.invalidationKeys);
    assertUnexpiredSources(d);
   }

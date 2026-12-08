@@ -42,6 +42,18 @@ export async function authorizeDerivationSources(ctx:PeMutationContext,d:Evidenc
 export function assertUnexpiredSources(d:EvidenceDerivation,now=Date.now()):void{
  if(d.sourceHandles.some(h=>!(Date.parse(h.expiresAt)>now)))throw Error('SOURCE_HANDLE_EXPIRED');
 }
+export async function recheckSourceDerivations(d:EvidenceDerivation,readParent:(id:string)=>Promise<unknown>){
+ const parents=new Set<string>();
+ for(const {source,dependencies} of d.sourceHandles){
+  if(source.kind==='derivation')parents.add(source.derivationId);
+  if(source.kind==='model'){
+   const basis=dependencies.filter(dep=>dep.key.startsWith('derivation:'));
+   if(!basis.length)throw Error('SOURCE_DERIVATION_LINEAGE_UNAVAILABLE');
+   for(const dep of basis)parents.add(dep.key.slice('derivation:'.length));
+  }
+ }
+ for(const id of parents)await readParent(id);
+}
 export async function currentDerivation(ctx:PeMutationContext,id:string,client?:PoolClient):Promise<EvidenceDerivation>{
  return readCurrentDerivation(ctx,id,new Map(),new Set(),client);
 }
@@ -50,7 +62,7 @@ async function readCurrentDerivation(ctx:PeMutationContext,id:string,checked:Map
  if(visiting.has(id)||visiting.size+checked.size>=64)throw Error('SOURCE_DERIVATION_LINEAGE_UNAVAILABLE');
  visiting.add(id);
  const d=await storedDerivation(ctx,id,client);await authorizeDerivationSources(ctx,d,client);assertUnexpiredSources(d);
- for(const handle of d.sourceHandles)if(handle.source.kind==='derivation')await readCurrentDerivation(ctx,handle.source.derivationId,checked,visiting,client);
+ await recheckSourceDerivations(d,parent=>readCurrentDerivation(ctx,parent,checked,visiting,client));
  if(d.witnesses.some(w=>w.sourceKind==='image')){const binary=process.env.FINNOR_P4_OCR_BINARY,expected=process.env.FINNOR_P4_OCR_SHA256;if(!binary||!expected||sha(await readFile(binary))!==expected||d.witnesses.some(w=>w.sourceKind==='image'&&!w.modulePath.includes('AppleVision:binary:'+expected)))throw Error('DERIVATION_OCR_RUNTIME_CHANGED');}
  const q=await query(ctx,d.queryId,false,client);if(q.derivation_id!==id||q.status!=='TESTED'||d.status!=='TESTED'||!d.result)throw Error('DERIVATION_NOT_CURRENT_COMPLETE_TESTED');if(d.code.digest!==(await codeIdentity()).digest)throw Error('DERIVATION_RUNTIME_CHANGED');if(d.code.schemaDigest!==await schemaIdentity(ctx,client))throw Error('DERIVATION_SCHEMA_CHANGED');await assertDependencies(ctx,d.invalidationKeys,client);
  await authorizeDerivationSources(ctx,d,client);assertUnexpiredSources(d);
