@@ -1,20 +1,27 @@
-// Proactive scan scheduler (§14 extension) — the ONLY clock-driven trigger anywhere
-// in this system; every other job is enqueued reactively (a gate firing, a webhook).
-// No new table: reuses the existing `jobs.run_at` (implicit default now()) + the
-// unique `idempotency_key` column, via enqueueJob()'s `ON CONFLICT DO NOTHING`.
-//
-// Design choice over "job re-enqueues itself on completion": a ticker that tries to
-// enqueue every scan on every tick, bucketed into a time window via the idempotency
-// key, is self-healing — if a scan job gets dead-lettered, the NEXT tick just tries
-// again with a fresh bucket, rather than depending on the failed job to have
-// re-scheduled its own successor (which would silently break the whole chain
-// forever). The unique constraint is what makes "don't fire twice in the same
-// window" atomic and safe under multiple ticker instances — never a separate
-// read-last-run-then-write-last-run pair, which would race.
+// Fleet scheduling reads durable deadlines and configured periodic obligations.
+// The worker queue continues to own delivery, retries, and effect fencing.
 
-import { enqueueJob, getPool, readProductRuntimeAuthority, startComputeControlLeadership, type ComputeControlLeadership } from "@finnor/db";
-import { getLogger } from "@finnor/tools";
+import { COMPUTE_CUTOVER_EPOCH, enqueueJob, getPool, PHASE5_CUTOVER_PROTOCOL, queryWithExecutionDeadline, readProductRuntimeAuthority, startComputeControlLeadership,
+  type ComputeControlLeadership, type ComputeControlLease } from "@finnor/db";
+import { createSourceAdapterRegistry, getLogger } from "@finnor/tools";
+import { secretProviderStatus } from "@finnor/security";
 import { RetiredVerticalError, isRetiredWaterJob } from "@finnor/shared-types";
+import { listenForSchedulerDeadlines } from "./scheduler-wake";
+export { listenForSchedulerDeadlines } from "./scheduler-wake";
+
+const schedulerProductAuthority = (epoch: "$10" | "$11") => `EXISTS (
+  SELECT 1 FROM finnor_os.product_runtime_authority WHERE authority_key='product'
+    AND epoch>=${epoch} AND minimum_cutover_protocol>=${epoch} AND active_product_vertical='private_equity'
+    AND state IN ('preparing','water_intake_frozen','water_retired')
+)`;
+
+interface DueOptions {
+  deadlineOnly?: boolean;
+  clock?: Date;
+  signal?: AbortSignal;
+  background?: boolean;
+  onDeadline?: (at: Date | null) => void;
+}
 
 export interface ScheduledScan {
   /** Job type — must be registered as a handler in apps/worker/src/index.ts. */
@@ -23,6 +30,8 @@ export interface ScheduledScan {
   intervalHours: number;
   /** Per-tenant payload for this scan's job. */
   payload: (tenantId: string) => Record<string, unknown>;
+  /** Deadlines wake their leader from committed indexed state. */
+  trigger?: "deadline" | "state" | "configured-periodic" | "periodic";
 }
 
 /** Buckets "now" into a window the size of the interval, so the idempotency key is
@@ -49,8 +58,7 @@ async function activeTenantIds(): Promise<string[]> {
   return rows.map((r) => String(r.id));
 }
 
-/** One tick: for every tenant, try to enqueue every scan. Idempotent per (scan,
- *  tenant, window) — safe to call as often as you like, cheap to call redundantly. */
+/** Compatibility entry for caller-supplied scans. The fleet uses scheduleDueTick. */
 export async function scheduleTick(scans: ScheduledScan[], stillOwned: () => boolean = () => true): Promise<void> {
   const retired = scans.find((scan) => isRetiredWaterJob(scan.type));
   if (retired) throw new RetiredVerticalError("water");
@@ -64,40 +72,161 @@ export async function scheduleTick(scans: ScheduledScan[], stillOwned: () => boo
   }
 }
 
-/** Starts a background ticker calling scheduleTick on the given cadence. Returns a
- *  stop function. Tick interval is independent of each scan's own intervalHours —
- *  it just needs to be frequent enough that no window is missed (a 15-minute ticker
- *  comfortably covers hourly-or-slower scans without meaningfully increasing DB load,
- *  since a no-op tick is a handful of ON CONFLICT DO NOTHING inserts). */
-export function startScheduler(scans: ScheduledScan[], tickMs = 15 * 60_000, signal?: AbortSignal): ComputeControlLeadership {
+export async function scheduleDueTick(
+  scans: readonly ScheduledScan[],
+  lease: ComputeControlLease,
+  options: DueOptions = {},
+): Promise<number> {
+  const retired = scans.find(scan => isRetiredWaterJob(scan.type));
+  if (retired) throw new RetiredVerticalError("water");
+  if (options.signal?.aborted) return 0;
+  const types = scans.filter(scan => !options.deadlineOnly || scan.trigger === "deadline").map(scan => scan.type);
+  if (!types.length) return 0;
+  const clock = options.clock ?? new Date();
+  const sourceBindings = types.includes("sync_sources") ? [...createSourceAdapterRegistry().providers(), "microsoft_graph"] : [];
+  const databaseScans = !options.deadlineOnly && (options.background ?? process.env.FINNOR_WORKLOAD_CLASS === "BACKGROUND");
+  const admission = databaseScans
+    ? "finnor_os.schedule_database_scans($1,$2,$3,$4,$5,$6,$7,$8,$9,$11,$12)"
+    : "finnor_os.enqueue_scheduler_due($1,$2,$3,$4,$5,$6,$7,$8,$9)";
+  const protocols = databaseScans ? [COMPUTE_CUTOVER_EPOCH, secretProviderStatus().provider === "env"] : [];
+  const batch = 512;
+  let total = 0, inserted: number, repair = !options.deadlineOnly;
+  do {
+    const result = await queryWithExecutionDeadline<{ enqueued: number | null; next_deadline?: Date | null }>(getPool(), `
+      WITH outcome AS MATERIALIZED (
+      SELECT CASE WHEN ${schedulerProductAuthority("$10")} THEN ${admission} END AS enqueued
+      ) SELECT enqueued${options.onDeadline ? ", CASE WHEN enqueued>=0 THEN finnor_os.next_scheduler_deadline($1,$2,$3,$5) END AS next_deadline" : ""}
+        FROM outcome`,
+      [lease.ownerId, lease.token, lease.fence, clock, types, options.deadlineOnly === true, batch, repair, sourceBindings,
+        PHASE5_CUTOVER_PROTOCOL, ...protocols],
+    );
+    repair = false;
+    const accepted = result.rows[0]?.enqueued;
+    if (accepted == null) throw new Error("Product runtime authority is unavailable");
+    inserted = accepted;
+    if (inserted < 0) return total || -1;
+    options.onDeadline?.(result.rows[0]?.next_deadline ?? null);
+    total += inserted;
+  } while (inserted === batch && !options.signal?.aborted);
+  return total;
+}
+
+/** A wake claims the original durable lease only for its database batch. The
+ * returned frontier is part of that same protected read. */
+export async function scheduleDueWake(scans: readonly ScheduledScan[], ownerId: string, options: DueOptions = {}) {
+  if (scans.some(scan => isRetiredWaterJob(scan.type))) throw new RetiredVerticalError("water");
+  const types = scans.filter(scan => !options.deadlineOnly || scan.trigger === "deadline").map(scan => scan.type);
+  if (!types.length || options.signal?.aborted) return { enqueued: 0, acquired: true };
+  const clock = options.clock ?? new Date();
+  const sources = types.includes("sync_sources") ? [...createSourceAdapterRegistry().providers(), "microsoft_graph"] : [];
+  const background = options.background ?? process.env.FINNOR_WORKLOAD_CLASS === "BACKGROUND";
+  const batch = 512;
+  let repair = !options.deadlineOnly;
+  let total = 0;
+  do {
+    const result = await queryWithExecutionDeadline<{ decision: { enqueued: number; acquired: boolean; next_deadline: string | null } | null }>(getPool(), `
+      SELECT CASE WHEN ${schedulerProductAuthority("$11")} THEN (
+        SELECT to_jsonb(event) FROM finnor_os.run_scheduler_event($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) event
+      ) END AS decision`,
+    [ownerId,clock,types,options.deadlineOnly===true,batch,repair,sources,COMPUTE_CUTOVER_EPOCH,
+      secretProviderStatus().provider==="env",background,PHASE5_CUTOVER_PROTOCOL]);
+    const decision = result.rows[0]?.decision;
+    if (!decision) throw new Error("Product runtime authority is unavailable");
+    if (decision.enqueued < 0) return { enqueued: total || -1, acquired: decision.acquired };
+    total += decision.enqueued;
+    options.onDeadline?.(decision.next_deadline ? new Date(decision.next_deadline) : null);
+    if (decision.enqueued !== batch) return { enqueued: total, acquired: true };
+    repair = false;
+  } while (!options.signal?.aborted);
+  return { enqueued: total, acquired: true };
+}
+
+/** Known deadlines arm one timer. Newly committed deadlines wake the leader;
+ * the original periodic sweep independently recovers missing notifications. */
+export function startScheduler(scans: ScheduledScan[], tickMs = 15 * 60_000, signal?: AbortSignal) {
   const ownerId = process.env.FINNOR_WORKER_INSTANCE_ID?.trim() || `scheduler:${process.pid}`;
-  let lastScheduleAt = 0;
+  let lastSweep = -1;
   let tickRunning = false;
-  let leadership: ComputeControlLeadership | null = null;
-  const tick = async () => {
-    if (signal?.aborted || !leadership?.isLeader() || tickRunning) return;
+  let wakePending = false;
+  let sweepPending = false;
+  let stopped = false;
+  let wakeTimer: ReturnType<typeof setTimeout> | undefined;
+  let sweepTimer: ReturnType<typeof setTimeout> | undefined;
+  let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+  let fallback: ComputeControlLeadership | null = null;
+  let ownsLastTurn = false;
+  const available = () => listener.isCoordinator() || fallback?.isLeader() === true;
+  const queueWake = (periodic = false) => {
+    if (stopped || (!periodic && !available())) return;
+    wakePending = true;
+    sweepPending ||= periodic;
+    if (!tickRunning && !wakeTimer) wakeTimer = setTimeout(() => {
+      const sweep = sweepPending;
+      wakeTimer = undefined;
+      wakePending = false;
+      sweepPending = false;
+      void tick(sweep);
+    }, 25);
+  };
+  const armDeadline = (at: Date | null) => {
+    clearTimeout(deadlineTimer);
+    if (at && !stopped) deadlineTimer = setTimeout(() => queueWake(), Math.max(1, Math.min(tickMs, at.getTime() - Date.now())));
+  };
+  const armSweep = (delay = tickMs - Date.now() % tickMs) => {
+    clearTimeout(sweepTimer);
+    if (!stopped) sweepTimer = setTimeout(() => { armSweep(); queueWake(true); }, delay);
+  };
+  const tick = async (periodic: boolean) => {
+    if (stopped || signal?.aborted || (!periodic && !available()) || tickRunning) return;
     tickRunning = true;
     try {
-      // The old monolith continues scheduling during the preparing phase.  The
-      // class service takes over only after release convergence activates the
-      // compute epoch fence; the durable lease then prevents N× tenant scans.
-      const state = await getPool().query<{ state: string }>(
-        "SELECT state FROM compute_plane_cutover WHERE singleton=true",
-      );
-      if (state.rows[0]?.state !== "authoritative") return;
-      if (Date.now() - lastScheduleAt < tickMs) return;
-      await scheduleTick(scans, () => leadership?.isLeader() === true && !signal?.aborted);
-      lastScheduleAt = Date.now();
+      const sweep = Math.floor(Date.now() / tickMs);
+      const deadlineOnly = sweep <= lastSweep;
+      const lease = fallback?.currentLease();
+      const options = { deadlineOnly, signal, onDeadline: armDeadline };
+      if (lease) {
+        const scheduled = await scheduleDueTick(scans, lease, options);
+        if (!deadlineOnly && scheduled >= 0) lastSweep = sweep;
+        armSweep(Math.min(tickMs, 30_000));
+      } else {
+        const decision = await scheduleDueWake(scans, ownerId, options);
+        ownsLastTurn = decision.acquired;
+        if (!deadlineOnly && decision.enqueued >= 0) lastSweep = sweep;
+        if (decision.enqueued < 0) armSweep(Math.min(tickMs, 30_000));
+      }
     } catch (err) {
       getLogger().error({ err: err instanceof Error ? err.message : String(err) }, "[scheduler] tick failed");
+      armSweep(Math.min(tickMs, 30_000));
     } finally {
       tickRunning = false;
+      if (wakePending) queueWake(sweepPending);
     }
   };
-  leadership = startComputeControlLeadership("proactive-scheduler", ownerId, signal, () => { void tick(); });
-  const handle = setInterval(() => { void tick(); }, Math.min(tickMs, 30_000));
-  signal?.addEventListener("abort", () => clearInterval(handle), { once: true });
-  return leadership;
+  const listener = listenForSchedulerDeadlines(queueWake, () => {
+    fallback?.stop();
+    fallback = null;
+    ownsLastTurn = false;
+    lastSweep = -1;
+    queueWake();
+  }, { coordinate: true, onUnavailable: () => {
+    if (stopped || fallback) return;
+    fallback = startComputeControlLeadership("proactive-scheduler", ownerId, signal, () => {
+      lastSweep = -1;
+      queueWake();
+    });
+  },
+  });
+  const stop = () => {
+    stopped = true;
+    clearTimeout(wakeTimer);
+    clearTimeout(sweepTimer);
+    clearTimeout(deadlineTimer);
+    void listener.stop();
+    fallback?.stop();
+  };
+  armSweep();
+  signal?.addEventListener("abort", stop, { once: true });
+  return { isLeader: () => fallback?.isLeader() === true || (listener.isCoordinator() && ownsLastTurn), stop };
 }
 
 /** Same idempotent-bucket mechanism as scheduleTick for a registered GLOBAL job type.
