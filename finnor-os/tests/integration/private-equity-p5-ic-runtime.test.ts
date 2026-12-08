@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closePool, configureTenantVertical } from "@finnor/db";
 import {
   activateIcCondition,
@@ -1114,7 +1114,7 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     })).resolves.toMatchObject({ case: { state: "VOTING" } });
   }, 120_000);
 
-  it("blocks expired condition verification until a superseding condition is verified", async () => {
+  it("blocks expired condition verification until the same condition is re-verified, even at 50 conditions", async () => {
     const fixture = await buildRaceFixture({ stage: "CONDITIONS_PENDING" });
     const before = await votingBasis(fixture);
     const conditionInput = {
@@ -1135,73 +1135,62 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     })).rejects.toMatchObject({ code: "IC_CONDITION_VERIFICATION_BLOCKED" });
     expect((await votingBasis(fixture)).workspace.conditions).toContainEqual(expect.objectContaining({ id: conditionId, state: "ACTIVE", sources: [] }));
 
-    const expiresAt = new Date(Date.now() + 60_000);
+    let caseVersion = (await votingBasis(fixture)).caseVersion;
+    for (let index = 1; index < 50; index++) {
+      const other = await createIcCondition(ctxA, {
+        ...conditionInput, title: `Optional condition ${index}`, required: false,
+        expectedCaseVersion: caseVersion, idempotencyKey: randomUUID(),
+      });
+      caseVersion = Number(other.case.version);
+    }
+
+    const { expiresAt } = (await admin.query<{ expiresAt: Date }>('SELECT clock_timestamp() + interval \'5 seconds\' AS "expiresAt"')).rows[0]!;
     const first = await satisfyIcCondition(ctxA, { ...satisfaction, verification: { ...verification, expiresAt: expiresAt.toISOString() } });
     const satisfied = await votingBasis(fixture);
     const prepare = { icCaseId: fixture.icCaseId, expectedCaseVersion: satisfied.caseVersion,
       expectedVoteSetVersion: satisfied.voteSetVersion, expectedPacketRevision: satisfied.workspace.packetRevision!.id };
     const proposal = await prepareIcDecisionProposalExact(ctxA, { ...prepare, idempotencyKey: randomUUID() });
     expect(proposal.aggregation.process.status).toBe("PROCESS_ELIGIBLE");
-    const later = new Date(expiresAt.getTime() + 1_000);
-    const blocker = `CONDITION_VERIFICATION_EXPIRED:${conditionId}`;
-    vi.setSystemTime(later);
-    try {
-      expect((await getIcWorkspace(ctxA, { icCaseId: fixture.icCaseId, asOf: later.toISOString() })).readiness.aggregation?.process.blockers).toContain(blocker);
-      await expect(finalizeIcDecisionExact(ctxA, {
-        icCaseId: fixture.icCaseId, expectedCaseVersion: satisfied.caseVersion, expectedPacketRevision: prepare.expectedPacketRevision,
-        decisionProposalId: idOf(proposal.proposal), title: "Must not finalize", rationale: "Verification has lapsed.", idempotencyKey: randomUUID(),
-      })).rejects.toMatchObject({ code: "IC_CONDITION_VERIFICATION_BLOCKED", details: { blockers: [blocker] } });
-      const currentProposal = await prepareIcDecisionProposalExact(ctxA, { ...prepare, idempotencyKey: randomUUID() });
-      expect(currentProposal.aggregation.process.blockers).toContain(blocker);
+    const freshRunId = await seedRun(tenantA, fixture.investmentCaseId, "e");
+    const refresh = {
+      ...satisfaction, expectedConditionVersion: Number(first.condition.version),
+      verification: { ...verification, source: { ...verification.source, underwritingRunId: freshRunId }, idempotencyKey: randomUUID() },
+    };
+    await expect(satisfyIcCondition(ctxA, refresh)).rejects.toMatchObject({ code: "IC_CONDITION_VERIFICATION_BLOCKED" });
+    await admin.query("SELECT pg_sleep(GREATEST(0, EXTRACT(EPOCH FROM ($1::timestamptz-clock_timestamp()))))", [expiresAt.toISOString()]);
 
-      const freshRunId = await seedRun(tenantA, fixture.investmentCaseId, "e");
-      const freshVerification = {
-        ...verification, source: { ...verification.source, underwritingRunId: freshRunId }, idempotencyKey: randomUUID(),
-      };
-      const expired = { ...satisfaction, expectedConditionVersion: Number(first.condition.version) };
-      await expect(satisfyIcCondition(ctxA, { ...expired, verification: freshVerification }))
-        .rejects.toMatchObject({ code: "IC_IDEMPOTENCY_CONFLICT" });
-      await expect(supersedeIcCondition(ctxA, expired))
-        .rejects.toMatchObject({ code: "IC_CONDITION_REPLACEMENT_BLOCKED" });
-      const replacement = await createIcCondition(ctxA, {
-        ...conditionInput, expectedCaseVersion: (await votingBasis(fixture)).caseVersion, idempotencyKey: randomUUID(),
-      });
-      const replacementId = idOf(replacement.condition);
-      const activated = await activateIcCondition(ctxA, {
-        icCaseId: fixture.icCaseId, conditionId: replacementId, expectedConditionVersion: Number(replacement.condition.version),
-      });
-      const verifyReplacement = {
-        icCaseId: fixture.icCaseId, conditionId: replacementId, expectedConditionVersion: Number(activated.row.version),
-      };
-      await supersedeIcCondition(ctxA, expired);
-      await expect(supersedeIcCondition(ctxA, verifyReplacement))
-        .rejects.toMatchObject({ code: "IC_CONDITION_REPLACEMENT_BLOCKED" });
-      const awaitingVerification = await votingBasis(fixture);
-      const blocked = await prepareIcDecisionProposalExact(ctxA, {
-        ...prepare, expectedCaseVersion: awaitingVerification.caseVersion, idempotencyKey: randomUUID(),
-      });
-      expect(blocked.aggregation.process.blockers).toContain(`PRE_DECISION_CONDITION:${replacementId}`);
-      await expect(finalizeIcDecisionExact(ctxA, {
-        icCaseId: fixture.icCaseId, expectedCaseVersion: awaitingVerification.caseVersion, expectedPacketRevision: prepare.expectedPacketRevision,
-        decisionProposalId: idOf(blocked.proposal), title: "Must not finalize", rationale: "Replacement still needs verification.", idempotencyKey: randomUUID(),
-      })).rejects.toMatchObject({ code: "IC_STALE_PROPOSAL" });
-      await satisfyIcCondition(ctxA, { ...verifyReplacement, verification: freshVerification });
-      const recovered = await votingBasis(fixture);
-      expect(recovered.workspace.conditions).toContainEqual(expect.objectContaining({
-        id: conditionId, state: "SUPERSEDED", sources: expect.arrayContaining([expect.objectContaining({ id: first.sourceLink.id })]),
-      }));
-      const renewed = await prepareIcDecisionProposalExact(ctxA, {
-        ...prepare, expectedCaseVersion: recovered.caseVersion, expectedVoteSetVersion: recovered.voteSetVersion, idempotencyKey: randomUUID(),
-      });
-      expect(renewed.aggregation.process.status).toBe("PROCESS_ELIGIBLE");
-      await expect(finalizeIcDecisionExact(ctxA, {
-        icCaseId: fixture.icCaseId, expectedCaseVersion: recovered.caseVersion, expectedPacketRevision: prepare.expectedPacketRevision,
-        decisionProposalId: idOf(renewed.proposal), title: "Finalize with fresh verification", rationale: "Fresh evidence verifies the replacement condition.",
-        idempotencyKey: randomUUID(),
-      })).resolves.toMatchObject({ case: { state: "DECIDED" }, decision: { state: "final" } });
-    } finally {
-      vi.useRealTimers();
-    }
+    const blocker = `CONDITION_VERIFICATION_EXPIRED:${conditionId}`;
+    expect((await getIcWorkspace(ctxA, { icCaseId: fixture.icCaseId })).readiness.aggregation?.process.blockers).toContain(blocker);
+    const finalize = {
+      icCaseId: fixture.icCaseId, expectedCaseVersion: satisfied.caseVersion, expectedPacketRevision: prepare.expectedPacketRevision,
+      decisionProposalId: idOf(proposal.proposal), title: "Finalize with current verification", rationale: "The required condition must be verified.",
+      idempotencyKey: randomUUID(),
+    };
+    await expect(finalizeIcDecisionExact(ctxA, finalize))
+      .rejects.toMatchObject({ code: "IC_CONDITION_VERIFICATION_BLOCKED", details: { blockers: [blocker] } });
+    const blocked = await prepareIcDecisionProposalExact(ctxA, { ...prepare, idempotencyKey: randomUUID() });
+    expect(blocked.aggregation.process.blockers).toContain(blocker);
+    await expect(supersedeIcCondition(ctxA, refresh)).rejects.toMatchObject({ code: "IC_CONDITION_VERIFICATION_BLOCKED" });
+    await expect(satisfyIcCondition(ctxA, { ...refresh, expectedConditionVersion: satisfaction.expectedConditionVersion }))
+      .rejects.toMatchObject({ code: "IC_STALE_PRECONDITION" });
+    await expect(satisfyIcCondition(ctxA, { ...refresh, verification: { ...refresh.verification, expiresAt: expiresAt.toISOString() } }))
+      .rejects.toMatchObject({ code: "IC_CONDITION_VERIFICATION_BLOCKED" });
+    const renewed = await satisfyIcCondition(ctxA, refresh);
+    expect(renewed.condition).toMatchObject({ id: conditionId, state: "SATISFIED", required: true, version: refresh.expectedConditionVersion + 1 });
+    await expect(satisfyIcCondition(ctxA, refresh)).resolves.toMatchObject({ idempotent: true, sourceLink: { id: renewed.sourceLink.id } });
+
+    const recovered = await votingBasis(fixture);
+    expect(recovered.workspace.conditions).toHaveLength(50);
+    expect(recovered.workspace.conditions).toContainEqual(expect.objectContaining({
+      id: conditionId, sources: expect.arrayContaining([expect.objectContaining({ id: first.sourceLink.id }), expect.objectContaining({ id: renewed.sourceLink.id })]),
+    }));
+    const currentProposal = await prepareIcDecisionProposalExact(ctxA, {
+      ...prepare, expectedCaseVersion: recovered.caseVersion, expectedVoteSetVersion: recovered.voteSetVersion, idempotencyKey: randomUUID(),
+    });
+    expect(currentProposal.aggregation.process.status).toBe("PROCESS_ELIGIBLE");
+    await expect(finalizeIcDecisionExact(ctxA, {
+      ...finalize, expectedCaseVersion: recovered.caseVersion, decisionProposalId: idOf(currentProposal.proposal), idempotencyKey: randomUUID(),
+    })).resolves.toMatchObject({ case: { state: "DECIDED" }, decision: { state: "final" } });
   }, 120_000);
 
   it("does not open a current packet with expired recommendation evidence", async () => {

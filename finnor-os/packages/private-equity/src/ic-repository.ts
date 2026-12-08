@@ -1743,29 +1743,14 @@ async function transitionCondition(ctx: PeMutationContext, input: {
     if (condition.ic_case_id !== input.icCaseId) throw new PeDomainError("IC_ROOT_MISMATCH", "Condition does not belong to the exact ICCase");
     if (condition.state === input.targetState) return mutation(condition, false, true);
     expectedVersion(Number(condition.version), input.expectedConditionVersion, "IC Condition");
-    if (!IC_CONDITION_TRANSITIONS[condition.state].includes(input.targetState)) throw new PeDomainError("IC_INVALID_TRANSITION", `Condition cannot transition ${condition.state} -> ${input.targetState}`);
-    if (input.targetState === "SUPERSEDED" && condition.required && condition.condition_type === "PRE_DECISION") {
-      const replacement = await client.query(
-        `SELECT 1 FROM finnor_os.pe_ic_conditions prior
-         JOIN finnor_os.pe_ic_conditions replacement
-           ON replacement.tenant_id=prior.tenant_id AND replacement.ic_case_id=prior.ic_case_id
-          AND replacement.created_at>prior.created_at
-          AND replacement.required AND replacement.condition_type='PRE_DECISION'
-          AND replacement.state IN ('PROPOSED','ACTIVE','SATISFIED')
-          AND (replacement.title, replacement.description, replacement.owner_employee_id,
-               replacement.work_id, replacement.due_at, replacement.evidence_required)
-              IS NOT DISTINCT FROM
-              (prior.title, prior.description, prior.owner_employee_id, prior.work_id, prior.due_at, prior.evidence_required)
-         WHERE prior.tenant_id=$1 AND prior.id=$2 LIMIT 1`,
-        [bound.auth.tenantId, condition.id],
-      );
-      if (!replacement.rowCount) {
-        throw new PeDomainError("IC_CONDITION_REPLACEMENT_BLOCKED", "Create an equivalent required pre-decision replacement before superseding this Condition");
-      }
+    if (input.targetState === "SUPERSEDED" && condition.state === "SATISFIED"
+      && condition.required && condition.condition_type === "PRE_DECISION") {
+      throw new PeDomainError("IC_CONDITION_VERIFICATION_BLOCKED", "Re-verify expired evidence on the exact required Condition");
     }
+    if (!IC_CONDITION_TRANSITIONS[condition.state].includes(input.targetState)) throw new PeDomainError("IC_INVALID_TRANSITION", `Condition cannot transition ${condition.state} -> ${input.targetState}`);
     const row = (await client.query<SqlRow>(
       `UPDATE finnor_os.pe_ic_conditions SET state=$3,verified_by=coalesce($4,verified_by),
-         resolved_at=CASE WHEN $3 IN ('SATISFIED','FAILED') THEN clock_timestamp() WHEN $3='SUPERSEDED' THEN NULL ELSE resolved_at END,
+         resolved_at=CASE WHEN $3 IN ('SATISFIED','FAILED') THEN clock_timestamp() ELSE resolved_at END,
          version=version+1,updated_at=clock_timestamp()
        WHERE tenant_id=$1 AND id=$2 AND version=$5 RETURNING *`,
       [bound.auth.tenantId, condition.id, input.targetState, input.verifiedBy ?? null, input.expectedConditionVersion],
@@ -1805,16 +1790,24 @@ export async function satisfyIcCondition(ctx: PeMutationContext, input: {
     let process = await loadCaseForUpdate(client, bound.auth.tenantId, input.icCaseId);
     const condition = await loadConditionForUpdate(client, bound.auth.tenantId, input.conditionId);
     if (condition.ic_case_id !== process.id) throw new PeDomainError("IC_ROOT_MISMATCH", "Condition does not belong to the exact ICCase");
-    if (condition.state === "SATISFIED") {
+    const reverify = condition.state === "SATISFIED";
+    if (reverify) {
       const existing = (await client.query<SqlRow>("SELECT * FROM finnor_os.pe_ic_source_links WHERE tenant_id=$1 AND idempotency_key=$2", [bound.auth.tenantId, input.verification.idempotencyKey])).rows[0];
-      if (!existing || existing.owner_kind !== "CONDITION" || existing.owner_id !== condition.id || existing.relationship !== "VERIFIES") {
+      if (existing) {
+        await insertSourceLinkTx(client, { ctx: bound, process, ownerKind: "CONDITION", ownerId: condition.id, input: input.verification });
+        return { condition: shapePeRow(condition), sourceLink: shapePeRow(existing), case: shapePeRow(process), idempotent: true };
+      }
+      if (!condition.required || condition.condition_type !== "PRE_DECISION"
+        || ["DECIDED", "WITHDRAWN", "SUPERSEDED"].includes(process.state)) {
         throw new PeDomainError("IC_IDEMPOTENCY_CONFLICT", "Satisfied Condition does not contain the exact retried verification source");
       }
-      await insertSourceLinkTx(client, { ctx: bound, process, ownerKind: "CONDITION", ownerId: condition.id, input: input.verification });
-      return { condition: shapePeRow(condition), sourceLink: shapePeRow(existing), case: shapePeRow(process), idempotent: true };
+      const { at } = (await client.query<{ at: string }>("SELECT clock_timestamp()::text AS at")).rows[0]!;
+      if (!(await expiredConditionVerificationsTx(client, process.tenant_id, process.id, at)).has(condition.id)) {
+        throw new PeDomainError("IC_CONDITION_VERIFICATION_BLOCKED", "Current verification already satisfies the exact required IC Condition");
+      }
     }
     expectedVersion(Number(condition.version), input.expectedConditionVersion, "IC Condition");
-    if (!IC_CONDITION_TRANSITIONS[condition.state].includes("SATISFIED")) throw new PeDomainError("IC_INVALID_TRANSITION", `Condition cannot be satisfied from ${condition.state}`);
+    if (!reverify && !IC_CONDITION_TRANSITIONS[condition.state].includes("SATISFIED")) throw new PeDomainError("IC_INVALID_TRANSITION", `Condition cannot be satisfied from ${condition.state}`);
     const linked = await insertSourceLinkTx(client, { ctx: bound, process, ownerKind: "CONDITION", ownerId: condition.id, input: input.verification });
     process = await loadCaseForUpdate(client, bound.auth.tenantId, process.id);
     const row = (await client.query<SqlRow>(
