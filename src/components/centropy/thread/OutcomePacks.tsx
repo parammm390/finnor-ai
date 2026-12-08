@@ -8,13 +8,9 @@ import type { PeWorldRootRef } from "@/components/centropy/pe/contracts"
 import type { WorkAggregateView } from "@/components/centropy/product/contracts"
 import { buildGeneralDealMissionInput, type DealMissionCheck } from "./outcome-pack-model"
 import { userMessage } from "../lib/user-message"
+import { OUTCOME_PACK_IDS, type OutcomePackId } from "../../../../finnor-os/packages/shared-types/src/outcome-packs"
 
-const PackId = z.enum([
-  "deal_to_verified_closing_readiness",
-  "deal_request_resolution",
-  "critical_deal_dependency_resolution",
-  "general_operator_objective",
-])
+const PackId = z.enum(OUTCOME_PACK_IDS)
 const Mode = z.enum(["shadow", "approval", "autopilot"])
 const Pack = z.object({
   definition: z.object({
@@ -44,10 +40,11 @@ function verificationState(value: unknown): string | null {
   return typeof state === "string" ? state : null
 }
 
-export function OutcomePacks({ root, run, onStart }: {
+export function OutcomePacks({ root, run, onStart, preferredPack }: {
   root: PeWorldRootRef | null
   run: WorkAggregateView["outcomePack"]
   onStart?: (packId: PackIdValue, mode: PackMode, title: string, input: Record<string, unknown>) => Promise<void>
+  preferredPack?: OutcomePackId
 }) {
   const [open, setOpen] = useState(false)
   const [catalog, setCatalog] = useState<OutcomePack[] | null>(null)
@@ -118,7 +115,7 @@ export function OutcomePacks({ root, run, onStart }: {
       <p>Deal missions bind one exact Deal to durable Work, an explicit success condition, and recorded evidence. Starting one changes the active Work in this Investigation.</p>
       {!catalog && !error ? <p role="status">Reading mission readiness…</p> : null}
       {error ? <p className="ct-missions__error" role="alert">{error} <button type="button" onClick={() => { setError(null); setReload((value) => value + 1) }}>Retry</button></p> : null}
-      {catalog?.map((pack) => <article key={pack.definition.id}>
+      {catalog?.filter(pack => !preferredPack || pack.definition.id === preferredPack).map((pack) => <article key={pack.definition.id}>
         <button type="button" className="ct-missions__pack" aria-expanded={selected === pack.definition.id} onClick={() => { setSelected(selected === pack.definition.id ? null : pack.definition.id); setMode(["APPROVAL_CERTIFIED", "AUTOPILOT_ELIGIBLE"].includes(pack.readiness.state) ? "approval" : "shadow") }}><span><strong>{pack.definition.title}</strong><small>{pack.readiness.state.replaceAll("_", " ")} · {pack.setting.enabled ? "enabled" : "disabled"}</small></span><ArrowRight size={15} aria-hidden /></button>
         {selected === pack.definition.id ? <div className="ct-missions__review">
           <p>Evidence: {pack.definition.evidenceRequirements.join(" · ")}</p>

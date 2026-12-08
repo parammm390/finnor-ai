@@ -152,7 +152,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/index.ts",
-      "sha256": "0891faa649d8ffa6013955050853593849f2131aff56046669575aa990cea052"
+      "sha256": "aba223a0029959cebe0c766d21e3e22b468ebebb547f97cc1ef5555a1eb2f47d"
     },
     {
       "path": "finnor-os/packages/security/src/auth.ts",
@@ -184,7 +184,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/CanvasDocument.tsx",
-      "sha256": "0c72ab330e25bf8b1b8f134c51641704637cd102eddee357e125620e27b026d0"
+      "sha256": "830dd6b2565adb9ed93d7189fecb5c04317ceea864348454447c6c5ae63dc92e"
     },
     {
       "path": "src/components/centropy/canvas/canvas-compose.ts",
