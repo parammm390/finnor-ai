@@ -83,9 +83,15 @@ describe("P4 revenue exhibit claim projection", () => {
   });
 
   it("attributes an inherited witness only to the current input whose checker receipt records it", () => {
+    const upstream = exhibit();
+    const reusedNodeId = "adjustmentRows";
+    upstream.queryProgram = { ...program, nodes: [{ op: "source", id: reusedNodeId, inputId: "revenue" }], outputs: [reusedNodeId] };
+    upstream.witnesses = [{ ...upstream.witnesses[0]!, modulePath: ["P4:node:" + reusedNodeId] }];
     const d = exhibit();
     d.sourceHandles[0]!.source = { kind: "derivation", derivationId: "upstream", output: "revenue" };
-    d.witnesses[0]!.modulePath = ["P4:node:adjustmentRows", "P4:derivation:upstream", "P4:node:revenueRows"];
+    expect(upstream.queryProgram.nodes[0]).toMatchObject({ id: reusedNodeId, inputId: "revenue" });
+    expect(d.queryProgram.nodes.find(n => n.id === reusedNodeId)).toMatchObject({ inputId: "adjustment" });
+    d.witnesses[0] = { ...upstream.witnesses[0]!, modulePath: [...upstream.witnesses[0]!.modulePath, "P4:derivation:upstream", "P4:node:revenueRows"] };
     const [claim] = projectCurrentClaims(d, ["adjustedRevenue"]);
     expect(claim!.inputs.map(input => [input.inputId, input.witnesses.map(w => w.id)])).toEqual([
       ["revenue", ["revenue"]], ["adjustment", ["adjustment"]],
