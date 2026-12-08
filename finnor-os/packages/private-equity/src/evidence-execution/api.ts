@@ -4,8 +4,8 @@ import {EvidenceHandlesRequestSchema,EvidenceRequestSchema,EvidenceRootSchema} f
 import {loadEnterpriseBeliefView} from '../enterprise-beliefs';
 import type {PeMutationContext,PeWorldRootRef} from '../types';
 import {parseRequest} from './contracts';
-import {createHandle,loadHandle,readUnexpiredHandle} from './sources';
-import {assertDependencies,assertUnexpiredSources,authorize,authorizeDerivationSources,codeIdentity,currentDerivation,event,newId,principal,query,recheckSourceDerivations,revisions,sameRevisions,schemaIdentity,sha,stable,storedDerivation,tx,unavailable} from './store';
+import {createHandle,loadHandle,retainedHandle} from './sources';
+import {assertDependencies,assertUnexpiredSources,authorize,authorizeDerivationSources,authorizeEvidenceHandles,codeIdentity,currentDerivation,event,newId,principal,query,recheckSourceDerivations,revisions,sameRevisions,schemaIdentity,sha,stable,storedDerivation,tx,unavailable} from './store';
 import {consumeEvidenceUnderwriting,EvidenceConsumeRequestSchema} from './consumer';
 import {affectedClaims,projectBlockedClaims,projectCurrentClaims} from './claim-projection';
 export const EVIDENCE_OPERATIONS = ['evidence-handles','evidence-submit','evidence-read','evidence-witness','evidence-replay','evidence-cancel','evidence-consume'] as const;
@@ -20,6 +20,7 @@ const safePredicate=(error:unknown)=>String((error as Error).message).match(/^[A
 export async function submitEvidence(ctx:PeMutationContext,body:unknown){const request=parseRequest(body);await authorize(ctx,request.root as PeWorldRootRef,request.workId?[{type:'work',id:request.workId}]:[]);
  if(request.mode!=='ordinary_disposable'||process.env.NODE_ENV==='production'||process.env.FINNOR_P4_PROFILE!=='ordinary_disposable')throw Error('PROTECTED_FUNDING_ADMISSION_AND_RUNTIME_BINDINGS_UNAVAILABLE');
  const handles=await Promise.all(request.inputs.map(i=>loadHandle(ctx,i.handleId,request.root as PeWorldRootRef)));if(handles.some((h,i)=>h.inputId!==request.inputs[i]!.inputId))throw Error('HANDLE_INPUT_ID_MISMATCH');
+ await authorizeEvidenceHandles(ctx,handles);
  const digest=sha(request),prior=await tx(ctx,async c=>(await c.query<{id:string;request_digest:string;work_id:string;status:string}>('SELECT id,request_digest,work_id,status FROM finnor_os.p4_queries WHERE tenant_id=$1 AND principal_id=$2 AND idempotency_key=$3',[ctx.auth.tenantId,principal(ctx),request.idempotencyKey])).rows[0],true);
  if(prior){if(prior.request_digest!==digest)throw Error('IDEMPOTENCY_REQUEST_CONFLICT');return {queryId:prior.id,workId:prior.work_id,status:prior.status,replayed:true};}
  const intake=await receiveWork({tenantId:ctx.auth.tenantId,userId:principal(ctx),workId:request.workId,instruction:request.question,channel:'console',idempotencyKey:'p4:'+principal(ctx)+':'+request.idempotencyKey,activeContext:{entityType:request.root.entityType,entityId:request.root.entityId},authorityContext:{principalId:principal(ctx),producer:'P4_ORDINARY_NO_EXECUTION_GRANT'}});
@@ -32,8 +33,13 @@ export async function submitEvidence(ctx:PeMutationContext,body:unknown){const r
   return {queryId:id,workId:intake.workId,workRevision:intake.workInputId,status:'QUEUED',replayed:false};
  });
 }
-export async function readEvidence(ctx:PeMutationContext,id:string){
+async function authorizeRetainedQuery(ctx:PeMutationContext,id:string){
  const q=await query(ctx,id);await authorize(ctx,q.root,[{type:'work',id:q.work_id}]);
+ const handles=await Promise.all(q.request.inputs.map(i=>retainedHandle(ctx,i.handleId,q.root)));
+ await authorizeEvidenceHandles(ctx,handles);return {q,handles};
+}
+export async function readEvidence(ctx:PeMutationContext,id:string){
+ const {q}=await authorizeRetainedQuery(ctx,id);
  const outputs=q.request.acceptance.materialOutputs,base={queryId:q.id,workId:q.work_id,root:q.root,status:q.status};
  if(q.status==='CANCELLED'||!q.derivation_id)return {...base,derivation:null,claims:projectBlockedClaims(outputs,q.status==='CANCELLED'?'CALCULATION_CANCELLED':'CHECK_NOT_YET_AVAILABLE')};
  const d=await storedDerivation(ctx,q.derivation_id);
@@ -74,16 +80,15 @@ export async function readEvidence(ctx:PeMutationContext,id:string){
 }
 
 async function replayEvidence(ctx:PeMutationContext,input:{queryId:string;idempotencyKey:string}){
- const q=await query(ctx,input.queryId);
- await authorize(ctx,q.root,[{type:'work',id:q.work_id}]);
+ const {q,handles}=await authorizeRetainedQuery(ctx,input.queryId);
  const rebound=[];
- for(const i of q.request.inputs){
-  const original=await readUnexpiredHandle(ctx,i.handleId,q.root);
+ for(const original of handles){
+  if(!(Date.parse(original.expiresAt)>Date.now()))throw unavailable();
   // The replay can refresh a metric selector, but cannot silently substitute (or reauthorize)
   // a changed exhibit version, prior derivation, or model run.
   const pinned=original.dependencies.filter(dep=>/^(document:|document-binding:|model-run:|model-version:|derivation:)/.test(dep.key));
   if(pinned.length)await assertDependencies(ctx,pinned);
-  const fresh=await createHandle(ctx,q.root,i.inputId,original.source,{validAt:original.validAt});
+  const fresh=await createHandle(ctx,q.root,original.inputId,original.source,{validAt:original.validAt});
   if(pinned.length&&!sameRevisions(pinned,fresh.dependencies))throw Error('PINNED_SOURCE_REVISION_CHANGED');
   rebound.push(fresh);
  }
@@ -104,7 +109,7 @@ export async function handleEvidenceOperation(ctx:PeMutationContext,operation:st
     program:{...d.queryProgram,nodes:claim.transformations,outputs:[claim.claimId]},checks:claim.checkerReceipt.checks,coverage:d.coverage}};
   }
   if(operation==='evidence-replay')return {status:202,body:await replayEvidence(ctx,querySchema.extend({idempotencyKey:z.string().min(1).max(200)}).strict().parse(body))};
-  if(operation==='evidence-cancel'){const input=querySchema.parse(body),q=await query(ctx,input.queryId);await authorize(ctx,q.root,[{type:'work',id:q.work_id}]);const current=await tx(ctx,async c=>{const locked=await query(ctx,q.id,true,c);if(!['QUEUED','RUNNING'].includes(locked.status))return locked;await c.query("UPDATE finnor_os.p4_queries SET status='CANCELLED',generation=generation+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND principal_id=$2 AND id=$3",[ctx.auth.tenantId,principal(ctx),q.id]);await event(ctx,q.id,newId(),'CANCELLED',{requestedBy:principal(ctx),priorGeneration:locked.generation},c);return {status:'CANCELLED'};});return {status:200,body:{queryId:q.id,status:current.status}};}
+  if(operation==='evidence-cancel'){const input=querySchema.parse(body),{q}=await authorizeRetainedQuery(ctx,input.queryId);const current=await tx(ctx,async c=>{const locked=await query(ctx,q.id,true,c);if(!['QUEUED','RUNNING'].includes(locked.status))return locked;await c.query("UPDATE finnor_os.p4_queries SET status='CANCELLED',generation=generation+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND principal_id=$2 AND id=$3",[ctx.auth.tenantId,principal(ctx),q.id]);await event(ctx,q.id,newId(),'CANCELLED',{requestedBy:principal(ctx),priorGeneration:locked.generation},c);return {status:'CANCELLED'};});return {status:200,body:{queryId:q.id,status:current.status}};}
   if(operation==='evidence-consume')return {status:200,body:await consumeEvidenceUnderwriting(ctx,body)};
   return {status:404,body:{error:'Evidence operation unavailable',code:'NOT_FOUND'}};
  }catch(error){if(error instanceof Error&&'code' in error&&(error as any).code==='PE_ENTITY_NOT_FOUND')return {status:404,body:{error:'Evidence resource is unavailable in the authenticated scope',code:'PE_ENTITY_NOT_FOUND'}};if(error instanceof z.ZodError)return {status:400,body:{error:'Bounded typed evidence request required',code:'EVIDENCE_SCHEMA_INVALID',predicate:'UNSUPPORTED_OPERATOR_OR_REQUEST_FIELD'}};return {status:422,body:{error:'Evidence request could not satisfy its predicate',code:'EVIDENCE_PREDICATE_UNPASSED',predicate:safePredicate(error)}};}
