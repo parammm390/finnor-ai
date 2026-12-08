@@ -128,6 +128,10 @@ Name CI checks for what they verify. Report failures through the behavior affect
 
 Use this guide for product decisions and the [README](README.md) for current entry points. When a document and the application disagree, follow the route from the signed-in person's screen to the code that reads or changes the record. Correct the living guide that sent you down the wrong path.
 
+Current contract `documentation`: `README.md`.
+
+Current contract `product-guidance`: `AGENTS.md`.
+
 | When you encounter | How to use it |
 | --- | --- |
 | A customer or founder decision | Carry its actual scope forward. Label the next idea as a recommendation until adopted. Treat the 10% figure as the incremental profit target. Report a customer result only with the reporting entity, period, comparison, costs and recognition evidence. |
