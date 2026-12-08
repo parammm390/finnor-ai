@@ -1043,8 +1043,8 @@ export async function recordInstallationReviewerReceipt(params: {
   const template = getInstallationTemplate(params.packId);
   const reviewerEmployeeId = params.ctx.employeeId ?? (/^[0-9a-f-]{36}$/i.test(params.ctx.userId) ? params.ctx.userId : null);
 
-  return withTenant(params.ctx.tenantId, async (db) => {
-    const [run] = await db.select({
+  const run = await withTenant(params.ctx.tenantId, async (db) => {
+    const [row] = await db.select({
       id: outcomePackRuns.id,
       workId: outcomePackRuns.workId,
       packId: outcomePackRuns.packId,
@@ -1064,35 +1064,38 @@ export async function recordInstallationReviewerReceipt(params: {
         eq(outcomePackRuns.id, params.runId),
         eq(outcomePackRuns.packId, params.packId),
       )).limit(1);
+    return row ?? null;
+  });
 
-    const visibleRun = run && reviewerEmployeeId && await canReadEmployeeWork(params.ctx.tenantId, run.workId, reviewerEmployeeId)
-      ? run
-      : null;
+  const visibleRun = run && reviewerEmployeeId && await canReadEmployeeWork(params.ctx.tenantId, run.workId, reviewerEmployeeId)
+    ? run
+    : null;
 
-    const validated = validateInstallationReviewerReceipt({
-      template,
-      reviewer: {
-        role: params.ctx.role,
-        employeeId: reviewerEmployeeId,
-        authorityRevision: params.ctx.authorityRevision ?? null,
-      },
-      run: visibleRun,
-      runInitiatorEmployeeId: visibleRun?.initiatorEmployeeId ?? null,
-      outcome: params.outcome,
-      expectedTemplateFingerprint: params.expectedTemplateFingerprint,
-    });
+  const validated = validateInstallationReviewerReceipt({
+    template,
+    reviewer: {
+      role: params.ctx.role,
+      employeeId: reviewerEmployeeId,
+      authorityRevision: params.ctx.authorityRevision ?? null,
+    },
+    run: visibleRun,
+    runInitiatorEmployeeId: visibleRun?.initiatorEmployeeId ?? null,
+    outcome: params.outcome,
+    expectedTemplateFingerprint: params.expectedTemplateFingerprint,
+  });
 
+  return withTenant(params.ctx.tenantId, async (db) => {
     const acceptedAt = new Date();
-    const correlationId = `${REVIEWER_RECEIPT_KIND}:${template.packId}:${run!.id}`;
+    const correlationId = `${REVIEWER_RECEIPT_KIND}:${template.packId}:${visibleRun!.id}`;
     const [inserted] = await db.insert(decisionReceipts).values({
       tenantId: params.ctx.tenantId,
-      workId: run!.workId,
-      objective: `Installation reviewer ${params.outcome} for ${template.title} (run ${run!.id})`,
+      workId: visibleRun!.workId,
+      objective: `Installation reviewer ${params.outcome} for ${template.title} (run ${visibleRun!.id})`,
       evidence: [
         {
           kind: REVIEWER_RECEIPT_KIND,
-          runId: run!.id,
-          workId: run!.workId,
+          runId: visibleRun!.id,
+          workId: visibleRun!.workId,
           evidenceDigest: validated.evidenceDigest,
           templateFingerprint: template.templateFingerprint,
         },
@@ -1108,7 +1111,7 @@ export async function recordInstallationReviewerReceipt(params: {
       proposedAction: {
         kind: REVIEWER_RECEIPT_KIND,
         outcome: params.outcome,
-        runId: run!.id,
+        runId: visibleRun!.id,
       },
       approval: {
         required: true,
@@ -1136,9 +1139,9 @@ export async function recordInstallationReviewerReceipt(params: {
         packVersion: template.packVersion,
         templateVersion: template.templateVersion,
         templateFingerprint: template.templateFingerprint,
-        runId: run!.id,
+        runId: visibleRun!.id,
         dealId: validated.dealId,
-        runMode: run!.mode,
+        runMode: visibleRun!.mode,
         simulated: false,
         evidenceDigest: validated.evidenceDigest,
         kickoffAt: params.kickoffAt ?? null,
@@ -1156,14 +1159,14 @@ export async function recordInstallationReviewerReceipt(params: {
       packVersion: template.packVersion,
       templateVersion: template.templateVersion,
       templateFingerprint: template.templateFingerprint,
-      runId: run!.id,
-      workId: run!.workId,
+      runId: visibleRun!.id,
+      workId: visibleRun!.workId,
       dealId: validated.dealId,
       outcome: params.outcome,
       reviewerEmployeeId: reviewerEmployeeId!,
       reviewerRole: params.ctx.role,
       reviewerAuthorityRevision: params.ctx.authorityRevision ?? null,
-      runMode: run!.mode,
+      runMode: visibleRun!.mode,
       simulated: false,
       evidenceDigest: validated.evidenceDigest,
       note: params.note,
