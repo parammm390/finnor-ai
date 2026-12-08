@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 cc6669a549471e3e699f8f4b5ccdd0c0a830059ba30ef20b94c735d98e8ec1a2.
+// Generated from finnor-os/openapi.json, SHA-256 f162f5b8612253bc9aedad1ca3fd0474e3322bf9270db4dec762b60ba5f4cc59.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -5215,7 +5215,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description ICCase entered READY_FOR_REVIEW */
+                /** @description Enter review or renew a changed voting packet under Core Authority */
                 200: {
                     headers: {
                         [name: string]: unknown;

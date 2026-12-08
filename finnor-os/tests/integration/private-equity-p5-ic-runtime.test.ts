@@ -976,10 +976,14 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     })).rejects.toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
   }, 120_000);
 
-  it("keeps a vote on its original packet and refuses new reliance after the memo document head changes", async () => {
+  it("renews review after a memo head change and counts votes only from the reopened packet", async () => {
     const fixture = await buildRaceFixture({ stage: "VOTING" });
     const before = await votingBasis(fixture);
     const expectedPacketRevision = before.workspace.packetRevision!.id;
+    expect(before.workspace.controls.readyForReview).toBe(false);
+    await expect(markIcReadyForReviewExact(ctxA, {
+      icCaseId: fixture.icCaseId, expectedVersion: before.caseVersion, expectedPacketRevision,
+    })).rejects.toMatchObject({ code: "IC_INVALID_TRANSITION" });
     const voteInput = {
       expectedPacketRevision, icCaseId: fixture.icCaseId, recommendationId: fixture.recommendationId,
       memoId: fixture.memoId, underwritingRunId: fixture.runId, expectedVotingBasisVersion: before.votingBasisVersion,
@@ -1005,6 +1009,9 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
       expect(after.caseVersion).toBe(Number(first.case.version));
       expect(after.workspace.packetRevision?.blockedReasons).toContain(`ARTIFACT_VERSION_CHANGED:${fixture.memoId}`);
       expect(after.workspace.packetRevision?.changedSections).toEqual(["artifacts", "eligibility"]);
+      expect(after.workspace.artifacts.memo?.currentHeadVersionId).toBe(revised);
+      expect(after.workspace.controls).toMatchObject({ readyForReview: true, prepareDecisionProposal: false });
+      expect(after.workspace.controlBlockers.prepareDecisionProposal).toContain(`ARTIFACT_VERSION_CHANGED:${fixture.memoId}`);
       expect(after.workspace.votes).toEqual([expect.objectContaining({ id: first.vote.id, packetRevisionId: expectedPacketRevision })]);
       expect(after.workspace.readiness.aggregation?.counts.approve).toBe(0);
       await expect(recordIcVoteExact(context(tenantA, members[1]!), { ...voteInput, idempotencyKey: randomUUID() }))
@@ -1013,6 +1020,44 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
         icCaseId: fixture.icCaseId, expectedCaseVersion: after.caseVersion, expectedVoteSetVersion: after.voteSetVersion,
         expectedPacketRevision: after.workspace.packetRevision!.id, idempotencyKey: randomUUID(),
       })).rejects.toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
+
+      const renew = { icCaseId: fixture.icCaseId, expectedVersion: after.caseVersion, expectedPacketRevision: after.workspace.packetRevision!.id };
+      await expect(markIcReadyForReviewExact(ctxA, { ...renew, expectedPacketRevision }))
+        .rejects.toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
+      await expect(markIcReadyForReviewExact(ctxA, { ...renew, expectedVersion: before.caseVersion }))
+        .rejects.toMatchObject({ code: "IC_STALE_PRECONDITION" });
+      const review = await markIcReadyForReviewExact(ctxA, renew);
+      expect(review.row).toMatchObject({ state: "READY_FOR_REVIEW", currentRecommendationId: null, votingOpenReceiptId: null, votingBasisVersion: null });
+      const selected = await selectIcMemoVersion(ctxA, {
+        icCaseId: fixture.icCaseId, expectedCaseVersion: Number(review.row.version),
+        artifactRole: "MEMO", documentId: memoDocumentId, documentVersionId: revised,
+        evidenceCutoffAt: new Date(Date.now() - 1_000).toISOString(), sourceCompleteness: "COMPLETE", idempotencyKey: randomUUID(),
+      });
+      const recommendation = await createIcRecommendation(ctxA, {
+        icCaseId: fixture.icCaseId, expectedCaseVersion: Number(selected.case.version), outcome: "INVEST",
+        rationale: "Reassessed on the revised memo.", idempotencyKey: randomUUID(),
+      });
+      const ready = await markIcReadyForVote(ctxA, { icCaseId: fixture.icCaseId, expectedVersion: Number(recommendation.case.version) });
+      const reopened = await openIcVoting(ctxA, {
+        icCaseId: fixture.icCaseId, expectedCaseVersion: Number(ready.row.version),
+        recommendationId: idOf(recommendation.recommendation), memoId: idOf(selected.memo), underwritingRunId: fixture.runId,
+        idempotencyKey: randomUUID(),
+      });
+      const newRound = await votingBasis(fixture);
+      expect(reopened.receiptId).not.toBe(before.workspace.case.votingOpenReceiptId);
+      expect(newRound.workspace.packetRevision?.openedRevisionId).toBe(newRound.workspace.packetRevision?.id);
+      expect(newRound.workspace.packetRevision?.id).not.toBe(expectedPacketRevision);
+      expect(newRound.workspace.readiness.aggregation?.counts.approve).toBe(0);
+      const second = await recordIcVoteExact(context(tenantA, members[0]!), {
+        ...voteInput, expectedPacketRevision: newRound.workspace.packetRevision!.id, expectedVotingBasisVersion: newRound.votingBasisVersion,
+        recommendationId: idOf(recommendation.recommendation), memoId: idOf(selected.memo), idempotencyKey: randomUUID(),
+      });
+      const voted = await votingBasis(fixture);
+      expect(voted.workspace.votes).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: first.vote.id, packetRevisionId: expectedPacketRevision }),
+        expect.objectContaining({ id: second.vote.id, packetRevisionId: newRound.workspace.packetRevision!.id }),
+      ]));
+      expect(voted.workspace.readiness.aggregation?.effectiveVotes.map((vote) => vote.id)).toEqual([second.vote.id]);
     } finally {
       await admin.query("UPDATE finnor_os.document_version_heads SET version_id=$3 WHERE tenant_id=$1 AND document_id=$2 AND kind='current' AND head_key='default'",
         [tenantA, memoDocumentId, memoVersionId]);

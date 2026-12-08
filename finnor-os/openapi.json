@@ -38173,7 +38173,7 @@
         },
         "responses": {
           "200": {
-            "description": "ICCase entered READY_FOR_REVIEW"
+            "description": "Enter review or renew a changed voting packet under Core Authority"
           },
           "400": {
             "description": "Strict request schema rejected unknown or invalid input"
