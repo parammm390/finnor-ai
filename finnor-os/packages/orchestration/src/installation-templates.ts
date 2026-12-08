@@ -495,6 +495,20 @@ function isSimulatedRunInput(input: unknown): boolean {
   return row.simulated === true || row.fixture === true || row.preview === true;
 }
 
+function extractRunDealId(input: unknown): string | null {
+  const row = asRecord(input);
+  if (typeof row.dealId === "string" && row.dealId.length > 0) return row.dealId;
+  if (Array.isArray(row.subjectRefs)) {
+    for (const ref of row.subjectRefs) {
+      const record = asRecord(ref);
+      if (record.entityType === "pe_deal" && typeof record.entityId === "string" && record.entityId.length > 0) {
+        return record.entityId;
+      }
+    }
+  }
+  return null;
+}
+
 function evaluateSourceCheck(
   requirement: InstallationTemplateSourceRequirement,
   packId: OutcomePackId,
@@ -623,16 +637,12 @@ export function evaluateInstallationPreflightFromSnapshot(
   };
 
   const matchesDeal = (dealId: string | null): boolean => !snapshot.dealId || dealId === snapshot.dealId;
-  const runDealId = (run: InstallationRunSnapshot): string | null => {
-    const raw = asRecord(run.input).dealId;
-    return typeof raw === "string" ? raw : null;
-  };
   const realRuns = snapshot.runs.filter(
     (run) =>
       run.packId === template.packId
       && run.packVersion === template.packVersion
       && !isSimulatedRunInput(run.input)
-      && matchesDeal(runDealId(run)),
+      && matchesDeal(extractRunDealId(run.input)),
   );
   const verifiedShadowRuns = realRuns.filter((run) => run.mode === "shadow" && isVerifiedRun(run));
   const verifiedRealRuns = realRuns.filter((run) => run.mode !== "shadow" && isVerifiedRun(run));
@@ -1014,8 +1024,7 @@ export function validateInstallationReviewerReceipt(input: ReviewerReceiptValida
     throw new InstallationTemplateError("independent_reviewer_required", "An independent reviewer other than the run initiator must sign installation acceptance", 403);
   }
 
-  const runInput = asRecord(input.run.input);
-  const dealId = typeof runInput.dealId === "string" ? runInput.dealId : null;
+  const dealId = extractRunDealId(input.run.input);
   const evidenceDigest = sha256({
     packId: input.template.packId,
     packVersion: input.template.packVersion,
