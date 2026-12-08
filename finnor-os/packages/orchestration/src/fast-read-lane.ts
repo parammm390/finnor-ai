@@ -238,7 +238,11 @@ export function interpretOperationalQuery(instruction: string, scope?: { busines
     return dealRequest(text, "closing_readiness", scopedDealId);
   }
   for (const [intent, subject] of DEAL_READ_SUBJECTS) {
-    if (new RegExp(`\\b${subject.replaceAll(" ", "\\s+")}\\b`, "i").test(text)) return dealRequest(text, intent, scopedDealId);
+    if (!new RegExp(`\\b${subject.replaceAll(" ", "\\s+")}\\b`, "i").test(text)) continue;
+    if (/\b(?:by|with|without|including|as of|since|sorted|grouped)\b/i.test(text)) {
+      return { route: "planner", reason: "external_or_ambiguous" };
+    }
+    return dealRequest(text, intent, scopedDealId);
   }
 
   if (/\b(?:team\s+roster|members?\s+of\s+(?:the\s+)?team)\b/i.test(text)) {

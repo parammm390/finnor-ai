@@ -26,6 +26,13 @@ function action(overrides: Partial<DomainAction> = {}): DomainAction {
 }
 
 describe("instruction-routing policy", () => {
+  it("does not answer an owner breakdown with unqualified closing readiness", () => {
+    const instruction = "List open closing conditions by owner";
+    const fastReadDecision = interpretOperationalQuery(instruction, { dealId: query.request.dealId });
+    expect(fastReadDecision.route).toBe("planner");
+    expect(classifyInstructionRoute({ instruction, fastReadDecision }).route).toBe("OBJECTIVE");
+  });
+
   function routeAsIntake(instruction: string, activeContext?: Record<string, unknown>) {
     return classifyInstructionRoute({ instruction, fastReadDecision: interpretOperationalQuery(instruction), conversational: isConversationalTurn(instruction), activeContext });
   }
