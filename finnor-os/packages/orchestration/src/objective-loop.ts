@@ -47,6 +47,7 @@ import {
   jobs,
   receiveWork,
   tenantSettings,
+  transactionClient,
   transitionWork,
   transitionWorkTx,
   users,
@@ -90,7 +91,7 @@ import {
   type PlanningWorldSnapshot,
 } from "@finnor/planning";
 import { attachWorkToDealGraph } from "@finnor/private-equity/src/repository";
-import { verifyRecurringUnderwritingCut } from "@finnor/private-equity/src/underwriting-repository";
+import { assertRecurringUnderwritingEvidenceCurrentTx, verifyRecurringUnderwritingCut } from "@finnor/private-equity/src/underwriting-repository";
 import { PeDomainError } from "@finnor/private-equity/src/types";
 import { underwritingAttemptTx, underwritingObligationTx, UnderwritingResponsibilityError } from "./underwriting-responsibility";
 import { evaluateEligibilityDistributionWake, PORTFOLIO_REBATE_METHOD } from "@finnor/private-equity/src/economic-orchestration/eligibility-distribution";
@@ -2010,9 +2011,19 @@ async function finishIteration(params: {
         return { outcome: current.state, loop: current, superseded: true as const };
       }
       if (attempt.status === "paused") return { outcome: current.state, loop: current, superseded: true as const };
+      const ownerId = attempt.definition.ownerId;
+      const evidenceCurrent = attempt.status === "eligible" && await assertRecurringUnderwritingEvidenceCurrentTx({
+        auth: { tenantId: params.tenantId, userId: ownerId, employeeId: ownerId, role: "owner", correlationId: current.workId },
+      }, [attempt.definition.baselineRunId, attempt.obligation.sourceRunId], transactionClient(db)).then(() => true, error => {
+        if (error instanceof PeDomainError) return false;
+        throw error;
+      });
       if (attempt.status !== "eligible") {
         params = { ...params, outcome: "blocked", successVerification: undefined, observation: undefined,
           reason: `Underwriting result withheld: ${attempt.status}.`, progressMade: false };
+      } else if (!evidenceCurrent) {
+        params = { ...params, outcome: "blocked", successVerification: undefined, observation: undefined,
+          reason: "Underwriting result withheld: bound evidence is no longer current or accessible.", progressMade: false };
       } else {
         await db.insert(underwritingAcceptanceReceipts).values({
           tenantId: params.tenantId, obligationId: attempt.obligation.id, packRunId: attempt.pack.id,

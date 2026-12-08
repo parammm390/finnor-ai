@@ -690,9 +690,13 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
     await expect(readCitedEntryInputs(ctxA, { ...input, sources: [seller, conflict, debt, mandate] })).rejects.toMatchObject({ code: "ENTRY_SOURCE_CONFLICT" });
     await expect(readCitedEntryInputs(ctxA, { ...input, sources: [seller, qoe, debt] })).rejects.toMatchObject({ code: "ENTRY_SOURCE_MISSING" });
     const checkIcBasis = () => peTransaction(ctxA, (_db, client) => assertEvidenceRunTransactionCurrent(client, tenantA, run.id));
+    const checkRecurringBasis = () => peTransaction(ctxA, (_db, client) =>
+      underwritingRepository.assertRecurringUnderwritingEvidenceCurrentTx(ctxA, [run.id], client));
     await expect(checkIcBasis()).resolves.toBe(true);
+    await expect(checkRecurringBasis()).resolves.toBeUndefined();
     await put("Earnings", "Starting from seller adjusted EBITDA of 17, remove 3 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.", qoe);
     await expect(checkIcBasis()).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
+    await expect(checkRecurringBasis()).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
   });
 
   afterAll(async () => {
