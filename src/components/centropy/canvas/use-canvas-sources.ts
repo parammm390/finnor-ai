@@ -40,7 +40,7 @@ function observeSource(
 }
 
 /** Loads only sources relevant to the selected Investigation. Previous data is never shown for a different identity. */
-export function useCanvasSources(workId: string | null, root: PeWorldRootRef | null, enabled: boolean, revision: number, underwritingRevision = 0, icCaseOverride: string | null = null) {
+export function useCanvasSources(workId: string | null, root: PeWorldRootRef | null, enabled: boolean, revision: number, underwritingRevision = 0, icCaseOverride: string | null = null, completedInstructionId: string | null = null) {
   const rootType = root?.entityType
   const rootId = root?.entityId
   const rootKey = rootType && rootId ? `${rootType}:${rootId}` : null
@@ -86,9 +86,9 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
   useEffect(() => {
     if (!workEnabled || !workId) { setWork(idle()); return }
     setWork((previous) => ({ data: previous.key === workId && previous.scope === workScopeKey ? previous.data : null, key: workId, scope: workScopeKey, status: "loading", error: null }))
-    return observeSource(() => isWorkCurrent(workScopeKey), async ({ isCurrent }) => {
+    return observeSource(() => isWorkCurrent(workScopeKey), async ({ isCurrent, signal }) => {
       try {
-        const result = await centropyGet<{ work: WorkAggregateView }>(`works/${workId}`)
+        const result = await centropyGet<{ work: WorkAggregateView }>(`works/${workId}`, undefined, signal)
         if (!isCurrent()) return
         if (!result.work || result.work.work.id !== workId) throw new Error("Work response did not match the selected Investigation")
         const { work } = result
@@ -102,7 +102,7 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
         return WORK_RETRY_MS
       }
     })
-  }, [workEnabled, revision, invalidations.work, workId, workScopeKey, isWorkCurrent])
+  }, [workEnabled, revision, invalidations.work, workId, workScopeKey, isWorkCurrent, completedInstructionId])
 
   useEffect(() => {
     if (!graphEnabled || !rootType || !rootId || !rootKey) { setProjection(idle()); return }

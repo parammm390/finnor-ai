@@ -2,7 +2,7 @@ import { assertCurrentEmployeeWorkOwner, WorkControlAuthorizationError, WorkReco
 import { z } from "zod";
 import { errorResponse, requireContext } from "../../../../../lib/auth";
 import { getOrchestrator } from "../../../../../lib/orchestrator";
-import { economicReadForInput, storedEconomicQuery, assertEconomicReadReplyAccess, answerEconomicQuery, OperationalQueryReplayUnavailable } from "@finnor/orchestration";
+import { AcceptedInstructionRouteSchema, economicReadForInput, storedEconomicQuery, assertEconomicReadReplyAccess, answerEconomicQuery, linkRetriedObjectiveToConversation, OperationalQueryReplayUnavailable } from "@finnor/orchestration";
 import { PeDomainError } from "@finnor/private-equity/src/types";
 import { modelSelectionUnavailable, unavailableModelResponse } from "../../../../../lib/ai-capacity";
 
@@ -92,6 +92,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       });
       return Response.json({ workId: id, instructionId: input.instructionId, recovery: true, objective }, { status: 202 });
     }
+    const accepted = input.acceptedRoute == null ? undefined : AcceptedInstructionRouteSchema.parse(input.acceptedRoute);
     const result = await getOrchestrator().handleInstructionResult(input.instructionText, ctx, {
       workId: id,
       workInputId: input.id,
@@ -99,17 +100,32 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       sessionId: input.sessionId ?? undefined,
       channel: input.channel,
       modelSelection: input.modelSelection ?? undefined,
+      ...(input.contextSnapshot ? { activeContext: input.contextSnapshot as Record<string, unknown> } : {}),
+      ...(accepted ? {
+        instructionRouteDecision: accepted,
+        reviewBeforeExecution: accepted.reviewBeforeExecution,
+        skipFastReadClassification: accepted.route !== "QUERY",
+      } : {}),
       plannerAttemptKey: attemptKey,
     });
+    if (result.objective && input.createdBy === actorId) {
+      try {
+        await linkRetriedObjectiveToConversation({ tenantId: ctx.tenantId, employeeId: actorId, instructionId: input.instructionId,
+          workId: id, workInputId: input.id, objectiveLoopId: result.objective.objectiveLoopId });
+      } catch {
+        console.warn("Retry accepted but the original Investigation could not be linked");
+      }
+    }
     return Response.json({
       planned: result.actions,
       ...(result.answer ? { answer: result.answer } : {}),
       ...(result.query ? { query: result.query } : {}),
+      ...(result.objective ? { objective: result.objective } : {}),
       workId: id,
       workInputId: input.id,
       instructionId: input.instructionId,
       recovery: true,
-    }, { status: 201, headers: result.query ? { "Cache-Control": "no-store" } : undefined });
+    }, { status: result.objective ? 202 : 201, headers: result.query ? { "Cache-Control": "no-store" } : undefined });
   } catch (err) {
     if (err instanceof WorkRecoveryAuthorizationError || err instanceof WorkControlAuthorizationError)
       return Response.json({ error: "Work not found" }, { status: 404 });

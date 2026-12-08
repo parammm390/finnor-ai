@@ -39,7 +39,7 @@ const mocks = vi.hoisted(() => {
     finalOutcome: null,
   }));
   const resolveOperatingInteractionContext = vi.fn(async ({ context }: { context?: unknown }) => context);
-  const prepareEmployeeConversationTurn = vi.fn(async () => ({
+  const prepareEmployeeConversationTurn = vi.fn(async (_turn: Record<string, unknown>) => ({
     threadId: ids.threadId,
     employeeId: ids.employeeId,
     userMessage: { id: ids.userMessageId },
@@ -54,8 +54,8 @@ const mocks = vi.hoisted(() => {
   }));
   const interpretOperationalQuery = vi.fn(() => ({ route: "planner" as const, reason: "mutation_or_advice" as const }));
   const interactionAwareOperationalDecision = vi.fn((decision: unknown) => decision);
-  const classifyInstructionRoute = vi.fn(() => ({ version: 1, route: "ATOMIC_EFFECT" as const, reasonCodes: ["strict_single_effect_candidate"] }));
-  const handleInstructionResult = vi.fn(async () => ({ actions: [] }));
+  const classifyInstructionRoute = vi.fn((): { version: number; route: string; reasonCodes: string[] } => ({ version: 1, route: "ATOMIC_EFFECT", reasonCodes: ["strict_single_effect_candidate"] }));
+  const handleInstructionResult = vi.fn(async (): Promise<{ actions: unknown[]; answer?: unknown }> => ({ actions: [] }));
   const startObjective = vi.fn(async () => ({
     workId: ids.workId,
     workInputId: ids.workInputId,
@@ -111,14 +111,18 @@ vi.mock("@finnor/db", () => ({
   recordWorkResponse: mocks.recordWorkResponse,
   readWorkInputResponse: mocks.readWorkInputResponse,
   transitionWork: mocks.transitionWork,
+  recordWorkInputRoute: vi.fn(async () => undefined),
   workAggregate: mocks.workAggregate,
+  WorkControlAuthorizationError: class WorkControlAuthorizationError extends Error {},
   WorkQueryInProgressError: class WorkQueryInProgressError extends Error {},
 }));
 vi.mock("@finnor/orchestration", () => ({
+  acceptedInstructionRoute: (decision: unknown) => decision,
   interpretOperationalQuery: mocks.interpretOperationalQuery,
   interactionAwareOperationalDecision: mocks.interactionAwareOperationalDecision,
+  resolveInstructionRoute: mocks.classifyInstructionRoute,
   classifyInstructionRoute: mocks.classifyInstructionRoute,
-  isConversationalTurn: vi.fn(() => false),
+  classifyConversationTurn: vi.fn(() => null),
   resolveOperatingInteractionContext: mocks.resolveOperatingInteractionContext,
   OperatingInteractionContextError: class OperatingInteractionContextError extends Error {},
   prepareEmployeeConversationTurn: mocks.prepareEmployeeConversationTurn,
@@ -167,6 +171,28 @@ describe("production-correctness intake boundary", () => {
   });
 
   afterAll(() => consoleError.mockRestore());
+
+  it("retains a conversational answer for audit and replay without linking a Work to the thread", async () => {
+    mocks.classifyInstructionRoute.mockReturnValueOnce({ version: 1, route: "CONVERSATION", reasonCodes: ["no_executable_intent"] });
+    const answer = { kind: "answer", intent: "conversation", readOnly: true, spokenSummary: "Hello!" };
+    mocks.handleInstructionResult.mockResolvedValueOnce({ actions: [], answer });
+    const response = await actionsPOST(request("/api/actions", {
+      instruction: "wassup", instructionId: ids.instructionId, threadId: ids.threadId,
+    }));
+
+    const body = await response.json();
+    expect(response.status, JSON.stringify(body)).toBe(201);
+    expect(body).toMatchObject({ conversationOnly: true, answer, threadId: ids.threadId,
+      assistantMessage: { workId: null, workInputId: null, outcomeRefs: [] } });
+    expect(mocks.prepareEmployeeConversationTurn).toHaveBeenCalledWith(expect.objectContaining({ threadId: ids.threadId }));
+    expect(mocks.prepareEmployeeConversationTurn.mock.calls[0]?.[0]).not.toHaveProperty("workId");
+    expect(mocks.linkEmployeeConversationTurnToWork).not.toHaveBeenCalled();
+    expect(mocks.persistEmployeeAssistantTurn).toHaveBeenCalledWith(expect.objectContaining({
+      workId: ids.workId, linkWork: false,
+      outcomeRefs: [{ kind: "conversation_answer" }],
+    }));
+    expect(mocks.recordWorkResponse).toHaveBeenCalled();
+  });
 
   it("keeps action core success when assistant projection persistence fails", async () => {
     mocks.persistEmployeeAssistantTurn.mockRejectedValueOnce(new Error("assistant projection unavailable"));

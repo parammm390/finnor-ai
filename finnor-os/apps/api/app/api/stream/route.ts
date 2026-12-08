@@ -5,6 +5,7 @@ import { instructionEventCursor, readInstructionTracePage } from "../../../lib/i
 
 const HEARTBEAT_MS = 25_000;
 const POLL_MS = 500;
+const INTAKE_WAIT_MS = 5_000;
 const CEILING_MS = 120_000;
 
 function lifecycleFrame(lifecycle: Awaited<ReturnType<typeof readInstructionTracePage>>["lifecycle"], complete: boolean, after: number): string {
@@ -14,13 +15,25 @@ function lifecycleFrame(lifecycle: Awaited<ReturnType<typeof readInstructionTrac
 export async function GET(req: Request): Promise<Response> {
   try {
     const ctx = await requireContext(req);
-    const instructionId = new URL(req.url).searchParams.get("instructionId");
+    const params = new URL(req.url).searchParams;
+    const instructionId = params.get("instructionId");
     if (!instructionId) throw new AuthError("instructionId is required", 400);
     const startAfter = instructionEventCursor(req.headers.get("last-event-id"));
     if (startAfter === null) throw new AuthError("last-event-id must be a non-negative integer", 400);
 
     const read = (after: number) => readInstructionTracePage(ctx, instructionId, after, MAX_INSTRUCTION_EVENT_PAGE);
-    const firstPage = await read(startAfter);
+    const intakeDeadline = Date.now() + (params.get("awaitIntake") === "1" && startAfter === 0 ? INTAKE_WAIT_MS : 0);
+    const firstPage = await (async () => {
+      for (;;) {
+        try {
+          return await read(startAfter);
+        } catch (error) {
+          const remaining = intakeDeadline - Date.now();
+          if (!(error instanceof AuthError) || error.status !== 404 || remaining <= 0 || req.signal.aborted) throw error;
+          await delay(Math.min(POLL_MS, remaining), undefined, { signal: req.signal });
+        }
+      }
+    })();
     const cancelled = new AbortController();
     const signal = AbortSignal.any([req.signal, cancelled.signal]);
     const deadline = Date.now() + CEILING_MS;

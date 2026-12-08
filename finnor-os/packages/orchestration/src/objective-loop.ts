@@ -96,10 +96,13 @@ import { evaluateDiligenceWake } from "@finnor/private-equity/src/economic-orche
 import { resolvePrivateEquityDealReference } from "@finnor/private-equity/src/operational-queries";
 import { canExerciseAuthority, employeeAuthoritySnapshot, evaluateAuthority } from "@finnor/authority";
 import { listAvailableIdentityAccess } from "@finnor/security";
+import { LLMProviderContextCapacityError } from "@finnor/tools/llm";
+import { LLMContextBudgetError } from "@finnor/tools/model-context";
+import { ConversationContextCapacityError } from "./conversation-prompt";
 import { resolveProviderForPurpose, type LLMChannel, type LLMProvider } from "./llm";
 import { plannerActionTypesForVertical, planningCapabilitiesForVertical, type PluginRegistry } from "./plugin-registry";
 import { LLMPlanner, type Planner, type PlanningResult } from "./planner";
-import { parseModelJson } from "./model-json";
+import { InvalidPlannerOutputError, parseModelJson, readPlannerJson } from "./model-json";
 import { PlanCompilationError, deterministicPlanActionId, selectPlanRevision } from "./plan-runtime";
 import { ELIGIBILITY_ACTION } from "./eligibility-effect";
 import { reserveObjectiveActionTx } from "./objective-action-budget";
@@ -116,6 +119,9 @@ import { ingestIntegrationEvent, markObjectiveWakeConsumed, objectiveWakeContext
 import { effectiveInteractionTargets, interactionBusinessRoot, resolveOperatingInteractionContext, validateInteractionBusinessScope } from "./interaction-context";
 import {
   defaultObjectiveSuccessCondition,
+  standaloneCanonicalRead,
+  explicitStandaloneReadDeal,
+  requiresSelectedStandaloneReadDeal,
   redirectedObjectiveSuccessCondition,
   evaluateObjectiveSuccessCondition,
   evaluateObjectiveQueryCriterion,
@@ -143,6 +149,11 @@ export const OBJECTIVE_ITERATION_OUTCOMES = ["continue", "awaiting_approval", "w
 export type ObjectiveIterationOutcome = (typeof OBJECTIVE_ITERATION_OUTCOMES)[number];
 
 class EconomicReadCompletionSuperseded extends Error {}
+
+class StandaloneReadScopeError extends Error {
+  readonly status = 422;
+  constructor(message = "I couldn’t identify the named deal. Check the deal name and try again.") { super(message); }
+}
 
 const PE_OBJECTIVE_ENTITY_TYPES = new Set<string>([...PE_WORLD_ROOT_TYPES, "pe_request", "pe_finding", "pe_deal_risk", "pe_closing_condition", "pe_closing_item"]);
 
@@ -583,8 +594,9 @@ export class LLMObjectiveDecisionPlanner implements ObjectiveDecisionPlanner {
       required: { objective: input.objective, remainingBudget: input.remaining, canonicalInspection: redactEconomicReadPayload(input.inspection) },
     });
     this.lastProvider = contextProvider;
-    const raw = await contextProvider.complete({
+    const output = await readPlannerJson(retry => contextProvider.complete({
       ...prompt,
+      system: retry ? `${prompt.system}\nReturn only one complete JSON object with quoted property names.` : prompt.system,
       json: true,
       tenantId: input.tenantId,
       traceId: input.workId,
@@ -592,8 +604,8 @@ export class LLMObjectiveDecisionPlanner implements ObjectiveDecisionPlanner {
       channel: input.channel,
       signal: input.signal,
       deadlineAt: input.deadlineAt,
-    });
-    const parsed = DecisionSchema.safeParse(parseObjectiveModelJson(raw));
+    }));
+    const parsed = DecisionSchema.safeParse(output);
     if (!parsed.success) throw new Error(`Objective decision failed schema validation: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`);
     return parsed.data;
   }
@@ -733,10 +745,17 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
   const businessRoot = financialAcceptance ? null : await validateInteractionBusinessScope(ctx, interaction);
   const activeDeal = financialAcceptance ? undefined : businessRoot ? businessRoot.entityType === "pe_deal" ? businessRoot.entityId : null
     : activeRefs.find((ref) => ref.entityType === "pe_deal")?.entityId;
-  const resolution = !financialAcceptance && vertical.verticalKey === "private_equity" && !businessRoot && !activeDeal
-    ? await resolvePrivateEquityDealReference(ctx.tenantId, objective, { workId: input.workId, userId: ctx.userId })
+  const exactReference = !options.successCondition && vertical.verticalKey === "private_equity" ? explicitStandaloneReadDeal(objective) : null;
+  if (!options.successCondition && vertical.verticalKey === "private_equity" && !activeDeal && requiresSelectedStandaloneReadDeal(objective)) {
+    throw new StandaloneReadScopeError("Select the deal you want to summarize and try again.");
+  }
+  const resolution = exactReference || (!financialAcceptance && vertical.verticalKey === "private_equity" && !businessRoot && !activeDeal)
+    ? await resolvePrivateEquityDealReference(ctx.tenantId, objective, { workId: input.workId, userId: ctx.userId, ...(exactReference ? { exactReference } : {}) })
     : null;
-  const dealId = activeDeal ?? (resolution?.status === "resolved" ? resolution.dealId : null);
+  if (exactReference && (resolution?.status !== "resolved" || (businessRoot && activeDeal !== resolution.dealId)
+    || (activeDeal && activeDeal !== resolution.dealId))) throw new StandaloneReadScopeError();
+  const dealId = exactReference && resolution?.status === "resolved" ? resolution.dealId
+    : activeDeal ?? (resolution?.status === "resolved" ? resolution.dealId : null);
   if (vertical.verticalKey === "private_equity" && dealId) {
     await attachWorkToDealGraph({ auth: ctx }, {
       dealId,
@@ -1512,7 +1531,17 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
   const harnessOnly = success.criteria.every(c=>c.kind==="canonical_query"
     &&(c.request.intent==="harness_program_v1"||c.request.intent==="confidential_economic_computation_v1"||c.request.intent==="execution_proof_capsule_v1")&&c.request.workId===workId);
   const harnessRequest = harnessOnly && success.criteria[0]?.kind==="canonical_query" ? success.criteria[0].request : null;
-  if (harnessRequest) {
+  const standaloneRead = standaloneCanonicalRead(success);
+  if (standaloneRead) {
+    businessRequest = standaloneRead.request;
+    const exactReference = explicitStandaloneReadDeal(loop.objective);
+    if (exactReference) {
+      const resolution = await resolvePrivateEquityDealReference(tenantId, loop.objective, { userId: ctx.userId, exactReference });
+      if (resolution.status !== "resolved" || !("dealId" in businessRequest) || resolution.dealId !== businessRequest.dealId) {
+        throw new StandaloneReadScopeError();
+      }
+    }
+  } else if (harnessRequest) {
     // Analytical programme objectives have a registered current owner reader;
     // a deal-free company objective is never treated as IC readiness.
     businessRequest=harnessRequest;
@@ -1909,6 +1938,7 @@ async function finishIteration(params: {
   actionIncrement?: number;
   queryIncrement?: number;
   successVerification?: ObjectiveSuccessVerification;
+  spokenSummary?: string;
   criterionVerification?: ObjectiveSuccessCriterionResult;
   portfolioCompletionProof?: CompletionProof;
   economicReadBoundary?: boolean;
@@ -2211,6 +2241,7 @@ async function finishIteration(params: {
       }, outcome === "completed"
         ? { ...(params.economicReadCompletion ? { expectedWorkInputId: params.economicReadCompletion.workInputId } : {}),
           finalOutcome: { kind: "objective", objectiveLoopId: params.loop.id, successVerification: params.successVerification,
+            ...(params.spokenSummary ? { spokenSummary: params.spokenSummary } : {}),
             observation: bounded(redactEconomicReadPayload(params.observation)), reason: finalLoop.reason } }
         : outcome === "failed" ? { failure: { kind: "objective", objectiveLoopId: params.loop.id, reason: finalLoop.reason, detail: bounded(params.failure) } }
           : outcome === "cancelled" ? { finalOutcome: { kind: "objective", objectiveLoopId: params.loop.id, state: "cancelled", reason: finalLoop.reason } } : {});
@@ -2407,6 +2438,12 @@ function completionEvidenceRefs(verification: ObjectiveSuccessVerification): Arr
     seen.add(key);
     return true;
   }).sort((left, right) => `${left.type}:${left.id}`.localeCompare(`${right.type}:${right.id}`));
+}
+
+function verifiedCanonicalReadSummary(condition: unknown, verification: ObjectiveSuccessVerification): string | undefined {
+  if (!standaloneCanonicalRead(condition)) return undefined;
+  const observation = verification.results.find(result => result.kind === "canonical_query" && result.satisfied)?.observed;
+  return isRecord(observation) && typeof observation.spokenSummary === "string" ? observation.spokenSummary : undefined;
 }
 
 async function objectivePlanningInputs(params: {
@@ -2953,7 +2990,7 @@ export class ObjectiveLoopRuntime {
       inspectionHash = inspected.inspectionHash;
     } catch (error) {
       const failure = failureShape(error);
-      if (/^Authority denied/i.test(String(failure.message))) {
+      if (error instanceof StandaloneReadScopeError || /^Authority denied/i.test(String(failure.message))) {
         return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked", reason: String(failure.message), progressMade: false, failure })).outcome;
       }
       const [updated] = await withTenant(params.tenantId, async (db) => {
@@ -3000,6 +3037,7 @@ export class ObjectiveLoopRuntime {
           decision: DecisionSchema.safeParse(step.decision).success ? step.decision as ObjectiveDecision : undefined,
           observation: { recoveredCompletionProof: proof },
           successVerification: verification,
+          spokenSummary: verifiedCanonicalReadSummary(loop.successCondition, verification),
           progressMade: true,
           economicReadBoundary: Boolean(economicReadAcceptanceRequests(loop.successCondition)),
           ...(economicReadAcceptanceRequests(loop.successCondition)
@@ -3383,6 +3421,14 @@ export class ObjectiveLoopRuntime {
         const failure = failureShape(error);
         if (canonicalAttempt) await finishCanonicalWorkPlannerAttempt({ tenantId: params.tenantId, attemptId: canonicalAttempt.id, status: failure.timeout ? "timed_out" : "failed", failure });
         await finishPlannerAttempt(params.tenantId, attempt.id, failure.timeout ? "timed_out" : "failed", this.compatibilityPlanner?.providerName ?? "canonical_candidate_planner", undefined, failure);
+        if (error instanceof LLMProviderContextCapacityError || error instanceof ConversationContextCapacityError || error instanceof LLMContextBudgetError) {
+          const reason = "Planning stopped because no available model can use the required context. Try a shorter request in a new Investigation, or ask your workspace admin to check the model configuration.";
+          return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked", reason, progressMade: false, failure })).outcome;
+        }
+        if (error instanceof InvalidPlannerOutputError) {
+          return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked",
+            reason: "Planning stopped because the model could not return a valid plan. Try again or choose another model.", progressMade: false, failure })).outcome;
+        }
         const [updated] = await withTenant(params.tenantId, (db) => db.update(workObjectiveLoops).set({ plannerFailureCount: sql`${workObjectiveLoops.plannerFailureCount} + 1`, reason: String(failure.message), updatedAt: new Date() }).where(eq(workObjectiveLoops.id, loop.id)).returning());
         if ((updated?.plannerFailureCount ?? loop.plannerFailureCount + 1) >= loop.maxPlannerFailures) {
           return (await finishIteration({ tenantId: params.tenantId, loop: updated ?? loop, step, outcome: "failed", reason: "Objective candidate planning exhausted its configured recovery attempts.", progressMade: false, failure })).outcome;
@@ -3617,7 +3663,7 @@ export class ObjectiveLoopRuntime {
             ? icReviewCompletionEvidence(completionInspection)
             : null
         : null;
-      const derivedEvidence = derivedEffect ?? (evidence.length === 0
+      const derivedEvidence = derivedEffect ?? (evidence.length === 0 && !standaloneCanonicalRead(condition)
         ? await standardClosingReadinessEvidence(params.tenantId, params.workId, loop.id, condition)
         : null);
       if (derivedEvidence) evidence.push(derivedEvidence);
@@ -3676,6 +3722,7 @@ export class ObjectiveLoopRuntime {
         }
         return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "completed", reason: decision.reason,
           decision: completionDecision, observation: { ...decision.outcome, successVerification, completionProof }, successVerification,
+          spokenSummary: verifiedCanonicalReadSummary(condition, successVerification),
           ...(isPortfolioRebate ? { portfolioCompletionProof: completionProof } : {}),
           progressMade: true, queryIncrement: successVerification.queryExecutionIds.length })).outcome;
       }

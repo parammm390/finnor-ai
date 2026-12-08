@@ -59,9 +59,9 @@ import { clarificationContinuationAction, enforceExternalResearchRoute, safeRead
 import { resolveCompetitorResearch } from "./research-context";
 import { applyOperatingInteractionTargets } from "./interaction-targeting";
 import { interactionBusinessRoot } from "./interaction-context";
-import { defaultObjectiveSuccessCondition, growthRateLessBps, objectiveForbidsCommunication } from "./objective-success";
+import { defaultObjectiveSuccessCondition, growthRateLessBps, objectiveForbidsCommunication, standaloneCanonicalRead } from "./objective-success";
 import { planningHealthForAction } from "./planning-health";
-import { parseModelJson } from "./model-json";
+import { readPlannerJson } from "./model-json";
 
 export { clarificationContinuationAction, enforceExternalResearchRoute, safeReadFallbackForInstruction } from "./read-routing";
 
@@ -1434,7 +1434,12 @@ export class LLMPlanner implements Planner {
       ? allActionTypes.filter((actionType) => IC_PREPARATION_PROPOSER_ACTIONS.has(actionType))
       : allActionTypes;
     const planningInstruction = plannerContinuationInstruction(instruction, memory.shortTerm);
-    const deterministic = exactGrowthScenarioCandidate(goal, opts.planningContext)
+    const deterministic = (standaloneCanonicalRead(goal.successCondition) ? {
+      version: 1 as const, candidateKey: "verify-standalone-canonical-read",
+      nodes: goal.criteria.map((criterion, index) => ({
+        key: `check_${index + 1}`, kind: "check" as const, criterionId: criterion.id,
+      })),
+    } : null) ?? exactGrowthScenarioCandidate(goal, opts.planningContext)
       ?? parallelDealRecheckCandidate(goal, snapshot, opts.planningContext)
       ?? icBeginPreparationCandidate(goal, opts.planningContext)
       ?? icDeckDraftCandidate(goal, opts.planningContext)
@@ -1484,8 +1489,9 @@ export class LLMPlanner implements Planner {
               ? boundedPromptValue(redactStructured(opts.proposalFeedback), 12_000) : null,
           },
         });
-        const raw = await contextProvider.complete({
+        const parsed = await readPlannerJson(retry => contextProvider.complete({
           ...prompt,
+          system: retry ? `${prompt.system}\nThe previous response was not valid JSON. Return only one complete JSON object, with quoted property names and no surrounding text.` : prompt.system,
           json: true,
           tenantId: tenantContext.tenantId,
           traceId: tenantContext.correlationId,
@@ -1494,8 +1500,7 @@ export class LLMPlanner implements Planner {
           signal: opts.signal,
           deadlineAt: opts.deadlineAt,
           deadlineMs: opts.deadlineMs,
-        });
-        const parsed = parseModelJson(raw);
+        }));
         const envelope = CandidateEnvelopeSchema.safeParse(parsed);
         candidates = envelope.success
           ? envelope.data.candidates.map((candidate) => this.normalizeCandidate(candidate, redacted.tokens, opts.channel ?? "text", opts.operatingContext?.interactionContext, opts.planningContext))

@@ -1,3 +1,26 @@
+export class InvalidPlannerOutputError extends Error {
+  readonly code = "INVALID_PLANNER_OUTPUT";
+
+  constructor() {
+    super("The model did not return a valid JSON plan.");
+    this.name = "InvalidPlannerOutputError";
+  }
+}
+
+export async function readPlannerJson(complete: (retry: boolean) => Promise<string>): Promise<unknown> {
+  const raw = await complete(false);
+  try {
+    return parseModelJson(raw);
+  } catch {
+    const replacement = await complete(true);
+    try {
+      return parseModelJson(replacement);
+    } catch {
+      throw new InvalidPlannerOutputError();
+    }
+  }
+}
+
 /** Bedrock Converse can return a fenced object even when the caller asks for JSON.
  * Accept one object only; the downstream domain schema remains authoritative. */
 export function parseModelJson(raw: string): unknown {

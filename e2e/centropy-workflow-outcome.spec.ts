@@ -106,8 +106,16 @@ test("recorded workflow recovery preserves partial evidence and a bounded shadow
     expect(accepted.outcomePack.workId).toBeTruthy()
     observed.mission = { input, accepted }
     console.info("Bounded shadow mission accepted; checking reload and exact replay")
+    const details = page.getByRole("main", { name: "Investigation Canvas" }).getByRole("button", { name: "Details", exact: true })
+    const mission = page.locator(".ct-missions__current")
+    const openMissionDetails = async () => {
+      await expect(details.or(mission).first()).toBeVisible({ timeout: 30_000 })
+      if (!(await mission.isVisible())) await details.click()
+    }
+    await openMissionDetails()
     await expect(page.locator(".ct-missions__current")).toContainText("BOUND MISSION · shadow", { timeout: 30_000 })
     await page.reload()
+    await openMissionDetails()
     await expect(page.locator(".ct-missions__current")).toContainText("BOUND MISSION · shadow")
     const repeated = await page.request.post("/api/centropy/outcome-packs", { headers, data: input })
     expect(repeated.status(), await repeated.text()).toBeLessThan(300)

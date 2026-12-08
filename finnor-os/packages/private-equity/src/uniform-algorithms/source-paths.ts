@@ -1560,5 +1560,6 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/thread/PromptBoxMotion.module.css",
   "src/components/centropy/thread/AgentMotion.tsx",
   "src/components/centropy/thread/AgentMotion.module.css",
-  "finnor-os/apps/api/lib/conversation-thread-schemas.ts"
+  "finnor-os/apps/api/lib/conversation-thread-schemas.ts",
+  "src/components/centropy/canvas/investigation-progress.ts"
 ] as const;

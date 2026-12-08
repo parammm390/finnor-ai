@@ -98,6 +98,10 @@ test("active Atlas Objective and approval restore in a new authenticated browser
 
     await page.goto(`/centropy/investigations/${accepted.threadId}`)
     await expect(page.getByRole("region", { name: "Pending governed effects" })).toBeVisible({ timeout: 35_000 })
+    const firstCanvas = page.getByRole("main", { name: "Investigation Canvas" })
+    await expect(firstCanvas.getByRole("heading", { name: "Needs your review" })).toBeVisible()
+    await expect(firstCanvas.getByRole("heading", { name: "Institution programme" })).toHaveCount(0)
+    await firstCanvas.getByRole("button", { name: "Details", exact: true }).click()
     await expect(page.getByRole("main", { name: "Investigation Canvas" })).toContainText("Underwriting model", { timeout: 35_000 })
     await page.reload()
     await expect(page.locator(".ct-objective__top")).toContainText("awaiting approval", { timeout: 35_000 })
@@ -122,6 +126,7 @@ test("active Atlas Objective and approval restore in a new authenticated browser
     await expect(pending).toContainText(action.id.slice(0, 8))
     observed.pendingEffectRestored = true
     await expect(reopened.locator(".ct-objective__top")).toContainText("awaiting approval", { timeout: 35_000 })
+    await reopened.getByRole("main", { name: "Investigation Canvas" }).getByRole("button", { name: "Details", exact: true }).click()
     await expect(reopened.getByRole("main", { name: "Investigation Canvas" })).toContainText("Underwriting model", { timeout: 35_000 })
     await expect(reopened.getByRole("main", { name: "Investigation Canvas" })).toContainText("Final outcome pending")
     observed.canvasRestored = true

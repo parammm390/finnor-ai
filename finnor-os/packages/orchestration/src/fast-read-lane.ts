@@ -188,6 +188,21 @@ function dealRequest(
   return { route: "fast_read", confidence: "high", request: { intent, dealId } };
 }
 
+const DEAL_READ_SUBJECTS = [
+  ["closing_readiness", "(?:closing readiness|open closing conditions)"],
+  ["critical_dependencies", "critical dependenc(?:y|ies)"],
+  ["open_deal_risks", "(?:open )?deal risks?"],
+  ["open_findings", "(?:open )?findings?"],
+  ["open_requests", "(?:open )?requests?"],
+  ["deal_workstreams", "(?:deal )?workstreams?"],
+  ["deal_context", "deal (?:context|overview|status)"],
+] as const;
+
+export function interpretDealReadSubject(subject: string, dealId: string): OperationalQueryRequest | null {
+  const intent = DEAL_READ_SUBJECTS.find(([, pattern]) => new RegExp(`^${pattern}$`, "i").test(subject))?.[0];
+  return intent ? { intent, dealId } : null;
+}
+
 export function interpretOperationalQuery(instruction: string, scope?: { businessRoot?: PeWorldRootRef | null; dealId?: string }): OperationalQueryDecision {
   const text = instruction.trim();
   const economic = interpretEconomicRead(text);
@@ -222,13 +237,13 @@ export function interpretOperationalQuery(instruction: string, scope?: { busines
       || /\bwhat\s+is\s+blocking\s+(?:this\s+)?deal\b/i.test(text)) {
     return dealRequest(text, "closing_readiness", scopedDealId);
   }
-  if (/\bclosing\s+readiness\b/i.test(text)) return dealRequest(text, "closing_readiness", scopedDealId);
-  if (/\bcritical\s+dependenc(?:y|ies)\b/i.test(text)) return dealRequest(text, "critical_dependencies", scopedDealId);
-  if (/\b(?:open\s+)?deal\s+risks?\b/i.test(text)) return dealRequest(text, "open_deal_risks", scopedDealId);
-  if (/\b(?:open\s+)?findings?\b/i.test(text)) return dealRequest(text, "open_findings", scopedDealId);
-  if (/\b(?:open\s+)?requests?\b/i.test(text)) return dealRequest(text, "open_requests", scopedDealId);
-  if (/\bworkstreams?\b/i.test(text)) return dealRequest(text, "deal_workstreams", scopedDealId);
-  if (/\bdeal\s+(?:context|overview|status)\b/i.test(text)) return dealRequest(text, "deal_context", scopedDealId);
+  for (const [intent, subject] of DEAL_READ_SUBJECTS) {
+    if (!new RegExp(`\\b${subject.replaceAll(" ", "\\s+")}\\b`, "i").test(text)) continue;
+    if (/\b(?:by|with|without|including|as of|since|sorted|grouped)\b/i.test(text)) {
+      return { route: "planner", reason: "external_or_ambiguous" };
+    }
+    return dealRequest(text, intent, scopedDealId);
+  }
 
   if (/\b(?:team\s+roster|members?\s+of\s+(?:the\s+)?team)\b/i.test(text)) {
     return { route: "fast_read", confidence: "high", request: { intent: "team_roster", query: cleanQuery(text) } };
@@ -395,10 +410,7 @@ function title(intent: OperationalQueryIntent): string {
   return intent.split("_").map((word) => word[0]!.toUpperCase() + word.slice(1)).join(" ");
 }
 
-function answerOperationalQuery(execution: OperationalQueryExecution): AnswerEnvelope {
-  const economic = answerEconomicQuery(execution);
-  if (economic) return economic;
-  const { result } = execution;
+export function operationalQueryPresentation(result: OperationalQueryResult) {
   const facts: AnswerDisplayFact[] = [
     { label: "Status", value: result.status },
     { label: "Records", value: String(result.count) },
@@ -450,6 +462,21 @@ function answerOperationalQuery(execution: OperationalQueryExecution): AnswerEnv
       : reasons.length > 0
         ? `The deal is not ready to close. Recorded blockers: ${listedBlockers}${/[.!?]$/.test(listedBlockers) ? "" : "."}`
         : "The deal is not ready to close. The readiness record has no named closing blocker; inspect its status, dependencies, and evidence coverage.";
+    summary += " This readiness check covers conditions required for closing; optional open conditions are not included.";
+  } else if (result.intent === "deal_context" && result.deal) {
+    summary = [result.deal.name, result.deal.status].filter((value): value is string => typeof value === "string").join(" — ") || summary;
+  } else if (result.intent === "critical_dependencies") {
+    const label = (ref: { entityType: string; entityId: string }, state: string | null) =>
+      `${ref.entityType.replace(/^pe_/, "").replaceAll("_", " ")} ${ref.entityId}${state ? ` (${state.replaceAll("_", " ")})` : ""}`;
+    const dependencies = result.rows.slice(0, 5).map(row =>
+      `• ${label(row.blocker, row.blockerState)} ${row.resolved ? "previously blocked" : "blocks"} ${label(row.blocked, row.blockedState)}`);
+    if (dependencies.length) summary += "\n" + dependencies.join("\n");
+  } else if (result.intent === "deal_workstreams" || result.intent === "open_requests" || result.intent === "open_findings" || result.intent === "open_deal_risks") {
+    const labels = result.rows.slice(0, 5).flatMap(row => {
+      const label = [row.name, row.statement, row.requestText].find(value => typeof value === "string" && value.trim());
+      return typeof label === "string" ? [label.trim().slice(0, 250)] : [];
+    });
+    if (labels.length) summary += "\n" + labels.map(label => `• ${label}`).join("\n");
   } else if (result.intent === "pe_world_state") {
     facts.push({ label: "Temporal completeness", value: result.temporalCompleteness.status });
     facts.push({ label: "State at", value: result.stateAt });
@@ -510,6 +537,14 @@ function answerOperationalQuery(execution: OperationalQueryExecution): AnswerEnv
     facts.push({ label: "Resolution", value: String(result.resolution) });
   }
 
+  return { summary, facts };
+}
+
+function answerOperationalQuery(execution: OperationalQueryExecution): AnswerEnvelope {
+  const economic = answerEconomicQuery(execution);
+  if (economic) return economic;
+  const { result } = execution;
+  const { summary, facts } = operationalQueryPresentation(result);
   const source = result.source as OperationalQuerySource;
   const review = result.intent === "pe_world_state" ? result.temporalReview : undefined;
   const temporalEvidence = review?.changes.flatMap((change) => change.sourceRefs.map((ref) => ({

@@ -6,9 +6,101 @@ import {
   parseObjectiveCompletionEvidence,
   parseObjectiveSuccessCondition,
 } from "@finnor/orchestration";
+import { exactGrowthAndExitRequest, privateEquityObjectiveSuccessCondition } from "../../packages/orchestration/src/objective-success";
 import openapi from "../../openapi.json";
 
 describe("Objective business-success contract", () => {
+  it.each([
+    ["Prepare a short summary of open closing conditions for Project Cedar", "closing_readiness"],
+    ["Prepare a short summary of open findings for Project Cedar", "open_findings"],
+    ["Summarize critical dependencies for Project Cedar", "critical_dependencies"],
+    ["Prepare a short summary of open findings for this deal", "open_findings"],
+  ])("verifies a standalone canonical read and keeps the effect guards: %s", (objective, intent) => {
+    const dealId = "152e20ce-7cfc-48b4-9d65-a084ed2ce633";
+    const condition = privateEquityObjectiveSuccessCondition({ objective, dealId });
+    expect(parseObjectiveSuccessCondition(condition).criteria).toEqual([
+      { kind: "no_open_execution" },
+      { kind: "all_objective_effects_verified", minimumCount: 0 },
+      { kind: "canonical_query", request: { intent, dealId }, assertion: { path: ["status"], operator: "eq", expected: "ok" } },
+    ]);
+  });
+
+  it.each(["close of business", "COB"])("treats %s as a time qualifier, while still verifying an actual close request", qualifier => {
+    const dealId = "152e20ce-7cfc-48b4-9d65-a084ed2ce633";
+    const read = privateEquityObjectiveSuccessCondition({ objective: `Prepare a summary of open findings for Project Cedar as of ${qualifier} yesterday`, dealId });
+    expect(read.criteria).toEqual(defaultObjectiveSuccessCondition(read.statement).criteria);
+    const close = privateEquityObjectiveSuccessCondition({ objective: `Close the deal by ${qualifier} tomorrow`, dealId });
+    expect(close.criteria).toContainEqual(expect.objectContaining({ kind: "private_equity_truth", requirement: { kind: "deal_closed" } }));
+  });
+
+  it.each([
+    "Close the deal for Project Cedar",
+    "Prepare a short summary of open closing conditions for Project Cedar and waive the lender condition",
+    "Prepare a short summary of open closing conditions for Project Cedar waive the lender condition",
+  ])("does not use a summary receipt for consequential or mixed Work: %s", objective => {
+    const condition = privateEquityObjectiveSuccessCondition({ objective, dealId: "152e20ce-7cfc-48b4-9d65-a084ed2ce633" });
+    expect(condition.criteria).toContainEqual(expect.objectContaining({ kind: "decision_evidence" }));
+    expect(condition.criteria).not.toContainEqual(expect.objectContaining({ kind: "canonical_query" }));
+  });
+
+  it.each([
+    "Prepare a short summary of open work items",
+    "Prepare a short summary of open closing conditions for Project Cedar with owners",
+    "Summarize open findings for Project Cedar by severity",
+    "Summarize deal workstreams with deadlines for Project Cedar",
+    "Prepare a short summary of open closing conditions for Project Cedar as of yesterday",
+  ])("keeps requested fields outside the canonical projection on the strict path: %s", objective => {
+    const condition = privateEquityObjectiveSuccessCondition({ objective, dealId: "152e20ce-7cfc-48b4-9d65-a084ed2ce633" });
+    expect(condition.criteria).toContainEqual(expect.objectContaining({ kind: "decision_evidence" }));
+    expect(condition.criteria).not.toContainEqual(expect.objectContaining({ kind: "canonical_query" }));
+  });
+
+  it("does not bind underwriting values from pasted note content", () => {
+    expect(exactGrowthAndExitRequest("Summarize this note: growth down 50bps, exit at 7x. Then lower growth 300bps and exit at 9x"))
+      .toBeNull();
+  });
+
+  it.each([
+    "Set exit at 9x, but do not lower growth 300bps",
+    "Set exit at 9x, but do not take growth down 300bps",
+    "Take growth down 300bps and exit at 9x. Never change growth.",
+    "Take growth down 300bps, but don't set exit at 9x",
+    "Do not run growth -300bps and exit 9x",
+    "Lower growth 300bps, but do not use an exit multiple at 9x",
+    "Take growth down 300bps and exit at 9x, but do not\nuse an exit multiple at 9x",
+    "Run growth -300bps and exit 9x, except when the base case is outdated",
+    "Run growth -300bps and exit 9x, keeping the base case unchanged, but do not use a 9x exit multiple",
+  ])("does not bind an exact scenario from a negated change: %s", instruction => {
+    expect(exactGrowthAndExitRequest(instruction)).toBeNull();
+  });
+
+  it("binds both scenario changes while preserving the base case", () => {
+    const objective = "Run growth -300bps and exit 9x without changing the base case";
+    const condition = privateEquityObjectiveSuccessCondition({ objective, dealId: "152e20ce-7cfc-48b4-9d65-a084ed2ce633" });
+    expect(condition.criteria).toContainEqual(expect.objectContaining({
+      kind: "private_equity_underwriting_scenario", growthDecreaseBps: 300, exitMultiple: "9",
+    }));
+  });
+
+  it.each([
+    "Run growth -300bps, exit 9x, keeping the base case unchanged",
+    "Run growth -300bps and exit 9x without changing the base run",
+    "Run growth -300bps and exit 9x, and preserve the existing model intact",
+    "Run growth -300bps and exit 9x; keep the current model as is",
+    "Run growth -300bps and exit 9x; the existing model must remain unchanged",
+  ])("binds the scenario and respects the safeguard: %s", instruction => {
+    expect(exactGrowthAndExitRequest(instruction)).toEqual({ growthDecreaseBps: 300, exitMultiple: "9" });
+  });
+
+  it.each([
+    "Summarize the memo, then run growth -300bps / exit 9x",
+    "Summarize the memo. Then lower growth 300bps and exit at 9x",
+    "Lower growth 300bps and exit at 9x, then explain the difference",
+  ])("does not replace mixed Work with a scenario-only contract: %s", objective => {
+    const condition = privateEquityObjectiveSuccessCondition({ objective, dealId: "152e20ce-7cfc-48b4-9d65-a084ed2ce633" });
+    expect(condition.criteria).not.toContainEqual(expect.objectContaining({ kind: "private_equity_underwriting_scenario" }));
+  });
+
   it("publishes the optional workbook decision kind accepted by Objective intake and redirect", () => {
     const condition = {
       version: 1, statement: "Verify a posted vendor credit", mode: "all", source: "explicit",

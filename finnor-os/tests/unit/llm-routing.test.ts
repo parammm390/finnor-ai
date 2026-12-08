@@ -12,7 +12,7 @@ import {
   resolveProviderForPurpose,
   resolveProviderForRequest,
 } from "@finnor/tools";
-import { verifyLLMReadiness } from "@finnor/tools/llm";
+import { LLMProviderContextCapacityError, verifyLLMReadiness } from "@finnor/tools/llm";
 import { SubmitInstructionSchema } from "@finnor/policy-schema";
 
 describe("Centropy model routing", () => {
@@ -133,6 +133,17 @@ describe("Centropy model routing", () => {
       .rejects.toThrow(/configured model/);
     vi.stubEnv("FINNOR_BEDROCK_MANTLE_API_KEY", "");
     expect(describeLLMRoute("answer").providerNames).toEqual([]);
+  });
+
+  it("keeps the configured Mantle planner eligible for bounded conversation context", () => {
+    vi.stubEnv("FINNOR_LLM_TRANSPORT", "bedrock-mantle");
+    vi.stubEnv("FINNOR_BEDROCK_MANTLE_API_KEY", "unit-test-only");
+    vi.stubEnv("FINNOR_LLM_CONTEXT_WINDOWS", "{}");
+    const provider = resolveProviderForPurpose("planning");
+    expect(provider.withContextWindow?.(1)?.contextWindowTokens).toBe(128_000);
+    expect(provider.withContextWindow?.(140_000)?.contextWindowTokens).toBe(160_000);
+    expect(provider.withContextWindow?.(160_001)?.contextWindowTokens).toBe(200_000);
+    expect(() => provider.withContextWindow?.(200_001)).toThrow(LLMProviderContextCapacityError);
   });
 
   it.each([

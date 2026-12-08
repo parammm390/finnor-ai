@@ -317,6 +317,10 @@
 .ct-home__section button.ct-home__more { margin-bottom: 16px; padding: 8px 0; border: 0; background: transparent; font: inherit; text-align: left; text-decoration: underline; cursor: pointer; }
 
 .ct-canvas-document { max-width: 1100px; margin: 0 auto; padding-bottom: 70px; }
+.ct-investigation-progress { max-width: 1100px; margin: 0 auto 32px; padding-bottom: 24px; border-bottom: 1px solid var(--ct-line); }
+.ct-investigation-progress h2 { margin: 9px 0; font-size: clamp(26px, 3.5vw, 42px); }
+.ct-investigation-progress p { margin: 0; color: var(--ct-muted); }
+.ct-investigation-progress button { margin-top: 18px; }
 .ct-canvas-document__header { display: flex; align-items: flex-start; gap: 24px; justify-content: space-between; padding-bottom: 30px; border-bottom: 1px solid var(--ct-line); }
 .ct-canvas-document__header h2 { max-width: 890px; margin: 9px 0 9px; font-size: clamp(30px, 3.5vw, 48px); }
 .ct-canvas-document__header p { margin: 0; }

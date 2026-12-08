@@ -59,7 +59,7 @@ import {
   type OperationalQueryExecution,
   type OperationalQueryRequest,
 } from "./fast-read-lane";
-import { isConversationalTurn, LLMConversationResponder, type ConversationResponder } from "./conversation";
+import { classifyConversationTurn, isConversationalTurn, LLMConversationResponder, type ConversationResponder } from "./conversation";
 import { isDocumentFinancialReviewQuestion, isSuppliedAnalysisQuestion } from "./conversation-intent";
 import { requiresTypedConfirmation } from "../../../scripts/release/action-hardening-spec";
 import { assembleOperatingContext } from "./operating-context";
@@ -84,7 +84,7 @@ import {
   type ObjectiveDecisionPlanner,
   type StartObjectiveOptions,
 } from "./objective-loop";
-import { classifyInstructionRoute, finalizeInstructionRouteFromPlan, type InstructionRouteDecision } from "./instruction-routing";
+import { acceptedInstructionRoute, resolveInstructionRoute, finalizeInstructionRouteFromPlan, type InstructionRouteDecision } from "./instruction-routing";
 import { answerCanonicalAnalysis, isCanonicalAnalysisRead } from "./canonical-analysis";
 import { interpretPrivateEquityQuestion } from "../../private-equity/src/operational-queries";
 import { isOriginalWorkObservation } from "./project-z/z0-convergence/semantics";
@@ -121,7 +121,6 @@ export * from "./economic-read-intake";
 export * from "./economic-query-answer";
 export * from "./economic-read-replay";
 export * from "./conversation";
-export { standaloneGreetingReply } from "./standalone-greeting";
 export * from "./authority-runtime";
 export * from "./objective-loop";
 export { readObjectiveEconomicQueryReply } from "./objective-economic-reads";
@@ -830,19 +829,27 @@ export class FinnorOrchestrator implements Orchestrator {
         instructionRoute = undefined;
       }
       const routeReadDecision: OperationalQueryDecision = fastDecision ?? { route: "planner", reason: "unsupported" };
-      instructionRoute ??= classifyInstructionRoute({
+      const conversationTurn = classifyConversationTurn(instruction, opts);
+      instructionRoute ??= await resolveInstructionRoute({
         instruction,
         fastReadDecision: routeReadDecision,
         activeContext: opts.activeContext,
-        conversational: isConversationalTurn(instruction, opts),
+        conversational: conversationTurn !== null, ctx, channel: opts.channel, instructionId,
+        messages: opts.conversationContext?.exactRecentMessages, signal: opts.signal,
+        deterministicOnly: Boolean(opts.workId) || conversationTurn === "capability_discovery",
       });
       if (!economicRead && opts.conversationContext?.resolution.status === "clarification_required") {
         instructionRoute = { version: 1, route: "ATOMIC_EFFECT", reasonCodes: ["phase6_reference_or_sender_ambiguous"] };
+      }
+      if (recoveryAttemptKey && opts.instructionRouteDecision?.route === "QUERY" && routeReadDecision.route !== "fast_read") {
+        throw new Error("The original typed read cannot be resolved with the current scope.");
       }
       // Durable startup validates its own accepted scope. Other lanes validate
       // here before any synchronous read, planning or conversational response.
       if (!economicRead && instructionRoute.route !== "OBJECTIVE") await validateInteractionBusinessScope(ctx, interactionContext);
       await transitionWork(ctx.tenantId, workId, "understanding", "instruction_routed", {
+        workInputId,
+        decision: acceptedInstructionRoute(instructionRoute, opts.reviewBeforeExecution),
         policyVersion: instructionRoute.version,
         route: instructionRoute.route,
         reasonCodes: instructionRoute.reasonCodes,
@@ -984,7 +991,8 @@ export class FinnorOrchestrator implements Orchestrator {
         { label: "recent execution history", count: memory.episodic.length, source: "memory:episodic", kind: "WORK", role: "context_only" },
       ].filter((c) => c.count > 0);
       await emitInstructionEvent(ctx.tenantId, instructionId, "context_retrieved", { chips: contextChips });
-      await emitInstructionEvent(ctx.tenantId, instructionId, "planning");
+      await emitInstructionEvent(ctx.tenantId, instructionId, "planning",
+        instructionRoute?.route === "ATOMIC_EFFECT" ? { route: "atomic_effect" } : undefined);
     }
     const plannerAttempt = await beginWorkPlannerAttempt({
       tenantId: ctx.tenantId,

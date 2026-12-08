@@ -1,17 +1,19 @@
 import { resolveCanonicalHumanPrincipal } from "@finnor/authority";
-import { standaloneGreetingLocale } from "./standalone-greeting";
 import { hydrateConversationMemory, scheduleConversationCompaction } from "./conversation-memory";
 import { isReadOnlyConversationQuestion } from "./conversation-intent";
 import { logWithTrace } from "@finnor/tools";
+import { and, eq, isNull, or } from "drizzle-orm";
 import {
   appendEmployeeConversationMessage,
   createEmployeeConversationThread,
+  employeeConversationMessages,
   listEmployeePersonalMemories,
   loadEmployeeConversationThread,
   readConversationCheckpoint,
   searchEmployeeConversationMessages,
   updateEmployeeConversationMessageContext,
   updateEmployeeConversationThreadContext,
+  withTenant,
 } from "@finnor/db";
 import { mirrorConversationMessageToZep, queryConsolidatedFacts } from "@finnor/memory";
 import { resolveParty } from "@finnor/read-models";
@@ -426,14 +428,10 @@ export async function prepareEmployeeConversationTurn(params: {
     },
   };
   prepared.context = await hydrateConversationMemory({ tenantId: params.ctx.tenantId, input: prepared.userMessage, context: prepared.context });
-  // A greeting is still durable. Let the next substantive turn schedule
-  // memory maintenance over this retained source rather than queueing it now.
-  if (standaloneGreetingLocale(params.instruction) === null) {
-    try {
-      await scheduleConversationCompaction({ tenantId: params.ctx.tenantId, ownerEmployeeId: employeeId, threadId: thread.id, throughSequence: appended.message.sequence });
-    } catch (error) {
-      logWithTrace({ tenantId: params.ctx.tenantId, threadId: thread.id }).warn({ errorKind: error instanceof Error ? error.name : "unknown" }, "Conversation compaction scheduling failed; original source retained");
-    }
+  try {
+    await scheduleConversationCompaction({ tenantId: params.ctx.tenantId, ownerEmployeeId: employeeId, threadId: thread.id, throughSequence: appended.message.sequence });
+  } catch (error) {
+    logWithTrace({ tenantId: params.ctx.tenantId, threadId: thread.id }).warn({ errorKind: error instanceof Error ? error.name : "unknown" }, "Conversation compaction scheduling failed; original source retained");
   }
   return prepared;
 }
@@ -465,6 +463,29 @@ export async function linkEmployeeConversationTurnToWork(params: {
   });
 }
 
+export async function linkRetriedObjectiveToConversation(params: {
+  tenantId: string;
+  employeeId: string;
+  instructionId: string;
+  workId: string;
+  workInputId: string;
+  objectiveLoopId: string;
+}): Promise<void> {
+  const messages = employeeConversationMessages;
+  const [message, duplicate] = await withTenant(params.tenantId, db => db.select({
+    id: messages.id, threadId: messages.threadId,
+  }).from(messages).where(and(
+    eq(messages.tenantId, params.tenantId),
+    eq(messages.ownerEmployeeId, params.employeeId),
+    eq(messages.role, "user"),
+    eq(messages.instructionId, params.instructionId),
+    or(isNull(messages.workId), eq(messages.workId, params.workId)),
+    or(isNull(messages.workInputId), eq(messages.workInputId, params.workInputId)),
+  )).limit(2), params.employeeId);
+  if (!message || duplicate) return;
+  await linkEmployeeConversationTurnToWork({ ...params, threadId: message.threadId, userMessageId: message.id });
+}
+
 export async function persistEmployeeAssistantTurn(params: {
   tenantId: string;
   employeeId: string;
@@ -475,6 +496,7 @@ export async function persistEmployeeAssistantTurn(params: {
   workId?: string;
   workInputId?: string;
   outcomeRefs: Array<Record<string, unknown>>;
+  linkWork?: boolean;
   /** Non-sensitive stand-in REQUIRED for outcome-bearing turns (R1). */
   referenceText?: string;
 }): Promise<EmployeeConversationMessage> {
@@ -499,8 +521,8 @@ export async function persistEmployeeAssistantTurn(params: {
     tenantId: params.tenantId,
     ownerEmployeeId: params.employeeId,
     threadId: params.threadId,
-    ...(params.workId ? { activeWorkId: params.workId } : {}),
-    outcomeRefs: params.outcomeRefs,
+    ...(params.workId && params.linkWork !== false ? { activeWorkId: params.workId } : {}),
+    ...(params.linkWork !== false ? { outcomeRefs: params.outcomeRefs } : {}),
     sourceUserMessage: { instructionId: params.instructionId },
   });
   await mirrorConversationMessageToZep({

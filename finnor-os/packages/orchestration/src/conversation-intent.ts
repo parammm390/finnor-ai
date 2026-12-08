@@ -3,8 +3,56 @@ import { DocumentValuationAssumptionsSchema, type DocumentValuationAssumptions }
 export const INFORMATIONAL_QUESTION = /^(?:(?:please\s+)?(?:how|what|which|where|when|who|is|are|do|does|did|can|could|would)\b|(?:please\s+)?(?:tell me|show(?:\s+me)?|pull\s+up|find|get|give me|list|summarize|explain)\b)|\?\s*$/i;
 export const REQUESTED_WORK = /^(?:please\s+)?(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:finish|complete|draft|share|assign|schedule|reschedule|continue|resume|prepare|build|analyze|review|calculate|reconcile|compare|create|update|delete|remove|send|email|call|approve|pay|execute|run|start)\b/i;
 
+const QUOTED_TEXT = /"(?:\\.|[^"\\])*"|“[^”]*”|‘[^’]*’|```[\s\S]*?```|`[^`]*`|(?<!\w)'(?:\\.|[^'\\])*'(?!\w)/g;
+
 function unquotedInstruction(instruction: string): string {
-  return instruction.replace(/"(?:\\.|[^"\\])*"|“[^”]*”|‘[^’]*’|`[^`]*`|(?<!\w)'(?:\\.|[^'\\])*'(?!\w)/g, " ");
+  return instruction.replace(QUOTED_TEXT, " ");
+}
+
+const BUSINESS_PARAMETER = "(?:growth(?:\\s+rate)?|(?:entry|exit)(?:\\s+multiple)?|leverage|(?:ebitda\\s+)?margin|discount\\s+rate|interest\\s+rate)";
+const PARAMETER_VALUE = "[+-]?\\d+(?:\\.\\d+)?\\s*(?:%|x\\b|bps\\b|basis\\s+points\\b)";
+const PARAMETER_CHANGE = new RegExp(
+  `\\b${BUSINESS_PARAMETER}\\s+(?:(?:up|down)\\s+(?:by\\s+)?|at\\s+|to\\s+|by\\s+|=\\s*)${PARAMETER_VALUE}|^(?:lower|reduce|cut|raise|increase|decrease)\\s+(?:the\\s+)?(?:revenue\\s+)?${BUSINESS_PARAMETER}\\s+(?:by\\s+)?${PARAMETER_VALUE}|^run\\s+(?:the\\s+)?(?:revenue\\s+)?growth(?:\\s+rate)?\\s+[-−]\\s*\\d{1,5}\\s*(?:bps|basis\\s+points)\\b`,
+  "i",
+);
+
+export function textInterpretationInstruction(instruction: string): string | undefined {
+  const unquoted = instruction.replace(QUOTED_TEXT, quote => " ".repeat(quote.length));
+  const prefix = /^\s*(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:summari[sz]e|rephrase|translate|explain)\b[^:.!?;\r\n]*:/i.exec(unquoted);
+  if (!prefix) return undefined;
+  const content = instruction.slice(prefix[0].length).trimStart();
+  const quote = content.matchAll(QUOTED_TEXT).next().value;
+  return quote?.index === 0 ? unquotedInstruction(content.slice(quote[0].length)).trim() : "";
+}
+
+export function hasTextInterpretationClause(instruction: string): boolean {
+  return /(?:^|[.!?;,\n]|\b(?:and|then|also)\b)\s*(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:summari[sz]e|rephrase|translate|explain)\b/i.test(unquotedInstruction(instruction));
+}
+
+const BASE_MODEL = "(?:the\\s+)?(?:base (?:case|run)|(?:existing|current) model)";
+const PRESERVATION_STATE = "(?:unchanged|intact|as[ -]is)";
+const BASE_MODEL_SAFEGUARD = new RegExp(
+  `\\b(?:without changing ${BASE_MODEL}|(?:keep(?:ing)?|preserv(?:e|ing)) ${BASE_MODEL}(?: ${PRESERVATION_STATE})?|${BASE_MODEL} (?:must |should |will )?(?:stay|remain|(?:is |be )?kept) ${PRESERVATION_STATE})(?=\\s*(?:[.!?,;]|$|\\b(?:and|then|but)\\b))`,
+  "gi",
+);
+
+export function negatesUnderwritingParameterChange(instruction: string): boolean {
+  const value = (textInterpretationInstruction(instruction) ?? unquotedInstruction(instruction)).replace(/\s+/g, " ");
+  return value.split(/[.!?](?=\s|$)|;/).some(clause => {
+    const change = clause.replace(BASE_MODEL_SAFEGUARD, "");
+    return /\b(?:growth|exit)\b/i.test(change)
+      && /\b(?:no|not|never|avoid|without|instead of|rather than|except|skip|unchanged|\w+n['’]t)\b/i.test(change);
+  });
+}
+
+export function businessParameterChangeClauses(instruction: string): string[] {
+  return (textInterpretationInstruction(instruction) ?? unquotedInstruction(instruction))
+    .split(/[.!?](?=\s|$)|[;\n]|\b(?:and\s+then|then)\s+|\band\s+(?=(?:lower|reduce|cut|raise|increase|decrease)\b)/i)
+    .map(clause => clause.trim().replace(/^(?:and\s+|also\s+)?(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?/i, ""))
+    .filter(clause => !INFORMATIONAL_QUESTION.test(clause.replace(/\?$/, ""))
+      && !/^(?:why|if|assum(?:e|ing)|rephrase|translate|analy[sz]e|assess|compare|evaluate|identify|quantify|rank|recommend|separate|prove)\b/i.test(clause)
+      && !(clause && isSuppliedAnalysisQuestion(clause))
+      && PARAMETER_CHANGE.test(clause));
 }
 
 function hasUnclassifiedAnalysisContinuation(value: string): boolean {
