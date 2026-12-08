@@ -9,10 +9,17 @@ type Source=Extract<EvidenceSource,{kind:'artifact'}>;
 export interface DocumentPayload {bytes:string;source:Source;digest:string;version:string}
 export interface DocumentExtraction {rows:FinancialRow[];witnesses:EvidenceWitness[];reasons:string[];sourceCounts:Array<{id:string;expected:number;actual:number}>;nativeOperations:unknown[]}
 const HEADERS=['entityId','metricKey','value','periodStart','periodEnd','currencyCode','frequency','unit','calendar','consolidation','instrument','scale','sign'] as const;
-function periodInstant(raw:string):number{
+function periodInstant(raw:string){
  const explicit=/^\d{4}-\d{2}-\d{2}$/.test(raw)?raw+'T00:00:00.000Z':raw;
  const parsed=FinancialSemanticsSchema.shape.periodStart.safeParse(explicit);
- return parsed.success?Date.parse(parsed.data):NaN;
+ if(!parsed.success)return null;
+ const fraction=parsed.data.match(/\.(\d+)/)?.[1]?.replace(/0+$/,'')??'';
+ const whole=Date.parse(parsed.data.replace(/\.\d+/,''));
+ if(!Number.isFinite(whole))return null;
+ return {whole,fraction,iso:new Date(whole).toISOString().replace(/\.000Z$/,'.'+fraction.padEnd(3,'0')+'Z')};
+}
+function comparePeriod(a:NonNullable<ReturnType<typeof periodInstant>>,b:NonNullable<ReturnType<typeof periodInstant>>):number{
+ return a.whole-b.whole||(a.fraction<b.fraction?-1:a.fraction>b.fraction?1:0);
 }
 export async function parseDocumentPayload(input:DocumentPayload):Promise<DocumentExtraction>{
  const source=EvidenceSourceSchema.parse(input.source);if(source.kind!=='artifact')throw Error('ARTIFACT_SOURCE_REQUIRED');
@@ -37,7 +44,7 @@ async function parseFinancialRows(input:{
 }):Promise<DocumentExtraction>{
  const {source,bytes,selection}=input;if(bytes.length>6_000_000||sha256(bytes)!==input.digest)throw Error('DOCUMENT_BYTES_DIGEST_OR_BOUND_MISMATCH');
  const selectedPeriod=selection?{start:periodInstant(selection.periodStart),end:periodInstant(selection.periodEnd)}:null;
- if(selectedPeriod&&(!Number.isFinite(selectedPeriod.start)||!Number.isFinite(selectedPeriod.end)||selectedPeriod.start>selectedPeriod.end))throw Error('DOCUMENT_PERIOD_INTERPRETATION_UNAVAILABLE');
+ if(selectedPeriod&&(!selectedPeriod.start||!selectedPeriod.end||comparePeriod(selectedPeriod.start,selectedPeriod.end)>0))throw Error('DOCUMENT_PERIOD_INTERPRETATION_UNAVAILABLE');
  const rows:FinancialRow[]=[],witnesses:EvidenceWitness[]=[],reasons:string[]=[],nativeOperations:unknown[]=[];let allRecords=0;let records:Array<{values:Record<string,string>;anchor:EvidenceWitness['anchor'];formula:boolean;rawValue:string;ordinal:number}>=[];
  if(source.layout.format==='xlsx'){
   if(bytes.readUInt32LE(0)!==0x04034b50)throw Error('XLSX_MAGIC_REQUIRED');const pkg=new OfficePackage(bytes),ir=parseWorkbook(pkg);const sheet=ir.sheets.find(s=>s.name===source.layout.sheet);if(!sheet)throw Error('REGISTERED_XLSX_SHEET_UNAVAILABLE');
@@ -58,10 +65,10 @@ async function parseFinancialRows(input:{
   if(!headerSeen)throw Error('OCR_REGISTERED_TABLE_HEADER_UNAVAILABLE');
  }
  for(const record of records){const v=record.values;if(record.formula){reasons.push('XLSX_MATERIAL_FORMULA_CACHE_UNVERIFIED');continue;}if(HEADERS.some(h=>!v[h])){reasons.push('INCOMPLETE_TABULAR_ROW');continue;}
-  const start=periodInstant(v.periodStart!),end=periodInstant(v.periodEnd!);if(!Number.isFinite(start)||!Number.isFinite(end)||start>end){reasons.push('DOCUMENT_PERIOD_INTERPRETATION_UNAVAILABLE');continue;}
-  const parsed=FinancialSemanticsSchema.safeParse({entityType:source.subject.entityType,entityId:v.entityId,periodStart:new Date(start).toISOString(),periodEnd:new Date(end).toISOString(),unit:v.unit,currencyCode:v.currencyCode==='NONE'?null:v.currencyCode,frequency:v.frequency,calendar:v.calendar,consolidation:v.consolidation,instrument:v.instrument,scale:v.scale,sign:v.sign});if(!parsed.success){reasons.push('DOCUMENT_FINANCIAL_SEMANTICS_OR_IDENTITY_INTERPRETATION_UNAVAILABLE');continue;}const semantics=parsed.data;
+  const start=periodInstant(v.periodStart!),end=periodInstant(v.periodEnd!);if(!start||!end||comparePeriod(start,end)>0){reasons.push('DOCUMENT_PERIOD_INTERPRETATION_UNAVAILABLE');continue;}
+  const parsed=FinancialSemanticsSchema.safeParse({entityType:source.subject.entityType,entityId:v.entityId,periodStart:start.iso,periodEnd:end.iso,unit:v.unit,currencyCode:v.currencyCode==='NONE'?null:v.currencyCode,frequency:v.frequency,calendar:v.calendar,consolidation:v.consolidation,instrument:v.instrument,scale:v.scale,sign:v.sign});if(!parsed.success){reasons.push('DOCUMENT_FINANCIAL_SEMANTICS_OR_IDENTITY_INTERPRETATION_UNAVAILABLE');continue;}const semantics=parsed.data;
   if(semantics.entityId!==source.subject.entityId)continue;
-  if(selection&&selectedPeriod&&(v.metricKey!==selection.metricKey||start!==selectedPeriod.start||end!==selectedPeriod.end))continue;
+  if(selection&&selectedPeriod&&(v.metricKey!==selection.metricKey||start.iso!==selectedPeriod.start?.iso||end.iso!==selectedPeriod.end?.iso))continue;
   if(selection&&(semantics.unit!==selection.unit||semantics.currencyCode!==selection.currencyCode||semantics.frequency!==selection.frequency||semantics.calendar!==selection.calendar||semantics.consolidation!==selection.consolidation||semantics.instrument!==selection.instrument||semantics.scale!==selection.scale||semantics.sign!==selection.sign)){reasons.push('DOCUMENT_FINANCIAL_SEMANTICS_MISMATCH');continue;}
   const value=exactScale(canonicalExact(v.value!),semantics.scale,semantics.sign),normalized={...semantics,scale:'1' as const,sign:'AS_RECORDED' as const};const id=source.layout.format+':'+input.version+':'+record.ordinal+':value';
   const witness:EvidenceWitness={id,sourceKind:source.layout.format,owner:'S1_BOUND_DOCUMENT_VERSION',recordId:source.documentId,version:input.version,contentDigest:input.digest,field:'value',rawValue:record.rawValue,anchor:record.anchor,semantics,modulePath:['DocumentVersion:immutable-bytes',source.layout.format==='xlsx'?'SpreadsheetIR:raw-xml-value':source.layout.format==='pdf'?'PDFParse:actual-page-text':'AppleVision:actual-image-regions',...(source.layout.format==='image'?['AppleVision:binary:'+process.env.FINNOR_P4_OCR_SHA256]:[]),'P4:registered-table-layout','P4:exact-scale-sign'],uncertainty:['SOURCE_ASSERTION_NOT_CANONICAL_TRUTH',...(source.layout.format==='image'?['OCR_CONFIDENCE_NOT_CALIBRATED']:[])]};

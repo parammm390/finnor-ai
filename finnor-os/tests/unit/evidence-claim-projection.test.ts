@@ -129,10 +129,13 @@ describe("P4 revenue exhibit claim projection", () => {
     { rowKind: "uncached formula", presence: "UNKNOWN", reason: "INCOMPLETE_SOURCE_COVERAGE" },
     { rowKind: "matching period", presence: "PRESENT", reason: null },
     { rowKind: "different period", presence: "MISSING", reason: "MISSING_SOURCE" },
+    { rowKind: "matching sub-millisecond period", presence: "PRESENT", reason: null },
+    { rowKind: "different sub-millisecond period", presence: "MISSING", reason: "MISSING_SOURCE" },
   ])("distinguishes an exact match, clean absence, and incomplete coverage ($rowKind)", async ({ rowKind, presence, reason }) => {
     const headers = ["entityId", "metricKey", "value", "periodStart", "periodEnd", "currencyCode", "frequency", "unit", "calendar", "consolidation", "instrument", "scale", "sign"];
     const columns = { entityId: "A", metricKey: "B", value: "C", periodStart: "D", periodEnd: "E", currencyCode: "F", frequency: "G", unit: "H", calendar: "I", consolidation: "J", instrument: "K", scale: "L", sign: "M" };
-    const values = [root.entityId, rowKind === "unrelated" ? "unrelated_metric" : "revenue", "105.50", "2025-01-01", "2025-12-31", "USD", "annual", "currency", "OWNER_RECORDED", "OWNER_SUBJECT_ONLY", "UNSPECIFIED", "1", "AS_RECORDED"];
+    const exactFraction = rowKind === "matching sub-millisecond period";
+    const values = [root.entityId, rowKind === "unrelated" ? "unrelated_metric" : "revenue", "105.50", "2025-01-01", exactFraction ? "2025-12-31T01:00:00.000100+01:00" : "2025-12-31", "USD", "annual", "currency", "OWNER_RECORDED", "OWNER_SUBJECT_ONLY", "UNSPECIFIED", "1", "AS_RECORDED"];
     const row = (cells: string[], n: number) => `<row r="${n}">${cells.map((value, i) => {
       const address = String.fromCharCode(65 + i) + n;
       return rowKind === "cached formula" && address === "C2" ? '<c r="C2"><f>100+5.5</f><v>105.5</v></c>' : `<c r="${address}" t="inlineStr"><is><t>${xmlEscape(value)}</t></is></c>`;
@@ -148,15 +151,18 @@ describe("P4 revenue exhibit claim projection", () => {
       kind: "artifact" as const, subject: root, metricKey: "revenue",
       documentId: root.entityId, documentVersionId: root.entityId,
       layout: { format: "xlsx" as const, sheet: "Sourcing Indication TEST v1", headerRow: 1, columns },
-      periodStart: "2025-01-01T01:00:00+01:00", periodEnd: rowKind === "different period" ? "2025-12-31T00:00:01Z" : "2025-12-31T00:00:00Z",
+      periodStart: "2025-01-01T01:00:00+01:00",
+      periodEnd: rowKind.includes("sub-millisecond") ? "2025-12-31T00:00:00.0001Z" : rowKind === "different period" ? "2025-12-31T00:00:01Z" : "2025-12-31T00:00:00Z",
       unit: semantics.unit, currencyCode: semantics.currencyCode,
       frequency: semantics.frequency, calendar: semantics.calendar, consolidation: semantics.consolidation,
       instrument: semantics.instrument, scale: semantics.scale, sign: semantics.sign,
     };
     const extracted = await parseDocumentPayload({ bytes: bytes.toString("base64"), source, digest: sha256(bytes), version: source.documentVersionId });
-    if (rowKind === "matching period") {
+    if (presence === "PRESENT") {
       expect(extracted.reasons).toEqual([]);
-      expect(extracted.rows).toMatchObject([{ metricKey: "revenue", value: "105.5", semantics }]);
+      expect(extracted.rows).toMatchObject([{ metricKey: "revenue", value: "105.5", semantics: {
+        ...semantics, periodEnd: exactFraction ? "2025-12-31T00:00:00.0001Z" : semantics.periodEnd,
+      } }]);
       return;
     }
     expect(extracted.rows).toEqual([]);
