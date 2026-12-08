@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isCanonicalAnalysisRead } from "../../packages/orchestration/src/canonical-analysis";
+import { exactGrowthAndExitRequest } from "../../packages/orchestration/src/objective-success";
 import type { DomainAction } from "@finnor/shared-types";
 import { classifyInstructionRoute, finalizeInstructionRoute, interpretOperationalQuery, isConversationalTurn } from "@finnor/orchestration";
 
@@ -80,6 +81,15 @@ describe("instruction-routing policy", () => {
       route: "QUERY",
       reasonCodes: ["deterministic_canonical_read"],
     });
+  });
+
+  it.each([
+    "Compare existing underwriting runs with growth down 300bps and exit at 9x",
+    "Show existing underwriting runs with growth down 300bps and exit at 9x",
+  ])("keeps existing underwriting runs read-only: %s", instruction => {
+    expect(isCanonicalAnalysisRead(instruction)).toBe(true);
+    expect(classifyInstructionRoute({ instruction, fastReadDecision: query }).route).toBe("QUERY");
+    expect(exactGrowthAndExitRequest(instruction)).toBeNull();
   });
 
   it("keeps an unsupported non-business question off the heavy objective planner", () => {

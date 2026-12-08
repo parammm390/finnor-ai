@@ -42,7 +42,8 @@ export function businessParameterChangeClauses(instruction: string): string[] {
   return (textInterpretationInstruction(instruction) ?? unquotedInstruction(instruction))
     .split(/[.!?](?=\s|$)|[;\n]|\b(?:and\s+then|then)\s+|\band\s+(?=(?:lower|reduce|cut|raise|increase|decrease)\b)/i)
     .map(clause => clause.trim().replace(/^(?:and\s+|also\s+)?(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?/i, ""))
-    .filter(clause => !/^(?:what|how|which|why|when|where|who|is|are|do|does|did|can|could|would|if|assum(?:e|ing)|summari[sz]e|rephrase|translate|explain)\b/i.test(clause)
+    .filter(clause => !INFORMATIONAL_QUESTION.test(clause.replace(/\?$/, ""))
+      && !/^(?:why|if|assum(?:e|ing)|rephrase|translate|analy[sz]e|assess|compare|evaluate|identify|quantify|rank|recommend|separate|prove)\b/i.test(clause)
       && !(clause && isSuppliedAnalysisQuestion(clause))
       && PARAMETER_CHANGE.test(clause));
 }
