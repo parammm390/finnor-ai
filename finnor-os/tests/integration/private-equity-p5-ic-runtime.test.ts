@@ -30,6 +30,7 @@ import {
   satisfyIcCondition,
   selectIcMemoVersion as selectIcMemoVersionExact,
   withdrawIcCase,
+  waiveIcQuestion,
   type IcPolicySnapshot,
   type PeMutationContext,
   selectPrimaryIcUnderwritingRun as selectPrimaryIcUnderwritingRunExact,
@@ -1132,6 +1133,32 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
       await admin.query("UPDATE finnor_os.employee_role_assignments SET active=false WHERE tenant_id=$1 AND role_id=$2", [tenantA, roleId]);
       await admin.query("UPDATE finnor_os.users SET role='owner' WHERE tenant_id=$1 AND id=$2", [tenantA, employee]);
     }
+  }, 120_000);
+
+  it("retains expired question evidence without blocking voting after a governed waiver", async () => {
+    const fixture = await buildRaceFixture({ stage: "READY_FOR_VOTE", answeredOptionalQuestion: true });
+    const questionId = fixture.questionId!;
+    const expired = await attachIcQuestionSource(ctxA, {
+      icCaseId: fixture.icCaseId, questionId, expectedQuestionVersion: fixture.questionVersion!,
+      link: { source: { kind: "UNDERWRITING_RUN", underwritingRunId: fixture.runId }, relationship: "ANSWERS",
+        expiresAt: new Date(Date.now() - 1_000).toISOString(), idempotencyKey: randomUUID() },
+    });
+    const blocker = `SOURCE_EXPIRED:${expired.link.id}`;
+    expect((await votingBasis(fixture)).workspace.packetRevision?.blockedReasons).toContain(blocker);
+    await waiveIcQuestion(ctxA, {
+      icCaseId: fixture.icCaseId, questionId, expectedQuestionVersion: Number(expired.question.version),
+      reason: "Proceed without relying on this clarification.", idempotencyKey: randomUUID(),
+    });
+    const reviewed = await votingBasis(fixture);
+    expect(reviewed.workspace.packetRevision?.blockedReasons).not.toContain(blocker);
+    expect(reviewed.workspace.questions.find((question) => question.id === questionId)).toMatchObject({
+      state: "WAIVED", sources: expect.arrayContaining([expect.objectContaining({ id: expired.link.id })]),
+    });
+    await expect(openIcVotingExact(ctxA, {
+      icCaseId: fixture.icCaseId, recommendationId: fixture.recommendationId, memoId: fixture.memoId,
+      underwritingRunId: fixture.runId, expectedCaseVersion: reviewed.caseVersion,
+      expectedPacketRevision: reviewed.workspace.packetRevision!.id, idempotencyKey: randomUUID(),
+    })).resolves.toMatchObject({ case: { state: "VOTING" } });
   }, 120_000);
 
   it("does not open a current packet with expired recommendation evidence", async () => {

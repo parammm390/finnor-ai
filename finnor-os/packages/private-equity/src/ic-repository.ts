@@ -472,7 +472,7 @@ async function readPacketRevisionTx(
         (link.owner_kind='RECOMMENDATION' AND link.owner_id=$4)
         OR (link.owner_kind='QUESTION' AND EXISTS (SELECT 1 FROM finnor_os.pe_ic_questions question
           WHERE question.tenant_id=link.tenant_id AND question.ic_case_id=link.ic_case_id
-            AND question.id=link.owner_id AND question.state<>'SUPERSEDED'))
+            AND question.id=link.owner_id AND question.state NOT IN ('WAIVED', 'SUPERSEDED')))
       ) ORDER BY link.id`, [...args, process.current_recommendation_id],
   )).rows;
   const blockedReasons = underwriting ? [...underwriting.blockers] : ["UNDERWRITING_UNPINNED"];
