@@ -15,6 +15,15 @@ describe("Objective business-success contract", () => {
       .toEqual({ growthDecreaseBps: 300, exitMultiple: "9" });
   });
 
+  it.each([
+    "Set exit at 9x, but do not lower growth 300bps",
+    "Set exit at 9x, but do not take growth down 300bps",
+    "Take growth down 300bps and exit at 9x. Never change growth.",
+    "Take growth down 300bps, but don't set exit at 9x",
+  ])("does not bind an exact scenario from a negated change: %s", instruction => {
+    expect(exactGrowthAndExitRequest(instruction)).toBeNull();
+  });
+
   it("publishes the optional workbook decision kind accepted by Objective intake and redirect", () => {
     const condition = {
       version: 1, statement: "Verify a posted vendor credit", mode: "all", source: "explicit",

@@ -185,6 +185,7 @@ export function privateEquityWorldObjectiveSuccessCondition(objective: string): 
 
 /** Only an explicit growth-rate decrease and exit multiple qualify for this exact financial contract. */
 export function exactGrowthAndExitRequest(objective: string): { growthDecreaseBps: number; exitMultiple: string } | null {
+  if (/\b(?:not|no|never|without|avoid|skip|unchanged|instead\s+of|rather\s+than)\b|\b\w+n['’]t\b/i.test(objective)) return null;
   const changes = businessParameterChangeClauses(objective).join("; ");
   const growth = /\b(?:(?:revenue\s+)?growth\s+(?:down(?:\s+by)?|lower(?:ed)?\s+by|reduc(?:e|ed)\s+by)\s+|(?:lower|reduce|cut|decrease)\s+(?:the\s+)?(?:revenue\s+)?growth(?:\s+rate)?\s+(?:by\s+)?)(\d{1,5})\s*(?:bps|basis\s+points)\b/i.exec(changes);
   const exit = /\bexit(?:\s+multiple)?\s+(?:at|to)\s+((?:0|[1-9]\d*)(?:\.\d+)?)\s*x\b/i.exec(changes);
