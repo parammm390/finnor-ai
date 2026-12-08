@@ -96,6 +96,9 @@ import { evaluateDiligenceWake } from "@finnor/private-equity/src/economic-orche
 import { resolvePrivateEquityDealReference } from "@finnor/private-equity/src/operational-queries";
 import { canExerciseAuthority, employeeAuthoritySnapshot, evaluateAuthority } from "@finnor/authority";
 import { listAvailableIdentityAccess } from "@finnor/security";
+import { LLMProviderContextCapacityError } from "@finnor/tools/llm";
+import { LLMContextBudgetError } from "@finnor/tools/model-context";
+import { ConversationContextCapacityError } from "./conversation-prompt";
 import { resolveProviderForPurpose, type LLMChannel, type LLMProvider } from "./llm";
 import { plannerActionTypesForVertical, planningCapabilitiesForVertical, type PluginRegistry } from "./plugin-registry";
 import { LLMPlanner, type Planner, type PlanningResult } from "./planner";
@@ -3383,6 +3386,10 @@ export class ObjectiveLoopRuntime {
         const failure = failureShape(error);
         if (canonicalAttempt) await finishCanonicalWorkPlannerAttempt({ tenantId: params.tenantId, attemptId: canonicalAttempt.id, status: failure.timeout ? "timed_out" : "failed", failure });
         await finishPlannerAttempt(params.tenantId, attempt.id, failure.timeout ? "timed_out" : "failed", this.compatibilityPlanner?.providerName ?? "canonical_candidate_planner", undefined, failure);
+        if (error instanceof LLMProviderContextCapacityError || error instanceof ConversationContextCapacityError || error instanceof LLMContextBudgetError) {
+          const reason = "Planning stopped because no available model can use the required context. Try a shorter request in a new Investigation, or ask your workspace admin to check the model configuration.";
+          return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "blocked", reason, progressMade: false, failure })).outcome;
+        }
         const [updated] = await withTenant(params.tenantId, (db) => db.update(workObjectiveLoops).set({ plannerFailureCount: sql`${workObjectiveLoops.plannerFailureCount} + 1`, reason: String(failure.message), updatedAt: new Date() }).where(eq(workObjectiveLoops.id, loop.id)).returning());
         if ((updated?.plannerFailureCount ?? loop.plannerFailureCount + 1) >= loop.maxPlannerFailures) {
           return (await finishIteration({ tenantId: params.tenantId, loop: updated ?? loop, step, outcome: "failed", reason: "Objective candidate planning exhausted its configured recovery attempts.", progressMade: false, failure })).outcome;

@@ -27,4 +27,8 @@ describe("Investigation Canvas progress", () => {
     expect(investigationProgress({ ...idle, workStatus: "completed", trace: trace("verifying") })).toBeNull()
     expect(investigationProgress(idle)).toBeNull()
   })
+
+  it("keeps a canonical blocker visible after the instruction ends", () => {
+    expect(investigationProgress({ ...idle, workStatus: "blocked", trace: { ...trace("failed"), terminal: true } })?.title).toBe("Work is blocked")
+  })
 })

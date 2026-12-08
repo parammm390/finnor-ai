@@ -23,6 +23,7 @@ import {
   type PlanningResult,
 } from "@finnor/orchestration";
 import type { MemorySnapshot, ObjectiveSuccessCondition, TenantContext } from "@finnor/shared-types";
+import { LLMProviderContextCapacityError } from "@finnor/tools/llm";
 import { migrate } from "../../packages/db/migrate";
 import { assertDisposableDatabaseTarget } from "../../packages/db/production-target-guard";
 
@@ -150,6 +151,29 @@ describe.skipIf(!available)("Phase 6 PlanGraph + ObjectiveLoop runtime", () => {
   afterAll(async () => {
     await closePool();
     await admin?.end();
+  });
+
+  it("blocks an Objective without retrying when its planner has no context capacity", async () => {
+    const planner = new MultiNodeQueryPlanner();
+    planner.plan = async () => {
+      planner.calls += 1;
+      throw new LLMProviderContextCapacityError();
+    };
+    const runtime = new FinnorOrchestrator({ planner });
+    const ctx: TenantContext = { tenantId, userId: "system:p6-runtime-certification", role: "owner" };
+    const objective = await runtime.startObjective("Verify this Work through two causally ordered reads.", ctx, {
+      idempotencyKey: `p6-plan-context-capacity:${randomUUID()}`,
+      deferInitialIteration: true,
+    });
+    const job = { tenantId, workId: objective.workId, objectiveLoopId: objective.objectiveLoopId };
+    expect(await runtime.runObjectiveIteration(job)).toBe("blocked");
+    expect(await runtime.runObjectiveIteration(job)).toBe("blocked");
+    expect(planner.calls).toBe(1);
+    const [result] = await admin.query(
+      `SELECT w.status, l.state, l.reason FROM finnor_os.work_objective_loops l JOIN finnor_os.works w ON w.id=l.work_id WHERE l.id=$1`,
+      [job.objectiveLoopId],
+    ).then(({ rows }) => rows);
+    expect(result).toMatchObject({ status: "blocked", state: "blocked", reason: expect.stringContaining("no available model") });
   });
 
   it("continues one immutable multi-node graph and completes only through the selected check", async () => {

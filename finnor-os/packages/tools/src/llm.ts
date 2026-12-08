@@ -18,7 +18,7 @@ import { and, eq, gte, sql } from "drizzle-orm";
 import { initObservability, Sentry } from "./observability";
 import { observeAiOperation } from "./langfuse";
 import { orderProvidersByHealth, recordOutcome } from "./provider-health";
-import { compositeContextWindowTokens, LLMContextBudgetError } from "./model-context";
+import { BEDROCK_MANTLE_BASE_URL, compositeContextWindowTokens, LLMContextBudgetError } from "./model-context";
 import type { ComputeResourceLease } from "@finnor/db";
 import type { SpecialistIamSessionLease } from "../../governed-execution/src/specialist-contract";
 
@@ -148,6 +148,13 @@ export class LLMProviderSelectionError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "LLMProviderSelectionError";
+  }
+}
+
+export class LLMProviderContextCapacityError extends LLMProviderSelectionError {
+  constructor() {
+    super("No configured provider can fit the required conversation context");
+    this.name = "LLMProviderContextCapacityError";
   }
 }
 
@@ -594,7 +601,6 @@ class OpenAICompatibleProvider implements LLMProvider {
   }
 }
 
-const MANTLE_BASE = "https://bedrock-mantle.us-east-1.api.aws/v1";
 const MANTLE_MODELS = {
   "mantle-deepseek": "deepseek.v3.2",
   "mantle-openai-oss": "openai.gpt-oss-120b",
@@ -816,7 +822,7 @@ export class CompositeProvider implements LLMProvider {
         throw error;
       }
     });
-    if (!eligible.length) throw new LLMProviderSelectionError("No configured provider can fit the required conversation context");
+    if (!eligible.length) throw new LLMProviderContextCapacityError();
     return new CompositeProvider(eligible);
   }
 
@@ -984,7 +990,7 @@ function addProvider(name: string, factory: () => LLMProvider, configured: () =>
 const bedrockConfigured = () => process.env.AWS_BEDROCK_AUTH_MODE === "iam" || Boolean(bedrockApiKey());
 for (const [name, model] of Object.entries(MANTLE_MODELS)) {
   addProvider(name, () => new OpenAICompatibleProvider(name, mantleSelected() ? mantleKey() : undefined, model,
-    `${MANTLE_BASE}/chat/completions`, true),
+    `${BEDROCK_MANTLE_BASE_URL}/chat/completions`, true),
     () => mantleSelected() && Boolean(mantleKey()));
 }
 const mistralConfigured = () => Boolean(process.env.MISTRAL_API_KEY);
@@ -1232,7 +1238,7 @@ export async function verifyLLMReadiness() {
   if (!models.length) return base;
   const modes = new Map<string, string>();
   try {
-    const response = await fetch(`${MANTLE_BASE}/models`, {
+    const response = await fetch(`${BEDROCK_MANTLE_BASE_URL}/models`, {
       headers: { Authorization: `Bearer ${mantleKey()}` },
       redirect: "error",
       signal: AbortSignal.timeout(5_000),

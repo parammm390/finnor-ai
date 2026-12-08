@@ -13,6 +13,7 @@ export function investigationProgress({ submitting, trace, workStatus, hasPendin
   const status = workStatus ?? trace?.lifecycle?.status
   if (hasPendingReview || status === "awaiting_approval")
     return { title: "Needs your review", detail: "Open the Thread to review the pending action." }
+  if (status === "blocked") return { title: "Work is blocked", detail: "Check the Thread or open work details to see what’s blocking it." }
   if (status === "recovery" || status === "failed" || (trace?.terminal && trace.phase === "failed"))
     return { title: "Work needs attention", detail: "Open the Thread to see the available recovery options." }
   if (trace?.terminal || instructionTerminalPhase(status)) return null
@@ -20,7 +21,6 @@ export function investigationProgress({ submitting, trace, workStatus, hasPendin
   const latest = trace?.events.at(-1)
   if (latest?.phase === "clarification_required")
     return { title: "Needs your input", detail: instructionEventDisplay(latest).detail ?? "Open the Thread to see what’s needed." }
-  if (status === "blocked") return { title: "Work is blocked", detail: "Check the Thread or open work details to see what’s blocking it." }
   if (status === "waiting") return { title: "Work is waiting", detail: "Check the Thread or open work details to see what’s needed." }
   if (latest?.phase === "verifying") return { title: "Checking the result", detail: "CENTROPY is verifying the work before reporting back." }
   if (status === "executing" || (latest && ["dispatched", "executing", "step_progress"].includes(latest.phase)))

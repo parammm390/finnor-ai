@@ -63,6 +63,13 @@ const MISTRAL_PROFILES: ReadonlyMap<string, CapacityProfile> = new Map([
   ["mistral-small-latest", { tokens: 128_000, source: "https://docs.mistral.ai/vibe/code/cli/configuration" }],
 ]);
 
+export const BEDROCK_MANTLE_BASE_URL = "https://bedrock-mantle.us-east-1.api.aws/v1";
+const MANTLE_PROFILE_IDS = new Map([
+  ["mantle-deepseek:deepseek.v3.2", "deepseek.v3.2"],
+  ["mantle-openai-oss:openai.gpt-oss-120b", "openai.gpt-oss-120b-1:0"],
+  ["mantle-qwen:qwen.qwen3-32b", "qwen.qwen3-32b-v1:0"],
+]);
+
 function hash(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
@@ -114,9 +121,12 @@ function identityCapacity(identity: LLMProviderQualificationIdentity, configured
     case "openai-compatible": {
       const officialMistral = identity.name === "mistral"
         && identity.endpointSha256 === hash("https://api.mistral.ai/v1/chat/completions");
+      const mantleProfileId = identity.endpointSha256 === hash(`${BEDROCK_MANTLE_BASE_URL}/chat/completions`)
+        ? MANTLE_PROFILE_IDS.get(`${identity.name}:${identity.model}`) : undefined;
       return capacityForModel(
         `openai-compatible:${identity.name}:${identity.endpointSha256}:${identity.model}`,
-        officialMistral ? MISTRAL_PROFILES.get(identity.model) : undefined,
+        mantleProfileId ? BEDROCK_PROFILES.get(mantleProfileId)
+          : officialMistral ? MISTRAL_PROFILES.get(identity.model) : undefined,
         configured,
       );
     }
