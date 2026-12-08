@@ -230,7 +230,7 @@ function scopedSummaryRequest(objective: string, dealId?: string): OperationalQu
   const parsed = parseStandaloneRead(objective);
   if (!parsed) return null;
   const { subject, target } = parsed;
-  if (!target && /^(?:workforce status|agent activity|open work items)$/.test(subject)) {
+  if (!target && /^(?:workforce status|agent activity)$/.test(subject)) {
     const interpreted = interpretOperationalQuery(`Show ${subject}`);
     return interpreted.route === "fast_read" ? interpreted.request : null;
   }

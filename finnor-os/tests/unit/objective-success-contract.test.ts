@@ -36,6 +36,7 @@ describe("Objective business-success contract", () => {
   });
 
   it.each([
+    "Prepare a short summary of open work items",
     "Prepare a short summary of open closing conditions for Project Cedar with owners",
     "Summarize open findings for Project Cedar by severity",
     "Summarize deal workstreams with deadlines for Project Cedar",
