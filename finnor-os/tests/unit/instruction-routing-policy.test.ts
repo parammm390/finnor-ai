@@ -24,14 +24,27 @@ function action(overrides: Partial<DomainAction> = {}): DomainAction {
 }
 
 describe("instruction-routing policy", () => {
-  function routeAsIntake(instruction: string) {
-    return classifyInstructionRoute({ instruction, fastReadDecision: interpretOperationalQuery(instruction), conversational: isConversationalTurn(instruction) });
+  function routeAsIntake(instruction: string, activeContext?: Record<string, unknown>) {
+    return classifyInstructionRoute({ instruction, fastReadDecision: interpretOperationalQuery(instruction), conversational: isConversationalTurn(instruction), activeContext });
   }
 
   it.each(["wassup", "nice, thanks for that", "good to see you", "👍", "I have a question"])(
     "keeps unmatched conversational turns off the Objective lane: %s",
     (instruction) => expect(routeAsIntake(instruction).route).toBe("CONVERSATION"),
   );
+
+  it.each([
+    ["Take growth down 300bps and exit at 9x", "exact_underwriting_scenario"],
+    ["Could you bring EBITDA margin up 250 basis points?", "business_parameter_change"],
+    ["Rebase the discount rate to 12.5%", "business_parameter_change"],
+  ])("governs a business parameter change for a selected deal: %s", (instruction, reasonCode) => {
+    expect(routeAsIntake(instruction, { selectedEntities: [{ entityType: "pe_deal", entityId: "152e20ce-7cfc-48b4-9d65-a084ed2ce633" }] }))
+      .toMatchObject({ route: "OBJECTIVE", reasonCodes: [reasonCode] });
+  });
+
+  it("keeps parameter questions conversational", () => {
+    expect(routeAsIntake("What if growth is down 300bps in this hypothetical example?").route).toBe("CONVERSATION");
+  });
 
   it.each([
     "Hey, update the closing condition after the lender confirms",

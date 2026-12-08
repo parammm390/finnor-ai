@@ -2,8 +2,9 @@ import type { DomainAction, OperatingInteractionContext } from "@finnor/shared-t
 import type { PlanGraph } from "@finnor/planning";
 import type { OperationalQueryDecision } from "./fast-read-lane";
 import { isConsequentialAction } from "./compiler";
-import { INFORMATIONAL_QUESTION, REQUESTED_WORK, hasRequestedBusinessEffect, isDocumentFinancialReviewQuestion, isReadOnlyConversationQuestion, isSuppliedAnalysisQuestion } from "./conversation-intent";
+import { INFORMATIONAL_QUESTION, REQUESTED_WORK, hasRequestedBusinessEffect, isBusinessParameterChange, isDocumentFinancialReviewQuestion, isReadOnlyConversationQuestion, isSuppliedAnalysisQuestion } from "./conversation-intent";
 import { ATOMIC_VERB } from "./instruction-effects";
+import { exactGrowthAndExitRequest } from "./objective-success";
 
 export const INSTRUCTION_ROUTING_POLICY_VERSION = 1 as const;
 
@@ -67,6 +68,9 @@ export function classifyInstructionRoute(input: {
   if (input.conversational) return { version: 1, route: "CONVERSATION", reasonCodes: ["non_business_conversation"] };
   if (isDocumentFinancialReviewQuestion(input.instruction)) return { version: 1, route: "CONVERSATION", reasonCodes: ["document_financial_review"] };
   if (isSuppliedAnalysisQuestion(input.instruction)) return { version: 1, route: "CONVERSATION", reasonCodes: ["supplied_conditional_analysis"] };
+  if (isBusinessParameterChange(input.instruction)) {
+    return { version: 1, route: "OBJECTIVE", reasonCodes: [exactGrowthAndExitRequest(input.instruction) ? "exact_underwriting_scenario" : "business_parameter_change"] };
+  }
   const requestedEffect = hasRequestedBusinessEffect(input.instruction);
   if (!requestedEffect && input.fastReadDecision.route === "fast_read") {
     return { version: 1, route: "QUERY", reasonCodes: ["deterministic_canonical_read"], queryDecision: input.fastReadDecision };

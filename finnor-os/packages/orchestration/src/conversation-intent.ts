@@ -7,6 +7,13 @@ function unquotedInstruction(instruction: string): string {
   return instruction.replace(/"(?:\\.|[^"\\])*"|“[^”]*”|‘[^’]*’|`[^`]*`|(?<!\w)'(?:\\.|[^'\\])*'(?!\w)/g, " ");
 }
 
+export function isBusinessParameterChange(instruction: string): boolean {
+  const value = unquotedInstruction(instruction).trim()
+    .replace(/^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?/i, "");
+  if (/^(?:what|how|which|why|when|where|who|is|are|do|does|did|can|could|would|if|explain)\b/i.test(value)) return false;
+  return /\b(?:growth(?:\s+rate)?|(?:entry|exit)(?:\s+multiple)?|leverage|(?:ebitda\s+)?margin|discount\s+rate|interest\s+rate)\s+(?:(?:up|down)\s+(?:by\s+)?|at\s+|to\s+|by\s+|=\s*)(?:[+-]?\d+(?:\.\d+)?)\s*(?:%|x\b|bps\b|basis\s+points\b)/i.test(value);
+}
+
 function hasUnclassifiedAnalysisContinuation(value: string): boolean {
   if (!/\b(?:hypothetical|synthetic|supplied|given|following|assume|assuming|example)\b/i.test(value)) return false;
   const clauses = value.split(/(?:[.!?](?=\s|$)|;|\r?\n|,|\b(?:and(?: then)?|then|also|now|but)\s+)/i).slice(1);
