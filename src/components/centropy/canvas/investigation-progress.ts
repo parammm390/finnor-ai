@@ -11,14 +11,15 @@ export function investigationProgress({ submitting, trace, workStatus, hasPendin
 }): { title: string; detail: string } | null {
   if (submitting) return { title: "Sending your request", detail: "Progress will appear here once your request is received." }
   const status = workStatus ?? trace?.lifecycle?.status
+  const terminal = instructionTerminalPhase(status)
+  if (terminal && terminal !== "failed") return null
   if (hasPendingReview || status === "awaiting_approval")
     return { title: "Needs your review", detail: "Open the Thread to review the pending action." }
   if (status === "blocked") return { title: "Work is blocked", detail: "Check the Thread or open work details to see what’s blocking it." }
-  if (status === "recovery" || status === "failed" || (trace?.terminal && trace.phase === "failed"))
+  if (status === "recovery" || status === "failed" || (!workStatus && trace?.terminal && trace.phase === "failed"))
     return { title: "Work needs attention", detail: "Open the Thread to see the available recovery options." }
-  if (trace?.terminal || instructionTerminalPhase(status)) return null
-
-  const latest = trace?.events.at(-1)
+  if (!workStatus && trace?.terminal) return null
+  const latest = trace?.terminal ? undefined : trace?.events.at(-1)
   if (latest?.phase === "clarification_required")
     return { title: "Needs your input", detail: instructionEventDisplay(latest).detail ?? "Open the Thread to see what’s needed." }
   if (status === "waiting") return { title: "Work is waiting", detail: "Check the Thread or open work details to see what’s needed." }

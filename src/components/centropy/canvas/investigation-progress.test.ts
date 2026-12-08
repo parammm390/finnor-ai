@@ -31,4 +31,11 @@ describe("Investigation Canvas progress", () => {
   it("keeps a canonical blocker visible after the instruction ends", () => {
     expect(investigationProgress({ ...idle, workStatus: "blocked", trace: { ...trace("failed"), terminal: true } })?.title).toBe("Work is blocked")
   })
+
+  it("uses canonical Work state when a retry leaves the terminal instruction trace unchanged", () => {
+    const failedTrace = { ...trace("failed"), terminal: true }
+    expect(investigationProgress({ ...idle, trace: failedTrace })?.title).toBe("Work needs attention")
+    expect(investigationProgress({ ...idle, workStatus: "executing", trace: failedTrace })?.title).toBe("Working on your request")
+    expect(investigationProgress({ ...idle, workStatus: "completed", trace: failedTrace })).toBeNull()
+  })
 })
