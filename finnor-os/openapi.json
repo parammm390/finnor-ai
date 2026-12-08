@@ -33543,6 +33543,62 @@
       }
     },
     "/api/threads": {
+      "get": {
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "botPackId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "deal_to_verified_closing_readiness",
+                "deal_request_resolution",
+                "critical_deal_dependency_resolution",
+                "general_operator_objective"
+              ]
+            },
+            "description": "Filter private Investigations by their recorded bot responsibility."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Caller-owned Investigation page, including the responsibility of conversations started with a bot."
+          },
+          "400": {
+            "description": "Invalid bot responsibility, cursor or limit"
+          },
+          "401": {
+            "description": "Current authenticated bearer required"
+          },
+          "403": {
+            "description": "Active canonical human principal required"
+          }
+        }
+      },
       "post": {
         "security": [
           {
@@ -33564,6 +33620,30 @@
                     "type": "string",
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "bot": {
+                    "type": "object",
+                    "properties": {
+                      "packId": {
+                        "type": "string",
+                        "enum": [
+                          "deal_to_verified_closing_readiness",
+                          "deal_request_resolution",
+                          "critical_deal_dependency_resolution",
+                          "general_operator_objective"
+                        ]
+                      },
+                      "requestId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    },
+                    "required": [
+                      "packId",
+                      "requestId"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "additionalProperties": false
@@ -33573,10 +33653,10 @@
         },
         "responses": {
           "201": {
-            "description": "Private Investigation created, or the caller's existing exact Work Investigation reused with its current Objective. No Work or business execution is created."
+            "description": "Private Investigation created, the caller's existing exact Work Investigation reused, or the caller's bot request deduplicated. Creating a conversation does not create Work."
           },
           "400": {
-            "description": "Strict title or Work reference rejected"
+            "description": "Invalid title, Work reference or bot responsibility. Bot and Work reference cannot be supplied together."
           },
           "401": {
             "description": "Current authenticated bearer required"

@@ -1,5 +1,6 @@
 import { centropyGet, centropyPost } from "@/components/centropy/lib/api"
 import { z } from "zod"
+import type { OutcomePackId } from "../../../../finnor-os/packages/shared-types/src/outcome-packs"
 import {
   ConversationThreadSummarySchema,
   LoadedConversationThreadSchema,
@@ -12,8 +13,12 @@ const InvestigationPageSchema = z.object({
   nextCursor: z.string().max(512).nullable(),
 })
 
-export async function listInvestigationPage(limit = 30, cursor?: string) {
-  const response = await centropyGet<unknown>("threads", { limit: String(limit), ...(cursor === undefined ? {} : { cursor }) })
+export async function listInvestigationPage(limit = 30, cursor?: string, botPackId?: OutcomePackId) {
+  const response = await centropyGet<unknown>("threads", {
+    limit: String(limit),
+    ...(cursor === undefined ? {} : { cursor }),
+    ...(botPackId ? { botPackId } : {}),
+  })
   return InvestigationPageSchema.parse(response)
 }
 
@@ -22,9 +27,11 @@ export async function listInvestigations(limit = 30): Promise<ConversationThread
   return (await listInvestigationPage(limit)).threads
 }
 
-export async function createInvestigation(title?: string): Promise<ConversationThreadSummary> {
-  const response = await centropyPost<unknown>("threads", title ? { title } : {})
-  return ConversationThreadSummarySchema.parse((response as { thread?: unknown })?.thread)
+export async function createInvestigation(title?: string, bot?: { packId: OutcomePackId; requestId: string }): Promise<ConversationThreadSummary> {
+  const response = await centropyPost<unknown>("threads", { ...(title ? { title } : {}), ...(bot ? { bot } : {}) })
+  const { thread } = z.object({ thread: ConversationThreadSummarySchema }).parse(response)
+  if (bot && thread.botPackId !== bot.packId) throw new Error("The conversation could not be linked to the selected bot.")
+  return thread
 }
 
 export async function loadInvestigation(

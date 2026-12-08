@@ -69,7 +69,7 @@ import { PeDigitalTwinRequestSchema } from "../apps/api/lib/pe-digital-twin";
 import { OperatingProfileUpdateSchema } from "../apps/api/lib/operating-profile";
 import { UserPreferencesPatchSchema } from "../apps/api/lib/user-preferences";
 import { WorkflowRunControlSchema } from "../apps/api/lib/run-control-route";
-import { CreateThreadSchema, DeletePushSubscriptionSchema, EmptyProductControlSchema, GoogleConnectionStartSchema, HumanClosingActionSchema, InitiateCompensationSchema, PushSubscriptionSchema, ResolveReconciliationSchema, SubmitCorrectionSchema } from "../apps/api/lib/product-control-schemas";
+import { ConversationBotPackSchema, CreateThreadSchema, DeletePushSubscriptionSchema, EmptyProductControlSchema, GoogleConnectionStartSchema, HumanClosingActionSchema, InitiateCompensationSchema, PushSubscriptionSchema, ResolveReconciliationSchema, SubmitCorrectionSchema } from "../apps/api/lib/product-control-schemas";
 import { PE_ENTITY_TYPES, PE_WORLD_ROOT_TYPES } from "@finnor/private-equity";
 import { EVIDENCE_OPERATIONS, EvidenceOperationSchemas } from "../packages/private-equity/src/evidence-execution/api";
 import { PRIMARY_OPERATIONS, PrimaryOperationSchemas } from "../packages/private-equity/src/primary-diligence/api";
@@ -463,9 +463,19 @@ const paths = {
     delete: { security: secured, responses: { "200": { description: "Own preferences reset to canonical defaults" } } },
   },
   "/api/threads": {
+    get: { security: secured, parameters: [
+      { name: "botPackId", in: "query", required: false, schema: z.toJSONSchema(ConversationBotPackSchema), description: "Filter private Investigations by their recorded bot responsibility." },
+      { name: "cursor", in: "query", required: false, schema: { type: "string" } },
+      { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 100 } },
+    ], responses: {
+      "200": { description: "Caller-owned Investigation page, including the responsibility of conversations started with a bot." },
+      "400": { description: "Invalid bot responsibility, cursor or limit" },
+      "401": { description: "Current authenticated bearer required" },
+      "403": { description: "Active canonical human principal required" },
+    } },
     post: { security: secured, requestBody: json(CreateThreadSchema), responses: {
-      "201": { description: "Private Investigation created, or the caller's existing exact Work Investigation reused with its current Objective. No Work or business execution is created." },
-      "400": { description: "Strict title or Work reference rejected" },
+      "201": { description: "Private Investigation created, the caller's existing exact Work Investigation reused, or the caller's bot request deduplicated. Creating a conversation does not create Work." },
+      "400": { description: "Invalid title, Work reference or bot responsibility. Bot and Work reference cannot be supplied together." },
       "401": { description: "Current authenticated bearer required" },
       "403": { description: "Active canonical human principal required" },
       "404": { description: "Work is absent or outside the authenticated tenant" },
