@@ -10,15 +10,18 @@ import { exactGrowthAndExitRequest, privateEquityObjectiveSuccessCondition } fro
 import openapi from "../../openapi.json";
 
 describe("Objective business-success contract", () => {
-  it("verifies a closing-conditions summary with one read and keeps the effect guards", () => {
+  it.each([
+    ["Prepare a short summary of open closing conditions for Project Cedar", "closing_readiness"],
+    ["Prepare a short summary of open findings for Project Cedar", "open_findings"],
+    ["Summarize critical dependencies for Project Cedar", "critical_dependencies"],
+  ])("verifies a standalone canonical read and keeps the effect guards: %s", (objective, intent) => {
     const dealId = "152e20ce-7cfc-48b4-9d65-a084ed2ce633";
-    const condition = privateEquityObjectiveSuccessCondition({ objective: "Prepare a short summary of open closing conditions for Project Cedar", dealId });
+    const condition = privateEquityObjectiveSuccessCondition({ objective, dealId });
     expect(parseObjectiveSuccessCondition(condition).criteria).toEqual([
       { kind: "no_open_execution" },
       { kind: "all_objective_effects_verified", minimumCount: 0 },
-      { kind: "canonical_query", request: { intent: "closing_readiness", dealId }, assertion: { path: ["blockingConditions"], operator: "exists" } },
+      { kind: "canonical_query", request: { intent, dealId }, assertion: { path: ["status"], operator: "eq", expected: "ok" } },
     ]);
-    expect(evaluateObjectiveAssertion({ blockingConditions: [] }, { path: ["blockingConditions"], operator: "exists" }).satisfied).toBe(true);
   });
 
   it.each([

@@ -460,27 +460,30 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     expect(replay.body).toMatchObject({ ...first.body, duplicate: true });
   });
 
-  it("completes the default Project Cedar summary with verified closing readiness evidence", async () => {
+  it.each([
+    { dealName: "Project Cedar", subject: "open closing conditions", intent: "closing_readiness", summary: "Obtain signed lender consent" },
+    { dealName: "Project Birch", subject: "deal workstreams", intent: "deal_workstreams", summary: "Closing conditions" },
+  ])("completes the default $dealName summary with verified $intent evidence", async ({ dealName, subject, intent, summary }) => {
     const auth = { tenantId, userId: actorId, employeeId: actorId, role: "owner" } as const;
     const owner = { partyType: "employee", partyId: actorId } as const;
     const companyId = randomUUID();
     const roleId = randomUUID();
     await admin.query("INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind) VALUES($1,$2,$3,'Cedar target','other')", [companyId, tenantId, companyId]);
-    await admin.query("INSERT INTO finnor_os.employee_roles(id,tenant_id,key,name) VALUES($1,$2,'cedar-fixture','Cedar authority')", [roleId, tenantId]);
+    await admin.query("INSERT INTO finnor_os.employee_roles(id,tenant_id,key,name) VALUES($1,$2,$3,'Summary authority')", [roleId, tenantId, roleId]);
     await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,'{\"kind\":\"tenant\"}')", [tenantId, actorId, roleId]);
     await admin.query("INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required) VALUES($1,$2,'*','*','allow','high',false)", [tenantId, roleId]);
-    const dealId = String((await createDeal({ auth }, { name: "Project Cedar", targetOrganizationId: companyId, dealLeadEmployeeId: actorId, signedLoiAt: new Date(), targetClosingAt: new Date(Date.now() + 86_400_000) })).row.id);
+    const dealId = String((await createDeal({ auth }, { name: dealName, targetOrganizationId: companyId, dealLeadEmployeeId: actorId, signedLoiAt: new Date(), targetClosingAt: new Date(Date.now() + 86_400_000) })).row.id);
     const workstreamId = String((await createWorkstream({ auth }, { dealId, kind: "closing", name: "Closing conditions", owner })).row.id);
     const conditionText = "Obtain signed lender consent";
-    const conditionId = String((await createClosingCondition({ auth }, { dealId, workstreamId, conditionText, category: "financing", owner })).row.id);
+    await createClosingCondition({ auth }, { dealId, workstreamId, conditionText, category: "financing", owner });
     await configureAgentProfile(tenantId, createDefaultPluginRegistry(), {
-      key: "cedar-summary", name: "Cedar summary worker", actor: auth,
-      capabilityGrants: [{ kind: "query", capability: "query:closing_readiness" }, { kind: "check", capability: "check:objective_success" }],
+      key: `summary-${intent}`, name: "Summary worker", actor: auth,
+      capabilityGrants: [{ kind: "query", capability: `query:${intent}` }, { kind: "check", capability: "check:objective_success" }],
       autonomyLimits: { maxActions: 1, maxQueries: 3, maxReplans: 1, maxPlannerCalls: 1, maxWallClockMs: 120_000 },
     });
 
     const started = performance.now();
-    const result = await submit("Prepare a short summary of open closing conditions for Project Cedar");
+    const result = await submit(`Prepare a short summary of ${subject} for ${dealName}`);
     expect(result.status, JSON.stringify(result.body)).toBe(202);
     const { workId, objective } = result.body;
     expect(objective?.objectiveLoopId).toBeTruthy();
@@ -491,13 +494,13 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     const response = await http.read(`works/${workId}`);
     expect(response.status).toBe(200);
     expect(response.body.work).toMatchObject({
-      work: { status: "completed", finalOutcome: { kind: "objective", spokenSummary: expect.stringContaining(conditionText),
+      work: { status: "completed", finalOutcome: { kind: "objective", spokenSummary: expect.stringContaining(summary),
         successVerification: { state: "verified" } } },
       objectiveLoop: { state: "completed" },
       actions: [],
       queryExecutions: [
-        { intent: "closing_readiness", status: "succeeded" },
-        { intent: "closing_readiness", status: "succeeded" },
+        { intent, status: "succeeded" },
+        { intent, status: "succeeded" },
       ],
       planRevisions: [{ status: "completed", completionProof: { verified: true, evidenceRefs: [
         { type: "work_query_execution", id: expect.any(String) },
@@ -507,17 +510,33 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     expect(plan.goalSpec).toMatchObject({ source: "objective_first_policy" });
     expect(plan.completionProof.evidenceRefs[0].id).toBe(response.body.work.queryExecutions[1].id);
     expect(response.body.work.work.finalOutcome.successVerification.results.find((entry: { kind: string }) => entry.kind === "canonical_query"))
-      .toMatchObject({ satisfied: true, observed: { actual: [{ id: conditionId, condition: conditionText, state: "open" }] } });
+      .toMatchObject({ satisfied: true, observed: { actual: "ok", spokenSummary: expect.stringContaining(summary) } });
+    expect(response.body.work.queryExecutions[1].request).toEqual({ intent, dealId });
+    expect(response.body.work.queryExecutions[1].workInputId).toBe(result.body.workInputId);
     console.log(`DEFAULT_CEDAR_COMPLETION_MS ${elapsedMs}`);
   });
 
   it("stops capability continuation at a changed business topic", async () => {
     const first = await submit("What can you do?"); expectDiscovery(first);
-    const changed = await submit("Ensure the selected fund's diligence is coordinated and wait for approval.", first.body.threadId);
+    const priorInstruction = "Ensure the selected fund's diligence is coordinated and wait for approval.";
+    const changed = await submit(priorInstruction, first.body.threadId);
     expect(changed.status, JSON.stringify(changed.body)).toBe(202);
     const followup = await submit("More detail please.", first.body.threadId);
-    expect(followup.body.answer?.evidence?.some((item: { source: string }) => item.source === "planning_capability_manifest")).not.toBe(true);
-    expect(followup.body.objective?.objectiveLoopId).toBeTruthy();
+    expect(followup.status, JSON.stringify(followup.body)).toBe(201);
+    expect(followup.body).toMatchObject({
+      conversationOnly: true,
+      answer: { readOnly: true, evidence: [expect.objectContaining({ source: "conversation_model" })] },
+    });
+    expect(followup.body.objective).toBeUndefined();
+    expect(followup.state?.loops).toEqual([]);
+    expect(modelInputs.at(-1)).toMatchObject({
+      instruction: "More detail please.",
+      conversation: { recentMessages: expect.arrayContaining([expect.objectContaining({
+        role: "user", text: priorInstruction, workId: changed.body.workId,
+      })]) },
+    });
+    const thread = await http.read(`threads/${first.body.threadId}`);
+    expect(thread.body.thread).toMatchObject({ activeWorkId: changed.body.workId, activeObjectiveLoopId: changed.body.objective.objectiveLoopId });
   });
 
   it("uses exact thread context through the production orchestrator embedding too", async () => {

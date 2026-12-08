@@ -119,7 +119,7 @@ import { ingestIntegrationEvent, markObjectiveWakeConsumed, objectiveWakeContext
 import { effectiveInteractionTargets, interactionBusinessRoot, resolveOperatingInteractionContext, validateInteractionBusinessScope } from "./interaction-context";
 import {
   defaultObjectiveSuccessCondition,
-  closingConditionsSummaryDealId,
+  standaloneCanonicalRead,
   redirectedObjectiveSuccessCondition,
   evaluateObjectiveSuccessCondition,
   evaluateObjectiveQueryCriterion,
@@ -1517,7 +1517,10 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
   const harnessOnly = success.criteria.every(c=>c.kind==="canonical_query"
     &&(c.request.intent==="harness_program_v1"||c.request.intent==="confidential_economic_computation_v1"||c.request.intent==="execution_proof_capsule_v1")&&c.request.workId===workId);
   const harnessRequest = harnessOnly && success.criteria[0]?.kind==="canonical_query" ? success.criteria[0].request : null;
-  if (harnessRequest) {
+  const standaloneRead = standaloneCanonicalRead(success);
+  if (standaloneRead) {
+    businessRequest = standaloneRead.request;
+  } else if (harnessRequest) {
     // Analytical programme objectives have a registered current owner reader;
     // a deal-free company objective is never treated as IC readiness.
     businessRequest=harnessRequest;
@@ -2416,18 +2419,10 @@ function completionEvidenceRefs(verification: ObjectiveSuccessVerification): Arr
   }).sort((left, right) => `${left.type}:${left.id}`.localeCompare(`${right.type}:${right.id}`));
 }
 
-function verifiedOpenClosingConditionsSummary(condition: unknown, verification: ObjectiveSuccessVerification): string | undefined {
-  if (!closingConditionsSummaryDealId(condition)) return undefined;
+function verifiedCanonicalReadSummary(condition: unknown, verification: ObjectiveSuccessVerification): string | undefined {
+  if (!standaloneCanonicalRead(condition)) return undefined;
   const observation = verification.results.find(result => result.kind === "canonical_query" && result.satisfied)?.observed;
-  if (!isRecord(observation) || !Array.isArray(observation.actual)) return undefined;
-  const conditions = observation.actual;
-  if (!conditions.length) return "The readiness record shows no open conditions required for closing.";
-  const listed = conditions.slice(0, 5).map(row => {
-    const label = isRecord(row) && typeof row.condition === "string" ? row.condition.trim().slice(0, 250) : "";
-    return `• ${label || "Unnamed closing condition"}`;
-  });
-  return ["Open conditions required for closing:",
-    ...listed, ...(conditions.length > listed.length ? ["See closing readiness for more."] : [])].join("\n");
+  return isRecord(observation) && typeof observation.spokenSummary === "string" ? observation.spokenSummary : undefined;
 }
 
 async function objectivePlanningInputs(params: {
@@ -3021,7 +3016,7 @@ export class ObjectiveLoopRuntime {
           decision: DecisionSchema.safeParse(step.decision).success ? step.decision as ObjectiveDecision : undefined,
           observation: { recoveredCompletionProof: proof },
           successVerification: verification,
-          spokenSummary: verifiedOpenClosingConditionsSummary(loop.successCondition, verification),
+          spokenSummary: verifiedCanonicalReadSummary(loop.successCondition, verification),
           progressMade: true,
           economicReadBoundary: Boolean(economicReadAcceptanceRequests(loop.successCondition)),
           ...(economicReadAcceptanceRequests(loop.successCondition)
@@ -3647,7 +3642,7 @@ export class ObjectiveLoopRuntime {
             ? icReviewCompletionEvidence(completionInspection)
             : null
         : null;
-      const derivedEvidence = derivedEffect ?? (evidence.length === 0 && !closingConditionsSummaryDealId(condition)
+      const derivedEvidence = derivedEffect ?? (evidence.length === 0 && !standaloneCanonicalRead(condition)
         ? await standardClosingReadinessEvidence(params.tenantId, params.workId, loop.id, condition)
         : null);
       if (derivedEvidence) evidence.push(derivedEvidence);
@@ -3706,7 +3701,7 @@ export class ObjectiveLoopRuntime {
         }
         return (await finishIteration({ tenantId: params.tenantId, loop, step, outcome: "completed", reason: decision.reason,
           decision: completionDecision, observation: { ...decision.outcome, successVerification, completionProof }, successVerification,
-          spokenSummary: verifiedOpenClosingConditionsSummary(condition, successVerification),
+          spokenSummary: verifiedCanonicalReadSummary(condition, successVerification),
           ...(isPortfolioRebate ? { portfolioCompletionProof: completionProof } : {}),
           progressMade: true, queryIncrement: successVerification.queryExecutionIds.length })).outcome;
       }

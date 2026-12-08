@@ -59,7 +59,7 @@ import { clarificationContinuationAction, enforceExternalResearchRoute, safeRead
 import { resolveCompetitorResearch } from "./research-context";
 import { applyOperatingInteractionTargets } from "./interaction-targeting";
 import { interactionBusinessRoot } from "./interaction-context";
-import { closingConditionsSummaryDealId, defaultObjectiveSuccessCondition, growthRateLessBps, objectiveForbidsCommunication } from "./objective-success";
+import { defaultObjectiveSuccessCondition, growthRateLessBps, objectiveForbidsCommunication, standaloneCanonicalRead } from "./objective-success";
 import { planningHealthForAction } from "./planning-health";
 import { readPlannerJson } from "./model-json";
 
@@ -1434,8 +1434,8 @@ export class LLMPlanner implements Planner {
       ? allActionTypes.filter((actionType) => IC_PREPARATION_PROPOSER_ACTIONS.has(actionType))
       : allActionTypes;
     const planningInstruction = plannerContinuationInstruction(instruction, memory.shortTerm);
-    const deterministic = (closingConditionsSummaryDealId(goal.successCondition) ? {
-      version: 1 as const, candidateKey: "verify-closing-conditions-summary",
+    const deterministic = (standaloneCanonicalRead(goal.successCondition) ? {
+      version: 1 as const, candidateKey: "verify-standalone-canonical-read",
       nodes: goal.criteria.map((criterion, index) => ({
         key: `check_${index + 1}`, kind: "check" as const, criterionId: criterion.id,
       })),

@@ -35,7 +35,7 @@ import {
   works,
 } from "@finnor/db";
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
-import { validateOperationalQueryRequest } from "./fast-read-lane";
+import { interpretDealReadSubject, interpretOperationalQuery, operationalQueryPresentation, validateOperationalQueryRequest } from "./fast-read-lane";
 import { executeTenantOperationalQuery } from "./operational-query-runtime";
 import { evaluateDealCloseEligibility, loadDealExecutionGraph, peTransaction } from "@finnor/private-equity/src/repository";
 import { getIcWorkspace } from "@finnor/private-equity/src/ic-repository";
@@ -147,6 +147,8 @@ export function objectiveForbidsCommunication(objective: string): boolean {
  * completion decision must cite current business evidence. Response/delegation/
  * computer objectives additionally require the corresponding durable outcome. */
 export function defaultObjectiveSuccessCondition(objective: string): ObjectiveSuccessCondition {
+  const read = canonicalReadSuccessCondition(objective);
+  if (read) return read;
   const criteria: ObjectiveSuccessCriterion[] = [
     { kind: "no_open_execution" },
     { kind: "all_objective_effects_verified", minimumCount: 0 },
@@ -211,23 +213,40 @@ export function growthRateLessBps(value: unknown, decreaseBps: number): string |
   return `${result < 0n ? "-" : ""}${absolute / factor}${fraction ? `.${fraction}` : ""}`;
 }
 
-export function isClosingConditionsSummary(objective: string): boolean {
-  const match = /^(?:(?:prepare|give me|provide) (?:a )?(?:(?:short|brief) )?summary of|summari[sz]e) (?:the )?open closing conditions(?: for ([\p{L}\p{N}][\p{L}\p{N} &'’-]{0,99}))?[.?!]?$/iu
+function scopedSummaryRequest(objective: string, dealId?: string): OperationalQueryRequest | null {
+  const match = /^(?:(?:prepare|give me|provide) (?:a )?(?:(?:short|brief) )?summary of|summari[sz]e|show|list) (?:the )?([\p{L} ]+?)(?: for ([\p{L}\p{N}][\p{L}\p{N} &'’-]{0,99}))?[.?!]?$/iu
     .exec(objective.trim().replace(/\s+/g, " "));
-  const target = match?.[1] ?? "";
-  return Boolean(match) && !/\b(?:and|then|also|after|before|including|plus)\b/i.test(target)
-    && !target.split(" ").some((_, index, words) => hasRequestedBusinessEffect(words.slice(index).join(" ")));
+  if (!match) return null;
+  const subject = match[1]!.toLowerCase();
+  const target = match[2] ?? "";
+  if (/\b(?:and|then|also|after|before|including|plus)\b/i.test(target) || businessParameterChangeClauses(target).length
+    || target.split(" ").some((_, index, words) => hasRequestedBusinessEffect(words.slice(index).join(" ")))) return null;
+  if (!target && /^(?:workforce status|agent activity|open work items)$/.test(subject)) {
+    const interpreted = interpretOperationalQuery(`Show ${subject}`);
+    return interpreted.route === "fast_read" ? interpreted.request : null;
+  }
+  return dealId ? interpretDealReadSubject(subject, dealId) : null;
 }
 
-export function closingConditionsSummaryDealId(condition: unknown): string | null {
+function canonicalReadSuccessCondition(objective: string, dealId?: string): ObjectiveSuccessCondition | null {
+  const request = scopedSummaryRequest(objective, dealId);
+  return request ? { version: 1, source: "objective_first_policy", mode: "all", statement: objective.trim(), criteria: [
+    { kind: "no_open_execution" },
+    { kind: "all_objective_effects_verified", minimumCount: 0 },
+    { kind: "canonical_query", request, assertion: { path: ["status"], operator: "eq", expected: "ok" } },
+  ] } : null;
+}
+
+export function standaloneCanonicalRead(condition: unknown): Extract<ObjectiveSuccessCriterion, { kind: "canonical_query" }> | null {
   const parsed = ObjectiveSuccessConditionSchema.safeParse(condition);
-  if (!parsed.success || parsed.data.source !== "objective_first_policy" || !isClosingConditionsSummary(parsed.data.statement)) return null;
+  if (!parsed.success || parsed.data.source !== "objective_first_policy" || parsed.data.documentDecisionKind) return null;
   const [settled, effects, check] = parsed.data.criteria;
   if (parsed.data.criteria.length !== 3 || settled?.kind !== "no_open_execution"
     || effects?.kind !== "all_objective_effects_verified" || effects.minimumCount !== 0 || check?.kind !== "canonical_query"
-    || check.request.intent !== "closing_readiness" || check.assertion.operator !== "exists"
-    || check.assertion.path.length !== 1 || check.assertion.path[0] !== "blockingConditions") return null;
-  return typeof check.request.dealId === "string" ? check.request.dealId : null;
+    || check.assertion.operator !== "eq" || check.assertion.expected !== "ok"
+    || check.assertion.path.length !== 1 || check.assertion.path[0] !== "status"
+    || hash(scopedSummaryRequest(parsed.data.statement, typeof check.request.dealId === "string" ? check.request.dealId : undefined)) !== hash(check.request)) return null;
+  return check as Extract<ObjectiveSuccessCriterion, { kind: "canonical_query" }>;
 }
 
 /** Canonical PE completion contract. Mutation success alone never satisfies this:
@@ -238,15 +257,8 @@ export function privateEquityObjectiveSuccessCondition(params: {
   dealId: string;
   subject?: { entityType: "pe_request" | "pe_finding" | "pe_deal_risk" | "pe_closing_condition" | "pe_closing_item"; entityId: string };
 }): ObjectiveSuccessCondition {
-  if (!params.subject && isClosingConditionsSummary(params.objective)) {
-    const condition = defaultObjectiveSuccessCondition(params.objective);
-    return { ...condition, criteria: [
-      { kind: "no_open_execution" },
-      { kind: "all_objective_effects_verified", minimumCount: 0 },
-      { kind: "canonical_query", request: { intent: "closing_readiness", dealId: params.dealId },
-        assertion: { path: ["blockingConditions"], operator: "exists" } },
-    ] };
-  }
+  const read = !params.subject && canonicalReadSuccessCondition(params.objective, params.dealId);
+  if (read) return read;
   const normalized = params.objective.toLocaleLowerCase();
   const icPreparation = /\b(?:prepare|preparing|preparation)\b.{0,120}\b(?:ic|investment committee)\b|\b(?:ic|investment committee)\b.{0,120}\b(?:prepare|preparing|preparation)\b/.test(normalized);
   const revenueChallenge = /\bchallenge\b.{0,120}\b(?:revenue|assumption)\b|\b(?:revenue|assumption)\b.{0,120}\bchallenge\b/.test(normalized);
@@ -333,8 +345,8 @@ export function privateEquityObjectiveSuccessCondition(params: {
 /** A redirect may change the requested outcome, but a Deal-scoped Objective
  * must retain its canonical Deal scope when no new explicit contract is given. */
 export function redirectedObjectiveSuccessCondition(current: ObjectiveSuccessCondition, objective: string): ObjectiveSuccessCondition {
-  const summaryDealId = closingConditionsSummaryDealId(current);
-  if (summaryDealId) return privateEquityObjectiveSuccessCondition({ objective, dealId: summaryDealId });
+  const read = standaloneCanonicalRead(current)?.request;
+  if (read && "dealId" in read) return privateEquityObjectiveSuccessCondition({ objective, dealId: read.dealId });
   const scoped = current.criteria.find((criterion) => criterion.kind === "private_equity_ic_preparation" || criterion.kind === "private_equity_ic_deck_draft" || criterion.kind === "private_equity_underwriting_scenario" || criterion.kind === "private_equity_truth");
   if (!scoped) return current.criteria.some(criterion => criterion.kind === "manual_verification" && criterion.reason === WORLD_OUTCOME_VERIFICATION)
     ? privateEquityWorldObjectiveSuccessCondition(objective) : defaultObjectiveSuccessCondition(objective);
@@ -629,6 +641,7 @@ export async function evaluateObjectiveQueryCriterion(params: {
   executionKey: string;
   loopId:string;
   criterionIndex?: number;
+  renderAnswer?: boolean;
 }): Promise<{ satisfied: boolean; basis: string; evidenceRefs: Array<{ type: string; id: string }>; observed: unknown; queryExecutionId?: string }> {
   if (isEconomicReadIntent(params.request.intent)) {
     if (!isEconomicReadMetadataAssertion(params.assertion) || params.criterionIndex === undefined) return { satisfied: false,
@@ -645,7 +658,7 @@ export async function evaluateObjectiveQueryCriterion(params: {
     } catch { return { satisfied: false, basis: "The original native private query is unavailable under current custody or source rights.",
       evidenceRefs: [], observed: { predicate: "PRIVATE_ECONOMIC_QUERY_UNAVAILABLE" } }; }
   }
-  const identity: { userId?: string; employeeId?: string; workInputId?: string } | null = params.request.intent === "economic_programme_v1" || params.request.intent === "harness_program_v1" || params.request.intent === "confidential_economic_computation_v1" || params.request.intent === "execution_proof_capsule_v1" || params.request.intent === "organization_transformation_v1" || params.request.intent === "closing_readiness" || params.request.intent === "pe_world_state" ? await withTenant(params.tenantId,async db=>{
+  const identity: { userId?: string; employeeId?: string; workInputId?: string } | null = params.renderAnswer || params.request.intent === "economic_programme_v1" || params.request.intent === "harness_program_v1" || params.request.intent === "confidential_economic_computation_v1" || params.request.intent === "execution_proof_capsule_v1" || params.request.intent === "organization_transformation_v1" || params.request.intent === "closing_readiness" || params.request.intent === "pe_world_state" ? await withTenant(params.tenantId,async db=>{
     const [loop]=await db.select({createdBy:workObjectiveLoops.createdBy}).from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId,params.tenantId),eq(workObjectiveLoops.workId,params.workId),eq(workObjectiveLoops.id,params.loopId))).limit(1);
     const [input] = await db.select({ id: workInputs.id }).from(workInputs)
       .where(currentWorkInputMatch(params.tenantId, params.workId));
@@ -657,17 +670,19 @@ export async function evaluateObjectiveQueryCriterion(params: {
       )).limit(1);
       if (!plan || plan.workInputId !== input.id) return null;
     }
-    return {userId:loop.createdBy,employeeId:loop.createdBy,...(["harness_program_v1","economic_programme_v1","confidential_economic_computation_v1","execution_proof_capsule_v1","organization_transformation_v1"].includes(params.request.intent)?{workInputId:input.id}:{})};
+    return {userId:loop.createdBy,employeeId:loop.createdBy,...(params.renderAnswer || ["harness_program_v1","economic_programme_v1","confidential_economic_computation_v1","execution_proof_capsule_v1","organization_transformation_v1"].includes(params.request.intent)?{workInputId:input.id}:{})};
   }):{};
   if (!identity) return { satisfied: false, basis: "Native verification requires the persisted current principal and Work input; no substitute identity was used.", evidenceRefs: [], observed: { predicate: "NATIVE_VERIFIER_PRINCIPAL_INPUT_REQUIRED" } };
   const result = await executeTenantOperationalQuery(params.tenantId, params.request as CanonicalOperationalQueryRequest, { workId: params.workId, executionKey: params.executionKey,...identity });
   const assertion = evaluateObjectiveAssertion(result, params.assertion);
   const executionId = result.execution?.id;
+  const satisfied = assertion.satisfied && (!params.renderAnswer || result.execution?.status === "succeeded");
+  const spokenSummary = params.renderAnswer && satisfied ? operationalQueryPresentation(result).summary : undefined;
   return {
-    satisfied: assertion.satisfied,
-    basis: assertion.satisfied ? "The current Operational Query result satisfies the persisted assertion." : "The current Operational Query result does not satisfy the persisted assertion.",
+    satisfied,
+    basis: satisfied ? "The current Operational Query result satisfies the persisted assertion." : "The current Operational Query result does not satisfy the persisted assertion.",
     evidenceRefs: executionId ? [{ type: "work_query_execution", id: executionId }] : [],
-    observed: { path: params.assertion.path, operator: params.assertion.operator, expected: params.assertion.expected, actual: assertion.actual },
+    observed: { path: params.assertion.path, operator: params.assertion.operator, expected: params.assertion.expected, actual: assertion.actual, ...(spokenSummary ? { spokenSummary } : {}) },
     queryExecutionId: executionId,
   };
 }
@@ -944,6 +959,7 @@ export async function evaluateObjectiveSuccessCondition(params: {
 }): Promise<ObjectiveSuccessVerification> {
   const results: ObjectiveSuccessCriterionResult[] = [];
   const queryExecutionIds: string[] = [];
+  const standaloneRead = standaloneCanonicalRead(params.condition);
   const add = (index: number, criterion: ObjectiveSuccessCriterion, result: Omit<ObjectiveSuccessCriterionResult, "index" | "kind">) => results.push({ index, kind: criterion.kind, ...result });
   const rebateReadback = params.condition.documentDecisionKind === "portfolio_rebate"
     ? portfolioRebateReadback(params.inspection.businessEffects, params)
@@ -1000,7 +1016,8 @@ export async function evaluateObjectiveSuccessCondition(params: {
       add(index, criterion, { satisfied, basis: satisfied ? `All ${effects.length} objective Business Effects are verified.` : `Only ${effects.filter(verifiedEffect).length} of ${effects.length} objective Business Effects are verified; minimum ${criterion.minimumCount}.`, evidenceRefs: effects.map((row) => ({ type: "business_effect", id: row.id })), observed: effects.map((row) => ({ id: row.id, status: row.status, verification: row.verification?.state ?? null })) });
     } else if (criterion.kind === "canonical_query") {
       const result = await evaluateObjectiveQueryCriterion({ tenantId: params.tenantId, workId: params.workId, request: criterion.request, assertion: criterion.assertion,
-        loopId: params.loopId, criterionIndex: index, executionKey: `objective:${params.loopId}:step:${params.stepNumber}:success:criterion:${index}` });
+        loopId: params.loopId, criterionIndex: index, renderAnswer: Boolean(standaloneRead),
+        executionKey: `objective:${params.loopId}:step:${params.stepNumber}:success:criterion:${index}` });
       if (result.queryExecutionId) queryExecutionIds.push(result.queryExecutionId);
       add(index, criterion, result);
     } else if (criterion.kind === "private_equity_truth") {
