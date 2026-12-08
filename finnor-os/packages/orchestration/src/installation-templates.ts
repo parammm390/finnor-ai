@@ -904,11 +904,11 @@ export async function evaluateInstallationPreflight(
           eq(outcomePackRuns.tenantId, ctx.tenantId),
           eq(outcomePackRuns.packId, packId),
           eq(outcomePackRuns.packVersion, template.packVersion),
-        )).orderBy(desc(outcomePackRuns.createdAt)).limit(50),
+        )).orderBy(desc(outcomePackRuns.createdAt)).limit(MAX_HIGH_EGRESS_ROWS),
       db.select().from(decisionReceipts).where(and(
         eq(decisionReceipts.tenantId, ctx.tenantId),
         like(decisionReceipts.correlationId, correlationPrefix),
-      )).orderBy(desc(decisionReceipts.createdAt)).limit(50),
+      )).orderBy(desc(decisionReceipts.createdAt)).limit(MAX_HIGH_EGRESS_ROWS),
     ]);
 
     const integrationIds = integrationRows.map((row) => row.id);
@@ -950,15 +950,30 @@ export async function evaluateInstallationPreflight(
     };
   });
 
+  const requestedDealId = options.dealId ?? null;
+  const dealScopedRuns = requestedDealId
+    ? snapshot.runs.filter((run) => extractRunDealId(run.input) === requestedDealId)
+    : snapshot.runs;
+  const dealScopedReceipts = requestedDealId
+    ? snapshot.reviewerReceipts.filter((receipt) => receipt.dealId === requestedDealId)
+    : snapshot.reviewerReceipts;
+
   const candidateWorkIds = [
-    ...snapshot.runs.map((run) => run.workId),
-    ...snapshot.reviewerReceipts.map((receipt) => receipt.workId),
+    ...new Set([
+      ...dealScopedRuns.map((run) => run.workId),
+      ...dealScopedReceipts.map((receipt) => receipt.workId),
+    ]),
   ];
-  const visibleWorkIds = actorEmployeeId && candidateWorkIds.length > 0
-    ? new Set(await readableEmployeeWorkIds(ctx.tenantId, candidateWorkIds, actorEmployeeId))
-    : new Set<string>();
-  const visibleRuns = snapshot.runs.filter((run) => visibleWorkIds.has(run.workId));
-  const visibleReceipts = snapshot.reviewerReceipts.filter((receipt) => visibleWorkIds.has(receipt.workId));
+  const visibleWorkIds = new Set<string>();
+  if (actorEmployeeId && candidateWorkIds.length > 0) {
+    for (let offset = 0; offset < candidateWorkIds.length; offset += 100) {
+      const chunk = candidateWorkIds.slice(offset, offset + 100);
+      const readable = await readableEmployeeWorkIds(ctx.tenantId, chunk, actorEmployeeId);
+      for (const id of readable) visibleWorkIds.add(id);
+    }
+  }
+  const visibleRuns = dealScopedRuns.filter((run) => visibleWorkIds.has(run.workId));
+  const visibleReceipts = dealScopedReceipts.filter((receipt) => visibleWorkIds.has(receipt.workId));
 
   return evaluateInstallationPreflightFromSnapshot(template, {
     actor: {
