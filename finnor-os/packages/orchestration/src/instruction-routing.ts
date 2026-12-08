@@ -28,6 +28,7 @@ const OBJECTIVE_SIGNALS = [
 const DIRECT_TARGET = /(?:\b[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b|\+\d{8,15}\b|\b[^\s@]+@[^\s@]+\.[^\s@]+\b)/i;
 const NAMED_TARGET = /\b(?:to|for|on)\s+(?:the\s+)?[\p{L}\d][\p{L}\d'’&.-]*(?:\s+[\p{L}\d][\p{L}\d'’&.-]*){0,5}\s*$/iu;
 const PREPARED_EFFECT = /\b(?:this|that|already[- ]prepared|exact)\b.*\b(?:message|task|document|finding|risk|condition|record)\b/i;
+const DELEGATED_WORK_REQUEST = /(?:^|[.!?;,\n]\s*|\b(?:and then|then|also)\s+)(?:(?:please|can you|could you|would you|will you|i (?:need|want) you to)\s+)*(?:research|investigate|monitor|track|audit|recheck|verify|check|build|handle|ensure|make sure|keep (?:checking|watching)|wait|follow up|recover|retry|replan|escalate|use (?:the )?browser)\b/i;
 const QUESTION_OBJECTIVE_LANGUAGE = [
   /\b(?:and then|then|after|before|once|until|unless|if|whenever)\b/i,
   ...OBJECTIVE_SIGNALS.slice(1),
@@ -76,14 +77,20 @@ export function classifyInstructionRoute(input: {
   // A plain informational question outside the typed business-read grammar is
   // still not an objective. Keep it on the lightweight answer lane; business
   // terms, mutations, and external/research requests remain fail-closed.
-  if (!requestedEffect && isLightweightInformationalQuestion(input.instruction, input.fastReadDecision)) {
+  const delegatedWork = DELEGATED_WORK_REQUEST.test(input.instruction);
+  if (!requestedEffect && !delegatedWork && isLightweightInformationalQuestion(input.instruction, input.fastReadDecision)) {
     return { version: 1, route: "CONVERSATION", reasonCodes: ["lightweight_informational_question"] };
   }
   if (strictAtomicCandidate(input.instruction, input.activeContext)) {
     return { version: 1, route: "ATOMIC_EFFECT", reasonCodes: ["strict_single_effect_candidate"] };
   }
-  const reasonCodes = OBJECTIVE_SIGNALS.filter((signal) => signal.test(input.instruction)).map((_, index) => `objective_signal_${index + 1}`);
-  return { version: 1, route: "OBJECTIVE", reasonCodes: reasonCodes.length ? reasonCodes : ["meaningful_business_work_default"] };
+  const readRequiresPlanning = input.fastReadDecision.route === "planner"
+    && ["mutation_or_advice", "external_or_ambiguous"].includes(input.fastReadDecision.reason);
+  if (requestedEffect || readRequiresPlanning || delegatedWork || REQUESTED_WORK.test(input.instruction.trim())) {
+    const objectiveSignals = OBJECTIVE_SIGNALS.flatMap((signal, index) => signal.test(input.instruction) ? [`objective_signal_${index + 1}`] : []);
+    return { version: 1, route: "OBJECTIVE", reasonCodes: objectiveSignals.length ? objectiveSignals : ["business_work_detected"] };
+  }
+  return { version: 1, route: "CONVERSATION", reasonCodes: ["no_executable_intent"] };
 }
 
 const CONTINUATION_ACTION = /(?:workflow|delegate|handoff|hand_off|computer_task|clarification|manual_step)/i;

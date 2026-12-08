@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DomainAction } from "@finnor/shared-types";
-import { classifyInstructionRoute, finalizeInstructionRoute } from "@finnor/orchestration";
+import { classifyInstructionRoute, finalizeInstructionRoute, interpretOperationalQuery, isConversationalTurn } from "@finnor/orchestration";
 
 const planner = { route: "planner", reason: "mutation_or_advice" } as const;
 const query = {
@@ -23,7 +23,23 @@ function action(overrides: Partial<DomainAction> = {}): DomainAction {
   };
 }
 
-describe("objective-first instruction-routing policy", () => {
+describe("instruction-routing policy", () => {
+  function routeAsIntake(instruction: string) {
+    return classifyInstructionRoute({ instruction, fastReadDecision: interpretOperationalQuery(instruction), conversational: isConversationalTurn(instruction) });
+  }
+
+  it.each(["wassup", "nice, thanks for that", "good to see you", "👍", "I have a question"])(
+    "keeps unmatched conversational turns off the Objective lane: %s",
+    (instruction) => expect(routeAsIntake(instruction).route).toBe("CONVERSATION"),
+  );
+
+  it.each([
+    "Hey, update the closing condition after the lender confirms",
+    "Research current private-equity diligence trends",
+    "What is blocking this deal?",
+  ])("preserves the governed route for nontrivial or unscoped business requests: %s",
+    (instruction) => expect(routeAsIntake(instruction).route).toBe("OBJECTIVE"),
+  );
   it("preserves deterministic Operational Query Plane reads", () => {
     expect(classifyInstructionRoute({ instruction: "How much is overdue?", fastReadDecision: query })).toMatchObject({
       route: "QUERY",

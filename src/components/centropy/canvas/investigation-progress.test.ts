@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest"
+import type { InstructionEvent } from "../product/instruction-event-model"
+import { investigationProgress } from "./investigation-progress"
+
+const idle = { submitting: false, trace: null, workStatus: null, hasPendingReview: false }
+
+function trace(phase: InstructionEvent["phase"], payload: InstructionEvent["payload"] = {}) {
+  return { instructionId: "instruction", lifecycle: null, phase, sequence: 1,
+    terminal: false, transport: "sse" as const, error: null,
+    events: [{ phase, payload, seq: 1, createdAt: "2026-12-08T20:25:36Z" }] }
+}
+
+describe("Investigation Canvas progress", () => {
+  it("uses the latest observed active phase rather than inventing a progress percentage", () => {
+    expect(investigationProgress({ ...idle, submitting: true })?.title).toBe("Sending your request")
+    expect(investigationProgress({ ...idle, workStatus: "executing", trace: trace("verifying") })?.title).toBe("Checking the result")
+  })
+
+  it("puts real review and clarification above background activity", () => {
+    expect(investigationProgress({ ...idle, workStatus: "executing", hasPendingReview: true, trace: trace("step_progress") })?.title).toBe("Needs your review")
+    expect(investigationProgress({ ...idle, workStatus: "waiting", trace: trace("clarification_required", { question: "Which deal?" }) })).toEqual({
+      title: "Needs your input", detail: "Which deal?",
+    })
+  })
+
+  it("does not cover a completed result with progress from earlier events", () => {
+    expect(investigationProgress({ ...idle, workStatus: "completed", trace: trace("verifying") })).toBeNull()
+    expect(investigationProgress(idle)).toBeNull()
+  })
+})
