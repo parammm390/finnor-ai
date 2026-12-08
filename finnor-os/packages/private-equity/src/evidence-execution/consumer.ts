@@ -132,15 +132,18 @@ export async function assertEvidenceSnapshotCurrent(ctx:PeMutationContext,snapsh
 /** For existing IC transaction helpers without a context parameter, use only
  * the principal already bound by Core withTenantTransaction. Legacy runs have
  * no P4 dependency and keep their existing behavior. */
-export async function assertEvidenceRunTransactionCurrent(client:PoolClient,tenantId:string,runId:string){
+export async function assertEvidenceRunTransactionCurrent(client:PoolClient,tenantId:string,runId:string,{allowCitedEntryParticipant=false}={}){
  const row=(await client.query<{input_snapshot:UnderwritingInputSnapshot}>('SELECT input_snapshot FROM finnor_os.underwriting_runs WHERE tenant_id=$1 AND id=$2',[tenantId,runId])).rows[0];
  if(!row)throw Error('CURRENT_UNDERWRITING_RUN_UNAVAILABLE');
  refuseUnadmittedConfidentialSink(row.input_snapshot);
- if(!Object.values(row.input_snapshot.values).some(v=>v.provenance.some(p=>p.kind==='evidence_derivation'||p.kind==='primary_finding'||p.kind==='committee_financial_assertion'||p.kind==='cited_entry_exhibit')))return false;
+ const dependencies=Object.values(row.input_snapshot.values).flatMap(v=>v.provenance)
+  .filter(p=>p.kind==='evidence_derivation'||p.kind==='primary_finding'||p.kind==='committee_financial_assertion'||p.kind==='cited_entry_exhibit');
+ if(!dependencies.length)return false;
  const identity=(await client.query<{id:string;role:string;status:string;transaction_read_only:string}>("SELECT id::text,role,status,current_setting('transaction_read_only') transaction_read_only FROM finnor_os.users WHERE tenant_id=$1 AND id=NULLIF(current_setting('app.user_id',true),'')::uuid",[tenantId])).rows[0];
- if(!identity||identity.status!=='active'||identity.role!=='owner')throw Error('CURRENT_AUTHENTICATED_PRINCIPAL_UNAVAILABLE');
+ const role=identity?.role;
+ if(!identity||identity.status!=='active'||(role!=='owner'&&!(role==='participant'&&allowCitedEntryParticipant&&dependencies.every(p=>p.kind==='cited_entry_exhibit'))))throw Error('CURRENT_AUTHENTICATED_PRINCIPAL_UNAVAILABLE');
  if(!['on','off'].includes(identity.transaction_read_only))throw Error('CURRENT_TRANSACTION_MODE_UNAVAILABLE');
- await assertEvidenceSnapshotCurrent({auth:{tenantId,userId:identity.id,employeeId:identity.id,role:'owner'},provenance:{sourceSystem:'P4:existing-consumer-currentness',createdBy:identity.id}},row.input_snapshot,client,identity.transaction_read_only==='off');return true;
+ await assertEvidenceSnapshotCurrent({auth:{tenantId,userId:identity.id,employeeId:identity.id,role},provenance:{sourceSystem:'P4:existing-consumer-currentness',createdBy:identity.id}},row.input_snapshot,client,identity.transaction_read_only==='off');return true;
 }
 export const EvidenceConsumeRequestSchema=z.object({investmentCaseId:z.string().uuid(),modelVersionId:z.string().uuid(),worldAt:z.string().datetime({offset:true}),idempotencyKey:z.string().min(1).max(200),workId:z.string().uuid().optional(),bindings:z.record(z.string(), EvidenceUnderwritingBindingSchema)}).strict();
 export async function consumeEvidenceUnderwriting(ctx:PeMutationContext,body:unknown){const request=EvidenceConsumeRequestSchema.parse(body);
