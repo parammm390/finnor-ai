@@ -105,7 +105,10 @@ export const OperatingInteractionContextSchema = z.object({
 });
 export type OperatingInteractionContextInput = z.infer<typeof OperatingInteractionContextSchema>;
 
-export const ModelSelectionSchema = z.enum(["auto", "ergo", "sonnet", "deepseek", "mantle-openai-oss", "mantle-qwen"]);
+export const ModelSelectionSchema = z.enum([
+  "auto", "ergo", "sonnet", "deepseek", "mantle-openai-oss", "mantle-qwen",
+  "mantle-glm-5", "mantle-kimi-k2-5", "mantle-minimax-m2-5",
+]);
 export type ModelSelectionInput = z.infer<typeof ModelSelectionSchema>;
 
 export const SubmitInstructionSchema = z.object({

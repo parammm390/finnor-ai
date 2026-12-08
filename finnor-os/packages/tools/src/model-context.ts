@@ -64,10 +64,14 @@ const MISTRAL_PROFILES: ReadonlyMap<string, CapacityProfile> = new Map([
 ]);
 
 export const BEDROCK_MANTLE_BASE_URL = "https://bedrock-mantle.us-east-1.api.aws/v1";
-const MANTLE_PROFILE_IDS = new Map([
-  ["mantle-deepseek:deepseek.v3.2", "deepseek.v3.2"],
-  ["mantle-openai-oss:openai.gpt-oss-120b", "openai.gpt-oss-120b-1:0"],
-  ["mantle-qwen:qwen.qwen3-32b", "qwen.qwen3-32b-v1:0"],
+
+const MANTLE_PROFILES: ReadonlyMap<string, CapacityProfile> = new Map([
+  ["zai.glm-5", { tokens: 200_000, source: "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-zai-glm-5.html" }],
+  ["moonshotai.kimi-k2.5", { tokens: 256_000, source: "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k2-5.html" }],
+  ["minimax.minimax-m2.5", { tokens: 196_000, source: "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-minimax-minimax-m2-5.html" }],
+  ["deepseek.v3.2", { tokens: 160_000, source: "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-deepseek-deepseek-v3-2.html" }],
+  ["openai.gpt-oss-120b", { tokens: 128_000, source: "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-oss-120b.html" }],
+  ["qwen.qwen3-32b", { tokens: 32_000, source: "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-qwen-qwen3-32b.html" }],
 ]);
 
 function hash(value: string): string {
@@ -121,12 +125,11 @@ function identityCapacity(identity: LLMProviderQualificationIdentity, configured
     case "openai-compatible": {
       const officialMistral = identity.name === "mistral"
         && identity.endpointSha256 === hash("https://api.mistral.ai/v1/chat/completions");
-      const mantleProfileId = identity.endpointSha256 === hash(`${BEDROCK_MANTLE_BASE_URL}/chat/completions`)
-        ? MANTLE_PROFILE_IDS.get(`${identity.name}:${identity.model}`) : undefined;
+      const officialMantle = identity.name.startsWith("mantle-")
+        && identity.endpointSha256 === hash(`${BEDROCK_MANTLE_BASE_URL}/chat/completions`);
       return capacityForModel(
         `openai-compatible:${identity.name}:${identity.endpointSha256}:${identity.model}`,
-        mantleProfileId ? BEDROCK_PROFILES.get(mantleProfileId)
-          : officialMistral ? MISTRAL_PROFILES.get(identity.model) : undefined,
+        officialMistral ? MISTRAL_PROFILES.get(identity.model) : officialMantle ? MANTLE_PROFILES.get(identity.model) : undefined,
         configured,
       );
     }

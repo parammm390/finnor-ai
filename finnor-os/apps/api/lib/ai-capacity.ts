@@ -5,9 +5,8 @@ export function mantleModelTransport(): boolean {
 }
 
 export function modelSelectionUnavailable(selection?: string | null): boolean {
-  return mantleModelTransport()
-    ? selection === "ergo" || selection === "sonnet"
-    : selection === "mantle-openai-oss" || selection === "mantle-qwen";
+  if (selection?.startsWith("mantle-")) return !mantleModelTransport();
+  return mantleModelTransport() && (selection === "ergo" || selection === "sonnet");
 }
 
 export function unavailableModelResponse(): Response {

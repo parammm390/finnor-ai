@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react"
 import { CornerDownLeft, Globe2, Mic, RotateCcw, Sparkles, X } from "lucide-react"
 import { userMessage } from "../lib/user-message"
-import { isModelSelection, modelOptionById, modelOptions, type ModelSelection } from "./model-catalog"
+import { isModelSelection, MODEL_OPTIONS_WITH_USAGE_OFF, modelOptionById, modelOptions, type ModelSelection } from "./model-catalog"
 import { PromptField, PromptSendButton, PromptStatusLine, PromptVoiceSignal, type PromptRunStatus } from "./PromptBoxMotion"
 
 interface RecognitionResultLike { 0: { transcript: string }; isFinal: boolean }
@@ -191,6 +191,11 @@ export function Composer({ onSubmit, draft, onDraftChange, busy, available = tru
             {modelOptions(modelTransport).map((option) => (
               <option key={option.id} value={option.id}>{option.label}</option>
             ))}
+            <optgroup label="Usage off">
+              {MODEL_OPTIONS_WITH_USAGE_OFF.map((option) => (
+                <option key={option.id} value={option.id} disabled>{option.label}</option>
+              ))}
+            </optgroup>
           </select>
         </label>
         {onRedirectToggle ? <button type="button" onClick={onRedirectToggle} aria-pressed={redirecting} title="Redirect active Objective"><RotateCcw size={14} aria-hidden /> Redirect</button> : null}

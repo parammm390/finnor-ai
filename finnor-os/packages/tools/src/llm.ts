@@ -26,7 +26,8 @@ export { countPromptTokensUpperBound, resolveLLMContextBudget, LLMContextBudgetE
 
 export type LLMPurpose = "planning" | "critic" | "repair" | "classification" | "answer";
 export type LLMChannel = "voice" | "text" | "console" | "background";
-export type LLMSelectableProvider = "ergo" | "sonnet" | "deepseek" | "mantle-openai-oss" | "mantle-qwen";
+export type LLMSelectableProvider = "ergo" | "sonnet" | "deepseek" | "mantle-openai-oss" | "mantle-qwen"
+  | "mantle-glm-5" | "mantle-kimi-k2-5" | "mantle-minimax-m2-5";
 export type LLMModelSelection = "auto" | LLMSelectableProvider;
 
 export interface LLMModelCatalogEntry {
@@ -605,6 +606,9 @@ const MANTLE_MODELS = {
   "mantle-deepseek": "deepseek.v3.2",
   "mantle-openai-oss": "openai.gpt-oss-120b",
   "mantle-qwen": "qwen.qwen3-32b",
+  "mantle-glm-5": "zai.glm-5",
+  "mantle-kimi-k2-5": "moonshotai.kimi-k2.5",
+  "mantle-minimax-m2-5": "minimax.minimax-m2.5",
 } as const;
 const mantleSelected = () => process.env.FINNOR_LLM_TRANSPORT === "bedrock-mantle";
 const mantleKey = () => process.env.FINNOR_BEDROCK_MANTLE_API_KEY;
@@ -1168,11 +1172,11 @@ const DEFAULT_ROUTE_ORDER: Record<LLMPurpose, Record<LLMChannel, string[]>> = {
 };
 
 const MANTLE_ROUTES: Record<LLMPurpose, string[]> = {
-  planning: ["mantle-deepseek", "mantle-openai-oss"],
-  critic: ["mantle-openai-oss", "mantle-deepseek"],
-  repair: ["mantle-openai-oss", "mantle-deepseek"],
+  planning: ["mantle-glm-5", "mantle-deepseek", "mantle-openai-oss"],
+  critic: ["mantle-glm-5", "mantle-openai-oss", "mantle-deepseek"],
+  repair: ["mantle-minimax-m2-5", "mantle-openai-oss", "mantle-deepseek"],
   classification: ["mantle-qwen", "mantle-openai-oss"],
-  answer: ["mantle-openai-oss", "mantle-qwen"],
+  answer: ["mantle-kimi-k2-5", "mantle-openai-oss", "mantle-qwen"],
 };
 
 /** Returns null only when no route override key exists. An explicitly set but
