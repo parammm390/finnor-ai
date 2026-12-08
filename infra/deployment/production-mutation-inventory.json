@@ -308,6 +308,18 @@
       "reason": "Authorization, policy, target-sanitization, and inventory support code has no independent production write entry point."
     },
     {
+      "id": "system-contract-verification",
+      "paths": [
+        "infra/deployment/system-contracts.json",
+        "scripts/guards/system-contracts.mjs",
+        "scripts/guards/system-contracts.test.mjs",
+        "docs/release/system-contract-map.md"
+      ],
+      "classification": "READ_ONLY",
+      "state": "ACTIVE",
+      "reason": "Checks repository ownership and generates a local documentation map. No production credentials, deployment, or product mutation."
+    },
+    {
       "id": "release-harness-tests",
       "paths": [
         "scripts/release/p8-water-retirement-policy.test.mjs",
