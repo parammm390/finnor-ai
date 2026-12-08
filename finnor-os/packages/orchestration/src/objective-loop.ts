@@ -2014,9 +2014,11 @@ async function finishIteration(params: {
       }
       if (attempt.status === "paused") return { outcome: current.state, loop: current, superseded: true as const };
       const ownerId = attempt.definition.ownerId;
+      const client = transactionClient(db);
+      if (attempt.status === "eligible") await client.query("SELECT set_config('app.user_id', $1, true)", [ownerId]);
       const evidenceCurrent = attempt.status === "eligible" && await assertRecurringUnderwritingEvidenceCurrentTx({
         auth: { tenantId: params.tenantId, userId: ownerId, employeeId: ownerId, role: "owner", correlationId: current.workId },
-      }, [attempt.definition.baselineRunId, attempt.obligation.sourceRunId], transactionClient(db)).then(() => true, error => {
+      }, [attempt.definition.baselineRunId, attempt.obligation.sourceRunId], client).then(() => true, error => {
         if (error instanceof PeDomainError) return false;
         throw error;
       });

@@ -568,7 +568,19 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
       WHERE id IN (SELECT id ${deliveryJobs})`, [tenantA, left.workId]);
     await manageUnderwritingResponsibility(ctxA.auth, { command: "resume", responsibilityId: pausedId, expectedRevision: 1 });
     expect((await admin.query(`SELECT id ${deliveryJobs} AND status='queued'`, [tenantA, left.workId])).rowCount).toBe(1);
-    expect(await run()).toBe("completed");
+    const recheck = underwritingRepository.assertRecurringUnderwritingEvidenceCurrentTx;
+    const observePrincipal = vi.spyOn(underwritingRepository, "assertRecurringUnderwritingEvidenceCurrentTx")
+      .mockImplementationOnce(async (...args) => {
+        const { rows } = await args[2].query("SELECT current_setting('app.user_id', true) AS principal");
+        expect(rows[0]?.principal).toBe(ownerA);
+        return recheck(...args);
+      });
+    try {
+      expect(await run()).toBe("completed");
+      expect(observePrincipal).toHaveBeenCalledOnce();
+    } finally {
+      observePrincipal.mockRestore();
+    }
     // Simulate losing the completion acknowledgement: replay resolves the original
     // outcome, even when delivered with another materialization of the same cut.
     expect(await run()).toBe("completed");
