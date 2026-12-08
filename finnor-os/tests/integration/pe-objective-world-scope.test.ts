@@ -258,13 +258,15 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       expect(next.status, JSON.stringify(next.body)).toBe(201);
       expect(next.body.answer.spokenSummary).toBe(second.answer);
 
-      const assistantTexts = async () => {
+      const expectAssistantReplies = async (texts: string[]) => {
         const thread = await http.read(`threads/${threadId}`);
         expect(thread.status).toBe(200);
-        return thread.body.messages.filter((item: { role: string }) => item.role === "assistant")
-          .map((item: { originalText: string }) => item.originalText);
+        const replies = thread.body.messages.filter((item: { role: string }) => item.role === "assistant");
+        expect(replies).toMatchObject(texts.map(originalText => ({
+          originalText, workId: null, workInputId: null, outcomeRefs: [],
+        })));
       };
-      expect(await assistantTexts()).toEqual([first.answer, second.answer]);
+      await expectAssistantReplies([first.answer, second.answer]);
       expect((await http.read(`threads/${threadId}`, "other")).status).toBe(404);
       const retry = await http.request("actions", submission);
       expect(retry.status, JSON.stringify(retry.body)).toBe(200);
@@ -273,7 +275,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
 
       await admin.query(`INSERT INTO finnor_os.work_inputs(id,tenant_id,work_id,instruction_id,channel,instruction_text,created_by)
         VALUES($1,$2,$3,$4,'text','A newer accepted input',$5)`, [randomUUID(), tenantId, workId, randomUUID(), actorId]);
-      expect(await assistantTexts()).toEqual([expect.stringContaining("Outcome recorded for Work"), second.answer]);
+      await expectAssistantReplies(["This reply is unavailable under current access.", second.answer]);
     } finally {
       if (prior === undefined) delete process.env.LLM_PROVIDER_ANSWER_TEXT;
       else process.env.LLM_PROVIDER_ANSWER_TEXT = prior;
