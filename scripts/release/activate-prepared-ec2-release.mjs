@@ -256,6 +256,11 @@ async function main() {
     journalPath: receipts + "/" + artifact + ".json",
     readPublic: readEc2OriginJson(origins),
     observeReadiness: evidence => Object.assign(observed, evidence),
+  }).catch(error => {
+    if (error.rollback) {
+      console.log(JSON.stringify({ ...error.rollback, attemptedCommitSha: commit }))
+    }
+    throw error
   })
   console.log(JSON.stringify({ ...result, webSha256, imageDigest, imageId, frontendTreeSha256, observed }))
 }

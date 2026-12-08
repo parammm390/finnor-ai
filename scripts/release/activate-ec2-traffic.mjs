@@ -184,7 +184,7 @@ export async function activateEc2Traffic({ adminSocket, journalPath, plan, verif
     }
     else if (!pointsTo(live, previous)) throw new Error("A different release now owns routing")
     await verifyPublic(previous)
-    await persist("reverted", previous)
+    return persist("reverted", previous)
   }
 
   if (recoverOnly) {
@@ -193,8 +193,8 @@ export async function activateEc2Traffic({ adminSocket, journalPath, plan, verif
   }
 
   if (recorded?.state === "rolling-back") {
-    await revert()
-    throw new Error("Interrupted traffic transaction reverted")
+    const rollback = await revert()
+    throw Object.assign(new Error("Interrupted traffic transaction reverted"), { rollback })
   }
   if (pointsTo(current, previous)) {
     await verifyPrepared(previous)
@@ -210,8 +210,8 @@ export async function activateEc2Traffic({ adminSocket, journalPath, plan, verif
     if (!pointsTo(await snapshot(adminSocket, plan), candidate)) throw new Error("Candidate lost ownership of live routing")
   } catch (error) {
     await persist("rolling-back", candidate)
-    await revert()
-    throw new Error("Public release verification failed and traffic was reverted", { cause: error })
+    const rollback = await revert()
+    throw Object.assign(new Error("Public release verification failed and traffic was reverted", { cause: error }), { rollback })
   }
   return persist("active", candidate)
 }

@@ -448,11 +448,13 @@ test("production delivery proves one exclusive target from fresh independent rea
   const failed = spawnSync(process.execPath, ["scripts/release/verify-observed-delivery.mjs", "--output", output], {
     cwd: root, encoding: "utf8", env: { GITHUB_SHA: commitSha, RELEASE_TARGET: "ec2", EC2_CONFIGURED: "true",
       TARGET_RESULT: "success", CERTIFICATION_RESULT: "success", DEPLOY_RESULT: "skipped",
-      EC2_STAGE_RESULT: "success", EC2_DEPLOY_RESULT: "failure", GITHUB_STEP_SUMMARY: summary },
+      EC2_STAGE_RESULT: "success", EC2_DEPLOY_RESULT: "failure", GITHUB_STEP_SUMMARY: summary,
+      EC2_DELIVERY_READBACK: JSON.stringify({ priorCompatible }) },
   })
   assert.equal(failed.status, 1, failed.stderr)
   assert.deepEqual(JSON.parse(readFileSync(output, "utf8")).firstFailure,
     { stage: "activation", component: "ec2", expected: "success", observed: "failure" })
+  assert.deepEqual(JSON.parse(readFileSync(output, "utf8")).priorCompatible, priorCompatible)
   assert.match(readFileSync(summary, "utf8"), /Production delivery: not_delivered/)
   records.push({ case: "production-delivery-job-results", checks: proofs.map(([name]) => name) })
 })
