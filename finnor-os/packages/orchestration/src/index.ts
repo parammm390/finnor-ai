@@ -778,8 +778,7 @@ export class FinnorOrchestrator implements Orchestrator {
     let analyticalRead = false;
     let fastQuery: OperationalQueryExecution | undefined;
     let operatingContext: OperatingContext | undefined;
-    const shouldClassify = !economicRead && !opts.expectedDeterministicRequestHash
-      && !opts.skipFastReadClassification && opts.fastReadDecision === undefined;
+    const shouldClassify = !economicRead && !opts.skipFastReadClassification && opts.fastReadDecision === undefined;
     let fastDecision: OperationalQueryDecision | undefined;
     let instructionRoute: InstructionRouteDecision | undefined = economicRead
       ? { version: 1, route: "QUERY", reasonCodes: ["original_user_economic_read"] } : opts.instructionRouteDecision;
@@ -789,7 +788,10 @@ export class FinnorOrchestrator implements Orchestrator {
         ?? (opts.expectedDeterministicRequestHash ? interpretOperationalQuery(instruction) : undefined);
       fastDecision = economicRead ? { route: "fast_read", confidence: "high", request: economicRead }
         : declaredRead ? interactionAwareOperationalDecision(declaredRead, interactionContext, instruction) : undefined;
-      if (shouldClassify && !isSuppliedAnalysisQuestion(instruction) && !isDocumentFinancialReviewQuestion(instruction)) {
+      const matchesOriginal = opts.expectedDeterministicRequestHash && fastDecision?.route === "fast_read"
+        && deterministicQueryHash(fastDecision.request) === opts.expectedDeterministicRequestHash;
+      if (shouldClassify && !matchesOriginal && !isSuppliedAnalysisQuestion(instruction) && !isDocumentFinancialReviewQuestion(instruction)) {
+        fastDecision = undefined;
         // Legacy/unit embeddings may provide a fully injected fast-read seam
         // without a configured database. A missing vertical identity is not a
         // reason to break that seam; the canonical dispatcher will still fail

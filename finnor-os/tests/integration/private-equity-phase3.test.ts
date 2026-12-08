@@ -584,20 +584,22 @@ describe.skipIf(!databaseAvailable)("Private Equity Phase 3 truth and cognition"
     expect(result.answer?.spokenSummary).toContain("Regulatory consent evidence is received.");
   }, 30_000);
 
-  it("reruns an unscoped Work list in a PE tenant after a recovery claim", async () => {
-    const instruction = "List my open Work";
-    const received = await receiveWork({ tenantId: tenantA, userId: leadA, instruction, channel: "text" });
+  it.each([
+    { instruction: "List my open Work", channel: "text" as const, request: () => ({ intent: "work_list", openOnly: true } as const) },
+    { instruction: "What is the closing readiness for Atlas?", channel: "voice" as const, request: () => ({ intent: "closing_readiness", dealId } as const) },
+  ])("reruns $instruction in a PE tenant after a recovery claim", async ({ instruction, channel, request: originalRequest }) => {
+    const received = await receiveWork({ tenantId: tenantA, userId: leadA, instruction, channel });
     await transitionWork(tenantA, received.workId, "failed", "test_work_list_failure");
     const claim = await claimWorkRecovery({
       tenantId: tenantA, workId: received.workId, requestedBy: leadA, attemptKey: `retry:${received.workId}`,
     });
     expect(claim.claimed).toBe(true);
-    const request = { intent: "work_list", openOnly: true } as const;
+    const request = originalRequest();
     const orchestrator = new FinnorOrchestrator({
-      planner: { async plan() { throw new Error("Work list retry reached the planner"); } },
+      planner: { async plan() { throw new Error("Deterministic retry reached the planner"); } },
     });
     const result = await orchestrator.handleInstructionResult(instruction, ctxA.auth, {
-      workId: received.workId, workInputId: received.workInputId, instructionId: received.instructionId, channel: "text",
+      workId: received.workId, workInputId: received.workInputId, instructionId: received.instructionId, channel,
       expectedDeterministicRequestHash: deterministicQueryHash(request), plannerAttemptKey: claim.activeAttemptKey,
     });
     expect(result.query?.request).toEqual(request);
