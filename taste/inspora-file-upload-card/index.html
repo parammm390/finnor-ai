@@ -1,0 +1,663 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taste · Folded upload card</title>
+<link rel="stylesheet" href="../inspora-components/fonts.css">
+<link rel="icon" href="data:,">
+<style data-taste-values>
+  :root { --canvas: #141414; --canvas-ink: #8a8a8a; --canvas-ink-strong: #ededed; --canvas-panel: rgba(28,28,28,.92); --canvas-line: rgba(255,255,255,.1); }
+  :root {
+    --taste-ground: #050507;
+    --taste-panel: #131316;
+    --taste-ink: #ecebf0;
+    --taste-muted: #a9a6af;
+    --taste-line: #28272d;
+    --taste-accent: #d0dbf9;
+    --taste-radius: 17px;
+    --taste-sans: Inter, system-ui, sans-serif;
+    --taste-ease: cubic-bezier(.22,.78,.22,1);
+    --taste-focus: #6592e1;
+  }
+  html[data-demo] { background:var(--taste-ground); }
+  html[data-demo] .tc-frame {width:100%!important;max-width:var(--piece-width);margin-inline:auto;background:var(--taste-ground);}
+</style>
+<script src="canvas.js"></script>
+<script>
+  const params=new URLSearchParams(location.search);
+  const soloPiece=params.get('solo');
+  if(params.has('embedded') && ['signature','application'].includes(soloPiece)){
+    document.documentElement.dataset.demo='';
+    document.documentElement.style.setProperty('--piece-width',soloPiece==='signature'?'520px':'464px');
+  }
+</script>
+</head>
+<body>
+<!--
+Taste · Folded upload card
+Source: https://www.inspora.design/posts/file-upload-card · sampled 38 frames at 0.1s intervals.
+Feels: A graphite folder opens, draws in the file, and briefly catches a cool shaft of light.
+Rules:
+  - Use the sampled #050507 stage and #131316 panel. Let a 1px silver edge separate the folder layers.
+  - Fold the rear sheet back by 12px and dip the cover by 4px on file ingress.
+  - Slip the file behind the cover in 310ms. Rise and fade the #d0dbf9 reflection over 670ms.
+  - Set the headline at 17/23 and the helper at 12/19 with a 4px gap.
+Swaps: Inter 4.1 is the open-licensed substitute for the unidentified type inside the clip.
+Avoid: Flat folder silhouettes, rainbow glow, a bright border around the whole panel.
+Measurements: Palette card lists sampled pixels and nearest-role shares across 21 frames.
+Scale: Component shown at practical control size. Type, optical radii and tracking are fitted from rendered frames.
+Motion: In the 3.72s clip the folder lifts around 0.7s and the cold bloom peaks around 2.4–2.7s. Playback condenses that into a local attachment.
+Use in FINNOR: Use the prepared filing state for evidence. Wait for the real upload to finish before marking evidence ready.
+Reference: The source card links to the post. Keep local comparison captures out of Git.
+-->
+<template id="source" data-name="Source · desktop post" data-w="720">
+  <style>
+    :host {display:block;background:var(--taste-ground);color:var(--taste-ink);padding:14px 16px;font:400 13px/20px var(--taste-sans)}
+    a {color:inherit;text-underline-offset:3px}
+    a:focus-visible {outline:2px solid var(--taste-focus,var(--taste-accent));outline-offset:4px;border-radius:2px}
+    span {display:block;color:var(--taste-muted);font-size:11px}
+  </style>
+  <a href="https://www.inspora.design/posts/file-upload-card" target="_blank" rel="noopener noreferrer">Open reference post ↗</a>
+  <span>1440 × 900 reference capture</span>
+</template>
+<template id="palette" data-name="Palette · rendered motion frames" data-w="550">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .palette{padding:21px}
+    .strip{height:62px;display:flex;overflow:hidden;border-radius:8px;box-shadow:0 0 0 1px var(--taste-line)}
+    .strip i{min-width:0}
+    .keys{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 8px;list-style:none;padding:14px 0 0}
+    .keys li{display:flex;gap:6px;align-items:flex-start;min-width:0}
+    .keys i{display:block;flex:none;width:14px;height:14px;border-radius:3px;box-shadow:0 0 0 1px var(--taste-line)}
+    .keys strong,.keys span{display:block;font-size:10px;line-height:15px;overflow-wrap:anywhere;font-weight:500}
+    .keys span,.measure{color:var(--taste-muted);font-weight:400;}
+    code{font:10px/15px ui-monospace,monospace}
+    .measure{font-size:10px;margin-top:13px}
+
+  </style>
+  <div class="palette"><div class="strip" role="img" aria-label="Relative color coverage across sampled frames"><i title="Stage ground · 57.46%" style="flex:57.46;background:#050507"></i><i title="Surface fill · 31.18%" style="flex:31.18;background:#131316"></i><i title="Hairline · 5.48%" style="flex:5.48;background:#28272d"></i><i title="Warm slate · 2.81%" style="flex:2.81;background:#232227"></i><i title="Folder lip · 2.27%" style="flex:2.27;background:#555969"></i><i title="Secondary ink · 0.52%" style="flex:0.52;background:#a9a8b0"></i><i title="Primary ink · 0.16%" style="flex:0.16;background:#ececee"></i><i title="Main state accent / Ingress light · 0.11%" style="flex:0.11;background:#d0dcf9"></i></div>
+      <ul class="keys"><li><i style="background:#050507"></i><div><code>#050507</code><strong>Stage ground</strong>
+        <span>57.46% · in #050507 role group</span></div></li><li><i style="background:#131316"></i><div><code>#131316</code><strong>Surface fill</strong>
+        <span>31.18% · in #131316 role group</span></div></li><li><i style="background:#28272d"></i><div><code>#28272d</code><strong>Hairline</strong>
+        <span>5.48% · in #28272d role group</span></div></li><li><i style="background:#232227"></i><div><code>#232227</code><strong>Warm slate</strong>
+        <span>2.81% · in #232227 role group</span></div></li><li><i style="background:#555969"></i><div><code>#555969</code><strong>Folder lip</strong>
+        <span>2.27% · in #555969 role group</span></div></li><li><i style="background:#a9a8b0"></i><div><code>#a9a8b0</code><strong>Secondary ink</strong>
+        <span>0.52% · in #a9a6af role group</span></div></li><li><i style="background:#ececee"></i><div><code>#ececee</code><strong>Primary ink</strong>
+        <span>0.16% · in #ecebf0 role group</span></div></li><li><i style="background:#d0dcf9"></i><div><code>#d0dcf9</code><strong>Main state accent / Ingress light</strong>
+        <span>0.11% · in #d0dbf9 role group</span></div></li></ul><p class="measure">21 frames · nearest role-color groups · sampled hex on each band</p></div>
+</template>
+<template id="fonts" data-name="Fonts · rendered specimens" data-w="488">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .face{padding:18px 24px;display:grid;grid-template-columns:100px 1fr;gap:6px 18px;align-items:center}
+    .face+.face{border-top:1px solid var(--taste-line)}
+    .letters{font-size:68px;line-height:1;letter-spacing:-.068em;font-weight:500}
+    .face-info{min-width:0;font-size:10px;line-height:15px;color:var(--taste-muted)}
+    .face-info strong{display:block;font-size:13px;color:var(--taste-ink);}
+    .alphabet{word-break:break-all;color:var(--taste-ink);margin:4px 0}
+    .mono,.mono .letters{font-family:ui-monospace,monospace}
+    ul{grid-column:1/-1;list-style:none;padding:0;}
+    li{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--taste-line);padding:5px 0;}
+    li span:last-child{font:10px/14px var(--taste-sans);color:var(--taste-muted);}
+
+  </style>
+  <section class="face sans"><div class="letters">Aa</div><div class="face-info"><strong>Inter</strong>
+          <p class="alphabet">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz<br>0123456789</p>
+          <p>Open-licensed swap for the unidentified clip type.</p></div><ul><li><span style="font-weight:400">Weight 400</span><span>helper</span></li><li><span style="font-weight:450">Weight 450</span><span>filename</span></li><li><span style="font-weight:550">Weight 550</span><span>panel title</span></li></ul></section>
+</template>
+<template id="type-scale" data-name="Type scale · fitted text styles" data-w="440">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .types{padding:12px 21px}
+    .type{padding:8px 0;border-bottom:1px solid var(--taste-line)}
+    .type:last-child{border-bottom:0}
+    .type span{display:block;margin-top:4px;font-size:10px;color:var(--taste-muted);}
+
+  </style>
+  <div class="types"><div class="type"><p style="font:550 17px/23px var(--taste-sans);letter-spacing:-.032em">A place for drafts</p><span>Panel title · 550 · ≈17/23 · -.032em</span></div><div class="type"><p style="font:400 12px/19px var(--taste-sans);letter-spacing:0">Attach when the file is ready.</p><span>Helper · 400 · ≈12/19 · 0</span></div><div class="type"><p style="font:450 10px/15px var(--taste-sans);letter-spacing:0">Review packet</p><span>Filename · 450 · ≈10/15 · 0</span></div></div>
+</template>
+<template id="signature" data-name="Signature · folded upload card" data-w="520">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .upload-stage{padding:28px 23px 18px;display:grid;justify-items:center}
+    .upload-card{width:min(100%,337px);min-height:304px;position:relative;text-align:left;isolation:isolate;overflow:hidden;
+      padding:16px 18px 18px;border-radius:var(--taste-radius);border:1px solid var(--taste-line);
+      background:radial-gradient(ellipse at 52% 31%,#2121284b,transparent 66%),var(--taste-panel);
+      box-shadow:0 1px #ffffff06 inset,0 16px 35px #0005;}
+    .folder-scene{width:min(244px,100%);height:160px;position:relative;margin:0 auto 2px;display:grid;place-items:center}
+    .folder-art{max-width:100%;position:relative;overflow:visible}
+    .folder-art .rear,.folder-art .paper,.folder-art .cover{transform-box:fill-box;transform-origin:center bottom;transition:transform 470ms var(--taste-ease),opacity 330ms,filter 420ms}
+    .folder-art .paper{opacity:0;transform:translateY(21px) scale(.92)}
+    .folder-art .cover{filter:drop-shadow(0 8px 8px #0009)}
+    .shadow{position:absolute;width:84%;height:23px;bottom:4px;background:#000;filter:blur(11px);opacity:.88}
+    .wash{position:absolute;left:-14%;right:-14%;bottom:-9px;height:161px;
+      background:radial-gradient(ellipse at 50% 54%,#d0dbf99c 0%,#a5bcf451 27%,transparent 71%);
+      filter:blur(21px);opacity:0;transform:scale(.62);pointer-events:none;
+      transition:opacity 520ms,transform 850ms var(--taste-ease);}
+    .upload-card:is([data-phase="over"],[data-phase="draw"],[data-phase="drop"]) .rear{transform:translateY(-12px) scaleY(1.08)}
+    .upload-card:is([data-phase="over"],[data-phase="draw"]) .paper{opacity:.8;transform:translateY(-13px) rotate(-3deg)}
+    .upload-card:is([data-phase="over"],[data-phase="draw"]) .cover{transform:translateY(4px) scaleY(.92)}
+    .upload-card[data-phase="drop"] .paper{opacity:1;transform:translateY(27px) scale(.9);transition-duration:260ms}
+    .upload-card[data-phase="flash"] .wash{--light-peak:.98;transform:scale(1.14);animation:ingress-light 670ms both;transition:transform 540ms var(--taste-ease)}
+    @keyframes ingress-light{
+      0%{opacity:.042;animation-timing-function:cubic-bezier(.29,.09,.42,1)}
+      48%{opacity:var(--light-peak);animation-timing-function:cubic-bezier(.29,.03,.57,1)}
+      69%{opacity:calc(var(--light-peak)*.75);}
+      100%{opacity:.025;}
+    }
+    .upload-card[data-phase="flash"] .cover{filter:drop-shadow(0 -4px 12px #9fb4eb6b) brightness(1.45)}
+    .folder-art :is(.gate,.reflection){opacity:0;transition:opacity 630ms var(--taste-ease)}
+    .upload-card[data-phase="flash"] .gate{--light-peak:.98;animation:ingress-light 670ms both;}
+    .upload-card[data-phase="flash"] .reflection{--light-peak:.54;animation:ingress-light 670ms both;}
+    .upload-card[data-phase="flash"] .paper{opacity:.32;transform:translateY(-8px) scale(.94);filter:blur(2px)}
+    .drop-mouth{position:absolute;inset:44px 10% auto;height:65px;pointer-events:none;}
+    .upload-card[data-phase="draw"] .wash{opacity:calc(var(--near-slot,0) * .21);transform:scale(.85);transition-duration:120ms}
+    .upload-card[data-target] .rear{transform:translateY(-15px) scaleY(1.07);}
+    .upload-card[data-target] .cover{transform:translateY(6px) scaleY(.89);}
+    .upload-card[data-phase="settled"] .wash{opacity:0;transform:scale(1)}
+    .file-token{z-index:2;position:absolute;left:calc(50% - 60px);top:24px;width:120px;min-height:28px;display:flex;align-items:center;justify-content:center;gap:5px;
+      background:linear-gradient(165deg,#373946,#22232c);color:#e2e6f3;border:1px solid #555b6e;border-radius:6px;font-size:10px;
+      box-shadow:0 4px 12px #0008;cursor:grab;touch-action:none;transform:translate(var(--dx,0px),var(--dy,0px)) rotate(var(--tilt,0deg)) scale(var(--chip-scale,1));
+      transition:opacity 250ms,background 160ms,transform 440ms cubic-bezier(.19,1.13,.29,1)}
+    .file-token:hover{background:#3d4356}
+    .file-token[data-grab]{transition:none;cursor:grabbing;--chip-scale:1.05;box-shadow:0 6px 17px #0009}
+    .file-token{clip-path:inset(0 0 0 0 round 6px)}
+    .upload-card[data-phase="drop"] .file-token{
+      transform:translateX(var(--dock-x,0px)) translateY(var(--dock-y,75px)) rotate(2deg) scale(.87);
+      clip-path:inset(100% 0 0 0 round 6px);opacity:.5;pointer-events:none;
+      transition:transform 308ms cubic-bezier(.33,.08,.46,1),clip-path 250ms 54ms ease-in,opacity 223ms 85ms;}
+    .upload-card[data-phase="drop"] .cover{transform:translateY(2px) scaleY(.97)}
+    .upload-card:is([data-phase="flash"],[data-phase="settled"]) .file-token{opacity:0;pointer-events:none}
+    h2{font:550 17px/23px var(--taste-sans);letter-spacing:-.032em;margin:2px 0 4px}
+    .description{color:var(--taste-muted);font-size:12px;line-height:19px;overflow-wrap:anywhere}
+    .controls{margin-top:13px;display:flex;align-items:center;justify-content:flex-start;gap:7px}
+    .controls .tool{background:#141417}.clear{color:#b8c7f2}
+    @media(pointer:coarse){.file-token,.controls .tool{min-height:44px}}
+
+  </style>
+  <div class="upload-stage">
+      <section class="upload-card" data-phase="idle">
+
+    <div class="folder-scene" aria-hidden="true">
+      <div class="wash"></div><div class="shadow"></div><div class="drop-mouth" data-drop-zone></div>
+      <svg width="244" height="158" viewBox="0 0 244 158" class="folder-art">
+        <defs>
+          <linearGradient id="rear" x1="0" y1="0" x2=".18" y2="1"><stop stop-color="#303039"/><stop offset=".39" stop-color="#23252b"/><stop offset=".94" stop-color="#17171a"/></linearGradient>
+          <radialGradient id="front" cx=".52" cy=".02" r="1.02" gradientTransform="translate(0 .006) scale(1 .83)">
+            <stop stop-color="#45464f"/><stop offset=".28" stop-color="#363b42"/><stop offset=".63" stop-color="#24292e"/><stop offset="1" stop-color="#141416" stop-opacity=".13"/>
+          </radialGradient>
+          <linearGradient id="rim" x1="0" y1="0" x2=".13" y2="1">
+            <stop stop-color="#a5a6b2" stop-opacity=".8"/><stop offset=".29" stop-color="#747783" stop-opacity=".68"/>
+            <stop offset=".83" stop-color="#555866" stop-opacity=".13"/><stop offset="1" stop-color="#6d6f80" stop-opacity="0"/>
+          </linearGradient>
+          <radialGradient id="cold"><stop stop-color="#f4f7ff"/><stop offset=".14" stop-color="#e4eaff" stop-opacity=".94"/><stop offset=".45" stop-color="#b4c5ed" stop-opacity=".51"/><stop offset="1" stop-color="#8198ca" stop-opacity="0"/></radialGradient>
+          <clipPath id="front-clip"><path d="M20 65q-1-7 8-7h61q7 0 11 6l8 10h107q6 0 5 8l-17 64H37z"/></clipPath>
+          <pattern id="grain" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0 .4h4m-4 2h4" stroke="#fff" stroke-opacity=".026" stroke-width=".5"/></pattern>
+        </defs>
+        <path class="rear" d="M54 103 49 35q-1-7 7-7h37q6 0 10 5l8 9h76q8 0 7 7l-8 66z" fill="url(#rear)" stroke="#36373e"/>
+        <rect class="paper" x="79" y="50" width="91" height="51" rx="6" fill="#a4acc3" stroke="#d0d7ea"/>
+        <ellipse class="gate" cx="120" cy="72" rx="85" ry="35" fill="url(#cold)"/>
+        <g class="cover">
+          <path d="M20 65q-1-7 8-7h61q7 0 11 6l8 10h107q6 0 5 8l-17 64H37z" fill="url(#front)" stroke="url(#rim)"/>
+          <g clip-path="url(#front-clip)">
+            <ellipse class="reflection" cx="120" cy="75" rx="107" ry="66" fill="url(#cold)"/>
+            <rect width="244" height="158" fill="url(#grain)" opacity=".47"/>
+          </g>
+        </g>
+      </svg>
+    </div>
+        <div class="file-token" data-file-sample tabindex="0" role="button" aria-label="Attach Field notes.pdf"><svg viewBox="0 0 16 16" width="15" height="15" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='M4 2.5h5.5L12 5v8.5H4zm5.3.1V5H12M6 8h4m-4 2h4'/></svg><span>Field notes.pdf</span></div>
+        <h2>Add to the archive</h2>
+        <p class="description" aria-live="polite">Drag a document into the folder.</p>
+        <div class="controls"><button class="tool" data-pick type="button"><svg viewBox="0 0 16 16" width="15" height="15" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='M6 8.5l3.4-3.4a1.5 1.5 0 0 1 2.1 2.1l-4.2 4.2a2.6 2.6 0 1 1-3.7-3.7l4.2-4.2'/></svg> Choose file</button><button class="tool clear" type="button" data-clear hidden>Clear</button></div>
+        <input aria-label="Choose a file to attach locally" type="file" class="sr" tabindex="-1">
+      </section>
+      <footer class="toolbar"><button class="tool" type="button" data-replay aria-pressed="false">Play demo</button></footer>
+    </div>
+</template>
+<template id="application" data-name="Application · evidence attachment" data-w="464">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .upload-stage{padding:28px 23px 18px;display:grid;justify-items:center}
+    .upload-card{width:min(100%,337px);min-height:304px;position:relative;text-align:left;isolation:isolate;overflow:hidden;
+      padding:16px 18px 18px;border-radius:var(--taste-radius);border:1px solid var(--taste-line);
+      background:radial-gradient(ellipse at 52% 31%,#2121284b,transparent 66%),var(--taste-panel);
+      box-shadow:0 1px #ffffff06 inset,0 16px 35px #0005;}
+    .folder-scene{width:min(244px,100%);height:160px;position:relative;margin:0 auto 2px;display:grid;place-items:center}
+    .folder-art{max-width:100%;position:relative;overflow:visible}
+    .folder-art .rear,.folder-art .paper,.folder-art .cover{transform-box:fill-box;transform-origin:center bottom;transition:transform 470ms var(--taste-ease),opacity 330ms,filter 420ms}
+    .folder-art .paper{opacity:0;transform:translateY(21px) scale(.92)}
+    .folder-art .cover{filter:drop-shadow(0 8px 8px #0009)}
+    .shadow{position:absolute;width:84%;height:23px;bottom:4px;background:#000;filter:blur(11px);opacity:.88}
+    .wash{position:absolute;left:-14%;right:-14%;bottom:-9px;height:161px;
+      background:radial-gradient(ellipse at 50% 54%,#d0dbf99c 0%,#a5bcf451 27%,transparent 71%);
+      filter:blur(21px);opacity:0;transform:scale(.62);pointer-events:none;
+      transition:opacity 520ms,transform 850ms var(--taste-ease);}
+    .upload-card:is([data-phase="over"],[data-phase="draw"],[data-phase="drop"]) .rear{transform:translateY(-12px) scaleY(1.08)}
+    .upload-card:is([data-phase="over"],[data-phase="draw"]) .paper{opacity:.8;transform:translateY(-13px) rotate(-3deg)}
+    .upload-card:is([data-phase="over"],[data-phase="draw"]) .cover{transform:translateY(4px) scaleY(.92)}
+    .upload-card[data-phase="drop"] .paper{opacity:1;transform:translateY(27px) scale(.9);transition-duration:260ms}
+    .upload-card[data-phase="flash"] .wash{--light-peak:.98;transform:scale(1.14);animation:ingress-light 670ms both;transition:transform 540ms var(--taste-ease)}
+    @keyframes ingress-light{
+      0%{opacity:.042;animation-timing-function:cubic-bezier(.29,.09,.42,1)}
+      48%{opacity:var(--light-peak);animation-timing-function:cubic-bezier(.29,.03,.57,1)}
+      69%{opacity:calc(var(--light-peak)*.75);}
+      100%{opacity:.025;}
+    }
+    .upload-card[data-phase="flash"] .cover{filter:drop-shadow(0 -4px 12px #9fb4eb6b) brightness(1.45)}
+    .folder-art :is(.gate,.reflection){opacity:0;transition:opacity 630ms var(--taste-ease)}
+    .upload-card[data-phase="flash"] .gate{--light-peak:.98;animation:ingress-light 670ms both;}
+    .upload-card[data-phase="flash"] .reflection{--light-peak:.54;animation:ingress-light 670ms both;}
+    .upload-card[data-phase="flash"] .paper{opacity:.32;transform:translateY(-8px) scale(.94);filter:blur(2px)}
+    .drop-mouth{position:absolute;inset:44px 10% auto;height:65px;pointer-events:none;}
+    .upload-card[data-phase="draw"] .wash{opacity:calc(var(--near-slot,0) * .21);transform:scale(.85);transition-duration:120ms}
+    .upload-card[data-target] .rear{transform:translateY(-15px) scaleY(1.07);}
+    .upload-card[data-target] .cover{transform:translateY(6px) scaleY(.89);}
+    .upload-card[data-phase="settled"] .wash{opacity:0;transform:scale(1)}
+    .file-token{z-index:2;position:absolute;left:calc(50% - 60px);top:24px;width:120px;min-height:28px;display:flex;align-items:center;justify-content:center;gap:5px;
+      background:linear-gradient(165deg,#373946,#22232c);color:#e2e6f3;border:1px solid #555b6e;border-radius:6px;font-size:10px;
+      box-shadow:0 4px 12px #0008;cursor:grab;touch-action:none;transform:translate(var(--dx,0px),var(--dy,0px)) rotate(var(--tilt,0deg)) scale(var(--chip-scale,1));
+      transition:opacity 250ms,background 160ms,transform 440ms cubic-bezier(.19,1.13,.29,1)}
+    .file-token:hover{background:#3d4356}
+    .file-token[data-grab]{transition:none;cursor:grabbing;--chip-scale:1.05;box-shadow:0 6px 17px #0009}
+    .file-token{clip-path:inset(0 0 0 0 round 6px)}
+    .upload-card[data-phase="drop"] .file-token{
+      transform:translateX(var(--dock-x,0px)) translateY(var(--dock-y,75px)) rotate(2deg) scale(.87);
+      clip-path:inset(100% 0 0 0 round 6px);opacity:.5;pointer-events:none;
+      transition:transform 308ms cubic-bezier(.33,.08,.46,1),clip-path 250ms 54ms ease-in,opacity 223ms 85ms;}
+    .upload-card[data-phase="drop"] .cover{transform:translateY(2px) scaleY(.97)}
+    .upload-card:is([data-phase="flash"],[data-phase="settled"]) .file-token{opacity:0;pointer-events:none}
+    h2{font:550 17px/23px var(--taste-sans);letter-spacing:-.032em;margin:2px 0 4px}
+    .description{color:var(--taste-muted);font-size:12px;line-height:19px;overflow-wrap:anywhere}
+    .controls{margin-top:13px;display:flex;align-items:center;justify-content:flex-start;gap:7px}
+    .controls .tool{background:#141417}.clear{color:#b8c7f2}
+    @media(pointer:coarse){.file-token,.controls .tool{min-height:44px}}
+
+  </style>
+  <div class="upload-stage">
+      <section class="upload-card" data-phase="idle">
+
+    <div class="folder-scene" aria-hidden="true">
+      <div class="wash"></div><div class="shadow"></div><div class="drop-mouth" data-drop-zone></div>
+      <svg width="244" height="158" viewBox="0 0 244 158" class="folder-art">
+        <defs>
+          <linearGradient id="rear" x1="0" y1="0" x2=".18" y2="1"><stop stop-color="#303039"/><stop offset=".39" stop-color="#23252b"/><stop offset=".94" stop-color="#17171a"/></linearGradient>
+          <radialGradient id="front" cx=".52" cy=".02" r="1.02" gradientTransform="translate(0 .006) scale(1 .83)">
+            <stop stop-color="#45464f"/><stop offset=".28" stop-color="#363b42"/><stop offset=".63" stop-color="#24292e"/><stop offset="1" stop-color="#141416" stop-opacity=".13"/>
+          </radialGradient>
+          <linearGradient id="rim" x1="0" y1="0" x2=".13" y2="1">
+            <stop stop-color="#a5a6b2" stop-opacity=".8"/><stop offset=".29" stop-color="#747783" stop-opacity=".68"/>
+            <stop offset=".83" stop-color="#555866" stop-opacity=".13"/><stop offset="1" stop-color="#6d6f80" stop-opacity="0"/>
+          </linearGradient>
+          <radialGradient id="cold"><stop stop-color="#f4f7ff"/><stop offset=".14" stop-color="#e4eaff" stop-opacity=".94"/><stop offset=".45" stop-color="#b4c5ed" stop-opacity=".51"/><stop offset="1" stop-color="#8198ca" stop-opacity="0"/></radialGradient>
+          <clipPath id="front-clip"><path d="M20 65q-1-7 8-7h61q7 0 11 6l8 10h107q6 0 5 8l-17 64H37z"/></clipPath>
+          <pattern id="grain" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0 .4h4m-4 2h4" stroke="#fff" stroke-opacity=".026" stroke-width=".5"/></pattern>
+        </defs>
+        <path class="rear" d="M54 103 49 35q-1-7 7-7h37q6 0 10 5l8 9h76q8 0 7 7l-8 66z" fill="url(#rear)" stroke="#36373e"/>
+        <rect class="paper" x="79" y="50" width="91" height="51" rx="6" fill="#a4acc3" stroke="#d0d7ea"/>
+        <ellipse class="gate" cx="120" cy="72" rx="85" ry="35" fill="url(#cold)"/>
+        <g class="cover">
+          <path d="M20 65q-1-7 8-7h61q7 0 11 6l8 10h107q6 0 5 8l-17 64H37z" fill="url(#front)" stroke="url(#rim)"/>
+          <g clip-path="url(#front-clip)">
+            <ellipse class="reflection" cx="120" cy="75" rx="107" ry="66" fill="url(#cold)"/>
+            <rect width="244" height="158" fill="url(#grain)" opacity=".47"/>
+          </g>
+        </g>
+      </svg>
+    </div>
+        <div class="file-token" data-file-sample tabindex="0" role="button" aria-label="Attach Review notes.pdf"><svg viewBox="0 0 16 16" width="15" height="15" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='M4 2.5h5.5L12 5v8.5H4zm5.3.1V5H12M6 8h4m-4 2h4'/></svg><span>Review notes.pdf</span></div>
+        <h2>Attach evidence</h2>
+        <p class="description" aria-live="polite">Drag a document into the folder.</p>
+        <div class="controls"><button class="tool" data-pick type="button"><svg viewBox="0 0 16 16" width="15" height="15" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='M6 8.5l3.4-3.4a1.5 1.5 0 0 1 2.1 2.1l-4.2 4.2a2.6 2.6 0 1 1-3.7-3.7l4.2-4.2'/></svg> Choose file</button><button class="tool clear" type="button" data-clear hidden>Clear</button></div>
+        <input aria-label="Choose a file to attach locally" type="file" class="sr" tabindex="-1">
+      </section>
+
+    </div>
+</template>
+<script data-demo-runtime>
+function mountDemo(root, factory) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const el = selector => root.querySelector(selector);
+  const all = selector => [...root.querySelectorAll(selector)];
+  const on = (target, event, handler, options = {}) =>
+    target?.addEventListener(event, handler, {...options,signal});
+  const clock = new Set();
+  const later = (callback, ms) => {
+    const timer = setTimeout(() => {clock.delete(timer);callback();},ms);
+    clock.add(timer);
+    return timer;
+  };
+  const clear = timer => {clearTimeout(timer);clock.delete(timer);};
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const stop = factory({root,el,all,on,later,clear,reduced,signal});
+  return () => {
+    controller.abort();
+    for (const timer of clock) clearTimeout(timer);
+    stop?.();
+  };
+}
+function observedReplay(ctx, start, stop, interval) {
+  const {root,el,on,later,clear,reduced}=ctx;
+  const button=el('[data-replay]');
+  if(!button) return;
+  const autoplay=!new URLSearchParams(location.search).has('hands-on');
+  let running=false, timer=null, seen=false;
+  const sync=()=>{
+    button.setAttribute('aria-pressed',String(running));
+    button.textContent=running?'Pause demo':'Play demo';
+  };
+  const quit=()=>{
+    if(!running)return;
+    running=false;
+    clear(timer);
+    stop?.();
+    sync();
+  };
+  const step=()=>{
+    if(!running)return;
+    start();
+    timer=later(step,interval);
+  };
+  const play=(autostart=false)=>{
+    if(reduced.matches || running)return;
+    running=true;
+    sync();
+    if(autostart)timer=later(step,520);
+    else step();
+  };
+  on(button,'click',()=>running?quit():play());
+  on(root,'pointerdown',event=>{if(!event.composedPath().includes(button))quit();},{capture:true});
+  on(root,'keydown',event=>{if(event.key!=='Tab'&&!event.composedPath().includes(button))quit();},{capture:true});
+  const motionChange=()=>{
+    button.disabled=reduced.matches;
+    if(reduced.matches)quit();
+  };
+  on(reduced,'change',motionChange);
+  on(document,'visibilitychange',()=>{if(document.hidden)quit();});
+  motionChange();
+  sync();
+  const observer=new IntersectionObserver(([entry])=>{
+    if(entry.isIntersecting&&!seen){seen=true;if(autoplay)play(true);}
+    else if(!entry.isIntersecting&&running){quit();}
+  },{threshold:.6});
+  observer.observe(root.host);
+  on(ctx.signal,'abort',()=>observer.disconnect(),{once:true});
+}
+</script>
+<script data-piece-script="signature">
+taste.setup("signature",root=>mountDemo(root,ctx=>{
+      const {el,on,later,clear,reduced}=ctx;
+      const card=el('.upload-card'), token=el('.file-token'), input=el('input'), clearButton=el('[data-clear]');
+      const note=el('.description'), mouth=el('[data-drop-zone]');
+      let timers=[], grab=null, entered=0, done=false;
+      const dock=()=>{
+        const zone=mouth.getBoundingClientRect(),plate=card.getBoundingClientRect();
+        const scale=plate.width/(card.offsetWidth||1);
+        token.style.setProperty('--dock-y',((zone.top+zone.height*.66-plate.top)/scale-24)+'px');
+      };
+      const phase=value=>{card.dataset.phase=value;};
+      const cancel=()=>{timers.forEach(clear);timers=[];};
+      const reset=()=>{
+        cancel();done=false;input.value='';clearButton.hidden=true;token.tabIndex=0;
+        token.style.setProperty('--dx','0px');token.style.setProperty('--dy','0px');token.style.setProperty('--tilt','0deg');
+        delete card.dataset.target;card.style.removeProperty('--near-slot');phase('idle');
+        note.textContent='Drag a document into the folder.';
+      };
+      const place=name=>{
+        cancel();dock();done=true;token.tabIndex=-1;delete card.dataset.target;
+        card.style.removeProperty('--near-slot');phase('drop');
+        const finish=()=>{phase('settled');note.textContent=name+' attached locally.';clearButton.hidden=false;};
+        if(reduced.matches){finish();return;}
+        timers=[later(()=>phase('flash'),310),later(finish,1000)];
+      };
+      on(el('[data-pick]'),'click',()=>input.click());
+      on(input,'change',()=>{if(input.files[0])place(input.files[0].name);});
+      on(clearButton,'click',reset);
+      on(card,'dragenter',event=>{if(!event.dataTransfer.types.includes('Files'))return;event.preventDefault();entered++;if(!done)phase('over');});
+      on(card,'dragover',event=>{if(event.dataTransfer.types.includes('Files'))event.preventDefault();});
+      on(card,'dragleave',()=>{entered=Math.max(0,entered-1);if(!done&&!entered)phase('idle');});
+      on(card,'drop',event=>{if(!event.dataTransfer.files[0])return;event.preventDefault();entered=0;place(event.dataTransfer.files[0].name);});
+      on(token,'pointerdown',event=>{
+        if(event.button!==0||done)return;
+        token.setPointerCapture(event.pointerId);token.focus({preventScroll:true});
+        const bounds=card.getBoundingClientRect();
+        const chip=token.getBoundingClientRect();
+        grab={id:event.pointerId,x:event.clientX,y:event.clientY,scale:bounds.width/card.offsetWidth,
+          centerX:chip.x+chip.width/2,centerY:chip.y+chip.height/2,lastX:event.clientX};
+        token.dataset.grab='';phase('draw');
+      });
+      const overSlot=(event)=>{
+        const bounds=mouth.getBoundingClientRect();
+        const x=grab.centerX+event.clientX-grab.x,y=grab.centerY+event.clientY-grab.y;
+        const dx=Math.max(bounds.left-x,0,x-bounds.right),dy=Math.max(bounds.top-y,0,y-bounds.bottom);
+        return {inside:dx===0&&dy===0,approach:Math.max(0,1-Math.hypot(dx,dy)/(46*grab.scale))};
+      };
+      on(token,'pointermove',event=>{
+        if(!grab||grab.id!==event.pointerId)return;
+        const dx=(event.clientX-grab.x)/grab.scale,dy=(event.clientY-grab.y)/grab.scale;
+        const tilt=Math.min(11,Math.max(-11,(event.clientX-grab.lastX)/grab.scale*.73));
+        token.style.setProperty('--dx',dx+'px');token.style.setProperty('--dy',dy+'px');
+        token.style.setProperty('--tilt',tilt+'deg');grab.lastX=event.clientX;
+        const hit=overSlot(event);
+        card.style.setProperty('--near-slot',hit.approach);
+        card.toggleAttribute('data-target',hit.inside);
+      });
+      const release=(event,allowDrop)=>{
+        if(!grab||grab.id!==event.pointerId)return;
+        const moved=Math.hypot(event.clientY-grab.y,event.clientX-grab.x)/grab.scale;
+        const accepted=allowDrop&&(moved<5||overSlot(event).inside);
+        grab=null;delete token.dataset.grab;delete card.dataset.target;
+        if(accepted)place(token.querySelector('span').textContent);
+        else reset();
+      };
+      on(token,'pointerup',event=>release(event,true));
+      on(token,'pointercancel',event=>release(event,false));
+      on(token,'lostpointercapture',event=>release(event,false));
+      on(token,'keydown',event=>{
+        if((event.key==='Enter'||event.key===' ')&&!done){event.preventDefault();place(token.querySelector('span').textContent);}
+        if(event.key==='Escape'&&!done)reset();
+      });
+      observedReplay(ctx,()=>{
+        reset();phase('draw');
+        timers.push(later(()=>place(token.querySelector('span').textContent),920));
+      },()=>{if(!grab)reset();},4700);
+    }));
+</script>
+<script data-piece-script="application">
+taste.setup("application",root=>mountDemo(root,ctx=>{
+      const {el,on,later,clear,reduced}=ctx;
+      const card=el('.upload-card'), token=el('.file-token'), input=el('input'), clearButton=el('[data-clear]');
+      const note=el('.description'), mouth=el('[data-drop-zone]');
+      let timers=[], grab=null, entered=0, done=false;
+      const dock=()=>{
+        const zone=mouth.getBoundingClientRect(),plate=card.getBoundingClientRect();
+        const scale=plate.width/(card.offsetWidth||1);
+        token.style.setProperty('--dock-y',((zone.top+zone.height*.66-plate.top)/scale-24)+'px');
+      };
+      const phase=value=>{card.dataset.phase=value;};
+      const cancel=()=>{timers.forEach(clear);timers=[];};
+      const reset=()=>{
+        cancel();done=false;input.value='';clearButton.hidden=true;token.tabIndex=0;
+        token.style.setProperty('--dx','0px');token.style.setProperty('--dy','0px');token.style.setProperty('--tilt','0deg');
+        delete card.dataset.target;card.style.removeProperty('--near-slot');phase('idle');
+        note.textContent='Drag a document into the folder.';
+      };
+      const place=name=>{
+        cancel();dock();done=true;token.tabIndex=-1;delete card.dataset.target;
+        card.style.removeProperty('--near-slot');phase('drop');
+        const finish=()=>{phase('settled');note.textContent=name+' attached locally.';clearButton.hidden=false;};
+        if(reduced.matches){finish();return;}
+        timers=[later(()=>phase('flash'),310),later(finish,1000)];
+      };
+      on(el('[data-pick]'),'click',()=>input.click());
+      on(input,'change',()=>{if(input.files[0])place(input.files[0].name);});
+      on(clearButton,'click',reset);
+      on(card,'dragenter',event=>{if(!event.dataTransfer.types.includes('Files'))return;event.preventDefault();entered++;if(!done)phase('over');});
+      on(card,'dragover',event=>{if(event.dataTransfer.types.includes('Files'))event.preventDefault();});
+      on(card,'dragleave',()=>{entered=Math.max(0,entered-1);if(!done&&!entered)phase('idle');});
+      on(card,'drop',event=>{if(!event.dataTransfer.files[0])return;event.preventDefault();entered=0;place(event.dataTransfer.files[0].name);});
+      on(token,'pointerdown',event=>{
+        if(event.button!==0||done)return;
+        token.setPointerCapture(event.pointerId);token.focus({preventScroll:true});
+        const bounds=card.getBoundingClientRect();
+        const chip=token.getBoundingClientRect();
+        grab={id:event.pointerId,x:event.clientX,y:event.clientY,scale:bounds.width/card.offsetWidth,
+          centerX:chip.x+chip.width/2,centerY:chip.y+chip.height/2,lastX:event.clientX};
+        token.dataset.grab='';phase('draw');
+      });
+      const overSlot=(event)=>{
+        const bounds=mouth.getBoundingClientRect();
+        const x=grab.centerX+event.clientX-grab.x,y=grab.centerY+event.clientY-grab.y;
+        const dx=Math.max(bounds.left-x,0,x-bounds.right),dy=Math.max(bounds.top-y,0,y-bounds.bottom);
+        return {inside:dx===0&&dy===0,approach:Math.max(0,1-Math.hypot(dx,dy)/(46*grab.scale))};
+      };
+      on(token,'pointermove',event=>{
+        if(!grab||grab.id!==event.pointerId)return;
+        const dx=(event.clientX-grab.x)/grab.scale,dy=(event.clientY-grab.y)/grab.scale;
+        const tilt=Math.min(11,Math.max(-11,(event.clientX-grab.lastX)/grab.scale*.73));
+        token.style.setProperty('--dx',dx+'px');token.style.setProperty('--dy',dy+'px');
+        token.style.setProperty('--tilt',tilt+'deg');grab.lastX=event.clientX;
+        const hit=overSlot(event);
+        card.style.setProperty('--near-slot',hit.approach);
+        card.toggleAttribute('data-target',hit.inside);
+      });
+      const release=(event,allowDrop)=>{
+        if(!grab||grab.id!==event.pointerId)return;
+        const moved=Math.hypot(event.clientY-grab.y,event.clientX-grab.x)/grab.scale;
+        const accepted=allowDrop&&(moved<5||overSlot(event).inside);
+        grab=null;delete token.dataset.grab;delete card.dataset.target;
+        if(accepted)place(token.querySelector('span').textContent);
+        else reset();
+      };
+      on(token,'pointerup',event=>release(event,true));
+      on(token,'pointercancel',event=>release(event,false));
+      on(token,'lostpointercapture',event=>release(event,false));
+      on(token,'keydown',event=>{
+        if((event.key==='Enter'||event.key===' ')&&!done){event.preventDefault();place(token.querySelector('span').textContent);}
+        if(event.key==='Escape'&&!done)reset();
+      });
+      observedReplay(ctx,()=>{
+        reset();phase('draw');
+        timers.push(later(()=>place(token.querySelector('span').textContent),920));
+      },()=>{if(!grab)reset();},4700);
+    }));
+</script>
+</body>
+</html>

@@ -1,0 +1,48 @@
+.steps {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 2px 13px 11px 57px;
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 19px;
+  color: var(--ct-muted);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.stepMark {
+  display: grid;
+  flex: 0 0 15px;
+  place-items: center;
+  color: var(--ct-faint);
+}
+
+.step[data-tone="success"] .stepMark { color: #9bd0b1; }
+.step[data-tone="waiting"] .stepMark { color: var(--ct-amber); }
+.step[data-tone="failure"] .stepMark { color: var(--ct-red); }
+
+.step[data-tone="active"] > span:last-child {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--ct-accent), transparent 75%);
+  text-underline-offset: 3px;
+}
+
+.replyWord {
+  display: inline-block;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.stageArt {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}

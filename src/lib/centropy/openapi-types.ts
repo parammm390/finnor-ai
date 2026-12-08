@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 55b0cc5f26befbcdcba8c8e0666ff564712570319342ba0b3b83a56b90e8daf1.
+// Generated from finnor-os/openapi.json, SHA-256 f5af96ff7ab50dc2028242021cb72540b88ba6bdbc8f7f2556fd336618a00967.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -2529,7 +2529,50 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Filter private Investigations by their recorded bot responsibility. */
+                    botPackId?: "deal_to_verified_closing_readiness" | "deal_request_resolution" | "critical_deal_dependency_resolution" | "general_operator_objective";
+                    cursor?: string;
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Caller-owned Investigation page, including the responsibility of conversations started with a bot. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Invalid bot responsibility, cursor or limit */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Current authenticated bearer required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Active canonical human principal required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
         put?: never;
         post: {
             parameters: {
@@ -2544,18 +2587,24 @@ export interface paths {
                         title?: string;
                         /** Format: uuid */
                         workId?: string;
+                        bot?: {
+                            /** @enum {string} */
+                            packId: "deal_to_verified_closing_readiness" | "deal_request_resolution" | "critical_deal_dependency_resolution" | "general_operator_objective";
+                            /** Format: uuid */
+                            requestId: string;
+                        };
                     };
                 };
             };
             responses: {
-                /** @description Private Investigation created, or the caller's existing exact Work Investigation reused with its current Objective. No Work or business execution is created. */
+                /** @description Private Investigation created, the caller's existing exact Work Investigation reused, or the caller's bot request deduplicated. Creating a conversation does not create Work. */
                 201: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content?: never;
                 };
-                /** @description Strict title or Work reference rejected */
+                /** @description Invalid title, Work reference or bot responsibility. Bot and Work reference cannot be supplied together. */
                 400: {
                     headers: {
                         [name: string]: unknown;

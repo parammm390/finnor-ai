@@ -1,0 +1,873 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taste · Elastic sliders</title>
+<link rel="stylesheet" href="../inspora-components/fonts.css">
+<link rel="icon" href="data:,">
+<style data-taste-values>
+  :root { --canvas: #141414; --canvas-ink: #8a8a8a; --canvas-ink-strong: #ededed; --canvas-panel: rgba(28,28,28,.92); --canvas-line: rgba(255,255,255,.1); }
+  :root {
+    --taste-ground: #1b1b21;
+    --taste-panel: #222127;
+    --taste-ink: #edecf1;
+    --taste-muted: #a29fa7;
+    --taste-line: #3c3b41;
+    --taste-accent: #6563ed;
+    --taste-radius: 7px;
+    --taste-sans: Inter, system-ui, sans-serif;
+    --taste-ease: cubic-bezier(.22,.78,.22,1);
+    --taste-focus: #6592e1;
+  }
+  html[data-demo] { background:var(--taste-ground); }
+  html[data-demo] .tc-frame {width:100%!important;max-width:var(--piece-width);margin-inline:auto;background:var(--taste-ground);}
+</style>
+<script src="canvas.js"></script>
+<script>
+  const params=new URLSearchParams(location.search);
+  const soloPiece=params.get('solo');
+  if(params.has('embedded') && ['signature','application'].includes(soloPiece)){
+    document.documentElement.dataset.demo='';
+    document.documentElement.style.setProperty('--piece-width',soloPiece==='signature'?'488px':'420px');
+  }
+</script>
+</head>
+<body>
+<!--
+Taste · Elastic sliders
+Source: https://www.inspora.design/posts/angry-sliders · sampled 88 frames at 0.2s intervals.
+Feels: Small, precise controls that turn the drag into visible tension.
+Rules:
+  - Put an 11/16 label above a 1.5px rail. Keep the 10px handle neutral at rest.
+  - Fill to the handle in #edecf1. Hue shifts to #6563ed for the tension, projected value and release.
+  - Align a 10/16 tabular value to the far edge and set the control label at 11/16.
+  - After a 12px pull, keep the launch origin on the track and project the landing opposite the hand.
+Swaps: Inter 4.1 is the open-licensed substitute for the unidentified type inside the clip.
+Avoid: Thick progress bars, a violet fill at rest, spring motion on the value itself.
+Measurements: Palette card lists sampled pixels and nearest-role shares across 21 frames.
+Scale: Component shown at practical control size. Type, optical radii and tracking are fitted from rendered frames.
+Motion: The reference previews an impact point and launches the thumb on release. Pull scaling, arc and flight duration are fitted.
+Use in FINNOR: Map each row to a reversible setting. Commit the projected value on landing. Keep straight drags and keyboard adjustments available.
+Reference: The source card links to the post. Keep local comparison captures out of Git.
+-->
+<template id="source" data-name="Source · desktop post" data-w="720">
+  <style>
+    :host {display:block;background:var(--taste-ground);color:var(--taste-ink);padding:14px 16px;font:400 13px/20px var(--taste-sans)}
+    a {color:inherit;text-underline-offset:3px}
+    a:focus-visible {outline:2px solid var(--taste-focus,var(--taste-accent));outline-offset:4px;border-radius:2px}
+    span {display:block;color:var(--taste-muted);font-size:11px}
+  </style>
+  <a href="https://www.inspora.design/posts/angry-sliders" target="_blank" rel="noopener noreferrer">Open reference post ↗</a>
+  <span>1440 × 900 reference capture</span>
+</template>
+<template id="palette" data-name="Palette · rendered motion frames" data-w="550">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .palette{padding:21px}
+    .strip{height:62px;display:flex;overflow:hidden;border-radius:8px;box-shadow:0 0 0 1px var(--taste-line)}
+    .strip i{min-width:0}
+    .keys{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 8px;list-style:none;padding:14px 0 0}
+    .keys li{display:flex;gap:6px;align-items:flex-start;min-width:0}
+    .keys i{display:block;flex:none;width:14px;height:14px;border-radius:3px;box-shadow:0 0 0 1px var(--taste-line)}
+    .keys strong,.keys span{display:block;font-size:10px;line-height:15px;overflow-wrap:anywhere;font-weight:500}
+    .keys span,.measure{color:var(--taste-muted);font-weight:400;}
+    code{font:10px/15px ui-monospace,monospace}
+    .measure{font-size:10px;margin-top:13px}
+
+  </style>
+  <div class="palette"><div class="strip" role="img" aria-label="Relative color coverage across sampled frames"><i title="Stage ground · 98.77%" style="flex:98.77;background:#1b1b21"></i><i title="Surface fill · 0.32%" style="flex:0.32;background:#222127"></i><i title="Primary ink · 0.3%" style="flex:0.3;background:#edecf1"></i><i title="Hairline · 0.27%" style="flex:0.27;background:#3c3b41"></i><i title="Rail · 0.17%" style="flex:0.17;background:#44434b"></i><i title="Secondary ink · 0.13%" style="flex:0.13;background:#a1a0a5"></i><i title="Main state accent · 0.03%" style="flex:0.03;background:#6563ed"></i><i title="Elastic violet · 0.01%" style="flex:0.01;background:#6464f0"></i></div>
+      <ul class="keys"><li><i style="background:#1b1b21"></i><div><code>#1b1b21</code><strong>Stage ground</strong>
+        <span>98.77% · in #1b1b21 role group</span></div></li><li><i style="background:#222127"></i><div><code>#222127</code><strong>Surface fill</strong>
+        <span>0.32% · in #222127 role group</span></div></li><li><i style="background:#edecf1"></i><div><code>#edecf1</code><strong>Primary ink</strong>
+        <span>0.30% · in #edecf1 role group</span></div></li><li><i style="background:#3c3b41"></i><div><code>#3c3b41</code><strong>Hairline</strong>
+        <span>0.27% · in #3c3b41 role group</span></div></li><li><i style="background:#44434b"></i><div><code>#44434b</code><strong>Rail</strong>
+        <span>0.17% · in #44424b role group</span></div></li><li><i style="background:#a1a0a5"></i><div><code>#a1a0a5</code><strong>Secondary ink</strong>
+        <span>0.13% · in #a29fa7 role group</span></div></li><li><i style="background:#6563ed"></i><div><code>#6563ed</code><strong>Main state accent</strong>
+        <span>0.03% · in #6563ed role group</span></div></li><li><i style="background:#6464f0"></i><div><code>#6464f0</code><strong>Elastic violet</strong>
+        <span>0.01% · in #6464f0 role group</span></div></li></ul><p class="measure">21 frames · nearest role-color groups · sampled hex on each band</p></div>
+</template>
+<template id="fonts" data-name="Fonts · rendered specimens" data-w="488">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .face{padding:18px 24px;display:grid;grid-template-columns:100px 1fr;gap:6px 18px;align-items:center}
+    .face+.face{border-top:1px solid var(--taste-line)}
+    .letters{font-size:68px;line-height:1;letter-spacing:-.068em;font-weight:500}
+    .face-info{min-width:0;font-size:10px;line-height:15px;color:var(--taste-muted)}
+    .face-info strong{display:block;font-size:13px;color:var(--taste-ink);}
+    .alphabet{word-break:break-all;color:var(--taste-ink);margin:4px 0}
+    .mono,.mono .letters{font-family:ui-monospace,monospace}
+    ul{grid-column:1/-1;list-style:none;padding:0;}
+    li{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--taste-line);padding:5px 0;}
+    li span:last-child{font:10px/14px var(--taste-sans);color:var(--taste-muted);}
+
+  </style>
+  <section class="face sans"><div class="letters">Aa</div><div class="face-info"><strong>Inter</strong>
+          <p class="alphabet">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz<br>0123456789</p>
+          <p>Open-licensed swap for the unidentified clip type.</p></div><ul><li><span style="font-weight:450">Weight 450</span><span>captured label</span></li></ul></section><section class="face mono"><div class="letters">Aa</div><div class="face-info"><strong>System monospace</strong>
+          <p class="alphabet">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz<br>0123456789</p>
+          <p>Platform mono for the small aligned values.</p></div><ul><li><span style="font-weight:400">Weight 400</span><span>value</span></li></ul></section>
+</template>
+<template id="type-scale" data-name="Type scale · fitted text styles" data-w="440">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .types{padding:12px 21px}
+    .type{padding:8px 0;border-bottom:1px solid var(--taste-line)}
+    .type:last-child{border-bottom:0}
+    .type span{display:block;margin-top:4px;font-size:10px;color:var(--taste-muted);}
+
+  </style>
+  <div class="types"><div class="type"><p style="font:450 11px/16px var(--taste-sans);letter-spacing:-.005em">Paper density</p><span>Captured label · 450 · ≈11/16 · -.005em</span></div><div class="type"><p style="font:400 10px/16px  ui-monospace,monospace;letter-spacing:0">26.5 mm</p><span>Value · 400 · ≈10/16 · 0</span></div></div>
+</template>
+<template id="signature" data-name="Signature · elastic sliders" data-w="488">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .slider-stage{padding:41px 29px 21px;min-height:325px;display:grid;align-content:center;justify-items:center}
+    .mixer{width:min(100%,346px);position:relative;display:grid;gap:4px}
+    header{margin:0 0 5px}
+    strong{font-size:15px;font-weight:550;letter-spacing:-.025em}
+    header p{color:var(--taste-muted);margin-top:2px}
+    .channel{--p:50%;--dest:50%;--thumb:50%;--displace:0px;--force:0;display:grid;grid-template-columns:1fr auto;
+      position:relative;min-height:49px;align-items:center;color:var(--taste-muted);font-size:11px;line-height:16px;}
+    .channel:is(:focus-within,[data-active]){z-index:2;}
+    .slider-label,output{position:relative;z-index:1;pointer-events:none;}
+    output,.readback{font:10px/16px ui-monospace,monospace;font-variant-numeric:tabular-nums}
+    output{text-align:right;color:var(--taste-ink)}
+    .lane{position:relative;display:block;height:31px;grid-column:1/-1;isolation:isolate}
+    .rail,.amount{height:1.5px;position:absolute;inset:50% 3px auto;background:var(--taste-line);border-radius:1px;transform:translateY(-.75px)}
+    .rail,.amount{inset-inline:0}
+    .amount{width:var(--p);background:var(--taste-ink);transition:opacity 140ms}
+    .rail-tick{position:absolute;top:50%;left:var(--dest);width:1.5px;height:11px;background:var(--taste-accent);
+      transform:translate(-50%,-50%);opacity:0;pointer-events:none;}
+    .readback{position:absolute;left:var(--dest);bottom:calc(50% + 6px);color:var(--taste-accent);opacity:0;
+      transform:translateX(-50%);pointer-events:none;white-space:nowrap;}
+    .knob{position:absolute;top:50%;left:var(--thumb);width:10px;height:10px;background:var(--taste-ink);border-radius:50%;
+      transform:translate(-50%,calc(-50% + var(--displace))) scale(calc(1 + .26 * var(--force)));
+      z-index:1;pointer-events:none;box-shadow:0 0 0 1px #d3d3de1f;transition:background 100ms;}
+    .channel[data-active] .knob{background:var(--taste-accent);box-shadow:none}
+    .channel[data-active]:not([data-phase="landed"]) .amount{opacity:.07}
+    .channel[data-active] output{color:var(--taste-accent)}
+    .channel[data-predict] :is(.rail-tick,.readback){opacity:1}
+    .channel[data-phase="landed"] .knob{transform:translate(-50%,calc(-50% + var(--displace))) scale(var(--settle,1));}
+    .lane:hover .knob{box-shadow:0 0 0 3px #e4ddfa22}
+    .channel[data-active] .lane:hover .knob{box-shadow:none}
+    .elastic{position:absolute;left:0;top:calc(50% - 96px);width:100%;height:192px;overflow:visible;
+      pointer-events:none;opacity:var(--force);}
+    .elastic path{fill:none;vector-effect:non-scaling-stroke;stroke-linecap:round;}
+    .cord{stroke:var(--taste-accent);stroke-width:1.1;}
+    .slack{stroke:#9992f0;stroke-width:.76;opacity:.8}
+    .trajectory{stroke:#bab8c2;stroke-width:1.8;stroke-dasharray:.3 5.7;opacity:.46}
+    .lane input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:grab;touch-action:none;}
+    .lane[data-contact] input{cursor:grabbing;}
+    .lane:not([data-contact]):has(:focus-visible){outline:1px solid #a7a2dd;outline-offset:3px;border-radius:4px}
+    .toolbar{margin-top:17px}
+    @media(pointer:coarse){.mixer{gap:2px}.lane{height:44px}}
+
+  </style>
+  <div class="slider-stage"><div class="mixer">
+    <label class="channel" data-phase="rest">
+      <span class="slider-label">Light gain</span><output aria-hidden="true">+0.4 EV</output>
+      <span class="lane" data-unit="ev">
+        <span class="rail"></span><span class="amount"></span>
+        <span class="rail-tick"></span><span class="readback" aria-hidden="true"></span>
+        <svg aria-hidden="true" class="elastic">
+          <path class="trajectory"/><path class="cord"/><path class="cord slack"/>
+        </svg>
+        <span class="knob"></span>
+        <input aria-label="Light gain" type="range" min="0" max="100" value="57">
+      </span>
+    </label>
+    <label class="channel" data-phase="rest">
+      <span class="slider-label">Bloom</span><output aria-hidden="true">35%</output>
+      <span class="lane" data-unit="%">
+        <span class="rail"></span><span class="amount"></span>
+        <span class="rail-tick"></span><span class="readback" aria-hidden="true"></span>
+        <svg aria-hidden="true" class="elastic">
+          <path class="trajectory"/><path class="cord"/><path class="cord slack"/>
+        </svg>
+        <span class="knob"></span>
+        <input aria-label="Bloom" type="range" min="0" max="100" value="35">
+      </span>
+    </label>
+    <label class="channel" data-phase="rest">
+      <span class="slider-label">View angle</span><output aria-hidden="true">72°</output>
+      <span class="lane" data-unit="angle">
+        <span class="rail"></span><span class="amount"></span>
+        <span class="rail-tick"></span><span class="readback" aria-hidden="true"></span>
+        <svg aria-hidden="true" class="elastic">
+          <path class="trajectory"/><path class="cord"/><path class="cord slack"/>
+        </svg>
+        <span class="knob"></span>
+        <input aria-label="View angle" type="range" min="0" max="100" value="52">
+      </span>
+    </label>
+    <label class="channel" data-phase="rest">
+      <span class="slider-label">Ray count</span><output aria-hidden="true">64</output>
+      <span class="lane" data-unit="count">
+        <span class="rail"></span><span class="amount"></span>
+        <span class="rail-tick"></span><span class="readback" aria-hidden="true"></span>
+        <svg aria-hidden="true" class="elastic">
+          <path class="trajectory"/><path class="cord"/><path class="cord slack"/>
+        </svg>
+        <span class="knob"></span>
+        <input aria-label="Ray count" type="range" min="0" max="100" value="25">
+      </span>
+    </label></div><footer class="toolbar"><button class="tool" type="button" data-replay aria-pressed="false">Play demo</button></footer></div>
+</template>
+<template id="application" data-name="Application · evidence ranking weights" data-w="420">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .slider-stage{padding:41px 29px 21px;min-height:325px;display:grid;align-content:center;justify-items:center}
+    .mixer{width:min(100%,346px);position:relative;display:grid;gap:4px}
+    header{margin:0 0 5px}
+    strong{font-size:15px;font-weight:550;letter-spacing:-.025em}
+    header p{color:var(--taste-muted);margin-top:2px}
+    .channel{--p:50%;--dest:50%;--thumb:50%;--displace:0px;--force:0;display:grid;grid-template-columns:1fr auto;
+      position:relative;min-height:49px;align-items:center;color:var(--taste-muted);font-size:11px;line-height:16px;}
+    .channel:is(:focus-within,[data-active]){z-index:2;}
+    .slider-label,output{position:relative;z-index:1;pointer-events:none;}
+    output,.readback{font:10px/16px ui-monospace,monospace;font-variant-numeric:tabular-nums}
+    output{text-align:right;color:var(--taste-ink)}
+    .lane{position:relative;display:block;height:31px;grid-column:1/-1;isolation:isolate}
+    .rail,.amount{height:1.5px;position:absolute;inset:50% 3px auto;background:var(--taste-line);border-radius:1px;transform:translateY(-.75px)}
+    .rail,.amount{inset-inline:0}
+    .amount{width:var(--p);background:var(--taste-ink);transition:opacity 140ms}
+    .rail-tick{position:absolute;top:50%;left:var(--dest);width:1.5px;height:11px;background:var(--taste-accent);
+      transform:translate(-50%,-50%);opacity:0;pointer-events:none;}
+    .readback{position:absolute;left:var(--dest);bottom:calc(50% + 6px);color:var(--taste-accent);opacity:0;
+      transform:translateX(-50%);pointer-events:none;white-space:nowrap;}
+    .knob{position:absolute;top:50%;left:var(--thumb);width:10px;height:10px;background:var(--taste-ink);border-radius:50%;
+      transform:translate(-50%,calc(-50% + var(--displace))) scale(calc(1 + .26 * var(--force)));
+      z-index:1;pointer-events:none;box-shadow:0 0 0 1px #d3d3de1f;transition:background 100ms;}
+    .channel[data-active] .knob{background:var(--taste-accent);box-shadow:none}
+    .channel[data-active]:not([data-phase="landed"]) .amount{opacity:.07}
+    .channel[data-active] output{color:var(--taste-accent)}
+    .channel[data-predict] :is(.rail-tick,.readback){opacity:1}
+    .channel[data-phase="landed"] .knob{transform:translate(-50%,calc(-50% + var(--displace))) scale(var(--settle,1));}
+    .lane:hover .knob{box-shadow:0 0 0 3px #e4ddfa22}
+    .channel[data-active] .lane:hover .knob{box-shadow:none}
+    .elastic{position:absolute;left:0;top:calc(50% - 96px);width:100%;height:192px;overflow:visible;
+      pointer-events:none;opacity:var(--force);}
+    .elastic path{fill:none;vector-effect:non-scaling-stroke;stroke-linecap:round;}
+    .cord{stroke:var(--taste-accent);stroke-width:1.1;}
+    .slack{stroke:#9992f0;stroke-width:.76;opacity:.8}
+    .trajectory{stroke:#bab8c2;stroke-width:1.8;stroke-dasharray:.3 5.7;opacity:.46}
+    .lane input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:grab;touch-action:none;}
+    .lane[data-contact] input{cursor:grabbing;}
+    .lane:not([data-contact]):has(:focus-visible){outline:1px solid #a7a2dd;outline-offset:3px;border-radius:4px}
+    .toolbar{margin-top:17px}
+    @media(pointer:coarse){.mixer{gap:2px}.lane{height:44px}}
+
+  </style>
+  <div class="slider-stage"><div class="mixer"><header><strong>Ranking weights</strong><p>Adjust what surfaces first in this review.</p></header>
+    <label class="channel" data-phase="rest">
+      <span class="slider-label">Evidence</span><output aria-hidden="true">68%</output>
+      <span class="lane" data-unit="%">
+        <span class="rail"></span><span class="amount"></span>
+        <span class="rail-tick"></span><span class="readback" aria-hidden="true"></span>
+        <svg aria-hidden="true" class="elastic">
+          <path class="trajectory"/><path class="cord"/><path class="cord slack"/>
+        </svg>
+        <span class="knob"></span>
+        <input aria-label="Evidence" type="range" min="0" max="100" value="68">
+      </span>
+    </label>
+    <label class="channel" data-phase="rest">
+      <span class="slider-label">Freshness</span><output aria-hidden="true">45%</output>
+      <span class="lane" data-unit="%">
+        <span class="rail"></span><span class="amount"></span>
+        <span class="rail-tick"></span><span class="readback" aria-hidden="true"></span>
+        <svg aria-hidden="true" class="elastic">
+          <path class="trajectory"/><path class="cord"/><path class="cord slack"/>
+        </svg>
+        <span class="knob"></span>
+        <input aria-label="Freshness" type="range" min="0" max="100" value="45">
+      </span>
+    </label></div></div>
+</template>
+<script data-demo-runtime>
+function mountDemo(root, factory) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const el = selector => root.querySelector(selector);
+  const all = selector => [...root.querySelectorAll(selector)];
+  const on = (target, event, handler, options = {}) =>
+    target?.addEventListener(event, handler, {...options,signal});
+  const clock = new Set();
+  const later = (callback, ms) => {
+    const timer = setTimeout(() => {clock.delete(timer);callback();},ms);
+    clock.add(timer);
+    return timer;
+  };
+  const clear = timer => {clearTimeout(timer);clock.delete(timer);};
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const stop = factory({root,el,all,on,later,clear,reduced,signal});
+  return () => {
+    controller.abort();
+    for (const timer of clock) clearTimeout(timer);
+    stop?.();
+  };
+}
+function observedReplay(ctx, start, stop, interval) {
+  const {root,el,on,later,clear,reduced}=ctx;
+  const button=el('[data-replay]');
+  if(!button) return;
+  const autoplay=!new URLSearchParams(location.search).has('hands-on');
+  let running=false, timer=null, seen=false;
+  const sync=()=>{
+    button.setAttribute('aria-pressed',String(running));
+    button.textContent=running?'Pause demo':'Play demo';
+  };
+  const quit=()=>{
+    if(!running)return;
+    running=false;
+    clear(timer);
+    stop?.();
+    sync();
+  };
+  const step=()=>{
+    if(!running)return;
+    start();
+    timer=later(step,interval);
+  };
+  const play=(autostart=false)=>{
+    if(reduced.matches || running)return;
+    running=true;
+    sync();
+    if(autostart)timer=later(step,520);
+    else step();
+  };
+  on(button,'click',()=>running?quit():play());
+  on(root,'pointerdown',event=>{if(!event.composedPath().includes(button))quit();},{capture:true});
+  on(root,'keydown',event=>{if(event.key!=='Tab'&&!event.composedPath().includes(button))quit();},{capture:true});
+  const motionChange=()=>{
+    button.disabled=reduced.matches;
+    if(reduced.matches)quit();
+  };
+  on(reduced,'change',motionChange);
+  on(document,'visibilitychange',()=>{if(document.hidden)quit();});
+  motionChange();
+  sync();
+  const observer=new IntersectionObserver(([entry])=>{
+    if(entry.isIntersecting&&!seen){seen=true;if(autoplay)play(true);}
+    else if(!entry.isIntersecting&&running){quit();}
+  },{threshold:.6});
+  observer.observe(root.host);
+  on(ctx.signal,'abort',()=>observer.disconnect(),{once:true});
+}
+</script>
+<script data-piece-script="signature">
+taste.setup("signature",root=>mountDemo(root,ctx=>{
+      const {all,on,reduced}=ctx;
+      const clamp=(n,min=0,max=1)=>Math.min(max,Math.max(n,min));
+      const pointOnArc=(aim,t)=>({
+        x:aim.anchor+(aim.target-aim.anchor)*t,
+        y:-aim.direction*4*aim.apex*t*(1-t)
+      });
+      const controls=all('.channel').map(row=>{
+        const lane=row.querySelector('.lane'),input=row.querySelector('input'),output=row.querySelector('output');
+        const readback=row.querySelector('.readback'),svg=row.querySelector('.elastic');
+        const arc=row.querySelector('.trajectory'),cord=row.querySelector('.cord'),slack=row.querySelector('.slack');
+        const unit=lane.dataset.unit;
+        let contact=null,frame=0,flight=null;
+        const width=()=>lane.clientWidth||1;
+        const valueX=()=>Number(input.value)/100*width();
+        const percent=x=>Math.round(clamp(x/width()*100,0,100));
+        const fmt=value=>{
+          if(unit==='ev'){
+            const exposure=(Number(value)-50)*.06;
+            return (exposure>=0?'+':'')+exposure.toFixed(1)+' EV';
+          }
+          if(unit==='angle')return 18+Math.round(Number(value)*1.03)+'°';
+          if(unit==='count')return String(Math.max(1,Math.round(Number(value)*2.56)));
+          return value+unit;
+        };
+        const phase=(value)=>{
+          row.dataset.phase=value;row.toggleAttribute('data-active',value==='aiming'||value==='release'||value==='flight'||value==='landed');
+        };
+        const changeValue=(value)=>{
+          const next=String(value),changed=input.value!==next;
+          input.value=next;input.setAttribute('aria-valuetext',fmt(value));
+          if(changed)input.dispatchEvent(new Event('input',{bubbles:true}));
+        };
+        const paint=(position,predicted=null,force=0)=>{
+          const w=width();
+          row.style.setProperty('--p',input.value+'%');
+          row.style.setProperty('--thumb',position.x/w*100+'%');
+          row.style.setProperty('--displace',position.y+'px');
+          row.style.setProperty('--force',force);
+          row.toggleAttribute('data-predict',predicted!==null);
+          const value=predicted===null?Number(input.value):percent(predicted.target);
+          row.style.setProperty('--dest',value+'%');
+          output.value=fmt(value);readback.textContent=fmt(value);
+          svg.setAttribute('viewBox','0 -96 '+w+' 192');
+        };
+        const quiet=()=>{
+          phase('rest');arc.setAttribute('d','');cord.setAttribute('d','');slack.setAttribute('d','');
+          row.style.removeProperty('--settle');paint({x:valueX(),y:0});
+        };
+        const preview=(anchor,x,y)=>{
+          const dx=x-anchor;
+          // One aim object is shared by the dotted curve and the released thumb.
+          const target=percent(anchor-dx*clamp(Math.abs(y)/width()*24,0,3.5))/100*width();
+          return {anchor,target,tip:{x,y},apex:Math.min(width()*.098,Math.abs(y)*.43),
+            direction:Math.sign(y)||1,taut:clamp(Math.abs(y)/25,.2,1)};
+        };
+        const renderCords=(aim,tip,opacity)=>{
+          const dx=tip.x-aim.anchor,dy=tip.y;
+          const half=Math.min(6,Math.abs(dy)*.085+2);
+          cord.setAttribute('d','M'+(aim.anchor-half)+' 0 Q'+(aim.anchor+dx*.45-half)+' '+dy*.49+' '+tip.x+' '+dy);
+          slack.setAttribute('d','M'+(aim.anchor+half)+' 0 Q'+(aim.anchor+dx*.53+half)+' '+dy*.41+' '+tip.x+' '+dy);
+          cord.style.opacity=slack.style.opacity=String(opacity);
+        };
+        const show=(aim)=>{
+          phase('aiming');
+          const path=Array.from({length:17},(_,i)=>{
+            const {x,y}=pointOnArc(aim,i/16);
+            return (i?'L':'M')+x.toFixed(2)+' '+y.toFixed(2);
+          }).join(' ');
+          arc.setAttribute('d',path);
+          renderCords(aim,aim.tip,1);paint(aim.tip,aim,aim.taut);
+        };
+        const stopFlight=()=>{
+          cancelAnimationFrame(frame);frame=0;flight=null;quiet();
+        };
+        const finish=(aim)=>{
+          stopFlight();
+          changeValue(percent(aim.target));quiet();
+          input.dispatchEvent(new Event('change',{bubbles:true}));
+        };
+        const launch=aim=>{
+          if(reduced.matches){finish(aim);return;}
+          const sling=84+Math.min(43,Math.abs(aim.tip.y)*.65);
+          const air=260+220*Math.abs(aim.target-aim.anchor)/width();
+          const touchdown=sling+air;
+          const scale=sling/air;
+          const start=performance.now();
+          const draw=now=>{
+            const elapsed=now-start;
+            if(!flight)return;
+            if(elapsed<sling){
+              const t=clamp(elapsed/sling), t2=t*t,t3=t2*t;
+              const from=1-3*t2+2*t3,to=3*t2-2*t3,join=t3-t2;
+              // Match the first tangent of the previewed path at the sling's center.
+              const tip={x:aim.tip.x*from+aim.anchor*to+(aim.target-aim.anchor)*scale*join,
+                y:aim.tip.y*from-aim.direction*4*aim.apex*scale*join};
+              phase('release');renderCords(aim,tip,1-t);paint(tip,aim,Math.max(.35,1-t));
+            }else if(elapsed<touchdown){
+              if(row.dataset.phase!=='flight'){cord.setAttribute('d','');slack.setAttribute('d','');arc.setAttribute('d','');phase('flight');}
+              paint(pointOnArc(aim,clamp((elapsed-sling)/air,0,1)),aim,.82);
+            }else if(elapsed<touchdown+176){
+              if(row.dataset.phase!=='landed'){changeValue(percent(aim.target));phase('landed');}
+              const t=clamp((elapsed-touchdown)/176,0,1);
+              const rebound=-aim.direction*Math.min(5.5,aim.apex*.22)*Math.abs(Math.sin(t*Math.PI*2))*(1-t);
+              row.style.setProperty('--settle',String(1-.14*Math.sin(t*Math.PI*2)*(1-t)));
+              paint({x:aim.target,y:rebound},null,0);
+            }else{finish(aim);return;}
+            frame=requestAnimationFrame(draw);
+          };
+          flight={aim};
+          cord.style.opacity=slack.style.opacity='1';
+          frame=requestAnimationFrame(draw);
+        };
+        const feed=event=>{
+          if(contact?.id!==event.pointerId)return;
+          const points=event.getCoalescedEvents?.()??[];
+          const actual=points.at(-1)??event;
+          const x=clamp((actual.clientX-contact.left)/contact.scale-contact.offset,0,width());
+          const dy=clamp((actual.clientY-contact.y)/contact.scale,-width()*.19,width()*.19);
+          if(contact.aim){
+            if(Math.abs(dy)<7){contact.aim=null;changeValue(percent(x));quiet();}
+            else{
+              contact.aim=preview(contact.aim.anchor,x,dy);show(contact.aim);
+            }
+            return;
+          }
+          if(Math.abs(dy)>Math.max(12,width()*.045)){
+            contact.aim=preview(valueX(),x,dy);show(contact.aim);return;
+          }
+          changeValue(percent(x));quiet();
+        };
+        const done=(event,commit)=>{
+          if(contact?.id!==event.pointerId)return;
+          if(commit&&!contact.aim)feed(event);
+          const {aim,original}=contact;
+          contact=null;delete lane.dataset.contact;
+          if(!commit){changeValue(original);quiet();return;}
+          if(aim)launch(aim);
+          else{quiet();input.dispatchEvent(new Event('change',{bubbles:true}));}
+        };
+        on(input,'pointerdown',event=>{
+          if(event.button!==0||contact)return;
+          event.preventDefault();
+          stopFlight();lane.dataset.contact='';input.focus({preventScroll:true});
+          input.setPointerCapture(event.pointerId);
+          const rect=lane.getBoundingClientRect();
+          const scale=rect.width/width(),grab=(event.clientX-rect.left)/scale-valueX();
+          const offset=Math.abs(grab)<=(event.pointerType==='touch'?15:9)?grab:0;
+          contact={id:event.pointerId,left:rect.left,y:event.clientY,scale,offset,original:Number(input.value),aim:null};
+          feed(event);
+        });
+        on(input,'pointermove',feed);
+        on(input,'pointerup',event=>done(event,true));
+        for(const event of ['pointercancel','lostpointercapture'])on(input,event,e=>done(e,false));
+        on(input,'input',()=>{
+          input.setAttribute('aria-valuetext',fmt(input.value));
+          if(!contact?.aim&&!flight)quiet();
+        });
+        on(input,'keydown',event=>{
+          if(event.key!=='Escape')return;
+          if(contact){
+            const original=contact.original;contact=null;delete lane.dataset.contact;
+            changeValue(original);
+          }
+          stopFlight();
+        });
+        const resize=new ResizeObserver(()=>{
+          if(contact)contact=null;
+          delete lane.dataset.contact;
+          stopFlight();
+        });
+        resize.observe(lane);quiet();input.setAttribute('aria-valuetext',fmt(input.value));
+        return {show,preview,stopFlight,valueX,
+          fire:launch,stop:()=>{cancelAnimationFrame(frame);resize.disconnect();}};
+      });
+      let rehearsals=[],sweep=0;
+      const stop=()=>{
+        cancelAnimationFrame(sweep);sweep=0;
+        rehearsals.forEach(control=>control.stopFlight());rehearsals=[];
+      };
+      let cursor=0;
+      observedReplay(ctx,()=>{
+        stop();
+        const control=controls[cursor++%controls.length],anchor=control.valueX(),start=performance.now();
+        rehearsals=[control];
+        const pull=now=>{
+          const t=clamp((now-start)/680,0,1),pace=1-(1-t)**3;
+          const direction=anchor>145?1:-1;
+          const aim=control.preview(anchor,anchor+direction*pace*42,pace*47);
+          control.show(aim);
+          if(t<1)sweep=requestAnimationFrame(pull);
+          else control.fire(aim);
+        };
+        sweep=requestAnimationFrame(pull);
+      },stop,4120);
+      return ()=>{stop();controls.forEach(control=>control.stop());};
+    }));
+</script>
+<script data-piece-script="application">
+taste.setup("application",root=>mountDemo(root,ctx=>{
+      const {all,on,reduced}=ctx;
+      const clamp=(n,min=0,max=1)=>Math.min(max,Math.max(n,min));
+      const pointOnArc=(aim,t)=>({
+        x:aim.anchor+(aim.target-aim.anchor)*t,
+        y:-aim.direction*4*aim.apex*t*(1-t)
+      });
+      const controls=all('.channel').map(row=>{
+        const lane=row.querySelector('.lane'),input=row.querySelector('input'),output=row.querySelector('output');
+        const readback=row.querySelector('.readback'),svg=row.querySelector('.elastic');
+        const arc=row.querySelector('.trajectory'),cord=row.querySelector('.cord'),slack=row.querySelector('.slack');
+        const unit=lane.dataset.unit;
+        let contact=null,frame=0,flight=null;
+        const width=()=>lane.clientWidth||1;
+        const valueX=()=>Number(input.value)/100*width();
+        const percent=x=>Math.round(clamp(x/width()*100,0,100));
+        const fmt=value=>{
+          if(unit==='ev'){
+            const exposure=(Number(value)-50)*.06;
+            return (exposure>=0?'+':'')+exposure.toFixed(1)+' EV';
+          }
+          if(unit==='angle')return 18+Math.round(Number(value)*1.03)+'°';
+          if(unit==='count')return String(Math.max(1,Math.round(Number(value)*2.56)));
+          return value+unit;
+        };
+        const phase=(value)=>{
+          row.dataset.phase=value;row.toggleAttribute('data-active',value==='aiming'||value==='release'||value==='flight'||value==='landed');
+        };
+        const changeValue=(value)=>{
+          const next=String(value),changed=input.value!==next;
+          input.value=next;input.setAttribute('aria-valuetext',fmt(value));
+          if(changed)input.dispatchEvent(new Event('input',{bubbles:true}));
+        };
+        const paint=(position,predicted=null,force=0)=>{
+          const w=width();
+          row.style.setProperty('--p',input.value+'%');
+          row.style.setProperty('--thumb',position.x/w*100+'%');
+          row.style.setProperty('--displace',position.y+'px');
+          row.style.setProperty('--force',force);
+          row.toggleAttribute('data-predict',predicted!==null);
+          const value=predicted===null?Number(input.value):percent(predicted.target);
+          row.style.setProperty('--dest',value+'%');
+          output.value=fmt(value);readback.textContent=fmt(value);
+          svg.setAttribute('viewBox','0 -96 '+w+' 192');
+        };
+        const quiet=()=>{
+          phase('rest');arc.setAttribute('d','');cord.setAttribute('d','');slack.setAttribute('d','');
+          row.style.removeProperty('--settle');paint({x:valueX(),y:0});
+        };
+        const preview=(anchor,x,y)=>{
+          const dx=x-anchor;
+          // One aim object is shared by the dotted curve and the released thumb.
+          const target=percent(anchor-dx*clamp(Math.abs(y)/width()*24,0,3.5))/100*width();
+          return {anchor,target,tip:{x,y},apex:Math.min(width()*.098,Math.abs(y)*.43),
+            direction:Math.sign(y)||1,taut:clamp(Math.abs(y)/25,.2,1)};
+        };
+        const renderCords=(aim,tip,opacity)=>{
+          const dx=tip.x-aim.anchor,dy=tip.y;
+          const half=Math.min(6,Math.abs(dy)*.085+2);
+          cord.setAttribute('d','M'+(aim.anchor-half)+' 0 Q'+(aim.anchor+dx*.45-half)+' '+dy*.49+' '+tip.x+' '+dy);
+          slack.setAttribute('d','M'+(aim.anchor+half)+' 0 Q'+(aim.anchor+dx*.53+half)+' '+dy*.41+' '+tip.x+' '+dy);
+          cord.style.opacity=slack.style.opacity=String(opacity);
+        };
+        const show=(aim)=>{
+          phase('aiming');
+          const path=Array.from({length:17},(_,i)=>{
+            const {x,y}=pointOnArc(aim,i/16);
+            return (i?'L':'M')+x.toFixed(2)+' '+y.toFixed(2);
+          }).join(' ');
+          arc.setAttribute('d',path);
+          renderCords(aim,aim.tip,1);paint(aim.tip,aim,aim.taut);
+        };
+        const stopFlight=()=>{
+          cancelAnimationFrame(frame);frame=0;flight=null;quiet();
+        };
+        const finish=(aim)=>{
+          stopFlight();
+          changeValue(percent(aim.target));quiet();
+          input.dispatchEvent(new Event('change',{bubbles:true}));
+        };
+        const launch=aim=>{
+          if(reduced.matches){finish(aim);return;}
+          const sling=84+Math.min(43,Math.abs(aim.tip.y)*.65);
+          const air=260+220*Math.abs(aim.target-aim.anchor)/width();
+          const touchdown=sling+air;
+          const scale=sling/air;
+          const start=performance.now();
+          const draw=now=>{
+            const elapsed=now-start;
+            if(!flight)return;
+            if(elapsed<sling){
+              const t=clamp(elapsed/sling), t2=t*t,t3=t2*t;
+              const from=1-3*t2+2*t3,to=3*t2-2*t3,join=t3-t2;
+              // Match the first tangent of the previewed path at the sling's center.
+              const tip={x:aim.tip.x*from+aim.anchor*to+(aim.target-aim.anchor)*scale*join,
+                y:aim.tip.y*from-aim.direction*4*aim.apex*scale*join};
+              phase('release');renderCords(aim,tip,1-t);paint(tip,aim,Math.max(.35,1-t));
+            }else if(elapsed<touchdown){
+              if(row.dataset.phase!=='flight'){cord.setAttribute('d','');slack.setAttribute('d','');arc.setAttribute('d','');phase('flight');}
+              paint(pointOnArc(aim,clamp((elapsed-sling)/air,0,1)),aim,.82);
+            }else if(elapsed<touchdown+176){
+              if(row.dataset.phase!=='landed'){changeValue(percent(aim.target));phase('landed');}
+              const t=clamp((elapsed-touchdown)/176,0,1);
+              const rebound=-aim.direction*Math.min(5.5,aim.apex*.22)*Math.abs(Math.sin(t*Math.PI*2))*(1-t);
+              row.style.setProperty('--settle',String(1-.14*Math.sin(t*Math.PI*2)*(1-t)));
+              paint({x:aim.target,y:rebound},null,0);
+            }else{finish(aim);return;}
+            frame=requestAnimationFrame(draw);
+          };
+          flight={aim};
+          cord.style.opacity=slack.style.opacity='1';
+          frame=requestAnimationFrame(draw);
+        };
+        const feed=event=>{
+          if(contact?.id!==event.pointerId)return;
+          const points=event.getCoalescedEvents?.()??[];
+          const actual=points.at(-1)??event;
+          const x=clamp((actual.clientX-contact.left)/contact.scale-contact.offset,0,width());
+          const dy=clamp((actual.clientY-contact.y)/contact.scale,-width()*.19,width()*.19);
+          if(contact.aim){
+            if(Math.abs(dy)<7){contact.aim=null;changeValue(percent(x));quiet();}
+            else{
+              contact.aim=preview(contact.aim.anchor,x,dy);show(contact.aim);
+            }
+            return;
+          }
+          if(Math.abs(dy)>Math.max(12,width()*.045)){
+            contact.aim=preview(valueX(),x,dy);show(contact.aim);return;
+          }
+          changeValue(percent(x));quiet();
+        };
+        const done=(event,commit)=>{
+          if(contact?.id!==event.pointerId)return;
+          if(commit&&!contact.aim)feed(event);
+          const {aim,original}=contact;
+          contact=null;delete lane.dataset.contact;
+          if(!commit){changeValue(original);quiet();return;}
+          if(aim)launch(aim);
+          else{quiet();input.dispatchEvent(new Event('change',{bubbles:true}));}
+        };
+        on(input,'pointerdown',event=>{
+          if(event.button!==0||contact)return;
+          event.preventDefault();
+          stopFlight();lane.dataset.contact='';input.focus({preventScroll:true});
+          input.setPointerCapture(event.pointerId);
+          const rect=lane.getBoundingClientRect();
+          const scale=rect.width/width(),grab=(event.clientX-rect.left)/scale-valueX();
+          const offset=Math.abs(grab)<=(event.pointerType==='touch'?15:9)?grab:0;
+          contact={id:event.pointerId,left:rect.left,y:event.clientY,scale,offset,original:Number(input.value),aim:null};
+          feed(event);
+        });
+        on(input,'pointermove',feed);
+        on(input,'pointerup',event=>done(event,true));
+        for(const event of ['pointercancel','lostpointercapture'])on(input,event,e=>done(e,false));
+        on(input,'input',()=>{
+          input.setAttribute('aria-valuetext',fmt(input.value));
+          if(!contact?.aim&&!flight)quiet();
+        });
+        on(input,'keydown',event=>{
+          if(event.key!=='Escape')return;
+          if(contact){
+            const original=contact.original;contact=null;delete lane.dataset.contact;
+            changeValue(original);
+          }
+          stopFlight();
+        });
+        const resize=new ResizeObserver(()=>{
+          if(contact)contact=null;
+          delete lane.dataset.contact;
+          stopFlight();
+        });
+        resize.observe(lane);quiet();input.setAttribute('aria-valuetext',fmt(input.value));
+        return {show,preview,stopFlight,valueX,
+          fire:launch,stop:()=>{cancelAnimationFrame(frame);resize.disconnect();}};
+      });
+      let rehearsals=[],sweep=0;
+      const stop=()=>{
+        cancelAnimationFrame(sweep);sweep=0;
+        rehearsals.forEach(control=>control.stopFlight());rehearsals=[];
+      };
+      let cursor=0;
+      observedReplay(ctx,()=>{
+        stop();
+        const control=controls[cursor++%controls.length],anchor=control.valueX(),start=performance.now();
+        rehearsals=[control];
+        const pull=now=>{
+          const t=clamp((now-start)/680,0,1),pace=1-(1-t)**3;
+          const direction=anchor>145?1:-1;
+          const aim=control.preview(anchor,anchor+direction*pace*42,pace*47);
+          control.show(aim);
+          if(t<1)sweep=requestAnimationFrame(pull);
+          else control.fire(aim);
+        };
+        sweep=requestAnimationFrame(pull);
+      },stop,4120);
+      return ()=>{stop();controls.forEach(control=>control.stop());};
+    }));
+</script>
+</body>
+</html>
