@@ -1183,7 +1183,14 @@ export async function listUnderwritingWorkspace(ctx: PeMutationContext, investme
     const bindings = await client.query("SELECT * FROM finnor_os.underwriting_artifact_bindings WHERE tenant_id=$1 AND investment_case_id=$2 ORDER BY created_at DESC,id LIMIT 200", [ctx.auth.tenantId, investmentCaseId]);
     const projections = await client.query("SELECT * FROM finnor_os.underwriting_artifact_projections WHERE tenant_id=$1 AND investment_case_id=$2 ORDER BY created_at DESC,id LIMIT 200", [ctx.auth.tenantId, investmentCaseId]);
     const visibleRuns:Record<string,unknown>[]=[],invalidatedRuns:Record<string,unknown>[]=[];
-    for(const row of runs.rows){try{await assertEvidenceSnapshotCurrent(ctx,row.input_snapshot as UnderwritingInputSnapshot,client);visibleRuns.push(recordShape(row));}catch{invalidatedRuns.push({id:row.id,modelVersionId:row.model_version_id,status:'INVALIDATED',validity:'INVALID',result:null,inputSnapshot:null,reason:'EVIDENCE_DERIVATION_NOT_CURRENT'});}}
+    for (const row of runs.rows) {
+      try {
+        await assertEvidenceSnapshotCurrent(ctx, row.input_snapshot as UnderwritingInputSnapshot, client);
+        visibleRuns.push(recordShape(row));
+      } catch {
+        invalidatedRuns.push({ id: row.id, modelVersionId: row.model_version_id, computedAt: row.computed_at, sensitivityCell: row.sensitivity_cell, status: "INVALIDATED", validity: "INVALID", result: null, inputSnapshot: null, reason: "EVIDENCE_DERIVATION_NOT_CURRENT" });
+      }
+    }
     const visibleScenarios = [];
     for (const scenario of scenarios.rows) {
       const source = scenario.definition.committeeEbitdaBasis;

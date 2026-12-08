@@ -4,6 +4,27 @@ import { lazy, Suspense, useState } from "react"
 import type { IcWorkspace } from "@/components/centropy/product/contracts"
 const HumanControlDesk = lazy(() => import("./HumanControlDesk").then((module) => ({ default: module.HumanControlDesk })))
 
+export function replacementRunBlocker(currentPin: string | null, replacement: unknown): string | null {
+  return currentPin && typeof replacement === "string" && currentPin.toLowerCase() === replacement.toLowerCase()
+    ? "Choose a different run. The current pin cites a superseded exhibit."
+    : null
+}
+
+export function IcReplaceUnderwritingRun({ workspace, onRecorded }: { workspace: IcWorkspace; onRecorded: () => void }) {
+  return <section className="ct-record-controls" aria-label="Replace stale underwriting run">
+    <p>Select the exact replacement run. The committee’s pinned policy and current evidence will be checked before the pin changes.</p>
+    <Suspense fallback={<p>Opening replacement run control…</p>}><HumanControlDesk
+      groups={["committee-records"]}
+      routePatterns={["private-equity/ic/cases/:id/underwriting-run"]}
+      context={{ expectedCaseVersion: workspace.case.version }}
+      fixedFields={["expectedCaseVersion"]}
+      paths={{ id: workspace.case.id }}
+      validate={(body) => replacementRunBlocker(workspace.case.primaryUnderwritingRunId, body.underwritingRunId)}
+      onRecorded={onRecorded}
+    /></Suspense>
+  </section>
+}
+
 export function IcHumanControls({ workspace, writable, onRecorded }: { workspace: IcWorkspace; writable: boolean; onRecorded: () => void }) {
   const [questionId, setQuestionId] = useState("")
   const [conditionId, setConditionId] = useState("")

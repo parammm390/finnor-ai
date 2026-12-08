@@ -25,6 +25,8 @@ import {
   createAssumption,
   createDeal,
   createInvestmentCase,
+  createIcCase,
+  createIcCommitteeConfiguration,
   createUnderwritingArtifactBinding,
   createUnderwritingModel,
   createUnderwritingModelVersion,
@@ -33,12 +35,14 @@ import {
   createUnderwritingSensitivity,
   explainUnderwritingOutput,
   getUnderwritingRun,
+  getIcWorkspace,
   getUnderwritingSensitivity,
   listUnderwritingWorkspace,
   persistPreparedUnderwritingRun,
   prepareUnderwritingRun,
   projectUnderwritingOutputs,
   reviseAssumption,
+  selectPrimaryIcUnderwritingRun,
   type ExplicitUnderwritingInput,
   type PeMutationContext,
 } from "@finnor/private-equity";
@@ -187,6 +191,7 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
     provenance: { sourceSystem: "integration:p4-underwriting", createdBy: ownerB },
   };
   const actorA: ArtifactActor = { tenantId: tenantA, userId: ownerA, employeeId: ownerA, role: "owner" };
+  const policyRevisionId = randomUUID();
 
   let admin: pg.Client;
   let dealA = "";
@@ -253,6 +258,24 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
     await closePool();
     await configureTenantVertical({ tenantId: tenantA, verticalKey: "private_equity", expectedVersion: 0, createdBy: ownerA, sourceSystem: "integration:p4-underwriting" });
     await configureTenantVertical({ tenantId: tenantB, verticalKey: "private_equity", expectedVersion: 0, createdBy: ownerB, sourceSystem: "integration:p4-underwriting" });
+
+    const committeePolicyId = randomUUID();
+    const committeePolicy = JSON.stringify({
+      schemaVersion: "pe-ic-policy.v1",
+      quorum: { kind: "MIN_COUNT", minimum: 1 }, threshold: { kind: "SIMPLE_MAJORITY" },
+      abstentionsCountForQuorum: true, deferralsCountForQuorum: false,
+      abstentionsCountAsNonApprove: true, deferralsCountAsNonApprove: true,
+      memoChange: "REQUIRE_REVOTE", underwritingRunChange: "REQUIRE_NEW_RECOMMENDATION",
+      requiredQuestionWaiverAllowed: false, conditionWaiverAllowed: false,
+      allowedPrimaryRunValidities: ["VALID"],
+    });
+    await admin.query(`INSERT INTO finnor_os.domain_policies
+      (id,tenant_id,action_type,policy,requires_confirmation,version,effective_from)
+      VALUES($1,$2,'private_equity:ic_process',$3::jsonb,false,1,now())`, [committeePolicyId, tenantA, committeePolicy]);
+    await admin.query(`INSERT INTO finnor_os.domain_policy_revisions
+      (id,tenant_id,policy_id,action_type,version,policy,requires_confirmation,effective_from)
+      SELECT $1,tenant_id,id,action_type,version,policy,requires_confirmation,effective_from
+        FROM finnor_os.domain_policies WHERE tenant_id=$2 AND id=$3`, [policyRevisionId, tenantA, committeePolicyId]);
 
     const createdDealA = await createDeal(ctxA, {
       targetOrganizationId: targetA,
@@ -593,8 +616,34 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
     await expect(readCitedEntryInputs(ctxA, { ...input, sources: [seller, qoe, debt] })).rejects.toMatchObject({ code: "ENTRY_SOURCE_MISSING" });
     const checkIcBasis = () => peTransaction(ctxA, (_db, client) => assertEvidenceRunTransactionCurrent(client, tenantA, run.id));
     await expect(checkIcBasis()).resolves.toBe(true);
+    const orgUnitId = randomUUID();
+    await admin.query("INSERT INTO finnor_os.org_units(id,tenant_id,unit_key,name,kind,active) VALUES($1,$2,$3,'Investment Committee','team',true)", [orgUnitId, tenantA, orgUnitId]);
+    const { config } = await createIcCommitteeConfiguration(ctxA, {
+      committeeOrgUnitId: orgUnitId, policyRevisionId,
+      members: [{ employeeId: ownerA, memberRole: "CHAIR", chair: true, votingEligible: true, effectiveFrom: new Date(Date.now() - 60_000).toISOString() }],
+      idempotencyKey: randomUUID(),
+    });
+    const opening = { dealId: sourceDealId, investmentCaseId, committeeConfigVersionId: idOf(config), primaryUnderwritingRunId: run.id };
+    const icCaseId = idOf((await createIcCase(ctxA, { ...opening, idempotencyKey: randomUUID() })).row);
+    await expect(getIcWorkspace(ctxA, { icCaseId, allowSupersededExhibit: true })).resolves.toMatchObject({
+      underwriting: { run: { id: run.id }, eligibleUnderPinnedPolicy: true, eligibilityBlockers: [] },
+    });
+    const reselect = { icCaseId, expectedCaseVersion: 1, underwritingRunId: run.id };
+    await expect(selectPrimaryIcUnderwritingRun(ctxA, reselect)).resolves.toMatchObject({
+      changed: false, idempotent: true, row: { version: 1, primaryUnderwritingRunId: run.id },
+    });
     await put("Earnings", "Starting from seller adjusted EBITDA of 17, remove 3 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.", qoe);
     await expect(checkIcBasis()).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
+    await expect(selectPrimaryIcUnderwritingRun(ctxA, reselect)).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
+    await expect(getIcWorkspace(ctxA, { icCaseId })).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
+    await expect(createIcCase(ctxA, { ...opening, idempotencyKey: randomUUID() })).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
+    const stale = await getIcWorkspace(ctxA, { icCaseId, allowSupersededExhibit: true });
+    expect(stale).toMatchObject({
+      case: { id: icCaseId, version: 1, primaryUnderwritingRunId: run.id },
+      underwriting: { run: { id: run.id }, checks: [], eligibleUnderPinnedPolicy: false, eligibilityBlockers: ["ENTRY_SOURCE_SUPERSEDED"] },
+      readiness: { votingEligible: false, decisionEligible: false, aggregation: null, blockers: expect.arrayContaining(["ENTRY_SOURCE_SUPERSEDED"]) },
+    });
+    expect(Object.values(stale.controls)).not.toContain(true);
   });
 
   afterAll(async () => {
@@ -1086,32 +1135,19 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
 
     await activateInvestmentCase(ctxA, { investmentCaseId: investmentCaseA, expectedVersion: 1 });
     const committeeOrgUnitId = randomUUID();
-    const committeePolicyId = randomUUID();
-    const policyRevisionId = randomUUID();
-    const committeePolicy = JSON.stringify({
-      schemaVersion: "pe-ic-policy.v1",
-      quorum: { kind: "MIN_COUNT", minimum: 1 }, threshold: { kind: "SIMPLE_MAJORITY" },
-      abstentionsCountForQuorum: true, deferralsCountForQuorum: false,
-      abstentionsCountAsNonApprove: true, deferralsCountAsNonApprove: true,
-      memoChange: "REQUIRE_REVOTE", underwritingRunChange: "REQUIRE_NEW_RECOMMENDATION",
-      requiredQuestionWaiverAllowed: false, conditionWaiverAllowed: false,
-      allowedPrimaryRunValidities: ["VALID"],
-    });
     await admin.query(
       "INSERT INTO finnor_os.org_units(id,tenant_id,unit_key,name,kind,active) VALUES($1,$2,$3,'Investment Committee','team',true)",
       [committeeOrgUnitId, tenantA, `ic-${committeeOrgUnitId}`],
     );
     await admin.query(`INSERT INTO finnor_os.domain_policies
       (id,tenant_id,action_type,policy,requires_confirmation,version,effective_from)
-      VALUES($1,$2,'private_equity:ic_process',$3::jsonb,false,1,now()),
-            ($4,$2,'create_ic_memo_draft','{}'::jsonb,false,1,now())`,
-      [committeePolicyId, tenantA, committeePolicy, randomUUID()]);
+      VALUES($1,$2,'create_ic_memo_draft','{}'::jsonb,false,1,now())`,
+      [randomUUID(), tenantA]);
     await admin.query(`INSERT INTO finnor_os.domain_policy_revisions
       (id,tenant_id,policy_id,action_type,version,policy,requires_confirmation,effective_from)
-      SELECT CASE WHEN action_type='private_equity:ic_process' THEN $1::uuid ELSE $2::uuid END,
-             tenant_id,id,action_type,version,policy,requires_confirmation,effective_from
-        FROM finnor_os.domain_policies WHERE tenant_id=$3 AND action_type IN ('private_equity:ic_process','create_ic_memo_draft')`,
-      [policyRevisionId, randomUUID(), tenantA]);
+      SELECT $1,tenant_id,id,action_type,version,policy,requires_confirmation,effective_from
+        FROM finnor_os.domain_policies WHERE tenant_id=$2 AND action_type='create_ic_memo_draft'`,
+      [randomUUID(), tenantA]);
 
     const peer = randomUUID();
     await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role,status,display_name) VALUES($1,$2,$3,'owner','active','P4 Peer')",

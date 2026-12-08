@@ -45,7 +45,13 @@ export const CanvasBlockSchema = z.discriminatedUnion("type", [
   BaseBlockSchema.extend({ type: z.literal("ic_readiness"), payload: z.object({ questions: z.array(RowSchema), decisions: z.array(RowSchema) }).strict() }).strict(),
   BaseBlockSchema.extend({ type: z.literal("evidence_matrix"), payload: z.object({ items: z.array(RowSchema), conflicts: z.number().int().nonnegative() }).strict() }).strict(),
   BaseBlockSchema.extend({ type: z.literal("decision_receipt"), payload: z.object({ status: z.string(), result: z.string(), finalizedAt: z.string().datetime().nullable(), failure: z.string().nullable() }).strict() }).strict(),
-  BaseBlockSchema.extend({ type: z.literal("underwriting_summary"), payload: z.object({ investmentCaseTitle: z.string(), modelName: z.string(), modelVersion: z.string().nullable(), scenarioName: z.string(), runId: z.string().uuid().nullable(), status: z.string(), validity: z.string(), outputs: z.array(UnderwritingOutputSchema), failedChecks: z.array(UnderwritingCheckSchema) }).strict() }).strict(),
+  BaseBlockSchema.extend({ type: z.literal("decision_basis"), payload: z.object({
+    runId: z.string().uuid().nullable(), modelVersionId: z.string().uuid().nullable(), votingBasisVersion: z.number().int().nullable(),
+    state: z.enum(["current", "historical", "stale", "blocked"]), reason: z.string().nullable(),
+    status: z.string().nullable(), validity: z.string().nullable(),
+    outputs: z.array(UnderwritingOutputSchema), nextAction: z.enum(["inspect_memo", "review_vote"]).nullable(),
+  }).strict() }).strict(),
+  BaseBlockSchema.extend({ type: z.literal("underwriting_summary"), payload: z.object({ investmentCaseTitle: z.string(), modelName: z.string(), modelVersion: z.string().nullable(), modelVersionId: z.string().uuid().nullable().optional(), scenarioName: z.string(), runId: z.string().uuid().nullable(), basisRelation: z.enum(["pinned", "not_pinned", "unverified"]).optional(), evidenceFreshness: z.enum(["current", "stale", "unknown"]).optional(), status: z.string(), validity: z.string(), outputs: z.array(UnderwritingOutputSchema), failedChecks: z.array(UnderwritingCheckSchema) }).strict() }).strict(),
   BaseBlockSchema.extend({ type: z.literal("ic_governance"), payload: z.object({ caseTitle: z.string(), caseState: z.string(), terminalDecision: z.boolean(), votingEligible: z.boolean(), decisionEligible: z.boolean(), blockers: z.array(z.string()), quorum: z.object({ status: z.string(), actual: z.number(), required: z.number() }).nullable(), questions: z.array(RowSchema), votes: z.number().int().nonnegative(), dissents: z.number().int().nonnegative(), conditions: z.number().int().nonnegative(), decision: z.string().nullable() }).strict() }).strict(),
 ])
 
