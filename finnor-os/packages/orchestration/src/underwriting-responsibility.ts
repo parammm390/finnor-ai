@@ -42,7 +42,11 @@ async function ownedSourceCut(db: Db, tenantId: string, runId: string) {
   return rows[0];
 }
 
-export function updateUnderwritingResponsibility(ctx: TenantContext, command: UnderwritingResponsibilityCommand) {
+export function updateUnderwritingResponsibility(
+  ctx: TenantContext,
+  command: UnderwritingResponsibilityCommand,
+  ensureDeliveryTx: (db: Db, tenantId: string, loopId: string, correlationId?: string) => Promise<boolean>,
+) {
   const tenantId = ctx.tenantId;
   const ownerId = ctx.employeeId ?? ctx.userId;
   if (ctx.role !== "owner" || !z.string().uuid().safeParse(ownerId).success) {
@@ -104,6 +108,15 @@ export function updateUnderwritingResponsibility(ctx: TenantContext, command: Un
     }
     const state = command.command === "pause" ? "paused" : command.command === "resume" ? "active" : "revoked";
     const [updated] = await db.update(head).set({ state }).where(predicate).returning();
+    if (command.command === "resume") {
+      const { rows } = await db.execute<{ objective_loop_id: string }>(sql`
+        SELECT p.objective_loop_id FROM ${outcomePackRuns} p JOIN ${obligations} o
+          ON o.tenant_id=p.tenant_id AND o.id=p.underwriting_obligation_id
+        WHERE o.tenant_id=${tenantId} AND o.responsibility_id=${current!.id}
+          AND o.responsibility_revision=${previous!.revision} AND o.deadline_at>clock_timestamp()
+        ORDER BY p.objective_loop_id`);
+      for (const row of rows) await ensureDeliveryTx(db, tenantId, row.objective_loop_id, ctx.correlationId);
+    }
     return { kind: "control" as const, responsibility: updated!, definition: previous! };
   }, ownerId);
 }

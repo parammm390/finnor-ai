@@ -563,7 +563,11 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
     await manageUnderwritingResponsibility(ctxA.auth, { command: "pause", responsibilityId: pausedId, expectedRevision: 1 });
     expect(await run()).toBe("continue");
     expect((await trigger(pausedId)).status).toBe("paused");
+    const deliveryJobs = `FROM finnor_os.jobs WHERE tenant_id=$1 AND type='run_objective_iteration' AND payload->>'workId'=$2`;
+    await admin.query(`UPDATE finnor_os.jobs SET status='completed',completed_at=clock_timestamp()
+      WHERE id IN (SELECT id ${deliveryJobs})`, [tenantA, left.workId]);
     await manageUnderwritingResponsibility(ctxA.auth, { command: "resume", responsibilityId: pausedId, expectedRevision: 1 });
+    expect((await admin.query(`SELECT id ${deliveryJobs} AND status='queued'`, [tenantA, left.workId])).rowCount).toBe(1);
     expect(await run()).toBe("completed");
     // Simulate losing the completion acknowledgement: replay resolves the original
     // outcome, even when delivered with another materialization of the same cut.

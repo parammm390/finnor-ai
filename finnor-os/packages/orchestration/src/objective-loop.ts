@@ -673,15 +673,17 @@ async function scheduleIteration(loop: SchedulableObjectiveLoop, runAt: Date, co
 }
 
 export async function ensureObjectiveIterationDelivery(tenantId: string, objectiveLoopId: string, correlationId?: string): Promise<boolean> {
-  return withTenant(tenantId, async (db) => {
-    await db.execute(sql`SELECT id FROM ${workObjectiveLoops} WHERE ${workObjectiveLoops.tenantId}=${tenantId} AND ${workObjectiveLoops.id}=${objectiveLoopId} FOR NO KEY UPDATE`);
-    const [loop] = await db.select().from(workObjectiveLoops).where(and(
-      eq(workObjectiveLoops.tenantId, tenantId),
-      eq(workObjectiveLoops.id, objectiveLoopId),
-    )).limit(1);
-    if (!loop || loop.state !== "continue") return false;
-    return scheduleIterationTx(db, loop, new Date(), correlationId);
-  });
+  return withTenant(tenantId, db => ensureObjectiveIterationDeliveryTx(db, tenantId, objectiveLoopId, correlationId));
+}
+
+export async function ensureObjectiveIterationDeliveryTx(db: Db, tenantId: string, objectiveLoopId: string, correlationId?: string): Promise<boolean> {
+  await db.execute(sql`SELECT id FROM ${workObjectiveLoops} WHERE ${workObjectiveLoops.tenantId}=${tenantId} AND ${workObjectiveLoops.id}=${objectiveLoopId} FOR NO KEY UPDATE`);
+  const [loop] = await db.select().from(workObjectiveLoops).where(and(
+    eq(workObjectiveLoops.tenantId, tenantId),
+    eq(workObjectiveLoops.id, objectiveLoopId),
+  )).limit(1);
+  if (!loop || loop.state !== "continue") return false;
+  return scheduleIterationTx(db, loop, new Date(), correlationId);
 }
 
 export async function startWorkObjective(objective: string, ctx: TenantContext, options: StartObjectiveOptions = {}): Promise<StartObjectiveResult> {

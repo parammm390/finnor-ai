@@ -15,6 +15,7 @@ import { and, eq } from "drizzle-orm";
 import { attachWorkEntity, lockTenantMaterialCutTx, outcomePackRuns, withTenant } from "@finnor/db";
 import { parseObjectiveSuccessCondition } from "./objective-success";
 import {
+  ensureObjectiveIterationDeliveryTx,
   startWorkObjective,
   type StartObjectiveOptions,
   type StartObjectiveResult,
@@ -27,7 +28,7 @@ import {
 export { UnderwritingResponsibilityCommand, UnderwritingResponsibilityError } from "./underwriting-responsibility";
 
 export async function manageUnderwritingResponsibility(ctx: TenantContext, command: UnderwritingResponsibilityCommand) {
-  const result = await updateUnderwritingResponsibility(ctx, command);
+  const result = await updateUnderwritingResponsibility(ctx, command, ensureObjectiveIterationDeliveryTx);
   if (result.kind !== "trigger") return result;
   const tenantId = ctx.tenantId;
   const saved = await withTenant(tenantId, async db => {
