@@ -18,7 +18,7 @@ import { AnswerCanvas } from "../canvas/AnswerCanvas"
 import { readAnswerResult } from "../canvas/answer-result"
 import { CausalReplayPanel } from "../canvas/CausalReplayPanel"
 import { composeCanvasDocument } from "../canvas/canvas-compose"
-import { investigationProgress, objectiveReasonForDisplay } from "../canvas/investigation-progress"
+import { completedInstructionForWork, investigationProgress, objectiveReasonForDisplay } from "../canvas/investigation-progress"
 import { useCanvasSources } from "../canvas/use-canvas-sources"
 import { WorldExplorer } from "../world/WorldExplorer"
 import { LiveInstitutionalControl } from "../controls/LiveInstitutionalControl"
@@ -245,12 +245,12 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
 
   useEffect(() => stopTrace, [stopTrace])
 
-  const startTrace = useCallback((instructionId: string) => {
+  const startTrace = useCallback((instructionId: string, awaitIntake = false) => {
     if (!mutationIsCurrent(mutationScopeKey) || traceRuntime.current?.instructionId === instructionId) return
     stopTrace()
     const runtime = new InstructionTraceRuntime(instructionId, snapshot => {
       if (mutationIsCurrent(mutationScopeKey)) setTrace({ scope: mutationScopeKey, snapshot })
-    })
+    }, awaitIntake)
     traceRuntime.current = runtime
     runtime.start()
   }, [mutationIsCurrent, mutationScopeKey, stopTrace])
@@ -296,7 +296,8 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
     ? rootSelection.value : routeClearsContext ? null : explicitRoot ?? persistedRoot
   const routeSelectedObject = routeSelection.selectedObject
   const selectedIcCaseId = UUID.test(searchParams.get("icCaseId") ?? "") ? searchParams.get("icCaseId") : null
-  const canvasSources = useCanvasSources(activeWorkId, canvasRoot, ready && Boolean(threadId || worldMode || canvasRoot), canvasRefresh + refreshToken, underwritingRefresh, selectedIcCaseId)
+  const completedWorkInstructionId = completedInstructionForWork(visibleTrace, activeWorkId)
+  const canvasSources = useCanvasSources(activeWorkId, canvasRoot, ready && Boolean(threadId || worldMode || canvasRoot), canvasRefresh + refreshToken, underwritingRefresh, selectedIcCaseId, completedWorkInstructionId)
   // The source hook retains same-scope reads while refreshing and clears them
   // on hard refusal or identity change. Composition and instrument mounting
   // must consume the same fenced Work, including during a retryable refresh.
@@ -428,7 +429,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
         createdThread = true
       }
       setPending({ instructionId, threadId: currentThreadId, text: instruction, failed: false })
-      startTrace(instructionId)
+      startTrace(instructionId, true)
       const contextRoot = canvasRoot
       const selection = operatingSelection(contextRoot, focusedObject)
       const response = await centropyPost<SubmissionResponse>("actions", {

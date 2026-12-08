@@ -3,6 +3,10 @@ import type { InstructionTraceSnapshot } from "../runtime/instruction-events"
 
 const preparing = ["received", "understanding", "planning", "ready", "actionable"]
 
+export function completedInstructionForWork(trace: InstructionTraceSnapshot | null, workId: string | null): string | null {
+  return workId && trace?.lifecycle?.workId === workId && trace.lifecycle.status === "completed" ? trace.instructionId : null
+}
+
 export function objectiveReasonForDisplay(reason: string | null, failure?: unknown): string | null {
   if ((failure && typeof failure === "object" && "code" in failure && failure.code === "WORKFORCE_ASSIGNMENT_UNAVAILABLE")
       || reason?.includes("No enabled AgentProfileRevision is eligible")) {

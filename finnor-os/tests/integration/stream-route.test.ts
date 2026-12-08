@@ -98,6 +98,24 @@ describe.skipIf(!available)("GET /api/stream?instructionId= (P3.T9)", () => {
     expect(res.status).toBe(404);
   });
 
+  it("waits for an in-flight submission and then streams its atomic planning event", async () => {
+    const instructionId = randomUUID();
+    const url = `/api/stream?instructionId=${instructionId}`;
+    expect((await getStream(req(url))).status).toBe(404);
+    const opening = getStream(req(`${url}&awaitIntake=1`));
+    await new Promise(resolve => setTimeout(resolve, 150));
+    await receiveWork({ tenantId: TENANT_ID, userId: EMPLOYEE_ID, instructionId, instruction: "Prepare a specific change for review", channel: "text" });
+    await emitInstructionEvent(TENANT_ID, instructionId, "planning", { route: "atomic_effect" });
+    const stream = await opening;
+    expect(stream.status).toBe(200);
+    for await (const frame of readFrames(stream)) {
+      if (frame.event === "lifecycle") continue;
+      expect(frame.data).toMatchObject({ phase: "planning", payload: { route: "atomic_effect" } });
+      return;
+    }
+    throw new Error("Expected a streamed planning event");
+  });
+
   it("keeps a new instruction active while its Work still holds the previous completion state", async () => {
     const prior = await receiveWork({ tenantId: TENANT_ID, userId: EMPLOYEE_ID, instruction: "Review the first version", channel: "text" });
     await transitionWork(TENANT_ID, prior.workId, "completed", "test_previous_instruction_finished");

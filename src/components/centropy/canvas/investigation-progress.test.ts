@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { InstructionEvent } from "../product/instruction-event-model"
-import { investigationProgress, objectiveReasonForDisplay } from "./investigation-progress"
+import { completedInstructionForWork, investigationProgress, objectiveReasonForDisplay } from "./investigation-progress"
 import { readAnswerResult } from "./answer-result"
 import { inFlightAtomicStopId } from "../thread/ExecutionObject"
 
@@ -51,6 +51,15 @@ describe("Investigation Canvas progress", () => {
   it("does not cover a completed result with progress from earlier events", () => {
     expect(investigationProgress({ ...idle, workStatus: "completed", trace: trace("verifying") })).toBeNull()
     expect(investigationProgress(idle)).toBeNull()
+  })
+
+  it("refreshes the selected Work when its trace reports completion, not when history or another Work does", () => {
+    const active = { ...trace("verifying"), lifecycle: { workId: "work", status: "executing", terminalPhase: null } } as const
+    const completed = { ...active, lifecycle: { ...active.lifecycle, status: "completed", terminalPhase: "completed" } } as const
+    expect(completedInstructionForWork(active, "work")).toBeNull()
+    expect(completedInstructionForWork({ ...active, phase: "completed", terminal: true }, "work")).toBeNull()
+    expect(completedInstructionForWork(completed, "other")).toBeNull()
+    expect(completedInstructionForWork(completed, "work")).toBe("instruction")
   })
 
   it("keeps a canonical blocker visible after the instruction ends", () => {

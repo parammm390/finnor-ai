@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-08T17:09:48.830Z",
-  "sourceBaseCommit": "b0c48c57753c0e7b2f681cf72b133414fc017b8f",
+  "generatedAt": "2026-12-08T17:48:49.947Z",
+  "sourceBaseCommit": "d70b7d95919ad0b7327c1d74851bc8b1532ef28c",
   "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -160,28 +160,28 @@
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "works/:ref/objective",
       "method": "POST",
-      "line": 415,
+      "line": 416,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "instructions/:ref/cancel",
       "method": "POST",
-      "line": 571,
+      "line": 572,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
       "route": "works/:ref",
       "method": "GET",
-      "line": 808,
+      "line": 809,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/runtime/instruction-events.ts",
       "route": "instructions/:ref/events",
       "method": "GET",
-      "line": 211,
+      "line": 213,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -1192,11 +1192,11 @@
       },
       {
         "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
-        "sha256": "687a7085b7019d0baefbf92659c4cac78cdd5a2e278a0f06ad7328f99e65bb2c"
+        "sha256": "81ded2de5f854e6f9893d87c10ffce2e9ccee397050d1ec677d6847d1cefc438"
       },
       {
         "file": "src/components/centropy/runtime/instruction-events.ts",
-        "sha256": "74ff9bfd7faf8cf412b6fcfbe4ee0914e1b2017fc6dc381bfaa3e5db9d81188b"
+        "sha256": "92d677bc97573aadf4e8af2244345a55d9551220cef2fcff0472a83d06072945"
       },
       {
         "file": "src/components/centropy/product/instruction-event-model.ts",
@@ -1640,11 +1640,11 @@
       },
       {
         "file": "src/components/centropy/canvas/investigation-progress.ts",
-        "sha256": "782a2bc40fc66a9e11ba05795ce113600401e45e5cf4a0061efe78b1322ed5d7"
+        "sha256": "251d626424e647db3d82b86c27cd159bbdd4a6560ad9262f3dcde72087319f2e"
       },
       {
         "file": "src/components/centropy/canvas/use-canvas-sources.ts",
-        "sha256": "6446bd4c5cd4377489a0a20c7221b001081e2a4a975b6331f27e1740fdb161d7"
+        "sha256": "d154f815bbb9b24bf87aa0b525b9b0755d167c1a67f00daec1382a05789ac6a4"
       },
       {
         "file": "src/components/centropy/world/WorldExplorer.tsx",
@@ -4656,7 +4656,7 @@
           "file": "src/components/centropy/runtime/instruction-events.ts",
           "route": "instructions/:ref/events",
           "method": "GET",
-          "line": 211,
+          "line": 213,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -8675,7 +8675,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "works/:ref",
           "method": "GET",
-          "line": 808,
+          "line": 809,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -9094,7 +9094,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "actions",
           "method": "POST",
-          "line": 434,
+          "line": 435,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -36456,7 +36456,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "instructions/:ref/cancel",
           "method": "POST",
-          "line": 571,
+          "line": 572,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -39186,7 +39186,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "outcome-packs",
           "method": "POST",
-          "line": 512,
+          "line": 513,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -46887,7 +46887,7 @@
           "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
           "route": "works/:ref/objective",
           "method": "POST",
-          "line": 415,
+          "line": 416,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {

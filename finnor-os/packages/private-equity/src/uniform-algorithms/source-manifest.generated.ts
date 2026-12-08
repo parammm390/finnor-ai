@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "114b426e75cbb2b77851638b99e7c18f4e4c811e028ad865e2ef9ebffa263c2f"
+      "sha256": "706e88f58cdacd085e8aa6f84c122a0db2b2e0aa8ef3f87c90a225e50b00fa42"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -1440,7 +1440,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/instruction-routing.ts",
-      "sha256": "d1eccfdee932507db192ad646be4ca2a724985dbb6d7d35624628bac4a058ced"
+      "sha256": "88b3d8e5cebc4bb2648cd247fb8c5e0c26c257445f3b032140dc03414754b00e"
     },
     {
       "path": "finnor-os/packages/orchestration/src/instruction-trace.ts",
@@ -4608,7 +4608,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/use-canvas-sources.ts",
-      "sha256": "6446bd4c5cd4377489a0a20c7221b001081e2a4a975b6331f27e1740fdb161d7"
+      "sha256": "d154f815bbb9b24bf87aa0b525b9b0755d167c1a67f00daec1382a05789ac6a4"
     },
     {
       "path": "src/components/centropy/controls/ArtifactCreationDesk.tsx",
@@ -4656,7 +4656,7 @@ export default {
     },
     {
       "path": "src/components/centropy/runtime/instruction-events.ts",
-      "sha256": "74ff9bfd7faf8cf412b6fcfbe4ee0914e1b2017fc6dc381bfaa3e5db9d81188b"
+      "sha256": "92d677bc97573aadf4e8af2244345a55d9551220cef2fcff0472a83d06072945"
     },
     {
       "path": "src/components/centropy/runtime/presence-state.ts",
@@ -4668,7 +4668,7 @@ export default {
     },
     {
       "path": "src/components/centropy/shell/CentropyWorkspace.tsx",
-      "sha256": "687a7085b7019d0baefbf92659c4cac78cdd5a2e278a0f06ad7328f99e65bb2c"
+      "sha256": "81ded2de5f854e6f9893d87c10ffce2e9ccee397050d1ec677d6847d1cefc438"
     },
     {
       "path": "src/components/centropy/shell/HomeCanvas.tsx",
@@ -6248,8 +6248,8 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/investigation-progress.ts",
-      "sha256": "782a2bc40fc66a9e11ba05795ce113600401e45e5cf4a0061efe78b1322ed5d7"
+      "sha256": "251d626424e647db3d82b86c27cd159bbdd4a6560ad9262f3dcde72087319f2e"
     }
   ],
-  "sourceDigest": "9b8509a9dc104e9c580cbd467c05dde078cd60c2d7fc777a8c58a93cd812bb10"
+  "sourceDigest": "1d903eea13cfb0678a2948b760a419eb559f04daba276afd48d5192161baeee2"
 } as const;

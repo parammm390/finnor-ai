@@ -37,6 +37,7 @@ export async function GET(req: Request): Promise<Response> {
 
   const upstreamUrl = new URL(`${OS_API}/api/stream`)
   upstreamUrl.searchParams.set("instructionId", instructionId)
+  if (incoming.searchParams.get("awaitIntake") === "1") upstreamUrl.searchParams.set("awaitIntake", "1")
 
   const headers: Record<string, string> = { authorization: `Bearer ${bearer}` }
   // Forwarded verbatim so a browser EventSource's own automatic Last-Event-ID

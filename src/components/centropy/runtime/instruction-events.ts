@@ -96,6 +96,7 @@ export class InstructionTraceRuntime {
   constructor(
     readonly instructionId: string,
     private readonly onChange: (snapshot: InstructionTraceSnapshot) => void,
+    private readonly awaitIntake = false,
   ) {}
 
   get snapshot(): InstructionTraceSnapshot {
@@ -153,7 +154,8 @@ export class InstructionTraceRuntime {
       const previous = this.ledger.sequence
       let message: string | null = null
       try {
-        const response = await fetch(`/api/centropy/stream?instructionId=${encodeURIComponent(this.instructionId)}`, {
+        const awaitIntake = this.awaitIntake && previous === 0 && failures === 0 ? "&awaitIntake=1" : ""
+        const response = await fetch(`/api/centropy/stream?instructionId=${encodeURIComponent(this.instructionId)}${awaitIntake}`, {
           headers: { authorization: `Bearer ${run.token}`, ...(previous ? { "last-event-id": String(previous) } : {}) },
           cache: "no-store", signal: AbortSignal.any([run.controller.signal, AbortSignal.timeout(SSE_CONNECTION_LIMIT_MS)]),
         })
