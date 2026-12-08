@@ -622,28 +622,36 @@ export function evaluateInstallationPreflightFromSnapshot(
     visibilityBoundary: template.humanPermissions.visibilityBoundary,
   };
 
+  const matchesDeal = (dealId: string | null): boolean => !snapshot.dealId || dealId === snapshot.dealId;
+  const runDealId = (run: InstallationRunSnapshot): string | null => {
+    const raw = asRecord(run.input).dealId;
+    return typeof raw === "string" ? raw : null;
+  };
   const realRuns = snapshot.runs.filter(
-    (run) => run.packId === template.packId && run.packVersion === template.packVersion && !isSimulatedRunInput(run.input),
+    (run) =>
+      run.packId === template.packId
+      && run.packVersion === template.packVersion
+      && !isSimulatedRunInput(run.input)
+      && matchesDeal(runDealId(run)),
   );
   const verifiedShadowRuns = realRuns.filter((run) => run.mode === "shadow" && (run.status === "shadow_recorded" || isVerifiedRun(run)));
   const verifiedRealRuns = realRuns.filter((run) => run.mode !== "shadow" && isVerifiedRun(run));
 
-  const validAcceptedReceipts = snapshot.reviewerReceipts.filter(
+  const scopedReceipts = snapshot.reviewerReceipts.filter(
     (receipt) =>
       receipt.packId === template.packId
       && receipt.packVersion === template.packVersion
-      && receipt.templateFingerprint === template.templateFingerprint
+      && matchesDeal(receipt.dealId),
+  );
+  const validAcceptedReceipts = scopedReceipts.filter(
+    (receipt) =>
+      receipt.templateFingerprint === template.templateFingerprint
       && receipt.outcome === "accepted"
       && receipt.simulated === false,
   );
-  const rejectedReceipts = snapshot.reviewerReceipts.filter(
-    (receipt) =>
-      receipt.packId === template.packId
-      && receipt.packVersion === template.packVersion
-      && receipt.outcome === "rejected",
-  );
-  const latestReviewerReceipt = snapshot.reviewerReceipts
-    .filter((receipt) => receipt.packId === template.packId && receipt.packVersion === template.packVersion)
+  const rejectedReceipts = scopedReceipts.filter((receipt) => receipt.outcome === "rejected");
+  const latestReviewerReceipt = scopedReceipts
+    .slice()
     .sort((a, b) => b.acceptedAt.localeCompare(a.acceptedAt))[0] ?? null;
 
   const firstAcceptedReceipt = validAcceptedReceipts
