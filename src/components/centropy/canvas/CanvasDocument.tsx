@@ -35,6 +35,7 @@ const UnderwritingScenarioLab = lazy(() => import("./UnderwritingScenarioLab").t
 const IcVoteControl = lazy(() => import("./IcVoteControl").then((module) => ({ default: module.IcVoteControl })))
 const IcCaseContinuation = lazy(() => import("./IcCaseContinuation").then((module) => ({ default: module.IcCaseContinuation })))
 const IcHumanControls = lazy(() => import("../controls/IcHumanControls").then((module) => ({ default: module.IcHumanControls })))
+const IcReplaceUnderwritingRun = lazy(() => import("../controls/IcHumanControls").then((module) => ({ default: module.IcReplaceUnderwritingRun })))
 const ArtifactCanvas = lazy(() => import("./ArtifactCanvas").then((module) => ({ default: module.ArtifactCanvas })))
 const ArtifactTemplateDesk = lazy(() => import("./ArtifactTemplateDesk").then((module) => ({ default: module.ArtifactTemplateDesk })))
 const ResearchCapabilityDesk = lazy(() => import("./ResearchCapabilityDesk").then(module => ({ default: module.ResearchCapabilityDesk })))
@@ -180,8 +181,14 @@ function BlockContent({ root, workId, onSelectProgramWork, block, onInspectEntit
     case "decision_basis": return <BasisContent payload={block.payload} workspace={ic} writable={icReady && basisReview?.canVote} href={basisReview?.href} onOpenArtifact={onOpenArtifact} />
     case "underwriting_summary": return <UnderwritingContent payload={block.payload} workspace={underwriting} writable={underwritingReady && !basisReview?.historical} onRefresh={onRefresh} workId={workId} />
     case "ic_governance": {
-      const readOnly = basisReview?.historical || ic?.underwriting?.eligibilityBlockers.includes("ENTRY_SOURCE_SUPERSEDED")
-      return <IcContent payload={block.payload} workspace={ic} basisReview={basisReview} writable={icReady && !readOnly} onRefresh={readOnly ? undefined : onRefresh} onSelectIcCase={readOnly ? undefined : onSelectIcCase} onInspectEntity={onInspectEntity} onOpenArtifact={onOpenArtifact} onOpenDraft={readOnly ? undefined : onOpenDraft} createdDeck={createdDeck} workDeck={workDeck} onDeckCreated={onDeckCreated} />
+      const stalePin = ic?.underwriting?.eligibilityBlockers.includes("ENTRY_SOURCE_SUPERSEDED")
+      const readOnly = basisReview?.historical || stalePin
+      const canReplace = stalePin && !basisReview?.historical && icReady && ic?.viewer.employeeId
+        && !["DECIDED", "WITHDRAWN", "SUPERSEDED"].includes(ic.case.state)
+      return <>
+        <IcContent payload={block.payload} workspace={ic} basisReview={basisReview} writable={icReady && !readOnly} onRefresh={readOnly ? undefined : onRefresh} onSelectIcCase={readOnly ? undefined : onSelectIcCase} onInspectEntity={onInspectEntity} onOpenArtifact={onOpenArtifact} onOpenDraft={readOnly ? undefined : onOpenDraft} createdDeck={createdDeck} workDeck={workDeck} onDeckCreated={onDeckCreated} />
+        {canReplace && ic && onRefresh ? <Suspense fallback={<p>Reading replacement run control…</p>}><IcReplaceUnderwritingRun key={ic.case.id} workspace={ic} onRecorded={onRefresh} /></Suspense> : null}
+      </>
     }
   }
 }

@@ -1,6 +1,16 @@
-import { describe, expect, it } from "vitest"
+import { createElement, type ReactNode } from "react"
+import { renderToReadableStream } from "react-dom/server"
+import { describe, expect, it, vi } from "vitest"
+import { CanvasDocument } from "./CanvasDocument"
 import { composeCanvasDocument } from "./canvas-compose"
 import type { IcWorkspace, UnderwritingRun, UnderwritingWorkspace, WorkAggregateView } from "../product/contracts"
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/centropy/investigations",
+  useRouter: () => ({}),
+  useSearchParams: () => new URLSearchParams(),
+}))
+vi.mock("./CanvasInstrument", () => ({ CanvasInstrument: ({ children }: { children: ReactNode }) => children }))
 
 const AT = "2026-11-14T00:00:00.000Z"
 const WORK_ID = "10000000-0000-4000-8000-000000000001"
@@ -58,6 +68,34 @@ function review(runs: UnderwritingRun[], overrides: Partial<Parameters<typeof co
 }
 
 describe("Canvas committee basis", () => {
+  it("renders only the exact replacement-run form for a live, fresh read of a stale voting case", async () => {
+    const staleIc: IcWorkspace = {
+      ...ic, viewer: { employeeId: IC_CASE_ID }, case: { ...ic.case, state: "VOTING" },
+      underwriting: { ...ic.underwriting!, eligibleUnderPinnedPolicy: false, eligibilityBlockers: ["ENTRY_SOURCE_SUPERSEDED"] },
+    }
+    async function render(historical: boolean, icReady: boolean, workspace = staleIc) {
+      const document = composeCanvasDocument({ thread: THREAD, work: null, projection: null, builtAt: REVIEW_AT, ic: workspace })
+      const stream = await renderToReadableStream(createElement(CanvasDocument, {
+        document, ic: workspace, icReady, sourceErrors: [], refreshing: false, onRefresh: () => {},
+        basisReview: { historical, canVote: false, href: null },
+      }))
+      await stream.allReady
+      return new Response(stream).text()
+    }
+    const live = await render(false, true)
+    expect(live).toContain('aria-label="Replace stale underwriting run"')
+    expect(live).toContain('aria-label="Cases underwriting run"')
+    expect(live).toContain(`value="${IC_CASE_ID}"`)
+    expect(live).toMatch(/<button class="ct-record-primary" type="submit">Review record change/)
+    expect(live).not.toContain("Review committee record changes")
+    expect(live).not.toContain("Review official vote")
+    for (const html of [
+      await render(true, true),
+      await render(false, false),
+      await render(false, true, { ...staleIc, case: { ...staleIc.case, state: "DECIDED" } }),
+    ]) expect(html).not.toContain('aria-label="Cases underwriting run"')
+  })
+
   it("keeps the superseded exhibit pin visible without offering an action or exposing outputs", () => {
     const staleIc: IcWorkspace = { ...ic, underwriting: { ...ic.underwriting!, eligibleUnderPinnedPolicy: false, eligibilityBlockers: ["ENTRY_SOURCE_SUPERSEDED"] } }
     const { basis, candidate } = review([pin], { ic: staleIc })

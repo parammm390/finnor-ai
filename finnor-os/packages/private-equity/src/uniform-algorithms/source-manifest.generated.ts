@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "25bb9b40bb316edcd42625749456f8dcfe61c6c819270569bd25f6b6c50ea5b2"
+      "sha256": "20b0c40fe7d43c667b04dd9fc0ee8cc2496e7db4eadbc81e9c653df6ee37a5a0"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -340,7 +340,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/CanvasDocument.tsx",
-      "sha256": "f8033d5e5259d82afe65591a1c3ff75651ef33e76ded9c61cd726f3dbcfaf51f"
+      "sha256": "1ebbb5ba39a1bbf674cda0f966ec724dacfb6b3400f138ac3aa73d20e2db8e1e"
     },
     {
       "path": "src/components/centropy/lib/centropy-auth.tsx",
@@ -2304,7 +2304,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "ac25bdadcd3a1aab621652fed8b972f02c876e74791f41054b5a52924cebddaf"
+      "sha256": "3df2aa38195420bcbd25152c3475c98b94215deba5d88d2e317de6d82b074b53"
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -2748,7 +2748,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "a5dda1b85fccf542b5de502adf4f5914d605dd411dd4b4ed0503f552b6cf2a7d"
+      "sha256": "6ba1dba861df5805f55c9c0f9b969c3c539e23627384a4f70cbffbf29e81249f"
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3168,7 +3168,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-manifest.generated.ts",
-      "sha256": "97ed70e19eee4cdcac2238206ec3583267a2f5fc0117b534161caa39edd484bc"
+      "sha256": "8a1548f843b38eb4a65ad55c6dbcedff5046c908ba387174c30aaeedd49cb9e7"
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-paths.ts",
@@ -4160,7 +4160,7 @@ export default {
     },
     {
       "path": "src/components/centropy/controls/IcHumanControls.tsx",
-      "sha256": "35db1846c69fed25b54d912df4496f7dddff9160e614ac01138889b2820ee92e"
+      "sha256": "0828baefae8e39cfe3c1c9d13a99da5ed586f5184f7a35a1b61beb23fca87623"
     },
     {
       "path": "src/components/centropy/controls/StructuredFields.tsx",
@@ -6243,5 +6243,5 @@ export default {
       "sha256": "58ff4173ce9c682dadb5797622c14f3a0549f488b58d5dcb7566def825d1cc4d"
     }
   ],
-  "sourceDigest": "fd14f841897e04082196ba46625786244317ccb258c16d6c5bcad7ee72f73652"
+  "sourceDigest": "fe3a1af5b92ff7e49a78ec48239355ef2e48ade3fbefd226e793fc9467745bc0"
 } as const;
