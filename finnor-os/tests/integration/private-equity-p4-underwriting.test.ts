@@ -1131,7 +1131,11 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
       expect(opened.status, JSON.stringify(opened.body)).toBe(201);
       const icCaseId = opened.body.row.id;
       const casePath = `private-equity/ic/cases/${icCaseId}`;
-      const preparing = await http.request(`${casePath}/begin-preparation`, { expectedVersion: 1 });
+      const draftCase = await http.read(casePath);
+      expect(draftCase.status, JSON.stringify(draftCase.body)).toBe(200);
+      const preparing = await http.request(`${casePath}/begin-preparation`, {
+        expectedVersion: draftCase.body.case.version, expectedPacketRevision: draftCase.body.packetRevision.id,
+      });
       expect(preparing.status, JSON.stringify(preparing.body)).toBe(200);
       const sources: Array<{ title: string; documentId: string; versionId: string; sha256: string }> = [];
       if (committeeSources) {
@@ -1196,8 +1200,11 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
         expect(Buffer.from(await exactSource.arrayBuffer())).toEqual(readFileSync(CORPUS));
         const untrusted = await http.request(casePath, undefined, "invalid", http.origin, "GET");
         expect(untrusted.status).toBe(401);
+        readCase = await http.read(casePath);
+        expect(readCase.status, JSON.stringify(readCase.body)).toBe(200);
         const initialSelection = {
           ...selectionInput, expectedCaseVersion: preparing.body.row.version,
+          expectedPacketRevision: readCase.body.packetRevision.id,
           documentId: state.documentId, documentVersionId: versionId,
         };
         const sourceCompleteness = committeeSources ? "CONFLICTING" : "INCOMPLETE";
@@ -1395,8 +1402,11 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
           expect(selection.payload).toMatchObject({ documentId: comparisonDocument, documentVersionId: comparisonVersion, sourceCompleteness: "CONFLICTING" });
           await executePlannedAction("select_ic_memo_version", selection);
         } else {
+          readCase = await http.read(casePath);
+          expect(readCase.status, JSON.stringify(readCase.body)).toBe(200);
           const selection = await http.request(`${casePath}/memos`, {
             ...selectionInput, expectedCaseVersion: readCase.body.case.version, documentId: comparisonDocument,
+            expectedPacketRevision: readCase.body.packetRevision.id,
             documentVersionId: comparisonVersion, sourceCompleteness: "CONFLICTING", idempotencyKey: randomUUID(),
           });
           expect(selection.status, JSON.stringify(selection.body)).toBe(201);
