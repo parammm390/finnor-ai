@@ -1140,6 +1140,53 @@ export async function compareUnderwritingRuns(ctx: PeMutationContext, leftRunId:
   }, { readOnly: true });
 }
 
+export async function verifyRecurringUnderwritingCut(ctx: PeMutationContext, input: {
+  baselineRunId: string;
+  sourceRunId: string;
+  investmentCaseId: string;
+  modelId: string;
+  sourceModelVersionId: string;
+  sourceInputHash: string;
+}) {
+  return peTransaction(ctx, async (_db, client) => {
+    const rows = await client.query<StoredRunIntegrity & { model_version_id: string; model_semantic_hash: string }>(
+      `SELECT id::text,model_version_id::text,model_semantic_hash,input_hash,input_snapshot,result_hash,result
+       FROM finnor_os.underwriting_runs WHERE tenant_id=$1 AND investment_case_id=$2
+         AND id=ANY($3::uuid[]) AND scenario_id IS NULL AND status='SUCCEEDED' AND validity='VALID'`,
+      [ctx.auth.tenantId, input.investmentCaseId, [input.baselineRunId, input.sourceRunId]],
+    );
+    const baseline = rows.rows.find(row => row.id === input.baselineRunId);
+    const source = rows.rows.find(row => row.id === input.sourceRunId);
+    if (!baseline || !source || source.model_version_id !== input.sourceModelVersionId || source.input_hash !== input.sourceInputHash
+        || [baseline, source].some(row => hasConfidentialSnapshot(row.input_snapshot))) return null;
+    const models = [];
+    for (const run of [baseline, source]) {
+      const { row, compiled } = await loadModelVersion(client, ctx.auth.tenantId, run.model_version_id);
+      if (row.model_id !== input.modelId || row.semantic_hash !== run.model_semantic_hash
+          || inputSnapshotHash(run.input_snapshot) !== run.input_hash || run.input_snapshot.semanticHash !== run.input_hash
+          || runResultHash(run.result) !== run.result_hash || run.result.resultSemanticHash !== run.result_hash) return null;
+      const replay = executeUnderwritingModel(compiled, run.input_snapshot);
+      if (replay.status !== "SUCCEEDED" || replay.validity !== "VALID" || replay.resultSemanticHash !== run.result_hash) return null;
+      models.push(row.model_definition);
+    }
+    await assertEvidenceSnapshotCurrent(ctx, source.input_snapshot, client);
+    const difference = diffRuns(baseline.result, source.result);
+    return {
+      verifier: "underwriting_replay_v1",
+      ...input,
+      baselineResultHash: baseline.result_hash,
+      sourceResultHash: source.result_hash,
+      comparisonHash: difference.semanticHash,
+      changedOutputs: Object.keys(difference.changedOutputs),
+      changedChecks: difference.changedChecks,
+      changedCalculations: diffModels(models[0]!, models[1]!).calculationChangedNodeIds,
+    };
+  }, { readOnly: true }).catch(error => {
+    if (error instanceof UnderwritingError) return null;
+    throw error;
+  });
+}
+
 export async function explainUnderwritingOutput(ctx: PeMutationContext, runId: string, outputNodeId: string) {
   assertPeUuid(runId, "runId");
   assertPeText(outputNodeId, "outputNodeId");

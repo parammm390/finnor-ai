@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import pg from "pg";
 import { OfficePackage } from "@finnor/ooxml";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { closePool, configureTenantVertical, receiveWork } from "@finnor/db";
 import { appendEvidenceVersion, createEvidenceSource } from "@finnor/memory";
 import {
@@ -42,7 +42,7 @@ import {
   type ExplicitUnderwritingInput,
   type PeMutationContext,
 } from "@finnor/private-equity";
-import { createDefaultPluginRegistry, FinnorOrchestrator } from "@finnor/orchestration";
+import { createDefaultPluginRegistry, FinnorOrchestrator, manageUnderwritingResponsibility } from "@finnor/orchestration";
 import { configureAgentProfile } from "../../packages/orchestration/src/workforce-runtime";
 import {
   createStandardLboInputSnapshot,
@@ -64,6 +64,7 @@ import { browserHttpFixture } from "../../scripts/v2/browser-http-fixture.mts";
 import { canReadCitedEntryCalculationDocument, citedEntryModel, readCitedEntryCalculation, readCitedEntryInputs, runCitedEntryUnderwriting } from "../../packages/private-equity/src/cited-entry-underwriting";
 import { assertEvidenceRunTransactionCurrent } from "../../packages/private-equity/src/evidence-execution/consumer";
 import { peTransaction } from "../../packages/private-equity/src/repository";
+import * as underwritingRepository from "../../packages/private-equity/src/underwriting-repository";
 
 const SUPER_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
 const APP_URL = SUPER_URL.replace(/\/\/[^@]+@/, "//finnor_app:finnor_app@");
@@ -514,6 +515,94 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
       explicitInputs,
     }) as PersistedRun;
   }, 120_000);
+
+  it("coalesces a recurring cut and fences pause, revoke and in-flight revision changes before accepting it", async () => {
+    const makeResponsibility = async () => {
+      const response = await manageUnderwritingResponsibility(ctxA.auth, { command: "create", baselineRunId: baseRun.id, deadlineSeconds: 600 });
+      if (response.kind !== "control") throw new Error("Expected enrolled responsibility");
+      return response.responsibility.id;
+    };
+    const changedInputs = structuredClone(explicitInputs);
+    changedInputs["entry.transaction_fees"]!.value = decimal("1");
+    const createSource = (key: string) => createUnderwritingRun(ctxA, {
+      investmentCaseId: investmentCaseA, modelVersionId, worldAt: knownWorldAt,
+      idempotencyKey: key, explicitInputs: changedInputs,
+    });
+    const source = await createSource(`responsibility-source-${randomUUID()}`);
+    const duplicate = await createSource(`responsibility-duplicate-${randomUUID()}`);
+    expect(source.result).toMatchObject({ status: "SUCCEEDED", validity: "VALID" });
+    expect(source.inputSnapshot.semanticHash).not.toBe(baseRun.inputSnapshot.semanticHash);
+    expect(duplicate.inputSnapshot.semanticHash).toBe(source.inputSnapshot.semanticHash);
+    const orchestrator = new FinnorOrchestrator();
+    const trigger = async (responsibilityId: string, sourceRunId = source.id) => {
+      const result = await manageUnderwritingResponsibility(ctxA.auth, { command: "trigger", responsibilityId, sourceRunId });
+      if (result.kind !== "trigger" || !result.workId) throw new Error("Expected bound Work");
+      return { ...result, workId: result.workId };
+    };
+    const delivery = async (workId: string) => {
+      const row = (await admin.query<{ objective_loop_id: string }>(
+        "SELECT objective_loop_id FROM finnor_os.outcome_pack_runs WHERE tenant_id=$1 AND work_id=$2", [tenantA, workId])).rows[0]!;
+      return () => orchestrator.runObjectiveIteration({ tenantId: tenantA, workId, objectiveLoopId: row.objective_loop_id, deferToWorkforceJob: true });
+    };
+
+    const pausedId = await makeResponsibility();
+    const [left, right] = await Promise.all([trigger(pausedId), trigger(pausedId)]);
+    expect(right.workId).toBe(left.workId);
+    expect(right.obligation.id).toBe(left.obligation.id);
+    expect([left.duplicate, right.duplicate].sort()).toEqual([false, true]);
+    const run = await delivery(left.workId);
+    await manageUnderwritingResponsibility(ctxA.auth, { command: "pause", responsibilityId: pausedId, expectedRevision: 1 });
+    expect(await run()).toBe("continue");
+    expect((await trigger(pausedId)).status).toBe("paused");
+    await manageUnderwritingResponsibility(ctxA.auth, { command: "resume", responsibilityId: pausedId, expectedRevision: 1 });
+    expect(await run()).toBe("completed");
+    // Simulate losing the completion acknowledgement: replay resolves the original
+    // outcome, even when delivered with another materialization of the same cut.
+    expect(await run()).toBe("completed");
+    const reconciled = await trigger(pausedId, duplicate.id);
+    expect(reconciled).toMatchObject({ status: "accepted", duplicate: true,
+      obligation: { id: left.obligation.id, sourceRunId: source.id, responsibilityRevision: 1 },
+      receipt: { obligationId: left.obligation.id, verification: { sourceRunId: source.id, sourceResultHash: source.result.resultSemanticHash } } });
+
+    const revokedId = await makeResponsibility();
+    const revoked = await trigger(revokedId);
+    await manageUnderwritingResponsibility(ctxA.auth, { command: "revoke", responsibilityId: revokedId, expectedRevision: 1 });
+    expect(await (await delivery(revoked.workId))()).toBe("blocked");
+    expect((await trigger(revokedId)).receipt).toBeNull();
+
+    const revisedId = await makeResponsibility();
+    const revised = await trigger(revisedId);
+    const deliverOld = await delivery(revised.workId);
+    const verify = underwritingRepository.verifyRecurringUnderwritingCut;
+    let entered!: () => void;
+    let resume!: () => void;
+    const beforeFinish = new Promise<void>(resolve => { entered = resolve; });
+    const allowFinish = new Promise<void>(resolve => { resume = resolve; });
+    const spy = vi.spyOn(underwritingRepository, "verifyRecurringUnderwritingCut").mockImplementationOnce(async (...args) => {
+      const evidence = await verify(...args);
+      entered();
+      await allowFinish;
+      return evidence;
+    });
+    const inFlight = deliverOld();
+    try {
+      await Promise.race([beforeFinish, inFlight.then(() => { throw new Error("Attempt ended without entering verifier"); })]);
+      await manageUnderwritingResponsibility(ctxA.auth, { command: "revise", responsibilityId: revisedId, expectedRevision: 1,
+        baselineRunId: baseRun.id, deadlineSeconds: 300 });
+    } finally {
+      resume();
+      spy.mockRestore();
+      await inFlight;
+    }
+    expect(await inFlight).toBe("blocked");
+    expect((await trigger(revisedId)).status).toBe("superseded");
+    const counts = await admin.query(
+      `SELECT (SELECT count(*)::int FROM finnor_os.underwriting_acceptance_receipts WHERE tenant_id=$1) receipts,
+        (SELECT count(*)::int FROM finnor_os.work_objective_steps WHERE tenant_id=$1 AND work_id=$2) revoked_steps,
+        (SELECT count(*)::int FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=ANY($3::uuid[])) actions`,
+      [tenantA, revoked.workId, [left.workId, revoked.workId, revised.workId]]);
+    expect(counts.rows[0]).toEqual({ receipts: 1, revoked_steps: 0, actions: 0 });
+  });
 
   it("reads the current deal-bound exhibit pages and refuses an inconsistent EBITDA basis", async () => {
     const sourceDealId = idOf((await createDeal(ctxA, {

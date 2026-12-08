@@ -11,13 +11,52 @@ import {
   type OutcomePackStartBinding,
   type TenantContext,
 } from "@finnor/shared-types";
-import { attachWorkEntity } from "@finnor/db";
+import { and, eq } from "drizzle-orm";
+import { attachWorkEntity, lockTenantMaterialCutTx, outcomePackRuns, withTenant } from "@finnor/db";
 import { parseObjectiveSuccessCondition } from "./objective-success";
 import {
   startWorkObjective,
   type StartObjectiveOptions,
   type StartObjectiveResult,
 } from "./objective-loop";
+import {
+  underwritingObligationTx, underwritingAttemptTx, updateUnderwritingResponsibility,
+  type UnderwritingResponsibilityCommand,
+} from "./underwriting-responsibility";
+
+export { UnderwritingResponsibilityCommand, UnderwritingResponsibilityError } from "./underwriting-responsibility";
+
+export async function manageUnderwritingResponsibility(ctx: TenantContext, command: UnderwritingResponsibilityCommand) {
+  const result = await updateUnderwritingResponsibility(ctx, command);
+  if (result.kind !== "trigger") return result;
+  const tenantId = ctx.tenantId;
+  const saved = await withTenant(tenantId, async db => {
+    await lockTenantMaterialCutTx(db, tenantId);
+    const [pack] = await db.select().from(outcomePackRuns).where(and(eq(outcomePackRuns.tenantId, tenantId),
+      eq(outcomePackRuns.underwritingObligationId, result.obligation.id)));
+    if (pack) {
+      const attempt = await underwritingAttemptTx(db, tenantId, pack.objectiveLoopId, pack.workId);
+      return { binding: attempt!, workId: pack.workId, receipt: attempt!.receipt ?? null };
+    }
+    return { binding: await underwritingObligationTx(db, tenantId, result.obligation.id), workId: null, receipt: null };
+  });
+  if (saved.workId || !["eligible", "paused"].includes(saved.binding.status)) {
+    return { ...result, status: saved.receipt ? "accepted" : saved.binding.status, workId: saved.workId, receipt: saved.receipt };
+  }
+  const objective = "Keep underwriting current: verify the enrolled source cut against the pinned baseline without updating the approved model.";
+  const started = await startOutcomePack("general_operator_objective", {
+    mode: "shadow", objective,
+    subjectRefs: [{ entityType: "pe_investment_case", entityId: saved.binding.definition.investmentCaseId }],
+    successCondition: { version: 1, statement: objective, mode: "all", source: "explicit",
+      criteria: [{ kind: "manual_verification", reason: "Only the bound underwriting replay verifier can accept this cut." }] },
+  }, ctx, {
+    idempotencyKey: `underwriting-obligation:${result.obligation.id}`,
+    deadlineAt: result.obligation.deadlineAt,
+    maxSteps: 1, maxActions: 0, maxQueries: 1,
+    underwritingObligationId: result.obligation.id,
+  });
+  return { ...result, status: saved.binding.status === "paused" ? "paused" : "submitted", workId: started.workId, receipt: null };
+}
 
 const dependencyVersions = {
   effectCompiler: 1,
