@@ -37,9 +37,13 @@ describe("instruction-routing policy", () => {
     "Hey, update the closing condition after the lender confirms",
     "Research current private-equity diligence trends",
     "What is blocking this deal?",
+    "Prepare the committee memo for Project Atlas",
+    "Draft a follow-up to the seller about missing exhibits",
+    "Compare revision 3 and 4 of the model",
   ])("preserves the governed route for nontrivial or unscoped business requests: %s",
     (instruction) => expect(routeAsIntake(instruction).route).toBe("OBJECTIVE"),
   );
+
   it("preserves deterministic Operational Query Plane reads", () => {
     expect(classifyInstructionRoute({ instruction: "How much is overdue?", fastReadDecision: query })).toMatchObject({
       route: "QUERY",
