@@ -31,7 +31,11 @@ export function hasTextInterpretationClause(instruction: string): boolean {
 
 export function negatesUnderwritingParameterChange(instruction: string): boolean {
   const value = textInterpretationInstruction(instruction) ?? unquotedInstruction(instruction);
-  return /\b(?:not|never|without|avoid|skip|instead\s+of|rather\s+than|\w+n['’]t)\s+(?:ever\s+)?(?:(?:lower|reduce|cut|decrease|change|adjust|set|take|move|run|apply|lowering|reducing|cutting|decreasing|changing|adjusting|setting|taking|moving|running|applying)\s+)?(?:the\s+)?(?:revenue\s+)?(?:growth|exit)\b|\b(?:leave|keep)\s+(?:the\s+)?(?:revenue\s+)?(?:growth(?:\s+rate)?|exit(?:\s+multiple)?)\s+unchanged\b/i.test(value);
+  return value.split(/[.!?](?=\s|$)|[;\n]/).some(clause => {
+    const change = clause.replace(/\bwithout changing the base case\s*$/i, "");
+    return /\b(?:growth|exit)\b/i.test(change)
+      && /\b(?:no|not|never|avoid|without|instead of|rather than|except|skip|unchanged|\w+n['’]t)\b/i.test(change);
+  });
 }
 
 export function businessParameterChangeClauses(instruction: string): string[] {

@@ -21,6 +21,8 @@ describe("Objective business-success contract", () => {
     "Take growth down 300bps and exit at 9x. Never change growth.",
     "Take growth down 300bps, but don't set exit at 9x",
     "Do not run growth -300bps and exit 9x",
+    "Lower growth 300bps, but do not use an exit multiple at 9x",
+    "Run growth -300bps and exit 9x, except when the base case is outdated",
   ])("does not bind an exact scenario from a negated change: %s", instruction => {
     expect(exactGrowthAndExitRequest(instruction)).toBeNull();
   });
