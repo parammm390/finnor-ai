@@ -524,8 +524,8 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
     };
     const changedInputs = structuredClone(explicitInputs);
     changedInputs["entry.transaction_fees"]!.value = decimal("1");
-    const createSource = (key: string) => createUnderwritingRun(ctxA, {
-      investmentCaseId: investmentCaseA, modelVersionId, worldAt: knownWorldAt,
+    const createSource = (key: string, worldAt = knownWorldAt) => createUnderwritingRun(ctxA, {
+      investmentCaseId: investmentCaseA, modelVersionId, worldAt,
       idempotencyKey: key, explicitInputs: changedInputs,
     });
     const source = await createSource(`responsibility-source-${randomUUID()}`);
@@ -546,6 +546,11 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
     };
 
     const pausedId = await makeResponsibility();
+    const historical = await createSource(randomUUID(), new Date(Date.parse(knownWorldAt) - 1).toISOString());
+    expect(historical.result).toMatchObject({ status: "SUCCEEDED", validity: "VALID" });
+    await expect(manageUnderwritingResponsibility(ctxA.auth, {
+      command: "trigger", responsibilityId: pausedId, sourceRunId: historical.id,
+    })).rejects.toThrow("No new canonical input cut after the baseline");
     const [left, right] = await Promise.all([trigger(pausedId), trigger(pausedId)]);
     expect(right.workId).toBe(left.workId);
     expect(right.obligation.id).toBe(left.obligation.id);

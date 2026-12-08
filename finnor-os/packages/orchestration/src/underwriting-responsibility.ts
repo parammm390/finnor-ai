@@ -28,9 +28,10 @@ async function activeOwner(db: Db, tenantId: string, ownerId: string): Promise<b
 
 async function ownedSourceCut(db: Db, tenantId: string, runId: string) {
   const { rows } = await db.execute<{
-    model_id: string; investment_case_id: string; model_version_id: string; input_hash: string; computed_ms: number;
+    model_id: string; investment_case_id: string; model_version_id: string; input_hash: string; computed_ms: number; world_ms: number;
   }>(sql`SELECT v.model_id, r.investment_case_id, r.model_version_id, r.input_hash,
-      (extract(epoch FROM r.computed_at)*1000)::double precision AS computed_ms
+      (extract(epoch FROM r.computed_at)*1000)::double precision AS computed_ms,
+      (extract(epoch FROM r.world_at)*1000)::double precision AS world_ms
     FROM finnor_os.underwriting_runs r JOIN finnor_os.underwriting_model_versions v
       ON v.tenant_id=r.tenant_id AND v.id=r.model_version_id
     WHERE r.tenant_id=${tenantId} AND r.id=${runId} AND r.scenario_id IS NULL
@@ -72,7 +73,7 @@ export function updateUnderwritingResponsibility(ctx: TenantContext, command: Un
       if (existing) return { kind: "trigger" as const, obligation: existing, duplicate: true };
       if (current!.state === "revoked") throw new UnderwritingResponsibilityError("Responsibility is revoked", 409);
       const baseline = await ownedSourceCut(db, tenantId, previous!.baselineRunId);
-      if (source.computed_ms <= baseline.computed_ms
+      if (source.world_ms < baseline.world_ms || source.computed_ms <= baseline.computed_ms
         || source.model_version_id === baseline.model_version_id && source.input_hash === baseline.input_hash) {
         throw new UnderwritingResponsibilityError("No new canonical input cut after the baseline", 409);
       }
