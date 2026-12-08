@@ -10,7 +10,7 @@ export type HumanForm = { id: string; capabilityId: string; group: string; title
 type Review = { body: Record<string, unknown>; path: string; pathValues: Record<string, string> }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
-export function CanonicalRecordForm({ form, initialValues = {}, fixedValues = {}, pathValues = {}, writable = true, verify, onRecorded }: { form: HumanForm; initialValues?: Record<string, unknown>; fixedValues?: Record<string, unknown>; pathValues?: Record<string, string>; writable?: boolean; verify?: (response: unknown, body: Record<string, unknown>) => Promise<unknown>; onRecorded: () => void }) {
+export function CanonicalRecordForm({ form, initialValues = {}, fixedValues = {}, pathValues = {}, writable = true, validate, verify, onRecorded }: { form: HumanForm; initialValues?: Record<string, unknown>; fixedValues?: Record<string, unknown>; pathValues?: Record<string, string>; writable?: boolean; validate?: (body: Record<string, unknown>) => string | null; verify?: (response: unknown, body: Record<string, unknown>) => Promise<unknown>; onRecorded: () => void }) {
   const [body, setBody] = useState<Record<string, unknown>>(() => ({ ...(schemaDefaults(form.schema, initialValues) as Record<string, unknown> ?? {}), ...initialValues, ...(form.operation ? { operation: form.operation } : {}) }))
   const [paths, setPaths] = useState(pathValues)
   const [review, setReview] = useState<Review | null>(null)
@@ -29,6 +29,8 @@ export function CanonicalRecordForm({ form, initialValues = {}, fixedValues = {}
     if (form.pathFields.some((key) => !paths[key] || (key !== "ref" && key !== "key" && !UUID.test(paths[key])))) { setError("Select an exact recorded reference before proceeding."); return }
     const path = form.routePattern.replaceAll(/:([A-Za-z]+)/g, (_, key: string) => encodeURIComponent(paths[key]))
     const next = { ...body, ...fixedValues, ...(form.schema.properties?.idempotencyKey ? { idempotencyKey: idempotencyKey.current } : {}) }
+    const blocker = validate?.(next)
+    if (blocker) { setError(blocker); return }
     setReview({ body: next, path, pathValues: { ...paths } }); setAck(false); setError(null)
   }
   async function record() {

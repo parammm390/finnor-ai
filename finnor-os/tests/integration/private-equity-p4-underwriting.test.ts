@@ -42,6 +42,7 @@ import {
   prepareUnderwritingRun,
   projectUnderwritingOutputs,
   reviseAssumption,
+  selectPrimaryIcUnderwritingRun,
   type ExplicitUnderwritingInput,
   type PeMutationContext,
 } from "@finnor/private-equity";
@@ -627,13 +628,18 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
     await expect(getIcWorkspace(ctxA, { icCaseId, allowSupersededExhibit: true })).resolves.toMatchObject({
       underwriting: { run: { id: run.id }, eligibleUnderPinnedPolicy: true, eligibilityBlockers: [] },
     });
+    const reselect = { icCaseId, expectedCaseVersion: 1, underwritingRunId: run.id };
+    await expect(selectPrimaryIcUnderwritingRun(ctxA, reselect)).resolves.toMatchObject({
+      changed: false, idempotent: true, row: { version: 1, primaryUnderwritingRunId: run.id },
+    });
     await put("Earnings", "Starting from seller adjusted EBITDA of 17, remove 3 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.", qoe);
     await expect(checkIcBasis()).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
+    await expect(selectPrimaryIcUnderwritingRun(ctxA, reselect)).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
     await expect(getIcWorkspace(ctxA, { icCaseId })).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
     await expect(createIcCase(ctxA, { ...opening, idempotencyKey: randomUUID() })).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
     const stale = await getIcWorkspace(ctxA, { icCaseId, allowSupersededExhibit: true });
     expect(stale).toMatchObject({
-      case: { id: icCaseId, primaryUnderwritingRunId: run.id },
+      case: { id: icCaseId, version: 1, primaryUnderwritingRunId: run.id },
       underwriting: { run: { id: run.id }, checks: [], eligibleUnderPinnedPolicy: false, eligibilityBlockers: ["ENTRY_SOURCE_SUPERSEDED"] },
       readiness: { votingEligible: false, decisionEligible: false, aggregation: null, blockers: expect.arrayContaining(["ENTRY_SOURCE_SUPERSEDED"]) },
     });

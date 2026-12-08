@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "20b0c40fe7d43c667b04dd9fc0ee8cc2496e7db4eadbc81e9c653df6ee37a5a0"
+      "sha256": "9f9784d1e81276a080bf994d9597fe04d4e78cf28e2d3e192e2d4173c4cdd62a"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -2416,7 +2416,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/ic-repository.ts",
-      "sha256": "7f3d43d2373815a69adc4a2f789441dd9671b34b65a22bb6dbf530ebb7369e0b"
+      "sha256": "137535047e93f73078232ec8b17b2d8a5e17528c2552d26737857a5479383ee8"
     },
     {
       "path": "finnor-os/packages/private-equity/src/ic-telemetry.ts",
@@ -4152,15 +4152,15 @@ export default {
     },
     {
       "path": "src/components/centropy/controls/CanonicalRecordForm.tsx",
-      "sha256": "55213d668a965b317df71c4deaf726707e8c19dbcc599eb0ace4e2c86c8def2f"
+      "sha256": "7d1186fd7f8a0a7739d55780399141e823ab636b78c17af9cea73f0cee79a603"
     },
     {
       "path": "src/components/centropy/controls/HumanControlDesk.tsx",
-      "sha256": "8c99b6608fe83b083e8e31776e4e4893fd17e6b01e050b7b21a0971239e8d5ad"
+      "sha256": "abc13218a88c4f127d097850acdf2ce98552cac5d7041ef9bea246b66b020177"
     },
     {
       "path": "src/components/centropy/controls/IcHumanControls.tsx",
-      "sha256": "0828baefae8e39cfe3c1c9d13a99da5ed586f5184f7a35a1b61beb23fca87623"
+      "sha256": "ab411c4be16f30e24c60a7dfe19b474f97aaa6c23155209512377a3cf167783e"
     },
     {
       "path": "src/components/centropy/controls/StructuredFields.tsx",
@@ -6243,5 +6243,5 @@ export default {
       "sha256": "58ff4173ce9c682dadb5797622c14f3a0549f488b58d5dcb7566def825d1cc4d"
     }
   ],
-  "sourceDigest": "fe3a1af5b92ff7e49a78ec48239355ef2e48ade3fbefd226e793fc9467745bc0"
+  "sourceDigest": "951d3de113ab8803f9c22321a60d2c895ffaf46f077d6a6119274c3c496a0477"
 } as const;

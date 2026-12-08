@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-08T14:23:32.910Z",
-  "sourceBaseCommit": "0012a9e4f076e90f7bca88a1120b9308a8c1b1a1",
+  "generatedAt": "2026-12-08T14:30:50.837Z",
+  "sourceBaseCommit": "9a94eeb97bbb51fd0bfbca5aa4cc37516abc353e",
   "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -307,21 +307,21 @@
       "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
       "route": ":ref",
       "method": "DELETE",
-      "line": 38,
+      "line": 40,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
       "route": ":ref",
       "method": "PUT",
-      "line": 38,
+      "line": 40,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
       "route": ":ref",
       "method": "POST",
-      "line": 38,
+      "line": 40,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -774,21 +774,21 @@
       "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
       "route": ":ref",
       "method": "DELETE",
-      "line": 38,
+      "line": 40,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
       "route": ":ref",
       "method": "PUT",
-      "line": 38,
+      "line": 40,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
       "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
       "route": ":ref",
       "method": "POST",
-      "line": 38,
+      "line": 40,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -1505,11 +1505,11 @@
       },
       {
         "file": "src/components/centropy/controls/IcHumanControls.tsx",
-        "sha256": "0828baefae8e39cfe3c1c9d13a99da5ed586f5184f7a35a1b61beb23fca87623"
+        "sha256": "ab411c4be16f30e24c60a7dfe19b474f97aaa6c23155209512377a3cf167783e"
       },
       {
         "file": "src/components/centropy/controls/HumanControlDesk.tsx",
-        "sha256": "8c99b6608fe83b083e8e31776e4e4893fd17e6b01e050b7b21a0971239e8d5ad"
+        "sha256": "abc13218a88c4f127d097850acdf2ce98552cac5d7041ef9bea246b66b020177"
       },
       {
         "file": "src/lib/centropy/human-forms.generated.json",
@@ -1517,7 +1517,7 @@
       },
       {
         "file": "src/components/centropy/controls/CanonicalRecordForm.tsx",
-        "sha256": "55213d668a965b317df71c4deaf726707e8c19dbcc599eb0ace4e2c86c8def2f"
+        "sha256": "7d1186fd7f8a0a7739d55780399141e823ab636b78c17af9cea73f0cee79a603"
       },
       {
         "file": "src/components/centropy/controls/StructuredFields.tsx",

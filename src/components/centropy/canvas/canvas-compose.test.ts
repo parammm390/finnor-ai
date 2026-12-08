@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest"
 import { CanvasDocument } from "./CanvasDocument"
 import { composeCanvasDocument } from "./canvas-compose"
 import type { IcWorkspace, UnderwritingRun, UnderwritingWorkspace, WorkAggregateView } from "../product/contracts"
+import { replacementRunBlocker } from "../controls/IcHumanControls"
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/centropy/investigations",
@@ -68,6 +69,13 @@ function review(runs: UnderwritingRun[], overrides: Partial<Parameters<typeof co
 }
 
 describe("Canvas committee basis", () => {
+  it("excludes the stale run itself as a replacement, even with different UUID casing", () => {
+    const stalePin = "10000000-0000-4000-8000-00000000000a"
+    expect(replacementRunBlocker(stalePin, stalePin)).toMatch(/Choose a different run/)
+    expect(replacementRunBlocker(stalePin, stalePin.toUpperCase())).toMatch(/Choose a different run/)
+    expect(replacementRunBlocker(stalePin, CANDIDATE_ID)).toBeNull()
+  })
+
   it("renders only the exact replacement-run form for a live, fresh read of a stale voting case", async () => {
     const staleIc: IcWorkspace = {
       ...ic, viewer: { employeeId: IC_CASE_ID }, case: { ...ic.case, state: "VOTING" },
