@@ -372,6 +372,8 @@ async function inspectUnderwritingBasisTx(
     try {
       await assertEvidenceRunTransactionCurrent(client, tenantId, runId);
     } catch (error) {
+      if (error instanceof PeDomainError && (error.code === "PE_ENTITY_NOT_FOUND"
+        || error.code === "ENTRY_SOURCE_SUPERSEDED" && !allowSupersededExhibit)) throw error;
       if (!projectBlocked || !(error instanceof Error)
         || (!(error instanceof PeDomainError) && !/^[A-Z][A-Z_0-9]+$/.test(error.message))) throw error;
       blockers.push(allowSupersededExhibit && error instanceof PeDomainError && error.code === "ENTRY_SOURCE_SUPERSEDED"
@@ -547,7 +549,7 @@ async function requirePacketRevisionTx(
   if (actor.rowCount !== 1) throw new PeDomainError("IC_AUTHORITY_DENIED", "The authenticated employee is no longer active");
   const policy = await policyForCase(client, process.tenant_id, process.id);
   const basis = process.primary_underwriting_run_id
-    ? await inspectUnderwritingBasisTx(client, process.tenant_id, process.investment_case_id, process.primary_underwriting_run_id, policy.snapshot, true)
+    ? await inspectUnderwritingBasisTx(client, process.tenant_id, process.investment_case_id, process.primary_underwriting_run_id, policy.snapshot, true, true)
     : null;
   const packet = await readPacketRevisionTx(client, process, at, basis);
   if (packet.id !== input.expectedPacketRevision || (ready && packet.blockedReasons.length)) {

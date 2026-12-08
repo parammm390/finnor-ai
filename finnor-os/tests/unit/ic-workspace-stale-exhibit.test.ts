@@ -55,12 +55,16 @@ describe("IC workspace with a superseded cited exhibit", () => {
       case: { id: caseId, primaryUnderwritingRunId: runId },
       underwriting: { run: { id: runId, modelVersionId: "model" }, checks: [], eligibleUnderPinnedPolicy: false, eligibilityBlockers: ["ENTRY_SOURCE_SUPERSEDED"] },
       controls: { recordVote: false, closeVoting: false, prepareDecisionProposal: false, finalizeDecision: false },
-      controlBlockers: { recordVote: ["ENTRY_SOURCE_SUPERSEDED"] },
+      controlBlockers: { recordVote: expect.arrayContaining(["ENTRY_SOURCE_SUPERSEDED"]) },
       readiness: { votingEligible: false, decisionEligible: false, aggregation: null },
     });
     await expect(getIcWorkspace(ctx, request)).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
     checkEvidence.mockResolvedValue(true);
-    await expect(getIcWorkspace(ctx, inspection)).resolves.toMatchObject({ underwriting: { eligibleUnderPinnedPolicy: true }, controls: { recordVote: true } });
+    await expect(getIcWorkspace(ctx, inspection)).resolves.toMatchObject({
+      underwriting: { eligibleUnderPinnedPolicy: true },
+      controls: { recordVote: false },
+      controlBlockers: { recordVote: ["HISTORICAL_PACKET_READ_ONLY"] },
+    });
   });
 
   it("still refuses corrupted run identity and unrelated evidence errors", async () => {
@@ -76,8 +80,10 @@ describe("IC workspace with a superseded cited exhibit", () => {
     const recommendationId = "00000000-0000-4000-8000-000000000006";
     query.mockImplementation(async (sql: string) => {
       if (sql.includes("INSERT INTO finnor_os.pe_ic_votes")) throw new Error("Stale vote reached persistence");
+      if (sql.includes("SELECT 1 FROM finnor_os.users")) return { rowCount: 1, rows: [{ exists: 1 }] };
       const rows = sql.includes("pe_ic_cases") && sql.includes("FOR UPDATE")
         ? [{ id: caseId, tenant_id: ctx.auth.tenantId, investment_case_id: "investment", state: "VOTING", voting_basis_version: 3, current_recommendation_id: recommendationId, current_memo_id: memoId, primary_underwriting_run_id: runId }]
+        : sql.includes(") scope,") ? [{ scope: {}, signers: [{ id: owner }], recommendation: { memo_id: memoId, underwriting_run_id: runId } }]
         : sql.includes("pe_ic_committee_membership_versions") ? [{ voting_eligible: true, effective_from: new Date(at), effective_until: null }]
         : sql.includes("pe_ic_recommendations") ? [{ memo_id: memoId, underwriting_run_id: runId }]
         : sql.includes("pe_ic_committee_config_versions") ? [{ policy_snapshot: policy }]
@@ -85,7 +91,7 @@ describe("IC workspace with a superseded cited exhibit", () => {
         : [];
       return { rows };
     });
-    await expect(recordIcVote(ctx, { icCaseId: caseId, recommendationId, memoId, underwritingRunId: runId, expectedVotingBasisVersion: 3, choice: "APPROVE", idempotencyKey: "stale-vote" }))
-      .rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
+    await expect(recordIcVote(ctx, { icCaseId: caseId, recommendationId, memoId, underwritingRunId: runId, expectedVotingBasisVersion: 3, expectedPacketRevision: digest, choice: "APPROVE", idempotencyKey: "stale-vote" }))
+      .rejects.toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT", details: { blockers: expect.arrayContaining(["ENTRY_SOURCE_SUPERSEDED"]) } });
   });
 });
