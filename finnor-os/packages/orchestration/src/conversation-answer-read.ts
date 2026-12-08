@@ -148,6 +148,9 @@ export async function hydrateEmployeeConversationAnswers(
   signal?.throwIfAborted();
   return { ...loaded, messages: loaded.messages.map(message => {
     const summary = summaries.get(message.id);
-    return summary === undefined ? message : { ...message, originalText: summary, hydratedText: summary };
+    const hydrated = summary === undefined ? message : { ...message, originalText: summary, hydratedText: summary };
+    return message.outcomeRefs.some(ref => ref.kind === "conversation_answer")
+      ? { ...hydrated, workId: null, workInputId: null, outcomeRefs: [] }
+      : hydrated;
   }) };
 }

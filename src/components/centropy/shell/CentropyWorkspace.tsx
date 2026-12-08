@@ -61,6 +61,7 @@ interface SubmissionResponse {
   instructionId: string
   threadId: string
   workId: string
+  conversationOnly?: boolean
   objective?: { objectiveLoopId: string; state: string }
   projectionWarnings?: Array<{ code: string; stage: string }>
 }
@@ -269,8 +270,8 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
   const scopedTrace = trace?.scope === mutationScopeKey ? trace.snapshot : null
   const visibleTrace = scopedTrace && (scopedTrace.instructionId === latestInstructionId || scopedTrace.instructionId === visiblePending?.instructionId) ? scopedTrace : null
   useEffect(() => {
-    if (latestInstructionId && !visiblePending) startTrace(latestInstructionId)
-  }, [latestInstructionId, visiblePending, startTrace])
+    if (latestInstructionId && latestInstructionMessage?.workId && !visiblePending) startTrace(latestInstructionId)
+  }, [latestInstructionId, latestInstructionMessage?.workId, visiblePending, startTrace])
   useEffect(() => {
     if (visiblePending && messages.some((message) => message.instructionId === visiblePending.instructionId && message.role === "user")) setPending(null)
   }, [messages, visiblePending])
@@ -420,7 +421,6 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
         createdThread = true
       }
       setPending({ instructionId, threadId: currentThreadId, text: instruction, failed: false })
-      startTrace(instructionId)
       const contextRoot = canvasRoot
       const selection = operatingSelection(contextRoot, focusedObject)
       const response = await centropyPost<SubmissionResponse>("actions", {
@@ -440,7 +440,10 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
       void directory.refresh()
       if (!current()) return true
       setSubmittedInstruction({ threadId: currentThreadId, instructionId })
-      setResponseWork({ threadId: currentThreadId, workId: response.workId })
+      if (!response.conversationOnly) {
+        setResponseWork({ threadId: currentThreadId, workId: response.workId })
+        startTrace(response.instructionId)
+      }
       if (response.projectionWarnings?.length) setSubmissionError({ scope: currentThreadId, message: "Work was accepted, but part of its conversation projection needs a refresh." })
       setRefreshToken((value) => value + 1)
       if (createdThread) selectCreatedThread(currentThreadId)
@@ -449,7 +452,10 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
       if (!current()) return false
       const recoverableWork = cause instanceof CentropyApiError && cause.details && typeof cause.details === "object" && "workId" in cause.details
         ? String((cause.details as { workId: unknown }).workId) : null
-      if (recoverableWork && currentThreadId) setResponseWork({ threadId: currentThreadId, workId: recoverableWork })
+      if (recoverableWork && currentThreadId) {
+        setResponseWork({ threadId: currentThreadId, workId: recoverableWork })
+        startTrace(instructionId)
+      }
       if (recoverableWork && currentThreadId && createdThread) {
         draftOrigin.current.delete(draftKey)
         void directory.refresh()
@@ -495,7 +501,6 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
         createdThread = true
       }
       setPending({ instructionId, threadId: currentThreadId, text: `Start ${title} for this Deal in ${mode} mode.`, failed: false })
-      startTrace(instructionId)
       const response = await centropyPost<{ outcomePack?: { workId?: string; instructionId?: string }; threadId?: string; projectionWarnings?: Array<{ stage: string; code: string }> }>("outcome-packs", {
         packId,
         input,
@@ -516,6 +521,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
       if (!current()) return
       if (response.threadId !== currentThreadId || response.outcomePack?.instructionId !== instructionId || !response.outcomePack.workId) throw new Error("Outcome Pack response did not confirm the selected Investigation and Work")
       setResponseWork({ threadId: currentThreadId, workId: response.outcomePack.workId })
+      startTrace(response.outcomePack.instructionId)
       if (response.projectionWarnings?.length) {
         if (response.projectionWarnings.some((warning) => warning.stage === "conversation turn")) setPending(null)
         setSubmissionError({ scope: currentThreadId, message: "Work started, but some Investigation links need a refresh. Inspect the Work record before continuing." })
@@ -529,7 +535,10 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
       if (!current()) return
       const recoverableWork = cause instanceof CentropyApiError && cause.details && typeof cause.details === "object" && "workId" in cause.details
         ? String((cause.details as { workId: unknown }).workId) : null
-      if (recoverableWork && currentThreadId) setResponseWork({ threadId: currentThreadId, workId: recoverableWork })
+      if (recoverableWork && currentThreadId) {
+        setResponseWork({ threadId: currentThreadId, workId: recoverableWork })
+        startTrace(instructionId)
+      }
       if (recoverableWork && currentThreadId && createdThread) {
         draftOrigin.current.delete(draftKey)
         void directory.refresh()

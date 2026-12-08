@@ -475,6 +475,7 @@ export async function persistEmployeeAssistantTurn(params: {
   workId?: string;
   workInputId?: string;
   outcomeRefs: Array<Record<string, unknown>>;
+  linkWork?: boolean;
   /** Non-sensitive stand-in REQUIRED for outcome-bearing turns (R1). */
   referenceText?: string;
 }): Promise<EmployeeConversationMessage> {
@@ -499,8 +500,8 @@ export async function persistEmployeeAssistantTurn(params: {
     tenantId: params.tenantId,
     ownerEmployeeId: params.employeeId,
     threadId: params.threadId,
-    ...(params.workId ? { activeWorkId: params.workId } : {}),
-    outcomeRefs: params.outcomeRefs,
+    ...(params.workId && params.linkWork !== false ? { activeWorkId: params.workId } : {}),
+    ...(params.linkWork !== false ? { outcomeRefs: params.outcomeRefs } : {}),
     sourceUserMessage: { instructionId: params.instructionId },
   });
   await mirrorConversationMessageToZep({

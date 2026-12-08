@@ -70,6 +70,7 @@ test("the exact sixty-second revenue and IC demo reaches a verified receipt and 
     observations.intake = { input, response: value, acceptedAtMs: elapsed() }
     expect(elapsed()).toBeLessThan(10000)
     await expect(page.getByRole("region", { name: "Persisted instruction execution" })).toBeVisible()
+    expect(observations.streamResponses).not.toContainEqual(expect.objectContaining({ status: 404 }))
     await expect(page.locator(".ct-execution__details li").first()).toBeAttached()
     await until(15)
     await page.locator(".ct-execution__details summary").click()

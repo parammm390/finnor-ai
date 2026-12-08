@@ -152,10 +152,10 @@ export async function POST(req: Request): Promise<Response> {
     const resolveContext = (context: unknown, workId?: string) => resolveOperatingInteractionContext({
       tenantId: ctx.tenantId, context, channel: body.data.channel, workId,
     });
-    const prepareTurn = (activeContext: Awaited<ReturnType<typeof resolveContext>>, id: string, workId?: string, workInputId?: string) =>
+    const prepareTurn = (activeContext: Awaited<ReturnType<typeof resolveContext>>, id: string, linkedWork?: { workId: string; workInputId: string }) =>
       prepareEmployeeConversationTurn({
         ctx, threadId: body.data.threadId, instruction: body.data.instruction, instructionId: id,
-        workId, workInputId, idempotencyKey: body.data.idempotencyKey, channel: body.data.channel,
+        ...linkedWork, idempotencyKey: body.data.idempotencyKey, channel: body.data.channel,
         transportSessionId: body.data.sessionId, activeContext: activeContext && { ...activeContext },
       });
     const enrichContext = async (activeContext: Awaited<ReturnType<typeof resolveContext>>, { resolution }: Pick<EmployeeConversationContext, "resolution">, workId?: string) => {
@@ -297,7 +297,8 @@ export async function POST(req: Request): Promise<Response> {
     }
     let prepared;
     try {
-      prepared = await prepareTurn(preflight ? preflight.baseContext : activeContext, received.instructionId, received.workId, received.workInputId);
+      prepared = await prepareTurn(preflight ? preflight.baseContext : activeContext, received.instructionId,
+        body.data.workId ? { workId: received.workId, workInputId: received.workInputId } : undefined);
     } catch (error) {
       const message = error instanceof Error ? error.message : "conversation_context_failed";
       const status = message === "conversation_thread_not_found" ? 404 : message.startsWith("canonical_human_principal") ? 403 : 500;
@@ -358,7 +359,7 @@ export async function POST(req: Request): Promise<Response> {
         return await recoverableWorkError(error, ctx.tenantId, received, 503, { code: "worker_fleet_unavailable" });
       }
     }
-    try {
+    if (instructionRouteDecision.route !== "CONVERSATION" || body.data.workId) try {
       await linkEmployeeConversationTurnToWork({
         tenantId: ctx.tenantId,
         employeeId: prepared.employeeId,
@@ -443,8 +444,12 @@ export async function POST(req: Request): Promise<Response> {
           businessEffectId: effect?.id ?? null, semanticHash: effect?.semanticHash ?? null, businessEffect: effect?.effect ?? null };
       });
     }) : undefined;
+    const conversationOnly = instructionRouteDecision.route === "CONVERSATION" && !body.data.workId
+      && result.answer?.intent === "conversation" && !result.answer.analysis && !result.answer.documentReviewReceipt
+      && !result.query && !result.objective && result.actions.length === 0;
     const response = {
       planned: result.actions,
+      ...(conversationOnly ? { conversationOnly: true } : {}),
       ...(preparedEffects ? { prepared: preparedEffects } : {}),
       ...(result.answer ? { answer: result.answer } : {}),
       ...(result.query ? { query: result.query } : {}),
@@ -458,7 +463,9 @@ export async function POST(req: Request): Promise<Response> {
     const responseText = assistantText(result);
     const financialResult = result.query?.request.intent === "company_revenue" || result.query?.request.intent === "stock_quote";
     const projectionError = (error: unknown) => financialResult ? new Error("Ancillary financial read projection failed") : error;
-    const outcomeRefs: Array<Record<string, unknown>> = [
+    const outcomeRefs: Array<Record<string, unknown>> = conversationOnly ? [
+      { kind: "conversation_answer" },
+    ] : [
       { kind: "work", id: received.workId },
       { kind: "work_input", id: received.workInputId },
       ...result.actions.map((action) => ({ kind: "domain_action", id: action.id, status: action.status })),
@@ -468,7 +475,7 @@ export async function POST(req: Request): Promise<Response> {
     const greeting = instructionRouteDecision.route === "CONVERSATION" ? standaloneGreetingReply(body.data.instruction) : null;
     // Only the fixed, source-free greeting can stand in for its own Work reference.
     const referenceText = greeting && result.answer?.intent === "conversation" && responseText === greeting
-      ? greeting : `Outcome recorded for Work ${received.workId} (input ${received.workInputId}); ${outcomeRefs.length} reference(s). Financial detail is available after a current authorization check.`;
+      ? greeting : conversationOnly ? "This reply is unavailable under current access." : `Outcome recorded for Work ${received.workId} (input ${received.workInputId}); ${outcomeRefs.length} reference(s). Financial detail is available after a current authorization check.`;
     try {
       const assistantMessage = await persistEmployeeAssistantTurn({
         tenantId: ctx.tenantId,
@@ -481,12 +488,15 @@ export async function POST(req: Request): Promise<Response> {
         workInputId: received.workInputId,
         outcomeRefs,
         referenceText,
+        linkWork: !conversationOnly,
       });
-      Object.assign(response, { assistantMessage });
+      Object.assign(response, { assistantMessage: conversationOnly
+        ? { ...assistantMessage, workId: null, workInputId: null, outcomeRefs: [] }
+        : assistantMessage });
     } catch (error) {
       reportAncillaryProjectionFailure(projectionWarnings, "assistant message", projectionError(error));
     }
-    try {
+    if (!conversationOnly) try {
       await linkEmployeeConversationTurnToWork({
         tenantId: ctx.tenantId,
         employeeId: prepared.employeeId,
