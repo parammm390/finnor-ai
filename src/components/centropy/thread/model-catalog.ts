@@ -1,6 +1,7 @@
-import type { ModelSelectionInput } from "../../../../finnor-os/packages/policy-schema/src"
+import type { paths } from "@/lib/centropy/openapi-types"
 
-export type ModelSelection = ModelSelectionInput
+type InstructionRequest = NonNullable<paths["/api/instructions"]["post"]["requestBody"]>["content"]["application/json"]
+export type ModelSelection = NonNullable<InstructionRequest["modelSelection"]>
 
 export interface ModelOption {
   id: ModelSelection

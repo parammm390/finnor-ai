@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-08T12:32:39.697Z",
-  "sourceBaseCommit": "7e779065a09cfdfe88daf09863081debc0664ba6",
+  "generatedAt": "2026-12-08T13:19:07.503Z",
+  "sourceBaseCommit": "cc6de44408de4ba9e2b8052455823c6a37be96d5",
   "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -851,7 +851,6 @@
     ],
     "files": [
       "finnor-os/packages/planning/src/contracts.ts",
-      "finnor-os/packages/policy-schema/src/index.ts",
       "finnor-os/packages/private-equity/src/project-z/z1-shared-work/work-panel.tsx",
       "finnor-os/packages/private-equity/src/project-z/z4-execution-proof/ExecutionProofPanel.tsx",
       "finnor-os/packages/shared-types/src/allocation.ts",
@@ -1064,6 +1063,7 @@
       "src/lib/centropy/capability-manifest.ts",
       "src/lib/centropy/capability-projection-tags.generated.ts",
       "src/lib/centropy/human-forms.generated.json",
+      "src/lib/centropy/openapi-types.ts",
       "src/lib/centropy/supabase-browser.ts",
       "src/lib/centropy/supporting-reads.ts",
       "src/lib/jarvis/openapi-types.ts"
@@ -1759,11 +1759,11 @@
       },
       {
         "file": "src/components/centropy/thread/model-catalog.ts",
-        "sha256": "1f240dbd284e12e55665404c9a023f03d3202c538ca7392f1ea887525e188cae"
+        "sha256": "5b9c590a37a6dbe9f0dd355158758be4fe249b9597dd63f92f3108cbed5d7e31"
       },
       {
-        "file": "finnor-os/packages/policy-schema/src/index.ts",
-        "sha256": "3d6c4afea67c3effeb185c491d5701df4ba7a90d7e865caf9d9d1972dbf17184"
+        "file": "src/lib/centropy/openapi-types.ts",
+        "sha256": "c4ffbc02cc57d71a58d37be5817272b48ce35cb6ed76d585710e42ee3432d42b"
       },
       {
         "file": "src/components/centropy/thread/PromptBoxMotion.tsx",
