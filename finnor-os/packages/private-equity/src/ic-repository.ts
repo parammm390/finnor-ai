@@ -1798,19 +1798,18 @@ export async function satisfyIcCondition(ctx: PeMutationContext, input: {
     if (!IC_CONDITION_TRANSITIONS[condition.state].includes("SATISFIED")) throw new PeDomainError("IC_INVALID_TRANSITION", `Condition cannot be satisfied from ${condition.state}`);
     const linked = await insertSourceLinkTx(client, { ctx: bound, process, ownerKind: "CONDITION", ownerId: condition.id, input: input.verification });
     process = await loadCaseForUpdate(client, bound.auth.tenantId, process.id);
-    const verification = (await client.query<{ expired: boolean | null }>(
-      "SELECT expires_at<=clock_timestamp() expired FROM finnor_os.pe_ic_source_links WHERE tenant_id=$1 AND id=$2",
-      [process.tenant_id, linked.row.id],
-    )).rows[0];
-    if (verification?.expired) {
-      throw new PeDomainError("IC_CONDITION_VERIFICATION_BLOCKED", "Expired verification cannot satisfy an IC Condition");
-    }
     const row = (await client.query<SqlRow>(
-      `UPDATE finnor_os.pe_ic_conditions SET state='SATISFIED',verified_by=$3,resolved_at=clock_timestamp(),version=version+1,updated_at=clock_timestamp()
-       WHERE tenant_id=$1 AND id=$2 AND version=$4 RETURNING *`,
-      [bound.auth.tenantId, condition.id, actorId, input.expectedConditionVersion],
+      `WITH verification_time AS (SELECT clock_timestamp() AS at)
+       UPDATE finnor_os.pe_ic_conditions condition
+          SET state='SATISFIED',verified_by=$3,resolved_at=verification_time.at,version=condition.version+1,updated_at=verification_time.at
+         FROM finnor_os.pe_ic_source_links link, verification_time
+        WHERE condition.tenant_id=$1 AND condition.id=$2 AND condition.version=$4
+          AND link.tenant_id=condition.tenant_id AND link.id=$5
+          AND (link.expires_at IS NULL OR link.expires_at>verification_time.at)
+       RETURNING condition.*`,
+      [bound.auth.tenantId, condition.id, actorId, input.expectedConditionVersion, linked.row.id],
     )).rows[0];
-    if (!row) throw new PeDomainError("IC_STALE_PRECONDITION", "IC Condition changed concurrently");
+    if (!row) throw new PeDomainError("IC_CONDITION_VERIFICATION_BLOCKED", "Expired or unavailable verification cannot satisfy an IC Condition");
     process = await loadCaseForUpdate(client, bound.auth.tenantId, process.id);
     return { condition: shapePeRow(row), sourceLink: shapePeRow(linked.row), case: shapePeRow(process), idempotent: false };
   });
