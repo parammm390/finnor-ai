@@ -1,14 +1,18 @@
 import { StartOutcomePackSchema } from "@finnor/policy-schema";
 import { OUTCOME_PACK_IDS, type OutcomePackId } from "@finnor/shared-types";
-import { OUTCOME_PACK_DEFINITIONS, bindOutcomePack, evaluateOutcomeAutonomyReadiness, linkEmployeeConversationTurnToWork, outcomePackFingerprint, persistEmployeeAssistantTurn, prepareEmployeeConversationTurn, resolveCanonicalHumanPrincipal, startOutcomePack } from "@finnor/orchestration";
+import { INSTALLATION_TEMPLATE_CONTRACTS, OUTCOME_PACK_DEFINITIONS, bindOutcomePack, evaluateInstallationPreflight, evaluateOutcomeAutonomyReadiness, linkEmployeeConversationTurnToWork, outcomePackFingerprint, persistEmployeeAssistantTurn, prepareEmployeeConversationTurn, resolveCanonicalHumanPrincipal, startOutcomePack } from "@finnor/orchestration";
 import { loadEmployeeConversationThread, outcomePackCertifications, tenantOutcomePackSettings, withTenant, workInputs, WorkControlAuthorizationError } from "@finnor/db";
 import { and, eq } from "drizzle-orm";
 import { aiCapacityUnavailable, productionAiCapacityDisabled } from "../../../lib/ai-capacity";
 import { errorResponse, requireContext } from "../../../lib/auth";
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function GET(req: Request): Promise<Response> {
   try {
     const ctx = await requireContext(req);
+    const dealIdParam = new URL(req.url).searchParams.get("dealId");
+    const dealId = dealIdParam && UUID_RE.test(dealIdParam) ? dealIdParam : null;
     const state = await withTenant(ctx.tenantId, async (db) => {
       const [settings, certifications] = await Promise.all([
         db.select().from(tenantOutcomePackSettings).where(eq(tenantOutcomePackSettings.tenantId, ctx.tenantId)),
@@ -16,7 +20,12 @@ export async function GET(req: Request): Promise<Response> {
       ]);
       return { settings, certifications };
     });
-    const readiness = Object.fromEntries(await Promise.all(OUTCOME_PACK_IDS.map(async (packId) => [packId, await evaluateOutcomeAutonomyReadiness(ctx.tenantId, packId)])));
+    const [readinessEntries, installationEntries] = await Promise.all([
+      Promise.all(OUTCOME_PACK_IDS.map(async (packId) => [packId, await evaluateOutcomeAutonomyReadiness(ctx.tenantId, packId)] as const)),
+      Promise.all(OUTCOME_PACK_IDS.map(async (packId) => [packId, await evaluateInstallationPreflight(ctx, packId, { dealId })] as const)),
+    ]);
+    const readiness = Object.fromEntries(readinessEntries);
+    const installations = Object.fromEntries(installationEntries);
     return Response.json({
       packs: OUTCOME_PACK_IDS.map((packId) => ({
         definition: OUTCOME_PACK_DEFINITIONS[packId],
@@ -24,8 +33,10 @@ export async function GET(req: Request): Promise<Response> {
         setting: state.settings.find((row) => row.packId === packId) ?? { enabled: true, defaultMode: "approval", revision: 0 },
         certifications: state.certifications.filter((row) => row.packId === packId),
         readiness: readiness[packId],
+        template: INSTALLATION_TEMPLATE_CONTRACTS[packId],
+        installation: installations[packId],
       })),
-    });
+    }, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     return errorResponse(error);
   }
