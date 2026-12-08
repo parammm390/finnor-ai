@@ -182,10 +182,10 @@ export async function resolveInstructionRoute(
     });
     const raw = await complete(input, JSON.stringify(modelInput));
     const intent = IntentClassification.parse(parseModelJson(raw));
+    if (intent.confidence !== "high") return fallback();
     if (intent.executableClauses.some(clause => !modelInput.currentTurn.includes(clause.text))) {
       return { version: 1, route: "OBJECTIVE", reasonCodes: ["unverified_semantic_clauses"] };
     }
-    if (intent.confidence !== "high") return fallback();
     const requested = intent.executableClauses.filter(clause => clause.mode !== "prohibited");
     const route = intent.route === "ATOMIC_EFFECT" || intent.route === "OBJECTIVE"
       ? (requested.length ? intent.route === "ATOMIC_EFFECT" && requested.length === 1 && requested[0]?.mode === "requested"

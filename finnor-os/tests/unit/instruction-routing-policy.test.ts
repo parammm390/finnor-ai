@@ -70,6 +70,16 @@ describe("semantic instruction intake", () => {
     }))).toMatchObject({ route: "OBJECTIVE", reasonCodes: ["unverified_semantic_clauses"] });
   });
 
+  it.each([
+    ["wassup", "CONVERSATION"],
+    ["Prepare the committee memo for Project Atlas", "OBJECTIVE"],
+  ])("falls back deterministically for low-confidence invalid clauses on %s", async (instruction, route) => {
+    const input = { instruction, fastReadDecision: interpretOperationalQuery(instruction), ctx: { tenantId: "tenant" } };
+    expect(await resolveInstructionRoute(input, async () => JSON.stringify({
+      route: "CONVERSATION", confidence: "low", executableClauses: [{ text: "an invented change", mode: "requested" }],
+    }))).toMatchObject({ route, reasonCodes: classifyInstructionRoute(input).reasonCodes });
+  });
+
   it("does not call a model for an exact typed read or an explicitly linked turn", async () => {
     const complete = async () => JSON.stringify({ route: "OBJECTIVE", confidence: "high", executableClauses: [{ text: "Show", mode: "requested" }] });
     const input = { instruction: "Show the deal context", ctx: { tenantId: "tenant" } };
