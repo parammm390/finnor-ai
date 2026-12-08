@@ -152,6 +152,7 @@ export async function resolveInstructionRoute(
   complete: (input: SemanticRouteInput, user: string) => Promise<string> = classifyIntentWithModel,
 ): Promise<InstructionRouteDecision> {
   const fallback = () => classifyInstructionRoute(input);
+  if (isDocumentFinancialReviewQuestion(input.instruction)) return fallback();
   if (input.deterministicOnly || Buffer.byteLength(input.instruction) > 8_000 || input.signal?.aborted) return fallback();
   // The typed lane and other explicitly owned answers retain their existing gates.
   if (input.fastReadDecision.route === "fast_read") {

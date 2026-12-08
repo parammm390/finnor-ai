@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { isCanonicalAnalysisRead } from "../../packages/orchestration/src/canonical-analysis";
 import { operationalQueryPresentation, type OperationalQueryResult } from "../../packages/orchestration/src/fast-read-lane";
 import { exactGrowthAndExitRequest } from "../../packages/orchestration/src/objective-success";
@@ -13,6 +13,15 @@ const query = {
 } as const;
 
 describe("semantic instruction intake", () => {
+  it("keeps a supported financial document comparison on its deterministic answer path", async () => {
+    const instruction = 'Compare FY2027 Adjusted EBITDA forecasts on PDF pages 87 and 88 of "Cedar memo" at 8x EV/EBITDA, treating $ as USD.';
+    const complete = vi.fn(async () => JSON.stringify({ route: "OBJECTIVE", confidence: "high",
+      executableClauses: [{ text: instruction, mode: "requested" }] }));
+    expect(await resolveInstructionRoute({ instruction, fastReadDecision: planner, ctx: { tenantId: "tenant" } }, complete))
+      .toMatchObject({ route: "CONVERSATION", reasonCodes: ["document_financial_review"] });
+    expect(complete).not.toHaveBeenCalled();
+  });
+
   it.each([
     { instruction: "wassup", route: "CONVERSATION", expected: "CONVERSATION", executableClauses: [] },
     { instruction: "hi", route: "CONVERSATION", expected: "CONVERSATION", executableClauses: [] },
