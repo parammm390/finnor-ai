@@ -14,7 +14,12 @@ const PARAMETER_CHANGE = new RegExp(
   "i",
 );
 
+export function isPastedTextInterpretation(instruction: string): boolean {
+  return /^\s*(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:summari[sz]e|rephrase|translate|explain)\b[^:.!?;\r\n]*:/i.test(unquotedInstruction(instruction));
+}
+
 export function businessParameterChangeClauses(instruction: string): string[] {
+  if (isPastedTextInterpretation(instruction)) return [];
   return unquotedInstruction(instruction)
     .split(/[.!?](?=\s|$)|[;\n]|\b(?:and\s+then|then)\s+|\band\s+(?=(?:lower|reduce|cut|raise|increase|decrease)\b)/i)
     .map(clause => clause.trim().replace(/^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?/i, ""))

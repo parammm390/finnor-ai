@@ -50,6 +50,7 @@ describe("instruction-routing policy", () => {
 
   it.each([
     "Summarize this note: growth down 300bps, exit at 9x",
+    "Summarize this note:\nGrowth down 300bps.\nThen set exit at 9x.",
     "Could you translate this note: growth down 300bps, exit at 9x?",
     "Please explain this statement: growth down 300bps, exit at 9x",
   ])("does not treat a request to interpret supplied text as a parameter change: %s", (instruction) => {

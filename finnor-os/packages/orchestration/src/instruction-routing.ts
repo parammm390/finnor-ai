@@ -2,7 +2,7 @@ import type { DomainAction, OperatingInteractionContext } from "@finnor/shared-t
 import type { PlanGraph } from "@finnor/planning";
 import type { OperationalQueryDecision } from "./fast-read-lane";
 import { isConsequentialAction } from "./compiler";
-import { INFORMATIONAL_QUESTION, REQUESTED_WORK, businessParameterChangeClauses, hasRequestedBusinessEffect, isDocumentFinancialReviewQuestion, isReadOnlyConversationQuestion, isSuppliedAnalysisQuestion } from "./conversation-intent";
+import { INFORMATIONAL_QUESTION, REQUESTED_WORK, businessParameterChangeClauses, hasRequestedBusinessEffect, isDocumentFinancialReviewQuestion, isPastedTextInterpretation, isReadOnlyConversationQuestion, isSuppliedAnalysisQuestion } from "./conversation-intent";
 import { ATOMIC_VERB } from "./instruction-effects";
 import { exactGrowthAndExitRequest } from "./objective-success";
 
@@ -66,6 +66,7 @@ export function classifyInstructionRoute(input: {
   conversational?: boolean;
 }): InstructionRouteDecision {
   if (input.conversational) return { version: 1, route: "CONVERSATION", reasonCodes: ["non_business_conversation"] };
+  if (isPastedTextInterpretation(input.instruction)) return { version: 1, route: "CONVERSATION", reasonCodes: ["pasted_text_interpretation"] };
   if (isDocumentFinancialReviewQuestion(input.instruction)) return { version: 1, route: "CONVERSATION", reasonCodes: ["document_financial_review"] };
   if (businessParameterChangeClauses(input.instruction).length) {
     return { version: 1, route: "OBJECTIVE", reasonCodes: [exactGrowthAndExitRequest(input.instruction) ? "exact_underwriting_scenario" : "business_parameter_change"] };
