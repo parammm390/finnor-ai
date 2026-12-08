@@ -13,6 +13,7 @@ import { CanvasInstrument } from "./CanvasInstrument"
 import type { CreatedDeck } from "./ArtifactTemplateDesk"
 import { useCanvasPreferences } from "./use-canvas-preferences"
 import { verifiedWorkDeck, type WorkDeck } from "./work-deck-model"
+import { readScopedQueryResult } from "./answer-result"
 
 const ComputeSearchPanel = lazy(() => import("./ComputeSearchPanel").then(module=>({default:module.ComputeSearchPanel})))
 const CapitalProgramPanel = lazy(() => import("./CapitalProgramPanel").then(module=>({default:module.CapitalProgramPanel})))
@@ -229,7 +230,7 @@ export function CanvasDocument({ onSelectProgramWork, document, root, sourceErro
     <header className="ct-canvas-document__header"><div><span className="ct-eyebrow">INVESTIGATION CANVAS</span><h2>{valid.data.title}</h2>{!empty ? <p>Instruments follow the records attached to this Investigation. Every state below is scoped to its source.</p> : null}</div><button type="button" onClick={onRefresh} aria-label="Refresh Canvas sources" disabled={refreshing}><RefreshCw size={16} /></button></header>
     <div className="ct-canvas-document__meta">{!empty ? <span><Layers3 size={15} /> {refreshing && valid.data.blocks.length === 0 ? "Loading instruments" : `${valid.data.blocks.length} instrument${valid.data.blocks.length === 1 ? "" : "s"}`}</span> : null}{valid.data.blocks.length > 0 ? <span>Assembled {dateLabel(valid.data.revision.builtAt)}</span> : null}{refreshing ? <span>Checking sources…</span> : null}<button type="button" aria-expanded={sourcesOpen} onClick={() => setSourcesOpen((value) => !value)}>{sourcesOpen ? "Close source diagnostics" : "Inspect source diagnostics"}</button></div>
     <CanvasSectionNav sections={sections} onSelect={id => setSelectedInstrument({ threadId: valid.data.threadId, workId: work?.work.id ?? null, id })} />
-    {work
+    {work && !readScopedQueryResult(work)?.committee
       ? <Suspense fallback={<p role="status">Reading standing responsibility…</p>}><InstitutionProgramPanel key={work.work.id} workId={work.work.id} /></Suspense> : null}
     {work && !sourceErrors.some(error => error.kind === "work")
       ? <Suspense fallback={<p role="status">Reading accountable workforce…</p>}><WorkforceExecutionPanel key={work.work.id} workId={work.work.id} /></Suspense> : null}

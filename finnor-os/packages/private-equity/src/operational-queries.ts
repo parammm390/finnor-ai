@@ -27,7 +27,7 @@ import {
   type PartyRef,
 } from "@finnor/shared-types";
 import { buildPrivateEquityEpistemicSnapshot } from "./epistemic";
-import { evaluateDealCloseEligibility, loadDealExecutionGraph } from "./repository";
+import { evaluateDealCloseEligibility, loadDealExecutionGraph, peTransaction } from "./repository";
 import { loadPrivateEquityWorldState } from "./world-state";
 import { loadSemanticActivity } from "./semantic-activity";
 import { loadTemporalBasisComparison } from "./temporal-basis";
@@ -35,6 +35,7 @@ import { isPositiveDependencyResolution } from "./state-machines";
 import { loadPrivateEquityAssertions } from "./source-mapping";
 import { PeDomainError, type DealCloseEligibility, type DealExecutionGraph, type PeMutationContext } from "./types";
 import { readVerifiedClosing } from "./closing/store";
+import { getIcWorkspace } from "./ic-repository";
 
 async function closingProjection(ctx: PeMutationContext, dealId: string) {
   try {
@@ -369,6 +370,26 @@ async function targetAndLead(tenantId: string, graph: DealExecutionGraph, option
   });
 }
 
+async function readCommitteeBasis(ctx: PeMutationContext, dealId: string): Promise<NonNullable<PeWorldStateResult["committeeBasis"]>> {
+  const cases = await peTransaction(ctx, async (_db, client) => (await client.query<{ id: string }>(
+    "SELECT id::text FROM finnor_os.pe_ic_cases WHERE tenant_id=$1 AND deal_id=$2 ORDER BY id LIMIT 2",
+    [ctx.auth.tenantId, dealId],
+  )).rows, { readOnly: true });
+  if (cases.length !== 1) return { status: cases.length ? "ambiguous" : "missing" };
+  const caseId = cases[0]!.id;
+  const workspace = await getIcWorkspace(ctx, { icCaseId: caseId, allowSupersededExhibit: true });
+  const decision = workspace.decision;
+  const approvalAt = workspace.decisionProof && decision && ["INVEST", "INVEST_WITH_CONDITIONS"].includes(String(decision.decision))
+    && typeof decision.decidedAt === "string" && Number.isFinite(Date.parse(decision.decidedAt)) ? decision.decidedAt : null;
+  const pinned = approvalAt ? await getIcWorkspace(ctx, { icCaseId: caseId, asOf: approvalAt, allowSupersededExhibit: true }) : workspace;
+  const runId = pinned.underwriting?.run.id;
+  const memoId = pinned.memo?.id;
+  if (pinned.case.dealId !== dealId || typeof runId !== "string" || typeof memoId !== "string"
+      || pinned.currentRecommendation?.underwritingRunId !== runId || pinned.currentRecommendation?.memoId !== memoId
+      || typeof pinned.case.votingBasisVersion !== "number") return { status: "unverified" };
+  return { status: "available", caseId, runId, memoId, votingBasisVersion: pinned.case.votingBasisVersion, approvalAt };
+}
+
 async function runQuery(
   tenantId: string,
   request: PrivateEquityOperationalQueryRequest,
@@ -377,6 +398,9 @@ async function runQuery(
 ): Promise<PrivateEquityOperationalQueryResult> {
   const ctx = authContext(tenantId, options);
   if (request.intent === "pe_world_state") {
+    if (request.compareWindow === "since_committee_approval" && request.root.entityType !== "pe_deal") {
+      throw new PeDomainError("PE_INVALID_TEMPORAL_QUERY", "A committee comparison requires an exact Deal");
+    }
     if (request.compareWindow && (request.at || request.validAt || request.knowledgeAt)) {
       throw new PeDomainError("PE_INVALID_TEMPORAL_QUERY", "A rolling comparison cannot be combined with an explicit historical instant");
     }
@@ -384,14 +408,22 @@ async function runQuery(
       request.validAt || request.knowledgeAt
         ? { validAt: request.validAt, knowledgeAt: request.knowledgeAt ?? request.at }
         : request.at);
-    const temporalReview: PeWorldStateResult["temporalReview"] = request.compareWindow === "previous_24h"
+    const committeeBasis = request.compareWindow === "since_committee_approval"
+      ? await readCommitteeBasis(ctx, request.root.entityId) : undefined;
+    const sinceAt = request.compareWindow === "previous_24h"
+      ? new Date(now.getTime() - 24 * 60 * 60_000).toISOString()
+      : committeeBasis?.status === "available" ? committeeBasis.approvalAt : null;
+    const temporalReview: PeWorldStateResult["temporalReview"] = sinceAt
       ? await (async () => {
-        const sinceAt = new Date(now.getTime() - 24 * 60 * 60_000).toISOString();
         const [baseline, activity] = await Promise.all([
           loadPrivateEquityWorldState(ctx, request.root, sinceAt),
           loadSemanticActivity(ctx, { root: request.root, limit: 1_000 }),
         ]);
-        const inWindow = activity.items.filter((item) => item.occurredAt >= sinceAt && item.occurredAt <= now.toISOString());
+        const sinceMs = Date.parse(sinceAt);
+        const inWindow = activity.items.filter((item) => {
+          const occurredMs = Date.parse(item.occurredAt);
+          return (committeeBasis ? occurredMs > sinceMs : occurredMs >= sinceMs) && occurredMs <= now.getTime();
+        });
         const dealIds = [...new Set([...baseline.deals, ...world.deals, baseline.deal, world.deal].flatMap((row) => typeof row?.id === "string" ? [row.id] : []))];
         const basis = await loadTemporalBasisComparison(ctx, dealIds, sinceAt, now.toISOString());
         return {
@@ -433,6 +465,7 @@ async function runQuery(
         ...(temporalReview ? ["pe_ic_cases", "pe_ic_recommendations", "underwriting_runs"] : []),
       ], world.stateAt, page),
       ...world,
+      ...(committeeBasis ? { committeeBasis } : {}),
       ...(temporalReview ? { temporalReview } : {}),
       ...(temporalReview && (temporalReview.baselineStatus !== "complete" || temporalReview.activityTruncated || temporalReview.basisCoverage.status !== "complete" || temporalReview.activitySources.some((source) => source.status !== "complete"))
         ? { status: "partial" as const, truncated: temporalReview.activityTruncated }
@@ -469,9 +502,17 @@ async function runQuery(
     return { ...base("deal_workstreams", ["pe_workstreams", "pe_dependencies"], asOf, selected.page), rows: selected.rows };
   }
   if (request.intent === "open_requests") {
-    const all = filterRequest(request, graph).map((row) => ({ ...pick(row, REQUEST_FIELDS), id: String(row.id), state: String(row.state), overdue: Boolean(row.overdue) }));
+    const all: OpenRequestsResult["rows"] = filterRequest(request, graph).map((row) => ({ ...pick(row, REQUEST_FIELDS), id: String(row.id), state: String(row.state), overdue: Boolean(row.overdue) }));
     const selected = pageRows(all, request, graphVersion, options);
-    return { ...base("open_requests", ["pe_requests", "pe_deal_parties"], asOf, selected.page), rows: selected.rows };
+    const ownerIds = [...new Set(selected.rows.flatMap(row => row.ownerPartyType === "employee" && typeof row.ownerPartyId === "string" ? [row.ownerPartyId] : []))];
+    const owners = ownerIds.length ? await withTenantTransaction(tenantId, { userId: options.userId, readOnly: true },
+      async (_db, client) => (await client.query<{ id: string; name: string }>(
+        "SELECT id::text,coalesce(display_name,email) name FROM finnor_os.users WHERE tenant_id=$1 AND id=ANY($2::uuid[])",
+        [tenantId, ownerIds],
+      )).rows) : [];
+    const names = new Map(owners.map(owner => [owner.id, owner.name]));
+    return { ...base("open_requests", ["pe_requests", "pe_deal_parties", ...(ownerIds.length ? ["users"] : [])], asOf, selected.page),
+      rows: selected.rows.map(row => ({ ...row, ownerName: row.ownerPartyType === "employee" ? names.get(String(row.ownerPartyId)) ?? null : null })) };
   }
   if (request.intent === "open_findings") {
     const all = filterRequest(request, graph, epistemic?.warnings ?? []) as OpenFindingsResult["rows"];

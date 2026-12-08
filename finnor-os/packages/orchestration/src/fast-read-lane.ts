@@ -205,6 +205,16 @@ export function interpretDealReadSubject(subject: string, dealId: string): Opera
   return intent ? { intent, dealId } : null;
 }
 
+export function namedDealRead(instruction: string) {
+  const text = instruction.trim();
+  const committee = /^(?:show(?: me)?|what is) (?:the )?committee basis(?: for (.+?))? and what changed since (?:it was )?approved[?.]?$/i.exec(text);
+  if (committee) return { kind: "committee" as const, name: committee[1] };
+  const close = /^what (?:still )?blocks (.+?) from closing[?.]?$/i.exec(text);
+  if (close) return { kind: "closing" as const, name: close[1] };
+  if (/^which diligence evidence is (?:still )?missing(?: and who owns it)?[?.]?$/i.test(text)) return { kind: "diligence" as const };
+  return null;
+}
+
 export function interpretOperationalQuery(instruction: string, scope?: { businessRoot?: PeWorldRootRef | null; dealId?: string }): OperationalQueryDecision {
   const text = instruction.trim();
   const economic = interpretEconomicRead(text);
@@ -216,6 +226,15 @@ export function interpretOperationalQuery(instruction: string, scope?: { busines
   if (!text) return { route: "planner", reason: "not_question" };
   if (MUTATION.test(text) || ANALYTICAL_REQUEST.test(text) || EXECUTION_COMMAND.test(text.replace(EXECUTION_NAME_LIST, "operation names"))) return { route: "planner", reason: "mutation_or_advice" };
   if (!QUESTION.test(text)) return { route: "planner", reason: "not_question" };
+
+  const dealRead = namedDealRead(text);
+  if (dealRead) {
+    if (!scopedDealId) return { route: "planner", reason: "external_or_ambiguous" };
+    const request: OperationalQueryRequest = dealRead.kind === "committee"
+      ? { intent: "pe_world_state", root: { entityType: "pe_deal", entityId: scopedDealId }, compareWindow: "since_committee_approval" }
+      : { intent: dealRead.kind === "closing" ? "closing_readiness" : "open_requests", dealId: scopedDealId };
+    return { route: "fast_read", confidence: "high", request };
+  }
 
   if (/^what changed since yesterday(?:,? and does it affect our recommendation)?\??$/i.test(text)) {
     return scopedRoot
@@ -379,7 +398,8 @@ export function validateOperationalQueryRequest(
     if (value?.at !== undefined && (typeof value.at !== "string" || !Number.isFinite(Date.parse(value.at)))) {
       return { success: false, error: "PE world-state at must be an ISO timestamp" };
     }
-    if (value?.compareWindow !== undefined && value.compareWindow !== "previous_24h") {
+    if (value?.compareWindow !== undefined && value.compareWindow !== "previous_24h"
+        && !(value.compareWindow === "since_committee_approval" && root.entityType === "pe_deal")) {
       return { success: false, error: "Unsupported PE world-state comparison window" };
     }
     if (value?.compareWindow && (value.at || value.validAt || value.knowledgeAt)) {
@@ -476,12 +496,22 @@ export function operationalQueryPresentation(result: OperationalQueryResult) {
   } else if (result.intent === "deal_workstreams" || result.intent === "open_requests" || result.intent === "open_findings" || result.intent === "open_deal_risks") {
     const labels = result.rows.slice(0, 5).flatMap(row => {
       const label = [row.name, row.statement, row.requestText].find(value => typeof value === "string" && value.trim());
-      return typeof label === "string" ? [label.trim().slice(0, 250)] : [];
+      if (typeof label !== "string") return [];
+      const owner = result.intent === "open_requests"
+        ? ` — Owner: ${typeof row.ownerName === "string" ? row.ownerName : row.ownerPartyId ? `recorded ${String(row.ownerPartyType)} ${String(row.ownerPartyId)}` : "not recorded"}`
+        : "";
+      return [label.trim().slice(0, 250) + owner];
     });
     if (labels.length) summary += "\n" + labels.map(label => `• ${label}`).join("\n");
   } else if (result.intent === "pe_world_state") {
     facts.push({ label: "Temporal completeness", value: result.temporalCompleteness.status });
     facts.push({ label: "State at", value: result.stateAt });
+    const basis = result.committeeBasis;
+    if (basis && basis.status !== "available") {
+      return { summary: basis.status === "ambiguous" ? "More than one committee case is recorded for this Deal. Select the exact case."
+        : basis.status === "unverified" ? "The committee case is recorded, but its pinned memo and underwriting run could not be verified."
+        : "No committee case was found for this Deal.", facts };
+    }
     if (result.temporalReview) {
       const review = result.temporalReview;
       const evidenceChanges = review.changes.filter((item) => item.kind === "evidence_version_recorded");
@@ -535,6 +565,11 @@ export function operationalQueryPresentation(result: OperationalQueryResult) {
     } else {
       summary = `PE world state is ${result.temporalCompleteness.status} at ${result.stateAt}.`;
     }
+    if (basis?.status === "available") {
+      const anchor = `Committee basis: voting version ${basis.votingBasisVersion}, memo ${basis.memoId}, underwriting run ${basis.runId}.`;
+      summary = basis.approvalAt ? `${anchor} ${summary}`
+        : `${anchor} No finalized approval was verified, so there is no approval baseline to compare against.`;
+    }
   } else if ("resolution" in result) {
     facts.push({ label: "Resolution", value: String(result.resolution) });
   }
@@ -557,7 +592,7 @@ function answerOperationalQuery(execution: OperationalQueryExecution): AnswerEnv
     intent: result.intent,
     readOnly: true,
     spokenSummary: summary,
-    display: { title: title(result.intent), facts },
+    display: { title: result.intent === "pe_world_state" && result.committeeBasis ? "Committee basis" : title(result.intent), facts },
     evidence: temporalEvidence?.length ? temporalEvidence : source.tables.map((table) => ({
       source: table,
       ref: "tenant-scoped",

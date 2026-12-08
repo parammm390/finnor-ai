@@ -80,6 +80,8 @@ const nextConfig = {
   // Disposable authenticated sessions use fresh local origins. Persisting each
   // development compilation grows a cache that these sessions cannot reuse.
   experimental: { turbopackFileSystemCacheForDev: false,
+    // Forwarded previews must hydrate even when the proxy does not carry the dev WebSocket.
+    ...(process.env.NEXT_PUBLIC_CENTROPY_PREVIEW_AUTH === "1" ? { reactDebugChannel: false } : {}),
     ...(ownedFrontendInstall ? {
       cpus: 1, webpackMemoryOptimizations: true, preloadEntriesOnStart: false,
     } : {}),

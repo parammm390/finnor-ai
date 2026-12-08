@@ -174,7 +174,7 @@ export interface PeWorldStateRequest {
   validAt?: string;
   knowledgeAt?: string;
   /** A bounded, evidence-backed activity comparison ending at query time. */
-  compareWindow?: "previous_24h";
+  compareWindow?: "previous_24h" | "since_committee_approval";
 }
 
 export type CoreOperationalQueryRequest =
@@ -667,6 +667,8 @@ export interface ClosingReadinessResult extends OperationalQueryResultBase<"clos
 }
 
 export interface PeWorldStateResult extends OperationalQueryResultBase<"pe_world_state"> {
+  committeeBasis?: { status: "available"; caseId: string; votingBasisVersion: number; runId: string; memoId: string; approvalAt: string | null }
+    | { status: "missing" | "ambiguous" | "unverified" };
   beliefView?: import("./enterprise-beliefs").BeliefView;
   root: PeWorldStateRequest["root"];
   stateAt: string;

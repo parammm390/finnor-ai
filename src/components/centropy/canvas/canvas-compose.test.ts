@@ -3,6 +3,7 @@ import { renderToReadableStream } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
 import { CanvasDocument } from "./CanvasDocument"
 import { composeCanvasDocument } from "./canvas-compose"
+import { readScopedQueryResult } from "./answer-result"
 import type { IcWorkspace, UnderwritingRun, UnderwritingWorkspace, WorkAggregateView } from "../product/contracts"
 import { replacementRunBlocker } from "../controls/IcHumanControls"
 
@@ -15,6 +16,21 @@ vi.mock("./CanvasInstrument", () => ({ CanvasInstrument: ({ children }: { childr
 
 const AT = "2026-11-14T00:00:00.000Z"
 const WORK_ID = "10000000-0000-4000-8000-000000000001"
+
+it("uses the exact committee case from the completed scoped read", () => {
+  const dealId = "10000000-0000-4000-8000-000000000072"
+  const caseId = "10000000-0000-4000-8000-000000000073"
+  const finalOutcome = {
+    kind: "operational_query",
+    presentation: { title: "Committee basis", text: "Pinned committee basis." },
+    query: {
+      request: { intent: "pe_world_state", compareWindow: "since_committee_approval", root: { entityType: "pe_deal", entityId: dealId } },
+      result: { committeeBasis: { status: "available", caseId } },
+    },
+  }
+  expect(readScopedQueryResult({ work: { status: "completed", updatedAt: AT, finalOutcome } }))
+    .toMatchObject({ committee: true, dealId, caseId })
+})
 const THREAD = {
   id: "10000000-0000-4000-8000-000000000002",
   title: "Original Work",

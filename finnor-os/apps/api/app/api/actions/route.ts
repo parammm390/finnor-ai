@@ -6,7 +6,7 @@ import { getOrchestrator } from "../../../lib/orchestrator";
 import { enforceBatchBackpressure } from "../../../lib/backpressure";
 import { requireInteractiveWorkerReady } from "../../../lib/worker-readiness";
 import { aiCapacityUnavailable, modelSelectionUnavailable, productionAiCapacityDisabled, unavailableModelResponse } from "../../../lib/ai-capacity";
-import { assertCurrentEmployeeWorkOwner, receiveWork, attachValidatedWorkInputContext, recordWorkResponse, readWorkInputResponse, transitionWork, workAggregate, withTenant, workEvents, domainActions, businessEffects, WorkQueryInProgressError, WorkControlAuthorizationError } from "@finnor/db";
+import { assertCurrentEmployeeWorkOwner, receiveWork, attachValidatedWorkInputContext, recordWorkResponse, readWorkInputResponse, transitionWork, workAggregate, withTenant, workEvents, domainActions, businessEffects, WorkQueryInProgressError, WorkControlAuthorizationError, resolveTenantVertical } from "@finnor/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { EconomicReadReplySchema, type EmployeeConversationContext } from "@finnor/shared-types";
 import { classifyConversationTurn, classifyInstructionRoute, deterministicQueryHash, resolveInstructionRoute, interactionAwareOperationalDecision, interpretOperationalQuery, OperatingInteractionContextError, resolveOperatingInteractionContext } from "@finnor/orchestration";
@@ -14,6 +14,8 @@ import { linkEmployeeConversationTurnToWork, persistEmployeeAssistantTurn, prepa
 import { randomUUID } from "node:crypto";
 import { assertEconomicReadReplyAccess, storedEconomicQuery, answerEconomicQuery, economicReadForInput } from "@finnor/orchestration";
 import { PeDomainError } from "@finnor/private-equity/src/types";
+import { resolvePrivateEquityDealReference } from "@finnor/private-equity/src/operational-queries";
+import { namedDealRead, interactionBusinessRoot } from "@finnor/orchestration";
 import { captureComputeReceipt, DeterministicComputeViolation, recordComputeLane, rejectLaneChange, runDeterministicRead, type ComputeReceipt } from "@finnor/tools/provider-budget";
 import { getLogger } from "@finnor/tools/logger";
 
@@ -204,7 +206,26 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
       return { fastReadDecision, instructionRouteDecision };
     };
     const inspectRoute = async (id: string, workId?: string, deterministicOnly = false) => {
-      const baseContext = await resolveContext(body.data.activeContext, workId);
+      let baseContext = await resolveContext(body.data.activeContext, workId);
+      const dealRead = namedDealRead(body.data.instruction);
+      if (dealRead && (await resolveTenantVertical(ctx.tenantId)).verticalKey === "private_equity") {
+        const root = interactionBusinessRoot(baseContext);
+        const name = "name" in dealRead ? dealRead.name : undefined;
+        if (name || !root) {
+          const deal = await resolvePrivateEquityDealReference(ctx.tenantId, body.data.instruction, {
+            userId: ctx.userId, ...(name ? { exactReference: name } : { workId }),
+          });
+          if (deal.status !== "resolved" || (root && (root.entityType !== "pe_deal" || root.entityId !== deal.dealId))) {
+            throw new OperatingInteractionContextError("Select the exact Deal for this question.", 400, "deal_clarification_required");
+          }
+          if (!root) baseContext = await resolveContext({
+            version: 1, capturedAt: new Date().toISOString(), source: body.data.channel,
+            selectedEntities: [], excludedEntities: [], surface: { id: "deals", spatialState: "canvas" }, filters: [],
+            ...baseContext,
+            businessRoot: { entityType: "pe_deal", entityId: deal.dealId },
+          }, workId);
+        }
+      }
       const preview = await previewEmployeeConversationTurn({
         ctx, threadId: body.data.threadId, instruction: body.data.instruction, instructionId: id,
         workId, activeContext: baseContext && { ...baseContext },

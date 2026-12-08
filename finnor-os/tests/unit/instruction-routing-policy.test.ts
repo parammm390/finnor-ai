@@ -70,6 +70,16 @@ function action(overrides: Partial<DomainAction> = {}): DomainAction {
 }
 
 describe("instruction-routing policy", () => {
+  it("requires a canonical Deal for the committee question instead of looking up a party", () => {
+    const instruction = "Show me the committee basis for Atlas and what changed since it was approved";
+    expect(interpretOperationalQuery(instruction)).toEqual({ route: "planner", reason: "external_or_ambiguous" });
+    expect(interpretOperationalQuery(instruction, { dealId: query.request.dealId })).toEqual({
+      route: "fast_read", confidence: "high", request: {
+        intent: "pe_world_state", root: { entityType: "pe_deal", entityId: query.request.dealId }, compareWindow: "since_committee_approval",
+      },
+    });
+  });
+
   it("presents the relationship proved by a critical dependency read", () => {
     const result = {
       intent: "critical_dependencies", status: "ok", count: 1, rows: [{

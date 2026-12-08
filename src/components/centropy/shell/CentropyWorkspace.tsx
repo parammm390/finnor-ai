@@ -15,7 +15,7 @@ import { InstructionTraceRuntime, type InstructionTraceSnapshot } from "../runti
 import { presenceFromRuntime } from "../runtime/presence-state"
 import { CanvasDocument, type CanvasSourceError } from "../canvas/CanvasDocument"
 import { AnswerCanvas } from "../canvas/AnswerCanvas"
-import { readAnswerResult } from "../canvas/answer-result"
+import { readAnswerResult, readScopedQueryResult } from "../canvas/answer-result"
 import { CausalReplayPanel } from "../canvas/CausalReplayPanel"
 import { composeCanvasDocument, matchesCommitteeBasis } from "../canvas/canvas-compose"
 import { investigationProgress, objectiveReasonForDisplay } from "../canvas/investigation-progress"
@@ -351,6 +351,8 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
     catch { return null }
   }, [investigation.loaded, canvasWork, canvasSources.projection.data, canvasSources.underwriting.data, canvasIc, basisIntent])
   const answerResult = canvasSources.work.status === "ready" && canvasSources.work.data?.work.id === activeWorkId ? readAnswerResult(canvasSources.work.data) : null
+  const scopedQuery = canvasSources.work.status === "ready" ? readScopedQueryResult(canvasWork) : null
+  const canvasAnswer = answerResult ?? (scopedQuery?.committee ? null : scopedQuery)
   const canvasErrors: CanvasSourceError[] = [
     ...(canvasSources.work.error ? [{ kind: "work" as const, message: canvasSources.work.error, retained: Boolean(canvasSources.work.data) }] : []),
     ...(canvasSources.projection.error ? [{ kind: "company_brain" as const, message: canvasSources.projection.error, retained: Boolean(canvasSources.projection.data) }] : []),
@@ -787,7 +789,10 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
                     && message.originalText.startsWith(`Outcome recorded for Work ${workId} (input `)
                   const text = analysis && answerResult
                     ? `${answerResult.title}. ${analysis.status === "checked" ? "The calculation and its inputs are ready on the Canvas." : "The missing inputs are listed on the Canvas."}`
-                    : referenceOnly ? "Open the Canvas for the latest status or available result." : message.originalText
+                    : referenceOnly
+                      ? (workId === activeWorkId && message.instructionId === latestInstructionId ? scopedQuery?.text : null)
+                        ?? "Open the Canvas for the latest status or available result."
+                      : message.originalText
                   return <article className="ct-turn" data-role={message.role} data-turn-id={message.id} data-turn-sequence={message.sequence} key={message.id}>
                     <div className="ct-turn__identity">
                       <span>{message.role === "user" ? "You" : threadBot?.name ?? "Centropy"}</span>
@@ -825,16 +830,16 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
       <main className="ct-canvas" id="ct-workspace-canvas" aria-label={worldMode ? "WORLD explorer" : view === "work" ? "Work and review" : "Investigation Canvas"}>
         {worldMode && requestedBot && canvasRoot?.entityType === "pe_deal"
           ? <Link className="ct-workspace-action ct-world__bot-return" href={botHrefWithRoot(requestedBot)}>Use this deal with {requestedBot.name} <ArrowRight size={15} aria-hidden /></Link> : null}
-        {answerResult && !basisRequested && !worldMode && !replayWorkId && answerWorkDetails !== activeWorkId ? <AnswerCanvas key={activeWorkId} result={answerResult}
+        {canvasAnswer && !basisRequested && !worldMode && !replayWorkId && answerWorkDetails !== activeWorkId ? <AnswerCanvas key={activeWorkId} result={canvasAnswer}
           onInspectWork={() => setAnswerWorkDetails(activeWorkId)}
           onDownloadBrief={activeWorkId ? () => centropyDownload(`works/${activeWorkId}`, "finnor-valuation-diligence-brief.md", { export: "valuation-brief" }) : undefined} /> : <>
-        {answerResult && answerWorkDetails === activeWorkId && !worldMode ? <button type="button" className="ct-answer__work-link" onClick={() => setAnswerWorkDetails(null)}>Back to answer</button> : null}
+        {canvasAnswer && answerWorkDetails === activeWorkId && !worldMode ? <button type="button" className="ct-answer__work-link" onClick={() => setAnswerWorkDetails(null)}>Back to answer</button> : null}
         {progress && !answerResult ? <section className="ct-investigation-progress">
           <div role="status"><span className="ct-eyebrow">INVESTIGATION</span><h2>{progress.title}</h2><p>{progress.detail}</p></div>
           {threadId && canvasDocument ? <button type="button" className="ct-answer__work-link" aria-expanded={workDetailsOpen} onClick={() => setWorkDetailsKey(workDetailsOpen ? null : detailsKey)}>{workDetailsOpen ? "Hide details" : "Details"}</button> : null}
         </section> : null}
         {!compactWork ? <>
-        {ready && !auth.roleLoading && !replayWorkId && activeWorkId && canvasSources.work.status === "ready"
+        {!scopedQuery?.committee && ready && !auth.roleLoading && !replayWorkId && activeWorkId && canvasSources.work.status === "ready"
           && !canvasSources.work.error && canvasSources.work.data?.work.id === activeWorkId
           && canvasSources.work.data.read?.complete === true
           ? <Suspense fallback={<p role="status">Opening organization transformation programme…</p>}>

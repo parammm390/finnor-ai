@@ -11,7 +11,26 @@ const Outcome = z.union([
     successVerification: z.object({ state: z.literal("verified") }) }),
 ])
 
+const ScopedQuery = z.object({ kind: z.literal("operational_query"),
+  presentation: z.object({ title: z.string(), text: z.string().min(1) }),
+  query: z.object({
+    request: z.object({ intent: z.string(), compareWindow: z.string().optional(),
+      root: z.object({ entityType: z.string(), entityId: z.uuid() }).optional() }),
+    result: z.object({ committeeBasis: z.object({ status: z.string(), caseId: z.uuid().optional() }).optional() }),
+  }) })
+
 type AnswerWork = { work: Pick<WorkAggregateView["work"], "status" | "finalOutcome" | "updatedAt">; documentReview?: unknown }
+
+export function readScopedQueryResult(work: AnswerWork | null) {
+  if (work?.work.status !== "completed") return null
+  const parsed = ScopedQuery.safeParse(work.work.finalOutcome)
+  if (!parsed.success) return null
+  const { request: { intent, compareWindow, root }, result: { committeeBasis } } = parsed.data.query
+  return { ...parsed.data.presentation, committee: intent === "pe_world_state" && compareWindow === "since_committee_approval",
+    dealId: root?.entityType === "pe_deal" ? root.entityId : null,
+    caseId: committeeBasis?.status === "available" ? committeeBasis.caseId ?? null : null,
+    asOf: work.work.updatedAt, analysis: null, documentReview: null }
+}
 
 export function readAnswerResult(work: AnswerWork | null) {
   if (!work || work.work.status !== "completed") return null

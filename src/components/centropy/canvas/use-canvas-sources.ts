@@ -5,6 +5,7 @@ import { CentropyApiError, centropyGet, centropyPostRead } from "@/components/ce
 import type { PeWorldRootRef, CompanyBrainProjection } from "@/components/centropy/pe/contracts"
 import type { IcWorkspace, UnderwritingRun, UnderwritingWorkspace, WorkAggregateView } from "@/components/centropy/product/contracts"
 import { verifiedWorkDeck, verifiedWorkIcCase } from "./work-deck-model"
+import { readScopedQueryResult } from "./answer-result"
 import { onBusinessInvalidation } from "../lib/business-invalidation"
 import { usePrivateRequestScope } from "../lib/use-private-request-scope"
 import { userMessage } from "../lib/user-message"
@@ -60,7 +61,10 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
   const currentWork = workEnabled && work.key === workId && work.scope === workScopeKey ? work : idle<WorkAggregateView>()
   const workDeck = verifiedWorkDeck(currentWork.data, dealId)
   const workIcCaseId = verifiedWorkIcCase(currentWork.data, dealId)
-  const icCaseId = icAsOf === false ? null : dealId && icCaseOverride ? icCaseOverride : workIcCaseId
+  const committeeRead = readScopedQueryResult(currentWork.data)
+  const icCaseId = icAsOf === false ? null : dealId && icCaseOverride ? icCaseOverride
+    : committeeRead?.committee ? committeeRead.dealId === dealId ? committeeRead.caseId : null
+    : workIcCaseId
     ?? workDeck?.caseId
     ?? currentProjection.data?.nodes.find((node) => node.type === "pe_ic_case")?.ref.id ?? null
   const icKey = icCaseId ? `${icCaseId}:${icAsOf ?? "live"}` : null

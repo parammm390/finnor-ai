@@ -77,19 +77,22 @@ export function modelOptionById(id: ModelSelection, transport?: string): ModelOp
 }
 
 export function readStoredModelSelection(): ModelSelection {
+  const configuredDefault = process.env.NEXT_PUBLIC_CENTROPY_MODEL_DEFAULT
+  const fallback = isModelSelection(configuredDefault) ? configuredDefault : "auto"
   if (typeof window === "undefined") return "auto"
   try {
-    const raw = window.localStorage.getItem(MODEL_STORAGE_KEY)
-    return isModelSelection(raw) ? raw : "auto"
+    const raw = window.localStorage.getItem(configuredDefault ? `${MODEL_STORAGE_KEY}:${configuredDefault}` : MODEL_STORAGE_KEY)
+    return isModelSelection(raw) ? raw : fallback
   } catch {
-    return "auto"
+    return fallback
   }
 }
 
 export function writeStoredModelSelection(selection: ModelSelection): void {
   if (typeof window === "undefined") return
   try {
-    window.localStorage.setItem(MODEL_STORAGE_KEY, selection)
+    const configuredDefault = process.env.NEXT_PUBLIC_CENTROPY_MODEL_DEFAULT
+    window.localStorage.setItem(configuredDefault ? `${MODEL_STORAGE_KEY}:${configuredDefault}` : MODEL_STORAGE_KEY, selection)
   } catch {
     // Storage may be unavailable in restricted browser contexts.
   }

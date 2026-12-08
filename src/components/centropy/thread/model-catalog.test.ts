@@ -1,5 +1,19 @@
-import { expect, it } from "vitest"
-import { isModelSelection, MODEL_OPTIONS_WITH_USAGE_OFF, modelOptionById, modelOptions } from "./model-catalog"
+import { expect, it, vi } from "vitest"
+import { isModelSelection, MODEL_OPTIONS_WITH_USAGE_OFF, modelOptionById, modelOptions, readStoredModelSelection, writeStoredModelSelection } from "./model-catalog"
+
+it("uses the preview model by default without inheriting the old picker choice", () => {
+  const storage = new Map([["centropy.modelSelection", "deepseek"]])
+  vi.stubEnv("NEXT_PUBLIC_CENTROPY_MODEL_DEFAULT", "mantle-openai-oss")
+  vi.stubGlobal("window", { localStorage: { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage) } })
+  try {
+    expect(readStoredModelSelection()).toBe("mantle-openai-oss")
+    writeStoredModelSelection("auto")
+    expect(readStoredModelSelection()).toBe("auto")
+  } finally {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  }
+})
 
 it("shows only real Mantle choices and keeps unavailable saved selections unresolved", () => {
   expect(modelOptions("bedrock-mantle").map(({ id, shortLabel }) => [id, shortLabel])).toEqual([

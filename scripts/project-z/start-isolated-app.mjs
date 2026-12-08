@@ -51,6 +51,12 @@ assert.ok(!profiles.has("z3") || (z3Producer && isAbsolute(z3Producer) && realpa
 const ownsWorker = process.argv.includes("--no-worker")
 // BEGIN --auth-tls-origin / --production-build / z4 profile (inert unless given)
 const option = name => process.argv.find(arg => arg.startsWith(`--${name}=`))?.slice(name.length + 3)
+const previewFrom = option("preview-from-attempt")
+if (previewFrom !== undefined) {
+  assert.match(previewFrom, /^[0-9]{2}$/)
+  assert.notEqual(previewFrom, attempt)
+  assert.ok(!prefixFile && profiles.size === 1 && profiles.has("x1"), "PREVIEW_REQUIRES_SEEDED_X1_STATE")
+}
 const authTlsOrigin = option("auth-tls-origin")
 const authTlsCertificate = option("auth-tls-cert")
 const authTlsState = option("auth-tls-state")
@@ -64,8 +70,10 @@ assert.ok(!profiles.has("z4") || (s3Python && isAbsolute(s3Python) && existsSync
 const z1Chain = profiles.has("z1") && s3Python !== undefined
 assert.ok(!z1Chain || (isAbsolute(s3Python) && existsSync(s3Python)), "Z1_CHAIN_REQUIRES_EXISTING_ABSOLUTE_S3_PYTHON")
 // A longer native episode (three physical kills, seven stages) needs more than the 30 minute default; bounded either way.
-const setupBudgetMs = Number(option("budget-ms") ?? (productionBuild || compiledFrontend ? 3000000 : 1800000))
-assert.ok(Number.isInteger(setupBudgetMs) && setupBudgetMs >= 600000 && setupBudgetMs <= 7200000, "SETUP_BUDGET_OUT_OF_RANGE")
+const previewBudgetMs = 9 * 60 * 60 * 1000
+const setupBudgetMs = Number(option("budget-ms") ?? (previewFrom ? previewBudgetMs : productionBuild || compiledFrontend ? 3000000 : 1800000))
+assert.ok(Number.isInteger(setupBudgetMs) && setupBudgetMs >= 600000 && setupBudgetMs <= (previewFrom ? previewBudgetMs : 7200000), "SETUP_BUDGET_OUT_OF_RANGE")
+assert.ok(!previewFrom || (!productionBuild && !compiledFrontend && !authTlsOrigin), "PREVIEW_REQUIRES_LOOPBACK_DEVELOPMENT_AUTH")
 // END
 let authTlsReceipt
 if (authTlsOrigin) {
@@ -320,7 +328,14 @@ async function buildProduction() {
 // END
 save()
 try {
-  if (prefixFile) {
+  if (previewFrom) {
+    const prior = JSON.parse(readFileSync(join(state, previewFrom === "01" ? "native-app-state.json" : `native-app-state-${previewFrom}.json`), "utf8"))
+    assert.equal(prior.status, "STOPPED")
+    assert.equal(prior.stage, "READY")
+    assert.equal(prior.authUserId, authState.authUserId)
+    assert.deepEqual(prior.profiles, ["x1"])
+    receipt.preview = { retainedAttempt: previewFrom, budgetMs: setupBudgetMs }
+  } else if (prefixFile) {
     assert.equal(dirname(prefixFile), state)
     assert.notEqual(prefixFile, stateFile)
     const bytes = readFileSync(prefixFile)
@@ -394,7 +409,19 @@ try {
   // BEGIN production build and start
   const production = productionBuild || compiledFrontend ? await buildProduction() : null
   const apiEnv = { ...appEnv }
-  if (compiledFrontend && profiles.has("z0") && process.platform === "linux") {
+  const previewModelKey = previewFrom ? process.env.FINNOR_BEDROCK_MANTLE_API_KEY : undefined
+  if (previewFrom) {
+    apiEnv.NODE_OPTIONS = "--max-old-space-size=6144"
+    receipt.apiDevHeapMiB = 6144
+    if (previewModelKey) {
+      Object.assign(apiEnv, {
+        FINNOR_BEDROCK_MANTLE_API_KEY: previewModelKey,
+        FINNOR_LLM_TRANSPORT: "bedrock-mantle",
+        ...Object.fromEntries(["ANSWER", "CLASSIFICATION", "PLANNING", "CRITIC", "REPAIR"]
+          .map(purpose => [`LLM_PROVIDER_${purpose}`, "mantle-openai-oss"])),
+      })
+    }
+  } else if (compiledFrontend && profiles.has("z0") && process.platform === "linux") {
     // Next dev can restart its serving process during open browser reads when
     // the route graph crosses its heap threshold. Use the larger bounded heap
     // only on runners with enough available RAM for the rest of the stack.
@@ -406,7 +433,9 @@ try {
   const api = production?.spawned.api ? child("api", production.spawned.api, join(backend, "apps/api"), production.serverEnv)
     : child("api", [join(backend, "node_modules/next/dist/bin/next"), "dev", "-H", "127.0.0.1", "-p", "3101"], join(backend, "apps/api"), apiEnv)
   const frontend = production ? child("frontend", production.spawned.frontend, root, production.frontendServerEnv)
-    : child("frontend", [join(root, "node_modules/next/dist/bin/next"), "dev", "--webpack", "-H", "127.0.0.1", "-p", "3001"], root, appEnv)
+    : child("frontend", [join(root, "node_modules/next/dist/bin/next"), "dev", "--webpack", "-H", "127.0.0.1", "-p", "3001"], root,
+      previewFrom ? { ...appEnv, NEXT_PUBLIC_CENTROPY_PREVIEW_AUTH: "1",
+        ...(previewModelKey ? { NEXT_PUBLIC_CENTROPY_MODEL_DEFAULT: "mantle-openai-oss" } : {}) } : appEnv)
   // END
   const worker = ownsWorker ? null : child("worker", ["--import", require.resolve("tsx"), join(backend, "apps/worker/src/index.ts")], backend, workerEnv)
   for (const proc of [api, frontend, ...(worker ? [worker] : [])]) {

@@ -9,6 +9,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 
 const url = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").trim()
 const anonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "").trim()
+const preview = process.env.NEXT_PUBLIC_CENTROPY_PREVIEW_AUTH === "1"
 
 let clientPromise: Promise<SupabaseClient> | null = null
 
@@ -28,8 +29,11 @@ export function getSupabaseBrowser(): Promise<SupabaseClient> {
   }
   if (!clientPromise) {
     clientPromise = import("@supabase/supabase-js").then(({ createClient }) =>
-      createClient(url, anonKey, {
-        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+      createClient(preview ? window.location.origin : url, anonKey, {
+        auth: {
+          persistSession: true, autoRefreshToken: true, detectSessionInUrl: true,
+          ...(preview ? { storageKey: `sb-${new URL(url).hostname.split(".")[0]}-auth-token` } : {}),
+        },
       }),
     )
   }
