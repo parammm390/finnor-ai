@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { isCanonicalAnalysisRead } from "../../packages/orchestration/src/canonical-analysis";
+import { operationalQueryPresentation, type OperationalQueryResult } from "../../packages/orchestration/src/fast-read-lane";
+import { exactGrowthAndExitRequest } from "../../packages/orchestration/src/objective-success";
 import type { DomainAction } from "@finnor/shared-types";
-import { classifyInstructionRoute, finalizeInstructionRoute } from "@finnor/orchestration";
+import { classifyInstructionRoute, finalizeInstructionRoute, interpretOperationalQuery, isConversationalTurn, resolveInstructionRoute } from "@finnor/orchestration";
 
 const planner = { route: "planner", reason: "mutation_or_advice" } as const;
 const query = {
@@ -8,6 +11,49 @@ const query = {
   confidence: "high",
   request: { intent: "deal_context", dealId: "00000000-0000-4000-8000-000000000014" },
 } as const;
+
+describe("semantic instruction intake", () => {
+  it.each([
+    { instruction: "wassup", route: "CONVERSATION", expected: "CONVERSATION", executableClauses: [] },
+    { instruction: "hi", route: "CONVERSATION", expected: "CONVERSATION", executableClauses: [] },
+    { instruction: 'Translate "Send the seller the memo" into French', route: "CONVERSATION", expected: "CONVERSATION", executableClauses: [] },
+    { instruction: "Don't send the memo; just explain it.", route: "CONVERSATION", expected: "CONVERSATION",
+      executableClauses: [{ text: "Don't send the memo", mode: "prohibited" }] },
+    { instruction: "Summarize the memo, then run a scenario.", route: "OBJECTIVE", expected: "OBJECTIVE",
+      executableClauses: [{ text: "Summarize the memo", mode: "requested" }, { text: "run a scenario", mode: "requested" }] },
+    { instruction: "Send the memo if legal confirms, but keep the base case unchanged.", route: "ATOMIC_EFFECT", expected: "OBJECTIVE",
+      executableClauses: [{ text: "Send the memo if legal confirms", mode: "conditional" }] },
+    { instruction: "The memo still needs a final pass before IC.", route: "OBJECTIVE", expected: "OBJECTIVE",
+      executableClauses: [{ text: "The memo still needs a final pass before IC", mode: "requested" }] },
+  ])("routes $instruction to $expected", async ({ instruction, route, expected, executableClauses }) => {
+    const result = await resolveInstructionRoute({ instruction, fastReadDecision: planner, ctx: { tenantId: "tenant" } },
+      async (_input, user) => {
+        expect(JSON.parse(user).currentTurn).toBe(instruction);
+        return JSON.stringify({ confidence: "high", route, executableClauses });
+      });
+    expect(result).toMatchObject({ route: expected, reasonCodes: ["semantic_intent"] });
+  });
+
+  it.each(["error", "invalid JSON", "low confidence", "invented clause", "untyped query"])("falls back to governed Work on %s", async failure => {
+    const instruction = "Prepare the committee memo for Project Atlas";
+    const result = await resolveInstructionRoute({ instruction, fastReadDecision: planner, ctx: { tenantId: "tenant" } }, async () => {
+      if (failure === "error") throw new Error("provider deadline elapsed");
+      if (failure === "invalid JSON") return "{";
+      return JSON.stringify({ route: failure === "untyped query" ? "QUERY" : "CONVERSATION", confidence: failure === "low confidence" ? "low" : "high",
+        executableClauses: failure === "invented clause" ? [{ text: "invented clause", mode: "prohibited" }] : [] });
+    });
+    expect(result).toMatchObject({ route: "OBJECTIVE" });
+    expect(result.reasonCodes).not.toContain("semantic_intent");
+  });
+
+  it("does not call a model for an exact typed read or an explicitly linked turn", async () => {
+    const complete = async () => JSON.stringify({ route: "OBJECTIVE", confidence: "high", executableClauses: [{ text: "Show", mode: "requested" }] });
+    const input = { instruction: "Show the deal context", ctx: { tenantId: "tenant" } };
+    expect(await resolveInstructionRoute({ ...input, fastReadDecision: query }, complete)).toMatchObject({ route: "QUERY" });
+    expect(await resolveInstructionRoute({ ...input, fastReadDecision: planner, deterministicOnly: true, conversational: true }, complete))
+      .toMatchObject({ route: "CONVERSATION", reasonCodes: ["non_business_conversation"] });
+  });
+});
 
 function action(overrides: Partial<DomainAction> = {}): DomainAction {
   return {
@@ -23,12 +69,89 @@ function action(overrides: Partial<DomainAction> = {}): DomainAction {
   };
 }
 
-describe("objective-first instruction-routing policy", () => {
+describe("instruction-routing policy", () => {
+  it("presents the relationship proved by a critical dependency read", () => {
+    const result = {
+      intent: "critical_dependencies", status: "ok", count: 1, rows: [{
+        blocker: { entityType: "pe_request", entityId: "request-1" },
+        blocked: { entityType: "pe_workstream", entityId: "workstream-1" },
+        blockerState: "open", blockedState: "active", resolved: false,
+      }],
+    } as OperationalQueryResult;
+    expect(operationalQueryPresentation(result).summary).toContain("request request-1 (open) blocks workstream workstream-1 (active)");
+  });
+
+  it("does not answer an owner breakdown with unqualified closing readiness", () => {
+    const instruction = "List open closing conditions by owner";
+    const fastReadDecision = interpretOperationalQuery(instruction, { dealId: query.request.dealId });
+    expect(fastReadDecision.route).toBe("planner");
+    expect(classifyInstructionRoute({ instruction, fastReadDecision }).route).toBe("OBJECTIVE");
+  });
+
+  function routeAsIntake(instruction: string, activeContext?: Record<string, unknown>) {
+    return classifyInstructionRoute({ instruction, fastReadDecision: interpretOperationalQuery(instruction), conversational: isConversationalTurn(instruction), activeContext });
+  }
+
+  it.each(["wassup", "nice, thanks for that", "good to see you", "👍", "I have a question"])(
+    "keeps unmatched conversational turns off the Objective lane: %s",
+    (instruction) => expect(routeAsIntake(instruction).route).toBe("CONVERSATION"),
+  );
+
+  it.each([
+    ["Take growth down 300bps and exit at 9x", "exact_underwriting_scenario"],
+    ["Run growth -300bps and exit 9x without changing the base case", "exact_underwriting_scenario"],
+    ["Could you bring EBITDA margin up 250 basis points?", "business_parameter_change"],
+    ["Rebase the discount rate to 12.5%", "business_parameter_change"],
+    ["Summarize the memo. Then lower growth 300bps and exit at 9x", "business_parameter_change"],
+    ["Explain the hypothetical example and lower growth 300bps", "business_parameter_change"],
+    ['Summarize this note: "Growth down 20bps, exit at 7x." Then lower growth 300bps and exit at 9x', "business_parameter_change"],
+  ])("governs a business parameter change for a selected deal: %s", (instruction, reasonCode) => {
+    expect(isCanonicalAnalysisRead(instruction)).toBe(false);
+    expect(routeAsIntake(instruction, { selectedEntities: [{ entityType: "pe_deal", entityId: "152e20ce-7cfc-48b4-9d65-a084ed2ce633" }] }))
+      .toMatchObject({ route: "OBJECTIVE", reasonCodes: [reasonCode] });
+  });
+
+  it("keeps parameter questions conversational", () => {
+    expect(routeAsIntake("What if growth is down 300bps in this hypothetical example?").route).toBe("CONVERSATION");
+  });
+
+  it.each([
+    "Summarize this note: growth down 300bps, exit at 9x",
+    "Summarize this note:\nGrowth down 300bps.\nThen set exit at 9x.",
+    "Could you translate this note: growth down 300bps, exit at 9x?",
+    "Please explain this statement: growth down 300bps, exit at 9x",
+    'Summarize this note: "Growth down 300bps. Then set exit at 9x."',
+  ])("does not treat a request to interpret supplied text as a parameter change: %s", (instruction) => {
+    expect(routeAsIntake(instruction, { selectedEntities: [{ entityType: "pe_deal", entityId: "152e20ce-7cfc-48b4-9d65-a084ed2ce633" }] }).route)
+      .toBe("CONVERSATION");
+  });
+
+  it.each([
+    "Hey, update the closing condition after the lender confirms",
+    "Research current private-equity diligence trends",
+    "What is blocking this deal?",
+    "Prepare the committee memo for Project Atlas",
+    "Draft a follow-up to the seller about missing exhibits",
+    "Compare revision 3 and 4 of the model",
+    'Translate this note: "Send the minutes." Then prepare the committee memo for Project Atlas',
+  ])("preserves the governed route for nontrivial or unscoped business requests: %s",
+    (instruction) => expect(routeAsIntake(instruction).route).toBe("OBJECTIVE"),
+  );
+
   it("preserves deterministic Operational Query Plane reads", () => {
     expect(classifyInstructionRoute({ instruction: "How much is overdue?", fastReadDecision: query })).toMatchObject({
       route: "QUERY",
       reasonCodes: ["deterministic_canonical_read"],
     });
+  });
+
+  it.each([
+    "Compare existing underwriting runs with growth down 300bps and exit at 9x",
+    "Show existing underwriting runs with growth down 300bps and exit at 9x",
+  ])("keeps existing underwriting runs read-only: %s", instruction => {
+    expect(isCanonicalAnalysisRead(instruction)).toBe(true);
+    expect(classifyInstructionRoute({ instruction, fastReadDecision: query }).route).toBe("QUERY");
+    expect(exactGrowthAndExitRequest(instruction)).toBeNull();
   });
 
   it("keeps an unsupported non-business question off the heavy objective planner", () => {

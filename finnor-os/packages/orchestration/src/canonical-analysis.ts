@@ -3,7 +3,7 @@ import type { BeliefClaim, EmployeeConversationContext, TenantContext } from "@f
 import { validateBeliefViewPin } from "../../private-equity/src/enterprise-beliefs";
 import { ensureSecretsLoaded } from "@finnor/security";
 import { buildConversationModelInput } from "./conversation-prompt";
-import { INFORMATIONAL_QUESTION, hasRequestedBusinessEffect, isReadOnlyConversationQuestion, isSuppliedAnalysisQuestion } from "./conversation-intent";
+import { INFORMATIONAL_QUESTION, businessParameterChangeClauses, hasRequestedBusinessEffect, isReadOnlyConversationQuestion, isSuppliedAnalysisQuestion, textInterpretationInstruction } from "./conversation-intent";
 import { resolveProviderForPurpose, resolveProviderForRequest, type LLMChannel, type LLMModelSelection } from "./llm";
 import { parseModelJson } from "./model-json";
 import type { AnswerEnvelope, OperationalQueryExecution } from "./fast-read-lane";
@@ -19,6 +19,7 @@ const ReviewSchema = z.object({ status: z.enum(["SUPPORTED", "UNSUPPORTED"]), is
 
 /** A read-only explanation is not a request to change its subject. */
 export function isCanonicalAnalysisRead(instruction: string): boolean {
+  if (textInterpretationInstruction(instruction) !== undefined || businessParameterChangeClauses(instruction).length) return false;
   if (isReadOnlyConversationQuestion(instruction) || hasRequestedBusinessEffect(instruction) || isSuppliedAnalysisQuestion(instruction)) return false;
   const text = instruction.replace(/\s+/g, " ").trim()
     .replace(/^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?/i, "");

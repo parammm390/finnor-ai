@@ -18,6 +18,7 @@ import { AnswerCanvas } from "../canvas/AnswerCanvas"
 import { readAnswerResult } from "../canvas/answer-result"
 import { CausalReplayPanel } from "../canvas/CausalReplayPanel"
 import { composeCanvasDocument, matchesCommitteeBasis } from "../canvas/canvas-compose"
+import { investigationProgress, objectiveReasonForDisplay } from "../canvas/investigation-progress"
 import { useCanvasSources } from "../canvas/use-canvas-sources"
 import { WorldExplorer } from "../world/WorldExplorer"
 import { LiveInstitutionalControl } from "../controls/LiveInstitutionalControl"
@@ -29,7 +30,7 @@ import { useThreadViewport, type ReadingPosition } from "../thread/use-thread-vi
 import { Composer, EMPTY_DRAFT, type ConversationDraft } from "../thread/Composer"
 import type { ConversationThreadSummary } from "../thread/thread-contract"
 import { readStoredModelSelection, writeStoredModelSelection, type ModelSelection } from "../thread/model-catalog"
-import { ExecutionObject, readExecution } from "../thread/ExecutionObject"
+import { ExecutionObject, inFlightAtomicStopId, readExecution } from "../thread/ExecutionObject"
 import { AssistantReplyText, useReplyArrival } from "../thread/AgentMotion"
 import type { PromptRunStatus } from "../thread/PromptBoxMotion"
 import { ObjectiveControl } from "../thread/ObjectiveControl"
@@ -60,6 +61,7 @@ interface SubmissionResponse {
   instructionId: string
   threadId: string
   workId: string
+  conversationOnly?: boolean
   objective?: { objectiveLoopId: string; state: string }
   projectionWarnings?: Array<{ code: string; stage: string }>
 }
@@ -197,6 +199,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
     writeStoredModelSelection(next)
   }
   const [assignmentsOpen, setAssignmentsOpen] = useState(false)
+  const [workDetailsKey, setWorkDetailsKey] = useState<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [density, setDensity] = useState<"comfortable" | "compact">("comfortable")
   const [responseWork, setResponseWork] = useState<{ threadId: string; workId: string } | null>(null)
@@ -266,10 +269,14 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
     positions: readingPositions,
   })
   const scopedTrace = trace?.scope === mutationScopeKey ? trace.snapshot : null
-  const visibleTrace = scopedTrace && (scopedTrace.instructionId === latestInstructionId || scopedTrace.instructionId === visiblePending?.instructionId) ? scopedTrace : null
+  const visibleTrace = scopedTrace && (
+    (latestInstructionMessage?.workId && scopedTrace.instructionId === latestInstructionId) ||
+    (responseWork?.threadId === threadId && responseWork?.workId === scopedTrace.lifecycle?.workId &&
+      scopedTrace.instructionId === visiblePending?.instructionId)
+  ) ? scopedTrace : null
   useEffect(() => {
-    if (latestInstructionId && !visiblePending) startTrace(latestInstructionId)
-  }, [latestInstructionId, visiblePending, startTrace])
+    if (latestInstructionId && latestInstructionMessage?.workId && !visiblePending) startTrace(latestInstructionId)
+  }, [latestInstructionId, latestInstructionMessage?.workId, visiblePending, startTrace])
   useEffect(() => {
     if (visiblePending && messages.some((message) => message.instructionId === visiblePending.instructionId && message.role === "user")) setPending(null)
   }, [messages, visiblePending])
@@ -353,7 +360,19 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
   const canvasLoading = canvasSources.work.status === "loading" || canvasSources.projection.status === "loading" || canvasSources.underwriting.status === "loading" || canvasSources.ic.status === "loading"
   const traceCanonicalWorkStatus = visibleTrace?.instructionId === latestInstructionId && latestInstructionMessage?.workId === canvasSources.work.data?.work.id
     ? canvasSources.work.data?.work.status ?? null : null
-  const pendingActionSignature = canvasSources.work.data?.actions.filter((action) => ["pending", "needs_human_review", "blocked_integration_unavailable"].includes(action.status)).map((action) => `${action.id}:${action.status}`).join("|") ?? ""
+  const pendingActionSignature = canvasWork?.actions.filter((action) => ["pending", "needs_human_review", "blocked_integration_unavailable"].includes(action.status)).map((action) => `${action.id}:${action.status}`).join("|") ?? ""
+  const progress = !worldMode && !draftArtifactInUrl && !replayWorkId && (threadId || busy)
+    ? investigationProgress({
+      submitting: busy,
+      trace: visibleTrace?.lifecycle?.workId && activeWorkId && visibleTrace.lifecycle.workId !== activeWorkId ? null : visibleTrace,
+      workStatus: visiblePending && !visiblePending.failed && visiblePending.instructionId !== latestInstructionId && !responseWork ? null : canvasWork?.work.status ?? null,
+      hasPendingReview: Boolean(pendingActionSignature),
+      blockedReason: objectiveReasonForDisplay(canvasWork?.objectiveLoop?.reason ?? null, canvasWork?.objectiveSteps.at(-1)?.failure),
+    }) : null
+  const detailsKey = `${auth.session?.user.id ?? "signed-out"}:${threadId ?? "home"}:${visiblePending?.instructionId ?? latestInstructionId ?? "none"}:${activeWorkId ?? "none"}`
+  const workDetailsOpen = workDetailsKey === detailsKey
+  const compactWork = Boolean(progress && !answerResult && !workDetailsOpen)
+  const objectiveNeedsInput = ["awaiting_approval", "blocked", "failed"].includes(canvasWork?.objectiveLoop?.state ?? "")
   const presenceState = presenceFromRuntime({ voiceListening, submitting: busy || Boolean(visiblePending), trace: threadId ? visibleTrace : null, workStatus: threadId ? traceCanonicalWorkStatus : null })
 
   function updateDraft(update: (previous: ConversationDraft) => ConversationDraft) {
@@ -393,8 +412,10 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
   }, [submittedReply])
   const restoringTrace = !visiblePending && visibleTrace?.instructionId === latestInstructionId
   const execution = visibleTrace ? readExecution(visibleTrace, traceCanonicalWorkStatus, restoringTrace) : null
-  const composerStop = execution?.stopInComposer && !redirecting
-    ? { requested: stopping, run: () => void stopInstruction() } : undefined
+  const composerStopId = (busy ? inFlightAtomicStopId(scopedTrace, pending?.instructionId) : null)
+    ?? (execution?.stopInComposer ? visibleTrace?.instructionId : null)
+  const composerStop = composerStopId && !redirecting
+    ? { requested: stopping, run: () => void stopInstruction(composerStopId) } : undefined
   const composerStatus: PromptRunStatus | null = stopping && execution?.status
     ? { ...execution.status, label: "Stopping instruction", tone: "active" }
     : execution?.status ?? (busy && !visibleTrace
@@ -449,7 +470,10 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
       void directory.refresh()
       if (!current()) return true
       setSubmittedInstruction({ threadId: currentThreadId, instructionId })
-      setResponseWork({ threadId: currentThreadId, workId: response.workId })
+      if (!response.conversationOnly) {
+        setResponseWork({ threadId: currentThreadId, workId: response.workId })
+        startTrace(response.instructionId)
+      } else { stopTrace(); setTrace(null) }
       if (response.projectionWarnings?.length) setSubmissionError({ scope: currentThreadId, message: "Work was accepted, but part of its conversation projection needs a refresh." })
       setRefreshToken((value) => value + 1)
       if (createdThread) selectCreatedThread(currentThreadId)
@@ -458,7 +482,10 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
       if (!current()) return false
       const recoverableWork = cause instanceof CentropyApiError && cause.details && typeof cause.details === "object" && "workId" in cause.details
         ? String((cause.details as { workId: unknown }).workId) : null
-      if (recoverableWork && currentThreadId) setResponseWork({ threadId: currentThreadId, workId: recoverableWork })
+      if (recoverableWork && currentThreadId) {
+        setResponseWork({ threadId: currentThreadId, workId: recoverableWork })
+        startTrace(instructionId)
+      }
       if (recoverableWork && currentThreadId && createdThread) {
         draftOrigin.current.delete(draftKey)
         void directory.refresh()
@@ -504,7 +531,6 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
         createdThread = true
       }
       setPending({ instructionId, threadId: currentThreadId, text: `Start ${title} for this Deal in ${mode} mode.`, failed: false })
-      startTrace(instructionId)
       const response = await centropyPost<{ outcomePack?: { workId?: string; instructionId?: string }; threadId?: string; projectionWarnings?: Array<{ stage: string; code: string }> }>("outcome-packs", {
         packId,
         input,
@@ -525,6 +551,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
       if (!current()) return
       if (response.threadId !== currentThreadId || response.outcomePack?.instructionId !== instructionId || !response.outcomePack.workId) throw new Error("Outcome Pack response did not confirm the selected Investigation and Work")
       setResponseWork({ threadId: currentThreadId, workId: response.outcomePack.workId })
+      startTrace(response.outcomePack.instructionId)
       if (response.projectionWarnings?.length) {
         if (response.projectionWarnings.some((warning) => warning.stage === "conversation turn")) setPending(null)
         setSubmissionError({ scope: currentThreadId, message: "Work started, but some Investigation links need a refresh. Inspect the Work record before continuing." })
@@ -538,7 +565,10 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
       if (!current()) return
       const recoverableWork = cause instanceof CentropyApiError && cause.details && typeof cause.details === "object" && "workId" in cause.details
         ? String((cause.details as { workId: unknown }).workId) : null
-      if (recoverableWork && currentThreadId) setResponseWork({ threadId: currentThreadId, workId: recoverableWork })
+      if (recoverableWork && currentThreadId) {
+        setResponseWork({ threadId: currentThreadId, workId: recoverableWork })
+        startTrace(instructionId)
+      }
       if (recoverableWork && currentThreadId && createdThread) {
         draftOrigin.current.delete(draftKey)
         void directory.refresh()
@@ -555,12 +585,12 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
     } finally { if (current()) setBusy(false) }
   }
 
-  async function stopInstruction() {
-    if (!visibleTrace || visibleTrace.terminal || stopping) return
+  async function stopInstruction(instructionId = visibleTrace?.instructionId) {
+    if (!instructionId || scopedTrace?.instructionId !== instructionId || scopedTrace.terminal || stopping) return
     const current = () => mutationIsCurrent(mutationScopeKey)
     setStopping(true)
     setSubmissionError(null)
-    try { await centropyPost(`instructions/${visibleTrace.instructionId}/cancel`, {}); if (current()) setRefreshToken((value) => value + 1) }
+    try { await centropyPost(`instructions/${instructionId}/cancel`, {}); if (current()) setRefreshToken((value) => value + 1) }
     catch (cause) { if (current()) setSubmissionError({ scope: noticeScope, message: userMessage(cause, "The instruction could not be stopped") }) }
     finally { if (current()) setStopping(false) }
   }
@@ -752,10 +782,12 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
               <div key={threadId ?? "world"} className="ct-thread__history" data-ready={investigation.loaded ? "true" : undefined}>
                 {messages.map(message => {
                   const workId = message.role === "assistant" ? message.workId : null
-                  const analysis = workId === activeWorkId && message.role === "assistant" ? answerResult?.analysis : null
+                  const analysis = workId && workId === activeWorkId && message.instructionId === latestInstructionId ? answerResult?.analysis : null
+                  const referenceOnly = workId && message.outcomeRefs.length > 0
+                    && message.originalText.startsWith(`Outcome recorded for Work ${workId} (input `)
                   const text = analysis && answerResult
                     ? `${answerResult.title}. ${analysis.status === "checked" ? "The calculation and its inputs are ready on the Canvas." : "The missing inputs are listed on the Canvas."}`
-                    : message.originalText
+                    : referenceOnly ? "Open the Canvas for the latest status or available result." : message.originalText
                   return <article className="ct-turn" data-role={message.role} data-turn-id={message.id} data-turn-sequence={message.sequence} key={message.id}>
                     <div className="ct-turn__identity">
                       <span>{message.role === "user" ? "You" : threadBot?.name ?? "Centropy"}</span>
@@ -767,7 +799,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
                       setResponseWork(threadId ? { threadId, workId } : null)
                       setAnswerWorkDetails(null)
                       setMobilePane("canvas")
-                    }}>View result <ArrowRight size={13} aria-hidden /></button> : null}
+                    }}>{compactWork && workId === activeWorkId ? "View progress" : "View result"} <ArrowRight size={13} aria-hidden /></button> : null}
                   </article>
                 })}
               </div>
@@ -775,11 +807,11 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
               {activeWorkId && canvasSources.work.data?.work.id === activeWorkId ? <VerifiedUnderwritingOutcome work={canvasSources.work.data} underwriting={canvasSources.underwriting.data} dealId={canvasRoot?.entityType === "pe_deal" ? canvasRoot.entityId : null} onOpenCanvas={() => setMobilePane("canvas")} /> : null}
               {visiblePending && !messages.some((message) => message.instructionId === visiblePending.instructionId && message.role === "user") ? <article className="ct-turn" data-role="user" data-pending="true"><div className="ct-turn__identity"><span>YOU</span><span>{visiblePending.failed ? "Submission needs attention" : "Submitting"}</span></div><p>{visiblePending.text}</p></article> : null}
               {visibleTrace ? <ExecutionObject trace={visibleTrace} stopping={stopping} onStop={() => void stopInstruction()} canonicalWorkStatus={traceCanonicalWorkStatus} restoringHistory={restoringTrace} stopInComposer={composeAvailable && Boolean(composerStop)} /> : null}
-              {!answerResult && (canvasRoot?.entityType === "pe_deal" || canvasSources.work.data?.outcomePack) ? <Suspense fallback={<p className="ct-thread__notice">Reading bounded missions…</p>}><OutcomePacks root={canvasRoot} run={canvasSources.work.data?.work.id === activeWorkId ? canvasSources.work.data.outcomePack : null} onStart={aiCapacityDisabled === false ? startOutcomePack : undefined} /></Suspense> : null}
+              {!compactWork && !answerResult && (canvasRoot?.entityType === "pe_deal" || canvasSources.work.data?.outcomePack) ? <Suspense fallback={<p className="ct-thread__notice">Reading bounded missions…</p>}><OutcomePacks root={canvasRoot} run={canvasSources.work.data?.work.id === activeWorkId ? canvasSources.work.data.outcomePack : null} onStart={aiCapacityDisabled === false ? startOutcomePack : undefined} /></Suspense> : null}
               {activeWorkId && canvasSources.work.data?.work.id === activeWorkId && ["failed", "recovery"].includes(canvasSources.work.data.work.status) ? <Suspense fallback={<p className="ct-thread__notice">Reading Work recovery…</p>}><WorkRecovery key={activeWorkId} aggregate={canvasSources.work.data} current={canvasSources.work.status === "ready"} onChanged={() => { setRefreshToken((value) => value + 1); setCanvasRefresh((value) => value + 1) }} /></Suspense> : null}
               {activeWorkId && canvasSources.work.data?.work.id === activeWorkId && pendingActionSignature ? <Suspense fallback={<p className="ct-thread__notice">Reading governed effects…</p>}><PendingEffects key={activeWorkId} aggregate={canvasSources.work.data} current={canvasSources.work.status === "ready"} refreshKey={pendingActionSignature} onChanged={() => { setRefreshToken((value) => value + 1); setCanvasRefresh((value) => value + 1) }} /></Suspense> : null}
               {activeWorkId && !answerResult ? <><button type="button" className="ct-workforce-toggle" aria-expanded={assignmentsOpen} onClick={() => setAssignmentsOpen((value) => !value)}>{assignmentsOpen ? "Close specialist assignments" : "Inspect specialist assignments"}</button>{assignmentsOpen ? <Suspense fallback={<p className="ct-thread__notice">Opening specialist assignments…</p>}><WorkforceAssignments key={activeWorkId} workId={activeWorkId} aggregate={canvasSources.work.data?.work.id === activeWorkId ? canvasSources.work.data : null} onChanged={() => { setRefreshToken((value) => value + 1); setCanvasRefresh((value) => value + 1) }} /></Suspense> : null}</> : null}
-              {activeWorkId && activeObjectiveId ? <ObjectiveControl key={activeWorkId} workId={activeWorkId} source={canvasSources.work} redirecting={redirecting} onRedirectToggle={() => setRedirectScope(redirecting ? null : mutationScopeKey)} onChanged={() => { setRefreshToken((value) => value + 1); setCanvasRefresh((value) => value + 1) }} /> : null}
+              {activeWorkId && activeObjectiveId && (!compactWork || objectiveNeedsInput || redirecting) ? <ObjectiveControl key={activeWorkId} workId={activeWorkId} source={canvasSources.work} compact={compactWork} redirecting={redirecting} onRedirectToggle={() => setRedirectScope(redirecting ? null : mutationScopeKey)} onChanged={() => { setRefreshToken((value) => value + 1); setCanvasRefresh((value) => value + 1) }} /> : null}
               {controlNotice?.scope === noticeScope ? <p className="ct-thread__notice" role="status">{controlNotice.message}</p> : null}
               {submissionNotice}
             </div>
@@ -797,6 +829,11 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
           onInspectWork={() => setAnswerWorkDetails(activeWorkId)}
           onDownloadBrief={activeWorkId ? () => centropyDownload(`works/${activeWorkId}`, "finnor-valuation-diligence-brief.md", { export: "valuation-brief" }) : undefined} /> : <>
         {answerResult && answerWorkDetails === activeWorkId && !worldMode ? <button type="button" className="ct-answer__work-link" onClick={() => setAnswerWorkDetails(null)}>Back to answer</button> : null}
+        {progress && !answerResult ? <section className="ct-investigation-progress">
+          <div role="status"><span className="ct-eyebrow">INVESTIGATION</span><h2>{progress.title}</h2><p>{progress.detail}</p></div>
+          {threadId && canvasDocument ? <button type="button" className="ct-answer__work-link" aria-expanded={workDetailsOpen} onClick={() => setWorkDetailsKey(workDetailsOpen ? null : detailsKey)}>{workDetailsOpen ? "Hide details" : "Details"}</button> : null}
+        </section> : null}
+        {!compactWork ? <>
         {ready && !auth.roleLoading && !replayWorkId && activeWorkId && canvasSources.work.status === "ready"
           && !canvasSources.work.error && canvasSources.work.data?.work.id === activeWorkId
           && canvasSources.work.data.read?.complete === true
@@ -810,6 +847,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
           : threadId ? replayWorkId ? <CausalReplayPanel workId={replayWorkId} onClose={() => selectReplayWorkId(null)} /> : canvasDocument ? <CanvasDocument key={basisIntent ? JSON.stringify([threadId, basisIntent]) : threadId} basisReview={{ href: basisRequested ? null : basisHref, historical: basisRequested, canVote: canvasSources.underwriting.status === "ready" && canvasDocument.blocks.some(block => block.type === "decision_basis" && block.payload.nextAction === "review_vote") }} onFocusThread={focusCurrentComposer} onChooseSource={openWorld} onSelectProgramWork={(workId) => {invalidateSelection();setResponseWork({threadId,workId});setRefreshToken(value=>value+1);setCanvasRefresh(value=>value+1)}} document={canvasDocument} root={canvasRoot} sourceErrors={canvasErrors} refreshing={canvasLoading} onRefresh={() => setCanvasRefresh((value) => value + 1)} onRefreshUnderwriting={() => setUnderwritingRefresh((value) => value + 1)} work={canvasWork} underwriting={canvasSources.underwriting.data} underwritingReady={canvasSources.underwriting.status === "ready"} ic={canvasIc} icReady={canvasSources.ic.status === "ready"} onSelectIcCase={selectIcCase} onOpenReplay={selectReplayWorkId} onInspectEntity={(id) => { const node = canvasSources.projection.data?.nodes.find((item) => `${item.ref.type}:${item.ref.id}` === id); if (node && canvasRoot) { invalidateSelection(); setFocusedObject(node.ref); router.push(worldHref(canvasRoot, node.ref)) } }} /> : investigation.status === "loading" || canvasLoading ? <p className="ct-canvas__loading" role="status">Assembling Canvas from persisted records…</p> : <div className="ct-canvas__invalid" role="alert"><h2>Canvas unavailable</h2><p>The typed document could not be composed from the current source records.</p><button type="button" onClick={() => setCanvasRefresh((value) => value + 1)}>Retry from sources</button></div>
           : draftArtifactInUrl ? <Suspense fallback={<p role="status">Reading the exact artifact draft…</p>}><StandaloneArtifactCanvas key={`${searchParams.get("artifactDocumentId")}:${searchParams.get("artifactVersionId")}`} documentId={searchParams.get("artifactDocumentId")!} initialVersionId={searchParams.get("artifactVersionId")!} onClose={() => { invalidateSelection(); const query = new URLSearchParams(routeQuery); for (const key of ["artifactMode", "artifactDocumentId", "artifactVersionId"]) query.delete(key); router.replace(`${pathname}${query.size ? `?${query}` : ""}`, { scroll: false }) }} onVersionChange={(id) => { if (!UUID.test(id)) return; invalidateSelection(); const query = new URLSearchParams(routeQuery); query.set("artifactVersionId", id); router.replace(`${pathname}?${query}`, { scroll: false }) }} /></Suspense>
           : <HomeCanvas onOpenInvestigation={openInvestigation} />}
+        </> : null}
         </>}
       </main>
     </div>}

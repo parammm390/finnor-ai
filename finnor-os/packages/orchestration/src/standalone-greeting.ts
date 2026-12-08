@@ -1,4 +1,3 @@
-// Share the exact classifier between intake, the no-model reply and compaction.
 export function standaloneGreetingLocale(instruction: string): "en" | "es" | "pt" | null {
   const value = instruction.trim().replace(/\s+/g, " ").normalize("NFC");
   if (value.length > 500) return null;
@@ -8,7 +7,7 @@ export function standaloneGreetingLocale(instruction: string): "en" | "es" | "pt
   return null;
 }
 
-export function standaloneGreetingReply(instruction: string): string | null {
+export function legacyGreetingReply(instruction: string): string | null {
   const locale = standaloneGreetingLocale(instruction);
   if (!locale) return null;
   return {

@@ -1566,5 +1566,6 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/orchestration/src/installation-templates.ts",
   "finnor-os/packages/epistemic-runtime/src/price-leakage.ts",
   "finnor-os/packages/tools/src/compute-receipt.ts",
-  "finnor-os/packages/underwriting/src/branch.ts"
+  "finnor-os/packages/underwriting/src/branch.ts",
+  "src/components/centropy/canvas/investigation-progress.ts"
 ] as const;

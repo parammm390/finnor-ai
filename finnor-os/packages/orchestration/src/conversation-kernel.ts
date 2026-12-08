@@ -1,5 +1,4 @@
 import { resolveCanonicalHumanPrincipal } from "@finnor/authority";
-import { standaloneGreetingLocale } from "./standalone-greeting";
 import { hydrateConversationMemory, scheduleConversationCompaction } from "./conversation-memory";
 import { isReadOnlyConversationQuestion } from "./conversation-intent";
 import { logWithTrace } from "@finnor/tools";
@@ -429,9 +428,7 @@ export async function prepareEmployeeConversationTurn(params: {
   prepared.context = await hydrateConversationMemory({
     tenantId: params.ctx.tenantId, input: prepared.userMessage, context: prepared.context, lexicalOnly: params.deterministicRead,
   });
-  // A greeting is still durable. Let the next substantive turn schedule
-  // memory maintenance over this retained source rather than queueing it now.
-  if (!params.deterministicRead && standaloneGreetingLocale(params.instruction) === null) {
+  if (!params.deterministicRead) {
     try {
       await scheduleConversationCompaction({ tenantId: params.ctx.tenantId, ownerEmployeeId: employeeId, threadId: thread.id, throughSequence: appended.message.sequence });
     } catch (error) {
@@ -478,6 +475,7 @@ export async function persistEmployeeAssistantTurn(params: {
   workId?: string;
   workInputId?: string;
   outcomeRefs: Array<Record<string, unknown>>;
+  linkWork?: boolean;
   /** Non-sensitive stand-in REQUIRED for outcome-bearing turns (R1). */
   referenceText?: string;
 }): Promise<EmployeeConversationMessage> {
@@ -502,8 +500,8 @@ export async function persistEmployeeAssistantTurn(params: {
     tenantId: params.tenantId,
     ownerEmployeeId: params.employeeId,
     threadId: params.threadId,
-    ...(params.workId ? { activeWorkId: params.workId } : {}),
-    outcomeRefs: params.outcomeRefs,
+    ...(params.workId && params.linkWork !== false ? { activeWorkId: params.workId } : {}),
+    ...(params.linkWork !== false ? { outcomeRefs: params.outcomeRefs } : {}),
     sourceUserMessage: { instructionId: params.instructionId },
   });
   await mirrorConversationMessageToZep({

@@ -29,6 +29,11 @@ export function readExecution(trace: InstructionTraceSnapshot, canonicalWorkStat
   return { display, workStatus, canonicalTerminal, superseded, awaitingHistory, canStop, stopInComposer, status }
 }
 
+export function inFlightAtomicStopId(trace: InstructionTraceSnapshot | null, submittedId?: string): string | null {
+  if (!trace || trace.instructionId !== submittedId || !readExecution(trace).canStop) return null
+  return trace.events.some(event => event.phase === "planning" && event.payload.route === "atomic_effect") ? trace.instructionId : null
+}
+
 export function ExecutionObject({ trace, stopping, onStop, canonicalWorkStatus, restoringHistory = false, stopInComposer = false }: {
   trace: InstructionTraceSnapshot
   stopping: boolean

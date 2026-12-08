@@ -9,8 +9,8 @@ import { aiCapacityUnavailable, modelSelectionUnavailable, productionAiCapacityD
 import { assertCurrentEmployeeWorkOwner, receiveWork, attachValidatedWorkInputContext, recordWorkResponse, readWorkInputResponse, transitionWork, workAggregate, withTenant, workEvents, domainActions, businessEffects, WorkQueryInProgressError, WorkControlAuthorizationError } from "@finnor/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { EconomicReadReplySchema, type EmployeeConversationContext } from "@finnor/shared-types";
-import { classifyInstructionRoute, deterministicQueryHash, interactionAwareOperationalDecision, interpretOperationalQuery, isConversationalTurn, OperatingInteractionContextError, resolveOperatingInteractionContext } from "@finnor/orchestration";
-import { linkEmployeeConversationTurnToWork, persistEmployeeAssistantTurn, prepareEmployeeConversationTurn, previewEmployeeConversationTurn, standaloneGreetingReply } from "@finnor/orchestration";
+import { classifyConversationTurn, classifyInstructionRoute, deterministicQueryHash, resolveInstructionRoute, interactionAwareOperationalDecision, interpretOperationalQuery, OperatingInteractionContextError, resolveOperatingInteractionContext } from "@finnor/orchestration";
+import { linkEmployeeConversationTurnToWork, persistEmployeeAssistantTurn, prepareEmployeeConversationTurn, previewEmployeeConversationTurn } from "@finnor/orchestration";
 import { randomUUID } from "node:crypto";
 import { assertEconomicReadReplyAccess, storedEconomicQuery, answerEconomicQuery, economicReadForInput } from "@finnor/orchestration";
 import { PeDomainError } from "@finnor/private-equity/src/types";
@@ -164,10 +164,10 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
     const resolveContext = (context: unknown, workId?: string) => resolveOperatingInteractionContext({
       tenantId: ctx.tenantId, context, channel: body.data.channel, workId,
     });
-    const prepareTurn = (activeContext: Awaited<ReturnType<typeof resolveContext>>, id: string, workId: string, workInputId: string, deterministicRead: boolean) =>
+    const prepareTurn = (activeContext: Awaited<ReturnType<typeof resolveContext>>, id: string, deterministicRead: boolean, linkedWork?: { workId: string; workInputId: string }) =>
       prepareEmployeeConversationTurn({
         ctx, threadId: body.data.threadId, instruction: body.data.instruction, instructionId: id,
-        workId, workInputId, idempotencyKey: body.data.idempotencyKey, channel: body.data.channel,
+        ...linkedWork, idempotencyKey: body.data.idempotencyKey, channel: body.data.channel,
         transportSessionId: body.data.sessionId, activeContext: activeContext && { ...activeContext },
         deterministicRead,
       });
@@ -187,26 +187,35 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
       }
       return resolveContext({ ...base, selectedEntities: [...selected.values()] }, workId);
     };
-    const classify = (activeContext: Awaited<ReturnType<typeof resolveContext>>, conversationContext: Pick<EmployeeConversationContext, "exactRecentMessages">, id: string) => {
+    const classify = async (activeContext: Awaited<ReturnType<typeof resolveContext>>, conversationContext: Pick<EmployeeConversationContext, "exactRecentMessages">, id: string, deterministicOnly = false) => {
       const fastReadDecision = interactionAwareOperationalDecision(interpretOperationalQuery(body.data.instruction), activeContext, body.data.instruction);
-      const instructionRouteDecision = classifyInstructionRoute({ instruction: body.data.instruction, fastReadDecision, activeContext,
+      const turn = classifyConversationTurn(body.data.instruction, { conversationContext, instructionId: id });
+      const input = { instruction: body.data.instruction, fastReadDecision, activeContext,
         conversational: fastReadDecision.route === "fast_read" && (fastReadDecision.request.intent === "company_revenue" || fastReadDecision.request.intent === "stock_quote")
-          ? false : isConversationalTurn(body.data.instruction, { conversationContext, instructionId: id }) });
+          ? false : turn !== null, ctx, channel: body.data.channel, instructionId: id, messages: conversationContext.exactRecentMessages,
+        deterministicOnly: Boolean(body.data.workId) || turn === "capability_discovery" || productionAiCapacityDisabled(), signal: req.signal };
+      if (deterministicOnly) return { fastReadDecision, instructionRouteDecision: classifyInstructionRoute(input) };
+      if (fastReadDecision.route === "fast_read") {
+        const exact = classifyInstructionRoute(input);
+        if (exact.route === "QUERY") return { fastReadDecision, instructionRouteDecision: exact };
+      }
+      await enforceRouteRateLimit(`intake:${ctx.tenantId}`, Number(process.env.RATE_LIMIT_INTAKE_PER_MINUTE ?? 20));
+      const instructionRouteDecision = await resolveInstructionRoute(input);
       return { fastReadDecision, instructionRouteDecision };
     };
-    const inspectRoute = async (id: string, workId?: string) => {
+    const inspectRoute = async (id: string, workId?: string, deterministicOnly = false) => {
       const baseContext = await resolveContext(body.data.activeContext, workId);
       const preview = await previewEmployeeConversationTurn({
         ctx, threadId: body.data.threadId, instruction: body.data.instruction, instructionId: id,
         workId, activeContext: baseContext && { ...baseContext },
       });
       const activeContext = await enrichContext(baseContext, preview, workId);
-      return { baseContext, activeContext, route: classify(activeContext, preview, id) };
+      return { baseContext, activeContext, route: await classify(activeContext, preview, id, deterministicOnly) };
     };
     let preflight: {
       baseContext: Awaited<ReturnType<typeof resolveContext>>;
       activeContext: Awaited<ReturnType<typeof resolveContext>>;
-      route: ReturnType<typeof classify>;
+      route: Awaited<ReturnType<typeof classify>>;
     } | undefined;
     let modelSelection: ModelSelectionInput | undefined;
     const selection = body.data.modelSelection;
@@ -215,7 +224,7 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
       if (workId) await assertCurrentEmployeeWorkOwner(ctx.tenantId, workId, ctx.employeeId ?? ctx.userId);
       const unavailable = modelSelectionUnavailable(selection);
       try {
-        preflight = await inspectRoute(instructionId, workId);
+        preflight = await inspectRoute(instructionId, workId, true);
         compute.selectedLane = routeToComputeLane(preflight.route.instructionRouteDecision.route);
       } catch (error) {
         // An available selection can still be accepted for recovery if enrichment fails.
@@ -320,11 +329,13 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
     let routing;
     let prepared;
     try {
-      routing = preflight ?? await inspectRoute(received.instructionId, received.workId);
+      routing = preflight?.route.instructionRouteDecision.route === "QUERY"
+        ? preflight : await inspectRoute(received.instructionId, received.workId);
       const deterministicRead = routing.route.instructionRouteDecision.route === "QUERY";
       compute.selectedLane = routeToComputeLane(routing.route.instructionRouteDecision.route);
       const baseContext = routing.baseContext;
-      const prepare = () => prepareTurn(baseContext, received.instructionId, received.workId, received.workInputId, deterministicRead);
+      const prepare = () => prepareTurn(baseContext, received.instructionId, deterministicRead,
+        body.data.workId ? { workId: received.workId, workInputId: received.workInputId } : undefined);
       prepared = deterministicRead ? await runDeterministicRead(prepare) : await prepare();
     } catch (error) {
       if (error instanceof OperatingInteractionContextError) {
@@ -352,13 +363,6 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
         return await recoverableWorkError(error, ctx.tenantId, received);
       }
     }
-    try {
-      if (instructionRouteDecision.route !== "QUERY") {
-        await enforceRouteRateLimit(`intake:${ctx.tenantId}`, Number(process.env.RATE_LIMIT_INTAKE_PER_MINUTE ?? 20));
-      }
-    } catch (error) {
-      return await recoverableWorkError(error, ctx.tenantId, received);
-    }
     const requiresModel = instructionRouteDecision.route !== "QUERY";
     if (productionAiCapacityDisabled() && requiresModel) {
       return recoverableWorkError(
@@ -382,7 +386,7 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
         return await recoverableWorkError(error, ctx.tenantId, received, 503, { code: "worker_fleet_unavailable" });
       }
     }
-    try {
+    if (instructionRouteDecision.route !== "CONVERSATION" || body.data.workId) try {
       await linkEmployeeConversationTurnToWork({
         tenantId: ctx.tenantId,
         employeeId: prepared.employeeId,
@@ -482,8 +486,12 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
           businessEffectId: effect?.id ?? null, semanticHash: effect?.semanticHash ?? null, businessEffect: effect?.effect ?? null };
       });
     }) : undefined;
+    const conversationOnly = instructionRouteDecision.route === "CONVERSATION" && !body.data.workId
+      && result.answer?.intent === "conversation" && !result.answer.analysis && !result.answer.documentReviewReceipt
+      && !result.query && !result.objective && result.actions.length === 0;
     const response = {
       planned: result.actions,
+      ...(conversationOnly ? { conversationOnly: true } : {}),
       ...(preparedEffects ? { prepared: preparedEffects } : {}),
       ...(result.answer ? { answer: result.answer } : {}),
       ...(result.query ? { query: result.query } : {}),
@@ -497,17 +505,16 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
     const responseText = assistantText(result);
     const financialResult = result.query?.request.intent === "company_revenue" || result.query?.request.intent === "stock_quote";
     const projectionError = (error: unknown) => financialResult ? new Error("Ancillary financial read projection failed") : error;
-    const outcomeRefs: Array<Record<string, unknown>> = [
+    const outcomeRefs: Array<Record<string, unknown>> = conversationOnly ? [
+      { kind: "conversation_answer" },
+    ] : [
       { kind: "work", id: received.workId },
       { kind: "work_input", id: received.workInputId },
       ...result.actions.map((action) => ({ kind: "domain_action", id: action.id, status: action.status })),
       ...(result.objective ? [{ kind: "objective_loop", id: result.objective.objectiveLoopId, state: result.objective.state }] : []),
       ...(result.query ? [{ kind: "work_query", intent: result.query.request.intent, asOf: result.query.result.asOf }] : []),
     ];
-    const greeting = instructionRouteDecision.route === "CONVERSATION" ? standaloneGreetingReply(body.data.instruction) : null;
-    // Only the fixed, source-free greeting can stand in for its own Work reference.
-    const referenceText = greeting && result.answer?.intent === "conversation" && responseText === greeting
-      ? greeting : `Outcome recorded for Work ${received.workId} (input ${received.workInputId}); ${outcomeRefs.length} reference(s). Financial detail is available after a current authorization check.`;
+    const referenceText = conversationOnly ? "This reply is unavailable under current access." : `Outcome recorded for Work ${received.workId} (input ${received.workInputId}); ${outcomeRefs.length} reference(s). Financial detail is available after a current authorization check.`;
     try {
       const assistantMessage = await persistEmployeeAssistantTurn({
         tenantId: ctx.tenantId,
@@ -520,12 +527,15 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
         workInputId: received.workInputId,
         outcomeRefs,
         referenceText,
+        linkWork: !conversationOnly,
       });
-      Object.assign(response, { assistantMessage });
+      Object.assign(response, { assistantMessage: conversationOnly
+        ? { ...assistantMessage, workId: null, workInputId: null, outcomeRefs: [] }
+        : assistantMessage });
     } catch (error) {
       reportAncillaryProjectionFailure(projectionWarnings, "assistant message", projectionError(error));
     }
-    try {
+    if (!conversationOnly) try {
       await linkEmployeeConversationTurnToWork({
         tenantId: ctx.tenantId,
         employeeId: prepared.employeeId,

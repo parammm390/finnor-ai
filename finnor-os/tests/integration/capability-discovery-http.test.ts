@@ -7,13 +7,14 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closePool, configureTenantVertical, recordWorkResponse, transitionWork, WorkControlAuthorizationError } from "@finnor/db";
 import { observeOriginalWork } from "../../packages/orchestration/src/project-z/z0-convergence/original-work-observation";
-import { FinnorOrchestrator, prepareEmployeeConversationTurn, registerProvider } from "@finnor/orchestration";
+import { createDefaultPluginRegistry, FinnorOrchestrator, prepareEmployeeConversationTurn, registerProvider } from "@finnor/orchestration";
+import { configureAgentProfile } from "../../packages/orchestration/src/workforce-runtime";
 import { assertDisposableDatabaseTarget } from "../../packages/db/production-target-guard";
 import { CURRENT_MIGRATION_HEAD } from "../../packages/db/migration-head";
 import { browserHttpFixture } from "../../scripts/v2/browser-http-fixture.mjs";
 import { startHeartbeat } from "../../apps/worker/src/heartbeat";
 import { readWorkerFleetReadiness } from "../../apps/api/lib/worker-readiness";
-import { createDeal } from "@finnor/private-equity";
+import { createClosingCondition, createDeal, createWorkstream } from "@finnor/private-equity";
 
 // This real intake regression owns routing, persisted thread continuity and the
 // read-only result. Phrase tests and context-loader tests cannot observe them.
@@ -42,8 +43,8 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     }, null, 2) + "\n");
   }
 
-  async function submit(instruction: string, threadId?: string, identity: "actor" | "other" = "actor") {
-    const input = { instruction, channel: "text", idempotencyKey: randomUUID(), ...(threadId ? { threadId } : {}) };
+  async function submit(instruction: string, threadId?: string, identity: "actor" | "other" = "actor", activeContext?: unknown) {
+    const input = { instruction, channel: "text", idempotencyKey: randomUUID(), ...(threadId ? { threadId } : {}), ...(activeContext ? { activeContext } : {}) };
     const response = await http.request("actions", input, identity);
     const workId = response.body.workId;
     const state = workId ? {
@@ -79,7 +80,12 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     process.env.RATE_LIMIT_INTAKE_PER_MINUTE = "1000";
     process.env.LLM_PROVIDER_ANSWER_TEXT = `discovery-${runId}`;
     registerProvider(`discovery-${runId}`, () => ({ name: `discovery-${runId}`, contextWindowTokens: 131072, async complete(options) {
-      modelInputs.push(JSON.parse(options.user));
+      const input = JSON.parse(options.user);
+      if (typeof input.currentTurn === "string") {
+        const conversation = /^(?:hey|wassup|hello|hi)[.!?]*$/i.test(input.currentTurn);
+        return JSON.stringify({ route: "CONVERSATION", confidence: conversation ? "high" : "low", executableClauses: [] });
+      }
+      modelInputs.push(input);
       return "I can describe registered instruction capabilities. Execution requires current authority and configuration.";
     } }));
     await configureTenantVertical({ tenantId, verticalKey: "private_equity", expectedVersion: 0, createdBy: actorId, sourceSystem: "integration:capability-discovery" });
@@ -127,6 +133,25 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
       expect(result.body.answer.spokenSummary).toMatch(/registered/i);
       expect(result.body.answer.spokenSummary).toMatch(/authority/i);
     }
+  });
+
+  it.each(["What can you do?", "Hey", "wassup"])("rehydrates %s as a reply without selecting Work", async instruction => {
+    const result = await submit(instruction);
+    expectDiscovery(result);
+    expect(result.body.conversationOnly).toBe(true);
+    expect(result.body.answer.evidence).toEqual([expect.objectContaining({
+      source: instruction === "What can you do?" ? "planning_capability_manifest" : "conversation_model",
+    })]);
+    const thread = await http.read(`threads/${result.body.threadId}`);
+    expect(thread.status).toBe(200);
+    expect(thread.body.thread).toMatchObject({ activeWorkId: null, activeObjectiveLoopId: null });
+    expect(thread.body.messages.find((message: { role: string }) => message.role === "assistant")).toMatchObject({
+      originalText: result.body.answer.spokenSummary,
+      hydratedText: result.body.answer.spokenSummary,
+      workId: null,
+      workInputId: null,
+      outcomeRefs: [],
+    });
   });
 
   it("keeps a business command after a capability question on the objective boundary", async () => {
@@ -466,13 +491,109 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     expect(replay.body).toMatchObject({ ...first.body, duplicate: true });
   });
 
+  it.each([
+    { dealName: "Project Cedar", subject: "open closing conditions", intent: "closing_readiness", summary: "Obtain signed lender consent" },
+    { dealName: "Project Birch", subject: "deal workstreams", intent: "deal_workstreams", summary: "Closing conditions" },
+  ])("completes the default $dealName summary with verified $intent evidence", async ({ dealName, subject, intent, summary }) => {
+    const auth = { tenantId, userId: actorId, employeeId: actorId, role: "owner" } as const;
+    const owner = { partyType: "employee", partyId: actorId } as const;
+    const companyId = randomUUID();
+    const roleId = randomUUID();
+    await admin.query("INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind) VALUES($1,$2,$3,'Cedar target','other')", [companyId, tenantId, companyId]);
+    await admin.query("INSERT INTO finnor_os.employee_roles(id,tenant_id,key,name) VALUES($1,$2,$3,'Summary authority')", [roleId, tenantId, roleId]);
+    await admin.query("INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope) VALUES($1,$2,$3,'{\"kind\":\"tenant\"}')", [tenantId, actorId, roleId]);
+    await admin.query("INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required) VALUES($1,$2,'*','*','allow','high',false)", [tenantId, roleId]);
+    const dealId = String((await createDeal({ auth }, { name: dealName, targetOrganizationId: companyId, dealLeadEmployeeId: actorId, signedLoiAt: new Date(), targetClosingAt: new Date(Date.now() + 86_400_000) })).row.id);
+    const workstreamId = String((await createWorkstream({ auth }, { dealId, kind: "closing", name: "Closing conditions", owner })).row.id);
+    const unknown = await submit(`Prepare a short summary of ${subject} for ${dealName} Unregistered`);
+    expect(unknown.status, JSON.stringify(unknown.body)).toBe(422);
+    expect(unknown.body.error).toContain("identify the named deal");
+    expect(unknown.state).toMatchObject({ loops: [], queries: [] });
+    const selectedDeal = String((await createDeal({ auth }, { name: `${dealName} Alternate`, targetOrganizationId: companyId,
+      dealLeadEmployeeId: actorId, signedLoiAt: new Date(), targetClosingAt: new Date(Date.now() + 86_400_000) })).row.id);
+    const selected = { entityType: "pe_deal", entityId: selectedDeal };
+    const historical = await submit(`Prepare a short summary of ${subject} for ${dealName} as of yesterday`, undefined, "actor", {
+      version: 1, capturedAt: new Date().toISOString(), source: "text", selectedEntities: [selected], businessRoot: selected,
+      excludedEntities: [], filters: [], surface: { id: "home", spatialState: "canvas", route: "/centropy" },
+    });
+    expect(historical.status, JSON.stringify(historical.body)).toBe(422);
+    expect(historical.body.error).toContain("identify the named deal");
+    expect(historical.state).toMatchObject({ loops: [], queries: [] });
+    const historicalById = await submit(`Prepare a short summary of ${subject} for ${dealId} as of yesterday`);
+    expect(historicalById.status, JSON.stringify(historicalById.body)).toBe(202);
+    expect(historicalById.state).toMatchObject({ loops: [{ id: historicalById.body.objective.objectiveLoopId }], queries: [] });
+    const { rows: [historicalWork] } = await admin.query(
+      "SELECT success_condition FROM finnor_os.work_objective_loops WHERE tenant_id=$1 AND id=$2",
+      [tenantId, historicalById.body.objective.objectiveLoopId],
+    );
+    expect(historicalWork.success_condition.criteria).toContainEqual(expect.objectContaining({ kind: "decision_evidence" }));
+    expect(historicalWork.success_condition.criteria).not.toContainEqual(expect.objectContaining({ kind: "canonical_query" }));
+    const conditionText = "Obtain signed lender consent";
+    await createClosingCondition({ auth }, { dealId, workstreamId, conditionText, category: "financing", owner });
+    await configureAgentProfile(tenantId, createDefaultPluginRegistry(), {
+      key: `summary-${intent}`, name: "Summary worker", actor: auth,
+      capabilityGrants: [{ kind: "query", capability: `query:${intent}` }, { kind: "check", capability: "check:objective_success" }],
+      autonomyLimits: { maxActions: 1, maxQueries: 3, maxReplans: 1, maxPlannerCalls: 1, maxWallClockMs: 120_000 },
+    });
+
+    const started = performance.now();
+    const result = await submit(`Prepare a short summary of ${subject} for ${dealName}`);
+    expect(result.status, JSON.stringify(result.body)).toBe(202);
+    const { workId, objective } = result.body;
+    expect(objective?.objectiveLoopId).toBeTruthy();
+    const runtime = new FinnorOrchestrator();
+    expect(await runtime.runObjectiveIteration({ tenantId, workId, objectiveLoopId: objective.objectiveLoopId })).toBe("completed");
+    const elapsedMs = Math.round(performance.now() - started);
+
+    const response = await http.read(`works/${workId}`);
+    expect(response.status).toBe(200);
+    expect(response.body.work).toMatchObject({
+      work: { status: "completed", finalOutcome: { kind: "objective", spokenSummary: expect.stringContaining(summary),
+        successVerification: { state: "verified" } } },
+      objectiveLoop: { state: "completed" },
+      actions: [],
+      queryExecutions: [
+        { intent, status: "succeeded" },
+        { intent, status: "succeeded" },
+      ],
+      planRevisions: [{ status: "completed", completionProof: { verified: true, evidenceRefs: [
+        { type: "work_query_execution", id: expect.any(String) },
+      ] } }],
+    });
+    const [plan] = response.body.work.planRevisions;
+    expect(plan.goalSpec).toMatchObject({ source: "objective_first_policy" });
+    expect(plan.completionProof.evidenceRefs[0].id).toBe(response.body.work.queryExecutions[1].id);
+    expect(response.body.work.work.finalOutcome.successVerification.results.find((entry: { kind: string }) => entry.kind === "canonical_query"))
+      .toMatchObject({ satisfied: true, observed: { actual: "ok", spokenSummary: expect.stringContaining(summary) } });
+    expect(response.body.work.queryExecutions[1].request).toEqual({ intent, dealId });
+    expect(response.body.work.queryExecutions[1].workInputId).toBe(result.body.workInputId);
+    if (intent === "closing_readiness") {
+      expect(response.body.work.work.finalOutcome.spokenSummary).toContain("optional open conditions are not included");
+    }
+    console.log(`DEFAULT_SUMMARY_COMPLETION_MS ${intent} ${elapsedMs}`);
+  });
+
   it("stops capability continuation at a changed business topic", async () => {
     const first = await submit("What can you do?"); expectDiscovery(first);
-    const changed = await submit("Ensure the selected fund's diligence is coordinated and wait for approval.", first.body.threadId);
+    const priorInstruction = "Ensure the selected fund's diligence is coordinated and wait for approval.";
+    const changed = await submit(priorInstruction, first.body.threadId);
     expect(changed.status, JSON.stringify(changed.body)).toBe(202);
     const followup = await submit("More detail please.", first.body.threadId);
-    expect(followup.body.answer?.evidence?.some((item: { source: string }) => item.source === "planning_capability_manifest")).not.toBe(true);
-    expect(followup.body.objective?.objectiveLoopId).toBeTruthy();
+    expect(followup.status, JSON.stringify(followup.body)).toBe(201);
+    expect(followup.body).toMatchObject({
+      conversationOnly: true,
+      answer: { readOnly: true, evidence: [expect.objectContaining({ source: "conversation_model" })] },
+    });
+    expect(followup.body.objective).toBeUndefined();
+    expect(followup.state?.loops).toEqual([]);
+    expect(modelInputs.at(-1)).toMatchObject({
+      instruction: "More detail please.",
+      conversation: { recentMessages: expect.arrayContaining([expect.objectContaining({
+        role: "user", text: priorInstruction, workId: changed.body.workId,
+      })]) },
+    });
+    const thread = await http.read(`threads/${first.body.threadId}`);
+    expect(thread.body.thread).toMatchObject({ activeWorkId: changed.body.workId, activeObjectiveLoopId: changed.body.objective.objectiveLoopId });
   });
 
   it("uses exact thread context through the production orchestrator embedding too", async () => {
