@@ -142,7 +142,7 @@ try{
     await tick();
     const delivery=await admin.query(`SELECT a.outcome FROM finnor_os.job_delivery_attempts a JOIN finnor_os.jobs j ON j.id=a.job_id
       WHERE j.tenant_id=$1 AND j.payload->>'queryId'=$2`,[tenant,queued.queryId]);
-    assert.deepEqual(delivery.rows,[{outcome:'known_failed'}]);
+    assert.deepEqual(delivery.rows,[{outcome:'completed'}]);
     const attempts=await admin.query("SELECT kind FROM finnor_os.p4_attempt_events WHERE query_id=$1",[queued.queryId]);
     assert.deepEqual(attempts.rows,[]);
     for(const [operation,extra] of [
@@ -157,7 +157,15 @@ try{
     const unavailable=await api('evidence-handles',{root:root('A'),validAt,inputs:[descriptorB]});
     assert.equal(unavailable.status,404);
     assert.equal((await handles('A',[{inputId:'EV',source:descriptor('A','EV')}])).length,1);
-    return {sourceDenied:true,preservedOutputDenied:true,queuedAttempts:attempts.rowCount};
+    await admin.query("UPDATE finnor_os.integration_source_scopes SET enabled=true,disabled_at=NULL WHERE id=$1",[scope]);
+    const restored=await api('evidence-read',{queryId:queued.queryId});
+    assert.equal(restored.status,200);
+    assert.equal(restored.body.status,'INVALIDATED');
+    assert.equal(restored.body.derivation,null);
+    const replay=await api('evidence-replay',{queryId:queued.queryId,idempotencyKey:randomUUID()});
+    assert.equal(replay.status,202,JSON.stringify(replay.body));
+    assert.notEqual(replay.body.queryId,queued.queryId);
+    return {sourceDenied:true,preservedOutputDenied:true,queuedAttempts:attempts.rowCount,restoredStatus:restored.body.status};
   });
   await test('rights-revocation',{},'fresh read/witness denies suspended actor and returns no private result, count, title or trace',async()=>{await admin.query("UPDATE finnor_os.users SET status='suspended' WHERE tenant_id=$1 AND id=$2",[tenant,actor]);const read=await api('evidence-read',{queryId:original.B.queryId});const witness=await api('evidence-witness',{queryId:original.B.queryId,output:'equity'});assert([401,403,404].includes(read.status));assert([401,403,404].includes(witness.status));assert(!JSON.stringify(read.body).includes('DERIVED_VALUE'));assert(!JSON.stringify(witness.body).includes('120'));await admin.query("UPDATE finnor_os.users SET status='active' WHERE tenant_id=$1 AND id=$2",[tenant,actor]);return {read,witness};});
   }

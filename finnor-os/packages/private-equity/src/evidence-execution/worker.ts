@@ -2,7 +2,7 @@ import {recordBusinessEvent} from '@finnor/data-platform';
 import type {JobExecutionContext} from '../../../../apps/worker/src/queue';
 import {EvidenceRequestSchema,type EvidenceDependency,type EvidenceDerivation,type EvidenceHandle} from '@finnor/shared-types';
 import {loadEnterpriseBeliefView} from '../enterprise-beliefs';
-import type {PeMutationContext,PeWorldRootRef} from '../types';
+import {PeDomainError,type PeMutationContext,type PeWorldRootRef} from '../types';
 import {materializeHandle,loadHandle,retainedHandle,type LoadedSource} from './sources';
 import {nativeBackend,NativeFailure,type BackendReceipt} from './backend';
 import type {NativeExecution} from './operators';
@@ -15,12 +15,27 @@ export async function runEvidenceDerivationJob(payload:Record<string,unknown>,ex
  const ctx:PeMutationContext={auth:{tenantId:payload.tenantId,userId:payload.principalId,employeeId:payload.principalId,role:'owner'},provenance:{sourceSystem:'P4:ordinary-native-worker',createdBy:payload.principalId}};
  const actor=await tx(ctx,async c=>(await c.query<{role:string;status:string}>('SELECT role,status FROM finnor_os.users WHERE tenant_id=$1 AND id=$2',[ctx.auth.tenantId,principal(ctx)])).rows[0],true);
  if(actor?.status!=='active'||actor.role!=='owner')throw Error('CURRENT_AUTHENTICATED_PRINCIPAL_UNAVAILABLE');
- const q=await query(ctx,payload.queryId);await authorize(ctx,q.root,[{type:'work',id:q.work_id}]);if(['TESTED','PARTIAL','FAILED','INVALIDATED','CANCELLED'].includes(q.status))return;
+ const q=await query(ctx,payload.queryId);if(['TESTED','PARTIAL','FAILED','INVALIDATED','CANCELLED'].includes(q.status))return;
  const attemptId=newId(),started=Date.now(),request=EvidenceRequestSchema.parse(q.request);if(q.generation!==payload.generation)throw Error('QUERY_GENERATION_FENCED');
  if(request.mode!=='ordinary_disposable'||process.env.NODE_ENV==='production'||process.env.FINNOR_P4_PROFILE!=='ordinary_disposable')throw Error('PROTECTED_FUNDING_ADMISSION_AND_RUNTIME_BINDINGS_UNAVAILABLE');
- const handles=await Promise.all(request.inputs.map(input=>retainedHandle(ctx,input.handleId,q.root)));
- await authorizeEvidenceHandles(ctx,handles);
- await tx(ctx,async c=>{const current=await query(ctx,q.id,true,c);const claimed=(await c.query('SELECT id FROM finnor_os.jobs WHERE id=$1 AND tenant_id=$2 AND status=\'running\' AND claim_token=$3 AND claim_fence=$4 AND protocol_version=1 FOR SHARE',[execution.jobId,ctx.auth.tenantId,execution.claimToken,execution.claimFence])).rows[0];if(!claimed||current.generation!==q.generation||['CANCELLED','INVALIDATED'].includes(current.status))throw Error('JOB_OR_QUERY_CLAIM_FENCED');await c.query("UPDATE finnor_os.p4_queries SET status='RUNNING',active_claim_token=$4,active_claim_fence=$5,updated_at=clock_timestamp() WHERE tenant_id=$1 AND principal_id=$2 AND id=$3",[ctx.auth.tenantId,principal(ctx),q.id,execution.claimToken,execution.claimFence]);const orphaned=(await c.query<{attempt_id:string;body:unknown}>("SELECT DISTINCT ON(e.attempt_id) e.attempt_id::text,e.body FROM finnor_os.p4_attempt_events e WHERE e.tenant_id=$1 AND e.principal_id=$2 AND e.query_id=$3 AND e.kind='STARTED' AND NOT EXISTS(SELECT 1 FROM finnor_os.p4_attempt_events f WHERE f.tenant_id=e.tenant_id AND f.query_id=e.query_id AND f.attempt_id=e.attempt_id AND f.kind IN('FINISHED','FAILED','FENCED')) ORDER BY e.attempt_id,e.created_at DESC",[ctx.auth.tenantId,principal(ctx),q.id])).rows;for(const lost of orphaned)await event(ctx,q.id,lost.attempt_id,'FAILED',{predicate:'PRIOR_DURABLE_JOB_CLAIM_LOST',lastObserved:lost.body,finalPhysicalCostUnknown:true,costUSD:null,usableResult:false},c);await event(ctx,q.id,attemptId,'STARTED',{jobId:execution.jobId,deliveryAttemptId:execution.deliveryAttemptId,claimFence:execution.claimFence,workerId:execution.workerId,generation:q.generation,costUSD:null},c);});
+ const handles=await tx(ctx,async c=>{
+  const current=await query(ctx,q.id,true,c);const claimed=(await c.query('SELECT id FROM finnor_os.jobs WHERE id=$1 AND tenant_id=$2 AND status=\'running\' AND claim_token=$3 AND claim_fence=$4 AND protocol_version=1 FOR SHARE',[execution.jobId,ctx.auth.tenantId,execution.claimToken,execution.claimFence])).rows[0];if(!claimed||current.generation!==q.generation||['CANCELLED','INVALIDATED'].includes(current.status))throw Error('JOB_OR_QUERY_CLAIM_FENCED');
+  let retained:EvidenceHandle[];
+  try{
+   await authorize(ctx,q.root,[{type:'work',id:q.work_id}],[],c);
+   retained=[];
+   for(const input of request.inputs)retained.push(await retainedHandle(ctx,input.handleId,q.root,c));
+   await authorizeEvidenceHandles(ctx,retained,c);
+  }catch(error){
+   if(!(error instanceof PeDomainError)||error.code!=='PE_ENTITY_NOT_FOUND')throw error;
+   await c.query("UPDATE finnor_os.p4_queries SET status='INVALIDATED',updated_at=clock_timestamp() WHERE tenant_id=$1 AND principal_id=$2 AND id=$3",
+    [ctx.auth.tenantId,principal(ctx),q.id]);
+   return null;
+  }
+  await c.query("UPDATE finnor_os.p4_queries SET status='RUNNING',active_claim_token=$4,active_claim_fence=$5,updated_at=clock_timestamp() WHERE tenant_id=$1 AND principal_id=$2 AND id=$3",[ctx.auth.tenantId,principal(ctx),q.id,execution.claimToken,execution.claimFence]);const orphaned=(await c.query<{attempt_id:string;body:unknown}>("SELECT DISTINCT ON(e.attempt_id) e.attempt_id::text,e.body FROM finnor_os.p4_attempt_events e WHERE e.tenant_id=$1 AND e.principal_id=$2 AND e.query_id=$3 AND e.kind='STARTED' AND NOT EXISTS(SELECT 1 FROM finnor_os.p4_attempt_events f WHERE f.tenant_id=e.tenant_id AND f.query_id=e.query_id AND f.attempt_id=e.attempt_id AND f.kind IN('FINISHED','FAILED','FENCED')) ORDER BY e.attempt_id,e.created_at DESC",[ctx.auth.tenantId,principal(ctx),q.id])).rows;for(const lost of orphaned)await event(ctx,q.id,lost.attempt_id,'FAILED',{predicate:'PRIOR_DURABLE_JOB_CLAIM_LOST',lastObserved:lost.body,finalPhysicalCostUnknown:true,costUSD:null,usableResult:false},c);await event(ctx,q.id,attemptId,'STARTED',{jobId:execution.jobId,deliveryAttemptId:execution.deliveryAttemptId,claimFence:execution.claimFence,workerId:execution.workerId,generation:q.generation,costUSD:null},c);
+  return retained;
+ });
+ if(!handles)return;
  let loaded:Array<{handle:EvidenceHandle;loaded:LoadedSource}>=[],receipt:BackendReceipt|null=null,native:NativeExecution|null=null,failure:string|null=null,checks:EvidenceDerivation['independentChecks']=[];
  const schemaDigest=await schemaIdentity(ctx),executionCode=await codeIdentity();let view=await loadEnterpriseBeliefView(ctx,{root:q.root,validAt:request.validAt,knowledgeAt:request.knowledgeAt,maxClaims:1000});let dependencies:EvidenceDependency[]=[];
  try{
