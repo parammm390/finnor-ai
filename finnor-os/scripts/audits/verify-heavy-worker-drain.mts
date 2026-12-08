@@ -80,6 +80,23 @@ async function enqueue(type: "purge_retention" | "process_instruction", afterMs 
   return key;
 }
 
+async function seedRetentionRecord(ageDays: number): Promise<string> {
+  const id = randomUUID();
+  await admin.query(
+    `INSERT INTO finnor_os.llm_calls(id,tenant_id,purpose,provider,model,status,created_at)
+     VALUES ($1,$2,'fixture','fixture','fixture','completed',now()-make_interval(days => $3))`,
+    [id, SEED_TENANT_ID, ageDays],
+  );
+  return id;
+}
+
+async function retainedRecordIds(): Promise<string[]> {
+  const { rows } = await admin.query<{ id: string }>(
+    "SELECT id FROM finnor_os.llm_calls WHERE tenant_id=$1 ORDER BY id", [SEED_TENANT_ID],
+  );
+  return rows.map((row) => row.id);
+}
+
 async function jobs(keys: string[]) {
   const { rows } = await admin.query<{
     status: string; fence: number; worker: string | null; outcomes: string[];
@@ -109,6 +126,8 @@ const drain = ["--drain-heavy"];
 const adminUrl = "postgres://finnor:finnor@127.0.0.1:" + database.port + "/finnor";
 
 async function signalDuringRetention(label: string, jobKey: string, signal: "SIGTERM" | "SIGKILL") {
+  // Supply a due record so the handler reaches the delete behind the fixture lock.
+  const expiredRecord = await seedRetentionRecord(365);
   const blocker = new pg.Client({ connectionString: adminUrl });
   await blocker.connect();
   try {
@@ -123,7 +142,7 @@ async function signalDuringRetention(label: string, jobKey: string, signal: "SIG
       return state.worker === active.instance && state.outcomes[0] === "running" && blocked.rowCount === 1;
     });
     assert(active.child.kill(signal));
-    return active;
+    return { ...active, expiredRecord };
   } finally {
     await blocker.end();
   }
@@ -152,17 +171,14 @@ try {
 
   const future = await enqueue("purge_retention", 3_600_000);
   const interactive = await enqueue("process_instruction");
-  const expiredRecord = randomUUID(), freshRecord = randomUUID();
-  await admin.query(`INSERT INTO finnor_os.llm_calls(id,tenant_id,purpose,provider,model,status,created_at)
-    VALUES ($1,$3,'fixture','fixture','fixture','completed',now()-interval '365 days'),
-           ($2,$3,'fixture','fixture','fixture','completed',now())`, [expiredRecord, freshRecord, SEED_TENANT_ID]);
+  await seedRetentionRecord(365);
+  const freshRecord = await seedRetentionRecord(0);
   const due = await enqueue("purge_retention");
   const completed = await worker("eligible", drain).observe();
   assert.equal(completed.code, 0);
   assert.deepEqual((await job(due)).outcomes, ["completed"]);
   assert.equal((await job(due)).status, "completed");
-  assert.deepEqual((await admin.query("SELECT id FROM finnor_os.llm_calls WHERE tenant_id=$1", [SEED_TENANT_ID])).rows,
-    [{ id: freshRecord }]);
+  assert.deepEqual(await retainedRecordIds(), [freshRecord]);
   for (const key of [future, interactive]) assert.deepEqual(await job(key), { status: "queued", fence: 0, worker: null, outcomes: [] });
   results.push({ check: "registered retention handler, lane and due-time isolation", observed: { completed, due: await job(due) } });
 
@@ -172,11 +188,13 @@ try {
   assert.equal(finished.code, 0);
   const closedJob = await job(shuttingDown);
   assert.deepEqual(closedJob, { status: "completed", fence: 1, worker: null, outcomes: ["completed"] });
+  assert.deepEqual(await retainedRecordIds(), [freshRecord]);
   results.push({ check: "termination drains the in-flight handler", observed: { finished, job: closedJob } });
 
   const interrupted = await enqueue("purge_retention");
   const killed = await signalDuringRetention("interrupted", interrupted, "SIGKILL");
   assert.equal((await killed.observe()).signal, "SIGKILL");
+  assert.deepEqual(await retainedRecordIds(), [freshRecord, killed.expiredRecord].sort());
   await waitFor(async () => {
     const expired = await admin.query("SELECT 1 FROM finnor_os.jobs WHERE idempotency_key=$1 AND lease_expires_at<=clock_timestamp()", [interrupted]);
     return expired.rowCount === 1;
@@ -190,6 +208,7 @@ try {
   assert.equal((await worker("successor", drain).observe()).code, 0);
   const resumed = await job(interrupted);
   assert.deepEqual(resumed, { status: "completed", fence: 2, worker: null, outcomes: ["lease_lost", "completed"] });
+  assert.deepEqual(await retainedRecordIds(), [freshRecord]);
   results.push({ check: "recover physical process loss through the durable lease", observed: { recovery, recovered, resumed } });
 
   const backlog: string[] = [];
