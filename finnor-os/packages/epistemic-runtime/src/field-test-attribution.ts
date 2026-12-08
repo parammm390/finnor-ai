@@ -26,12 +26,15 @@ import {
   type FieldTestReconciliationInput,
   type FieldTestReconciliationResult,
   type FieldTestRestatementNotice,
+  type PriceLeakageClose,
+  type PriceLeakageValidation,
 } from '../../shared-types/src/field-test-attribution';
 import {
   EconomicContractError,
   economicHash,
   immutableEconomic,
 } from './economic-attribution';
+import { evaluatePriceLeakage } from './price-leakage';
 
 const refuse = (code: string): never => {
   throw new EconomicContractError(code);
@@ -164,6 +167,22 @@ const mandateSchema = z
       .min(2)
       .max(2),
     correctionOf: R.nullable(),
+    priceLeakagePilot: z.object({
+      contractFamilyRef: R,
+      eligibilityRuleRef: R,
+      decisionRuleRef: R,
+      ledgerDestinationRef: R,
+      sourceIssuers: z.array(z.object({owner: T.max(128), principalId: z.string().uuid()}).strict()).min(1).max(32),
+      shadowUntil: DT,
+      reversalWindowDays: z.number().int().min(1).max(365),
+      eligibleLines: z.array(z.object({
+        interventionId: T.max(256),
+        invoiceLineId: T.max(256),
+        clusterId: T.max(256),
+        arm: z.enum(['FINNOR', 'CONTROL']),
+        deadline: DT,
+      }).strict()).min(1).max(4096),
+    }).strict().optional(),
   })
   .strict();
 
@@ -237,6 +256,11 @@ const accountingLineSchema = z
     sourceRef: R,
     controllerSignoffRef: R.nullable(),
     supersedesLineId: T.max(256).nullable(),
+    priceLeakageBasis: z.object({
+      kind: z.enum(['POSTING', 'REVERSAL', 'IMPLEMENTATION', 'LOST_BUSINESS', 'OPERATING_EFFORT']),
+      destinationRef: R,
+      reversesLineId: T.max(256).nullable(),
+    }).strict().optional(),
   })
   .strict();
 
@@ -270,6 +294,7 @@ const opportunitySchema = z
     serviceFloorPreserved: z.boolean(),
     recognizabilityBasis: T,
     unknowns: z.array(T).max(64),
+    estimateRef: R.optional(),
   })
   .strict();
 
@@ -305,6 +330,15 @@ const resolutionSchema = z
   })
   .strict();
 
+const priceValidationSchema = z.object({
+  interventionId: T.max(256), validatedAt: DT, contractRef: R, fulfillmentRef: R, invoiceRef: R, reviewerRef: R,
+}).strict();
+const priceCloseSchema = z.object({ financeSignoffRef: R, comparisonRef: R.nullable() }).strict();
+export const parsePriceLeakageValidation = (v: unknown): PriceLeakageValidation =>
+  immutableEconomic(priceValidationSchema.parse(v));
+export const parsePriceLeakageClose = (v: unknown): PriceLeakageClose =>
+  immutableEconomic(priceCloseSchema.parse(v));
+
 const reconciliationRequestSchema = z
   .object({
     schema: z.literal('finnor.field-test-reconciliation-request.v1'),
@@ -327,6 +361,11 @@ const reconciliationRequestSchema = z
     jointReconciliationRef: R.nullable(),
     priorReconciliationRef: R.nullable(),
     allIncrementalCostsBookedOnce: z.boolean(),
+    priceLeakage: z.object({
+      validations: z.array(priceValidationSchema).max(4096),
+      close: priceCloseSchema.nullable(),
+      completeHistory: z.boolean(),
+    }).strict().optional(),
   })
   .strict();
 
@@ -359,6 +398,25 @@ export function parseFieldTestMandate(value: unknown): FieldTestMandate {
     !m.excludedGainCategories.includes('MARKET_GAIN')
   ) {
     refuse('REQUIRED_EXCLUDED_GAIN_CATEGORIES_MISSING');
+  }
+  const pilot = m.priceLeakagePilot;
+  if (pilot) {
+    ensureUnique(pilot.eligibleLines.map((v) => v.interventionId), 'PRICE_CASE');
+    ensureUnique(pilot.eligibleLines.map((v) => v.invoiceLineId), 'PRICE_INVOICE_LINE');
+    ensureUnique(pilot.sourceIssuers.map((v) => v.owner), 'PRICE_SOURCE_OWNER');
+    const arms = new Map<string, string>();
+    if (Date.parse(m.registeredAt) >= Date.parse(m.periodStartAt) ||
+        Date.parse(pilot.shadowUntil) < Date.parse(m.periodStartAt) ||
+        Date.parse(pilot.shadowUntil) >= Date.parse(m.periodEndAt) ||
+        m.counterfactualMethod === 'MATCHED_PAIR_CONTROL') refuse('PRICE_PILOT_PROTOCOL_INVALID');
+    for (const line of pilot.eligibleLines) {
+      if (Date.parse(line.deadline) <= Date.parse(pilot.shadowUntil) ||
+          Date.parse(line.deadline) > Date.parse(m.periodEndAt) ||
+          (arms.has(line.clusterId) && arms.get(line.clusterId) !== line.arm)) refuse('PRICE_PILOT_PROTOCOL_INVALID');
+      arms.set(line.clusterId, line.arm);
+    }
+    if (m.counterfactualMethod === 'DESIGN_BASED_CLUSTER_CONTROL' &&
+        new Set(arms.values()).size !== 2) refuse('PRICE_CLUSTER_CONTROL_MISSING');
   }
   return immutableEconomic(m);
 }
@@ -476,7 +534,9 @@ export function reconcileFieldTestAttribution(value: unknown): FieldTestReconcil
   }
 
   // Only non-superseded accruals on or before `asOf` enter the historical reconciliation cut.
-  const activeLines = nonSupersededLines.filter((l) => Date.parse(l.accrualAt) <= asOfMs);
+  const candidateLines = nonSupersededLines.filter((l) => Date.parse(l.accrualAt) <= asOfMs);
+  const price = evaluatePriceLeakage(r, candidateLines);
+  const activeLines = price?.recognizedLines ?? candidateLines;
   const claimedObjects = new Set<string>();
 
   for (const line of activeLines) {
@@ -658,20 +718,22 @@ export function reconcileFieldTestAttribution(value: unknown): FieldTestReconcil
       itemReasons.push('NO_ACTION_CHANGE_ADOPTED_ORIGINAL_PLAN');
     }
 
+    const posting = price && lines.find((line) => line.priceLeakageBasis?.kind === 'POSTING');
+    const actionAt = posting?.accrualAt ?? exec?.observedAt ?? chg?.changedAt ?? '';
     const authValid =
       !!chg &&
       !!auth &&
       auth.authorizedActionDigest === chg.changedActionDigest &&
-      Date.parse(auth.authorizedAt) <= Date.parse(exec?.observedAt ?? chg.changedAt) &&
-      Date.parse(auth.validUntil) >= Date.parse(exec?.observedAt ?? chg.changedAt) &&
-      (auth.revokedAt === null || Date.parse(auth.revokedAt) > Date.parse(exec?.observedAt ?? chg.changedAt));
+      Date.parse(auth.authorizedAt) <= Date.parse(actionAt) &&
+      Date.parse(auth.validUntil) >= Date.parse(actionAt) &&
+      (auth.revokedAt === null || Date.parse(auth.revokedAt) > Date.parse(actionAt));
     if (!authValid) {
       itemReasons.push('AUTHORIZATION_MISSING_MISMATCHED_EXPIRED_OR_REVOKED');
     }
 
     const execStatus = exec?.status ?? 'MISSING';
     const execVerified =
-      exec?.status === 'VERIFIED_READBACK' &&
+      (exec?.status === 'VERIFIED_READBACK' || (!!posting && exec?.status === 'REVERSED')) &&
       (exec.providerReadbackRef !== null || exec.manualAttestationRef !== null);
 
     if (execVerified) cohortCounts.verifiedExecuted++;
@@ -705,8 +767,7 @@ export function reconcileFieldTestAttribution(value: unknown): FieldTestReconcil
     let itemCausal: 'DESIGN_BASED_CONDITIONAL' | 'UNIDENTIFIED' = 'UNIDENTIFIED';
 
     if (!actionChanged) {
-      // Adopted original plan: zero FINNOR attributable profit (no change from incumbent).
-      attributable = zeroI();
+      attributable = price ? subI(zeroI(), costs) : zeroI();
       itemCausal = 'DESIGN_BASED_CONDITIONAL';
     } else if (!intendedBeforeChange) {
       // Post-hoc registration invalidates causal attribution.
@@ -777,7 +838,8 @@ export function reconcileFieldTestAttribution(value: unknown): FieldTestReconcil
     aggregateAttributable = subI(aggregateAttributable, entityLevelCosts);
   }
 
-  if (!r.allIncrementalCostsBookedOnce) {
+  const completeCosts = r.allIncrementalCostsBookedOnce && (price?.proof.financeRecognized ?? true);
+  if (!completeCosts) {
     reasons.push('INCREMENTAL_COSTS_INCOMPLETE_OR_NOT_BOOKED_ONCE');
     aggregateAttributable = null;
     aggregateCausalIdentified = false;
@@ -790,6 +852,14 @@ export function reconcileFieldTestAttribution(value: unknown): FieldTestReconcil
   if (!claimCurrent) {
     reasons.push('UNRESOLVED_POST_CLOSE_RESTATEMENT_OR_LATE_COST');
   }
+  if (price && (!price.causalEligible || !claimCurrent)) {
+    aggregateAttributable = null;
+    aggregateCausalIdentified = false;
+    for (const audit of audits) {
+      audit.attributableNetProfitAfterCosts = null;
+      audit.causalIdentification = 'UNIDENTIFIED';
+    }
+  }
 
   // Five §19 predicates
   const verifiedChangedInterventions = audits.filter(
@@ -800,7 +870,7 @@ export function reconcileFieldTestAttribution(value: unknown): FieldTestReconcil
       audits.some((a) => a.intendedActionRegisteredBeforeChange && a.actionChanged),
     changedOptionExecuted: verifiedChangedInterventions.length > 0,
     effectReachedReportingPeriodAndEntity:
-      r.allIncrementalCostsBookedOnce && activeLines.some((l) => !isExcludedClass(l.recognitionClass)),
+      completeCosts && activeLines.some((l) => !isExcludedClass(l.recognitionClass)),
     observedIncrementDependsOnPolicy:
       aggregateCausalIdentified && aggregateAttributable !== null,
     claimRemainsCurrent: claimCurrent,
@@ -828,6 +898,10 @@ export function reconcileFieldTestAttribution(value: unknown): FieldTestReconcil
       c.independentCausalEvidenceRef ? [c.independentCausalEvidenceRef] : [],
     ),
     ...(r.jointReconciliationRef ? [r.jointReconciliationRef] : []),
+    ...(r.priceLeakage?.close ? [
+      r.priceLeakage.close.financeSignoffRef,
+      ...(r.priceLeakage.close.comparisonRef ? [r.priceLeakage.close.comparisonRef] : []),
+    ] : []),
   ];
 
   const mandateProtected = isProtectedCommitment(
@@ -849,6 +923,7 @@ export function reconcileFieldTestAttribution(value: unknown): FieldTestReconcil
     aggregateAttributable !== null && aggregateAttributable.l.cmp(targetQ) >= 0;
 
   const blockingReasons: string[] = [];
+  if (price) blockingReasons.push(...price.proof.reasons);
   if (!predicates.eligibleOptionChanged) blockingReasons.push('NO_ELIGIBLE_OPTION_CHANGED_BEFORE_INTERVENTION');
   if (!predicates.changedOptionExecuted) blockingReasons.push('NO_VERIFIED_EXECUTED_INTERVENTION');
   if (!predicates.effectReachedReportingPeriodAndEntity) blockingReasons.push('REALIZED_ACCOUNTING_OR_COSTS_INCOMPLETE');
@@ -862,7 +937,7 @@ export function reconcileFieldTestAttribution(value: unknown): FieldTestReconcil
   // Programme Opportunity & Delivery Ledger
   let oppPending = zeroI();
   let oppHeaded = zeroI();
-  for (const opp of r.opportunities) {
+  for (const opp of price?.signedOpportunities ?? r.opportunities) {
     if (opp.reportingEntityId !== m.reportingEntityId) {
       refuse('REPORTING_BOUNDARY_MISMATCH');
     }
@@ -885,6 +960,7 @@ export function reconcileFieldTestAttribution(value: unknown): FieldTestReconcil
       : null;
 
   const body: Omit<FieldTestReconciliationResult, 'ref'> = {
+    ...(price ? {priceLeakage: price.proof} : {}),
     schema: 'finnor.field-test-reconciliation.v1',
     version: 's7-field-test-net-profit-v1',
     semanticOwner: 'S7',
@@ -916,7 +992,7 @@ export function reconcileFieldTestAttribution(value: unknown): FieldTestReconcil
       excludedAmounts,
       attributableNetProfitAfterCosts: aggregateAttributable ? fromI(aggregateAttributable) : null,
       causalIdentification: aggregateCausalIdentified ? 'DESIGN_BASED_CONDITIONAL' : 'UNIDENTIFIED',
-      completeCosts: r.allIncrementalCostsBookedOnce,
+      completeCosts,
       interventions: audits,
       overlappingExposureUnitIds,
       activeRestatementNoticeIds,

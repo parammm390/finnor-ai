@@ -130,7 +130,7 @@ export async function listStoredWorkPreparationCompute(ctx:PeMutationContext,wor
     return client ? read(client) : withTenantTransaction(ctx.auth.tenantId,
         { userId: economicActor(ctx), readOnly: true }, (_db, c) => read(c));
 }
-export async function listStoredEconomicHistory(ctx: PeMutationContext, estimandId: string, knowledgeAt?: string) {
+export async function listStoredEconomicHistory(ctx: PeMutationContext, estimandId: string, knowledgeAt?: string, fieldTestEntryCut?: string) {
     const cut = knowledgeAt ?? new Date().toISOString();
     if (!Number.isFinite(Date.parse(cut)) || Date.parse(cut) > Date.now() + 1000)
         throw new LedgerFault(400, 'ECONOMIC_KNOWLEDGE_CUT_INVALID');
@@ -140,10 +140,13 @@ export async function listStoredEconomicHistory(ctx: PeMutationContext, estimand
         if (tracking !== 'on')
             return { records: [], knowledgeAt: cut, complete: false, reason: 'COMMIT_VISIBILITY_UNAVAILABLE', executionAuthorityGranted: false as const };
         const gaps = (await c.query('SELECT count(*)::int n FROM finnor_os.s7_economic_records WHERE tenant_id=$1 AND principal_id=$2 AND (estimand_id=$3 OR record_id=$3) AND knowledge_at<=$4::timestamptz AND pg_xact_commit_timestamp(xmin) IS NULL', [ctx.auth.tenantId, economicActor(ctx), estimandId, cut])).rows[0].n;
-        const rows = await c.query('SELECT * FROM finnor_os.s7_economic_records WHERE tenant_id=$1 AND principal_id=$2 AND (estimand_id=$3 OR record_id=$3) AND knowledge_at<=$4::timestamptz AND pg_xact_commit_timestamp(xmin)<=$4::timestamptz ORDER BY knowledge_at,record_id LIMIT 4097', [ctx.auth.tenantId, economicActor(ctx), estimandId, cut]);
+        const rows = await c.query(`SELECT *, (body->'payload' ? 'entryKind' AND pg_xact_commit_timestamp(xmin)>$5::timestamptz) AS later_field_test_entry
+            FROM finnor_os.s7_economic_records WHERE tenant_id=$1 AND principal_id=$2 AND (estimand_id=$3 OR record_id=$3)
+            AND knowledge_at<=$4::timestamptz AND pg_xact_commit_timestamp(xmin)<=$4::timestamptz
+            ORDER BY knowledge_at,record_id LIMIT 4097`, [ctx.auth.tenantId, economicActor(ctx), estimandId, cut, fieldTestEntryCut ?? null]);
         if (rows.rows.length > 4096)
             throw new LedgerFault(413, 'ECONOMIC_HISTORY_LIMIT');
-        return { records: rows.rows.map(decode), knowledgeAt: cut, complete: gaps === 0, ...(gaps ? { reason: 'COMMIT_VISIBILITY_RETENTION_GAP' } : {}), executionAuthorityGranted: false as const };
+        return { records: rows.rows.map(decode), knowledgeAt: cut, complete: gaps === 0, ...(gaps ? { reason: 'COMMIT_VISIBILITY_RETENTION_GAP' } : {}), ...(fieldTestEntryCut ? { hasFieldTestEntriesCommittedAfterCut: rows.rows.some(row => row.later_field_test_entry === true) } : {}), executionAuthorityGranted: false as const };
     });
 }
 export interface EconomicRecordInput {
