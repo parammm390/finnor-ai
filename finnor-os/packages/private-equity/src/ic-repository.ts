@@ -369,7 +369,7 @@ async function inspectUnderwritingBasisTx(
   const blockers: string[] = [];
   if (row.status === "SUCCEEDED") {
     try {
-      await assertEvidenceRunTransactionCurrent(client, tenantId, runId, { allowCitedEntryParticipant: projectBlocked });
+      await assertEvidenceRunTransactionCurrent(client, tenantId, runId);
     } catch (error) {
       if (!projectBlocked || !(error instanceof Error)
         || (!(error instanceof PeDomainError) && !/^[A-Z][A-Z_0-9]+$/.test(error.message))) throw error;

@@ -209,7 +209,7 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     return Number((await currentWorkspace()).case.version);
   }
 
-  async function seedRun(tenantId: string, caseId: string, suffix: string, values: Record<string, unknown> = {}): Promise<string> {
+  async function seedRun(tenantId: string, caseId: string, suffix: string): Promise<string> {
     const modelId = randomUUID();
     const modelVersionId = randomUUID();
     const createdRunId = randomUUID();
@@ -225,7 +225,7 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
       modelVersion: "v1",
       nodes: [{ id: "revenue", kind: "input" }],
     };
-    const inputSnapshot = { semanticHash: inputHash, investmentCaseId: caseId, worldAt: worldAt.toISOString(), values };
+    const inputSnapshot = { semanticHash: inputHash, investmentCaseId: caseId, worldAt: worldAt.toISOString(), values: {} };
     const result = {
       resultSemanticHash: normalizedResultHash,
       modelSemanticHash: modelHash,
@@ -262,7 +262,6 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     stage: "READY_FOR_VOTE" | "VOTING" | "CONDITIONS_PENDING";
     outcome?: "INVEST" | "DECLINE";
     answeredOptionalQuestion?: boolean;
-    citedEntryExhibit?: boolean;
     committeeConfigVersionId?: string;
     existingRoot?: { dealId: string; investmentCaseId: string; runId: string; reconsidersDecisionId?: string };
   }): Promise<RaceFixture> {
@@ -288,28 +287,7 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
         documentId: memoDocumentId,
         linkRole: "governing",
       });
-      let values: Record<string, unknown> = {};
-      if (input.citedEntryExhibit) {
-        const documentId = randomUUID();
-        const versionId = randomUUID();
-        await admin.query("INSERT INTO finnor_os.documents(id,tenant_id,kind,title,source_system,created_by) VALUES($1,$2,'ic_memo','Entry exhibit','integration:p5-ic',$3)",
-          [documentId, tenantA, ownerA]);
-        await admin.query(
-          `INSERT INTO finnor_os.document_versions(id,tenant_id,document_id,version_ordinal,origin,format,media_type,byte_sha256,size_bytes,created_by)
-           VALUES($1,$2,$3,1,'finnor_generated','docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document',$4,100,$5)`,
-          [versionId, tenantA, documentId, "a".repeat(64), ownerA]);
-        await admin.query("INSERT INTO finnor_os.document_version_heads(tenant_id,document_id,kind,head_key,version_id) VALUES($1,$2,'current','default',$3)",
-          [tenantA, documentId, versionId]);
-        await admin.query(
-          `INSERT INTO finnor_os.artifact_bindings(tenant_id,version_id,anchor_id,anchor_hash,target_kind,target_entity_type,target_id,created_by)
-           VALUES($1,$2,$3,$4,'canonical_entity','pe_deal',$5,$6)`,
-          [tenantA, versionId, memoAnchorId, memoAnchorHash, fixtureDealId, ownerA]);
-        await attachCanonicalDocument(ctxA, {
-          dealId: fixtureDealId, entity: { entityType: "pe_deal", entityId: fixtureDealId }, documentId, linkRole: "source",
-        });
-        values = { revenue: { provenance: [{ kind: "cited_entry_exhibit", id: documentId, versionId, anchorId: memoAnchorId, semanticHash: memoAnchorHash }] } };
-      }
-      fixtureRunId = await seedRun(tenantA, fixtureInvestmentCaseId, "e", values);
+      fixtureRunId = await seedRun(tenantA, fixtureInvestmentCaseId, "e");
     }
 
     const opened = await createIcCase(ctxA, {
@@ -1107,32 +1085,6 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     });
     expect(vote.vote.packetRevisionId).toBe(packet.id);
     expect((await votingBasis(fixture)).workspace.packetRevision).toMatchObject({ id: packet.id, blockedReasons: [] });
-  }, 120_000);
-
-  it("accepts a participant's vote on a cited-entry packet only with source read authority", async () => {
-    const fixture = await buildRaceFixture({ stage: "VOTING", citedEntryExhibit: true });
-    const before = await votingBasis(fixture);
-    const employee = members[0]!;
-    const participant = context(tenantA, employee);
-    participant.auth.role = "participant";
-    const input = { icCaseId: fixture.icCaseId, recommendationId: fixture.recommendationId, memoId: fixture.memoId,
-      underwritingRunId: fixture.runId, expectedPacketRevision: before.workspace.packetRevision!.id,
-      expectedVotingBasisVersion: before.votingBasisVersion, choice: "APPROVE" as const, idempotencyKey: randomUUID() };
-    await admin.query("UPDATE finnor_os.users SET role='participant' WHERE tenant_id=$1 AND id=$2", [tenantA, employee]);
-    const roleId = randomUUID();
-    try {
-      await expect(recordIcVoteExact(participant, input)).rejects.toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
-      await admin.query("INSERT INTO finnor_os.employee_roles(id,tenant_id,key,name) VALUES($1,$2,$3,'Entry evidence reader')", [roleId, tenantA, roleId]);
-      await admin.query(`INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required)
-        VALUES($1,$2,'query:pe_world_state','*','allow','low',false)`, [tenantA, roleId]);
-      await admin.query(`INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope)
-        VALUES($1,$2,$3,'{"kind":"tenant"}'::jsonb)`, [tenantA, employee, roleId]);
-      const vote = await recordIcVoteExact(participant, input);
-      expect(vote.vote).toMatchObject({ employeeId: employee, packetRevisionId: input.expectedPacketRevision });
-    } finally {
-      await admin.query("UPDATE finnor_os.employee_role_assignments SET active=false WHERE tenant_id=$1 AND role_id=$2", [tenantA, roleId]);
-      await admin.query("UPDATE finnor_os.users SET role='owner' WHERE tenant_id=$1 AND id=$2", [tenantA, employee]);
-    }
   }, 120_000);
 
   it("retains expired question evidence without blocking voting after a governed waiver", async () => {
