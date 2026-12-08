@@ -238,6 +238,33 @@ describe("Installation template contracts and preflight", () => {
     }));
     expect(independentSelection.stage).toBe("awaiting_reviewer_acceptance");
     expect(independentSelection.eligibleReviewRunId).toBe(earlierRunId);
+
+    const customTemplate = INSTALLATION_TEMPLATE_CONTRACTS.general_operator_objective;
+    const customDealRun = realVerifiedRun({
+      id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      packId: "general_operator_objective",
+      initiatorEmployeeId: INITIATOR_ID,
+      input: {
+        mode: "approval",
+        objective: "Confirm closing readiness for this deal",
+        subjectRefs: [{ entityType: "pe_deal", entityId: DEAL_ID }],
+      },
+    });
+    const customPreflight = evaluateInstallationPreflightFromSnapshot(customTemplate, healthySnapshot({
+      actor: { role: "owner", employeeId: REVIEWER_ID },
+      dealId: DEAL_ID,
+      runs: [customDealRun],
+    }));
+    expect(customPreflight.stage).toBe("awaiting_reviewer_acceptance");
+    expect(customPreflight.eligibleReviewRunId).toBe(customDealRun.id);
+    const customValidated = validateInstallationReviewerReceipt({
+      template: customTemplate,
+      reviewer: { role: "owner", employeeId: REVIEWER_ID, authorityRevision: 1 },
+      run: customDealRun,
+      runInitiatorEmployeeId: INITIATOR_ID,
+      outcome: "accepted",
+    });
+    expect(customValidated.dealId).toBe(DEAL_ID);
   });
 
   it("advances to ready_first_result_accepted only after an independent reviewer accepts a verified real run", () => {
