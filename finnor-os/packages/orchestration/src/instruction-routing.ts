@@ -21,6 +21,19 @@ export interface InstructionRouteDecision {
   queryDecision?: OperationalQueryDecision;
 }
 
+export const AcceptedInstructionRouteSchema = z.strictObject({
+  version: z.literal(INSTRUCTION_ROUTING_POLICY_VERSION),
+  route: z.enum(["CONVERSATION", "QUERY", "ATOMIC_EFFECT", "OBJECTIVE"]),
+  reasonCodes: z.array(z.string()),
+  reviewBeforeExecution: z.boolean().optional(),
+});
+
+export function acceptedInstructionRoute(decision: InstructionRouteDecision, reviewBeforeExecution?: boolean) {
+  return AcceptedInstructionRouteSchema.parse({
+    version: decision.version, route: decision.route, reasonCodes: decision.reasonCodes, reviewBeforeExecution,
+  });
+}
+
 const OBJECTIVE_SIGNALS = [
   /\b(?:and then|then|after|before|once|until|unless|if|when|whenever)\b/i,
   /\b(?:ensure|make sure|own (?:this|it)|take care of|handle|resolve|unstuck|coordinate|arrange|oversee)\b/i,

@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { closePool, configureTenantVertical, recordWorkResponse, transitionWork, WorkControlAuthorizationError } from "@finnor/db";
+import { closePool, configureTenantVertical, receiveWork, recordWorkInputRoute, recordWorkResponse, transitionWork, WorkControlAuthorizationError } from "@finnor/db";
 import { observeOriginalWork } from "../../packages/orchestration/src/project-z/z0-convergence/original-work-observation";
-import { createDefaultPluginRegistry, FinnorOrchestrator, prepareEmployeeConversationTurn, registerProvider } from "@finnor/orchestration";
+import { classifyInstructionRoute, createDefaultPluginRegistry, FinnorOrchestrator, prepareEmployeeConversationTurn, registerProvider } from "@finnor/orchestration";
 import { configureAgentProfile } from "../../packages/orchestration/src/workforce-runtime";
 import { assertDisposableDatabaseTarget } from "../../packages/db/production-target-guard";
 import { CURRENT_MIGRATION_HEAD } from "../../packages/db/migration-head";
@@ -571,6 +571,25 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     });
     const thread = await http.read(`threads/${first.body.threadId}`);
     expect(thread.body.thread).toMatchObject({ activeWorkId: changed.body.workId, activeObjectiveLoopId: changed.body.objective.objectiveLoopId });
+  });
+
+  it("retries the accepted semantic Objective when setup failed before creating a loop", async () => {
+    const instruction = "The Cedar team needs a final pass prepared.";
+    expect(classifyInstructionRoute({ instruction, fastReadDecision: { route: "planner", reason: "unsupported" } }).route).toBe("CONVERSATION");
+    const input = await receiveWork({ tenantId, instruction, channel: "text", userId: actorId });
+    await recordWorkInputRoute({ tenantId, workId: input.workId, workInputId: input.workInputId, status: input.status,
+      decision: { version: 1, route: "OBJECTIVE", reasonCodes: ["semantic_intent"] },
+    });
+    await transitionWork(tenantId, input.workId, "failed", "intake_pre_orchestration_failed", {}, {
+      expectedStatus: "received", expectedWorkInputId: input.workInputId,
+    });
+
+    const retried = await http.request(`works/${input.workId}/retry`, { idempotencyKey: randomUUID() });
+    expect(retried.status, JSON.stringify(retried.body)).toBe(202);
+    expect(retried.body).toMatchObject({ workId: input.workId, workInputId: input.workInputId, recovery: true,
+      objective: { objectiveLoopId: expect.any(String), route: "OBJECTIVE" },
+    });
+    expect(retried.body.answer).toBeUndefined();
   });
 
   it("uses exact thread context through the production orchestrator embedding too", async () => {

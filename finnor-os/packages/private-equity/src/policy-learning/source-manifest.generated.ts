@@ -140,7 +140,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "45f415044ab6ac9639279fe70c14f4301903abde56987c1e5e83470f8898c728"
+      "sha256": "997d5d341353d89930b9f1274f9200c6a36e3aa79af72a43f629a93d84c000b6"
     },
     {
       "path": "finnor-os/packages/authority/src/index.ts",
@@ -284,7 +284,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/index.ts",
-      "sha256": "aba223a0029959cebe0c766d21e3e22b468ebebb547f97cc1ef5555a1eb2f47d"
+      "sha256": "e49a019bc22df21d17fc89ac9bd4ec01717d246d9360338f4b76de26f7e244e9"
     },
     {
       "path": "finnor-os/packages/security/src/auth.ts",

@@ -6,10 +6,10 @@ import { getOrchestrator } from "../../../lib/orchestrator";
 import { enforceBatchBackpressure } from "../../../lib/backpressure";
 import { requireInteractiveWorkerReady } from "../../../lib/worker-readiness";
 import { aiCapacityUnavailable, modelSelectionUnavailable, productionAiCapacityDisabled, unavailableModelResponse } from "../../../lib/ai-capacity";
-import { assertCurrentEmployeeWorkOwner, receiveWork, attachValidatedWorkInputContext, recordWorkResponse, readWorkInputResponse, transitionWork, workAggregate, withTenant, workEvents, domainActions, businessEffects, WorkQueryInProgressError, WorkControlAuthorizationError } from "@finnor/db";
+import { assertCurrentEmployeeWorkOwner, receiveWork, attachValidatedWorkInputContext, recordWorkInputRoute, recordWorkResponse, readWorkInputResponse, transitionWork, workAggregate, withTenant, workEvents, domainActions, businessEffects, WorkQueryInProgressError, WorkControlAuthorizationError } from "@finnor/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { EconomicReadReplySchema, type EmployeeConversationContext } from "@finnor/shared-types";
-import { classifyConversationTurn, classifyInstructionRoute, resolveInstructionRoute, interactionAwareOperationalDecision, interpretOperationalQuery, OperatingInteractionContextError, resolveOperatingInteractionContext } from "@finnor/orchestration";
+import { acceptedInstructionRoute, classifyConversationTurn, classifyInstructionRoute, resolveInstructionRoute, interactionAwareOperationalDecision, interpretOperationalQuery, OperatingInteractionContextError, resolveOperatingInteractionContext } from "@finnor/orchestration";
 import { linkEmployeeConversationTurnToWork, persistEmployeeAssistantTurn, prepareEmployeeConversationTurn, previewEmployeeConversationTurn } from "@finnor/orchestration";
 import { randomUUID } from "node:crypto";
 import { assertEconomicReadReplyAccess, storedEconomicQuery, answerEconomicQuery, economicReadForInput } from "@finnor/orchestration";
@@ -358,6 +358,14 @@ export async function POST(req: Request): Promise<Response> {
         409,
         { code: "objective_review_unavailable" },
       );
+    }
+    try {
+      await recordWorkInputRoute({
+        tenantId: ctx.tenantId, workId: received.workId, workInputId: received.workInputId, status: received.status,
+        decision: acceptedInstructionRoute(instructionRouteDecision, body.data.reviewBeforeExecution),
+      });
+    } catch (error) {
+      return await recoverableWorkError(error, ctx.tenantId, received);
     }
     if (instructionRouteDecision.route === "OBJECTIVE" || instructionRouteDecision.route === "ATOMIC_EFFECT") {
       try {

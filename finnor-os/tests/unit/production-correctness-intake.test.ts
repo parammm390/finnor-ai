@@ -111,11 +111,13 @@ vi.mock("@finnor/db", () => ({
   recordWorkResponse: mocks.recordWorkResponse,
   readWorkInputResponse: mocks.readWorkInputResponse,
   transitionWork: mocks.transitionWork,
+  recordWorkInputRoute: vi.fn(async () => undefined),
   workAggregate: mocks.workAggregate,
   WorkControlAuthorizationError: class WorkControlAuthorizationError extends Error {},
   WorkQueryInProgressError: class WorkQueryInProgressError extends Error {},
 }));
 vi.mock("@finnor/orchestration", () => ({
+  acceptedInstructionRoute: (decision: unknown) => decision,
   interpretOperationalQuery: mocks.interpretOperationalQuery,
   interactionAwareOperationalDecision: mocks.interactionAwareOperationalDecision,
   resolveInstructionRoute: mocks.classifyInstructionRoute,

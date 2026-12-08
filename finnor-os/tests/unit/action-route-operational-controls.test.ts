@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => {
   }));
   const recordWorkResponse = vi.fn(async () => undefined);
   const transitionWork = vi.fn(async () => undefined);
+  const recordWorkInputRoute = vi.fn(async () => undefined);
   const workAggregate = vi.fn(async () => null);
   const latestRoutedWorkInput = vi.fn();
   const claimWorkRecovery = vi.fn();
@@ -70,6 +71,7 @@ const mocks = vi.hoisted(() => {
     receiveWork,
     recordWorkResponse,
     transitionWork,
+    recordWorkInputRoute,
     workAggregate,
     latestRoutedWorkInput,
     claimWorkRecovery,
@@ -95,11 +97,13 @@ vi.mock("@finnor/db", () => ({
   receiveWork: mocks.receiveWork,
   recordWorkResponse: mocks.recordWorkResponse,
   transitionWork: mocks.transitionWork,
+  recordWorkInputRoute: mocks.recordWorkInputRoute,
   workAggregate: mocks.workAggregate,
   latestRoutedWorkInput: mocks.latestRoutedWorkInput,
   claimWorkRecovery: mocks.claimWorkRecovery,
 }));
-vi.mock("@finnor/orchestration", () => ({
+vi.mock("@finnor/orchestration", async () => ({
+  ...await import("../../packages/orchestration/src/instruction-routing"),
   startOutcomePack: mocks.startOutcomePack,
   bindOutcomePack: mocks.bindOutcomePack,
   interpretOperationalQuery: mocks.interpretOperationalQuery,
@@ -206,6 +210,16 @@ describe("POST /api/actions deterministic-vs-planner controls", () => {
     expect(mocks.claimWorkRecovery).toHaveBeenCalledWith(expect.objectContaining({ expectedWorkInputId: workInputId }));
     expect(mocks.handleInstructionResult).toHaveBeenCalledWith(instruction, expect.anything(),
       expect.objectContaining({ modelSelection: "sonnet" }));
+  });
+
+  it("records the semantic decision on the exact input before checking worker readiness", async () => {
+    const response = await actionsPOST(request("The Cedar team needs a final pass prepared."));
+    expect(response.status).toBe(201);
+    const { workId, workInputId } = await response.json();
+    expect(mocks.recordWorkInputRoute).toHaveBeenCalledWith({
+      tenantId: expect.any(String), workId, workInputId, status: "received",
+      decision: expect.objectContaining({ route: "ATOMIC_EFFECT" }),
+    });
   });
 
   it("reports declared AI capacity as unavailable without dispatching planner work or disabling direct reads", async () => {

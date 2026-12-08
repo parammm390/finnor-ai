@@ -1466,7 +1466,7 @@ export async function transitionWorkTx(
       .from(schema.workEvents)
       .where(and(
         eq(schema.workEvents.tenantId, tenantId), eq(schema.workEvents.workId, workId),
-        ne(schema.workEvents.eventType, WORK_HANDOFF_EVENT_TYPE),
+        notInArray(schema.workEvents.eventType, [WORK_HANDOFF_EVENT_TYPE, "instruction_route_accepted"]),
       ))
       .orderBy(desc(schema.workEvents.seq))
       .limit(1);
@@ -1525,6 +1525,18 @@ export async function transitionWork(
   patch: TransitionWorkPatch = {},
 ): Promise<void> {
   await withTenant(tenantId, (db) => transitionWorkTx(db, tenantId, workId, toStatus, eventType, payload, patch));
+}
+
+export async function recordWorkInputRoute(params: {
+  tenantId: string;
+  workId: string;
+  workInputId: string;
+  status: WorkStatus;
+  decision: Record<string, unknown>;
+}): Promise<void> {
+  await transitionWork(params.tenantId, params.workId, params.status, "instruction_route_accepted", {
+    workInputId: params.workInputId, decision: params.decision,
+  }, { expectedStatus: params.status, expectedWorkInputId: params.workInputId });
 }
 
 /** First private reply wins. HTTP presentation is not a durable financial
@@ -2172,11 +2184,20 @@ async function readWorkInputModelSelection(db: Db, input: typeof schema.workInpu
 
 type RoutedWorkInput = typeof schema.workInputs.$inferSelect & {
   modelSelection: typeof schema.workInputModelSelections.$inferSelect.modelSelection | null;
+  acceptedRoute: unknown;
 };
 
 async function readLatestRoutedWorkInput(db: Db, tenantId: string, workId: string): Promise<RoutedWorkInput | null> {
   const routing = schema.workInputModelSelections;
-  const [row] = await db.select({ ...getTableColumns(schema.workInputs), modelSelection: routing.modelSelection })
+  const events = schema.workEvents;
+  const [row] = await db.select({ ...getTableColumns(schema.workInputs), modelSelection: routing.modelSelection,
+    acceptedRoute: sql<unknown>`(SELECT ${events.payload}->'decision' FROM ${events}
+      WHERE ${events.tenantId} = ${tenantId} AND ${events.workId} = ${workId}
+        AND ${events.eventType} IN ('instruction_route_accepted', 'instruction_routed')
+        AND ${events.payload}->>'workInputId' = ${schema.workInputs.id}::text
+        AND ${events.payload} ? 'decision'
+      ORDER BY ${events.seq} ASC LIMIT 1)`,
+  })
     .from(schema.workInputs)
     .leftJoin(routing, and(eq(routing.tenantId, schema.workInputs.tenantId), eq(routing.workInputId, schema.workInputs.id)))
     .where(currentWorkInputMatch(tenantId, workId));

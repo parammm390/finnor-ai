@@ -84,7 +84,7 @@ import {
   type ObjectiveDecisionPlanner,
   type StartObjectiveOptions,
 } from "./objective-loop";
-import { resolveInstructionRoute, finalizeInstructionRouteFromPlan, type InstructionRouteDecision } from "./instruction-routing";
+import { acceptedInstructionRoute, resolveInstructionRoute, finalizeInstructionRouteFromPlan, type InstructionRouteDecision } from "./instruction-routing";
 import { answerCanonicalAnalysis, isCanonicalAnalysisRead } from "./canonical-analysis";
 import { interpretPrivateEquityQuestion } from "../../private-equity/src/operational-queries";
 import { isOriginalWorkObservation } from "./project-z/z0-convergence/semantics";
@@ -841,10 +841,15 @@ export class FinnorOrchestrator implements Orchestrator {
       if (!economicRead && opts.conversationContext?.resolution.status === "clarification_required") {
         instructionRoute = { version: 1, route: "ATOMIC_EFFECT", reasonCodes: ["phase6_reference_or_sender_ambiguous"] };
       }
+      if (recoveryAttemptKey && opts.instructionRouteDecision?.route === "QUERY" && routeReadDecision.route !== "fast_read") {
+        throw new Error("The original typed read cannot be resolved with the current scope.");
+      }
       // Durable startup validates its own accepted scope. Other lanes validate
       // here before any synchronous read, planning or conversational response.
       if (!economicRead && instructionRoute.route !== "OBJECTIVE") await validateInteractionBusinessScope(ctx, interactionContext);
       await transitionWork(ctx.tenantId, workId, "understanding", "instruction_routed", {
+        workInputId,
+        decision: acceptedInstructionRoute(instructionRoute, opts.reviewBeforeExecution),
         policyVersion: instructionRoute.version,
         route: instructionRoute.route,
         reasonCodes: instructionRoute.reasonCodes,
