@@ -8,19 +8,19 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-07T19:52:06.502Z",
-  "sourceBaseCommit": "edc1fa29c48678c919c7788b851e97fb053cb1ec",
-  "manifestSha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056",
+  "generatedAt": "2026-12-08T12:57:11.890Z",
+  "sourceBaseCommit": "e8ed4eb19a08e59b1be37f0c865c79422fdd8d11",
+  "manifestSha256": "f1478880204fb825f9536171deba28ef1449cdf59a4529ea0d250deb72e10393",
   "formsSha256": "a4ff6109f3cf9a803ed575dbbefeaa5cfc48eccc129143bc34b183c305fa411e",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
   "counts": {
-    "total": 779,
-    "http": 697,
+    "total": 780,
+    "http": 698,
     "planner": 82,
-    "classified": 779,
+    "classified": 780,
     "classificationCoveragePercent": 100,
     "unclassified": 0,
-    "backendApiWithoutMountedFrontend": 107,
+    "backendApiWithoutMountedFrontend": 108,
     "dynamicFrontendCalls": 86,
     "unresolvedDynamicCalls": 0,
     "disposition": {
@@ -29,7 +29,7 @@
       "ACTIVE_DIRECT_FRONTEND_PATH": 428,
       "RESTRICTED_SYSTEM_OR_ADMIN": 63,
       "PROVIDER_PROTOCOL_CALLBACK": 2,
-      "BACKEND_API_NO_MOUNTED_FRONTEND": 107,
+      "BACKEND_API_NO_MOUNTED_FRONTEND": 108,
       "INTENTIONAL_ALTERNATE_CANONICAL_INTAKE": 3,
       "CANONICAL_AGENT_CAPABILITY": 67,
       "HUMAN_ONLY_CANONICAL_DECISION": 11,
@@ -143,6 +143,7 @@
     "http.post.organization.transformation-programs.intake",
     "http.post.organization.transformation-programs.source",
     "http.post.organization.transformation-programs.trial-observation",
+    "http.post.outcome-packs.underwriting-responsibility",
     "http.post.policies.r1-read",
     "http.post.policies.r1-record",
     "http.post.semantic-activity",
@@ -1116,7 +1117,7 @@
       },
       {
         "file": "src/lib/centropy/capability-manifest.generated.json",
-        "sha256": "cd4ca66e28a90969ec347d6210902cf4f6dbf5dccb78c567fd0ce205b9732056"
+        "sha256": "f1478880204fb825f9536171deba28ef1449cdf59a4529ea0d250deb72e10393"
       },
       {
         "file": "src/lib/centropy/capability-projection-tags.generated.ts",
@@ -39202,6 +39203,68 @@
       "verificationPath": {
         "class": "canonical_reread",
         "backendSource": "finnor-os/apps/api/app/api/outcome-packs/grants/route.ts"
+      },
+      "presentation": {
+        "targets": [
+          "THREAD",
+          "CANVAS"
+        ],
+        "familyRendererSources": [
+          "src/components/centropy/thread/OutcomePacks.tsx",
+          "src/components/centropy/thread/ObjectiveControl.tsx",
+          "src/components/centropy/controls/SettingsDialog.tsx"
+        ],
+        "directRuntimeExecutionProvenByThisReport": false
+      },
+      "testEvidenceState": "SOURCE_REFERENCES_ONLY; executed proofs are indexed separately",
+      "compatibilityReason": null,
+      "externalConfiguration": null
+    },
+    {
+      "capabilityId": "http.post.outcome-packs.underwriting-responsibility",
+      "family": "outcome-pack",
+      "owner": "@finnor/orchestration",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "outcome-packs/underwriting-responsibility",
+      "routeDepth": 2,
+      "classification": "MUTATION",
+      "kind": "mutation",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [
+        "THREAD",
+        "CANVAS"
+      ],
+      "invalidationTags": [
+        "objective",
+        "work"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/outcome-packs/underwriting-responsibility/route.ts",
+      "disposition": "BACKEND_API_NO_MOUNTED_FRONTEND",
+      "actualRouteOrTool": "POST /api/outcome-packs/underwriting-responsibility",
+      "frontendSourceBindings": [],
+      "humanForms": [],
+      "humanRoute": null,
+      "agentPath": null,
+      "authorityPath": {
+        "class": "backend_policy",
+        "backendSource": "finnor-os/apps/api/app/api/outcome-packs/underwriting-responsibility/route.ts",
+        "frontendNeverAuthorizes": true
+      },
+      "verificationPath": {
+        "class": "canonical_reread",
+        "backendSource": "finnor-os/apps/api/app/api/outcome-packs/underwriting-responsibility/route.ts"
       },
       "presentation": {
         "targets": [
