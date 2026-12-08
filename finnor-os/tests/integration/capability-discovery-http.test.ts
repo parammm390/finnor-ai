@@ -80,7 +80,12 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     process.env.RATE_LIMIT_INTAKE_PER_MINUTE = "1000";
     process.env.LLM_PROVIDER_ANSWER_TEXT = `discovery-${runId}`;
     registerProvider(`discovery-${runId}`, () => ({ name: `discovery-${runId}`, contextWindowTokens: 131072, async complete(options) {
-      modelInputs.push(JSON.parse(options.user));
+      const input = JSON.parse(options.user);
+      if (typeof input.currentTurn === "string") {
+        const conversation = /^(?:hey|wassup|hello|hi)[.!?]*$/i.test(input.currentTurn);
+        return JSON.stringify({ route: "CONVERSATION", confidence: conversation ? "high" : "low", executableClauses: [] });
+      }
+      modelInputs.push(input);
       return "I can describe registered instruction capabilities. Execution requires current authority and configuration.";
     } }));
     await configureTenantVertical({ tenantId, verticalKey: "private_equity", expectedVersion: 0, createdBy: actorId, sourceSystem: "integration:capability-discovery" });
@@ -130,10 +135,13 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
     }
   });
 
-  it.each(["What can you do?", "Hey"])("rehydrates %s as a reply without selecting Work", async instruction => {
+  it.each(["What can you do?", "Hey", "wassup"])("rehydrates %s as a reply without selecting Work", async instruction => {
     const result = await submit(instruction);
     expectDiscovery(result);
     expect(result.body.conversationOnly).toBe(true);
+    expect(result.body.answer.evidence).toEqual([expect.objectContaining({
+      source: instruction === "What can you do?" ? "planning_capability_manifest" : "conversation_model",
+    })]);
     const thread = await http.read(`threads/${result.body.threadId}`);
     expect(thread.status).toBe(200);
     expect(thread.body.thread).toMatchObject({ activeWorkId: null, activeObjectiveLoopId: null });

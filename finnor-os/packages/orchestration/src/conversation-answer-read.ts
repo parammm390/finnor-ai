@@ -6,7 +6,7 @@ import { withTenantTransaction, type LoadedEmployeeConversationThread } from "@f
 import { FinancialExplanationSchema, type TenantContext } from "@finnor/shared-types";
 import { validateBeliefViewPin } from "../../private-equity/src/enterprise-beliefs";
 import { PeDomainError } from "@finnor/private-equity/src/types";
-import { standaloneGreetingReply } from "./standalone-greeting";
+import { legacyGreetingReply } from "./standalone-greeting";
 
 const Pin = z.object({
   tenantId: z.uuid(), principalId: z.uuid(),
@@ -57,7 +57,7 @@ async function currentAnswer(ctx: TenantContext, candidate: { instruction_text: 
   const witness = answer.readback;
   if (!witness) {
     if (ModelConversation.safeParse(answer).success || CapabilityConversation.safeParse(answer).success) return spokenSummary;
-    return GreetingConversation.safeParse(answer).success && standaloneGreetingReply(candidate.instruction_text) === spokenSummary
+    return GreetingConversation.safeParse(answer).success && legacyGreetingReply(candidate.instruction_text) === spokenSummary
       ? spokenSummary : null;
   }
   if (witness.kind === "supplied_financial") {

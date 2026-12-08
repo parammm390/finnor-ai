@@ -49,9 +49,9 @@ describe("real conversational lane", () => {
     expect(answer.spokenSummary).not.toMatch(/^(?:heard|(?:Centropy|Jarvis) is ready)/i);
   });
 
-  it("answers a standalone greeting when the configured provider is unavailable", async () => {
-    const complete = vi.fn(async () => { throw new Error("Answer provider unavailable"); });
-    const responder = new LLMConversationResponder({ name: "unavailable-answer-model", complete });
+  it("generates a standalone greeting using the conversational model", async () => {
+    const complete = vi.fn(async () => "Hello there! What are you working on?");
+    const responder = new LLMConversationResponder({ name: "test-answer-model", contextWindowTokens: 131072, complete });
 
     const answer = await responder.answer(
       "Hello!",
@@ -61,8 +61,9 @@ describe("real conversational lane", () => {
     );
 
     expect(answer).toMatchObject({ kind: "answer", intent: "conversation", readOnly: true });
-    expect(answer.spokenSummary).toBe("Hi! How can I help?");
-    expect(complete).not.toHaveBeenCalled();
+    expect(answer.spokenSummary).toBe("Hello there! What are you working on?");
+    expect(answer.evidence).toEqual([expect.objectContaining({ source: "conversation_model" })]);
+    expect(complete).toHaveBeenCalledTimes(1);
   });
 });
 

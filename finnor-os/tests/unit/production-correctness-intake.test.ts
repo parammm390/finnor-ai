@@ -118,9 +118,9 @@ vi.mock("@finnor/db", () => ({
 vi.mock("@finnor/orchestration", () => ({
   interpretOperationalQuery: mocks.interpretOperationalQuery,
   interactionAwareOperationalDecision: mocks.interactionAwareOperationalDecision,
+  resolveInstructionRoute: mocks.classifyInstructionRoute,
   classifyInstructionRoute: mocks.classifyInstructionRoute,
-  isConversationalTurn: vi.fn(() => false),
-  standaloneGreetingReply: vi.fn(() => null),
+  classifyConversationTurn: vi.fn(() => null),
   resolveOperatingInteractionContext: mocks.resolveOperatingInteractionContext,
   OperatingInteractionContextError: class OperatingInteractionContextError extends Error {},
   prepareEmployeeConversationTurn: mocks.prepareEmployeeConversationTurn,

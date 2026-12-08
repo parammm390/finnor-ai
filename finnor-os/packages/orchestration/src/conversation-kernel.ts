@@ -1,5 +1,4 @@
 import { resolveCanonicalHumanPrincipal } from "@finnor/authority";
-import { standaloneGreetingLocale } from "./standalone-greeting";
 import { hydrateConversationMemory, scheduleConversationCompaction } from "./conversation-memory";
 import { isReadOnlyConversationQuestion } from "./conversation-intent";
 import { logWithTrace } from "@finnor/tools";
@@ -426,14 +425,10 @@ export async function prepareEmployeeConversationTurn(params: {
     },
   };
   prepared.context = await hydrateConversationMemory({ tenantId: params.ctx.tenantId, input: prepared.userMessage, context: prepared.context });
-  // A greeting is still durable. Let the next substantive turn schedule
-  // memory maintenance over this retained source rather than queueing it now.
-  if (standaloneGreetingLocale(params.instruction) === null) {
-    try {
-      await scheduleConversationCompaction({ tenantId: params.ctx.tenantId, ownerEmployeeId: employeeId, threadId: thread.id, throughSequence: appended.message.sequence });
-    } catch (error) {
-      logWithTrace({ tenantId: params.ctx.tenantId, threadId: thread.id }).warn({ errorKind: error instanceof Error ? error.name : "unknown" }, "Conversation compaction scheduling failed; original source retained");
-    }
+  try {
+    await scheduleConversationCompaction({ tenantId: params.ctx.tenantId, ownerEmployeeId: employeeId, threadId: thread.id, throughSequence: appended.message.sequence });
+  } catch (error) {
+    logWithTrace({ tenantId: params.ctx.tenantId, threadId: thread.id }).warn({ errorKind: error instanceof Error ? error.name : "unknown" }, "Conversation compaction scheduling failed; original source retained");
   }
   return prepared;
 }

@@ -9,8 +9,8 @@ import { aiCapacityUnavailable, modelSelectionUnavailable, productionAiCapacityD
 import { assertCurrentEmployeeWorkOwner, receiveWork, attachValidatedWorkInputContext, recordWorkResponse, readWorkInputResponse, transitionWork, workAggregate, withTenant, workEvents, domainActions, businessEffects, WorkQueryInProgressError, WorkControlAuthorizationError } from "@finnor/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { EconomicReadReplySchema, type EmployeeConversationContext } from "@finnor/shared-types";
-import { classifyInstructionRoute, interactionAwareOperationalDecision, interpretOperationalQuery, isConversationalTurn, OperatingInteractionContextError, resolveOperatingInteractionContext } from "@finnor/orchestration";
-import { linkEmployeeConversationTurnToWork, persistEmployeeAssistantTurn, prepareEmployeeConversationTurn, previewEmployeeConversationTurn, standaloneGreetingReply } from "@finnor/orchestration";
+import { classifyConversationTurn, classifyInstructionRoute, resolveInstructionRoute, interactionAwareOperationalDecision, interpretOperationalQuery, OperatingInteractionContextError, resolveOperatingInteractionContext } from "@finnor/orchestration";
+import { linkEmployeeConversationTurnToWork, persistEmployeeAssistantTurn, prepareEmployeeConversationTurn, previewEmployeeConversationTurn } from "@finnor/orchestration";
 import { randomUUID } from "node:crypto";
 import { assertEconomicReadReplyAccess, storedEconomicQuery, answerEconomicQuery, economicReadForInput } from "@finnor/orchestration";
 import { PeDomainError } from "@finnor/private-equity/src/types";
@@ -174,17 +174,26 @@ export async function POST(req: Request): Promise<Response> {
       }
       return resolveContext({ ...base, selectedEntities: [...selected.values()] }, workId);
     };
-    const classify = (activeContext: Awaited<ReturnType<typeof resolveContext>>, conversationContext: Pick<EmployeeConversationContext, "exactRecentMessages">, id: string) => {
+    const classify = async (activeContext: Awaited<ReturnType<typeof resolveContext>>, conversationContext: Pick<EmployeeConversationContext, "exactRecentMessages">, id: string, deterministicOnly = false) => {
       const fastReadDecision = interactionAwareOperationalDecision(interpretOperationalQuery(body.data.instruction), activeContext, body.data.instruction);
-      const instructionRouteDecision = classifyInstructionRoute({ instruction: body.data.instruction, fastReadDecision, activeContext,
+      const turn = classifyConversationTurn(body.data.instruction, { conversationContext, instructionId: id });
+      const input = { instruction: body.data.instruction, fastReadDecision, activeContext,
         conversational: fastReadDecision.route === "fast_read" && (fastReadDecision.request.intent === "company_revenue" || fastReadDecision.request.intent === "stock_quote")
-          ? false : isConversationalTurn(body.data.instruction, { conversationContext, instructionId: id }) });
+          ? false : turn !== null, ctx, channel: body.data.channel, instructionId: id, messages: conversationContext.exactRecentMessages,
+        deterministicOnly: Boolean(body.data.workId) || turn === "capability_discovery" || productionAiCapacityDisabled(), signal: req.signal };
+      if (deterministicOnly) return { fastReadDecision, instructionRouteDecision: classifyInstructionRoute(input) };
+      if (fastReadDecision.route === "fast_read") {
+        const exact = classifyInstructionRoute(input);
+        if (exact.route === "QUERY") return { fastReadDecision, instructionRouteDecision: exact };
+      }
+      await enforceRouteRateLimit(`intake:${ctx.tenantId}`, Number(process.env.RATE_LIMIT_INTAKE_PER_MINUTE ?? 20));
+      const instructionRouteDecision = await resolveInstructionRoute(input);
       return { fastReadDecision, instructionRouteDecision };
     };
     let preflight: {
       baseContext: Awaited<ReturnType<typeof resolveContext>>;
       activeContext: Awaited<ReturnType<typeof resolveContext>>;
-      route: ReturnType<typeof classify>;
+      route: Awaited<ReturnType<typeof classify>>;
     } | undefined;
     let modelSelection: ModelSelectionInput | undefined;
     const selection = body.data.modelSelection;
@@ -199,7 +208,7 @@ export async function POST(req: Request): Promise<Response> {
           workId, activeContext: baseContext && { ...baseContext },
         });
         const activeContext = await enrichContext(baseContext, preview, workId);
-        preflight = { baseContext, activeContext, route: classify(activeContext, preview, instructionId) };
+        preflight = { baseContext, activeContext, route: await classify(activeContext, preview, instructionId, true) };
       } catch (error) {
         // An available selection can still be accepted for recovery if enrichment fails.
         if (unavailable) throw error;
@@ -329,10 +338,8 @@ export async function POST(req: Request): Promise<Response> {
       // Classify once before planner-only gates. Authentication and the generic
       // authenticated-route limiter already ran in requireContext; this tighter
       // intake bucket and batch backpressure are reserved for planner work.
-      ({ fastReadDecision, instructionRouteDecision } = preflight?.route ?? classify(activeContext, prepared.context, received.instructionId));
-      if (instructionRouteDecision.route !== "QUERY") {
-        await enforceRouteRateLimit(`intake:${ctx.tenantId}`, Number(process.env.RATE_LIMIT_INTAKE_PER_MINUTE ?? 20));
-      }
+      ({ fastReadDecision, instructionRouteDecision } = preflight?.route.instructionRouteDecision.route === "QUERY"
+        ? preflight.route : await classify(activeContext, prepared.context, received.instructionId));
     } catch (error) {
       return await recoverableWorkError(error, ctx.tenantId, received);
     }
@@ -472,10 +479,7 @@ export async function POST(req: Request): Promise<Response> {
       ...(result.objective ? [{ kind: "objective_loop", id: result.objective.objectiveLoopId, state: result.objective.state }] : []),
       ...(result.query ? [{ kind: "work_query", intent: result.query.request.intent, asOf: result.query.result.asOf }] : []),
     ];
-    const greeting = instructionRouteDecision.route === "CONVERSATION" ? standaloneGreetingReply(body.data.instruction) : null;
-    // Only the fixed, source-free greeting can stand in for its own Work reference.
-    const referenceText = greeting && result.answer?.intent === "conversation" && responseText === greeting
-      ? greeting : conversationOnly ? "This reply is unavailable under current access." : `Outcome recorded for Work ${received.workId} (input ${received.workInputId}); ${outcomeRefs.length} reference(s). Financial detail is available after a current authorization check.`;
+    const referenceText = conversationOnly ? "This reply is unavailable under current access." : `Outcome recorded for Work ${received.workId} (input ${received.workInputId}); ${outcomeRefs.length} reference(s). Financial detail is available after a current authorization check.`;
     try {
       const assistantMessage = await persistEmployeeAssistantTurn({
         tenantId: ctx.tenantId,

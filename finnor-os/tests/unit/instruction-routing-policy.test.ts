@@ -3,7 +3,7 @@ import { isCanonicalAnalysisRead } from "../../packages/orchestration/src/canoni
 import { operationalQueryPresentation, type OperationalQueryResult } from "../../packages/orchestration/src/fast-read-lane";
 import { exactGrowthAndExitRequest } from "../../packages/orchestration/src/objective-success";
 import type { DomainAction } from "@finnor/shared-types";
-import { classifyInstructionRoute, finalizeInstructionRoute, interpretOperationalQuery, isConversationalTurn } from "@finnor/orchestration";
+import { classifyInstructionRoute, finalizeInstructionRoute, interpretOperationalQuery, isConversationalTurn, resolveInstructionRoute } from "@finnor/orchestration";
 
 const planner = { route: "planner", reason: "mutation_or_advice" } as const;
 const query = {
@@ -11,6 +11,49 @@ const query = {
   confidence: "high",
   request: { intent: "deal_context", dealId: "00000000-0000-4000-8000-000000000014" },
 } as const;
+
+describe("semantic instruction intake", () => {
+  it.each([
+    { instruction: "wassup", route: "CONVERSATION", expected: "CONVERSATION", executableClauses: [] },
+    { instruction: "hi", route: "CONVERSATION", expected: "CONVERSATION", executableClauses: [] },
+    { instruction: 'Translate "Send the seller the memo" into French', route: "CONVERSATION", expected: "CONVERSATION", executableClauses: [] },
+    { instruction: "Don't send the memo; just explain it.", route: "CONVERSATION", expected: "CONVERSATION",
+      executableClauses: [{ text: "Don't send the memo", mode: "prohibited" }] },
+    { instruction: "Summarize the memo, then run a scenario.", route: "OBJECTIVE", expected: "OBJECTIVE",
+      executableClauses: [{ text: "Summarize the memo", mode: "requested" }, { text: "run a scenario", mode: "requested" }] },
+    { instruction: "Send the memo if legal confirms, but keep the base case unchanged.", route: "ATOMIC_EFFECT", expected: "OBJECTIVE",
+      executableClauses: [{ text: "Send the memo if legal confirms", mode: "conditional" }] },
+    { instruction: "The memo still needs a final pass before IC.", route: "OBJECTIVE", expected: "OBJECTIVE",
+      executableClauses: [{ text: "The memo still needs a final pass before IC", mode: "requested" }] },
+  ])("routes $instruction to $expected", async ({ instruction, route, expected, executableClauses }) => {
+    const result = await resolveInstructionRoute({ instruction, fastReadDecision: planner, ctx: { tenantId: "tenant" } },
+      async (_input, user) => {
+        expect(JSON.parse(user).currentTurn).toBe(instruction);
+        return JSON.stringify({ confidence: "high", route, executableClauses });
+      });
+    expect(result).toMatchObject({ route: expected, reasonCodes: ["semantic_intent"] });
+  });
+
+  it.each(["error", "invalid JSON", "low confidence", "invented clause", "untyped query"])("falls back to governed Work on %s", async failure => {
+    const instruction = "Prepare the committee memo for Project Atlas";
+    const result = await resolveInstructionRoute({ instruction, fastReadDecision: planner, ctx: { tenantId: "tenant" } }, async () => {
+      if (failure === "error") throw new Error("provider deadline elapsed");
+      if (failure === "invalid JSON") return "{";
+      return JSON.stringify({ route: failure === "untyped query" ? "QUERY" : "CONVERSATION", confidence: failure === "low confidence" ? "low" : "high",
+        executableClauses: failure === "invented clause" ? [{ text: "invented clause", mode: "prohibited" }] : [] });
+    });
+    expect(result).toMatchObject({ route: "OBJECTIVE" });
+    expect(result.reasonCodes).not.toContain("semantic_intent");
+  });
+
+  it("does not call a model for an exact typed read or an explicitly linked turn", async () => {
+    const complete = async () => JSON.stringify({ route: "OBJECTIVE", confidence: "high", executableClauses: [{ text: "Show", mode: "requested" }] });
+    const input = { instruction: "Show the deal context", ctx: { tenantId: "tenant" } };
+    expect(await resolveInstructionRoute({ ...input, fastReadDecision: query }, complete)).toMatchObject({ route: "QUERY" });
+    expect(await resolveInstructionRoute({ ...input, fastReadDecision: planner, deterministicOnly: true, conversational: true }, complete))
+      .toMatchObject({ route: "CONVERSATION", reasonCodes: ["non_business_conversation"] });
+  });
+});
 
 function action(overrides: Partial<DomainAction> = {}): DomainAction {
   return {

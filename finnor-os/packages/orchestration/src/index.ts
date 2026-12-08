@@ -59,7 +59,7 @@ import {
   type OperationalQueryExecution,
   type OperationalQueryRequest,
 } from "./fast-read-lane";
-import { isConversationalTurn, LLMConversationResponder, type ConversationResponder } from "./conversation";
+import { classifyConversationTurn, isConversationalTurn, LLMConversationResponder, type ConversationResponder } from "./conversation";
 import { isDocumentFinancialReviewQuestion, isSuppliedAnalysisQuestion } from "./conversation-intent";
 import { requiresTypedConfirmation } from "../../../scripts/release/action-hardening-spec";
 import { assembleOperatingContext } from "./operating-context";
@@ -84,7 +84,7 @@ import {
   type ObjectiveDecisionPlanner,
   type StartObjectiveOptions,
 } from "./objective-loop";
-import { classifyInstructionRoute, finalizeInstructionRouteFromPlan, type InstructionRouteDecision } from "./instruction-routing";
+import { resolveInstructionRoute, finalizeInstructionRouteFromPlan, type InstructionRouteDecision } from "./instruction-routing";
 import { answerCanonicalAnalysis, isCanonicalAnalysisRead } from "./canonical-analysis";
 import { interpretPrivateEquityQuestion } from "../../private-equity/src/operational-queries";
 import { isOriginalWorkObservation } from "./project-z/z0-convergence/semantics";
@@ -121,7 +121,6 @@ export * from "./economic-read-intake";
 export * from "./economic-query-answer";
 export * from "./economic-read-replay";
 export * from "./conversation";
-export { standaloneGreetingReply } from "./standalone-greeting";
 export * from "./authority-runtime";
 export * from "./objective-loop";
 export { readObjectiveEconomicQueryReply } from "./objective-economic-reads";
@@ -830,11 +829,14 @@ export class FinnorOrchestrator implements Orchestrator {
         instructionRoute = undefined;
       }
       const routeReadDecision: OperationalQueryDecision = fastDecision ?? { route: "planner", reason: "unsupported" };
-      instructionRoute ??= classifyInstructionRoute({
+      const conversationTurn = classifyConversationTurn(instruction, opts);
+      instructionRoute ??= await resolveInstructionRoute({
         instruction,
         fastReadDecision: routeReadDecision,
         activeContext: opts.activeContext,
-        conversational: isConversationalTurn(instruction, opts),
+        conversational: conversationTurn !== null, ctx, channel: opts.channel, instructionId,
+        messages: opts.conversationContext?.exactRecentMessages, signal: opts.signal,
+        deterministicOnly: Boolean(opts.workId) || conversationTurn === "capability_discovery",
       });
       if (!economicRead && opts.conversationContext?.resolution.status === "clarification_required") {
         instructionRoute = { version: 1, route: "ATOMIC_EFFECT", reasonCodes: ["phase6_reference_or_sender_ambiguous"] };
