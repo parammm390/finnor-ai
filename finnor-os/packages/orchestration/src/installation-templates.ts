@@ -869,6 +869,11 @@ export async function evaluateInstallationPreflight(
 ): Promise<InstallationPreflightReport> {
   const template = getInstallationTemplate(packId);
   const requiredCapabilities = template.requiredSources.map((source) => source.capability);
+  const reconciliationCapabilities = requiredCapabilities.length > 0
+    ? requiredCapabilities
+    : options.dealId
+      ? ["private_equity_source"]
+      : [];
   const correlationPrefix = `${REVIEWER_RECEIPT_KIND}:${packId}:%`;
 
   const actorEmployeeId = ctx.employeeId ?? (/^[0-9a-f-]{36}$/i.test(ctx.userId) ? ctx.userId : null);
@@ -879,11 +884,11 @@ export async function evaluateInstallationPreflight(
         .from(tenantOutcomePackSettings)
         .where(and(eq(tenantOutcomePackSettings.tenantId, ctx.tenantId), eq(tenantOutcomePackSettings.packId, packId)))
         .limit(1),
-      requiredCapabilities.length === 0
+      reconciliationCapabilities.length === 0
         ? Promise.resolve([])
         : db.select().from(tenantIntegrations).where(and(
           eq(tenantIntegrations.tenantId, ctx.tenantId),
-          inArray(tenantIntegrations.capability, requiredCapabilities as Array<typeof tenantIntegrations.$inferSelect.capability>),
+          inArray(tenantIntegrations.capability, reconciliationCapabilities as Array<typeof tenantIntegrations.$inferSelect.capability>),
         )),
       db.select({
         id: outcomePackRuns.id,
