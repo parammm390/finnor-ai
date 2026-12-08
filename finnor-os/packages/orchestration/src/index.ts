@@ -984,7 +984,8 @@ export class FinnorOrchestrator implements Orchestrator {
         { label: "recent execution history", count: memory.episodic.length, source: "memory:episodic", kind: "WORK", role: "context_only" },
       ].filter((c) => c.count > 0);
       await emitInstructionEvent(ctx.tenantId, instructionId, "context_retrieved", { chips: contextChips });
-      await emitInstructionEvent(ctx.tenantId, instructionId, "planning");
+      await emitInstructionEvent(ctx.tenantId, instructionId, "planning",
+        instructionRoute?.route === "ATOMIC_EFFECT" ? { route: "atomic_effect" } : undefined);
     }
     const plannerAttempt = await beginWorkPlannerAttempt({
       tenantId: ctx.tenantId,

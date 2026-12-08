@@ -30,7 +30,7 @@ import { useThreadViewport, type ReadingPosition } from "../thread/use-thread-vi
 import { Composer, EMPTY_DRAFT, type ConversationDraft } from "../thread/Composer"
 import type { ConversationThreadSummary } from "../thread/thread-contract"
 import { readStoredModelSelection, writeStoredModelSelection, type ModelSelection } from "../thread/model-catalog"
-import { ExecutionObject, readExecution } from "../thread/ExecutionObject"
+import { ExecutionObject, inFlightAtomicStopId, readExecution } from "../thread/ExecutionObject"
 import { AssistantReplyText, useReplyArrival } from "../thread/AgentMotion"
 import type { PromptRunStatus } from "../thread/PromptBoxMotion"
 import { ObjectiveControl } from "../thread/ObjectiveControl"
@@ -268,7 +268,11 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
     positions: readingPositions,
   })
   const scopedTrace = trace?.scope === mutationScopeKey ? trace.snapshot : null
-  const visibleTrace = scopedTrace && (scopedTrace.instructionId === latestInstructionId || scopedTrace.instructionId === visiblePending?.instructionId) ? scopedTrace : null
+  const visibleTrace = scopedTrace && (
+    (latestInstructionMessage?.workId && scopedTrace.instructionId === latestInstructionId) ||
+    (responseWork?.threadId === threadId && responseWork?.workId === scopedTrace.lifecycle?.workId &&
+      scopedTrace.instructionId === visiblePending?.instructionId)
+  ) ? scopedTrace : null
   useEffect(() => {
     if (latestInstructionId && latestInstructionMessage?.workId && !visiblePending) startTrace(latestInstructionId)
   }, [latestInstructionId, latestInstructionMessage?.workId, visiblePending, startTrace])
@@ -385,8 +389,10 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
   }, [submittedReply])
   const restoringTrace = !visiblePending && visibleTrace?.instructionId === latestInstructionId
   const execution = visibleTrace ? readExecution(visibleTrace, traceCanonicalWorkStatus, restoringTrace) : null
-  const composerStop = execution?.stopInComposer && !redirecting
-    ? { requested: stopping, run: () => void stopInstruction() } : undefined
+  const composerStopId = (busy ? inFlightAtomicStopId(scopedTrace, pending?.instructionId) : null)
+    ?? (execution?.stopInComposer ? visibleTrace?.instructionId : null)
+  const composerStop = composerStopId && !redirecting
+    ? { requested: stopping, run: () => void stopInstruction(composerStopId) } : undefined
   const composerStatus: PromptRunStatus | null = stopping && execution?.status
     ? { ...execution.status, label: "Stopping instruction", tone: "active" }
     : execution?.status ?? (busy && !visibleTrace
@@ -421,6 +427,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
         createdThread = true
       }
       setPending({ instructionId, threadId: currentThreadId, text: instruction, failed: false })
+      startTrace(instructionId)
       const contextRoot = canvasRoot
       const selection = operatingSelection(contextRoot, focusedObject)
       const response = await centropyPost<SubmissionResponse>("actions", {
@@ -443,7 +450,7 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
       if (!response.conversationOnly) {
         setResponseWork({ threadId: currentThreadId, workId: response.workId })
         startTrace(response.instructionId)
-      }
+      } else { stopTrace(); setTrace(null) }
       if (response.projectionWarnings?.length) setSubmissionError({ scope: currentThreadId, message: "Work was accepted, but part of its conversation projection needs a refresh." })
       setRefreshToken((value) => value + 1)
       if (createdThread) selectCreatedThread(currentThreadId)
@@ -555,12 +562,12 @@ function CentropyWorkspaceContent({ drafts, setDrafts, draftOrigin }: {
     } finally { if (current()) setBusy(false) }
   }
 
-  async function stopInstruction() {
-    if (!visibleTrace || visibleTrace.terminal || stopping) return
+  async function stopInstruction(instructionId = visibleTrace?.instructionId) {
+    if (!instructionId || scopedTrace?.instructionId !== instructionId || scopedTrace.terminal || stopping) return
     const current = () => mutationIsCurrent(mutationScopeKey)
     setStopping(true)
     setSubmissionError(null)
-    try { await centropyPost(`instructions/${visibleTrace.instructionId}/cancel`, {}); if (current()) setRefreshToken((value) => value + 1) }
+    try { await centropyPost(`instructions/${instructionId}/cancel`, {}); if (current()) setRefreshToken((value) => value + 1) }
     catch (cause) { if (current()) setSubmissionError({ scope: noticeScope, message: userMessage(cause, "The instruction could not be stopped") }) }
     finally { if (current()) setStopping(false) }
   }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { InstructionEvent } from "../product/instruction-event-model"
 import { investigationProgress } from "./investigation-progress"
+import { inFlightAtomicStopId } from "../thread/ExecutionObject"
 
 const idle = { submitting: false, trace: null, workStatus: null, hasPendingReview: false }
 
@@ -11,6 +12,14 @@ function trace(phase: InstructionEvent["phase"], payload: InstructionEvent["payl
 }
 
 describe("Investigation Canvas progress", () => {
+  it("offers Stop before submit returns only for the matching routed atomic instruction", () => {
+    const atomic = trace("planning", { route: "atomic_effect" })
+    expect(inFlightAtomicStopId(atomic, "instruction")).toBe("instruction")
+    expect(inFlightAtomicStopId(atomic, "another")).toBeNull()
+    expect(inFlightAtomicStopId({ ...atomic, terminal: true }, "instruction")).toBeNull()
+    expect(inFlightAtomicStopId(trace("planning", { route: "conversation" }), "instruction")).toBeNull()
+  })
+
   it("uses the latest observed active phase rather than inventing a progress percentage", () => {
     expect(investigationProgress({ ...idle, submitting: true })?.title).toBe("Sending your request")
     expect(investigationProgress({ ...idle, workStatus: "executing", trace: trace("verifying") })?.title).toBe("Checking the result")
