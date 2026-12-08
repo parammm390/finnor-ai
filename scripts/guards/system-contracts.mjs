@@ -26,8 +26,8 @@ function filesUnder(directory, list) {
 }
 
 function workflowJobs(text) {
-  const section = text.match(/^jobs:\s*\n([\s\S]*?)(?=^\S|(?![\s\S]))/m)?.[1] ?? ""
-  return [...section.matchAll(/^  ([\w-]+):\s*$/gm)].map(([, name]) => name)
+  const section = text.match(/^jobs:[ \t]*(?:#[^\r\n]*)?\r?\n([\s\S]*?)(?=^[\w-]+:|(?![\s\S]))/m)?.[1] ?? ""
+  return [...section.matchAll(/^  ([\w-]+):[ \t]*(?:#[^\r\n]*)?\r?$/gm)].map(([, name]) => name)
 }
 
 function inspectRoutes({ list, read, json, has, entries, contracts, components, check }) {

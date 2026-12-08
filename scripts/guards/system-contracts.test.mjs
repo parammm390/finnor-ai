@@ -88,6 +88,15 @@ test("unowned apps, workflow jobs, image references and deploy targets are rejec
   ]) assert.ok(errors.includes(message), errors.join("\n"))
 })
 
+test("inline job comments do not hide owned or unowned jobs", t => {
+  const { root, replace } = fixture(t)
+  const release = ".github/workflows/production-release.yml"
+  replace(release, "  frontend-artifact:", "  frontend-artifact: # web artifact")
+  assert.deepEqual(verifySystemContracts(root, ref), [])
+  appendFileSync(join(root, source), "  orphan: # unowned check\n    steps:\n      - run: echo hello\n")
+  assert.ok(verifySystemContracts(root, ref).includes("Unowned workflow job: " + source + "#orphan"))
+})
+
 test("standalone build cannot silently point to the alternate console", t => {
   const { root, replace } = fixture(t)
   replace("scripts/release/build-standalone-frontend.sh", "npm run build", "npm --prefix finnor-os/apps/console run build")
