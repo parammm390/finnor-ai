@@ -1472,7 +1472,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-loop.ts",
-      "sha256": "582b07c1e5e0a3f83dff60b7662332494c12ecf0a05d6a2183464804856b5b98"
+      "sha256": "e07ceabe96270a918a485262f7a07492bbe4ba3a539b1e3a38ae7c0d9cc3c2bb"
     },
     {
       "path": "finnor-os/packages/orchestration/src/objective-success.ts",
@@ -2360,7 +2360,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/evidence-execution/consumer.ts",
-      "sha256": "2853f6220332affc1f064ac571f423e06f523827086be97c58c307445e509771"
+      "sha256": "428f9c842b527cad77015c8ffff3dc540ad24b38dc9f6271b9c6812710d365f5"
     },
     {
       "path": "finnor-os/packages/private-equity/src/evidence-execution/continuation.ts",
@@ -3200,7 +3200,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/underwriting-repository.ts",
-      "sha256": "a154b2be8e25b8b7fa7d2baf9b60ad16336005a934d5d3cc0e8a282062c94eee"
+      "sha256": "47b590e691983d226fc90747fdae3555679ad91d510ea77ca4ebc6c3325e60ab"
     },
     {
       "path": "finnor-os/packages/private-equity/src/underwriting-telemetry.ts",
@@ -3696,7 +3696,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/underwriting/src/diff.ts",
-      "sha256": "97e604ab885898e6d04072fdc0546c56aaa2b71e1b4eeb5551680273c6ee84af"
+      "sha256": "2009e332f921ad87f6aa648cfe61c942a7805f39fc8ea1631ae855dac73b7af3"
     },
     {
       "path": "finnor-os/packages/underwriting/src/errors.ts",
@@ -6247,5 +6247,5 @@ export default {
       "sha256": "e690077496d2d982e31f533e079bf23c91fbfa8cea360f5ba2637a0eb074b070"
     }
   ],
-  "sourceDigest": "64eb34c1f4e23afef18c00aa8e7e09fbd65c04c2c5a55d408c8b6d67a98bb691"
+  "sourceDigest": "cf63766209cd210ec8b43866e1b9f2dbfd36d3711562b16a0ff8d3b046b696f4"
 } as const;
