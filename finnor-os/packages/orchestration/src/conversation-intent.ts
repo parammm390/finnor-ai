@@ -29,10 +29,17 @@ export function hasTextInterpretationClause(instruction: string): boolean {
   return /(?:^|[.!?;,\n]|\b(?:and|then|also)\b)\s*(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:summari[sz]e|rephrase|translate|explain)\b/i.test(unquotedInstruction(instruction));
 }
 
+const BASE_MODEL = "(?:the\\s+)?(?:base (?:case|run)|(?:existing|current) model)";
+const PRESERVATION_STATE = "(?:unchanged|intact|as[ -]is)";
+const BASE_MODEL_SAFEGUARD = new RegExp(
+  `\\b(?:without changing ${BASE_MODEL}|(?:keep(?:ing)?|preserv(?:e|ing)) ${BASE_MODEL}(?: ${PRESERVATION_STATE})?|${BASE_MODEL} (?:must |should |will )?(?:stay|remain|(?:is |be )?kept) ${PRESERVATION_STATE})(?=\\s*(?:[.!?,;]|$|\\b(?:and|then|but)\\b))`,
+  "gi",
+);
+
 export function negatesUnderwritingParameterChange(instruction: string): boolean {
   const value = (textInterpretationInstruction(instruction) ?? unquotedInstruction(instruction)).replace(/\s+/g, " ");
   return value.split(/[.!?](?=\s|$)|;/).some(clause => {
-    const change = clause.replace(/\bwithout changing the base case\s*$/i, "");
+    const change = clause.replace(BASE_MODEL_SAFEGUARD, "");
     return /\b(?:growth|exit)\b/i.test(change)
       && /\b(?:no|not|never|avoid|without|instead of|rather than|except|skip|unchanged|\w+n['’]t)\b/i.test(change);
   });

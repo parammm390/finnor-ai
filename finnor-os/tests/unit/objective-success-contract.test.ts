@@ -24,6 +24,7 @@ describe("Objective business-success contract", () => {
     "Lower growth 300bps, but do not use an exit multiple at 9x",
     "Take growth down 300bps and exit at 9x, but do not\nuse an exit multiple at 9x",
     "Run growth -300bps and exit 9x, except when the base case is outdated",
+    "Run growth -300bps and exit 9x, keeping the base case unchanged, but do not use a 9x exit multiple",
   ])("does not bind an exact scenario from a negated change: %s", instruction => {
     expect(exactGrowthAndExitRequest(instruction)).toBeNull();
   });
@@ -34,6 +35,16 @@ describe("Objective business-success contract", () => {
     expect(condition.criteria).toContainEqual(expect.objectContaining({
       kind: "private_equity_underwriting_scenario", growthDecreaseBps: 300, exitMultiple: "9",
     }));
+  });
+
+  it.each([
+    "Run growth -300bps, exit 9x, keeping the base case unchanged",
+    "Run growth -300bps and exit 9x without changing the base run",
+    "Run growth -300bps and exit 9x, and preserve the existing model intact",
+    "Run growth -300bps and exit 9x; keep the current model as is",
+    "Run growth -300bps and exit 9x; the existing model must remain unchanged",
+  ])("binds the scenario and respects the safeguard: %s", instruction => {
+    expect(exactGrowthAndExitRequest(instruction)).toEqual({ growthDecreaseBps: 300, exitMultiple: "9" });
   });
 
   it.each([
