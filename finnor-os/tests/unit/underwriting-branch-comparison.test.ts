@@ -4,11 +4,13 @@ import {
   analyzeScenarioInteractions,
   buildBranchParentBasis,
   buildBranchParentRef,
+  buildTypedAssumptionPatch,
   classifyInputChanges,
   compileUnderwritingModel,
   createStandardLboInputSnapshot,
   createStandardLboModel,
   decimal,
+  diffModels,
   executeUnderwritingBranchIncremental,
   executeUnderwritingModel,
   inputSnapshotHash,
@@ -334,5 +336,131 @@ describe("Exact reversible scenario comparison (bucket 3)", () => {
     expect(branchExec.proof.fallbackReason).toBe("PARENT_RUN_NOT_SUCCEEDED");
     expect(branchExec.result.status).toBe("FAILED");
     expect(branchExec.result.failure?.code).toBe("STALE_INPUT");
+  });
+
+  it("diffs generic models with absent runtime without failing canonical serialization", () => {
+    const left = genericDagModel();
+    const right: UnderwritingModelIR = {
+      ...left,
+      modelVersion: "1.0.1",
+    };
+    const diff = diffModels(left, right);
+    expect(diff.runtimeConventionChanged).toBe(false);
+    expect(diff.changedNodeIds).toEqual([]);
+  });
+
+  it("detects offsetting multi-input interactions when joint output equals base", () => {
+    const compiled = compileUnderwritingModel(genericDagModel());
+    const baseSnapshot = genericDagSnapshot();
+    const baseResult = executeUnderwritingModel(compiled, baseSnapshot);
+
+    // Base EV = 100 * 8 = 800. Joint: 200 * 4 = 800 (jointDelta = 0).
+    // Standalone revenue = 200 * 8 = 1600 (+800). Standalone multiple = 100 * 4 = 400 (-400).
+    // Sum = +400, residual = -400 -> NON_ADDITIVE_INTERACTION!
+    const offsettingScenario: UnderwritingScenario = {
+      schemaVersion: "underwriting-scenario.v1",
+      name: "Double revenue, halve multiple",
+      overrides: [
+        { nodeId: "revenue", value: decimal("200"), reason: "Double revenue" },
+        { nodeId: "multiple", value: decimal("4"), reason: "Halve multiple" },
+      ],
+    };
+    const analysis = analyzeScenarioInteractions(compiled, baseSnapshot, baseResult, offsettingScenario);
+    expect(analysis.hasNonAdditiveInteraction).toBe(true);
+    expect(analysis.outputs["output.enterprise_value"]).toMatchObject({
+      baseValue: "800",
+      jointValue: "800",
+      jointDelta: "0",
+      sumOfStandaloneDeltas: "400",
+      interactionResidual: "-400",
+      classification: "NON_ADDITIVE_INTERACTION",
+    });
+  });
+
+  it("marks interaction as INDETERMINATE_STANDALONE_FAILURE when a standalone run fails", () => {
+    const baseModel = genericDagModel();
+    const ratioModel: UnderwritingModelIR = {
+      ...baseModel,
+      nodes: [
+        ...baseModel.nodes.filter((n) => n.id !== "net_cash" && n.id !== "output.net_cash"),
+        {
+          id: "net_cash",
+          kind: "expression",
+          shape: "scalar",
+          valueType: "decimal",
+          unit: "ratio",
+          dependencies: ["revenue", "cash_buffer", "fixed_fee"],
+          expression: {
+            op: "divide",
+            args: [
+              { op: "ref", nodeId: "revenue" },
+              { op: "subtract", args: [{ op: "ref", nodeId: "cash_buffer" }, { op: "ref", nodeId: "fixed_fee" }] },
+            ],
+          },
+        },
+        {
+          id: "output.net_cash",
+          kind: "output",
+          sourceNodeId: "net_cash",
+          shape: "scalar",
+          valueType: "decimal",
+          unit: "ratio",
+          dependencies: ["net_cash"],
+        },
+      ],
+    };
+    const compiled = compileUnderwritingModel(ratioModel);
+    const baseSnapshot = genericDagSnapshot(); // cash_buffer=20, fixed_fee=5 -> denom=15
+    const baseResult = executeUnderwritingModel(compiled, baseSnapshot);
+    expect(baseResult.status).toBe("SUCCEEDED");
+
+    // Standalone cash_buffer=5 divides by zero (5 - 5 = 0 -> FAILS), while joint cash_buffer=5 & fixed_fee=1 succeeds (denom=4).
+    const scenario: UnderwritingScenario = {
+      schemaVersion: "underwriting-scenario.v1",
+      name: "Standalone divide-by-zero",
+      overrides: [
+        { nodeId: "cash_buffer", value: decimal("5"), reason: "Lower cash" },
+        { nodeId: "fixed_fee", value: decimal("1"), reason: "Lower fee" },
+      ],
+    };
+    const analysis = analyzeScenarioInteractions(compiled, baseSnapshot, baseResult, scenario);
+    expect(analysis.outputs["output.net_cash"]).toMatchObject({
+      classification: "INDETERMINATE_STANDALONE_FAILURE",
+      sumOfStandaloneDeltas: null,
+      interactionResidual: null,
+    });
+  });
+
+  it("allows buildTypedAssumptionPatch to fill missing forecast series periods", () => {
+    const { config, inputs } = standardLboFixture();
+    const model = compileUnderwritingModel(createStandardLboModel(config));
+    const fullSnapshot = createStandardLboInputSnapshot(config, inputs);
+    const periods = Object.keys(fullSnapshot.values["operating.revenue_growth"]!.value as Record<string, string>).sort();
+    const replacementSeries = Object.fromEntries(periods.map((period) => [period, decimal("0.10")]));
+    const { semanticHash: _oldHash, ...restSnapshot } = fullSnapshot;
+    const missingSeriesSnapshot = sealInputSnapshot({
+      ...restSnapshot,
+      values: {
+        ...fullSnapshot.values,
+        "operating.revenue_growth": {
+          ...fullSnapshot.values["operating.revenue_growth"]!,
+          value: null,
+          status: "UNKNOWN",
+        },
+      },
+    });
+    const scenario: UnderwritingScenario = {
+      schemaVersion: "underwriting-scenario.v1",
+      name: "Supply missing growth series",
+      overrides: [{
+        nodeId: "operating.revenue_growth",
+        value: replacementSeries,
+        reason: "Fill missing forecast",
+      }],
+    };
+    const patches = buildTypedAssumptionPatch(model, missingSeriesSnapshot, scenario);
+    expect(patches).toHaveLength(1);
+    expect(patches[0]?.periodIds).toEqual(periods);
+    expect(patches[0]?.fromValue).toBeNull();
   });
 });
