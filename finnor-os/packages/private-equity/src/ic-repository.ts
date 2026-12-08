@@ -1744,6 +1744,25 @@ async function transitionCondition(ctx: PeMutationContext, input: {
     if (condition.state === input.targetState) return mutation(condition, false, true);
     expectedVersion(Number(condition.version), input.expectedConditionVersion, "IC Condition");
     if (!IC_CONDITION_TRANSITIONS[condition.state].includes(input.targetState)) throw new PeDomainError("IC_INVALID_TRANSITION", `Condition cannot transition ${condition.state} -> ${input.targetState}`);
+    if (input.targetState === "SUPERSEDED" && condition.required && condition.condition_type === "PRE_DECISION") {
+      const replacement = await client.query(
+        `SELECT 1 FROM finnor_os.pe_ic_conditions prior
+         JOIN finnor_os.pe_ic_conditions replacement
+           ON replacement.tenant_id=prior.tenant_id AND replacement.ic_case_id=prior.ic_case_id
+          AND replacement.created_at>prior.created_at
+          AND replacement.required AND replacement.condition_type='PRE_DECISION'
+          AND replacement.state IN ('PROPOSED','ACTIVE','SATISFIED')
+          AND (replacement.title, replacement.description, replacement.owner_employee_id,
+               replacement.work_id, replacement.due_at, replacement.evidence_required)
+              IS NOT DISTINCT FROM
+              (prior.title, prior.description, prior.owner_employee_id, prior.work_id, prior.due_at, prior.evidence_required)
+         WHERE prior.tenant_id=$1 AND prior.id=$2 LIMIT 1`,
+        [bound.auth.tenantId, condition.id],
+      );
+      if (!replacement.rowCount) {
+        throw new PeDomainError("IC_CONDITION_REPLACEMENT_BLOCKED", "Create an equivalent required pre-decision replacement before superseding this Condition");
+      }
+    }
     const row = (await client.query<SqlRow>(
       `UPDATE finnor_os.pe_ic_conditions SET state=$3,verified_by=coalesce($4,verified_by),
          resolved_at=CASE WHEN $3 IN ('SATISFIED','FAILED') THEN clock_timestamp() WHEN $3='SUPERSEDED' THEN NULL ELSE resolved_at END,

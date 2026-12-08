@@ -1161,6 +1161,8 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
       const expired = { ...satisfaction, expectedConditionVersion: Number(first.condition.version) };
       await expect(satisfyIcCondition(ctxA, { ...expired, verification: freshVerification }))
         .rejects.toMatchObject({ code: "IC_IDEMPOTENCY_CONFLICT" });
+      await expect(supersedeIcCondition(ctxA, expired))
+        .rejects.toMatchObject({ code: "IC_CONDITION_REPLACEMENT_BLOCKED" });
       const replacement = await createIcCondition(ctxA, {
         ...conditionInput, expectedCaseVersion: (await votingBasis(fixture)).caseVersion, idempotencyKey: randomUUID(),
       });
@@ -1168,11 +1170,22 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
       const activated = await activateIcCondition(ctxA, {
         icCaseId: fixture.icCaseId, conditionId: replacementId, expectedConditionVersion: Number(replacement.condition.version),
       });
-      await satisfyIcCondition(ctxA, {
+      const verifyReplacement = {
         icCaseId: fixture.icCaseId, conditionId: replacementId, expectedConditionVersion: Number(activated.row.version),
-        verification: freshVerification,
-      });
+      };
       await supersedeIcCondition(ctxA, expired);
+      await expect(supersedeIcCondition(ctxA, verifyReplacement))
+        .rejects.toMatchObject({ code: "IC_CONDITION_REPLACEMENT_BLOCKED" });
+      const awaitingVerification = await votingBasis(fixture);
+      const blocked = await prepareIcDecisionProposalExact(ctxA, {
+        ...prepare, expectedCaseVersion: awaitingVerification.caseVersion, idempotencyKey: randomUUID(),
+      });
+      expect(blocked.aggregation.process.blockers).toContain(`PRE_DECISION_CONDITION:${replacementId}`);
+      await expect(finalizeIcDecisionExact(ctxA, {
+        icCaseId: fixture.icCaseId, expectedCaseVersion: awaitingVerification.caseVersion, expectedPacketRevision: prepare.expectedPacketRevision,
+        decisionProposalId: idOf(blocked.proposal), title: "Must not finalize", rationale: "Replacement still needs verification.", idempotencyKey: randomUUID(),
+      })).rejects.toMatchObject({ code: "IC_STALE_PROPOSAL" });
+      await satisfyIcCondition(ctxA, { ...verifyReplacement, verification: freshVerification });
       const recovered = await votingBasis(fixture);
       expect(recovered.workspace.conditions).toContainEqual(expect.objectContaining({
         id: conditionId, state: "SUPERSEDED", sources: expect.arrayContaining([expect.objectContaining({ id: first.sourceLink.id })]),
