@@ -305,7 +305,11 @@ export async function reconcileEnterpriseFieldTestLedger(
   const history = await listStoredEconomicHistory(ctx, mandateRecord.ref.id);
   const asOfMs = Date.parse(input.asOf);
   const storedIntended: FieldTestIntendedAction[] = [];
-  const storedChanges: FieldTestInterventionChange[] = [];
+  const storedChanges = new Map<string, {
+    change: FieldTestInterventionChange;
+    revisionOf: string | null;
+    afterAsOf: boolean;
+  }>();
   const storedAuths: FieldTestAuthorization[] = [];
   const storedExecs: FieldTestExecutionOutcome[] = [];
   const storedLines: FieldTestAccountingLine[] = [];
@@ -338,7 +342,11 @@ export async function reconcileEnterpriseFieldTestLedger(
         }
         break;
       case 'INTERVENTION_CHANGE':
-        if (!afterAsOf) storedChanges.push(parseFieldTestInterventionChange(entry));
+        if (!afterAsOf || mandate.priceLeakagePilot) {
+          storedChanges.set(rec.ref.id, {
+            change: parseFieldTestInterventionChange(entry), revisionOf: rec.revisionOf, afterAsOf,
+          });
+        }
         break;
       case 'AUTHORIZATION':
         if (!afterAsOf) storedAuths.push(parseFieldTestAuthorization(entry));
@@ -358,8 +366,19 @@ export async function reconcileEnterpriseFieldTestLedger(
   }
 
   const intendedActions = mergeByKey(storedIntended, input.intendedActions, (a) => a.interventionId, 'INTENDED_ACTION');
-  const interventionChanges = mergeByKey(storedChanges, input.interventionChanges, (c) => c.interventionId, 'INTERVENTION_CHANGE');
-  if (mandate.priceLeakagePilot && interventionChanges.length !== storedChanges.length)
+  const supersededChanges = new Set<string>();
+  if (mandate.priceLeakagePilot) {
+    for (const { change, revisionOf, afterAsOf } of storedChanges.values()) {
+      if (afterAsOf || !revisionOf) continue;
+      if (storedChanges.get(revisionOf)?.change.interventionId !== change.interventionId)
+        fail('PRICE_INTERVENTION_CHANGE_HISTORY_CONFLICT');
+      supersededChanges.add(revisionOf);
+    }
+  }
+  const activeStoredChanges = Array.from(storedChanges, ([id, record]) =>
+    !record.afterAsOf && !supersededChanges.has(id) ? [record.change] : []).flat();
+  const interventionChanges = mergeByKey(activeStoredChanges, input.interventionChanges, (c) => c.interventionId, 'INTERVENTION_CHANGE');
+  if (mandate.priceLeakagePilot && interventionChanges.length !== activeStoredChanges.length)
     fail('PRICE_INTERVENTION_CHANGE_HISTORY_CONFLICT');
   const authorizations = mergeByKey(storedAuths, input.authorizations, (a) => a.interventionId, 'AUTHORIZATION');
   const executionOutcomes = mergeByKey(storedExecs, input.executionOutcomes, (e) => e.interventionId, 'EXECUTION_OUTCOME');
