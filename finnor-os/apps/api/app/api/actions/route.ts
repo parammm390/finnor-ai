@@ -10,7 +10,7 @@ import { assertCurrentEmployeeWorkOwner, receiveWork, attachValidatedWorkInputCo
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { EconomicReadReplySchema, type EmployeeConversationContext } from "@finnor/shared-types";
 import { classifyInstructionRoute, interactionAwareOperationalDecision, interpretOperationalQuery, isConversationalTurn, OperatingInteractionContextError, resolveOperatingInteractionContext } from "@finnor/orchestration";
-import { linkEmployeeConversationTurnToWork, persistEmployeeAssistantTurn, prepareEmployeeConversationTurn, previewEmployeeConversationTurn } from "@finnor/orchestration";
+import { linkEmployeeConversationTurnToWork, persistEmployeeAssistantTurn, prepareEmployeeConversationTurn, previewEmployeeConversationTurn, standaloneGreetingReply } from "@finnor/orchestration";
 import { randomUUID } from "node:crypto";
 import { assertEconomicReadReplyAccess, storedEconomicQuery, answerEconomicQuery, economicReadForInput } from "@finnor/orchestration";
 import { PeDomainError } from "@finnor/private-equity/src/types";
@@ -465,6 +465,10 @@ export async function POST(req: Request): Promise<Response> {
       ...(result.objective ? [{ kind: "objective_loop", id: result.objective.objectiveLoopId, state: result.objective.state }] : []),
       ...(result.query ? [{ kind: "work_query", intent: result.query.request.intent, asOf: result.query.result.asOf }] : []),
     ];
+    const greeting = instructionRouteDecision.route === "CONVERSATION" ? standaloneGreetingReply(body.data.instruction) : null;
+    // Only the fixed, source-free greeting can stand in for its own Work reference.
+    const referenceText = greeting && result.answer?.intent === "conversation" && responseText === greeting
+      ? greeting : `Outcome recorded for Work ${received.workId} (input ${received.workInputId}); ${outcomeRefs.length} reference(s). Financial detail is available after a current authorization check.`;
     try {
       const assistantMessage = await persistEmployeeAssistantTurn({
         tenantId: ctx.tenantId,
@@ -476,7 +480,7 @@ export async function POST(req: Request): Promise<Response> {
         workId: received.workId,
         workInputId: received.workInputId,
         outcomeRefs,
-        referenceText: `Outcome recorded for Work ${received.workId} (input ${received.workInputId}); ${outcomeRefs.length} reference(s). Financial detail is available after a current authorization check.`,
+        referenceText,
       });
       Object.assign(response, { assistantMessage });
     } catch (error) {
