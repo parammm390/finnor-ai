@@ -1169,7 +1169,8 @@ export async function verifyRecurringUnderwritingCut(ctx: PeMutationContext, inp
       if (replay.status !== "SUCCEEDED" || replay.validity !== "VALID" || replay.resultSemanticHash !== run.result_hash) return null;
       models.push(row.model_definition);
     }
-    for (const run of [baseline, source]) await assertEvidenceSnapshotCurrent(ctx, run.input_snapshot, client);
+    await assertEvidenceSnapshotCurrent(ctx, baseline.input_snapshot, client, false, { allowHistoricalCitedEntry: true });
+    await assertEvidenceSnapshotCurrent(ctx, source.input_snapshot, client);
     const difference = diffRuns(baseline.result, source.result);
     return {
       verifier: "underwriting_replay_v1",
@@ -1188,14 +1189,17 @@ export async function verifyRecurringUnderwritingCut(ctx: PeMutationContext, inp
 }
 
 export async function assertRecurringUnderwritingEvidenceCurrentTx(
-  ctx: PeMutationContext, runIds: readonly string[], client: PeClient,
+  ctx: PeMutationContext, binding: { baselineRunId: string; sourceRunId: string }, client: PeClient,
 ): Promise<void> {
+  const runIds = [binding.baselineRunId, binding.sourceRunId];
   const { rows } = await client.query<{ id: string; input_snapshot: UnderwritingInputSnapshot }>(
     `SELECT id::text,input_snapshot FROM finnor_os.underwriting_runs WHERE tenant_id=$1 AND id=ANY($2::uuid[]) ORDER BY id`,
     [ctx.auth.tenantId, runIds],
   );
   if (rows.length !== new Set(runIds).size) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "A bound underwriting run was not found");
-  for (const run of rows) await assertEvidenceSnapshotCurrent(ctx, run.input_snapshot, client, true);
+  for (const run of rows) await assertEvidenceSnapshotCurrent(ctx, run.input_snapshot, client, true, {
+    allowHistoricalCitedEntry: run.id !== binding.sourceRunId,
+  });
 }
 
 export async function explainUnderwritingOutput(ctx: PeMutationContext, runId: string, outputNodeId: string) {

@@ -702,17 +702,35 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
     await expect(getUnderwritingRun(participant, run.id)).rejects.toMatchObject({ code: "PE_ENTITY_NOT_FOUND" });
     await expect(canReadCitedEntryCalculationDocument(ctxA, sheet!.documentId)).resolves.toBe(true);
     await expect(canReadCitedEntryCalculationDocument(participant, sheet!.documentId)).resolves.toBe(false);
-    const conflict = await put("Conflict", "Starting from seller adjusted EBITDA of 18, remove 2 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.");
-    await expect(readCitedEntryInputs(ctxA, { ...input, sources: [seller, conflict, debt, mandate] })).rejects.toMatchObject({ code: "ENTRY_SOURCE_CONFLICT" });
-    await expect(readCitedEntryInputs(ctxA, { ...input, sources: [seller, qoe, debt] })).rejects.toMatchObject({ code: "ENTRY_SOURCE_MISSING" });
+    const enrolled = await manageUnderwritingResponsibility(ctxA.auth, {
+      command: "create", baselineRunId: run.id, deadlineSeconds: 600,
+    });
+    if (enrolled.kind !== "control") throw new Error("Expected enrolled responsibility");
     const checkIcBasis = () => peTransaction(ctxA, (_db, client) => assertEvidenceRunTransactionCurrent(client, tenantA, run.id));
     const checkRecurringBasis = () => peTransaction(ctxA, (_db, client) =>
-      underwritingRepository.assertRecurringUnderwritingEvidenceCurrentTx(ctxA, [run.id], client));
+      underwritingRepository.assertRecurringUnderwritingEvidenceCurrentTx(ctxA, { baselineRunId: run.id, sourceRunId: run.id }, client));
     await expect(checkIcBasis()).resolves.toBe(true);
     await expect(checkRecurringBasis()).resolves.toBeUndefined();
     await put("Earnings", "Starting from seller adjusted EBITDA of 17, remove 3 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.", qoe);
     await expect(checkIcBasis()).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
     await expect(checkRecurringBasis()).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
+    const fresh = await runCitedEntryUnderwriting(ctxA, {
+      dealId: sourceDealId, investmentCaseId, modelVersionId: idOf(version), workId: work.workId,
+      worldAt: new Date().toISOString(), idempotencyKey: randomUUID(),
+    });
+    const command = { command: "trigger", responsibilityId: enrolled.responsibility.id, sourceRunId: fresh.id } as const;
+    const submitted = await manageUnderwritingResponsibility(ctxA.auth, command);
+    if (submitted.kind !== "trigger" || !submitted.workId) throw new Error("Expected bound Work");
+    const { rows: [loop] } = await admin.query<{ objective_loop_id: string }>(
+      "SELECT objective_loop_id FROM finnor_os.outcome_pack_runs WHERE tenant_id=$1 AND work_id=$2", [tenantA, submitted.workId]);
+    expect(await new FinnorOrchestrator().runObjectiveIteration({ tenantId: tenantA, workId: submitted.workId,
+      objectiveLoopId: loop!.objective_loop_id, deferToWorkforceJob: true })).toBe("completed");
+    expect(await manageUnderwritingResponsibility(ctxA.auth, command)).toMatchObject({
+      status: "accepted", receipt: { verification: { baselineRunId: run.id, sourceRunId: fresh.id } },
+    });
+    const conflict = await put("Conflict", "Starting from seller adjusted EBITDA of 18, remove 2 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.");
+    await expect(readCitedEntryInputs(ctxA, { ...input, sources: [seller, conflict, debt, mandate] })).rejects.toMatchObject({ code: "ENTRY_SOURCE_CONFLICT" });
+    await expect(readCitedEntryInputs(ctxA, { ...input, sources: [seller, qoe, debt] })).rejects.toMatchObject({ code: "ENTRY_SOURCE_MISSING" });
   });
 
   afterAll(async () => {
