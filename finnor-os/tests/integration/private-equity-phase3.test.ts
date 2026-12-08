@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  claimWorkRecovery,
   closePool,
   configureTenantVertical,
   receiveWork,
+  transitionWork,
   workAggregate,
 } from "@finnor/db";
 import {
@@ -36,6 +38,7 @@ import {
 import {
   FinnorOrchestrator,
   assembleOperatingContext,
+  deterministicQueryHash,
   executeTenantOperationalQuery,
   operationalQueryIntentsForVertical,
 } from "@finnor/orchestration";
@@ -580,6 +583,26 @@ describe.skipIf(!databaseAvailable)("Private Equity Phase 3 truth and cognition"
     expect(result.answer?.spokenSummary).toContain("Final lender commitment is issued.");
     expect(result.answer?.spokenSummary).toContain("Regulatory consent evidence is received.");
   }, 30_000);
+
+  it("reruns an unscoped Work list in a PE tenant after a recovery claim", async () => {
+    const instruction = "List my open Work";
+    const received = await receiveWork({ tenantId: tenantA, userId: leadA, instruction, channel: "text" });
+    await transitionWork(tenantA, received.workId, "failed", "test_work_list_failure");
+    const claim = await claimWorkRecovery({
+      tenantId: tenantA, workId: received.workId, requestedBy: leadA, attemptKey: `retry:${received.workId}`,
+    });
+    expect(claim.claimed).toBe(true);
+    const request = { intent: "work_list", openOnly: true } as const;
+    const orchestrator = new FinnorOrchestrator({
+      planner: { async plan() { throw new Error("Work list retry reached the planner"); } },
+    });
+    const result = await orchestrator.handleInstructionResult(instruction, ctxA.auth, {
+      workId: received.workId, workInputId: received.workInputId, instructionId: received.instructionId, channel: "text",
+      expectedDeterministicRequestHash: deterministicQueryHash(request), plannerAttemptKey: claim.activeAttemptKey,
+    });
+    expect(result.query?.request).toEqual(request);
+    expect(result.actions).toEqual([]);
+  });
 
   it("fails closed across tenants and the retired vertical while preserving shared Core query registration", async () => {
     await expect(executeTenantOperationalQuery(tenantB, { intent: "deal_context", dealId }, { now: AS_OF }))

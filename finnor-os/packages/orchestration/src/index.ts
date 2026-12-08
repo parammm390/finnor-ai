@@ -55,6 +55,7 @@ import { createInstructionTraceAnswerEnvelope, createInstructionTraceResultEnvel
 import {
   defaultFastReadOnlyRouter,
   deterministicQueryHash,
+  interpretOperationalQuery,
   type AnswerEnvelope,
   type FastReadOnlyRouter,
   type OperationalQueryDecision,
@@ -777,14 +778,17 @@ export class FinnorOrchestrator implements Orchestrator {
     let analyticalRead = false;
     let fastQuery: OperationalQueryExecution | undefined;
     let operatingContext: OperatingContext | undefined;
-    const shouldClassify = !economicRead && !opts.skipFastReadClassification && opts.fastReadDecision === undefined;
+    const shouldClassify = !economicRead && !opts.expectedDeterministicRequestHash
+      && !opts.skipFastReadClassification && opts.fastReadDecision === undefined;
     let fastDecision: OperationalQueryDecision | undefined;
     let instructionRoute: InstructionRouteDecision | undefined = economicRead
       ? { version: 1, route: "QUERY", reasonCodes: ["original_user_economic_read"] } : opts.instructionRouteDecision;
     try {
       const businessRoot = economicRead ? null : interactionBusinessRoot(interactionContext);
+      const declaredRead = opts.fastReadDecision
+        ?? (opts.expectedDeterministicRequestHash ? interpretOperationalQuery(instruction) : undefined);
       fastDecision = economicRead ? { route: "fast_read", confidence: "high", request: economicRead }
-        : opts.fastReadDecision ? interactionAwareOperationalDecision(opts.fastReadDecision, interactionContext, instruction) : undefined;
+        : declaredRead ? interactionAwareOperationalDecision(declaredRead, interactionContext, instruction) : undefined;
       if (shouldClassify && !isSuppliedAnalysisQuestion(instruction) && !isDocumentFinancialReviewQuestion(instruction)) {
         // Legacy/unit embeddings may provide a fully injected fast-read seam
         // without a configured database. A missing vertical identity is not a
