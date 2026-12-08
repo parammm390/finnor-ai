@@ -131,6 +131,7 @@ export interface IcConditionSnapshot {
   type: IcConditionType;
   state: IcConditionState;
   required: boolean;
+  verificationExpired?: true;
 }
 
 export interface IcAggregationInput {

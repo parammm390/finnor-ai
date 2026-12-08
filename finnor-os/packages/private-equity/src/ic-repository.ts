@@ -1798,6 +1798,13 @@ export async function satisfyIcCondition(ctx: PeMutationContext, input: {
     if (!IC_CONDITION_TRANSITIONS[condition.state].includes("SATISFIED")) throw new PeDomainError("IC_INVALID_TRANSITION", `Condition cannot be satisfied from ${condition.state}`);
     const linked = await insertSourceLinkTx(client, { ctx: bound, process, ownerKind: "CONDITION", ownerId: condition.id, input: input.verification });
     process = await loadCaseForUpdate(client, bound.auth.tenantId, process.id);
+    const verification = (await client.query<{ expired: boolean | null }>(
+      "SELECT expires_at<=clock_timestamp() expired FROM finnor_os.pe_ic_source_links WHERE tenant_id=$1 AND id=$2",
+      [process.tenant_id, linked.row.id],
+    )).rows[0];
+    if (verification?.expired) {
+      throw new PeDomainError("IC_CONDITION_VERIFICATION_BLOCKED", "Expired verification cannot satisfy an IC Condition");
+    }
     const row = (await client.query<SqlRow>(
       `UPDATE finnor_os.pe_ic_conditions SET state='SATISFIED',verified_by=$3,resolved_at=clock_timestamp(),version=version+1,updated_at=clock_timestamp()
        WHERE tenant_id=$1 AND id=$2 AND version=$4 RETURNING *`,
@@ -1900,6 +1907,16 @@ function sourceSummaries(rows: SqlRow[], ownerKind: string, ownerId: string): Re
     .sort((left, right) => String(left.id).localeCompare(String(right.id)));
 }
 
+async function expiredConditionVerificationsTx(client: PeClient, tenantId: string, caseId: string, at: Date | string): Promise<Set<string>> {
+  const result = await client.query<{ owner_id: string }>(
+    `SELECT owner_id::text FROM finnor_os.pe_ic_source_links
+      WHERE tenant_id=$1 AND ic_case_id=$2 AND owner_kind='CONDITION' AND relationship='VERIFIES' AND created_at<=$3
+      GROUP BY owner_id HAVING bool_and(expires_at IS NOT NULL AND expires_at<=$3)`,
+    [tenantId, caseId, at],
+  );
+  return new Set(result.rows.map((row) => row.owner_id));
+}
+
 async function buildProposalMaterialTx(client: PeClient, process: IcCaseRow, at: Date, packetRevisionId: string): Promise<IcProposalMaterial> {
   if (!process.current_recommendation_id || !process.current_memo_id || !process.primary_underwriting_run_id || !process.voting_basis_version) {
     throw new PeDomainError("IC_PREREQUISITE_MISSING", "Decision proposal requires an exact open voting basis");
@@ -1968,11 +1985,13 @@ async function buildProposalMaterialTx(client: PeClient, process: IcCaseRow, at:
     requiredBeforeVote: Boolean(row.required_before_vote),
     requiredBeforeDecision: Boolean(row.required_before_decision),
   }));
+  const expiredVerifications = await expiredConditionVerificationsTx(client, process.tenant_id, process.id, at);
   const conditions: IcConditionSnapshot[] = conditionRows.rows.map((row) => ({
     id: String(row.id),
     type: row.condition_type as IcConditionType,
     state: row.state as IcConditionState,
     required: Boolean(row.required),
+    ...(expiredVerifications.has(String(row.id)) ? { verificationExpired: true as const } : {}),
   }));
   const aggregationInput: IcAggregationInput = {
     asOf: at.toISOString(),
@@ -2348,6 +2367,14 @@ export async function finalizeIcDecision(ctx: PeMutationContext, input: {
     const decisionId = randomUUID();
     const linkId = randomUUID();
     const at = new Date();
+    const expiredVerifications = await expiredConditionVerificationsTx(client, process.tenant_id, process.id, at);
+    const expiredConditions = replay.conditionSnapshot.filter((condition) => condition.required
+      && condition.type === "PRE_DECISION" && condition.state === "SATISFIED" && expiredVerifications.has(String(condition.id)));
+    if (expiredConditions.length) {
+      throw new PeDomainError("IC_CONDITION_VERIFICATION_BLOCKED", "Required pre-decision verification expired after the proposal was prepared", {
+        blockers: expiredConditions.map((condition) => `CONDITION_VERIFICATION_EXPIRED:${condition.id}`),
+      });
+    }
     const policy = await policyForCase(client, bound.auth.tenantId, process.id);
     const receiptId = await governanceReceiptTx(db, {
       tenantId: bound.auth.tenantId,
@@ -2850,6 +2877,7 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
     const packetRevision = requestedAt ? null : await readPacketRevisionTx(client, processRaw as IcCaseRow, at, underwritingBasis);
     let aggregation: IcAggregationResult | null = null;
     if (currentRecommendation && process.currentMemoId && process.primaryUnderwritingRunId) {
+      const expiredVerifications = await expiredConditionVerificationsTx(client, ctx.auth.tenantId, input.icCaseId, queryAt);
       aggregation = aggregateIcDecision({
         asOf: at.toISOString(),
         committeeConfigVersionId: configId,
@@ -2871,6 +2899,7 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
         conditions: conditions.map((row) => ({
           id: String(row.id), type: row.conditionType as IcConditionType,
           state: row.state as IcConditionState, required: Boolean(row.required),
+          ...(expiredVerifications.has(String(row.id)) ? { verificationExpired: true as const } : {}),
         })),
       });
     }
@@ -2944,7 +2973,10 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
       recordDissent: state !== "VOTING" ? [`STATE:${state}`] : (!actorVote ? ["ACTOR_VOTE_REQUIRED"] : actorDissent ? ["ACTOR_DISSENT_ALREADY_RECORDED"] : []),
       prepareDecisionProposal: ["VOTING", "CONDITIONS_PENDING"].includes(state) ? [] : [`STATE:${state}`],
       closeVoting: state !== "VOTING" ? [`STATE:${state}`] : aggregation?.process.blockers ?? ["AGGREGATION_UNAVAILABLE"],
-      finalizeDecision: state !== "CONDITIONS_PENDING" ? [`STATE:${state}`] : (!currentProposalExact ? ["CURRENT_ELIGIBLE_PROPOSAL_REQUIRED"] : []),
+      finalizeDecision: state !== "CONDITIONS_PENDING" ? [`STATE:${state}`] : [
+        ...(!currentProposalExact ? ["CURRENT_ELIGIBLE_PROPOSAL_REQUIRED"] : []),
+        ...(aggregation?.process.blockers ?? ["AGGREGATION_UNAVAILABLE"]),
+      ],
     };
     for (const key of ["markReadyForVote", "openVoting", "recordVote", "prepareDecisionProposal", "closeVoting", "finalizeDecision"]) {
       controlBlockers[key] = [...new Set([...controlBlockers[key]!, ...packetBlockers])];
