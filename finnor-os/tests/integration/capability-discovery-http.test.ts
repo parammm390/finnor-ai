@@ -24,7 +24,7 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
   const tenantId = randomUUID(), actorId = randomUUID(), otherActorId = randomUUID();
   const runId = randomUUID();
   const directory = process.env.FINNOR_CAPABILITY_EVIDENCE_DIR ?? join(tmpdir(), "finnor-capability-discovery", runId);
-  const prior = Object.fromEntries(["DATABASE_URL", "SECRETS_PROVIDER", "ZEP_API_KEY", "LLM_PROVIDER_ANSWER_TEXT", "RATE_LIMIT_INTAKE_PER_MINUTE"].map(key => [key, process.env[key]]));
+  const prior = Object.fromEntries(["DATABASE_URL", "SECRETS_PROVIDER", "ZEP_API_KEY", "LLM_PROVIDER_ANSWER_TEXT", "LLM_PROVIDER_CLASSIFICATION_TEXT", "RATE_LIMIT_INTAKE_PER_MINUTE"].map(key => [key, process.env[key]]));
   const observations: Array<Record<string, unknown>> = [];
   let admin: pg.Client, http: Awaited<ReturnType<typeof browserHttpFixture>>;
   let heartbeat: ReturnType<typeof startHeartbeat>;
@@ -183,6 +183,29 @@ describe.skipIf(!adminUrl)("authenticated capability discovery", () => {
       expect(informational.status, JSON.stringify(informational.body)).toBe(201);
       expect(informational.body.answer).toMatchObject({ readOnly: true, intent: "conversation" });
       expect(informational.state).toMatchObject({ loops: [], actions: [], queries: [] });
+    }
+  });
+
+  it("does not call the configured classification model for a previous-month revenue read", async () => {
+    const provider = `recall-${runId}`;
+    const calls: string[] = [];
+    registerProvider(provider, () => ({ name: provider, contextWindowTokens: 131072, async complete(options) {
+      calls.push(options.user);
+      return '{"terms":["revenue"]}';
+    } }));
+    process.env.LLM_PROVIDER_CLASSIFICATION_TEXT = provider;
+    try {
+      const result = await submit("What was our revenue the previous month?");
+      expect(result.status, JSON.stringify(result.body)).toBe(201);
+      expect(result.body.answer).toMatchObject({ readOnly: true, intent: "company_revenue" });
+      expect(result.state).toMatchObject({
+        loops: [], actions: [], queries: [expect.objectContaining({ intent: "company_revenue", status: "succeeded" })],
+      });
+      expect(calls).toEqual([]);
+    } finally {
+      const previous = prior.LLM_PROVIDER_CLASSIFICATION_TEXT;
+      if (previous === undefined) delete process.env.LLM_PROVIDER_CLASSIFICATION_TEXT;
+      else process.env.LLM_PROVIDER_CLASSIFICATION_TEXT = previous;
     }
   });
 

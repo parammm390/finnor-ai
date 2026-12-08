@@ -9,11 +9,13 @@ import { aiCapacityUnavailable, modelSelectionUnavailable, productionAiCapacityD
 import { assertCurrentEmployeeWorkOwner, receiveWork, attachValidatedWorkInputContext, recordWorkResponse, readWorkInputResponse, transitionWork, workAggregate, withTenant, workEvents, domainActions, businessEffects, WorkQueryInProgressError, WorkControlAuthorizationError } from "@finnor/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { EconomicReadReplySchema, type EmployeeConversationContext } from "@finnor/shared-types";
-import { classifyInstructionRoute, interactionAwareOperationalDecision, interpretOperationalQuery, isConversationalTurn, OperatingInteractionContextError, resolveOperatingInteractionContext } from "@finnor/orchestration";
+import { classifyInstructionRoute, deterministicQueryHash, interactionAwareOperationalDecision, interpretOperationalQuery, isConversationalTurn, OperatingInteractionContextError, resolveOperatingInteractionContext } from "@finnor/orchestration";
 import { linkEmployeeConversationTurnToWork, persistEmployeeAssistantTurn, prepareEmployeeConversationTurn, previewEmployeeConversationTurn, standaloneGreetingReply } from "@finnor/orchestration";
 import { randomUUID } from "node:crypto";
 import { assertEconomicReadReplyAccess, storedEconomicQuery, answerEconomicQuery, economicReadForInput } from "@finnor/orchestration";
 import { PeDomainError } from "@finnor/private-equity/src/types";
+import { captureComputeReceipt, DeterministicComputeViolation, recordComputeLane, rejectLaneChange, runDeterministicRead, type ComputeReceipt } from "@finnor/tools/provider-budget";
+import { getLogger } from "@finnor/tools/logger";
 
 function intakeAuthorityContext(ctx: {
   userId: string;
@@ -134,9 +136,19 @@ function assistantText(result: Awaited<ReturnType<ReturnType<typeof getOrchestra
   return "I recorded this turn, but no business action was created.";
 }
 
+const computeLanes = { QUERY: "deterministic_read", CONVERSATION: "conversation", ATOMIC_EFFECT: "atomic_effect", OBJECTIVE: "objective" } as const;
+const routeToComputeLane = (route: keyof typeof computeLanes) => computeLanes[route];
+
 export async function POST(req: Request): Promise<Response> {
+  return captureComputeReceipt("actions", compute => {
+    getLogger().info({ event: "instruction_compute_receipt", compute });
+  }, compute => submit(req, compute));
+}
+
+async function submit(req: Request, compute: ComputeReceipt): Promise<Response> {
   try {
     const ctx = await requireContext(req);
+    compute.tenantId = ctx.tenantId;
     const body = SubmitInstructionSchema.safeParse(await req.json().catch(() => ({})));
     if (!body.success) {
       // Invalid/unknown intake cannot be proven to be a deterministic read, so it
@@ -152,11 +164,12 @@ export async function POST(req: Request): Promise<Response> {
     const resolveContext = (context: unknown, workId?: string) => resolveOperatingInteractionContext({
       tenantId: ctx.tenantId, context, channel: body.data.channel, workId,
     });
-    const prepareTurn = (activeContext: Awaited<ReturnType<typeof resolveContext>>, id: string, workId?: string, workInputId?: string) =>
+    const prepareTurn = (activeContext: Awaited<ReturnType<typeof resolveContext>>, id: string, workId: string, workInputId: string, deterministicRead: boolean) =>
       prepareEmployeeConversationTurn({
         ctx, threadId: body.data.threadId, instruction: body.data.instruction, instructionId: id,
         workId, workInputId, idempotencyKey: body.data.idempotencyKey, channel: body.data.channel,
         transportSessionId: body.data.sessionId, activeContext: activeContext && { ...activeContext },
+        deterministicRead,
       });
     const enrichContext = async (activeContext: Awaited<ReturnType<typeof resolveContext>>, { resolution }: Pick<EmployeeConversationContext, "resolution">, workId?: string) => {
       if (resolution.status === "clarification_required" || resolution.resolvedReferences.length === 0) return activeContext;
@@ -181,6 +194,15 @@ export async function POST(req: Request): Promise<Response> {
           ? false : isConversationalTurn(body.data.instruction, { conversationContext, instructionId: id }) });
       return { fastReadDecision, instructionRouteDecision };
     };
+    const inspectRoute = async (id: string, workId?: string) => {
+      const baseContext = await resolveContext(body.data.activeContext, workId);
+      const preview = await previewEmployeeConversationTurn({
+        ctx, threadId: body.data.threadId, instruction: body.data.instruction, instructionId: id,
+        workId, activeContext: baseContext && { ...baseContext },
+      });
+      const activeContext = await enrichContext(baseContext, preview, workId);
+      return { baseContext, activeContext, route: classify(activeContext, preview, id) };
+    };
     let preflight: {
       baseContext: Awaited<ReturnType<typeof resolveContext>>;
       activeContext: Awaited<ReturnType<typeof resolveContext>>;
@@ -193,13 +215,8 @@ export async function POST(req: Request): Promise<Response> {
       if (workId) await assertCurrentEmployeeWorkOwner(ctx.tenantId, workId, ctx.employeeId ?? ctx.userId);
       const unavailable = modelSelectionUnavailable(selection);
       try {
-        const baseContext = await resolveContext(body.data.activeContext, workId);
-        const preview = await previewEmployeeConversationTurn({
-          ctx, threadId: body.data.threadId, instruction: body.data.instruction, instructionId,
-          workId, activeContext: baseContext && { ...baseContext },
-        });
-        const activeContext = await enrichContext(baseContext, preview, workId);
-        preflight = { baseContext, activeContext, route: classify(activeContext, preview, instructionId) };
+        preflight = await inspectRoute(instructionId, workId);
+        compute.selectedLane = routeToComputeLane(preflight.route.instructionRouteDecision.route);
       } catch (error) {
         // An available selection can still be accepted for recovery if enrichment fails.
         if (unavailable) throw error;
@@ -229,7 +246,11 @@ export async function POST(req: Request): Promise<Response> {
       activeContext: undefined,
       authorityContext: intakeAuthorityContext(ctx),
     });
+    compute.work = { workId: received.workId, workInputId: received.workInputId, instructionId: received.instructionId };
     if (received.duplicate) {
+      compute.selectedLane = "replay";
+      recordComputeLane("replay");
+      compute.workerStarted = false;
       // A duplicate is already a durable claim. Replay its stored response (or a
       // bounded aggregate fallback) before context, conversation, classification,
       // rate limiting, or any other fallible/mutating enrichment can run again.
@@ -267,12 +288,22 @@ export async function POST(req: Request): Promise<Response> {
           : received.status;
         return duplicateWithoutReplay(received, aggregateStatus);
       }
-      try { await assertEconomicReadReplyAccess(ctx, replay, received); }
+      if (financial) compute.reuse = "checking";
+      const authorizeReplay = () => assertEconomicReadReplyAccess(ctx, replay, received);
+      try {
+        if (financial) await runDeterministicRead(authorizeReplay);
+        else await authorizeReplay();
+      }
       catch (error) {
+        if (financial) compute.reuse = "denied";
         if (error instanceof PeDomainError && error.code === "PE_ENTITY_NOT_FOUND")
           return Response.json({ code: "ECONOMIC_READ_UNAVAILABLE", error: "The economic read is unavailable under current source and permissions. Request a new read." },
             { status: 404, headers: { "Cache-Control": "no-store" } });
         throw error;
+      }
+      if (financial) {
+        compute.reuse = "hit";
+        compute.resultId = storedEconomicQuery(owned.response)?.metadata.queryId ?? null;
       }
       const replayResponse = {
         ...replay,
@@ -286,30 +317,29 @@ export async function POST(req: Request): Promise<Response> {
           : { "Server-Timing": `query;dur=${Number(replayQuery.metadata.durationMs).toFixed(1)}` }) },
       });
     }
-    let activeContext = preflight?.activeContext;
+    let routing;
+    let prepared;
     try {
-      if (!preflight) activeContext = await resolveContext(body.data.activeContext, received.workId);
+      routing = preflight ?? await inspectRoute(received.instructionId, received.workId);
+      const deterministicRead = routing.route.instructionRouteDecision.route === "QUERY";
+      compute.selectedLane = routeToComputeLane(routing.route.instructionRouteDecision.route);
+      const baseContext = routing.baseContext;
+      const prepare = () => prepareTurn(baseContext, received.instructionId, received.workId, received.workInputId, deterministicRead);
+      prepared = deterministicRead ? await runDeterministicRead(prepare) : await prepare();
     } catch (error) {
       if (error instanceof OperatingInteractionContextError) {
         return await recoverableWorkError(error, ctx.tenantId, received, error.status, { code: error.code });
       }
-      return await recoverableWorkError(error, ctx.tenantId, received);
-    }
-    let prepared;
-    try {
-      prepared = await prepareTurn(preflight ? preflight.baseContext : activeContext, received.instructionId, received.workId, received.workInputId);
-    } catch (error) {
+      if (error instanceof DeterministicComputeViolation) {
+        return await recoverableWorkError(error, ctx.tenantId, received, 409, { code: "deterministic_route_mismatch" });
+      }
       const message = error instanceof Error ? error.message : "conversation_context_failed";
       const status = message === "conversation_thread_not_found" ? 404 : message.startsWith("canonical_human_principal") ? 403 : 500;
       return await recoverableWorkError(error, ctx.tenantId, received, status);
     }
     const humanCtx = { ...ctx, userId: prepared.employeeId, employeeId: prepared.employeeId };
     const projectionWarnings: ProjectionWarning[] = [];
-    try {
-      if (!preflight) activeContext = await enrichContext(activeContext, prepared.context, received.workId);
-    } catch (error) {
-      return await recoverableWorkError(error, ctx.tenantId, received);
-    }
+    const { activeContext, route: { fastReadDecision, instructionRouteDecision } } = routing;
     if (activeContext) {
       try {
         await attachValidatedWorkInputContext({
@@ -322,13 +352,7 @@ export async function POST(req: Request): Promise<Response> {
         return await recoverableWorkError(error, ctx.tenantId, received);
       }
     }
-    let fastReadDecision;
-    let instructionRouteDecision;
     try {
-      // Classify once before planner-only gates. Authentication and the generic
-      // authenticated-route limiter already ran in requireContext; this tighter
-      // intake bucket and batch backpressure are reserved for planner work.
-      ({ fastReadDecision, instructionRouteDecision } = preflight?.route ?? classify(activeContext, prepared.context, received.instructionId));
       if (instructionRouteDecision.route !== "QUERY") {
         await enforceRouteRateLimit(`intake:${ctx.tenantId}`, Number(process.env.RATE_LIMIT_INTAKE_PER_MINUTE ?? 20));
       }
@@ -382,7 +406,7 @@ export async function POST(req: Request): Promise<Response> {
           obligationKind: "required",
         });
       }
-      result = await getOrchestrator().handleInstructionResult(body.data.instruction, humanCtx, {
+      const handle = () => getOrchestrator().handleInstructionResult(body.data.instruction, humanCtx, {
         sessionId: body.data.sessionId,
         instructionId: received.instructionId,
         workId: received.workId,
@@ -397,6 +421,15 @@ export async function POST(req: Request): Promise<Response> {
         instructionRouteDecision,
         skipFastReadClassification: true,
       });
+      result = requiresModel ? await handle() : await runDeterministicRead(async () => {
+        recordComputeLane("deterministic_read");
+        compute.workerStarted = false;
+        const direct = await handle();
+        if (!direct.query || direct.actions.length || direct.objective) rejectLaneChange();
+        return direct;
+      });
+      compute.resultId = result.query?.metadata.queryId ?? result.objective?.objectiveLoopId ?? null;
+      compute.durableSubmitted = Boolean(result.objective);
     } catch (err) {
       if (err instanceof WorkQueryInProgressError) return Response.json({ error: err.message, workId: received.workId,
         workInputId: received.workInputId, instructionId: received.instructionId, duplicate: true, inProgress: true },
@@ -410,15 +443,21 @@ export async function POST(req: Request): Promise<Response> {
         await transitionWork(ctx.tenantId, received.workId, "failed", "intake_processing_failed", {
           message,
           recoverable: true,
+          ...(!requiresModel && fastReadDecision.route === "fast_read" ? {
+            workInputId: received.workInputId,
+            deterministicRequestHash: deterministicQueryHash(fastReadDecision.request),
+            authorityRevision: ctx.authorityRevision,
+          } : {}),
         }, { failure: { message, recoverable: true, at: new Date().toISOString() }, expectedWorkInputId: received.workInputId }).catch(() => undefined);
       }
       return Response.json({
         error: message,
+        ...(err instanceof DeterministicComputeViolation ? { code: "deterministic_route_mismatch" } : {}),
         recoverable: true,
         workId: received.workId,
         workInputId: received.workInputId,
         instructionId: received.instructionId,
-      }, { status: financial && err instanceof PeDomainError && err.code === "PE_ENTITY_NOT_FOUND" ? 404 : timeout ? 504 : statusFromError(err),
+      }, { status: err instanceof DeterministicComputeViolation ? 409 : financial && err instanceof PeDomainError && err.code === "PE_ENTITY_NOT_FOUND" ? 404 : timeout ? 504 : statusFromError(err),
         headers: financial ? { "Cache-Control": "no-store" } : undefined });
     }
 

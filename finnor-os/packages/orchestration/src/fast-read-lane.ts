@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
+import { runDeterministicRead } from "@finnor/tools/provider-budget";
+import { canonicalJson } from "@finnor/planning";
 import {
   OPERATIONAL_QUERY_INTENTS,
   EconomicReadRequestSchema,
@@ -546,11 +548,11 @@ export function createFastReadOnlyRouter(
     if (!validation.success) throw new Error(validation.error);
     const startedAt = new Date();
     const started = performance.now();
-    const result = await executeQuery(ctx.tenantId, validation.request, {
+    const result = await runDeterministicRead(() => executeQuery(ctx.tenantId, validation.request, {
       ...options,
       employeeId: ctx.employeeId,
       userId: ctx.userId,
-    });
+    }));
     if (validation.request.intent === "company_revenue" || validation.request.intent === "stock_quote") {
       if (!ctx.userId || !options.workId || !options.workInputId) throw Error("Authenticated exact economic input is required");
       const owned = await readWorkInputResponse({ tenantId: ctx.tenantId, userId: ctx.userId,
@@ -590,3 +592,7 @@ export function createFastReadOnlyRouter(
 }
 
 export const defaultFastReadOnlyRouter = createFastReadOnlyRouter();
+
+export function deterministicQueryHash(request: OperationalQueryRequest): string {
+  return createHash("sha256").update(canonicalJson({ version: 1, request })).digest("hex");
+}
