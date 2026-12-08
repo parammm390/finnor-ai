@@ -51,6 +51,7 @@ export const FIELD_TEST_EXECUTION_STATUSES = [
   'PARTIAL',
   'FAILED',
   'NONADOPTED',
+  'REFUSED',
   'OVERRIDDEN',
   'REVERSED',
 ] as const;
@@ -62,6 +63,71 @@ export type FieldTestCounterfactualMethod =
   | 'DESIGN_BASED_CLUSTER_CONTROL'
   | 'MATCHED_PAIR_CONTROL'
   | 'OBSERVATIONAL_UNIDENTIFIED';
+
+export interface PriceLeakagePilot {
+  contractFamilyRef: EconomicRef;
+  eligibilityRuleRef: EconomicRef;
+  decisionRuleRef: EconomicRef;
+  ledgerDestinationRef: EconomicRef;
+  sourceIssuers: Array<{owner: string; principalId: string}>;
+  shadowUntil: string;
+  reversalWindowDays: number;
+  eligibleLines: Array<{
+    interventionId: string;
+    invoiceLineId: string;
+    clusterId: string;
+    arm: 'FINNOR' | 'CONTROL';
+    deadline: string;
+  }>;
+}
+
+export interface PriceLeakageValidation {
+  interventionId: string;
+  validatedAt: string;
+  contractRef: EconomicRef;
+  fulfillmentRef: EconomicRef;
+  invoiceRef: EconomicRef;
+  reviewerRef: EconomicRef;
+}
+
+export interface PriceLeakageClose {
+  financeSignoffRef: EconomicRef;
+  comparisonRef: EconomicRef | null;
+}
+
+export interface PriceLeakageAccountingBasis {
+  kind: 'POSTING' | 'REVERSAL' | 'IMPLEMENTATION' | 'LOST_BUSINESS' | 'OPERATING_EFFORT';
+  destinationRef: EconomicRef;
+  reversesLineId: string | null;
+}
+
+export interface PriceLeakageProof {
+  cases: Array<{
+    interventionId: string;
+    arm: 'FINNOR' | 'CONTROL';
+    status: 'OPEN' | 'REFUSED' | 'FAILED' | 'REVERSED' | 'RECOGNIZED' | 'CONTROL';
+    reasons: string[];
+  }>;
+  financeRecognized: boolean;
+  completeEligibleCohort: boolean;
+  comparison: 'CLUSTER_CONTROL' | 'OBSERVATIONAL_ONLY';
+  reasons: string[];
+}
+
+export interface FieldTestValueProjection {
+  schema: 'finnor.field-test-value-projection.v1';
+  assessmentRef: EconomicRef;
+  reportingEntityId: string;
+  currency: string;
+  asOf: string;
+  status: 'AS_RECONCILED' | 'RECONCILIATION_REQUIRED';
+  estimated: {pending: EconomicInterval; headedForRealization: EconomicInterval};
+  recognized: EconomicInterval | null;
+  attributed: EconomicInterval | null;
+  comparison: PriceLeakageProof['comparison'];
+  cases: PriceLeakageProof['cases'];
+  gapReasons: string[];
+}
 
 export interface FieldTestMandate {
   schema: 'finnor.field-test-mandate.v1';
@@ -87,6 +153,7 @@ export interface FieldTestMandate {
   independentCausalReviewerRef: EconomicRef;
   excludedGainCategories: Array<'UNRELATED_ACQUISITION_GAIN' | 'MARKET_GAIN'>;
   correctionOf: EconomicRef | null;
+  priceLeakagePilot?: PriceLeakagePilot;
 }
 
 export interface FieldTestIntendedAction {
@@ -150,6 +217,7 @@ export interface FieldTestAccountingLine {
   sourceRef: EconomicRef;
   controllerSignoffRef: EconomicRef | null;
   supersedesLineId: string | null;
+  priceLeakageBasis?: PriceLeakageAccountingBasis;
 }
 
 export interface FieldTestCounterfactualEstimate {
@@ -178,6 +246,7 @@ export interface FieldTestOpportunityItem {
   serviceFloorPreserved: boolean;
   recognizabilityBasis: string;
   unknowns: string[];
+  estimateRef?: EconomicRef;
 }
 
 export interface FieldTestRestatementNotice {
@@ -213,6 +282,11 @@ export interface FieldTestReconciliationInput {
   jointReconciliationRef: EconomicRef | null;
   priorReconciliationRef: EconomicRef | null;
   allIncrementalCostsBookedOnce: boolean;
+  priceLeakage?: {
+    validations: PriceLeakageValidation[];
+    close: PriceLeakageClose | null;
+    completeHistory: boolean;
+  };
 }
 
 export interface FieldTestExcludedBreakdown {
@@ -250,6 +324,7 @@ export interface FieldTestInterventionAudit {
 }
 
 export interface FieldTestReconciliationResult {
+  priceLeakage?: PriceLeakageProof;
   schema: 'finnor.field-test-reconciliation.v1';
   version: 's7-field-test-net-profit-v1';
   semanticOwner: 'S7';

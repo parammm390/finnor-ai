@@ -11,8 +11,13 @@ import type {
   FieldTestExecutionOutcome,
   FieldTestIntendedAction,
   FieldTestInterventionChange,
+  FieldTestMandate,
   FieldTestOpportunityItem,
   FieldTestRestatementNotice,
+  FieldTestReconciliationResult,
+  FieldTestValueProjection,
+  PriceLeakageClose,
+  PriceLeakageValidation,
 } from '../../shared-types/src/field-test-attribution';
 import {
   collectEconomicRefs,
@@ -27,9 +32,19 @@ import {
   parseFieldTestInterventionChange,
   parseFieldTestMandate,
   parseFieldTestRestatementNotice,
+  parsePriceLeakageClose,
+  parsePriceLeakageValidation,
   reconcileFieldTestAttribution,
 } from '../../epistemic-runtime/src/field-test-attribution';
-import { resolveEconomicSourceCut } from './enterprise-economic-attribution';
+import {
+  priceLeakageComparisonClaim,
+  priceLeakageEstimateClaim,
+  priceLeakageFinanceClaim,
+  priceLeakagePostingClaim,
+  priceLeakageValidationClaim,
+} from '../../epistemic-runtime/src/price-leakage';
+import { economicSourceContent, resolveEconomicSourceCut } from './enterprise-economic-attribution';
+import { LedgerFault } from '../../governed-execution/src/protocol';
 import {
   economicActor,
   listStoredEconomicHistory,
@@ -43,6 +58,11 @@ import type { PeMutationContext } from './types';
 const fail = (code: string): never => {
   throw new EconomicContractError(code);
 };
+
+const priceSourceScope = (mandate: FieldTestMandate, rightsRef: string) => mandate.priceLeakagePilot ? {
+  issuers: new Map(mandate.priceLeakagePilot.sourceIssuers.map((entry) => [entry.owner, entry.principalId])),
+  rightsRef,
+} : undefined;
 
 function mergeByKey<T>(
   stored: readonly T[],
@@ -68,6 +88,7 @@ function mergeByKey<T>(
 
 export type FieldTestEntryKind =
   | 'INTENDED_ACTION'
+  | 'PRICE_LEAKAGE_VALIDATION'
   | 'INTERVENTION_CHANGE'
   | 'AUTHORIZATION'
   | 'EXECUTION_OUTCOME'
@@ -78,6 +99,7 @@ export type FieldTestEntryKind =
 
 const ENTRY_TO_ECONOMIC_KIND: Record<FieldTestEntryKind, EconomicRecordKind> = {
   INTENDED_ACTION: 'SOURCE',
+  PRICE_LEAKAGE_VALIDATION: 'SOURCE',
   INTERVENTION_CHANGE: 'ASSIGNMENT',
   AUTHORIZATION: 'EXPOSURE',
   EXECUTION_OUTCOME: 'MEASUREMENT',
@@ -91,6 +113,8 @@ function parseEntry(kind: FieldTestEntryKind, entry: unknown) {
   switch (kind) {
     case 'INTENDED_ACTION':
       return parseFieldTestIntendedAction(entry);
+    case 'PRICE_LEAKAGE_VALIDATION':
+      return parsePriceLeakageValidation(entry);
     case 'INTERVENTION_CHANGE':
       return parseFieldTestInterventionChange(entry);
     case 'AUTHORIZATION':
@@ -117,6 +141,8 @@ export async function registerEnterpriseFieldTestMandate(
 ) {
   const mandate = parseFieldTestMandate(input.mandate);
   const mode = input.mode ?? 'PROSPECTIVE';
+  if (mandate.priceLeakagePilot && mode !== 'PROSPECTIVE')
+    fail('PRICE_PILOT_REQUIRES_PROSPECTIVE_REGISTRATION');
   const key = input.idempotencyKey ?? mandate.key;
   const semanticRequestDigest = economicHash({
     mandate,
@@ -133,7 +159,7 @@ export async function registerEnterpriseFieldTestMandate(
   if (replay) return { ...replay.record, semanticReplay: replay.semanticReplay };
 
   const deps = collectEconomicRefs(mandate);
-  const cut = await resolveEconomicSourceCut(ctx, deps);
+  const cut = await resolveEconomicSourceCut(ctx, deps, undefined, priceSourceScope(mandate, input.rightsRef));
   const persisted = await persistEconomicRecord(ctx, {
     kind: 'PREREGISTRATION',
     ...(mode === 'PROSPECTIVE' ? { freezeBefore: mandate.periodStartAt } : {}),
@@ -192,8 +218,19 @@ export async function appendEnterpriseFieldTestEntry(
   }
 
   const deps = collectEconomicRefs(parsed);
+  const mandate = parseFieldTestMandate(mandateRecord.payload.mandate);
+  const pilot = mandate.priceLeakagePilot;
+  if (input.entryKind === 'PRICE_LEAKAGE_VALIDATION' && !pilot)
+    fail('PRICE_PILOT_REQUIRED');
+  if (pilot && 'interventionId' in parsed && parsed.interventionId !== null &&
+      !pilot.eligibleLines.some((line) => line.interventionId === parsed.interventionId))
+    fail('PRICE_CASE_NOT_ENROLLED');
+  const freezeBefore = pilot && input.entryKind === 'INTENDED_ACTION' ? mandate.periodStartAt : undefined;
+  if (freezeBefore && 'registeredAt' in parsed && Date.parse(parsed.registeredAt) >= Date.parse(freezeBefore))
+    fail('PRICE_INTENDED_ACTION_REGISTRATION_LATE');
   const persisted = await persistEconomicRecord(ctx, {
     kind: economicKind,
+    ...(freezeBefore ? {freezeBefore} : {}),
     semanticRequestDigest,
     payload: {
       entryKind: input.entryKind,
@@ -230,6 +267,7 @@ export async function reconcileEnterpriseFieldTestLedger(
     jointReconciliationRef?: EconomicRef | null;
     priorReconciliationId?: string;
     allIncrementalCostsBookedOnce: boolean;
+    priceLeakageClose?: PriceLeakageClose;
     idempotencyKey: string;
   },
 ) {
@@ -251,6 +289,12 @@ export async function reconcileEnterpriseFieldTestLedger(
   }
 
   const mandate = parseFieldTestMandate(mandateRecord.payload.mandate);
+  if (mandate.priceLeakagePilot && [
+    input.intendedActions, input.interventionChanges, input.authorizations,
+    input.executionOutcomes, input.accountingLines, input.restatementNotices,
+  ].some((entries) => entries.length)) fail('PRICE_PILOT_REQUIRES_DURABLE_ENTRIES');
+  if (!mandate.priceLeakagePilot && input.priceLeakageClose)
+    fail('PRICE_PILOT_REQUIRED');
   const prior = input.priorReconciliationId
     ? await readStoredEconomicRecord(ctx, input.priorReconciliationId)
     : null;
@@ -266,6 +310,8 @@ export async function reconcileEnterpriseFieldTestLedger(
   const storedExecs: FieldTestExecutionOutcome[] = [];
   const storedLines: FieldTestAccountingLine[] = [];
   const storedNotices: FieldTestRestatementNotice[] = [];
+  const storedValidations: PriceLeakageValidation[] = [];
+  const validationKnowledge = new Map<string, number>();
 
   for (const rec of history.records) {
     const afterAsOf = Number.isFinite(asOfMs) && Date.parse(rec.validAt) > asOfMs;
@@ -283,6 +329,13 @@ export async function reconcileEnterpriseFieldTestLedger(
     switch (entryKind) {
       case 'INTENDED_ACTION':
         if (!afterAsOf) storedIntended.push(parseFieldTestIntendedAction(entry));
+        break;
+      case 'PRICE_LEAKAGE_VALIDATION':
+        if (!afterAsOf) {
+          const validation = parsePriceLeakageValidation(entry);
+          storedValidations.push(validation);
+          validationKnowledge.set(validation.interventionId, Date.parse(rec.knowledgeAt));
+        }
         break;
       case 'INTERVENTION_CHANGE':
         if (!afterAsOf) storedChanges.push(parseFieldTestInterventionChange(entry));
@@ -306,6 +359,8 @@ export async function reconcileEnterpriseFieldTestLedger(
 
   const intendedActions = mergeByKey(storedIntended, input.intendedActions, (a) => a.interventionId, 'INTENDED_ACTION');
   const interventionChanges = mergeByKey(storedChanges, input.interventionChanges, (c) => c.interventionId, 'INTERVENTION_CHANGE');
+  if (mandate.priceLeakagePilot && interventionChanges.length !== storedChanges.length)
+    fail('PRICE_INTERVENTION_CHANGE_HISTORY_CONFLICT');
   const authorizations = mergeByKey(storedAuths, input.authorizations, (a) => a.interventionId, 'AUTHORIZATION');
   const executionOutcomes = mergeByKey(storedExecs, input.executionOutcomes, (e) => e.interventionId, 'EXECUTION_OUTCOME');
   const accountingLines = mergeByKey(storedLines, input.accountingLines, (l) => l.lineId, 'ACCOUNTING_LINE');
@@ -332,10 +387,64 @@ export async function reconcileEnterpriseFieldTestLedger(
     jointReconciliationRef: input.jointReconciliationRef ?? null,
     priorReconciliationRef: prior?.ref ?? null,
     allIncrementalCostsBookedOnce: input.allIncrementalCostsBookedOnce,
+    ...(mandate.priceLeakagePilot ? {priceLeakage: {
+      validations: storedValidations,
+      close: input.priceLeakageClose ? parsePriceLeakageClose(input.priceLeakageClose) : null,
+      completeHistory: history.complete,
+    }} : {}),
   };
 
   const refs = collectEconomicRefs(requestBase);
-  const cut = await resolveEconomicSourceCut(ctx, refs);
+  const cut = await resolveEconomicSourceCut(ctx, refs, undefined, priceSourceScope(mandate, String(mandateRecord.event.rightsRef)));
+  if (requestBase.priceLeakage && mandate.priceLeakagePilot) {
+    const mark = (ref: EconomicRef, claim: unknown, signer?: EconomicRef, before?: number) => {
+      const readback = cut.readbacks.get(ref.id);
+      const subject = signer && cut.readbacks.get(signer.id);
+      const content = economicSourceContent(readback);
+      if (!readback || !content?.claim || economicHash(content.claim) !== economicHash(claim) ||
+          (signer && (!subject || subject.receipt.principalId !== readback.receipt.principalId)) ||
+          (before !== undefined && Date.parse(readback.receipt.appendAt) >= before)) {
+        const item = cut.evidence.find((v) => economicHash(v.ref) === economicHash(ref));
+        if (item) item.status = 'UNVERIFIED';
+      }
+    };
+    mark(mandate.comparatorProtocolRef, {
+      schema: 'finnor.price-leakage-protocol.v1',
+      reportingEntityId: mandate.reportingEntityId,
+      periodStartAt: mandate.periodStartAt,
+      periodEndAt: mandate.periodEndAt,
+      method: mandate.counterfactualMethod,
+      populationRef: mandate.eligiblePopulationRef,
+      decisionRuleRef: mandate.priceLeakagePilot.decisionRuleRef,
+      eligibleLines: mandate.priceLeakagePilot.eligibleLines,
+    }, mandate.independentCausalReviewerRef, Date.parse(mandate.periodStartAt));
+    const decisions = new Map(interventionChanges.map((entry) => [entry.interventionId, Date.parse(entry.changedAt)]));
+    for (const validation of storedValidations) {
+      const before = decisions.get(validation.interventionId);
+      mark(validation.reviewerRef, priceLeakageValidationClaim(requestBase, validation), undefined, before);
+      if (before !== undefined && (validationKnowledge.get(validation.interventionId) ?? Infinity) >= before)
+        fail('PRICE_VALIDATION_NOT_RECORDED_BEFORE_DECISION');
+    }
+    for (const line of accountingLines) mark(line.sourceRef, priceLeakagePostingClaim(mandateRecord.ref, line));
+    for (const opportunity of input.opportunities) {
+      if (opportunity.estimateRef) mark(opportunity.estimateRef, priceLeakageEstimateClaim(mandateRecord.ref, opportunity));
+    }
+    for (const {signedAuthorizationRef, ...authorization} of authorizations) {
+      mark(signedAuthorizationRef, {schema: 'finnor.price-leakage-authorization.v1', mandateRef: mandateRecord.ref, authorization});
+    }
+    for (const {providerReadbackRef, manualAttestationRef: _, ...outcome} of executionOutcomes) {
+      if (providerReadbackRef) mark(providerReadbackRef, {
+        schema: 'finnor.price-leakage-destination-readback.v1', mandateRef: mandateRecord.ref,
+        destinationRef: mandate.priceLeakagePilot?.ledgerDestinationRef, outcome,
+      });
+    }
+    const close = requestBase.priceLeakage.close;
+    if (close) {
+      mark(close.financeSignoffRef, priceLeakageFinanceClaim(requestBase), mandate.independentFinanceReviewerRef);
+      if (close.comparisonRef)
+        mark(close.comparisonRef, priceLeakageComparisonClaim(requestBase), mandate.independentCausalReviewerRef);
+    }
+  }
   const reconciliation = reconcileFieldTestAttribution({
     ...requestBase,
     evidence: cut.evidence,
@@ -352,6 +461,7 @@ export async function reconcileEnterpriseFieldTestLedger(
       sourceCut: cut.evidence,
       fieldGateStatus: reconciliation.fieldGate.status,
       resolvedRestatementNotices,
+      ...(requestBase.priceLeakage ? {historyKnowledgeAt: history.knowledgeAt} : {}),
     },
     rightsRef: String(mandateRecord.event.rightsRef),
     idempotencyKey: input.idempotencyKey,
@@ -372,3 +482,33 @@ export const readEnterpriseFieldTestLedgerHistory = (
   ctx: PeMutationContext,
   input: { mandateRecordId: string; knowledgeAt?: string },
 ) => listStoredEconomicHistory(ctx, input.mandateRecordId, input.knowledgeAt);
+
+export async function readEnterpriseFieldTestValue(
+  ctx: PeMutationContext,
+  id: string,
+): Promise<FieldTestValueProjection> {
+  const record = await readStoredEconomicRecord(ctx, id);
+  const value = record.payload.reconciliation as FieldTestReconciliationResult | undefined;
+  if (record.kind !== 'ASSESSMENT' || !record.estimandId ||
+      value?.schema !== 'finnor.field-test-reconciliation.v1' || !value.priceLeakage ||
+      typeof record.payload.historyKnowledgeAt !== 'string') throw new LedgerFault(404, 'ECONOMIC_CONTEXT_UNAVAILABLE');
+  const history = await listStoredEconomicHistory(ctx, record.estimandId);
+  const cutoff = Date.parse(record.payload.historyKnowledgeAt);
+  const stale = !history.complete || history.records.some((entry) =>
+    entry.payload.entryKind && Date.parse(entry.knowledgeAt) >= cutoff);
+  const { programmeOpportunityLedger: opportunities, fieldAttributionLedger: ledger, priceLeakage } = value;
+  return {
+    schema: 'finnor.field-test-value-projection.v1',
+    assessmentRef: record.ref,
+    reportingEntityId: value.reportingEntityId,
+    currency: value.currency,
+    asOf: value.asOf,
+    status: stale ? 'RECONCILIATION_REQUIRED' : 'AS_RECONCILED',
+    estimated: {pending: opportunities.pending, headedForRealization: opportunities.headedForRealization},
+    recognized: !stale && priceLeakage.financeRecognized ? ledger.recognizedNetProfitAfterCosts : null,
+    attributed: stale ? null : ledger.attributableNetProfitAfterCosts,
+    comparison: priceLeakage.comparison,
+    cases: priceLeakage.cases,
+    gapReasons: [...value.reasons, ...(stale ? ['PRICE_RECONCILIATION_HISTORY_CHANGED'] : [])],
+  };
+}

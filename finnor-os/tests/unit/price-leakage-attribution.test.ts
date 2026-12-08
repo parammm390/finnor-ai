@@ -1,0 +1,194 @@
+import { describe, expect, it } from 'vitest';
+import type { EconomicRef } from '../../packages/shared-types/src/economic-attribution';
+import type { FieldTestReconciliationInput } from '../../packages/shared-types/src/field-test-attribution';
+import { parseFieldTestMandate, reconcileFieldTestAttribution } from '../../packages/epistemic-runtime/src/field-test-attribution';
+import { priceLeakageFinanceClaim } from '../../packages/epistemic-runtime/src/price-leakage';
+
+const ref = (id: string): EconomicRef => ({owner: 'SOURCE', id, version: 'v1', contentDigest: 'a'.repeat(64)});
+const date = (day: number) => `2026-01-${String(day).padStart(2, '0')}T00:00:00.000Z`;
+const money = (value: string) => ({lower: value, upper: value});
+const priorDigest = 'a'.repeat(64), revisedDigest = 'b'.repeat(64);
+const tenantId = '00000000-0000-4000-8000-000000000001';
+const destinationRef = ref('billing-destination');
+const financeSignoffRef = ref('finance-close');
+
+function fixture(): FieldTestReconciliationInput {
+  const enrolled = [
+    {interventionId: 'treated', invoiceLineId: 'invoice-A', clusterId: 'customer-A', arm: 'FINNOR', deadline: date(15)},
+    {interventionId: 'holdout', invoiceLineId: 'invoice-B', clusterId: 'customer-B', arm: 'CONTROL', deadline: date(15)},
+    {interventionId: 'refused', invoiceLineId: 'invoice-C', clusterId: 'customer-C', arm: 'FINNOR', deadline: date(15)},
+  ] as const;
+  const refs = ['entity', 'rights', 'protocol', 'population', 'finance', 'causal', 'mandate', 'family', 'eligible',
+    'decision', 'contract', 'fulfillment', 'invoice', 'validator', 'scope', 'signed-auth', 'dest-read',
+    'billing-destination', 'source-posting', 'source-implementation', 'source-effort', 'source-loss',
+    'finance-close', 'comparison-close', 'estimate', 'reversal', 'late-cost'];
+  return {
+    schema: 'finnor.field-test-reconciliation-request.v1',
+    tenantId, principalId: tenantId,
+    mandateRef: ref('mandate'), asOf: date(20), reconciledAt: date(25), elapsedMonths: 0,
+    mandate: {
+      schema: 'finnor.field-test-mandate.v1', version: 's7-field-test-net-profit-v1', semanticOwner: 'S7',
+      key: 'pricing', episodeId: 'episode', reportingEntityId: 'company', reportingEntityRef: ref('entity'),
+      accountingBasis: 'accrual', currency: 'USD', annualRevenueBaseline: '10000',
+      targetAdditionalNetProfit: '1000', periodStartAt: date(2), periodEndAt: '2027-01-02T00:00:00.000Z',
+      horizonMonths: 12, registeredAt: date(1), rightsGrantRef: ref('rights'),
+      comparatorProtocolRef: ref('protocol'), eligiblePopulationRef: ref('population'),
+      counterfactualMethod: 'DESIGN_BASED_CLUSTER_CONTROL', independentFinanceReviewerRef: ref('finance'),
+      independentCausalReviewerRef: ref('causal'), excludedGainCategories: ['UNRELATED_ACQUISITION_GAIN', 'MARKET_GAIN'],
+      correctionOf: null,
+      priceLeakagePilot: {
+        contractFamilyRef: ref('family'), eligibilityRuleRef: ref('eligible'), decisionRuleRef: ref('decision'),
+        ledgerDestinationRef: destinationRef, sourceIssuers: [{owner: 'SOURCE', principalId: tenantId}],
+        shadowUntil: date(5), reversalWindowDays: 5, eligibleLines: [...enrolled],
+      },
+    },
+    intendedActions: enrolled.map(({interventionId, invoiceLineId}) => ({
+      interventionId, unitId: invoiceLineId, reportingEntityId: 'company', intendedActionSummary: 'Incumbent',
+      intendedActionDigest: priorDigest, incumbentPolicyRef: ref('protocol'), comparatorRuleRef: ref('protocol'),
+      registeredAt: date(1), witnessedByRef: ref('protocol'), expectedBaselineNetProfit: money('0'),
+    })),
+    interventionChanges: [{
+      interventionId: 'treated', changedAt: date(6), actionChanged: true, changedActionSummary: 'Correct surcharge',
+      changedActionDigest: revisedDigest, deltaFromIntendedSummary: 'Apply contract', exposureUnitIds: ['invoice-A'],
+      actionBoundsRef: ref('scope'),
+    }],
+    authorizations: [{
+      interventionId: 'treated', authorizerId: 'approver', authorizerRole: 'commercial', authorityScopeRef: ref('scope'),
+      authorizedActionDigest: revisedDigest, authorizedAt: date(7), validUntil: date(10), revokedAt: null,
+      signedAuthorizationRef: ref('signed-auth'),
+    }],
+    executionOutcomes: [
+      {interventionId: 'treated', status: 'VERIFIED_READBACK', observedAt: date(11), providerKey: 'post-A',
+        providerReadbackRef: ref('dest-read'), manualAttestationRef: null, overrideOrFailureNote: null, partialEffectRatio: null},
+      {interventionId: 'holdout', status: 'NONADOPTED', observedAt: date(12), providerKey: null,
+        providerReadbackRef: null, manualAttestationRef: null, overrideOrFailureNote: null, partialEffectRatio: null},
+      {interventionId: 'refused', status: 'REFUSED', observedAt: date(12), providerKey: null,
+        providerReadbackRef: null, manualAttestationRef: null, overrideOrFailureNote: 'Commercial refusal', partialEffectRatio: null},
+    ],
+    accountingLines: [
+      {lineId: 'posting', canonicalObjectId: 'posted-item-A', interventionId: 'treated',
+        reportingEntityId: 'company', currency: 'USD', accrualAt: date(8), periodCloseAt: date(12),
+        recognitionClass: 'REALIZED_OPERATING_REVENUE', amount: money('100'), costCategory: null, sourceRef: ref('source-posting'),
+        controllerSignoffRef: null, supersedesLineId: null,
+        priceLeakageBasis: {kind: 'POSTING', destinationRef, reversesLineId: null}},
+      ...([
+        ['implementation', 'INTEGRATION', 'IMPLEMENTATION', '10'],
+        ['loss', 'INTERVENTION', 'LOST_BUSINESS', '15'],
+        ['effort', 'HUMAN', 'OPERATING_EFFORT', '5'],
+      ] as const).map(([lineId, costCategory, kind, value]) => ({
+        lineId, canonicalObjectId: lineId, interventionId: 'treated', reportingEntityId: 'company',
+        currency: 'USD', accrualAt: date(8), periodCloseAt: date(12), recognitionClass: 'INCREMENTAL_COST' as const,
+        amount: money(value), costCategory, sourceRef: ref('source-' + lineId), controllerSignoffRef: null,
+        supersedesLineId: null, priceLeakageBasis: {kind, destinationRef, reversesLineId: null},
+      })),
+    ],
+    counterfactuals: [{
+      interventionId: 'treated', identification: 'DESIGN_BASED_CONDITIONAL', counterfactualNetProfit: money('20'),
+      samplingRadiusUpper: '3', assumptions: [], limitations: [], jointReconciliationRef: null,
+      independentCausalEvidenceRef: ref('comparison-close'),
+    }],
+    opportunities: [
+      {opportunityId: 'estimate', interventionId: 'treated', reportingEntityId: 'company', stage: 'PENDING',
+        expectedNetProfitAfterCosts: money('1000'), knownCosts: money('0'), dependencyIds: [],
+        serviceFloorPreserved: true, recognizabilityBasis: 'Qualified estimate only', unknowns: [], estimateRef: ref('estimate')},
+    ],
+    restatementNotices: [], jointReconciliationRef: null, priorReconciliationRef: null,
+    allIncrementalCostsBookedOnce: true,
+    evidence: refs.map((id) => ({
+      ref: ref(id), tenantId, status: 'RESOLVED_AUTHENTICATED', knowledgeAt: date(1), protectedReceiptRef: ref('receipt-' + id),
+      signatureVerified: true, independent: true, sourceOrigin: 'FIELD', protectionDomain: 'REVIEWED_PROTECTED_DOMAIN',
+    })),
+    priceLeakage: {
+      validations: [{interventionId: 'treated', validatedAt: date(4), contractRef: ref('contract'),
+        fulfillmentRef: ref('fulfillment'), invoiceRef: ref('invoice'), reviewerRef: ref('validator')}],
+      close: {financeSignoffRef, comparisonRef: ref('comparison-close')}, completeHistory: true,
+    },
+  };
+}
+
+describe('S7 price-leakage pilot', () => {
+  it('preserves the full cohort and separates signed estimate, recognized net and attributed interval', () => {
+    const result = reconcileFieldTestAttribution(fixture());
+    expect(result.programmeOpportunityLedger.pending).toEqual(money('1000'));
+    expect(result.fieldAttributionLedger.recognizedNetProfitAfterCosts).toEqual(money('70'));
+    expect(result.fieldAttributionLedger.attributableNetProfitAfterCosts).toEqual({lower: '47', upper: '53'});
+    expect(result.priceLeakage?.cases.map(({status}) => status)).toEqual(['RECOGNIZED', 'CONTROL', 'REFUSED']);
+    expect(result.executionAuthorityGranted).toBe(false);
+  });
+
+  it('nets the signed reversal back to its posting without dropping the incurred costs', () => {
+    const input = fixture();
+    const posting = input.accountingLines[0]!;
+    input.accountingLines.push({
+      ...posting, lineId: 'credit', canonicalObjectId: 'credit-A', amount: money('-100'), sourceRef: ref('reversal'),
+      accrualAt: date(11), priceLeakageBasis: {kind: 'REVERSAL', destinationRef, reversesLineId: posting.lineId},
+    });
+    input.executionOutcomes[0]!.status = 'REVERSED';
+    const result = reconcileFieldTestAttribution(input);
+    expect(result.priceLeakage?.cases[0]?.status).toBe('REVERSED');
+    expect(result.fieldAttributionLedger.recognizedNetProfitAfterCosts).toEqual(money('-30'));
+    expect(result.fieldAttributionLedger.attributableNetProfitAfterCosts).toEqual({lower: '-53', upper: '-47'});
+  });
+
+  it.each([
+    ['missing validation', (r: FieldTestReconciliationInput) => { r.priceLeakage!.validations = []; }, 'PRICE_POSTING_CHAIN_UNPROVEN'],
+    ['authorization revoked', (r: FieldTestReconciliationInput) => { r.authorizations[0]!.revokedAt = date(8); }, 'PRICE_POSTING_CHAIN_UNPROVEN'],
+    ['shadow action', (r: FieldTestReconciliationInput) => { r.interventionChanges[0]!.changedAt = date(4); }, 'PRICE_CHANGE_DURING_SHADOW'],
+    ['HTTP acknowledgement', (r: FieldTestReconciliationInput) => { r.executionOutcomes[0]!.status = 'HTTP_ACCEPTED_ONLY'; }, 'PRICE_POSTING_CHAIN_UNPROVEN'],
+    ['wrong ledger', (r: FieldTestReconciliationInput) => { r.accountingLines[0]!.priceLeakageBasis!.destinationRef = ref('other'); }, 'PRICE_LEDGER_OR_FINANCE_BASIS_UNPROVEN'],
+    ['unclosed period', (r: FieldTestReconciliationInput) => { r.accountingLines[0]!.periodCloseAt = date(21); }, 'PRICE_LEDGER_OR_FINANCE_BASIS_UNPROVEN'],
+    ['duplicate object', (r: FieldTestReconciliationInput) => { r.accountingLines[1]!.canonicalObjectId = r.accountingLines[0]!.canonicalObjectId; }, 'PRICE_DUPLICATE_POSTING'],
+    ['unlinked reversal', (r: FieldTestReconciliationInput) => { r.executionOutcomes[0]!.status = 'REVERSED'; }, 'PRICE_REVERSAL_NOT_RECONCILED'],
+    ['unknown delivery cost', (r: FieldTestReconciliationInput) => { r.allIncrementalCostsBookedOnce = false; }, 'PRICE_INCREMENTAL_COSTS_NOT_CLOSED'],
+    ['effort disguised as revenue', (r: FieldTestReconciliationInput) => { r.accountingLines[3]!.recognitionClass = 'REALIZED_OPERATING_REVENUE'; }, 'PRICE_COST_CLASSIFICATION_MISMATCH'],
+    ['unverified finance', (r: FieldTestReconciliationInput) => { r.evidence.find((e) => e.ref.id === 'finance-close')!.independent = false; }, 'PRICE_FINANCE_CLOSE_UNPROVEN'],
+    ['incomplete durable history', (r: FieldTestReconciliationInput) => { r.priceLeakage!.completeHistory = false; }, 'PRICE_HISTORY_INCOMPLETE'],
+  ])('withholds financial recognition for %s', (_name, mutate, reason) => {
+    const input = fixture();
+    mutate(input);
+    const result = reconcileFieldTestAttribution(input);
+    expect(result.priceLeakage).toMatchObject({financeRecognized: false, reasons: expect.arrayContaining([reason])});
+    expect(result.fieldAttributionLedger.attributableNetProfitAfterCosts).toBeNull();
+  });
+
+  it.each([
+    ['observational comparison', (r: FieldTestReconciliationInput) => { r.mandate.counterfactualMethod = 'OBSERVATIONAL_UNIDENTIFIED'; }, 'PRICE_CAUSAL_COMPARISON_UNPROVEN'],
+    ['control exposure', (r: FieldTestReconciliationInput) => { r.interventionChanges[0]!.exposureUnitIds.push('invoice-B'); }, 'PRICE_CONTROL_CONTAMINATION'],
+    ['open reversal window', (r: FieldTestReconciliationInput) => { r.mandate.priceLeakagePilot!.reversalWindowDays = 30; }, 'PRICE_REVERSAL_WINDOW_OPEN'],
+    ['missing offered case', (r: FieldTestReconciliationInput) => { r.executionOutcomes.pop(); }, 'PRICE_ELIGIBLE_COHORT_INCOMPLETE'],
+  ])('retains finance-recognized value but withholds attribution for %s', (_name, mutate, reason) => {
+    const input = fixture();
+    mutate(input);
+    const result = reconcileFieldTestAttribution(input);
+    expect(result.priceLeakage?.reasons).toContain(reason);
+    expect(result.fieldAttributionLedger.recognizedNetProfitAfterCosts).toEqual(money('70'));
+    expect(result.fieldAttributionLedger.attributableNetProfitAfterCosts).toBeNull();
+  });
+
+  it('keeps late and open cases visible and excludes unsigned estimates', () => {
+    const input = fixture();
+    input.executionOutcomes.pop();
+    delete input.opportunities[0]!.estimateRef;
+    const result = reconcileFieldTestAttribution(input);
+    expect(result.priceLeakage?.cases[2]).toMatchObject({
+      status: 'OPEN', reasons: ['PRICE_CASE_OBSERVATION_MISSING', 'PRICE_CASE_LATE'],
+    });
+    expect(result.programmeOpportunityLedger.pending).toEqual(money('0'));
+  });
+
+  it('rejects duplicate eligible lines and mixed cluster assignments at preregistration', () => {
+    const input = fixture();
+    input.mandate.priceLeakagePilot!.eligibleLines[1]!.invoiceLineId = 'invoice-A';
+    expect(() => parseFieldTestMandate(input.mandate)).toThrow('DUPLICATE_PRICE_INVOICE_LINE');
+    input.mandate.priceLeakagePilot!.eligibleLines[1]!.invoiceLineId = 'invoice-B';
+    input.mandate.priceLeakagePilot!.eligibleLines[1]!.clusterId = 'customer-A';
+    expect(() => parseFieldTestMandate(input.mandate)).toThrow('PRICE_PILOT_PROTOCOL_INVALID');
+  });
+
+  it('binds a finance close to its exact observation and accounting amounts', () => {
+    const input = fixture();
+    const original = priceLeakageFinanceClaim(input);
+    input.accountingLines[0]!.amount = money('1000');
+    expect(priceLeakageFinanceClaim(input).observationDigest).not.toEqual(original.observationDigest);
+  });
+});
