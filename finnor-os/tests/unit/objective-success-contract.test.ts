@@ -6,9 +6,15 @@ import {
   parseObjectiveCompletionEvidence,
   parseObjectiveSuccessCondition,
 } from "@finnor/orchestration";
+import { exactGrowthAndExitRequest } from "../../packages/orchestration/src/objective-success";
 import openapi from "../../openapi.json";
 
 describe("Objective business-success contract", () => {
+  it("binds underwriting values from the change clause, not the note under discussion", () => {
+    expect(exactGrowthAndExitRequest("Summarize this note: growth down 50bps, exit at 7x. Then lower growth 300bps and exit at 9x"))
+      .toEqual({ growthDecreaseBps: 300, exitMultiple: "9" });
+  });
+
   it("publishes the optional workbook decision kind accepted by Objective intake and redirect", () => {
     const condition = {
       version: 1, statement: "Verify a posted vendor credit", mode: "all", source: "explicit",

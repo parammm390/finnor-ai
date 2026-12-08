@@ -7,11 +7,20 @@ function unquotedInstruction(instruction: string): string {
   return instruction.replace(/"(?:\\.|[^"\\])*"|“[^”]*”|‘[^’]*’|`[^`]*`|(?<!\w)'(?:\\.|[^'\\])*'(?!\w)/g, " ");
 }
 
-export function isBusinessParameterChange(instruction: string): boolean {
-  const value = unquotedInstruction(instruction).trim()
-    .replace(/^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?/i, "");
-  if (/^(?:what|how|which|why|when|where|who|is|are|do|does|did|can|could|would|if|summari[sz]e|rephrase|translate|explain)\b/i.test(value)) return false;
-  return /\b(?:growth(?:\s+rate)?|(?:entry|exit)(?:\s+multiple)?|leverage|(?:ebitda\s+)?margin|discount\s+rate|interest\s+rate)\s+(?:(?:up|down)\s+(?:by\s+)?|at\s+|to\s+|by\s+|=\s*)(?:[+-]?\d+(?:\.\d+)?)\s*(?:%|x\b|bps\b|basis\s+points\b)/i.test(value);
+const BUSINESS_PARAMETER = "(?:growth(?:\\s+rate)?|(?:entry|exit)(?:\\s+multiple)?|leverage|(?:ebitda\\s+)?margin|discount\\s+rate|interest\\s+rate)";
+const PARAMETER_VALUE = "[+-]?\\d+(?:\\.\\d+)?\\s*(?:%|x\\b|bps\\b|basis\\s+points\\b)";
+const PARAMETER_CHANGE = new RegExp(
+  `\\b${BUSINESS_PARAMETER}\\s+(?:(?:up|down)\\s+(?:by\\s+)?|at\\s+|to\\s+|by\\s+|=\\s*)${PARAMETER_VALUE}|^(?:lower|reduce|cut|raise|increase|decrease)\\s+(?:the\\s+)?(?:revenue\\s+)?${BUSINESS_PARAMETER}\\s+(?:by\\s+)?${PARAMETER_VALUE}`,
+  "i",
+);
+
+export function businessParameterChangeClauses(instruction: string): string[] {
+  return unquotedInstruction(instruction)
+    .split(/[.!?](?=\s|$)|[;\n]|\b(?:and\s+then|then)\s+|\band\s+(?=(?:lower|reduce|cut|raise|increase|decrease)\b)/i)
+    .map(clause => clause.trim().replace(/^(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?/i, ""))
+    .filter(clause => !/^(?:what|how|which|why|when|where|who|is|are|do|does|did|can|could|would|if|assum(?:e|ing)|summari[sz]e|rephrase|translate|explain)\b/i.test(clause)
+      && !(clause && isSuppliedAnalysisQuestion(clause))
+      && PARAMETER_CHANGE.test(clause));
 }
 
 function hasUnclassifiedAnalysisContinuation(value: string): boolean {
