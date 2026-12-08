@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { OUTCOME_PACK_IDS } from "../../../../finnor-os/packages/shared-types/src/outcome-packs"
 
 const Reference = z.record(z.string(), z.unknown())
 
@@ -26,6 +27,7 @@ export const ConversationThreadSummarySchema = z.object({
   revision: z.number().int().nonnegative(),
   activeWorkId: z.string().uuid().nullable(),
   activeObjectiveLoopId: z.string().uuid().nullable(),
+  botPackId: z.enum(OUTCOME_PACK_IDS).optional(),
   lastActivityAt: z.string().datetime(),
   createdAt: z.string().datetime(),
 })

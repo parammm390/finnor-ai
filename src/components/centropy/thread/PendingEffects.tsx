@@ -9,6 +9,8 @@ import type { WorkAggregateView } from "@/components/centropy/product/contracts"
 import { PendingEffectPageSchema, pendingEffectReview, type PendingEffect } from "./pending-effect-model"
 import { userMessage } from "../lib/user-message"
 
+import { EffectReviewReveal } from "./AgentMotion"
+
 type QueueState = { actions: PendingEffect[]; status: "loading" | "ready" | "error"; error: string | null; complete: boolean }
 type Decision = "confirm" | "reject" | "escalate"
 const humanize = (value: string) => value.replaceAll("_", " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2")
@@ -114,7 +116,7 @@ export function PendingEffects({ aggregate, current, refreshKey, onChanged }: { 
       return <article key={action.id} className="ct-effects__card">
         <div className="ct-effects__card-head"><span>{humanize(action.actionType)}</span><strong>{action.summary || review.effect?.operation || "Governed action"}</strong><small>{humanize(action.status)} · {action.id.slice(0, 8)}</small></div>
         {!open ? <button type="button" onClick={() => choose(action.id, null)}>Review exact effect <ArrowRight size={14} /></button> : <>
-          <div className="ct-effects__proof">
+          <EffectReviewReveal className="ct-effects__proof">
             {review.effect ? <><dl><div><dt>Operation</dt><dd>{review.effect.operation}</dd></div><div><dt>Change</dt><dd>{humanize(review.effect.change)}</dd></div><div><dt>Authority</dt><dd>{review.effect.authority ? humanize(review.effect.authority) : "Not recorded"}</dd></div><div><dt>Risk</dt><dd>{review.effect.risk ? humanize(review.effect.risk) : "Not recorded"}</dd></div><div><dt>Approval basis</dt><dd>{review.effect.approvalSummary ?? "Not recorded"}</dd></div><div><dt>Reversibility</dt><dd>{review.effect.reversibility ? humanize(review.effect.reversibility) : "Not recorded"}</dd></div><div><dt>Expected observation</dt><dd>{review.effect.expectedObservation ? humanize(review.effect.expectedObservation) : "Not recorded"}</dd></div></dl>
               <div className="ct-effects__detail"><strong>Exact targets</strong>{review.effect.targets.length ? review.effect.targets.map((target) => <p key={`${target.type}:${target.id}`}>{humanize(target.type)} · {target.id}</p>) : <p>No target recorded in the effect.</p>}</div>
               {review.effect.before.length ? <div className="ct-effects__detail"><strong>Recorded before</strong>{review.effect.before.map((item) => <p key={`${item.type}:${item.id}`}>{humanize(item.type)} · {item.id}: {item.values.map((field) => `${humanize(field.label)} ${field.value}`).join(" · ") || "No scalar values"}</p>)}</div> : null}
@@ -125,7 +127,7 @@ export function PendingEffects({ aggregate, current, refreshKey, onChanged }: { 
             </> : <p>The action has no verified compiled effect. Confirmation is unavailable.</p>}
             {!review.hashMatches ? <p className="ct-effects__error">The effect hash does not match this Work’s frozen effect record. Refresh before any decision.</p> : null}
             {review.missingCommunication ? <p className="ct-effects__error">The exact recipient, {review.requiresSubject ? "subject, " : ""}or message body is absent. Confirmation is unavailable.</p> : null}
-          </div>
+          </EffectReviewReveal>
           {decision ? <div className="ct-effects__decision"><strong>{decision === "confirm" ? "Confirm and release this exact effect" : decision === "reject" ? "Reject this action" : "Escalate this action"}</strong><textarea value={note} maxLength={2000} rows={2} onChange={(event) => setNote(event.target.value)} placeholder={decision === "reject" ? "Reason for rejection" : decision === "escalate" ? "Reason for escalation" : "Decision note (optional)"} />{decision === "confirm" ? <label><input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} /> I reviewed the exact effect, authority, and expected observation.</label> : null}<div><button type="button" onClick={() => setDecision(null)} disabled={busy}>Cancel</button><button type="button" onClick={() => void submit(action)} disabled={busy || !current || queue.status !== "ready" || settled || (decision === "confirm" && (!review.canConfirm || !acknowledged)) || (decision === "reject" && !review.canReject) || (decision === "escalate" && !review.canEscalate)}>{busy ? "Recording…" : decision === "confirm" ? "Confirm effect" : decision === "reject" ? "Confirm rejection" : "Confirm escalation"}</button></div></div> : <div className="ct-effects__actions"><button type="button" disabled={!current || queue.status !== "ready" || settled || !review.canConfirm} onClick={() => choose(action.id, "confirm")}>Confirm</button><button type="button" disabled={!current || queue.status !== "ready" || settled || !review.canReject} onClick={() => choose(action.id, "reject")}>Reject</button><button type="button" disabled={!current || queue.status !== "ready" || settled || !review.canEscalate} onClick={() => choose(action.id, "escalate")}>Escalate</button></div>}
           <button type="button" className="ct-effects__close" onClick={() => { setReviewId(null); setDecision(null) }}>Close details</button>
         </>}

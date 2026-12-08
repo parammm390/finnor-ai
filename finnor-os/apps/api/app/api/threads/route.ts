@@ -1,7 +1,7 @@
 import { createEmployeeConversationThread, InvalidKeysetCursorError, pageEmployeeConversationThreads } from "@finnor/db";
 import { resolveCanonicalHumanPrincipal } from "@finnor/orchestration";
 import { errorResponse, requireContext } from "../../../lib/auth";
-import { CreateThreadSchema } from "../../../lib/product-control-schemas";
+import { ConversationBotPackSchema, CreateThreadSchema } from "../../../lib/product-control-schemas";
 
 export async function GET(req: Request): Promise<Response> {
   try {
@@ -13,9 +13,12 @@ export async function GET(req: Request): Promise<Response> {
     if (!Number.isSafeInteger(requestedLimit) || requestedLimit < 1) {
       return Response.json({ error: "Invalid Investigations page limit" }, { status: 400 });
     }
+    const requestedBot = ConversationBotPackSchema.optional().safeParse(url.searchParams.get("botPackId") ?? undefined);
+    if (!requestedBot.success) return Response.json({ error: "Unknown bot responsibility" }, { status: 400 });
     const page = await pageEmployeeConversationThreads({
       tenantId: ctx.tenantId, ownerEmployeeId: employeeId,
       limit: Math.min(requestedLimit, 100),
+      botPackId: requestedBot.data,
       ...(url.searchParams.has("cursor") ? { cursor: url.searchParams.get("cursor") ?? "" } : {}),
     });
     return Response.json(page, { headers: { "cache-control": "private, no-store" } });
@@ -32,8 +35,8 @@ export async function POST(req: Request): Promise<Response> {
     const employeeId = await resolveCanonicalHumanPrincipal(ctx);
     const parsed = CreateThreadSchema.safeParse(await req.json().catch(() => ({})));
     if (!parsed.success) return Response.json({ error: parsed.error.issues.map((issue) => issue.message).join("; ") }, { status: 400 });
-    const thread = await createEmployeeConversationThread({ tenantId: ctx.tenantId, ownerEmployeeId: employeeId, title: parsed.data.title, workId: parsed.data.workId });
-    return Response.json({ thread }, { status: 201 });
+    const thread = await createEmployeeConversationThread({ tenantId: ctx.tenantId, ownerEmployeeId: employeeId, ...parsed.data });
+    return Response.json({ thread }, { status: 201, headers: { "cache-control": "private, no-store" } });
   } catch (error) {
     if (error instanceof Error && error.message === "conversation_work_not_found") return Response.json({ error: "Work not found" }, { status: 404 });
     if (error instanceof Error && error.message.startsWith("canonical_human_principal")) return Response.json({ error: error.message }, { status: 403 });

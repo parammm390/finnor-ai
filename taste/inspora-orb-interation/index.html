@@ -1,0 +1,606 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taste · Voice orb</title>
+<link rel="stylesheet" href="../inspora-components/fonts.css">
+<link rel="icon" href="data:,">
+<style data-taste-values>
+  :root { --canvas: #141414; --canvas-ink: #8a8a8a; --canvas-ink-strong: #ededed; --canvas-panel: rgba(28,28,28,.92); --canvas-line: rgba(255,255,255,.1); }
+  :root {
+    --taste-ground: #080808;
+    --taste-panel: #161616;
+    --taste-ink: #f0f0f0;
+    --taste-muted: #a0a0a0;
+    --taste-line: #292929;
+    --taste-accent: #e5e5e5;
+    --taste-radius: 6px;
+    --taste-sans: Inter, system-ui, sans-serif;
+    --taste-ease: cubic-bezier(.22,.78,.22,1);
+    --taste-focus: #6592e1;
+  }
+  html[data-demo] { background:var(--taste-ground); }
+  html[data-demo] .tc-frame {width:100%!important;max-width:var(--piece-width);margin-inline:auto;background:var(--taste-ground);}
+</style>
+<script src="canvas.js"></script>
+<script>
+  const params=new URLSearchParams(location.search);
+  const soloPiece=params.get('solo');
+  if(params.has('embedded') && ['signature','application'].includes(soloPiece)){
+    document.documentElement.dataset.demo='';
+    document.documentElement.style.setProperty('--piece-width',soloPiece==='signature'?'492px':'420px');
+  }
+</script>
+</head>
+<body>
+<!--
+Taste · Voice orb
+Source: https://www.inspora.design/posts/orb-interation · sampled 92 frames at 0.3s intervals.
+Feels: A nearly black glass sphere changes from a thin seam to dense, white, moving material.
+Rules:
+  - Use the sampled #080808 ground. Render every phase in grayscale, including every highlight.
+  - Light a 64% inner ring inside the 116px graphite sphere. Soften the rim around it.
+  - Grow listening to 1.28×. Shift light toward the lower right and keep the core satin smooth.
+  - Contain speaking texture inside the lens. Blend phase weights with a 102ms time constant as the radius changes.
+Swaps: Inter 4.1 is the open-licensed substitute for the unidentified type inside the clip.
+Avoid: Colorful glows, light beams behind the orb, the same material in every state.
+Measurements: Palette card lists sampled pixels and nearest-role shares across 21 frames.
+Scale: Component shown at practical control size. Type, optical radii and tracking are fitted from rendered frames.
+Motion: The footage shows a separate material for idle, listening, thinking and speaking. The shader is original code with fitted light and motion.
+Use in FINNOR: Bind the four visual states to real voice client status. Keep the state name available alongside the orb.
+Reference: The source card links to the post. Keep local comparison captures out of Git.
+-->
+<template id="source" data-name="Source · desktop post" data-w="720">
+  <style>
+    :host {display:block;background:var(--taste-ground);color:var(--taste-ink);padding:14px 16px;font:400 13px/20px var(--taste-sans)}
+    a {color:inherit;text-underline-offset:3px}
+    a:focus-visible {outline:2px solid var(--taste-focus,var(--taste-accent));outline-offset:4px;border-radius:2px}
+    span {display:block;color:var(--taste-muted);font-size:11px}
+  </style>
+  <a href="https://www.inspora.design/posts/orb-interation" target="_blank" rel="noopener noreferrer">Open reference post ↗</a>
+  <span>1440 × 900 reference capture</span>
+</template>
+<template id="palette" data-name="Palette · rendered motion frames" data-w="550">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .palette{padding:21px}
+    .strip{height:62px;display:flex;overflow:hidden;border-radius:8px;box-shadow:0 0 0 1px var(--taste-line)}
+    .strip i{min-width:0}
+    .keys{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 8px;list-style:none;padding:14px 0 0}
+    .keys li{display:flex;gap:6px;align-items:flex-start;min-width:0}
+    .keys i{display:block;flex:none;width:14px;height:14px;border-radius:3px;box-shadow:0 0 0 1px var(--taste-line)}
+    .keys strong,.keys span{display:block;font-size:10px;line-height:15px;overflow-wrap:anywhere;font-weight:500}
+    .keys span,.measure{color:var(--taste-muted);font-weight:400;}
+    code{font:10px/15px ui-monospace,monospace}
+    .measure{font-size:10px;margin-top:13px}
+
+  </style>
+  <div class="palette"><div class="strip" role="img" aria-label="Relative color coverage across sampled frames"><i title="Stage ground · 95.13%" style="flex:95.13;background:#080808"></i><i title="Hairline · 1.26%" style="flex:1.26;background:#292929"></i><i title="Secondary ink · 0.87%" style="flex:0.87;background:#a0a0a0"></i><i title="Graphite core · 0.85%" style="flex:0.85;background:#1a1a1a"></i><i title="Surface fill · 0.62%" style="flex:0.62;background:#161616"></i><i title="Speaking pearl · 0.5%" style="flex:0.5;background:#f1f1f1"></i><i title="Silver seam · 0.47%" style="flex:0.47;background:#bcbcbc"></i><i title="Main state accent · 0.26%" style="flex:0.26;background:#e5e5e5"></i><i title="Primary ink · 0.04%" style="flex:0.04;background:#f0f0f0"></i></div>
+      <ul class="keys"><li><i style="background:#080808"></i><div><code>#080808</code><strong>Stage ground</strong>
+        <span>95.13% · in #080808 role group</span></div></li><li><i style="background:#292929"></i><div><code>#292929</code><strong>Hairline</strong>
+        <span>1.26% · in #292929 role group</span></div></li><li><i style="background:#a0a0a0"></i><div><code>#a0a0a0</code><strong>Secondary ink</strong>
+        <span>0.87% · in #a0a0a0 role group</span></div></li><li><i style="background:#1a1a1a"></i><div><code>#1a1a1a</code><strong>Graphite core</strong>
+        <span>0.85% · in #1a1a1a role group</span></div></li><li><i style="background:#161616"></i><div><code>#161616</code><strong>Surface fill</strong>
+        <span>0.62% · in #161616 role group</span></div></li><li><i style="background:#f1f1f1"></i><div><code>#f1f1f1</code><strong>Speaking pearl</strong>
+        <span>0.50% · in #f1f1f1 role group</span></div></li><li><i style="background:#bcbcbc"></i><div><code>#bcbcbc</code><strong>Silver seam</strong>
+        <span>0.47% · in #bcbcbc role group</span></div></li><li><i style="background:#e5e5e5"></i><div><code>#e5e5e5</code><strong>Main state accent</strong>
+        <span>0.26% · in #e5e5e5 role group</span></div></li><li><i style="background:#f0f0f0"></i><div><code>#f0f0f0</code><strong>Primary ink</strong>
+        <span>0.04% · in #f0f0f0 role group</span></div></li></ul><p class="measure">21 frames · nearest role-color groups · sampled hex on each band</p></div>
+</template>
+<template id="fonts" data-name="Fonts · rendered specimens" data-w="488">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .face{padding:18px 24px;display:grid;grid-template-columns:100px 1fr;gap:6px 18px;align-items:center}
+    .face+.face{border-top:1px solid var(--taste-line)}
+    .letters{font-size:68px;line-height:1;letter-spacing:-.068em;font-weight:500}
+    .face-info{min-width:0;font-size:10px;line-height:15px;color:var(--taste-muted)}
+    .face-info strong{display:block;font-size:13px;color:var(--taste-ink);}
+    .alphabet{word-break:break-all;color:var(--taste-ink);margin:4px 0}
+    .mono,.mono .letters{font-family:ui-monospace,monospace}
+    ul{grid-column:1/-1;list-style:none;padding:0;}
+    li{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--taste-line);padding:5px 0;}
+    li span:last-child{font:10px/14px var(--taste-sans);color:var(--taste-muted);}
+
+  </style>
+  <section class="face sans"><div class="letters">Aa</div><div class="face-info"><strong>Inter</strong>
+          <p class="alphabet">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz<br>0123456789</p>
+          <p>Open-licensed swap for the unidentified clip type.</p></div><ul><li><span style="font-weight:450">Weight 450</span><span>state control</span></li></ul></section>
+</template>
+<template id="type-scale" data-name="Type scale · fitted text styles" data-w="440">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .types{padding:12px 21px}
+    .type{padding:8px 0;border-bottom:1px solid var(--taste-line)}
+    .type:last-child{border-bottom:0}
+    .type span{display:block;margin-top:4px;font-size:10px;color:var(--taste-muted);}
+
+  </style>
+  <div class="types"><div class="type"><p style="font:450 12px/17px var(--taste-sans);letter-spacing:0">Ready to listen</p><span>State control · 450 · ≈12/17 · 0</span></div></div>
+</template>
+<template id="signature" data-name="Signature · voice orb states" data-w="492">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .orb-stage{padding:22px 25px 18px;min-height:313px;display:grid;justify-items:center;align-content:center}
+    .orb-work{display:flex;gap:20px;align-items:center;justify-content:center;width:100%}
+    .orb-field{width:200px;aspect-ratio:1;flex:none;position:relative;display:grid;place-items:center;isolation:isolate}
+    .orb-canvas{display:none;width:100%;height:100%;grid-area:1/1}
+    .orb-field[data-renderer="shader"] .orb-canvas{display:block}
+    .orb-field[data-renderer="shader"] .orb-fallback{display:none}
+    .orb-fallback{position:relative;width:58%;aspect-ratio:1;grid-area:1/1;border-radius:50%;
+      background:radial-gradient(circle at 35% 25%,#383838,#1e1e1e 56%,#101010 94%);transition:transform 480ms var(--taste-ease);}
+    .orb-fallback::before{content:"";position:absolute;inset:17%;border-radius:50%;
+      background:conic-gradient(from 0deg,#929292,#d1d1d1,#fff 56%,#c7c7c7 79%,#929292);
+      mask:radial-gradient(circle,transparent 61%,#000 65%,#000 69%,transparent 74%);filter:blur(.45px)}
+    .orb-work[data-state="listening"] .orb-fallback{transform:scale(1.28);
+      background:radial-gradient(circle at 35% 32%,#d6d6d6,#8a8a8a 52%,#e2e2e2 70%,#fcfcfc 82%)}
+    .orb-work[data-state="thinking"] .orb-fallback{background:radial-gradient(ellipse 24% 9% at 24% 81%,#dadada,transparent 66%),
+      radial-gradient(circle at 37% 32%,#383838,#1b1b1b 54%,#101010 80%);transform:scale(1.03);}
+    .orb-work[data-state="speaking"] .orb-fallback{transform:scale(1.25);
+      background:radial-gradient(ellipse at 28% 22%,#eee,transparent 45%),radial-gradient(ellipse at 65% 46%,#f0f0f0,transparent 32%),
+        radial-gradient(ellipse at 28% 70%,#c4c4c4,transparent 39%),radial-gradient(circle at 36% 30%,#909090,#696969 49%,#e3e3e3 75%,#fdfdfd);}
+    .orb-work:not([data-state="idle"]) .orb-fallback::before{opacity:0}
+    .phase-list{flex:none;width:98px;display:grid;gap:6px}
+    .phase{display:flex;align-items:center;justify-content:flex-end;min-height:27px;gap:8px;border:1px solid transparent;border-radius:999px;
+      color:#a0a0a0;background:transparent;font-size:12px;line-height:17px;text-align:right;padding:2px 8px;
+      transition:background 160ms,transform 175ms var(--taste-ease),color 160ms;}
+    .phase i{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:0;transform:scale(.55);
+      transition:opacity 180ms,transform 190ms var(--taste-ease)}
+    .phase:hover{color:#e1e1e1;background:#202020a9}
+    .phase:active{transform:scale(.956);background:#2a2a2a}
+    .phase[aria-pressed="true"]{color:#f0f0f0;}
+    .phase[aria-pressed="true"] i{opacity:1;transform:scale(1);}
+    .assistant-note{width:min(100%,316px);margin:0 auto 1px}
+    .assistant-note h2{font-size:15px;font-weight:540;letter-spacing:-.025em;}
+    .assistant-note p{font-size:11px;color:var(--taste-muted)}
+    @media(max-width:421px){.orb-stage{padding-inline:11px}.orb-work{gap:9px}.orb-field{width:min(52%,185px)}}
+    @media(pointer:coarse){.phase{min-height:44px}}
+
+  </style>
+  <div class="orb-stage">
+
+      <div class="orb-work" data-state="idle">
+        <div class="phase-list" role="group" aria-label="Voice session state"><button class="phase" data-phase="idle" aria-pressed="true"><span>Idle</span><i></i></button><button class="phase" data-phase="listening" aria-pressed="false"><span>Listening</span><i></i></button><button class="phase" data-phase="thinking" aria-pressed="false"><span>Thinking</span><i></i></button><button class="phase" data-phase="speaking" aria-pressed="false"><span>Speaking</span><i></i></button></div>
+        <div class="orb-field" aria-hidden="true">
+          <div class="orb-fallback"></div>
+          <canvas class="orb-canvas"></canvas>
+        </div>
+        <output class="sr" aria-live="polite">Idle</output>
+      </div>
+      <footer class="toolbar"><button class="tool" type="button" data-replay aria-pressed="false">Play demo</button></footer>
+    </div>
+</template>
+<template id="application" data-name="Application · review assistant states" data-w="420">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .orb-stage{padding:22px 25px 18px;min-height:313px;display:grid;justify-items:center;align-content:center}
+    .orb-work{display:flex;gap:20px;align-items:center;justify-content:center;width:100%}
+    .orb-field{width:200px;aspect-ratio:1;flex:none;position:relative;display:grid;place-items:center;isolation:isolate}
+    .orb-canvas{display:none;width:100%;height:100%;grid-area:1/1}
+    .orb-field[data-renderer="shader"] .orb-canvas{display:block}
+    .orb-field[data-renderer="shader"] .orb-fallback{display:none}
+    .orb-fallback{position:relative;width:58%;aspect-ratio:1;grid-area:1/1;border-radius:50%;
+      background:radial-gradient(circle at 35% 25%,#383838,#1e1e1e 56%,#101010 94%);transition:transform 480ms var(--taste-ease);}
+    .orb-fallback::before{content:"";position:absolute;inset:17%;border-radius:50%;
+      background:conic-gradient(from 0deg,#929292,#d1d1d1,#fff 56%,#c7c7c7 79%,#929292);
+      mask:radial-gradient(circle,transparent 61%,#000 65%,#000 69%,transparent 74%);filter:blur(.45px)}
+    .orb-work[data-state="listening"] .orb-fallback{transform:scale(1.28);
+      background:radial-gradient(circle at 35% 32%,#d6d6d6,#8a8a8a 52%,#e2e2e2 70%,#fcfcfc 82%)}
+    .orb-work[data-state="thinking"] .orb-fallback{background:radial-gradient(ellipse 24% 9% at 24% 81%,#dadada,transparent 66%),
+      radial-gradient(circle at 37% 32%,#383838,#1b1b1b 54%,#101010 80%);transform:scale(1.03);}
+    .orb-work[data-state="speaking"] .orb-fallback{transform:scale(1.25);
+      background:radial-gradient(ellipse at 28% 22%,#eee,transparent 45%),radial-gradient(ellipse at 65% 46%,#f0f0f0,transparent 32%),
+        radial-gradient(ellipse at 28% 70%,#c4c4c4,transparent 39%),radial-gradient(circle at 36% 30%,#909090,#696969 49%,#e3e3e3 75%,#fdfdfd);}
+    .orb-work:not([data-state="idle"]) .orb-fallback::before{opacity:0}
+    .phase-list{flex:none;width:98px;display:grid;gap:6px}
+    .phase{display:flex;align-items:center;justify-content:flex-end;min-height:27px;gap:8px;border:1px solid transparent;border-radius:999px;
+      color:#a0a0a0;background:transparent;font-size:12px;line-height:17px;text-align:right;padding:2px 8px;
+      transition:background 160ms,transform 175ms var(--taste-ease),color 160ms;}
+    .phase i{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:0;transform:scale(.55);
+      transition:opacity 180ms,transform 190ms var(--taste-ease)}
+    .phase:hover{color:#e1e1e1;background:#202020a9}
+    .phase:active{transform:scale(.956);background:#2a2a2a}
+    .phase[aria-pressed="true"]{color:#f0f0f0;}
+    .phase[aria-pressed="true"] i{opacity:1;transform:scale(1);}
+    .assistant-note{width:min(100%,316px);margin:0 auto 1px}
+    .assistant-note h2{font-size:15px;font-weight:540;letter-spacing:-.025em;}
+    .assistant-note p{font-size:11px;color:var(--taste-muted)}
+    @media(max-width:421px){.orb-stage{padding-inline:11px}.orb-work{gap:9px}.orb-field{width:min(52%,185px)}}
+    @media(pointer:coarse){.phase{min-height:44px}}
+
+  </style>
+  <div class="orb-stage">
+      <div class="assistant-note"><h2>Review assistant</h2><p>Voice session preview</p></div>
+      <div class="orb-work" data-state="idle">
+        <div class="phase-list" role="group" aria-label="Voice session state"><button class="phase" data-phase="idle" aria-pressed="true"><span>Idle</span><i></i></button><button class="phase" data-phase="listening" aria-pressed="false"><span>Listening</span><i></i></button><button class="phase" data-phase="thinking" aria-pressed="false"><span>Thinking</span><i></i></button><button class="phase" data-phase="speaking" aria-pressed="false"><span>Speaking</span><i></i></button></div>
+        <div class="orb-field" aria-hidden="true">
+          <div class="orb-fallback"></div>
+          <canvas class="orb-canvas"></canvas>
+        </div>
+        <output class="sr" aria-live="polite">Idle</output>
+      </div>
+
+    </div>
+</template>
+<script data-demo-runtime>
+function mountDemo(root, factory) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const el = selector => root.querySelector(selector);
+  const all = selector => [...root.querySelectorAll(selector)];
+  const on = (target, event, handler, options = {}) =>
+    target?.addEventListener(event, handler, {...options,signal});
+  const clock = new Set();
+  const later = (callback, ms) => {
+    const timer = setTimeout(() => {clock.delete(timer);callback();},ms);
+    clock.add(timer);
+    return timer;
+  };
+  const clear = timer => {clearTimeout(timer);clock.delete(timer);};
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const stop = factory({root,el,all,on,later,clear,reduced,signal});
+  return () => {
+    controller.abort();
+    for (const timer of clock) clearTimeout(timer);
+    stop?.();
+  };
+}
+function observedReplay(ctx, start, stop, interval) {
+  const {root,el,on,later,clear,reduced}=ctx;
+  const button=el('[data-replay]');
+  if(!button) return;
+  const autoplay=!new URLSearchParams(location.search).has('hands-on');
+  let running=false, timer=null, seen=false;
+  const sync=()=>{
+    button.setAttribute('aria-pressed',String(running));
+    button.textContent=running?'Pause demo':'Play demo';
+  };
+  const quit=()=>{
+    if(!running)return;
+    running=false;
+    clear(timer);
+    stop?.();
+    sync();
+  };
+  const step=()=>{
+    if(!running)return;
+    start();
+    timer=later(step,interval);
+  };
+  const play=(autostart=false)=>{
+    if(reduced.matches || running)return;
+    running=true;
+    sync();
+    if(autostart)timer=later(step,520);
+    else step();
+  };
+  on(button,'click',()=>running?quit():play());
+  on(root,'pointerdown',event=>{if(!event.composedPath().includes(button))quit();},{capture:true});
+  on(root,'keydown',event=>{if(event.key!=='Tab'&&!event.composedPath().includes(button))quit();},{capture:true});
+  const motionChange=()=>{
+    button.disabled=reduced.matches;
+    if(reduced.matches)quit();
+  };
+  on(reduced,'change',motionChange);
+  on(document,'visibilitychange',()=>{if(document.hidden)quit();});
+  motionChange();
+  sync();
+  const observer=new IntersectionObserver(([entry])=>{
+    if(entry.isIntersecting&&!seen){seen=true;if(autoplay)play(true);}
+    else if(!entry.isIntersecting&&running){quit();}
+  },{threshold:.6});
+  observer.observe(root.host);
+  on(ctx.signal,'abort',()=>observer.disconnect(),{once:true});
+}
+</script>
+<script data-piece-script="signature">
+taste.setup("signature",root=>mountDemo(root,ctx=>{
+      const {el,all,on,later,clear,reduced,signal}=ctx;
+      const work=el('.orb-work'),field=el('.orb-field'),canvas=el('canvas'),buttons=all('.phase'),output=el('output');
+      const gl=canvas.getContext('webgl',{alpha:true,antialias:false,premultipliedAlpha:false});
+      let timers=[],clock=0,previous=0,frame=0,visible=false,paused=false,selection=0,paint,resize;
+      const weights=new Float32Array([1,0,0,0]);
+      const shader=gl&&(()=>{
+        const vert='attribute vec2 position;varying vec2 uv;void main(){uv=position;gl_Position=vec4(position,0.0,1.0);}';
+        const parts=[];
+        for(const [type,text] of [[gl.VERTEX_SHADER,vert],[gl.FRAGMENT_SHADER,"\nprecision highp float;\nvarying vec2 uv;\nuniform float time;\nuniform vec4 state;\nuniform float edge;\n\nfloat soft(float d,float falloff) {\n  float a=d/max(.0001,falloff);\n  return exp(-a*a);\n}\nfloat hash(vec3 cell) {\n  vec3 p=fract(cell*.1031);\n  p+=dot(p,p.yzx+33.33);\n  return fract((p.x+p.y)*p.z);\n}\nfloat noise(vec3 p) {\n  vec3 i=floor(p);\n  vec3 f=fract(p);\n  vec3 u=f*f*(3.0-2.0*f);\n  return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),u.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),u.x),u.y),\n    mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),u.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),u.x),u.y),u.z);\n}\nfloat fbm(vec3 p) {\n  float v=.57*noise(p);\n  p=p*2.08+vec3(4.3,-.9,1.3);\n  v+=.28*noise(p);\n  v+=.15*noise(p*1.97);\n  return v;\n}\nvoid main(){\n  float radius=dot(state,vec4(.58,.743,.596,.725));\n  vec2 p=uv/radius;\n  float r=length(p);\n  float alpha=1.0-smoothstep(1.0-edge,1.0+edge,r);\n  if(alpha<=.001){gl_FragColor=vec4(0.0);return;}\n  vec3 n=vec3(p,sqrt(max(0.0,1.0-dot(p,p))));\n  vec2 dir=p/max(.008,r);\n  vec3 light=normalize(vec3(-.48,.55,.68));\n  float shade=max(0.0,dot(light,n));\n  float theta=atan(p.y,p.x);\n  float bottom=smoothstep(-.28,.78,dot(dir,vec2(.45,-.88)));\n  float graphite=.058+.127*pow(shade,1.66)+.029*(1.0-r);\n  float ringOffset=.006*sin(theta*2.0-time*.5)+.005*cos(theta*4.0+time*.26);\n  float ringFace=dot(dir,normalize(vec2(-.39,-.92)));\n  float ringWidth=.034+.018*max(0.0,ringFace);\n  float ring=soft(r-(.637+ringOffset),ringWidth);\n  float ringWeight=.66+.26*ringFace+.045*cos(theta*4.0-time*.9);\n  float rimGhost=soft(r-.64,.056)*.07;\n  float idle=graphite+ring*ringWeight+rimGhost;\n\n  float lensSide=smoothstep(.42,.96,r)*(.35+.58*bottom);\n  float bounce=.09*pow(max(0.0,dot(n,normalize(vec3(.56,-.25,.78)))),2.0);\n  float listen=.291+.383*pow(shade,1.42)+bounce+lensSide;\n  listen+=.10*soft(length(p-vec2(-.27,.28)),.26);\n\n  float spin=time*.81+3.82;\n  vec2 aim=vec2(cos(spin),sin(spin));\n  float facing=max(0.0,dot(dir,aim));\n  float band=.738+.094*smoothstep(.77,1.0,facing);\n  float crescent=soft(r-band,.023)*pow(facing,30.0);\n  float diffuseCrescent=soft(r-band,.077)*pow(facing,10.0)*.19;\n  float think=graphite*.84+rimGhost*.13+crescent*.76+diffuseCrescent;\n\n  float t=time*.154;\n  vec3 textureSpace=n*vec3(4.63,5.48,5.05)+vec3(t*.9,-t*.52,t*.44);\n  vec3 warp=vec3(noise(textureSpace+vec3(4,5,6)),noise(textureSpace+vec3(-2,7,1)),noise(textureSpace+vec3(5,-2,4)));\n  float folded=fbm(textureSpace+warp*1.85);\n  float veins=fbm(n*vec3(5.4,10.4,7.6)+warp*2.21+vec3(-t*.55,t*.65,t*.49));\n  float pearl=smoothstep(.21,.77,folded);\n  float inner=pow(max(0.0,n.z),.43);\n  float lace=soft(veins-.53,.061)*inner*.112;\n  float speak=.292+pearl*(.36+.078*shade)+lace+smoothstep(.49,.98,r)*(.27+.45*bottom);\n  speak+=soft(length(p-vec2(-.34,.49)),.48)*.087;\n\n  float gray=clamp(dot(vec4(idle,listen,think,speak),state),.0,.99);\n  gl_FragColor=vec4(vec3(gray),alpha);\n}\n"]]){
+          const unit=gl.createShader(type);
+          gl.shaderSource(unit,text);gl.compileShader(unit);parts.push(unit);
+        }
+        const program=gl.createProgram();
+        for(const unit of parts)gl.attachShader(program,unit);
+        gl.linkProgram(program);
+        for(const unit of parts)gl.deleteShader(unit);
+        if(!gl.getProgramParameter(program,gl.LINK_STATUS)){gl.deleteProgram(program);return null;}
+        const plane=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,plane);
+        gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+        const position=gl.getAttribLocation(program,'position');
+        const time=gl.getUniformLocation(program,'time'),state=gl.getUniformLocation(program,'state'),edge=gl.getUniformLocation(program,'edge');
+        gl.useProgram(program);gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
+        paint=()=>{
+          gl.uniform1f(time,clock);gl.uniform4fv(state,weights);gl.uniform1f(edge,1.46/(canvas.width||1));
+          gl.drawArrays(gl.TRIANGLES,0,3);
+        };
+        resize=new ResizeObserver(()=>{
+          const side=Math.round(canvas.clientWidth*Math.min(2,devicePixelRatio||1));
+          if(!side)return;
+          if(canvas.width!==side||canvas.height!==side){
+            canvas.width=side;canvas.height=side;gl.viewport(0,0,side,side);
+          }
+          paint();
+        });
+        field.dataset.renderer='shader';resize.observe(field);
+        on(canvas,'webglcontextlost',()=>{
+          field.removeAttribute('data-renderer');cancelAnimationFrame(frame);frame=0;paint=null;
+        });
+        return {program,plane};
+      })();
+      const update=now=>{
+        frame=0;
+        if(!paint||!visible||document.hidden)return;
+        const dt=Math.min(.034,(now-previous)/1000);
+        previous=now;
+        if(!paused&&!reduced.matches)clock+=dt;
+        const blend=reduced.matches?1:1-Math.exp(-dt*9.8);
+        for(let i=0;i<4;i++)weights[i]+=(Number(i===selection)-weights[i])*blend;
+        paint();
+        if(!reduced.matches&&(!paused||Math.abs(weights[selection]-1)>.0015))frame=requestAnimationFrame(update);
+      };
+      const start=()=>{
+        if(frame||!visible||!paint||document.hidden)return;
+        previous=performance.now();frame=requestAnimationFrame(update);
+      };
+      const choose=button=>{
+        selection=buttons.indexOf(button);
+        work.dataset.state=button.dataset.phase;
+        buttons.forEach(candidate=>candidate.setAttribute('aria-pressed',String(candidate===button)));
+        output.value=button.textContent.trim();
+        if(reduced.matches){
+          for(let i=0;i<4;i++)weights[i]=Number(i===selection);
+          paint?.();
+        }else start();
+      };
+      for(const button of buttons)on(button,'click',()=>{paused=false;choose(button);});
+      on(el('[data-replay]'),'click',event=>{
+        paused=event.currentTarget.getAttribute('aria-pressed')==='true';
+        if(!paused)start();
+      });
+      on(reduced,'change',()=>{
+        if(reduced.matches){cancelAnimationFrame(frame);frame=0;choose(buttons[selection]);}
+        else start();
+      });
+      const observer=new IntersectionObserver(([entry])=>{
+        visible=entry.isIntersecting;
+        if(visible)start();
+        else{cancelAnimationFrame(frame);frame=0;}
+      });
+      observer.observe(field);
+      on(document,'visibilitychange',()=>{
+        if(document.hidden){cancelAnimationFrame(frame);frame=0;}
+        else start();
+      });
+      const stop=()=>{timers.forEach(clear);timers=[];};
+      observedReplay(ctx,()=>{
+        stop();paused=false;choose(buttons[0]);
+        timers=[later(()=>choose(buttons[1]),1100),later(()=>choose(buttons[2]),2900),later(()=>choose(buttons[3]),4540),later(()=>choose(buttons[0]),6900)];
+      },stop,8390);
+      return ()=>{
+        observer.disconnect();resize?.disconnect();cancelAnimationFrame(frame);
+        if(shader){gl.deleteBuffer(shader.plane);gl.deleteProgram(shader.program);}
+      };
+    }));
+</script>
+<script data-piece-script="application">
+taste.setup("application",root=>mountDemo(root,ctx=>{
+      const {el,all,on,later,clear,reduced,signal}=ctx;
+      const work=el('.orb-work'),field=el('.orb-field'),canvas=el('canvas'),buttons=all('.phase'),output=el('output');
+      const gl=canvas.getContext('webgl',{alpha:true,antialias:false,premultipliedAlpha:false});
+      let timers=[],clock=0,previous=0,frame=0,visible=false,paused=false,selection=0,paint,resize;
+      const weights=new Float32Array([1,0,0,0]);
+      const shader=gl&&(()=>{
+        const vert='attribute vec2 position;varying vec2 uv;void main(){uv=position;gl_Position=vec4(position,0.0,1.0);}';
+        const parts=[];
+        for(const [type,text] of [[gl.VERTEX_SHADER,vert],[gl.FRAGMENT_SHADER,"\nprecision highp float;\nvarying vec2 uv;\nuniform float time;\nuniform vec4 state;\nuniform float edge;\n\nfloat soft(float d,float falloff) {\n  float a=d/max(.0001,falloff);\n  return exp(-a*a);\n}\nfloat hash(vec3 cell) {\n  vec3 p=fract(cell*.1031);\n  p+=dot(p,p.yzx+33.33);\n  return fract((p.x+p.y)*p.z);\n}\nfloat noise(vec3 p) {\n  vec3 i=floor(p);\n  vec3 f=fract(p);\n  vec3 u=f*f*(3.0-2.0*f);\n  return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),u.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),u.x),u.y),\n    mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),u.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),u.x),u.y),u.z);\n}\nfloat fbm(vec3 p) {\n  float v=.57*noise(p);\n  p=p*2.08+vec3(4.3,-.9,1.3);\n  v+=.28*noise(p);\n  v+=.15*noise(p*1.97);\n  return v;\n}\nvoid main(){\n  float radius=dot(state,vec4(.58,.743,.596,.725));\n  vec2 p=uv/radius;\n  float r=length(p);\n  float alpha=1.0-smoothstep(1.0-edge,1.0+edge,r);\n  if(alpha<=.001){gl_FragColor=vec4(0.0);return;}\n  vec3 n=vec3(p,sqrt(max(0.0,1.0-dot(p,p))));\n  vec2 dir=p/max(.008,r);\n  vec3 light=normalize(vec3(-.48,.55,.68));\n  float shade=max(0.0,dot(light,n));\n  float theta=atan(p.y,p.x);\n  float bottom=smoothstep(-.28,.78,dot(dir,vec2(.45,-.88)));\n  float graphite=.058+.127*pow(shade,1.66)+.029*(1.0-r);\n  float ringOffset=.006*sin(theta*2.0-time*.5)+.005*cos(theta*4.0+time*.26);\n  float ringFace=dot(dir,normalize(vec2(-.39,-.92)));\n  float ringWidth=.034+.018*max(0.0,ringFace);\n  float ring=soft(r-(.637+ringOffset),ringWidth);\n  float ringWeight=.66+.26*ringFace+.045*cos(theta*4.0-time*.9);\n  float rimGhost=soft(r-.64,.056)*.07;\n  float idle=graphite+ring*ringWeight+rimGhost;\n\n  float lensSide=smoothstep(.42,.96,r)*(.35+.58*bottom);\n  float bounce=.09*pow(max(0.0,dot(n,normalize(vec3(.56,-.25,.78)))),2.0);\n  float listen=.291+.383*pow(shade,1.42)+bounce+lensSide;\n  listen+=.10*soft(length(p-vec2(-.27,.28)),.26);\n\n  float spin=time*.81+3.82;\n  vec2 aim=vec2(cos(spin),sin(spin));\n  float facing=max(0.0,dot(dir,aim));\n  float band=.738+.094*smoothstep(.77,1.0,facing);\n  float crescent=soft(r-band,.023)*pow(facing,30.0);\n  float diffuseCrescent=soft(r-band,.077)*pow(facing,10.0)*.19;\n  float think=graphite*.84+rimGhost*.13+crescent*.76+diffuseCrescent;\n\n  float t=time*.154;\n  vec3 textureSpace=n*vec3(4.63,5.48,5.05)+vec3(t*.9,-t*.52,t*.44);\n  vec3 warp=vec3(noise(textureSpace+vec3(4,5,6)),noise(textureSpace+vec3(-2,7,1)),noise(textureSpace+vec3(5,-2,4)));\n  float folded=fbm(textureSpace+warp*1.85);\n  float veins=fbm(n*vec3(5.4,10.4,7.6)+warp*2.21+vec3(-t*.55,t*.65,t*.49));\n  float pearl=smoothstep(.21,.77,folded);\n  float inner=pow(max(0.0,n.z),.43);\n  float lace=soft(veins-.53,.061)*inner*.112;\n  float speak=.292+pearl*(.36+.078*shade)+lace+smoothstep(.49,.98,r)*(.27+.45*bottom);\n  speak+=soft(length(p-vec2(-.34,.49)),.48)*.087;\n\n  float gray=clamp(dot(vec4(idle,listen,think,speak),state),.0,.99);\n  gl_FragColor=vec4(vec3(gray),alpha);\n}\n"]]){
+          const unit=gl.createShader(type);
+          gl.shaderSource(unit,text);gl.compileShader(unit);parts.push(unit);
+        }
+        const program=gl.createProgram();
+        for(const unit of parts)gl.attachShader(program,unit);
+        gl.linkProgram(program);
+        for(const unit of parts)gl.deleteShader(unit);
+        if(!gl.getProgramParameter(program,gl.LINK_STATUS)){gl.deleteProgram(program);return null;}
+        const plane=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,plane);
+        gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+        const position=gl.getAttribLocation(program,'position');
+        const time=gl.getUniformLocation(program,'time'),state=gl.getUniformLocation(program,'state'),edge=gl.getUniformLocation(program,'edge');
+        gl.useProgram(program);gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
+        paint=()=>{
+          gl.uniform1f(time,clock);gl.uniform4fv(state,weights);gl.uniform1f(edge,1.46/(canvas.width||1));
+          gl.drawArrays(gl.TRIANGLES,0,3);
+        };
+        resize=new ResizeObserver(()=>{
+          const side=Math.round(canvas.clientWidth*Math.min(2,devicePixelRatio||1));
+          if(!side)return;
+          if(canvas.width!==side||canvas.height!==side){
+            canvas.width=side;canvas.height=side;gl.viewport(0,0,side,side);
+          }
+          paint();
+        });
+        field.dataset.renderer='shader';resize.observe(field);
+        on(canvas,'webglcontextlost',()=>{
+          field.removeAttribute('data-renderer');cancelAnimationFrame(frame);frame=0;paint=null;
+        });
+        return {program,plane};
+      })();
+      const update=now=>{
+        frame=0;
+        if(!paint||!visible||document.hidden)return;
+        const dt=Math.min(.034,(now-previous)/1000);
+        previous=now;
+        if(!paused&&!reduced.matches)clock+=dt;
+        const blend=reduced.matches?1:1-Math.exp(-dt*9.8);
+        for(let i=0;i<4;i++)weights[i]+=(Number(i===selection)-weights[i])*blend;
+        paint();
+        if(!reduced.matches&&(!paused||Math.abs(weights[selection]-1)>.0015))frame=requestAnimationFrame(update);
+      };
+      const start=()=>{
+        if(frame||!visible||!paint||document.hidden)return;
+        previous=performance.now();frame=requestAnimationFrame(update);
+      };
+      const choose=button=>{
+        selection=buttons.indexOf(button);
+        work.dataset.state=button.dataset.phase;
+        buttons.forEach(candidate=>candidate.setAttribute('aria-pressed',String(candidate===button)));
+        output.value=button.textContent.trim();
+        if(reduced.matches){
+          for(let i=0;i<4;i++)weights[i]=Number(i===selection);
+          paint?.();
+        }else start();
+      };
+      for(const button of buttons)on(button,'click',()=>{paused=false;choose(button);});
+      on(el('[data-replay]'),'click',event=>{
+        paused=event.currentTarget.getAttribute('aria-pressed')==='true';
+        if(!paused)start();
+      });
+      on(reduced,'change',()=>{
+        if(reduced.matches){cancelAnimationFrame(frame);frame=0;choose(buttons[selection]);}
+        else start();
+      });
+      const observer=new IntersectionObserver(([entry])=>{
+        visible=entry.isIntersecting;
+        if(visible)start();
+        else{cancelAnimationFrame(frame);frame=0;}
+      });
+      observer.observe(field);
+      on(document,'visibilitychange',()=>{
+        if(document.hidden){cancelAnimationFrame(frame);frame=0;}
+        else start();
+      });
+      const stop=()=>{timers.forEach(clear);timers=[];};
+      observedReplay(ctx,()=>{
+        stop();paused=false;choose(buttons[0]);
+        timers=[later(()=>choose(buttons[1]),1100),later(()=>choose(buttons[2]),2900),later(()=>choose(buttons[3]),4540),later(()=>choose(buttons[0]),6900)];
+      },stop,8390);
+      return ()=>{
+        observer.disconnect();resize?.disconnect();cancelAnimationFrame(frame);
+        if(shader){gl.deleteBuffer(shader.plane);gl.deleteProgram(shader.program);}
+      };
+    }));
+</script>
+</body>
+</html>

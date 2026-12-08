@@ -121,6 +121,7 @@ export * from "./economic-read-intake";
 export * from "./economic-query-answer";
 export * from "./economic-read-replay";
 export * from "./conversation";
+export { standaloneGreetingReply } from "./standalone-greeting";
 export * from "./authority-runtime";
 export * from "./objective-loop";
 export { readObjectiveEconomicQueryReply } from "./objective-economic-reads";

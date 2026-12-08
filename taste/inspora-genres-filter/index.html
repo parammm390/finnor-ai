@@ -1,0 +1,795 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taste · Cylindrical multi-select</title>
+<link rel="stylesheet" href="../inspora-components/fonts.css">
+<link rel="icon" href="data:,">
+<style data-taste-values>
+  :root { --canvas: #141414; --canvas-ink: #8a8a8a; --canvas-ink-strong: #ededed; --canvas-panel: rgba(28,28,28,.92); --canvas-line: rgba(255,255,255,.1); }
+  :root {
+    --taste-ground: #121212;
+    --taste-panel: #242424;
+    --taste-ink: #e9e9e9;
+    --taste-muted: #a2a2a2;
+    --taste-line: #303030;
+    --taste-accent: #0b6cff;
+    --taste-radius: 10px;
+    --taste-sans: Inter, system-ui, sans-serif;
+    --taste-ease: cubic-bezier(.22,.78,.22,1);
+    --taste-focus: #6592e1;
+  }
+  html[data-demo] { background:var(--taste-ground); }
+  html[data-demo] .tc-frame {width:100%!important;max-width:var(--piece-width);margin-inline:auto;background:var(--taste-ground);}
+</style>
+<script src="canvas.js"></script>
+<script>
+  const params=new URLSearchParams(location.search);
+  const soloPiece=params.get('solo');
+  if(params.has('embedded') && ['signature','application'].includes(soloPiece)){
+    document.documentElement.dataset.demo='';
+    document.documentElement.style.setProperty('--piece-width',soloPiece==='signature'?'496px':'420px');
+  }
+</script>
+</head>
+<body>
+<!--
+Taste · Cylindrical multi-select
+Source: https://www.inspora.design/posts/genres-filter · sampled 64 frames at 0.1s intervals.
+Feels: A black control row unfolds into a quiet, curved wheel with bright blue selections.
+Rules:
+  - Keep the initial row at #242424 on #121212 and keep #0b6cff to checks and the commit action.
+  - Bend the options at 29px intervals around an 83px radius; taper the chosen list in the opposite direction.
+  - Fade the first and last 15% of the wheel. Put the blue check circles ahead of each option.
+  - Open the sheet over 390ms. Let picked text cross the 2 columns in 335ms.
+Swaps: Inter 4.1 is the open-licensed substitute for the unidentified type inside the clip.
+Avoid: Uniform flat rows, a blue panel fill, low contrast on the centered option.
+Measurements: Palette card lists sampled pixels and nearest-role shares across 21 frames.
+Scale: Component shown at practical control size. Type, optical radii and tracking are fitted from rendered frames.
+Motion: The mobile picker expands about 1.1s into the clip, rotates right-column options, then closes near 5.2s. Camera push excluded.
+Use in FINNOR: Use for source types or evidence facets where committing selections is distinct from browsing the options.
+Reference: The source card links to the post. Keep local comparison captures out of Git.
+-->
+<template id="source" data-name="Source · desktop post" data-w="720">
+  <style>
+    :host {display:block;background:var(--taste-ground);color:var(--taste-ink);padding:14px 16px;font:400 13px/20px var(--taste-sans)}
+    a {color:inherit;text-underline-offset:3px}
+    a:focus-visible {outline:2px solid var(--taste-focus,var(--taste-accent));outline-offset:4px;border-radius:2px}
+    span {display:block;color:var(--taste-muted);font-size:11px}
+  </style>
+  <a href="https://www.inspora.design/posts/genres-filter" target="_blank" rel="noopener noreferrer">Open reference post ↗</a>
+  <span>1440 × 900 reference capture</span>
+</template>
+<template id="palette" data-name="Palette · rendered motion frames" data-w="550">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .palette{padding:21px}
+    .strip{height:62px;display:flex;overflow:hidden;border-radius:8px;box-shadow:0 0 0 1px var(--taste-line)}
+    .strip i{min-width:0}
+    .keys{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 8px;list-style:none;padding:14px 0 0}
+    .keys li{display:flex;gap:6px;align-items:flex-start;min-width:0}
+    .keys i{display:block;flex:none;width:14px;height:14px;border-radius:3px;box-shadow:0 0 0 1px var(--taste-line)}
+    .keys strong,.keys span{display:block;font-size:10px;line-height:15px;overflow-wrap:anywhere;font-weight:500}
+    .keys span,.measure{color:var(--taste-muted);font-weight:400;}
+    code{font:10px/15px ui-monospace,monospace}
+    .measure{font-size:10px;margin-top:13px}
+
+  </style>
+  <div class="palette"><div class="strip" role="img" aria-label="Relative color coverage across sampled frames"><i title="Light surround in clip · 45.9%" style="flex:45.9;background:#f6f6f6"></i><i title="Stage ground · 31.3%" style="flex:31.3;background:#121212"></i><i title="Surface fill · 17.66%" style="flex:17.66;background:#242424"></i><i title="Hairline · 1.84%" style="flex:1.84;background:#303030"></i><i title="Main state accent / Blue selection · 1.35%" style="flex:1.35;background:#0b6cff"></i><i title="Secondary ink · 1.25%" style="flex:1.25;background:#a2a2a2"></i><i title="Primary ink / Center label · 0.7%" style="flex:0.7;background:#e9e9e9"></i></div>
+      <ul class="keys"><li><i style="background:#f6f6f6"></i><div><code>#f6f6f6</code><strong>Light surround in clip</strong>
+        <span>45.90% · in #f6f6f6 role group</span></div></li><li><i style="background:#121212"></i><div><code>#121212</code><strong>Stage ground</strong>
+        <span>31.30% · in #121212 role group</span></div></li><li><i style="background:#242424"></i><div><code>#242424</code><strong>Surface fill</strong>
+        <span>17.66% · in #242424 role group</span></div></li><li><i style="background:#303030"></i><div><code>#303030</code><strong>Hairline</strong>
+        <span>1.84% · in #303030 role group</span></div></li><li><i style="background:#0b6cff"></i><div><code>#0b6cff</code><strong>Main state accent / Blue selection</strong>
+        <span>1.35% · in #0b6cff role group</span></div></li><li><i style="background:#a2a2a2"></i><div><code>#a2a2a2</code><strong>Secondary ink</strong>
+        <span>1.25% · in #a2a2a2 role group</span></div></li><li><i style="background:#e9e9e9"></i><div><code>#e9e9e9</code><strong>Primary ink / Center label</strong>
+        <span>0.70% · in #e9e9e9 role group</span></div></li></ul><p class="measure">21 frames · nearest role-color groups · sampled hex on each band</p></div>
+</template>
+<template id="fonts" data-name="Fonts · rendered specimens" data-w="488">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .face{padding:18px 24px;display:grid;grid-template-columns:100px 1fr;gap:6px 18px;align-items:center}
+    .face+.face{border-top:1px solid var(--taste-line)}
+    .letters{font-size:68px;line-height:1;letter-spacing:-.068em;font-weight:500}
+    .face-info{min-width:0;font-size:10px;line-height:15px;color:var(--taste-muted)}
+    .face-info strong{display:block;font-size:13px;color:var(--taste-ink);}
+    .alphabet{word-break:break-all;color:var(--taste-ink);margin:4px 0}
+    .mono,.mono .letters{font-family:ui-monospace,monospace}
+    ul{grid-column:1/-1;list-style:none;padding:0;}
+    li{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--taste-line);padding:5px 0;}
+    li span:last-child{font:10px/14px var(--taste-sans);color:var(--taste-muted);}
+
+  </style>
+  <section class="face sans"><div class="letters">Aa</div><div class="face-info"><strong>Inter</strong>
+          <p class="alphabet">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz<br>0123456789</p>
+          <p>Open-licensed swap for the unidentified clip type.</p></div><ul><li><span style="font-weight:450">Weight 450</span><span>option, section label</span></li><li><span style="font-weight:560">Weight 560</span><span>filter label</span></li></ul></section>
+</template>
+<template id="type-scale" data-name="Type scale · fitted text styles" data-w="440">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .types{padding:12px 21px}
+    .type{padding:8px 0;border-bottom:1px solid var(--taste-line)}
+    .type:last-child{border-bottom:0}
+    .type span{display:block;margin-top:4px;font-size:10px;color:var(--taste-muted);}
+
+  </style>
+  <div class="types"><div class="type"><p style="font:560 13px/18px var(--taste-sans);letter-spacing:-.024em">Library preferences</p><span>Filter label · 560 · ≈13/18 · -.024em</span></div><div class="type"><p style="font:450 12px/17px var(--taste-sans);letter-spacing:0">Instrumental</p><span>Option · 450 · ≈12/17 · 0</span></div><div class="type"><p style="font:450 10px/15px var(--taste-sans);letter-spacing:0">Current picks</p><span>Section label · 450 · ≈10/15 · 0</span></div></div>
+</template>
+<template id="signature" data-name="Signature · cylindrical multi-select" data-w="496">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .filter-stage{padding:29px 22px 18px;min-height:319px;display:grid;place-content:start center;width:100%;grid-template-columns:minmax(0,424px)}
+    .filter-card{position:relative;background:#121212;border:1px solid #252525;border-radius:19px;padding:10px;isolation:isolate;}
+    .filter-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:42px;border-radius:var(--taste-radius);
+      padding:2px 5px 2px 12px;background:var(--taste-panel);box-shadow:0 1px #ffffff07 inset}
+    .filter-head>div{display:flex;align-items:center;gap:7px}
+    h2{font-size:13px;font-weight:560;line-height:18px;letter-spacing:-.024em}
+    .summary{border:0;background:transparent;color:#b0b0b0;display:flex;align-items:center;gap:8px;flex:none;
+      padding:8px;min-height:33px;font-size:11px;border-radius:6px;}
+    .summary span{max-width:clamp(77px,28vw,151px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .summary:hover{background:#2f2f2f;color:#fff}
+    .summary .icon{transition:transform 300ms var(--taste-ease)}
+    .summary[aria-expanded="true"] .icon{transform:rotate(180deg)}
+    .filter-fold{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows 390ms var(--taste-ease),opacity 190ms}
+    .filter-fold:not([inert]){grid-template-rows:1fr;opacity:1}
+    .fold-contents{display:grid;grid-template-columns:minmax(94px,.83fr) minmax(116px,1fr);gap:2px;overflow:hidden;
+      background:#1b1b1b;border-radius:9px;}
+    .current{padding:12px 0 7px 10px;font-size:9px;color:#a2a2a2;min-width:0;}
+    .chosen{padding:6px 3px 8px 8px;display:grid;align-content:center;gap:0;min-height:132px;max-height:157px;
+      overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;perspective:220px;perspective-origin:58% 52%}
+    .chosen button{display:block;min-height:26px;padding:1px 3px;color:#dedede;background:transparent;border:0;
+      font-size:12px;text-align:center;border-radius:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+      transform:translateX(var(--tuck,0px)) rotateZ(var(--side-angle,0deg));opacity:var(--edge-ink,1);
+      transition:transform 270ms var(--taste-ease),opacity 180ms,background 170ms;}
+    .chosen button[data-enter]{animation:selection-ink 340ms var(--taste-ease) both;}
+    @keyframes selection-ink{0%,56%{opacity:0}to{opacity:var(--edge-ink,1)}}
+    .selection-flight{position:absolute;z-index:3;pointer-events:none;white-space:nowrap;line-height:17px;
+      color:#e9e9e9;font-size:12px;transform-origin:top left;}
+    .chosen button:hover{background:#272727;opacity:1}
+    .chosen button:active{transform:translateX(var(--tuck,0px)) rotateZ(var(--side-angle,0deg)) scale(.93)}
+    .wheel-wrap{position:relative;min-width:0;}
+    .wheel-window{height:179px;overflow:hidden;position:relative;
+      mask-image:linear-gradient(180deg,transparent 1%,#000 15%,#000 85%,transparent 100%);}
+    .wheel{position:absolute;inset:0;perspective:290px;perspective-origin:38% 50%;touch-action:none;user-select:none;
+      color:#e9e9e9;cursor:ns-resize}
+    .wheel-wrap:has(.wheel:focus-visible){outline:2px solid #78aaff;outline-offset:-3px;border-radius:7px}
+    .wheel-option{position:absolute;left:6px;right:13px;top:50%;height:29px;margin-top:-14.5px;display:flex;
+      align-items:center;justify-content:flex-start;gap:6px;padding:0 5px 0 9px;border-radius:6px;border:1px solid transparent;
+      white-space:nowrap;font-size:12px;line-height:17px;transform:translate3d(var(--x,0px),var(--y,0px),var(--z,0px)) rotateX(var(--angle,0deg)) rotateZ(var(--spiral,0deg));
+      opacity:var(--opacity,0);transition:background 160ms,border-color 160ms;pointer-events:var(--events,none);}
+    .wheel-option span{overflow:hidden;text-overflow:ellipsis}
+    .wheel-option[data-center]{color:#fff;}
+    .wheel-option:hover{background:#24242496}
+    .wheel-option i{flex:none;display:grid;place-items:center;border:1px solid #1257bb;border-radius:50%;width:10px;height:10px;background:#16417d28;}
+    .wheel-option i .icon{opacity:0}
+    .wheel-option[aria-selected="true"] i{background:#146ef6;border-color:#4c96ff}
+    .wheel-option[aria-selected="true"] i .icon{opacity:1;color:#fff}
+    .wheel-edges{position:absolute;top:10px;bottom:10px;right:0;display:flex;flex-direction:column;justify-content:space-between;color:#606060;pointer-events:none}
+    .wheel-edges .icon:first-child{transform:rotate(180deg)}
+    .results{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:42px;padding:7px 0 0 10px;}
+    .results p{font-size:11px;color:#a3a3a3;min-width:0}
+    .apply{display:flex;align-items:center;gap:7px;min-height:33px;flex:none;border:1px solid #3a89ff;border-radius:999px;padding:0 12px;
+      color:#fff;background:var(--taste-accent);font-size:11px;font-weight:580;transition:background 150ms,transform 150ms;}
+    .apply:hover{background:#3786ff}.apply:active{transform:scale(.96)}
+    @media(pointer:coarse){.summary,.apply{min-height:44px}.filter-head{min-height:49px}.chosen button{min-height:36px}}
+
+  </style>
+  <div class="filter-stage">
+      <div class="filter-card">
+        <div class="filter-head"><div><svg viewBox="0 0 16 16" width="15" height="15" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='M3 4h10M5 8h6m-4 4h2'/></svg><h2>Listening filters</h2></div>
+          <button class="summary" type="button" aria-expanded="false" aria-controls="expanded"><span>2 selected</span><svg viewBox="0 0 16 16" width="15" height="15" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4.5 6 3.5 3.5L11.5 6'/></svg></button>
+        </div>
+        <div class="filter-fold" id="expanded" inert aria-hidden="true">
+          <div class="fold-contents">
+            <div class="current"><span>Selected</span><div class="chosen"></div></div>
+            <div class="wheel-wrap">
+              <div class="wheel-window">
+                <div class="wheel" role="listbox" aria-label="Listening filters" aria-multiselectable="true" tabindex="0" aria-activedescendant="option-3">
+                  <div class="wheel-option" id="option-0" role="option" aria-selected="false"
+       data-index="0"><i><svg viewBox="0 0 16 16" width="9" height="9" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg></i><span>Ambient</span></div><div class="wheel-option" id="option-1" role="option" aria-selected="false"
+       data-index="1"><i><svg viewBox="0 0 16 16" width="9" height="9" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg></i><span>Broken beat</span></div><div class="wheel-option" id="option-2" role="option" aria-selected="true"
+       data-index="2"><i><svg viewBox="0 0 16 16" width="9" height="9" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg></i><span>Downtempo</span></div><div class="wheel-option" id="option-3" role="option" aria-selected="false"
+       data-index="3"><i><svg viewBox="0 0 16 16" width="9" height="9" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg></i><span>Dub</span></div><div class="wheel-option" id="option-4" role="option" aria-selected="false"
+       data-index="4"><i><svg viewBox="0 0 16 16" width="9" height="9" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg></i><span>Field recording</span></div><div class="wheel-option" id="option-5" role="option" aria-selected="true"
+       data-index="5"><i><svg viewBox="0 0 16 16" width="9" height="9" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg></i><span>Jazz</span></div><div class="wheel-option" id="option-6" role="option" aria-selected="false"
+       data-index="6"><i><svg viewBox="0 0 16 16" width="9" height="9" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg></i><span>Minimal</span></div><div class="wheel-option" id="option-7" role="option" aria-selected="false"
+       data-index="7"><i><svg viewBox="0 0 16 16" width="9" height="9" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg></i><span>Soundtrack</span></div><div class="wheel-option" id="option-8" role="option" aria-selected="false"
+       data-index="8"><i><svg viewBox="0 0 16 16" width="9" height="9" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg></i><span>Tape loops</span></div>
+                </div>
+              </div>
+              <div class="wheel-edges"><svg viewBox="0 0 16 16" width="12" height="12" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4.5 6 3.5 3.5L11.5 6'/></svg><svg viewBox="0 0 16 16" width="12" height="12" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4.5 6 3.5 3.5L11.5 6'/></svg></div>
+            </div>
+          </div>
+        </div>
+        <footer class="results"><p aria-live="polite">2 selected</p><button class="apply" type="button">Continue <svg viewBox="0 0 16 16" width="14" height="14" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='M3 8h9m-4-4 4 4-4 4'/></svg></button></footer>
+      </div><footer class="toolbar"><button class="tool" type="button" data-replay aria-pressed="false">Play demo</button></footer>
+    </div>
+</template>
+<template id="application" data-name="Application · evidence type filter" data-w="420">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .filter-stage{padding:29px 22px 18px;min-height:319px;display:grid;place-content:start center;width:100%;grid-template-columns:minmax(0,424px)}
+    .filter-card{position:relative;background:#121212;border:1px solid #252525;border-radius:19px;padding:10px;isolation:isolate;}
+    .filter-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:42px;border-radius:var(--taste-radius);
+      padding:2px 5px 2px 12px;background:var(--taste-panel);box-shadow:0 1px #ffffff07 inset}
+    .filter-head>div{display:flex;align-items:center;gap:7px}
+    h2{font-size:13px;font-weight:560;line-height:18px;letter-spacing:-.024em}
+    .summary{border:0;background:transparent;color:#b0b0b0;display:flex;align-items:center;gap:8px;flex:none;
+      padding:8px;min-height:33px;font-size:11px;border-radius:6px;}
+    .summary span{max-width:clamp(77px,28vw,151px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .summary:hover{background:#2f2f2f;color:#fff}
+    .summary .icon{transition:transform 300ms var(--taste-ease)}
+    .summary[aria-expanded="true"] .icon{transform:rotate(180deg)}
+    .filter-fold{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows 390ms var(--taste-ease),opacity 190ms}
+    .filter-fold:not([inert]){grid-template-rows:1fr;opacity:1}
+    .fold-contents{display:grid;grid-template-columns:minmax(94px,.83fr) minmax(116px,1fr);gap:2px;overflow:hidden;
+      background:#1b1b1b;border-radius:9px;}
+    .current{padding:12px 0 7px 10px;font-size:9px;color:#a2a2a2;min-width:0;}
+    .chosen{padding:6px 3px 8px 8px;display:grid;align-content:center;gap:0;min-height:132px;max-height:157px;
+      overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;perspective:220px;perspective-origin:58% 52%}
+    .chosen button{display:block;min-height:26px;padding:1px 3px;color:#dedede;background:transparent;border:0;
+      font-size:12px;text-align:center;border-radius:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+      transform:translateX(var(--tuck,0px)) rotateZ(var(--side-angle,0deg));opacity:var(--edge-ink,1);
+      transition:transform 270ms var(--taste-ease),opacity 180ms,background 170ms;}
+    .chosen button[data-enter]{animation:selection-ink 340ms var(--taste-ease) both;}
+    @keyframes selection-ink{0%,56%{opacity:0}to{opacity:var(--edge-ink,1)}}
+    .selection-flight{position:absolute;z-index:3;pointer-events:none;white-space:nowrap;line-height:17px;
+      color:#e9e9e9;font-size:12px;transform-origin:top left;}
+    .chosen button:hover{background:#272727;opacity:1}
+    .chosen button:active{transform:translateX(var(--tuck,0px)) rotateZ(var(--side-angle,0deg)) scale(.93)}
+    .wheel-wrap{position:relative;min-width:0;}
+    .wheel-window{height:179px;overflow:hidden;position:relative;
+      mask-image:linear-gradient(180deg,transparent 1%,#000 15%,#000 85%,transparent 100%);}
+    .wheel{position:absolute;inset:0;perspective:290px;perspective-origin:38% 50%;touch-action:none;user-select:none;
+      color:#e9e9e9;cursor:ns-resize}
+    .wheel-wrap:has(.wheel:focus-visible){outline:2px solid #78aaff;outline-offset:-3px;border-radius:7px}
+    .wheel-option{position:absolute;left:6px;right:13px;top:50%;height:29px;margin-top:-14.5px;display:flex;
+      align-items:center;justify-content:flex-start;gap:6px;padding:0 5px 0 9px;border-radius:6px;border:1px solid transparent;
+      white-space:nowrap;font-size:12px;line-height:17px;transform:translate3d(var(--x,0px),var(--y,0px),var(--z,0px)) rotateX(var(--angle,0deg)) rotateZ(var(--spiral,0deg));
+      opacity:var(--opacity,0);transition:background 160ms,border-color 160ms;pointer-events:var(--events,none);}
+    .wheel-option span{overflow:hidden;text-overflow:ellipsis}
+    .wheel-option[data-center]{color:#fff;}
+    .wheel-option:hover{background:#24242496}
+    .wheel-option i{flex:none;display:grid;place-items:center;border:1px solid #1257bb;border-radius:50%;width:10px;height:10px;background:#16417d28;}
+    .wheel-option i .icon{opacity:0}
+    .wheel-option[aria-selected="true"] i{background:#146ef6;border-color:#4c96ff}
+    .wheel-option[aria-selected="true"] i .icon{opacity:1;color:#fff}
+    .wheel-edges{position:absolute;top:10px;bottom:10px;right:0;display:flex;flex-direction:column;justify-content:space-between;color:#606060;pointer-events:none}
+    .wheel-edges .icon:first-child{transform:rotate(180deg)}
+    .results{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:42px;padding:7px 0 0 10px;}
+    .results p{font-size:11px;color:#a3a3a3;min-width:0}
+    .apply{display:flex;align-items:center;gap:7px;min-height:33px;flex:none;border:1px solid #3a89ff;border-radius:999px;padding:0 12px;
+      color:#fff;background:var(--taste-accent);font-size:11px;font-weight:580;transition:background 150ms,transform 150ms;}
+    .apply:hover{background:#3786ff}.apply:active{transform:scale(.96)}
+    @media(pointer:coarse){.summary,.apply{min-height:44px}.filter-head{min-height:49px}.chosen button{min-height:36px}}
+
+  </style>
+  <div class="filter-stage">
+      <div class="filter-card">
+        <div class="filter-head"><div><svg viewBox="0 0 16 16" width="15" height="15" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='M3 4h10M5 8h6m-4 4h2'/></svg><h2>Source types</h2></div>
+          <button class="summary" type="button" aria-expanded="false" aria-controls="expanded"><span>2 selected</span><svg viewBox="0 0 16 16" width="15" height="15" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4.5 6 3.5 3.5L11.5 6'/></svg></button>
+        </div>
+        <div class="filter-fold" id="expanded" inert aria-hidden="true">
+          <div class="fold-contents">
+            <div class="current"><span>Selected</span><div class="chosen"></div></div>
+            <div class="wheel-wrap">
+              <div class="wheel-window">
+                <div class="wheel" role="listbox" aria-label="Source types" aria-multiselectable="true" tabindex="0" aria-activedescendant="option-3">
+                  <div class="wheel-option" id="option-0" role="option" aria-selected="false"
+       data-index="0"><i><svg viewBox="0 0 16 16" width="9" height="9" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg></i><span>Agreement</span></div><div class="wheel-option" id="option-1" role="option" aria-selected="false"
+       data-index="1"><i><svg viewBox="0 0 16 16" width="9" height="9" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg></i><span>Board record</span></div><div class="wheel-option" id="option-2" role="option" aria-selected="true"
+       data-index="2"><i><svg viewBox="0 0 16 16" width="9" height="9" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg></i><span>Cap table</span></div><div class="wheel-option" id="option-3" role="option" aria-selected="false"
+       data-index="3"><i><svg viewBox="0 0 16 16" width="9" height="9" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg></i><span>Diligence</span></div><div class="wheel-option" id="option-4" role="option" aria-selected="false"
+       data-index="4"><i><svg viewBox="0 0 16 16" width="9" height="9" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg></i><span>Filing</span></div><div class="wheel-option" id="option-5" role="option" aria-selected="true"
+       data-index="5"><i><svg viewBox="0 0 16 16" width="9" height="9" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg></i><span>Market note</span></div><div class="wheel-option" id="option-6" role="option" aria-selected="false"
+       data-index="6"><i><svg viewBox="0 0 16 16" width="9" height="9" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg></i><span>Transcript</span></div><div class="wheel-option" id="option-7" role="option" aria-selected="false"
+       data-index="7"><i><svg viewBox="0 0 16 16" width="9" height="9" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg></i><span>Work memo</span></div>
+                </div>
+              </div>
+              <div class="wheel-edges"><svg viewBox="0 0 16 16" width="12" height="12" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4.5 6 3.5 3.5L11.5 6'/></svg><svg viewBox="0 0 16 16" width="12" height="12" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4.5 6 3.5 3.5L11.5 6'/></svg></div>
+            </div>
+          </div>
+        </div>
+        <footer class="results"><p aria-live="polite">2 selected</p><button class="apply" type="button">Apply filters <svg viewBox="0 0 16 16" width="14" height="14" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='M3 8h9m-4-4 4 4-4 4'/></svg></button></footer>
+      </div>
+    </div>
+</template>
+<script data-demo-runtime>
+function mountDemo(root, factory) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const el = selector => root.querySelector(selector);
+  const all = selector => [...root.querySelectorAll(selector)];
+  const on = (target, event, handler, options = {}) =>
+    target?.addEventListener(event, handler, {...options,signal});
+  const clock = new Set();
+  const later = (callback, ms) => {
+    const timer = setTimeout(() => {clock.delete(timer);callback();},ms);
+    clock.add(timer);
+    return timer;
+  };
+  const clear = timer => {clearTimeout(timer);clock.delete(timer);};
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const stop = factory({root,el,all,on,later,clear,reduced,signal});
+  return () => {
+    controller.abort();
+    for (const timer of clock) clearTimeout(timer);
+    stop?.();
+  };
+}
+function observedReplay(ctx, start, stop, interval) {
+  const {root,el,on,later,clear,reduced}=ctx;
+  const button=el('[data-replay]');
+  if(!button) return;
+  const autoplay=!new URLSearchParams(location.search).has('hands-on');
+  let running=false, timer=null, seen=false;
+  const sync=()=>{
+    button.setAttribute('aria-pressed',String(running));
+    button.textContent=running?'Pause demo':'Play demo';
+  };
+  const quit=()=>{
+    if(!running)return;
+    running=false;
+    clear(timer);
+    stop?.();
+    sync();
+  };
+  const step=()=>{
+    if(!running)return;
+    start();
+    timer=later(step,interval);
+  };
+  const play=(autostart=false)=>{
+    if(reduced.matches || running)return;
+    running=true;
+    sync();
+    if(autostart)timer=later(step,520);
+    else step();
+  };
+  on(button,'click',()=>running?quit():play());
+  on(root,'pointerdown',event=>{if(!event.composedPath().includes(button))quit();},{capture:true});
+  on(root,'keydown',event=>{if(event.key!=='Tab'&&!event.composedPath().includes(button))quit();},{capture:true});
+  const motionChange=()=>{
+    button.disabled=reduced.matches;
+    if(reduced.matches)quit();
+  };
+  on(reduced,'change',motionChange);
+  on(document,'visibilitychange',()=>{if(document.hidden)quit();});
+  motionChange();
+  sync();
+  const observer=new IntersectionObserver(([entry])=>{
+    if(entry.isIntersecting&&!seen){seen=true;if(autoplay)play(true);}
+    else if(!entry.isIntersecting&&running){quit();}
+  },{threshold:.6});
+  observer.observe(root.host);
+  on(ctx.signal,'abort',()=>observer.disconnect(),{once:true});
+}
+</script>
+<script data-piece-script="signature">
+taste.setup("signature",root=>mountDemo(root,ctx=>{
+      const {el,all,on,later,clear,reduced}=ctx;
+      const summary=el('.summary'), fold=el('.filter-fold'), wheel=el('.wheel'), chosen=el('.chosen'), options=all('.wheel-option');
+      const selected=new Set([2,5]);
+      let position=3,destination=3,animation=0,previousTime=0,speed=0,gesture=null,timers=[];
+      const clamp=v=>Math.min(options.length-1,Math.max(0,v));
+      const rubber=v=>v<0?Math.tanh(v*.55)*.55:v>options.length-1?options.length-1+Math.tanh((v-options.length+1)*.55)*.55:v;
+      const geometry=()=>{
+        const active=Math.round(clamp(position));
+        for(const [index,option] of options.entries()){
+          const step=(index-position)*.306,abs=Math.abs(step);
+          option.style.setProperty('--x',(Math.cos(step)-1)*42+'px');
+          option.style.setProperty('--y',Math.sin(step)*83+'px');
+          option.style.setProperty('--spiral',-step*25+'deg');
+          option.style.setProperty('--z',(Math.cos(step)-1)*72+'px');
+          option.style.setProperty('--angle',-step*47+'deg');
+          option.style.setProperty('--opacity',Math.max(0,1-Math.pow(abs/1.29,2.6)));
+          option.style.setProperty('--events',abs<1.06?'auto':'none');
+          option.toggleAttribute('data-center',index===active);
+        }
+        wheel.setAttribute('aria-activedescendant','option-'+active);
+      };
+      const glide=now=>{
+        let time=Math.min(.04,Math.max(.001,(now-previousTime)/1000));previousTime=now;
+        while(time>0){
+          const step=Math.min(.008,time);
+          speed+=((destination-position)*345-speed*29)*step;
+          position+=speed*step;time-=step;
+        }
+        if(Math.abs(position-destination)>.005||Math.abs(speed)>.08)animation=requestAnimationFrame(glide);
+        else{animation=0;speed=0;position=destination;}
+        geometry();
+      };
+      const aim=(value,initialSpeed=speed)=>{
+        destination=clamp(value);speed=initialSpeed;
+        if(reduced.matches){position=destination;speed=0;geometry();return;}
+        if(!animation){previousTime=performance.now();animation=requestAnimationFrame(glide);}
+      };
+      const open=value=>{
+        summary.setAttribute('aria-expanded',String(value));fold.inert=!value;fold.setAttribute('aria-hidden',String(!value));
+        if(value)geometry();
+      };
+      const update=()=>{
+        const count=selected.size;
+        const examples=[...selected].sort((a,b)=>a-b).map(i=>options[i].querySelector('span').textContent);
+        summary.querySelector('span').textContent=count?examples.slice(0,2).join(', ')+(count>2?' +'+(count-2):''):'All types';
+        summary.setAttribute('aria-label',count+' selected');
+        summary.title=examples.join(', ');
+        el('.results p').textContent=count+' selected';
+        chosen.replaceChildren();
+        for(const [i,option] of options.entries()){
+          option.setAttribute('aria-selected',String(selected.has(i)));
+          if(!selected.has(i))continue;
+          const removal=document.createElement('button');
+          removal.type='button';removal.dataset.remove=i;
+          removal.setAttribute('aria-label','Remove '+option.querySelector('span').textContent);
+          removal.textContent=option.querySelector('span').textContent;
+          const offset=chosen.childElementCount-(count-1)*.5;
+          const angle=Math.max(-22,Math.min(22,offset*9));
+          removal.style.setProperty('--side-angle',angle+'deg');
+          removal.style.setProperty('--tuck',Math.min(0,-Math.abs(offset)*4)+'px');
+          removal.style.setProperty('--edge-ink',Math.max(.55,1-Math.abs(offset)*.12));
+          chosen.append(removal);
+        }
+      };
+      const transfer=(from,to)=>{
+        if(!from||!to||fold.inert||reduced.matches)return;
+        const card=el('.filter-card'),bounds=card.getBoundingClientRect(),scale=bounds.width/card.offsetWidth;
+        const a=from.getBoundingClientRect(),b=to.getBoundingClientRect();
+        const visible=wheel.getBoundingClientRect();
+        if(a.bottom<visible.top||a.top>visible.bottom||!a.width||!b.width)return;
+        const x=(a.left-bounds.left)/scale,y=(a.top-bounds.top)/scale;
+        const dx=(b.left-a.left)/scale,dy=(b.top-a.top)/scale;
+        const ghost=document.createElement('span');ghost.className='selection-flight';
+        ghost.textContent=from.textContent;ghost.setAttribute('aria-hidden','true');
+        ghost.style.left=x+'px';ghost.style.top=y+'px';card.append(ghost);
+        to.closest('button')?.setAttribute('data-enter','');
+        const animation=ghost.animate([
+          {transform:'translate(0,0) scale(.93)',opacity:.92},
+          {transform:'translate('+dx*.58+'px,'+dy*.55+'px) scale(.96)',opacity:.86,offset:.56},
+          {transform:'translate('+dx+'px,'+dy+'px) scale(1)',opacity:0}
+        ],{duration:335,easing:'cubic-bezier(.18,.68,.24,1)'});
+        animation.finished.then(()=>ghost.remove(),()=>ghost.remove());
+      };
+      const toggle=i=>{
+        const adding=!selected.has(i);
+        if(adding)selected.add(i);else selected.delete(i);
+        update();
+        if(adding)transfer(options[i].querySelector('span'),chosen.querySelector('[data-remove="'+i+'"]'));
+      };
+      on(chosen,'click',event=>{
+        const removal=event.target.closest('[data-remove]');
+        if(removal){toggle(Number(removal.dataset.remove));wheel.focus({preventScroll:true});}
+      });
+      on(summary,'click',()=>open(fold.inert));
+      on(el('.apply'),'click',()=>{
+        open(false);el('.results p').textContent=selected.size?selected.size+' filters applied':'Showing all items';
+      });
+      on(wheel,'wheel',event=>{
+        event.preventDefault();
+        const dy=event.deltaY*(event.deltaMode===1?14:1);
+        aim(Math.round(destination)+Math.sign(dy)*Math.max(1,Math.min(3,Math.round(Math.abs(dy)/41))));
+      },{passive:false});
+      on(wheel,'pointerdown',event=>{
+        if(event.button!==0||gesture)return;
+        const interrupted=animation!==0&&Math.abs(speed)>.45;
+        cancelAnimationFrame(animation);animation=0;speed=0;destination=position;
+        wheel.focus({preventScroll:true});wheel.setPointerCapture(event.pointerId);
+        gesture={id:event.pointerId,y:event.clientY,lastY:event.clientY,lastTime:event.timeStamp,at:position,changed:false,
+          velocity:0,scale:wheel.getBoundingClientRect().height/wheel.clientHeight,
+          index:interrupted?undefined:event.target.closest('[data-index]')?.dataset.index};
+      });
+      on(wheel,'pointermove',event=>{
+        if(gesture?.id!==event.pointerId)return;
+        const cluster=event.getCoalescedEvents?.()??[];
+        const point=cluster.at(-1)??event;
+        const delta=(point.clientY-gesture.y)/gesture.scale;
+        if(Math.abs(delta)>5)gesture.changed=true;
+        const dt=point.timeStamp-gesture.lastTime;
+        if(dt>0){
+          const velocity=-(point.clientY-gesture.lastY)/gesture.scale/25/dt;
+          gesture.velocity=gesture.velocity*.36+velocity*.64;
+        }
+        gesture.lastTime=point.timeStamp;gesture.lastY=point.clientY;
+        if(gesture.changed){position=rubber(gesture.at-delta/25);destination=position;geometry();}
+      });
+      const release=(event,apply)=>{
+        if(gesture?.id!==event.pointerId)return;
+        const {changed,index,velocity,lastTime}=gesture;gesture=null;
+        if(apply&&!changed&&index!==undefined)toggle(Number(index));
+        const coast=apply&&changed&&!reduced.matches&&event.timeStamp-lastTime<92?
+          Math.max(-2,Math.min(2,velocity*125)):0;
+        const landing=changed||index===undefined?Math.round(position+coast):Number(index);
+        aim(landing,coast*4.9);
+      };
+      on(wheel,'pointerup',event=>release(event,true));
+      on(wheel,'pointercancel',event=>release(event,false));
+      on(wheel,'lostpointercapture',event=>release(event,false));
+      on(wheel,'keydown',event=>{
+        const n=Math.round(destination);
+        const targets={ArrowUp:n-1,ArrowDown:n+1,Home:0,End:options.length-1};
+        if(event.key in targets){event.preventDefault();aim(targets[event.key]);}
+        if(event.key==='Enter'||event.key===' '){event.preventDefault();toggle(n);}
+        if(event.key==='Escape'){open(false);summary.focus();}
+      });
+      update();geometry();
+      const stop=()=>{timers.forEach(clear);timers=[];};
+      observedReplay(ctx,()=>{
+        stop();open(true);aim(2);
+        timers=[later(()=>aim(4),760),later(()=>aim(6),1540),later(()=>aim(3),2520),later(()=>open(false),3690)];
+      },stop,5600);
+      return ()=>cancelAnimationFrame(animation);
+    }));
+</script>
+<script data-piece-script="application">
+taste.setup("application",root=>mountDemo(root,ctx=>{
+      const {el,all,on,later,clear,reduced}=ctx;
+      const summary=el('.summary'), fold=el('.filter-fold'), wheel=el('.wheel'), chosen=el('.chosen'), options=all('.wheel-option');
+      const selected=new Set([2,5]);
+      let position=3,destination=3,animation=0,previousTime=0,speed=0,gesture=null,timers=[];
+      const clamp=v=>Math.min(options.length-1,Math.max(0,v));
+      const rubber=v=>v<0?Math.tanh(v*.55)*.55:v>options.length-1?options.length-1+Math.tanh((v-options.length+1)*.55)*.55:v;
+      const geometry=()=>{
+        const active=Math.round(clamp(position));
+        for(const [index,option] of options.entries()){
+          const step=(index-position)*.306,abs=Math.abs(step);
+          option.style.setProperty('--x',(Math.cos(step)-1)*42+'px');
+          option.style.setProperty('--y',Math.sin(step)*83+'px');
+          option.style.setProperty('--spiral',-step*25+'deg');
+          option.style.setProperty('--z',(Math.cos(step)-1)*72+'px');
+          option.style.setProperty('--angle',-step*47+'deg');
+          option.style.setProperty('--opacity',Math.max(0,1-Math.pow(abs/1.29,2.6)));
+          option.style.setProperty('--events',abs<1.06?'auto':'none');
+          option.toggleAttribute('data-center',index===active);
+        }
+        wheel.setAttribute('aria-activedescendant','option-'+active);
+      };
+      const glide=now=>{
+        let time=Math.min(.04,Math.max(.001,(now-previousTime)/1000));previousTime=now;
+        while(time>0){
+          const step=Math.min(.008,time);
+          speed+=((destination-position)*345-speed*29)*step;
+          position+=speed*step;time-=step;
+        }
+        if(Math.abs(position-destination)>.005||Math.abs(speed)>.08)animation=requestAnimationFrame(glide);
+        else{animation=0;speed=0;position=destination;}
+        geometry();
+      };
+      const aim=(value,initialSpeed=speed)=>{
+        destination=clamp(value);speed=initialSpeed;
+        if(reduced.matches){position=destination;speed=0;geometry();return;}
+        if(!animation){previousTime=performance.now();animation=requestAnimationFrame(glide);}
+      };
+      const open=value=>{
+        summary.setAttribute('aria-expanded',String(value));fold.inert=!value;fold.setAttribute('aria-hidden',String(!value));
+        if(value)geometry();
+      };
+      const update=()=>{
+        const count=selected.size;
+        const examples=[...selected].sort((a,b)=>a-b).map(i=>options[i].querySelector('span').textContent);
+        summary.querySelector('span').textContent=count?examples.slice(0,2).join(', ')+(count>2?' +'+(count-2):''):'All types';
+        summary.setAttribute('aria-label',count+' selected');
+        summary.title=examples.join(', ');
+        el('.results p').textContent=count+' selected';
+        chosen.replaceChildren();
+        for(const [i,option] of options.entries()){
+          option.setAttribute('aria-selected',String(selected.has(i)));
+          if(!selected.has(i))continue;
+          const removal=document.createElement('button');
+          removal.type='button';removal.dataset.remove=i;
+          removal.setAttribute('aria-label','Remove '+option.querySelector('span').textContent);
+          removal.textContent=option.querySelector('span').textContent;
+          const offset=chosen.childElementCount-(count-1)*.5;
+          const angle=Math.max(-22,Math.min(22,offset*9));
+          removal.style.setProperty('--side-angle',angle+'deg');
+          removal.style.setProperty('--tuck',Math.min(0,-Math.abs(offset)*4)+'px');
+          removal.style.setProperty('--edge-ink',Math.max(.55,1-Math.abs(offset)*.12));
+          chosen.append(removal);
+        }
+      };
+      const transfer=(from,to)=>{
+        if(!from||!to||fold.inert||reduced.matches)return;
+        const card=el('.filter-card'),bounds=card.getBoundingClientRect(),scale=bounds.width/card.offsetWidth;
+        const a=from.getBoundingClientRect(),b=to.getBoundingClientRect();
+        const visible=wheel.getBoundingClientRect();
+        if(a.bottom<visible.top||a.top>visible.bottom||!a.width||!b.width)return;
+        const x=(a.left-bounds.left)/scale,y=(a.top-bounds.top)/scale;
+        const dx=(b.left-a.left)/scale,dy=(b.top-a.top)/scale;
+        const ghost=document.createElement('span');ghost.className='selection-flight';
+        ghost.textContent=from.textContent;ghost.setAttribute('aria-hidden','true');
+        ghost.style.left=x+'px';ghost.style.top=y+'px';card.append(ghost);
+        to.closest('button')?.setAttribute('data-enter','');
+        const animation=ghost.animate([
+          {transform:'translate(0,0) scale(.93)',opacity:.92},
+          {transform:'translate('+dx*.58+'px,'+dy*.55+'px) scale(.96)',opacity:.86,offset:.56},
+          {transform:'translate('+dx+'px,'+dy+'px) scale(1)',opacity:0}
+        ],{duration:335,easing:'cubic-bezier(.18,.68,.24,1)'});
+        animation.finished.then(()=>ghost.remove(),()=>ghost.remove());
+      };
+      const toggle=i=>{
+        const adding=!selected.has(i);
+        if(adding)selected.add(i);else selected.delete(i);
+        update();
+        if(adding)transfer(options[i].querySelector('span'),chosen.querySelector('[data-remove="'+i+'"]'));
+      };
+      on(chosen,'click',event=>{
+        const removal=event.target.closest('[data-remove]');
+        if(removal){toggle(Number(removal.dataset.remove));wheel.focus({preventScroll:true});}
+      });
+      on(summary,'click',()=>open(fold.inert));
+      on(el('.apply'),'click',()=>{
+        open(false);el('.results p').textContent=selected.size?selected.size+' filters applied':'Showing all items';
+      });
+      on(wheel,'wheel',event=>{
+        event.preventDefault();
+        const dy=event.deltaY*(event.deltaMode===1?14:1);
+        aim(Math.round(destination)+Math.sign(dy)*Math.max(1,Math.min(3,Math.round(Math.abs(dy)/41))));
+      },{passive:false});
+      on(wheel,'pointerdown',event=>{
+        if(event.button!==0||gesture)return;
+        const interrupted=animation!==0&&Math.abs(speed)>.45;
+        cancelAnimationFrame(animation);animation=0;speed=0;destination=position;
+        wheel.focus({preventScroll:true});wheel.setPointerCapture(event.pointerId);
+        gesture={id:event.pointerId,y:event.clientY,lastY:event.clientY,lastTime:event.timeStamp,at:position,changed:false,
+          velocity:0,scale:wheel.getBoundingClientRect().height/wheel.clientHeight,
+          index:interrupted?undefined:event.target.closest('[data-index]')?.dataset.index};
+      });
+      on(wheel,'pointermove',event=>{
+        if(gesture?.id!==event.pointerId)return;
+        const cluster=event.getCoalescedEvents?.()??[];
+        const point=cluster.at(-1)??event;
+        const delta=(point.clientY-gesture.y)/gesture.scale;
+        if(Math.abs(delta)>5)gesture.changed=true;
+        const dt=point.timeStamp-gesture.lastTime;
+        if(dt>0){
+          const velocity=-(point.clientY-gesture.lastY)/gesture.scale/25/dt;
+          gesture.velocity=gesture.velocity*.36+velocity*.64;
+        }
+        gesture.lastTime=point.timeStamp;gesture.lastY=point.clientY;
+        if(gesture.changed){position=rubber(gesture.at-delta/25);destination=position;geometry();}
+      });
+      const release=(event,apply)=>{
+        if(gesture?.id!==event.pointerId)return;
+        const {changed,index,velocity,lastTime}=gesture;gesture=null;
+        if(apply&&!changed&&index!==undefined)toggle(Number(index));
+        const coast=apply&&changed&&!reduced.matches&&event.timeStamp-lastTime<92?
+          Math.max(-2,Math.min(2,velocity*125)):0;
+        const landing=changed||index===undefined?Math.round(position+coast):Number(index);
+        aim(landing,coast*4.9);
+      };
+      on(wheel,'pointerup',event=>release(event,true));
+      on(wheel,'pointercancel',event=>release(event,false));
+      on(wheel,'lostpointercapture',event=>release(event,false));
+      on(wheel,'keydown',event=>{
+        const n=Math.round(destination);
+        const targets={ArrowUp:n-1,ArrowDown:n+1,Home:0,End:options.length-1};
+        if(event.key in targets){event.preventDefault();aim(targets[event.key]);}
+        if(event.key==='Enter'||event.key===' '){event.preventDefault();toggle(n);}
+        if(event.key==='Escape'){open(false);summary.focus();}
+      });
+      update();geometry();
+      const stop=()=>{timers.forEach(clear);timers=[];};
+      observedReplay(ctx,()=>{
+        stop();open(true);aim(2);
+        timers=[later(()=>aim(4),760),later(()=>aim(6),1540),later(()=>aim(3),2520),later(()=>open(false),3690)];
+      },stop,5600);
+      return ()=>cancelAnimationFrame(animation);
+    }));
+</script>
+</body>
+</html>
