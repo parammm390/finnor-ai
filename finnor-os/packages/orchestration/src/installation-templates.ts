@@ -634,7 +634,7 @@ export function evaluateInstallationPreflightFromSnapshot(
       && !isSimulatedRunInput(run.input)
       && matchesDeal(runDealId(run)),
   );
-  const verifiedShadowRuns = realRuns.filter((run) => run.mode === "shadow" && (run.status === "shadow_recorded" || isVerifiedRun(run)));
+  const verifiedShadowRuns = realRuns.filter((run) => run.mode === "shadow" && isVerifiedRun(run));
   const verifiedRealRuns = realRuns.filter((run) => run.mode !== "shadow" && isVerifiedRun(run));
 
   const scopedReceipts = snapshot.reviewerReceipts.filter(
