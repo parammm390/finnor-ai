@@ -1,10 +1,10 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
-import { ArrowRight, GitBranch } from "lucide-react"
+import { ArrowRight, GitBranch, RotateCcw } from "lucide-react"
 import { centropyGet, centropyPost } from "@/components/centropy/lib/api"
-import type { UnderwritingLineage, UnderwritingRun, UnderwritingRunDiff, UnderwritingValue, UnderwritingWorkspace } from "@/components/centropy/product/contracts"
-import { editableCanvasScenarioInputs, formatUnderwritingDisplayValue, formatUnderwritingValue, matchingBaseRun, parseCanvasScenarioValue, underwritingPeriodLabel } from "@/components/centropy/product/scenario-branch-model"
+import type { UnderwritingBranchExecutionProof, UnderwritingLineage, UnderwritingRun, UnderwritingRunDiff, UnderwritingValue, UnderwritingWorkspace } from "@/components/centropy/product/contracts"
+import { editableCanvasScenarioInputs, formatSignedUnderwritingDelta, formatUnderwritingDisplayValue, formatUnderwritingValue, inputChangeKindLabel, matchingBaseRun, parseCanvasScenarioValue, underwritingPeriodLabel } from "@/components/centropy/product/scenario-branch-model"
 import { useProductRequest } from "@/components/centropy/product/useProductRequest"
 import { UnderwritingSensitivityLab } from "./UnderwritingSensitivityLab"
 import { DecisionSlicePanel } from "./DecisionSlicePanel"
@@ -35,6 +35,8 @@ export function UnderwritingScenarioLab({ workspace, writable, onRefresh, workId
   const [writing, setWriting] = useState<"idle" | "recording" | "running">("idle")
   const [pendingScenarioId, setPendingScenarioId] = useState<string | null>(null)
   const [outputId, setOutputId] = useState<string | null>(null)
+  const [branchDismissed, setBranchDismissed] = useState(false)
+  const [executionProofs, setExecutionProofs] = useState<Record<string, UnderwritingBranchExecutionProof>>({})
   const writeLock = useRef(false)
 
   const baseRuns = useMemo(() => workspace.runs.filter((run) => !run.scenarioId && !run.sensitivityCell).sort((left, right) => Date.parse(right.computedAt) - Date.parse(left.computedAt)), [workspace.runs])
@@ -55,8 +57,9 @@ export function UnderwritingScenarioLab({ workspace, writable, onRefresh, workId
   const activeInput = editable.find((input) => input.nodeId === nodeId) ?? editable[0] ?? null
   const branchRuns = workspace.runs.filter((run) => run.scenarioId && base && matchingBaseRun(workspace.runs, run, base.id) && workspace.scenarios.some((scenario) => scenario.id === run.scenarioId && scenario.modelVersionId === run.modelVersionId))
     .sort((left, right) => Date.parse(right.computedAt) - Date.parse(left.computedAt))
-  const branch = branchId ? branchRuns.find((run) => run.id === branchId) ?? null : branchRuns[0] ?? null
+  const branch = branchDismissed ? null : (branchId ? branchRuns.find((run) => run.id === branchId) ?? null : branchRuns[0] ?? null)
   const scenario = workspace.scenarios.find((item) => item.id === branch?.scenarioId) ?? null
+  const activeExecutionProof = branch ? executionProofs[branch.id] ?? null : null
   const unrunScenarios = workspace.scenarios.filter((item) => item.modelVersionId === base?.modelVersionId && !workspace.runs.some((run) => run.scenarioId === item.id))
   const draftSignature = JSON.stringify([base?.id, name.trim(), reason.trim(), staged, activeInput?.nodeId, raw])
   const proposedSeries = activeInput?.shape === "series" && activeInput.value && typeof activeInput.value === "object"
@@ -128,16 +131,31 @@ export function UnderwritingScenarioLab({ workspace, writable, onRefresh, workId
 
   async function runPersistedScenario(scenarioId: string, selectedBase: UnderwritingRun) {
     setWriting("running")
-    const result = await centropyPost<{ id: string }>("underwriting/runs", {
+    const result = await centropyPost<{ id: string; executionProof?: UnderwritingBranchExecutionProof }>("underwriting/runs", {
       investmentCaseId: workspace.investmentCase.id, modelVersionId: selectedBase.modelVersionId,
       worldAt: selectedBase.worldAt, scenarioId, baseRunId: selectedBase.id,
       idempotencyKey: `centropy-scenario:${scenarioId}:${selectedBase.id}`,
     })
     if (!UUID.test(result.id)) throw new Error("The underwriting engine did not return a persisted run ID.")
+    if (result.executionProof) {
+      setExecutionProofs((current) => ({ ...current, [result.id]: result.executionProof! }))
+    }
+    setBranchDismissed(false)
     setBranchId(result.id)
     setPendingScenarioId(null)
     setNotice("The scenario run was persisted. Loading the engine comparison.")
     onRefresh()
+  }
+
+  function returnToParentBasis() {
+    setBranchDismissed(true)
+    setBranchId("")
+    setOutputId(null)
+    setStaged([])
+    setRaw("")
+    setReviewed(null)
+    setPendingScenarioId(null)
+    setNotice("Returned to the immutable parent basis. Persisted branches remain available.")
   }
 
   async function recordAndRun() {
@@ -173,7 +191,7 @@ export function UnderwritingScenarioLab({ workspace, writable, onRefresh, workId
   return <section className="ct-scenario-lab" aria-label="Underwriting scenario laboratory">
     <header><span className="ct-eyebrow"><GitBranch size={15} /> SCENARIO LABORATORY</span><h4>Change an assumption. Read the real model.</h4><p>Each branch keeps the base run intact. Outputs and lineage come from persisted underwriting runs.</p></header>
     {!base ? <p>No persisted base run is available for a scenario branch.</p> : <>
-      <div className="ct-scenario-lab__base"><label>Base run<select value={base.id} onChange={(event) => { selectBase(event.target.value); setBranchId(""); setOutputId(null); setReviewed(null); setPendingScenarioId(null); setStaged([]); setRaw("") }}>{baseRuns.map((run) => <option key={run.id} value={run.id}>{dated(run.computedAt)} · {run.id.slice(0, 8)} · {run.validity}</option>)}</select></label><div><strong>{model?.name ?? "Underwriting model"}</strong><span>{modelVersion?.versionKey ?? "Version unavailable"} · world at {dated(base.worldAt)}</span></div></div>
+      <div className="ct-scenario-lab__base"><label>Base run<select value={base.id} onChange={(event) => { selectBase(event.target.value); setBranchDismissed(false); setBranchId(""); setOutputId(null); setReviewed(null); setPendingScenarioId(null); setStaged([]); setRaw("") }}>{baseRuns.map((run) => <option key={run.id} value={run.id}>{dated(run.computedAt)} · {run.id.slice(0, 8)} · {run.validity}</option>)}</select></label><div><strong>{model?.name ?? "Underwriting model"}</strong><span>{modelVersion?.versionKey ?? "Version unavailable"} · world at {dated(base.worldAt)} · result {base.resultHash.slice(0, 10)}</span></div></div>
       {!writable ? <p className="ct-scenario-lab__error">The underwriting source is not current. Refresh Canvas before recording or running a scenario.</p> : null}
       <div className="ct-scenario-lab__grid"><form onSubmit={review}><span className="ct-scenario-lab__step">01 / Set a branch</span>
         {editable.length ? <><label>Input<select value={activeInput?.nodeId ?? ""} onChange={(event) => { setNodeId(event.target.value); setRaw(""); setReviewed(null); setPendingScenarioId(null) }}>{editable.map((input) => <option key={input.nodeId} value={input.nodeId}>{label(input.nodeId)}</option>)}</select></label>
@@ -190,17 +208,27 @@ export function UnderwritingScenarioLab({ workspace, writable, onRefresh, workId
         {error ? <p role="alert" className="ct-scenario-lab__error">{error}</p> : null}{notice ? <p role="status" className="ct-scenario-lab__notice">{notice}</p> : null}
       </form><div className="ct-scenario-lab__comparison"><span className="ct-scenario-lab__step">02 / Read consequences</span>
         {unrunScenarios.length ? <div className="ct-scenario-lab__unrun"><strong>Recorded scenarios awaiting a run</strong>{unrunScenarios.map((item) => <div key={item.id}><span>{item.name}</span><button type="button" disabled={!writable || writing !== "idle"} onClick={() => void retryRun(item.id)}>Run</button></div>)}</div> : null}
-        {branchRuns.length ? <label>Persisted branch<select value={branch?.id ?? ""} onChange={(event) => { setBranchId(event.target.value); setOutputId(null) }}>{branchId && !branch ? <option value="" disabled>New run awaiting refresh</option> : null}{branchRuns.map((run) => <option key={run.id} value={run.id}>{workspace.scenarios.find((item) => item.id === run.scenarioId)?.name ?? "Scenario"} · {dated(run.computedAt)}</option>)}</select></label> : null}
-        {branchId && !branch ? <p>New persisted run {branchId.slice(0, 8)} has not appeared in this source snapshot. Refresh Canvas to check it.</p> : null}
-        {branch ? <><div className="ct-scenario-lab__pair"><span>BASE<br /><strong>{base.id.slice(0, 8)}</strong></span><ArrowRight size={17} /><span>BRANCH<br /><strong>{scenario?.name ?? branch.id.slice(0, 8)}</strong></span></div>
+        {branchRuns.length ? <label>Persisted branch<select value={branch?.id ?? ""} onChange={(event) => { const next = event.target.value; setBranchDismissed(!next); setBranchId(next); setOutputId(null) }}>{branchDismissed ? <option value="">Parent basis only (no branch selected)</option> : null}{branchId && !branch && !branchDismissed ? <option value="" disabled>New run awaiting refresh</option> : null}{branchRuns.map((run) => <option key={run.id} value={run.id}>{workspace.scenarios.find((item) => item.id === run.scenarioId)?.name ?? "Scenario"} · {dated(run.computedAt)}</option>)}</select></label> : null}
+        {branchId && !branch && !branchDismissed ? <p>New persisted run {branchId.slice(0, 8)} has not appeared in this source snapshot. Refresh Canvas to check it.</p> : null}
+        {branch ? <><div className="ct-scenario-lab__pair"><span>BASE<br /><strong>{base.id.slice(0, 8)}</strong></span><ArrowRight size={17} /><span>BRANCH<br /><strong>{scenario?.name ?? branch.id.slice(0, 8)}</strong></span><button type="button" className="ct-scenario-lab__revert" onClick={returnToParentBasis}><RotateCcw size={13} /> Return to parent</button></div>
+          <div className="ct-scenario-lab__basis">
+            <span>Parent basis: <strong>{base.id.slice(0, 8)}</strong> ({base.resultHash.slice(0, 10)}) · immutable, never rebased or promoted</span>
+            {branch.inputSnapshot.parentBasis ? <span>Pinned ref: <strong>{branch.inputSnapshot.parentBasis.parentRunId.slice(0, 8)}</strong> · source cut {branch.inputSnapshot.parentBasis.sourceCutDigest.slice(0, 10)}</span> : null}
+            {activeExecutionProof ? <span className="ct-scenario-lab__proof">{activeExecutionProof.mode === "EXACT_INCREMENTAL" ? `Exact incremental · ${activeExecutionProof.recomputedNodeCount}/${activeExecutionProof.totalNodeCount} recomputed · ${activeExecutionProof.reusedNodeCount} reused` : `Full fallback (${activeExecutionProof.fallbackReason ?? "conservative"}) · ${activeExecutionProof.recomputedNodeCount}/${activeExecutionProof.totalNodeCount} nodes`}</span> : null}
+          </div>
           {diffResource.status === "loading" && !diff ? <p>Reading the persisted run comparison…</p> : null}
           {diffResource.error ? <p role="alert" className="ct-scenario-lab__error">{diffResource.error} <button type="button" onClick={diffResource.reload}>Retry</button></p> : null}
-          {diff ? <><div className="ct-scenario-lab__counts"><span><strong>{Object.keys(diff.changedOutputs).length}</strong> outputs changed</span><span><strong>{Object.keys(diff.changedInputs).length}</strong> inputs changed</span><span><strong>{diff.changedChecks.length}</strong> checks changed</span></div>
-            {diff.modelVersionChanged || diff.modelSemanticHashChanged || diff.engineVersionChanged || diff.artifactBindingChanged || Object.keys(diff.changedInputs).some((id) => !scenario?.definition.overrides.some((override) => override.nodeId === id)) ? <p className="ct-scenario-lab__caveat">Other model, engine, binding, or input changes are present. This comparison does not isolate the proposed input’s effect.</p> : null}
-            {Object.entries(diff.changedOutputs).length ? <div className="ct-scenario-lab__outputs">{Object.entries(diff.changedOutputs).map(([id, change]) => <button key={id} type="button" aria-pressed={outputId === id} onClick={() => setOutputId(id)}><strong>{label(id)}</strong><span title={`Exact source values: ${formatUnderwritingValue(change.left)} → ${formatUnderwritingValue(change.right)}`}>{formatUnderwritingDisplayValue(change.left, base.result.outputs[id]?.unit)} <ArrowRight size={13} /> {formatUnderwritingDisplayValue(change.right, branch.result.outputs[id]?.unit)}</span><small>{diff.causalAttribution === "DEPENDENCY_GRAPH" ? (diff.causalChangedInputsByOutput[id] ?? []).length ? `Dependency path: ${(diff.causalChangedInputsByOutput[id] ?? []).map(label).join(", ")}` : "No changed input on the recorded dependency path" : "Dependency attribution unavailable"}</small></button>)}</div> : <p>No output value changed between these two persisted runs.</p>}
-            {outputId && diff.changedOutputs[outputId] ? <div className="ct-scenario-lab__lineage"><strong>Why did {label(outputId)} change?</strong>{lineageResource.status === "loading" && !lineage ? <p>Reading exact output lineage…</p> : null}{lineageResource.error ? <p role="alert">{lineageResource.error}</p> : null}{lineage ? <><p>{lineage.calculation}</p><small>{lineage.directDependencies.length ? `Direct dependencies: ${lineage.directDependencies.map(label).join(", ")}` : "No direct dependencies"} · {lineage.sourceProvenance.length} source references</small></> : null}</div> : null}
-            {Object.keys(diff.changedInputs).length ? <details><summary>Changed input snapshots · {Object.keys(diff.changedInputs).length}</summary>{Object.entries(diff.changedInputs).map(([id, change]) => <div className="ct-scenario-lab__input-change" key={id}><strong>{label(id)}</strong><span>{formatUnderwritingValue(change.left?.value)} <ArrowRight size={12} /> {formatUnderwritingValue(change.right?.value)}</span></div>)}</details> : null}
-          </> : null}</> : branchId ? null : <p>No persisted branch run exists for this base run yet.</p>}
+          {diff ? <><div className="ct-scenario-lab__counts"><span><strong>{Object.keys(diff.changedOutputs).length}</strong> outputs changed</span><span><strong>{Object.keys(diff.changedInputs).length}</strong> inputs changed</span><span><strong>{diff.changedChecks.length}</strong> checks changed</span>{diff.inputChangesByKind ? <><span><strong>{diff.inputChangesByKind.assumptionChangedIds.length}</strong> assumption</span>{diff.inputChangesByKind.sourceDataChangedIds.length ? <span><strong>{diff.inputChangesByKind.sourceDataChangedIds.length}</strong> source data</span> : null}{diff.inputChangesByKind.truthStatusChangedIds.length ? <span><strong>{diff.inputChangesByKind.truthStatusChangedIds.length}</strong> truth status</span> : null}</> : null}</div>
+            {diff.modelVersionChanged || diff.modelSemanticHashChanged || diff.engineVersionChanged || diff.artifactBindingChanged || diff.worldAtChanged || diff.sourceCutChanged || Object.keys(diff.changedInputs).some((id) => !scenario?.definition.overrides.some((override) => override.nodeId === id)) ? <p className="ct-scenario-lab__caveat">Other model, engine, source-cut, binding, or input changes are present. This comparison does not isolate the proposed assumption’s effect.</p> : null}
+            {diff.interactionAnalysis?.hasNonAdditiveInteraction ? <p className="ct-scenario-lab__caveat" role="status">Non-additive multi-input interaction detected: standalone assumption effects do not sum to the joint outcome.</p> : null}
+            {Object.entries(diff.changedOutputs).length ? <div className="ct-scenario-lab__outputs">{Object.entries(diff.changedOutputs).map(([id, change]) => {
+              const unit = branch.result.outputs[id]?.unit ?? base.result.outputs[id]?.unit
+              const interaction = diff.interactionAnalysis?.outputs[id]
+              return <button key={id} type="button" aria-pressed={outputId === id} onClick={() => setOutputId(id)}><strong>{label(id)}</strong><span title={`Exact source values: ${formatUnderwritingValue(change.left)} → ${formatUnderwritingValue(change.right)}`}>{formatUnderwritingDisplayValue(change.left, base.result.outputs[id]?.unit)} <ArrowRight size={13} /> {formatUnderwritingDisplayValue(change.right, branch.result.outputs[id]?.unit)}</span><small>{diff.causalAttribution === "DEPENDENCY_GRAPH" ? (diff.causalChangedInputsByOutput[id] ?? []).length ? `Dependency path: ${(diff.causalChangedInputsByOutput[id] ?? []).map(label).join(", ")}` : "No changed input on the recorded dependency path" : "Dependency attribution unavailable"}</small>{interaction && diff.interactionAnalysis?.multiInput ? <small className="ct-scenario-lab__interaction">{interaction.classification === "NON_ADDITIVE_INTERACTION" ? "Non-additive interaction" : interaction.classification === "EXACTLY_ADDITIVE" ? "Exactly additive" : "Single-input effect"} · Joint {formatSignedUnderwritingDelta(interaction.jointDelta, unit)} · Standalone sum {formatSignedUnderwritingDelta(interaction.sumOfStandaloneDeltas, unit)} · Residual {formatSignedUnderwritingDelta(interaction.interactionResidual, unit)}</small> : null}</button>
+            })}</div> : <p>No output value changed between these two persisted runs.</p>}
+            {outputId && diff.changedOutputs[outputId] ? <div className="ct-scenario-lab__lineage"><strong>Why did {label(outputId)} change?</strong>{lineageResource.status === "loading" && !lineage ? <p>Reading exact output lineage…</p> : null}{lineageResource.error ? <p role="alert">{lineageResource.error}</p> : null}{lineage ? <><p>{lineage.calculation}</p><small>{lineage.directDependencies.length ? `Direct dependencies: ${lineage.directDependencies.map(label).join(", ")}` : "No direct dependencies"} · {lineage.sourceProvenance.length} source references</small></> : null}{diff.interactionAnalysis?.outputs[outputId] && diff.interactionAnalysis.multiInput ? <div className="ct-scenario-lab__standalone"><strong>Standalone vs joint decomposition</strong>{diff.interactionAnalysis.outputs[outputId]!.standaloneEffects.map((effect) => <small key={effect.nodeId}>{label(effect.nodeId)} alone: {formatSignedUnderwritingDelta(effect.standaloneDelta, branch.result.outputs[outputId]?.unit ?? base.result.outputs[outputId]?.unit)}</small>)}</div> : null}</div> : null}
+            {Object.keys(diff.changedInputs).length ? <details><summary>Changed input snapshots · {Object.keys(diff.changedInputs).length}</summary>{Object.entries(diff.changedInputs).map(([id, change]) => <div className="ct-scenario-lab__input-change" key={id}><strong>{label(id)} <em className="ct-scenario-lab__tag">{inputChangeKindLabel(diff.inputChangesByKind?.byNodeId[id]?.kind)}</em></strong><span>{formatUnderwritingValue(change.left?.value)} <ArrowRight size={12} /> {formatUnderwritingValue(change.right?.value)}</span></div>)}</details> : null}
+          </> : null}</> : branchDismissed ? <p>Viewing the immutable parent basis ({base.id.slice(0, 8)} · {base.resultHash.slice(0, 10)}). Select a persisted branch above to compare.</p> : branchId ? null : <p>No persisted branch run exists for this base run yet.</p>}
       </div></div>
       <UnderwritingSensitivityLab key={base.id} workspace={workspace} base={base} writable={writable} onRefresh={onRefresh} />
     </>}

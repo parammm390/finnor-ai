@@ -5,6 +5,7 @@ import { finalizeRunResult } from "./result";
 import { applyScenario, assertSnapshotMatchesModel, inputSnapshotHash } from "./snapshot";
 import { normalizeModelValue, normalizeScalarValue } from "./values";
 import type {
+  BranchParentRef,
   CheckResult,
   CompiledUnderwritingModel,
   Expression,
@@ -150,10 +151,16 @@ function aggregate(node: Extract<ModelNode, { kind: "aggregate" }>, source: Node
   return max(...values.map(String));
 }
 
-function executeGeneric(
+export interface IncrementalExecutionReuse {
+  baseValues: Readonly<Record<string, NodeExecutionResult>>;
+  affectedSet: ReadonlySet<string>;
+}
+
+export function executeGeneric(
   model: CompiledUnderwritingModel,
   snapshot: UnderwritingInputSnapshot,
   scenarioSemanticHash?: string,
+  incremental?: IncrementalExecutionReuse,
 ): Readonly<UnderwritingRunResult> {
   const values: Record<string, NodeExecutionResult> = {};
   const outputs: Record<string, NodeExecutionResult> = {};
@@ -162,6 +169,20 @@ function executeGeneric(
     assertSnapshotMatchesModel(model, snapshot);
     for (const nodeId of model.executionOrder) {
       const node = model.nodeById[nodeId]!;
+      if (incremental && !incremental.affectedSet.has(nodeId)) {
+        const reused = incremental.baseValues[nodeId];
+        if (reused) {
+          values[node.id] = reused;
+          if (node.kind === "check") {
+            const passed = Boolean(reused.value);
+            checks.push({ nodeId: node.id, passed, severity: node.severity, code: node.failureCode, message: passed ? "Check passed" : "Check failed" });
+          } else if (node.kind === "output") {
+            outputs[node.id] = reused;
+          }
+          continue;
+        }
+        if (node.kind === "input" && !node.required) continue;
+      }
       if (node.kind === "input") {
         const input = snapshot.values[node.id];
         if (!input || input.value === null) {
@@ -227,10 +248,11 @@ export function executeUnderwritingModel(
   model: CompiledUnderwritingModel,
   sourceSnapshot: UnderwritingInputSnapshot,
   scenario?: UnderwritingScenario,
+  parentBasis?: BranchParentRef,
 ): Readonly<UnderwritingRunResult> {
   let applied: ReturnType<typeof applyScenario>;
   try {
-    applied = applyScenario(model, sourceSnapshot, scenario);
+    applied = applyScenario(model, sourceSnapshot, scenario, parentBasis);
   } catch (error) {
     return finalizeRunResult({
       status: "FAILED",

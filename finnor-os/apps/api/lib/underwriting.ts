@@ -110,6 +110,35 @@ export const UnderwritingCreateModelVersionSchema = z.object({
   parentVersionId: UnderwritingUuidSchema.optional(),
 }).strict();
 
+const TypedAssumptionPatchSchema = z.object({
+  nodeId: z.string().min(1).max(200),
+  entityId: z.string().min(1).max(200).optional(),
+  periodIds: z.array(z.string().min(1).max(80)).max(240).optional(),
+  unit: z.enum(["money", "rate", "multiple", "ratio", "count", "date", "period", "boolean", "text"]),
+  currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+  shape: z.enum(["scalar", "series"]),
+  valueType: z.enum(["decimal", "date", "boolean", "text"]),
+  fromValue: UnderwritingModelValueSchema.nullable(),
+  toValue: UnderwritingModelValueSchema,
+  sourceKind: z.string().min(1).max(80).optional(),
+  sourceCutRef: semanticHash.optional(),
+  reason: z.string().max(1_000).optional(),
+}).strict();
+
+const BranchParentBasisSchema = z.object({
+  parentRunId: UnderwritingUuidSchema,
+  parentInputHash: semanticHash,
+  parentResultHash: semanticHash,
+  modelVersionId: UnderwritingUuidSchema,
+  modelSemanticHash: semanticHash,
+  engineVersion: z.string().trim().min(1).max(120),
+  worldAt: z.string().datetime({ offset: true }),
+  sourceCutDigest: semanticHash,
+  rebased: z.literal(false),
+  promoted: z.literal(false),
+  patch: z.array(TypedAssumptionPatchSchema).max(100),
+}).strict();
+
 export const UnderwritingCreateScenarioSchema = z.object({
   investmentCaseId: UnderwritingUuidSchema,
   modelVersionId: UnderwritingUuidSchema,
@@ -119,6 +148,7 @@ export const UnderwritingCreateScenarioSchema = z.object({
     name: boundedText,
     parentScenarioId: UnderwritingUuidSchema.optional(),
     overrides: z.array(ScenarioOverrideSchema).max(100),
+    branchBasis: BranchParentBasisSchema.optional(),
     semanticHash: semanticHash.optional(),
   }).strict(),
 }).strict().superRefine((value, context) => {

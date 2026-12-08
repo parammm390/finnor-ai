@@ -4,14 +4,19 @@ import {
   UNDERWRITING_ENGINE_VERSION,
   UNDERWRITING_LIMITS,
   UnderwritingError,
+  analyzeScenarioInteractions,
   applyScenario,
   affectedNodes,
+  buildBranchParentBasis,
+  buildBranchParentRef,
   canonicalSerialize,
+  classifyInputChanges,
   compileUnderwritingModel,
   cmp,
   decimal,
   diffModels,
   diffRuns,
+  executeUnderwritingBranchIncremental,
   executeUnderwritingModel,
   explainOutput,
   fail,
@@ -20,13 +25,18 @@ import {
   sealInputSnapshot,
   runResultHash,
   semanticHash,
+  type BranchExecutionProof,
+  type BranchParentBasis,
+  type BranchParentRef,
   type CommitteeEbitdaSelection,
   type CompiledUnderwritingModel,
   type InputNode,
   type InputProvenanceRef,
   type InputTruthStatus,
+  type ModelDiff,
   type ModelValue,
   type ResolvedInput,
+  type ScenarioInteractionAnalysis,
   type ScenarioOverride,
   type SensitivityDefinition,
   type TruthClass,
@@ -613,6 +623,15 @@ export interface PreparedRun {
   effectiveSnapshot: Readonly<UnderwritingInputSnapshot>;
   scenario?: UnderwritingScenario;
   scenarioSemanticHash?: string;
+  parentRun?: {
+    id: string;
+    inputHash: string;
+    resultHash: string;
+    worldAt: string;
+    result: Readonly<UnderwritingRunResult>;
+  };
+  parentBasis?: Readonly<BranchParentRef>;
+  branchBasis?: Readonly<BranchParentBasis>;
 }
 
 export async function createUnderwritingSensitivity(ctx: PeMutationContext, input: {
@@ -751,6 +770,9 @@ export async function prepareUnderwritingRun(ctx: PeMutationContext, input: Omit
     if (scenario?.committeeEbitdaBasis && input.baseRunId !== scenario.committeeEbitdaBasis.baseRunId) {
       throw new PeDomainError("IC_SCENARIO_MODEL_CONFLICT", "The source scenario requires its exact base run");
     }
+    let parentRun: PreparedRun["parentRun"];
+    let parentBasis: Readonly<BranchParentRef> | undefined;
+    let branchBasis: Readonly<BranchParentBasis> | undefined;
     const baseSnapshot = input.baseRunId ? await (async () => {
       const base = (await client.query<StoredRunIntegrity & { investment_case_id: string; model_version_id: string; scenario_id: string | null; world_at: Date }>(
         `SELECT id::text,investment_case_id::text,model_version_id::text,scenario_id::text,world_at,
@@ -763,11 +785,25 @@ export async function prepareUnderwritingRun(ctx: PeMutationContext, input: Omit
       if (base.investment_case_id !== input.investmentCaseId || base.model_version_id !== input.modelVersionId || base.scenario_id !== null || asIso(base.world_at) !== worldAt) {
         fail("SCENARIO_INVALID_TARGET", "Pinned base Run must be a canonical run at the exact InvestmentCase, ModelVersion, and worldAt");
       }
-      return sealInputSnapshot(base.input_snapshot);
+      const sealedBase = sealInputSnapshot(base.input_snapshot);
+      parentRun = { id: base.id, inputHash: base.input_hash, resultHash: base.result_hash, worldAt: asIso(base.world_at), result: base.result };
+      parentBasis = buildBranchParentRef(compiled, sealedBase, base.result, { parentRunId: base.id, modelVersionId: row.id });
+      if (scenario) {
+        branchBasis = buildBranchParentBasis(compiled, sealedBase, base.result, scenario, {
+          parentRunId: base.id,
+          modelVersionId: row.id,
+          entityId: input.investmentCaseId,
+        });
+      }
+      return sealedBase;
     })() : await resolveInputSnapshot(client, ctx.auth.tenantId, row, compiled, worldAt, input.explicitInputs ?? {},derivedInputs);
     await assertEvidenceSnapshotCurrent(ctx,baseSnapshot,client);
-    const applied = applyScenario(compiled, baseSnapshot, scenario);
-    return { row, compiled, baseSnapshot, effectiveSnapshot: applied.snapshot, scenario, scenarioSemanticHash: applied.scenarioSemanticHash };
+    const applied = applyScenario(compiled, baseSnapshot, scenario, parentBasis);
+    return {
+      row, compiled, baseSnapshot, effectiveSnapshot: applied.snapshot, scenario, scenarioSemanticHash: applied.scenarioSemanticHash,
+      ...(parentRun ? { parentRun, parentBasis } : {}),
+      ...(branchBasis ? { branchBasis } : {}),
+    };
   }, { readOnly: true });
   await verifyCommitteeEbitdaScenario(ctx, input.investmentCaseId, input.modelVersionId, prepared.scenario);
   return prepared;
@@ -841,13 +877,32 @@ export async function persistPreparedUnderwritingRun(ctx: PeMutationContext, ori
 export async function createUnderwritingRun(ctx: PeMutationContext, input: CreateUnderwritingRunInput) {
   const started = Date.now();
   const prepared = await prepareUnderwritingRun(ctx, input);
-  const result = executeUnderwritingModel(prepared.compiled, prepared.baseSnapshot, prepared.scenario);
+  let executionProof: Readonly<BranchExecutionProof> | undefined;
+  let result: Readonly<UnderwritingRunResult>;
+  if (prepared.parentRun) {
+    const branchExec = executeUnderwritingBranchIncremental(
+      prepared.compiled,
+      prepared.baseSnapshot,
+      prepared.parentRun.result,
+      prepared.scenario,
+      { parentRunId: prepared.parentRun.id, parentBasis: prepared.parentBasis },
+    );
+    result = branchExec.result;
+    executionProof = branchExec.proof;
+  } else {
+    result = executeUnderwritingModel(prepared.compiled, prepared.baseSnapshot, prepared.scenario);
+  }
   if (result.inputSemanticHash !== prepared.effectiveSnapshot.semanticHash) {
     recordUnderwritingMetric({ tenantId: ctx.auth.tenantId, investmentCaseId: input.investmentCaseId, modelVersionId: input.modelVersionId }, "underwriting_result_hash_mismatches", 1, "count");
     fail("RESULT_SEMANTIC_HASH_MISMATCH", "Execution result references a different InputSnapshot hash");
   }
   const persisted = await persistPreparedUnderwritingRun(ctx, { prepared, result, idempotencyKey: input.idempotencyKey, scenarioId: input.scenarioId, workId: input.workId });
-  if(hasConfidentialSnapshot(prepared.effectiveSnapshot))return persisted;
+  const enriched = {
+    ...persisted,
+    ...(executionProof ? { executionProof } : {}),
+    ...(prepared.branchBasis ? { branchBasis: prepared.branchBasis } : {}),
+  };
+  if(hasConfidentialSnapshot(prepared.effectiveSnapshot))return enriched;
   const metricContext = { tenantId: ctx.auth.tenantId, investmentCaseId: input.investmentCaseId, modelVersionId: input.modelVersionId, runId: persisted.id };
   recordUnderwritingMetric(metricContext, "underwriting_runs_total", 1, "count");
   recordUnderwritingMetric(metricContext, "underwriting_run_latency", Date.now() - started, "milliseconds");
@@ -860,7 +915,7 @@ export async function createUnderwritingRun(ctx: PeMutationContext, input: Creat
     if (result.failure?.code === "NON_CONVERGENT") recordUnderwritingMetric(metricContext, "underwriting_solver_nonconvergence", 1, "count");
   }
   if (result.validity === "INVALID") recordUnderwritingMetric(metricContext, "underwriting_invalid_runs", 1, "count");
-  return persisted;
+  return enriched;
 }
 
 export async function getUnderwritingRun(ctx: PeMutationContext, runId: string): Promise<Record<string, unknown>> {
@@ -1087,9 +1142,15 @@ export async function compareUnderwritingRuns(ctx: PeMutationContext, leftRunId:
   assertPeUuid(leftRunId, "leftRunId");
   assertPeUuid(rightRunId, "rightRunId");
   return peTransaction(ctx, async (_db, client) => {
-    type ComparedRun = StoredRunIntegrity & { model_version_id: string; model_semantic_hash: string; scenario_id: string | null; engine_version: string };
+    type ComparedRun = StoredRunIntegrity & {
+      model_version_id: string;
+      model_semantic_hash: string;
+      scenario_id: string | null;
+      engine_version: string;
+      world_at: Date;
+    };
     const rows = await client.query<ComparedRun>(
-      `SELECT id::text,model_version_id::text,scenario_id::text,engine_version,model_semantic_hash,input_hash,input_snapshot,result_hash,result
+      `SELECT id::text,model_version_id::text,scenario_id::text,engine_version,model_semantic_hash,world_at,input_hash,input_snapshot,result_hash,result
          FROM finnor_os.underwriting_runs WHERE tenant_id=$1 AND id=ANY($2::uuid[])`,
       [ctx.auth.tenantId, [leftRunId, rightRunId]],
     );
@@ -1103,15 +1164,28 @@ export async function compareUnderwritingRuns(ctx: PeMutationContext, leftRunId:
       const after = right.input_snapshot.values[nodeId] ?? null;
       if (canonicalSerialize(before) !== canonicalSerialize(after)) changedInputs[nodeId] = { left: before, right: after };
     }
+    const inputChangesByKind = classifyInputChanges(left.input_snapshot, right.input_snapshot);
     const resultDiff = diffRuns(left.result, right.result);
     let causalChangedInputsByOutput: Record<string, string[]> = {};
+    let formulaDiff: Readonly<ModelDiff> | null = null;
+    let interactionAnalysis: Readonly<ScenarioInteractionAnalysis> | null = null;
     if (left.model_version_id === right.model_version_id) {
-      const { compiled } = await loadModelVersion(client, ctx.auth.tenantId, left.model_version_id);
+      const { row: modelRow, compiled } = await loadModelVersion(client, ctx.auth.tenantId, left.model_version_id);
       const changedIds = new Set(Object.keys(changedInputs));
       causalChangedInputsByOutput = Object.fromEntries(Object.keys(resultDiff.changedOutputs).map((outputId) => [
         outputId,
         [...recursiveDependencies(compiled, outputId)].filter((id) => changedIds.has(id)).sort(),
       ]));
+      if (right.scenario_id && left.result.status === "SUCCEEDED" && !inputChangesByKind.sourceCutChanged) {
+        const rightScenario = await loadScenario(client, ctx.auth.tenantId, right.scenario_id, modelRow);
+        if (rightScenario && rightScenario.overrides.length > 0) {
+          interactionAnalysis = analyzeScenarioInteractions(compiled, left.input_snapshot, left.result, rightScenario);
+        }
+      }
+    } else {
+      const leftModel = await loadModelVersion(client, ctx.auth.tenantId, left.model_version_id);
+      const rightModel = await loadModelVersion(client, ctx.auth.tenantId, right.model_version_id);
+      formulaDiff = diffModels(leftModel.row.model_definition, rightModel.row.model_definition);
     }
     const projectionBindings = await client.query<{ run_id: string; binding_ids: string[] }>(
       `SELECT run_id::text,binding_ids FROM finnor_os.underwriting_artifact_projections
@@ -1123,6 +1197,14 @@ export async function compareUnderwritingRuns(ctx: PeMutationContext, leftRunId:
       .flatMap((row) => row.binding_ids))].sort();
     const leftBindingIds = bindingIds(leftRunId);
     const rightBindingIds = bindingIds(rightRunId);
+    const artifactBindingChanged = canonicalSerialize(leftBindingIds) !== canonicalSerialize(rightBindingIds);
+    const parentBasis = right.input_snapshot.parentBasis ?? null;
+    const isolatedAssumptionComparison = left.model_version_id === right.model_version_id
+      && left.model_semantic_hash === right.model_semantic_hash
+      && left.engine_version === right.engine_version
+      && !artifactBindingChanged
+      && !inputChangesByKind.sourceCutChanged
+      && inputChangesByKind.assumptionChangedIds.length > 0;
     return {
       leftRunId,
       rightRunId,
@@ -1130,11 +1212,22 @@ export async function compareUnderwritingRuns(ctx: PeMutationContext, leftRunId:
       modelSemanticHashChanged: left.model_semantic_hash !== right.model_semantic_hash,
       engineVersionChanged: left.engine_version !== right.engine_version,
       scenarioIdentityChanged: left.scenario_id !== right.scenario_id,
-      artifactBindingChanged: canonicalSerialize(leftBindingIds) !== canonicalSerialize(rightBindingIds),
+      worldAtChanged: asIso(left.world_at) !== asIso(right.world_at),
+      sourceCutChanged: inputChangesByKind.sourceCutChanged,
+      isolatedAssumptionComparison,
+      artifactBindingChanged,
       artifactBindingIds: { left: leftBindingIds, right: rightBindingIds },
+      parentReference: {
+        explicitParentRunId: parentBasis?.parentRunId ?? null,
+        matchesLeftParent: parentBasis?.parentRunId === leftRunId,
+        parentBasis,
+      },
+      formulaDiff,
       changedInputs,
+      inputChangesByKind,
       causalAttribution: left.model_version_id === right.model_version_id ? "DEPENDENCY_GRAPH" : "MODEL_CHANGED",
       causalChangedInputsByOutput,
+      interactionAnalysis,
       ...resultDiff,
     };
   }, { readOnly: true });

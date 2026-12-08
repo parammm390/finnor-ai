@@ -10,6 +10,7 @@ export * from "./returns";
 export * from "./returns-v2";
 export * from "./standard-lbo";
 export * from "./executor";
+export * from "./branch";
 export * from "./sensitivity";
 export * from "./lineage";
 export * from "./diff";

@@ -80,11 +80,110 @@ export interface ResolvedInput {
   confidentialCommitmentSalt?: string;
 }
 
+export interface BranchParentRef {
+  parentRunId: string;
+  parentInputHash: string;
+  parentResultHash: string;
+  modelVersionId: string;
+  modelSemanticHash: string;
+  engineVersion: string;
+  worldAt: string;
+  sourceCutDigest: string;
+  rebased: false;
+  promoted: false;
+}
+
+export interface TypedAssumptionPatch {
+  nodeId: string;
+  entityId?: string;
+  periodIds?: readonly string[];
+  unit: ValueUnit;
+  currency?: string;
+  shape: ValueShape;
+  valueType: ValueType;
+  fromValue: ModelValue | null;
+  toValue: ModelValue;
+  sourceKind?: string;
+  sourceCutRef?: string;
+  reason?: string;
+}
+
+export interface BranchParentBasis extends BranchParentRef {
+  patch: readonly TypedAssumptionPatch[];
+}
+
+export interface BranchExecutionProof {
+  mode: "EXACT_INCREMENTAL" | "FULL_FALLBACK";
+  fallbackReason?: string;
+  affectedNodeIds: readonly string[];
+  recomputedNodeCount: number;
+  reusedNodeCount: number;
+  totalNodeCount: number;
+  parentRunId?: string;
+  parentResultHash?: string;
+  oracleVerified?: boolean;
+  oraclePolicy?: ComparisonPolicy;
+}
+
+export type InputChangeKind = "ASSUMPTION_OVERRIDE" | "SOURCE_DATA_UPDATE" | "TRUTH_STATUS_CHANGE" | "MIXED";
+
+export interface ClassifiedInputChange {
+  nodeId: string;
+  kind: InputChangeKind;
+  left: ResolvedInput | null;
+  right: ResolvedInput | null;
+  valueChanged: boolean;
+  provenanceChanged: boolean;
+  statusChanged: boolean;
+  truthClassChanged: boolean;
+}
+
+export interface InputChangeClassification {
+  worldAtChanged: boolean;
+  sourceCutChanged: boolean;
+  assumptionChangedIds: readonly string[];
+  sourceDataChangedIds: readonly string[];
+  truthStatusChangedIds: readonly string[];
+  mixedChangedIds: readonly string[];
+  byNodeId: Readonly<Record<string, ClassifiedInputChange>>;
+}
+
+export interface StandaloneInputEffect {
+  nodeId: string;
+  overrideValue: ModelValue;
+  standaloneValue: ModelValue | null;
+  standaloneDelta: DecimalString | Readonly<Record<string, DecimalString>> | null;
+}
+
+export interface InteractionOutputDecomposition {
+  outputNodeId: string;
+  shape: ValueShape;
+  unit: ValueUnit;
+  currency?: string;
+  changedInputIds: readonly string[];
+  classification: "SINGLE_INPUT_EFFECT" | "EXACTLY_ADDITIVE" | "NON_ADDITIVE_INTERACTION";
+  baseValue: ModelValue;
+  jointValue: ModelValue;
+  jointDelta: DecimalString | Readonly<Record<string, DecimalString>>;
+  sumOfStandaloneDeltas: DecimalString | Readonly<Record<string, DecimalString>>;
+  interactionResidual: DecimalString | Readonly<Record<string, DecimalString>>;
+  standaloneEffects: readonly StandaloneInputEffect[];
+}
+
+export interface ScenarioInteractionAnalysis {
+  schemaVersion: "underwriting-interaction-analysis.v1";
+  multiInput: boolean;
+  overrideNodeIds: readonly string[];
+  hasNonAdditiveInteraction: boolean;
+  outputs: Readonly<Record<string, InteractionOutputDecomposition>>;
+}
+
 export interface UnderwritingInputSnapshot {
   schemaVersion: "underwriting-input-snapshot.v1";
   investmentCaseId: string;
   worldAt: string;
   values: Readonly<Record<string, ResolvedInput>>;
+  parentBasis?: BranchParentRef;
   semanticHash?: string;
   confidentialCommitmentSalt?: string;
 }
@@ -365,6 +464,7 @@ export interface UnderwritingScenario {
   parentScenarioId?: string;
   overrides: readonly ScenarioOverride[];
   committeeEbitdaBasis?: CommitteeEbitdaBasis;
+  branchBasis?: BranchParentBasis;
   semanticHash?: string;
 }
 
