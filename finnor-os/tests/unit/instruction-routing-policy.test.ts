@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isCanonicalAnalysisRead } from "../../packages/orchestration/src/canonical-analysis";
 import type { DomainAction } from "@finnor/shared-types";
 import { classifyInstructionRoute, finalizeInstructionRoute, interpretOperationalQuery, isConversationalTurn } from "@finnor/orchestration";
 
@@ -42,6 +43,7 @@ describe("instruction-routing policy", () => {
     ["Explain the hypothetical example and lower growth 300bps", "business_parameter_change"],
     ['Summarize this note: "Growth down 20bps, exit at 7x." Then lower growth 300bps and exit at 9x', "business_parameter_change"],
   ])("governs a business parameter change for a selected deal: %s", (instruction, reasonCode) => {
+    expect(isCanonicalAnalysisRead(instruction)).toBe(false);
     expect(routeAsIntake(instruction, { selectedEntities: [{ entityType: "pe_deal", entityId: "152e20ce-7cfc-48b4-9d65-a084ed2ce633" }] }))
       .toMatchObject({ route: "OBJECTIVE", reasonCodes: [reasonCode] });
   });
