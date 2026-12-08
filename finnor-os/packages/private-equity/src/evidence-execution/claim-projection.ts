@@ -85,8 +85,9 @@ export function projectCurrentClaims(d:ClaimDerivation,outputs:readonly string[]
   });
   const handles=d.sourceHandles.filter(handle=>inputIds.has(handle.inputId));
   const missing=handles.some(({coverage,source})=>coverage.rowCount===0&&(
-   coverage.status==='COMPLETE'||(source.kind==='metric'&&coverage.reasons.length===1&&
-    coverage.reasons[0]==='EXACT_SUBJECT_METRIC_PERIOD_UNIT_CURRENCY_UNAVAILABLE')));
+   coverage.status==='COMPLETE'||(coverage.reasons.length===1&&(
+    (source.kind==='artifact'&&coverage.reasons[0]==='EXACT_REGISTERED_DOCUMENT_VALUE_ABSENT')||
+    (source.kind==='metric'&&coverage.reasons[0]==='EXACT_SUBJECT_METRIC_PERIOD_UNIT_CURRENCY_UNAVAILABLE')))));
   const completeHandles=inputs.length===inputIds.size&&new Set(inputs.map(input=>input.inputId)).size===inputIds.size;
   const completeDependencies=cone.sources.every(node=>{
    const handle=handles.find(h=>h.inputId===node.inputId);

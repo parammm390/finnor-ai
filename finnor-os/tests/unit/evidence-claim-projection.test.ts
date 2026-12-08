@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { NS, OfficePackage, sha256, writeZip, xmlEscape } from "@finnor/ooxml";
 import type { DerivationProgram, EvidenceHandle, EvidenceValue, EvidenceWitness, FinancialSemantics, IndependentCheck } from "@finnor/shared-types";
 import { affectedClaims, projectBlockedClaims, projectCurrentClaims } from "../../packages/private-equity/src/evidence-execution/claim-projection";
+import { parseDocumentPayload } from "../../packages/private-equity/src/evidence-execution/documents-parser";
+import { sourcingIndicationWorkbook } from "../artifact-corpus/sourcing-indication";
 
 const root = { entityType: "external_organization", entityId: "4d9c2cfe-5859-405f-a67f-f41c9741ae29" } as const;
 const now = "2026-04-01T00:00:00.000Z";
@@ -120,18 +123,43 @@ describe("P4 revenue exhibit claim projection", () => {
     });
   });
 
-  it("does not report a formula-only exhibit as a missing source", () => {
+  it.each([
+    { rowKind: "unrelated", presence: "MISSING", reason: "MISSING_SOURCE" },
+    { rowKind: "cached formula", presence: "UNKNOWN", reason: "INCOMPLETE_SOURCE_COVERAGE" },
+    { rowKind: "uncached formula", presence: "UNKNOWN", reason: "INCOMPLETE_SOURCE_COVERAGE" },
+  ])("distinguishes clean absence from a formula-only exhibit ($rowKind)", async ({ rowKind, presence, reason }) => {
+    const headers = ["entityId", "metricKey", "value", "periodStart", "periodEnd", "currencyCode", "frequency", "unit", "calendar", "consolidation", "instrument", "scale", "sign"];
+    const columns = { entityId: "A", metricKey: "B", value: "C", periodStart: "D", periodEnd: "E", currencyCode: "F", frequency: "G", unit: "H", calendar: "I", consolidation: "J", instrument: "K", scale: "L", sign: "M" };
+    const values = [root.entityId, rowKind === "unrelated" ? "unrelated_metric" : "revenue", "105.50", semantics.periodStart, semantics.periodEnd, "USD", "annual", "currency", "OWNER_RECORDED", "OWNER_SUBJECT_ONLY", "UNSPECIFIED", "1", "AS_RECORDED"];
+    const row = (cells: string[], n: number) => `<row r="${n}">${cells.map((value, i) => {
+      const address = String.fromCharCode(65 + i) + n;
+      return rowKind === "cached formula" && address === "C2" ? '<c r="C2"><f>100+5.5</f><v>105.5</v></c>' : `<c r="${address}" t="inlineStr"><is><t>${xmlEscape(value)}</t></is></c>`;
+    }).join("")}</row>`;
+    const base = new OfficePackage(sourcingIndicationWorkbook([]));
+    const parts = new Map(Array.from(base.parts, ([name, part]) => [name, part.bytes]));
+    const dataRow = rowKind === "uncached formula" ? '<row r="2"><c r="C2"><f>100+5.5</f></c></row>' : row(values, 2);
+    parts.set("xl/worksheets/sheet1.xml", Buffer.from(`<worksheet xmlns="${NS.sheet}"><sheetData>${row(headers, 1)}${dataRow}</sheetData></worksheet>`));
+    const bytes = writeZip(parts);
     const d = exhibit();
-    d.sourceHandles[0]!.coverage = {
-      status: "PARTIAL", rowCount: 0,
-      reasons: ["XLSX_MATERIAL_FORMULA_CACHE_UNVERIFIED", "EXACT_REGISTERED_DOCUMENT_VALUE_UNAVAILABLE"],
+    const handle = d.sourceHandles[0]!;
+    const source = {
+      kind: "artifact" as const, subject: root, metricKey: "revenue",
+      documentId: root.entityId, documentVersionId: root.entityId,
+      layout: { format: "xlsx" as const, sheet: "Sourcing Indication TEST v1", headerRow: 1, columns },
+      periodStart: semantics.periodStart, periodEnd: semantics.periodEnd, unit: semantics.unit, currencyCode: semantics.currencyCode,
+      frequency: semantics.frequency, calendar: semantics.calendar, consolidation: semantics.consolidation,
+      instrument: semantics.instrument, scale: semantics.scale, sign: semantics.sign,
     };
+    const extracted = await parseDocumentPayload({ bytes: bytes.toString("base64"), source, digest: sha256(bytes), version: source.documentVersionId });
+    expect(extracted.rows).toEqual([]);
+    expect(extracted.reasons).toContain(rowKind === "unrelated" ? "EXACT_REGISTERED_DOCUMENT_VALUE_ABSENT" : "XLSX_MATERIAL_FORMULA_CACHE_UNVERIFIED");
+    handle.coverage = { status: "PARTIAL", rowCount: extracted.rows.length, reasons: extracted.reasons };
     d.status = "PARTIAL";
     d.result = null;
     d.independentChecks = [];
     d.coverage.status = "PARTIAL";
     expect(projectCurrentClaims(d, ["revenueValue"])[0]).toMatchObject({
-      presence: "UNKNOWN", checkOutcome: "NOT_CHECKED", reason: "INCOMPLETE_SOURCE_COVERAGE",
+      presence, checkOutcome: "NOT_CHECKED", reason,
       sufficiency: "BLOCKED", output: null,
     });
   });
