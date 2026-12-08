@@ -492,10 +492,8 @@ export async function readEnterpriseFieldTestValue(
   if (record.kind !== 'ASSESSMENT' || !record.estimandId ||
       value?.schema !== 'finnor.field-test-reconciliation.v1' || !value.priceLeakage ||
       typeof record.payload.historyKnowledgeAt !== 'string') throw new LedgerFault(404, 'ECONOMIC_CONTEXT_UNAVAILABLE');
-  const history = await listStoredEconomicHistory(ctx, record.estimandId);
-  const cutoff = Date.parse(record.payload.historyKnowledgeAt);
-  const stale = !history.complete || history.records.some((entry) =>
-    entry.payload.entryKind && Date.parse(entry.knowledgeAt) >= cutoff);
+  const history = await listStoredEconomicHistory(ctx, record.estimandId, undefined, record.payload.historyKnowledgeAt);
+  const stale = !history.complete || history.hasFieldTestEntriesCommittedAfterCut;
   const { programmeOpportunityLedger: opportunities, fieldAttributionLedger: ledger, priceLeakage } = value;
   return {
     schema: 'finnor.field-test-value-projection.v1',

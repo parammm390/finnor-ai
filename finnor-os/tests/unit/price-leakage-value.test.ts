@@ -50,12 +50,12 @@ describe('S7 read-only price-leakage projection', () => {
       gapReasons: ['PRICE_CAUSAL_COMPARISON_UNPROVEN'],
     });
     expect(readRecord).toHaveBeenCalledWith(ctx, 'assessment');
-    expect(readHistory).toHaveBeenCalledWith(ctx, 'mandate');
+    expect(readHistory).toHaveBeenCalledWith(ctx, 'mandate', undefined, asOf);
   });
 
   it('withholds financial headlines after a new ledger event or a failed history cut', async () => {
     readHistory.mockResolvedValueOnce({
-      complete: true, records: [{payload: {entryKind: 'RESTATEMENT'}, knowledgeAt: '2026-01-02T12:00:00.000Z'}],
+      complete: true, hasFieldTestEntriesCommittedAfterCut: true, records: [],
     }).mockResolvedValueOnce({complete: false, records: []});
     for (const _ of [1, 2]) {
       await expect(readEnterpriseFieldTestValue(ctx, 'assessment')).resolves.toMatchObject({
@@ -69,5 +69,19 @@ describe('S7 read-only price-leakage projection', () => {
     readRecord.mockRejectedValue(new Error('ECONOMIC_CONTEXT_UNAVAILABLE'));
     await expect(readEnterpriseFieldTestValue(ctx, 'assessment')).rejects.toThrow('ECONOMIC_CONTEXT_UNAVAILABLE');
     expect(readHistory).not.toHaveBeenCalled();
+  });
+
+  it('withholds recognized profit for a reversal assigned knowledge time before the cut but committed after it', async () => {
+    readHistory.mockResolvedValue({
+      complete: true,
+      records: [{
+        payload: {entryKind: 'ACCOUNTING_LINE', entry: {priceLeakageBasis: {kind: 'REVERSAL'}}},
+        knowledgeAt: '2026-01-01T11:59:59.999Z',
+      }],
+      hasFieldTestEntriesCommittedAfterCut: true,
+    });
+    await expect(readEnterpriseFieldTestValue(ctx, 'assessment')).resolves.toMatchObject({
+      status: 'RECONCILIATION_REQUIRED', recognized: null,
+    });
   });
 });
