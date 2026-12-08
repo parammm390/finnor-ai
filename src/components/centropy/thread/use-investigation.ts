@@ -19,6 +19,12 @@ export interface InvestigationState {
 }
 
 const EMPTY: InvestigationState = { forThreadId: null, loaded: null, status: "idle", error: null, olderLoading: false, olderError: null, hasOlder: false }
+const PAGE_SIZE = 100
+
+function lostAccess(cause: unknown) {
+  return typeof cause === "object" && cause !== null && "status" in cause
+    && (cause.status === 401 || cause.status === 403 || cause.status === 404)
+}
 
 /** A failed history fetch is not failure of the already-loaded conversation.
  * Authentication / thread revocation is different: purge previously loaded
@@ -31,8 +37,7 @@ export function olderPageFailureState(
   cause: unknown,
 ): InvestigationState {
   if (previous.forThreadId !== threadId || previous.forScope !== scopeKey || previous.loaded?.thread.id !== threadId) return previous
-  const status = cause && typeof cause === "object" && "status" in cause ? (cause as { status?: unknown }).status : null
-  if (status === 401 || status === 403 || status === 404) {
+  if (lostAccess(cause)) {
     return { ...EMPTY, forThreadId: threadId, forScope: scopeKey, status: "error", error: "Investigation access is no longer available" }
   }
   return {
@@ -53,8 +58,7 @@ export function refreshFailureState(
   scopeKey: string,
   cause: unknown,
 ): InvestigationState {
-  const status = cause && typeof cause === "object" && "status" in cause ? (cause as { status?: unknown }).status : null
-  if ([401, 403, 404].includes(status as number)) {
+  if (lostAccess(cause)) {
     return { ...EMPTY, forThreadId: threadId, forScope: scopeKey, status: "error", error: "Investigation access is no longer available" }
   }
   const message = userMessage(cause, "Investigation refresh unavailable")
@@ -65,44 +69,75 @@ export function refreshFailureState(
 }
 
 /** Browser state is a cache of the authenticated employee thread, never its owner. */
-export function useInvestigation(threadId: string | null, enabled: boolean, refreshToken = 0) {
-  const scope = usePrivateRequestScope(threadId ?? "none")
-  enabled = enabled && scope.allowed
+export function useInvestigation(
+  threadId: string | null, enabled: boolean, refreshToken = 0,
+  readSequence?: (threadId: string) => number | undefined,
+) {
+  const { key: scopeKey, allowed, isCurrent } = usePrivateRequestScope(threadId ?? "none")
+  enabled = enabled && allowed
   const [state, setState] = useState<InvestigationState>(EMPTY)
   const generation = useRef(0)
+  const loadedScope = useRef<string | null>(null)
 
   const refresh = useCallback(async () => {
     if (!threadId || !enabled) return
     const request = ++generation.current
-    setState((previous) => previous.forScope === scope.key && previous.loaded?.thread.id === threadId
+    const current = () => request === generation.current && isCurrent(scopeKey)
+    const sequence = loadedScope.current === scopeKey ? undefined : readSequence?.(threadId)
+    setState((previous) => previous.forScope === scopeKey && previous.loaded?.thread.id === threadId
       ? { ...previous, forThreadId: threadId, status: "ready", error: null, olderLoading: false, olderError: null }
-      : { ...EMPTY, forThreadId: threadId, forScope: scope.key, status: "loading" })
+      : { ...EMPTY, forThreadId: threadId, forScope: scopeKey, status: "loading" })
     try {
       const loaded = await loadInvestigation(threadId).catch(cause => {
-        if (!(cause instanceof CentropyApiError) || !cause.retryable
-          || request !== generation.current || !scope.isCurrent(scope.key)) throw cause
+        if (!(cause instanceof CentropyApiError) || !cause.retryable || !current()) throw cause
         return loadInvestigation(threadId)
       })
-      if (request !== generation.current || !scope.isCurrent(scope.key)) return
+      if (!current()) return
+      const pages = [loaded.messages]
+      let earliest = earliestMessageSequence(loaded.messages)
+      let hasOlder = loaded.messages.length === PAGE_SIZE && earliest !== null && earliest > 1
+      let olderError = null
+      // A reading position may point past the latest page. Re-read those turns through the owner.
+      while (sequence && earliest && sequence < earliest && hasOlder) {
+        try {
+          const page = await loadInvestigation(threadId, { limit: PAGE_SIZE, beforeSequence: earliest })
+          if (!current()) return
+          const before = earliestMessageSequence(page.messages)
+          if (before === null || before >= earliest) {
+            hasOlder = false
+            break
+          }
+          pages.unshift(page.messages)
+          earliest = before
+          hasOlder = page.messages.length === PAGE_SIZE && earliest > 1
+        } catch (cause) {
+          if (lostAccess(cause)) throw cause
+          if (!current()) return
+          olderError = userMessage(cause, "Earlier turns unavailable")
+          break
+        }
+      }
+      const restoredMessages = pages.flat()
+      loadedScope.current = scopeKey
       setState((previous) => {
-        const sameThread = previous.forScope === scope.key && previous.loaded?.thread.id === threadId
-        const messages = sameThread ? mergeConversationMessages(previous.loaded!.messages, loaded.messages) : loaded.messages
-        const earliest = earliestMessageSequence(messages)
+        const sameThread = previous.forScope === scopeKey && previous.loaded?.thread.id === threadId
+        const messages = sameThread ? mergeConversationMessages(previous.loaded!.messages, restoredMessages) : restoredMessages
         return {
           ...previous,
           forThreadId: threadId,
-          forScope: scope.key,
+          forScope: scopeKey,
           loaded: { thread: loaded.thread, messages },
-          status: "ready", error: null, olderError: null,
+          status: "ready", error: null, olderError,
           // Refreshing the latest page must not forget older pages already loaded.
-          hasOlder: earliest !== null && earliest > 1 && (sameThread ? previous.hasOlder : loaded.messages.length === 100),
+          hasOlder: sameThread ? previous.hasOlder : hasOlder,
         }
       })
     } catch (cause) {
-      if (request !== generation.current || !scope.isCurrent(scope.key)) return
-      setState((previous) => refreshFailureState(previous, threadId, scope.key, cause))
+      if (!current()) return
+      if (lostAccess(cause)) loadedScope.current = null
+      setState((previous) => refreshFailureState(previous, threadId, scopeKey, cause))
     }
-  }, [enabled, threadId, scope.key, scope.isCurrent])
+  }, [enabled, threadId, scopeKey, isCurrent, readSequence])
 
   useEffect(() => {
     if (!threadId || !enabled) {
@@ -121,22 +156,23 @@ export function useInvestigation(threadId: string | null, enabled: boolean, refr
     const request = generation.current
     setState((previous) => ({ ...previous, olderLoading: true, olderError: null }))
     try {
-      const page = await loadInvestigation(threadId, { limit: 100, beforeSequence: earliest })
-      if (request !== generation.current || !scope.isCurrent(scope.key)) return
+      const page = await loadInvestigation(threadId, { limit: PAGE_SIZE, beforeSequence: earliest })
+      if (request !== generation.current || !isCurrent(scopeKey)) return
       setState((previous) => previous.loaded?.thread.id !== threadId ? previous : ({
         ...previous, olderLoading: false, olderError: null,
         loaded: { thread: previous.loaded.thread, messages: mergeConversationMessages(page.messages, previous.loaded.messages) },
-        hasOlder: page.messages.length === 100 && earliestMessageSequence(page.messages) !== 1,
+        hasOlder: page.messages.length === PAGE_SIZE && earliestMessageSequence(page.messages) !== 1,
       }))
     } catch (cause) {
-      if (request !== generation.current || !scope.isCurrent(scope.key)) return
-      setState((previous) => olderPageFailureState(previous, threadId, scope.key, cause))
+      if (request !== generation.current || !isCurrent(scopeKey)) return
+      if (lostAccess(cause)) loadedScope.current = null
+      setState((previous) => olderPageFailureState(previous, threadId, scopeKey, cause))
     }
-  }, [enabled, state.hasOlder, state.loaded, state.olderLoading, threadId, scope.key, scope.isCurrent])
+  }, [enabled, state.hasOlder, state.loaded, state.olderLoading, threadId, scopeKey, isCurrent])
 
   // The route can change before its effect starts the next fetch. Never hand a
   // previous thread's messages, Work, or pagination state to the new route.
-  const visible = enabled && state.forThreadId === threadId && state.forScope === scope.key ? state : {
+  const visible = enabled && state.forThreadId === threadId && state.forScope === scopeKey ? state : {
     ...EMPTY,
     status: threadId && enabled ? "loading" as const : "idle" as const,
   }

@@ -9,7 +9,7 @@ import type { PlanningCapabilityManifestEntry } from "./plugin-registry";
 import { parseDocumentReviewRequest, isSuppliedFinancialCalculation, isSuppliedAnalysisQuestion } from "./conversation-intent";
 import { answerSuppliedFinancialQuestion } from "./financial-explanation";
 
-import { standaloneGreetingLocale } from "./standalone-greeting";
+import { standaloneGreetingLocale, standaloneGreetingReply } from "./standalone-greeting";
 
 const SOCIAL_TURN = /^(?:thanks?|thank\s+you|how\s+are\s+you|who\s+are\s+you|are\s+you\s+there|help)[!.?,\s]*$/i;
 const CAPABILITY_TURN = /^(?:what(?: all)? can you (?:do|handle)(?: for me)?|what(?: all)? can you help me accomplish|what(?: all)? do you (?:do|handle|support)|how can you help(?: me)?|what can i ask(?: you)?|what are you able to do|help me accomplish)(?: across my business| for private equity| in detail)?$/i;
@@ -156,16 +156,12 @@ export class LLMConversationResponder implements ConversationResponder {
     memory: MemorySnapshot,
     opts: ConversationAnswerOptions,
   ): Promise<AnswerEnvelope> {
-    const greeting = standaloneGreetingLocale(instruction);
+    const greeting = standaloneGreetingReply(instruction);
     if (greeting) {
       const asOf = this.now().toISOString();
       return {
         kind: "answer", intent: "conversation", readOnly: true,
-        spokenSummary: {
-          en: "Hi! How can I help?",
-          es: "¡Hola! ¿En qué puedo ayudarte?",
-          pt: "Olá! Como posso ajudar?",
-        }[greeting],
+        spokenSummary: greeting,
         display: { title: "CENTROPY", facts: [] },
         evidence: [], asOf, freshness: { status: "unknown", observedAt: asOf },
       };

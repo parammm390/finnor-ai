@@ -135,7 +135,17 @@ try {
   const smokeEvidence = join(evidence, "owner")
   const smoke = start("smoke", process.execPath, [join(root, "scripts/project-z/run-owner-smoke.mjs"),
     "--state=" + state, "--app-attempt=01", "--evidence=" + smokeEvidence, "--browsers=" + browsers])
-  assert.equal((await bounded(smoke.ended, 330000)).code, 0, "UNSKIPPED_OWNER_BROWSER_FLOW_REQUIRED")
+  const outcome = await bounded(smoke.ended, 330000)
+  if (outcome.code !== 0 && existsSync(join(smokeEvidence, "result.json"))) {
+    const owner = JSON.parse(readFileSync(join(smokeEvidence, "result.json"), "utf8"))
+    receipt.ownerSmokeFailure = {
+      stage: owner.stage,
+      failureCode: owner.failureCode,
+      browserProcess: owner.browserProcess ?? null,
+      browserProgress: owner.observations?.browserProgress ?? null,
+    }
+  }
+  assert.equal(outcome.code, 0, "UNSKIPPED_OWNER_BROWSER_FLOW_REQUIRED")
   const proofBytes = readFileSync(join(smokeEvidence, "result.json"))
   const proof = JSON.parse(proofBytes)
   assert.equal(proof.status, "PASS_ORDINARY_DEVELOPMENT_OWNER_SMOKE_ONLY")

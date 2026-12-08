@@ -10,18 +10,32 @@ function read(path) {
   return readFileSync(join(repoRoot, path), "utf8")
 }
 
-function hexToken(source, name, file) {
-  const pattern = new RegExp("--" + name + "\\s*:\\s*(#[0-9a-fA-F]{6})\\s*;")
-  const match = source.match(pattern)
-  if (!match) throw new Error("Missing hex color token --" + name + " in " + file)
-  return match[1]
+function colorToken(source, name, file) {
+  const visited = new Set()
+  while (!visited.has(name)) {
+    visited.add(name)
+    const value = source.match(new RegExp("--" + name + "\\s*:\\s*([^;]+);"))?.[1].trim()
+    if (!value) throw new Error("Missing color token --" + name + " in " + file)
+    const alias = /^var\(--([\w-]+)\)$/.exec(value)
+    if (!alias) return value
+    name = alias[1]
+  }
+  throw new Error("Circular color token --" + name + " in " + file)
 }
 
 function parseColor(input) {
-  const clean = input.replace("#", "")
-  if (clean.length !== 6) throw new Error("Expected a six-digit hex color: " + input)
-  const value = Number.parseInt(clean, 16)
-  return { r: (value >> 16) & 255, g: (value >> 8) & 255, b: value & 255 }
+  const hex = /^#([0-9a-f]{6})$/i.exec(input)
+  if (hex) {
+    const value = Number.parseInt(hex[1], 16)
+    return { r: (value >> 16) & 255, g: (value >> 8) & 255, b: value & 255, alpha: 1 }
+  }
+  const rgb = /^rgb\(\s*(\d{1,3})\s+(\d{1,3})\s+(\d{1,3})(?:\s*\/\s*(\d*\.?\d+))?\s*\)$/.exec(input)
+  if (rgb) {
+    const [r, g, b] = rgb.slice(1, 4).map(Number)
+    const alpha = Number(rgb[4] ?? 1)
+    if (r <= 255 && g <= 255 && b <= 255 && alpha <= 1) return { r, g, b, alpha }
+  }
+  throw new Error("Unsupported audit color " + input)
 }
 
 function relativeLuminance({ r, g, b }) {
@@ -33,8 +47,15 @@ function relativeLuminance({ r, g, b }) {
 }
 
 function contrastRatio(foreground, background) {
-  const first = relativeLuminance(parseColor(foreground))
-  const second = relativeLuminance(parseColor(background))
+  const ink = parseColor(foreground)
+  const surface = parseColor(background)
+  if (surface.alpha !== 1) throw new Error("The audited surface must be opaque: " + background)
+  const first = relativeLuminance({
+    r: ink.r * ink.alpha + surface.r * (1 - ink.alpha),
+    g: ink.g * ink.alpha + surface.g * (1 - ink.alpha),
+    b: ink.b * ink.alpha + surface.b * (1 - ink.alpha),
+  })
+  const second = relativeLuminance(surface)
   return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05)
 }
 
@@ -46,32 +67,29 @@ function check(label, foreground, background) {
 
 const workstationPath = "src/components/centropy/shell/centropy.css"
 const workstation = read(workstationPath)
-const surfaces = ["ct-bg", "ct-thread", "ct-raised"]
+const surfaces = ["ct-bg", "ct-thread", "ct-raised", "ct-panel"]
 const textColors = ["ct-text", "ct-muted", "ct-faint", "ct-accent", "ct-amber", "ct-red"]
 const workstationColors = Object.fromEntries(
-  [...surfaces, ...textColors].map((name) => [name, hexToken(workstation, name, workstationPath)]),
+  [...surfaces, ...textColors].map((name) => [name, colorToken(workstation, name, workstationPath)]),
 )
 for (const text of textColors) {
   for (const surface of surfaces) {
     check("--" + text + " on --" + surface, workstationColors[text], workstationColors[surface])
   }
 }
+check("Sign-in action", workstationColors["ct-bg"], colorToken(workstation, "taste-action", workstationPath))
 
 const themePath = "src/components/centropy/centropy-theme.css"
 const theme = read(themePath)
-const loginFormPath = "src/components/centropy/lib/LoginForm.tsx"
 const resetFormPath = "src/components/centropy/lib/ResetPasswordForm.tsx"
-function formBackground(path) {
-  const match = read(path).match(/bg-\[#([0-9a-fA-F]{6})\]/)
-  if (!match) throw new Error("Could not find the form background color in " + path)
-  return "#" + match[1]
-}
-const authBackground = formBackground(loginFormPath)
-if (formBackground(resetFormPath) !== authBackground) {
-  throw new Error("Login and reset forms must share the audited background color.")
-}
+const resetForm = read(resetFormPath)
+const resetSurfaces = [...resetForm.matchAll(/bg-\[(#[0-9a-f]{6})\]/gi)].map((match) => match[1])
+if (!resetSurfaces.length) throw new Error("Missing password reset surface colors in " + resetFormPath)
 for (const name of ["j-text", "j-text-dim", "j-text-faint", "j-cyan"]) {
-  check("--" + name + " on Centropy authentication background", hexToken(theme, name, themePath), authBackground)
+  const color = colorToken(theme, name, themePath)
+  for (const surface of resetSurfaces) {
+    check("--" + name + " on password reset " + surface, color, surface)
+  }
 }
 
 const failed = checks.filter((result) => !result.pass)

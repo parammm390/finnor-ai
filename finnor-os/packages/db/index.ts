@@ -17,6 +17,7 @@ export { MAX_BACKGROUND_SCAN_BATCH, MAX_HIGH_EGRESS_ROWS, MAX_INSTRUCTION_EVENT_
 import { MAX_HIGH_EGRESS_ROWS, MAX_WORK_AGGREGATE_ROWS } from "./read-limits";
 import {
   CANONICAL_ENTITY_TYPES,
+  OUTCOME_PACK_IDS,
   EconomicReadReplySchema,
   EconomicReadRequestSchema,
   ObjectiveEconomicQueryOriginSchema,
@@ -42,6 +43,7 @@ import {
   type TenantVerticalIdentity,
   type ObjectiveEconomicReadClaim,
   type ObjectiveEconomicQueryOrigin,
+  type OutcomePackId,
 } from "@finnor/shared-types";
 
 export * from "./schema";
@@ -2879,6 +2881,10 @@ export function conversationMessage(row: typeof schema.employeeConversationMessa
 }
 
 function conversationThread(row: typeof schema.employeeConversationThreads.$inferSelect): EmployeeConversationThreadSummary {
+  const botPackId = OUTCOME_PACK_IDS.find(packId => {
+    const prefix = botConversationPrefix(packId);
+    return row.originTransportKey?.startsWith(prefix) && isUuid(row.originTransportKey.slice(prefix.length));
+  });
   return {
     id: row.id,
     title: row.title,
@@ -2888,7 +2894,12 @@ function conversationThread(row: typeof schema.employeeConversationThreads.$infe
     activeObjectiveLoopId: row.activeObjectiveLoopId,
     lastActivityAt: iso(row.lastActivityAt),
     createdAt: iso(row.createdAt),
+    ...(botPackId ? { botPackId } : {}),
   };
+}
+
+function botConversationPrefix(packId: OutcomePackId): string {
+  return `centropy:bot:${packId}:`;
 }
 
 function personalMemory(row: typeof schema.employeePersonalMemories.$inferSelect): EmployeePersonalMemory {
@@ -2913,6 +2924,7 @@ export interface CreateEmployeeConversationThreadParams {
   title?: string;
   originTransportKey?: string;
   workId?: string;
+  bot?: { packId: OutcomePackId; requestId: string };
 }
 
 export async function createEmployeeConversationThread(params: CreateEmployeeConversationThreadParams): Promise<EmployeeConversationThreadSummary> {
@@ -2932,7 +2944,9 @@ export async function createEmployeeConversationThread(params: CreateEmployeeCon
     const [objective] = work ? await db.select({ id: schema.workObjectiveLoops.id }).from(schema.workObjectiveLoops).where(and(
       eq(schema.workObjectiveLoops.tenantId, params.tenantId), eq(schema.workObjectiveLoops.workId, work.id),
     )).limit(1) : [];
-    const originTransportKey = work ? `work-inspection:${work.id}` : params.originTransportKey;
+    const originTransportKey = work ? `work-inspection:${work.id}`
+      : params.bot ? botConversationPrefix(params.bot.packId) + params.bot.requestId
+      : params.originTransportKey;
     let [existing] = work ? await db.select().from(schema.employeeConversationThreads).where(and(
       eq(schema.employeeConversationThreads.tenantId, params.tenantId),
       eq(schema.employeeConversationThreads.ownerEmployeeId, params.ownerEmployeeId),
@@ -3027,6 +3041,7 @@ export async function pageEmployeeConversationThreads(params: {
   ownerEmployeeId: string;
   limit?: number;
   cursor?: string;
+  botPackId?: OutcomePackId;
 }): Promise<EmployeeConversationThreadsPage> {
   requireEmployeeOwner(params.ownerEmployeeId);
   const limit = Math.max(1, Math.min(params.limit ?? 30, 100));
@@ -3036,6 +3051,7 @@ export async function pageEmployeeConversationThreads(params: {
     const rows = await db.select({ thread: threads, at: exactInstant(threads.lastActivityAt) }).from(threads).where(and(
       eq(threads.tenantId, params.tenantId),
       eq(threads.ownerEmployeeId, params.ownerEmployeeId),
+      params.botPackId ? sql`starts_with(${threads.originTransportKey}, ${botConversationPrefix(params.botPackId)})` : undefined,
       cursor ? olderThan(threads.lastActivityAt, threads.id, cursor) : undefined,
     )).orderBy(desc(threads.lastActivityAt), desc(threads.id)).limit(limit + 1);
     const page = rows.slice(0, limit);

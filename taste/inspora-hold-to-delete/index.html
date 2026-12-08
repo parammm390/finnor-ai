@@ -1,0 +1,619 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taste · Hold confirmation</title>
+<link rel="stylesheet" href="../inspora-components/fonts.css">
+<link rel="icon" href="data:,">
+<style data-taste-values>
+  :root { --canvas: #141414; --canvas-ink: #8a8a8a; --canvas-ink-strong: #ededed; --canvas-panel: rgba(28,28,28,.92); --canvas-line: rgba(255,255,255,.1); }
+  :root {
+    --taste-ground: #080808;
+    --taste-panel: #131316;
+    --taste-ink: #e9e6ec;
+    --taste-muted: #aca6b1;
+    --taste-line: #2d2a2e;
+    --taste-accent: #c1585c;
+    --taste-radius: 16px;
+    --taste-sans: Inter, system-ui, sans-serif;
+    --taste-ease: cubic-bezier(.22,.78,.22,1);
+    --taste-focus: #6592e1;
+  }
+  html[data-demo] { background:var(--taste-ground); }
+  html[data-demo] .tc-frame {width:100%!important;max-width:var(--piece-width);margin-inline:auto;background:var(--taste-ground);}
+</style>
+<script src="canvas.js"></script>
+<script>
+  const params=new URLSearchParams(location.search);
+  const soloPiece=params.get('solo');
+  if(params.has('embedded') && ['signature','application'].includes(soloPiece)){
+    document.documentElement.dataset.demo='';
+    document.documentElement.style.setProperty('--piece-width',soloPiece==='signature'?'490px':'437px');
+  }
+</script>
+</head>
+<body>
+<!--
+Taste · Hold confirmation
+Source: https://www.inspora.design/posts/hold-to-delete · sampled 66 frames at 0.1s intervals.
+Feels: A charcoal confirmation concentrates a warm red signal into a fine dot matrix.
+Rules:
+  - Keep the record neutral #1d1c1f and restrict warm red to the destructive control and icon.
+  - Track hold time in a 28 × 4 dot matrix made of 2px pixels.
+  - Require a continuous 1500ms hold. Let the lit pixels retreat over 265ms on release.
+  - Give the hold surface a 7px radius and move the brightest dots along the advancing column.
+Swaps: Inter 4.1 is the open-licensed substitute for the unidentified type inside the clip.
+Avoid: A solid progress fill, red used for neutral copy, a click that confirms immediately.
+Measurements: Palette card lists sampled pixels and nearest-role shares across 21 frames.
+Scale: Component shown at practical control size. Type, optical radii and tracking are fitted from rendered frames.
+Motion: Early release drains the matrix and a later hold completes in about 1.5s in the sampled clip. The interaction supports pointer and key holds.
+Use in FINNOR: Use for a reversible local operation. In production bind the completion outcome to the record’s actual removal.
+Reference: The source card links to the post. Keep local comparison captures out of Git.
+-->
+<template id="source" data-name="Source · desktop post" data-w="720">
+  <style>
+    :host {display:block;background:var(--taste-ground);color:var(--taste-ink);padding:14px 16px;font:400 13px/20px var(--taste-sans)}
+    a {color:inherit;text-underline-offset:3px}
+    a:focus-visible {outline:2px solid var(--taste-focus,var(--taste-accent));outline-offset:4px;border-radius:2px}
+    span {display:block;color:var(--taste-muted);font-size:11px}
+  </style>
+  <a href="https://www.inspora.design/posts/hold-to-delete" target="_blank" rel="noopener noreferrer">Open reference post ↗</a>
+  <span>1440 × 900 reference capture</span>
+</template>
+<template id="palette" data-name="Palette · rendered motion frames" data-w="550">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .palette{padding:21px}
+    .strip{height:62px;display:flex;overflow:hidden;border-radius:8px;box-shadow:0 0 0 1px var(--taste-line)}
+    .strip i{min-width:0}
+    .keys{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 8px;list-style:none;padding:14px 0 0}
+    .keys li{display:flex;gap:6px;align-items:flex-start;min-width:0}
+    .keys i{display:block;flex:none;width:14px;height:14px;border-radius:3px;box-shadow:0 0 0 1px var(--taste-line)}
+    .keys strong,.keys span{display:block;font-size:10px;line-height:15px;overflow-wrap:anywhere;font-weight:500}
+    .keys span,.measure{color:var(--taste-muted);font-weight:400;}
+    code{font:10px/15px ui-monospace,monospace}
+    .measure{font-size:10px;margin-top:13px}
+
+  </style>
+  <div class="palette"><div class="strip" role="img" aria-label="Relative color coverage across sampled frames"><i title="Surface fill · 61.17%" style="flex:61.17;background:#131316"></i><i title="Stage ground · 30.68%" style="flex:30.68;background:#080808"></i><i title="Hairline · 5.17%" style="flex:5.17;background:#2d2a2e"></i><i title="Main state accent / Pressed red · 1.0%" style="flex:1.0;background:#c2585c"></i><i title="Dark red · 0.71%" style="flex:0.71;background:#61292f"></i><i title="Secondary ink · 0.55%" style="flex:0.55;background:#aba8ad"></i><i title="Primary ink · 0.38%" style="flex:0.38;background:#e9e8eb"></i><i title="Lit dots · 0.35%" style="flex:0.35;background:#ed8287"></i></div>
+      <ul class="keys"><li><i style="background:#131316"></i><div><code>#131316</code><strong>Surface fill</strong>
+        <span>61.17% · in #131316 role group</span></div></li><li><i style="background:#080808"></i><div><code>#080808</code><strong>Stage ground</strong>
+        <span>30.68% · in #080808 role group</span></div></li><li><i style="background:#2d2a2e"></i><div><code>#2d2a2e</code><strong>Hairline</strong>
+        <span>5.17% · in #2d2a2e role group</span></div></li><li><i style="background:#c2585c"></i><div><code>#c2585c</code><strong>Main state accent / Pressed red</strong>
+        <span>1.00% · in #c1585c role group</span></div></li><li><i style="background:#61292f"></i><div><code>#61292f</code><strong>Dark red</strong>
+        <span>0.71% · in #612a2e role group</span></div></li><li><i style="background:#aba8ad"></i><div><code>#aba8ad</code><strong>Secondary ink</strong>
+        <span>0.55% · in #aca6b1 role group</span></div></li><li><i style="background:#e9e8eb"></i><div><code>#e9e8eb</code><strong>Primary ink</strong>
+        <span>0.38% · in #e9e6ec role group</span></div></li><li><i style="background:#ed8287"></i><div><code>#ed8287</code><strong>Lit dots</strong>
+        <span>0.35% · in #ed8288 role group</span></div></li></ul><p class="measure">21 frames · nearest role-color groups · sampled hex on each band</p></div>
+</template>
+<template id="fonts" data-name="Fonts · rendered specimens" data-w="488">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .face{padding:18px 24px;display:grid;grid-template-columns:100px 1fr;gap:6px 18px;align-items:center}
+    .face+.face{border-top:1px solid var(--taste-line)}
+    .letters{font-size:68px;line-height:1;letter-spacing:-.068em;font-weight:500}
+    .face-info{min-width:0;font-size:10px;line-height:15px;color:var(--taste-muted)}
+    .face-info strong{display:block;font-size:13px;color:var(--taste-ink);}
+    .alphabet{word-break:break-all;color:var(--taste-ink);margin:4px 0}
+    .mono,.mono .letters{font-family:ui-monospace,monospace}
+    ul{grid-column:1/-1;list-style:none;padding:0;}
+    li{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--taste-line);padding:5px 0;}
+    li span:last-child{font:10px/14px var(--taste-sans);color:var(--taste-muted);}
+
+  </style>
+  <section class="face sans"><div class="letters">Aa</div><div class="face-info"><strong>Inter</strong>
+          <p class="alphabet">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz<br>0123456789</p>
+          <p>Open-licensed swap for the unidentified clip type.</p></div><ul><li><span style="font-weight:400">Weight 400</span><span>metadata</span></li><li><span style="font-weight:450">Weight 450</span><span>record</span></li><li><span style="font-weight:570">Weight 570</span><span>question</span></li></ul></section>
+</template>
+<template id="type-scale" data-name="Type scale · fitted text styles" data-w="440">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .types{padding:12px 21px}
+    .type{padding:8px 0;border-bottom:1px solid var(--taste-line)}
+    .type:last-child{border-bottom:0}
+    .type span{display:block;margin-top:4px;font-size:10px;color:var(--taste-muted);}
+
+  </style>
+  <div class="types"><div class="type"><p style="font:570 15px/20px var(--taste-sans);letter-spacing:-.023em">Remove this copy?</p><span>Question · 570 · ≈15/20 · -.023em</span></div><div class="type"><p style="font:450 11px/17px var(--taste-sans);letter-spacing:0">Reference notes</p><span>Record · 450 · ≈11/17 · 0</span></div><div class="type"><p style="font:400 10px/15px var(--taste-sans);letter-spacing:0">8 KB saved</p><span>Metadata · 400 · ≈10/15 · 0</span></div></div>
+</template>
+<template id="signature" data-name="Signature · hold confirmation" data-w="490">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .hold-stage{display:grid;justify-items:center;align-content:center;min-height:297px;padding:24px 20px 18px;}
+    .confirm{width:min(100%,390px);position:relative;min-height:196px;display:grid;gap:13px;align-content:center;padding:17px;
+      border-radius:var(--taste-radius);background:var(--taste-panel);border:1px solid #272629;
+      box-shadow:0 1px #ffffff05 inset,0 12px 36px #0006;}
+    .confirm-head{display:flex;align-items:center;gap:10px;}
+    .danger-icon,.success{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:9px;border:1px solid #603338;
+      background:linear-gradient(150deg,#452429,#2b191c);color:#ec8d90;box-shadow:0 1px #ffffff0d inset}
+    h2{font-size:15px;line-height:20px;letter-spacing:-.023em;font-weight:570}
+    .confirm p{color:var(--taste-muted);font-size:11px;line-height:17px;margin-top:2px}
+    .record{display:flex;align-items:center;gap:7px;min-height:35px;background:#1d1c1f;border:1px solid #2b292e;border-radius:6px;
+      padding:5px 8px;color:#dedadf;font-size:11px;}
+    .record>.icon{color:#a5a0ab}.record>span{font:11px/16px ui-monospace,monospace;font-weight:550}.record small{margin-left:auto;color:#a6a0aa;white-space:nowrap;font-size:10px}
+    .confirm-actions{display:flex;justify-content:space-between;gap:10px;align-items:center;}
+    .secondary{background:#201f22;border-color:#313036;color:#bcb8c2;margin-left:auto;padding:0;min-width:28px;min-height:28px;border-radius:6px}
+    .hold{position:relative;isolation:isolate;min-height:39px;width:100%;overflow:hidden;padding:0 8px;
+      border:1px solid #343238;border-radius:7px;color:#eeeaf0;touch-action:none;user-select:none;
+      background:repeating-linear-gradient(90deg,#ffffff02 0 calc(100% / 28 - 1px),#0006 calc(100% / 28 - 1px) calc(100% / 28)),
+        linear-gradient(180deg,#2b292e,#242226);box-shadow:inset 0 1px #ffffff09;
+      transition:box-shadow 220ms,background 230ms,color 230ms,transform 180ms var(--taste-ease);}
+    .hold-copy{position:relative;font-size:11px;font-weight:580;letter-spacing:.004em;text-shadow:0 1px 5px #070509;
+      font-variant-numeric:tabular-nums;pointer-events:none;}
+    .hold:hover{border-color:#a55b61;box-shadow:0 2px 13px #9f394433}
+    .hold[data-contact]:focus-visible{outline:0}
+    .matrix{pointer-events:none;position:absolute;inset:4px 5px;z-index:0;display:grid;grid-template-columns:repeat(28,1fr);
+      grid-template-rows:repeat(4,1fr);align-items:center;justify-items:center;column-gap:1px}
+    .pixel{background:#817882;width:2px;height:2px;border-radius:.41px;opacity:calc(.16 + var(--r)*.24);transition:opacity 270ms,background 240ms,box-shadow 230ms}
+    .pixel[data-lit]{background:#e66a74;opacity:calc(.56 + var(--r)*.4);box-shadow:0 0 2px #c14d62;transition-duration:65ms}
+    .pixel[data-front]{background:#ffb7bf;opacity:.96;box-shadow:0 0 4px #ea7286}
+    .confirm[data-state="holding"] .hold{border-color:#713946;transform:scale(.989);box-shadow:0 0 15px #84323e43,0 1px #f996a034 inset}
+    .matrix::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:2px;
+      background:repeating-linear-gradient(90deg,#c1585c83 0 calc(100% / 28 - 1.4px),#8f3f4354 calc(100% / 28 - 1.4px) calc(100% / 28));
+      clip-path:inset(0 calc(100% - var(--hold-progress,0%)) 0 0);transition:clip-path 30ms linear;}
+    .confirm[data-state="removed"] .hold{border-color:#8b4551;color:#fff;cursor:default;opacity:1}
+    .confirm[data-state="removed"] .pixel[data-front]{background:#e66a74;}
+    .confirm[data-state="canceled"]>:is(header,.record,.confirm-actions){display:none;}
+    .receipt,.abort{display:flex;align-items:center;gap:9px;}
+    .confirm[data-state="removed"] .receipt{position:absolute;right:17px;top:17px;}
+    .confirm[data-state="removed"] :is(.receipt p,.receipt .success,[data-cancel]){display:none}
+    .receipt strong{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+    .confirm[data-state="removed"] .receipt .tool{min-height:28px;}
+    @media(max-width:380px){.confirm[data-state="removed"] .receipt{right:12px;top:12px}}
+    .receipt strong,.abort strong{font-weight:570;font-size:12px}
+    .receipt .tool,.abort .tool{margin-left:auto;flex:none;}
+    .success{border-color:#5d4b4b;background:#2e2426;color:#f4bfc2}
+    @media(max-width:380px){.hold-stage{padding-inline:12px}.confirm{padding:12px}}
+    @media(pointer:coarse){.confirm-actions button{min-height:44px}}
+
+  </style>
+  <div class="hold-stage">
+      <section class="confirm" data-state="ready">
+        <header class="confirm-head"><span class="danger-icon"><svg viewBox="0 0 16 16" width="18" height="18" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='M3.5 5h9m-8 0 .7 8h5.6l.7-8M6 5V3h4v2M7 7.5v3m2-3v3'/></svg></span>
+          <div><h2>Remove the draft?</h2><p>You can undo this in the preview.</p></div>
+          <button type="button" class="tool secondary" aria-label="Cancel removal" data-cancel><svg viewBox="0 0 16 16" width="14" height="14" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 4 8 8m0-8-8 8'/></svg></button></header>
+        <div class="record"><svg viewBox="0 0 16 16" width="16" height="16" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='M4 2.5h5.5L12 5v8.5H4zm5.3.1V5H12M6 8h4m-4 2h4'/></svg><span>April reference draft</span><small>Draft · 8 KB</small></div>
+        <div class="confirm-actions">
+          <button type="button" class="hold" aria-describedby="hold-tip">
+            <span class="matrix" aria-hidden="true"><i class="pixel" style="--r:0.000"></i><i class="pixel" style="--r:0.739"></i><i class="pixel" style="--r:0.478"></i><i class="pixel" style="--r:0.217"></i><i class="pixel" style="--r:0.957"></i><i class="pixel" style="--r:0.696"></i><i class="pixel" style="--r:0.435"></i><i class="pixel" style="--r:0.174"></i><i class="pixel" style="--r:0.913"></i><i class="pixel" style="--r:0.652"></i><i class="pixel" style="--r:0.391"></i><i class="pixel" style="--r:0.130"></i><i class="pixel" style="--r:0.870"></i><i class="pixel" style="--r:0.609"></i><i class="pixel" style="--r:0.348"></i><i class="pixel" style="--r:0.087"></i><i class="pixel" style="--r:0.826"></i><i class="pixel" style="--r:0.565"></i><i class="pixel" style="--r:0.304"></i><i class="pixel" style="--r:0.043"></i><i class="pixel" style="--r:0.783"></i><i class="pixel" style="--r:0.522"></i><i class="pixel" style="--r:0.261"></i><i class="pixel" style="--r:0.000"></i><i class="pixel" style="--r:0.739"></i><i class="pixel" style="--r:0.478"></i><i class="pixel" style="--r:0.217"></i><i class="pixel" style="--r:0.957"></i><i class="pixel" style="--r:0.696"></i><i class="pixel" style="--r:0.435"></i><i class="pixel" style="--r:0.174"></i><i class="pixel" style="--r:0.913"></i><i class="pixel" style="--r:0.652"></i><i class="pixel" style="--r:0.391"></i><i class="pixel" style="--r:0.130"></i><i class="pixel" style="--r:0.870"></i><i class="pixel" style="--r:0.609"></i><i class="pixel" style="--r:0.348"></i><i class="pixel" style="--r:0.087"></i><i class="pixel" style="--r:0.826"></i><i class="pixel" style="--r:0.565"></i><i class="pixel" style="--r:0.304"></i><i class="pixel" style="--r:0.043"></i><i class="pixel" style="--r:0.783"></i><i class="pixel" style="--r:0.522"></i><i class="pixel" style="--r:0.261"></i><i class="pixel" style="--r:0.000"></i><i class="pixel" style="--r:0.739"></i><i class="pixel" style="--r:0.478"></i><i class="pixel" style="--r:0.217"></i><i class="pixel" style="--r:0.957"></i><i class="pixel" style="--r:0.696"></i><i class="pixel" style="--r:0.435"></i><i class="pixel" style="--r:0.174"></i><i class="pixel" style="--r:0.913"></i><i class="pixel" style="--r:0.652"></i><i class="pixel" style="--r:0.391"></i><i class="pixel" style="--r:0.130"></i><i class="pixel" style="--r:0.870"></i><i class="pixel" style="--r:0.609"></i><i class="pixel" style="--r:0.348"></i><i class="pixel" style="--r:0.087"></i><i class="pixel" style="--r:0.826"></i><i class="pixel" style="--r:0.565"></i><i class="pixel" style="--r:0.304"></i><i class="pixel" style="--r:0.043"></i><i class="pixel" style="--r:0.783"></i><i class="pixel" style="--r:0.522"></i><i class="pixel" style="--r:0.261"></i><i class="pixel" style="--r:0.000"></i><i class="pixel" style="--r:0.739"></i><i class="pixel" style="--r:0.478"></i><i class="pixel" style="--r:0.217"></i><i class="pixel" style="--r:0.957"></i><i class="pixel" style="--r:0.696"></i><i class="pixel" style="--r:0.435"></i><i class="pixel" style="--r:0.174"></i><i class="pixel" style="--r:0.913"></i><i class="pixel" style="--r:0.652"></i><i class="pixel" style="--r:0.391"></i><i class="pixel" style="--r:0.130"></i><i class="pixel" style="--r:0.870"></i><i class="pixel" style="--r:0.609"></i><i class="pixel" style="--r:0.348"></i><i class="pixel" style="--r:0.087"></i><i class="pixel" style="--r:0.826"></i><i class="pixel" style="--r:0.565"></i><i class="pixel" style="--r:0.304"></i><i class="pixel" style="--r:0.043"></i><i class="pixel" style="--r:0.783"></i><i class="pixel" style="--r:0.522"></i><i class="pixel" style="--r:0.261"></i><i class="pixel" style="--r:0.000"></i><i class="pixel" style="--r:0.739"></i><i class="pixel" style="--r:0.478"></i><i class="pixel" style="--r:0.217"></i><i class="pixel" style="--r:0.957"></i><i class="pixel" style="--r:0.696"></i><i class="pixel" style="--r:0.435"></i><i class="pixel" style="--r:0.174"></i><i class="pixel" style="--r:0.913"></i><i class="pixel" style="--r:0.652"></i><i class="pixel" style="--r:0.391"></i><i class="pixel" style="--r:0.130"></i><i class="pixel" style="--r:0.870"></i><i class="pixel" style="--r:0.609"></i><i class="pixel" style="--r:0.348"></i><i class="pixel" style="--r:0.087"></i><i class="pixel" style="--r:0.826"></i><i class="pixel" style="--r:0.565"></i><i class="pixel" style="--r:0.304"></i><i class="pixel" style="--r:0.043"></i></span><span class="hold-copy">Hold to remove</span>
+          </button>
+        </div>
+        <span class="sr" id="hold-tip">Hold for one and a half seconds. Release early or press Escape to cancel. Use Enter or Space to hold with the keyboard.</span>
+        <div class="receipt" hidden aria-live="polite"><span class="success"><svg viewBox="0 0 16 16" width="18" height="18" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg></span><div><strong>April reference draft removed</strong><p>Preview item only.</p></div><button type="button" data-undo class="tool">Undo</button></div>
+        <div class="abort" hidden aria-live="polite"><div><strong>Removal canceled</strong><p>April reference draft is still available.</p></div><button type="button" data-resume class="tool">Review again</button></div>
+        <span class="sr" role="status" data-hold-status></span>
+      </section><footer class="toolbar"><button class="tool" type="button" data-replay aria-pressed="false">Play demo</button></footer>
+    </div>
+</template>
+<template id="application" data-name="Application · remove a diligence export" data-w="437">
+  <style>
+    :host { display:block; color:var(--taste-ink); background:var(--taste-ground); font:400 13px/1.5 var(--taste-sans);
+      -webkit-font-smoothing:antialiased; }
+    *,*::before,*::after {box-sizing:border-box}
+    button,input,textarea,select {font:inherit;color:inherit}
+    button { cursor:pointer; }
+    button:disabled { cursor:default; }
+    :where(button,input,a,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--taste-focus,#a8a4f5);outline-offset:3px}
+    [hidden] {display:none !important}
+    .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:normal;overflow-wrap:anywhere;inset:8px auto auto 8px;margin:0;padding:0;border:0}
+    .icon { flex:none; display:block; }
+    p,h1,h2,h3,figure,ul,ol {margin:0}
+    .quiet {color:var(--taste-muted)}
+    .toolbar {display:flex;align-items:center;justify-content:center;gap:8px;margin-top:18px;min-height:34px}
+    .tool {min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 9px;
+      border:1px solid var(--taste-line);border-radius:7px;background:var(--taste-panel);color:var(--taste-ink);font-size:12px;line-height:17px}
+    .tool:is(:hover,:focus-visible) {border-color:var(--taste-muted)}
+    .tool:active {transform:translateY(1px)}
+    .tool:disabled {opacity:.38}
+    button[data-replay]{border-radius:999px;min-height:28px;padding-inline:10px;font-size:10px;font-weight:510;letter-spacing:.01em;}
+    button[data-replay]::before{content:"";display:block;width:0;height:0;border:4px solid transparent;border-left:6px solid currentColor;border-right:0;opacity:.68;}
+    button[data-replay][aria-pressed="true"]::before{width:6px;height:8px;border:0;border-inline:2px solid currentColor;}
+    @media(pointer:coarse){button[data-replay]{min-height:44px}}
+    @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important;scroll-behavior:auto!important}}
+
+    .hold-stage{display:grid;justify-items:center;align-content:center;min-height:297px;padding:24px 20px 18px;}
+    .confirm{width:min(100%,390px);position:relative;min-height:196px;display:grid;gap:13px;align-content:center;padding:17px;
+      border-radius:var(--taste-radius);background:var(--taste-panel);border:1px solid #272629;
+      box-shadow:0 1px #ffffff05 inset,0 12px 36px #0006;}
+    .confirm-head{display:flex;align-items:center;gap:10px;}
+    .danger-icon,.success{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:9px;border:1px solid #603338;
+      background:linear-gradient(150deg,#452429,#2b191c);color:#ec8d90;box-shadow:0 1px #ffffff0d inset}
+    h2{font-size:15px;line-height:20px;letter-spacing:-.023em;font-weight:570}
+    .confirm p{color:var(--taste-muted);font-size:11px;line-height:17px;margin-top:2px}
+    .record{display:flex;align-items:center;gap:7px;min-height:35px;background:#1d1c1f;border:1px solid #2b292e;border-radius:6px;
+      padding:5px 8px;color:#dedadf;font-size:11px;}
+    .record>.icon{color:#a5a0ab}.record>span{font:11px/16px ui-monospace,monospace;font-weight:550}.record small{margin-left:auto;color:#a6a0aa;white-space:nowrap;font-size:10px}
+    .confirm-actions{display:flex;justify-content:space-between;gap:10px;align-items:center;}
+    .secondary{background:#201f22;border-color:#313036;color:#bcb8c2;margin-left:auto;padding:0;min-width:28px;min-height:28px;border-radius:6px}
+    .hold{position:relative;isolation:isolate;min-height:39px;width:100%;overflow:hidden;padding:0 8px;
+      border:1px solid #343238;border-radius:7px;color:#eeeaf0;touch-action:none;user-select:none;
+      background:repeating-linear-gradient(90deg,#ffffff02 0 calc(100% / 28 - 1px),#0006 calc(100% / 28 - 1px) calc(100% / 28)),
+        linear-gradient(180deg,#2b292e,#242226);box-shadow:inset 0 1px #ffffff09;
+      transition:box-shadow 220ms,background 230ms,color 230ms,transform 180ms var(--taste-ease);}
+    .hold-copy{position:relative;font-size:11px;font-weight:580;letter-spacing:.004em;text-shadow:0 1px 5px #070509;
+      font-variant-numeric:tabular-nums;pointer-events:none;}
+    .hold:hover{border-color:#a55b61;box-shadow:0 2px 13px #9f394433}
+    .hold[data-contact]:focus-visible{outline:0}
+    .matrix{pointer-events:none;position:absolute;inset:4px 5px;z-index:0;display:grid;grid-template-columns:repeat(28,1fr);
+      grid-template-rows:repeat(4,1fr);align-items:center;justify-items:center;column-gap:1px}
+    .pixel{background:#817882;width:2px;height:2px;border-radius:.41px;opacity:calc(.16 + var(--r)*.24);transition:opacity 270ms,background 240ms,box-shadow 230ms}
+    .pixel[data-lit]{background:#e66a74;opacity:calc(.56 + var(--r)*.4);box-shadow:0 0 2px #c14d62;transition-duration:65ms}
+    .pixel[data-front]{background:#ffb7bf;opacity:.96;box-shadow:0 0 4px #ea7286}
+    .confirm[data-state="holding"] .hold{border-color:#713946;transform:scale(.989);box-shadow:0 0 15px #84323e43,0 1px #f996a034 inset}
+    .matrix::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:2px;
+      background:repeating-linear-gradient(90deg,#c1585c83 0 calc(100% / 28 - 1.4px),#8f3f4354 calc(100% / 28 - 1.4px) calc(100% / 28));
+      clip-path:inset(0 calc(100% - var(--hold-progress,0%)) 0 0);transition:clip-path 30ms linear;}
+    .confirm[data-state="removed"] .hold{border-color:#8b4551;color:#fff;cursor:default;opacity:1}
+    .confirm[data-state="removed"] .pixel[data-front]{background:#e66a74;}
+    .confirm[data-state="canceled"]>:is(header,.record,.confirm-actions){display:none;}
+    .receipt,.abort{display:flex;align-items:center;gap:9px;}
+    .confirm[data-state="removed"] .receipt{position:absolute;right:17px;top:17px;}
+    .confirm[data-state="removed"] :is(.receipt p,.receipt .success,[data-cancel]){display:none}
+    .receipt strong{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+    .confirm[data-state="removed"] .receipt .tool{min-height:28px;}
+    @media(max-width:380px){.confirm[data-state="removed"] .receipt{right:12px;top:12px}}
+    .receipt strong,.abort strong{font-weight:570;font-size:12px}
+    .receipt .tool,.abort .tool{margin-left:auto;flex:none;}
+    .success{border-color:#5d4b4b;background:#2e2426;color:#f4bfc2}
+    @media(max-width:380px){.hold-stage{padding-inline:12px}.confirm{padding:12px}}
+    @media(pointer:coarse){.confirm-actions button{min-height:44px}}
+
+  </style>
+  <div class="hold-stage">
+      <section class="confirm" data-state="ready">
+        <header class="confirm-head"><span class="danger-icon"><svg viewBox="0 0 16 16" width="18" height="18" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='M3.5 5h9m-8 0 .7 8h5.6l.7-8M6 5V3h4v2M7 7.5v3m2-3v3'/></svg></span>
+          <div><h2>Remove the export?</h2><p>You can undo this in the preview.</p></div>
+          <button type="button" class="tool secondary" aria-label="Cancel removal" data-cancel><svg viewBox="0 0 16 16" width="14" height="14" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 4 8 8m0-8-8 8'/></svg></button></header>
+        <div class="record"><svg viewBox="0 0 16 16" width="16" height="16" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='M4 2.5h5.5L12 5v8.5H4zm5.3.1V5H12M6 8h4m-4 2h4'/></svg><span>Old diligence export</span><small>CSV · 18 KB</small></div>
+        <div class="confirm-actions">
+          <button type="button" class="hold" aria-describedby="hold-tip">
+            <span class="matrix" aria-hidden="true"><i class="pixel" style="--r:0.000"></i><i class="pixel" style="--r:0.739"></i><i class="pixel" style="--r:0.478"></i><i class="pixel" style="--r:0.217"></i><i class="pixel" style="--r:0.957"></i><i class="pixel" style="--r:0.696"></i><i class="pixel" style="--r:0.435"></i><i class="pixel" style="--r:0.174"></i><i class="pixel" style="--r:0.913"></i><i class="pixel" style="--r:0.652"></i><i class="pixel" style="--r:0.391"></i><i class="pixel" style="--r:0.130"></i><i class="pixel" style="--r:0.870"></i><i class="pixel" style="--r:0.609"></i><i class="pixel" style="--r:0.348"></i><i class="pixel" style="--r:0.087"></i><i class="pixel" style="--r:0.826"></i><i class="pixel" style="--r:0.565"></i><i class="pixel" style="--r:0.304"></i><i class="pixel" style="--r:0.043"></i><i class="pixel" style="--r:0.783"></i><i class="pixel" style="--r:0.522"></i><i class="pixel" style="--r:0.261"></i><i class="pixel" style="--r:0.000"></i><i class="pixel" style="--r:0.739"></i><i class="pixel" style="--r:0.478"></i><i class="pixel" style="--r:0.217"></i><i class="pixel" style="--r:0.957"></i><i class="pixel" style="--r:0.696"></i><i class="pixel" style="--r:0.435"></i><i class="pixel" style="--r:0.174"></i><i class="pixel" style="--r:0.913"></i><i class="pixel" style="--r:0.652"></i><i class="pixel" style="--r:0.391"></i><i class="pixel" style="--r:0.130"></i><i class="pixel" style="--r:0.870"></i><i class="pixel" style="--r:0.609"></i><i class="pixel" style="--r:0.348"></i><i class="pixel" style="--r:0.087"></i><i class="pixel" style="--r:0.826"></i><i class="pixel" style="--r:0.565"></i><i class="pixel" style="--r:0.304"></i><i class="pixel" style="--r:0.043"></i><i class="pixel" style="--r:0.783"></i><i class="pixel" style="--r:0.522"></i><i class="pixel" style="--r:0.261"></i><i class="pixel" style="--r:0.000"></i><i class="pixel" style="--r:0.739"></i><i class="pixel" style="--r:0.478"></i><i class="pixel" style="--r:0.217"></i><i class="pixel" style="--r:0.957"></i><i class="pixel" style="--r:0.696"></i><i class="pixel" style="--r:0.435"></i><i class="pixel" style="--r:0.174"></i><i class="pixel" style="--r:0.913"></i><i class="pixel" style="--r:0.652"></i><i class="pixel" style="--r:0.391"></i><i class="pixel" style="--r:0.130"></i><i class="pixel" style="--r:0.870"></i><i class="pixel" style="--r:0.609"></i><i class="pixel" style="--r:0.348"></i><i class="pixel" style="--r:0.087"></i><i class="pixel" style="--r:0.826"></i><i class="pixel" style="--r:0.565"></i><i class="pixel" style="--r:0.304"></i><i class="pixel" style="--r:0.043"></i><i class="pixel" style="--r:0.783"></i><i class="pixel" style="--r:0.522"></i><i class="pixel" style="--r:0.261"></i><i class="pixel" style="--r:0.000"></i><i class="pixel" style="--r:0.739"></i><i class="pixel" style="--r:0.478"></i><i class="pixel" style="--r:0.217"></i><i class="pixel" style="--r:0.957"></i><i class="pixel" style="--r:0.696"></i><i class="pixel" style="--r:0.435"></i><i class="pixel" style="--r:0.174"></i><i class="pixel" style="--r:0.913"></i><i class="pixel" style="--r:0.652"></i><i class="pixel" style="--r:0.391"></i><i class="pixel" style="--r:0.130"></i><i class="pixel" style="--r:0.870"></i><i class="pixel" style="--r:0.609"></i><i class="pixel" style="--r:0.348"></i><i class="pixel" style="--r:0.087"></i><i class="pixel" style="--r:0.826"></i><i class="pixel" style="--r:0.565"></i><i class="pixel" style="--r:0.304"></i><i class="pixel" style="--r:0.043"></i><i class="pixel" style="--r:0.783"></i><i class="pixel" style="--r:0.522"></i><i class="pixel" style="--r:0.261"></i><i class="pixel" style="--r:0.000"></i><i class="pixel" style="--r:0.739"></i><i class="pixel" style="--r:0.478"></i><i class="pixel" style="--r:0.217"></i><i class="pixel" style="--r:0.957"></i><i class="pixel" style="--r:0.696"></i><i class="pixel" style="--r:0.435"></i><i class="pixel" style="--r:0.174"></i><i class="pixel" style="--r:0.913"></i><i class="pixel" style="--r:0.652"></i><i class="pixel" style="--r:0.391"></i><i class="pixel" style="--r:0.130"></i><i class="pixel" style="--r:0.870"></i><i class="pixel" style="--r:0.609"></i><i class="pixel" style="--r:0.348"></i><i class="pixel" style="--r:0.087"></i><i class="pixel" style="--r:0.826"></i><i class="pixel" style="--r:0.565"></i><i class="pixel" style="--r:0.304"></i><i class="pixel" style="--r:0.043"></i></span><span class="hold-copy">Hold to remove</span>
+          </button>
+        </div>
+        <span class="sr" id="hold-tip">Hold for one and a half seconds. Release early or press Escape to cancel. Use Enter or Space to hold with the keyboard.</span>
+        <div class="receipt" hidden aria-live="polite"><span class="success"><svg viewBox="0 0 16 16" width="18" height="18" class="icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d='m4 8 2.5 2.5 5.5-5.5'/></svg></span><div><strong>Old diligence export removed</strong><p>Preview item only.</p></div><button type="button" data-undo class="tool">Undo</button></div>
+        <div class="abort" hidden aria-live="polite"><div><strong>Removal canceled</strong><p>Old diligence export is still available.</p></div><button type="button" data-resume class="tool">Review again</button></div>
+        <span class="sr" role="status" data-hold-status></span>
+      </section>
+    </div>
+</template>
+<script data-demo-runtime>
+function mountDemo(root, factory) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const el = selector => root.querySelector(selector);
+  const all = selector => [...root.querySelectorAll(selector)];
+  const on = (target, event, handler, options = {}) =>
+    target?.addEventListener(event, handler, {...options,signal});
+  const clock = new Set();
+  const later = (callback, ms) => {
+    const timer = setTimeout(() => {clock.delete(timer);callback();},ms);
+    clock.add(timer);
+    return timer;
+  };
+  const clear = timer => {clearTimeout(timer);clock.delete(timer);};
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const stop = factory({root,el,all,on,later,clear,reduced,signal});
+  return () => {
+    controller.abort();
+    for (const timer of clock) clearTimeout(timer);
+    stop?.();
+  };
+}
+function observedReplay(ctx, start, stop, interval) {
+  const {root,el,on,later,clear,reduced}=ctx;
+  const button=el('[data-replay]');
+  if(!button) return;
+  const autoplay=!new URLSearchParams(location.search).has('hands-on');
+  let running=false, timer=null, seen=false;
+  const sync=()=>{
+    button.setAttribute('aria-pressed',String(running));
+    button.textContent=running?'Pause demo':'Play demo';
+  };
+  const quit=()=>{
+    if(!running)return;
+    running=false;
+    clear(timer);
+    stop?.();
+    sync();
+  };
+  const step=()=>{
+    if(!running)return;
+    start();
+    timer=later(step,interval);
+  };
+  const play=(autostart=false)=>{
+    if(reduced.matches || running)return;
+    running=true;
+    sync();
+    if(autostart)timer=later(step,520);
+    else step();
+  };
+  on(button,'click',()=>running?quit():play());
+  on(root,'pointerdown',event=>{if(!event.composedPath().includes(button))quit();},{capture:true});
+  on(root,'keydown',event=>{if(event.key!=='Tab'&&!event.composedPath().includes(button))quit();},{capture:true});
+  const motionChange=()=>{
+    button.disabled=reduced.matches;
+    if(reduced.matches)quit();
+  };
+  on(reduced,'change',motionChange);
+  on(document,'visibilitychange',()=>{if(document.hidden)quit();});
+  motionChange();
+  sync();
+  const observer=new IntersectionObserver(([entry])=>{
+    if(entry.isIntersecting&&!seen){seen=true;if(autoplay)play(true);}
+    else if(!entry.isIntersecting&&running){quit();}
+  },{threshold:.6});
+  observer.observe(root.host);
+  on(ctx.signal,'abort',()=>observer.disconnect(),{once:true});
+}
+</script>
+<script data-piece-script="signature">
+taste.setup("signature",root=>mountDemo(root,ctx=>{
+      const {el,all,on,later,clear,reduced}=ctx;
+      const card=el('.confirm'),hold=el('.hold'),cells=all('.pixel'),status=el('[data-hold-status]');
+      const copy=el('.hold-copy'),undo=el('[data-undo]'),resume=el('[data-resume]'),title=el('.confirm h2');
+      const readyTitle=title.textContent,completeTitle=readyTitle.includes('export')?'Export removed':'Draft removed';
+      let started=null,frame=0,auto=[],automatic=false,contact=null,lastTenths=-1,lastColumn=-1;
+      const paint=value=>{
+        const column=Math.floor(value*28);
+        if(lastColumn===column)return;
+        lastColumn=column;
+        card.style.setProperty('--hold-progress',(column/28*100)+'%');
+        for(const [i,cell] of cells.entries()){
+          cell.toggleAttribute('data-lit',i%28<column);
+          cell.toggleAttribute('data-front',column>0&&i%28===column-1);
+        }
+      };
+      const end=takeFocus=>{
+        started=null;contact=null;delete hold.dataset.contact;cancelAnimationFrame(frame);paint(1);
+        copy.textContent='Removed';title.textContent=completeTitle;hold.disabled=true;
+        card.dataset.state='removed';el('.receipt').hidden=false;el('.abort').hidden=true;
+        status.textContent='Sample item removed';
+        if(takeFocus)undo.focus();
+      };
+      const reset=(focus=false)=>{
+        started=null;contact=null;delete hold.dataset.contact;cancelAnimationFrame(frame);paint(0);card.dataset.state='ready';
+        copy.textContent='Hold to remove';title.textContent=readyTitle;hold.disabled=false;el('.receipt').hidden=true;el('.abort').hidden=true;status.textContent='';
+        if(focus)hold.focus();
+      };
+      const abort=(message='Released early. Item kept.')=>{
+        if(started===null)return;
+        const remaining=Math.max(0,lastColumn)/28,now=performance.now();
+        started=null;contact=null;delete hold.dataset.contact;cancelAnimationFrame(frame);
+        card.dataset.state='ready';copy.textContent='Hold to remove';status.textContent=message;
+        if(reduced.matches){paint(0);return;}
+        const drain=time=>{
+          const t=Math.min(1,(time-now)/265);
+          paint(remaining*(1-t)**1.5);
+          if(t<1)frame=requestAnimationFrame(drain);
+        };
+        frame=requestAnimationFrame(drain);
+      };
+      const begin=(preview=false)=>{
+        if(card.dataset.state!=='ready')return;
+        cancelAnimationFrame(frame);paint(0);started=performance.now();lastTenths=-1;card.dataset.state='holding';status.textContent='Holding to remove';
+        const tick=now=>{
+          if(started===null)return;
+          const p=Math.min((now-started)/1500,1);
+          if(!reduced.matches)paint(p);
+          const tenths=Math.max(1,Math.ceil((1-p)*15));
+          if(tenths!==lastTenths){lastTenths=tenths;copy.textContent='Removing in '+(tenths/10).toFixed(1)+' s';}
+          if(p>=1)end(!preview);else frame=requestAnimationFrame(tick);
+        };
+        frame=requestAnimationFrame(tick);
+      };
+      on(hold,'pointerdown',event=>{
+        if(event.button!==0)return;
+        event.preventDefault();hold.focus({preventScroll:true});hold.setPointerCapture(event.pointerId);
+        hold.dataset.contact='';contact={id:event.pointerId,slop:event.pointerType==='touch'?14:7};begin();
+      });
+      on(hold,'contextmenu',e=>e.preventDefault());
+      on(hold,'pointermove',event=>{
+        if(contact?.id!==event.pointerId)return;
+        const box=hold.getBoundingClientRect(),s=contact.slop;
+        if(event.clientX<box.left-s||event.clientX>box.right+s||event.clientY<box.top-s||event.clientY>box.bottom+s){
+          abort('Hold canceled. Item kept.');
+        }
+      });
+      for(const event of ['pointerup','lostpointercapture','pointercancel','blur'])on(hold,event,()=>abort());
+      on(hold,'keydown',event=>{
+        if(event.key===' '||event.key==='Enter'){event.preventDefault();if(!event.repeat)begin();}
+        if(event.key==='Escape'){event.preventDefault();abort('Hold canceled. Item kept.');}
+      });
+      on(hold,'keyup',event=>{if(event.key===' '||event.key==='Enter'){event.preventDefault();abort();}});
+      on(el('[data-cancel]'),'click',()=>{
+        reset();card.dataset.state='canceled';el('.abort').hidden=false;resume.focus();
+      });
+      on(undo,'click',()=>{reset(true);status.textContent='Sample restored';});
+      on(resume,'click',()=>reset(true));
+      const stop=()=>{auto.forEach(clear);auto=[];if(automatic)reset();automatic=false;};
+      observedReplay(ctx,()=>{
+        stop();automatic=true;reset();
+        auto=[later(()=>begin(true),500),later(()=>abort(),1090),later(()=>begin(true),1830),later(()=>reset(),4350)];
+      },stop,5500);
+      return ()=>cancelAnimationFrame(frame);
+    }));
+</script>
+<script data-piece-script="application">
+taste.setup("application",root=>mountDemo(root,ctx=>{
+      const {el,all,on,later,clear,reduced}=ctx;
+      const card=el('.confirm'),hold=el('.hold'),cells=all('.pixel'),status=el('[data-hold-status]');
+      const copy=el('.hold-copy'),undo=el('[data-undo]'),resume=el('[data-resume]'),title=el('.confirm h2');
+      const readyTitle=title.textContent,completeTitle=readyTitle.includes('export')?'Export removed':'Draft removed';
+      let started=null,frame=0,auto=[],automatic=false,contact=null,lastTenths=-1,lastColumn=-1;
+      const paint=value=>{
+        const column=Math.floor(value*28);
+        if(lastColumn===column)return;
+        lastColumn=column;
+        card.style.setProperty('--hold-progress',(column/28*100)+'%');
+        for(const [i,cell] of cells.entries()){
+          cell.toggleAttribute('data-lit',i%28<column);
+          cell.toggleAttribute('data-front',column>0&&i%28===column-1);
+        }
+      };
+      const end=takeFocus=>{
+        started=null;contact=null;delete hold.dataset.contact;cancelAnimationFrame(frame);paint(1);
+        copy.textContent='Removed';title.textContent=completeTitle;hold.disabled=true;
+        card.dataset.state='removed';el('.receipt').hidden=false;el('.abort').hidden=true;
+        status.textContent='Sample item removed';
+        if(takeFocus)undo.focus();
+      };
+      const reset=(focus=false)=>{
+        started=null;contact=null;delete hold.dataset.contact;cancelAnimationFrame(frame);paint(0);card.dataset.state='ready';
+        copy.textContent='Hold to remove';title.textContent=readyTitle;hold.disabled=false;el('.receipt').hidden=true;el('.abort').hidden=true;status.textContent='';
+        if(focus)hold.focus();
+      };
+      const abort=(message='Released early. Item kept.')=>{
+        if(started===null)return;
+        const remaining=Math.max(0,lastColumn)/28,now=performance.now();
+        started=null;contact=null;delete hold.dataset.contact;cancelAnimationFrame(frame);
+        card.dataset.state='ready';copy.textContent='Hold to remove';status.textContent=message;
+        if(reduced.matches){paint(0);return;}
+        const drain=time=>{
+          const t=Math.min(1,(time-now)/265);
+          paint(remaining*(1-t)**1.5);
+          if(t<1)frame=requestAnimationFrame(drain);
+        };
+        frame=requestAnimationFrame(drain);
+      };
+      const begin=(preview=false)=>{
+        if(card.dataset.state!=='ready')return;
+        cancelAnimationFrame(frame);paint(0);started=performance.now();lastTenths=-1;card.dataset.state='holding';status.textContent='Holding to remove';
+        const tick=now=>{
+          if(started===null)return;
+          const p=Math.min((now-started)/1500,1);
+          if(!reduced.matches)paint(p);
+          const tenths=Math.max(1,Math.ceil((1-p)*15));
+          if(tenths!==lastTenths){lastTenths=tenths;copy.textContent='Removing in '+(tenths/10).toFixed(1)+' s';}
+          if(p>=1)end(!preview);else frame=requestAnimationFrame(tick);
+        };
+        frame=requestAnimationFrame(tick);
+      };
+      on(hold,'pointerdown',event=>{
+        if(event.button!==0)return;
+        event.preventDefault();hold.focus({preventScroll:true});hold.setPointerCapture(event.pointerId);
+        hold.dataset.contact='';contact={id:event.pointerId,slop:event.pointerType==='touch'?14:7};begin();
+      });
+      on(hold,'contextmenu',e=>e.preventDefault());
+      on(hold,'pointermove',event=>{
+        if(contact?.id!==event.pointerId)return;
+        const box=hold.getBoundingClientRect(),s=contact.slop;
+        if(event.clientX<box.left-s||event.clientX>box.right+s||event.clientY<box.top-s||event.clientY>box.bottom+s){
+          abort('Hold canceled. Item kept.');
+        }
+      });
+      for(const event of ['pointerup','lostpointercapture','pointercancel','blur'])on(hold,event,()=>abort());
+      on(hold,'keydown',event=>{
+        if(event.key===' '||event.key==='Enter'){event.preventDefault();if(!event.repeat)begin();}
+        if(event.key==='Escape'){event.preventDefault();abort('Hold canceled. Item kept.');}
+      });
+      on(hold,'keyup',event=>{if(event.key===' '||event.key==='Enter'){event.preventDefault();abort();}});
+      on(el('[data-cancel]'),'click',()=>{
+        reset();card.dataset.state='canceled';el('.abort').hidden=false;resume.focus();
+      });
+      on(undo,'click',()=>{reset(true);status.textContent='Sample restored';});
+      on(resume,'click',()=>reset(true));
+      const stop=()=>{auto.forEach(clear);auto=[];if(automatic)reset();automatic=false;};
+      observedReplay(ctx,()=>{
+        stop();automatic=true;reset();
+        auto=[later(()=>begin(true),500),later(()=>abort(),1090),later(()=>begin(true),1830),later(()=>reset(),4350)];
+      },stop,5500);
+      return ()=>cancelAnimationFrame(frame);
+    }));
+</script>
+</body>
+</html>
