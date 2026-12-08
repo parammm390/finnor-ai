@@ -322,7 +322,7 @@ export interface WorkAggregateView {
   businessEffects: Array<{ id: string; domainActionId: string | null; status: string; effect: unknown; observedResult: unknown; verification: unknown; semanticHash: string }>
   objectiveSteps: Array<{ id: string; stepNumber: number; phase: string; decisionKind: string | null; planRevisionId: string | null; planNodeId: string | null; observation: unknown; recoveryKind: string | null; failure: unknown; iterationOutcome: string | null; completedAt: string | null }>
   queryExecutions: Array<{ id: string; status: string; intent: string; resultSummary: unknown }>
-  eventWaits: Array<{ id: string; status: string; eventType: string; deadlineAt: string | null; matchedEventId: string | null }>
+  eventWaits: Array<{ id: string; status: string; expectedEventType: string; resourceType: string | null; resourceId: string | null; conditionSummary: string; deadlineAt: string | null; matchedEventId: string | null }>
   receipts: Array<{ id: string; domainActionId: string | null; actualResult: unknown; failure: unknown; finalizedAt: string | null }>
 }
 

@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import type pg from "pg";
 import { evaluateAuthority } from "@finnor/authority";
-import { attachWorkEntityTx, withTenantClientTransaction, transactionDb, type Db } from "@finnor/db";
+import { attachWorkEntityTx, CLOSING_CONDITION_CHANGED, ingestIntegrationEventTx, lockTenantWorkEventFabricTx, withTenantClientTransaction, transactionDb, type Db } from "@finnor/db";
 import { resolveParty } from "@finnor/read-models";
 import type { PartyRef } from "@finnor/shared-types";
 import { assertTransition, isMilestoneLate, isRequestOverdue } from "./state-machines";
@@ -290,6 +290,16 @@ async function getLifecycleRowForUpdate(
   return row;
 }
 
+async function publishClosingConditionChange(client: Client, ctx: PeMutationContext, row: SqlRow) {
+  await ingestIntegrationEventTx(transactionDb(client), {
+    tenantId: ctx.auth.tenantId, source: "private_equity",
+    sourceEventId: `${row.id}:${row.version}`, eventType: CLOSING_CONDITION_CHANGED,
+    resource: { type: "pe_deal", id: String(row.deal_id) },
+    evidenceRefs: [{ type: "pe_closing_condition", id: String(row.id) }],
+    trustClass: "trusted_runtime",
+  });
+}
+
 async function transitionTx(params: {
   client: Client;
   ctx: PeMutationContext;
@@ -327,11 +337,15 @@ async function transitionTx(params: {
   );
   const updated = result.rows[0];
   if (!updated) throw new PeDomainError("PE_STALE_VERSION", "PE entity changed concurrently");
+  if (params.lifecycle === "closing_condition") await publishClosingConditionChange(params.client, params.ctx, updated);
   return { row: shapePeRow(updated), changed: true, idempotent: false };
 }
 
 async function transition(params: Omit<Parameters<typeof transitionTx>[0], "client">): Promise<PeMutationResult> {
-  return peTransaction(params.ctx, (_db, client) => transitionTx({ ...params, client }));
+  return peTransaction(params.ctx, async (db, client) => {
+    if (params.lifecycle === "closing_condition") await lockTenantWorkEventFabricTx(db, params.ctx.auth.tenantId);
+    return transitionTx({ ...params, client });
+  });
 }
 
 async function createChild(
@@ -357,6 +371,7 @@ async function createChildTx(client: Client, ctx: PeMutationContext, table: stri
     created_by: source.createdBy,
     observed_at: source.observedAt,
   });
+  if (table === "pe_closing_conditions") await publishClosingConditionChange(client, ctx, row);
   return { row: shapePeRow(row), changed: true, idempotent: false };
 }
 
@@ -837,12 +852,15 @@ export async function createClosingCondition(ctx: PeMutationContext, input: {
   owner: InternalPartyRef; responsibleDealPartyId?: string; dueAt?: Date;
 }): Promise<PeMutationResult> {
   assertPeText(input.conditionText, "Closing Condition"); assertPeText(input.category, "Closing Condition category");
-  return createChild(ctx, "pe_closing_conditions", input.dealId, {
-    id: input.id, workstream_id: input.workstreamId, condition_text: input.conditionText.trim(),
-    category: input.category.trim(), required_for_close: input.requiredForClose ?? true,
-    evidence_required: input.evidenceRequired ?? true, waiver_requires_approval: input.waiverRequiresApproval ?? true,
-    owner_party_type: input.owner.partyType, owner_party_id: input.owner.partyId,
-    responsible_deal_party_id: input.responsibleDealPartyId ?? null, due_at: input.dueAt ?? null,
+  return peTransaction(ctx, async (db, client) => {
+    await lockTenantWorkEventFabricTx(db, ctx.auth.tenantId);
+    return createChildTx(client, ctx, "pe_closing_conditions", input.dealId, {
+      id: input.id, workstream_id: input.workstreamId, condition_text: input.conditionText.trim(),
+      category: input.category.trim(), required_for_close: input.requiredForClose ?? true,
+      evidence_required: input.evidenceRequired ?? true, waiver_requires_approval: input.waiverRequiresApproval ?? true,
+      owner_party_type: input.owner.partyType, owner_party_id: input.owner.partyId,
+      responsible_deal_party_id: input.responsibleDealPartyId ?? null, due_at: input.dueAt ?? null,
+    });
   });
 }
 
@@ -854,7 +872,8 @@ export async function satisfyClosingCondition(ctx: PeMutationContext, input: {
   dealId: string; closingConditionId: string; expectedVersion: number;
   documentId?: string; evidenceSourceId?: string; evidenceVersionId?: string;
 }): Promise<PeMutationResult> {
-  return peTransaction(ctx, async (_db, client) => {
+  return peTransaction(ctx, async (db, client) => {
+    await lockTenantWorkEventFabricTx(db, ctx.auth.tenantId);
     const current = await getLifecycleRowForUpdate(client, ctx.auth.tenantId, "pe_closing_conditions", input.closingConditionId);
     if (current.state === "satisfied") return { row: shapePeRow(current), changed: false, idempotent: true };
     await assertPinnedEpistemicExecution(client,ctx,"satisfy_closing_condition");

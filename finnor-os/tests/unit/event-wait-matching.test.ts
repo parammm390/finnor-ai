@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { integrationEventMatchesWait } from "@finnor/db";
+import { CLOSING_CONDITION_CHANGED, integrationEventMatchesWait } from "@finnor/db";
 
 type Event = Parameters<typeof integrationEventMatchesWait>[0];
 type Wait = Parameters<typeof integrationEventMatchesWait>[1];
@@ -90,6 +90,19 @@ function wait(overrides: Partial<Wait> = {}): Wait {
 }
 
 describe("Phase 4 deterministic event-to-wait matching", () => {
+  it("wakes a closing monitor only for a trusted change on its exact deal", () => {
+    const monitor = wait({
+      expectedEventType: CLOSING_CONDITION_CHANGED, resourceType: "pe_deal", resourceId: WORK_B,
+      subjectType: null, subjectId: null, delegationId: null,
+    });
+    const change = event({
+      eventType: CLOSING_CONDITION_CHANGED, source: "private_equity", workId: null,
+      resourceType: "pe_deal", resourceId: WORK_B, delegationId: null,
+    });
+    expect(integrationEventMatchesWait(change, monitor)).toBe(true);
+    expect(integrationEventMatchesWait({ ...change, resourceId: WORK_A }, monitor)).toBe(false);
+    expect(integrationEventMatchesWait({ ...change, trustClass: "untrusted_external" }, monitor)).toBe(false);
+  });
   it("matches exact canonical Work, PartyRef, resource, event type, and timestamp", () => {
     expect(integrationEventMatchesWait(event(), wait())).toBe(true);
   });

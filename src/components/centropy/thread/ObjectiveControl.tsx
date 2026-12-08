@@ -41,11 +41,19 @@ export function ObjectiveControl({ workId, source, compact = false, redirecting,
   const blocked = objective.state === "blocked" || objective.state === "failed"
   const workTerminal = workStatus === "completed" || workStatus === "failed" || workStatus === "cancelled"
   const needsWorkRecovery = workStatus === "failed" || workStatus === "recovery"
+  const closingWait = work.eventWaits.find(wait => wait.expectedEventType === "private_equity.closing_condition.changed"
+    && wait.resourceType === "pe_deal" && wait.resourceId
+    && ((objective.state === "waiting" && wait.status === "waiting")
+      || (wait.status === "satisfied" && wait.matchedEventId)))
+  const armed = closingWait?.status === "waiting"
+  const changed = closingWait?.status === "satisfied"
   const reason = objectiveReasonForDisplay(objective.reason, work.objectiveSteps.at(-1)?.failure)
   return <section className="ct-objective" aria-label="Durable Objective controls">
-    <div className="ct-objective__top"><span>{compact ? "WORK" : `OBJECTIVE · REVISION ${objective.revision}`}</span><strong>{objective.state.replaceAll("_", " ")}</strong></div>
-    {!compact ? <p>{objective.objective}</p> : null}
-    {reason ? <small>{reason}</small> : null}
+    <div className="ct-objective__top"><span>{closingWait ? "CLOSING RESPONSIBILITY" : compact ? "WORK" : `OBJECTIVE · REVISION ${objective.revision}`}</span><strong>{armed ? "Armed" : changed ? "Condition changed" : objective.state.replaceAll("_", " ")}</strong></div>
+    {!compact || closingWait ? <p>{objective.objective}</p> : null}
+    {armed ? <small>{closingWait?.conditionSummary}{closingWait?.deadlineAt ? ` Watch ends ${new Date(closingWait.deadlineAt).toLocaleString()}.` : ""}</small>
+      : changed ? <small role="status">A closing condition was added or changed status on this deal.</small> : null}
+    {!armed && reason ? <small>{reason}</small> : null}
     {workTerminal && !terminal && !blocked ? <p className="ct-objective__mismatch" role="status">Work is {workStatus}, while this Objective still reports {objective.state}. These are separate persisted states; inspect Work and recovery before proceeding.</p> : null}
     {needsWorkRecovery ? <p className="ct-objective__mismatch" role="status">Recover this Work through its recorded retry control before continuing the Objective.</p> : null}
     {!terminal && !needsWorkRecovery ? <div className="ct-objective__actions">

@@ -831,7 +831,7 @@ async function main(): Promise<void> {
         key: "deal-research-analyst", name: "Deal Research Analyst",
         grants: ["query:pe_world_state", "query:deal_context", "query:closing_readiness", "query:open_deal_risks", "query:open_findings"]
           .map((capability) => ({ kind: "query", capability }))
-          .concat([{ kind: "check", capability: "check:objective_success" }]),
+          .concat([{ kind: "wait", capability: "wait:event" }, { kind: "check", capability: "check:objective_success" }]),
       },
       {
         id: UNDERWRITING_PROFILE_ID, revisionId: UNDERWRITING_REVISION_ID,

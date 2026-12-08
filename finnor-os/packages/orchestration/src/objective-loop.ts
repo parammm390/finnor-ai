@@ -42,6 +42,7 @@ import {
   computerArtifacts,
   computerRuns,
   createWorkEventWaitTx,
+  CLOSING_CONDITION_CHANGED,
   delegations,
   acknowledgementRequests,
   jobs,
@@ -753,7 +754,8 @@ export async function startWorkObjective(objective: string, ctx: TenantContext, 
   const businessRoot = financialAcceptance ? null : await validateInteractionBusinessScope(ctx, interaction);
   const activeDeal = financialAcceptance ? undefined : businessRoot ? businessRoot.entityType === "pe_deal" ? businessRoot.entityId : null
     : activeRefs.find((ref) => ref.entityType === "pe_deal")?.entityId;
-  const exactReference = !options.successCondition && vertical.verticalKey === "private_equity" ? explicitStandaloneReadDeal(objective) : null;
+  const exactReference = !options.successCondition && vertical.verticalKey === "private_equity"
+    ? closingConditionMonitorDeal(objective) ?? explicitStandaloneReadDeal(objective) : null;
   if (!options.successCondition && vertical.verticalKey === "private_equity" && !activeDeal && requiresSelectedStandaloneReadDeal(objective)) {
     throw new StandaloneReadScopeError("Select the deal you want to summarize and try again.");
   }
@@ -2378,6 +2380,35 @@ function graphFromPersistence(value: unknown): PlanGraph {
   return value as unknown as PlanGraph;
 }
 
+function closingConditionMonitorDeal(objective: string): string | null {
+  return /^keep (.+?) ready to close and alert me when a condition changes[.!]?$/i.exec(objective.trim())?.[1] ?? null;
+}
+
+export function closingConditionMonitorCandidate(goal: GoalSpec, dealId: string, earliestAt: string, deadlineAt: string): CandidatePlan | null {
+  if (!closingConditionMonitorDeal(goal.objective)) return null;
+  const readiness = goal.criteria.find(({ criterion }) => criterion.kind === "private_equity_truth"
+    && criterion.dealId === dealId && criterion.entityId === dealId
+    && isRecord(criterion.requirement) && criterion.requirement.kind === "close_eligible");
+  const evidence = goal.criteria.find(({ criterion }) => criterion.kind === "decision_evidence");
+  if (!readiness || !evidence || goal.criteria.some(({ criterion }) =>
+    typeof criterion.kind !== "string"
+    || !["private_equity_truth", "decision_evidence", "no_open_execution", "all_objective_effects_verified"].includes(criterion.kind))) return null;
+  const request = { intent: "closing_readiness", dealId };
+  return {
+    version: 1, candidateKey: "closing_condition_monitor",
+    nodes: [
+      { key: "baseline", kind: "query", request, supports: [readiness.id] },
+      { key: "condition_change", kind: "wait", waitFor: {
+        eventType: CLOSING_CONDITION_CHANGED, resource: { type: "pe_deal", id: dealId },
+      },
+      earliestAt, deadlineAt, dependsOn: ["baseline"], supports: [evidence.id] },
+      ...goal.criteria.map((criterion, index): CandidatePlanNode => ({
+        key: `check_${index + 1}`, kind: "check", criterionId: criterion.id, dependsOn: ["condition_change"],
+      })),
+    ],
+  };
+}
+
 function compatibilityCandidate(decision: ObjectiveDecision, goal: GoalSpec): CandidatePlan {
   let material: CandidatePlanNode | null = null;
   if (decision.kind === "query") {
@@ -2438,7 +2469,9 @@ function planDecision(node: PlanNode): ObjectiveDecision {
       waitFor: node.waitFor as z.infer<typeof WaitForSchema>,
       ...(node.earliestAt ? { earliestAt: node.earliestAt } : {}),
       ...(node.deadlineAt ? { deadlineAt: node.deadlineAt } : {}),
-      condition: "Wait for the exact selected PlanGraph event correlation.",
+      condition: node.waitFor.eventType === CLOSING_CONDITION_CHANGED
+        ? "Waiting for a closing condition to be added or change status on this deal."
+        : "Wait for the exact selected PlanGraph event correlation.",
       reason: "Enter the selected immutable PlanGraph wait node through the durable event-wait boundary.",
       recoveryMode: node.recovery.mode,
     };
@@ -3378,7 +3411,15 @@ export class ObjectiveLoopRuntime {
         const conversationContext = await loadWorkInputConversation({ ctx, workId: params.workId, workInputId: inputs.workInputId });
         let planning: PlanningResult;
         let compatibilityDecision: ObjectiveDecision | undefined;
-        if (eligibilityDecision?.method === PORTFOLIO_REBATE_METHOD && eligibilityDecision.recommendation === "switch_to_revised") {
+        const root = inspection.work.businessRoot;
+        const monitor = inputs.verticalKey === "private_equity" && root?.entityType === "pe_deal"
+          ? closingConditionMonitorCandidate(inputs.goal, root.entityId, loop.createdAt.toISOString(), loop.deadlineAt.toISOString())
+          : null;
+        if (monitor && !this.compatibilityPlanner) {
+          planning = await new LLMPlanner(this.plugins).compileCandidatePlans({
+            ...inputs, candidates: [monitor], tenantContext: ctx, useDatabase: true,
+          });
+        } else if (eligibilityDecision?.method === PORTFOLIO_REBATE_METHOD && eligibilityDecision.recommendation === "switch_to_revised") {
           planning = await new LLMPlanner(this.plugins).compileCandidatePlans({
             candidates: [{ version: 1, candidateKey: "verify_portfolio_rebate_credit",
               nodes: inputs.goal.criteria.map((criterion, index) => ({

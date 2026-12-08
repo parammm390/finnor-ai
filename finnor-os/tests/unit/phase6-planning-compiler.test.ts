@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
+import { closingConditionMonitorCandidate } from "../../packages/orchestration/src/objective-loop";
+import { privateEquityObjectiveSuccessCondition } from "../../packages/orchestration/src/objective-success";
 import {
   buildConstraintSet,
   buildGoalSpec,
@@ -160,6 +162,28 @@ function compile(candidates: unknown[], candidateFacts: CandidateCompilationFact
 }
 
 describe("Phase 6 deterministic PlanCompiler", () => {
+  it("covers the closing-readiness truth before an exact closing condition wait", () => {
+    const dealId = "00000000-0000-4000-8000-000000000605";
+    const objective = "Keep Atlas ready to close and alert me when a condition changes";
+    const monitorGoal = buildGoalSpec({
+      objective, workId: WORK_ID, workInputId: INPUT_ID,
+      deadline: "2030-01-02T00:00:00.000Z",
+      successCondition: { ...privateEquityObjectiveSuccessCondition({ objective, dealId }) },
+    });
+    const candidate = closingConditionMonitorCandidate(monitorGoal, dealId, "2030-01-01T00:00:00.000Z", "2030-01-02T00:00:00.000Z")!;
+    const world = snapshot();
+    const result = compileAndSelectPlans({
+      candidates: [candidate], facts: [facts(candidate)], goal: monitorGoal,
+      constraints: { ...constraints(), allowedCapabilities: [...constraints().allowedCapabilities, "query:closing_readiness"] },
+      snapshot: { ...world, capabilities: [...world.capabilities, capability("query:closing_readiness", "query")] },
+    });
+    expect(result.candidates[0]?.violations).toEqual([]);
+    expect(result.selected?.graph?.nodes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: "query", request: { intent: "closing_readiness", dealId } }),
+      expect.objectContaining({ kind: "wait", waitFor: { eventType: "private_equity.closing_condition.changed", resource: { type: "pe_deal", id: dealId } } }),
+    ]));
+    expect(closingConditionMonitorCandidate(monitorGoal, WORK_ID, "2030-01-01T00:00:00.000Z", "2030-01-02T00:00:00.000Z")).toBeNull();
+  });
   it("rejects empty goals, missing accepted criteria, and model-authored hard constraints", () => {
     expect(() => buildGoalSpec({ objective: "  ", successCondition: { source: "explicit", criteria: [{}] } })).toThrow(/non-empty statement/);
     expect(() => buildGoalSpec({ objective: "Do work", successCondition: { source: "explicit", criteria: [] } })).toThrow(/at least one accepted completion criterion/);

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, eq, lte, ne, sql } from "drizzle-orm";
 import { lockTenantMaterialCutTx, type Db } from "./index";
+
 import {
   integrationEvents,
   jobs,
@@ -11,6 +12,8 @@ import {
   workWakeClaims,
   works,
 } from "./schema";
+
+export const CLOSING_CONDITION_CHANGED = "private_equity.closing_condition.changed";
 
 export interface CanonicalEventRef {
   type: string;
@@ -127,6 +130,10 @@ function hasStrongWaitCorrelation(wait: WorkEventWaitCriteria): boolean {
  * correlation such as DelegationRef, TaskRef, run id, provider conversation, or id. */
 export function integrationEventMatchesWait(event: EventRow, wait: WaitRow): boolean {
   if (event.tenantId !== wait.tenantId || event.eventType !== wait.expectedEventType) return false;
+  if (event.eventType === CLOSING_CONDITION_CHANGED && (
+    event.source !== "private_equity" || event.trustClass !== "trusted_runtime"
+    || wait.resourceType !== "pe_deal" || !wait.resourceId
+  )) return false;
   if (event.eventType === DOCUMENT_SOURCE_REVISION_EVENT && (
     event.source !== DOCUMENT_SOURCE_REVISION_SOURCE || event.trustClass !== "trusted_runtime"
     || wait.resourceType !== "document" || !wait.resourceId || !wait.applicationRef
