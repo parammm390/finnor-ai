@@ -8,37 +8,64 @@ import {
   answerIcQuestion,
   attachCanonicalDocument,
   attachIcQuestionSource,
-  beginIcPreparation,
-  closeIcVoting,
+  beginIcPreparation as beginIcPreparationExact,
+  closeIcVoting as closeIcVotingExact,
   createDeal,
+  createDealRisk,
   createIcCase,
   createIcCommitteeConfiguration,
   createIcCondition,
   createIcQuestion,
   createIcRecommendation,
   createInvestmentCase,
-  finalizeIcDecision,
+  createWorkstream,
+  finalizeIcDecision as finalizeIcDecisionExact,
   getIcWorkspace,
   groundIcMemoDocumentVersion,
-  markIcReadyForReview,
-  markIcReadyForVote,
-  openIcVoting,
-  prepareIcDecisionProposal,
+  markIcReadyForReview as markIcReadyForReviewExact,
+  markIcReadyForVote as markIcReadyForVoteExact,
+  openIcVoting as openIcVotingExact,
+  prepareIcDecisionProposal as prepareIcDecisionProposalExact,
   recordIcDissent,
-  recordIcVote,
+  recordIcVote as recordIcVoteExact,
   resolveIcQuestion,
+  resolveDealRisk,
   satisfyIcCondition,
-  selectIcMemoVersion,
+  selectIcMemoVersion as selectIcMemoVersionExact,
+  startMitigatingDealRisk,
+  supersedeIcCondition,
   withdrawIcCase,
+  waiveIcQuestion,
   type IcPolicySnapshot,
   type PeMutationContext,
-  selectPrimaryIcUnderwritingRun,
+  selectPrimaryIcUnderwritingRun as selectPrimaryIcUnderwritingRunExact,
 } from "@finnor/private-equity";
 import { migrate } from "../../packages/db/migrate";
 import { executeAttentionQueueQuery } from "@finnor/read-models";
 
 const SUPER_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
 const APP_URL = SUPER_URL.replace(/\/\/[^@]+@/, "//finnor_app:finnor_app@");
+
+function withPacket<I extends { icCaseId: string; expectedPacketRevision: string }, R>(
+  operation: (ctx: PeMutationContext, input: I) => Promise<R>,
+) {
+  return async (ctx: PeMutationContext, input: Omit<I, "expectedPacketRevision"> & { expectedPacketRevision?: string }): Promise<R> => {
+    const expectedPacketRevision = input.expectedPacketRevision
+      ?? (await getIcWorkspace(ctx, { icCaseId: input.icCaseId })).packetRevision!.id;
+    return operation(ctx, { ...input, expectedPacketRevision } as I);
+  };
+}
+
+const beginIcPreparation = withPacket(beginIcPreparationExact);
+const closeIcVoting = withPacket(closeIcVotingExact);
+const finalizeIcDecision = withPacket(finalizeIcDecisionExact);
+const markIcReadyForReview = withPacket(markIcReadyForReviewExact);
+const markIcReadyForVote = withPacket(markIcReadyForVoteExact);
+const openIcVoting = withPacket(openIcVotingExact);
+const prepareIcDecisionProposal = withPacket(prepareIcDecisionProposalExact);
+const recordIcVote = withPacket(recordIcVoteExact);
+const selectIcMemoVersion = withPacket(selectIcMemoVersionExact);
+const selectPrimaryIcUnderwritingRun = withPacket(selectPrimaryIcUnderwritingRunExact);
 
 async function canConnect(url: string): Promise<boolean> {
   const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 2_000 });
@@ -912,8 +939,10 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     const fixture = await buildRaceFixture({ stage: "READY_FOR_VOTE" });
     const before = await getIcWorkspace(ctxA, { icCaseId: fixture.icCaseId });
     const expected = Number(before.case.version);
+    const expectedPacketRevision = before.packetRevision!.id;
     const results = await Promise.allSettled([
       selectIcMemoVersion(ctxA, {
+        expectedPacketRevision,
         id: randomUUID(), icCaseId: fixture.icCaseId, expectedCaseVersion: expected,
         artifactRole: "MEMO", documentId: memoDocumentId, documentVersionId: memoVersionId,
         underwritingRunId: fixture.runId, evidenceCutoffAt: new Date(Date.now() - 1_000).toISOString(),
@@ -921,6 +950,7 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
         idempotencyKey: `p5-memo-open-race-${randomUUID()}`,
       }),
       openIcVoting(ctxA, {
+        expectedPacketRevision,
         icCaseId: fixture.icCaseId, expectedCaseVersion: expected,
         recommendationId: fixture.recommendationId, memoId: fixture.memoId, underwritingRunId: fixture.runId,
         idempotencyKey: `p5-memo-open-race-open-${randomUUID()}`,
@@ -931,6 +961,266 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     expect(["VOTING", "READY_FOR_REVIEW"]).toContain(after.case.state);
     if (after.case.state === "VOTING") expect(after.memo?.id).toBe(fixture.memoId);
     else expect(after.currentRecommendation).toBeNull();
+  }, 120_000);
+
+  it("rejects a foreign or stale packet revision even when the submitted case version is current", async () => {
+    const fixture = await buildRaceFixture({ stage: "READY_FOR_VOTE" });
+    const foreign = await buildRaceFixture({ stage: "READY_FOR_VOTE" });
+    const [before, other] = await Promise.all([votingBasis(fixture), votingBasis(foreign)]);
+    const alternate = await seedRun(tenantA, fixture.investmentCaseId, "e");
+    const pin = { icCaseId: fixture.icCaseId, expectedCaseVersion: before.caseVersion, underwritingRunId: alternate };
+    await expect(selectPrimaryIcUnderwritingRunExact(ctxA, { ...pin, expectedPacketRevision: other.workspace.packetRevision!.id }))
+      .rejects.toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
+    await selectPrimaryIcUnderwritingRunExact(ctxA, { ...pin, expectedPacketRevision: before.workspace.packetRevision!.id });
+    const after = await votingBasis(fixture);
+    expect(after.workspace.packetRevision!.id).not.toBe(before.workspace.packetRevision!.id);
+    await expect(markIcReadyForReviewExact(ctxA, {
+      icCaseId: fixture.icCaseId, expectedVersion: after.caseVersion, expectedPacketRevision: before.workspace.packetRevision!.id,
+    })).rejects.toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
+    await expect(selectPrimaryIcUnderwritingRunExact(ctxA, {
+      ...pin, expectedCaseVersion: after.caseVersion, underwritingRunId: fixture.runId, expectedPacketRevision: before.workspace.packetRevision!.id,
+    })).rejects.toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
+  }, 120_000);
+
+  it("renews review after a memo head change and counts votes only from the reopened packet", async () => {
+    const fixture = await buildRaceFixture({ stage: "VOTING" });
+    const before = await votingBasis(fixture);
+    const expectedPacketRevision = before.workspace.packetRevision!.id;
+    expect(before.workspace.controls.readyForReview).toBe(false);
+    await expect(markIcReadyForReviewExact(ctxA, {
+      icCaseId: fixture.icCaseId, expectedVersion: before.caseVersion, expectedPacketRevision,
+    })).rejects.toMatchObject({ code: "IC_INVALID_TRANSITION" });
+    const voteInput = {
+      expectedPacketRevision, icCaseId: fixture.icCaseId, recommendationId: fixture.recommendationId,
+      memoId: fixture.memoId, underwritingRunId: fixture.runId, expectedVotingBasisVersion: before.votingBasisVersion,
+      choice: "APPROVE" as const,
+    };
+    const first = await recordIcVoteExact(context(tenantA, members[0]!), { ...voteInput, idempotencyKey: randomUUID() });
+    expect(first.vote.packetRevisionId).toBe(expectedPacketRevision);
+
+    const revised = randomUUID();
+    await admin.query(
+      `INSERT INTO finnor_os.document_versions(id,tenant_id,document_id,version_ordinal,origin,format,media_type,byte_sha256,size_bytes,created_by)
+       VALUES($1,$2,$3,2,'finnor_generated','docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document',$4,100,$5)`,
+      [revised, tenantA, memoDocumentId, "b".repeat(64), ownerA],
+    );
+    await admin.query(
+      `INSERT INTO finnor_os.document_version_heads(tenant_id,document_id,kind,head_key,version_id)
+       VALUES($1,$2,'current','default',$3)
+       ON CONFLICT (tenant_id,document_id,kind,head_key) DO UPDATE SET version_id=EXCLUDED.version_id`,
+      [tenantA, memoDocumentId, revised],
+    );
+    try {
+      const after = await votingBasis(fixture);
+      expect(after.caseVersion).toBe(Number(first.case.version));
+      expect(after.workspace.packetRevision?.blockedReasons).toContain(`ARTIFACT_VERSION_CHANGED:${fixture.memoId}`);
+      expect(after.workspace.packetRevision?.changedSections).toEqual(["artifacts", "eligibility"]);
+      expect(after.workspace.artifacts.memo?.currentHeadVersionId).toBe(revised);
+      expect(after.workspace.controls).toMatchObject({ readyForReview: true, prepareDecisionProposal: false });
+      expect(after.workspace.controlBlockers.prepareDecisionProposal).toContain(`ARTIFACT_VERSION_CHANGED:${fixture.memoId}`);
+      expect(after.workspace.votes).toEqual([expect.objectContaining({ id: first.vote.id, packetRevisionId: expectedPacketRevision })]);
+      expect(after.workspace.readiness.aggregation?.counts.approve).toBe(0);
+      await expect(recordIcVoteExact(context(tenantA, members[1]!), { ...voteInput, idempotencyKey: randomUUID() }))
+        .rejects.toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
+      await expect(prepareIcDecisionProposalExact(ctxA, {
+        icCaseId: fixture.icCaseId, expectedCaseVersion: after.caseVersion, expectedVoteSetVersion: after.voteSetVersion,
+        expectedPacketRevision: after.workspace.packetRevision!.id, idempotencyKey: randomUUID(),
+      })).rejects.toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
+
+      const renew = { icCaseId: fixture.icCaseId, expectedVersion: after.caseVersion, expectedPacketRevision: after.workspace.packetRevision!.id };
+      await expect(markIcReadyForReviewExact(ctxA, { ...renew, expectedPacketRevision }))
+        .rejects.toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
+      await expect(markIcReadyForReviewExact(ctxA, { ...renew, expectedVersion: before.caseVersion }))
+        .rejects.toMatchObject({ code: "IC_STALE_PRECONDITION" });
+      const review = await markIcReadyForReviewExact(ctxA, renew);
+      expect(review.row).toMatchObject({ state: "READY_FOR_REVIEW", currentRecommendationId: null, votingOpenReceiptId: null, votingBasisVersion: null });
+      const selected = await selectIcMemoVersion(ctxA, {
+        icCaseId: fixture.icCaseId, expectedCaseVersion: Number(review.row.version),
+        artifactRole: "MEMO", documentId: memoDocumentId, documentVersionId: revised,
+        evidenceCutoffAt: new Date(Date.now() - 1_000).toISOString(), sourceCompleteness: "COMPLETE", idempotencyKey: randomUUID(),
+      });
+      const recommendation = await createIcRecommendation(ctxA, {
+        icCaseId: fixture.icCaseId, expectedCaseVersion: Number(selected.case.version), outcome: "INVEST",
+        rationale: "Reassessed on the revised memo.", idempotencyKey: randomUUID(),
+      });
+      const ready = await markIcReadyForVote(ctxA, { icCaseId: fixture.icCaseId, expectedVersion: Number(recommendation.case.version) });
+      const reopened = await openIcVoting(ctxA, {
+        icCaseId: fixture.icCaseId, expectedCaseVersion: Number(ready.row.version),
+        recommendationId: idOf(recommendation.recommendation), memoId: idOf(selected.memo), underwritingRunId: fixture.runId,
+        idempotencyKey: randomUUID(),
+      });
+      const newRound = await votingBasis(fixture);
+      expect(reopened.receiptId).not.toBe(before.workspace.case.votingOpenReceiptId);
+      expect(newRound.workspace.packetRevision?.openedRevisionId).toBe(newRound.workspace.packetRevision?.id);
+      expect(newRound.workspace.packetRevision?.id).not.toBe(expectedPacketRevision);
+      expect(newRound.workspace.readiness.aggregation?.counts.approve).toBe(0);
+      const second = await recordIcVoteExact(context(tenantA, members[0]!), {
+        ...voteInput, expectedPacketRevision: newRound.workspace.packetRevision!.id, expectedVotingBasisVersion: newRound.votingBasisVersion,
+        recommendationId: idOf(recommendation.recommendation), memoId: idOf(selected.memo), idempotencyKey: randomUUID(),
+      });
+      const voted = await votingBasis(fixture);
+      expect(voted.workspace.votes).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: first.vote.id, packetRevisionId: expectedPacketRevision }),
+        expect.objectContaining({ id: second.vote.id, packetRevisionId: newRound.workspace.packetRevision!.id }),
+      ]));
+      expect(voted.workspace.readiness.aggregation?.effectiveVotes.map((vote) => vote.id)).toEqual([second.vote.id]);
+    } finally {
+      await admin.query("UPDATE finnor_os.document_version_heads SET version_id=$3 WHERE tenant_id=$1 AND document_id=$2 AND kind='current' AND head_key='default'",
+        [tenantA, memoDocumentId, memoVersionId]);
+    }
+  }, 120_000);
+
+  it("keeps a same-case world citation stable across opening voting and casting a vote", async () => {
+    const fixture = await buildRaceFixture({ stage: "READY_FOR_VOTE" });
+    const before = await votingBasis(fixture);
+    const recommendation = await createIcRecommendation(ctxA, {
+      icCaseId: fixture.icCaseId, expectedCaseVersion: before.caseVersion, outcome: "INVEST",
+      rationale: "References the case record at citation time.",
+      sources: [{ source: { kind: "P1_WORLD", entityType: "pe_ic_case", entityId: fixture.icCaseId },
+        relationship: "REFERENCES", idempotencyKey: randomUUID() }],
+      idempotencyKey: randomUUID(),
+    });
+    const ready = await markIcReadyForVote(ctxA, { icCaseId: fixture.icCaseId, expectedVersion: Number(recommendation.case.version) });
+    const packet = (await votingBasis(fixture)).workspace.packetRevision!;
+    const basis = { icCaseId: fixture.icCaseId, recommendationId: idOf(recommendation.recommendation),
+      memoId: fixture.memoId, underwritingRunId: fixture.runId, expectedPacketRevision: packet.id };
+    const opened = await openIcVotingExact(ctxA, { ...basis, expectedCaseVersion: Number(ready.row.version), idempotencyKey: randomUUID() });
+    const vote = await recordIcVoteExact(context(tenantA, members[0]!), {
+      ...basis, expectedVotingBasisVersion: Number(opened.case.votingBasisVersion), choice: "APPROVE", idempotencyKey: randomUUID(),
+    });
+    expect(vote.vote.packetRevisionId).toBe(packet.id);
+    expect((await votingBasis(fixture)).workspace.packetRevision).toMatchObject({ id: packet.id, blockedReasons: [] });
+  }, 120_000);
+
+  it("retains expired question evidence without blocking voting after a governed waiver", async () => {
+    const fixture = await buildRaceFixture({ stage: "READY_FOR_VOTE", answeredOptionalQuestion: true });
+    const questionId = fixture.questionId!;
+    const expired = await attachIcQuestionSource(ctxA, {
+      icCaseId: fixture.icCaseId, questionId, expectedQuestionVersion: fixture.questionVersion!,
+      link: { source: { kind: "UNDERWRITING_RUN", underwritingRunId: fixture.runId }, relationship: "REFERENCES",
+        expiresAt: new Date(Date.now() - 1_000).toISOString(), idempotencyKey: randomUUID() },
+    });
+    const blocker = `SOURCE_EXPIRED:${expired.link.id}`;
+    expect((await votingBasis(fixture)).workspace.packetRevision?.blockedReasons).toContain(blocker);
+    await waiveIcQuestion(ctxA, {
+      icCaseId: fixture.icCaseId, questionId, expectedQuestionVersion: Number(expired.question.version),
+      reason: "Proceed without relying on this clarification.", idempotencyKey: randomUUID(),
+    });
+    const reviewed = await votingBasis(fixture);
+    expect(reviewed.workspace.packetRevision?.blockedReasons).not.toContain(blocker);
+    expect(reviewed.workspace.questions.find((question) => question.id === questionId)).toMatchObject({
+      state: "WAIVED", sources: expect.arrayContaining([expect.objectContaining({ id: expired.link.id })]),
+    });
+    await expect(openIcVotingExact(ctxA, {
+      icCaseId: fixture.icCaseId, recommendationId: fixture.recommendationId, memoId: fixture.memoId,
+      underwritingRunId: fixture.runId, expectedCaseVersion: reviewed.caseVersion,
+      expectedPacketRevision: reviewed.workspace.packetRevision!.id, idempotencyKey: randomUUID(),
+    })).resolves.toMatchObject({ case: { state: "VOTING" } });
+  }, 120_000);
+
+  it("blocks expired condition verification until the same condition is re-verified, even at 50 conditions", async () => {
+    const fixture = await buildRaceFixture({ stage: "CONDITIONS_PENDING" });
+    const before = await votingBasis(fixture);
+    const conditionInput = {
+      icCaseId: fixture.icCaseId, conditionType: "PRE_DECISION" as const,
+      title: "Reverify downside liquidity", description: "Verification is time-limited.",
+      ownerEmployeeId: ownerA, required: true, evidenceRequired: true,
+    };
+    const created = await createIcCondition(ctxA, {
+      ...conditionInput, expectedCaseVersion: before.caseVersion, idempotencyKey: randomUUID(),
+    });
+    const conditionId = idOf(created.condition);
+    const active = await activateIcCondition(ctxA, { icCaseId: fixture.icCaseId, conditionId, expectedConditionVersion: 1 });
+    const satisfaction = { icCaseId: fixture.icCaseId, conditionId, expectedConditionVersion: Number(active.row.version) };
+    const owner = { partyType: "employee" as const, partyId: ownerA };
+    const workstream = await createWorkstream(ctxA, { dealId: fixture.dealId, kind: "financing", name: "Liquidity review", owner });
+    const risk = await createDealRisk(ctxA, {
+      dealId: fixture.dealId, workstreamId: idOf(workstream.row), statement: "Downside liquidity is below target.", severity: "high", owner,
+    });
+    const dealRiskId = idOf(risk.row);
+    const mitigating = await startMitigatingDealRisk(ctxA, { dealRiskId, expectedVersion: Number(risk.row.version), response: "Monitor committed liquidity." });
+    const verification = { source: { kind: "PE_RISK" as const, riskId: dealRiskId },
+      relationship: "VERIFIES" as const, idempotencyKey: randomUUID() };
+    await expect(satisfyIcCondition(ctxA, {
+      ...satisfaction, verification: { ...verification, expiresAt: new Date(Date.now() - 1_000).toISOString() },
+    })).rejects.toMatchObject({ code: "IC_CONDITION_VERIFICATION_BLOCKED" });
+    expect((await votingBasis(fixture)).workspace.conditions).toContainEqual(expect.objectContaining({ id: conditionId, state: "ACTIVE", sources: [] }));
+
+    let caseVersion = (await votingBasis(fixture)).caseVersion;
+    for (let index = 1; index < 50; index++) {
+      const other = await createIcCondition(ctxA, {
+        ...conditionInput, title: `Optional condition ${index}`, required: false,
+        expectedCaseVersion: caseVersion, idempotencyKey: randomUUID(),
+      });
+      caseVersion = Number(other.case.version);
+    }
+
+    const { expiresAt } = (await admin.query<{ expiresAt: Date }>('SELECT clock_timestamp() + interval \'5 seconds\' AS "expiresAt"')).rows[0]!;
+    const first = await satisfyIcCondition(ctxA, { ...satisfaction, verification: { ...verification, expiresAt: expiresAt.toISOString() } });
+    const satisfied = await votingBasis(fixture);
+    const prepare = { icCaseId: fixture.icCaseId, expectedCaseVersion: satisfied.caseVersion,
+      expectedVoteSetVersion: satisfied.voteSetVersion, expectedPacketRevision: satisfied.workspace.packetRevision!.id };
+    const proposal = await prepareIcDecisionProposalExact(ctxA, { ...prepare, idempotencyKey: randomUUID() });
+    expect(proposal.aggregation.process.status).toBe("PROCESS_ELIGIBLE");
+    const refresh = {
+      ...satisfaction, expectedConditionVersion: Number(first.condition.version),
+      verification: { ...verification, idempotencyKey: randomUUID() },
+    };
+    await expect(satisfyIcCondition(ctxA, refresh)).rejects.toMatchObject({ code: "IC_CONDITION_VERIFICATION_BLOCKED" });
+    await admin.query("SELECT pg_sleep(GREATEST(0, EXTRACT(EPOCH FROM ($1::timestamptz-clock_timestamp()))))", [expiresAt.toISOString()]);
+
+    const blocker = `CONDITION_VERIFICATION_EXPIRED:${conditionId}`;
+    expect((await getIcWorkspace(ctxA, { icCaseId: fixture.icCaseId })).readiness.aggregation?.process.blockers).toContain(blocker);
+    const finalize = {
+      icCaseId: fixture.icCaseId, expectedCaseVersion: satisfied.caseVersion, expectedPacketRevision: prepare.expectedPacketRevision,
+      decisionProposalId: idOf(proposal.proposal), title: "Finalize with current verification", rationale: "The required condition must be verified.",
+      idempotencyKey: randomUUID(),
+    };
+    await expect(finalizeIcDecisionExact(ctxA, finalize))
+      .rejects.toMatchObject({ code: "IC_CONDITION_VERIFICATION_BLOCKED", details: { blockers: [blocker] } });
+    const blocked = await prepareIcDecisionProposalExact(ctxA, { ...prepare, idempotencyKey: randomUUID() });
+    expect(blocked.aggregation.process.blockers).toContain(blocker);
+    await expect(supersedeIcCondition(ctxA, refresh)).rejects.toMatchObject({ code: "IC_CONDITION_VERIFICATION_BLOCKED" });
+    await expect(satisfyIcCondition(ctxA, { ...refresh, expectedConditionVersion: satisfaction.expectedConditionVersion }))
+      .rejects.toMatchObject({ code: "IC_STALE_PRECONDITION" });
+    await resolveDealRisk(ctxA, { dealRiskId, expectedVersion: Number(mitigating.row.version), response: "Committed liquidity now covers the downside." });
+    await expect(satisfyIcCondition(ctxA, { ...refresh, verification: { ...refresh.verification, expiresAt: expiresAt.toISOString() } }))
+      .rejects.toMatchObject({ code: "IC_CONDITION_VERIFICATION_BLOCKED" });
+    const renewed = await satisfyIcCondition(ctxA, refresh);
+    expect(renewed.condition).toMatchObject({ id: conditionId, state: "SATISFIED", required: true, version: refresh.expectedConditionVersion + 1 });
+    await expect(satisfyIcCondition(ctxA, refresh)).resolves.toMatchObject({ idempotent: true, sourceLink: { id: renewed.sourceLink.id } });
+
+    const recovered = await votingBasis(fixture);
+    expect(recovered.workspace.conditions).toHaveLength(50);
+    expect(recovered.workspace.conditions).toContainEqual(expect.objectContaining({
+      id: conditionId, sources: expect.arrayContaining([expect.objectContaining({ id: first.sourceLink.id }), expect.objectContaining({ id: renewed.sourceLink.id })]),
+    }));
+    const currentProposal = await prepareIcDecisionProposalExact(ctxA, {
+      ...prepare, expectedCaseVersion: recovered.caseVersion, expectedVoteSetVersion: recovered.voteSetVersion, idempotencyKey: randomUUID(),
+    });
+    expect(currentProposal.aggregation.process.status).toBe("PROCESS_ELIGIBLE");
+    await expect(finalizeIcDecisionExact(ctxA, {
+      ...finalize, expectedCaseVersion: recovered.caseVersion, decisionProposalId: idOf(currentProposal.proposal), idempotencyKey: randomUUID(),
+    })).resolves.toMatchObject({ case: { state: "DECIDED" }, decision: { state: "final" } });
+  }, 120_000);
+
+  it("does not open a current packet with expired recommendation evidence", async () => {
+    const fixture = await buildRaceFixture({ stage: "READY_FOR_VOTE" });
+    const before = await votingBasis(fixture);
+    const recommendation = await createIcRecommendation(ctxA, {
+      icCaseId: fixture.icCaseId, expectedCaseVersion: before.caseVersion, outcome: "INVEST",
+      rationale: "This evidence is no longer eligible for a committee vote.",
+      sources: [{ source: { kind: "UNDERWRITING_RUN", underwritingRunId: fixture.runId }, relationship: "SUPPORTS",
+        expiresAt: new Date(Date.now() - 1_000).toISOString(), idempotencyKey: randomUUID() }],
+      idempotencyKey: randomUUID(),
+    });
+    const after = await votingBasis(fixture);
+    expect(after.workspace.packetRevision?.blockedReasons).toContain(`SOURCE_EXPIRED:${recommendation.sourceLinks[0]!.id}`);
+    await expect(markIcReadyForVoteExact(ctxA, {
+      icCaseId: fixture.icCaseId, expectedVersion: after.caseVersion,
+      expectedPacketRevision: after.workspace.packetRevision!.id,
+    })).rejects.toMatchObject({ code: "IC_PACKET_REVISION_CONFLICT" });
+    expect((await votingBasis(fixture)).workspace.votes).toHaveLength(0);
   }, 120_000);
 
   it("races Question resolution against opening voting and retains both truths when ordered safely", async () => {

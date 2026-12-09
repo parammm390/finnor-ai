@@ -13,6 +13,7 @@ const childVersion = z.number().int().min(1);
 const voteSetVersion = z.number().int().min(0);
 const boundedText = (maximum: number) => z.string().trim().min(1).max(maximum);
 const timestamp = z.string().datetime({ offset: true });
+const expectedPacketRevision = z.string().regex(/^sha256:[0-9a-f]{64}$/);
 
 const IcSourceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("EVIDENCE_VERSION"), evidenceVersionId: IcUuidSchema }).strict(),
@@ -34,6 +35,7 @@ export const IcSourceLinkSchema = z.object({
   source: IcSourceSchema,
   relationship: z.enum(["SUPPORTS", "CONTRADICTS", "ANSWERS", "VERIFIES", "REQUIRES", "REFERENCES"]),
   truthStatus: z.enum(["ATTACHED", "CONFLICTING", "STALE", "UNKNOWN"]).optional(),
+  expiresAt: timestamp.optional(),
   idempotencyKey,
 }).strict();
 
@@ -63,8 +65,10 @@ export const IcCreateCaseSchema = z.object({
 }).strict();
 
 export const IcCaseTransitionSchema = z.object({ expectedVersion: caseVersion }).strict();
+export const IcPacketTransitionSchema = IcCaseTransitionSchema.extend({ expectedPacketRevision });
 
 export const IcSelectMemoSchema = z.object({
+  expectedPacketRevision,
   expectedCaseVersion: caseVersion,
   artifactRole: z.enum(["MEMO", "DECK"]),
   documentId: IcUuidSchema,
@@ -84,6 +88,7 @@ export const IcReviewedDeckLinkSchema = z.object({
 }).strict();
 
 export const IcSelectUnderwritingRunSchema = z.object({
+  expectedPacketRevision,
   expectedCaseVersion: caseVersion,
   underwritingRunId: IcUuidSchema,
 }).strict();
@@ -128,6 +133,7 @@ export const IcRecommendationSchema = z.object({
 }).strict();
 
 export const IcOpenVotingSchema = z.object({
+  expectedPacketRevision,
   expectedCaseVersion: caseVersion,
   recommendationId: IcUuidSchema,
   memoId: IcUuidSchema,
@@ -138,6 +144,7 @@ export const IcOpenVotingSchema = z.object({
 // Deliberately no voterId/memberId/actorId/tenantId: recordIcVote derives the
 // canonical voter exclusively from the verified request context.
 export const IcVoteSchema = z.object({
+  expectedPacketRevision,
   recommendationId: IcUuidSchema,
   memoId: IcUuidSchema,
   underwritingRunId: IcUuidSchema,
@@ -184,6 +191,7 @@ export const IcWaiveConditionSchema = z.object({
 }).strict();
 
 export const IcDecisionProposalSchema = z.object({
+  expectedPacketRevision,
   expectedCaseVersion: caseVersion,
   expectedVoteSetVersion: voteSetVersion,
   idempotencyKey,
@@ -192,6 +200,7 @@ export const IcDecisionProposalSchema = z.object({
 export const IcCloseVotingSchema = IcDecisionProposalSchema;
 
 export const IcFinalizeDecisionSchema = z.object({
+  expectedPacketRevision,
   decisionProposalId: IcUuidSchema,
   expectedCaseVersion: caseVersion,
   title: boundedText(500),

@@ -582,6 +582,14 @@ async function groundIcPlannerAction(params: {
     if (process.dealId !== dealId) throw new ActionGroundingError("IC_ROOT_MISMATCH", "ICCase does not belong to the exact grounded Deal");
     groundedPayload.push({ field: "icCaseId", status: "verified" });
     entities.push({ entityType: "pe_ic_case", entityId: String(process.id), state: process.state, version: process.version });
+    if (["begin_ic_preparation","select_ic_memo_version","select_ic_underwriting_run","request_ic_memo_review","prepare_ic_decision_proposal"].includes(actionType)) {
+      const revision = workspace.packetRevision?.id;
+      if (!revision || (payload.expectedPacketRevision !== undefined && payload.expectedPacketRevision !== revision)) {
+        throw new ActionGroundingError("IC_PACKET_REVISION_CONFLICT", "The committee packet changed since it was inspected");
+      }
+      payload.expectedPacketRevision = revision;
+      groundedPayload.push({ field: "expectedPacketRevision", status: "verified" });
+    }
 
     switch (actionType) {
       case "begin_ic_preparation":
@@ -1159,6 +1167,7 @@ async function executeMutation(actionType: PrivateEquityActionType, payload: Pay
       workId: String(payload.workId), idempotencyKey: String(draft.domainActionId), governance: await governanceProof(draft, ctx.auth.tenantId, ctx.auth.employeeId ?? ctx.auth.userId),
     });
     case "begin_ic_preparation": return beginIcPreparation(ctx, {
+      expectedPacketRevision: String(payload.expectedPacketRevision),
       icCaseId: String(payload.icCaseId), expectedVersion: Number(payload.expectedCaseVersion),
     });
     case "create_ic_deck_draft": {
@@ -1277,6 +1286,7 @@ async function executeMutation(actionType: PrivateEquityActionType, payload: Pay
     }
     case "select_ic_memo_version": {
       const result = await selectIcMemoVersion(ctx, {
+        expectedPacketRevision: String(payload.expectedPacketRevision),
         id: String(payload.memoSelectionId), icCaseId: String(payload.icCaseId), expectedCaseVersion: Number(payload.expectedCaseVersion),
         artifactRole: payload.artifactRole as "MEMO" | "DECK", documentId: String(payload.documentId),
         documentVersionId: String(payload.documentVersionId), underwritingRunId: payload.underwritingRunId as string | undefined,
@@ -1286,6 +1296,7 @@ async function executeMutation(actionType: PrivateEquityActionType, payload: Pay
       return { row: result.memo, changed: !result.idempotent, idempotent: result.idempotent };
     }
     case "select_ic_underwriting_run": return selectPrimaryIcUnderwritingRun(ctx, {
+      expectedPacketRevision: String(payload.expectedPacketRevision),
       icCaseId: String(payload.icCaseId), expectedCaseVersion: Number(payload.expectedCaseVersion),
       underwritingRunId: String(payload.underwritingRunId),
     });
@@ -1313,6 +1324,7 @@ async function executeMutation(actionType: PrivateEquityActionType, payload: Pay
       return { row: result.question, changed: !result.idempotent, idempotent: result.idempotent };
     }
     case "request_ic_memo_review": return markIcReadyForReview(ctx, {
+      expectedPacketRevision: String(payload.expectedPacketRevision),
       icCaseId: String(payload.icCaseId), expectedVersion: Number(payload.expectedCaseVersion),
     });
     case "prepare_ic_recommendation": {
@@ -1355,6 +1367,7 @@ async function executeMutation(actionType: PrivateEquityActionType, payload: Pay
     }
     case "prepare_ic_decision_proposal": {
       const result = await prepareIcDecisionProposal(ctx, {
+        expectedPacketRevision: String(payload.expectedPacketRevision),
         id: String(payload.decisionProposalId), icCaseId: String(payload.icCaseId),
         expectedCaseVersion: Number(payload.expectedCaseVersion), expectedVoteSetVersion: Number(payload.expectedVoteSetVersion),
         idempotencyKey: String(draft.domainActionId),

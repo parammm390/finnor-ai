@@ -172,6 +172,7 @@ export interface UnderwritingLineage {
 
 export type IcRecord = Record<string, unknown> & { id?: string }
 export interface IcWorkspace {
+  packetRevision: { id: string; openedRevisionId: string | null; sectionHashes: Record<string, string>; changedSections: string[]; blockedReasons: string[] } | null
   viewer: { employeeId: string | null }
   case: IcRecord & { id: string; dealId: string; investmentCaseId: string; state: string; version: number; voteSetVersion: number; votingBasisVersion: number | null; currentRecommendationId: string | null; currentMemoId: string | null; primaryUnderwritingRunId: string | null }
   investmentCase: IcRecord & { id: string; title?: string; summary?: string | null; state?: string; version?: number }

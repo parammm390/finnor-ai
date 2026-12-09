@@ -131,6 +131,7 @@ export interface IcConditionSnapshot {
   type: IcConditionType;
   state: IcConditionState;
   required: boolean;
+  verificationExpired?: true;
 }
 
 export interface IcAggregationInput {
@@ -168,7 +169,16 @@ export interface IcAggregationResult {
   proposedOutcome: IcRecommendationOutcome | null;
 }
 
+export interface IcPacketRevision {
+  id: string;
+  openedRevisionId: string | null;
+  sectionHashes: Record<string, string>;
+  changedSections: string[];
+  blockedReasons: string[];
+}
+
 export interface IcWorkspaceReadModel {
+  packetRevision: IcPacketRevision | null;
   viewer: { employeeId: string | null };
   case: Record<string, unknown>;
   investmentCase: Record<string, unknown>;

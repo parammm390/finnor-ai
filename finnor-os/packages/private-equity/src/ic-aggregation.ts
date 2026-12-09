@@ -143,6 +143,9 @@ export function aggregateIcDecision(input: IcAggregationInput): IcAggregationRes
     if (condition.required && condition.type === "PRE_DECISION" && !["SATISFIED", "WAIVED", "SUPERSEDED"].includes(condition.state)) {
       blockers.push(`PRE_DECISION_CONDITION:${condition.id}`);
     }
+    if (condition.required && condition.type === "PRE_DECISION" && condition.state === "SATISFIED" && condition.verificationExpired) {
+      blockers.push(`CONDITION_VERIFICATION_EXPIRED:${condition.id}`);
+    }
   }
 
   const material = {
