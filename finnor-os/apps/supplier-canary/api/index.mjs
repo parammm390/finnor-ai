@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 const FULL_COMMIT_SHA = /^[0-9a-f]{40}$/i;
-const CURRENT_MIGRATION_HEAD = "postz_zzzzzzz_source_snapshot_seals_release.sql";
+const CURRENT_MIGRATION_HEAD = "postz_zzzzzzzz_artifact_snapshot_chunks_release.sql";
 const CUTOVER_PROTOCOL = 5;
 
 const DILIGENCE_RECORD = Object.freeze({

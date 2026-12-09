@@ -3,8 +3,10 @@ import { transactionClient, type Db } from "@finnor/db";
 import { OfficePackage } from "@finnor/ooxml";
 import { add, cmp, compileUnderwritingModel, decimal, div, FINANCIAL_CONVENTION_VERSION, mul, UNDERWRITING_ENGINE_VERSION, type Expression, type ModelNode, type UnderwritingModelIR } from "@finnor/underwriting";
 import { authorizeBeliefResources } from "./enterprise-beliefs";
-import { peTransaction, type PeClient } from "./repository";
-import { PeDomainError, PRIVATE_EQUITY_VERTICAL_KEY, type PeMutationContext } from "./types";
+import { peTransaction } from "./repository";
+import { PeDomainError, type PeMutationContext } from "./types";
+import { CITED_ENTRY_CALCULATION_SOURCE as sheetSystem, readCitedEntryTransaction as entryRead } from "./cited-entry-access";
+export { canReadCitedEntryCalculationDocument } from "./cited-entry-access";
 import { createUnderwritingRun, getUnderwritingRun, type ExplicitUnderwritingInput } from "./underwriting-repository";
 
 export interface EntrySourceRef {
@@ -62,21 +64,6 @@ function matchDefinition(patterns: RegExp[], text: string): string[] | undefined
 
 function refuse(code: string, message: string): never {
   throw new PeDomainError(code, message);
-}
-
-/** Reuse the authorized artifact route's scoped client throughout the cited
- * calculation owner. A read must not wait for another pool slot while holding
- * the source/authority fence. Preserve the existing active-vertical gate. */
-async function entryRead<T>(ctx: PeMutationContext, db: Db | undefined, read: (db: Db, client: PeClient) => Promise<T>): Promise<T> {
-  if (!db) return peTransaction(ctx, read, { readOnly: true });
-  const client = transactionClient(db);
-  const active = await client.query<{ vertical_key: string | null }>(
-    "SELECT finnor_os.active_tenant_vertical($1::uuid) AS vertical_key", [ctx.auth.tenantId]);
-  if (active.rows[0]?.vertical_key !== PRIVATE_EQUITY_VERTICAL_KEY) {
-    throw new PeDomainError("PE_VERTICAL_INACTIVE", "Private Equity is not the authenticated tenant's active vertical",
-      { activeVertical: active.rows[0]?.vertical_key ?? null });
-  }
-  return read(db, client);
 }
 
 export async function readCitedEntryInputs(ctx: PeMutationContext, input: {
@@ -199,7 +186,6 @@ export function citedEntryModel(currency: string, periodStart: string): Underwri
 }
 
 const sheetPart = "xl/worksheets/sheet1.xml";
-const sheetSystem = "private-equity:cited-entry-economics";
 const xmlEscape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 function calculationSheet(rows: readonly string[][]) {
@@ -256,21 +242,6 @@ export async function readCitedEntryCalculation(ctx: PeMutationContext, runId: s
     return { key, value, unit, formula, citations };
   });
   return { ...version, figures };
-}
-
-export async function canReadCitedEntryCalculationDocument(ctx: PeMutationContext, documentId: string, db?: Db): Promise<boolean> {
-  const versions = await entryRead(ctx, db, async (_db, client) => (await client.query<{ runId: string }>(`
-    SELECT source_ref "runId" FROM finnor_os.document_versions
-    WHERE tenant_id=$1 AND document_id=$2 AND source_system=$3 AND origin='finnor_generated' LIMIT 2
-  `, [ctx.auth.tenantId, documentId, sheetSystem])).rows);
-  if (!versions.length) return true;
-  if (versions.length !== 1) return false;
-  try {
-    return (await readCitedEntryCalculation(ctx, versions[0]!.runId, db))?.documentId === documentId;
-  } catch (error) {
-    if (error instanceof PeDomainError && ["PE_ENTITY_NOT_FOUND", "ENTRY_SOURCE_MISSING", "ENTRY_SOURCE_SUPERSEDED", "ENTRY_CALCULATION_CONFLICT"].includes(error.code)) return false;
-    throw error;
-  }
 }
 
 export async function runCitedEntryUnderwriting(ctx: PeMutationContext, input: {

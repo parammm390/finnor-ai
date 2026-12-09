@@ -42,6 +42,7 @@ def main():
             time.sleep(0.01)
     usage = resource.getrusage(resource.RUSAGE_CHILDREN)
     cpu_seconds = usage.ru_utime + usage.ru_stime - baseline.ru_utime - baseline.ru_stime
+    directory.mkdir(mode=0o700, exist_ok=True)
     (directory / "native-trace.json").write_text(json.dumps({
         "intervalMs": 10, "exitCode": child.returncode,
         "idleDetectedMs": None if idle_at is None else idle_at * 1000,

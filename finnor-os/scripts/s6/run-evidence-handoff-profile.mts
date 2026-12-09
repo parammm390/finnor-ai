@@ -36,7 +36,7 @@ const viewAt=async(cut:Omit<Cut,'viewId'|'nativeId'|'nativeEntityId'|'nativeVers
  const ctx={auth:{tenantId:cut.tenantId,userId:cut.principalId,employeeId:cut.principalId,role:'owner' as const},commandId:randomUUID()};
  return loadEnterpriseBeliefView(ctx,{root:cut.root,validAt:cut.validAt,knowledgeAt:cut.knowledgeAt},{recordExperience:recordExperience?undefined:false});
 };
-const closeDatabase=async()=>{const {closePool}=await import('@finnor/db');await closePool();};
+const closeDatabase=async()=>{const {closePool}=await import('../../packages/db/tenant-transaction.js');await closePool();};
 const self=fileURLToPath(import.meta.url);
 const work=process.argv[2];
 async function profile<T>(role:string,fn:()=>Promise<T>){

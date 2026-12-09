@@ -1546,5 +1546,8 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/canvas/ArtifactInspection.tsx",
   "src/components/centropy/canvas/InspectionWindow.tsx",
   "src/components/centropy/canvas/artifact-inspection-contract.ts",
-  "finnor-os/packages/db/source-disposition.ts"
+  "finnor-os/packages/db/source-disposition.ts",
+  "finnor-os/packages/artifacts/src/inspection-store.ts",
+  "finnor-os/packages/db/tenant-transaction.ts",
+  "finnor-os/packages/private-equity/src/cited-entry-access.ts"
 ] as const;

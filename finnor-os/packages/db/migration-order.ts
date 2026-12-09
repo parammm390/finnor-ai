@@ -7,6 +7,8 @@ export const migrationDependencies: Readonly<Record<string, readonly string[]>> 
   "0210_source_disposition_rights_fence.sql": ["0209_source_receipt_lineage.sql"],
   "0211_source_snapshot_seals.sql": ["0210_source_disposition_rights_fence.sql"],
   "postz_zzzzzzz_source_snapshot_seals_release.sql": ["0211_source_snapshot_seals.sql"],
+  "0212_artifact_ir_chunks.sql": ["postz_zzzzzzz_source_snapshot_seals_release.sql"],
+  "postz_zzzzzzzz_artifact_snapshot_chunks_release.sql": ["0212_artifact_ir_chunks.sql"],
   "0204_postz_w2_specialist_publication_authority.sql": [
     "0000_init.sql", // users, jobs
     "0001_local_app_role.sql",

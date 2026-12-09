@@ -2335,13 +2335,13 @@ export async function groundIcSourceReference(ctx: PeMutationContext, input: {
       case "ARTIFACT_ANCHOR":
         sourceId = `${input.source.documentVersionId}:${input.source.anchorId}:${input.source.anchorHash}`;
         row = (await client.query<SqlRow>(
-          `SELECT snapshot.id,snapshot.version_id,node
+          `SELECT snapshot.version_id,node
              FROM finnor_os.artifact_ir_snapshots snapshot
              JOIN finnor_os.document_versions version
-               ON version.tenant_id=snapshot.tenant_id AND version.id=snapshot.version_id,
-             LATERAL jsonb_array_elements(snapshot.ir->'nodes') node
+               ON version.tenant_id=snapshot.tenant_id AND version.id=snapshot.version_id
+             CROSS JOIN LATERAL finnor_os.artifact_ir_anchor(snapshot,$4,$5) node
             WHERE snapshot.tenant_id=$1 AND version.document_id=$2 AND snapshot.version_id=$3
-              AND node->>'id'=$4 AND node->>'hash'=$5
+              AND node IS NOT NULL
             ORDER BY snapshot.created_at DESC LIMIT 1`,
           [ctx.auth.tenantId, input.source.documentId, input.source.documentVersionId,
             input.source.anchorId, input.source.anchorHash],

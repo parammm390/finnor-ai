@@ -1,5 +1,5 @@
 /** Minimal append verifier. Business reasoning, compilation and projections live outside this process. */
-import { createHash, createPrivateKey, createPublicKey, randomUUID, sign, verify, timingSafeEqual, createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, hash as digest, randomUUID, sign, verify, timingSafeEqual, createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { mkdir, readFile, open, rename, lstat, realpath, type FileHandle } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -24,8 +24,8 @@ const list=(v:any,maximum=256):any[]=>Array.isArray(v)&&v.length<=maximum?v:deny
 const hex=(v:any):string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)?v:deny(400,'EXPECTED_SHA256');
 const instant=(v:any):string=>typeof v==='string'&&Number.isFinite(Date.parse(v))?v:deny(400,'EXPECTED_INSTANT');
 const exactKeys=(v:ObjectValue,keys:string[])=>{if(Object.keys(v).some(k=>!keys.includes(k)))deny(400,'UNSUPPORTED_REQUEST_FIELD');};
-const hash=(v:unknown)=>createHash('sha256').update(canonical(v)).digest('hex');
-const bytesHash=(b:Uint8Array|string)=>createHash('sha256').update(b).digest('hex');
+const bytesHash=(b:Uint8Array|string)=>digest('sha256',b);
+const hash=(v:unknown)=>bytesHash(canonical(v));
 const nativeRequire=createRequire(import.meta.url);
 interface Owner { tokenHash:string; owner:string; tenantId:string; principalId:string; rightsRefs:string[]; append:boolean; read:boolean; sealedAppend:boolean; sealedRead:boolean; protectedExecution?:boolean; dispatch?:boolean }
 type Reference = EvidenceReference<Json>;
@@ -52,6 +52,17 @@ interface ReferenceFrames {
  footprint:{content:JsonFootprint;receipt:JsonFootprint};
 }
 interface Configuration { policy:ObjectValue; release:ObjectValue; signerPath:string; protectedDirectory:string; contentDirectory:string; sealedEncryptionKeyPath?:string; dispatchConfigPath?:string }
+interface ReleasePlan {
+ body:ObjectValue;
+ validUntil:number;
+ sources:ReadonlyArray<{path:string;sha256:string}>;
+}
+function freezeConfig(value:unknown):void{
+ if(value!==null&&typeof value==='object'){
+  for(const child of Object.values(value))freezeConfig(child);
+  Object.freeze(value);
+ }
+}
 async function withStoredFile<T>(path:string,secret:boolean,
  scan:(fd:FileHandle,size:number,limit:number)=>Promise<T>):Promise<T>{
  // Inspect and read the same descriptor. Ordinary content can be replaced or
@@ -115,11 +126,14 @@ export class ExperienceLedger {
  private readonly contentPaths=new WeakMap<Receipt,{name:string;key:string;path:string}>();
  private readonly referenceFrames=new Map<string,ReferenceFrames>();
  private retainedReferenceBytes=0;
+ private releasePlan?:ReleasePlan;
+ private readonly witnessVerifier?:{key:ReturnType<typeof createPublicKey>;signerDigest:string};
  private flockSync:((fd:number,flags:'exnb')=>void)|null=null;
  private queue:Promise<unknown>=Promise.resolve();private queued=0;private sealedKey:Buffer|null=null;
  private constructor(private readonly config:Configuration,private readonly reviewerPublicKey:string,key:Buffer) {
   this.privateKey=createPrivateKey(key);this.publicKey=createPublicKey(config.policy.signerPublicKey);this.owners=config.policy.owners;
   this.policyDigest=hash(config.policy);this.verifierDigest=hash(config.release.sourceDigests);
+  if(config.policy.witness)this.witnessVerifier={key:createPublicKey(config.policy.witness.publicKey),signerDigest:hash(config.policy.signerPublicKey)};
   this.journalPath=join(config.protectedDirectory,'commitments.jsonl');this.anchorPath=join(config.protectedDirectory,'head.json');this.lockPath=join(config.protectedDirectory,'writer.lock');
  }
  static async open(configPath:string,pinnedReviewer:string):Promise<ExperienceLedger>{
@@ -140,6 +154,9 @@ export class ExperienceLedger {
   const key=await safeRead(config.signerPath,true);const ledger=new ExperienceLedger(config,pinnedReviewer,key);
   if(createPublicKey(ledger.privateKey).export({type:'spki',format:'pem'}).toString()!==ledger.publicKey.export({type:'spki',format:'pem'}).toString())deny(503,'SIGNER_MISMATCH');
   await ledger.verifyRelease();
+  freezeConfig(config.policy);
+  freezeConfig(config.release);
+  Object.freeze(config);
   if(!['darwin','linux'].includes(process.platform))deny(503,'WRITER_LOCK_PLATFORM_UNSUPPORTED');
   ledger.flockSync=nativeRequire('fs-ext').flockSync;
   if(typeof ledger.flockSync!=='function')deny(503,'WRITER_LOCK_SUBSTRATE_UNAVAILABLE');
@@ -148,9 +165,26 @@ export class ExperienceLedger {
   if(config.sealedEncryptionKeyPath){ledger.sealedKey=await safeRead(config.sealedEncryptionKeyPath,true);if(ledger.sealedKey.length!==32)deny(503,'SEALED_KEY_INVALID');}
   try{await ledger.acquireLock();await ledger.recover();}catch(e){await ledger.close();throw e;}return ledger;
  }
- private async verifyRelease(){
+ private compileReleasePlan():ReleasePlan{
   const {signature,...body}=this.config.release;
-  if(hash(this.config.policy)!==body.policyDigest||Date.parse(instant(body.validUntil))<=Date.now()||!verify(null,Buffer.from(canonical(body)),this.reviewerPublicKey,Buffer.from(text(signature),'base64')))deny(503,'RELEASE_AUTHORITY_INVALID_OR_EXPIRED');
+  const validUntil=Date.parse(instant(body.validUntil));
+  if(this.policyDigest!==body.policyDigest||validUntil<=Date.now()||!verify(null,Buffer.from(canonical(body)),this.reviewerPublicKey,Buffer.from(text(signature),'base64')))deny(503,'RELEASE_AUTHORITY_INVALID_OR_EXPIRED');
+  for(const pin of list(body.compatibleHistory??[],8)){exactKeys(object(pin),['releaseId','verifierDigest','policyDigest']);text(pin.releaseId);hex(pin.verifierDigest);hex(pin.policyDigest);}
+  const required=['ledger.ts','ledger-server.mts','protocol.ts','request-verifier.ts','adapter-contract.ts'].map(name=>fileURLToPath(new URL(name,import.meta.url)));
+  if(this.config.release.schema==='finnor.s6.ledger-release.v3')required.push(...['dispatch-broker.ts','broker-io.ts'].map(name=>fileURLToPath(new URL(name,import.meta.url))));
+  const fsExtDirectory=dirname(nativeRequire.resolve('fs-ext/package.json'));
+  required.push(join(fsExtDirectory,'fs-ext.js'),join(fsExtDirectory,'build/Release/fs_ext.node'),join(fsExtDirectory,'package.json'));
+  if(canonical(body.runtime)!==canonical({node:process.version,nodeAbi:process.versions.modules,platform:process.platform,arch:process.arch}))deny(503,'RELEASE_RUNTIME_MISMATCH');
+  const sources=list(body.sourceDigests);if(sources.length!==required.length)deny(503,'RELEASE_SOURCE_SET_MISMATCH');
+  return {body,validUntil,sources:required.map(path=>{
+   const source=sources.find(s=>resolve(text(s.path))===resolve(path));
+   if(!source||typeof source.sha256!=='string'||!/^[a-f0-9]{64}$/.test(source.sha256))deny(503,'RELEASE_SOURCE_DIGEST_MISMATCH');
+   return {path,sha256:source.sha256};
+  })};
+ }
+ private async verifyRelease(){
+  const {body,validUntil,sources}=this.releasePlan??=this.compileReleasePlan();
+  if(validUntil<=Date.now())deny(503,'RELEASE_AUTHORITY_INVALID_OR_EXPIRED');
   if(this.config.policy.domain==='REVIEWED_PROTECTED_DOMAIN'){
    const admission=this.config.policy.substrateAdmission;if(!admission)deny(503,'INDEPENDENT_SUBSTRATE_ADMISSION_REQUIRED');
    exactKeys(object(admission),['statement','signature']);const statement=object(admission.statement);
@@ -166,14 +200,7 @@ export class ExperienceLedger {
    if(!this.config.sealedEncryptionKeyPath||bytesHash(await safeRead(this.config.sealedEncryptionKeyPath,true))!==hex(statement.evaluatorKeyDigest)||!this.owners.some(owner=>owner.owner==='S8'&&owner.read&&owner.sealedRead&&!owner.append&&!owner.sealedAppend&&!owner.dispatch&&!owner.protectedExecution))deny(503,'INDEPENDENT_EVALUATOR_ACCESS_UNADMITTED');
    if(bytesHash(await safeRead(text(statement.evidencePath)))!==hex(statement.evidenceDigest))deny(503,'SUBSTRATE_QUALIFICATION_EVIDENCE_CHANGED');
   }
-  for(const pin of list(body.compatibleHistory??[],8)){exactKeys(object(pin),['releaseId','verifierDigest','policyDigest']);text(pin.releaseId);hex(pin.verifierDigest);hex(pin.policyDigest);}
-  const required=['ledger.ts','ledger-server.mts','protocol.ts','request-verifier.ts','adapter-contract.ts'].map(name=>fileURLToPath(new URL(name,import.meta.url)));
-  if(this.config.release.schema==='finnor.s6.ledger-release.v3')required.push(...['dispatch-broker.ts','broker-io.ts'].map(name=>fileURLToPath(new URL(name,import.meta.url))));
-  const fsExtDirectory=dirname(nativeRequire.resolve('fs-ext/package.json'));
-  required.push(join(fsExtDirectory,'fs-ext.js'),join(fsExtDirectory,'build/Release/fs_ext.node'),join(fsExtDirectory,'package.json'));
-  if(canonical(body.runtime)!==canonical({node:process.version,nodeAbi:process.versions.modules,platform:process.platform,arch:process.arch}))deny(503,'RELEASE_RUNTIME_MISMATCH');
-  const sources=list(body.sourceDigests);if(sources.length!==required.length)deny(503,'RELEASE_SOURCE_SET_MISMATCH');
-  for(const path of required){const source=sources.find(s=>resolve(text(s.path))===resolve(path));if(!source||bytesHash(await safeRead(path))!==source.sha256)deny(503,'RELEASE_SOURCE_DIGEST_MISMATCH');}
+  for(const {path,sha256} of sources)if(bytesHash(await safeRead(path))!==sha256)deny(503,'RELEASE_SOURCE_DIGEST_MISMATCH');
  }
  private async acquireLock(){
   const fd=await open(this.lockPath,constants.O_RDWR|constants.O_CREAT|constants.O_NOFOLLOW,0o600);
@@ -268,7 +295,8 @@ export class ExperienceLedger {
   * monotonic persistence. This client never supplies a rollback/reset operation. */
  private async witnessRequest(operation:'READ'|'ADVANCE',expectedHead:{sequence:number;checkpointDigest:string|null}|null,steps:ObjectValue[],deadlineAt:number){
   const witness=this.config.policy.witness,remaining=deadlineAt-Date.now();if(remaining<=0)deny(503,'WITNESS_DEADLINE_EXCEEDED');
-  const nonce=randomBytes(32).toString('hex'),body={schema:'finnor.s6.witness-request.v1',ledgerId:witness.ledgerId,signerDigest:hash(this.config.policy.signerPublicKey),operation,nonce,expectedHead,steps};
+  const verifier=this.witnessVerifier??deny(503,'WITNESS_BINDING_INVALID');
+  const nonce=randomBytes(32).toString('hex'),body={schema:'finnor.s6.witness-request.v1',ledgerId:witness.ledgerId,signerDigest:verifier.signerDigest,operation,nonce,expectedHead,steps};
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),remaining);
   try{
    const response=await fetch(witness.endpoint+'/commitment',{method:'POST',headers:{'content-type':'application/json'},redirect:'error',signal:controller.signal,body:canonical(this.signed(body))});
@@ -276,7 +304,7 @@ export class ExperienceLedger {
    const chunks:Uint8Array[]=[];let size=0;for(;;){const part=await reader.read();if(part.done)break;size+=part.value.length;if(size>65536){await reader.cancel();deny(503,'WITNESS_RESPONSE_BOUND');}chunks.push(part.value);}
    const answer=object(JSON.parse(Buffer.concat(chunks).toString())),{signature,...claim}=answer;
    exactKeys(claim,['schema','ledgerId','signerDigest','operation','nonce','sequence','checkpointDigest','acknowledgedAt']);
-   if(claim.schema!=='finnor.s6.witness-response.v1'||claim.ledgerId!==body.ledgerId||claim.signerDigest!==body.signerDigest||claim.operation!==operation||claim.nonce!==nonce||!Number.isSafeInteger(claim.sequence)||claim.sequence<0||claim.sequence>this.config.policy.maxEntries||(claim.sequence===0?claim.checkpointDigest!==null:!(/^[a-f0-9]{64}$/.test(claim.checkpointDigest)))||!verify(null,Buffer.from(canonical(claim)),witness.publicKey,Buffer.from(text(signature),'base64')))deny(503,'WITNESS_RESPONSE_INVALID');
+   if(claim.schema!=='finnor.s6.witness-response.v1'||claim.ledgerId!==body.ledgerId||claim.signerDigest!==body.signerDigest||claim.operation!==operation||claim.nonce!==nonce||!Number.isSafeInteger(claim.sequence)||claim.sequence<0||claim.sequence>this.config.policy.maxEntries||(claim.sequence===0?claim.checkpointDigest!==null:!(/^[a-f0-9]{64}$/.test(claim.checkpointDigest)))||!verify(null,Buffer.from(canonical(claim)),verifier.key,Buffer.from(text(signature),'base64')))deny(503,'WITNESS_RESPONSE_INVALID');
    instant(claim.acknowledgedAt);this.witnessedHead=answer;return {sequence:claim.sequence as number,checkpointDigest:claim.checkpointDigest as string|null};
   }catch(error){if(error instanceof LedgerFault)throw error;deny(503,'WITNESS_UNAVAILABLE');}finally{clearTimeout(timer);}
  }

@@ -1,49 +1,67 @@
 import type { Db } from "@finnor/db";
+import { ArtifactError, getArtifact, getArtifactSummary, type ArtifactActor } from "@finnor/artifacts/service";
 import {
-  ARTIFACT_WINDOW_SIZE, ArtifactError, artifactInspectionWindow, getArtifact, prepareArtifactInspection,
-  type ArtifactActor, type ArtifactInspection,
-} from "@finnor/artifacts";
+  ARTIFACT_WINDOW_SIZE, artifactInspectionWindow, locateArtifactAnchor, prepareArtifactInspection, type ArtifactInspection,
+} from "@finnor/artifacts/inspection";
+import { chunkedArtifactInspection } from "@finnor/artifacts/inspection-store";
 import { InspectionCache } from "./inspection-cache";
 
 const inspections = new InspectionCache<ArtifactInspection>(64 * 1024 * 1024, 12, 5 * 60_000);
 const key = (tenantId: string, documentId: string, versionId: string, hash: string) =>
   JSON.stringify([tenantId, documentId, versionId, hash]);
 
+type ArtifactSummary = Awaited<ReturnType<typeof getArtifactSummary>>;
+
 /** Routes check current document visibility before accessing this immutable index. */
-export function openArtifactInspection(tenantId: string, documentId: string, artifact: Awaited<ReturnType<typeof getArtifact>>, query: URLSearchParams) {
+async function inspectionReader(actor: ArtifactActor, documentId: string, artifact: ArtifactSummary, db: Db) {
   const versionId = artifact.version.id;
-  const cacheKey = key(tenantId, documentId, versionId, artifact.ir.semanticHash);
-  const index = inspections.get(cacheKey) ?? prepareArtifactInspection(documentId, versionId, artifact.ir);
-  inspections.set(cacheKey, index, index.weight);
-  let first = artifactInspectionWindow(index, index.initialSection, "", 0);
+  const { kind, semanticHash } = artifact.semantic;
+  if (artifact.inspection) {
+    return chunkedArtifactInspection(db, actor.tenantId, { documentId, versionId, semanticHash }, kind, artifact.inspection);
+  }
+  const cacheKey = key(actor.tenantId, documentId, versionId, semanticHash);
+  let index = inspections.get(cacheKey);
+  if (!index) {
+    const ir = artifact.legacyIr ?? (await getArtifact(actor, documentId, versionId, db)).ir;
+    if (ir.semanticHash !== semanticHash) throw new ArtifactError("INSPECTION_VERSION_MISMATCH");
+    index = prepareArtifactInspection(documentId, versionId, ir);
+    inspections.set(cacheKey, index, index.weight);
+  }
+  const exact = index;
+  return {
+    identity: exact.identity,
+    sections: exact.sections,
+    initialSection: exact.initialSection,
+    window: (section: string, range: string, offset: number) => artifactInspectionWindow(exact, section, range, offset),
+    locate: (anchorId: string, anchorHash: string) => locateArtifactAnchor(exact, anchorId, anchorHash),
+  };
+}
+
+export async function openArtifactInspection(actor: ArtifactActor, documentId: string, artifact: ArtifactSummary, query: URLSearchParams, db: Db) {
+  const reader = await inspectionReader(actor, documentId, artifact, db);
   const expectedHash = query.get("semanticHash");
   const section = query.get("section");
   const range = query.get("range") ?? "";
-  if (section && range.length <= 32 && (expectedHash === "" || expectedHash === index.identity.semanticHash)) {
+  let first;
+  if (section && range.length <= 32 && (expectedHash === "" || expectedHash === reader.identity.semanticHash)) {
     try {
-      first = artifactInspectionWindow(index, section, range, Number(query.get("offset") ?? "0"));
+      first = await reader.window(section, range, Number(query.get("offset") ?? "0"));
     } catch (error) {
       if (!(error instanceof ArtifactError)) throw error;
       // Saved coordinates can fall outside a newer version. Open its first window.
     }
   }
   return {
-    ...index.identity,
-    sections: index.sections,
+    ...reader.identity,
+    sections: reader.sections,
     windowSize: ARTIFACT_WINDOW_SIZE,
-    first,
+    first: first ?? await reader.window(reader.initialSection, "", 0),
   };
 }
 
 export async function readArtifactInspection(actor: ArtifactActor, documentId: string, versionId: string, hash: string, db: Db) {
   if (!/^[a-f0-9]{64}$/.test(hash)) throw new ArtifactError("INVALID_INSPECTION_HASH");
-  const cacheKey = key(actor.tenantId, documentId, versionId, hash);
-  const cached = inspections.get(cacheKey);
-  if (cached) return cached;
-
-  const artifact = await getArtifact(actor, documentId, versionId, db);
-  if (artifact.ir.semanticHash !== hash) throw new ArtifactError("INSPECTION_VERSION_MISMATCH");
-  const index = prepareArtifactInspection(documentId, versionId, artifact.ir);
-  inspections.set(cacheKey, index, index.weight);
-  return index;
+  const artifact = await getArtifactSummary(actor, documentId, versionId, db);
+  if (artifact.semantic.semanticHash !== hash) throw new ArtifactError("INSPECTION_VERSION_MISMATCH");
+  return inspectionReader(actor, documentId, artifact, db);
 }

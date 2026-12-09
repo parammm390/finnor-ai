@@ -44,13 +44,15 @@ export function safePart(name:string):string {
 }
 export interface XmlNode { name:string; local:string; uri:string; attrs:Record<string,string>; children:XmlNode[]; text:string; start:number; openEnd:number; closeStart:number; end:number; path:string }
 export const NS={sheet:'http://schemas.openxmlformats.org/spreadsheetml/2006/main',word:'http://schemas.openxmlformats.org/wordprocessingml/2006/main',presentation:'http://schemas.openxmlformats.org/presentationml/2006/main',drawing:'http://schemas.openxmlformats.org/drawingml/2006/main',rels:'http://schemas.openxmlformats.org/package/2006/relationships',officeRel:'http://schemas.openxmlformats.org/officeDocument/2006/relationships',content:'http://schemas.openxmlformats.org/package/2006/content-types'};
-export function parseXml(source: string): XmlNode {
-  const root = readXml(source, true);
+type XmlRetention = (node: XmlNode, parent: XmlNode, grandparent: XmlNode | undefined) => boolean;
+
+export function parseXml(source: string, retain?: XmlRetention): XmlNode {
+  const root = readXml(source, true, retain);
   ensure(root, "MISSING_XML_ROOT");
   return root;
 }
 
-function readXml(source: string, buildTree: boolean): XmlNode | undefined {
+function readXml(source: string, buildTree: boolean, retain?: XmlRetention): XmlNode | undefined {
   ensure(Buffer.byteLength(source) <= ARTIFACT_LIMITS.xmlBytes, "XML_TOO_LARGE");
   ensure(!/<!\s*(?:DOCTYPE|ENTITY)/i.test(source), "XML_DTD_FORBIDDEN");
   const parser = new SaxesParser({ xmlns: true, position: buildTree });
@@ -97,6 +99,8 @@ function readXml(source: string, buildTree: boolean): XmlNode | undefined {
     ensure(entry, "MALFORMED_XML");
     entry.node.end = parser.position;
     entry.node.closeStart = tag.isSelfClosing ? entry.node.openEnd : source.lastIndexOf("</", entry.node.end - 1);
+    const parent = stack.at(-1)?.node;
+    if (parent && retain && !retain(entry.node, parent, stack.at(-2)?.node)) parent.children.pop();
   });
   parser.write(source).close();
   return root;
@@ -334,7 +338,7 @@ export class OfficePackage {
     this.#office = { format, mainPart };
   }
 
-  xml(name: string): XmlNode { return parseXml(this.text(name)); }
+  xml(name: string, retain?: XmlRetention): XmlNode { return parseXml(this.text(name), retain); }
   text(name: string): string {
     const entry = this.#verified.get(name);
     ensure(entry, "MISSING_PACKAGE_PART");
@@ -522,7 +526,39 @@ export function finishIR(pkg:OfficePackage,schema:string,nodes:SemanticNode[],wa
   return { ...result, semanticHash: boundedSemanticHash(result) };
 }
 export interface SemanticChange {id:string;kind:string;before?:string;after?:string}
-export function diffIR(a:SemanticIR,b:SemanticIR):SemanticChange[]{const left=new Map(a.nodes.map(n=>[n.id,n])),right=new Map(b.nodes.map(n=>[n.id,n]));const out:SemanticChange[]=[];
- for(const id of [...new Set([...left.keys(),...right.keys()])].sort()){const x=left.get(id),y=right.get(id);if(x?.hash===y?.hash)continue;out.push({id,kind:!x?'added':!y?'removed':x.kind==='cell'?(x.data.formula!==y.data.formula?'formula-change':x.data.value!==y.data.value?'value-change':x.data.cached!==y.data.cached?'cached-value-change':'format-only'):'modified',before:x?.hash,after:y?.hash});}
- for(const id of [...new Set([...Object.keys(a.opaqueParts),...Object.keys(b.opaqueParts)])].sort())if(a.opaqueParts[id]!==b.opaqueParts[id])out.push({id,kind:'OPAQUE_PART_CHANGED',before:a.opaqueParts[id],after:b.opaqueParts[id]});return out;
+function alignedChanges(left: SemanticNode[], right: SemanticNode[]): Set<string> | undefined {
+  if (left.length !== right.length) return;
+  const changed = new Set<string>();
+  for (let index = 0; index < left.length; index++) {
+    const before = left[index]!, after = right[index]!;
+    if (before.id !== after.id) return;
+    if (before.hash !== after.hash) changed.add(before.id);
+  }
+  return changed;
+}
+
+export function diffIR(a: SemanticIR, b: SemanticIR): SemanticChange[] {
+  const changed = alignedChanges(a.nodes, b.nodes);
+  const left = new Map<string, SemanticNode>(), right = new Map<string, SemanticNode>();
+  if (!changed || changed.size) {
+    for (const node of a.nodes) if (!changed || changed.has(node.id)) left.set(node.id, node);
+    for (const node of b.nodes) if (!changed || changed.has(node.id)) right.set(node.id, node);
+  }
+  const ids = changed ?? new Set([...left.keys(), ...right.keys()]);
+  const out: SemanticChange[] = [];
+  for (const id of [...ids].sort()) {
+    const before = left.get(id), after = right.get(id);
+    if (before?.hash === after?.hash) continue;
+    let kind = !before ? "added" : !after ? "removed" : "modified";
+    if (before?.kind === "cell" && after) {
+      kind = before.data.formula !== after.data.formula ? "formula-change"
+        : before.data.value !== after.data.value ? "value-change"
+        : before.data.cached !== after.data.cached ? "cached-value-change" : "format-only";
+    }
+    out.push({ id, kind, before: before?.hash, after: after?.hash });
+  }
+  for (const id of [...new Set([...Object.keys(a.opaqueParts), ...Object.keys(b.opaqueParts)])].sort()) {
+    if (a.opaqueParts[id] !== b.opaqueParts[id]) out.push({ id, kind: "OPAQUE_PART_CHANGED", before: a.opaqueParts[id], after: b.opaqueParts[id] });
+  }
+  return out;
 }

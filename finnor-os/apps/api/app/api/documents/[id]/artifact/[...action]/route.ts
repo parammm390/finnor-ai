@@ -3,27 +3,20 @@ import {
   addArtifactLineage,
   applyArtifactPatch,
   artifactContext,
-  artifactInspectionWindow,
-  locateArtifactAnchor,
   bindArtifact,
   compareArtifacts,
   createDraft,
-  getArtifact,
-  publishArtifact,
-  publishNewArtifactToMicrosoft,
+  getArtifactSummary,
   queryArtifactIR,
-  readArtifactPublication,
-  readArtifactProviderCreation,
-  recalculateArtifactWorkbook,
   reviewArtifact,
   ArtifactError,
   type ArtifactPatch,
-  type ArtifactCreateWriteMode,
-  type ArtifactWriteMode,
-} from "@finnor/artifacts";
+} from "@finnor/artifacts/service";
+import type { ArtifactCreateWriteMode } from "@finnor/artifacts/creation";
+import type { ArtifactWriteMode } from "@finnor/artifacts/publication";
 import { readArtifactInspection } from "../../../../../../lib/artifact-inspection";
 import { requireContext } from "../../../../../../lib/auth";
-import { artifactActor, artifactErrorResponse, boundedJson, readAuthorizedArtifact, requireCurrentArtifactAuthority, requireReadableArtifact, requiredString, requiredUuid, UUID } from "../../../../../../lib/artifacts";
+import { artifactActor, artifactErrorResponse, boundedJson, readAuthorizedArtifact, requireCurrentArtifactAuthority, requiredString, requiredUuid, UUID } from "../../../../../../lib/artifacts";
 
 export const runtime = "nodejs";
 
@@ -51,22 +44,22 @@ export async function GET(req: Request, { params }: RouteParams): Promise<Respon
       let result: unknown;
       if (segment(action, 0) === "versions" && action.length === 2) {
         const versionId = requiredUuid(segment(action, 1), "INVALID_VERSION_ID");
-        const artifact = await getArtifact(actor, id, versionId, db);
-        result = { version: artifact.version, heads: artifact.heads, semanticHash: artifact.ir.semanticHash, calculationStatus: artifact.calculationStatus, warnings: artifact.ir.warnings };
+        const artifact = await getArtifactSummary(actor, id, versionId, db);
+        result = { version: artifact.version, heads: artifact.heads, semanticHash: artifact.semantic.semanticHash, calculationStatus: artifact.semantic.calculationStatus, warnings: artifact.semantic.warnings };
       } else if (segment(action, 0) === "ir" && action.length === 2) {
         const versionId = requiredUuid(segment(action, 1), "INVALID_VERSION_ID");
         const view = url.searchParams.get("view");
         if (view === "window" || view === "locate") {
-          const index = await readArtifactInspection(actor, id, versionId, url.searchParams.get("semanticHash") ?? "", db);
+          const inspection = await readArtifactInspection(actor, id, versionId, url.searchParams.get("semanticHash") ?? "", db);
           if (view === "locate") {
             const anchorId = requiredString(url.searchParams.get("anchorId"), "INVALID_ANCHOR", 2_048);
             const anchorHash = requiredString(url.searchParams.get("anchorHash"), "INVALID_ANCHOR_HASH", 64);
-            result = locateArtifactAnchor(index, anchorId, anchorHash);
+            result = await inspection.locate(anchorId, anchorHash);
             if (!result) throw new ArtifactError("ARTIFACT_ANCHOR_NOT_FOUND");
           } else {
             const range = url.searchParams.get("range") ?? "";
             if (range.length > 32) throw new ArtifactError("INVALID_INSPECTION_RANGE");
-            result = artifactInspectionWindow(index,
+            result = await inspection.window(
               requiredString(url.searchParams.get("section"), "INVALID_INSPECTION_SECTION", 512),
               range, boundedInteger(url.searchParams.get("offset"), 0));
           }
@@ -93,9 +86,11 @@ export async function GET(req: Request, { params }: RouteParams): Promise<Respon
         const context = await artifactContext(actor, id, versionId, db);
         result = context[segment(action, 0) as "comments" | "reviews" | "bindings" | "lineage"];
       } else if (segment(action, 0) === "publications" && action.length === 2) {
+        const { readArtifactPublication } = await import("@finnor/artifacts/publication");
         result = await readArtifactPublication(actor, id, requiredUuid(segment(action, 1), "INVALID_PUBLICATION_ID"), db);
         if (!result) return Response.json({ error: "Publication not found", code: "not_found" }, { status: 404 });
       } else if (segment(action, 0) === "provider-creations" && action.length === 2) {
+        const { readArtifactProviderCreation } = await import("@finnor/artifacts/creation");
         result = await readArtifactProviderCreation(actor, id, requiredUuid(segment(action, 1), "INVALID_PROVIDER_CREATION_ID"), db);
         if (!result) return Response.json({ error: "Provider creation not found", code: "not_found" }, { status: 404 });
       } else if (segment(action, 0) === "context" && action.length === 1) {
@@ -115,8 +110,8 @@ export async function POST(req: Request, { params }: RouteParams): Promise<Respo
     const { id, action } = await params;
     if (!UUID.test(id)) return Response.json({ error: "Invalid Document ID", code: "invalid_id" }, { status: 400 });
     const ctx = await requireContext(req);
-    if (segment(action, 0) !== "patches") await requireReadableArtifact(ctx, id);
-    const actor = artifactActor(ctx);
+    const actor = segment(action, 0) === "patches" ? artifactActor(ctx)
+      : await readAuthorizedArtifact(ctx, id, async (_db, current) => artifactActor(current));
     const body = await boundedJson(req);
     let result: unknown;
     let responseStatus = 201;
@@ -166,6 +161,7 @@ export async function POST(req: Request, { params }: RouteParams): Promise<Respo
     } else if (segment(action, 0) === "publish") {
       const mode = requiredString(body.mode, "INVALID_WRITE_MODE", 40) as ArtifactWriteMode;
       if (!["APP_ONLY_FILE_REPLACE", "DELEGATED_FILE_REPLACE"].includes(mode)) throw new ArtifactError("INVALID_WRITE_MODE");
+      const { publishArtifact } = await import("@finnor/artifacts/publication");
       result = await publishArtifact(actor, {
         documentId: id,
         localVersionId: requiredUuid(body.localVersionId, "INVALID_LOCAL_VERSION"),
@@ -177,6 +173,7 @@ export async function POST(req: Request, { params }: RouteParams): Promise<Respo
       const mode = requiredString(body.mode, "INVALID_WRITE_MODE", 40) as ArtifactCreateWriteMode;
       if (!["APP_ONLY_FILE_CREATE", "DELEGATED_FILE_CREATE"].includes(mode)) throw new ArtifactError("INVALID_WRITE_MODE");
       if (body.conflictBehavior !== "fail") throw new ArtifactError("PROVIDER_CREATE_CONFLICT_BEHAVIOR_MUST_FAIL");
+      const { publishNewArtifactToMicrosoft } = await import("@finnor/artifacts/creation");
       result = await publishNewArtifactToMicrosoft(actor, {
         documentId: id,
         localVersionId: requiredUuid(body.localVersionId, "INVALID_LOCAL_VERSION"),
@@ -193,6 +190,7 @@ export async function POST(req: Request, { params }: RouteParams): Promise<Respo
       const ranges = Array.isArray(body.ranges) ? body.ranges.filter((item): item is { worksheetId: string; address: string } => {
         return Boolean(item && typeof item === "object" && typeof (item as Record<string, unknown>).worksheetId === "string" && typeof (item as Record<string, unknown>).address === "string");
       }) : [];
+      const { recalculateArtifactWorkbook } = await import("@finnor/artifacts/recalculation");
       result = await recalculateArtifactWorkbook(actor, { documentId: id, versionId: requiredUuid(body.versionId, "INVALID_VERSION_ID"), ranges });
       responseStatus = 200;
     } else {

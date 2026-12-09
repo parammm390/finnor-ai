@@ -204,7 +204,7 @@ async function insertModelInputBindings(client: PeClient, ctx: PeMutationContext
     validateSource(node);
     if (node.source.kind === "artifact_anchor") {
       const snapshot = (await client.query<{ ir: UnderwritingWorkbookIr }>(
-        `SELECT snapshot.ir FROM finnor_os.artifact_ir_snapshots snapshot
+        `SELECT finnor_os.materialize_artifact_ir(snapshot) AS ir FROM finnor_os.artifact_ir_snapshots snapshot
           JOIN finnor_os.document_versions version ON version.tenant_id=snapshot.tenant_id AND version.id=snapshot.version_id
          WHERE snapshot.tenant_id=$1 AND version.document_id=$2 AND snapshot.version_id=$3
          ORDER BY snapshot.created_at DESC LIMIT 1`,
@@ -511,7 +511,7 @@ async function resolveEvidence(client: PeClient, tenantId: string, worldAt: stri
 
 async function resolveArtifactInput(client: PeClient, tenantId: string, worldAt: string, node: InputNode, binding: InputBindingRow, periods: readonly { id: string }[]): Promise<ResolvedInput> {
   const row = (await client.query<{ created_at: Date; calculation_status: string; ir: UnderwritingWorkbookIr }>(
-    `SELECT version.created_at,snapshot.calculation_status,snapshot.ir
+    `SELECT version.created_at,snapshot.calculation_status,finnor_os.materialize_artifact_ir(snapshot) AS ir
        FROM finnor_os.document_versions version
        JOIN finnor_os.artifact_ir_snapshots snapshot ON snapshot.tenant_id=version.tenant_id AND snapshot.version_id=version.id
       WHERE version.tenant_id=$1 AND version.document_id=$2 AND version.id=$3 AND version.created_at<=$4::timestamptz

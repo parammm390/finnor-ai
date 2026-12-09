@@ -1,6 +1,6 @@
-import { ArtifactError, type ArtifactActor } from "@finnor/artifacts";
+import { ArtifactError, type ArtifactActor } from "@finnor/artifacts/service";
 import { lockSourceDispositionTx, transactionClient, withTenantTransaction, type Db } from "@finnor/db";
-import { canReadCitedEntryCalculationDocument } from "../../../packages/private-equity/src/cited-entry-underwriting";
+import { canReadCitedEntryCalculationDocument } from "../../../packages/private-equity/src/cited-entry-access";
 import { canReadGeneratedCommitteeMemo } from "../../../packages/private-equity/src/ic-memo-access";
 import { MicrosoftGraphError } from "@finnor/provider-microsoft365";
 import { ProviderAuthError } from "@finnor/security";

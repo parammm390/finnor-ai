@@ -20,6 +20,7 @@ import {
   a1,
   analyzeFormula,
   columnName,
+  editWorkbook,
   parseA1,
   parseWorkbook,
   patchWorkbook,
@@ -328,8 +329,10 @@ describe("P3 SpreadsheetIR fidelity and typed writes", () => {
     expect(changedParts(source, output)).toEqual(["xl/workbook.xml", "xl/worksheets/sheet2.xml"]);
 
     const exactDecimal = "21.5000000000000000001";
-    const exactOutput = new OfficePackage(patchWorkbook(source, [{ type: "set_number", sheetId: "2", address: "D5", value: exactDecimal, expectedHash: cell.hash }]));
+    const checked = editWorkbook(source, [{ type: "set_number", sheetId: "2", address: "D5", value: exactDecimal, expectedHash: cell.hash }]);
+    const exactOutput = new OfficePackage(checked.edited.source);
     expect(exactOutput.text("xl/worksheets/sheet2.xml")).toContain(`<v>${exactDecimal}</v>`);
+    expect(checked.readback()).toEqual(parseWorkbook(exactOutput));
   });
 
   it("edits an exact formula, removes cached truth, and marks calculation stale", () => {

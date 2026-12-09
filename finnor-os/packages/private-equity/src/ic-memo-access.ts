@@ -1,9 +1,7 @@
 import { z } from "zod";
 import { DatabaseExecutionDeadlineError, withTenantClientTransaction } from "@finnor/db";
-import { authorize, principal } from "./owner-context";
 import type { PeClient } from "./repository";
 import type { PeMutationContext } from "./types";
-import { assertCommitteeMemoRunsCurrent } from "./underwriting-repository";
 
 const sourceRefsSchema = z.array(z.string().transform(ref => {
   const [type, id, extra] = ref.split(":");
@@ -62,11 +60,13 @@ export async function canReadGeneratedCommitteeMemo(
        WHERE version.tenant_id=$1 AND version.id=ANY($2::uuid[])`, [tenant, versionIds]);
     if (documents.length !== versionIds.length) return false;
     try {
+      const { authorize } = await import("./owner-context");
       await authorize(ctx, { entityType: "pe_deal", entityId: committee.dealId }, [
         ...sources.data.filter(ref => ref.type !== "document_version"),
         { type: "document", id: documentId },
         ...documents.map(document => ({ type: "document", id: document.id })),
       ], [], scoped);
+      const { assertCommitteeMemoRunsCurrent } = await import("./underwriting-repository");
       await assertCommitteeMemoRunsCurrent(ctx, { investmentCaseId: committee.investmentCaseId, runIds }, scoped);
       return true;
     } catch (error) {
@@ -75,6 +75,6 @@ export async function canReadGeneratedCommitteeMemo(
     }
   };
   return client ? read(client) : withTenantClientTransaction(tenant, {
-    userId: principal(ctx), isolation: "repeatable read", readOnly: true,
+    userId: ctx.auth.employeeId ?? ctx.auth.userId, isolation: "repeatable read", readOnly: true,
   }, read);
 }

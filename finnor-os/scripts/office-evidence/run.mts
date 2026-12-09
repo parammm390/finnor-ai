@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { once } from "node:events";
 import pg from "pg";
-import { ingestArtifact } from "@finnor/artifacts";
+import { ingestArtifact } from "@finnor/artifacts/service";
 import { closePool, configureTenantVertical } from "@finnor/db";
 import { artifactActor } from "../../apps/api/lib/artifacts";
 import { requireContext } from "../../apps/api/lib/auth";

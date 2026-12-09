@@ -10,13 +10,23 @@ if sys.platform == "darwin":
     LIB.proc_listchildpids.argtypes = (ctypes.c_int, ctypes.c_void_p, ctypes.c_int)
     LIB.proc_pid_rusage.argtypes = (ctypes.c_int, ctypes.c_int, ctypes.c_void_p)
 
+    class MachTimebase(ctypes.Structure):
+        _fields_ = (("numerator", ctypes.c_uint32), ("denominator", ctypes.c_uint32))
+
+    SYSTEM = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+    SYSTEM.mach_timebase_info.argtypes = (ctypes.POINTER(MachTimebase),)
+    timebase = MachTimebase()
+    if SYSTEM.mach_timebase_info(ctypes.byref(timebase)) != 0 or not timebase.denominator:
+        raise RuntimeError("Cannot determine Mach CPU time units")
+
     def usage(pid):
         data = (ctypes.c_uint64 * 39)()
         if LIB.proc_pid_rusage(pid, 4, ctypes.byref(data)) != 0:
             return None
+        cpu_ticks = data[2] + data[3] + data[12] + data[13]
         return {
             "rssBytes": data[8], "footprintBytes": data[9],
-            "cpuUs": (data[2] + data[3] + data[12] + data[13]) // 1000,
+            "cpuUs": cpu_ticks * timebase.numerator // (1000 * timebase.denominator),
             "readBytes": data[18], "writeBytes": data[19], "logicalWrites": data[29],
         }
 

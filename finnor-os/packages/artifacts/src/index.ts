@@ -8,3 +8,4 @@ export * from './publication';
 export * from './recalculation';
 export * from './telemetry';
 export * from './inspection';
+export * from './inspection-store';

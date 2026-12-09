@@ -4,6 +4,7 @@ import json
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from itertools import zip_longest
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
@@ -56,17 +57,61 @@ def xml_root(archive, part):
         return XML.parse(stream).getroot()
 
 
+def local_name(element):
+    return element.tag.rsplit("}", 1)[-1]
+
+
+def worksheet_fragments(archive, part):
+    """Yield complete rows with their tree positions, then the other XML."""
+    with archive.open(part) as stream:
+        parser = XML.iterparse(stream, events=("start", "end"))
+        ancestors, ordinals, child_counts = [], [], []
+        pending = None
+        for event, element in parser:
+            if pending:
+                # The next event closes any text following the preceding row.
+                parent, row, position = pending
+                yield position, row
+                parent.remove(row)
+                pending = None
+            if event == "start":
+                ordinals.append(child_counts[-1] if child_counts else 0)
+                if child_counts:
+                    child_counts[-1] += 1
+                ancestors.append(element)
+                child_counts.append(0)
+                continue
+            if len(ancestors) > 2 and local_name(ancestors[-2]) == "sheetData" and local_name(element) == "row":
+                pending = ancestors[-2], element, tuple(ordinals)
+            ancestors.pop()
+            child_counts.pop()
+            ordinals.pop()
+        assert pending is None
+        yield None, parser.root
+
+
 def compare_sheet(before, after, part, address, value):
-    roots = [xml_root(archive, part) for archive in (before, after)]
-    cells = [root.findall(".//{*}sheetData/{*}row/{*}c") for root in roots]
-    assert [cell.attrib["r"] for cell in cells[0]] == [cell.attrib["r"] for cell in cells[1]]
-    targets = [[cell for cell in group if cell.attrib["r"] == address] for group in cells]
-    assert all(len(group) == 1 for group in targets)
-    left, right = (group[0] for group in targets)
-    assert left.attrib == right.attrib
-    assert right.find("{*}v").text == value
-    right.find("{*}v").text = left.find("{*}v").text
-    assert XML.tostring(roots[0]) == XML.tostring(roots[1])
+    count, verified = 0, 0
+    for left_fragment, right_fragment in zip_longest(
+        worksheet_fragments(before, part), worksheet_fragments(after, part),
+    ):
+        assert left_fragment is not None and right_fragment is not None
+        left_path, left = left_fragment
+        right_path, right = right_fragment
+        assert left_path == right_path
+        if left_path is not None:
+            left_cells, right_cells = left.findall("{*}c"), right.findall("{*}c")
+            count += len(left_cells)
+            assert len(left_cells) == len(right_cells)
+            for old, new in zip(left_cells, right_cells):
+                assert old.attrib["r"] == new.attrib["r"]
+                if old.attrib["r"] == address:
+                    assert old.attrib == new.attrib
+                    assert new.find("{*}v").text == value
+                    new.find("{*}v").text = old.find("{*}v").text
+                    verified += 1
+        assert XML.tostring(left) == XML.tostring(right)
+    assert verified == 1
     workbooks = [xml_root(archive, "xl/workbook.xml") for archive in (before, after)]
     calculation = workbooks[1].find("{*}calcPr")
     assert calculation.attrib == {"calcId": "0", "fullCalcOnLoad": "1", "forceFullCalc": "1"}
@@ -75,7 +120,7 @@ def compare_sheet(before, after, part, address, value):
         if node is not None:
             book.remove(node)
     assert XML.tostring(workbooks[0]) == XML.tostring(workbooks[1])
-    return len(cells[0])
+    return count
 
 
 def compare_text(before, after, part, original, replacement):

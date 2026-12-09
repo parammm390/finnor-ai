@@ -24,13 +24,18 @@ import {
   addArtifactLineage,
   applyArtifactPatch,
   artifactContext,
+  artifactInspectionWindow,
   bindArtifact,
+  chunkedArtifactInspection,
   compareArtifacts,
   createBlankArtifact,
   createDraft,
   getArtifact,
+  getArtifactSummary,
   ingestArtifact,
   instantiateArtifactTemplate,
+  locateArtifactAnchor,
+  prepareArtifactInspection,
   publishArtifact,
   publishNewArtifactToMicrosoft,
   queryArtifactIR,
@@ -378,6 +383,38 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
     const dependents = await queryArtifactIR(actorA, workbook.documentId, workbook.version.id, { dependentOf: "cell:2!D5", limit: 10 });
     expect(dependents.nodes.map((node) => node.id)).toEqual(expect.arrayContaining(["cell:1!D5", "cell:1!D6", "cell:4!D7"]));
     await expect(queryArtifactIR(actorA, workbook.documentId, workbook.version.id, { range: "A1:ZZ1000" })).rejects.toEqual(artifactError("RANGE_LIMIT"));
+  });
+
+  it("reopens immutable inspection windows across chunks in original workbook order", async () => {
+    const source = new OfficePackage(readFileSync(resolve(CORPUS, "lbo-style.xlsx")));
+    const part = "xl/worksheets/sheet2.xml";
+    const rows = Array.from({ length: 1_032 }, (_, index) => {
+      const row = index + 1000;
+      return `<row r="${row}"><c r="A${row}"><v>${row}</v></c></row>`;
+    }).join("");
+    const bytes = source.patch(new Map([[part, Buffer.from(source.text(part).replace("</sheetData>", rows + "</sheetData>"))]]), [part]);
+    const { documentId, version, ir } = await ingestArtifact(actorA, { title: "Chunked model.xlsx", bytes, origin: "manual_upload" });
+    const expected = prepareArtifactInspection(documentId, version.id, ir);
+    const target = ir.nodes.find(node => node.id === "cell:2!A1260")!;
+    await withTenant(tenantA, async db => {
+      const summary = await getArtifactSummary(actorA, documentId, version.id, db);
+      expect(summary.semantic.nodeCount).toBe(ir.nodes.length);
+      expect(summary.semantic.semanticHash).toBe(ir.semanticHash);
+      expect(summary.inspection).not.toBeNull();
+      const read = chunkedArtifactInspection(db, tenantA, expected.identity, ir.kind, summary.inspection!);
+      expect(await read.window("sheet:2", "", 120)).toEqual(artifactInspectionWindow(expected, "sheet:2", "", 120));
+      expect(await read.window("sheet:2", "A1180:A1308", 72)).toEqual(artifactInspectionWindow(expected, "sheet:2", "A1180:A1308", 72));
+      expect(await read.locate(target.id, target.hash)).toEqual(locateArtifactAnchor(expected, target.id, target.hash));
+      expect(await read.locate(target.id, "0".repeat(64))).toBeNull();
+    });
+    expect((await getArtifact(actorA, documentId, version.id)).ir).toEqual(ir);
+
+    await expect(withTenant(tenantA, db => db.execute(sql`
+      INSERT INTO finnor_os.artifact_ir_snapshots
+        (tenant_id,version_id,parser_schema,kind,semantic_hash,parse_status,fidelity_status,ir,chunked_node_count,inspection_directory)
+      VALUES (${tenantA}::uuid,${version.id}::uuid,'spreadsheet-ir.incomplete','xlsx',${ir.semanticHash},'parsed','preserved','{}',128,'{}')
+    `))).rejects.toThrow(/missing node chunks/);
+    expect((await getArtifact(actorA, documentId, version.id)).ir.semanticHash).toBe(ir.semanticHash);
   });
 
   it("applies typed patches atomically, records exact remaps/comments/review/bindings, and replays once", async () => {

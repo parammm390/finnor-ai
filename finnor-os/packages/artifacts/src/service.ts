@@ -40,6 +40,7 @@ import { parseWorkbook, editWorkbook, rangeAddresses, type SpreadsheetOperation 
 import { parseDocument, editDocument, type DocumentOperation } from "@finnor/document-ir";
 import { parsePresentation, editPresentation, patchPresentation, type PresentationOperation } from "@finnor/presentation-ir";
 import type { Role } from "@finnor/shared-types";
+import { prepareInspectionDirectory, type InspectionDirectory } from "./inspection";
 import { recordArtifactMetric } from "./telemetry";
 
 export interface ArtifactActor {
@@ -146,15 +147,44 @@ export async function saveArtifactIRSnapshot(
   ir: SemanticIR,
   calculationStatus: CalculationStatus = inferredCalculationStatus(ir),
 ): Promise<void> {
-  await db.execute(sql`
+  const chunkSize = 128; // Snapshot storage positions are checked by PostgreSQL.
+  const chunked = ir.nodes.length > chunkSize * 8;
+  const { nodes, ...manifest } = ir;
+  const inserted = await db.execute(sql`
     INSERT INTO finnor_os.artifact_ir_snapshots(
-      tenant_id,version_id,parser_schema,kind,semantic_hash,parse_status,fidelity_status,calculation_status,ir,warnings,unsupported_features
+      tenant_id,version_id,parser_schema,kind,semantic_hash,parse_status,fidelity_status,calculation_status,ir,warnings,unsupported_features,
+      chunked_node_count,inspection_directory
     ) VALUES(
       ${tenantId}::uuid,${versionId}::uuid,${ir.schema},${ir.kind},${ir.semanticHash},'parsed',
-      ${ir.kind === "pdf" ? "read_only" : "preserved"},${calculationStatus},${JSON.stringify(ir)}::jsonb,${JSON.stringify(ir.warnings)}::jsonb,
-      ${JSON.stringify(ir.warnings.filter((warning) => /UNSUPPORTED|OPAQUE|PRESERVED|EXTERNAL|DYNAMIC|OCR_REQUIRED/.test(warning)))}::jsonb
-    ) ON CONFLICT DO NOTHING
+      ${ir.kind === "pdf" ? "read_only" : "preserved"},${calculationStatus},${JSON.stringify(chunked ? manifest : ir)}::jsonb,${JSON.stringify(ir.warnings)}::jsonb,
+      ${JSON.stringify(ir.warnings.filter((warning) => /UNSUPPORTED|OPAQUE|PRESERVED|EXTERNAL|DYNAMIC|OCR_REQUIRED/.test(warning)))}::jsonb,
+      ${chunked ? nodes.length : null},${chunked ? JSON.stringify(prepareInspectionDirectory(ir, chunkSize)) : null}::jsonb
+    ) ON CONFLICT DO NOTHING RETURNING version_id
   `);
+  if (inserted.rows[0]) {
+    if (chunked) {
+      // Bound the transient JSONB input per statement on both sides of the wire.
+      let batch: ReturnType<typeof sql>[] = [];
+      let bytes = 0;
+      const flush = async () => {
+        await db.execute(sql`
+          INSERT INTO finnor_os.artifact_ir_snapshot_chunks(tenant_id,version_id,parser_schema,start_ordinal,nodes)
+          VALUES ${sql.join(batch, sql`,`)}
+        `);
+        batch = [];
+        bytes = 0;
+      };
+      for (let ordinal = 0; ordinal < nodes.length; ordinal += chunkSize) {
+        const data = JSON.stringify(nodes.slice(ordinal, ordinal + chunkSize));
+        const size = Buffer.byteLength(data);
+        if (batch.length && bytes + size > 256 * 1024) await flush();
+        batch.push(sql`(${tenantId}::uuid,${versionId}::uuid,${ir.schema},${ordinal},${data}::jsonb)`);
+        bytes += size;
+      }
+      if (batch.length) await flush();
+    }
+    return;
+  }
   const result = await db.execute(sql`
     SELECT semantic_hash,calculation_status FROM finnor_os.artifact_ir_snapshots
     WHERE tenant_id=${tenantId}::uuid AND version_id=${versionId}::uuid AND parser_schema=${ir.schema}
@@ -163,14 +193,61 @@ export async function saveArtifactIRSnapshot(
 }
 
 export async function loadArtifactIRSnapshot(db: Db, tenantId: string, versionId: string): Promise<{ ir: SemanticIR; calculationStatus: CalculationStatus } | null> {
-  const result = await db.execute(sql`
-    SELECT ir,calculation_status FROM finnor_os.artifact_ir_snapshots
+  const result = await db.execute<{
+    ir: SemanticIR | Omit<SemanticIR, "nodes">; calculation_status: CalculationStatus; parser_schema: string; chunked_node_count: number | null;
+  }>(sql`
+    SELECT ir,calculation_status,parser_schema,chunked_node_count FROM finnor_os.artifact_ir_snapshots
     WHERE tenant_id=${tenantId}::uuid AND version_id=${versionId}::uuid AND parse_status='parsed'
     ORDER BY created_at DESC LIMIT 1
   `);
   const row = result.rows[0];
   if (!row) return null;
-  return { ir: row.ir as SemanticIR, calculationStatus: row.calculation_status as CalculationStatus };
+  if (row.chunked_node_count === null) {
+    ensure("nodes" in row.ir, "IR_SNAPSHOT_INCOMPLETE");
+    return { ir: row.ir, calculationStatus: row.calculation_status };
+  }
+  const chunks = await db.execute<{ start_ordinal: number; nodes: SemanticNode[] }>(sql`
+    SELECT start_ordinal,nodes FROM finnor_os.artifact_ir_snapshot_chunks
+    WHERE tenant_id=${tenantId}::uuid AND version_id=${versionId}::uuid AND parser_schema=${row.parser_schema}
+    ORDER BY start_ordinal
+  `);
+  const nodes: SemanticNode[] = [];
+  for (const chunk of chunks.rows) {
+    ensure(chunk.start_ordinal === nodes.length, "IR_SNAPSHOT_INCOMPLETE");
+    for (const node of chunk.nodes) nodes.push(node);
+  }
+  ensure(nodes.length === row.chunked_node_count, "IR_SNAPSHOT_INCOMPLETE");
+  return { ir: { ...row.ir, nodes }, calculationStatus: row.calculation_status };
+}
+
+async function assertArtifactVersion(
+  db: Db, ctx: ArtifactActor, documentId: string, versionId: string, anchor?: { anchorId: string; anchorHash: string },
+) {
+  await lockSourceDispositionTx(transactionClient(db), ctx.tenantId);
+  const version = await inspectDocumentVersion(db, ctx.tenantId, documentId, versionId);
+  if (!version) {
+    const document = await db.execute(sql`SELECT 1 FROM finnor_os.documents WHERE tenant_id=${ctx.tenantId}::uuid AND id=${documentId}::uuid`);
+    ensure(document.rows[0], "DOCUMENT_NOT_FOUND");
+    throw new ArtifactError("DOCUMENT_VERSION_NOT_FOUND");
+  }
+  // A snapshot is immutable and derived from this exact version. Resolve the
+  // requested identity at the store instead of transferring the whole IR.
+  const predicate = anchor ? sql`finnor_os.artifact_ir_anchor(snapshot,${anchor.anchorId}::text,${anchor.anchorHash}::text) IS NOT NULL` : sql`true`;
+  const result = await db.execute<{ matches: boolean }>(sql`
+    SELECT ${predicate} AS matches FROM finnor_os.artifact_ir_snapshots AS snapshot
+    WHERE tenant_id=${ctx.tenantId}::uuid AND version_id=${versionId}::uuid AND parse_status='parsed'
+    ORDER BY created_at DESC LIMIT 1
+  `);
+  const snapshot = result.rows[0];
+  if (snapshot) {
+    ensure(snapshot.matches, "STALE_ANCHOR");
+    return;
+  }
+  // Older versions can predate the immutable snapshot.
+  const loaded = await loadDocumentVersion(db, ctx.tenantId, documentId, versionId);
+  ensure(loaded, "DOCUMENT_VERSION_NOT_FOUND");
+  const ir = await interpret(loaded.bytes);
+  if (anchor) ensure(ir.nodes.some(node => node.id === anchor.anchorId && node.hash === anchor.anchorHash), "STALE_ANCHOR");
 }
 
 export async function ingestArtifact(ctx: ArtifactActor, input: {
@@ -263,9 +340,7 @@ export async function ingestArtifact(ctx: ArtifactActor, input: {
   return result;
 }
 
-/** Metadata, semantic snapshot and exact bytes share one source read fence. Archive
- * withdraws current-use retrieval but does not erase explicit historical artifacts. */
-async function loadArtifactTx(db: Db, ctx: ArtifactActor, documentId: string, versionId: string | undefined, includeBytes: boolean) {
+async function resolveArtifactTx(db: Db, ctx: ArtifactActor, documentId: string, versionId: string | undefined) {
   await lockSourceDispositionTx(transactionClient(db), ctx.tenantId);
   const documentResult = await db.execute(sql`
     SELECT id::text,title,kind,storage_ref,source_system,external_id,created_at,archived_at
@@ -277,6 +352,13 @@ async function loadArtifactTx(db: Db, ctx: ArtifactActor, documentId: string, ve
   const heads = await documentHeads(db, ctx.tenantId, documentId);
   const id = versionId ?? heads.find((head) => head.kind === "current" && head.head_key === "default")?.version_id ?? versions[0]?.id;
   ensure(id, "DOCUMENT_VERSION_NOT_FOUND");
+  return { document, versions, heads, id };
+}
+
+/** Metadata, semantic snapshot and exact bytes share one source read fence. Archive
+ * withdraws current-use retrieval but does not erase explicit historical artifacts. */
+async function loadArtifactTx(db: Db, ctx: ArtifactActor, documentId: string, versionId: string | undefined, includeBytes: boolean) {
+  const { document, versions, heads, id } = await resolveArtifactTx(db, ctx, documentId, versionId);
   const snapshot = await loadArtifactIRSnapshot(db, ctx.tenantId, id);
   if (snapshot && !includeBytes) {
     const version = await inspectDocumentVersion(db, ctx.tenantId, documentId, id);
@@ -288,6 +370,37 @@ async function loadArtifactTx(db: Db, ctx: ArtifactActor, documentId: string, ve
   const ir = snapshot?.ir ?? await interpret(loaded.bytes);
   return { document, version: loaded.version, versions, heads, ir,
     calculationStatus: snapshot?.calculationStatus ?? inferredCalculationStatus(ir), bytes: loaded.bytes };
+}
+
+export async function getArtifactSummary(ctx: ArtifactActor, documentId: string, versionId: string | undefined, db: Db) {
+  const { document, versions, heads, id } = await resolveArtifactTx(db, ctx, documentId, versionId);
+  const version = await inspectDocumentVersion(db, ctx.tenantId, documentId, id);
+  ensure(version, "DOCUMENT_VERSION_NOT_FOUND");
+  const result = await db.execute<{
+    schema: string; kind: SemanticIR["kind"]; semanticHash: string; nodeCount: number; warnings: string[];
+    calculationStatus: CalculationStatus; parser_schema: string; inspection_directory: InspectionDirectory | null;
+  }>(sql`
+    SELECT ir->>'schema' AS schema,ir->>'kind' AS kind,ir->>'semanticHash' AS "semanticHash",
+      COALESCE(chunked_node_count,jsonb_array_length(ir->'nodes')) AS "nodeCount",ir->'warnings' AS warnings,
+      calculation_status AS "calculationStatus",parser_schema,inspection_directory
+    FROM finnor_os.artifact_ir_snapshots
+    WHERE tenant_id=${ctx.tenantId}::uuid AND version_id=${id}::uuid AND parse_status='parsed'
+    ORDER BY created_at DESC LIMIT 1
+  `);
+  const row = result.rows[0];
+  if (row) {
+    const { parser_schema, inspection_directory, ...semantic } = row;
+    return { document, version, versions, heads, semantic, inspection: inspection_directory && {
+      parserSchema: parser_schema, directory: inspection_directory,
+    }, legacyIr: null };
+  }
+  const loaded = await loadDocumentVersion(db, ctx.tenantId, documentId, id);
+  ensure(loaded, "DOCUMENT_VERSION_NOT_FOUND");
+  const legacyIr = await interpret(loaded.bytes);
+  const { schema, kind, semanticHash, warnings } = legacyIr;
+  return { document, version, versions, heads, inspection: null, legacyIr, semantic: {
+    schema, kind, semanticHash, warnings, nodeCount: legacyIr.nodes.length, calculationStatus: inferredCalculationStatus(legacyIr),
+  } };
 }
 
 export async function getArtifact(ctx: ArtifactActor, documentId: string, versionId?: string, db?: Db) {
@@ -411,7 +524,9 @@ async function recordAnchorRemaps(db: Db, ctx: ArtifactActor, baseVersionId: str
     SELECT anchor_id,anchor_hash FROM finnor_os.artifact_bindings WHERE tenant_id=${ctx.tenantId}::uuid AND version_id=${baseVersionId}::uuid
   `);
   if (!references.rows.length) return;
-  const beforeById = new Map(before.nodes.map((node) => [node.id, node]));
+  const anchorIds = new Set(references.rows.map(row => String(row.anchor_id)));
+  const beforeById = new Map<string, SemanticNode>();
+  for (const node of before.nodes) if (anchorIds.has(node.id)) beforeById.set(node.id, node);
   for (const row of references.rows) {
     const anchorId = String(row.anchor_id);
     const node = beforeById.get(anchorId);
@@ -465,16 +580,17 @@ async function applyArtifactPatchInternal(
   const deadline = Date.now() + ARTIFACT_LIMITS.parseMs;
   const checkDeadline = () => ensure(Date.now() < deadline, "ARTIFACT_PARSE_TIMEOUT");
   const pkg = await OfficePackage.open(prepared.loaded.bytes, checkDeadline);
-  const { before, edited } = pkg.format === "xlsx" || pkg.format === "xlsm"
+  const editedPackage: { before: SemanticIR; edited: OfficePackage; readback?: () => SemanticIR } = pkg.format === "xlsx" || pkg.format === "xlsm"
     ? editWorkbook(pkg, patch.operations as SpreadsheetOperation[])
     : pkg.format === "docx"
       ? editDocument(pkg, patch.operations as DocumentOperation[])
       : editPresentation(pkg, patch.operations as PresentationOperation[]);
+  const { before, edited } = editedPackage;
   checkDeadline();
   // The package writer checked the output directory and every changed part.
   // Interpret those same owned bytes before publishing the immutable version.
   const verifyDeadline = Date.now() + ARTIFACT_LIMITS.parseMs;
-  const after = interpretOffice(edited);
+  const after = editedPackage.readback?.() ?? interpretOffice(edited);
   ensure(Date.now() < verifyDeadline, "ARTIFACT_PARSE_TIMEOUT");
   const bytes = edited.source;
   if (patch.expectedSemanticHash) ensure(patch.expectedSemanticHash === after.semanticHash, "UNEXPECTED_SEMANTIC_RESULT");
@@ -560,9 +676,8 @@ export async function addArtifactLineage(ctx: ArtifactActor, input: { sourceVers
 
 export async function addArtifactComment(ctx: ArtifactActor, documentId: string, input: { versionId: string; anchorId: string; anchorHash: string; body: string; parentCommentId?: string }) {
   ensure(input.body.trim().length > 0 && input.body.length <= 10_000, "INVALID_COMMENT");
-  const { ir } = await getArtifact(ctx, documentId, input.versionId);
-  ensure(ir.nodes.some((node) => node.id === input.anchorId && node.hash === input.anchorHash), "STALE_ANCHOR");
   return withTenant(ctx.tenantId, async (db) => {
+    await assertArtifactVersion(db, ctx, documentId, input.versionId, input);
     const result = await db.execute(sql`
       INSERT INTO finnor_os.artifact_comments(tenant_id,version_id,anchor_id,anchor_hash,author_id,body,parent_comment_id)
       VALUES(${ctx.tenantId}::uuid,${input.versionId}::uuid,${input.anchorId},${input.anchorHash},${ctx.userId}::uuid,${input.body},${input.parentCommentId ?? null}::uuid)
@@ -573,8 +688,8 @@ export async function addArtifactComment(ctx: ArtifactActor, documentId: string,
 }
 
 export async function reviewArtifact(ctx: ArtifactActor, documentId: string, input: { versionId: string; state: "requested" | "approved" | "changes_requested" | "withdrawn" | "comment_resolved"; commentId?: string }) {
-  await getArtifact(ctx, documentId, input.versionId);
   return withTenant(ctx.tenantId, async (db) => {
+    await assertArtifactVersion(db, ctx, documentId, input.versionId);
     const result = await db.execute(sql`
       INSERT INTO finnor_os.artifact_reviews(tenant_id,version_id,actor_id,state,comment_id)
       VALUES(${ctx.tenantId}::uuid,${input.versionId}::uuid,${ctx.userId}::uuid,${input.state},${input.commentId ?? null}::uuid)
@@ -585,9 +700,8 @@ export async function reviewArtifact(ctx: ArtifactActor, documentId: string, inp
 }
 
 export async function bindArtifact(ctx: ArtifactActor, documentId: string, input: { versionId: string; anchorId: string; anchorHash: string; targetKind: "evidence_version" | "canonical_entity" | "document_version"; targetId: string; targetEntityType?: string; targetAnchor?: string }) {
-  const { ir } = await getArtifact(ctx, documentId, input.versionId);
-  ensure(ir.nodes.some((node) => node.id === input.anchorId && node.hash === input.anchorHash), "STALE_ANCHOR");
   return withTenant(ctx.tenantId, async (db) => {
+    await assertArtifactVersion(db, ctx, documentId, input.versionId, input);
     const target = input.targetKind === "evidence_version"
       ? await db.execute(sql`SELECT id FROM finnor_os.evidence_source_versions WHERE tenant_id=${ctx.tenantId}::uuid AND id=${input.targetId}::uuid`)
       : input.targetKind === "document_version"
@@ -756,7 +870,7 @@ export async function instantiateArtifactTemplate(ctx: ArtifactActor, input: { t
 
 export async function artifactContext(ctx: ArtifactActor, documentId: string, versionId: string, db?: Db) {
   const read = async (db: Db) => {
-    await getArtifact(ctx, documentId, versionId, db);
+    await assertArtifactVersion(db, ctx, documentId, versionId);
     return readArtifactContext(db, ctx, documentId, versionId);
   };
   return db ? read(db) : withTenant(ctx.tenantId, read);
@@ -769,6 +883,12 @@ export async function getArtifactWithContext(ctx: ArtifactActor, documentId: str
     return { artifact, context };
   };
   return db ? read(db) : withTenant(ctx.tenantId, read);
+}
+
+export async function getArtifactSummaryWithContext(ctx: ArtifactActor, documentId: string, versionId: string | undefined, db: Db) {
+  const artifact = await getArtifactSummary(ctx, documentId, versionId, db);
+  const context = await readArtifactContext(db, ctx, documentId, artifact.version.id);
+  return { artifact, context };
 }
 
 async function readArtifactContext(db: Db, ctx: ArtifactActor, documentId: string, versionId: string) {

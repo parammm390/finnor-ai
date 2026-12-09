@@ -46,6 +46,28 @@ function scalar(cell: XmlNode, strings: string[]): unknown {
   return Number.isFinite(numeric) ? numeric : raw;
 }
 
+function plainCell(cell: XmlNode): boolean {
+  return cell.local === "c" && cell.uri === NS.sheet && cell.children.every(child =>
+    child.uri === NS.sheet && (
+      (child.local === "v" || child.local === "f") && child.children.length === 0
+      || child.local === "is" && child.children.every(text =>
+        text.uri === NS.sheet && text.local === "t" && text.children.length === 0)
+    )
+  );
+}
+
+// Interpret ordinary rows as the XML reader closes them. Extension-bearing
+// rows stay in the tree so interpretation still sees their nested structure.
+function worksheetXml(pkg: OfficePackage, part: string, visitCell: (cell: XmlNode) => void): XmlNode {
+  return pkg.xml(part, (item, parent, root) => {
+    if (item.local !== "row" || item.uri !== NS.sheet || parent.local !== "sheetData"
+      || parent.uri !== NS.sheet || root?.local !== "worksheet" || root.uri !== NS.sheet
+      || root.path.lastIndexOf("/") !== 0 || !item.children.every(plainCell)) return true;
+    for (const cell of item.children) visitCell(cell);
+    return false;
+  });
+}
+
 function worksheetNodes(pkg: OfficePackage) {
   const workbook = pkg.xml(pkg.mainPart);
   ensure(workbook.uri === NS.sheet, "STRICT_OOXML_READ_UNSUPPORTED");
@@ -77,6 +99,16 @@ function externalNode(part: string, id: string, data: Record<string, unknown>): 
   return { id, part, path: id, kind: "externalReference", data, hash: semanticHash(data) };
 }
 
+function workbookNode(pkg: OfficePackage, workbook: XmlNode, sheetOrder: string[]): SemanticNode {
+  return node(pkg.mainPart, workbook, "workbook", {
+    properties: children(workbook, "workbookPr", NS.sheet)[0]?.attrs ?? {},
+    calculation: children(workbook, "calcPr", NS.sheet)[0]?.attrs ?? {},
+    sheetOrder,
+    activeSheetOrdinal: descendants(workbook, "workbookView", NS.sheet)[0]?.attrs.activeTab ?? null,
+    protection: children(workbook, "workbookProtection", NS.sheet)[0]?.attrs ?? null,
+  }, "workbook");
+}
+
 export function parseWorkbook(pkg: OfficePackage): WorkbookIR {
   ensure(pkg.format === "xlsx" || pkg.format === "xlsm", "NOT_SPREADSHEET");
   const workbook = pkg.xml(pkg.mainPart);
@@ -89,14 +121,7 @@ export function parseWorkbook(pkg: OfficePackage): WorkbookIR {
 
   const calculation = children(workbook, "calcPr", NS.sheet)[0];
   const cachedValuesAreStale = calculation?.attrs.fullCalcOnLoad === "1" || calculation?.attrs.forceFullCalc === "1";
-  const workbookView = descendants(workbook, "workbookView", NS.sheet)[0];
-  const nodes: Array<SemanticNode | Omit<SemanticNode, "hash">> = [node(pkg.mainPart, workbook, "workbook", {
-    properties: children(workbook, "workbookPr", NS.sheet)[0]?.attrs ?? {},
-    calculation: calculation?.attrs ?? {},
-    sheetOrder: sheets.map((item) => item.id),
-    activeSheetOrdinal: workbookView?.attrs.activeTab ?? null,
-    protection: children(workbook, "workbookProtection", NS.sheet)[0]?.attrs ?? null,
-  }, "workbook")];
+  const nodes: Array<SemanticNode | Omit<SemanticNode, "hash">> = [workbookNode(pkg, workbook, sheets.map(sheet => sheet.id))];
   const names: Record<string, string> = {};
   const tables: Record<string, { sheet: string; range: string; columns: string[] }> = {};
   const interpreted = [pkg.mainPart];
@@ -122,27 +147,15 @@ export function parseWorkbook(pkg: OfficePackage): WorkbookIR {
   }
 
   for (const sheet of sheets) {
-    const worksheet = pkg.xml(sheet.part);
-    interpreted.push(sheet.part);
-    nodes.push(node(sheet.part, worksheet, "worksheet", {
-      name: sheet.name,
-      visibility: sheet.visibility,
-      dimension: children(worksheet, "dimension", NS.sheet)[0]?.attrs.ref ?? null,
-      panes: descendants(worksheet, "pane", NS.sheet).map((item) => item.attrs),
-      merged: descendants(worksheet, "mergeCell", NS.sheet).map((item) => item.attrs.ref),
-      protection: children(worksheet, "sheetProtection", NS.sheet)[0]?.attrs ?? null,
-      validation: descendants(worksheet, "dataValidation", NS.sheet).map((item) => ({ attrs: item.attrs, text: textContent(item) })),
-      conditionalFormatting: descendants(worksheet, "conditionalFormatting", NS.sheet).map((item) => ({ attrs: item.attrs, rules: children(item, "cfRule", NS.sheet).map((rule) => rule.attrs) })),
-    }, `sheet:${sheet.id}`));
-
-    for (const cell of descendants(worksheet, "c", NS.sheet)) {
+    const cells: Array<{ start: number; item: Omit<SemanticNode, "hash"> }> = [];
+    const visitCell = (cell: XmlNode) => {
       ensure(cell.attrs.r, "CELL_MISSING_ADDRESS");
       parseA1(cell.attrs.r);
       const formula = children(cell, "f", NS.sheet)[0];
       const value = scalar(cell, strings);
       const styleIndex = Number(cell.attrs.s ?? 0);
       const formatId = Number.isSafeInteger(styleIndex) ? cellFormats[styleIndex]?.attrs.numFmtId ?? null : null;
-      nodes.push({
+      cells.push({ start: cell.start, item: {
         id: `cell:${sheet.id}!${cell.attrs.r}`,
         part: sheet.part,
         path: cell.path,
@@ -162,8 +175,27 @@ export function parseWorkbook(pkg: OfficePackage): WorkbookIR {
           numberFormatId: formatId,
           numberFormatCode: formatId ? customNumberFormats.get(formatId) ?? null : null,
         },
-      });
+      } });
+    };
+    const worksheet = worksheetXml(pkg, sheet.part, visitCell);
+    interpreted.push(sheet.part);
+    nodes.push(node(sheet.part, worksheet, "worksheet", {
+      name: sheet.name,
+      visibility: sheet.visibility,
+      dimension: children(worksheet, "dimension", NS.sheet)[0]?.attrs.ref ?? null,
+      panes: descendants(worksheet, "pane", NS.sheet).map((item) => item.attrs),
+      merged: descendants(worksheet, "mergeCell", NS.sheet).map((item) => item.attrs.ref),
+      protection: children(worksheet, "sheetProtection", NS.sheet)[0]?.attrs ?? null,
+      validation: descendants(worksheet, "dataValidation", NS.sheet).map((item) => ({ attrs: item.attrs, text: textContent(item) })),
+      conditionalFormatting: descendants(worksheet, "conditionalFormatting", NS.sheet).map((item) => ({ attrs: item.attrs, rules: children(item, "cfRule", NS.sheet).map((rule) => rule.attrs) })),
+    }, `sheet:${sheet.id}`));
+
+    const retainedCells = descendants(worksheet, "c", NS.sheet);
+    if (retainedCells.length) {
+      for (const cell of retainedCells) visitCell(cell);
+      cells.sort((a, b) => a.start - b.start);
     }
+    for (const { item } of cells) nodes.push(item);
 
     for (const relationship of pkg.relationships(sheet.part)) {
       if (relationship.external) {
@@ -287,6 +319,37 @@ export function patchWorkbook(pkg: OfficePackage, operations: SpreadsheetOperati
   return editWorkbook(pkg, operations).edited.source;
 }
 
+/** A scalar edit in an ordinary row preserves every other cell's lexical span.
+ * Read the changed values from checked output XML and retain the existing
+ * formula graph. General edits still interpret the complete output. */
+function readScalarChanges(edited: OfficePackage, before: WorkbookIR, changes: ReadonlyMap<string, Map<string, SemanticNode>>) {
+  const workbook = edited.xml(edited.mainPart);
+  const calculation = children(workbook, "calcPr", NS.sheet)[0];
+  if (calculation?.attrs.fullCalcOnLoad !== "1" && calculation?.attrs.forceFullCalc !== "1") return parseWorkbook(edited);
+  const replacements = new Map<SemanticNode, SemanticNode>();
+  for (const [part, targets] of changes) {
+    worksheetXml(edited, part, cell => {
+      const prior = targets.get(cell.attrs.r ?? "");
+      const type = cell.attrs.t ?? "n";
+      if (!prior || cell.path !== prior.path || (cell.attrs.s ?? null) !== prior.data.style
+        || !["n", "inlineStr", "b"].includes(type) || children(cell, "f", NS.sheet).length) return;
+      const data = { ...prior.data, type, value: scalar(cell, []) };
+      replacements.set(prior, { ...prior, data, hash: semanticHash(data) });
+    });
+    if ([...targets.values()].some(cell => !replacements.has(cell))) return parseWorkbook(edited);
+  }
+  const nodes = before.nodes.map(item => {
+    if (item.kind === "workbook") return workbookNode(edited, workbook, before.sheets.map(sheet => sheet.id));
+    const replacement = replacements.get(item);
+    if (replacement) return replacement;
+    if (item.kind !== "cell" || item.data.formula === null || item.data.calculation === "cached_stale") return item;
+    const data = { ...item.data, calculation: "cached_stale" };
+    return { ...item, data, hash: semanticHash(data) };
+  });
+  const semantic = finishIR(edited, before.schema, nodes, before.warnings, [edited.mainPart, ...before.sheets.map(sheet => sheet.part)]);
+  return { ...before, ...semantic };
+}
+
 export function editWorkbook(pkg: OfficePackage, operations: SpreadsheetOperation[]) {
   const ir = parseWorkbook(pkg);
   const byId = new Map(ir.nodes.map((item) => [item.id, item]));
@@ -324,6 +387,39 @@ export function editWorkbook(pkg: OfficePackage, operations: SpreadsheetOperatio
     } else expanded.push(operation);
   }
 
+  const addressesBySheet = new Map<string, Set<string>>();
+  for (const operation of expanded) {
+    if (!("address" in operation)) continue;
+    let addresses = addressesBySheet.get(operation.sheetId);
+    if (!addresses) addressesBySheet.set(operation.sheetId, addresses = new Set());
+    addresses.add(operation.address);
+  }
+  const sheetsToEdit = new Map<string, { worksheet: XmlNode; cells: Map<string, XmlNode>; plain: Set<XmlNode> }>();
+  const sheetToEdit = (sheet: WorkbookIR["sheets"][number]) => {
+    const existing = sheetsToEdit.get(sheet.id);
+    if (existing) return existing;
+    const cells = new Map<string, XmlNode>();
+    const plain = new Set<XmlNode>();
+    const addresses = addressesBySheet.get(sheet.id);
+    const pickCell = (cell: XmlNode) => {
+      const address = cell.attrs.r;
+      if (!address || !addresses?.has(address)) return;
+      const previous = cells.get(address);
+      if (!previous || cell.start < previous.start) cells.set(address, cell);
+    };
+    const worksheet = worksheetXml(pkg, sheet.part, cell => {
+      pickCell(cell);
+      if (cell.attrs.r && cells.get(cell.attrs.r) === cell) plain.add(cell);
+    });
+    for (const cell of descendants(worksheet, "c", NS.sheet)) pickCell(cell);
+    const result = { worksheet, cells, plain };
+    sheetsToEdit.set(sheet.id, result);
+    return result;
+  };
+
+  let scalarChanges = ir.sheets.length === new Set(ir.sheets.map(sheet => sheet.part)).size
+    && expanded.every(operation => operation.type === "set_number" || operation.type === "set_value")
+    ? new Map<string, Map<string, SemanticNode>>() : null;
   for (const operation of expanded) {
     if (operation.type === "create_sheet") {
       ensure(byId.get("workbook")?.hash === operation.expectedWorkbookHash, "STALE_ANCHOR");
@@ -371,7 +467,7 @@ export function editWorkbook(pkg: OfficePackage, operations: SpreadsheetOperatio
     if (operation.type === "set_range" || operation.type === "set_formula_range" || operation.type === "fill_formula") throw new ArtifactError("UNCOMPILED_OPERATION");
     const sheet = ir.sheets.find((item) => item.id === operation.sheetId);
     ensure(sheet, "UNKNOWN_SHEET");
-    const worksheet = pkg.xml(sheet.part);
+    const { worksheet, cells, plain } = sheetToEdit(sheet);
     ensure(!children(worksheet, "sheetProtection", NS.sheet).length, "PROTECTED_WORKSHEET");
     if (operation.type === "set_visibility" || operation.type === "rename_sheet") {
       const sheetNode = byId.get(`sheet:${sheet.id}`)!;
@@ -395,16 +491,25 @@ export function editWorkbook(pkg: OfficePackage, operations: SpreadsheetOperatio
     ensure(!descendants(worksheet, "mergeCell", NS.sheet).some((merge) => {
       try { return rangeAddresses(merge.attrs.ref!).includes(operation.address); } catch { return true; }
     }), "MERGED_CELL_WRITE_UNSUPPORTED");
-    const sourceCell = descendants(worksheet, "c", NS.sheet).find((item) => item.attrs.r === operation.address)!;
+    const sourceCell = cells.get(operation.address);
+    ensure(sourceCell, "STALE_ANCHOR");
     ensure(cellNode.data.formulaType === null || cellNode.data.formulaType === "normal", "SPECIAL_FORMULA_WRITE_UNSUPPORTED");
-    const source = pkg.text(sheet.part);
+    if (scalarChanges) {
+      if (!plain.has(sourceCell) || sourceCell.name !== "c" || cellNode.path !== sourceCell.path || cellNode.data.formula !== null) {
+        scalarChanges = null;
+      } else {
+        let targets = scalarChanges.get(sheet.part);
+        if (!targets) scalarChanges.set(sheet.part, targets = new Map());
+        targets.set(operation.address, cellNode);
+      }
+    }
     if (operation.type === "set_style" || operation.type === "set_number_format") {
       ensure(Number.isInteger(operation.styleIndex) && operation.styleIndex >= 0, "INVALID_STYLE");
       const styleRelationship = pkg.relationships(pkg.mainPart).find((item) => item.type.endsWith("/styles"));
       ensure(styleRelationship?.resolved, "MISSING_STYLES");
       const formats = children(pkg.xml(styleRelationship.resolved), "cellXfs", NS.sheet)[0];
       ensure(formats && operation.styleIndex < children(formats, "xf", NS.sheet).length, "INVALID_STYLE");
-      add(sheet.part, attributeReplacement(source, sourceCell, "s", String(operation.styleIndex)));
+      add(sheet.part, attributeReplacement(pkg.text(sheet.part), sourceCell, "s", String(operation.styleIndex)));
       continue;
     }
 
@@ -446,5 +551,6 @@ export function editWorkbook(pkg: OfficePackage, operations: SpreadsheetOperatio
     const updated = replaceXml(pkg.text(part), changes);
     parts.set(part, Buffer.from(updated));
   }
-  return { before: ir, edited: pkg.withReplacements(parts, [...parts.keys()]) };
+  const edited = pkg.withReplacements(parts, [...parts.keys()]);
+  return { before: ir, edited, readback: () => scalarChanges?.size ? readScalarChanges(edited, ir, scalarChanges) : parseWorkbook(edited) };
 }

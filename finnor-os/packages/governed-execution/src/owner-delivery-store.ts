@@ -1,7 +1,7 @@
 /** Recoverable ordinary transport outbox. It does not own business effect or allocation state. */
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
-import { withTenantTransaction } from '@finnor/db';
+import { withTenantClientTransaction } from '../../db/tenant-transaction.js';
 import { LedgerFault } from './protocol.js';
 import { ownerTransportRoute, ownerTransportHash, signStoredOwnerDeliveryOrigin, verifyOwnerDeliveryOrigin, deliverOwnerTransportIntent, recoverOwnerTransportIntent,
  type OwnerTransportScope, type OwnerDeliveryEnvelope } from './owner-transport.js';
@@ -84,7 +84,7 @@ export async function enqueueOwnerReferenceCutsInTransaction(c:pg.PoolClient,ide
 
 interface ClaimedDelivery {kind:'REFERENCE'|'EVENT';identity:string;envelope:OwnerDeliveryEnvelope;signature:string;payload_digest:string;lease_token:string;lease_until:Date;attempts:number;delivery_mode:'APPEND'|'RECOVERY_READ';recovery_checks:number}
 async function claimOne(identity:OwnerTransportScope,leaseMs:number):Promise<ClaimedDelivery|null>{
- return withTenantTransaction(identity.tenantId,{userId:identity.principalId},async(_db,c)=>{
+ return withTenantClientTransaction(identity.tenantId,{userId:identity.principalId},async c=>{
   await activeOwner(c,identity);
   // A crash on the last read claim cannot erase responsibility or restart its budget.
   await c.query(`UPDATE finnor_os.s6_owner_delivery_states SET status='REQUIRES_OPERATOR',
@@ -124,7 +124,7 @@ function boundedError(error:unknown){
 }
 async function persistReceipt(identity:OwnerTransportScope,claim:ClaimedDelivery,delivery:{receipt:Record<string,any>;requestDigest:string}){
  try{
-  await withTenantTransaction(identity.tenantId,{userId:identity.principalId},async(_db,c)=>{
+  await withTenantClientTransaction(identity.tenantId,{userId:identity.principalId},async c=>{
    const result=await c.query(`UPDATE finnor_os.s6_owner_delivery_states SET status='ACCEPTED',receipt=$7::jsonb,
     request_digest=$8,last_error=NULL,updated_at=clock_timestamp()
     WHERE ${predicate} AND status='CLAIMED' AND lease_token=$6::uuid AND lease_until>clock_timestamp()`,
@@ -141,7 +141,7 @@ async function retainFailure(identity:OwnerTransportScope,claim:ClaimedDelivery,
  const status=code.startsWith('OWNER_ORIGIN_')?'REFUSED_ORIGIN':claim.delivery_mode==='RECOVERY_READ'&&(!transientRead||claim.recovery_checks>=64)?'REQUIRES_OPERATOR':'RETRY';
  const budgetCount=claim.delivery_mode==='RECOVERY_READ'?claim.recovery_checks:claim.attempts;
  const delay=Math.min(300000,1000*2**Math.min(budgetCount-1,8));
- await withTenantTransaction(identity.tenantId,{userId:identity.principalId},async(_db,c)=>{
+ await withTenantClientTransaction(identity.tenantId,{userId:identity.principalId},async c=>{
   await c.query(`UPDATE finnor_os.s6_owner_delivery_states SET status=$7,last_error=$8,
    next_attempt_at=clock_timestamp()+$9::integer*interval '1 millisecond',updated_at=clock_timestamp()
    WHERE ${predicate} AND status='CLAIMED' AND lease_token=$6::uuid AND lease_until>clock_timestamp()`,
