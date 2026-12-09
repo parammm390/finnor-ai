@@ -40,7 +40,7 @@ it('advances the service owner on one physical child and leaves wall time alone'
       expect(Math.abs(observed.wall - Date.now())).toBeLessThan(2_000);
     }
   } finally {
-    await messages.return();
+    await messages.return?.();
     child.kill('SIGTERM');
     await close;
   }
@@ -60,7 +60,7 @@ it.each([
     expect((await messages.next()).done).toBe(true);
     expect(await close).toEqual({ code: 1, diagnostics: expect.stringContaining(code) });
   } finally {
-    await messages.return();
+    await messages.return?.();
     if (child.exitCode === null) child.kill('SIGTERM');
     await close;
   }
