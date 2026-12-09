@@ -282,7 +282,11 @@ export function patchWorkbook(pkg: OfficePackage, operations: SpreadsheetOperati
   const byId = new Map(ir.nodes.map((item) => [item.id, item]));
   const replacements = new Map<string, XmlReplacement[]>();
   const addedParts = new Map<string, Buffer>();
-  const add = (part: string, replacement: XmlReplacement) => replacements.set(part, [...(replacements.get(part) ?? []), replacement]);
+  const add = (part: string, replacement: XmlReplacement) => {
+    const entries = replacements.get(part);
+    if (entries) entries.push(replacement);
+    else replacements.set(part, [replacement]);
+  };
   let invalidateCalculation = false;
 
   ensure(operations.filter((item) => item.type === "create_sheet").length <= 1, "MULTIPLE_WORKSHEET_CREATION_UNSUPPORTED");
@@ -313,6 +317,10 @@ export function patchWorkbook(pkg: OfficePackage, operations: SpreadsheetOperati
       }
     } else expanded.push(operation);
   }
+
+  // Index a touched worksheet once when more than one operation can reuse it.
+  const worksheetXml = expanded.length > 1 ? new Map<string, XmlNode>() : null;
+  const worksheetCells = worksheetXml ? new Map<string, { cells: Map<string, XmlNode>; merges: XmlNode[] }>() : null;
 
   for (const operation of expanded) {
     if (operation.type === "create_sheet") {
@@ -361,8 +369,12 @@ export function patchWorkbook(pkg: OfficePackage, operations: SpreadsheetOperati
     if (operation.type === "set_range" || operation.type === "set_formula_range" || operation.type === "fill_formula") throw new ArtifactError("UNCOMPILED_OPERATION");
     const sheet = ir.sheets.find((item) => item.id === operation.sheetId);
     ensure(sheet, "UNKNOWN_SHEET");
-    const worksheet = pkg.xml(sheet.part);
-    ensure(!children(worksheet, "sheetProtection", NS.sheet).length, "PROTECTED_WORKSHEET");
+    let worksheet = worksheetXml?.get(sheet.part);
+    if (!worksheet) {
+      worksheet = pkg.xml(sheet.part);
+      ensure(!children(worksheet, "sheetProtection", NS.sheet).length, "PROTECTED_WORKSHEET");
+      worksheetXml?.set(sheet.part, worksheet);
+    }
     if (operation.type === "set_visibility" || operation.type === "rename_sheet") {
       const sheetNode = byId.get(`sheet:${sheet.id}`)!;
       ensure(sheetNode.hash === operation.expectedHash, "STALE_ANCHOR");
@@ -382,10 +394,20 @@ export function patchWorkbook(pkg: OfficePackage, operations: SpreadsheetOperati
     const cellNode = byId.get(`cell:${sheet.id}!${operation.address}`);
     ensure(cellNode && cellNode.hash === operation.expectedHash, "STALE_ANCHOR");
     parseA1(operation.address);
-    ensure(!descendants(worksheet, "mergeCell", NS.sheet).some((merge) => {
+    let index = worksheetCells?.get(sheet.part);
+    if (worksheetCells && !index) {
+      const cells = new Map<string, XmlNode>();
+      for (const sourceCell of descendants(worksheet, "c", NS.sheet)) {
+        const address = sourceCell.attrs.r;
+        if (address && !cells.has(address)) cells.set(address, sourceCell);
+      }
+      index = { cells, merges: descendants(worksheet, "mergeCell", NS.sheet) };
+      worksheetCells.set(sheet.part, index);
+    }
+    ensure(!(index?.merges ?? descendants(worksheet, "mergeCell", NS.sheet)).some((merge) => {
       try { return rangeAddresses(merge.attrs.ref!).includes(operation.address); } catch { return true; }
     }), "MERGED_CELL_WRITE_UNSUPPORTED");
-    const sourceCell = descendants(worksheet, "c", NS.sheet).find((item) => item.attrs.r === operation.address)!;
+    const sourceCell = (index ? index.cells.get(operation.address) : descendants(worksheet, "c", NS.sheet).find((item) => item.attrs.r === operation.address))!;
     ensure(cellNode.data.formulaType === null || cellNode.data.formulaType === "normal", "SPECIAL_FORMULA_WRITE_UNSUPPORTED");
     const source = pkg.text(sheet.part);
     if (operation.type === "set_style" || operation.type === "set_number_format") {

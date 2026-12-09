@@ -1111,6 +1111,48 @@ async function observeCreatedCanonicalEffect(tenantId: string, effect: BusinessE
         status: row.status, validity: row.validity, inputHash: row.input_hash, resultHash: row.result_hash };
     });
   }
+  if (effect.operation.name === "create_ic_deck_draft") {
+    const actionId = effect.source.domainActionId;
+    if (!effect.source.workId || payload.workId !== effect.source.workId || typeof payload.title !== "string") return null;
+    return withTenant(tenantId, async db => {
+      const rows = await db.execute<Record<string, unknown>>(sql`
+        SELECT link.id::text id, link.deal_id::text "dealId", link.entity_id::text "icCaseId",
+               document.id::text "documentId", version.id::text "documentVersionId", version.byte_sha256 "byteSha256"
+          FROM finnor_os.documents document
+          JOIN finnor_os.document_versions version
+            ON version.tenant_id=document.tenant_id AND version.document_id=document.id
+           AND version.origin='template_instantiation' AND version.format='pptx' AND version.source_ref=${payload.templateVersionId}
+          JOIN finnor_os.document_version_contents content
+            ON content.tenant_id=version.tenant_id AND content.version_id=version.id
+           AND content.sha256=version.byte_sha256 AND content.size_bytes=version.size_bytes
+           AND encode(sha256(content.bytes),'hex')=version.byte_sha256
+          JOIN finnor_os.artifact_lineage_edges lineage
+            ON lineage.tenant_id=version.tenant_id AND lineage.target_version_id=version.id
+           AND lineage.source_version_id=${payload.templateVersionId}::uuid AND lineage.relation='template_instantiation'
+          JOIN finnor_os.pe_document_links link
+            ON link.tenant_id=document.tenant_id AND link.document_id=document.id AND link.external_id=${actionId}
+           AND link.entity_type='pe_ic_case' AND link.link_role='source' AND link.archived_at IS NULL
+           AND link.world_root_type='pe_deal' AND link.world_root_id=link.deal_id
+          JOIN finnor_os.pe_ic_cases ic
+            ON ic.tenant_id=link.tenant_id AND ic.id=link.entity_id AND ic.deal_id=link.deal_id
+          JOIN finnor_os.work_entity_links work_link
+            ON work_link.tenant_id=ic.tenant_id AND work_link.work_id=${effect.source.workId}::uuid
+           AND work_link.entity_type='pe_ic_case' AND work_link.entity_id=ic.id AND work_link.relationship='target'
+         WHERE document.tenant_id=${tenantId}::uuid AND document.external_id=${actionId}
+           AND document.source_system='template_instantiation' AND document.title=${payload.title} AND document.archived_at IS NULL
+           AND link.deal_id=${payload.dealId}::uuid AND link.entity_id=${payload.icCaseId}::uuid
+           AND EXISTS (
+             SELECT 1 FROM finnor_os.artifact_bindings b WHERE b.tenant_id=version.tenant_id AND b.version_id=version.id
+               AND b.target_kind='canonical_entity' AND b.target_entity_type='pe_ic_case' AND b.target_id=ic.id
+           ) AND EXISTS (
+             SELECT 1 FROM finnor_os.artifact_bindings b WHERE b.tenant_id=version.tenant_id AND b.version_id=version.id
+               AND b.target_kind='canonical_entity' AND b.target_entity_type='underwriting_run' AND b.target_id=ic.primary_underwriting_run_id
+           )
+         LIMIT 2
+      `);
+      return rows.rows.length === 1 ? rows.rows[0]! : null;
+    });
+  }
   if (effect.operation.name === "create_ic_memo_draft") {
     const actionId = effect.source.domainActionId;
     if (!effect.source.workId || payload.workId !== effect.source.workId || typeof payload.title !== "string") return null;
@@ -1323,7 +1365,7 @@ export async function recordBusinessEffectOutcome(tenantId: string, effect: Busi
           ? "Canonical outbound intent is recorded, but final external delivery has not yet been observed"
           : "The provider accepted the delivery, but no canonical or external delivery state was observed", checkedAt: new Date().toISOString(), observed: result.output };
     status = observed && !requiresExternalObservation ? "verified" : "partially_verified";
-  } else if (["create_underwriting_run", "create_ic_memo_draft"].includes(effect.operation.name) || effect.expected.state?.exists === true) {
+  } else if (["create_underwriting_run", "create_ic_deck_draft", "create_ic_memo_draft"].includes(effect.operation.name) || effect.expected.state?.exists === true) {
     const observed = await observeCreatedCanonicalEffect(tenantId, effect);
     verification = { state: observed ? "verified" : "divergent", basis: observed ? "Native action-bound or preallocated canonical record satisfies the exact creation predicate" : "Execution reported success but the exact authorized creation predicate was not established", checkedAt: new Date().toISOString(), ...(observed ? { observed } : {}) };
     status = observed ? "verified" : "divergent";

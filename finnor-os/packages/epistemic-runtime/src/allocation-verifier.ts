@@ -2,6 +2,7 @@ import { Worker } from 'node:worker_threads';
 import * as nativeModule from 'node:module';
 import type { AllocationCertificate, AllocationDualProposal, CanonicalAllocationProblem } from '@finnor/shared-types';
 import { AllocationContractError } from './allocation-contracts';
+import { archiveAllocationProblem } from './allocation-evidence-archive';
 
 type Pending = { id: number; operation: 'VERIFY' | 'CERTIFY'; timer: ReturnType<typeof setTimeout>; resolve: (result: unknown) => void; reject: (error: Error) => void };
 type Slot = { worker: Worker; retiring: boolean; pending?: Pending };
@@ -28,6 +29,7 @@ function createSlot(): Slot {
     resourceLimits: { maxOldGenerationSizeMb: 256 },
     workerData: {
       checkerModule: new URL(source ? './allocation-checker.ts' : './allocation-checker.js', import.meta.url).href,
+      archiveModule: new URL(source ? './allocation-evidence-archive.ts' : './allocation-evidence-archive.js', import.meta.url).href,
       tsxRuntime: source ? Reflect.apply(nativeModule.createRequire, undefined, [import.meta.url]).resolve('tsx/esm/api') : null,
     },
   });
@@ -66,10 +68,10 @@ function createSlot(): Slot {
 /** Only pure original-constraint proof checking runs here. Current resource,
  * rights, identity and S6 enforcement remain in their authenticated owners.
  * Two local CPU workers, bounded IPC and no queue preserve owner I/O liveness. */
-async function runCheck(operation: 'VERIFY' | 'CERTIFY', request: unknown, deadlineMs: number): Promise<unknown> {
+async function runCheck(operation: 'VERIFY' | 'CERTIFY', request: { problem: CanonicalAllocationProblem; certificate?: AllocationCertificate; selectedPolicyIds?: string[]; options?: unknown }, deadlineMs: number): Promise<unknown> {
   if (!Number.isFinite(deadlineMs) || deadlineMs <= 0 || deadlineMs > 30000) throw new AllocationContractError('INVALID_REQUEST', 'Independent verification deadline must be within 30 seconds');
   const started = performance.now(), deadlineAtEpoch = Date.now() + deadlineMs;
-  const serialized = JSON.stringify(request);
+  const serialized = JSON.stringify({ ...request, problem: archiveAllocationProblem(request.problem) });
   if (Buffer.byteLength(serialized) > 8 * 1024 * 1024) throw new AllocationContractError('LIMIT_EXCEEDED', 'Independent verification input exceeds 8 MiB');
   let slot = [...slots].find(candidate => !candidate.retiring && !candidate.pending);
   if (!slot && slots.size >= 2) throw unavailable('WORKER_CONCURRENCY_BUDGET');

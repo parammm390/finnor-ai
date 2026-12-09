@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { BeliefClaim, BeliefDecisionContext, BeliefView, BeliefViewPin, BeliefViewPinValidation } from "@finnor/shared-types";
 import { canExerciseAuthorityBatch, canExerciseAuthorityTx, employeeAuthoritySnapshot, employeeAuthoritySnapshotTx } from "@finnor/authority";
 import pg, { type PoolClient } from "pg";
@@ -142,9 +143,33 @@ export function worldBeliefView(ctx: PeMutationContext, world: PeWorldState, rec
       reasons: [...world.temporalCompleteness.reasons, ...world.providerEvidenceCompleteness.reasons] } });
 }
 
-export async function loadEnterpriseBeliefView(ctx: PeMutationContext, input: {
+type EnterpriseBeliefRead = {
   root: PeWorldRootRef; validAt?: string; knowledgeAt?: string; decisionContext?: BeliefDecisionContext; maxClaims?: number;
-}, options?: { omitAuxiliaryTasks?: true; client?: PoolClient; recordExperience?: false }): Promise<BeliefView> {
+};
+type EnterpriseBeliefReadOptions = { omitAuxiliaryTasks?: true; client?: PoolClient; recordExperience?: false };
+const beliefReadCut = new AsyncLocalStorage<{ client: PoolClient | undefined; visits: Map<string, Promise<BeliefView>> }>();
+
+/** Share an identical authenticated view within an owner source pass. A later
+ * pass starts without these values and rechecks the current source revisions. */
+export function withEnterpriseBeliefReadCut<T>(client: PoolClient | undefined, read: () => Promise<T>): Promise<T> {
+  return beliefReadCut.run({ client, visits: new Map() }, read);
+}
+
+export function loadEnterpriseBeliefView(ctx: PeMutationContext, input: EnterpriseBeliefRead,
+  options?: EnterpriseBeliefReadOptions): Promise<BeliefView> {
+  const cut = beliefReadCut.getStore();
+  if (!cut || cut.client !== options?.client) return loadBeliefView(ctx, input, options);
+  const key = epistemicHash({ auth: ctx.auth, input, omitAuxiliaryTasks: options?.omitAuxiliaryTasks,
+    recordExperience: options?.recordExperience !== false });
+  const prior = cut.visits.get(key);
+  if (prior) return prior;
+  const pending = loadBeliefView(ctx, input, options);
+  cut.visits.set(key, pending);
+  return pending;
+}
+
+async function loadBeliefView(ctx: PeMutationContext, input: EnterpriseBeliefRead,
+  options?: EnterpriseBeliefReadOptions): Promise<BeliefView> {
   const world = await loadPrivateEquityWorldState(ctx, input.root, { validAt: input.validAt, knowledgeAt: input.knowledgeAt,
     omitAuxiliaryTasks: options?.omitAuxiliaryTasks }, options?.client);
   if (!world.beliefView) throw new Error("S1 world integration did not emit BeliefView");

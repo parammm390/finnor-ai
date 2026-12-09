@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 d41f4bd2d642c433c5ef6d46a4cb9087c1307c1759b4cb88aa0ea457b9069120.
+// Generated from finnor-os/openapi.json, SHA-256 a08393b18402d5c429bdf149d0cb5d19e38ac5503e6a3f9f25bb7085ee49d436.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -2244,6 +2244,152 @@ export interface paths {
             };
             responses: {
                 /** @description Exact approved deck version linked and independently read back in its Deal-root IC case */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Strict request schema rejected unknown or invalid input */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Authenticated employee lacks the required Core Authority capability */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Version, identity, or idempotency precondition conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Pinned IC policy or lifecycle prerequisite blocks the transition */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/private-equity/ic/cases/{id}/artifact-packet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query: {
+                    caseVersion: number;
+                    deckDocumentId: string;
+                    deckVersionId: string;
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Staged edit sets grouped by the original artifact versions for an eligible reviewer */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        action: "stage";
+                        basis: {
+                            caseVersion: number;
+                            /** Format: uuid */
+                            workId: string;
+                            workbook: {
+                                /** Format: uuid */
+                                documentId: string;
+                                /** Format: uuid */
+                                versionId: string;
+                            };
+                            deck: {
+                                /** Format: uuid */
+                                documentId: string;
+                                /** Format: uuid */
+                                versionId: string;
+                            };
+                        };
+                        edits: {
+                            /** Format: uuid */
+                            id: string;
+                            cells: {
+                                sheetId: string;
+                                address: string;
+                                expectedHash: string;
+                                value: number | string | boolean | null;
+                            }[];
+                            sections: {
+                                anchor: string;
+                                expectedHash: string;
+                                text: string;
+                            }[];
+                        }[];
+                    } | {
+                        /** @constant */
+                        action: "compose";
+                        basis: {
+                            caseVersion: number;
+                            /** Format: uuid */
+                            workId: string;
+                            workbook: {
+                                /** Format: uuid */
+                                documentId: string;
+                                /** Format: uuid */
+                                versionId: string;
+                            };
+                            deck: {
+                                /** Format: uuid */
+                                documentId: string;
+                                /** Format: uuid */
+                                versionId: string;
+                            };
+                        };
+                        editIds: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Stage paired edits or compose the exact workbook and Work deck for review */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -5495,6 +5641,8 @@ export interface paths {
                         documentId: string;
                         /** Format: uuid */
                         documentVersionId: string;
+                        /** Format: uuid */
+                        artifactReviewId?: string;
                         /** Format: uuid */
                         underwritingRunId?: string;
                         /** Format: date-time */

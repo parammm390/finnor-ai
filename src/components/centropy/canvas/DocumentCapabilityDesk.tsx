@@ -83,7 +83,7 @@ export function DocumentCapabilityDesk({ documentId, versionId }: { documentId: 
   }
   const index = runs.find(run => run.kind === "pageindex_index" && run.status === "SUCCEEDED")
   const resultText = selected?.result ? JSON.stringify(selected.result, null, 2) : ""
-  return <details><summary>Document intelligence · extraction and analysis</summary><section className="ct-artifact__section ct-document-capabilities" aria-label="Document intelligence">
+  return <section className="ct-artifact__section ct-document-capabilities" aria-label="Document intelligence">
     <div className="ct-artifact__section-head"><h3>Document intelligence</h3><button type="button" disabled={busy} onClick={() => void refresh().catch(cause => setError(message(cause)))}>Refresh runs</button></div>
     <p>Run extraction or analysis against this exact version. Queued work and uncertain provider outcomes stay visible in the run record.</p>
     <div className="ct-artifact__nav">
@@ -119,5 +119,5 @@ export function DocumentCapabilityDesk({ documentId, versionId }: { documentId: 
     {selected?.kind === "gepa_optimize" && selected.status === "SUCCEEDED" && selected.result && selected.resultDigest ? <PlannerCandidateReview key={selected.id} runId={selected.id} resultDigest={selected.resultDigest} result={selected.result} /> : null}
     {runs.length ? <ol>{runs.map(run => <li key={run.id}><button type="button" onClick={() => void inspect(run.id)}>{run.kind.replaceAll("_", " ")} · {run.status.replaceAll("_", " ")} · {run.id.slice(0, 8)}</button></li>)}</ol> : <p>No accessible runs are recorded for this version.</p>}
     {selected ? <div aria-live="polite"><p><strong>{selected.status.replaceAll("_", " ")}</strong> · run {selected.id}{selected.failureCode ? ` · ${selected.failureCode.replaceAll("_", " ")}` : ""}</p>{ongoing(selected.status) && Date.now() >= Date.parse(selected.deadlineAt) ? <p>The execution deadline has passed. Refresh this run to inspect its recorded outcome.</p> : null}{selected.result ? <><p>Derived output for this document version. Its qualifications and source locations are retained below.</p><pre style={{ maxHeight: "32rem", overflow: "auto", whiteSpace: "pre-wrap" }}>{resultText.slice(0, 50_000)}</pre>{resultText.length > 50_000 ? <p>Showing the first 50,000 characters. The full result remains in the run record.</p> : null}</> : null}</div> : null}
-  </section></details>
+  </section>
 }

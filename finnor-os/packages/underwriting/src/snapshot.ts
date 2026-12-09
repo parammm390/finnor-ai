@@ -1,4 +1,4 @@
-import { canonicalSerialize, deepFreeze, semanticHash } from "./canonical";
+import { canonicalSerialize, deepFreeze, hashCanonical, semanticHash } from "./canonical";
 import { cmp, decimal } from "./decimal";
 import { fail } from "./errors";
 import { normalizeModelValue } from "./values";
@@ -22,7 +22,6 @@ function normalizeValue(value: ModelValue, input: ResolvedInput): ModelValue {
 }
 
 export function sealInputSnapshot(snapshot: Omit<UnderwritingInputSnapshot, "semanticHash"> | UnderwritingInputSnapshot): Readonly<UnderwritingInputSnapshot> {
-  const suppliedSemanticHash = (snapshot as UnderwritingInputSnapshot).semanticHash;
   const values: Record<string, ResolvedInput> = {};
   for (const [nodeId, input] of Object.entries(snapshot.values)) {
     if (input.nodeId !== nodeId) fail("MODEL_SCHEMA_INVALID", "Input snapshot key and node identity differ", { nodeId, embeddedNodeId: input.nodeId });
@@ -33,6 +32,13 @@ export function sealInputSnapshot(snapshot: Omit<UnderwritingInputSnapshot, "sem
       provenance: [...input.provenance],
     };
   }
+  return sealSnapshotValues(snapshot, values);
+}
+
+function sealSnapshotValues(
+  snapshot: UnderwritingInputSnapshot, values: Record<string, ResolvedInput>, serialize = canonicalSerialize,
+): Readonly<UnderwritingInputSnapshot> {
+  const suppliedSemanticHash = snapshot.semanticHash;
   const confidentialSalts = Object.values(values)
     .filter(input => input.provenance.some(ref => ref.kind === "confidential_computation"))
     .map(input => {
@@ -54,7 +60,7 @@ export function sealInputSnapshot(snapshot: Omit<UnderwritingInputSnapshot, "sem
     ...(snapshot.parentBasis ? { parentBasis: structuredClone(snapshot.parentBasis) } : {}),
     ...(confidentialCommitmentSalt ? { confidentialCommitmentSalt } : {}),
   } as const;
-  const hash = inputSnapshotHash(body);
+  const hash = hashCanonical(serialize(body));
   if (suppliedSemanticHash && suppliedSemanticHash !== hash) fail("INPUT_SEMANTIC_HASH_MISMATCH", "InputSnapshot semantic hash does not match its contents", { expected: suppliedSemanticHash, actual: hash });
   return deepFreeze({ ...body, semanticHash: hash });
 }
@@ -76,25 +82,34 @@ export function applyScenario(
   scenario?: UnderwritingScenario,
   parentBasis?: BranchParentRef,
 ): { snapshot: Readonly<UnderwritingInputSnapshot>; scenarioSemanticHash?: string } {
+  return applyScenarioToSealedSnapshot(model, sealInputSnapshot(sourceSnapshot), scenario, parentBasis);
+}
+
+export function prepareScenarioSnapshot(
+  model: CompiledUnderwritingModel, sourceSnapshot: UnderwritingInputSnapshot, serialize = canonicalSerialize,
+) {
   const baseline = sealInputSnapshot(sourceSnapshot);
-  const resolvedParentBasis = parentBasis ?? baseline.parentBasis;
+  return (scenario: UnderwritingScenario) => applyScenarioToSealedSnapshot(model, baseline, scenario, undefined, serialize);
+}
+
+function applyScenarioToSealedSnapshot(
+  model: CompiledUnderwritingModel,
+  baseline: Readonly<UnderwritingInputSnapshot>,
+  scenario?: UnderwritingScenario,
+  parentBasis?: BranchParentRef,
+  serialize = canonicalSerialize,
+): { snapshot: Readonly<UnderwritingInputSnapshot>; scenarioSemanticHash?: string } {
   if (!scenario) {
     if (!parentBasis) return { snapshot: baseline };
-    return {
-      snapshot: sealInputSnapshot({
-        schemaVersion: baseline.schemaVersion,
-        investmentCaseId: baseline.investmentCaseId,
-        worldAt: baseline.worldAt,
-        values: baseline.values,
-        parentBasis,
-      }),
-    };
+    const snapshot = { ...baseline, parentBasis, semanticHash: undefined };
+    return { snapshot: sealSnapshotValues(snapshot, { ...baseline.values }, serialize) };
   }
+  const resolvedParentBasis = parentBasis ?? baseline.parentBasis;
   if (scenario.schemaVersion !== "underwriting-scenario.v1" || !scenario.name.trim()) fail("MODEL_SCHEMA_INVALID", "Scenario identity is invalid");
   if (scenario.overrides.length > UNDERWRITING_LIMITS.scenarioOverrides) fail("SCENARIO_LIMIT", "Scenario exceeds the override limit", { count: scenario.overrides.length });
   const hash = scenarioHash(scenario);
   if (scenario.semanticHash && scenario.semanticHash !== hash) fail("MODEL_SEMANTIC_HASH_MISMATCH", "Scenario semantic hash does not match its overrides");
-  const values = structuredClone(baseline.values) as Record<string, ResolvedInput>;
+  const values = { ...baseline.values };
   const seen = new Set<string>();
   const basis = scenario.committeeEbitdaBasis;
   if (basis && (scenario.overrides.length !== 1 || scenario.overrides[0]?.nodeId !== "entry.metric_value")) {
@@ -122,18 +137,29 @@ export function applyScenario(
     };
   }
   return {
-    snapshot: sealInputSnapshot({
+    snapshot: sealSnapshotValues({
       schemaVersion: baseline.schemaVersion,
       investmentCaseId: baseline.investmentCaseId,
       worldAt: baseline.worldAt,
       values,
       ...(resolvedParentBasis ? { parentBasis: resolvedParentBasis } : {}),
-    }),
+    }, values, serialize),
     scenarioSemanticHash: hash,
   };
 }
 
 export function assertSnapshotMatchesModel(model: CompiledUnderwritingModel, snapshot: UnderwritingInputSnapshot): void {
+  assertSnapshotInputs(model, snapshot);
+}
+
+export function prepareSnapshotValidator(model: CompiledUnderwritingModel) {
+  const validated = new WeakSet<ResolvedInput>();
+  return (snapshot: UnderwritingInputSnapshot) => assertSnapshotInputs(model, snapshot, validated);
+}
+
+function assertSnapshotInputs(
+  model: CompiledUnderwritingModel, snapshot: UnderwritingInputSnapshot, validated?: WeakSet<ResolvedInput>,
+): void {
   for (const node of Object.values(model.nodeById)) {
     if (node.kind !== "input") continue;
     const input = snapshot.values[node.id];
@@ -141,6 +167,7 @@ export function assertSnapshotMatchesModel(model: CompiledUnderwritingModel, sna
       if (node.required) fail("MISSING_REQUIRED_INPUT", "Required InputNode is absent", { nodeId: node.id });
       continue;
     }
+    if (validated?.has(input)) continue;
     if (input.valueType !== node.valueType || input.unit !== node.unit || input.shape !== node.shape) fail("TYPE_MISMATCH", "Resolved input metadata differs from its InputNode", { nodeId: node.id });
     if (input.currency !== node.currency) fail("CURRENCY_MISMATCH", "Resolved input currency differs from its InputNode", { nodeId: node.id });
     if (node.allowedTruthClasses && !node.allowedTruthClasses.includes(input.truthClass)) {
@@ -170,6 +197,7 @@ export function assertSnapshotMatchesModel(model: CompiledUnderwritingModel, sna
       if (node.minimum !== undefined && cmp(value, node.minimum) < 0) fail("MODEL_SCHEMA_INVALID", "Input is below its declared minimum", { nodeId: node.id });
       if (node.maximum !== undefined && cmp(value, node.maximum) > 0) fail("MODEL_SCHEMA_INVALID", "Input exceeds its declared maximum", { nodeId: node.id });
     }
+    if (Object.isFrozen(input)) validated?.add(input);
   }
 }
 

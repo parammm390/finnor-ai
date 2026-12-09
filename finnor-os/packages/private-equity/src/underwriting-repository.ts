@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { recordBusinessEvent } from "@finnor/data-platform";
+import { recordBusinessEvent, recordBusinessEvents, type RecordEventParams } from "@finnor/data-platform";
 import {
   UNDERWRITING_ENGINE_VERSION,
-  UNDERWRITING_LIMITS,
   UnderwritingError,
   analyzeScenarioInteractions,
   applyScenario,
@@ -21,6 +20,7 @@ import {
   explainOutput,
   fail,
   inputSnapshotHash,
+  prepareSensitivitySweep,
   scenarioHash,
   sealInputSnapshot,
   runResultHash,
@@ -30,6 +30,7 @@ import {
   type BranchParentRef,
   type CommitteeEbitdaSelection,
   type CompiledUnderwritingModel,
+  type EvaluatedSensitivityCell,
   type InputNode,
   type InputProvenanceRef,
   type InputTruthStatus,
@@ -634,6 +635,35 @@ export interface PreparedRun {
   branchBasis?: Readonly<BranchParentBasis>;
 }
 
+function underwritingRunLockKey(tenantId: string, idempotencyKey: string): string {
+  // A sensitivity holds one lock for its whole family of reserved cell keys.
+  return `${tenantId}:${idempotencyKey.replace(/:cell:\d+:\d+$/, "")}`;
+}
+
+function underwritingRunEvent(
+  tenantId: string,
+  investmentCaseId: string,
+  modelVersionId: string,
+  runId: string,
+  result: UnderwritingRunResult,
+  confidential: boolean,
+  scenarioId?: string,
+): RecordEventParams {
+  return {
+    tenantId,
+    entityType: "underwriting_run",
+    entityId: runId,
+    eventType: confidential ? "underwriting_confidential_run_recorded"
+      : result.status === "FAILED" || result.validity !== "VALID" ? "underwriting_run_invalid" : "underwriting_run_completed",
+    payload: {
+      investmentCaseId, modelVersionId, runId, scenarioId: scenarioId ?? null,
+      resultHash: result.resultSemanticHash,
+      ...(!confidential ? { validity: result.validity } : {}),
+    },
+    source: "@finnor/private-equity",
+  };
+}
+
 export async function createUnderwritingSensitivity(ctx: PeMutationContext, input: {
   baseRunId: string;
   definition: SensitivityDefinition;
@@ -642,105 +672,153 @@ export async function createUnderwritingSensitivity(ctx: PeMutationContext, inpu
   assertPeUuid(input.baseRunId, "baseRunId");
   assertPeText(input.idempotencyKey, "sensitivity idempotencyKey");
   if (input.definition.schemaVersion !== "underwriting-sensitivity.v1" || !input.definition.name.trim()) fail("MODEL_SCHEMA_INVALID", "Sensitivity definition is invalid");
+  const { tenantId } = ctx.auth;
   const base = await peTransaction(ctx, async (_db, client) => {
-    const run = (await client.query<{
-      id: string; investment_case_id: string; model_version_id: string; input_hash: string; input_snapshot: UnderwritingInputSnapshot;
-      result_hash: string; result: UnderwritingRunResult;
-    }>("SELECT id::text,investment_case_id::text,model_version_id::text,input_hash,input_snapshot,result_hash,result FROM finnor_os.underwriting_runs WHERE tenant_id=$1 AND id=$2", [ctx.auth.tenantId, input.baseRunId])).rows[0];
+    const run = (await client.query<StoredRunIntegrity & {
+      investment_case_id: string; model_version_id: string;
+    }>("SELECT id::text,investment_case_id::text,model_version_id::text,input_hash,input_snapshot,result_hash,result FROM finnor_os.underwriting_runs WHERE tenant_id=$1 AND id=$2", [tenantId, input.baseRunId])).rows[0];
     if (!run) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "Base Underwriting Run was not found in the authenticated tenant");
-    await assertStoredRunIntegrity(ctx.auth.tenantId, run,ctx,client);
+    await assertStoredRunIntegrity(tenantId, run, ctx, client);
     refuseUnadmittedConfidentialSink(run.input_snapshot);
-    const { row, compiled } = await loadModelVersion(client, ctx.auth.tenantId, run.model_version_id);
-    return { run, row, compiled };
+    const { compiled } = await loadModelVersion(client, tenantId, run.model_version_id);
+    return { run, compiled };
   }, { readOnly: true });
-  const axes = [input.definition.rowAxis, input.definition.columnAxis].filter(Boolean) as NonNullable<SensitivityDefinition["columnAxis"]>[];
-  for (const axis of axes) {
-    const node = base.compiled.nodeById[axis.nodeId];
-    if (!node || node.kind !== "input") fail("SCENARIO_INVALID_TARGET", "Sensitivity axis target is not an InputNode", { nodeId: axis.nodeId });
-    if (!axis.values.length) fail("MODEL_SCHEMA_INVALID", "Sensitivity axis cannot be empty", { nodeId: axis.nodeId });
-  }
-  if (input.definition.columnAxis?.nodeId === input.definition.rowAxis.nodeId) fail("SCENARIO_INVALID_TARGET", "Sensitivity axes must target different InputNodes");
-  for (const outputNodeId of input.definition.outputNodeIds) {
-    if (base.compiled.nodeById[outputNodeId]?.kind !== "output") fail("MISSING_DEPENDENCY", "Sensitivity output is not an OutputNode", { outputNodeId });
-  }
-  const columns = input.definition.columnAxis?.values ?? ([null] as const);
-  const cellCount = input.definition.rowAxis.values.length * columns.length;
-  if (cellCount > UNDERWRITING_LIMITS.sensitivityCells) fail("SENSITIVITY_LIMIT", "Sensitivity exceeds the cell limit", { cellCount });
-  const definitionHash = semanticHash({
-    schemaVersion: input.definition.schemaVersion,
-    rowAxis: input.definition.rowAxis,
-    columnAxis: input.definition.columnAxis,
-    outputNodeIds: [...input.definition.outputNodeIds].sort(),
-  });
-  const cells: Array<{ rowIndex: number; columnIndex: number; overrides: ScenarioOverride[]; runId: string; result: UnderwritingRunResult }> = [];
+
   const started = Date.now();
-  for (let rowIndex = 0; rowIndex < input.definition.rowAxis.values.length; rowIndex += 1) {
-    for (let columnIndex = 0; columnIndex < columns.length; columnIndex += 1) {
-      const overrides: ScenarioOverride[] = [{ nodeId: input.definition.rowAxis.nodeId, value: input.definition.rowAxis.values[rowIndex]! }];
-      if (input.definition.columnAxis) overrides.push({ nodeId: input.definition.columnAxis.nodeId, value: columns[columnIndex] as ModelValue });
-      const scenario: UnderwritingScenario = { schemaVersion: "underwriting-scenario.v1", name: `${input.definition.name} [${rowIndex},${columnIndex}]`, overrides };
-      const applied = applyScenario(base.compiled, base.run.input_snapshot, scenario);
-      const result = executeUnderwritingModel(base.compiled, base.run.input_snapshot, scenario);
-      const prepared: PreparedRun = {
-        row: base.row,
-        compiled: base.compiled,
-        baseSnapshot: sealInputSnapshot(base.run.input_snapshot),
-        effectiveSnapshot: applied.snapshot,
-        scenario,
-        scenarioSemanticHash: applied.scenarioSemanticHash,
-      };
-      const persisted = await persistPreparedUnderwritingRun(ctx, {
-        prepared,
-        result,
-        idempotencyKey: `${input.idempotencyKey}:cell:${rowIndex}:${columnIndex}`,
-      });
-      cells.push({ rowIndex, columnIndex, overrides, runId: persisted.id, result: persisted.result });
-    }
-  }
-  const failed = cells.filter((cell) => cell.result.status === "FAILED").length;
-  const status = failed === 0 ? "SUCCEEDED" : failed === cells.length ? "FAILED" : "PARTIAL";
+  const { cellCount, definitionSemanticHash: definitionHash, evaluateCells } = prepareSensitivitySweep(base.compiled, base.run.input_snapshot, input.definition);
+  const investmentCaseId = base.run.investment_case_id;
+  const modelVersionId = base.run.model_version_id;
+  const worldAt = base.run.input_snapshot.worldAt;
+  const actor = createdBy(ctx);
+  const columns = input.definition.columnAxis?.values.length ?? 1;
+  const keyAt = (row: number, column: number) => `${input.idempotencyKey}:cell:${row}:${column}`;
+  const keys = Array.from({ length: cellCount }, (_item, index) => keyAt(Math.floor(index / columns), index % columns));
+  if (keys.at(-1)!.length > 240) fail("MODEL_SCHEMA_INVALID", "Underwriting idempotency key exceeds 240 characters");
+
   const stored = await peTransaction(ctx, async (db, client) => {
-    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 4261))", [`${ctx.auth.tenantId}:${input.baseRunId}:${definitionHash}`]);
-    const existing = (await client.query<{ id: string }>(
-      "SELECT id::text FROM finnor_os.underwriting_sensitivities WHERE tenant_id=$1 AND base_run_id=$2 AND definition_hash=$3",
-      [ctx.auth.tenantId, input.baseRunId, definitionHash],
+    const sensitivityKey = `${tenantId}:${input.baseRunId}:${definitionHash}`;
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 4260))", [underwritingRunLockKey(tenantId, keys[0]!)]);
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 4261))", [sensitivityKey]);
+
+    const previous = (await client.query<{ id: string; status: string }>(
+      "SELECT id::text,status FROM finnor_os.underwriting_sensitivities WHERE tenant_id=$1 AND base_run_id=$2 AND definition_hash=$3",
+      [tenantId, input.baseRunId, definitionHash],
     )).rows[0];
-    if (existing) {
-      const storedCells = await client.query("SELECT row_index,column_index,run_id::text,coordinates FROM finnor_os.underwriting_sensitivity_cells WHERE tenant_id=$1 AND sensitivity_id=$2 ORDER BY row_index,column_index", [ctx.auth.tenantId, existing.id]);
-      return { id: existing.id, replayed: true, status, cells: storedCells.rows.map(recordShape) };
+    const sensitivityId = previous?.id ?? randomUUID();
+
+    const existing = new Map((await client.query<StoredRunIntegrity & {
+      idempotency_key: string; investment_case_id: string; model_version_id: string; world_at: Date;
+    }>(
+      `SELECT id::text,idempotency_key,investment_case_id::text,model_version_id::text,world_at,input_hash,result_hash,input_snapshot,result
+         FROM finnor_os.underwriting_runs WHERE tenant_id=$1 AND idempotency_key=ANY($2::text[])`,
+      [tenantId, keys],
+    )).rows.map((run) => [run.idempotency_key, run]));
+
+    const cells: { rowIndex: number; columnIndex: number; runId: string; overrides: ScenarioOverride[]; resultHash: string }[] = [];
+    const batch: {
+      runId: string; key: string; inputJson: string; resultJson: string; cell: EvaluatedSensitivityCell;
+    }[] = [];
+    let bytes = 0;
+    async function flushRuns() {
+      if (!batch.length) return;
+      const parameters: unknown[] = [tenantId, investmentCaseId, modelVersionId, worldAt,
+        UNDERWRITING_ENGINE_VERSION, base.compiled.semanticHash, actor];
+      const values = batch.map(({ runId, key, inputJson, resultJson, cell }) => {
+        const offset = parameters.length;
+        parameters.push(runId, cell.snapshot.semanticHash, inputJson, cell.result.resultSemanticHash, resultJson,
+          cell.result.status, cell.result.validity, cell.result.failure?.code ?? null, key);
+        return `($${offset + 1},$1,$2,$3,$4,$5,$6,$${offset + 2},$${offset + 3}::jsonb,
+          $${offset + 4},$${offset + 5}::jsonb,$${offset + 6},$${offset + 7},$${offset + 8},$${offset + 9},$7)`;
+      });
+      await client.query(
+        `INSERT INTO finnor_os.underwriting_runs(
+           id,tenant_id,investment_case_id,model_version_id,world_at,engine_version,model_semantic_hash,
+           input_hash,input_snapshot,result_hash,result,status,validity,failure_code,idempotency_key,created_by
+         ) VALUES ${values.join(",")}`, parameters,
+      );
+      for (const { runId, cell } of batch) await bindPrimaryConsumerDependencies(ctx, client, runId, cell.snapshot);
+      await recordBusinessEvents(db, batch.map(({ runId, cell }) =>
+        underwritingRunEvent(tenantId, investmentCaseId, modelVersionId, runId, cell.result, false)));
+      batch.length = 0;
+      bytes = 0;
     }
-    const sensitivityId = randomUUID();
+
+    let failed = 0;
+    for (const cell of evaluateCells()) {
+      const { rowIndex, columnIndex, snapshot, scenarioSemanticHash, result, overrides } = cell;
+      if (result.engineVersion !== UNDERWRITING_ENGINE_VERSION
+        || result.modelSemanticHash !== base.compiled.semanticHash
+        || result.inputSemanticHash !== snapshot.semanticHash
+        || result.scenarioSemanticHash !== scenarioSemanticHash) {
+        fail("RESULT_SEMANTIC_HASH_MISMATCH", "Sensitivity cell result does not match its exact engine/model/input/scenario identity");
+      }
+      await assertEvidenceSnapshotCurrent(ctx, snapshot, client, true);
+      const key = keyAt(rowIndex, columnIndex);
+      const priorRun = existing.get(key);
+      const runId = priorRun?.id ?? randomUUID();
+      if (priorRun) {
+        await assertStoredRunIntegrity(tenantId, priorRun, ctx, client);
+        if (priorRun.investment_case_id !== investmentCaseId || priorRun.model_version_id !== modelVersionId
+          || asIso(priorRun.world_at) !== worldAt || priorRun.input_hash !== snapshot.semanticHash
+          || priorRun.result_hash !== result.resultSemanticHash) {
+          fail("IDEMPOTENCY_CONFLICT", "Idempotency key is already bound to a different underwriting execution");
+        }
+      } else if (!previous) {
+        const inputJson = JSON.stringify(snapshot);
+        const resultJson = JSON.stringify(result);
+        const length = Buffer.byteLength(inputJson) + Buffer.byteLength(resultJson);
+        if (batch.length >= 256 || bytes + length > 4 * 1024 * 1024) await flushRuns();
+        batch.push({ runId, key, inputJson, resultJson, cell });
+        bytes += length;
+      }
+      cells.push({ rowIndex, columnIndex, overrides, runId, resultHash: result.resultSemanticHash });
+      if (result.status === "FAILED") failed += 1;
+    }
+    const status = failed === 0 ? "SUCCEEDED" : failed === cellCount ? "FAILED" : "PARTIAL";
+    if (previous) {
+      const storedCells = await client.query(
+        "SELECT row_index,column_index,run_id::text,coordinates FROM finnor_os.underwriting_sensitivity_cells WHERE tenant_id=$1 AND sensitivity_id=$2 ORDER BY row_index,column_index",
+        [tenantId, sensitivityId],
+      );
+      return { id: sensitivityId, replayed: true, status: previous.status, cells: storedCells.rows.map(recordShape), failed };
+    }
+
+    await flushRuns();
     await client.query(
       `INSERT INTO finnor_os.underwriting_sensitivities(
          id,tenant_id,investment_case_id,model_version_id,base_run_id,name,definition_hash,definition,status,cell_count,created_by
        ) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11)`,
-      [sensitivityId, ctx.auth.tenantId, base.run.investment_case_id, base.run.model_version_id, input.baseRunId,
-        input.definition.name.trim(), definitionHash, JSON.stringify(input.definition), status, cells.length, createdBy(ctx)],
+      [sensitivityId, tenantId, investmentCaseId, modelVersionId, input.baseRunId, input.definition.name.trim(),
+        definitionHash, JSON.stringify(input.definition), status, cellCount, actor],
     );
-    for (const cell of cells) {
+    for (let offset = 0; offset < cells.length; offset += 256) {
+      const records = cells.slice(offset, offset + 256).map((cell) => ({
+        run_id: cell.runId, row_index: cell.rowIndex, column_index: cell.columnIndex,
+        coordinates: { overrides: cell.overrides, resultHash: cell.resultHash },
+      }));
       await client.query(
         `INSERT INTO finnor_os.underwriting_sensitivity_cells(
            tenant_id,investment_case_id,model_version_id,sensitivity_id,run_id,row_index,column_index,coordinates
-         ) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb)`,
-        [ctx.auth.tenantId, base.run.investment_case_id, base.run.model_version_id, sensitivityId, cell.runId,
-          cell.rowIndex, cell.columnIndex, JSON.stringify({ overrides: cell.overrides, resultHash: cell.result.resultSemanticHash })],
+         ) SELECT $2,$3,$4,$5,row.run_id,row.row_index,row.column_index,row.coordinates
+             FROM json_to_recordset($1::json) AS row(run_id uuid,row_index integer,column_index integer,coordinates jsonb)`,
+        [JSON.stringify(records), tenantId, investmentCaseId, modelVersionId, sensitivityId],
       );
     }
     await recordBusinessEvent(db, {
-      tenantId: ctx.auth.tenantId, entityType: "underwriting_sensitivity", entityId: sensitivityId,
+      tenantId, entityType: "underwriting_sensitivity", entityId: sensitivityId,
       eventType: "underwriting_sensitivity_completed",
-      payload: { investmentCaseId: base.run.investment_case_id, modelVersionId: base.run.model_version_id, sensitivityId, baseRunId: input.baseRunId, status, cellCount: cells.length },
+      payload: { investmentCaseId, modelVersionId, sensitivityId, baseRunId: input.baseRunId, status, cellCount },
       source: "@finnor/private-equity",
     });
-    return { id: sensitivityId, replayed: false, status, cells: cells.map((cell) => ({ rowIndex: cell.rowIndex, columnIndex: cell.columnIndex, runId: cell.runId, overrides: cell.overrides, resultHash: cell.result.resultSemanticHash })) };
-  });
-  const metricContext = { tenantId: ctx.auth.tenantId, investmentCaseId: base.run.investment_case_id, modelVersionId: base.run.model_version_id };
-  if(hasConfidentialSnapshot(base.run.input_snapshot))return stored;
+    return { id: sensitivityId, replayed: false, status, cells, failed };
+  }, { isolation: "read committed" });
+  const metricContext = { tenantId, investmentCaseId, modelVersionId };
+  const { failed, ...response } = stored;
   recordUnderwritingMetric(metricContext, "underwriting_sensitivity_runs", 1, "count");
-  recordUnderwritingMetric(metricContext, "underwriting_sensitivity_cells", cells.length, "count");
+  recordUnderwritingMetric(metricContext, "underwriting_sensitivity_cells", cellCount, "count");
   if (failed) recordUnderwritingMetric(metricContext, "underwriting_sensitivity_failures", failed, "count");
   recordUnderwritingMetric(metricContext, "underwriting_run_latency", Date.now() - started, "milliseconds");
-  return stored;
+  return response;
 }
 
 export async function prepareUnderwritingRun(ctx: PeMutationContext, input: Omit<CreateUnderwritingRunInput, "idempotencyKey" | "workId">): Promise<PreparedRun> {
@@ -849,7 +927,9 @@ export async function persistPreparedUnderwritingRun(ctx: PeMutationContext, ori
   }
   return peTransaction(ctx, async (db, client) => {
     await assertEvidenceSnapshotCurrent(ctx,input.prepared.effectiveSnapshot,client,true);
-    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 4260))", [`${ctx.auth.tenantId}:${input.idempotencyKey}`]);
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 4260))", [
+      underwritingRunLockKey(ctx.auth.tenantId, input.idempotencyKey),
+    ]);
     const existing = (await client.query<{ id: string; investment_case_id: string; model_version_id: string; world_at: Date; input_hash: string; result_hash: string; result: UnderwritingRunResult; input_snapshot: UnderwritingInputSnapshot }>(
       `SELECT id::text,investment_case_id::text,model_version_id::text,world_at,input_hash,result_hash,result,input_snapshot
          FROM finnor_os.underwriting_runs WHERE tenant_id=$1 AND idempotency_key=$2`,
@@ -877,19 +957,10 @@ export async function persistPreparedUnderwritingRun(ctx: PeMutationContext, ori
         JSON.stringify(input.result), input.result.status, input.result.validity, input.result.failure?.code ?? null, input.idempotencyKey, createdBy(ctx)],
     );
     await bindPrimaryConsumerDependencies(ctx,client,id,input.prepared.effectiveSnapshot);
-    await recordBusinessEvent(db, {
-      tenantId: ctx.auth.tenantId,
-      entityType: "underwriting_run",
-      entityId: id,
-      eventType: hasConfidentialSnapshot(input.prepared.effectiveSnapshot) ? "underwriting_confidential_run_recorded"
-        : input.result.status === "FAILED" || input.result.validity !== "VALID" ? "underwriting_run_invalid" : "underwriting_run_completed",
-      payload: {
-        investmentCaseId: input.prepared.row.investment_case_id, modelVersionId: input.prepared.row.id, runId: id,
-        scenarioId: input.scenarioId ?? null, resultHash: input.result.resultSemanticHash,
-        ...(!hasConfidentialSnapshot(input.prepared.effectiveSnapshot)?{validity:input.result.validity}:{}),
-      },
-      source: "@finnor/private-equity",
-    });
+    await recordBusinessEvent(db, underwritingRunEvent(
+      ctx.auth.tenantId, input.prepared.row.investment_case_id, input.prepared.row.id, id, input.result,
+      hasConfidentialSnapshot(input.prepared.effectiveSnapshot), input.scenarioId,
+    ));
     return { id, replayed: false, result: input.result, inputSnapshot: input.prepared.effectiveSnapshot };
   });
 }
@@ -1096,10 +1167,12 @@ export async function discoverCommitteeMemoAlternativeRunIds(ctx: PeMutationCont
   return runIds;
 }
 
-export async function getUnderwritingSensitivity(ctx: PeMutationContext, sensitivityId: string): Promise<Record<string, unknown>> {
+export async function getUnderwritingSensitivity(
+  ctx: PeMutationContext, sensitivityId: string, view: "proof" | "grid" = "proof",
+): Promise<Record<string, unknown>> {
   assertPeUuid(sensitivityId, "sensitivityId");
   return peTransaction(ctx, async (_db, client) => {
-    const sensitivity = (await client.query(
+    const sensitivity = (await client.query<{ definition: SensitivityDefinition; cell_count: number }>(
       "SELECT * FROM finnor_os.underwriting_sensitivities WHERE tenant_id=$1 AND id=$2",
       [ctx.auth.tenantId, sensitivityId],
     )).rows[0];
@@ -1113,8 +1186,27 @@ export async function getUnderwritingSensitivity(ctx: PeMutationContext, sensiti
         ORDER BY cell.row_index,cell.column_index`,
       [ctx.auth.tenantId, sensitivityId],
     );
-    for (const cell of cells.rows) await assertStoredRunIntegrity(ctx.auth.tenantId, cell,ctx,client);
-    return { ...recordShape(sensitivity), cells: cells.rows.map(recordShape), complete: cells.rows.length === Number(sensitivity.cell_count) };
+    const items = [];
+    for (const cell of cells.rows) {
+      await assertStoredRunIntegrity(ctx.auth.tenantId, cell, ctx, client);
+      if (view === "proof") {
+        items.push(recordShape(cell));
+      } else {
+        const { input_snapshot, result, ...coordinates } = cell;
+        const outputs = Object.fromEntries(sensitivity.definition.outputNodeIds.flatMap((id) =>
+          result.outputs[id] ? [[id, result.outputs[id]]] : []));
+        items.push({
+          ...recordShape(coordinates),
+          result: {
+            engineVersion: result.engineVersion, modelSemanticHash: result.modelSemanticHash,
+            inputSemanticHash: result.inputSemanticHash, scenarioSemanticHash: result.scenarioSemanticHash,
+            resultSemanticHash: result.resultSemanticHash, outputs,
+            ...(result.failure ? { failure: result.failure } : {}),
+          },
+        });
+      }
+    }
+    return { ...recordShape(sensitivity), cells: items, complete: items.length === Number(sensitivity.cell_count) };
   }, { readOnly: true });
 }
 
@@ -1332,7 +1424,9 @@ export async function explainUnderwritingOutput(ctx: PeMutationContext, runId: s
   }, { readOnly: true });
 }
 
-export async function listUnderwritingWorkspace(ctx: PeMutationContext, investmentCaseId: string): Promise<Record<string, unknown>> {
+export async function listUnderwritingWorkspace(
+  ctx: PeMutationContext, investmentCaseId: string, view: "all" | "canvas" = "all",
+): Promise<Record<string, unknown>> {
   assertPeUuid(investmentCaseId, "investmentCaseId");
   return peTransaction(ctx, async (_db, client) => {
     const investmentCase = (await client.query(
@@ -1355,7 +1449,10 @@ export async function listUnderwritingWorkspace(ctx: PeMutationContext, investme
                  WHERE cell.tenant_id=run.tenant_id AND cell.run_id=run.id) AS sensitivity_cell
       FROM finnor_os.underwriting_runs run
       WHERE run.tenant_id=$1 AND run.investment_case_id=$2
-      ORDER BY run.computed_at DESC,run.id LIMIT 200`, [ctx.auth.tenantId, investmentCaseId]);
+        AND ($3::boolean = false OR NOT EXISTS (
+          SELECT 1 FROM finnor_os.underwriting_sensitivity_cells cell WHERE cell.tenant_id=run.tenant_id AND cell.run_id=run.id
+        ))
+      ORDER BY run.computed_at DESC,run.id LIMIT 200`, [ctx.auth.tenantId, investmentCaseId, view === "canvas"]);
     const sensitivities = await client.query("SELECT * FROM finnor_os.underwriting_sensitivities WHERE tenant_id=$1 AND investment_case_id=$2 ORDER BY created_at DESC,id LIMIT 100", [ctx.auth.tenantId, investmentCaseId]);
     const bindings = await client.query("SELECT * FROM finnor_os.underwriting_artifact_bindings WHERE tenant_id=$1 AND investment_case_id=$2 ORDER BY created_at DESC,id LIMIT 200", [ctx.auth.tenantId, investmentCaseId]);
     const projections = await client.query("SELECT * FROM finnor_os.underwriting_artifact_projections WHERE tenant_id=$1 AND investment_case_id=$2 ORDER BY created_at DESC,id LIMIT 200", [ctx.auth.tenantId, investmentCaseId]);

@@ -39,6 +39,8 @@ const EXPLICIT_BOUNDARIES: Record<string, RegExp> = {
   "capabilities/planner/activation/route.ts": /requireCapabilityActor\(request\)/,
   "capabilities/runs/route.ts": /requireCapabilityActor\(request\)/,
   "capabilities/runs/[id]/route.ts": /requireCapabilityActor\(request\)/,
+  // Packet handlers use the shared authenticated IC context and handle artifact errors locally.
+  "private-equity/ic/cases/[id]/artifact-packet/route.ts": /\brequireIcContext\(req\)/,
   "webhooks/esign/route.ts": /verifyDocusignSignature/,
   "webhooks/ghl/route.ts": /verifyGhlSignature/,
   "webhooks/marketing/route.ts": /verifySharedSecret/,

@@ -1,7 +1,10 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { channel } from 'node:diagnostics_channel';
 import { withTenantTransaction } from '@finnor/db';
 import type {PoolClient} from 'pg';
 import type { AllocationClearingInput, AllocationClearingResult, AllocationCertificate, AllocationConsumption, AllocationResource, AllocationOutstandingCommitment, CanonicalAllocationProblem, ContingentPolicy, DurableObligation, ExperimentRef, ResolvedPolicyAllocation, S5ExperienceEvent } from '@finnor/shared-types';
-import { assertAllocationProblem, allocationRef, ALLOCATION_ADMISSION, AllocationContractError, parseAllocationResource, parseJointAllocationModel, prepareS5Experience, sameAllocationRef, S5_VERSION } from '../../epistemic-runtime/src/allocation-contracts';
+import { assertAllocationProblem, immutableAllocationProblem, allocationProblemRef, allocationRef, allocationQuantity, allocationNumber, ALLOCATION_ADMISSION, AllocationContractError, parseAllocationResource, parseJointAllocationModel, prepareS5Experience, sameAllocationRef, S5_INLINE_POLICIES, S5_MAX_POLICIES, S5_MAX_POLICY_BYTES, S5_VERSION } from '../../epistemic-runtime/src/allocation-contracts';
+import { archiveAllocationRequest } from '../../epistemic-runtime/src/allocation-evidence-archive';
 import { verifyCanonicalAllocation } from '../../epistemic-runtime/src/allocation-checker';
 import { certifyAllocationOptimizationAsync, verifyAllocationCertificateAsync } from '../../epistemic-runtime/src/allocation-verifier';
 import { allocationSourcesCurrent, produceAllocationCandidate } from '../../epistemic-runtime/src/allocation-producer';
@@ -9,8 +12,8 @@ import { parseEconomicMandate, immutableControl } from '../../epistemic-runtime/
 import { epistemicHash } from '../../epistemic-runtime/src/source-precedence';
 import { ExperimentRefSchema } from '../../epistemic-runtime/src/experiments';
 import { readEnterpriseCurrentContingentPolicies, readEnterpriseContingentPolicySources, chooseNumericEnterpriseControlBranch } from './enterprise-control';
-import { assertEnterpriseBeliefViewPinSourceVisibility, validateBeliefViewPin } from './enterprise-beliefs';
-import { readAllocationSnapshot, putAllocationResource, persistAllocationProposal, readStoredAllocation, readAllocationReplay, commitAllocationReservation, readAllocationConsumptions, recordAllocationConsumption, releaseUntouchedAllocation, retainAllocationReconciliation, persistAllocationExperience,applyProtectedAllocationSettlement,retainProtectedAllocationAttempt,allocationAuthorityRequest,authorizeAllocationResourceReads,withS5PortfolioTransaction } from './allocation-store';
+import { assertEnterpriseBeliefViewPinSourceVisibility, validateBeliefViewPin, withEnterpriseBeliefReadCut } from './enterprise-beliefs';
+import { readAllocationSnapshot, putAllocationResource, persistAllocationProposal, readStoredFiniteAllocationWithConsumptions, readAllocationReplay, commitAllocationReservation, recordAllocationConsumption, releaseUntouchedAllocation, retainAllocationReconciliation, persistAllocationExperience,applyProtectedAllocationSettlement,retainProtectedAllocationAttempt,allocationAuthorityRequest,authorizeAllocationResourceReads,withS5PortfolioTransaction } from './allocation-store';
 import {readOwnerTransportEvent} from '../../governed-execution/src/owner-transport';
 import type { PeMutationContext } from './types';
 import {recheckAllocationCapability} from '../../capability-evolution/src/consumer';
@@ -23,6 +26,10 @@ import {sharedWithinResolution} from './resolution-memo';
 export {proposeEnterpriseSameDealAlternatives,readEnterpriseAllocationCandidateProblem} from './allocation-proposal';
 export interface R3AllocationClearingInput {schema:'finnor.s5.r3-clearing-request.v1';requestId:string;idempotencyKey:string}
 
+const clearingPhase=channel('finnor.s5.clear.phase');
+const consumptionProof=new AsyncLocalStorage<{
+ ctx:PeMutationContext; issued:Awaited<ReturnType<typeof readNumericEnterpriseAllocation>>;
+}>();
 const actor=(ctx:PeMutationContext)=>ctx.auth.employeeId??ctx.auth.userId;
 const denied=()=>new AllocationContractError('PERMITTED_CONTEXT_UNAVAILABLE','Permitted S5 context is unavailable');
 /** Bound independent owner reads without skipping their rights/source checks.
@@ -32,11 +39,29 @@ async function readPolicies(ctx:PeMutationContext,refs:ExperimentRef[],read:(ctx
  for(let start=0;start<refs.length;start+=4){const batch=await Promise.allSettled(refs.slice(start,start+4).map(ref=>read(ctx,ref)));const failure=batch.find(r=>r.status==='rejected');if(failure?.status==='rejected')throw failure.reason;for(const result of batch)if(result.status==='fulfilled')policies.push(result.value);}
  return policies;
 }
-const readCurrentPolicies=readEnterpriseCurrentContingentPolicies;
+async function readCurrentPolicies(ctx:PeMutationContext,refs:ExperimentRef[],client?:PoolClient,beliefOptions?:BeliefPinReadOptions,
+ deadlineAt=Infinity){
+ if(refs.length<=S5_INLINE_POLICIES)return readEnterpriseCurrentContingentPolicies(ctx,refs,client,beliefOptions);
+ if(refs.length>S5_MAX_POLICIES)throw new AllocationContractError('LIMIT_EXCEEDED','S5 policy population bound exceeded');
+ return withEnterpriseBeliefReadCut(client,async()=>{
+   const policies:ContingentPolicy[]=[];let bytes=2;
+   for(let start=0;start<refs.length;start+=128){
+     if(performance.now()>=deadlineAt)throw new AllocationContractError('LIMIT_EXCEEDED','S5 source verification exceeded the decision deadline');
+     const batch=await readEnterpriseCurrentContingentPolicies(ctx,refs.slice(start,start+128),client,beliefOptions);
+     for(const policy of batch){
+       bytes+=Buffer.byteLength(JSON.stringify(policy))+1;
+       if(bytes>S5_MAX_POLICY_BYTES)
+         throw new AllocationContractError('LIMIT_EXCEEDED','S5 original policy evidence exceeds the portfolio bound');
+       policies.push(policy);
+     }
+   }
+   return policies;
+ });
+}
 function rebuilt(problem:CanonicalAllocationProblem,resources:AllocationResource[],outstanding:AllocationOutstandingCommitment[],knowledgeAt=problem.knowledgeAt):CanonicalAllocationProblem {
   const {ref,...body}=problem;
   const exactEncoding=body.quantityEncoding==='DECIMAL_OR_RATIONAL_V2'||outstanding.some(row=>row.envelopes.some(e=>[...e.quantities,...e.minimumQuantities].some(q=>q.includes('/'))));
-  const updated={...body,resources,outstanding,knowledgeAt,snapshotDigest:epistemicHash({resources,outstanding}),...(exactEncoding?{quantityEncoding:'DECIMAL_OR_RATIONAL_V2' as const}:{})};return {...updated,ref:allocationRef('S5','allocation-problem',updated)};
+  const updated={...body,resources,outstanding,knowledgeAt,snapshotDigest:epistemicHash({resources,outstanding}),...(exactEncoding?{quantityEncoding:'DECIMAL_OR_RATIONAL_V2' as const}:{})};return {...updated,ref:allocationProblemRef(updated)};
 }
 type BeliefPinReadOptions=Parameters<typeof validateBeliefViewPin>[3];
 async function currentPins(ctx:PeMutationContext,resources:AllocationResource[],client?:PoolClient,
@@ -131,11 +156,11 @@ async function unaccountedNativeEffects(ctx:PeMutationContext):Promise<number>{
   });
 }
 async function resolveCanonicalAllocationInputs(ctx:PeMutationContext,input:AllocationClearingInput,
-  m:ReturnType<typeof parseEconomicMandate>,joint:ReturnType<typeof parseJointAllocationModel>):Promise<CanonicalAllocationProblem>{
+  m:ReturnType<typeof parseEconomicMandate>,joint:ReturnType<typeof parseJointAllocationModel>,deadlineAt?:number):Promise<CanonicalAllocationProblem>{
   const snapshot=await readAllocationSnapshot(ctx);await currentPins(ctx,snapshot.resources);
   if(input.resourceRefs.length!==snapshot.resources.length||input.resourceRefs.some(ref=>!snapshot.resources.some(r=>sameAllocationRef(r.ref,ref))))
     throw new AllocationContractError('STALE_INPUT','CURRENT_COMPLETE_RESOURCE_REGISTRY_REQUIRED');
-  const policies=await readCurrentPolicies(ctx,input.policyRefs),knowledgeAt=new Date().toISOString();
+  const policies=await readCurrentPolicies(ctx,input.policyRefs,undefined,undefined,deadlineAt),knowledgeAt=new Date().toISOString();
   const validUntil=new Date(Math.min(Date.parse(m.validUntil),Date.parse(joint.validUntil),
     ...policies.map(p=>Date.parse(p.validUntil)),...snapshot.resources.map(r=>Date.parse(r.validUntil)))).toISOString();
   const exactEncoding=policies.some(p=>p.exactProfile)||joint.schema==='finnor.joint-allocation-model.exact.v2'||
@@ -144,7 +169,8 @@ async function resolveCanonicalAllocationInputs(ctx:PeMutationContext,input:Allo
     principalId:actor(ctx),episodeId:m.episodeId,mandate:m,policies,resources:snapshot.resources,jointModel:joint,
     demandBindings:input.demandBindings,funding:input.funding,outstanding:snapshot.outstanding,snapshotDigest:snapshot.snapshotDigest,
     knowledgeAt,validUntil,methodVersion:S5_VERSION,...(exactEncoding?{quantityEncoding:'DECIMAL_OR_RATIONAL_V2' as const}:{})};
-  const problem={...body,ref:allocationRef('S5','allocation-problem',body)};assertAllocationProblem(problem);
+  const problem=policies.length>S5_INLINE_POLICIES?immutableAllocationProblem(body):{...body,ref:allocationProblemRef(body)};
+  if(policies.length<=S5_INLINE_POLICIES)assertAllocationProblem(problem);
   await (await import('./confidential-computation/owner-consumer')).assertConfidentialAllocationCurrent(ctx,problem);
   return problem;
 }
@@ -169,20 +195,29 @@ export async function clearEnterprisePortfolio(ctx:PeMutationContext,input:R3All
 async function clearNumericEnterprisePortfolio(ctx:PeMutationContext,input:AllocationClearingInput,fence?:AllocationCommitFence):Promise<AllocationClearingResult>{
   const started=performance.now(),m=parseEconomicMandate(input.mandate,{operatingProfit:true}),joint=parseJointAllocationModel(input.jointModel);
   if(ctx.auth.role!=='owner'||m.tenantId!==ctx.auth.tenantId||m.principalId!==actor(ctx)||m.businessOwnerRef.id!==actor(ctx))throw denied();
+  const phase=(name:string)=>{if(clearingPhase.hasSubscribers)clearingPhase.publish({name,elapsedMs:performance.now()-started});};
+  const retainedInput=archiveAllocationRequest(input);
   const requestDigest=epistemicHash(input),previous=await readAllocationReplay(ctx,input,requestDigest);
   if(previous?.reservation)return immutableControl({schema:'finnor.s5.clearing-result.v1',status:'FEASIBLE',reasons:['DURABLE_SEMANTIC_REPLAY_CURRENT_CLEARANCE_REQUIRES_VALIDATE'],certificate:previous.certificate,reservation:previous.reservation,experience:[],compute:previous.certificate.compute,executionAuthorityGranted:false,protectedReceipt:null});
-  const experience:S5ExperienceEvent[]=[prepareS5Experience(m,'REQUEST',`allocation-request:${requestDigest}`,{input,requestDigest})];await persistAllocationExperience(ctx,experience);
+  const experience:S5ExperienceEvent[]=[prepareS5Experience(m,'REQUEST',`allocation-request:${requestDigest}`,{input:retainedInput,requestDigest})];await persistAllocationExperience(ctx,experience);
+  phase('request_recorded');
   let candidatePersisted=false;
   const decisionUsage=()=>({elapsedMs:performance.now()-started,deadlineMs:m.search.deadlineMs,scope:'WHOLE_S5_OWNER_INCLUDING_RESOLUTION_CONTENTION_COMMIT' as const});
-  const failure=async(status:AllocationClearingResult['status'],reasons:string[],compute:AllocationClearingResult['compute']=null)=>{
-    const event=prepareS5Experience(m,'REFUSAL',`allocation-request:${requestDigest}`,{status,reasons,compute});experience.push(event);if(compute&&!candidatePersisted)experience.push(prepareS5Experience(m,'COST',compute.id,{compute}));await persistAllocationExperience(ctx,experience.slice(1));
+  const failure=async(status:AllocationClearingResult['status'],reasons:string[],compute:AllocationClearingResult['compute']=null,
+    candidate?:Pick<AllocationCertificate,'check'|'optimization'>)=>{
+    const event=prepareS5Experience(m,'REFUSAL',`allocation-request:${requestDigest}`,{status,reasons,compute,...(candidate?{candidate}:{})});experience.push(event);if(compute&&!candidatePersisted)experience.push(prepareS5Experience(m,'COST',compute.id,{compute}));await persistAllocationExperience(ctx,experience.slice(1));
     return immutableControl({schema:'finnor.s5.clearing-result.v1' as const,status,reasons,certificate:null,reservation:null,experience,compute,decisionUsage:decisionUsage(),executionAuthorityGranted:false as const,protectedReceipt:null});
   };
   if(Date.now()>=Date.parse(m.validUntil)||Date.now()<Date.parse(m.knowledgeAt))return failure('STALE_INPUT',['MANDATE_KNOWLEDGE_OR_VALIDITY_CHANGED']);
   if(await unaccountedNativeEffects(ctx))return failure('UNCERTAINTY_UNRESOLVED',['NATIVE_UNRECONCILED_EFFECTS_REQUIRE_S6_QUALIFIED_RESOURCE_ACCOUNTING']);
+  const deadlineAt=started+m.search.deadlineMs;
   let problem:CanonicalAllocationProblem;
-  try{problem=await resolveCanonicalAllocationInputs(ctx,input,m,joint);}
-  catch(error){if(error instanceof AllocationContractError&&error.code==='STALE_INPUT'&&error.message==='CURRENT_COMPLETE_RESOURCE_REGISTRY_REQUIRED')return failure('STALE_INPUT',[error.message]);throw error;}
+  try{problem=await resolveCanonicalAllocationInputs(ctx,input,m,joint,deadlineAt);}
+  catch(error){if(error instanceof AllocationContractError){
+    if(error.code==='STALE_INPUT'&&error.message==='CURRENT_COMPLETE_RESOURCE_REGISTRY_REQUIRED')return failure('STALE_INPUT',[error.message]);
+    if(error.code==='LIMIT_EXCEEDED')return failure(performance.now()>=deadlineAt?'SEARCH_EXHAUSTED':'LIMIT_EXCEEDED',[error.message]);
+  }throw error;}
+  phase('inputs_verified');
   const snapshot={resources:problem.resources,outstanding:problem.outstanding,snapshotDigest:problem.snapshotDigest},
     policies=problem.policies,now=problem.knowledgeAt,validUntil=problem.validUntil;
   if(snapshot.resources.some(r=>r.revoked||r.availability.some(a=>a.amount===null||a.basis!=='REPORTED_AVAILABLE')))return failure('UNCERTAINTY_UNRESOLVED',['RESOURCE_RIGHTS_OR_AVAILABILITY_UNRESOLVED']);
@@ -190,24 +225,47 @@ async function clearNumericEnterprisePortfolio(ctx:PeMutationContext,input:Alloc
   // portfolio never conceals a resource/covenant breach requiring owner recovery.
   const empty=verifyCanonicalAllocation(problem,[]);
   if(empty.reasons.some(reason=>/RESOURCE_LIMIT|COVENANT_LIMIT|OUTSTANDING_COMMITMENT|RESOURCE_KNOWLEDGE/.test(reason)))return failure('INFEASIBLE',['EXISTING_OBLIGATIONS_ALREADY_VIOLATE_CANONICAL_LIMITS',...empty.reasons]);
-  const deadlineAt=started+m.search.deadlineMs,produced=await produceAllocationCandidate(problem,deadlineAt);
+  phase('solve_started');
+  let produced:Awaited<ReturnType<typeof produceAllocationCandidate>>;
+  try{produced=await produceAllocationCandidate(problem,deadlineAt);}
+  catch(error){if(error instanceof AllocationContractError&&error.code==='LIMIT_EXCEEDED')return failure('LIMIT_EXCEEDED',[error.message]);throw error;}
+  phase('solve_finished');
   if(produced.selectedPolicyIds===null)return failure(produced.status,produced.reasons,produced.compute);
   let checked;try{checked=await certifyAllocationOptimizationAsync(problem,produced.selectedPolicyIds,{deadlineAt,searchTermination:produced.compute.usage.backend.termination as string??produced.status,solverUpperBoundEstimate:produced.solverUpperBoundEstimate,dualProposal:produced.dualProposal});}
   catch(e){if(e instanceof AllocationContractError&&e.code==='INVALID_CANDIDATE')return failure('INVALID_CANDIDATE',[e.message,'CANONICAL_EXACT_CHECK_REJECTED_NUMERICAL_PRODUCER'],produced.compute);if(e instanceof AllocationContractError&&e.code==='LIMIT_EXCEEDED')return failure('SEARCH_EXHAUSTED',[e.message],produced.compute);throw e;}
+  phase('certificate_checked');
+  const expanded=policies.length>S5_INLINE_POLICIES;
+  if(expanded&&allocationQuantity(checked.optimization.gapUpperBound).compare(
+    allocationNumber(m.scoring.maxRegret).mul(allocationNumber(m.scoring.normalization)))>0)
+    return failure('SEARCH_EXHAUSTED',['INDEPENDENT_GAP_EXCEEDS_MANDATE'],produced.compute,checked);
   const selected=new Set(checked.check.selectedPolicyIds);
   const certificateBody:Omit<AllocationCertificate,'ref'>={schema:'finnor.allocation-certificate.v1',semanticOwner:'S5',version:S5_VERSION,tenantId:ctx.auth.tenantId,principalId:actor(ctx),episodeId:m.episodeId,mandateRef:m.ref,rightsRef:m.rightsRef,
     policyBindings:policies.filter(policy=>selected.has(policy.ref.id)).map(policy=>({policyRef:policy.ref,demandDigest:policy.demand.contentDigest})),jointModelRef:joint.ref,resourceRefs:snapshot.resources.map(r=>r.ref),obligationsDigest:epistemicHash({outstanding:problem.outstanding,existingUse:problem.resources.map(r=>({resourceRef:r.ref,existingUse:r.existingUse})),policyObligations:problem.policies.map(p=>p.problem.obligations)}),snapshotDigest:problem.snapshotDigest,problemRef:problem.ref,validFrom:now,validUntil,check:checked.check,optimization:checked.optimization,compute:produced.compute,status:'PROPOSED_CHECKED',qualification:'MODEL_RELATIVE_FINITE_JOINT_PATHS_ORDINARY_RESERVATION',admission:ALLOCATION_ADMISSION};
   const certificate:AllocationCertificate={...certificateBody,ref:allocationRef('S5','allocation-certificate',certificateBody)};
   // Complete all scientific/source owner readbacks before the short SQL commit.
   // S6 must recheck these once more at consequential egress; no authority grant.
-  await readCurrentPolicies(ctx,policies.map(policy=>policy.ref));await currentPins(ctx,snapshot.resources);
+  phase('source_recheck_started');
+  try{await readCurrentPolicies(ctx,policies.map(policy=>policy.ref),undefined,undefined,deadlineAt);await currentPins(ctx,snapshot.resources);}
+  catch(error){
+    if(error instanceof AllocationContractError&&error.code==='LIMIT_EXCEEDED')
+      return failure(performance.now()>=deadlineAt?'SEARCH_EXHAUSTED':'LIMIT_EXCEEDED',[error.message],produced.compute,checked);
+    throw error;
+  }
   if(!await allocationSourcesCurrent(produced.compute.backend.sourceDigests))return failure('STALE_INPUT',['S5_LOADED_METHOD_CHANGED_BEFORE_COMMIT'],produced.compute);
   const capability=produced.compute.usage.backend.capabilityLease as CapabilityUseLease|undefined;
   if(capability&&capability.mode!=='SHADOW')try{await recheckAllocationCapability(problem,capability);}catch(error){return failure('STALE_INPUT',[error instanceof Error?error.message:'S8_CAPABILITY_RECHECK_FAILED'],produced.compute);}
+  phase('source_recheck_finished');
   if(performance.now()>=deadlineAt)return failure('SEARCH_EXHAUSTED',['WHOLE_OWNER_DECISION_BUDGET_EXHAUSTED_BEFORE_COMMIT'],produced.compute);
-  await persistAllocationProposal(ctx,problem,certificate);candidatePersisted=true;
-  try{const reservation=await commitAllocationReservation(ctx,problem,certificate,input.idempotencyKey,requestDigest,async(resources,outstanding)=>verifyCanonicalAllocation(rebuilt(problem,resources,outstanding),checked.check.selectedPolicyIds),deadlineAt,fence);
+  try{await persistAllocationProposal(ctx,problem,certificate);candidatePersisted=true;}
+  catch(error){if(error instanceof AllocationContractError&&error.code==='LIMIT_EXCEEDED')return failure('LIMIT_EXCEEDED',[error.message],produced.compute,checked);throw error;}
+  phase('proposal_recorded');
+  // Both checks bind the same immutable problem. Commit compares the exact
+  // persisted input ref and the live snapshot under the portfolio mutex.
+  const expandedCheck=expanded?verifyCanonicalAllocation(problem,checked.check.selectedPolicyIds):null;
+  phase('reservation_started');
+  try{const reservation=await commitAllocationReservation(ctx,problem,certificate,input.idempotencyKey,requestDigest,async(resources,outstanding)=>expandedCheck??verifyCanonicalAllocation(rebuilt(problem,resources,outstanding),checked.check.selectedPolicyIds),deadlineAt,fence);
 
+    phase('reservation_committed');
     return immutableControl({schema:'finnor.s5.clearing-result.v1',status:'FEASIBLE',reasons:produced.status==='SEARCH_EXHAUSTED'?['CHECKED_INCUMBENT_WITH_SUPPORTED_REMAINING_GAP']:[],certificate,reservation,experience,compute:produced.compute,decisionUsage:decisionUsage(),executionAuthorityGranted:false,protectedReceipt:null});
   }catch(e){if(e instanceof AllocationContractError&&e.code==='LIMIT_EXCEEDED')return failure('SEARCH_EXHAUSTED',[e.message],produced.compute);if(e instanceof AllocationContractError&&e.code==='STALE_INPUT')return failure('STALE_INPUT',[e.message,'RECLEAR_CURRENT_REVISIONS_WITHIN_OWNER_BUDGET'],produced.compute);throw e;}
 }
@@ -254,10 +312,9 @@ export async function readEnterpriseAllocation(ctx:PeMutationContext,value:unkno
   return readNumericEnterpriseAllocation(ctx,ref);
 }
 async function readNumericEnterpriseAllocation(ctx:PeMutationContext,ref:ExperimentRef,client?:PoolClient){
-  const issued=await readStoredAllocation(ctx,ref,client);
-  if(issued.kind!=='finite_allocation_v1')throw denied();
+  const issued=await readStoredFiniteAllocationWithConsumptions(ctx,ref,client);
   await verifyAllocationCertificateAsync(issued.problem,issued.certificate);
-  return immutableControl({...issued,consumptions:await readAllocationConsumptions(ctx,ref,client),executionAuthorityGranted:false,protectedReceipt:null});
+  return immutableControl({...issued,executionAuthorityGranted:false,protectedReceipt:null});
 }
 /** Read S5's original qualified settlement and its independently protected S6
  * counterpart. No current action lease, new settlement or release is granted. */
@@ -275,7 +332,10 @@ export async function readEnterpriseAllocationSettlement(ctx:PeMutationContext,i
   resourceEnvelopeRetained:true,releaseGranted:false,executionAuthorityGranted:false,qualification:'NATIVE_S5_SETTLEMENT_AND_MATCHED_PROTECTED_S6_READBACK_NO_COST_OR_RELEASE_AUTHORITY'});
 }
 async function validateAllocationState(ctx:PeMutationContext,value:unknown,client?:PoolClient,beliefOptions?:BeliefPinReadOptions){
-  const ref=ExperimentRefSchema.parse(value),issued=client?await readNumericEnterpriseAllocation(ctx,ref,client):await readEnterpriseAllocation(ctx,ref),reasons:string[]=[];
+  const ref=ExperimentRefSchema.parse(value),proof=consumptionProof.getStore(),reasons:string[]=[];
+  const issued=client?await readNumericEnterpriseAllocation(ctx,ref,client)
+    :proof?.ctx===ctx&&sameAllocationRef(proof.issued.certificate.ref,ref)?proof.issued
+    :await readEnterpriseAllocation(ctx,ref);
   try{await (await import('./confidential-computation/owner-consumer')).assertConfidentialAllocationCurrent(ctx,issued.problem,client);}
   catch{reasons.push('Y4_RECIPIENT_SOURCE_CONSENT_OR_RELEASE_NOT_CURRENT_EXPOSURE_RETAINED');}
   if(!issued.reservation||issued.reservation.status==='RELEASED')reasons.push('DURABLE_RESERVATION_REQUIRED');
@@ -332,7 +392,9 @@ async function consumeNumericEnterpriseAllocation(ctx:PeMutationContext,input:Nu
   const issued=await readEnterpriseAllocation(ctx,input.allocationRef),requestDigest=epistemicHash(input),previous=issued.consumptions.find(c=>c.idempotencyKey===input.idempotencyKey);
   if(previous){if(previous.requestDigest!==requestDigest)throw new AllocationContractError('IDEMPOTENCY_CONFLICT','S5 consumption retry changed semantic payload');return immutableControl({consumption:previous,choice:null,semanticReplay:true,executionAuthorityGranted:false,protectedReceipt:null});}
   if(!issued.reservation)throw new AllocationContractError('STALE_INPUT','Current owner-resolved allocation required before consumption');
-  const {policy,choice}=await chooseNumericEnterpriseControlBranch(ctx,input,{requireAllocation:true});
+  // The same request already verified the immutable original certificate.
+  // S4 still resolves and rechecks current sources, authority and resources.
+  const {policy,choice}=await consumptionProof.run({ctx,issued},()=>chooseNumericEnterpriseControlBranch(ctx,input,{requireAllocation:true}));
   if(choice.status!=='POLICY_AVAILABLE'||!choice.nodeId)throw new AllocationContractError('INVALID_CANDIDATE',`S4 lawful branch required:${choice.status}:${choice.reasons.join(',')}`);
   const compatible=issued.problem.jointModel.scenarios.filter(s=>s.policyPaths.find(p=>sameAllocationRef(p.policyRef,policy.ref))?.nodeIds.includes(choice.nodeId!)).map(s=>s.id);
   const body:Omit<AllocationConsumption,'ref'>={schema:'finnor.allocation-consumption.v1',reservationRef:issued.reservation.ref,certificateRef:input.allocationRef,policyRef:policy.ref,demandDigest:policy.demand.contentDigest,nodeId:choice.nodeId,decisionRef:choice.ref,idempotencyKey:input.idempotencyKey,requestDigest,createdAt:new Date().toISOString(),status:'INTENDED_PENDING_S6',compatibleScenarioIds:compatible,effectRef:null,envelope:issued.certificate.check.envelopes,executionAuthorityGranted:false,protectedReceipt:null};
