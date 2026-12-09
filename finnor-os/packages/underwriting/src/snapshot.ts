@@ -4,6 +4,7 @@ import { fail } from "./errors";
 import { normalizeModelValue } from "./values";
 import {
   UNDERWRITING_LIMITS,
+  type BranchParentRef,
   type CompiledUnderwritingModel,
   type ModelValue,
   type ResolvedInput,
@@ -45,8 +46,14 @@ export function sealInputSnapshot(snapshot: Omit<UnderwritingInputSnapshot, "sem
   if (snapshot.confidentialCommitmentSalt && snapshot.confidentialCommitmentSalt !== confidentialCommitmentSalt) {
     fail("INPUT_SEMANTIC_HASH_MISMATCH", "Confidential snapshot hiding context changed");
   }
-  const body = { schemaVersion: snapshot.schemaVersion, investmentCaseId: snapshot.investmentCaseId, worldAt: snapshot.worldAt, values,
-    ...(confidentialCommitmentSalt ? { confidentialCommitmentSalt } : {}) } as const;
+  const body = {
+    schemaVersion: snapshot.schemaVersion,
+    investmentCaseId: snapshot.investmentCaseId,
+    worldAt: snapshot.worldAt,
+    values,
+    ...(snapshot.parentBasis ? { parentBasis: structuredClone(snapshot.parentBasis) } : {}),
+    ...(confidentialCommitmentSalt ? { confidentialCommitmentSalt } : {}),
+  } as const;
   const hash = inputSnapshotHash(body);
   if (suppliedSemanticHash && suppliedSemanticHash !== hash) fail("INPUT_SEMANTIC_HASH_MISMATCH", "InputSnapshot semantic hash does not match its contents", { expected: suppliedSemanticHash, actual: hash });
   return deepFreeze({ ...body, semanticHash: hash });
@@ -59,6 +66,7 @@ export function scenarioHash(scenario: UnderwritingScenario): string {
   return semanticHash({
     schemaVersion: scenario.schemaVersion, parentScenarioId: scenario.parentScenarioId, overrides: normalized,
     ...(scenario.committeeEbitdaBasis ? { committeeEbitdaBasis: scenario.committeeEbitdaBasis } : {}),
+    ...(scenario.branchBasis ? { branchBasis: scenario.branchBasis } : {}),
   });
 }
 
@@ -66,9 +74,22 @@ export function applyScenario(
   model: CompiledUnderwritingModel,
   sourceSnapshot: UnderwritingInputSnapshot,
   scenario?: UnderwritingScenario,
+  parentBasis?: BranchParentRef,
 ): { snapshot: Readonly<UnderwritingInputSnapshot>; scenarioSemanticHash?: string } {
   const baseline = sealInputSnapshot(sourceSnapshot);
-  if (!scenario) return { snapshot: baseline };
+  const resolvedParentBasis = parentBasis ?? baseline.parentBasis;
+  if (!scenario) {
+    if (!parentBasis) return { snapshot: baseline };
+    return {
+      snapshot: sealInputSnapshot({
+        schemaVersion: baseline.schemaVersion,
+        investmentCaseId: baseline.investmentCaseId,
+        worldAt: baseline.worldAt,
+        values: baseline.values,
+        parentBasis,
+      }),
+    };
+  }
   if (scenario.schemaVersion !== "underwriting-scenario.v1" || !scenario.name.trim()) fail("MODEL_SCHEMA_INVALID", "Scenario identity is invalid");
   if (scenario.overrides.length > UNDERWRITING_LIMITS.scenarioOverrides) fail("SCENARIO_LIMIT", "Scenario exceeds the override limit", { count: scenario.overrides.length });
   const hash = scenarioHash(scenario);
@@ -106,6 +127,7 @@ export function applyScenario(
       investmentCaseId: baseline.investmentCaseId,
       worldAt: baseline.worldAt,
       values,
+      ...(resolvedParentBasis ? { parentBasis: resolvedParentBasis } : {}),
     }),
     scenarioSemanticHash: hash,
   };
