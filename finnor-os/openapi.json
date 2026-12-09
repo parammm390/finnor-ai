@@ -28131,7 +28131,7 @@
                                       },
                                       "policyRefs": {
                                         "minItems": 1,
-                                        "maxItems": 32,
+                                        "maxItems": 4096,
                                         "type": "array",
                                         "items": {
                                           "type": "object",
@@ -28414,7 +28414,7 @@
                                                 },
                                                 "policyPaths": {
                                                   "minItems": 1,
-                                                  "maxItems": 32,
+                                                  "maxItems": 4096,
                                                   "type": "array",
                                                   "items": {
                                                     "type": "object",
@@ -28474,7 +28474,7 @@
                                                   "pattern": "^-?(?:0|[1-9]\\d*)(?:(?:\\.\\d{1,18})|(?:\\/[1-9]\\d{0,127}))?$"
                                                 },
                                                 "terms": {
-                                                  "maxItems": 512,
+                                                  "maxItems": 4608,
                                                   "type": "array",
                                                   "items": {
                                                     "type": "object",
@@ -28558,7 +28558,7 @@
                                                 },
                                                 "policyIds": {
                                                   "minItems": 1,
-                                                  "maxItems": 32,
+                                                  "maxItems": 4096,
                                                   "type": "array",
                                                   "items": {
                                                     "type": "string",
@@ -28641,7 +28641,7 @@
                                         "additionalProperties": false
                                       },
                                       "demandBindings": {
-                                        "maxItems": 1024,
+                                        "maxItems": 32768,
                                         "type": "array",
                                         "items": {
                                           "type": "object",
@@ -28711,7 +28711,7 @@
                                       },
                                       "funding": {
                                         "minItems": 1,
-                                        "maxItems": 32,
+                                        "maxItems": 4096,
                                         "type": "array",
                                         "items": {
                                           "type": "object",
@@ -30394,7 +30394,7 @@
                                       },
                                       "policyRefs": {
                                         "minItems": 1,
-                                        "maxItems": 32,
+                                        "maxItems": 4096,
                                         "type": "array",
                                         "items": {
                                           "type": "object",
@@ -30677,7 +30677,7 @@
                                                 },
                                                 "policyPaths": {
                                                   "minItems": 1,
-                                                  "maxItems": 32,
+                                                  "maxItems": 4096,
                                                   "type": "array",
                                                   "items": {
                                                     "type": "object",
@@ -30737,7 +30737,7 @@
                                                   "pattern": "^-?(?:0|[1-9]\\d*)(?:(?:\\.\\d{1,18})|(?:\\/[1-9]\\d{0,127}))?$"
                                                 },
                                                 "terms": {
-                                                  "maxItems": 512,
+                                                  "maxItems": 4608,
                                                   "type": "array",
                                                   "items": {
                                                     "type": "object",
@@ -30821,7 +30821,7 @@
                                                 },
                                                 "policyIds": {
                                                   "minItems": 1,
-                                                  "maxItems": 32,
+                                                  "maxItems": 4096,
                                                   "type": "array",
                                                   "items": {
                                                     "type": "string",
@@ -30904,7 +30904,7 @@
                                         "additionalProperties": false
                                       },
                                       "demandBindings": {
-                                        "maxItems": 1024,
+                                        "maxItems": 32768,
                                         "type": "array",
                                         "items": {
                                           "type": "object",
@@ -30974,7 +30974,7 @@
                                       },
                                       "funding": {
                                         "minItems": 1,
-                                        "maxItems": 32,
+                                        "maxItems": 4096,
                                         "type": "array",
                                         "items": {
                                           "type": "object",
