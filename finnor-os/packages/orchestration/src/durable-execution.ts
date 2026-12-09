@@ -1066,11 +1066,36 @@ export async function executeAuthorizedEffectStep(
         businessEffectHash: loaded.effect.semanticHash,
         ...(loaded.workflowStepClaimId ? { workflowStepClaimId: loaded.workflowStepClaimId } : {}),
         beforeConsequentialDispatch: request => verifyConsequentialToolDispatch(loaded, fence, request),
-        ...(testCapacity ? { commitConsequentialDispatch: async client => {
+        ...(testCapacity || delegated?.provider === "eligibility_distribution_test" && values.rebateScope ? {
+          commitConsequentialDispatch: async client => {
+          if (values.rebateScope) {
+            // The marker is the dispatch boundary. Recheck after the independent
+            // recovery reservation and serialize with Work handoff and revocation.
+            const work = await client.query(`SELECT w.id FROM finnor_os.works w
+              JOIN finnor_os.users u ON u.tenant_id=w.tenant_id AND u.id=coalesce(w.current_owner_id,w.created_by)
+              WHERE w.tenant_id=$1 AND w.id=$2 AND u.id=$3 AND u.status='active' AND u.role='owner'
+                AND w.status NOT IN ('cancelled','completed') FOR SHARE OF w,u`,
+              [tenantId, loaded.action.workId, loaded.action.initiatedBy]);
+            const dispatch = await client.query(`SELECT 1 FROM finnor_os.standing_settlement_commitments c
+              JOIN finnor_os.workflow_steps s ON s.tenant_id=c.tenant_id AND s.business_effect_id=c.effect_id
+              JOIN finnor_os.workflow_runs r ON r.tenant_id=s.tenant_id AND r.id=s.workflow_run_id
+              JOIN finnor_os.commands command ON command.tenant_id=r.tenant_id AND command.id=c.command_id
+              WHERE c.tenant_id=$1 AND c.effect_id=$2 AND c.command_id=$3 AND c.original_deadline_at>clock_timestamp()
+                AND s.id=$4 AND s.claim_token=$5 AND s.claim_fence=$6 AND s.dispatch_generation=$7
+                AND s.status='leased' AND s.execution_state='commit_started' AND s.lease_expires_at>clock_timestamp()
+                AND s.cancellation_requested_at IS NULL AND r.status='running' AND r.command_id=command.id
+                AND command.status='running' AND command.cancellation_requested_at IS NULL`,
+              [tenantId, loaded.effect.id, loaded.command.id, stepId, fence?.claimToken, fence?.claimFence, fence?.dispatchGeneration]);
+            if (work.rowCount !== 1 || dispatch.rowCount !== 1) {
+              throw new DurableExecutionBlocked("The original rebate deadline, current owner or dispatch claim no longer permits egress");
+            }
+          }
+          if (testCapacity) {
           const { bindEligibilityTestCapacity } = await import("../../private-equity/src/allocation-store");
           const ownerId = loaded.action.initiatedBy!;
           await bindEligibilityTestCapacity({ auth: { tenantId, userId: ownerId, employeeId: ownerId, role: "owner" } },
             { ...testCapacity, workId: loaded.action.workId! }, client);
+          }
         } } : {}),
         // The financing preflight binds S5 before the invocation marker. Its
         // separate broker owns the final egress fence; a second preflight would

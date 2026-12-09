@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react"
 import { ArrowRight, RefreshCw, ShieldCheck } from "lucide-react"
 import { centropyGet } from "@/components/centropy/lib/api"
 import type { WorkAggregateView } from "@/components/centropy/product/contracts"
+import { SettlementCommitments } from "../canvas/SettlementCommitments"
 import { CausalReplayPanel } from "../canvas/CausalReplayPanel"
 import { PendingEffects } from "../thread/PendingEffects"
 import { HumanControlDesk } from "../controls/HumanControlDesk"
@@ -94,6 +95,7 @@ export function WorldWorkRecord({ workId, root, onChanged }: { workId: string; r
       {root ? <LiveInstitutionalControl root={root} focus={canonicalRootFocus(root)} workId={workId} label="This Work's canonical investment context" onChanged={onChanged} /> : null}
       <div className="ct-world-work__metrics"><div><span>Work</span><strong>{label(aggregate.work.status)}</strong></div><div><span>Verified effects</span><strong>{verified.length} / {aggregate.businessEffects.length}</strong></div><div><span>Finalized receipts</span><strong>{finalized.length} / {aggregate.receipts.length}</strong></div></div>
       <p className="ct-world-work__objective">{aggregate.work.initialInstruction}</p>
+      <SettlementCommitments commitments={aggregate.standingSettlement ?? []} />
       {root?.entityType === "pe_deal" ? <SharedWorkPanel key={`z1:${scope.key}`} root={{entityType:"pe_deal",entityId:root.entityId}} workId={workId} /> : null}
       <ClosingProgrammePanel key={workId} workId={workId} onChanged={onChanged} />
       <RealWorldServicePanel key={`service:${scope.key}`} workId={workId} />

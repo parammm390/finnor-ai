@@ -9,6 +9,19 @@ import { and, asc, desc, eq, inArray, lte, sql } from "drizzle-orm";
 import { redactStructured } from "@finnor/security";
 import { createHash, randomUUID } from "node:crypto";
 import { IntegrationError } from './errors';
+import { ensureSecretsLoaded } from "../../security/src/secrets";
+import { recoveryOwnerFromEnvironment, reserveRecoveryEffect, type RecoveryOwner, type RecoveryEffectInput } from "../../db/recovery-authority";
+
+// A process retains the deployment identity it booted with. Secret refresh cannot
+// turn an old process into the replacement stack.
+let recoveryOwner: RecoveryOwner | null | undefined;
+async function runtimeRecoveryOwner(): Promise<RecoveryOwner | null> {
+  if (recoveryOwner === undefined) {
+    await ensureSecretsLoaded();
+    recoveryOwner = recoveryOwnerFromEnvironment();
+  }
+  return recoveryOwner;
+}
 
 export type ExternalOperationRow = typeof externalOperations.$inferSelect;
 
@@ -528,8 +541,18 @@ export async function markProviderRequestMayHaveLeft(tenantId: string, invocatio
     // Serialize with logical retry, failure and recovery. The database clock is
     // checked in the marker update after any lock wait or asynchronous preflight;
     // claim-time TTL evidence alone cannot admit a later retry dispatch.
-    const owner = await db.execute<{ provider: string | null;business_effect_id:string|null;domain_action_id:string|null }>(sql`
-      SELECT o.provider,o.business_effect_id,o.domain_action_id FROM ${externalOperations} o
+    const owner = await db.execute<{ provider: string | null;business_effect_id:string|null;domain_action_id:string|null;
+      work_id:string|null;owner_type:string;owner_key:string;operation_key:string;operation_id:string;
+      attempt_id:string;request_hash:string;integration_id:string|null;target_key:string|null;
+      provider_idempotency_key:string|null;provider_idempotency_scope:string|null;provider_idempotency_expires_at:string|null }>(sql`
+      SELECT o.provider,o.business_effect_id,o.domain_action_id,o.owner_type,o.owner_key,o.operation_key,
+        o.id AS operation_id,a.id AS attempt_id,o.request_hash,o.integration_id,o.target_key,
+        o.provider_idempotency_key,o.provider_idempotency_scope,o.provider_idempotency_expires_at::text,
+        COALESCE((SELECT da.work_id FROM finnor_os.domain_actions da
+          WHERE da.tenant_id=o.tenant_id AND da.id=o.domain_action_id),
+          (SELECT cr.work_id FROM finnor_os.computer_runs cr
+          WHERE cr.tenant_id=o.tenant_id AND o.owner_type='computer_run' AND cr.id::text=o.owner_key)) AS work_id
+      FROM ${externalOperations} o
       JOIN ${providerOperationAttempts} a ON a.tenant_id=o.tenant_id AND a.external_operation_id=o.id
       JOIN ${providerInvocations} i ON i.tenant_id=a.tenant_id AND i.provider_operation_attempt_id=a.id
       WHERE o.tenant_id=${tenantId}::uuid AND i.id=${invocationId}::uuid
@@ -538,6 +561,29 @@ export async function markProviderRequestMayHaveLeft(tenantId: string, invocatio
     if(owner.rows[0])await (await import('../../db/governed-egress')).assertNativeEffectAdapterAdmission(db,tenantId,
       {businessEffectId:owner.rows[0].business_effect_id,domainActionId:owner.rows[0].domain_action_id},'OFFICE_CONNECTOR',
       owner.rows[0].provider==='finnor_closing_provider'?'DISPOSABLE_CLOSING_BROKER':undefined);
+    try {
+      const replacementOwner = await runtimeRecoveryOwner();
+      if (replacementOwner && owner.rows[0]) {
+        const source = owner.rows[0];
+        const recoveryEffect: RecoveryEffectInput = {
+          tenantId, workId: source.work_id, ownerType: source.owner_type, ownerKey: source.owner_key,
+          operationKey: source.operation_key, operationId: source.operation_id, invocationId,
+          attemptId: source.attempt_id, requestHash: source.request_hash, provider: source.provider,
+          integrationId: source.integration_id, targetKey: source.target_key,
+          providerIdempotencyKey: source.provider_idempotency_key,
+          providerIdempotencyScope: source.provider_idempotency_scope,
+          providerIdempotencyExpiresAt: source.provider_idempotency_expires_at,
+        };
+        // Reserve independently while the logical operation is locked. Keep the
+        // original lease/idempotency/deadline checks BELOW this network wait;
+        // waiting for recovery authority cannot make a stale precheck current.
+        await reserveRecoveryEffect(replacementOwner, recoveryEffect);
+      }
+    } catch (error) {
+      throw new IntegrationError(owner.rows[0]?.provider ?? "provider",
+        error instanceof Error ? error.message : "Recovery dispatch admission failed",
+        false, "conflict", "definite_pre_dispatch");
+    }
     const [row] = await db.update(providerInvocations).set({
       outcome: "request_may_have_left",
       requestMayHaveLeftAt: new Date(),

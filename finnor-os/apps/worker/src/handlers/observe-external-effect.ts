@@ -50,6 +50,8 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
   const domainActionId = typeof payload.domainActionId === "string" ? payload.domainActionId : undefined;
   const externalOperationKey = typeof payload.externalOperationKey === "string" ? payload.externalOperationKey : undefined;
   const attempt = Math.max(1, Number(payload.attempt ?? 1));
+  const standingCommitmentEffectId = typeof payload.standingCommitmentEffectId === "string"
+    ? payload.standingCommitmentEffectId : null;
   if (!tenantId || (!integrationOperationId && !(domainActionId && externalOperationKey))) {
     throw new Error("observe_external_effect requires an exact integration or external operation identity");
   }
@@ -119,7 +121,23 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
     }, new Date(), `v3:${linked.id}:${linked.generation}:original-operation:${operation.businessEffectId}:${attempt}`);
     return;
   }
-  if (operation.verificationStatus === "divergent" || operation.verificationStatus === "verified") {
+  const standing = standingCommitmentEffectId === operation.businessEffectId && operation.provider === ELIGIBILITY_TEST_PROVIDER
+    && "possibleEgress" in operation && operation.possibleEgress && await withTenant(tenantId, async db => {
+      const match = await db.execute(sql`SELECT 1 FROM finnor_os.standing_settlement_commitments c
+        JOIN finnor_os.workflow_steps s ON s.tenant_id=c.tenant_id AND s.business_effect_id=c.effect_id
+        WHERE c.tenant_id=${tenantId}::uuid AND c.effect_id=${operation.businessEffectId}::uuid
+          AND c.action_id=${domainActionId}::uuid AND c.command_id IS NOT NULL
+          AND s.id=${operation.workflowStepId}::uuid AND s.status<>'leased'`);
+      return match.rows.length === 1;
+    });
+  if (standingCommitmentEffectId && !standing) return;
+  if (standing && operation.verificationStatus === "verified" && operation.observation) {
+    // The previous process may have committed exact verification before it
+    // published workflow/Work progress. Reuse that observation with no new GET.
+    await settleExternalEffectObservation(operation.observation as ExternalEffectObservation, { domainActionId, externalOperationKey });
+    return;
+  }
+  if ((!standing && operation.verificationStatus === "divergent") || operation.verificationStatus === "verified") {
     // Settlement may have completed the step and then died before advancing its run.
     if (operation.verificationStatus === "verified" && operation.workflowStepId) {
       const [settled] = await withTenant(tenantId, (db) => db.select({ runId: workflowSteps.workflowRunId }).from(workflowSteps)
@@ -159,7 +177,7 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
         if (await settleRecoveredEligibilityRefusal(tenantId, parkedRuntimeId, operation.externalOperationId)) return;
       } else if (operation.executionState === "known_failed") return;
     }
-    if (!parkedRuntimeId && operation.workflowStepId) {
+    if (!standing && !parkedRuntimeId && operation.workflowStepId) {
       const [step] = await withTenant(tenantId, async db => (await db.execute<{
         status: string; runtime_readback_scheduled: boolean;
       }>(sql`

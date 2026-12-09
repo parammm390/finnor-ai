@@ -7,6 +7,8 @@ import { z } from "zod"
 import { centropyGet } from "../lib/api"
 import { useCentropyAuth } from "../lib/centropy-auth"
 import { usePrivateRequestScope } from "../lib/use-private-request-scope"
+import { standingSettlementView } from "../product/contracts"
+import { SettlementCommitments } from "./SettlementCommitments"
 import "./employee-desk.css"
 
 const version = z.object({
@@ -25,6 +27,7 @@ const workRecord = z.object({
   })),
 })
 const desk = z.object({ works: z.array(workRecord) })
+const decisionBrief = workRecord.extend({ standingSettlement: z.array(standingSettlementView).default([]) })
 
 const subscribeToMount = () => () => {}
 const clientMounted = () => true
@@ -216,7 +219,7 @@ function DeskItems({ works }: { works: WorkItem[] }) {
   </>
 }
 
-function DecisionBrief({ work }: { work: WorkItem }) {
+function DecisionBrief({ work }: { work: z.infer<typeof decisionBrief> }) {
   return <article className="ed-card">
     <WorkHeading work={work} />
     <div className="ed-detail-grid">
@@ -244,7 +247,8 @@ function DecisionBrief({ work }: { work: WorkItem }) {
       </section>
       <section aria-label="Impact">
         <h3>Impact</h3>
-        <p>Financial impact isn’t known from this record. {work.evidence.length ? "Only version identifiers and dates are visible; exhibit content is not shown." : work.evidenceComplete ? "No cited exhibit versions are recorded on this Work." : "The complete cited exhibit history is unavailable."}</p>
+        {work.standingSettlement.length ? <SettlementCommitments commitments={work.standingSettlement} />
+          : <p>Financial impact isn’t known from this record. {work.evidence.length ? "Only version identifiers and dates are visible; exhibit content is not shown." : work.evidenceComplete ? "No cited exhibit versions are recorded on this Work." : "The complete cited exhibit history is unavailable."}</p>}
         {work.evidence.length > 0 && <Provenance items={work.evidence} />}
       </section>
     </div>
@@ -286,12 +290,12 @@ export function EmployeeDeskWork({ workId }: { workId: string | null }) {
   const mounted = useSyncExternalStore(subscribeToMount, clientMounted, serverMounted)
   const auth = useCentropyAuth()
   const { allowed, key, isCurrent } = usePrivateRequestScope("employee-desk-work:" + workId, "WORKFORCE_PARTICIPANT")
-  const [read, setRead] = useState<{ key: string; work: z.infer<typeof workRecord> | null } | null>(null)
+  const [read, setRead] = useState<{ key: string; work: z.infer<typeof decisionBrief> | null } | null>(null)
   useEffect(() => {
     if (!allowed || !workId) return
     const controller = new AbortController()
     void centropyGet(`works/${workId}`, { view: "desk" }, controller.signal).then(value => {
-      const { work } = z.object({ work: workRecord }).parse(value)
+      const { work } = z.object({ work: decisionBrief }).parse(value)
       if (work.id !== workId) throw new Error("Work ID did not match")
       if (!controller.signal.aborted && isCurrent(key)) setRead({ key, work })
     }).catch(() => {

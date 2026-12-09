@@ -1,3 +1,4 @@
+import { z } from "zod"
 import type { CompanyBrainProjection, InspectionTarget, PeWorldRootRef, SemanticActivityProjection } from "../pe/contracts"
 import type { ProductTruthState, SourceHealthSnapshot } from "./source-health"
 
@@ -194,7 +195,49 @@ export interface IcWorkspace {
   asOf: string
 }
 
+const settlementTime = z.string().datetime()
+const settlementAmount = z.string().regex(/^\d+$/)
+
+export const standingSettlementView = z.object({
+  effectId: z.string().uuid(),
+  effectHash: z.string(),
+  materialEventId: z.string().uuid().nullable(),
+  materialEventAt: settlementTime.nullable(),
+  originalOwnerId: z.string().uuid(),
+  currentOwnerId: z.string().uuid(),
+  originalDeadlineAt: settlementTime,
+  approvedAt: settlementTime.nullable(),
+  settledAt: settlementTime.nullable(),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  exposureMinor: settlementAmount,
+  outstandingMinor: settlementAmount,
+  outstandingAtDeadlineMinor: settlementAmount.nullable(),
+  disposition: z.string(),
+  stepFailure: z.string().nullable(),
+  attempts: z.array(z.object({
+    operationId: z.string().uuid(),
+    attemptId: z.string().uuid(),
+    invocationId: z.string().uuid().nullable(),
+    ordinal: z.number().int(),
+    outcome: z.string().nullable(),
+    preparedAt: settlementTime.nullable(),
+    requestMayHaveLeftAt: settlementTime.nullable(),
+  })),
+  readbacks: z.array(z.object({
+    operationId: z.string().uuid(),
+    checkedAt: settlementTime,
+    classification: z.string(),
+    evidence: z.object({
+      observed: z.object({ postedCreditMinor: z.string().optional() }).nullish(),
+      mismatches: z.array(z.object({ path: z.string() })).optional(),
+    }),
+  })),
+})
+
+export type StandingSettlementView = z.infer<typeof standingSettlementView>
+
 export interface WorkAggregateView {
+  standingSettlement?: StandingSettlementView[]
   documentReview?: unknown
   read?: { limit: number; complete: boolean; truncatedTables: string[] }
   work: { id: string; status: string; initialInstruction: string; executionModel: string | null; currentOwnerId: string | null; assignedTo: string | null; createdAt: string; updatedAt: string; failure: unknown; recovery: unknown; finalOutcome: unknown }

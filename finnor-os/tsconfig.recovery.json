@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowImportingTsExtensions": true
+  },
+  "include": [
+    "scripts/recovery/**/*.mts",
+    "scripts/recovery/**/*.ts",
+    "scripts/restore-drill-from-backup.ts",
+    "scripts/v2/local-managed-secrets.mts",
+    "packages/db/backup.ts",
+    "packages/db/recovery-authority.ts",
+    "packages/db/recovery-manifest.ts",
+    "apps/worker/src/queue.ts",
+    "packages/tools/src/idempotent-call.ts",
+    "tests/integration/recovery-*.test.ts",
+    "tests/integration/backup-restore.test.ts"
+  ],
+  "exclude": ["node_modules", "**/node_modules", "**/.next"]
+}

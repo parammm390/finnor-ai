@@ -148,6 +148,7 @@ export const PRODUCTION_JOB_CONTRACTS = {
   purge_retention: tenantFixed("HEAVY", "locally_idempotent", "Retention performs bounded bulk deletes and scrubbing inside a transaction.", { obligationKind: "coalescible" }),
   run_objective_iteration: tenantFixed("INTERACTIVE", "locally_idempotent", "Objective iteration is the active Scope-1 controller."),
   run_workforce_assignment: tenantFixed("INTERACTIVE", "locally_idempotent", "An accepted assignment advances active Work."),
+  recover_standing_settlement: tenantFixed("BACKGROUND", "locally_idempotent", "Exact approved commitments retain recovery through provider verification."),
   recover_objectives: tenantFixed("BACKGROUND", "locally_idempotent", "Objective recovery is a scheduled bounded sweep.", { obligationKind: "coalescible" }),
   run_computer_task: tenantFixed("HEAVY", "durably_effect_guarded", "Browser sessions are long-lived and materially consume memory/provider capacity."),
   recover_computer_tasks: tenantFixed("BACKGROUND", "locally_idempotent", "Computer recovery discovers orphaned heavy work without running it inline.", { obligationKind: "coalescible" }),
