@@ -360,7 +360,8 @@ try {
   const mountedBarrier = mountedResponseBarrier();
   const installedReadTimings: OwnerReadTiming[] = [];
   auth = await authenticatedApiFixture(repo, owner, (row: unknown) => traffic.push(row),
-    { additionalActors: actors.slice(1), maximumActors: 8, ...(installation ? { installation } : {}),
+    { additionalActors: actors.slice(1), maximumActors: 8,
+      ...(installation ? { installation, controlW3ServiceClock: true as const } : {}),
       observeInstalledRead: { path: "/api/real-world-services/read", begin: sample => {
         installedReadTimings.push(sample);
         if (installedReadTimings.length > 32) installedReadTimings.shift();
@@ -371,9 +372,9 @@ try {
       } });
   const clockAdvances: unknown[] = [];
   const setServiceClock = async (at: string) => {
+    const compiledClock = installation ? await auth.advanceCompiledServiceClock(at) : null;
     process.env.FINNOR_W3_CONTROLLED_NOW = at;
-    const restart = installation ? await auth.restartCompiled() : null;
-    clockAdvances.push({ logicalServiceAt: at, actualWallAt: new Date().toISOString(), restart,
+    clockAdvances.push({ logicalServiceAt: at, actualWallAt: new Date().toISOString(), compiledClock,
       qualification: "CONTROLLED_SERVICE_CLOCK_NOT_AUTH_LEASES_OR_ELAPSED_FIELD_SERVICE" });
   };
   const tokens = new Map<string, string>([[owner, auth.token]]);

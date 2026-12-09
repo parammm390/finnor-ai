@@ -352,7 +352,11 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ env.FINNOR_COMMIT_SHA }}
             ai.finnor.build-id=${{ env.FINNOR_BUILD_ID }}
-          cache-from: type=gha,scope=finnor-worker-${{ runner.arch }}
+          cache-from: |
+            type=gha,scope=finnor-worker-${{ runner.arch }}
+            type=gha,scope=finnor-worker-r2-${{ runner.arch }}
+            type=gha,scope=finnor-worker-capabilities-${{ runner.arch }}
+            type=gha,scope=finnor-worker-dependencies-${{ runner.arch }}
           cache-to: type=gha,mode=max,scope=finnor-worker-${{ runner.arch }}
 
       - name: Build and smoke-test exact worker image without production credentials

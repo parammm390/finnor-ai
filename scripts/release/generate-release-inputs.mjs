@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
-import { spawnSync } from "node:child_process"
+import { execFile } from "node:child_process"
 import { readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { availableParallelism } from "node:os"
 import { fileURLToPath } from "node:url"
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
@@ -53,19 +54,49 @@ if (!check) {
   assert.equal([...canary.matchAll(pattern)].length, 1, "Exact isolated supplier head required")
   writeFileSync(canaryPath, canary.replace(pattern, `const CURRENT_MIGRATION_HEAD = ${JSON.stringify(head)};`))
 }
-for (const step of plan) {
+function execute(step) {
   const began = performance.now()
-  const result = spawnSync(process.execPath, step.args, { cwd: step.cwd, encoding: "utf8",
-    timeout: 120000, maxBuffer: 2 * 1024 * 1024,
-    env: { ...process.env, NODE_OPTIONS: "--max-old-space-size=2048" } })
-  const observed = { id: step.id, command: [process.execPath, ...step.args],
-    cwd: step.cwd, exitCode: result.status, signal: result.signal,
-    durationMs: performance.now() - began, error: result.error?.message ?? null }
+  return new Promise(resolve => {
+    execFile(process.execPath, step.args, {
+      cwd: step.cwd, encoding: "utf8", timeout: 120000, killSignal: "SIGKILL",
+      maxBuffer: 2 * 1024 * 1024, env: { ...process.env, NODE_OPTIONS: "--max-old-space-size=2048" },
+    }, (error, stdout, stderr) => {
+      resolve({
+        observed: { id: step.id, command: [process.execPath, ...step.args], cwd: step.cwd,
+          exitCode: error ? (typeof error.code === "number" ? error.code : null) : 0,
+          signal: error?.signal ?? null, durationMs: performance.now() - began, error: error?.message ?? null },
+        stdout, stderr,
+      })
+    })
+  })
+}
+
+function retain({ observed, stdout, stderr }) {
   steps.push(observed)
   process.stdout.write(JSON.stringify(observed) + "\n")
-  if (result.status !== 0) {
-    process.stderr.write((result.stdout ?? "") + (result.stderr ?? ""))
-    if (!check) break
+  if (observed.exitCode !== 0) process.stderr.write(stdout + stderr)
+  return observed.exitCode === 0
+}
+
+if (check) {
+  // Check mode reads the same tracked inputs for every command. Start the
+  // expensive readers first and keep the original receipt order.
+  const longChecks = ["frontend-coverage", "openapi", "uniform-algorithm-source", "capabilities", "planner-replay"]
+  const jobs = [...longChecks.map(id => plan.find(step => step.id === id)).filter(Boolean),
+    ...plan.filter(step => !longChecks.includes(step.id))]
+  const results = new Map()
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(2, availableParallelism()) }, async () => {
+    for (;;) {
+      const step = jobs[next++]
+      if (!step) break
+      results.set(step.id, await execute(step))
+    }
+  }))
+  for (const step of plan) retain(results.get(step.id))
+} else {
+  for (const step of plan) {
+    if (!retain(await execute(step))) break
   }
 }
 const passed = steps.length === plan.length && steps.every(step => step.exitCode === 0)

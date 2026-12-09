@@ -295,6 +295,7 @@
         "scripts/release/ci-process-policy.mjs",
         "scripts/release/verify-ci-workflows.mjs",
         "scripts/release/verify-test-shards.mjs",
+        "scripts/release/verify-test-execution.mjs",
         "scripts/release/production-mutation-guard.d.mts",
         "scripts/release/production-mutation-guard.mjs",
         "scripts/release/protected-env.mjs",

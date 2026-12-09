@@ -1,10 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { runtimeExecutableSha256 } from "../../../source-custody/runtime-sha256";
 import { bytesHash, hash } from "./contracts";
 const files = [
   "packages/shared-types/src/interventions.ts",
   "packages/epistemic-runtime/src/interventions.ts",
   "packages/governed-execution/src/dispatch-broker.ts",
+  "packages/source-custody/runtime-sha256.ts",
   "packages/private-equity/src/real-world-service/contracts.ts",
   "packages/private-equity/src/real-world-service/boundaries.ts",
   "packages/private-equity/src/real-world-service/compiler.ts",
@@ -34,7 +36,7 @@ export async function serviceIdentity() {
   const methodDigest = hash(sources), checkerDigest = sources.find(f => f.path.endsWith("/checker.ts"))!.sha256;
   const runtimeDigest = hash({
     node: process.version, abi: process.versions.modules, platform: process.platform, architecture: process.arch,
-    nodeSha256: bytesHash(await readFile(process.execPath)),
+    nodeSha256: await runtimeExecutableSha256(),
     lockSha256: bytesHash(await readFile(resolve(process.cwd(), "package-lock.json"))),
     profile: process.env.FINNOR_W3_PROFILE ?? "UNCONFIGURED",
   });

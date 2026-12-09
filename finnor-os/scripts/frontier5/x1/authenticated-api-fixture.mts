@@ -6,6 +6,8 @@ import { readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawn } from 'node:child_process';
+import { isDeepStrictEqual } from "node:util";
+import { isServiceClockTime, serviceClockSchema, type ServiceClockAdvance, type ServiceClockReceipt } from "../../../apps/api/development-service-clock";
 
 export type OwnerReadTiming = {
   sequence: number;
@@ -20,8 +22,11 @@ export type OwnerReadTiming = {
 export async function authenticatedApiFixture(repo: string, actor: string, record: (entry: unknown) => void,
   options: { frontendOrigin?: string; installation?: string; installationProfile?: "POSTZ_W2";
     additionalActors?:string[]; maximumActors?:number;
+    controlW3ServiceClock?: true;
     observeInstalledRead?: { path: string; begin: (sample: OwnerReadTiming) => void };
     afterResponse?: (path:string,body:string,status:number,request:{method:string;observer:boolean;body:string})=>Promise<void> } = {}) {
+  if (options.controlW3ServiceClock && (!options.installation || options.installationProfile === "POSTZ_W2"))
+    throw Error("W3_SERVICE_CLOCK_REQUIRES_MOUNTED_INSTALLATION");
   const secret = randomBytes(32), password = randomBytes(24).toString("hex"), email = actor + "@test.invalid";
   const actors=[actor,...(options.additionalActors??[])];
   const maximumActors=options.maximumActors??2;
@@ -82,15 +87,19 @@ export async function authenticatedApiFixture(repo: string, actor: string, recor
   process.env.AUTH_DEV_BYPASS = "0"; process.env.SUPABASE_URL = authOrigin;
   process.env.SUPABASE_SERVICE_ROLE_KEY = "disposable-local-auth-key";
   let compiled: ReturnType<typeof spawn> | undefined, compiledOrigin: string | undefined;
+  let clockRevision = 0, clockUpdating = false;
   const startCompiled=async()=>{
     if(!options.installation)throw Error('X1_INSTALLED_API_RESTART_UNAVAILABLE');
     const w2 = options.installationProfile === "POSTZ_W2";
     const manifest=JSON.parse(await readFile(join(options.installation,`finnor-os/${w2 ? 'w2' : 'x1'}-development-installation.json`),'utf8'));
     if(manifest.schema!==(w2 ? 'finnor.postz.w2.development-installation.v1' : 'finnor.x1.development-installation.v1')||manifest.productionActive!==false)
       throw Error('X1_INSTALLED_FIXTURE_MANIFEST_INVALID');
+    clockRevision = 0;
     compiled=spawn(process.execPath,['--max-old-space-size=1536',join(options.installation,manifest.entrypoints.api)],{
-      cwd:join(options.installation,'finnor-os'),stdio:['ignore','pipe','pipe'],env:{...process.env,PORT:'0',
-        NODE_ENV:'test',NODE_OPTIONS:'',AUTH_DEV_BYPASS:'0',FINNOR_P4_PROFILE:'ordinary_disposable'}});
+      cwd:join(options.installation,'finnor-os'),
+      stdio: options.controlW3ServiceClock ? ['ignore','pipe','pipe','ipc'] : ['ignore','pipe','pipe'],
+      env:{...process.env,PORT:'0', NODE_ENV:'test',NODE_OPTIONS:'',AUTH_DEV_BYPASS:'0',FINNOR_P4_PROFILE:'ordinary_disposable',
+        FINNOR_W3_SERVICE_CLOCK_IPC: options.controlW3ServiceClock ? '1' : '0'}});
     try{compiledOrigin=await new Promise<string>((resolve,reject)=>{
       let output='',diagnostics='';const timer=setTimeout(()=>reject(Error('X1_COMPILED_API_STARTUP_BOUND')),30_000);
       compiled!.stdout!.on('data',chunk=>{
@@ -201,6 +210,31 @@ export async function authenticatedApiFixture(repo: string, actor: string, recor
   return { origin, authOrigin, token, email, password, compiledPid:compiled?.pid,
     additionalIdentities:actors.slice(1).map(subject=>({actor:subject,email:subject+'@test.invalid',password})),
     profile: "DISPOSABLE_LOCAL_AUTH_SERVICE_ACTUAL_BEARER_AND_RLS",
+    advanceCompiledServiceClock: async (at: string): Promise<ServiceClockReceipt> => {
+      const child = compiled, pid = child?.pid;
+      if (!options.controlW3ServiceClock || !child?.connected || !pid || clockUpdating || !isServiceClockTime(at))
+        throw Error("W3_SERVICE_CLOCK_OWNED_API_REQUIRED");
+      clockUpdating = true;
+      const update: ServiceClockAdvance = { schema: serviceClockSchema, at, revision: ++clockRevision };
+      const expected: ServiceClockReceipt = { ...update, pid };
+      try {
+        return await new Promise<ServiceClockReceipt>((resolve, reject) => {
+          const cleanup = () => {
+            clearTimeout(timer);
+            child.off("message", receive); child.off("error", refuse); child.off("disconnect", disconnected);
+          };
+          const refuse = (error: Error) => { cleanup(); reject(error); };
+          const disconnected = () => refuse(Error("W3_SERVICE_CLOCK_API_DISCONNECTED"));
+          const receive = (receipt: unknown) => {
+            if (!isDeepStrictEqual(receipt, expected)) return refuse(Error("W3_SERVICE_CLOCK_RECEIPT_MISMATCH"));
+            cleanup(); resolve(expected);
+          };
+          const timer = setTimeout(() => refuse(Error("W3_SERVICE_CLOCK_UPDATE_TIMEOUT")), 30_000);
+          child.once("message", receive); child.once("error", refuse); child.once("disconnect", disconnected);
+          child.send(update, error => { if (error) refuse(error); });
+        });
+      } finally { clockUpdating = false; }
+    },
     restartCompiled:async()=>{
       if(!compiled||compiled.exitCode!==null||compiled.signalCode!==null)throw Error('X1_INSTALLED_API_NOT_RUNNING');
       const previousPid=compiled.pid,child=compiled;

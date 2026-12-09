@@ -23,7 +23,7 @@ RUN python -m venv /opt/finnor-python \
        -r /opt/finnor-requirements/numerical.lock \
     && /opt/finnor-python/bin/python -I -c "import sys, numpy, scipy, statsmodels, arch; assert sys.version_info[:2] == (3, 12); assert (numpy.__version__, scipy.__version__, statsmodels.__version__, arch.__version__) == ('2.3.3', '1.16.2', '0.14.5', '8.0.0')"
 
-FROM node-runtime AS dependencies
+FROM node-runtime AS workspace-dependencies
 
 WORKDIR /app/finnor-os
 
@@ -32,15 +32,59 @@ RUN apt-get update \
     && apt-get install --yes --no-install-recommends python3 make g++ \
     && rm -rf /var/lib/apt/lists/*
 
-# Keep every npm workspace available so the API build and worker retain the
-# canonical package graph and the embedded orchestrator/source-custody readers.
-COPY finnor-os/package.json finnor-os/package-lock.json finnor-os/tsconfig.json finnor-os/tsconfig.base.json ./
+# Key the locked install on manifests, the vendor tarball, and the toolchain.
+# The relocated layout check requires all workspace manifests in this layer.
+COPY finnor-os/package.json finnor-os/package-lock.json ./
+COPY vendor/finnor-picomatch-4.0.7-finnor.1.tgz /app/vendor/finnor-picomatch-4.0.7-finnor.1.tgz
+COPY finnor-os/apps/api/package.json ./apps/api/package.json
+COPY finnor-os/apps/console/package.json ./apps/console/package.json
+COPY finnor-os/apps/orchestrator/package.json ./apps/orchestrator/package.json
+COPY finnor-os/apps/supplier-canary/package.json ./apps/supplier-canary/package.json
+COPY finnor-os/apps/worker/package.json ./apps/worker/package.json
+COPY finnor-os/packages/artifacts/package.json ./packages/artifacts/package.json
+COPY finnor-os/packages/authority/package.json ./packages/authority/package.json
+COPY finnor-os/packages/computer/package.json ./packages/computer/package.json
+COPY finnor-os/packages/data-platform/package.json ./packages/data-platform/package.json
+COPY finnor-os/packages/db/package.json ./packages/db/package.json
+COPY finnor-os/packages/document-ir/package.json ./packages/document-ir/package.json
+COPY finnor-os/packages/domain-plugins/computer-task/package.json ./packages/domain-plugins/computer-task/package.json
+COPY finnor-os/packages/domain-plugins/private-equity/package.json ./packages/domain-plugins/private-equity/package.json
+COPY finnor-os/packages/domain-plugins/shared/package.json ./packages/domain-plugins/shared/package.json
+COPY finnor-os/packages/domain-plugins/universal-actions/package.json ./packages/domain-plugins/universal-actions/package.json
+COPY finnor-os/packages/domain-plugins/web-research/package.json ./packages/domain-plugins/web-research/package.json
+COPY finnor-os/packages/epistemic-runtime/package.json ./packages/epistemic-runtime/package.json
+COPY finnor-os/packages/import-engine/package.json ./packages/import-engine/package.json
+COPY finnor-os/packages/memory/package.json ./packages/memory/package.json
+COPY finnor-os/packages/ooxml/package.json ./packages/ooxml/package.json
+COPY finnor-os/packages/orchestration/package.json ./packages/orchestration/package.json
+COPY finnor-os/packages/planning/package.json ./packages/planning/package.json
+COPY finnor-os/packages/policy-schema/package.json ./packages/policy-schema/package.json
+COPY finnor-os/packages/presentation-ir/package.json ./packages/presentation-ir/package.json
+COPY finnor-os/packages/private-equity/package.json ./packages/private-equity/package.json
+COPY finnor-os/packages/projections/package.json ./packages/projections/package.json
+COPY finnor-os/packages/provider-microsoft365/package.json ./packages/provider-microsoft365/package.json
+COPY finnor-os/packages/read-models/package.json ./packages/read-models/package.json
+COPY finnor-os/packages/security/package.json ./packages/security/package.json
+COPY finnor-os/packages/shared-types/package.json ./packages/shared-types/package.json
+COPY finnor-os/packages/source-custody/package.json ./packages/source-custody/package.json
+COPY finnor-os/packages/spreadsheet-ir/package.json ./packages/spreadsheet-ir/package.json
+COPY finnor-os/packages/tools/package.json ./packages/tools/package.json
+COPY finnor-os/packages/underwriting/package.json ./packages/underwriting/package.json
+COPY finnor-os/packages/workflow-runtime/package.json ./packages/workflow-runtime/package.json
+COPY finnor-os/packages/workforce/package.json ./packages/workforce/package.json
+
+# Native npm dependencies use the headers bundled with the pinned Node image.
+RUN npm_config_nodedir=/usr/local npm ci --no-audit --no-fund
+
+FROM workspace-dependencies AS dependencies
+
+# Keep every workspace available for the build and runtime source custody.
+COPY finnor-os/tsconfig.json finnor-os/tsconfig.base.json ./
 COPY finnor-os/Dockerfile.worker ./Dockerfile.worker
 COPY finnor-os/apps ./apps
 COPY finnor-os/packages ./packages
 COPY finnor-os/scripts ./scripts
 COPY package-lock.json /app/package-lock.json
-COPY vendor/finnor-picomatch-4.0.7-finnor.1.tgz /app/vendor/finnor-picomatch-4.0.7-finnor.1.tgz
 COPY infra/deployment/production.contract.json /app/infra/deployment/production.contract.json
 COPY scripts/release/production-mutation-guard.mjs scripts/release/release-policy.mjs scripts/release/worktree-state.mjs /app/scripts/release/
 COPY src/components/centropy/canvas/ElicitationProtocolReview.tsx /app/src/components/centropy/canvas/ElicitationProtocolReview.tsx
@@ -52,8 +96,6 @@ COPY src/components/centropy/canvas/InteractionProtocolPanel.tsx /app/src/compon
 COPY src/lib/centropy/capability-manifest.generated.json /app/src/lib/centropy/capability-manifest.generated.json
 COPY scope-r/r3-incentive-rule-synthesis/verification-plan.json /app/scope-r/r3-incentive-rule-synthesis/verification-plan.json
 
-# Native npm dependencies use the headers bundled with the pinned Node image.
-RUN npm_config_nodedir=/usr/local npm ci --no-audit --no-fund
 ARG FINNOR_REQUIRE_Z4_ASSETS=0
 RUN if [ "$FINNOR_REQUIRE_Z4_ASSETS" = 1 ]; then \
       native=packages/epistemic-runtime/native/z4-execution-proof; \

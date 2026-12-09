@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "e4172056be4847501ebca8cb0ddccfc048d0716ce70457f9dcee506ad87c909e"
+      "sha256": "a64e518fe35cce66f26f2253871993ccc69df9609e6c256f747a1adaace91a1e"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -280,7 +280,7 @@ export default {
     },
     {
       "path": "scripts/centropy/generate-capability-manifest.mjs",
-      "sha256": "ebc2989f9ef32a965c62d1ae6355113fa8410e3d8ad6793ab59fc78978c3c2ae"
+      "sha256": "e6ae30795aa6ff1efbaa65739f463f3e36b92e1e3cd4c9995c169635ef299b6f"
     },
     {
       "path": "scripts/centropy/generate-openapi-client.mjs",
@@ -1012,7 +1012,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/economic-attribution.ts",
-      "sha256": "a26ada1af98dc20a53cba5a58c12f78eb59d130c9dbdf30fd0686eec56aaf98f"
+      "sha256": "2d9a663216233dba6a396892390a77bd38e2e35aa6c23d21c65235c487f5653e"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/exact-continuation.ts",
@@ -1052,7 +1052,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/index.ts",
-      "sha256": "520da4d11aa090b0f996dd274f0af75a9876613c712c51373890ea84b34437a9"
+      "sha256": "70699ebd2b7b6b9aee05691715352113f9b1d67bb7ff70324bea8c9664b3f357"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/information-actions.ts",
@@ -1732,7 +1732,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/branch-fabric/checkpoint.ts",
-      "sha256": "14b4d99336c302ff2e5bc5bb248b3c16b01c975c642aa5f208d9397b9763395f"
+      "sha256": "b505ab6c0b24869f4135ced04076d33b44574cb853f76d14df97f2de4479112a"
     },
     {
       "path": "finnor-os/packages/private-equity/src/branch-fabric/contracts.ts",
@@ -1772,7 +1772,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/branch-fabric/preparation.ts",
-      "sha256": "4bcd2e2a451ff5c4da97014667781a4281b21ca1de09fba5f913cfc2578d4904"
+      "sha256": "46dff3992c27d65ae11c36562831851dd211516a917d73892d111218f7e3e21c"
     },
     {
       "path": "finnor-os/packages/private-equity/src/branch-fabric/producer-adapters.ts",
@@ -2748,7 +2748,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "6da991cc49d14c635d45fbf604a7ea58275061342d9a19e06ec10b70e46801dd"
+      "sha256": "48c804cc06759daf52c5393256e8db455b06a3f5735aa5c59cd4ea4ed2aef040"
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3168,7 +3168,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-manifest.generated.ts",
-      "sha256": "68ae7627b2142ab02fad61927e4bfd523a95fe7ecec564d538af03d277c408cf"
+      "sha256": "063f99b1ae6194bbddb2e488856d84d5276aaa57c40b1d81d6bfc24cc19b3c9f"
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-paths.ts",
@@ -5396,7 +5396,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/real-world-service/identity.ts",
-      "sha256": "372e02ae3fd964d760bc46abf561f0e3237dd03eb24a611535bd7a6fcac617e5"
+      "sha256": "940969770b00f09fb30cf87ba7dd342e5a2163120777664b4337d1fbaf243e65"
     },
     {
       "path": "finnor-os/packages/private-equity/src/real-world-service/meter.ts",
@@ -6068,7 +6068,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/keyset.ts",
-      "sha256": "7e60735b4765a156974769a5c22f84233249ceaa0817ee9ddc7e784de2394139"
+      "sha256": "6c9e181eae2f7e8ac26d8e5d060c5cd9ec19ffd60982c343646ce2912d5761a8"
     },
     {
       "path": "finnor-os/packages/private-equity/src/cited-entry-underwriting.ts",
@@ -6249,7 +6249,15 @@ export default {
     {
       "path": "src/components/centropy/canvas/investigation-progress.ts",
       "sha256": "251d626424e647db3d82b86c27cd159bbdd4a6560ad9262f3dcde72087319f2e"
+    },
+    {
+      "path": "scripts/centropy/route-methods.mjs",
+      "sha256": "a2d50a22aa565544837a543da574c78c99765aa7b822abfb5b53ffcba9c9b045"
+    },
+    {
+      "path": "finnor-os/packages/source-custody/runtime-sha256.ts",
+      "sha256": "68861c6fcde85f444618fec23d5e0c017f579f220bafae9de267557ffe6b2090"
     }
   ],
-  "sourceDigest": "1d903eea13cfb0678a2948b760a419eb559f04daba276afd48d5192161baeee2"
+  "sourceDigest": "573e817ba09a74a502af786b71a230e70e92367c193f2181e04bb4d78783644d"
 } as const;

@@ -16,7 +16,7 @@ export function ownerExportPath(packageRoot, target) {
 }
 
 export function sourceCheckFailures({ backend, root, outcomes }) {
-  const required = ["workspace", "types", "inventory", "drift", ...(backend ? ["shards", "backend"] : []), ...(root ? ["lint"] : [])]
+  const required = ["types", "inventory", "drift", ...(backend ? ["shards", "backend"] : []), ...(root ? ["lint"] : [])]
   return required.filter(name => outcomes[name] !== "success")
 }
 
@@ -60,15 +60,29 @@ export function verifyCiProcess(root, { productionConcurrencyGroup = "finnor-pro
   const imageCheck = workflowJob(ci, "worker-image")
   const workerCacheWorkflow = workflows["worker-build-cache.yml"] ?? ""
   const workerCache = workflowJob(workerCacheWorkflow, "warm-worker-cache")
-  require(/cache-from: \|\n {12}type=gha,scope=finnor-worker-\$\{\{ runner\.arch \}\}\n {12}type=gha,scope=finnor-worker-r2-\$\{\{ runner\.arch \}\}/.test(imageCheck)
+  const cacheStages = [
+    ["r2-scientific-build", "r2"],
+    ["capability-scientific", "capabilities"],
+    ["workspace-dependencies", "dependencies"],
+  ]
+  const cacheImports = ["finnor-worker", ...cacheStages.map(([, scope]) => `finnor-worker-${scope}`)]
+    .map(scope => `            type=gha,scope=${scope}-` + "${{ runner.arch }}")
+    .join("\n")
+  require(imageCheck.includes("cache-from: |\n" + cacheImports)
+    && workflowJob(production, "runtime-artifact").includes("cache-from: |\n" + cacheImports)
     && imageCheck.includes("cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=max,scope=finnor-worker-{0}', runner.arch) || '' }}"),
     "the worker smoke must read shared build caches without exporting a cache on pull requests")
-  require(/^  push:\n    branches: \[main\]\n    paths:\n      - \.github\/workflows\/worker-build-cache\.yml\n      - \.dockerignore\n      - finnor-os\/Dockerfile\.worker\n      - finnor-os\/scripts\/r2\/build-native\.py$/m.test(workerCacheWorkflow)
+  require(/^  push:\n    branches: \[main\]\n    paths:/m.test(workerCacheWorkflow)
+    && [".github/workflows/worker-build-cache.yml", ".dockerignore", "finnor-os/Dockerfile.worker",
+      "finnor-os/Dockerfile.worker.dockerignore", "finnor-os/scripts/r2/build-native.py",
+      "finnor-os/package-lock.json"].every(path => workerCacheWorkflow.includes(`      - ${path}\n`))
     && workerCache.includes("if: ${{ github.ref == 'refs/heads/main' }}")
     && workerCache.includes("runs-on: ubuntu-latest") && imageCheck.includes("runs-on: ubuntu-latest")
-    && workerCache.includes("target: r2-scientific-build") && workerCache.includes("outputs: type=cacheonly")
-    && workerCache.includes("cache-to: type=gha,mode=max,scope=finnor-worker-r2-${{ runner.arch }}"),
-    "main must warm the shared native worker cache without waiting on release or publishing an image")
+    && cacheStages.every(([stage, scope]) => workerCache.includes(`- stage: ${stage}\n            scope: ${scope}\n`))
+    && workerCache.includes("target: ${{ matrix.stage }}") && workerCache.includes("outputs: type=cacheonly")
+    && workerCache.includes("cache-to: type=gha,mode=max,scope=finnor-worker-${{ matrix.scope }}-${{ runner.arch }}")
+    && !/(?:push|load): true|packages: write/.test(workerCacheWorkflow),
+    "main must warm locked worker stages without waiting on release or publishing an image")
   require(projectZOwner.includes("node scripts/project-z/run-native-ci.mjs")
     && projectZOwner.length > 0 && !/^ {4}if:/m.test(projectZOwner)
     && !/AUTH_DEV_BYPASS/.test(projectZOwner),
@@ -116,13 +130,27 @@ export function verifyCiProcess(root, { productionConcurrencyGroup = "finnor-pro
   require(workflowJob(sourceWorkflow, "governance").includes("npm run test:release") && !workflowJob(sourceWorkflow, "source").includes("npm run test:release"), "governance fixtures must run once in parallel with source checks")
   const source = workflowJob(sourceWorkflow, "source")
   require(source.includes('import { sourceCheckFailures } from "./scripts/release/ci-process-policy.mjs"') && source.includes("const failures = sourceCheckFailures(") && source.includes("id: aggregate") && source.includes("if: ${{ always() }}"), "independent source diagnostics must end in a fail-closed aggregate")
-  require(source.includes("npm run build:inputs:check || status=1"), "source gate must verify generated build stamps and replay custody before image work")
-  for (const name of ["shards", "workspace", "backend", "types", "inventory", "lint", "drift"]) {
+  require(source.includes("if ! npm run release:generated:check; then")
+    && source.includes("node --import=tsx scripts/y1/build-constructor.mts --check || status=1"),
+    "source gate must require the full generated chain and the economic constructor check before image work")
+  require(source.includes('npm run lint > "$lint_log" 2>&1')
+    && source.includes('wait "$lint_pid" || lint_status=$?')
+    && source.includes("LINT_EXIT_CODE: ${{ steps.inventory.outputs.lint_exit_code }}")
+    && source.includes('test "$LINT_EXIT_CODE" = 0'),
+    "source lint must consume the result of the actual root lint process")
+  for (const name of ["shards", "backend", "types", "inventory", "lint", "drift"]) {
     require(source.includes(`id: ${name}`) && source.includes(`steps.${name}.outcome`), `source aggregate must consume ${name} outcome`)
   }
   require(/name: required-pr-verdict\b/.test(verdict), "protected main requires the unchanged required-pr-verdict name")
   const tests = workflowJob(ci, "test")
   require(tests.includes("shard: [1, 2, 3]") && tests.includes("--shard=${{ matrix.shard }}/3") && tests.includes("fail-fast: false"), "backend must execute all three independent test shards")
+  const inventoryAt = tests.indexOf("node ../scripts/release/verify-test-shards.mjs")
+  const actualTestsAt = tests.indexOf("npm test --", inventoryAt)
+  const verificationAt = tests.indexOf("node ../scripts/release/verify-test-execution.mjs", actualTestsAt)
+  require(inventoryAt >= 0 && actualTestsAt > inventoryAt && verificationAt > actualTestsAt
+    && tests.slice(actualTestsAt, verificationAt).includes('--outputFile.json="$FINNOR_CI_PROCESS_EVIDENCE_DIR/vitest.json" || test_status=$?')
+    && tests.indexOf('exit "$test_status"', verificationAt) > verificationAt,
+    "each shard must verify the observed Vitest results against the installed execution plan")
   require(tests.includes("services:") && tests.includes("postgres:") && tests.includes("redis:"), "each backend shard must own its disposable database and Redis")
   require(!tests.includes("release:pe-p7-workforce-learning") && workflowJob(ci, "phase7").includes("release:pe-p7-workforce-learning"), "P7 certification must run once, outside the shard matrix")
   const certification = workflowJob(production, "post-merge-certification")

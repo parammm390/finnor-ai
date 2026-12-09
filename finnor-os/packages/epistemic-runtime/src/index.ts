@@ -42,7 +42,22 @@ export * from "./allocation-checker";
 
 export * from "./allocation-verifier";
 
-export * from "./economic-attribution";
+export {
+    EconomicContractError,
+    assessEconomicAttribution,
+    assessEconomicBenchmark,
+    canonicalEconomic,
+    collectEconomicRefs,
+    economicHash,
+    immutableEconomic,
+    parseEconomicAccountingSubmission,
+    parseEconomicAssessmentInput,
+    parseEconomicBenchmarkInput,
+    parseEconomicBenchmarkRegistration,
+    parseOutcomeEstimand,
+    reconcileEconomicAccounting,
+    sumEconomicIntervals,
+} from "./economic-attribution";
 export * from "./field-test-attribution";
 export * from './certified-state-reduction';
 export * from './exact-control-policy';

@@ -159,6 +159,51 @@ await check("boundary-cli-is-mandatory-in-actual-workflow-graph", () => {
   assert(step && !step.if && !step["continue-on-error"]);
   assert(step.run.includes("--source") && step.run.includes("--output"));
   assert(caller.jobs["combined-native-owners"].needs.includes("ci-boundary-controls"));
+  assert(caller.jobs["combined-native-owners"].needs.includes("source-checks"));
+});
+await check("independent-installed-w3-proof-still-requires-both-owner-results", () => {
+  const job = caller.jobs["w3-installed-qualification-verdict"];
+  const [step] = job.steps;
+  assert.equal(caller.jobs["w3-only-installed-headed-cold"].needs, undefined);
+  assert.deepEqual(job.needs, ["w3-fast-owner", "w3-native-and-publication", "w3-only-installed-headed-cold"]);
+  assert.equal(job.if, "${{ always() }}");
+  assert.deepEqual(step.env, {
+    W3_FAST: "${{ needs.w3-fast-owner.result }}",
+    W3_NATIVE: "${{ needs.w3-native-and-publication.result }}",
+    W3_INSTALLED: "${{ needs.w3-only-installed-headed-cold.result }}",
+  });
+  const pass = { W3_FAST: "success", W3_NATIVE: "success", W3_INSTALLED: "success" };
+  assert.equal(shell(step.run, pass, "w3-qualification-pass").status, 0);
+  for (const name of Object.keys(pass))
+    for (const result of ["failure", "skipped", "cancelled", ""])
+      assert.equal(shell(step.run, { ...pass, [name]: result }, `w3-qualification-${name}-${result || "missing"}`).status, 1);
+});
+await check("w3-typecheck-reuses-a-complete-graph-and-rejects-a-late-diagnostic", () => {
+  const fixture = join(output, "typecheck-fixture");
+  mkdirSync(fixture, { mode: 0o700 });
+  symlinkSync(join(source, "node_modules"), join(fixture, "node_modules"), "dir");
+  write(fixture, "tsconfig.json", { compilerOptions: { strict: true, noEmit: true, skipLibCheck: true, types: [] }, include: ["*.ts"] });
+  const files = Array.from({ length: 12 }, (_, i) => join(fixture, String(i).padStart(2, "0") + ".ts"));
+  for (const file of files) writeFileSync(file, "export const value: number = 1 ;\n", { mode: 0o600 });
+  const run = name => {
+    const destination = join(fixture, name);
+    const processResult = spawnSync(process.execPath, [join(source, "finnor-os/scripts/postz/w3/typecheck.mjs"),
+      "--project", join(fixture, "tsconfig.json"), "--output", destination], { encoding: "utf8", timeout: 30000 });
+    assert.equal(processResult.error, undefined);
+    const report = read(destination, "report.json");
+    return { status: processResult.status, report, last: read(destination, "11.json") };
+  };
+  const pass = run("positive");
+  assert.equal(pass.status, 0);
+  assert.equal(pass.report.semanticFiles, files.length);
+  assert(pass.report.compilerProcesses < pass.report.serialPartitions + 1);
+  assert.deepEqual(pass.last.checked, [files.at(-1)]);
+  // Equal byte lengths keep the ill-typed file in the last logical partition.
+  writeFileSync(files.at(-1), 'export const value: number = "";\n');
+  const failure = run("negative");
+  assert.equal(failure.status, 1);
+  assert.equal(failure.report.status, "FAILED_RETAINED");
+  assert(failure.last.diagnostics.some(diagnostic => diagnostic.file === files.at(-1) && diagnostic.code === 2322));
 });
 await check("native-unused-workflow-and-job-output-plumbing-removed", () => {
   assert.equal(caller.on.workflow_call?.outputs, undefined);

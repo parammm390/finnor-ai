@@ -34,7 +34,6 @@ jobs:
     uses: ./.github/workflows/source-checks.yml
   ci-boundary-controls:
     name: "Reject damaged verification boundaries"
-    needs: source-checks
     runs-on: ubuntu-24.04
     timeout-minutes: 26
     steps:
@@ -125,8 +124,25 @@ jobs:
     uses: ./.github/workflows/phase-w-native-episode.yml
   w3-only-installed-headed-cold:
     name: "Verify W3 installed browser journey"
-    needs: w3-native-and-publication
+    # Reconstruct directly from the commit. This lane consumes no owner-job output.
     uses: ./.github/workflows/w3-owning-qualification.yml
+  w3-installed-qualification-verdict:
+    name: "Require W3 owner and installed browser proofs"
+    needs: [w3-fast-owner, w3-native-and-publication, w3-only-installed-headed-cold]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - name: Require all three W3 results
+        env:
+          W3_FAST: ${{ needs.w3-fast-owner.result }}
+          W3_NATIVE: ${{ needs.w3-native-and-publication.result }}
+          W3_INSTALLED: ${{ needs.w3-only-installed-headed-cold.result }}
+        run: |
+          set -euo pipefail
+          test "$W3_FAST" = success
+          test "$W3_NATIVE" = success
+          test "$W3_INSTALLED" = success
   native-controlled-dev:
     name: NativeControlledDEV, not Phase W release
     needs: [source-checks, ci-boundary-controls, w1-native-positive, w1-owning-regressions, w2-compensation-positive, w2-compensation-controls, w3-fast-owner, w3-native-and-publication, combined-native-owners]

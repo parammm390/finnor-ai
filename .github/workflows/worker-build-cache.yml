@@ -1,4 +1,4 @@
-name: "Cache - Warm the worker native build"
+name: "Cache - Warm locked worker build stages"
 
 on:
   push:
@@ -7,7 +7,17 @@ on:
       - .github/workflows/worker-build-cache.yml
       - .dockerignore
       - finnor-os/Dockerfile.worker
+      - finnor-os/Dockerfile.worker.dockerignore
       - finnor-os/scripts/r2/build-native.py
+      - finnor-os/package.json
+      - finnor-os/package-lock.json
+      - 'finnor-os/apps/*/package.json'
+      - 'finnor-os/packages/**/package.json'
+      - vendor/finnor-picomatch-4.0.7-finnor.1.tgz
+      - 'finnor-os/packages/tools/src/capabilities/python/*.lock*'
+      - finnor-os/packages/tools/src/capabilities/python/install-linux-arm64-capabilities.sh
+      - finnor-os/packages/tools/src/capabilities/python/provision_docling_models.py
+      - finnor-os/packages/tools/src/capabilities/python/docling-models.manifest.json
   workflow_dispatch:
 
 permissions:
@@ -15,10 +25,23 @@ permissions:
 
 jobs:
   warm-worker-cache:
-    name: Cache the pinned R2 native worker stage
+    name: "Worker cache - ${{ matrix.label }}"
     if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - stage: r2-scientific-build
+            scope: r2
+            label: Native numerical libraries
+          - stage: capability-scientific
+            scope: capabilities
+            label: Capability Python packages and document models
+          - stage: workspace-dependencies
+            scope: dependencies
+            label: Node workspace dependencies
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -28,7 +51,7 @@ jobs:
         with:
           context: .
           file: finnor-os/Dockerfile.worker
-          target: r2-scientific-build
+          target: ${{ matrix.stage }}
           outputs: type=cacheonly
-          cache-from: type=gha,scope=finnor-worker-r2-${{ runner.arch }}
-          cache-to: type=gha,mode=max,scope=finnor-worker-r2-${{ runner.arch }}
+          cache-from: type=gha,scope=finnor-worker-${{ matrix.scope }}-${{ runner.arch }}
+          cache-to: type=gha,mode=max,scope=finnor-worker-${{ matrix.scope }}-${{ runner.arch }}

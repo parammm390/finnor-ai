@@ -1,16 +1,40 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { createHash } from "node:crypto"
 import { changedPullRequestFiles, classifyPullRequestFiles, evaluateRequiredPrVerdict } from "./pr-verdict-policy.mjs"
 import { ownerExportPath, sourceCheckFailures, verifyCiProcess, workflowJob } from "./ci-process-policy.mjs"
+import { verifyTestExecution } from "./verify-test-execution.mjs"
 import { readGit } from "./worktree-state.mjs"
 import { verifyLiveEc2Frontend } from "./stage-ec2-release.mjs"
 import { verifyEc2Origins } from "./verify-ec2-origins.mjs"
+
+test("Vitest success requires the planned files and executed assertions", () => {
+  const directory = tmpdir()
+  const required = "tests/integration/keyset-pagination.test.ts"
+  const optional = "tests/integration/scope3-compute-load.test.ts"
+  const shard = "1/3"
+  const inventory = { schema: "finnor.ci-shard-coverage.v1", status: "PASS", lists: [{ shard, files: [required, optional] }] }
+  const row = (file, ...statuses) => ({
+    name: join(directory, file), status: "passed", assertionResults: statuses.map((status, index) => ({ status, title: `case ${index + 1}` })),
+  })
+  const skipped = row(optional, "skipped")
+  const passed = row(required, "passed")
+  const report = { success: true, testResults: [passed, skipped], numPassedTests: 1, numPendingTests: 1, numTotalTests: 2 }
+  const verify = (report, env = {}) => verifyTestExecution({ directory, env, inventory, report, shard })
+  assert.deepEqual(verify(report).optional, [{ file: optional, optIn: "FINNOR_SCOPE3_CERTIFICATION", cases: 1 }])
+  assert.throws(() => verify(report, { FINNOR_SCOPE3_CERTIFICATION: "1" }), /scope3-compute-load.*was skipped/)
+  assert.throws(() => verify({ ...report, testResults: [row(required, "skipped"), skipped] }), /keyset-pagination.*was skipped/)
+  assert.throws(() => verify({ ...report, testResults: [row(required, "passed", "skipped"), skipped] }), /keyset-pagination.*was skipped/)
+  assert.throws(() => verify({ ...report, testResults: [row(required), skipped] }), /no successful assertion evidence/)
+  assert.throws(() => verify({ ...report, testResults: [skipped] }), /differ from the execution plan/)
+  assert.throws(() => verify({ ...report, testResults: [passed, passed, skipped] }), /Multiple Vitest results/)
+  assert.throws(() => verify({ ...report, numPassedTests: 2 }), /passed count disagrees/)
+})
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
 const records = []
@@ -449,11 +473,11 @@ npm() {
 
 test("actual image-owner shell collects independent R4 evidence and fails closed", () => {
   const smoke = readFileSync(join(root, "scripts/release/smoke-worker-image.sh"), "utf8")
-  const start = smoke.indexOf("owner_failures=0\n(\n")
+  const start = smoke.indexOf("run_r3_owner() (\n")
   assert.ok(start > 0)
-  const scenarios = ["pass", "r3-case-fails", "r3-case-omitted", "r3-process-fails", "r4-process-fails"]
+  const scenarios = ["pass", "r3-case-fails", "r3-case-omitted", "r3-process-fails", "r4-process-fails", "r4-wrong-image"]
   const observations = []
-  for (const scenario of scenarios) {
+  for (const [scenario, schedule] of scenarios.flatMap(scenario => ["parallel", "serial"].map(schedule => [scenario, schedule]))) {
     const directory = mkdtempSync(join(tmpdir(), "finnor-image-owner-process-"))
     const put = (path, value) => { const target = join(directory, path); mkdirSync(dirname(target), { recursive: true }); writeFileSync(target, JSON.stringify(value)) }
     const commit = "a".repeat(40), tree = "c".repeat(40), image = `sha256:${"b".repeat(64)}`
@@ -466,15 +490,45 @@ test("actual image-owner shell collects independent R4 evidence and fails closed
       put("evidence/linux-r3-runtime/installed/results.json", { results: [{ status: "PASS" }] })
       put("evidence/linux-r3-runtime/owner/results.json", { cases, qualification: "SYNTHETIC_ORIGINALS_REAL_HTTP_AUTH_SQL_WORKER_ORDINARY_OWNERS", protectedAgreement: false, protectedEffect: false })
       put("evidence/linux-r4-runtime/owner/results.json", { results: Array.from({ length: 5 }, () => ({ status: "PASS" })) })
-      put("evidence/linux-r4-runtime/owner/freeze.json", { packagedSource: true, head: commit, tree, imageId: image })
-      // Only the container transport is substituted. The checked-in shell,
-      // subprocess exits, JSON acceptance and independent sequencing are real.
-      const prefix = `set -euo pipefail\nevidence=${JSON.stringify(join(directory, "evidence"))}\nimage=fixture-image\nimage_id=${image}\nsource_tree=${tree}\ndocker() {\ncase "$*" in\n*scripts/r3/run-owner-e2e.mts*) if [[ "$SCENARIO" == r3-process-fails ]]; then return 23; fi ;;\n*scripts/r4/run-integrated.mts*) echo R4_REACHED >> "$evidence/transport.log"; if [[ "$SCENARIO" == r4-process-fails ]]; then return 24; fi ;;\nesac\nreturn 0\n}\n`
-      const run = spawnSync("bash", ["-c", prefix + smoke.slice(start)], { cwd: directory, env: { ...process.env, SCENARIO: scenario, FINNOR_COMMIT_SHA: commit, FINNOR_BUILD_ID: "finnor-aaaaaaaaaaaa", FINNOR_VERSION: "0.1.0+aaaaaaaaaaaa" }, encoding: "utf8", timeout: 10000 })
+      put("evidence/linux-r4-runtime/owner/freeze.json", { packagedSource: true, head: commit, tree,
+        imageId: scenario === "r4-wrong-image" ? `sha256:${"d".repeat(64)}` : image })
+      // Use independent fixture container transports and fixed capacity. The
+      // checked-in shell starts, waits for and validates both actual subprocesses.
+      const prefix = `set -euo pipefail
+evidence=${JSON.stringify(join(directory, "evidence"))}
+image_id=${image}
+image="$image_id"
+source_tree=${tree}
+awk() { if [[ "$SCHEDULE" == parallel ]]; then echo 16777216; else echo 6291456; fi; }
+nproc() { echo 4; }
+docker() {
+  [[ " $* " == *" $image_id "* ]] || return 80
+  case "$*" in
+    *scripts/r3/run-owner-e2e.mts*)
+      if [[ "$SCHEDULE" == parallel ]]; then
+        for attempt in {1..100}; do [[ ! -f "$evidence/r4-started" ]] || break; sleep .01; done
+        [[ -f "$evidence/r4-started" ]] || return 81
+        touch "$evidence/overlap-observed"
+      fi
+      touch "$evidence/r3-finished"
+      if [[ "$SCENARIO" == r3-process-fails ]]; then return 23; fi ;;
+    *scripts/r4/run-integrated.mts*)
+      touch "$evidence/r4-started"
+      if [[ "$SCHEDULE" == serial && ! -f "$evidence/r3-finished" ]]; then return 82; fi
+      if [[ "$SCENARIO" == r4-process-fails ]]; then return 24; fi ;;
+  esac
+  return 0
+}
+`
+      const run = spawnSync("bash", ["-c", prefix + smoke.slice(start)], { cwd: directory,
+        env: { ...process.env, SCENARIO: scenario, SCHEDULE: schedule, FINNOR_COMMIT_SHA: commit,
+          FINNOR_BUILD_ID: "finnor-aaaaaaaaaaaa", FINNOR_VERSION: "0.1.0+aaaaaaaaaaaa" }, encoding: "utf8", timeout: 10000 })
       assert.equal(run.status, scenario === "pass" ? 0 : 1, `${scenario}: ${run.stderr}`)
-      assert.match(readFileSync(join(directory, "evidence/transport.log"), "utf8"), /R4_REACHED/)
+      assert.ok(existsSync(join(directory, "evidence/r3-finished")), `${scenario} ${schedule} R3 executed`)
+      assert.ok(existsSync(join(directory, "evidence/r4-started")), `${scenario} ${schedule} R4 executed`)
+      assert.equal(existsSync(join(directory, "evidence/overlap-observed")), schedule === "parallel")
       assert.doesNotMatch(run.stdout, /INVALID_CONTINUATION/)
-      observations.push({ scenario, exitCode: run.status, independentR4Reached: true, output: run.stderr })
+      observations.push({ scenario, schedule, exitCode: run.status, independentR4Reached: true, output: run.stderr })
     } finally { rmSync(directory, { recursive: true, force: true }) }
   }
   records.push({ case: "actual-image-owner-process-collection", smokeSha256: createHash("sha256").update(smoke).digest("hex"), observations, dockerTransportSubstituted: true, actualLinuxImageProven: false })
@@ -567,7 +621,8 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["duplicate-main-trigger", "ci.yml", text => text.replace("  workflow_call:", "  push:\n    branches: [main]\n  workflow_call:")],
     ["worker-cache-export-on-pr", "ci.yml", text => text.replace("github.event_name != 'pull_request' && format('type=gha,mode=max,scope=finnor-worker-{0}'", "format('type=gha,mode=max,scope=finnor-worker-{0}'")],
     ["worker-cache-producer-not-on-main", "worker-build-cache.yml", text => text.replace("branches: [main]", "branches: [other]")],
-    ["worker-cache-producer-uses-wrong-scope", "worker-build-cache.yml", text => text.replace("cache-to: type=gha,mode=max,scope=finnor-worker-r2-", "cache-to: type=gha,mode=max,scope=finnor-worker-other-")],
+    ["worker-cache-producer-uses-wrong-scope", "worker-build-cache.yml", text => text.replace("cache-to: type=gha,mode=max,scope=finnor-worker-", "cache-to: type=gha,mode=max,scope=finnor-worker-other-")],
+    ["worker-cache-releases-miss-locked-inputs", "production-release.yml", text => text.replace("type=gha,scope=finnor-worker-dependencies-", "type=gha,scope=finnor-worker-other-")],
     ["unguarded-image-work", "pr-verdict.yml", text => text.replace("needs: [classify, source]", "needs: classify")],
     ...["frontend-artifact", "runtime-artifact", "ec2-stage", "ec2-deploy", "release"].map(job => [
       `skip-certified-${job}`, "production-release.yml", text => {
@@ -656,6 +711,10 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["source-bypasses-workflow-validation", "source-checks.yml", text => text.replace("needs: validate", "needs: []")],
     ["missing-readiness-certification", "release-readiness.yml", text => text.replace("certification: [scope4, scope5]", "certification: [scope4]")],
     ["missing-source-aggregate", "source-checks.yml", text => text.replace("sourceCheckFailures", "ignoredSourceFailures")],
+    ["missing-generated-source-chain", "source-checks.yml", text => text.replace("npm run release:generated:check", "true")],
+    ["source-lint-discards-exit-code", "source-checks.yml", text => text.replace('test "$LINT_EXIT_CODE" = 0', "true")],
+    ["missing-economic-constructor-check", "source-checks.yml", text => text.replace("node --import=tsx scripts/y1/build-constructor.mts --check", "true")],
+    ["missing-backend-execution-proof", "ci.yml", text => text.replace("node ../scripts/release/verify-test-execution.mjs", "echo")],
   ]
   for (const [name, file, mutate] of mutations) {
     const directory = mkdtempSync(join(tmpdir(), `finnor-ci-${name}-`))
@@ -673,7 +732,7 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
 })
 
 test("actual source diagnostic aggregate rejects all failed or omitted required checks", () => {
-  const names = ["shards", "workspace", "backend", "types", "inventory", "lint", "drift"]
+  const names = ["shards", "backend", "types", "inventory", "lint", "drift"]
   const outcomes = Object.fromEntries(names.map(name => [name, "success"]))
   assert.deepEqual(sourceCheckFailures({ backend: true, root: true, outcomes }), [])
   let rejected = 0

@@ -22,7 +22,15 @@ async function freePort(): Promise<number> {
 it("verifies canonical hashes as the restricted app role when pgcrypto lives in extensions", async () => {
   const directory = await mkdtemp(join(tmpdir(), "finnor-digest-projection-"));
   const port = await freePort();
-  const postgres = new EmbeddedPostgres({ databaseDir: directory, user: "finnor", password: "finnor", port, persistent: false, onLog: () => undefined });
+  const postgres = new EmbeddedPostgres({
+    databaseDir: directory,
+    user: "finnor",
+    password: "finnor",
+    port,
+    persistent: false,
+    onLog: () => undefined,
+    postgresFlags: ["-c", "listen_addresses=127.0.0.1", "-c", "unix_socket_directories="],
+  });
   let owner: pg.Client | undefined;
   let app: pg.Client | undefined;
   try {

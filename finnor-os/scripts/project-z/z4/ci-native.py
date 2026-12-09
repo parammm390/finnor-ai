@@ -92,7 +92,11 @@ def prepare(a):
     env = {"PATH": str(compiler) + ":/usr/bin:/bin", "HOME": str(a.work),
            "CARGO_HOME": str(a.work / "cargo-home"), "CARGO_NET_GIT_FETCH_WITH_CLI": "true",
            "CARGO_BUILD_JOBS": "2", "RAYON_NUM_THREADS": "2", "LANG": "C.UTF-8",
-           "RUSTFLAGS": f"--remap-path-prefix={native}=/finnor-z4-reconstruction"}
+           # Cargo's vendored dependencies can also embed their build paths.
+           "CARGO_ENCODED_RUSTFLAGS": "\x1f".join([
+               f"--remap-path-prefix={native}=/finnor-z4-reconstruction",
+               f"--remap-path-prefix={a.work}=/finnor-z4-build",
+           ])}
     compiler_info = subprocess.run([str(compiler / "rustc"), "--version", "--verbose"], env=env,
                                    check=True, capture_output=True, text=True).stdout.splitlines()
     require(f"host: {a.target}" in compiler_info, "Z4_CI_COMPILER_TARGET_MISMATCH")
