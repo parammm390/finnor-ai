@@ -80,6 +80,11 @@ function inferredCalculationStatus(ir: SemanticIR): CalculationStatus {
   return formulas.some((item) => item.data.calculation === "cached_stale" || item.data.calculation === "uncalculated") ? "stale" : "unknown";
 }
 
+function interpretOffice(pkg: OfficePackage): SemanticIR {
+  if (pkg.format === "xlsx" || pkg.format === "xlsm") return parseWorkbook(pkg);
+  return pkg.format === "docx" ? parseDocument(pkg) : parsePresentation(pkg);
+}
+
 export async function interpret(bytes: Buffer, options: { fileName?: string; timeoutMs?: number } = {}): Promise<SemanticIR> {
   ensure(bytes.length <= ARTIFACT_LIMITS.bytes, "ARTIFACT_TOO_LARGE");
   const timeoutMs = options.timeoutMs ?? ARTIFACT_LIMITS.parseMs;
@@ -126,12 +131,7 @@ export async function interpret(bytes: Buffer, options: { fileName?: string; tim
       await parser.destroy();
     }
   } else {
-    const pkg = await OfficePackage.open(bytes, remaining);
-    ir = pkg.format === "xlsx" || pkg.format === "xlsm"
-      ? parseWorkbook(pkg)
-      : pkg.format === "docx"
-        ? parseDocument(pkg)
-        : parsePresentation(pkg);
+    ir = interpretOffice(await OfficePackage.open(bytes, remaining));
   }
   remaining();
   const extension = options.fileName ? expectedExtension(options.fileName) : null;
@@ -465,13 +465,18 @@ async function applyArtifactPatchInternal(
   const deadline = Date.now() + ARTIFACT_LIMITS.parseMs;
   const checkDeadline = () => ensure(Date.now() < deadline, "ARTIFACT_PARSE_TIMEOUT");
   const pkg = await OfficePackage.open(prepared.loaded.bytes, checkDeadline);
-  const { before, bytes } = pkg.format === "xlsx" || pkg.format === "xlsm"
+  const { before, edited } = pkg.format === "xlsx" || pkg.format === "xlsm"
     ? editWorkbook(pkg, patch.operations as SpreadsheetOperation[])
     : pkg.format === "docx"
       ? editDocument(pkg, patch.operations as DocumentOperation[])
       : editPresentation(pkg, patch.operations as PresentationOperation[]);
   checkDeadline();
-  const after = await interpret(bytes);
+  // The package writer checked the output directory and every changed part.
+  // Interpret those same owned bytes before publishing the immutable version.
+  const verifyDeadline = Date.now() + ARTIFACT_LIMITS.parseMs;
+  const after = interpretOffice(edited);
+  ensure(Date.now() < verifyDeadline, "ARTIFACT_PARSE_TIMEOUT");
+  const bytes = edited.source;
   if (patch.expectedSemanticHash) ensure(patch.expectedSemanticHash === after.semanticHash, "UNEXPECTED_SEMANTIC_RESULT");
   const diff = diffIR(before, after);
 

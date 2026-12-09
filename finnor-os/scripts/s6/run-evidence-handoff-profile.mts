@@ -9,10 +9,7 @@ import {cp,readFile,mkdir,writeFile} from 'node:fs/promises';
 import {resolve,dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import pg from 'pg';
-import {closePool} from '@finnor/db';
-import {loadEnterpriseBeliefView} from '../../packages/private-equity/src/enterprise-beliefs.js';
-import {deliverOwnerTransportBatch} from '../../packages/governed-execution/src/owner-delivery-store.js';
-import * as ownerTransport from '../../packages/governed-execution/src/owner-transport.js';
+import type * as OwnerTransport from '../../packages/governed-execution/src/owner-transport.js';
 import {Session} from 'node:inspector/promises';
 
 const compareKeys=new Intl.Collator().compare;
@@ -34,10 +31,12 @@ const dbUrl=(env:string)=>{const url=new URL(process.env[env]!);assert.equal(url
 type Cut={tenantId:string;principalId:string;root:{entityType:'external_organization';entityId:string};validAt:string;knowledgeAt:string;
  rights:string;owners:string[];viewId:string;nativeId:string;nativeEntityId:string;nativeVersion:string;claimCount:number};
 const workerScope=(cut:Cut,semanticOwner:string)=>({semanticOwner,tenantId:cut.tenantId,principalId:cut.principalId});
-const viewAt=(cut:Omit<Cut,'viewId'|'nativeId'|'nativeEntityId'|'nativeVersion'|'claimCount'|'rights'|'owners'>,recordExperience:boolean)=>{
+const viewAt=async(cut:Omit<Cut,'viewId'|'nativeId'|'nativeEntityId'|'nativeVersion'|'claimCount'|'rights'|'owners'>,recordExperience:boolean)=>{
+ const {loadEnterpriseBeliefView}=await import('../../packages/private-equity/src/enterprise-beliefs.js');
  const ctx={auth:{tenantId:cut.tenantId,userId:cut.principalId,employeeId:cut.principalId,role:'owner' as const},commandId:randomUUID()};
  return loadEnterpriseBeliefView(ctx,{root:cut.root,validAt:cut.validAt,knowledgeAt:cut.knowledgeAt},{recordExperience:recordExperience?undefined:false});
 };
+const closeDatabase=async()=>{const {closePool}=await import('@finnor/db');await closePool();};
 const self=fileURLToPath(import.meta.url);
 const work=process.argv[2];
 async function profile<T>(role:string,fn:()=>Promise<T>){
@@ -85,7 +84,7 @@ if(work==='seed'){
  await json(join(out,'cut.json'),cut);
  await writeFile(join(out,'native-preimage.json'),native.exact,{mode:0o600});
  await writeFile(join(out,'canonical-preimage.json'),canonical(normalized),{mode:0o600});
- await admin.end();await closePool();
+ await admin.end();await closeDatabase();
 }else if(work==='source'||work==='delivery'||work==='readback'){
  const out=process.env.FINNOR_EVIDENCE_RUN!;
  const cut:Cut=JSON.parse(await readFile(join(process.env.FINNOR_EVIDENCE_FIXTURE!,'cut.json'),'utf8'));
@@ -100,6 +99,7 @@ if(work==='seed'){
     return {viewId:view.id,eventId:view.experience.event.eventId};
    }
    if(work==='delivery'){
+    const {deliverOwnerTransportBatch}=await import('../../packages/governed-execution/src/owner-delivery-store.js');
     const rounds=[];
     for(const semanticOwner of [...cut.owners.filter(o=>o!=='S1'&&o!=='S8'),'S1']){
      const result=await deliverOwnerTransportBatch(workerScope(cut,semanticOwner),{limit:32});
@@ -109,9 +109,10 @@ if(work==='seed'){
     return {accepted:rounds.reduce((sum,row)=>sum+row.accepted,0)};
    }
    const late:number[]=[],latency:number[]=[],scope=workerScope(cut,'S8'),ids=[cut.nativeId,cut.viewId];
+   const ownerTransport=await import('../../packages/governed-execution/src/owner-transport.js');
    const compact=process.env.FINNOR_EVIDENCE_REFERENCE_PROTOCOL==='preimages';
    const reader=compact?ownerTransport.createOwnerTransportReferenceReader(scope):null;
-   let last:Awaited<ReturnType<typeof ownerTransport.readOwnerTransportReferenceSnapshot>>|undefined;
+   let last:Awaited<ReturnType<typeof OwnerTransport.readOwnerTransportReferenceSnapshot>>|undefined;
    let reusedFrames=0,contentBytes=0,receiptBytes=0;
    const reads=Number(process.env.FINNOR_EVIDENCE_READS??'1');
    for(let i=0;i<reads;i++){
@@ -133,9 +134,9 @@ if(work==='seed'){
    return {last,reads,late,latency,compact,reusedFrames,contentBytes,receiptBytes};
   });
   await json(join(out,work+'.json'),result);
-  await closePool();
+  if(work!=='readback')await closeDatabase();
   process.disconnect!();
- }catch(error){console.error(error);await closePool();process.disconnect!();process.exitCode=1;}
+ }catch(error){console.error(error);if(work!=='readback')await closeDatabase();process.disconnect!();process.exitCode=1;}
 }else{
  assert.equal(work,'run');
  const fixture=resolve(process.argv[3]!),out=resolve(process.argv[4]!);

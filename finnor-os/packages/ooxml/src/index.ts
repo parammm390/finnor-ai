@@ -269,8 +269,9 @@ export class OfficePackage {
 
   constructor(source: Buffer, custody?: PackageCustody) {
     ensure(source.length <= ARTIFACT_LIMITS.bytes, "ARTIFACT_TOO_LARGE");
-    this.#source = Buffer.from(source);
     ensure(!custody || custody.seal === packageCustody, "UNVERIFIED_OFFICE_PACKAGE");
+    // A verified-copy archive was assembled here and has never been exposed.
+    this.#source = custody?.kind === "verified-copy" ? source : Buffer.from(source);
     if (custody?.kind === "streaming") return;
     const verification = custody?.parts;
     for (const entry of zipEntries(this.#source)) {
@@ -364,11 +365,15 @@ export class OfficePackage {
   }
 
   patch(replacements: ReadonlyMap<string, Buffer>, allowedParts: readonly string[]): Buffer {
+    return this.withReplacements(replacements, allowedParts).source;
+  }
+
+  withReplacements(replacements: ReadonlyMap<string, Buffer>, allowedParts: readonly string[]): OfficePackage {
     ensure([...replacements.keys()].every(name => allowedParts.includes(name)), "UNDECLARED_PART_MUTATION");
     if ([...replacements].every(([name, bytes]) => {
       const part = this.#verified.get(name);
       return part && part.size === bytes.length && decodedBytes(part).equals(bytes);
-    })) return this.source;
+    })) return this;
     const parts = new Map<string, ZipData>(this.#verified);
     const unchanged = new Map(this.#verified);
     let expanded = 0;
@@ -384,7 +389,7 @@ export class OfficePackage {
     const checked = new OfficePackage(output, { seal: packageCustody, kind: "verified-copy", parts: unchanged });
     ensure(checked.format === this.format, "FORMAT_CHANGED");
     for (const [name, part] of unchanged) ensure(checked.#verified.get(name)?.hash === part.hash, "UNTOUCHED_PART_CHANGED");
-    return output;
+    return checked;
   }
 }
 

@@ -90,7 +90,7 @@ export function parseWorkbook(pkg: OfficePackage): WorkbookIR {
   const calculation = children(workbook, "calcPr", NS.sheet)[0];
   const cachedValuesAreStale = calculation?.attrs.fullCalcOnLoad === "1" || calculation?.attrs.forceFullCalc === "1";
   const workbookView = descendants(workbook, "workbookView", NS.sheet)[0];
-  const nodes: SemanticNode[] = [node(pkg.mainPart, workbook, "workbook", {
+  const nodes: Array<SemanticNode | Omit<SemanticNode, "hash">> = [node(pkg.mainPart, workbook, "workbook", {
     properties: children(workbook, "workbookPr", NS.sheet)[0]?.attrs ?? {},
     calculation: calculation?.attrs ?? {},
     sheetOrder: sheets.map((item) => item.id),
@@ -142,21 +142,27 @@ export function parseWorkbook(pkg: OfficePackage): WorkbookIR {
       const value = scalar(cell, strings);
       const styleIndex = Number(cell.attrs.s ?? 0);
       const formatId = Number.isSafeInteger(styleIndex) ? cellFormats[styleIndex]?.attrs.numFmtId ?? null : null;
-      nodes.push(node(sheet.part, cell, "cell", {
-        sheet: sheet.name,
-        sheetId: sheet.id,
-        address: cell.attrs.r,
-        type: cell.attrs.t ?? "n",
-        value: formula ? null : value,
-        formula: formula?.text ?? null,
-        formulaType: formula?.attrs.t ?? null,
-        formulaAttributes: formula?.attrs ?? null,
-        cached: formula ? value : null,
-        calculation: formula ? (cachedValuesAreStale ? "cached_stale" : value === null ? "uncalculated" : "unknown") : null,
-        style: cell.attrs.s ?? null,
-        numberFormatId: formatId,
-        numberFormatCode: formatId ? customNumberFormats.get(formatId) ?? null : null,
-      }, `cell:${sheet.id}!${cell.attrs.r}`));
+      nodes.push({
+        id: `cell:${sheet.id}!${cell.attrs.r}`,
+        part: sheet.part,
+        path: cell.path,
+        kind: "cell",
+        data: {
+          sheet: sheet.name,
+          sheetId: sheet.id,
+          address: cell.attrs.r,
+          type: cell.attrs.t ?? "n",
+          value: formula ? null : value,
+          formula: formula?.text ?? null,
+          formulaType: formula?.attrs.t ?? null,
+          formulaAttributes: formula?.attrs ?? null,
+          cached: formula ? value : null,
+          calculation: formula ? (cachedValuesAreStale ? "cached_stale" : value === null ? "uncalculated" : "unknown") : null,
+          style: cell.attrs.s ?? null,
+          numberFormatId: formatId,
+          numberFormatCode: formatId ? customNumberFormats.get(formatId) ?? null : null,
+        },
+      });
     }
 
     for (const relationship of pkg.relationships(sheet.part)) {
@@ -229,14 +235,15 @@ export function parseWorkbook(pkg: OfficePackage): WorkbookIR {
     warnings.push(...analysis.warnings);
   }
   for (const [source, targets] of Object.entries(dependencies)) {
-    for (const target of targets) dependents[target] = [...(dependents[target] ?? []), source];
+    for (const target of targets) (dependents[target] ??= []).push(source);
   }
-  for (const cell of nodes.filter((item) => item.kind === "cell")) {
-    cell.data.dependents = [...new Set(dependents[cell.id] ?? [])].sort();
-    cell.hash = semanticHash(cell.data);
-  }
+  const hashedNodes = nodes.map(item => {
+    if ("hash" in item) return item;
+    item.data.dependents = [...new Set(dependents[item.id] ?? [])].sort();
+    return { ...item, hash: semanticHash(item.data) };
+  });
 
-  const ir = finishIR(pkg, "spreadsheet-ir.v1", nodes, warnings, interpreted);
+  const ir = finishIR(pkg, "spreadsheet-ir.v1", hashedNodes, warnings, interpreted);
   return {
     ...ir,
     sheets: sheets.map(({ id, name, part, visibility }) => ({ id, name, part, visibility })),
@@ -277,7 +284,7 @@ function nextPartName(pkg: OfficePackage, prefix: string, suffix: string): strin
 }
 
 export function patchWorkbook(pkg: OfficePackage, operations: SpreadsheetOperation[]): Buffer {
-  return editWorkbook(pkg, operations).bytes;
+  return editWorkbook(pkg, operations).edited.source;
 }
 
 export function editWorkbook(pkg: OfficePackage, operations: SpreadsheetOperation[]) {
@@ -439,5 +446,5 @@ export function editWorkbook(pkg: OfficePackage, operations: SpreadsheetOperatio
     const updated = replaceXml(pkg.text(part), changes);
     parts.set(part, Buffer.from(updated));
   }
-  return { before: ir, bytes: pkg.patch(parts, [...parts.keys()]) };
+  return { before: ir, edited: pkg.withReplacements(parts, [...parts.keys()]) };
 }
