@@ -1792,6 +1792,13 @@ try {
         [...(reportSources.get(reportKey(term)) ?? []), result.source.sourceId]);
       return result.source;
     };
+    if (installation) {
+      // The recipient creates the S6 signer and transport after the compiled
+      // API starts. Reload that configuration before the first protected call.
+      const { previousPid, currentPid } = await auth.restartCompiled();
+      assert(previousPid && currentPid && previousPid !== currentPid, "W3_COMPILED_RECIPIENT_RESTART_REQUIRED");
+      await artifact("compiled-recipient-api-restart.json", { previousPid, currentPid });
+    }
     await setServiceClock(new Date(firstDay + 8 * 3600000).toISOString());
     await bind("OFFER");
     if (dependencyChallenge) {
