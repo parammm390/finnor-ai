@@ -19,7 +19,7 @@
     {
       "target": "finnor-os/packages/private-equity/src/closing/check-client.ts",
       "beforeSource": "2.source.txt",
-      "beforeSha256": "3baeefc3f19aa554ebf8e8fdbd9f5ddb8f2535f3ba865a9b3d7abb8a18d0e7f2",
+      "beforeSha256": "27060e129000f15fc046d3911c92353fd4656d9c37d3de9902df07ce0bdd476a",
       "fixedSha256": "bc88bf4fff4389ad0b19c8ca5b31cb0929aedc842c84bee2f46fdd7542626a94"
     }
   ],

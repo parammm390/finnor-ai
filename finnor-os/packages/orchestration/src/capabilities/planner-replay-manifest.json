@@ -2710,8 +2710,8 @@
     },
     {
       "file": "packages/private-equity/src/evidence-execution/claim-projection.ts",
-      "bytes": 8219,
-      "sha256": "1df4d2cedd8506f0ad1dd51696130a422f98502bfc50a42861a65b80fa1c66a8"
+      "bytes": 8259,
+      "sha256": "85fb8877ce25277c0a4510504f99ef8c9a887028b8d35ccd1f58b472279edf0c"
     },
     {
       "file": "packages/private-equity/src/evidence-execution/consumer.ts",
@@ -3716,7 +3716,7 @@
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
       "bytes": 276766,
-      "sha256": "81002b700b94b80e44933573abe2b683191df639b5426d578278466386e8d1c5"
+      "sha256": "3ff3b1edf29b907dea47e5e9fe92511a6738daadf9874b6cf7936beb70a10110"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",

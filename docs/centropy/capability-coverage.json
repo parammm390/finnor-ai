@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-09T14:59:29.939Z",
-  "sourceBaseCommit": "7cc2940b074fabc9e2c7feb657a86ead3a9304d5",
+  "generatedAt": "2026-12-09T15:26:17.253Z",
+  "sourceBaseCommit": "524783d870c7adaee66f3636e7e7d92a06a6ac48",
   "manifestSha256": "129b08a8d2703b9b9970ace04348f16a6a5ad2b6349bdfeb07f5b0d3d5dd912a",
   "formsSha256": "729a97f3e453520866309e2f2233f8f2470ccc47896dea6906f73bada2d88a64",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -875,6 +875,7 @@
       "finnor-os/packages/shared-types/src/document-financial-review.ts",
       "finnor-os/packages/shared-types/src/economic-reads.ts",
       "finnor-os/packages/shared-types/src/enterprise-beliefs.ts",
+      "finnor-os/packages/shared-types/src/evidence-execution.ts",
       "finnor-os/packages/shared-types/src/experiments.ts",
       "finnor-os/packages/shared-types/src/financial-explanation.ts",
       "finnor-os/packages/shared-types/src/interventions.ts",
@@ -1432,7 +1433,19 @@
       },
       {
         "file": "finnor-os/packages/private-equity/src/evidence-execution/claim-projection.ts",
-        "sha256": "1df4d2cedd8506f0ad1dd51696130a422f98502bfc50a42861a65b80fa1c66a8"
+        "sha256": "85fb8877ce25277c0a4510504f99ef8c9a887028b8d35ccd1f58b472279edf0c"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/evidence-execution.ts",
+        "sha256": "ce77140b4c82a61c5e9b0c160c9badee9bcbaf733acfb8d894f5ab7b42f9bc56"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/enterprise-beliefs.ts",
+        "sha256": "de95780b4a96361435ac150e8ee1a1318a0f225cca3cb90bc254dcb212c870a6"
+      },
+      {
+        "file": "finnor-os/packages/shared-types/src/private-equity.ts",
+        "sha256": "56613407cc4cdaebf42b68f1a6322e72a799ecbf43df970dfb3b9faee05441a1"
       },
       {
         "file": "src/components/centropy/canvas/PrimaryDiligencePanel.tsx",
@@ -1457,10 +1470,6 @@
       {
         "file": "finnor-os/packages/shared-types/src/experiments.ts",
         "sha256": "308d6be50377fd9e88e1abbc21c1f080cfb4d6ca7df0aa3269d5d31e126f15f6"
-      },
-      {
-        "file": "finnor-os/packages/shared-types/src/enterprise-beliefs.ts",
-        "sha256": "de95780b4a96361435ac150e8ee1a1318a0f225cca3cb90bc254dcb212c870a6"
       },
       {
         "file": "finnor-os/packages/shared-types/src/allocation.ts",
@@ -1649,10 +1658,6 @@
       {
         "file": "finnor-os/packages/shared-types/src/operational-queries.ts",
         "sha256": "3084429359aa9fe53706705f60a51ff841931ce3cf567d6a0e193c3ffe5ea6ff"
-      },
-      {
-        "file": "finnor-os/packages/shared-types/src/private-equity.ts",
-        "sha256": "56613407cc4cdaebf42b68f1a6322e72a799ecbf43df970dfb3b9faee05441a1"
       },
       {
         "file": "finnor-os/packages/shared-types/src/economic-reads.ts",

@@ -56,6 +56,7 @@
       "supportingPaths": [
         "finnor-os/packages/db/migrate.ts",
         "finnor-os/scripts/release/workspace-v3-repair.ts",
+        "scripts/release/ec2-worker-credential.mjs",
         "finnor-os/scripts/release/backfill-employee-desk-evidence.ts"
       ],
       "classification": "PRODUCTION_MUTATOR",
@@ -83,15 +84,15 @@
       "path": "scripts/release/activate-ec2-release.mjs",
       "supportingPaths": [
         "infra/aws/finnor-ec2-activate.json",
+        "infra/aws/finnor-virginia-origin/prepare-activation.py",
         "scripts/release/activate-ec2-traffic.mjs",
         "scripts/release/activate-prepared-ec2-release.mjs",
+        "scripts/release/ec2-disabled-realtime.mjs",
         "scripts/release/verify-ec2-origins.mjs"
       ],
       "classification": "PRODUCTION_MUTATOR",
       "state": "ACTIVE",
-      "operations": [
-        "ec2-activate-certified-release"
-      ],
+      "operations": ["ec2-activate-certified-release"],
       "authorization": "finnor-production-mutation-authorization.v1"
     },
     {
@@ -218,6 +219,7 @@
         "finnor-os/scripts/release/run-pe-p5-actions-ic-certification.ts",
         "finnor-os/scripts/release/run-pe5-water-retirement-certification.ts",
         "finnor-os/scripts/release/staging-guards.ts",
+        "finnor-os/scripts/release/test-supabase-migration-parity.sh",
         "finnor-os/scripts/release/verify-action-manifest.ts",
         "finnor-os/scripts/release/verify-p8-runtime-contract.ts",
         "finnor-os/scripts/release/verify-pe-domain-boundary.ts"
@@ -259,6 +261,8 @@
         "scripts/release/preflight-production.mjs",
         "scripts/release/release-policy.d.mts",
         "scripts/release/verify-live-release.mjs",
+        "scripts/release/verify-observed-delivery.mjs",
+        "infra/deployment/observed-delivery-receipt.schema.json",
         "scripts/release/verify-production-parity.mjs",
         "scripts/release/verify-production-readiness.mjs",
         "scripts/release/production-readiness-policy.mjs",
@@ -294,6 +298,7 @@
         "scripts/release/ci-process-policy.mjs",
         "scripts/release/verify-ci-workflows.mjs",
         "scripts/release/verify-test-shards.mjs",
+        "scripts/release/verify-test-execution.mjs",
         "scripts/release/production-mutation-guard.d.mts",
         "scripts/release/production-mutation-guard.mjs",
         "scripts/release/protected-env.mjs",
@@ -307,12 +312,25 @@
       "reason": "Authorization, policy, target-sanitization, and inventory support code has no independent production write entry point."
     },
     {
+      "id": "system-contract-verification",
+      "paths": [
+        "infra/deployment/system-contracts.json",
+        "scripts/guards/system-contracts.mjs",
+        "scripts/guards/system-contracts.test.mjs",
+        "docs/release/system-contract-map.md"
+      ],
+      "classification": "READ_ONLY",
+      "state": "ACTIVE",
+      "reason": "Checks repository ownership and generates a local documentation map. No production credentials, deployment, or product mutation."
+    },
+    {
       "id": "release-harness-tests",
       "paths": [
         "scripts/release/p8-water-retirement-policy.test.mjs",
         "scripts/release/compute-plane-policy.test.mjs",
         "scripts/release/pr-verdict-policy.test.mjs",
         "scripts/release/ci-process.e2e.test.mjs",
+        "scripts/release/ec2-stage-account-plan.test.mjs",
         "scripts/release/ec2-traffic.e2e.test.mjs",
         "scripts/release/postgres-connection.test.mjs",
         "scripts/release/production-mutation-guard.test.mjs",

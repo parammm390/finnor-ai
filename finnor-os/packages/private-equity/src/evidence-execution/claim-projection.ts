@@ -1,4 +1,12 @@
-import type {DerivationProgram,EvidenceDependency,EvidenceDerivation,EvidenceHandle,EvidenceValue,EvidenceWitness,IndependentCheck} from '@finnor/shared-types';
+import type {
+ DerivationProgram,
+ EvidenceDependency,
+ EvidenceDerivation,
+ EvidenceHandle,
+ EvidenceValue,
+ EvidenceWitness,
+ IndependentCheck,
+} from '../../../shared-types/src/evidence-execution';
 
 type Node=DerivationProgram['nodes'][number];
 type ClaimDerivation=Pick<EvidenceDerivation,'id'|'code'|'status'|'knowledgeAt'|'queryProgram'|'result'|'coverage'|
