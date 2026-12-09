@@ -2,6 +2,8 @@
 import hashlib
 import json
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
@@ -92,8 +94,8 @@ def main():
     origin = data["origin"]
     assert urlsplit(origin).hostname == "127.0.0.1"
     directory = Path(data["out"])
-    result = {}
-    for job in data["artifacts"]:
+    def verify(job):
+        start = time.monotonic()
         kind = job["format"]
         original = directory / f"original.{kind}"
         edited = directory / f"edited.{kind}"
@@ -112,11 +114,13 @@ def main():
             else:
                 compare_text(before, after, job["part"], job["oldText"], job["replacement"])
                 count = None
-        result[kind] = {
+        return kind, {
             "original": original_bytes, "edited": edited_bytes, "changedParts": sorted(changes),
             "partDigestsBefore": native_before, "partDigestsAfter": native_after,
-            "exactWorksheetCells": count,
+            "exactWorksheetCells": count, "durationMs": (time.monotonic() - start) * 1000,
         }
+    with ThreadPoolExecutor(max_workers=3) as workers:
+        result = dict(workers.map(verify, data["artifacts"]))
     print(json.dumps(result))
 
 

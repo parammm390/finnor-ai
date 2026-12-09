@@ -86,6 +86,7 @@ try {
   globalThis.gc?.();
   await record("idle.json", { pid: process.pid, uptime: process.uptime(), rss: process.memoryUsage.rss(), tenant });
   await new Promise(resolve => setTimeout(resolve, 400));
+  const journeyStarted = performance.now();
   const accepted = await Promise.all(plans.map(plan => stage("read-input-and-ingest", plan.format, async () => {
     const bytes = await readFile(join(fixtures, "input." + plan.format));
     const saved = await ingestArtifact(actor, { title: "Frozen input." + plan.format, bytes, origin: "manual_upload" });
@@ -219,7 +220,8 @@ try {
       assert(denied.every(response => response.status === 403 || response.status === 404), denied.map(r => r.status).join(","));
     }
   });
-  await record("results.json", { edits, verifier, interruption, http: fixture.observed });
+  const elapsedMs = performance.now() - journeyStarted;
+  await record("results.json", { edits, verifier, interruption, elapsedMs, http: fixture.observed });
 } finally {
   await record("stages.json", trace);
   await fixture.close();
