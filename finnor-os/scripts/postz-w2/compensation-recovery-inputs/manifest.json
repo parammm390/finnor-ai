@@ -20,7 +20,7 @@
       "target": "finnor-os/packages/private-equity/src/closing/check-client.ts",
       "beforeSource": "2.source.txt",
       "beforeSha256": "3baeefc3f19aa554ebf8e8fdbd9f5ddb8f2535f3ba865a9b3d7abb8a18d0e7f2",
-      "fixedSha256": "e331725c78c4edcb28928f39da0113f68e4350ede0fb4f6b3e73bdc68912d129"
+      "fixedSha256": "bc88bf4fff4389ad0b19c8ca5b31cb0929aedc842c84bee2f46fdd7542626a94"
     }
   ],
   "atomicPublication": {
@@ -28,9 +28,9 @@
     "introducingCommit": "68f17825381eac740ee739f54c23cb38558c43ed",
     "hunkSource": "3.atomic-publication.source.txt",
     "hunkSha256": "e9def588415afd3ce2d61f997027b542ab54a9f2b92b8d4d0b3eaa0d9c6c5f42",
-    "fixedSha256": "3cd97f1d751b487c25f18f895b4310aa01dd9d542233722303b47351388e136d",
-    "beforeSha256": "097ace3e7e5e32f49885b2e1262f2566619df8fec41f8440103d421c723a67eb",
-    "receivingRevision": "draft-259-owner-integration"
+    "fixedSha256": "0df27cf172520b81c82fb36604ff7f0435bf623efe468c64371c87eef7412f4e",
+    "beforeSha256": "155a734a67f9016e29c0cd94424785de617f7a376735a24090375067f81cde8c",
+    "receivingRevision": "wave-2-owner-integration"
   },
   "receivingPreimages": {
     "historicalSourceRevision": "df81c1dbc073de7e28fd7e02e628c6b218d3e02c",

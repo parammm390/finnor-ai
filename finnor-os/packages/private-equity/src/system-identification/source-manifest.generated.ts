@@ -140,7 +140,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "bb9a89b5a59dabcf92dc986a0cf4f5e72cfee791da637a8b86b1def4f100b75e"
+      "sha256": "591a5d0f1fc5cb288fc4cf7d3b69d45302b4b6d7d62780c72257ce70fd5d6225"
     },
     {
       "path": "finnor-os/packages/authority/src/index.ts",
@@ -156,7 +156,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/queue.ts",
-      "sha256": "744b416e2c7a092b3656881626e2292afa633874acca7a25329f0ab687e3f616"
+      "sha256": "80d7a8914a589a9979576c884b8fcec8d9c6a29ed1433edbcb04aa79c6dd4fa2"
     },
     {
       "path": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts",
@@ -284,7 +284,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/index.ts",
-      "sha256": "d9a4f34ced769e025f99da8412769bb6c0390326573870dce42f90057dc6502d"
+      "sha256": "f983f0d4a1f10dae9d3f025f087df0555eeb3d9931b46ee8d82dc70fc0b59152"
     },
     {
       "path": "finnor-os/packages/security/src/auth.ts",
@@ -372,7 +372,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "72b6c24e4e04ba313b5770073fec6f2f991d40743084d23296cf7692437147ef"
+      "sha256": "aebab078400b59d4561e50a2c36ae0b388b99c7be122f9200182ebb8c308fc9a"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/identification.ts",
@@ -408,7 +408,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/repository.ts",
-      "sha256": "3cd97f1d751b487c25f18f895b4310aa01dd9d542233722303b47351388e136d"
+      "sha256": "7e510ddd84ca96ea6b7b03bea3d778210cb44c1454453751952953cbd04b40b4"
     },
     {
       "path": "finnor-os/packages/private-equity/src/world-repository.ts",
@@ -416,7 +416,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/memory/src/evidence.ts",
-      "sha256": "23d1a32170794024e14e0ed7a6b292e3b78423b1b86bdfb295afc8d7ec043a0a"
+      "sha256": "04f5d4cc216d9fdc3d989e5de24f85f2fbbf46d916cd2f1149e9995c2c9f6ab3"
     },
     {
       "path": "finnor-os/packages/db/migrations/0191_x4_system_identification.sql",
