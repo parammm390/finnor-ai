@@ -7,13 +7,14 @@ const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 // Vite's bare string aliases also match subpaths. Put canonical package exports
 // first so @finnor/memory/evidence never becomes src/index.ts/evidence, etc.
 const ownerSubpaths = Object.fromEntries(
-  ["computer", "memory", "orchestration", "workflow-runtime", "tools"].flatMap((owner) => {
+  ["artifacts", "computer", "memory", "orchestration", "workflow-runtime", "tools"].flatMap((owner) => {
     const manifest = JSON.parse(readFileSync(r(`./packages/${owner}/package.json`), "utf8"));
-    return Object.entries(manifest.exports as Record<string, { import: string }>)
+    return Object.entries(manifest.exports as Record<string, string | { import: string }>)
       .filter(([subpath]) => subpath.startsWith("./"))
       .map(([subpath, target]) => {
-        if (typeof target.import !== "string") throw new Error(`Missing runtime owner export: ${owner}${subpath}`);
-        return [`${manifest.name}/${subpath.slice(2)}`, r(`./packages/${owner}/${target.import}`)];
+        const entry = typeof target === "string" ? target : target.import;
+        if (typeof entry !== "string") throw new Error(`Missing runtime owner export: ${owner}${subpath}`);
+        return [`${manifest.name}/${subpath.slice(2)}`, r(`./packages/${owner}/${entry}`)];
       });
   }),
 );
