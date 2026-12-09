@@ -19,7 +19,7 @@ import {
 import { orderMigrationNames } from "./migration-order";
 
 const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), "migrations");
-const ONLINE_DESK_CAPTURE = "0209_employee_desk_evidence_capture.sql";
+const ONLINE_DESK_CAPTURE = "0221_employee_desk_evidence_capture.sql";
 
 export interface MigrationFile {
   name: string;
