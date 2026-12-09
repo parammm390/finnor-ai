@@ -70,15 +70,18 @@ export function evaluateProductionReadiness({ responseOk, status, body, expected
     ...(aiDisabled ? [checks.database, checks.runtimeHeartbeat, checks.exactMigrationHead, checks.certifiedBuild] : []),
   ]
   const releaseShas = Array.isArray(release?.releaseShas) ? release.releaseShas : []
-  const mixedReleaseRuntimes = Number(release?.mixedRuntimes ?? 0)
-  const mixedMigrationRuntimes = Number(release?.mixedMigrationRuntimes ?? 0)
-  const incompatibleProtocolRuntimes = Number(release?.incompatibleProtocolRuntimes ?? 0)
+  const mixedReleaseRuntimes = release?.mixedRuntimes
+  const mixedMigrationRuntimes = release?.mixedMigrationRuntimes
+  const incompatibleProtocolRuntimes = release?.incompatibleProtocolRuntimes
+  const hasCompleteFleetCounts = [mixedReleaseRuntimes, mixedMigrationRuntimes, incompatibleProtocolRuntimes]
+    .every(count => Number.isSafeInteger(count) && count >= 0)
   const retryable = !ok
     && status === 503
     && stableChecks.every(Boolean)
     && (!aiDisabled || (body?.ok === false && body?.state === "not-ready" && !bootstrapRollback))
-    && checks.runtimeRelease === false
+    && body?.checks?.runtimeRelease?.ok === false
     && releaseShas.includes(expectedSha)
+    && hasCompleteFleetCounts
     && (mixedReleaseRuntimes > 0 || mixedMigrationRuntimes > 0)
     && incompatibleProtocolRuntimes === 0
 

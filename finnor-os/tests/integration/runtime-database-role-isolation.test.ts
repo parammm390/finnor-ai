@@ -22,7 +22,14 @@ it("separates tenant application access from cross-tenant worker queue authority
       server.close(() => resolve(address.port));
     });
   });
-  const postgres = new EmbeddedPostgres({ databaseDir: directory, user: "finnor", password: "fixture", port, persistent: false });
+  const postgres = new EmbeddedPostgres({
+    databaseDir: directory,
+    user: "finnor",
+    password: "fixture",
+    port,
+    persistent: false,
+    postgresFlags: ["-c", "listen_addresses=127.0.0.1", "-c", "unix_socket_directories="],
+  });
   let owner: pg.Client | undefined;
   let app: pg.Client | undefined;
   let worker: pg.Client | undefined;

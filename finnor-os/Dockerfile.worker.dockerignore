@@ -19,6 +19,7 @@ vendor/**
 !scripts/release/release-policy.mjs
 !scripts/release/worktree-state.mjs
 !finnor-os/
+!finnor-os/Dockerfile.worker
 !finnor-os/package.json
 !finnor-os/package-lock.json
 !finnor-os/tsconfig.json
@@ -44,6 +45,7 @@ vendor/**
 !src/components/centropy/canvas/canvas-compose.ts
 !src/components/centropy/canvas/canvas-contract.ts
 !src/components/centropy/canvas/IdentifiedSystemPanel.tsx
+!src/components/centropy/canvas/InteractionProtocolPanel.tsx
 !src/lib/
 !src/lib/centropy/
 !src/lib/centropy/capability-manifest.generated.json

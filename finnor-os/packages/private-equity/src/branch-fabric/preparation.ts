@@ -2,14 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, writeFile, readFile, readdir, lstat, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fault, hash, bytesHash, type InputArtifact } from './contracts';
+import { runtimeExecutableSha256 } from '../../../source-custody/runtime-sha256';
+import { fault, hash, type InputArtifact } from './contracts';
 import { createNativeDirectory, hasBranchResources, type NativeResource } from './resources';
 const warm = new Map<string, { directory: string; identity: string; body: any; preparedAt: number; assigned: number }>();
 const owned = new Map<string, { identity: string; createdAt: number }>();
 const retentionMs = 5 * 60 * 1000;
 /** Public manifest cache only. No private state/process/session is prewarmed. */
 export async function cleanNativePreparation(input: InputArtifact, mode: string) {
-  const publicBody = { schema: 'finnor.p3.clean-public-cell.v1', programme: input.programme, runtime: { node: process.version, binarySha256: bytesHash(await readFile(process.execPath)), platform: process.platform, architecture: process.arch }, privateStateIncluded: false, assignedIdentityIncluded: false };
+  const publicBody = { schema: 'finnor.p3.clean-public-cell.v1', programme: input.programme, runtime: { node: process.version, binarySha256: await runtimeExecutableSha256(), platform: process.platform, architecture: process.arch }, privateStateIncluded: false, assignedIdentityIncluded: false };
   const key = hash(publicBody), began = performance.now();
   if (hasBranchResources()) {
     const resource = await createNativeDirectory('PUBLIC_PREPARATION');

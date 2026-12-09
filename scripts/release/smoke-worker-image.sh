@@ -114,12 +114,18 @@ if [[ -n "${FINNOR_WORKER_PREBUILT_IMAGE_ID:-}" ]]; then
 else
   docker build --file finnor-os/Dockerfile.worker --tag "$image" . --build-arg "FINNOR_BUILD_ID=$FINNOR_BUILD_ID"
 fi
-docker image inspect --format '{{.Id}}' "$image" > "$evidence/image-id.txt"
+image_id="$(docker image inspect --format '{{.Id}}' "$image")"
+[[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+if [[ -n "${FINNOR_WORKER_PREBUILT_IMAGE_ID:-}" ]]; then
+  [[ "$image_id" == "$FINNOR_WORKER_PREBUILT_IMAGE_ID" ]]
+fi
+printf '%s\n' "$image_id" > "$evidence/image-id.txt"
+image="$image_id"
 # Prove the installed one-shot entrypoint resolves and refuses an unconfigured
 # launch. No network, credentials or mounts: this is not an EC2 readiness proof.
 preflight_status=0
 docker run --rm --pull never --network none --entrypoint node \
-  "$(cat "$evidence/image-id.txt")" --no-warnings --import tsx \
+  "$image" --no-warnings --import tsx \
   apps/worker/src/ec2-preflight.mts > "$evidence/ec2-preflight-refusal.log" 2>&1 || preflight_status=$?
 if [[ "$preflight_status" != 1 ]] ||
    [[ "$(<"$evidence/ec2-preflight-refusal.log")" != "EC2 worker preflight failed: configuration" ]]; then
@@ -238,7 +244,6 @@ fi
 # access to external providers or production DB and no protected admission flag.
 mkdir -p "$evidence/linux-r1-runtime"
 chmod 2770 "$evidence/linux-r1-runtime"
-image_id="$(cat "$evidence/image-id.txt")"
 source_tree="$(git rev-parse 'HEAD^{tree}')"
 if docker run --rm --network none --user 1000:1000 --group-add "$(id -g)" \
   --env HOME=/tmp --env NODE_ENV=test --env CI=1 --env LOG_LEVEL=silent \
@@ -295,8 +300,7 @@ fi
 # R3 handoff: owner HTTP/auth, durable queue/worker, physical restart and
 # unchanged job/deadline identity. Browser evidence remains a separate Work
 # surface gate because this minimal worker image has no browser binary.
-owner_failures=0
-(
+run_r3_owner() (
 if [[ -f finnor-os/scripts/r3/run-owner-e2e.mts ]]; then
   mkdir -p "$evidence/linux-r3-runtime"
   chmod 2770 "$evidence/linux-r3-runtime"
@@ -371,13 +375,11 @@ fs.writeFileSync(path.join(process.argv[6], "receipt.json"), JSON.stringify({
 }, null, 2) + "\n");
 NODE
 fi
-) &
-owner_pid=$!
-if wait "$owner_pid"; then :; else owner_failures=1; fi
+)
 
 # R4 must execute its installed separate runtime and real owners too. Its
 # absence on the isolated R1 cut is not permission to skip it on joined cuts.
-(
+run_r4_owner() (
 if [[ -f finnor-os/scripts/r4/run-integrated.mts ]]; then
   mkdir -p "$evidence/linux-r4-runtime"
   chmod 2770 "$evidence/linux-r4-runtime"
@@ -417,7 +419,25 @@ if (receipt.results.length !== 5 || receipt.results.some(r => r.status !== "PASS
 NODE
   cp "$evidence/linux-r4-runtime/owner/results.json" "$evidence/linux-r4-runtime/results.json"
 fi
-) &
-owner_pid=$!
-if wait "$owner_pid"; then :; else owner_failures=1; fi
+)
+
+# The installed proofs use separate containers, databases and evidence mounts.
+# Keep R3's 4 GiB limit and leave headroom for R4 and the host.
+available_kib="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo 2>/dev/null || true)"
+processors="$(nproc 2>/dev/null || true)"
+owner_failures=0
+r4_pid=""
+run_r3_owner &
+r3_pid=$!
+if [[ "$available_kib" =~ ^[0-9]+$ && "$processors" =~ ^[0-9]+$ ]] \
+  && (( available_kib >= 8 * 1024 * 1024 && processors >= 4 )); then
+  run_r4_owner &
+  r4_pid=$!
+fi
+if wait "$r3_pid"; then :; else owner_failures=1; fi
+if [[ -z "$r4_pid" ]]; then
+  run_r4_owner &
+  r4_pid=$!
+fi
+if wait "$r4_pid"; then :; else owner_failures=1; fi
 exit "$owner_failures"

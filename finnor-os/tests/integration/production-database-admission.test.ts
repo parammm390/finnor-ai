@@ -63,7 +63,14 @@ it("proves the effective non-owner role and tenant RLS using a real disposable P
       server.close(() => resolve(address.port));
     });
   });
-  const postgres = new EmbeddedPostgres({ databaseDir: directory, user: "finnor", password: "fixture", port, persistent: false });
+  const postgres = new EmbeddedPostgres({
+    databaseDir: directory,
+    user: "finnor",
+    password: "fixture",
+    port,
+    persistent: false,
+    postgresFlags: ["-c", "listen_addresses=127.0.0.1", "-c", "unix_socket_directories="],
+  });
   let owner: pg.Client | undefined;
   let application: pg.Client | undefined;
   try {

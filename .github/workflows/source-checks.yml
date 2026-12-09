@@ -83,8 +83,16 @@ jobs:
             finnor-os/package-lock.json
       # Root types import the workspace, so both locked graphs are required even
       # for a UI-only change. No dependency directories are shared between jobs.
-      - run: npm ci --no-audit --no-fund
-      - run: npm ci --prefix finnor-os --no-audit --no-fund
+      - name: Install the root and backend lockfiles in parallel
+        run: |
+          status=0
+          npm ci --no-audit --no-fund &
+          root_install=$!
+          npm ci --prefix finnor-os --no-audit --no-fund &
+          backend_install=$!
+          wait "$root_install" || status=1
+          wait "$backend_install" || status=1
+          exit "$status"
       - name: Verify installed-owner migrations before image work
         if: ${{ inputs.backend }}
         working-directory: finnor-os
@@ -100,23 +108,15 @@ jobs:
         run: node scripts/release/verify-test-shards.mjs
         env:
           FINNOR_CI_PROCESS_EVIDENCE_DIR: ${{ runner.temp }}/finnor-ci-process
-      - id: workspace
-        continue-on-error: true
-        run: npm run workspace:check
-      - name: Check backend contracts and types
+      - name: Check backend types and the economic action constructor
         id: backend
         continue-on-error: true
         if: ${{ inputs.backend }}
         working-directory: finnor-os
         run: |
           status=0
-          npm run authz:matrix:check || status=1
-          npm run openapi -- --check || status=1
-          npm run db:bundle || status=1
           npm run typecheck || status=1
-          npm run build:inputs:check || status=1
-          npm run release:manifest || status=1
-          npm run release:pe-domain-boundary || status=1
+          node --import=tsx scripts/y1/build-constructor.mts --check || status=1
           exit "$status"
       - name: Check all root types against the workspace
         id: types
@@ -124,23 +124,51 @@ jobs:
         run: |
           npx --no-install next typegen
           npx --no-install tsc --noEmit -p tsconfig.json
-      - name: Check shared frontend inventories and retirement boundary
+      - name: Check every generated contract and the retirement boundary
         id: inventory
         continue-on-error: true
+        env:
+          RUN_ROOT_LINT: ${{ inputs.root }}
         run: |
+          lint_log="$RUNNER_TEMP/finnor-root-lint.log"
+          lint_pid=
+          if [[ "$RUN_ROOT_LINT" == true ]]; then
+            available_kib="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo 2>/dev/null || true)"
+            if [[ "$available_kib" =~ ^[0-9]+$ ]] && (( available_kib >= 8 * 1024 * 1024 && $(nproc) >= 4 )); then
+              npm run lint > "$lint_log" 2>&1 &
+              lint_pid=$!
+            fi
+          fi
           status=0
-          npm run release:generated:check || status=1
-          npm run centropy:client:check || status=1
-          npm run centropy:manifest:check || status=1
-          npm run centropy:forms:check || status=1
-          npm run centropy:coverage:check || status=1
+          node --test scripts/centropy/route-methods.test.mjs || status=1
+          if ! npm run release:generated:check; then
+            status=1
+            # Preserve individual diagnostics if the combined command cannot finish.
+            npm run centropy:client:check || true
+            npm run centropy:manifest:check || true
+            npm run centropy:forms:check || true
+            npm run centropy:coverage:check || true
+          fi
           npm run release:p8-zero-resurrection || status=1
+          if [[ "$RUN_ROOT_LINT" == true ]]; then
+            lint_status=0
+            if [[ -n "$lint_pid" ]]; then
+              wait "$lint_pid" || lint_status=$?
+            else
+              npm run lint > "$lint_log" 2>&1 || lint_status=$?
+            fi
+            printf 'lint_exit_code=%s\n' "$lint_status" >> "$GITHUB_OUTPUT"
+          fi
           exit "$status"
-      - name: Lint changed root sources and scripts
+      - name: Lint root source and scripts
         id: lint
         continue-on-error: true
         if: ${{ inputs.root }}
-        run: npm run lint
+        env:
+          LINT_EXIT_CODE: ${{ steps.inventory.outputs.lint_exit_code }}
+        run: |
+          cat "$RUNNER_TEMP/finnor-root-lint.log"
+          test "$LINT_EXIT_CODE" = 0
       - name: Reject generated source drift
         id: drift
         continue-on-error: true
@@ -166,7 +194,6 @@ jobs:
           BACKEND_REQUIRED: ${{ inputs.backend }}
           ROOT_REQUIRED: ${{ inputs.root }}
           SHARDS_OUTCOME: ${{ steps.shards.outcome }}
-          WORKSPACE_OUTCOME: ${{ steps.workspace.outcome }}
           BACKEND_OUTCOME: ${{ steps.backend.outcome }}
           TYPES_OUTCOME: ${{ steps.types.outcome }}
           INVENTORY_OUTCOME: ${{ steps.inventory.outcome }}
@@ -176,7 +203,7 @@ jobs:
           node --input-type=module <<'NODE'
           import { appendFileSync } from "node:fs"
           import { sourceCheckFailures } from "./scripts/release/ci-process-policy.mjs"
-          const names = ["shards", "workspace", "backend", "types", "inventory", "lint", "drift"]
+          const names = ["shards", "backend", "types", "inventory", "lint", "drift"]
           const outcomes = Object.fromEntries(names.map(name => [name, process.env[name.toUpperCase() + "_OUTCOME"]]))
           const failures = sourceCheckFailures({ backend: process.env.BACKEND_REQUIRED === "true", root: process.env.ROOT_REQUIRED === "true", outcomes })
           appendFileSync(process.env.GITHUB_STEP_SUMMARY, "\nSource diagnostics: " + JSON.stringify({ outcomes, failures }) + "\n")

@@ -55,6 +55,27 @@ test("retries only the bounded old-runtime heartbeat drain window", () => {
   assert.equal(result.retryable, true)
   assert.equal(result.checks.runtimeRelease, false)
   assert.equal(result.checks.provenanceRelease, true)
+  for (const key of ["mixedRuntimes", "mixedMigrationRuntimes"]) {
+    const body = readiness({ mixed: true })
+    body.checks.runtimeRelease.detail[key] = 0
+    assert.equal(evaluateProductionReadiness({ responseOk: false, status: 503, body, expectedSha: SHA }).retryable, true)
+  }
+})
+
+test("mixed rollout needs explicit integer evidence for every fleet count", () => {
+  const evaluate = body => evaluateProductionReadiness({ responseOk: false, status: 503, body, expectedSha: SHA })
+  for (const key of ["mixedRuntimes", "mixedMigrationRuntimes", "incompatibleProtocolRuntimes"]) {
+    for (const value of [undefined, null, false, "", "0", "3", -1, 0.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+      const body = readiness({ mixed: true })
+      const counts = body.checks.runtimeRelease.detail
+      if (value === undefined) delete counts[key]
+      else counts[key] = value
+      assert.equal(evaluate(body).retryable, false, `${key} = ${String(value)}`)
+    }
+  }
+  const unknown = readiness({ mixed: true })
+  delete unknown.checks.runtimeRelease.ok
+  assert.equal(evaluate(unknown).retryable, false)
 })
 
 test("fails closed instead of retrying wrong provenance or unsafe runtime state", () => {

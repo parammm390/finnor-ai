@@ -1,8 +1,48 @@
 import { defineConfig } from "vitest/config";
+import { BaseSequencer, type TestSpecification } from "vitest/node";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
+import { relative } from "node:path";
 
 const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
+
+// Estimate test-body time and include the per-file cost of isolated Vitest
+// imports. Discovery supplies the entire file set, including new tests.
+const isolatedFileSetupMs = 2_000;
+const suiteWeightsMs = new Map(Object.entries({
+  "tests/integration/pe-objective-world-scope.test.ts": 400_000,
+  "tests/integration/economic-attribution-owner.e2e.test.ts": 90_000,
+  "tests/integration/scope2-crash-matrix.test.ts": 40_000,
+  "tests/integration/computer-execution-fabric.test.ts": 23_000,
+  "tests/integration/capability-discovery-http.test.ts": 20_000,
+  "tests/integration/private-equity-phase4.test.ts": 18_000,
+  "tests/integration/production-protected-runtime-probe.test.ts": 16_000,
+  "tests/integration/private-equity-p5-ic-runtime.test.ts": 13_000,
+  "tests/integration/single-action-runtime-bridge.test.ts": 10_000,
+  "tests/integration/vapi-status-update-notify.test.ts": 10_000,
+  "tests/integration/field-test-attribution-ledger.e2e.test.ts": 10_000,
+}));
+
+class BackendSequencer extends BaseSequencer {
+  override async shard(files: TestSpecification[]) {
+    const { root, shard } = this.ctx.config;
+    if (!shard) return files;
+
+    const scheduled = files.map((file) => {
+      const path = relative(root, file.moduleId).replaceAll("\\", "/");
+      return { file, path, weight: isolatedFileSetupMs + (suiteWeightsMs.get(path) ?? 500) };
+    });
+    scheduled.sort((a, b) => b.weight - a.weight || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+
+    const groups = Array.from({ length: shard.count }, () => ({ total: 0, files: [] as TestSpecification[] }));
+    for (const suite of scheduled) {
+      const group = groups.reduce((least, current) => current.total < least.total ? current : least);
+      group.files.push(suite.file);
+      group.total += suite.weight;
+    }
+    return groups[shard.index - 1]!.files;
+  }
+}
 
 // Vite's bare string aliases also match subpaths. Put canonical package exports
 // first so @finnor/memory/evidence never becomes src/index.ts/evidence, etc.
@@ -80,6 +120,7 @@ export default defineConfig({
     setupFiles: ["./tests/vertical-fixture-setup.ts"],
     testTimeout: 30_000,
     pool: "forks",
+    sequence: { sequencer: BackendSequencer },
     // Integration tests share ONE real database (migrations, jobs table, tenant rows).
     // Running test files in parallel races on shared mutable state (and on catalog-level
     // DDL like ALTER ROLE during migrate()) — serialize files, keep tests within a file

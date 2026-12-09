@@ -16,6 +16,8 @@ const args = process.argv.slice(2);
 const partitions = 12;
 const childHeapMiB = 2048;
 const aggregateRssBytes = 3072 * 1024 ** 2;
+const recycleHeapBytes = childHeapMiB * 1024 ** 2 * 0.7;
+const recycleRssBytes = aggregateRssBytes * 0.75;
 
 if (args[0] === "--worker") {
   assert.equal(args.length, 4);
@@ -40,10 +42,21 @@ if (args[0] === "--worker") {
     configurationSha256: sha(JSON.stringify({ options: parsed.options, roots: parsed.fileNames,
       references: parsed.projectReferences ?? [] })), graphSha256: sha(JSON.stringify(graph)),
   };
-  let diagnostics = [...parsed.errors, ...program.getOptionsDiagnostics(), ...program.getGlobalDiagnostics()];
-  let checked = [];
+  const commonDiagnostics = [...parsed.errors, ...program.getOptionsDiagnostics(), ...program.getGlobalDiagnostics()];
+  const reportPart = (id, checked, diagnostics) => {
+    const errors = diagnostics.map(diagnostic => {
+      const at = diagnostic.file && diagnostic.start !== undefined
+        ? diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start) : null;
+      return { category: ts.DiagnosticCategory[diagnostic.category], code: diagnostic.code,
+        file: diagnostic.file?.fileName ?? null, line: at ? at.line + 1 : null, column: at ? at.character + 1 : null,
+        message: ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n") };
+    });
+    save(join(output, id + ".json"), { identity, checked, diagnostics: errors,
+      peakRssBytes: process.resourceUsage().maxRSS * 1024 });
+    console.log(JSON.stringify({ part: id, checked: checked.length, diagnosticCount: errors.length, diagnostics: errors }));
+    if (errors.length) process.exitCode = 1;
+  };
   if (part === "discover") {
-    diagnostics.push(...program.getSyntacticDiagnostics());
     const buckets = Array.from({ length: partitions }, (_, id) => ({ id, bytes: 0, files: [] }));
     for (const source of graph.filter(source => !source.declaration)
       .sort((a, b) => b.bytes - a.bytes || a.path.localeCompare(b.path))) {
@@ -51,30 +64,27 @@ if (args[0] === "--worker") {
       bucket.files.push(source.path); bucket.bytes += source.bytes;
     }
     save(join(output, "graph.json"), { identity, files: graph, buckets });
+    reportPart(part, [], [...commonDiagnostics, ...program.getSyntacticDiagnostics()]);
   } else {
     const manifest = json(join(output, "graph.json")), ordinal = Number(part);
     assert(Number.isSafeInteger(ordinal) && ordinal >= 0 && ordinal < partitions);
     assert.deepEqual(identity, manifest.identity, "W3_TYPECHECK_COMPLETE_GRAPH_CHANGED");
-    checked = manifest.buckets[ordinal].files;
     const lookup = new Map(all.map(source => [source.fileName, source]));
-    for (const path of checked) {
-      assert(lookup.has(path), "W3_TYPECHECK_SEMANTIC_SOURCE_MISSING");
-      console.log(JSON.stringify({ semanticFile: path, status: "STARTED" }));
-      diagnostics.push(...program.getSemanticDiagnostics(lookup.get(path)));
-      console.log(JSON.stringify({ semanticFile: path, status: "COMPLETED", heapUsed: process.memoryUsage().heapUsed }));
+    for (const bucket of manifest.buckets.slice(ordinal)) {
+      const diagnostics = [...commonDiagnostics];
+      for (const path of bucket.files) {
+        assert(lookup.has(path), "W3_TYPECHECK_SEMANTIC_SOURCE_MISSING");
+        console.log(JSON.stringify({ semanticFile: path, status: "STARTED" }));
+        diagnostics.push(...program.getSemanticDiagnostics(lookup.get(path)));
+        console.log(JSON.stringify({ semanticFile: path, status: "COMPLETED", heapUsed: process.memoryUsage().heapUsed }));
+      }
+      reportPart(String(bucket.id), bucket.files, diagnostics);
+      // Keep the full graph while its semantic caches fit. The parent starts
+      // the next bucket in a fresh process after a memory-pressure boundary.
+      if (process.exitCode || process.memoryUsage().heapUsed >= recycleHeapBytes
+          || process.resourceUsage().maxRSS * 1024 >= recycleRssBytes) break;
     }
   }
-  const errors = diagnostics.map(diagnostic => {
-    const at = diagnostic.file && diagnostic.start !== undefined
-      ? diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start) : null;
-    return { category: ts.DiagnosticCategory[diagnostic.category], code: diagnostic.code,
-      file: diagnostic.file?.fileName ?? null, line: at ? at.line + 1 : null, column: at ? at.character + 1 : null,
-      message: ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n") };
-  });
-  save(join(output, part + ".json"), { identity, checked, diagnostics: errors,
-    peakRssBytes: process.resourceUsage().maxRSS * 1024 });
-  console.log(JSON.stringify({ part, checked: checked.length, diagnosticCount: errors.length, diagnostics: errors }));
-  process.exitCode = errors.length ? 1 : 0;
 } else {
   assert(args.length === 4 && args[0] === "--project" && args[2] === "--output"
     && isAbsolute(args[1]) && isAbsolute(args[3]), "W3_TYPECHECK_ABSOLUTE_PROJECT_AND_NEW_OUTPUT_REQUIRED");
@@ -98,14 +108,34 @@ if (args[0] === "--worker") {
       log, sha256: sha(readFileSync(log)), heapMiB: childHeapMiB };
     steps.push(step); console.log(JSON.stringify(step));
     assert.equal(child.status, 0, "W3_FULL_CONTEXT_TYPECHECK_PART_FAILED:" + part);
-    assert(json(join(output, part + ".json")).peakRssBytes + process.resourceUsage().maxRSS * 1024 <= aggregateRssBytes,
+  };
+  const checkReceipt = part => {
+    const receipt = json(join(output, part + ".json"));
+    assert(Number.isSafeInteger(receipt.peakRssBytes) && receipt.peakRssBytes > 0
+      && receipt.peakRssBytes + process.resourceUsage().maxRSS * 1024 <= aggregateRssBytes,
       "W3_TYPECHECK_ORIGINAL_AGGREGATE_RSS_BOUND");
+    assert.deepEqual(receipt.identity, graph.identity, "W3_TYPECHECK_COMPLETE_GRAPH_CHANGED");
+    assert.deepEqual(receipt.diagnostics, [], "W3_TYPECHECK_DIAGNOSTICS_FAILED");
+    return receipt.checked;
   };
   try {
     run("discover"); graph = json(join(output, "graph.json"));
-    for (let part = 0; part < partitions; part++) run(String(part));
+    checkReceipt("discover");
+    const checked = [];
+    let next = 0;
+    while (next < partitions) {
+      const first = next;
+      run(String(first));
+      while (next < partitions && existsSync(join(output, next + ".json"))) {
+        const files = checkReceipt(String(next));
+        assert.deepEqual(files, graph.buckets[next].files, "W3_TYPECHECK_PARTITION_POPULATION_CHANGED");
+        checked.push(...files);
+        next++;
+      }
+      assert(next > first, "W3_TYPECHECK_BATCH_DID_NOT_COMPLETE_A_PARTITION");
+    }
     const expected = graph.files.filter(file => !file.declaration).map(file => file.path).sort();
-    const checked = Array.from({ length: partitions }, (_, part) => json(join(output, part + ".json")).checked).flat().sort();
+    checked.sort();
     assert.deepEqual(checked, expected, "W3_COMPLETE_SEMANTIC_COVERAGE_REQUIRED");
     assert.equal(new Set(checked).size, checked.length, "W3_DUPLICATE_SEMANTIC_COVERAGE");
     assert(performance.now() - started < 300000, "W3_TYPECHECK_ORIGINAL_TOTAL_TIME_BOUND");
@@ -120,7 +150,8 @@ if (args[0] === "--worker") {
       semanticFiles: graph?.files.filter(file => !file.declaration).length ?? null,
       everyPartitionUsesCompleteProgram: true, changedOnly: false, substituteDeclarations: false,
       wallBoundMs: 300000, serialPartitions: partitions, childHeapMiB, parentHeapBoundMiB: 128, aggregateRssBytes,
-      elapsedMs: performance.now() - started, steps, originalProjectSkipLibCheckUnchanged: true,
+      elapsedMs: performance.now() - started, steps, compilerProcesses: steps.length,
+      originalProjectSkipLibCheckUnchanged: true,
     });
     console.log(JSON.stringify({ status: passed ? "PASS_COMPLETE_PROGRAM_DIAGNOSTICS" : "FAILED_RETAINED", failure }));
   }
