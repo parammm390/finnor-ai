@@ -11,14 +11,12 @@ import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { monitorEventLoopDelay } from "node:perf_hooks";
-import { isDeepStrictEqual } from "node:util";
 import EmbeddedPostgres from "embedded-postgres";
 import pg from "pg";
 import type { users } from "@finnor/db";
 import { mountedResponseBarrier, mountedServiceProof } from "./mounted.mts";
 import type { OwnerReadTiming } from "../../frontier5/x1/authenticated-api-fixture.mts";
 import { NATIVE_WORKER_LIMITS } from "./worker-protocol.mts";
-import { startReusableWorker } from "./worker-client.mts";
 import { createIntegratedEvidence } from "../integrated/evidence.mts";
 import { INTEGRATED_PROFILE } from "../integrated/profile.mts";
 import { completeSharedAllocation, declareSharedResources, readSharedCapacityBasis,
@@ -237,7 +235,6 @@ const postgres = new EmbeddedPostgres({ databaseDir: pgDirectory, user: "w3_admi
   onLog: line => { postgresStartLog = (postgresStartLog + line).slice(-8192); } });
 let admin: pg.Client | null = null, auth: any = null, recipient: any = null, activeWorker: ChildProcess | null = null;
 let closePool: (() => Promise<void>) | null = null;
-let closePumpWorker: (() => Promise<void>) | undefined;
 const diagnosticCode = (value: unknown) => typeof value === "string" && /^[A-Z][A-Z0-9_]{2,120}$/.test(value) ? value : null;
 let failedOwnerCall: { group: string; operation: string; status: number; code: string | null;
   refusedContextOwner: "S3" | "S4" | null; staleResourceWitness: boolean } | null = null;
@@ -553,33 +550,22 @@ try {
     assert(await worker.close(), "W049_PHYSICAL_WORKER_DID_NOT_CLOSE_CLEANLY");
     return value;
   };
-  const workerArgs = installation ? [join(installation, installedDescriptor.entrypoints.w3Worker)]
-    : ["--import=tsx", "scripts/postz/w3/worker.mts"];
-  const workerEnvironment = (): NodeJS.ProcessEnv => ({ ...process.env, DATABASE_URL: workerDatabaseUrl,
-    ...(installation ? { FINNOR_W3_INSTALLED: "1" } : {}),
-    NODE_OPTIONS: organizationOriginal || activeIntegratedOwner?.engine === "W5"
-      ? "--max-old-space-size=1024" : "--max-old-space-size=2048" });
-  let warmWorker: { client: ReturnType<typeof startReusableWorker>; environment: NodeJS.ProcessEnv } | undefined;
-  const closeWarmWorker = async () => {
-    if (!warmWorker) return;
-    const { client } = warmWorker;
-    warmWorker = undefined;
-    assert(await client.close(), "W3_REUSABLE_WORKER_DID_NOT_CLOSE_CLEANLY");
-  };
-  closePumpWorker = closeWarmWorker;
-
   const tick = async (expectKill = false, maximumTicks = 1,
     fault?: { mutate: () => Promise<void>; expectedRefusal?: string },
     schedule?: () => Promise<boolean>) => {
-    await closeWarmWorker();
     checkBound();
     assert(Number.isSafeInteger(maximumTicks) && maximumTicks >= 1 && maximumTicks <= NATIVE_WORKER_LIMITS.maximumTicks);
     assert(!expectKill || maximumTicks === 1, "The physical payment kill remains a single tick");
     assert(!schedule || !expectKill && !fault && !installation, "W3_SCHEDULING_IS_SOURCE_VERIFICATION_ONLY");
     await observeIntegratedPlane();
+    const workerArgs = installation ? [join(installation, installedDescriptor.entrypoints.w3Worker)]
+      : ["--import=tsx", "scripts/postz/w3/worker.mts"];
     const p = spawn(process.execPath, [...workerArgs, "--maximum-ticks", String(maximumTicks),
       ...(schedule ? ["--parent-gated"] : [])], {
-      cwd: workspace, env: workerEnvironment(),
+      cwd: workspace, env: { ...process.env, DATABASE_URL: workerDatabaseUrl,
+        ...(installation ? { FINNOR_W3_INSTALLED: "1" } : {}),
+        NODE_OPTIONS: organizationOriginal || activeIntegratedOwner?.engine === "W5"
+          ? "--max-old-space-size=1024" : "--max-old-space-size=2048" },
       stdio: schedule ? ["ignore", "pipe", "pipe", "ipc"] : ["ignore", "pipe", "pipe"] });
     activeWorker = p; let log = "", pending = "";
     const observationLines: string[] = [];
@@ -710,17 +696,6 @@ try {
     }
     return result;
   };
-  const pumpBatch = async (maximum: number) => {
-    if (organizationProfile) return tick(false, maximum);
-    checkBound();
-    const { FINNOR_W3_CONTROLLED_NOW, ...environment } = workerEnvironment();
-    if (warmWorker && !isDeepStrictEqual(warmWorker.environment, environment)) await closeWarmWorker();
-    warmWorker ??= { client: startReusableWorker(workspace, workerArgs, environment), environment };
-    const result = await warmWorker.client.tick(maximum, FINNOR_W3_CONTROLLED_NOW ?? null);
-    workers.push(result);
-    await artifact("workers/" + workers.length + ".json", result);
-    return result;
-  };
   const pump = async (maximum: number = NATIVE_WORKER_LIMITS.maximumTicks) => {
     assert(Number.isSafeInteger(maximum) && maximum >= 1 && maximum <= NATIVE_WORKER_LIMITS.maximumTicks);
     for (let ticks = 0;;) {
@@ -737,7 +712,7 @@ try {
       const delay = Math.max(0, (pending.due as Date).getTime() - Date.now());
       assert(delay <= 30000, "W3_QUEUE_CONTINUATION_NOT_DUE_WITHIN_BOUND");
       if (delay) await new Promise(done => setTimeout(done, delay + 25));
-      const result = await pumpBatch(maximum - ticks);
+      const result = await tick(false, maximum - ticks);
       ticks += result.ticks;
     }
   };
@@ -2541,7 +2516,6 @@ try {
   const cleanup: Array<{ name: string; status: "PASS" | "FAIL"; errorType?: string; code?: string }> = [];
   for (const [name, close] of [
     ["owned-worker", async () => {
-      await closePumpWorker?.();
       if (child && child.exitCode === null && child.signalCode === null) {
         const closed = new Promise<void>(resolve => child.once("close", () => resolve()));
         child.kill("SIGKILL"); await closed;
