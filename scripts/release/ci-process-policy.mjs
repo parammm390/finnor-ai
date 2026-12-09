@@ -232,17 +232,19 @@ export function verifyCiProcess(root, { productionConcurrencyGroup = "finnor-pro
     && !/environment: production|id-token: write/.test(frontendArtifact),
     "EC2 frontend must build on the certified ARM64 runner with the verified browser authentication settings and without production credentials")
   const ec2Stage = workflowJob(production, "ec2-stage")
+  const stageAuthorizationAt = ec2Stage.indexOf("production-mutation-guard.mjs issue")
+  const canaryPreflightAt = ec2Stage.indexOf("node scripts/release/verify-supplier-canary-team.mjs --preflight")
+  const stageAt = ec2Stage.indexOf("scripts/release/stage-ec2-release.mjs")
   require(ec2Stage.includes("needs: [release-target, post-merge-certification, frontend-artifact]")
     && jobCondition(ec2Stage) === `${certifiedFor("ec2")} && needs.frontend-artifact.result == 'success'`
     && ec2Stage.includes("role-to-assume: ${{ vars.FINNOR_EC2_STAGE_ROLE_ARN }}")
     && /^ {4}environment: production$/m.test(ec2Stage)
     && /^ {6}FINNOR_ENVIRONMENT: production$/m.test(ec2Stage)
-    && ec2Stage.includes("production-mutation-guard.mjs issue")
-    && ec2Stage.includes("scripts/release/stage-ec2-release.mjs")
+    && stageAuthorizationAt >= 0 && canaryPreflightAt > stageAuthorizationAt && stageAt > canaryPreflightAt
     && ec2Stage.includes("command_id: ${{ steps.stage.outputs.command_id }}")
     && ec2Stage.includes("web_sha256: ${{ steps.stage.outputs.web_sha256 }}")
     && ec2Stage.includes("needs.frontend-artifact.outputs.artifact_name"),
-    "EC2 staging must use protected main authorization and the certified frontend archive")
+    "EC2 staging must use protected main authorization, check canary prerequisites, and consume the certified frontend archive")
   const ec2Deploy = workflowJob(production, "ec2-deploy")
   const ec2AuthorizationAt = ec2Deploy.indexOf("production-mutation-guard.mjs issue")
   const ec2PreflightAt = ec2Deploy.indexOf("activate-ec2-release.mjs --preflight-only")

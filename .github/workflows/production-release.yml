@@ -446,6 +446,16 @@ jobs:
           authorization="$RUNNER_TEMP/finnor-ec2-stage-authorization.json"
           node scripts/release/production-mutation-guard.mjs issue --output "$authorization"
           echo "FINNOR_MUTATION_AUTHORIZATION=$authorization" >> "$GITHUB_ENV"
+      - name: Check supplier canary prerequisites before building the worker image
+        if: ${{ inputs.stage_existing_origin_only != true }}
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_SUPPLIER_CANARY_APP_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_SUPPLIER_CANARY_APP_AUTOMATION_BYPASS_SECRET }}
+          VERCEL_SUPPLIER_CANARY_AUTH_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_SUPPLIER_CANARY_AUTH_AUTOMATION_BYPASS_SECRET }}
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
+          ACTIONS_ID_TOKEN_REQUEST_URL: ""
+          FINNOR_MUTATION_AUTHORIZATION: ""
+        run: node scripts/release/verify-supplier-canary-team.mjs --preflight
       - name: Assume the dedicated EC2 staging role
         uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
         with:
@@ -519,6 +529,70 @@ jobs:
         env:
           ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
           ACTIONS_ID_TOKEN_REQUEST_URL: ""
+      - name: Install pinned Vercel CLI for supplier canaries
+        run: npm install --global vercel@50.15.1
+        env:
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
+          ACTIONS_ID_TOKEN_REQUEST_URL: ""
+      - name: Publish and verify the certified supplier canaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_SUPPLIER_CANARY_APP_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_SUPPLIER_CANARY_APP_AUTOMATION_BYPASS_SECRET }}
+          VERCEL_SUPPLIER_CANARY_AUTH_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_SUPPLIER_CANARY_AUTH_AUTOMATION_BYPASS_SECRET }}
+        run: |
+          set -euo pipefail
+          umask 077
+          phase="read the public canary releases"
+          trap 'printf "::error title=Supplier canary release::Could not %s (exit %s).\n" "$phase" "$?"' ERR
+          short="${GITHUB_SHA:0:12}"
+          public_url() {
+            node --input-type=module -e 'import {loadContract} from "./scripts/release/release-policy.mjs"; console.log(loadContract().topology[process.argv[1]].productionUrl)' "$1"
+          }
+          deployed_url() {
+            node --input-type=module - "$1" "$2" <<'JS'
+          import { readFileSync } from "node:fs"
+          const [, , receipt, component] = process.argv
+          const release = JSON.parse(readFileSync(receipt, "utf8"))
+          const url = new URL(release.deploymentUrl)
+          if (release.app !== component || release.commitSha !== process.env.GITHUB_SHA ||
+              url.protocol !== "https:" || !url.hostname.endsWith(".vercel.app")) {
+            throw new Error("Unexpected supplier canary deployment receipt")
+          }
+          console.log(url.origin)
+          JS
+          }
+          verify_canary() {
+            node scripts/release/verify-supplier-canary-release.mjs "$1" "$2" "$GITHUB_SHA" "finnor-$short" "0.1.0+$short"
+          }
+          missing=()
+          for component in supplierCanaryApp supplierCanaryAuth; do
+            alias="$(public_url "$component")"
+            if ! verify_canary "$component" "$alias"; then
+              missing+=("$component")
+            fi
+          done
+          if [[ -n "${missing[0]-}" ]]; then
+            phase="verify the Vercel team"
+            node scripts/release/verify-supplier-canary-team.mjs
+            for component in "${missing[@]}"; do
+              phase="prepare $component"
+              node scripts/release/deploy-production.mjs "$component" --prepare-only
+            done
+            for component in "${missing[@]}"; do
+              receipt="$RUNNER_TEMP/finnor-$component.json"
+              phase="publish $component"
+              node scripts/release/deploy-production.mjs "$component" --deploy-only --output-file "$receipt"
+              phase="verify the new $component deployment"
+              url="$(deployed_url "$receipt" "$component")"
+              verify_canary "$component" "$url"
+            done
+          fi
+          for component in supplierCanaryApp supplierCanaryAuth; do
+            phase="verify the public $component release"
+            alias="$(public_url "$component")"
+            verify_canary "$component" "$alias"
+          done
       - name: Assume the Virginia activation role for read-only preflight
         uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
         with:

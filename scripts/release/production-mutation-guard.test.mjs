@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { generateKeyPairSync, sign } from "node:crypto"
 import test from "node:test"
-import { assertProductionMutationCapability, authorizationDigest, validateGitHubOidcClaims, validateProductionMutationAuthorization, verifyGitHubOidcJwtSignature } from "./production-mutation-guard.mjs"
+import { assertProductionMutationCapability, authorizationDigest, readActiveGitHubRun, validateGitHubOidcClaims, validateProductionMutationAuthorization, verifyGitHubOidcJwtSignature } from "./production-mutation-guard.mjs"
 
 const sha = "a".repeat(40)
 const now = Date.parse("2026-09-16T10:00:00.000Z")
@@ -135,6 +135,32 @@ test("missing or failed exact certification job and unauthorized operations fail
   assert.throws(() => verify({ live: { ...live, run: { ...live.run, status: "completed" } } }), /active canonical release/)
   assert.throws(() => verify({ operation: "unknown-production-write" }), /not allowlisted/)
   assert.throws(() => verify({ context: { ...context, dirty: " M package.json" } }), /unmodified canonical checkout/)
+})
+
+test("a protected retry waits for GitHub to show the signed attempt in progress", async () => {
+  const snapshots = [
+    { ...live.run, run_attempt: 1, status: "completed", conclusion: "failure" },
+    { ...live.run, status: "waiting" },
+    live.run,
+  ]
+  assert.throws(() => verify({ live: { ...live, run: snapshots[1] } }), /workflow status waiting/)
+  const run = await readActiveGitHubRun(async () => snapshots.shift(), context, contract, async () => {})
+  assert.equal(verify({ live: { ...live, run } }).ok, true)
+})
+
+test("active run lookup rejects a superseded, cancelled, or persistently waiting release", async () => {
+  for (const [snapshot, diagnostic] of [
+    [{ ...live.run, run_attempt: 3 }, /expected attempt 2, got 3/],
+    [{ ...live.run, status: "completed", conclusion: "cancelled" }, /workflow status completed/],
+    [{ ...live.run, head_sha: "d".repeat(40), status: "waiting" }, /SHA differs/],
+  ]) {
+    await assert.rejects(readActiveGitHubRun(async () => snapshot, context, contract, async () => {
+      assert.fail("a terminal or unrelated release must fail immediately")
+    }), diagnostic)
+  }
+  await assert.rejects(readActiveGitHubRun(
+    async () => ({ ...live.run, status: "waiting" }), context, contract, async () => {},
+  ), /workflow status waiting/)
 })
 
 test("manual dispatch requires the same certified main and matching signed and live event", () => {
