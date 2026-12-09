@@ -23,7 +23,7 @@ import {
 } from "@finnor/artifacts";
 import { readArtifactInspection } from "../../../../../../lib/artifact-inspection";
 import { requireContext } from "../../../../../../lib/auth";
-import { artifactActor, artifactErrorResponse, boundedJson, readAuthorizedArtifact, requireReadableArtifact, requiredString, requiredUuid, UUID } from "../../../../../../lib/artifacts";
+import { artifactActor, artifactErrorResponse, boundedJson, readAuthorizedArtifact, requireCurrentArtifactAuthority, requireReadableArtifact, requiredString, requiredUuid, UUID } from "../../../../../../lib/artifacts";
 
 export const runtime = "nodejs";
 
@@ -115,7 +115,7 @@ export async function POST(req: Request, { params }: RouteParams): Promise<Respo
     const { id, action } = await params;
     if (!UUID.test(id)) return Response.json({ error: "Invalid Document ID", code: "invalid_id" }, { status: 400 });
     const ctx = await requireContext(req);
-    await requireReadableArtifact(ctx, id);
+    if (segment(action, 0) !== "patches") await requireReadableArtifact(ctx, id);
     const actor = artifactActor(ctx);
     const body = await boundedJson(req);
     let result: unknown;
@@ -123,7 +123,9 @@ export async function POST(req: Request, { params }: RouteParams): Promise<Respo
     if (segment(action, 0) === "drafts") {
       result = await createDraft(actor, id, requiredUuid(body.baseVersionId, "INVALID_BASE_VERSION"));
     } else if (segment(action, 0) === "patches") {
-      result = await applyArtifactPatch(actor, id, body as unknown as ArtifactPatch);
+      result = await applyArtifactPatch(actor, id, body as unknown as ArtifactPatch, {
+        authorize: async db => { await requireCurrentArtifactAuthority(ctx, id, db); },
+      });
     } else if (segment(action, 0) === "comments") {
       result = await addArtifactComment(actor, id, {
         versionId: requiredUuid(body.versionId, "INVALID_VERSION_ID"),

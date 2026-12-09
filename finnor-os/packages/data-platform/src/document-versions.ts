@@ -19,6 +19,22 @@ export const postgresDocumentVersionContentStore:DocumentVersionContentStore={
 export async function listDocumentVersions(db:Db,tenantId:string,documentId:string,limit=100):Promise<DocumentVersion[]> {
  const r=await db.execute(sql`SELECT * FROM finnor_os.document_versions WHERE tenant_id=${tenantId}::uuid AND document_id=${documentId}::uuid ORDER BY version_ordinal DESC LIMIT ${Math.min(Math.max(limit,1),100)}`);return r.rows as unknown as DocumentVersion[];
 }
+/** Verify that the exact version is readable through its current custody
+ * backend without moving the retained native payload into the caller. */
+export async function inspectDocumentVersion(db: Db, tenantId: string, documentId: string, versionId: string): Promise<DocumentVersion | null> {
+ const result = await db.execute(sql`
+  SELECT v.*, c.storage_backend AS content_backend, c.bytes IS NOT NULL AS content_available
+  FROM finnor_os.document_versions v
+  LEFT JOIN finnor_os.document_version_contents c ON c.tenant_id=v.tenant_id AND c.version_id=v.id
+  WHERE v.tenant_id=${tenantId}::uuid AND v.document_id=${documentId}::uuid AND v.id=${versionId}::uuid
+ `);
+ const row = result.rows[0];
+ if (!row) return null;
+ const { content_backend, content_available, ...version } = row;
+ if (!content_backend) throw new Error("DOCUMENT_VERSION_CONTENT_MISSING");
+ if (content_backend !== "postgres" || !content_available) throw new Error("DOCUMENT_VERSION_CONTENT_BACKEND_UNAVAILABLE");
+ return version as unknown as DocumentVersion;
+}
 export async function loadDocumentVersion(db:Db,tenantId:string,documentId:string,versionId:string):Promise<{version:DocumentVersion;bytes:Buffer}|null>{
  const result=await db.execute(sql`SELECT v.* FROM finnor_os.document_versions v WHERE v.tenant_id=${tenantId}::uuid AND v.document_id=${documentId}::uuid AND v.id=${versionId}::uuid`);const row=result.rows[0];if(!row)return null;const content=await postgresDocumentVersionContentStore.get(db,{tenantId,versionId});if(!content)throw new Error('DOCUMENT_VERSION_CONTENT_MISSING');if(content.storageBackend!=='postgres'||!content.bytes)throw new Error('DOCUMENT_VERSION_CONTENT_BACKEND_UNAVAILABLE');return {version:row as unknown as DocumentVersion,bytes:content.bytes};
 }

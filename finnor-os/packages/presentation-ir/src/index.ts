@@ -174,6 +174,10 @@ function nextSlidePart(pkg: OfficePackage): string {
 }
 
 export function patchPresentation(pkg: OfficePackage, operations: PresentationOperation[]): Buffer {
+  return editPresentation(pkg, operations).bytes;
+}
+
+export function editPresentation(pkg: OfficePackage, operations: PresentationOperation[]) {
   const ir = parsePresentation(pkg);
   const replacements = new Map<string, XmlReplacement[]>();
   const parts = new Map<string, Buffer>();
@@ -260,5 +264,5 @@ export function patchPresentation(pkg: OfficePackage, operations: PresentationOp
   }
 
   for (const [part, changes] of replacements) parts.set(part, Buffer.from(replaceXml(pkg.text(part), changes)));
-  return pkg.patch(parts, [...parts.keys()]);
+  return { before: ir, bytes: pkg.patch(parts, [...parts.keys()]) };
 }

@@ -49,18 +49,25 @@ async function privateFile(path:string):Promise<Buffer>{
 
 type VerifiedOwnerPolicy={
  path:string;root:string;bytes:Buffer;after:number;until:number;
- domain:OwnerTransportRoute['protectionDomain'];routes:OwnerTransportRoute[];
+ routes:OwnerTransportRoute[];
 };
 let verifiedOwnerPolicy:VerifiedOwnerPolicy|undefined;
+const verifiedReceiptKeys=new WeakMap<ReceiptPin,ReturnType<typeof publicKey>>();
+const receiptKey=(pin:ReceiptPin)=>verifiedReceiptKeys.get(pin)??publicKey(pin.signerPublicKey);
 
 function routeFromPolicy(policy:VerifiedOwnerPolicy,identity:OwnerTransportScope,purpose:'OWNER'|'CONSUMER'){
  const now=Date.now();
  if(policy.after>now||policy.until<=now||policy.until<=policy.after)fail('OWNER_TRANSPORT_CONFIGURATION_EXPIRED');
  const route=policy.routes.find(route=>sameScope(route,identity)&&(route.purpose??'OWNER')===purpose);
- return route?{...structuredClone(route),protectionDomain:policy.domain}:null;
+ return route??null;
 }
 
 export async function ownerTransportRoute(identity:OwnerTransportScope,purpose:'OWNER'|'CONSUMER'='OWNER'):Promise<OwnerTransportRoute|null>{
+ const route=await verifiedRoute(identity,purpose);
+ return route?structuredClone(route):null;
+}
+
+async function verifiedRoute(identity:OwnerTransportScope,purpose:'OWNER'|'CONSUMER'='OWNER'):Promise<OwnerTransportRoute|null>{
  scope(identity);const path=process.env.FINNOR_S6_OWNER_TRANSPORT_CONFIG;if(!path)return null;
  const root=process.env.FINNOR_S6_OWNER_TRANSPORT_ROOT;if(!root)fail('OWNER_TRANSPORT_ROOT_UNAVAILABLE');
  const bytes=await privateFile(path);
@@ -91,7 +98,9 @@ export async function ownerTransportRoute(identity:OwnerTransportScope,purpose:'
   if(!Number.isInteger(route.requestTimeoutMs)||route.requestTimeoutMs<1000||route.requestTimeoutMs>10000||!Number.isInteger(route.leaseMs)||route.leaseMs<3000||route.leaseMs>60000||route.leaseMs<=route.requestTimeoutMs+500)fail('OWNER_TRANSPORT_BUDGET_INVALID');
  }
  for(const route of routes){const siblings=routes.filter(other=>sameScope(other,route)&&(other.purpose??'OWNER')!==(route.purpose??'OWNER'));if(siblings.some(other=>other.tokenSha256===route.tokenSha256))fail('OWNER_TRANSPORT_CREDENTIAL_NOT_ATTENUATED');}
- verifiedOwnerPolicy={path,root,bytes,after,until,domain:policy.domain,routes};
+ const validated=routes.map((route):OwnerTransportRoute=>frozenJson({...route,protectionDomain:policy.domain}));
+ for(const route of validated)for(const pin of route.ledger.acceptedReceipts)verifiedReceiptKeys.set(pin,publicKey(pin.signerPublicKey));
+ verifiedOwnerPolicy={path,root,bytes,after,until,routes:validated};
  return routeFromPolicy(verifiedOwnerPolicy,identity,purpose);
 }
 
@@ -245,7 +254,7 @@ export function verifyOwnerTransportReceipt(route:OwnerTransportRoute,raw:unknow
 function verifyReceipt(route:OwnerTransportRoute,raw:unknown,expected:ExpectedReceipt,binding?:ReceiptRequestBinding,receiptPreimage?:CanonicalPreimageV1){
  const receipt=object(raw);if(!receiptPreimage)bounded(receipt);const {signature:encoded,...body}=receipt;
  const pin=route.ledger.acceptedReceipts.find(p=>p.releaseId===body.releaseId&&p.verifierDigest===body.verifierDigest&&p.policyDigest===body.policyDigest)??fail('LEDGER_RECEIPT_RELEASE_UNADMITTED');
- if(!verify(null,Buffer.from(canonical(body)),publicKey(pin.signerPublicKey),signature(encoded)))fail('LEDGER_RECEIPT_SIGNATURE_INVALID');
+ if(!verify(null,Buffer.from(canonical(body)),receiptKey(pin),signature(encoded)))fail('LEDGER_RECEIPT_SIGNATURE_INVALID');
  const {checkpointDigest,...preimage}=body;
  if(body.schema!=='finnor.s6.ledger-receipt.v1'||!['REFERENCE','EVENT'].includes(body.kind)||body.kind!==expected.kind||body.identity!==expected.identity||body.tenantId!==route.tenantId||expected.principalId!==undefined&&body.principalId!==expected.principalId||expected.semanticOwner!==undefined&&body.semanticOwner!==expected.semanticOwner||!Number.isSafeInteger(body.sequence)||body.sequence<1||body.sequence>100000||ownerTransportHash(preimage)!==checkpointDigest)fail('LEDGER_RECEIPT_BINDING_INVALID');
  if(!Array.isArray(body.rightsRefs)||!body.rightsRefs.length||body.rightsRefs.some((r:any)=>!route.rightsRefs.includes(r)))fail('LEDGER_RECEIPT_RIGHTS_INVALID');
@@ -436,8 +445,8 @@ function checkReceiptAtSnapshotHead(body:Record<string,any>,receipt:Record<strin
   fail('OWNER_REFERENCE_SNAPSHOT_RECEIPT_HEAD_INVALID');
 }
 async function checkCurrentSnapshotRoute(identity:OwnerTransportScope,route:OwnerTransportRoute,deadlineAt:number){
- const current=await ownerTransportRoute(identity)??fail('OWNER_TRANSPORT_ROUTE_UNAVAILABLE');
- if(!same(current,route))fail('OWNER_REFERENCE_SNAPSHOT_ROUTE_CHANGED');
+ const current=await verifiedRoute(identity)??fail('OWNER_TRANSPORT_ROUTE_UNAVAILABLE');
+ if(current!==route&&!same(current,route))fail('OWNER_REFERENCE_SNAPSHOT_ROUTE_CHANGED');
  if(bytesHash(await privateFile(current.tokenPath))!==current.tokenSha256)fail('OWNER_TRANSPORT_TOKEN_CHANGED');
  if(Date.now()>=deadlineAt)fail('OWNER_TRANSPORT_LEASE_DEADLINE_EXCEEDED');
 }
@@ -534,7 +543,7 @@ async function readPreimageFrames(response:Response,route:OwnerTransportRoute,in
   const snapshot=object(JSON.parse(exactUtf8.decode(await bytes(length)))),{signature:encoded,...body}=snapshot;
   keys(body,snapshotFields);
   const pin=snapshotPin(route,body);
-  if(!CanonicalPreimageV1.encode(body,ownerByteFault()).verify(publicKey(pin.signerPublicKey),signature(encoded)))fail('OWNER_REFERENCE_SNAPSHOT_SIGNATURE_INVALID');
+  if(!CanonicalPreimageV1.encode(body,ownerByteFault()).verify(receiptKey(pin),signature(encoded)))fail('OWNER_REFERENCE_SNAPSHOT_SIGNATURE_INVALID');
   checkSnapshotBinding(route,body,input,REFERENCE_PREIMAGE_SCHEMA);
   const slots=body.results.map((raw:any,index:number)=>raw===null?null:verifyPreimageSlot(raw,input.requested[index]!));
   if(slots.reduce((n:number,slot:ReferencePreimageSlot|null)=>n+(slot&&!slot.reused?slot.contentBytes+slot.receiptBytes:0),length+4)>EVIDENCE_BYTE_LIMIT)
@@ -576,12 +585,12 @@ async function readPreimageFrames(response:Response,route:OwnerTransportRoute,in
  * route and token. Unsupported peers respond with the original V1 proof. */
 export function createOwnerTransportReferenceReader(scope:OwnerTransportScope){
  const identity={...scope};
- let retained=new Map<string,CachedPreimage>(),previousRoute:string|undefined;
+ let retained=new Map<string,CachedPreimage>(),previousRoute:OwnerTransportRoute|undefined;
  return {
   async read(ids:string[]){
-   const route=await ownerTransportRoute(identity)??fail('OWNER_TRANSPORT_ROUTE_UNAVAILABLE');
-   const routeDigest=ownerTransportHash(route),input=snapshotRequest(ids),deadlineAt=input.sentAt+route.requestTimeoutMs;
-   const offered=input.requested.map(id=>previousRoute===routeDigest?retained.get(id):undefined);
+   const route=await verifiedRoute(identity)??fail('OWNER_TRANSPORT_ROUTE_UNAVAILABLE');
+   const input=snapshotRequest(ids),deadlineAt=input.sentAt+route.requestTimeoutMs;
+   const offered=input.requested.map(id=>previousRoute===route?retained.get(id):undefined);
    const verified=await ledgerResponse(route,'/reference-snapshot',{ids:input.requested,nonce:input.nonce},deadlineAt,route.requestTimeoutMs,
     async response=>{
      if(response.ok&&response.headers.get('content-type')===REFERENCE_PREIMAGE_MEDIA_TYPE){
@@ -593,7 +602,7 @@ export function createOwnerTransportReferenceReader(scope:OwnerTransportScope){
     },{accept:REFERENCE_PREIMAGE_MEDIA_TYPE,[REFERENCE_PREIMAGE_REUSE_HEADER]:offered.map(entry=>entry?.key??'-').join(',')});
    await checkCurrentSnapshotRoute(identity,route,deadlineAt);
    retained=new Map(verified.accepted.flatMap(row=>row&&!row.result.receipt.sealed?[[row.result.reference.id,row] as const]:[]));
-   previousRoute=routeDigest;
+   previousRoute=route;
    const {accepted:_accepted,...result}=verified;
    return result;
   },
@@ -611,7 +620,7 @@ export async function verifyOwnerTransportCapabilityMethod(identity:OwnerTranspo
  const assessment=object(answer.assessment),{signature:encoded,...body}=assessment;
  keys(body,['schema','nonce','revisionRef','evaluationRef','admissionRef','methodClaimRef','payloadDigest','dependencyDigest','validityDomainDigest','resourceEnvelopeDigest','validUntil','executionAuthorityGranted','tenantId','principalId','checkedAt','checkpointDigest','releaseId','verifierDigest','policyDigest','domain','qualification']);
  const pin=route.ledger.acceptedReceipts.find(p=>p.releaseId===body.releaseId&&p.verifierDigest===body.verifierDigest&&p.policyDigest===body.policyDigest)??fail('CAPABILITY_METHOD_RELEASE_UNADMITTED');
- if(!verify(null,Buffer.from(canonical(body)),publicKey(pin.signerPublicKey),signature(encoded)))fail('CAPABILITY_METHOD_RESPONSE_SIGNATURE_INVALID');
+ if(!verify(null,Buffer.from(canonical(body)),receiptKey(pin),signature(encoded)))fail('CAPABILITY_METHOD_RESPONSE_SIGNATURE_INVALID');
  const claimRef={owner:'S8',id:'allocation-method-admission:'+ownerTransportHash(claim),version:'s8-s5-allocation-method-v1',contentDigest:ownerTransportHash(claim)};
  if(body.schema!=='finnor.s6.capability-method-verification.v1'||body.qualification!=='MECHANICAL_METHOD_BINDING_ONLY_NO_INTERVENTION_OR_SCIENTIFIC_VALUE_AUTHORITY'||body.nonce!==nonce||body.tenantId!==identity.tenantId||body.principalId!==identity.principalId||body.domain!==route.protectionDomain||body.executionAuthorityGranted!==false||!same(body.methodClaimRef,claimRef)||!['revisionRef','evaluationRef','admissionRef','payloadDigest','dependencyDigest','validityDomainDigest','resourceEnvelopeDigest','validUntil'].every(k=>same(body[k],claim[k])))fail('CAPABILITY_METHOD_RESPONSE_BINDING_INVALID');
  if(time(body.checkedAt)<sentAt-1000||time(body.checkedAt)>Date.now()+1000||time(body.validUntil)<=Date.now()||body.checkpointDigest!==null&&!/^[a-f0-9]{64}$/.test(body.checkpointDigest))fail('CAPABILITY_METHOD_RESPONSE_STALE');

@@ -9,7 +9,6 @@ import {
   finishIR,
   innerReplacement,
   node,
-  parseXml,
   replaceXml,
   semanticHash,
   textContent,
@@ -278,6 +277,10 @@ function nextPartName(pkg: OfficePackage, prefix: string, suffix: string): strin
 }
 
 export function patchWorkbook(pkg: OfficePackage, operations: SpreadsheetOperation[]): Buffer {
+  return editWorkbook(pkg, operations).bytes;
+}
+
+export function editWorkbook(pkg: OfficePackage, operations: SpreadsheetOperation[]) {
   const ir = parseWorkbook(pkg);
   const byId = new Map(ir.nodes.map((item) => [item.id, item]));
   const replacements = new Map<string, XmlReplacement[]>();
@@ -434,8 +437,7 @@ export function patchWorkbook(pkg: OfficePackage, operations: SpreadsheetOperati
   const parts = new Map<string, Buffer>(addedParts);
   for (const [part, changes] of replacements) {
     const updated = replaceXml(pkg.text(part), changes);
-    parseXml(updated);
     parts.set(part, Buffer.from(updated));
   }
-  return pkg.patch(parts, [...parts.keys()]);
+  return { before: ir, bytes: pkg.patch(parts, [...parts.keys()]) };
 }

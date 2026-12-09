@@ -12,7 +12,11 @@ export function parseDocument(pkg:OfficePackage):SemanticIR {
 }
 export type DocumentOperation={type:'replace_text'|'insert_paragraph'|'delete_paragraph'|'replace_table_cell';anchor:string;expectedHash:string;text?:string}|{type:'set_run_style';anchor:string;expectedHash:string;bold?:boolean;italic?:boolean}|{type:'insert_table_row';anchor:string;expectedHash:string;values:string[]};
 function find(root:XmlNode,path:string):XmlNode|undefined {if(root.path===path)return root;for(const c of root.children){const n=find(c,path);if(n)return n;}return undefined;}
-export function patchDocument(pkg:OfficePackage,operations:DocumentOperation[]):Buffer {
+export function patchDocument(pkg: OfficePackage, operations: DocumentOperation[]): Buffer {
+  return editDocument(pkg, operations).bytes;
+}
+
+export function editDocument(pkg: OfficePackage, operations: DocumentOperation[]) {
  const ir=parseDocument(pkg),changes=new Map<string,XmlReplacement[]>();const add=(part:string,r:XmlReplacement)=>changes.set(part,[...(changes.get(part)??[]),r]);
  for(const op of operations){const target=ir.nodes.find(n=>n.id===op.anchor);ensure(target&&target.hash===op.expectedHash,'STALE_ANCHOR');ensure(target.data.editable,'UNSUPPORTED_DOCUMENT_TARGET');const root=pkg.xml(target.part),n=find(root,target.path)!;const source=pkg.text(target.part);
  ensure(!descendants(n,'fldChar',NS.word).length&&!descendants(n,'fldSimple',NS.word).length&&!descendants(n,'txbxContent',NS.word).length&&!descendants(n,'sdt',NS.word).length&&![...revisionKinds].some(local=>descendants(n,local,NS.word).length),'REVISION_OR_FIELD_WRITE_UNSUPPORTED');
@@ -23,5 +27,5 @@ export function patchDocument(pkg:OfficePackage,operations:DocumentOperation[]):
  else if(op.type==='set_run_style'){ensure(target.kind==='run'&&root.attrs['xmlns:w']===NS.word,'UNSUPPORTED_STYLE_TARGET');const props=children(n,'rPr',NS.word)[0];let value=props?source.slice(props.openEnd,props.closeStart):'';for(const [key,v]of [['b',op.bold],['i',op.italic]] as const)if(v!==undefined){ensure(!props||!children(props,key,NS.word).length,'EXISTING_STYLE_REPLACEMENT_UNSUPPORTED');value+='<w:'+key+' w:val="'+(v?'1':'0')+'"/>';}
  if(props)add(target.part,innerReplacement(source,props,value));else add(target.part,{start:n.openEnd,end:n.openEnd,value:'<w:rPr>'+value+'</w:rPr>'});}
  }
- const parts=new Map([...changes].map(([p,c])=>[p,Buffer.from(replaceXml(pkg.text(p),c))]));return pkg.patch(parts,[...parts.keys()]);
+ const parts=new Map([...changes].map(([p,c])=>[p,Buffer.from(replaceXml(pkg.text(p),c))]));return { before: ir, bytes: pkg.patch(parts,[...parts.keys()]) };
 }

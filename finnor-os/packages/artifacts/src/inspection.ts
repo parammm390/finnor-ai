@@ -35,8 +35,10 @@ export function prepareArtifactInspection(documentId: string, versionId: string,
     if (node.kind === "worksheet") section(node.id, String(node.data.name ?? node.id), "worksheet");
     if (node.kind === "slide") section(node.id, `Slide ${indexes.size}`, "slide");
   }
+  let encodedBytes = 2;
   for (const item of ir.nodes) {
     const node = inspectionNode(item);
+    encodedBytes += (anchors.nodes.length ? 1 : 0) + Buffer.byteLength(JSON.stringify(node));
     anchors.nodes.push(node);
     if (node.kind === "cell") {
       const sheet = indexes.get(`sheet:${node.data.sheetId}`);
@@ -62,7 +64,7 @@ export function prepareArtifactInspection(documentId: string, versionId: string,
     identity, sections, indexes,
     initialSection: sections.find(s => s.id !== anchors.descriptor.id)?.id ?? anchors.descriptor.id,
     // Charge the serialized records plus headroom for objects, maps and string storage.
-    weight: Buffer.byteLength(JSON.stringify(anchors.nodes)) * 2 + anchors.nodes.length * 768,
+    weight: encodedBytes * 2 + anchors.nodes.length * 768,
   };
 }
 

@@ -28,23 +28,25 @@ export async function requireReadableArtifact(ctx: TenantContext, documentId: st
     || !await canReadCitedEntryCalculationDocument(readContext, documentId, db)) throw new ArtifactError("DOCUMENT_NOT_FOUND");
 }
 
-/** Bind current read authority and the selected native bytes to one disposition
- * interval. Authentication before this transaction cannot authorize a later read
- * after suspension or a source/grant revocation has committed. The existing
- * specialized artifact owners retain their own checks while this fence is held. */
+/** Fence current authority on the same client that reads or commits evidence. */
+export async function requireCurrentArtifactAuthority(ctx: TenantContext, documentId: string, db: Db): Promise<TenantContext> {
+  const employeeId = ctx.employeeId ?? ctx.userId;
+  const client = transactionClient(db);
+  await lockSourceDispositionTx(client, ctx.tenantId);
+  const active = await client.query<{ id: string; role: TenantContext["role"] }>(`SELECT id,role FROM finnor_os.users
+    WHERE tenant_id=$1 AND id=$2 AND status='active' AND role IN('owner','participant')`, [ctx.tenantId, employeeId]);
+  if (active.rowCount !== 1) throw new ArtifactError("DOCUMENT_NOT_FOUND");
+  const current = { ...ctx, employeeId: active.rows[0]!.id, role: active.rows[0]!.role };
+  await requireReadableArtifact(current, documentId, db);
+  return current;
+}
+
 export async function readAuthorizedArtifact<T>(
   ctx: TenantContext, documentId: string, read: (db: Db, current: TenantContext) => Promise<T>,
 ): Promise<T> {
   const employeeId = ctx.employeeId ?? ctx.userId;
-  return withTenantTransaction(ctx.tenantId, { userId: employeeId, isolation: "read committed", readOnly: true }, async (db, client) => {
-    await lockSourceDispositionTx(client, ctx.tenantId);
-    const active = await client.query<{ id: string; role: TenantContext["role"] }>(`SELECT id,role FROM finnor_os.users
-      WHERE tenant_id=$1 AND id=$2 AND status='active' AND role IN('owner','participant')`, [ctx.tenantId, employeeId]);
-    if (active.rowCount !== 1) throw new ArtifactError("DOCUMENT_NOT_FOUND");
-    const current = { ...ctx, employeeId: active.rows[0]!.id, role: active.rows[0]!.role };
-    await requireReadableArtifact(current, documentId, db);
-    return read(db, current);
-  });
+  return withTenantTransaction(ctx.tenantId, { userId: employeeId, isolation: "read committed", readOnly: true }, async db =>
+    read(db, await requireCurrentArtifactAuthority(ctx, documentId, db)));
 }
 
 export async function boundedJson(req: Request, maxBytes = 1_048_576): Promise<Record<string, unknown>> {

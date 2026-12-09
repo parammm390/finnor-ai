@@ -107,9 +107,11 @@ const refKey=(tenant:string,id:string)=>canonical([tenant,id]);
 
 export class ExperienceLedger {
  private readonly states=new Map<string,State>();private readonly refs=new Map<string,{reference:Omit<Reference,'content'>;receipt:Receipt;span?:CanonicalContentSpan}>();
- private readonly privateKey;private readonly publicKey;private readonly owners:Owner[];private readonly policyDigest:string;private readonly verifierDigest:string;
+ private readonly privateKey;private readonly publicKey;private readonly owners:Owner[];
+ private readonly reviewKey;private readonly witnessKey;private readonly witnessSignerDigest:string;
+ private readonly releasePreimage:CanonicalPreimageV1;private readonly releaseSignature:Buffer;private readonly policyDigest:string;private readonly verifierDigest:string;
  private readonly journalPath:string;private readonly anchorPath:string;private readonly lockPath:string;
- private last:Receipt|null=null;private journalHash=bytesHash('');private anchor:any=null;private lockHandle:FileHandle|null=null;
+ private last:Receipt|null=null;private journalHash=bytesHash('');private anchorHash='';private lockHandle:FileHandle|null=null;
  private readonly commitments:Receipt[]=[];private witnessedHead:ObjectValue|null=null;
  private readonly auditBuffers:Buffer[]=[];
  private readonly contentPaths=new WeakMap<Receipt,{name:string;key:string;path:string}>();
@@ -120,7 +122,24 @@ export class ExperienceLedger {
  private constructor(private readonly config:Configuration,private readonly reviewerPublicKey:string,key:Buffer) {
   this.privateKey=createPrivateKey(key);this.publicKey=createPublicKey(config.policy.signerPublicKey);this.owners=config.policy.owners;
   this.policyDigest=hash(config.policy);this.verifierDigest=hash(config.release.sourceDigests);
+  this.reviewKey=createPublicKey(reviewerPublicKey);
+  this.witnessKey=config.policy.witness?createPublicKey(config.policy.witness.publicKey):null;
+  this.witnessSignerDigest=hash(config.policy.signerPublicKey);
+  const {signature,...body}=config.release;
+  this.releasePreimage=CanonicalPreimageV1.encode(body);
+  this.releaseSignature=Buffer.from(text(signature),'base64');
+  // Config came from the pinned descriptor. Returned owner and release
+  // metadata may be read by callers but cannot change the validated preimage.
+  this.freezeConfiguration(config.policy);
+  this.freezeConfiguration(config.release);
+  Object.freeze(config);
   this.journalPath=join(config.protectedDirectory,'commitments.jsonl');this.anchorPath=join(config.protectedDirectory,'head.json');this.lockPath=join(config.protectedDirectory,'writer.lock');
+ }
+ private freezeConfiguration(value:unknown):void{
+  if(value&&typeof value==='object'){
+   for(const child of Object.values(value))this.freezeConfiguration(child);
+   Object.freeze(value);
+  }
  }
  static async open(configPath:string,pinnedReviewer:string):Promise<ExperienceLedger>{
   if(!pinnedReviewer)deny(503,'MISSING_PINNED_RELEASE_ROOT');
@@ -149,8 +168,8 @@ export class ExperienceLedger {
   try{await ledger.acquireLock();await ledger.recover();}catch(e){await ledger.close();throw e;}return ledger;
  }
  private async verifyRelease(){
-  const {signature,...body}=this.config.release;
-  if(hash(this.config.policy)!==body.policyDigest||Date.parse(instant(body.validUntil))<=Date.now()||!verify(null,Buffer.from(canonical(body)),this.reviewerPublicKey,Buffer.from(text(signature),'base64')))deny(503,'RELEASE_AUTHORITY_INVALID_OR_EXPIRED');
+  const body=this.config.release;
+  if(this.policyDigest!==body.policyDigest||Date.parse(instant(body.validUntil))<=Date.now()||!this.releasePreimage.verify(this.reviewKey,this.releaseSignature))deny(503,'RELEASE_AUTHORITY_INVALID_OR_EXPIRED');
   if(this.config.policy.domain==='REVIEWED_PROTECTED_DOMAIN'){
    const admission=this.config.policy.substrateAdmission;if(!admission)deny(503,'INDEPENDENT_SUBSTRATE_ADMISSION_REQUIRED');
    exactKeys(object(admission),['statement','signature']);const statement=object(admission.statement);
@@ -208,7 +227,11 @@ export class ExperienceLedger {
  }
  private signed<T extends ObjectValue>(body:T):T&{signature:string}{return {...body,signature:sign(null,Buffer.from(canonical(body)),this.privateKey).toString('base64')};}
  private verifiedSignature(value:ObjectValue){const {signature,...body}=value;if(!verify(null,Buffer.from(canonical(body)),this.publicKey,Buffer.from(text(signature),'base64')))deny(503,'COMMITMENT_SIGNATURE_INVALID');return body;}
- private async persistAnchor(){this.anchor=this.signed({schema:'finnor.s6.ledger-head.v1',sequence:this.last?.sequence??0,checkpointDigest:this.last?.checkpointDigest??null});await atomic(this.anchorPath,canonical(this.anchor));}
+ private async persistAnchor(){
+  const anchor=canonical(this.signed({schema:'finnor.s6.ledger-head.v1',sequence:this.last?.sequence??0,checkpointDigest:this.last?.checkpointDigest??null}));
+  await atomic(this.anchorPath,anchor);
+  this.anchorHash=bytesHash(anchor);
+ }
  private committedContentPath(receipt:Receipt):string{
   const key=this.stateKey(receipt),cached=this.contentPaths.get(receipt);
   if(cached&&cached.name===receipt.contentFile&&cached.key===key)return cached.path;
@@ -251,7 +274,7 @@ export class ExperienceLedger {
   if(anchor&&((this.last?.sequence??0)<anchor.sequence||anchor.sequence===0&&anchor.checkpointDigest!==null))deny(503,'ACKNOWLEDGED_HISTORY_TRUNCATED');
   if(tail.length){if((this.last?.sequence??0)<(anchor?.sequence??0))deny(503,'ACKNOWLEDGED_HISTORY_TORN');const fd=await open(this.journalPath,'r+');try{await fd.truncate(complete);await fd.sync();}finally{await fd.close();}bytes=bytes.subarray(0,complete);}
   if(!bytes.length){const fd=await open(this.journalPath,'a',0o600);await fd.sync();await fd.close();}
-  this.journalHash=bytesHash(bytes);this.anchor=anchor;await this.ensureWitness();await this.persistAnchor();
+  this.journalHash=bytesHash(bytes);await this.ensureWitness();await this.persistAnchor();
  }
  private stateKey(receipt:Pick<Receipt,'kind'|'tenantId'|'identity'>){return canonical([receipt.kind,receipt.tenantId,receipt.identity]);}
  private install(receipt:Receipt,spans?:ReadonlyMap<string,CanonicalContentSpan>){
@@ -267,8 +290,10 @@ export class ExperienceLedger {
  /** A fresh signed nonce response prevents replay; the external witness owns
   * monotonic persistence. This client never supplies a rollback/reset operation. */
  private async witnessRequest(operation:'READ'|'ADVANCE',expectedHead:{sequence:number;checkpointDigest:string|null}|null,steps:ObjectValue[],deadlineAt:number){
-  const witness=this.config.policy.witness,remaining=deadlineAt-Date.now();if(remaining<=0)deny(503,'WITNESS_DEADLINE_EXCEEDED');
-  const nonce=randomBytes(32).toString('hex'),body={schema:'finnor.s6.witness-request.v1',ledgerId:witness.ledgerId,signerDigest:hash(this.config.policy.signerPublicKey),operation,nonce,expectedHead,steps};
+  const witness=this.config.policy.witness,remaining=deadlineAt-Date.now();
+  const witnessKey=this.witnessKey??deny(503,'WITNESS_BINDING_INVALID');
+  if(remaining<=0)deny(503,'WITNESS_DEADLINE_EXCEEDED');
+  const nonce=randomBytes(32).toString('hex'),body={schema:'finnor.s6.witness-request.v1',ledgerId:witness.ledgerId,signerDigest:this.witnessSignerDigest,operation,nonce,expectedHead,steps};
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),remaining);
   try{
    const response=await fetch(witness.endpoint+'/commitment',{method:'POST',headers:{'content-type':'application/json'},redirect:'error',signal:controller.signal,body:canonical(this.signed(body))});
@@ -276,7 +301,7 @@ export class ExperienceLedger {
    const chunks:Uint8Array[]=[];let size=0;for(;;){const part=await reader.read();if(part.done)break;size+=part.value.length;if(size>65536){await reader.cancel();deny(503,'WITNESS_RESPONSE_BOUND');}chunks.push(part.value);}
    const answer=object(JSON.parse(Buffer.concat(chunks).toString())),{signature,...claim}=answer;
    exactKeys(claim,['schema','ledgerId','signerDigest','operation','nonce','sequence','checkpointDigest','acknowledgedAt']);
-   if(claim.schema!=='finnor.s6.witness-response.v1'||claim.ledgerId!==body.ledgerId||claim.signerDigest!==body.signerDigest||claim.operation!==operation||claim.nonce!==nonce||!Number.isSafeInteger(claim.sequence)||claim.sequence<0||claim.sequence>this.config.policy.maxEntries||(claim.sequence===0?claim.checkpointDigest!==null:!(/^[a-f0-9]{64}$/.test(claim.checkpointDigest)))||!verify(null,Buffer.from(canonical(claim)),witness.publicKey,Buffer.from(text(signature),'base64')))deny(503,'WITNESS_RESPONSE_INVALID');
+   if(claim.schema!=='finnor.s6.witness-response.v1'||claim.ledgerId!==body.ledgerId||claim.signerDigest!==body.signerDigest||claim.operation!==operation||claim.nonce!==nonce||!Number.isSafeInteger(claim.sequence)||claim.sequence<0||claim.sequence>this.config.policy.maxEntries||(claim.sequence===0?claim.checkpointDigest!==null:!(/^[a-f0-9]{64}$/.test(claim.checkpointDigest)))||!verify(null,Buffer.from(canonical(claim)),witnessKey,Buffer.from(text(signature),'base64')))deny(503,'WITNESS_RESPONSE_INVALID');
    instant(claim.acknowledgedAt);this.witnessedHead=answer;return {sequence:claim.sequence as number,checkpointDigest:claim.checkpointDigest as string|null};
   }catch(error){if(error instanceof LedgerFault)throw error;deny(503,'WITNESS_UNAVAILABLE');}finally{clearTimeout(timer);}
  }
@@ -315,7 +340,7 @@ export class ExperienceLedger {
   if(release.status==='rejected')throw release.reason;
   if(journal.status==='rejected')throw journal.reason;
   if(anchor.status==='rejected')throw anchor.reason;
-  if(bytesHash(journal.value)!==this.journalHash||hash(JSON.parse(anchor.value.toString()))!==hash(this.anchor))deny(503,'PROTECTED_HISTORY_CHANGED');
+  if(bytesHash(journal.value)!==this.journalHash||(bytesHash(anchor.value)!==this.anchorHash&&hash(JSON.parse(anchor.value.toString()))!==this.anchorHash))deny(503,'PROTECTED_HISTORY_CHANGED');
  }
  private async auditOrdinaryFiles(retain?:ReadonlySet<Receipt>){
   // Ordinary storage remains untrusted. All acknowledged files are read and
