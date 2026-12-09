@@ -65,6 +65,9 @@ export interface OperatingIntegrationHealth {
 export interface OperatingContextMemoryHit {
   id?: string;
   sourceDocId: string | null;
+  documentId?: string | null;
+  documentVersionId?: string | null;
+  contentHash?: string;
   chunk: string;
   similarity: number;
   relevanceScore?: number;

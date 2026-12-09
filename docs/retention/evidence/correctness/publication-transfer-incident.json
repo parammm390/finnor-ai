@@ -1,0 +1,172 @@
+{
+  "schema": "finnor.source-disposition.publication-transfer-incident.v1",
+  "status": "ORIGINAL_RAW_CAPTURES_UNAVAILABLE",
+  "repository": "parammm390/finnor-ai",
+  "scope": "Publication and subsequent recovery of four original raw execution-plan captures. This incident does not rerun or revise their measurements.",
+  "originalMeasurement": {
+    "localExecutionsAndCaptureValidationCompleted": true,
+    "qualification": "The original local measurements, plan parsing and retained-result verification completed before publication. The jobs-only experiment was a valid negative performance result. The original all-inclusive 100x objective was not established.",
+    "survivingRecords": [
+      "docs/retention/run-report.md",
+      "docs/retention/evidence/final-corpus/paired-row-visits.json",
+      "docs/retention/evidence/jobs-only/paired-row-visits.json",
+      "docs/retention/evidence/consumers/paired-row-visits.json",
+      "docs/retention/evidence/recovery/paired-row-visits.json",
+      "docs/retention/evidence/final-corpus/environment.json",
+      "docs/retention/evidence/correctness/candidate-files.json",
+      "docs/retention/evidence/correctness/integration-tests.json"
+    ],
+    "preservation": "Original numeric results, source IDs, JSON receipts, historical manifests and tests are retained without rewriting them as fresh measurements."
+  },
+  "transfer": {
+    "tool": "mcp__codex_apps__github_create_blob",
+    "encoding": "base64",
+    "noSuccessfulUploadResponseObservedForTheseFiles": true,
+    "observedEvents": [
+      "Two creator calls remained pending for 3705.7 seconds and 3869.7 seconds respectively and were interrupted by the user without a response.",
+      "During publication, executor scratch storage reset. On resume, the original local files and both agents' temporary payload/chunk/result stores were absent.",
+      "Read-only GitHub blob lookups using all four known original blob SHA-1 values returned 404 Not Found."
+    ],
+    "causeQualification": "The underlying cause of the long-running creator calls and storage reset was not established. A pending or interrupted call is not recorded as an upload success.",
+    "fileCommitTreeOrRefMutationsByTransportAgents": false
+  },
+  "missingCaptures": [
+    {
+      "path": "docs/retention/evidence/final-corpus/plan-traces.jsonl",
+      "bytes": 1442564,
+      "gitBlobSha1": "6e3a79bb47c8b68ba9333e2128db3c7bba90aeed",
+      "sha256": null,
+      "measurement": "Original final paired recurring-purge experiment",
+      "upload": {
+        "attempted": true,
+        "encoding": "base64",
+        "observedPendingSeconds": 3869.7,
+        "outcome": "user_aborted_without_response"
+      },
+      "localValidation": {
+        "completedBeforeTransfer": true,
+        "basis": "Original local byte count and git rev-parse HEAD:<path>; validated base64 chunks assembled from those bytes",
+        "sha256Qualification": "No original SHA-256 was retained by the transfer agent; null is not a replacement hash"
+      },
+      "afterReset": {
+        "originalScratchFileAvailable": false,
+        "transportPayloadStoreAvailable": false
+      },
+      "githubProbe": {
+        "tool": "mcp__codex_apps__github_fetch_blob",
+        "repository": "parammm390/finnor-ai",
+        "requestedBlobSha1": "6e3a79bb47c8b68ba9333e2128db3c7bba90aeed",
+        "httpStatus": 404,
+        "message": "Not Found"
+      },
+      "availability": "original_bytes_unavailable"
+    },
+    {
+      "path": "docs/retention/evidence/jobs-only/plan-traces.jsonl",
+      "bytes": 1249583,
+      "gitBlobSha1": "ff251827a16d0f75d88e5852290e08df7c86675d",
+      "sha256": null,
+      "measurement": "Original exploratory jobs-only negative experiment",
+      "upload": {
+        "attempted": false,
+        "encoding": "base64",
+        "observedPendingSeconds": null,
+        "outcome": "not_invoked"
+      },
+      "localValidation": {
+        "completedBeforeTransfer": true,
+        "basis": "Original local byte count and git rev-parse HEAD:<path>; validated base64 chunks assembled from those bytes",
+        "sha256Qualification": "No original SHA-256 was retained by the transfer agent; null is not a replacement hash"
+      },
+      "afterReset": {
+        "originalScratchFileAvailable": false,
+        "transportPayloadStoreAvailable": false
+      },
+      "githubProbe": {
+        "tool": "mcp__codex_apps__github_fetch_blob",
+        "repository": "parammm390/finnor-ai",
+        "requestedBlobSha1": "ff251827a16d0f75d88e5852290e08df7c86675d",
+        "httpStatus": 404,
+        "message": "Not Found"
+      },
+      "availability": "original_bytes_unavailable"
+    },
+    {
+      "path": "docs/retention/evidence/consumers/plan-traces.jsonl.gz",
+      "bytes": 1214896,
+      "gitBlobSha1": "14d0f440aacd56e6e5d62c0db057d0beca16ac9b",
+      "sha256": "4633baa23d69e71b5913fbccc025b21b5debef8b99c20d244a051e5c1cb81fc0",
+      "measurement": "Original instrumented signed financial and Work consumer journey",
+      "upload": {
+        "attempted": true,
+        "encoding": "base64",
+        "observedPendingSeconds": 3705.7,
+        "outcome": "user_aborted_without_response"
+      },
+      "localValidation": {
+        "completedBeforeTransfer": true,
+        "basis": "Original local byte count and git rev-parse HEAD:<path>; validated base64 chunks assembled from those bytes",
+        "sha256Qualification": "Original gzip SHA-256 retained by the verification agent"
+      },
+      "afterReset": {
+        "originalScratchFileAvailable": false,
+        "transportPayloadStoreAvailable": false
+      },
+      "githubProbe": {
+        "tool": "mcp__codex_apps__github_fetch_blob",
+        "repository": "parammm390/finnor-ai",
+        "requestedBlobSha1": "14d0f440aacd56e6e5d62c0db057d0beca16ac9b",
+        "httpStatus": 404,
+        "message": "Not Found"
+      },
+      "availability": "original_bytes_unavailable"
+    },
+    {
+      "path": "docs/retention/evidence/recovery/plan-traces.jsonl.gz",
+      "bytes": 1013561,
+      "gitBlobSha1": "481a5071dac72186d5e1704c67bf2ee5b445cc36",
+      "sha256": "e783e66f36056616149723529e218b9b2de80660bd951e87aa32c1e8fcb24a13",
+      "measurement": "Original complete paired logical-recovery cost replay",
+      "upload": {
+        "attempted": false,
+        "encoding": "base64",
+        "observedPendingSeconds": null,
+        "outcome": "not_invoked"
+      },
+      "localValidation": {
+        "completedBeforeTransfer": true,
+        "basis": "Original local byte count and git rev-parse HEAD:<path>; validated base64 chunks assembled from those bytes",
+        "sha256Qualification": "Original gzip SHA-256 retained by the verification agent"
+      },
+      "afterReset": {
+        "originalScratchFileAvailable": false,
+        "transportPayloadStoreAvailable": false
+      },
+      "githubProbe": {
+        "tool": "mcp__codex_apps__github_fetch_blob",
+        "repository": "parammm390/finnor-ai",
+        "requestedBlobSha1": "481a5071dac72186d5e1704c67bf2ee5b445cc36",
+        "httpStatus": 404,
+        "message": "Not Found"
+      },
+      "availability": "original_bytes_unavailable"
+    }
+  ],
+  "originalTreeMetadata": {
+    "reportedGitTreeSha1": "79733f332c22841ab2674bc22361b0306e354338",
+    "scope": "Root reconstructed only the original Git tree metadata from the recovered checkpoint and known blob references using git write-tree --missing-ok.",
+    "missingBlobContentsRecovered": false,
+    "qualification": "An identical tree identifier describes referenced object identities; it does not make absent raw capture bytes available."
+  },
+  "impact": {
+    "originalFullPlansAccompanyReceipts": false,
+    "originalRowVisitAggregatesIndependentlyRecomputableFromFullPlans": false,
+    "explanation": "The surviving aggregate receipts and readbacks can be inspected, but their original row-visit totals can no longer be independently recomputed from the complete original execution-plan trees in this repository. Hashes and byte counts identify the missing files and cannot reconstruct their contents.",
+    "syntheticOrInferredReplacementTracesCreated": false
+  },
+  "freshReplay": {
+    "status": "SEPARATE_WORK_IN_PROGRESS_NOT_CLAIMED_PASSED",
+    "resultsIncludedInThisIncident": false,
+    "rule": "Any genuine fresh paired replay must be separately labeled with its own corpus, source identities, environment, results and retained raw plans. It must not replace missing historical bytes, be combined with original aggregates, or retroactively certify the original captures."
+  }
+}

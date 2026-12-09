@@ -1,0 +1,52 @@
+{
+  "schema": "finnor.fresh-replay-launcher.v1",
+  "startedAt": "2026-12-05T19:52:32.783Z",
+  "node": "v22.22.3",
+  "port": 46227,
+  "flags": [
+    "-c",
+    "unix_socket_directories=",
+    "-c",
+    "listen_addresses=127.0.0.1",
+    "-c",
+    "shared_preload_libraries=auto_explain,pg_stat_statements",
+    "-c",
+    "log_line_prefix=%m [%p] %a ",
+    "-c",
+    "log_parameter_max_length=0",
+    "-c",
+    "auto_explain.log_parameter_max_length=0"
+  ],
+  "settings": [
+    {
+      "name": "auto_explain.log_parameter_max_length",
+      "setting": "0"
+    },
+    {
+      "name": "fsync",
+      "setting": "on"
+    },
+    {
+      "name": "max_wal_size",
+      "setting": "1024"
+    },
+    {
+      "name": "server_version",
+      "setting": "18.4"
+    },
+    {
+      "name": "shared_buffers",
+      "setting": "16384"
+    },
+    {
+      "name": "shared_preload_libraries",
+      "setting": "auto_explain,pg_stat_statements"
+    },
+    {
+      "name": "track_io_timing",
+      "setting": "off"
+    }
+  ],
+  "logCapture": "Synchronous append of unmodified PostgreSQL stderr chunks; complete raw plans captured before aggregation.",
+  "scope": "New isolated disposable cluster after original executor storage loss; not recovery of original trace bytes."
+}

@@ -1,0 +1,253 @@
+{
+  "schema": "finnor.retention-cost.v1",
+  "phase": "run",
+  "scale": 100,
+  "tenantId": "11111111-3333-4333-8333-111111111111",
+  "tag": "retention_baseline_100",
+  "postgres": {
+    "server_version": "18.4"
+  },
+  "result": {
+    "callsScrubbed": 0,
+    "messagesDeleted": 0,
+    "jobsDeleted": 8,
+    "computerArtifactContentsScrubbed": 0,
+    "modelRecordsDeleted": 0,
+    "operationalDeltasDeleted": 0,
+    "retentionDays": 90,
+    "dataClassDays": {
+      "messages": 90,
+      "job_payloads": 90,
+      "computer_artifact_content": 90,
+      "model_records": 90
+    }
+  },
+  "purgeMs": 36.30143199999975,
+  "before": {
+    "wal_lsn": "0/22D17480",
+    "database_bytes": "104797887",
+    "index_bytes": "27779072"
+  },
+  "after": {
+    "wal_lsn": "0/22D1B8D0",
+    "database_bytes": "104797887",
+    "index_bytes": "27779072"
+  },
+  "purgeWalBytes": "17488",
+  "purgeTableStats": [
+    {
+      "relname": "calls",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "capability_runs",
+      "seq_scan": "8",
+      "seq_tup_read": "0",
+      "idx_scan": "0",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "compute_resource_leases",
+      "seq_scan": "8",
+      "seq_tup_read": "0",
+      "idx_scan": "0",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "computer_artifacts",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "data_retention_holds",
+      "seq_scan": "9",
+      "seq_tup_read": "9",
+      "idx_scan": "0",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "job_delivery_attempts",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "8",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "jobs",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "50",
+      "idx_tup_fetch": "9",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "8"
+    },
+    {
+      "relname": "legacy_provider_job_retirement_dispositions",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "8",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "llm_calls",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "messages",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "operational_deltas",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "p3_requests",
+      "seq_scan": "8",
+      "seq_tup_read": "0",
+      "idx_scan": "0",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "p3_resource_intents",
+      "seq_scan": "8",
+      "seq_tup_read": "0",
+      "idx_scan": "0",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "product_runtime_authority",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "8",
+      "idx_tup_fetch": "8",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "tenant_data_retention_policies",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "tenant_retention_policies",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "1",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    },
+    {
+      "relname": "work_wake_claims",
+      "seq_scan": "0",
+      "seq_tup_read": "0",
+      "idx_scan": "16",
+      "idx_tup_fetch": "0",
+      "n_tup_ins": "0",
+      "n_tup_upd": "0",
+      "n_tup_del": "0"
+    }
+  ],
+  "retained": {
+    "rowsRead": 100015,
+    "jobs": {
+      "rows": 100001,
+      "digest": "ff986eb778c6c16774f683df99b31330eac97be78cb9c7d26468902b6ec28f09",
+      "affected": [
+        {
+          "id": "96577af7-b0e7-6848-b938-7a15d9e54d84",
+          "payload": {
+            "corpus": "affected",
+            "ordinal": 9,
+            "tenantId": "11111111-3333-4333-8333-111111111111",
+            "sourceVersionId": "ba87512d-26d4-4085-ad27-770363deaa62"
+          },
+          "status": "completed",
+          "completed_at": "2026-08-07 17:41:24.330344+00"
+        }
+      ]
+    },
+    "held": [
+      {
+        "resource_type": "job",
+        "resource_id": "96577af7-b0e7-6848-b938-7a15d9e54d84",
+        "reason": "Active source investigation",
+        "released_at": null
+      }
+    ],
+    "sourceDigest": "dab685aa527bdb4cc4f66c3d8cba26b2544116e60ee241f77bf036604b0eb757",
+    "sourceVersions": [
+      {
+        "id": "ba87512d-26d4-4085-ad27-770363deaa62",
+        "document_id": "0e1a34f0-eb16-4e7e-a878-4f282a541055",
+        "byte_sha256": "fba1c76b66ff30982e5281941ca1111eaeaeb092abb6dfbe1730bed3774f40b6"
+      },
+      {
+        "id": "c23f4d9a-ab8e-4226-9126-2c18c9650013",
+        "document_id": "12433a70-605c-48b3-8c3b-3f9d19de9c0b",
+        "byte_sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27"
+      }
+    ],
+    "chunkDigest": "f012ec8093c7cbeeff4ad48bd643b872a15d4b460d9a20fb48ee5dce664db382",
+    "chunkRows": 11,
+    "ms": 469.80746199999976
+  }
+}

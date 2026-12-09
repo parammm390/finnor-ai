@@ -1,0 +1,354 @@
+{
+  "schema": "finnor.fresh-retention-replay.summary.v1",
+  "scope": "Genuine fresh rerun after original raw-capture loss; historical reports remain separate. Not reconstructed or recovered original traces.",
+  "candidateTree": "7690f8bd1df630760762efd3ec45d03a35dd1146",
+  "baselineCommit": "df81c1dbc073de7e28fd7e02e628c6b218d3e02c",
+  "sameAffectedIdentitiesAcrossScales": true,
+  "sourceVersions": [
+    {
+      "id": "5459b4bf-8d3c-4693-bd06-681143fb633e",
+      "document_id": "02c9787f-5ad5-4c7f-9666-84ce5155dd5f",
+      "byte_sha256": "fba1c76b66ff30982e5281941ca1111eaeaeb092abb6dfbe1730bed3774f40b6"
+    },
+    {
+      "id": "6303671d-13d4-4028-a913-cd8b169b4e9a",
+      "document_id": "bc3252c5-8277-43d3-86b3-27c95b221132",
+      "byte_sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27"
+    }
+  ],
+  "activeHold": [
+    {
+      "resource_type": "job",
+      "resource_id": "96577af7-b0e7-6848-b938-7a15d9e54d84",
+      "reason": "Active source investigation",
+      "released_at": null
+    }
+  ],
+  "pairedPurges": [
+    {
+      "scale": 1,
+      "unrelatedRetainedJobs": 1000,
+      "unrelatedRetainedArtifactMetadata": 1000,
+      "baselineExecutorRowVisits": 1274,
+      "candidateExecutorRowVisits": 318,
+      "visitReductionFactor": 4.0062893081761,
+      "baselineStatements": 147,
+      "candidateStatements": 222,
+      "baselineMutationRows": 16,
+      "candidateMutationRows": 34,
+      "baselinePurgeMs": 70.47071400000004,
+      "candidatePurgeMs": 76.32839100000001,
+      "baselineClusterWalBytesDuringPurge": "3462208",
+      "candidateClusterWalBytesDuringPurge": "21312",
+      "candidateInstallationClusterWalBytes": "521184",
+      "candidateInstallationAdditionalIndexBytes": 303104,
+      "baselineReadbackRows": 2023,
+      "candidateReadbackRows": 2023,
+      "exactRetainedResultsEqual": true,
+      "result": {
+        "callsScrubbed": 0,
+        "messagesDeleted": 0,
+        "jobsDeleted": 8,
+        "computerArtifactContentsScrubbed": 8,
+        "modelRecordsDeleted": 0,
+        "operationalDeltasDeleted": 0,
+        "retentionDays": 90,
+        "dataClassDays": {
+          "messages": 90,
+          "job_payloads": 90,
+          "computer_artifact_content": 90,
+          "model_records": 90
+        },
+        "dispositionRevision": "1",
+        "cutoffAt": "2026-12-05T19:57:59.062Z"
+      }
+    },
+    {
+      "scale": 100,
+      "unrelatedRetainedJobs": 100000,
+      "unrelatedRetainedArtifactMetadata": 100000,
+      "baselineExecutorRowVisits": 100274,
+      "candidateExecutorRowVisits": 318,
+      "visitReductionFactor": 315.32704402515725,
+      "baselineStatements": 147,
+      "candidateStatements": 222,
+      "baselineMutationRows": 16,
+      "candidateMutationRows": 34,
+      "baselinePurgeMs": 98.66042500000003,
+      "candidatePurgeMs": 82.18538500000022,
+      "baselineClusterWalBytesDuringPurge": "14952",
+      "candidateClusterWalBytesDuringPurge": "21720",
+      "candidateInstallationClusterWalBytes": "8236632",
+      "candidateInstallationAdditionalIndexBytes": 8839168,
+      "baselineReadbackRows": 200023,
+      "candidateReadbackRows": 200023,
+      "exactRetainedResultsEqual": true,
+      "result": {
+        "callsScrubbed": 0,
+        "messagesDeleted": 0,
+        "jobsDeleted": 8,
+        "computerArtifactContentsScrubbed": 8,
+        "modelRecordsDeleted": 0,
+        "operationalDeltasDeleted": 0,
+        "retentionDays": 90,
+        "dataClassDays": {
+          "messages": 90,
+          "job_payloads": 90,
+          "computer_artifact_content": 90,
+          "model_records": 90
+        },
+        "dispositionRevision": "1",
+        "cutoffAt": "2026-12-05T19:58:13.092Z"
+      }
+    }
+  ],
+  "recovery": [
+    {
+      "scale": 1,
+      "affected": {
+        "id": "5459b4bf-8d3c-4693-bd06-681143fb633e",
+        "document_id": "02c9787f-5ad5-4c7f-9666-84ce5155dd5f"
+      },
+      "retained": {
+        "id": "6303671d-13d4-4028-a913-cd8b169b4e9a",
+        "document_id": "bc3252c5-8277-43d3-86b3-27c95b221132"
+      },
+      "snapshotRows": 3687,
+      "snapshotBytes": 3256800,
+      "snapshotMs": 707.772727,
+      "restoreMs": 2065.2043790000002,
+      "snapshotExecutorRowVisits": 7860,
+      "authorityExecutorRowVisits": 313,
+      "targetExecutorRowVisits": 15171.04,
+      "targetMutationRows": 3724,
+      "targetIndexBytesAfter": "16318464",
+      "clusterWalBytesDuringRestore": "5446040",
+      "sourceReadbackRows": 2025,
+      "targetReadbackRows": 2025,
+      "exactRetainedResultsEqual": true,
+      "currentAndHistoricalReadback": {
+        "currentVersionIds": [
+          "6303671d-13d4-4028-a913-cd8b169b4e9a"
+        ],
+        "historicalVersionIds": [
+          "5459b4bf-8d3c-4693-bd06-681143fb633e"
+        ]
+      },
+      "result": {
+        "restoredTables": 624,
+        "restoredRows": 3687,
+        "disposition": {
+          "authorityRowsRead": 302,
+          "targetSchemaRowsRead": 281,
+          "eventsReplayed": 2,
+          "tombstonesApplied": 16,
+          "sourceRowsUpdated": 1,
+          "realtimeCursorsReset": 1,
+          "operationalDeltasDeleted": 0
+        }
+      },
+      "targetPhases": {
+        "catalogue_admission": {
+          "statements": 5,
+          "executorRowVisits": 15137.04
+        },
+        "snapshot_load": {
+          "statements": 1056,
+          "executorRowVisits": 0
+        },
+        "disposition_filter": {
+          "statements": 82,
+          "executorRowVisits": 34
+        }
+      }
+    },
+    {
+      "scale": 100,
+      "affected": {
+        "id": "5459b4bf-8d3c-4693-bd06-681143fb633e",
+        "document_id": "02c9787f-5ad5-4c7f-9666-84ce5155dd5f"
+      },
+      "retained": {
+        "id": "6303671d-13d4-4028-a913-cd8b169b4e9a",
+        "document_id": "bc3252c5-8277-43d3-86b3-27c95b221132"
+      },
+      "snapshotRows": 300687,
+      "snapshotBytes": 194650540,
+      "snapshotMs": 6027.586520000001,
+      "restoreMs": 23605.522762,
+      "snapshotExecutorRowVisits": 304860,
+      "authorityExecutorRowVisits": 315,
+      "targetExecutorRowVisits": 15173.04,
+      "targetMutationRows": 300724,
+      "targetIndexBytesAfter": "58580992",
+      "clusterWalBytesDuringRestore": "224617480",
+      "sourceReadbackRows": 200025,
+      "targetReadbackRows": 200025,
+      "exactRetainedResultsEqual": true,
+      "currentAndHistoricalReadback": {
+        "currentVersionIds": [
+          "6303671d-13d4-4028-a913-cd8b169b4e9a"
+        ],
+        "historicalVersionIds": [
+          "5459b4bf-8d3c-4693-bd06-681143fb633e"
+        ]
+      },
+      "result": {
+        "restoredTables": 624,
+        "restoredRows": 300687,
+        "disposition": {
+          "authorityRowsRead": 302,
+          "targetSchemaRowsRead": 281,
+          "eventsReplayed": 2,
+          "tombstonesApplied": 16,
+          "sourceRowsUpdated": 1,
+          "realtimeCursorsReset": 1,
+          "operationalDeltasDeleted": 0
+        }
+      },
+      "targetPhases": {
+        "catalogue_admission": {
+          "statements": 5,
+          "executorRowVisits": 15139.04
+        },
+        "snapshot_load": {
+          "statements": 100144,
+          "executorRowVisits": 0
+        },
+        "disposition_filter": {
+          "statements": 82,
+          "executorRowVisits": 34
+        }
+      }
+    }
+  ],
+  "consumer": {
+    "status": "PASS",
+    "vitestCounts": {
+      "passed": 1,
+      "failed": 0,
+      "pending": 0
+    },
+    "durationMs": 19495.174059,
+    "clusterWalBytes": "275776",
+    "mutationRows": 699,
+    "plans": {
+      "retention_consumers_all_1": {
+        "statements": 7160,
+        "executorRowVisits": 17790,
+        "bitmapIndexEntries": 7866,
+        "relationVisits": {
+          "pg_class": 1,
+          "pg_type": 0,
+          "pg_namespace": 8,
+          "_migrations": 281,
+          "product_runtime_authority": 410,
+          "tenants": 536,
+          "pg_authid": 5017,
+          "agent_profiles": 0,
+          "r3_requests": 0,
+          "r3_dependencies": 0,
+          "r4_runs": 0,
+          "r4_dependencies": 0,
+          "v1_dependencies": 0,
+          "v2_dependencies": 0,
+          "p4_queries": 0,
+          "p4_dependencies": 0,
+          "m3_queries": 0,
+          "m3_dependencies": 0,
+          "x1_compiler_requests": 0,
+          "x1_compiler_episodes": 0,
+          "works": 88,
+          "autonomy_grants": 0,
+          "y1_requests": 0,
+          "y2_models": 0,
+          "y3_requests": 0,
+          "z1_requests": 0,
+          "approval_chains": 12,
+          "employee_roles": 356,
+          "employee_role_assignments": 716,
+          "users": 349,
+          "canonical_entity_versions": 9,
+          "canonical_truth_registry": 620,
+          "epistemic_runtime_controls": 0,
+          "tenant_vertical_assignments": 25,
+          "vertical_definitions": 1,
+          "documents": 140,
+          "document_version_heads": 114,
+          "document_versions": 259,
+          "work_event_waits": 0,
+          "integration_events": 10,
+          "artifact_ir_snapshots": 55,
+          "document_version_contents": 40,
+          "external_organizations": 28,
+          "authority_states": 279,
+          "role_authority_grants": 7860,
+          "integration_source_scopes": 0,
+          "external_ref_observations": 0,
+          "evidence_source_versions": 0,
+          "evidence_sources": 0,
+          "artifact_bindings": 171,
+          "work_inputs": 56,
+          "z5_link_requests": 0,
+          "employee_conversation_threads": 21,
+          "employee_conversation_messages": 18,
+          "work_objective_loops": 0,
+          "employee_personal_memories": 0,
+          "employee_conversation_checkpoints": 0,
+          "work_planner_attempts": 5,
+          "compute_plane_cutover": 2,
+          "jobs": 0,
+          "service_release_heartbeats": 0,
+          "worker_heartbeat": 0,
+          "compute_resource_policies": 1,
+          "compute_resource_leases": 0,
+          "compute_telemetry_publications": 0,
+          "instruction_sessions": 13,
+          "instruction_events": 13,
+          "work_events": 175,
+          "canonical_history_coverage": 49,
+          "integration_source_coverage_history": 0,
+          "tasks": 0,
+          "business_events": 6,
+          "authority_decisions": 0,
+          "work_input_responses": 1,
+          "source_disposition_epochs": 7,
+          "source_rights_epochs": 7,
+          "work_plan_revisions": 0,
+          "domain_actions": 0,
+          "workflow_runs": 0,
+          "decision_receipts": 0,
+          "plan_repairs": 0,
+          "work_query_executions": 0,
+          "work_entity_links": 4,
+          "business_operations": 0,
+          "workforce_assignments": 0,
+          "work_recovery_decisions": 0,
+          "work_wake_claims": 0,
+          "outcome_pack_runs": 0,
+          "embeddings": 12,
+          "embedding_cache": 6,
+          "scan_findings": 0,
+          "pg_extension": 9,
+          "action_log": 0,
+          "artifact_comments": 0,
+          "artifact_reviews": 0,
+          "artifact_lineage_edges": 0,
+          "artifact_anchor_remaps": 0,
+          "artifact_publications": 0,
+          "artifact_provider_creations": 0
+        },
+        "mutationRows": 699
+      }
+    },
+    "basis": "One complete signed financial/source regression in a new migrated database. This is not a baseline/candidate or 1x/100x consumer comparison and has no accumulated history from earlier correctness suites."
+  },
+  "endToEnd100xEstablished": false,
+  "qualification": [
+    "The 100x-history recurring purge achieves the scoped row-visit target; the 1x purge does not.",
+    "One-time index/lineage installation, full snapshot scans/serialization/loading, authority admission, filtering, mutation/index/WAL costs and exhaustive retained readbacks are charged separately. No behavior-equivalent baseline recovery exists.",
+    "Scan counts are executor-visible output plus filtered/recheck rows times loops, including nested SQL functions/triggers. They are not invisible MVCC or B-tree comparison counts; per-loop averages may be rounded.",
+    "Cluster WAL includes PostgreSQL background activity. Cold instrumented timings are not production latency percentiles.",
+    "Raw plans and signed financial readback belong to this new replay only; unchanged historical unit/integration/worker receipts are not relabeled as rerun."
+  ]
+}

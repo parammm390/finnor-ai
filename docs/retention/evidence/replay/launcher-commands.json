@@ -1,0 +1,30 @@
+[
+  {
+    "name": "paired-fresh",
+    "startedAt": "2026-12-05T19:56:20.957Z",
+    "durationMs": 113808.052485,
+    "code": 0,
+    "signal": null
+  },
+  {
+    "name": "recovery-fresh",
+    "startedAt": "2026-12-05T19:58:35.834Z",
+    "durationMs": 61600.45644700003,
+    "code": 0,
+    "signal": null
+  },
+  {
+    "name": "consumer-setup",
+    "startedAt": "2026-12-05T20:00:13.158Z",
+    "durationMs": 6498.074367000023,
+    "code": 0,
+    "signal": null
+  },
+  {
+    "name": "consumers-fresh",
+    "startedAt": "2026-12-05T20:00:43.538Z",
+    "durationMs": 20154.554862999998,
+    "code": 0,
+    "signal": null
+  }
+]

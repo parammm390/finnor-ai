@@ -1,0 +1,548 @@
+{
+  "schema": "finnor.retention-verification.v1",
+  "testIdentityScope": "testFileSha256 is collected from the final test source. When the original runner did not capture a load-time source digest, this does not retroactively certify one. The financial consumer receipt separately records its test SHA256 at run completion, and every original result receipt has its own SHA256.",
+  "environment": {
+    "postgres": "18.4",
+    "node": "22.22.3",
+    "managedExtensions": "omit (JSON vector fallback)",
+    "roles": "Actual finnor_app/finnor_worker logins are NOSUPERUSER NOBYPASSRLS. Schema/setup/backup controls use the disposable administrative role.",
+    "scope": "Disposable local PostgreSQL, actual route handlers and worker entrypoint. Signed browser HTTP fixtures exercise current employee authority. No deployed production or mounted visual browser claim."
+  },
+  "suiteCount": 8,
+  "passedTests": 50,
+  "failedTests": 0,
+  "explicitlyFilteredTests": 24,
+  "suites": [
+    {
+      "file": "finnor-os/tests/integration/artifact-os.test.ts",
+      "testFileSha256": "27663a877ab45d3f631f14f04037c8d25d3a5b9e6eba30fe868375d7416fc515",
+      "status": "passed",
+      "passed": 24,
+      "failed": 0,
+      "excludedByExplicitNameFilter": 0,
+      "pending": 0,
+      "skipped": 0,
+      "runStartedAt": "2026-12-05T18:00:06.113000+00:00",
+      "originalReceiptSha256": "35389c06ae4b7a7afdd188dca3ef484b702dc3a07a80d5fb3258e410f2eb1a49",
+      "originalRunSummary": {
+        "success": true,
+        "passed": 36,
+        "failed": 0
+      },
+      "commandFromFinnorOs": "node node_modules/vitest/vitest.mjs run tests/integration/artifact-os.test.ts --maxWorkers=1 --fileParallelism=false --reporter=json",
+      "tests": [
+        {
+          "name": "P3 Artifact OS persistence and provider truth signals both followed SharePoint heads for new and reused versions, but not for a delivery replay",
+          "status": "passed",
+          "durationMs": 388.4577100000006
+        },
+        {
+          "name": "P3 Artifact OS persistence and provider truth keeps Core Document canonical while versions, bytes, heads, and tenant isolation remain exact",
+          "status": "passed",
+          "durationMs": 55.673147999999856
+        },
+        {
+          "name": "P3 Artifact OS persistence and provider truth rejects a concurrent document head writer using the same expected version",
+          "status": "passed",
+          "durationMs": 98.29311499999949
+        },
+        {
+          "name": "P3 Artifact OS persistence and provider truth serves XLSX, DOCX, PPTX, and PDF exact versions with truthful media type and filename",
+          "status": "passed",
+          "durationMs": 525.154141
+        },
+        {
+          "name": "P3 Artifact OS persistence and provider truth serves bounded spreadsheet ranges and exact dependency/dependent slices",
+          "status": "passed",
+          "durationMs": 65.95239700000002
+        },
+        {
+          "name": "P3 Artifact OS persistence and provider truth applies typed patches atomically, records exact remaps/comments/review/bindings, and replays once",
+          "status": "passed",
+          "durationMs": 126.55275600000004
+        },
+        {
+          "name": "P3 Artifact OS persistence and provider truth pins EvidenceVersion, PE entity, and P1 Assumption bindings to one immutable version and rejects cross-tenant targets",
+          "status": "passed",
+          "durationMs": 390.8620149999997
+        },
+        {
+          "name": "P3 Artifact OS persistence and provider truth records exact artifact memory versions, excludes old-version chunks from current retrieval, and permits explicit history",
+          "status": "passed",
+          "durationMs": 93.8380159999997
+        },
+        {
+          "name": "P3 Artifact OS persistence and provider truth instantiates an immutable template and supports cross-Document lineage without changing its source",
+          "status": "passed",
+          "durationMs": 56.5803820000001
+        },
+        {
+          "name": "P3 Artifact OS persistence and provider truth refuses publication when persisted authority is revoked after transport resolution",
+          "status": "passed",
+          "durationMs": 222.1001809999998
+        },
+        {
+          "name": "P3 Artifact OS persistence and provider truth retains authority and physical upload responsibility at before_session",
+          "status": "passed",
+          "durationMs": 231.1831459999994
+        },
+        {
+          "name": "P3 Artifact OS persistence and provider truth retains authority and physical upload responsibility at after_session",
+          "status": "passed",
+          "durationMs": 233.789401
+        },
+        {
+          "name": "P3 Artifact OS persistence and provider truth retains authority and physical upload responsibility at none",
+          "status": "passed",
+          "durationMs": 283.6341940000002
+        },
+        {
+          "name": "P3 Artifact OS persistence and provider truth retains authority and physical upload responsibility at wrong_record_readback",
+          "status": "passed",
+          "durationMs": 289.44819500000085
+        },
+        {
+          "name": "P3 Artifact OS persistence and provider truth publishes a replacement only after eTag check and exact readback, then replays without a second write",
+          "status": "passed",
+          "durationMs": 237.44589700000142
+        },
+        {
+          "name": "P3 Artifact OS persistence and provider truth classifies provider-only metadata normalization and fails an unexpected semantic readback",
+          "status": "passed",
+          "durationMs": 428.52613399999973
+        },
+        {
+          "name": "P3 Artifact OS persistence and provider truth detects remote provider change and never calls the conditional writer",
+          "status": "passed",
+          "durationMs": 165.05949300000066
+        },
+        {
+          "name": "P3 Artifact OS persistence and provider truth recovers an ambiguous replacement by readback instead of issuing a blind retry",
+          "status": "passed",
+          "durationMs": 228.12955599999987
+        },
+        {
+          "name": "P3 Artifact OS persistence and provider truth refuses sibling artifact effects after revocation at create_transport",
+          "status": "passed",
+          "durationMs": 71.43644999999924
+        },
+        {
+          "name": "P3 Artifact OS persistence and provider truth refuses sibling artifact effects after revocation at recalculate_transport",
+          "status": "passed",
+          "durationMs": 85.21076600000015
+        },
+        {
+          "name": "P3 Artifact OS persistence and provider truth refuses sibling artifact effects after revocation at recalculate_after_session",
+          "status": "passed",
+          "durationMs": 102.68080499999996
+        },
+        {
+          "name": "P3 Artifact OS persistence and provider truth creates a new Microsoft file at the exact allowed target, verifies readback, and never silently renames",
+          "status": "passed",
+          "durationMs": 194.78248399999939
+        },
+        {
+          "name": "P3 Artifact OS persistence and provider truth uses delegated Excel sessions and exact readback at exact",
+          "status": "passed",
+          "durationMs": 258.7792300000001
+        },
+        {
+          "name": "P3 Artifact OS persistence and provider truth uses delegated Excel sessions and exact readback at wrong_record_readback",
+          "status": "passed",
+          "durationMs": 194.2339780000002
+        }
+      ]
+    },
+    {
+      "file": "finnor-os/tests/integration/employee-work-visibility.test.ts",
+      "testFileSha256": "f99f9c1e20d5a46feea64217ebefdd20cdb66299b814c562ae278ceff6eb841e",
+      "status": "passed",
+      "passed": 12,
+      "failed": 0,
+      "excludedByExplicitNameFilter": 0,
+      "pending": 0,
+      "skipped": 0,
+      "runStartedAt": "2026-12-05T18:00:06.113000+00:00",
+      "originalReceiptSha256": "35389c06ae4b7a7afdd188dca3ef484b702dc3a07a80d5fb3258e410f2eb1a49",
+      "originalRunSummary": {
+        "success": true,
+        "passed": 36,
+        "failed": 0
+      },
+      "commandFromFinnorOs": "node node_modules/vitest/vitest.mjs run tests/integration/employee-work-visibility.test.ts --maxWorkers=1 --fileParallelism=false --reporter=json",
+      "tests": [
+        {
+          "name": "a Work or instruction id is not access to it discovers every route in both families",
+          "status": "passed",
+          "durationMs": 1.7881290000000263
+        },
+        {
+          "name": "a Work or instruction id is not access to it filters private eligibility actions before paging pending and blocked confirmations",
+          "status": "passed",
+          "durationMs": 404.3851279999999
+        },
+        {
+          "name": "a Work or instruction id is not access to it hides private delegated closing actions in both approval queues and direct decisions",
+          "status": "passed",
+          "durationMs": 3510.4192540000004
+        },
+        {
+          "name": "a Work or instruction id is not access to it works/[id]/execution answers a foreign employee exactly as it answers a missing id",
+          "status": "passed",
+          "durationMs": 101.01185299999997
+        },
+        {
+          "name": "a Work or instruction id is not access to it works/[id]/handoff answers a foreign employee exactly as it answers a missing id",
+          "status": "passed",
+          "durationMs": 32.243312999999944
+        },
+        {
+          "name": "a Work or instruction id is not access to it works/[id]/objective answers a foreign employee exactly as it answers a missing id",
+          "status": "passed",
+          "durationMs": 74.67608000000018
+        },
+        {
+          "name": "a Work or instruction id is not access to it works/[id]/replay answers a foreign employee exactly as it answers a missing id",
+          "status": "passed",
+          "durationMs": 84.25111500000003
+        },
+        {
+          "name": "a Work or instruction id is not access to it works/[id]/retry answers a foreign employee exactly as it answers a missing id",
+          "status": "passed",
+          "durationMs": 48.67404400000032
+        },
+        {
+          "name": "a Work or instruction id is not access to it works/[id] answers a foreign employee exactly as it answers a missing id",
+          "status": "passed",
+          "durationMs": 120.25645200000054
+        },
+        {
+          "name": "a Work or instruction id is not access to it instructions/[id]/cancel answers a foreign employee exactly as it answers a missing id",
+          "status": "passed",
+          "durationMs": 31.089888999999857
+        },
+        {
+          "name": "a Work or instruction id is not access to it instructions/[id]/events answers a foreign employee exactly as it answers a missing id",
+          "status": "passed",
+          "durationMs": 55.292897999999695
+        },
+        {
+          "name": "a Work or instruction id is not access to it instructions/[id] answers a foreign employee exactly as it answers a missing id",
+          "status": "passed",
+          "durationMs": 29.4133180000008
+        }
+      ]
+    },
+    {
+      "file": "finnor-os/tests/integration/data-retention.test.ts",
+      "testFileSha256": "cabca9b159c6787dc7ef27943d2b02809fbb932b56d910b0391c4214c4f1d8e7",
+      "status": "passed",
+      "passed": 4,
+      "failed": 0,
+      "excludedByExplicitNameFilter": 0,
+      "pending": 0,
+      "skipped": 0,
+      "runStartedAt": "2026-12-05T18:03:51.203000+00:00",
+      "originalReceiptSha256": "5b48543403096444ecf2aa6e88bcf89cb57579d52832b06a25a294264b39dfd1",
+      "originalRunSummary": {
+        "success": true,
+        "passed": 10,
+        "failed": 0
+      },
+      "commandFromFinnorOs": "node node_modules/vitest/vitest.mjs run tests/integration/data-retention.test.ts --maxWorkers=1 --fileParallelism=false --reporter=json",
+      "tests": [
+        {
+          "name": "data retention deletes eligible Core job payload data and preserves active holds",
+          "status": "passed",
+          "durationMs": 26.0979940000002
+        },
+        {
+          "name": "data retention preserves completed job recovery records, including a principal-private reference",
+          "status": "passed",
+          "durationMs": 95.10523999999987
+        },
+        {
+          "name": "data retention keeps exact payloads under class hold and applies one committed cutoff after release",
+          "status": "passed",
+          "durationMs": 15.829107000000022
+        },
+        {
+          "name": "data retention preserves exact unmatched inbox evidence and its open reconciliation case",
+          "status": "passed",
+          "durationMs": 35.40912299999991
+        }
+      ]
+    },
+    {
+      "file": "finnor-os/tests/integration/computer-execution-fabric.test.ts",
+      "testFileSha256": "7c980d749761aaa71fe2981ec322f436d09f9e9355061db7f588860f8a686ef7",
+      "status": "passed",
+      "passed": 1,
+      "failed": 0,
+      "excludedByExplicitNameFilter": 24,
+      "pending": 0,
+      "skipped": 24,
+      "runStartedAt": "2026-12-05T17:51:42.228000+00:00",
+      "originalReceiptSha256": "692b2ca006bce3356798c4d5b8e4da3858fc3ac2d43165da3171955273878958",
+      "originalRunSummary": {
+        "success": true,
+        "passed": 1,
+        "failed": 0
+      },
+      "commandFromFinnorOs": "node node_modules/vitest/vitest.mjs run tests/integration/computer-execution-fabric.test.ts --testNamePattern \"preserves expired bytes\" --maxWorkers=1 --fileParallelism=false --reporter=json",
+      "tests": [
+        {
+          "name": "Phase 3 Computer Execution Fabric S6 browser rejects 'wrong-record' page evidence at the recovery settlement boundary",
+          "status": "skipped",
+          "durationMs": null
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric S6 browser rejects 'null-clear' page evidence at the recovery settlement boundary",
+          "status": "skipped",
+          "durationMs": null
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric S6 browser refuses unadmitted WRITE before provisioning or relabeled act egress",
+          "status": "skipped",
+          "durationMs": null
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric runs an isolated read, verifies literal evidence, reconstructs live steps, and releases the session",
+          "status": "skipped",
+          "durationMs": null
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric blocks a read-only mutation before the provider receives it",
+          "status": "skipped",
+          "durationMs": null
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric fails closed when employee authority changes while the run is pending",
+          "status": "skipped",
+          "durationMs": null
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric refuses unadmitted generic WRITE and replays its refusal without egress",
+          "status": "skipped",
+          "durationMs": null
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric retains possible WRITE responsibility when recovered observation fails",
+          "status": "skipped",
+          "durationMs": null
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric reattaches after a worker restart and inspects possible write state before navigating",
+          "status": "skipped",
+          "durationMs": null
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric refuses a broader candidate on the unadmitted generic WRITE transport",
+          "status": "skipped",
+          "durationMs": null
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric honors durable cancellation and preserves prior history",
+          "status": "skipped",
+          "durationMs": null
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric preserves possible dispatch responsibility when cancellation arrives before recovery",
+          "status": "skipped",
+          "durationMs": null
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric keeps native parent accountable through child terminal state (possible dispatch=false, worker crash=false)",
+          "status": "skipped",
+          "durationMs": null
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric keeps native parent accountable through child terminal state (possible dispatch=true, worker crash=false)",
+          "status": "skipped",
+          "durationMs": null
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric keeps native parent accountable through child terminal state (possible dispatch=false, worker crash=true)",
+          "status": "skipped",
+          "durationMs": null
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric keeps native parent accountable through child terminal state (possible dispatch=true, worker crash=true)",
+          "status": "skipped",
+          "durationMs": null
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric stops an active run at the next boundary and releases its provider session",
+          "status": "skipped",
+          "durationMs": null
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric ends truthfully at the governed step limit",
+          "status": "skipped",
+          "durationMs": null
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric stops deterministically at the provider-cost budget",
+          "status": "skipped",
+          "durationMs": null
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric stops deterministically at the wall-clock timeout",
+          "status": "skipped",
+          "durationMs": null
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric records provider failure without inventing success",
+          "status": "skipped",
+          "durationMs": null
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric requeues a stranded active run once per recovery scan",
+          "status": "skipped",
+          "durationMs": null
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric times out a run past its durable deadline and retains an orphan session for bounded cleanup retry",
+          "status": "skipped",
+          "durationMs": null
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric preserves expired bytes under an active Work hold, then scrubs only payloads after release",
+          "status": "passed",
+          "durationMs": 200.43511899999976
+        },
+        {
+          "name": "Phase 3 Computer Execution Fabric refuses a missing governed auth profile before creating a run",
+          "status": "skipped",
+          "durationMs": null
+        }
+      ]
+    },
+    {
+      "file": "finnor-os/tests/integration/backup-restore.test.ts",
+      "testFileSha256": "3041de82fb61683658bf7084e21f3d6fe63b5165f193007530cc728cb5729d71",
+      "status": "passed",
+      "passed": 1,
+      "failed": 0,
+      "excludedByExplicitNameFilter": 0,
+      "pending": 0,
+      "skipped": 0,
+      "runStartedAt": "2026-12-05T18:32:15.190000+00:00",
+      "originalReceiptSha256": "e50f286c686aa5ae098a176b591bd69695dfd8649afe661d1836f88ccf66a111",
+      "originalRunSummary": {
+        "success": true,
+        "passed": 7,
+        "failed": 0
+      },
+      "commandFromFinnorOs": "node node_modules/vitest/vitest.mjs run tests/integration/backup-restore.test.ts --maxWorkers=1 --fileParallelism=false --reporter=json",
+      "tests": [
+        {
+          "name": "backup/restore round-trip (A4.T4, no pg_dump dependency) dumps every finnor_os table and restores it into a fresh database with matching row counts",
+          "status": "passed",
+          "durationMs": 1966.189324
+        }
+      ]
+    },
+    {
+      "file": "finnor-os/tests/integration/source-disposition.test.ts",
+      "testFileSha256": "2f1c312cb3635f4ca587152a699e4aed685872d6107e97849b1b283753a32487",
+      "status": "passed",
+      "passed": 6,
+      "failed": 0,
+      "excludedByExplicitNameFilter": 0,
+      "pending": 0,
+      "skipped": 0,
+      "runStartedAt": "2026-12-05T18:32:15.190000+00:00",
+      "originalReceiptSha256": "e50f286c686aa5ae098a176b591bd69695dfd8649afe661d1836f88ccf66a111",
+      "originalRunSummary": {
+        "success": true,
+        "passed": 7,
+        "failed": 0
+      },
+      "commandFromFinnorOs": "node node_modules/vitest/vitest.mjs run tests/integration/source-disposition.test.ts --maxWorkers=1 --fileParallelism=false --reporter=json",
+      "tests": [
+        {
+          "name": "versioned source disposition through real consumers recomputes a mixed-source result while preserving exact history, caches and Work receipt evidence",
+          "status": "passed",
+          "durationMs": 2041.719372
+        },
+        {
+          "name": "versioned source disposition through real consumers replaying an older exact version does not supersede current-version chunks",
+          "status": "passed",
+          "durationMs": 236.85232600000018
+        },
+        {
+          "name": "versioned source disposition through real consumers serializes an in-flight source read with the disposition commit and fences late ingestion",
+          "status": "passed",
+          "durationMs": 162.28780900000038
+        },
+        {
+          "name": "versioned source disposition through real consumers fresh read processes cannot restore archived evidence to current retrieval",
+          "status": "passed",
+          "durationMs": 3601.397668999999
+        },
+        {
+          "name": "versioned source disposition through real consumers filters a pre-change snapshot through current source authority before restoring visibility",
+          "status": "passed",
+          "durationMs": 6958.638430000001
+        },
+        {
+          "name": "versioned source disposition through real consumers refuses old snapshot rights after Work participant revocation or employee suspension",
+          "status": "passed",
+          "durationMs": 4741.333965000002
+        }
+      ]
+    },
+    {
+      "file": "finnor-os/tests/integration/encrypted-source-recovery.test.ts",
+      "testFileSha256": "978f0047562307503f22ba791d277414365237e8403b490e52af70a1ee32fe23",
+      "status": "passed",
+      "passed": 1,
+      "failed": 0,
+      "excludedByExplicitNameFilter": 0,
+      "pending": 0,
+      "skipped": 0,
+      "runStartedAt": "2026-12-05T18:33:15.879000+00:00",
+      "originalReceiptSha256": "599da1f29ff18ef0380eebc251e7b8373c0bc086d55a621bb9d11dba9885ca8e",
+      "originalRunSummary": {
+        "success": true,
+        "passed": 1,
+        "failed": 0
+      },
+      "commandFromFinnorOs": "node node_modules/vitest/vitest.mjs run tests/integration/encrypted-source-recovery.test.ts --maxWorkers=1 --fileParallelism=false --reporter=json",
+      "tests": [
+        {
+          "name": "encrypted checkpoint recovery keeps current owner disposition refuses old sealed recovery after real checkpoint revocation or erasure while retaining held ciphertext and history",
+          "status": "passed",
+          "durationMs": 6052.730197999999
+        }
+      ]
+    },
+    {
+      "file": "finnor-os/tests/integration/financial-source-disposition.test.ts",
+      "testFileSha256": "a203284a33427702ce6ccd41bae398f6c1d4f5bc0ed81204f00b0222219541da",
+      "status": "passed",
+      "passed": 1,
+      "failed": 0,
+      "pending": 0,
+      "excludedByExplicitNameFilter": 0,
+      "runStartedAt": "2026-12-05T18:21:38.208Z",
+      "originalReceiptSha256": "0245b8961d391b737df4cc6b631b405da4c0d69112e778d86480ca923a1814a0",
+      "costReceiptSha256": "1812a4cb5d854ebe58383a9ade426ca75d49bcd00a83ea68e71a601ee7275d0f",
+      "originalRunSummary": {
+        "success": true,
+        "passed": 1,
+        "failed": 0,
+        "pending": 0
+      },
+      "commandFromFinnorOs": "node --import=tsx scripts/retention/consumer-cost.mts <output.json>",
+      "tests": [
+        {
+          "name": "mixed financial result survives source withdrawal regroups eligible exact assertions after an in-flight archive and parses each unchanged source once",
+          "status": "passed",
+          "durationMs": 8775.728087
+        }
+      ]
+    }
+  ]
+}

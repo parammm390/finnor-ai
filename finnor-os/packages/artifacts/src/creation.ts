@@ -387,14 +387,15 @@ function providerCreationRow(row: Record<string, unknown>) {
   };
 }
 
-export async function readArtifactProviderCreation(actor: ArtifactActor, documentId: string, creationId: string) {
-  return withTenant(actor.tenantId, async (db) => {
+export async function readArtifactProviderCreation(actor: ArtifactActor, documentId: string, creationId: string, db?: Db) {
+  const read = async (db: Db) => {
     const result = await db.execute(sql`
       SELECT * FROM finnor_os.artifact_provider_creations
       WHERE tenant_id=${actor.tenantId}::uuid AND document_id=${documentId}::uuid AND id=${creationId}::uuid
     `);
     return result.rows[0] ? providerCreationRow(result.rows[0]) : null;
-  });
+  };
+  return db ? read(db) : withTenant(actor.tenantId, read);
 }
 
 async function updateProviderCreation(db: Db, actor: ArtifactActor, creationId: string, input: {

@@ -493,12 +493,18 @@ describe.skipIf(!available)("Phase 3 Computer Execution Fabric", () => {
     expect(cleanup.rows[0].cleanup_attempted_at).not.toBeNull();
   });
 
-  it("redacts expired artifact bytes and locators while preserving immutable evidence metadata", async () => {
-    const existing = await admin.query<{ run_id: string; step_id: string | null }>(
-      "SELECT run_id,step_id FROM finnor_os.computer_artifacts WHERE tenant_id=$1 ORDER BY created_at LIMIT 1",
-      [tenantId],
-    );
-    expect(existing.rowCount).toBe(1);
+  it("preserves expired bytes under an active Work hold, then scrubs only payloads after release", async () => {
+    // Use the actual action/run/Work foreign-key path. An ID in arbitrary
+    // artifact metadata is not a preservation binding.
+    const workId = randomUUID();
+    await admin.query(`INSERT INTO finnor_os.works(id,tenant_id,created_by,initial_channel,initial_instruction)
+      VALUES($1,$2,$3,'text','Review the retained computer evidence')`, [workId, tenantId, actorId]);
+    const actionId = await executingAction();
+    await admin.query("UPDATE finnor_os.domain_actions SET work_id=$3 WHERE tenant_id=$1 AND id=$2", [tenantId, actionId, workId]);
+    const queued = await queueComputerRun({ application: "supplier_portal", authProfileRef: "supplier-west", task: "Find ETA for WS-48",
+      target: { kind: "supplier_order", identifier: "WS-48" }, mode: "READ_ONLY", successCriteria: ["ETA observed"] },
+    { tenantId, actorId, domainActionId: actionId, purpose: "computer_task" });
+    expect(queued.run.workId).toBe(workId);
     const bytes = Buffer.from("sensitive screenshot bytes");
     const hash = createHash("sha256").update(bytes).digest("hex");
     const artifact = await admin.query<{ id: string }>(
@@ -506,7 +512,7 @@ describe.skipIf(!available)("Phase 3 Computer Execution Fabric", () => {
          (tenant_id,run_id,step_id,kind,mime_type,size_bytes,sha256,storage_ref,content,metadata,created_at)
        VALUES ($1,$2,$3,'screenshot','image/png',$4,$5,'private/object/key',$6,'{"verified":true}',now()-interval '31 days')
        RETURNING id`,
-      [tenantId, existing.rows[0]!.run_id, existing.rows[0]!.step_id, bytes.length, hash, bytes],
+      [tenantId, queued.run.id, null, bytes.length, hash, bytes],
     );
     await admin.query(
       `INSERT INTO finnor_os.tenant_retention_policies(tenant_id,data_class,retention_days,legal_hold)
@@ -514,6 +520,14 @@ describe.skipIf(!available)("Phase 3 Computer Execution Fabric", () => {
        ON CONFLICT (tenant_id,data_class) DO UPDATE SET retention_days=excluded.retention_days,legal_hold=false`,
       [tenantId],
     );
+    const hold = (await admin.query<{ id: string }>(`INSERT INTO finnor_os.data_retention_holds(tenant_id,resource_type,resource_id,reason)
+      VALUES($1,'work',$2,'Active evidence preservation') RETURNING id`, [tenantId, workId])).rows[0]!;
+    const before = (await admin.query("SELECT * FROM finnor_os.computer_artifacts WHERE id=$1", [artifact.rows[0]!.id])).rows[0];
+    await purgeTenantRetention(tenantId);
+    expect((await admin.query("SELECT * FROM finnor_os.computer_artifacts WHERE id=$1", [artifact.rows[0]!.id])).rows[0]).toEqual(before);
+    expect((await admin.query("SELECT released_at FROM finnor_os.data_retention_holds WHERE id=$1", [hold.id])).rows[0])
+      .toEqual({ released_at: null });
+    await admin.query("UPDATE finnor_os.data_retention_holds SET released_at=clock_timestamp() WHERE id=$1", [hold.id]);
     const result = await purgeTenantRetention(tenantId);
     expect(result.computerArtifactContentsScrubbed).toBeGreaterThanOrEqual(1);
     const retained = await admin.query(

@@ -1,3 +1,4 @@
+import type { Db } from "@finnor/db";
 import {
   ARTIFACT_WINDOW_SIZE, ArtifactError, artifactInspectionWindow, getArtifact, prepareArtifactInspection,
   type ArtifactActor, type ArtifactInspection,
@@ -34,13 +35,13 @@ export function openArtifactInspection(tenantId: string, documentId: string, art
   };
 }
 
-export async function readArtifactInspection(actor: ArtifactActor, documentId: string, versionId: string, hash: string) {
+export async function readArtifactInspection(actor: ArtifactActor, documentId: string, versionId: string, hash: string, db: Db) {
   if (!/^[a-f0-9]{64}$/.test(hash)) throw new ArtifactError("INVALID_INSPECTION_HASH");
   const cacheKey = key(actor.tenantId, documentId, versionId, hash);
   const cached = inspections.get(cacheKey);
   if (cached) return cached;
 
-  const artifact = await getArtifact(actor, documentId, versionId);
+  const artifact = await getArtifact(actor, documentId, versionId, db);
   if (artifact.ir.semanticHash !== hash) throw new ArtifactError("INSPECTION_VERSION_MISMATCH");
   const index = prepareArtifactInspection(documentId, versionId, artifact.ir);
   inspections.set(cacheKey, index, index.weight);

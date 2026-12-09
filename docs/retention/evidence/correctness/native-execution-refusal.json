@@ -1,0 +1,25 @@
+{
+  "schema": "finnor.native-execution-refusal.v1",
+  "observedOutcome": "REFUSED_BEFORE_CHECKPOINT",
+  "test": "encrypted checkpoint recovery keeps current owner disposition refuses old sealed recovery after real checkpoint revocation or erasure while retaining held ciphertext and history",
+  "runStartedAt": 1796495373106,
+  "originalTestReceiptSha256": "e40eb2e9fd61c9b9ae41828b559729f2709b1ef9c25467596e235048f21f8d53",
+  "branch": {
+    "branchId": "e0a1dbf8-883c-44aa-8f62-c1fd68ab477d",
+    "status": "INTERRUPTED",
+    "reason": "DESCENDANT_TEARDOWN_UNCONFIRMED"
+  },
+  "workerDeliveries": [
+    {
+      "id": "52bfdd44-7f42-41d3-a7f7-18994714aa7c",
+      "status": "queued",
+      "attempts": 1,
+      "outcome": "known_failed",
+      "failure_kind": "handler_error",
+      "failure_detail": "DESCENDANT_TEARDOWN_UNCONFIRMED"
+    }
+  ],
+  "qualification": "This separate disposable attempt never reached checkpoint or restore assertions. The native owner refused because descendant teardown was unconfirmed. The teardown check was not weakened or changed. A later isolated successful run is a distinct disposable attempt, not a claimed safe retry of this disposed episode. This refusal remains an observed native qualification limit.",
+  "laterIsolatedRunReceiptSha256": "599da1f29ff18ef0380eebc251e7b8373c0bc086d55a621bb9d11dba9885ca8e",
+  "laterIsolatedReadback": "encrypted-recovery-readback.json"
+}

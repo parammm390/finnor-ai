@@ -1,6 +1,6 @@
 import type { MemorySnapshot, PatternContext } from "@finnor/shared-types";
 import { readShortTerm } from "./short-term";
-import { querySemantic, type SemanticHit } from "./semantic";
+import { querySemantic, refreshCurrentSemanticHits, type SemanticHit } from "./semantic";
 import { readEpisodes } from "./episodic";
 import { queryConsolidatedFacts } from "./consolidated";
 import { buildPatternContext } from "./patterns";
@@ -33,16 +33,12 @@ export async function buildMemorySnapshot(opts: {
       (): PatternContext => ({ scanSignals: [] }),
     ),
   ]);
-  const seen = new Set<string>();
-  const semantic = [...pgvectorHits, ...zepHits]
-    .sort((a, b) => (b.relevanceScore ?? b.similarity) - (a.relevanceScore ?? a.similarity))
-    .filter((hit) => {
-      const key = hit.contentHash ?? `${hit.sourceDocId ?? "unknown"}:${hit.chunk.trim().toLowerCase()}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .slice(0, semanticLimit);
+  // Other providers can finish after an archive/head change. Recheck the exact
+  // PostgreSQL members before merging and deduplicating, so a withdrawn duplicate
+  // does not displace an eligible source. Independent employee facts keep their
+  // existing provider boundary if this read is temporarily unavailable.
+  const semantic = await refreshCurrentSemanticHits(tenantId, semanticQuery, [...pgvectorHits, ...zepHits], semanticLimit)
+    .catch(() => zepHits.slice(0, semanticLimit));
   return {
     shortTerm,
     longTerm: longTerm as Record<string, unknown> | null,

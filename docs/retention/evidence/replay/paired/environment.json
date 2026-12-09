@@ -1,0 +1,40 @@
+{
+  "baselineCommit": "df81c1dbc073de7e28fd7e02e628c6b218d3e02c",
+  "candidate": "Uncommitted candidate on the pinned base; exact changed runtime/test/harness files recorded below",
+  "candidateFileSha256": {},
+  "settings": [
+    {
+      "name": "fsync",
+      "setting": "on"
+    },
+    {
+      "name": "max_wal_size",
+      "setting": "1024"
+    },
+    {
+      "name": "server_version",
+      "setting": "18.4"
+    },
+    {
+      "name": "shared_buffers",
+      "setting": "16384"
+    },
+    {
+      "name": "shared_preload_libraries",
+      "setting": "auto_explain,pg_stat_statements"
+    },
+    {
+      "name": "track_io_timing",
+      "setting": "off"
+    }
+  ],
+  "measurementRole": {
+    "name": "retention_admin",
+    "superuser": true,
+    "bypass_rls": true
+  },
+  "node": "v22.22.3",
+  "group": "retention_recap_",
+  "roleLimit": "EXPLAIN sessions use the same administrative role on both revisions to load auto_explain. Restricted application and worker roles are exercised by independent functional tests; these timings are not production worker-role latency claims.",
+  "corpus": "One frozen 1x source corpus cloned to 100x; only unrelated retained jobs/artifacts appended with all ordinary triggers enabled. Retained artifacts use a separate action/run and distinct second-source bytes/hash. Baseline and candidate then clone the same seed at each size."
+}

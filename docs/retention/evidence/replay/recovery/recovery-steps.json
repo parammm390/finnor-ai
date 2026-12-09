@@ -1,0 +1,38 @@
+[
+  {
+    "name": "source-migration-1",
+    "code": 0,
+    "ms": 1545.0206899999998,
+    "walBytes": "2387640"
+  },
+  {
+    "name": "target-migration-1",
+    "code": 0,
+    "ms": 6560.403491000001,
+    "walBytes": "45202792"
+  },
+  {
+    "name": "restore-1",
+    "code": 0,
+    "ms": 5968.796271000001,
+    "walBytes": "5647288"
+  },
+  {
+    "name": "source-migration-100",
+    "code": 0,
+    "ms": 1645.1705269999984,
+    "walBytes": "8240512"
+  },
+  {
+    "name": "target-migration-100",
+    "code": 0,
+    "ms": 6571.732864000001,
+    "walBytes": "45216912"
+  },
+  {
+    "name": "restore-100",
+    "code": 0,
+    "ms": 36790.012535999995,
+    "walBytes": "224648976"
+  }
+]

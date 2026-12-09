@@ -1,6 +1,12 @@
 /** Exact forward dependencies. Historical SQL bytes and the relative order of
  * unrelated migrations remain unchanged. Used by disk, bundle and discovery. */
 export const migrationDependencies: Readonly<Record<string, readonly string[]>> = {
+  "0207_retention_candidates.sql": ["postz_zzzzzz_work_input_order.sql"],
+  "0208_source_disposition.sql": ["0207_retention_candidates.sql"],
+  "0209_source_receipt_lineage.sql": ["0208_source_disposition.sql"],
+  "0210_source_disposition_rights_fence.sql": ["0209_source_receipt_lineage.sql"],
+  "0211_source_snapshot_seals.sql": ["0210_source_disposition_rights_fence.sql"],
+  "postz_zzzzzzz_source_snapshot_seals_release.sql": ["0211_source_snapshot_seals.sql"],
   "0204_postz_w2_specialist_publication_authority.sql": [
     "0000_init.sql", // users, jobs
     "0001_local_app_role.sql",

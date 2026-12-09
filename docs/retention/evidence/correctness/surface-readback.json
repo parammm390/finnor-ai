@@ -1,0 +1,900 @@
+{
+  "schema": "finnor.source-surface-readback.v1",
+  "tenantId": "b4d2d31d-2f1d-4137-a994-ae3e9c81af9e",
+  "scope": "Independent reads made by the actual signed route handlers, semantic owner and PostgreSQL stores in the source integration suite. Overall test status is in the separate Vitest receipt.",
+  "observed": {
+    "surfaces": {
+      "archivedSource": {
+        "documentId": "91e9962f-b2d1-4d74-ac3b-71db39251e54",
+        "versionId": "c4bc443e-ad86-42c6-9b7b-31da6753b143",
+        "originalByteSha256": "fba1c76b66ff30982e5281941ca1111eaeaeb092abb6dfbe1730bed3774f40b6"
+      },
+      "eligibleSource": {
+        "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+        "versionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+        "originalByteSha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27"
+      },
+      "retrieval": {
+        "before": [
+          {
+            "id": "20e6868d-ef7e-4d06-9fab-3431a46483e3",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "d710e14ea27d8f133e42e61f787e46a3014e8c0ebf334db6c39cbe97e8b01620",
+            "chunkSha256": "6553073f94b536b1d5bdee8f26f781748d8356151aef253074a04fd38eefb1b2"
+          },
+          {
+            "id": "c38c499f-90bc-4434-ac21-018b976407f1",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "d270fb313f1b778817a501526d4f6aa5b4cada9796cbed117e69bdc29b830172",
+            "chunkSha256": "2bf38556547d4e6d12bd7ec88c69e51344833363eec5e721e818d951908cc4ac"
+          },
+          {
+            "id": "f1eb852f-15fc-41cf-aa97-abb3cd9186f9",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "5ceac9bff6f4ccccf920f468e4928c54a8395d1c7f5eb3a3d0693540c508ab9b",
+            "chunkSha256": "7ec755474e818c5fecdce96cbd364bea37afcdb5620f89b88c81db4f7686986a"
+          },
+          {
+            "id": "f1d28ffd-5c6d-48cb-ae86-256208aca6a9",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "5a88872abc0f7f88cb6192162bc8ca0d0bf815304380e4e71c723957387fbc1d",
+            "chunkSha256": "04c278958c156d061fa466808e61037c6a73d03f1ce4e5484967b6c5ba4cb084"
+          },
+          {
+            "id": "616b5d90-208a-4059-b8be-16c6fc4c1559",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "102c777e2fea9d1b1a99fb9783bbd109cc2faac06a4a28e6bdc3ed6d24cbcf30",
+            "chunkSha256": "2ebef94fa5b682d270d3228f867cc08128eedd849fda5493bb15eaa1ac59cfb7"
+          },
+          {
+            "id": "0cf3c49b-3338-49d1-9afb-3ae7411e037b",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "6fb48a362015f4085ccfb140eecb7fca301712aa5e18434999276b8035de4e87",
+            "chunkSha256": "5366f5a3f66f453898dfeff91c2fb5a65bf5e7c0072d969d6ca754259382b048"
+          },
+          {
+            "id": "9feaef02-f8a7-41f1-8cc6-6062e1d0000e",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "11c5f81c50a884d57922231061817a82bf165b3d3f209a3ba35b976beb5578c3",
+            "chunkSha256": "d4b2f47ebfadfd06bc6bbb88401d6e02feef6d9c6369b4c344912a6544f755fc"
+          },
+          {
+            "id": "27cf493d-f9cf-4d68-86fe-d0d17886aad0",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "a30a84a6ea95505bb62eab3a824ede5631a501ddd17df9837bf0db81ce074e64",
+            "chunkSha256": "4e11c9c9b9f8d232c33e802e1d0fd2c6816808d15e812f167e5f9ee382278a55"
+          },
+          {
+            "id": "aa5119e7-a404-421d-9e53-a7575d95bf23",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "0520e46b07d10b2a055f421fb8572a67c26900cc9f808f59c79b7471e4fedcc2",
+            "chunkSha256": "fbea49e68639986af32ef789c13d60d35c8aca298e2629d145a2ef97fd058357"
+          },
+          {
+            "id": "98352df4-c8a0-46ef-87b1-61f64da99b91",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "e6c3aa41e70466657ab82746350b06c13125b9e839748968309925680374afd6",
+            "chunkSha256": "a0cef520dc46d7b42da9cfcff331d6a78e3677f1927d31914dc120075d06947e"
+          },
+          {
+            "id": "6257b6dd-9dcd-4b58-90b7-132ae5cc187c",
+            "documentId": "91e9962f-b2d1-4d74-ac3b-71db39251e54",
+            "documentVersionId": "c4bc443e-ad86-42c6-9b7b-31da6753b143",
+            "contentHash": "672f7e70dfd69fcebfddf36a62e05f503a18c384a5867b2c8ab7fe9b3f8dae90",
+            "chunkSha256": "dccdb51fa2935ddae499362deb60de3409f4ec08820017bebed34e27badb37ac"
+          }
+        ],
+        "after": [
+          {
+            "id": "20e6868d-ef7e-4d06-9fab-3431a46483e3",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "d710e14ea27d8f133e42e61f787e46a3014e8c0ebf334db6c39cbe97e8b01620",
+            "chunkSha256": "6553073f94b536b1d5bdee8f26f781748d8356151aef253074a04fd38eefb1b2"
+          },
+          {
+            "id": "c38c499f-90bc-4434-ac21-018b976407f1",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "d270fb313f1b778817a501526d4f6aa5b4cada9796cbed117e69bdc29b830172",
+            "chunkSha256": "2bf38556547d4e6d12bd7ec88c69e51344833363eec5e721e818d951908cc4ac"
+          },
+          {
+            "id": "f1eb852f-15fc-41cf-aa97-abb3cd9186f9",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "5ceac9bff6f4ccccf920f468e4928c54a8395d1c7f5eb3a3d0693540c508ab9b",
+            "chunkSha256": "7ec755474e818c5fecdce96cbd364bea37afcdb5620f89b88c81db4f7686986a"
+          },
+          {
+            "id": "f1d28ffd-5c6d-48cb-ae86-256208aca6a9",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "5a88872abc0f7f88cb6192162bc8ca0d0bf815304380e4e71c723957387fbc1d",
+            "chunkSha256": "04c278958c156d061fa466808e61037c6a73d03f1ce4e5484967b6c5ba4cb084"
+          },
+          {
+            "id": "616b5d90-208a-4059-b8be-16c6fc4c1559",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "102c777e2fea9d1b1a99fb9783bbd109cc2faac06a4a28e6bdc3ed6d24cbcf30",
+            "chunkSha256": "2ebef94fa5b682d270d3228f867cc08128eedd849fda5493bb15eaa1ac59cfb7"
+          },
+          {
+            "id": "0cf3c49b-3338-49d1-9afb-3ae7411e037b",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "6fb48a362015f4085ccfb140eecb7fca301712aa5e18434999276b8035de4e87",
+            "chunkSha256": "5366f5a3f66f453898dfeff91c2fb5a65bf5e7c0072d969d6ca754259382b048"
+          },
+          {
+            "id": "9feaef02-f8a7-41f1-8cc6-6062e1d0000e",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "11c5f81c50a884d57922231061817a82bf165b3d3f209a3ba35b976beb5578c3",
+            "chunkSha256": "d4b2f47ebfadfd06bc6bbb88401d6e02feef6d9c6369b4c344912a6544f755fc"
+          },
+          {
+            "id": "27cf493d-f9cf-4d68-86fe-d0d17886aad0",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "a30a84a6ea95505bb62eab3a824ede5631a501ddd17df9837bf0db81ce074e64",
+            "chunkSha256": "4e11c9c9b9f8d232c33e802e1d0fd2c6816808d15e812f167e5f9ee382278a55"
+          },
+          {
+            "id": "aa5119e7-a404-421d-9e53-a7575d95bf23",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "0520e46b07d10b2a055f421fb8572a67c26900cc9f808f59c79b7471e4fedcc2",
+            "chunkSha256": "fbea49e68639986af32ef789c13d60d35c8aca298e2629d145a2ef97fd058357"
+          },
+          {
+            "id": "98352df4-c8a0-46ef-87b1-61f64da99b91",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "e6c3aa41e70466657ab82746350b06c13125b9e839748968309925680374afd6",
+            "chunkSha256": "a0cef520dc46d7b42da9cfcff331d6a78e3677f1927d31914dc120075d06947e"
+          }
+        ],
+        "cachedAfter": [
+          {
+            "id": "20e6868d-ef7e-4d06-9fab-3431a46483e3",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "d710e14ea27d8f133e42e61f787e46a3014e8c0ebf334db6c39cbe97e8b01620",
+            "chunkSha256": "6553073f94b536b1d5bdee8f26f781748d8356151aef253074a04fd38eefb1b2"
+          },
+          {
+            "id": "c38c499f-90bc-4434-ac21-018b976407f1",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "d270fb313f1b778817a501526d4f6aa5b4cada9796cbed117e69bdc29b830172",
+            "chunkSha256": "2bf38556547d4e6d12bd7ec88c69e51344833363eec5e721e818d951908cc4ac"
+          },
+          {
+            "id": "f1eb852f-15fc-41cf-aa97-abb3cd9186f9",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "5ceac9bff6f4ccccf920f468e4928c54a8395d1c7f5eb3a3d0693540c508ab9b",
+            "chunkSha256": "7ec755474e818c5fecdce96cbd364bea37afcdb5620f89b88c81db4f7686986a"
+          },
+          {
+            "id": "f1d28ffd-5c6d-48cb-ae86-256208aca6a9",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "5a88872abc0f7f88cb6192162bc8ca0d0bf815304380e4e71c723957387fbc1d",
+            "chunkSha256": "04c278958c156d061fa466808e61037c6a73d03f1ce4e5484967b6c5ba4cb084"
+          },
+          {
+            "id": "616b5d90-208a-4059-b8be-16c6fc4c1559",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "102c777e2fea9d1b1a99fb9783bbd109cc2faac06a4a28e6bdc3ed6d24cbcf30",
+            "chunkSha256": "2ebef94fa5b682d270d3228f867cc08128eedd849fda5493bb15eaa1ac59cfb7"
+          },
+          {
+            "id": "0cf3c49b-3338-49d1-9afb-3ae7411e037b",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "6fb48a362015f4085ccfb140eecb7fca301712aa5e18434999276b8035de4e87",
+            "chunkSha256": "5366f5a3f66f453898dfeff91c2fb5a65bf5e7c0072d969d6ca754259382b048"
+          },
+          {
+            "id": "9feaef02-f8a7-41f1-8cc6-6062e1d0000e",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "11c5f81c50a884d57922231061817a82bf165b3d3f209a3ba35b976beb5578c3",
+            "chunkSha256": "d4b2f47ebfadfd06bc6bbb88401d6e02feef6d9c6369b4c344912a6544f755fc"
+          },
+          {
+            "id": "27cf493d-f9cf-4d68-86fe-d0d17886aad0",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "a30a84a6ea95505bb62eab3a824ede5631a501ddd17df9837bf0db81ce074e64",
+            "chunkSha256": "4e11c9c9b9f8d232c33e802e1d0fd2c6816808d15e812f167e5f9ee382278a55"
+          },
+          {
+            "id": "aa5119e7-a404-421d-9e53-a7575d95bf23",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "0520e46b07d10b2a055f421fb8572a67c26900cc9f808f59c79b7471e4fedcc2",
+            "chunkSha256": "fbea49e68639986af32ef789c13d60d35c8aca298e2629d145a2ef97fd058357"
+          },
+          {
+            "id": "98352df4-c8a0-46ef-87b1-61f64da99b91",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "e6c3aa41e70466657ab82746350b06c13125b9e839748968309925680374afd6",
+            "chunkSha256": "a0cef520dc46d7b42da9cfcff331d6a78e3677f1927d31914dc120075d06947e"
+          }
+        ],
+        "snapshotAfter": [
+          {
+            "id": "20e6868d-ef7e-4d06-9fab-3431a46483e3",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "d710e14ea27d8f133e42e61f787e46a3014e8c0ebf334db6c39cbe97e8b01620",
+            "chunkSha256": "6553073f94b536b1d5bdee8f26f781748d8356151aef253074a04fd38eefb1b2"
+          },
+          {
+            "id": "c38c499f-90bc-4434-ac21-018b976407f1",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "d270fb313f1b778817a501526d4f6aa5b4cada9796cbed117e69bdc29b830172",
+            "chunkSha256": "2bf38556547d4e6d12bd7ec88c69e51344833363eec5e721e818d951908cc4ac"
+          },
+          {
+            "id": "f1eb852f-15fc-41cf-aa97-abb3cd9186f9",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "5ceac9bff6f4ccccf920f468e4928c54a8395d1c7f5eb3a3d0693540c508ab9b",
+            "chunkSha256": "7ec755474e818c5fecdce96cbd364bea37afcdb5620f89b88c81db4f7686986a"
+          },
+          {
+            "id": "f1d28ffd-5c6d-48cb-ae86-256208aca6a9",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "5a88872abc0f7f88cb6192162bc8ca0d0bf815304380e4e71c723957387fbc1d",
+            "chunkSha256": "04c278958c156d061fa466808e61037c6a73d03f1ce4e5484967b6c5ba4cb084"
+          },
+          {
+            "id": "616b5d90-208a-4059-b8be-16c6fc4c1559",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "102c777e2fea9d1b1a99fb9783bbd109cc2faac06a4a28e6bdc3ed6d24cbcf30",
+            "chunkSha256": "2ebef94fa5b682d270d3228f867cc08128eedd849fda5493bb15eaa1ac59cfb7"
+          },
+          {
+            "id": "0cf3c49b-3338-49d1-9afb-3ae7411e037b",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "6fb48a362015f4085ccfb140eecb7fca301712aa5e18434999276b8035de4e87",
+            "chunkSha256": "5366f5a3f66f453898dfeff91c2fb5a65bf5e7c0072d969d6ca754259382b048"
+          },
+          {
+            "id": "9feaef02-f8a7-41f1-8cc6-6062e1d0000e",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "11c5f81c50a884d57922231061817a82bf165b3d3f209a3ba35b976beb5578c3",
+            "chunkSha256": "d4b2f47ebfadfd06bc6bbb88401d6e02feef6d9c6369b4c344912a6544f755fc"
+          },
+          {
+            "id": "27cf493d-f9cf-4d68-86fe-d0d17886aad0",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "a30a84a6ea95505bb62eab3a824ede5631a501ddd17df9837bf0db81ce074e64",
+            "chunkSha256": "4e11c9c9b9f8d232c33e802e1d0fd2c6816808d15e812f167e5f9ee382278a55"
+          },
+          {
+            "id": "aa5119e7-a404-421d-9e53-a7575d95bf23",
+            "documentId": "a1d1f7fb-29b9-4d62-a240-8a578c3262c3",
+            "documentVersionId": "999d2b4b-8122-49c1-9bc0-ca3d75e1ec65",
+            "contentHash": "0520e46b07d10b2a055f421fb8572a67c26900cc9f808f59c79b7471e4fedcc2",
+            "chunkSha256": "fbea49e68639986af32ef789c13d60d35c8aca298e2629d145a2ef97fd058357"
+          },
+          {
+            "id": "01cdc441-3218-49e6-8fce-dac477057c9b",
+            "documentId": null,
+            "documentVersionId": null,
+            "contentHash": "9a330f164fb4dfac8dddec992e71003490cb41a926b1dd1976cc5d6af9f4938a",
+            "chunkSha256": "a7d51d3df361f83fb5ee37a397cc6c48cd1bed829e3c3e43ad4becb82849d653"
+          }
+        ]
+      },
+      "historical": {
+        "hits": [
+          {
+            "id": "6257b6dd-9dcd-4b58-90b7-132ae5cc187c",
+            "documentId": "91e9962f-b2d1-4d74-ac3b-71db39251e54",
+            "documentVersionId": "c4bc443e-ad86-42c6-9b7b-31da6753b143",
+            "contentHash": "672f7e70dfd69fcebfddf36a62e05f503a18c384a5867b2c8ab7fe9b3f8dae90",
+            "chunkSha256": "dccdb51fa2935ddae499362deb60de3409f4ec08820017bebed34e27badb37ac"
+          }
+        ],
+        "downloadedByteSha256": "fba1c76b66ff30982e5281941ca1111eaeaeb092abb6dfbe1730bed3774f40b6",
+        "irNodesBeforeSha256": "82eeb1db95c2d276e922e1bb1c5d12169289d385ce451413d25b883b0ba43d82",
+        "irNodesAfterSha256": "82eeb1db95c2d276e922e1bb1c5d12169289d385ce451413d25b883b0ba43d82",
+        "semanticHash": "2481fd6fe0f051205cbcaaad9dd1ebf354c66c6c07a4a2e34e6affc9cfa21350"
+      },
+      "caches": {
+        "sourceRows": 1,
+        "sourceBeforeSha256": "88425424c60c1a995f89d42f95ca471a731ecd37832c9df097ad73ad193dc0ae",
+        "sourceAfterSha256": "88425424c60c1a995f89d42f95ca471a731ecd37832c9df097ad73ad193dc0ae",
+        "receiptRows": 1,
+        "receiptSha256": "68fda82fde3f6ac125a6cc61d61434b27758493eb7ca84f5129b1c96c2d8e630"
+      },
+      "work": {
+        "id": "45067ac8-b546-45f1-9a59-6b7dfc0f6cc7",
+        "status": 200,
+        "body": {
+          "work": {
+            "work": {
+              "id": "45067ac8-b546-45f1-9a59-6b7dfc0f6cc7",
+              "tenantId": "b4d2d31d-2f1d-4137-a994-ae3e9c81af9e",
+              "status": "received",
+              "sessionId": null,
+              "initialChannel": "console",
+              "initialInstruction": "Review the exact retained document source",
+              "executionModel": null,
+              "createdBy": "22c1bbc0-eaa9-498f-a497-02b9256534ca",
+              "currentOwnerId": "22c1bbc0-eaa9-498f-a497-02b9256534ca",
+              "assignedTo": null,
+              "authorityContext": {},
+              "activeContext": {
+                "sources": [
+                  {
+                    "documentId": "91e9962f-b2d1-4d74-ac3b-71db39251e54",
+                    "documentVersionId": "c4bc443e-ad86-42c6-9b7b-31da6753b143"
+                  }
+                ]
+              },
+              "idempotencyKey": null,
+              "finalOutcome": null,
+              "failure": null,
+              "recovery": null,
+              "createdAt": "2026-12-05T18:32:18.874Z",
+              "updatedAt": "2026-12-05T18:32:18.874Z"
+            },
+            "inputs": [
+              {
+                "id": "49fd31ef-a52e-48dd-b16d-b57a8bb15908",
+                "tenantId": "b4d2d31d-2f1d-4137-a994-ae3e9c81af9e",
+                "workId": "45067ac8-b546-45f1-9a59-6b7dfc0f6cc7",
+                "instructionId": "49fd31ef-a52e-48dd-b16d-b57a8bb15908",
+                "channel": "console",
+                "sessionId": null,
+                "instructionText": "Review the exact retained document source",
+                "createdBy": "22c1bbc0-eaa9-498f-a497-02b9256534ca",
+                "idempotencyKey": null,
+                "contextSnapshot": {
+                  "sources": [
+                    {
+                      "documentId": "91e9962f-b2d1-4d74-ac3b-71db39251e54",
+                      "documentVersionId": "c4bc443e-ad86-42c6-9b7b-31da6753b143"
+                    }
+                  ]
+                },
+                "contextSnapshotHash": "77a1ec470c6c0946844b1deaa53672e64644bad823d0d0750b669349934839d9",
+                "contextCapturedAt": "2026-12-05T18:32:18.874Z",
+                "createdAt": "2026-12-05T18:32:18.874Z"
+              }
+            ],
+            "plannerAttempts": [],
+            "planRevisions": [],
+            "actions": [],
+            "businessEffects": [],
+            "approvals": [],
+            "workflowRuns": [],
+            "workflowSteps": [],
+            "receipts": [
+              {
+                "id": "32c23371-8ad3-46c9-98d8-e6d10329758f",
+                "tenantId": "b4d2d31d-2f1d-4137-a994-ae3e9c81af9e",
+                "workflowRunId": null,
+                "workflowStepId": null,
+                "domainActionId": null,
+                "operationId": null,
+                "workId": "45067ac8-b546-45f1-9a59-6b7dfc0f6cc7",
+                "objective": "Historical source citation, no completion claim",
+                "evidence": [
+                  {
+                    "ref": "c4bc443e-ad86-42c6-9b7b-31da6753b143",
+                    "source": "document:91e9962f-b2d1-4d74-ac3b-71db39251e54",
+                    "timestamp": "2026-12-05T18:32:18.928Z",
+                    "byteSha256": "fba1c76b66ff30982e5281941ca1111eaeaeb092abb6dfbe1730bed3774f40b6",
+                    "documentId": "91e9962f-b2d1-4d74-ac3b-71db39251e54",
+                    "documentVersionId": "c4bc443e-ad86-42c6-9b7b-31da6753b143"
+                  }
+                ],
+                "policyApplied": null,
+                "riskTier": "medium",
+                "proposedAction": {},
+                "approval": {
+                  "required": false
+                },
+                "expectedResult": null,
+                "actualResult": {
+                  "output": {
+                    "sourceVersionId": "c4bc443e-ad86-42c6-9b7b-31da6753b143",
+                    "sourceDocumentId": "91e9962f-b2d1-4d74-ac3b-71db39251e54",
+                    "retainedSourceQuote": "paragraph word/document.xml#/w:document[1]/w:body[1]/w:p[1]\n{\"text\":\"python-docx was here!\",\"style\":\"Heading1\",\"attributes\":{\"w:rsidR\":\"00CC4B79\",\"w:rsidRDefault\":\"005A4D0D\"},\"editable\":true,\"revision\":null,\"numbering\":[],\"sourceId\":null}\n\nbookmark word/document.xml#/w:document[1]/w:body[1]/w:p[1]/w:bookmarkStart[1]\n{\"text\":\"\",\"style\":null,\"attributes\":{\"w:id\":\"0\",\"w:name\":\"_GoBack\"},\"editable\":true,\"revision\":null,\"numbering\":[],\"sourceId\":\"0\"}\n\nrun word/document.xml#/w:document[1]/w:body[1]/w:p[1]/w:r[1]\n{\"text\":\"python-docx was here!\",\"style\":null,\"attributes\":{},\"editable\":true,\"revision\":null,\"numbering\":[],\"sourceId\":null}\n\nparagraph word/document.xml#/w:document[1]/w:body[1]/w:p[2]\n{\"text\":\"python-docx was here too!\",\"style\":null,\"attributes\":{\"w:rsidR\":\"00CC4B79\",\"w:rsidRDefault\":\"005A4D0D\"},\"editable\":true,\"revision\":null,\"numbering\":[],\"sourceId\":null}\n\nrun word/document.xml#/w:document[1]/w:body[1]/w:p[2]/w:r[1]\n{\"text\":\"python-docx was here too!\",\"style\":null,\"attributes\":{},\"editable\":true,\"revision\":null,\"numbering\":[],\"sourceId\":null}\n\nsection word/document.xml#/w:document[1]/w:body[1]/w:sectPr[1]\n{\"text\":\"\",\"style\":null,\"attributes\":{\"w:rsidR\":\"00CC4B79\"},\"editable\":true,\"revision\":null,\"numbering\":[],\"sourceId\":null}"
+                  }
+                },
+                "failure": null,
+                "correlationId": null,
+                "llmCostUsd": null,
+                "businessEffectId": null,
+                "intendedEffectHash": null,
+                "authorizedEffectHash": null,
+                "executedEffectHash": null,
+                "verification": null,
+                "recoveryEffectId": null,
+                "createdAt": "2026-12-05T18:32:18.928Z",
+                "finalizedAt": "2026-12-05T18:32:18.928Z"
+              }
+            ],
+            "repairs": [],
+            "events": [
+              {
+                "id": "9ce01cc5-ae72-4712-9671-cbcd8743e694",
+                "tenantId": "b4d2d31d-2f1d-4137-a994-ae3e9c81af9e",
+                "workId": "45067ac8-b546-45f1-9a59-6b7dfc0f6cc7",
+                "seq": 1,
+                "eventType": "received",
+                "fromStatus": null,
+                "toStatus": "received",
+                "payload": {
+                  "actorId": "22c1bbc0-eaa9-498f-a497-02b9256534ca",
+                  "channel": "console",
+                  "authority": {},
+                  "sessionId": null
+                },
+                "createdAt": "2026-12-05T18:32:18.874Z"
+              }
+            ],
+            "queryExecutions": [],
+            "entityLinks": [
+              {
+                "id": "be328ea4-0e60-4131-94d2-f6d1e7b479cc",
+                "tenantId": "b4d2d31d-2f1d-4137-a994-ae3e9c81af9e",
+                "workId": "45067ac8-b546-45f1-9a59-6b7dfc0f6cc7",
+                "entityType": "user",
+                "entityId": "22c1bbc0-eaa9-498f-a497-02b9256534ca",
+                "relationship": "about",
+                "source": "work_intake.employee",
+                "createdAt": "2026-12-05T18:32:18.874Z"
+              }
+            ],
+            "operations": [],
+            "operationTargets": [],
+            "operationEvents": [],
+            "objectiveLoop": null,
+            "objectiveSteps": [],
+            "objectivePlannerAttempts": [],
+            "workforceAssignments": [],
+            "recoveryDecisions": [],
+            "eventWaits": [],
+            "wakeClaims": [],
+            "integrationEvents": [],
+            "read": {
+              "limit": 1000,
+              "complete": true,
+              "truncatedTables": []
+            },
+            "outcomePack": null
+          }
+        }
+      },
+      "receipt": {
+        "id": "32c23371-8ad3-46c9-98d8-e6d10329758f",
+        "ownerStatus": 200,
+        "peerStatus": 404,
+        "evidence": [
+          {
+            "ref": "c4bc443e-ad86-42c6-9b7b-31da6753b143",
+            "source": "document:91e9962f-b2d1-4d74-ac3b-71db39251e54",
+            "timestamp": "2026-12-05T18:32:18.928Z",
+            "byteSha256": "fba1c76b66ff30982e5281941ca1111eaeaeb092abb6dfbe1730bed3774f40b6",
+            "documentId": "91e9962f-b2d1-4d74-ac3b-71db39251e54",
+            "documentVersionId": "c4bc443e-ad86-42c6-9b7b-31da6753b143"
+          }
+        ],
+        "historicalTenantMemory": [
+          {
+            "id": "01cdc441-3218-49e6-8fce-dac477057c9b",
+            "source_doc_id": "receipt:32c23371-8ad3-46c9-98d8-e6d10329758f",
+            "document_id": null,
+            "document_version_id": null,
+            "chunk": "Historical source citation, no completion claim\n\nsourceVersionId: c4bc443e-ad86-42c6-9b7b-31da6753b143\nsourceDocumentId: 91e9962f-b2d1-4d74-ac3b-71db39251e54\nretainedSourceQuote: paragraph word/document.xml#/w:document[1]/w:body[1]/w:p[1]\n{\"text\":\"python-docx was here!\",\"style\":\"Heading1\",\"attributes\":{\"w:rsidR\":\"00CC4B79\",\"w:rsidRDefault\":\"005A4D0D\"},\"editable\":true,\"revision\":null,\"numbering\":[],\"sourceId\":null}\n\nbookmark word/document.xml#/w:document[1]/w:body[1]/w:p[1]/w:bookmarkStart[1]\n{\"text\":\"\",\"style\":null,\"attributes\":{\"w:id\":\"0\",\"w:name\":\"_GoBack\"},\"editable\":true,\"revision\":null,\"numbering\":[],\"sourceId\":\"0\"}\n\nrun word/document.xml#/w:document[1]/w:body[1]/w:p[1]/w:r[1]\n{\"text\":\"python-docx was here!\",\"style\":null,\"attributes\":{},\"editable\":true,\"revision\":null,\"numbering\":[],\"sourceId\":null}\n\nparagraph word/document.xml#/w:document[1]/w:body[1]/w:p[2]\n{\"text\":\"python-docx was here too!\",\"style\":null,\"attributes\":{\"w:rsidR\":\"00CC4B79\",\"w:rsidRDefault\":\"005A4D0D\"},\"editable\":true,\"revision\":null,\"numbering\":[],\"sourceId\":null}\n\nrun word/document.xml#/w:document[1]/w:body[1]/w:p[2]/w:r[1]\n{\"text\":\"python-docx was here too!\",\"style\":null,\"attributes\":{},\"editable\":true,\"revision\":null,\"numbering\":[],\"sourceId\":null}\n\nsection word/document.xml#/w:document[1]/w:body[1]/w:sectPr[1]\n{\"text\":\"\",\"style\":null,\"attributes\":{\"w:rsidR\":\"00CC4B79\"},\"editable\":true,\"revision\":null,\"numbering\":[],\"sourceId\":null}",
+            "content_hash": "9a330f164fb4dfac8dddec992e71003490cb41a926b1dd1976cc5d6af9f4938a",
+            "source_kind": "decision_receipt",
+            "provenance": {
+              "ingestion": "writeSemantic",
+              "receiptId": "32c23371-8ad3-46c9-98d8-e6d10329758f",
+              "sourceDocId": "receipt:32c23371-8ad3-46c9-98d8-e6d10329758f",
+              "workflowRunId": null,
+              "domainActionId": null
+            }
+          }
+        ]
+      },
+      "activeHold": {
+        "hold": {
+          "id": "5a174753-8ce4-47dd-ac21-e0831a521b41",
+          "reason": "Active investigation of the exact source",
+          "held_by": null,
+          "tenant_id": "b4d2d31d-2f1d-4137-a994-ae3e9c81af9e",
+          "created_at": "2026-12-05T18:32:18.968332+00:00",
+          "released_at": null,
+          "resource_id": "dc613847-3a91-419b-a555-afcdc11a15a7",
+          "resource_type": "job"
+        },
+        "heldRowBefore": {
+          "id": "dc613847-3a91-419b-a555-afcdc11a15a7",
+          "lane": "batch",
+          "type": "test",
+          "run_at": "2026-12-05T18:32:18.963121+00:00",
+          "status": "completed",
+          "payload": {
+            "tenantId": "b4d2d31d-2f1d-4137-a994-ae3e9c81af9e",
+            "sourceVersionId": "c4bc443e-ad86-42c6-9b7b-31da6753b143"
+          },
+          "attempts": 0,
+          "priority": 0,
+          "tenant_id": null,
+          "last_error": null,
+          "started_at": null,
+          "tenant_key": "__global__",
+          "accepted_at": "2026-12-05T18:32:18.963843+00:00",
+          "claim_fence": 0,
+          "claim_token": null,
+          "lease_owner": null,
+          "completed_at": "2026-08-27T18:32:18.963121+00:00",
+          "max_attempts": 3,
+          "retry_safety": "unsafe_legacy",
+          "tenant_scope": "global",
+          "workload_class": "BACKGROUND",
+          "idempotency_key": null,
+          "obligation_kind": "required",
+          "lease_expires_at": null,
+          "protocol_version": 1,
+          "lease_heartbeat_at": null,
+          "capacity_defer_count": 0,
+          "capacity_deferred_at": null,
+          "capacity_defer_reason": null,
+          "classification_reason": "legacy-safe-default:unknown-job-type",
+          "required_compute_epoch": 1,
+          "tenant_identity_source": "global",
+          "classification_policy_revision": 0
+        },
+        "heldRowAfter": {
+          "id": "dc613847-3a91-419b-a555-afcdc11a15a7",
+          "lane": "batch",
+          "type": "test",
+          "run_at": "2026-12-05T18:32:18.963121+00:00",
+          "status": "completed",
+          "payload": {
+            "tenantId": "b4d2d31d-2f1d-4137-a994-ae3e9c81af9e",
+            "sourceVersionId": "c4bc443e-ad86-42c6-9b7b-31da6753b143"
+          },
+          "attempts": 0,
+          "priority": 0,
+          "tenant_id": null,
+          "last_error": null,
+          "started_at": null,
+          "tenant_key": "__global__",
+          "accepted_at": "2026-12-05T18:32:18.963843+00:00",
+          "claim_fence": 0,
+          "claim_token": null,
+          "lease_owner": null,
+          "completed_at": "2026-08-27T18:32:18.963121+00:00",
+          "max_attempts": 3,
+          "retry_safety": "unsafe_legacy",
+          "tenant_scope": "global",
+          "workload_class": "BACKGROUND",
+          "idempotency_key": null,
+          "obligation_kind": "required",
+          "lease_expires_at": null,
+          "protocol_version": 1,
+          "lease_heartbeat_at": null,
+          "capacity_defer_count": 0,
+          "capacity_deferred_at": null,
+          "capacity_defer_reason": null,
+          "classification_reason": "legacy-safe-default:unknown-job-type",
+          "required_compute_epoch": 1,
+          "tenant_identity_source": "global",
+          "classification_policy_revision": 0
+        }
+      },
+      "consumers": [
+        {
+          "document_id": "91e9962f-b2d1-4d74-ac3b-71db39251e54",
+          "version_id": "c4bc443e-ad86-42c6-9b7b-31da6753b143",
+          "consumer_kind": "artifact_bytes",
+          "consumer_id": "c4bc443e-ad86-42c6-9b7b-31da6753b143",
+          "part_key": "",
+          "content_hash": "fba1c76b66ff30982e5281941ca1111eaeaeb092abb6dfbe1730bed3774f40b6"
+        },
+        {
+          "document_id": "91e9962f-b2d1-4d74-ac3b-71db39251e54",
+          "version_id": "c4bc443e-ad86-42c6-9b7b-31da6753b143",
+          "consumer_kind": "artifact_ir",
+          "consumer_id": "c4bc443e-ad86-42c6-9b7b-31da6753b143",
+          "part_key": "document-ir.v1",
+          "content_hash": "2481fd6fe0f051205cbcaaad9dd1ebf354c66c6c07a4a2e34e6affc9cfa21350"
+        },
+        {
+          "document_id": "91e9962f-b2d1-4d74-ac3b-71db39251e54",
+          "version_id": "c4bc443e-ad86-42c6-9b7b-31da6753b143",
+          "consumer_kind": "decision_receipt",
+          "consumer_id": "32c23371-8ad3-46c9-98d8-e6d10329758f",
+          "part_key": "evidence:1",
+          "content_hash": null
+        },
+        {
+          "document_id": "91e9962f-b2d1-4d74-ac3b-71db39251e54",
+          "version_id": "c4bc443e-ad86-42c6-9b7b-31da6753b143",
+          "consumer_kind": "embedding_cache",
+          "consumer_id": "b3336ced-9c7a-4b04-bfa1-79000ae2e928",
+          "part_key": "6257b6dd-9dcd-4b58-90b7-132ae5cc187c",
+          "content_hash": "672f7e70dfd69fcebfddf36a62e05f503a18c384a5867b2c8ab7fe9b3f8dae90"
+        },
+        {
+          "document_id": "91e9962f-b2d1-4d74-ac3b-71db39251e54",
+          "version_id": "c4bc443e-ad86-42c6-9b7b-31da6753b143",
+          "consumer_kind": "memory_chunk",
+          "consumer_id": "6257b6dd-9dcd-4b58-90b7-132ae5cc187c",
+          "part_key": "",
+          "content_hash": "672f7e70dfd69fcebfddf36a62e05f503a18c384a5867b2c8ab7fe9b3f8dae90"
+        }
+      ],
+      "suspendedReads": {
+        "nativeStatus": 403,
+        "receiptStatus": 403
+      }
+    },
+    "freshProcessReads": {
+      "first": {
+        "pid": 450,
+        "current": [],
+        "historical": [
+          {
+            "id": "8b8e849e-225e-4196-ae5c-d4286cdf0eef",
+            "contentHash": "672f7e70dfd69fcebfddf36a62e05f503a18c384a5867b2c8ab7fe9b3f8dae90",
+            "versionId": "23496110-9af0-42bf-898d-893dc778ae02"
+          }
+        ],
+        "bytesSha256": "fba1c76b66ff30982e5281941ca1111eaeaeb092abb6dfbe1730bed3774f40b6"
+      },
+      "restarted": {
+        "pid": 473,
+        "current": [],
+        "historical": [
+          {
+            "id": "8b8e849e-225e-4196-ae5c-d4286cdf0eef",
+            "contentHash": "672f7e70dfd69fcebfddf36a62e05f503a18c384a5867b2c8ab7fe9b3f8dae90",
+            "versionId": "23496110-9af0-42bf-898d-893dc778ae02"
+          }
+        ],
+        "bytesSha256": "fba1c76b66ff30982e5281941ca1111eaeaeb092abb6dfbe1730bed3774f40b6"
+      }
+    },
+    "restoreAuthorityIdentity": {
+      "sameUrlRejected": true,
+      "insufficientMaintenancePrivilegesRejected": true,
+      "priorPublicIdentityExecution": true,
+      "tcpUnixAliasRejected": false,
+      "alternateTcpAliasRejected": true,
+      "socketCheck": "No locally available TCP/Unix socket pair"
+    },
+    "snapshotRecovery": {
+      "archivedSource": {
+        "documentId": "cfba0ef8-9cfa-4bd1-ab73-1d5620a6b99f",
+        "versionId": "90028bb1-7161-419c-be17-f03f61f2a70c"
+      },
+      "eligibleSource": {
+        "documentId": "e72d557d-93cc-4d20-9f47-93f4f3aabf4e",
+        "versionId": "730b035f-2f74-4880-bddf-72dde7509940"
+      },
+      "restoreResult": {
+        "restoredTables": 624,
+        "restoredRows": 5417,
+        "disposition": {
+          "authorityRowsRead": 361,
+          "targetSchemaRowsRead": 281,
+          "eventsReplayed": 2,
+          "tombstonesApplied": 1,
+          "sourceRowsUpdated": 1,
+          "realtimeCursorsReset": 18,
+          "operationalDeltasDeleted": 1
+        }
+      },
+      "current": [
+        {
+          "id": "990271ff-e9e9-4c13-bd6c-51785e3676d7",
+          "documentId": "e72d557d-93cc-4d20-9f47-93f4f3aabf4e",
+          "documentVersionId": "730b035f-2f74-4880-bddf-72dde7509940",
+          "contentHash": "d710e14ea27d8f133e42e61f787e46a3014e8c0ebf334db6c39cbe97e8b01620"
+        },
+        {
+          "id": "414c8d9e-2836-4191-9df5-8d02daf9f125",
+          "documentId": "e72d557d-93cc-4d20-9f47-93f4f3aabf4e",
+          "documentVersionId": "730b035f-2f74-4880-bddf-72dde7509940",
+          "contentHash": "d270fb313f1b778817a501526d4f6aa5b4cada9796cbed117e69bdc29b830172"
+        },
+        {
+          "id": "9a472b4c-9ac2-43bb-858f-76c2ebb05713",
+          "documentId": "e72d557d-93cc-4d20-9f47-93f4f3aabf4e",
+          "documentVersionId": "730b035f-2f74-4880-bddf-72dde7509940",
+          "contentHash": "5ceac9bff6f4ccccf920f468e4928c54a8395d1c7f5eb3a3d0693540c508ab9b"
+        },
+        {
+          "id": "01e41ebf-fa47-4a10-8121-f3b9e363dccf",
+          "documentId": "e72d557d-93cc-4d20-9f47-93f4f3aabf4e",
+          "documentVersionId": "730b035f-2f74-4880-bddf-72dde7509940",
+          "contentHash": "5a88872abc0f7f88cb6192162bc8ca0d0bf815304380e4e71c723957387fbc1d"
+        },
+        {
+          "id": "a15c23f2-40c3-46d4-8764-6fc6c83bedbb",
+          "documentId": "e72d557d-93cc-4d20-9f47-93f4f3aabf4e",
+          "documentVersionId": "730b035f-2f74-4880-bddf-72dde7509940",
+          "contentHash": "102c777e2fea9d1b1a99fb9783bbd109cc2faac06a4a28e6bdc3ed6d24cbcf30"
+        },
+        {
+          "id": "f3c2cee3-0cd0-47b6-adac-4c72dbc10703",
+          "documentId": "e72d557d-93cc-4d20-9f47-93f4f3aabf4e",
+          "documentVersionId": "730b035f-2f74-4880-bddf-72dde7509940",
+          "contentHash": "6fb48a362015f4085ccfb140eecb7fca301712aa5e18434999276b8035de4e87"
+        },
+        {
+          "id": "51898ffa-9a0c-4b69-9aa9-be04d2c9f0dd",
+          "documentId": "e72d557d-93cc-4d20-9f47-93f4f3aabf4e",
+          "documentVersionId": "730b035f-2f74-4880-bddf-72dde7509940",
+          "contentHash": "11c5f81c50a884d57922231061817a82bf165b3d3f209a3ba35b976beb5578c3"
+        },
+        {
+          "id": "524e1505-1239-480f-b821-50304d121ad7",
+          "documentId": "e72d557d-93cc-4d20-9f47-93f4f3aabf4e",
+          "documentVersionId": "730b035f-2f74-4880-bddf-72dde7509940",
+          "contentHash": "a30a84a6ea95505bb62eab3a824ede5631a501ddd17df9837bf0db81ce074e64"
+        },
+        {
+          "id": "3186f829-2fa4-49f4-b976-2dd09bc8bd54",
+          "documentId": "e72d557d-93cc-4d20-9f47-93f4f3aabf4e",
+          "documentVersionId": "730b035f-2f74-4880-bddf-72dde7509940",
+          "contentHash": "0520e46b07d10b2a055f421fb8572a67c26900cc9f808f59c79b7471e4fedcc2"
+        },
+        {
+          "id": "8bac7d77-8070-4fa5-bad9-af688617ef40",
+          "documentId": "e72d557d-93cc-4d20-9f47-93f4f3aabf4e",
+          "documentVersionId": "730b035f-2f74-4880-bddf-72dde7509940",
+          "contentHash": "e6c3aa41e70466657ab82746350b06c13125b9e839748968309925680374afd6"
+        }
+      ],
+      "historical": [
+        {
+          "id": "a4056f08-2abe-4cdf-88be-f83c6537705c",
+          "documentId": "cfba0ef8-9cfa-4bd1-ab73-1d5620a6b99f",
+          "documentVersionId": "90028bb1-7161-419c-be17-f03f61f2a70c",
+          "contentHash": "672f7e70dfd69fcebfddf36a62e05f503a18c384a5867b2c8ab7fe9b3f8dae90"
+        }
+      ],
+      "originalByteSha256": "fba1c76b66ff30982e5281941ca1111eaeaeb092abb6dfbe1730bed3774f40b6",
+      "restoredByteSha256": "fba1c76b66ff30982e5281941ca1111eaeaeb092abb6dfbe1730bed3774f40b6",
+      "heldExactTimestampAndJson": {
+        "completed_at": "2020-01-02 03:04:05.123456+00",
+        "payload": {
+          "marker": {
+            "data": [
+              0,
+              1,
+              255
+            ],
+            "type": "Buffer"
+          },
+          "tenantId": "b4d2d31d-2f1d-4137-a994-ae3e9c81af9e"
+        }
+      },
+      "reconciliation": {
+        "inbox": [
+          {
+            "row": {
+              "id": "778580c5-3049-4d41-b274-c85301aaec1f",
+              "status": "unmatched",
+              "event_id": "fcd0773e-a744-4f15-8c7f-3c3bddd0a0fe",
+              "provider": "retention-disposition-fixture",
+              "tenant_id": "b4d2d31d-2f1d-4137-a994-ae3e9c81af9e",
+              "received_at": "2020-01-02T03:04:05.123456+00:00",
+              "payload_hash": "dafca5cddeb9d378edab9592b44070e034444029a9ef4ae557b8429bad32ca0b",
+              "matched_step_id": null,
+              "envelope_version": 1
+            }
+          }
+        ],
+        "cases": [
+          {
+            "row": {
+              "id": "80a28754-a321-41d9-855b-7b3eea4bb88e",
+              "status": "open",
+              "details": {
+                "eventId": "fcd0773e-a744-4f15-8c7f-3c3bddd0a0fe",
+                "provider": "retention-disposition-fixture"
+              },
+              "version": 1,
+              "case_type": "unmatched_inbox_event",
+              "tenant_id": "b4d2d31d-2f1d-4137-a994-ae3e9c81af9e",
+              "created_at": "2020-01-02T03:04:05.123456+00:00",
+              "resolution": null,
+              "resolved_at": null,
+              "resolved_by": null,
+              "classification": null,
+              "integration_id": null,
+              "source_link_id": null,
+              "related_step_id": null,
+              "authoritative_side": null,
+              "business_effect_id": null,
+              "resolution_outcome": null,
+              "resolution_evidence": null,
+              "resolution_provider": null,
+              "related_inbox_event_id": "778580c5-3049-4d41-b274-c85301aaec1f",
+              "related_outbox_event_id": null,
+              "resolution_integration_id": null,
+              "related_external_operation_id": null
+            }
+          }
+        ]
+      },
+      "staleCursorStatuses": [
+        409,
+        409
+      ],
+      "oldScope": "b75767f5-dc17-4751-b563-36b10e16685c",
+      "restoredScope": "3e6af374-cd30-46e6-9314-e2889218c7f0",
+      "freshMutationId": "0b82fa00-31a9-41e0-a0a7-9fab46139920",
+      "observedFreshDeltas": [
+        {
+          "cursor": "3e6af374-cd30-46e6-9314-e2889218c7f0:38",
+          "changeType": "domain_actions.insert",
+          "priority": "normal",
+          "entityRefs": [
+            {
+              "entityType": "domain_action",
+              "entityId": "0b82fa00-31a9-41e0-a0a7-9fab46139920"
+            }
+          ],
+          "workId": null,
+          "projectionTags": [
+            "actions",
+            "approvals",
+            "work",
+            "receipts",
+            "activity",
+            "queries"
+          ],
+          "occurredAt": "2026-12-05T18:32:31.472Z"
+        }
+      ],
+      "retainedRecentDelta": {
+        "seq": 37,
+        "work_id": null,
+        "priority": "normal",
+        "tenant_id": "b4d2d31d-2f1d-4137-a994-ae3e9c81af9e",
+        "change_type": "source_probe.insert",
+        "entity_refs": [],
+        "occurred_at": "2026-12-05T18:32:28.210681+00:00",
+        "projection_tags": []
+      },
+      "expiredDeltaRows": []
+    }
+  }
+}

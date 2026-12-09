@@ -1,0 +1,318 @@
+{
+  "schema": "finnor.retention-cost.v1",
+  "phase": "grow",
+  "scale": 100,
+  "tenantId": "11111111-3333-4333-8333-111111111111",
+  "unrelatedJobs": 100000,
+  "unrelatedArtifacts": 100000,
+  "seedMs": 35822.308266,
+  "before": {
+    "wal_lsn": "0/9C4270D8",
+    "database_bytes": "57210559",
+    "index_bytes": "15974400"
+  },
+  "after": {
+    "wal_lsn": "0/AE7CED98",
+    "database_bytes": "207738559",
+    "index_bytes": "49700864"
+  },
+  "seedWalBytes": "305822912",
+  "retained": {
+    "rowsRead": 200031,
+    "artifacts": {
+      "rows": 100008,
+      "digest": "6c2485498836dfda33ea5982de1845f2cf92ebc5e83b84fbed95194296d26ff9",
+      "affected": [
+        {
+          "id": "1691e6f4-98fe-231d-a5e9-fcc58d7a189d",
+          "run_id": "5f4acd47-9e02-887f-0b68-92fc5fc0f7c6",
+          "kind": "download",
+          "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "size_bytes": 18079,
+          "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27",
+          "storage_ref": "disposable/source/1",
+          "content": {
+            "byteLength": 18079,
+            "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27"
+          },
+          "metadata": {
+            "corpus": "affected",
+            "ordinal": 1,
+            "documentId": "aa20b98d-5fc3-465c-bee2-1d92eec359ac",
+            "documentVersionId": "a14cb7b3-dff2-4273-af14-8247a1494071"
+          },
+          "created_at": "2026-08-07 17:55:30.854937+00"
+        },
+        {
+          "id": "1a35649d-6693-e55e-8449-6d04c22ae6a5",
+          "run_id": "5f4acd47-9e02-887f-0b68-92fc5fc0f7c6",
+          "kind": "download",
+          "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "size_bytes": 18079,
+          "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27",
+          "storage_ref": "disposable/source/8",
+          "content": {
+            "byteLength": 18079,
+            "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27"
+          },
+          "metadata": {
+            "corpus": "affected",
+            "ordinal": 8,
+            "documentId": "aa20b98d-5fc3-465c-bee2-1d92eec359ac",
+            "documentVersionId": "a14cb7b3-dff2-4273-af14-8247a1494071"
+          },
+          "created_at": "2026-08-07 17:55:30.858987+00"
+        },
+        {
+          "id": "1d175dec-b4d9-9e5e-f51c-933a398fc5b3",
+          "run_id": "5f4acd47-9e02-887f-0b68-92fc5fc0f7c6",
+          "kind": "download",
+          "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "size_bytes": 18079,
+          "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27",
+          "storage_ref": "disposable/source/2",
+          "content": {
+            "byteLength": 18079,
+            "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27"
+          },
+          "metadata": {
+            "corpus": "affected",
+            "ordinal": 2,
+            "documentId": "aa20b98d-5fc3-465c-bee2-1d92eec359ac",
+            "documentVersionId": "a14cb7b3-dff2-4273-af14-8247a1494071"
+          },
+          "created_at": "2026-08-07 17:55:30.855996+00"
+        },
+        {
+          "id": "1f7840a8-c272-fdb8-def2-410de06b8e8f",
+          "run_id": "5f4acd47-9e02-887f-0b68-92fc5fc0f7c6",
+          "kind": "download",
+          "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "size_bytes": 18079,
+          "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27",
+          "storage_ref": "disposable/source/6",
+          "content": {
+            "byteLength": 18079,
+            "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27"
+          },
+          "metadata": {
+            "corpus": "affected",
+            "ordinal": 6,
+            "documentId": "aa20b98d-5fc3-465c-bee2-1d92eec359ac",
+            "documentVersionId": "a14cb7b3-dff2-4273-af14-8247a1494071"
+          },
+          "created_at": "2026-08-07 17:55:30.858054+00"
+        },
+        {
+          "id": "42d58509-a5d8-34e8-1e8c-6142cec6b129",
+          "run_id": "5f4acd47-9e02-887f-0b68-92fc5fc0f7c6",
+          "kind": "download",
+          "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "size_bytes": 18079,
+          "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27",
+          "storage_ref": "disposable/source/4",
+          "content": {
+            "byteLength": 18079,
+            "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27"
+          },
+          "metadata": {
+            "corpus": "affected",
+            "ordinal": 4,
+            "documentId": "aa20b98d-5fc3-465c-bee2-1d92eec359ac",
+            "documentVersionId": "a14cb7b3-dff2-4273-af14-8247a1494071"
+          },
+          "created_at": "2026-08-07 17:55:30.857039+00"
+        },
+        {
+          "id": "9d7e0018-ff95-316a-abb2-20180a6f0bda",
+          "run_id": "5f4acd47-9e02-887f-0b68-92fc5fc0f7c6",
+          "kind": "download",
+          "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "size_bytes": 18079,
+          "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27",
+          "storage_ref": "disposable/source/7",
+          "content": {
+            "byteLength": 18079,
+            "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27"
+          },
+          "metadata": {
+            "corpus": "affected",
+            "ordinal": 7,
+            "documentId": "aa20b98d-5fc3-465c-bee2-1d92eec359ac",
+            "documentVersionId": "a14cb7b3-dff2-4273-af14-8247a1494071"
+          },
+          "created_at": "2026-08-07 17:55:30.858527+00"
+        },
+        {
+          "id": "a34e99ed-776c-adfe-3296-46f083fd3f30",
+          "run_id": "5f4acd47-9e02-887f-0b68-92fc5fc0f7c6",
+          "kind": "download",
+          "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "size_bytes": 18079,
+          "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27",
+          "storage_ref": "disposable/source/5",
+          "content": {
+            "byteLength": 18079,
+            "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27"
+          },
+          "metadata": {
+            "corpus": "affected",
+            "ordinal": 5,
+            "documentId": "aa20b98d-5fc3-465c-bee2-1d92eec359ac",
+            "documentVersionId": "a14cb7b3-dff2-4273-af14-8247a1494071"
+          },
+          "created_at": "2026-08-07 17:55:30.857579+00"
+        },
+        {
+          "id": "dc491986-6087-665a-487e-4d3eaf544a51",
+          "run_id": "5f4acd47-9e02-887f-0b68-92fc5fc0f7c6",
+          "kind": "download",
+          "mime_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "size_bytes": 18079,
+          "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27",
+          "storage_ref": "disposable/source/3",
+          "content": {
+            "byteLength": 18079,
+            "sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27"
+          },
+          "metadata": {
+            "corpus": "affected",
+            "ordinal": 3,
+            "documentId": "aa20b98d-5fc3-465c-bee2-1d92eec359ac",
+            "documentVersionId": "a14cb7b3-dff2-4273-af14-8247a1494071"
+          },
+          "created_at": "2026-08-07 17:55:30.856569+00"
+        }
+      ]
+    },
+    "jobs": {
+      "rows": 100009,
+      "digest": "3dc29a5ba8f9658ca830bb7c50775d38587040cf5f3a557451107c092877fa98",
+      "affected": [
+        {
+          "id": "10257543-4036-304e-9686-7f3fda772a5c",
+          "payload": {
+            "corpus": "affected",
+            "ordinal": 6,
+            "tenantId": "11111111-3333-4333-8333-111111111111",
+            "sourceVersionId": "dd6e9034-b869-4388-95ea-97b0f2bedfba"
+          },
+          "status": "completed",
+          "completed_at": "2026-08-07 17:55:26.759498+00"
+        },
+        {
+          "id": "2317a1de-7da7-0ae1-4740-29bc86960ed1",
+          "payload": {
+            "corpus": "affected",
+            "ordinal": 1,
+            "tenantId": "11111111-3333-4333-8333-111111111111",
+            "sourceVersionId": "dd6e9034-b869-4388-95ea-97b0f2bedfba"
+          },
+          "status": "completed",
+          "completed_at": "2026-08-07 17:55:26.751438+00"
+        },
+        {
+          "id": "2a3031ac-9fba-a897-838a-ae6ccdce8f35",
+          "payload": {
+            "corpus": "affected",
+            "ordinal": 5,
+            "tenantId": "11111111-3333-4333-8333-111111111111",
+            "sourceVersionId": "dd6e9034-b869-4388-95ea-97b0f2bedfba"
+          },
+          "status": "completed",
+          "completed_at": "2026-08-07 17:55:26.759426+00"
+        },
+        {
+          "id": "75066164-7513-9c94-6ba7-8528b9d2ca66",
+          "payload": {
+            "corpus": "affected",
+            "ordinal": 7,
+            "tenantId": "11111111-3333-4333-8333-111111111111",
+            "sourceVersionId": "dd6e9034-b869-4388-95ea-97b0f2bedfba"
+          },
+          "status": "completed",
+          "completed_at": "2026-08-07 17:55:26.759562+00"
+        },
+        {
+          "id": "80e6430c-2fc5-c23c-4595-1ce729e7c7b7",
+          "payload": {
+            "corpus": "affected",
+            "ordinal": 2,
+            "tenantId": "11111111-3333-4333-8333-111111111111",
+            "sourceVersionId": "dd6e9034-b869-4388-95ea-97b0f2bedfba"
+          },
+          "status": "completed",
+          "completed_at": "2026-08-07 17:55:26.758646+00"
+        },
+        {
+          "id": "96577af7-b0e7-6848-b938-7a15d9e54d84",
+          "payload": {
+            "corpus": "affected",
+            "ordinal": 9,
+            "tenantId": "11111111-3333-4333-8333-111111111111",
+            "sourceVersionId": "dd6e9034-b869-4388-95ea-97b0f2bedfba"
+          },
+          "status": "completed",
+          "completed_at": "2026-08-07 17:55:26.759885+00"
+        },
+        {
+          "id": "a139c4ab-b8ae-eb45-d34f-720ffdcb57a6",
+          "payload": {
+            "corpus": "affected",
+            "ordinal": 4,
+            "tenantId": "11111111-3333-4333-8333-111111111111",
+            "sourceVersionId": "dd6e9034-b869-4388-95ea-97b0f2bedfba"
+          },
+          "status": "completed",
+          "completed_at": "2026-08-07 17:55:26.759344+00"
+        },
+        {
+          "id": "aa28673f-8c0b-a360-a69e-0a5d8f6ae514",
+          "payload": {
+            "corpus": "affected",
+            "ordinal": 8,
+            "tenantId": "11111111-3333-4333-8333-111111111111",
+            "sourceVersionId": "dd6e9034-b869-4388-95ea-97b0f2bedfba"
+          },
+          "status": "completed",
+          "completed_at": "2026-08-07 17:55:26.759806+00"
+        },
+        {
+          "id": "bde1fc3c-f62d-95d9-ac0f-28868bd52a61",
+          "payload": {
+            "corpus": "affected",
+            "ordinal": 3,
+            "tenantId": "11111111-3333-4333-8333-111111111111",
+            "sourceVersionId": "dd6e9034-b869-4388-95ea-97b0f2bedfba"
+          },
+          "status": "completed",
+          "completed_at": "2026-08-07 17:55:26.759178+00"
+        }
+      ]
+    },
+    "held": [
+      {
+        "resource_type": "job",
+        "resource_id": "96577af7-b0e7-6848-b938-7a15d9e54d84",
+        "reason": "Active source investigation",
+        "released_at": null
+      }
+    ],
+    "sourceDigest": "ce51e5022fba7398835c2cabc7ae13540e07663fa5d82066dce2201304531431",
+    "sourceVersions": [
+      {
+        "id": "a14cb7b3-dff2-4273-af14-8247a1494071",
+        "document_id": "aa20b98d-5fc3-465c-bee2-1d92eec359ac",
+        "byte_sha256": "5a4cb270680d1365688073e4816be98c2ab1a7ba2921d86cb3efadca97a72d27"
+      },
+      {
+        "id": "dd6e9034-b869-4388-95ea-97b0f2bedfba",
+        "document_id": "02746637-2b1c-4071-b61d-b8851ee6e129",
+        "byte_sha256": "fba1c76b66ff30982e5281941ca1111eaeaeb092abb6dfbe1730bed3774f40b6"
+      }
+    ],
+    "chunkDigest": "aeea1126f2fb15aa2ff408e2c2f24004c6d1c66a10652e6f09d2d8986169ee83",
+    "chunkRows": 11,
+    "ms": 1086.1505529999995
+  }
+}

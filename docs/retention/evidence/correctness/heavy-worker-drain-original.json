@@ -1,0 +1,107 @@
+{
+  "status": "PASS",
+  "release": "df81c1dbc073de7e28fd7e02e628c6b218d3e02c",
+  "hashes": {
+    "apps/worker/src/index.ts": "26621382574fe275d75c9fbf007a8110ecd016cc25bd4995bf6f99c78ef04fc4",
+    "apps/worker/src/queue.ts": "744b416e2c7a092b3656881626e2292afa633874acca7a25329f0ab687e3f616",
+    "scripts/audits/verify-heavy-worker-drain.mts": "3ebbb82b9ceca3bea2af7369056597b2542fbd7c6b700f64d8fd1302a826791e"
+  },
+  "results": [
+    {
+      "check": "fixture",
+      "observed": {
+        "role": "finnor_worker",
+        "postgres_version": "PostgreSQL 18.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit"
+      }
+    },
+    {
+      "check": "idle exits",
+      "observed": {
+        "code": 0,
+        "signal": null,
+        "durationMs": 14591
+      }
+    },
+    {
+      "check": "wrong class refused",
+      "observed": {
+        "code": 1,
+        "signal": null,
+        "durationMs": 6306
+      }
+    },
+    {
+      "check": "registered retention handler, lane and due-time isolation",
+      "observed": {
+        "completed": {
+          "code": 0,
+          "signal": null,
+          "durationMs": 6249
+        },
+        "due": {
+          "status": "completed",
+          "fence": 1,
+          "worker": null,
+          "outcomes": [
+            "completed"
+          ]
+        }
+      }
+    },
+    {
+      "check": "termination drains the in-flight handler",
+      "observed": {
+        "finished": {
+          "code": 0,
+          "signal": null,
+          "durationMs": 6480
+        },
+        "job": {
+          "status": "completed",
+          "fence": 1,
+          "worker": null,
+          "outcomes": [
+            "completed"
+          ]
+        }
+      }
+    },
+    {
+      "check": "recover physical process loss through the durable lease",
+      "observed": {
+        "recovery": {
+          "code": 0,
+          "signal": null,
+          "durationMs": 6542
+        },
+        "recovered": {
+          "status": "queued",
+          "fence": 1,
+          "worker": null,
+          "outcomes": [
+            "lease_lost"
+          ]
+        },
+        "resumed": {
+          "status": "completed",
+          "fence": 2,
+          "worker": null,
+          "outcomes": [
+            "lease_lost",
+            "completed"
+          ]
+        }
+      }
+    },
+    {
+      "check": "batch limit leaves remaining work durable",
+      "observed": {
+        "firstRunCompleted": 16,
+        "firstRunQueued": 1,
+        "nextRunCompleted": 1
+      }
+    }
+  ],
+  "rerun": "From finnor-os: node --import=tsx scripts/audits/verify-heavy-worker-drain.mts --out <external directory>",
+  "scope": "Production HEAVY worker entrypoint, restricted worker role, disposable PostgreSQL and synthetic retention inputs."
+}
