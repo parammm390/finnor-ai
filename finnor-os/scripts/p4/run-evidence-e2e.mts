@@ -74,6 +74,36 @@ try{
   if(process.env.FINNOR_P4_BROWSER==='1')await (await import('./browser-fixture.mts')).browserFixture({tenant,actor,ctx,companies,series,observations,sourceRef,queue,repo,admin});
   if(process.env.FINNOR_P4_BROWSER!=='1'){
   const original:any={};
+  await test('canvas-revenue-material-claims',{},'only scoped witnesses qualify the exact calculation; changes redact old results, and replay cannot bypass current rights',async()=>{
+   const metricKey='reported_revenue',metricSeriesId=String((await createMetricSeries(ctx,{subjectType:'external_organization',subjectId:companies.A,metricKey,name:'Reported revenue',unit:'currency',currencyCode:'USD',frequency:'annual'})).row.id);
+   const revenue=await recordMetricObservation(ctx,{metricSeriesId,periodStart:new Date(periodStart),periodEnd:new Date(periodEnd),value:{type:'number',value:'105.50'},evidence:sourceRef});
+   const sources=await handles('A',[{inputId:'revenue',source:descriptor('A',metricKey)}]);
+   const done=await finish(await submit('A',{handles:sources,program:{schema:'finnor.derivation-ir.v1',nodes:[
+    {id:'revenueRows',op:'source',inputId:'revenue'},{id:'revenue',op:'unique',input:'revenueRows'},
+   ],outputs:['revenue']},acceptance:{selectedUniverse:'COMPLETE',absoluteTolerance:'0',materialOutputs:['revenue']}}));
+   assert.equal(done.status,'TESTED');
+   const [claim]=done.claims;
+   assert.equal(claim.presence,'PRESENT');assert.equal(claim.freshness,'CURRENT');assert.equal(claim.checkOutcome,'PASSED');
+   assert.equal(claim.sufficiency,'SUFFICIENT_FOR_CALCULATION');assert.equal(claim.output.value,'105.5');
+   assert.equal(claim.inputs[0].witnesses[0].recordId,String(revenue.row.id));assert(claim.checkerReceipt.checks.length);
+   const witness=await api('evidence-witness',{queryId:done.queryId,output:'revenue'});assert.equal(witness.status,200);
+   await restateMetricObservation(ctx,{priorObservationId:String(revenue.row.id),expectedVersion:1,replacement:{value:{type:'number',value:'110'},evidence:sourceRef}});
+   const old=await api('evidence-read',{queryId:done.queryId});assert.equal(old.body.status,'INVALIDATED');
+   assert.equal(old.body.derivation,null);
+   assert.equal(old.body.claims[0].verifiedThen,true);assert.equal(old.body.claims[0].recheckRequired,true);
+   assert.equal(old.body.claims[0].output,null);assert.deepEqual(old.body.claims[0].inputs,[]);assert.equal(old.body.claims[0].checkerReceipt,null);
+   assert.equal((await api('evidence-witness',{queryId:done.queryId,output:'revenue'})).status,422);
+   const replay=await api('evidence-replay',{queryId:done.queryId,idempotencyKey:randomUUID()});assert.equal(replay.status,202,JSON.stringify(replay));
+   const fresh=await finish(replay.body);assert.equal(fresh.claims[0].output.value,'110');
+   await admin.query("UPDATE finnor_os.users SET status='suspended' WHERE tenant_id=$1 AND id=$2",[tenant,actor]);
+   try{
+    const denied=await api('evidence-replay',{queryId:fresh.queryId,idempotencyKey:randomUUID()});
+    assert([401,403,404].includes(denied.status));assert(!denied.body.claims);
+   }finally{
+    await admin.query("UPDATE finnor_os.users SET status='active' WHERE tenant_id=$1 AND id=$2",[tenant,actor]);
+   }
+   return {pinned:true,historyRedacted:true,replayedNewValue:true,revokedReplayDenied:true};
+  });
   await test('exact-original-A-B-C',fixture,'A 50/3.5, B50/2, C45/3, complete selected universe and actual exact row/version witnesses',async()=>{for(const name of ['A','B','C'] as const){const done=await finish(await submit(name));assert.equal(done.status,'TESTED',JSON.stringify(done));assert.equal(value(done,'equity'),expected[name].equity);assert.equal(value(done,'leverage'),expected[name].leverage);assert.equal(done.derivation.result.outputs.equity.truthClass,'DERIVED_VALUE');assert(done.derivation.witnesses.length>=3);assert(done.derivation.independentChecks.every((c:any)=>c.status==='PASS'));original[name]=done;}return original;});
   await (await import('./incumbent-comparison.mts')).incumbentComparison({test,ctx,actor,companies,sourceRef,submit,finish,expected});
   await test('wrong-entity-and-period',{numerator:'A debt annual',denominator:'B EBITDA quarterly'},'valid sources with a wrong subject and period cannot produce a usable leverage',async()=>{const quarter=String((await createMetricSeries(ctx,{subjectType:'external_organization',subjectId:companies.B,metricKey:'quarterly_ebitda',name:'B quarterly',unit:'currency',currencyCode:'USD',frequency:'quarterly'})).row.id);await recordMetricObservation(ctx,{metricSeriesId:quarter,periodStart:new Date('2025-10-01T00:00:00.000Z'),periodEnd:new Date(periodEnd),value:{type:'number',value:'5'},evidence:sourceRef});const descriptors=['EV','debt'].map(m=>({inputId:m,source:descriptor('A',m)}));descriptors.push({inputId:'EBITDA',source:descriptor('B','quarterly_ebitda',{periodStart:'2025-10-01T00:00:00.000Z',frequency:'quarterly'})});const hs=await handles('A',descriptors);const done=await finish(await submit('A',{handles:hs}));assert.notEqual(done.status,'TESTED');assert(!value(done,'leverage'));assert.match(JSON.stringify(done),/ENTITY|PERIOD|SCOPE/);return done;});
