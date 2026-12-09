@@ -356,6 +356,7 @@ export async function prepareEmployeeConversationTurn(params: {
   activeContext?: Record<string, unknown>;
   workId?: string;
   workInputId?: string;
+  deterministicRead?: boolean;
 }): Promise<PreparedEmployeeConversationTurn> {
   const employeeId = await resolveCanonicalHumanPrincipal(params.ctx);
   const existing = params.threadId
@@ -390,7 +391,7 @@ export async function prepareEmployeeConversationTurn(params: {
       canonical: false,
     },
   });
-  await mirrorConversationMessageToZep({
+  if (!params.deterministicRead) await mirrorConversationMessageToZep({
     tenantId: params.ctx.tenantId,
     employeeId,
     threadId: thread.id,
@@ -473,7 +474,7 @@ export async function prepareEmployeeConversationTurn(params: {
     ownerEmployeeId: employeeId,
     limit: 50,
   });
-  const zepHits = await queryConsolidatedFacts(
+  const zepHits = params.deterministicRead ? [] : await queryConsolidatedFacts(
     params.ctx.tenantId,
     employeeId,
     params.instruction,
@@ -516,11 +517,17 @@ export async function prepareEmployeeConversationTurn(params: {
       resolution,
     },
   };
-  prepared.context = await hydrateConversationMemory({ tenantId: params.ctx.tenantId, input: prepared.userMessage, context: prepared.context });
-  try {
-    await scheduleConversationCompaction({ tenantId: params.ctx.tenantId, ownerEmployeeId: employeeId, threadId: thread.id, throughSequence: appended.message.sequence });
-  } catch (error) {
-    logWithTrace({ tenantId: params.ctx.tenantId, threadId: thread.id }).warn({ errorKind: error instanceof Error ? error.name : "unknown" }, "Conversation compaction scheduling failed; original source retained");
+  prepared.context = await hydrateConversationMemory({
+    tenantId: params.ctx.tenantId, input: prepared.userMessage, context: prepared.context, lexicalOnly: params.deterministicRead,
+  });
+  // A greeting is still durable. Let the next substantive turn schedule
+  // memory maintenance over this retained source rather than queueing it now.
+  if (!params.deterministicRead && standaloneGreetingLocale(params.instruction) === null) {
+    try {
+      await scheduleConversationCompaction({ tenantId: params.ctx.tenantId, ownerEmployeeId: employeeId, threadId: thread.id, throughSequence: appended.message.sequence });
+    } catch (error) {
+      logWithTrace({ tenantId: params.ctx.tenantId, threadId: thread.id }).warn({ errorKind: error instanceof Error ? error.name : "unknown" }, "Conversation compaction scheduling failed; original source retained");
+    }
   }
   return prepared;
 }
