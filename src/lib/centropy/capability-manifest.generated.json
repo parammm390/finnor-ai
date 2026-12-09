@@ -1835,6 +1835,36 @@
       "source": "finnor-os/apps/api/app/api/private-equity/ic/cases/[id]/route.ts"
     },
     {
+      "capabilityId": "http.get.private-equity.ic.cases.$id.artifact-packet",
+      "family": "ic",
+      "owner": "@finnor/private-equity",
+      "transport": "http",
+      "method": "GET",
+      "routePattern": "private-equity/ic/cases/:id/artifact-packet",
+      "routeDepth": 5,
+      "classification": "READ",
+      "kind": "read",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": true,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [
+        "path_reference"
+      ],
+      "authorityClass": "query",
+      "effectClass": null,
+      "verificationClass": "canonical_read",
+      "presentationTargets": [
+        "CANVAS"
+      ],
+      "invalidationTags": [],
+      "timeoutClass": "READ",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/private-equity/ic/cases/[id]/artifact-packet/route.ts"
+    },
+    {
       "capabilityId": "http.get.private-equity.ic.cases.$id.decision-proof",
       "family": "ic",
       "owner": "@finnor/private-equity",
@@ -18266,6 +18296,40 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/private-equity/ic/cases/route.ts"
+    },
+    {
+      "capabilityId": "http.post.private-equity.ic.cases.$id.artifact-packet",
+      "family": "ic",
+      "owner": "@finnor/private-equity",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "private-equity/ic/cases/:id/artifact-packet",
+      "routeDepth": 5,
+      "classification": "MUTATION",
+      "kind": "mutation",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": true,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [
+        "path_reference"
+      ],
+      "authorityClass": "human_attestation",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [
+        "CANVAS"
+      ],
+      "invalidationTags": [
+        "ic",
+        "company-brain",
+        "semantic-activity"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/private-equity/ic/cases/[id]/artifact-packet/route.ts"
     },
     {
       "capabilityId": "http.post.private-equity.ic.cases.$id.begin-preparation",

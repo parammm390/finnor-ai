@@ -287,7 +287,7 @@ export interface IcWorkspace {
   committee: { config: IcRecord; members: IcRecord[] }
   memo: IcRecord | null
   deck: IcRecord | null
-  artifacts: { memo: IcRecord | null; deck: IcRecord | null }
+  artifacts: { memo: IcRecord | null; deck: IcRecord | null; workbook?: IcRecord }
   underwriting: null | { run: IcRecord & { id?: string; status?: string; validity?: string; resultHash?: string; modelVersionId?: string; scenarioId?: string | null; worldAt?: string }; checks: IcRecord[]; eligibleUnderPinnedPolicy: boolean; eligibilityBlockers: string[] }
   questions: Array<IcRecord & { id: string; state?: string; version?: number; question?: string; answer?: string | null; substantiationStatus?: string; requiredBeforeVote?: boolean; requiredBeforeDecision?: boolean; sources: IcRecord[] }>
   recommendations: IcRecord[]

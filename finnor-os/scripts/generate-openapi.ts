@@ -5,6 +5,7 @@ import { ExperimentRefSchema } from "@finnor/epistemic-runtime";
 import { CapabilityRequestSchema, PywhyAssessmentRequestSchema } from "../packages/orchestration/src/capabilities/contracts";
 import { NangoConnectInputSchema } from "../packages/orchestration/src/capabilities/nango-bindings";
 import { PlannerActivationRequestSchema } from "../packages/orchestration/src/capabilities/planner-activation";
+import { IcArtifactPacketRequestSchema } from "../packages/private-equity/src/ic-artifact-packet";
 import { SharedWorkOperations, SharedWorkOperationSchemas } from "../packages/private-equity/src/project-z/z1-shared-work/api";
 import { VIABILITY_OPERATIONS, VIABILITY_OPERATION_SCHEMAS } from "../packages/private-equity/src/project-z/z3-viability/api";
 import { ExpressionSchema as SharedWorkExpressionSchema, PredicateSchema as SharedWorkPredicateSchema } from "../packages/epistemic-runtime/src/project-z/z1-shared-work/contracts";
@@ -450,6 +451,14 @@ const paths = {
   "/api/reconciliation/{id}/resolve": { post: icMutation(ResolveReconciliationSchema, "Evidence-bearing resolution recorded by the canonical workflow owner") },
   "/api/workflows/steps/{id}/compensate": { post: icMutation(InitiateCompensationSchema, "Canonical compensation requested after legal-state and authority checks") },
   "/api/private-equity/ic/cases/{id}/reviewed-deck-link": { post: icMutation(IcReviewedDeckLinkSchema, "Exact approved deck version linked and independently read back in its Deal-root IC case") },
+  "/api/private-equity/ic/cases/{id}/artifact-packet": {
+    get: { security: secured, parameters: [icCaseIdParameter,
+      { name: "caseVersion", in: "query", required: true, schema: { type: "integer", minimum: 1 } },
+      { name: "deckDocumentId", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+      { name: "deckVersionId", in: "query", required: true, schema: { type: "string", format: "uuid" } },
+    ], responses: { "200": { description: "Staged edit sets grouped by the original artifact versions for an eligible reviewer" } } },
+    post: icMutation(IcArtifactPacketRequestSchema, "Stage paired edits or compose the exact workbook and Work deck for review"),
+  },
   "/api/push-subscriptions": {
     post: { security: secured, requestBody: json(PushSubscriptionSchema), responses: { "201": { description: "Authenticated browser's actual Web Push subscription recorded" } } },
     delete: { security: secured, requestBody: json(DeletePushSubscriptionSchema), responses: { "204": { description: "Own device subscription removed" } } },

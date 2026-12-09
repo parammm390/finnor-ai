@@ -17,6 +17,7 @@ const DocumentCapabilityDesk = lazy(() => import("./DocumentCapabilityDesk").the
 const ArtifactRecordControls = lazy(() => import("./ArtifactRecordControls").then(module => ({ default: module.ArtifactRecordControls })))
 const ArtifactPublicationDesk = lazy(() => import("./ArtifactPublicationDesk").then(module => ({ default: module.ArtifactPublicationDesk })))
 const ArtifactIcHandoff = lazy(() => import("./ArtifactIcHandoff").then(module => ({ default: module.ArtifactIcHandoff })))
+const ArtifactPacketPrep = lazy(() => import("./ArtifactPacketPrep").then(module => ({ default: module.ArtifactPacketPrep })))
 
 const UUID = z.string().uuid()
 const RowSchema = z.object({ id: UUID }).passthrough()
@@ -48,7 +49,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3
 function field(value: unknown, key: string): string | null { const data = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null; const raw = data?.[key] ?? data?.[key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)]; return typeof raw === "string" && raw.trim() ? raw : null }
 const label = (value: string) => value.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replaceAll("_", " ").toLowerCase()
 
-type ArtifactCanvasProps = { documentId: string; initialVersionId: string; pinnedVersionId?: string; readOnly?: boolean; pinnedProjection?: Record<string, unknown>; ic?: IcWorkspace | null; icReady?: boolean; onIcRefresh?: () => void; onSelectIcCase?: (id: string) => void; onClose: () => void; onVersionChange?: (versionId: string) => void }
+type ArtifactCanvasProps = { documentId: string; initialVersionId: string; pinnedVersionId?: string; readOnly?: boolean; pinnedProjection?: Record<string, unknown>; ic?: IcWorkspace | null; icReady?: boolean; isWorkDeck?: boolean; onIcRefresh?: () => void; onSelectIcCase?: (id: string) => void; onClose: () => void; onVersionChange?: (versionId: string) => void }
 
 export function ArtifactCanvas(props: ArtifactCanvasProps) {
   const [selection, setSelection] = useState({ documentId: props.documentId, initialVersionId: props.initialVersionId, versionId: props.initialVersionId })
@@ -61,7 +62,7 @@ export function ArtifactCanvas(props: ArtifactCanvasProps) {
   }} />
 }
 
-function ArtifactVersion({ documentId, pinnedVersionId, pinnedProjection, readOnly = false, ic, icReady, onIcRefresh, onSelectIcCase, onClose, versionId, principalId, scope, onSelectVersion }: ArtifactCanvasProps & {
+function ArtifactVersion({ documentId, pinnedVersionId, pinnedProjection, readOnly = false, ic, icReady, isWorkDeck, onIcRefresh, onSelectIcCase, onClose, versionId, principalId, scope, onSelectVersion }: ArtifactCanvasProps & {
   versionId: string; principalId: string; scope: ReturnType<typeof usePrivateRequestScope>; onSelectVersion: (versionId: string) => void
 }) {
   const [state, setState] = useState<ArtifactState>({ meta: null, error: null, loading: true })
@@ -157,6 +158,18 @@ function ArtifactVersion({ documentId, pinnedVersionId, pinnedProjection, readOn
             </ArtifactDisclosure>
             {!pinnedVersionId && meta.semantic.kind === "pptx" ? <Suspense fallback={<p role="status">Opening deck publication…</p>}><ArtifactPublicationDesk key={`publication:${versionId}`} documentId={documentId} versionId={versionId} semanticHash={meta.semantic.semanticHash} title={meta.document.title} dealId={ic?.case.dealId ?? null} reviews={meta.reviews} providerCreations={meta.providerCreations} onRecorded={() => { if (isCurrent()) scope.invalidate() }} onVersionChange={selectVersion} /></Suspense> : null}
             {!pinnedVersionId && meta.semantic.kind === "pptx" && onIcRefresh ? <Suspense fallback={<p role="status">Opening the IC handoff…</p>}><ArtifactIcHandoff key={`handoff:${versionId}`} documentId={documentId} versionId={versionId} format={meta.semantic.kind} reviews={meta.reviews} bindingCount={meta.bindings.length} publications={meta.publications} providerCreations={meta.providerCreations} ic={ic ?? null} writable={Boolean(icReady)} onIcRefresh={onIcRefresh} onSelectIcCase={onSelectIcCase} /></Suspense> : null}
+            {!pinnedVersionId && isWorkDeck && ic && icReady ? (
+              <Suspense fallback={<p role="status">Opening artifact packet preparation…</p>}>
+                <ArtifactPacketPrep
+                  key={`${ic.case.id}:${ic.case.version}:${versionId}`}
+                  caseId={ic.case.id}
+                  caseVersion={ic.case.version}
+                  documentId={documentId}
+                  versionId={versionId}
+                  onOpenDeck={selectVersion}
+                />
+              </Suspense>
+            ) : null}
           </>}
           <section className="ct-artifact__section"><h3>Governance and provenance</h3><div className="ct-artifact__governance"><div><strong>Comments · {meta.comments.length}</strong>{meta.comments.map((comment, index) => <p key={field(comment, "id") ?? index}>
             <ArtifactCitation anchor={field(comment, "anchorId")} hash={field(comment, "anchorHash")} onLocate={locate} /> · {field(comment, "body") ?? "Comment unavailable"}
