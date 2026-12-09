@@ -1576,9 +1576,9 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/tools/src/compute-receipt.ts",
   "finnor-os/packages/underwriting/src/branch.ts",
   "src/components/centropy/canvas/SettlementCommitments.tsx",
-  "src/components/centropy/canvas/standing-settlement.css"
-  "finnor-os/apps/worker/src/sse/fanout.ts"
+  "src/components/centropy/canvas/standing-settlement.css",
+  "finnor-os/apps/worker/src/sse/fanout.ts",
   "finnor-os/packages/orchestration/src/canonical-analysis-evidence.ts",
-  "finnor-os/packages/orchestration/src/canonical-metric-interpretation.ts"
-  "finnor-os/apps/worker/src/ready-job-hints.ts"
+  "finnor-os/packages/orchestration/src/canonical-metric-interpretation.ts",
+  "finnor-os/apps/worker/src/ready-job-hints.ts",
 ] as const;

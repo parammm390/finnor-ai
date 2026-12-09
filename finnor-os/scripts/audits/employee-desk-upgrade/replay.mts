@@ -26,7 +26,7 @@ const pins = Object.fromEntries(Object.entries({ old, comparison, candidate }).m
 assert.equal(pins.old, "e85a17d4f682bc63976907057e4c1f566996ce3e");
 assert.equal(pins.comparison, "3b1c1d3417a91d96f4aae10e09672b252756573a");
 const baselineSql = "0207_employee_desk_evidence_indexes.sql";
-const prepareSql = "0208_employee_desk_online_evidence.sql";
+const prepareSql = "0219_employee_desk_online_evidence.sql";
 const upgradeSql = "0209_employee_desk_evidence_capture.sql";
 const trafficFile = fileURLToPath(new URL("./traffic.mts", import.meta.url));
 const pathFor = (id: string) => `/api/works/${id}?view=desk`;
