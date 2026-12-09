@@ -1,5 +1,6 @@
 import { createServer, type Server } from "node:http";
 import { installedDevelopmentRuntime, assertInstalledDevelopmentSchema } from "../../packages/private-equity/src/institution-program/installed-runtime";
+import { installServiceClockControl } from "./development-service-clock";
 
 export type DevelopmentRoute = { parts: string[]; source: string; sha256: string;
   load: () => Promise<Record<string, unknown>> };
@@ -49,7 +50,13 @@ export async function startDevelopmentApi(routes: DevelopmentRoute[]): Promise<S
     });
     return pendingCustody;
   };
+  let activeRequests = 0;
+  if (process.env.FINNOR_W3_SERVICE_CLOCK_IPC === "1") {
+    if (!mountedW3) throw Error("W3_SERVICE_CLOCK_REQUIRES_MOUNTED_INSTALLATION");
+    installServiceClockControl(() => activeRequests === 0);
+  }
   const api = createServer(async (request, response) => {
+    activeRequests++;
     try {
       if (mountedW3) await verifyMountedCustody();
       else installedDevelopmentRuntime(true);
@@ -94,7 +101,7 @@ export async function startDevelopmentApi(routes: DevelopmentRoute[]): Promise<S
     } catch (error) {
       console.error(JSON.stringify({ event: "X1_COMPILED_API_REFUSAL", predicate: (error as Error).message }));
       response.writeHead(503, { "content-type": "application/json" }); response.end('{"error":"development_owner_unavailable"}');
-    }
+    } finally { activeRequests--; }
   });
   const port = Number(process.env.PORT ?? "3100");
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error("X1_LOCAL_PORT_INVALID");

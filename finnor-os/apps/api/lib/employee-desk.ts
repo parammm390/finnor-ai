@@ -56,6 +56,7 @@ export function employeeDeskEvidenceQuery(tenantId: string, workIds: string[]) {
         AND version_number = trunc(version_number)
         AND source_id COLLATE "C" ~ ${uuidPattern}
         AND (version->>'id') COLLATE "C" ~ ${uuidPattern}
+        AND jsonb_typeof(version->'contentHash') = 'string'
         AND (version->>'contentHash') COLLATE "C" ~* ${evidenceHashPattern.source}
         AND (version->>'asOf') COLLATE "C" ~ ${timestampPattern}
       ) IS TRUE AS valid
@@ -92,7 +93,52 @@ export function employeeDeskEvidenceQuery(tenantId: string, workIds: string[]) {
   `;
 }
 
-type EvidenceRow = { workId: string; sequence: number; type: string; version: unknown; sourceCount: string };
+/** The readiness row and projection are read at the same repeatable-read cut.
+ * A null Work id tells the caller to use the canonical query. */
+function indexedEmployeeDeskEvidenceQuery(tenantId: string, workIds: string[]) {
+  return sql`
+    WITH RECURSIVE ready AS (
+      SELECT 1 FROM finnor_os.work_event_evidence_upgrade WHERE singleton AND certified_at IS NOT NULL
+    ), selected_work AS (
+      SELECT unnest(ARRAY[${sql.join(workIds.map(id => sql`${id}::uuid`), sql`, `)}]::uuid[]) AS work_id FROM ready
+    ), cited_sources AS (
+      SELECT work_id, 0 AS seq, ''::text AS source_id, NULL::jsonb AS version, 0 AS source_rank
+      FROM selected_work
+      UNION ALL
+      SELECT previous.work_id, citation.seq, citation.source_id, citation.version, previous.source_rank + 1
+      FROM cited_sources previous
+      CROSS JOIN LATERAL (
+        SELECT seq, source_id, version FROM finnor_os.work_event_evidence
+        WHERE tenant_id = ${tenantId}::uuid AND work_id = previous.work_id
+          AND event_type = 'evidence_version_cited' AND source_id > previous.source_id
+        ORDER BY source_id, seq DESC LIMIT 1
+      ) citation
+      WHERE previous.source_rank < 51
+    ), selected_sources AS (
+      SELECT * FROM cited_sources WHERE source_rank BETWEEN 1 AND 50
+    )
+    SELECT source.work_id::text AS "workId", source.seq AS sequence, ${evidenceCited}::text AS type,
+      source.version, '0'::text AS "sourceCount" FROM selected_sources source
+    UNION ALL
+    SELECT source.work_id::text, best.seq, ${evidenceObserved}::text, best.version, '0'::text
+    FROM selected_sources source
+    CROSS JOIN LATERAL (
+      SELECT seq, version FROM finnor_os.work_event_evidence
+      WHERE tenant_id = ${tenantId}::uuid AND work_id = source.work_id AND source_id = source.source_id
+      ORDER BY version_number DESC, seq LIMIT 1
+    ) best
+    UNION ALL
+    SELECT work.work_id::text, 0, ${evidenceHistoryGap}::text, NULL::jsonb, '0'::text FROM selected_work work
+    WHERE EXISTS (SELECT 1 FROM finnor_os.work_event_evidence
+      WHERE tenant_id = ${tenantId}::uuid AND work_id = work.work_id AND source_id IS NULL)
+      OR EXISTS (SELECT 1 FROM cited_sources WHERE work_id = work.work_id AND source_rank = 51)
+    UNION ALL
+    SELECT NULL::text, 0, ''::text, NULL::jsonb, '0'::text WHERE NOT EXISTS (SELECT 1 FROM ready)
+    ORDER BY "workId", sequence
+  `;
+}
+
+type EvidenceRow = { workId: string | null; sequence: number; type: string; version: unknown; sourceCount: string };
 export async function readEmployeeDesk(ctx: TenantContext, workId?: string) {
   const { tenantId } = ctx;
   const employeeId = requestEmployee(ctx);
@@ -102,6 +148,7 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string) {
     tenantId, { userId: employeeId, readOnly: true, isolation: "repeatable read" }, async (db, client) => {
       const rows = await db.select({
         id: works.id, instruction: works.initialInstruction, status: works.status, updatedAt: works.updatedAt,
+        evidenceIndexInstalled: sql<boolean>`to_regclass('finnor_os.work_event_evidence_upgrade') IS NOT NULL`,
       }).from(works).where(visibility).orderBy(desc(works.updatedAt), desc(works.id)).limit(workId ? 1 : 20);
       if (!rows.length) return { rows, eventRows: [], evidenceRows: [], approvals: [] };
       const selected = inArray(works.id, rows.map(row => row.id));
@@ -117,7 +164,13 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string) {
         .innerJoinLateral(recentEvents, sql`true`).where(and(visibility, selected))
         .orderBy(desc(recentEvents.sequence));
 
-      const { rows: evidenceRows } = await db.execute<EvidenceRow>(employeeDeskEvidenceQuery(tenantId, rows.map(row => row.id)));
+      const workIds = rows.map(row => row.id);
+      const indexedRows = rows[0]!.evidenceIndexInstalled
+        ? (await db.execute<EvidenceRow>(indexedEmployeeDeskEvidenceQuery(tenantId, workIds))).rows
+        : undefined;
+      const evidenceRows = indexedRows && !indexedRows.some(row => row.workId === null)
+        ? indexedRows
+        : (await db.execute<EvidenceRow>(employeeDeskEvidenceQuery(tenantId, workIds))).rows;
 
       const directReview = and(isNull(authorityApprovalRequests.id), eq(domainActions.status, "pending"),
         exists(db.select({ id: actionLog.id }).from(actionLog).where(and(
@@ -183,15 +236,15 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string) {
       }));
       return { rows, eventRows, evidenceRows, approvals };
     });
-  return rows.map(row => {
-    const evidence = evidenceRows.filter(item => item.workId === row.id);
+  return rows.map(({ id, instruction, status, updatedAt }) => {
+    const evidence = evidenceRows.filter(item => item.workId === id);
     return {
-      ...row, href: `/centropy/desk/work?workId=${row.id}`,
-      events: eventRows.filter(item => item.workId === row.id).map(item => item.event),
+      id, instruction, status, updatedAt, href: `/centropy/desk/work?workId=${id}`,
+      events: eventRows.filter(item => item.workId === id).map(item => item.event),
       evidence: evidenceFromWorkEvents(evidence),
       evidenceComplete: evidence.every(item =>
         item.type !== evidenceHistoryGap && Number(item.sourceCount) <= 50 && versionRecord.safeParse(item.version).success),
-      approvals: approvals.filter(item => item.workId === row.id).map(item => item.approval),
+      approvals: approvals.filter(item => item.workId === id).map(item => item.approval),
     };
   });
 }

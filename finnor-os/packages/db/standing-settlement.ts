@@ -1,0 +1,113 @@
+import { sql } from "drizzle-orm";
+import type { ExternalEffectObservation } from "@finnor/shared-types";
+import { withTenantTransaction, type Db } from "./index";
+import { exactInstant } from "./keyset";
+
+export async function trackPortfolioRebateSettlementTx(db: Db, tenantId: string, effectId: string): Promise<void> {
+  await db.execute(sql`SELECT finnor_os.track_portfolio_rebate_settlement(${tenantId}::uuid,${effectId}::uuid)`);
+}
+
+export async function recordStandingSettlementReadbackTx(
+  db: Db,
+  observation: ExternalEffectObservation,
+  operationId: string,
+): Promise<void> {
+  const { tenantId, businessEffectId, classification, observedAt } = observation;
+  if (classification === "absent") return;
+  // Bind the independent read to an actual dispatch on this exact operation.
+  // Retain the first verification when replay repairs publication after a crash.
+  await db.execute(sql`
+    WITH readback AS (
+      INSERT INTO finnor_os.standing_settlement_readbacks
+        (tenant_id,effect_id,operation_id,checked_at,classification,evidence)
+      SELECT c.tenant_id,c.effect_id,o.id,${observedAt}::timestamptz,${classification},${JSON.stringify(observation)}::jsonb
+      FROM finnor_os.standing_settlement_commitments c
+      JOIN finnor_os.external_operations o ON o.tenant_id=c.tenant_id AND o.business_effect_id=c.effect_id
+        AND o.domain_action_id=c.action_id AND o.id=${operationId}::uuid
+      WHERE c.tenant_id=${tenantId}::uuid AND c.effect_id=${businessEffectId}::uuid AND c.command_id IS NOT NULL
+        AND NOT EXISTS (SELECT FROM finnor_os.external_operations other
+          WHERE other.tenant_id=o.tenant_id AND other.business_effect_id=c.effect_id AND other.id<>o.id)
+        AND EXISTS (
+          SELECT FROM finnor_os.provider_operation_attempts a JOIN finnor_os.provider_invocations i
+            ON i.tenant_id=a.tenant_id AND i.provider_operation_attempt_id=a.id
+          WHERE a.tenant_id=o.tenant_id AND a.external_operation_id=o.id
+            AND i.request_may_have_left_at<=${observedAt}::timestamptz
+        )
+      ON CONFLICT DO NOTHING
+      RETURNING tenant_id,effect_id,operation_id,classification,recorded_at,checked_at
+    )
+    UPDATE finnor_os.standing_settlement_commitments c
+    SET settled_at=CASE WHEN o.verified_at=r.checked_at AND o.verified_at<c.recorded_at
+      THEN o.verified_at ELSE r.recorded_at END
+    FROM readback r JOIN finnor_os.external_operations o ON o.tenant_id=r.tenant_id AND o.id=r.operation_id
+    WHERE r.tenant_id=c.tenant_id AND r.effect_id=c.effect_id
+      AND r.classification='present' AND c.settled_at IS NULL
+  `);
+}
+
+/** Signed Work reads call this after the normal employee-visible Work check.
+ * Attempts and readbacks refer to the original effect even after ownership changes. */
+export async function readStandingSettlement(tenantId: string, workId: string, userId: string) {
+  return withTenantTransaction(tenantId, { userId, readOnly: true }, async db => {
+    const { rows } = await db.execute(sql`
+      SELECT c.effect_id AS "effectId",e.semantic_hash AS "effectHash",c.action_id AS "actionId",
+        c.command_id AS "commandId",c.plan_revision_id AS "planRevisionId",
+        c.responsibility_version AS "responsibilityVersion",c.material_event_id AS "materialEventId",
+        ${exactInstant(sql`src.occurred_at`)} AS "materialEventAt",c.source_version_id AS "sourceVersionId",
+        c.decision_digest AS "decisionDigest",c.original_owner_id AS "originalOwnerId",
+        coalesce(w.current_owner_id,w.created_by) AS "currentOwnerId",
+        ${exactInstant(sql`c.original_deadline_at`)} AS "originalDeadlineAt",${exactInstant(sql`c.approved_at`)} AS "approvedAt",${exactInstant(sql`c.settled_at`)} AS "settledAt",
+        c.currency,c.exposure_minor::text AS "exposureMinor",
+        CASE WHEN c.approved_at IS NOT NULL AND c.settled_at IS NULL THEN c.exposure_minor::text ELSE '0' END AS "outstandingMinor",
+        CASE WHEN c.original_deadline_at>statement_timestamp() THEN NULL
+          WHEN c.approved_at<=c.original_deadline_at AND (c.settled_at IS NULL OR c.settled_at>c.original_deadline_at)
+            THEN c.exposure_minor::text ELSE '0' END AS "outstandingAtDeadlineMinor",
+        e.status AS "effectStatus",a.status AS "actionStatus",s.status AS "stepStatus",
+        s.terminal_reason AS "stepFailure",${exactInstant(sql`c.next_check_at`)} AS "nextCheckAt",
+        CASE
+          WHEN c.settled_at<=c.original_deadline_at THEN 'settled_on_time'
+          WHEN c.settled_at IS NOT NULL THEN 'settled_late'
+          WHEN e.status='divergent' THEN 'divergent_readback'
+          WHEN e.status='reconciliation_required' THEN 'provider_uncertain'
+          WHEN a.status='rejected' OR e.status='cancelled' THEN 'declined_or_cancelled'
+          WHEN c.original_deadline_at<=statement_timestamp() THEN 'outstanding_past_deadline'
+          WHEN c.approved_at IS NULL THEN 'awaiting_approval'
+          WHEN coalesce(w.current_owner_id,w.created_by)<>c.original_owner_id OR s.status='failed' THEN 'held'
+          ELSE 'authorized'
+        END AS disposition,
+        coalesce(attempts.items,'[]'::jsonb) AS attempts,
+        coalesce(readbacks.items,'[]'::jsonb) AS readbacks
+      FROM finnor_os.standing_settlement_commitments c
+      JOIN finnor_os.works w ON w.tenant_id=c.tenant_id AND w.id=c.work_id
+      JOIN finnor_os.business_effects e ON e.tenant_id=c.tenant_id AND e.id=c.effect_id
+      JOIN finnor_os.domain_actions a ON a.tenant_id=c.tenant_id AND a.id=c.action_id
+      LEFT JOIN finnor_os.integration_events src ON src.tenant_id=c.tenant_id AND src.id=c.material_event_id
+      LEFT JOIN finnor_os.workflow_runs r ON r.tenant_id=c.tenant_id AND r.command_id=c.command_id AND r.work_id=c.work_id
+      LEFT JOIN finnor_os.workflow_steps s ON s.tenant_id=r.tenant_id AND s.workflow_run_id=r.id AND s.business_effect_id=c.effect_id
+      LEFT JOIN LATERAL (
+        SELECT jsonb_agg(to_jsonb(i) ORDER BY i.ordinal,i."preparedAt",i."invocationId") AS items FROM (
+          SELECT o.id AS "operationId",o.operation_key AS "operationKey",p.id AS "attemptId",p.ordinal,
+            v.id AS "invocationId",${exactInstant(sql`v.started_at`)} AS "preparedAt",${exactInstant(sql`v.request_may_have_left_at`)} AS "requestMayHaveLeftAt",
+            v.outcome,o.execution_state AS "operationState"
+          FROM finnor_os.external_operations o JOIN finnor_os.provider_operation_attempts p
+            ON p.tenant_id=o.tenant_id AND p.external_operation_id=o.id
+          LEFT JOIN finnor_os.provider_invocations v ON v.tenant_id=p.tenant_id AND v.provider_operation_attempt_id=p.id
+          WHERE o.tenant_id=c.tenant_id AND o.business_effect_id=c.effect_id
+          ORDER BY p.ordinal,v.started_at,v.id LIMIT 100
+        ) i
+      ) attempts ON true
+      LEFT JOIN LATERAL (
+        SELECT jsonb_agg(to_jsonb(b) ORDER BY b."checkedAt",b.classification) AS items FROM (
+          SELECT rb.operation_id AS "operationId",${exactInstant(sql`rb.checked_at`)} AS "checkedAt",${exactInstant(sql`rb.recorded_at`)} AS "recordedAt",
+            rb.classification,rb.evidence
+          FROM finnor_os.standing_settlement_readbacks rb
+          WHERE rb.tenant_id=c.tenant_id AND rb.effect_id=c.effect_id
+          ORDER BY rb.checked_at DESC,rb.classification LIMIT 100
+        ) b
+      ) readbacks ON true
+      WHERE c.tenant_id=${tenantId}::uuid AND c.work_id=${workId}::uuid
+      ORDER BY c.recorded_at,c.effect_id LIMIT 100
+    `);
+    return rows;
+  });
+}

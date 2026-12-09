@@ -4,7 +4,7 @@ import type { BeliefView, BeliefClaim, ExperimentRef } from '@finnor/shared-type
 import { compileUnderwritingModel, sealInputSnapshot, type UnderwritingModelIR, type UnderwritingInputSnapshot,
   type ResolvedInput } from '@finnor/underwriting';
 import { epistemicHash } from '../../../epistemic-runtime/src/source-precedence';
-import { loadEnterpriseBeliefView, authorizeBeliefResources, authorizeBeliefSourceScopes, validateBeliefViewPin } from '../enterprise-beliefs';
+import { loadEnterpriseBeliefView, authorizeBeliefResources, authorizeRetainedBeliefViewSources, validateBeliefViewPin } from '../enterprise-beliefs';
 import { prepareUnderwritingRun } from '../underwriting-repository';
 import { readEnterpriseControlDecisionContexts } from '../enterprise-control';
 import { readEnterpriseAllocation, validateEnterpriseAllocation } from '../enterprise-allocation';
@@ -16,6 +16,7 @@ import { copyJson, DecisionSliceError, unavailable, p4Ref, type DecisionSliceReq
 import {permitsCompletedModelRead} from './model-read-scope';
 import { checkEpisode } from './budget';
 import { resolveP4Inputs, recheckP4Derivations } from './p4-port';
+import { authorizeEvidenceHandles } from '../evidence-execution/store';
 
 export const principal = (ctx:PeMutationContext):string => ctx.auth.employeeId??ctx.auth.userId;
 const gap = (code:string,requirement:string,requiredProducer:Gap['requiredProducer'],status:Gap['status']='UNKNOWN',affectedRoots:string[]=[]):Gap => ({
@@ -261,8 +262,11 @@ export async function authorizeNativeBinding(ctx:PeMutationContext,binding:Nativ
     if(process.env.FINNOR_S6_OWNER_TRANSPORT_CONFIG)
       await loadEnterpriseBeliefView(ctx,{root:view.root as PeWorldRootRef});
     else await authorizePrivateEquityWorldState(ctx,view.root as PeWorldRootRef);
-    await authorizeBeliefSourceScopes(ctx,view.root as PeWorldRootRef,
-      view.claims.filter(c=>c.ownerRef.entityType==='evidence_source_version').map(c=>c.ownerRef.id));
+    await authorizeRetainedBeliefViewSources(ctx,view);
+  }
+  for(const derivation of binding.p4){
+    await authorizeBeliefResources(ctx,[{type:'work',id:derivation.work.id}]);
+    await authorizeEvidenceHandles(ctx,derivation.sourceHandles);
   }
 }
 export async function recheckNativeBinding(ctx:PeMutationContext,binding:NativeBinding):Promise<NativeBinding>{

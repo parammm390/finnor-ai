@@ -7,17 +7,29 @@ import {pathToFileURL} from 'node:url';
 import {createRequire} from 'node:module';
 import type pg from 'pg';
 
-export async function browserHttpFixture(admin:pg.Client,tenant:string,actor:string,otherActor:string){
- const secret=randomBytes(32),apiDirectory=resolve(import.meta.dirname,'../../apps/api/app/api');
- const users=(await admin.query<{id:string;email:string}>('SELECT id,email FROM finnor_os.users WHERE tenant_id=$1 AND id=ANY($2::uuid[])',[tenant,[actor,otherActor]])).rows;
+interface RecordedTransport {
+ apiPort:number;
+ authPort:number;
+ secret:Buffer;
+ issuedAt:number;
+ sessions:Record<string,string>;
+ users:Array<{id:string;email:string}>;
+ admit(request:{method:string; target:string; headers:Headers; body:string}):void;
+ loadRoute?(path:string):Promise<Record<string,unknown>>;
+}
+
+export async function browserHttpFixture(admin:pg.Client|undefined,tenant:string,actor:string,otherActor:string,transport?:RecordedTransport){
+ const secret=transport?.secret??randomBytes(32),apiDirectory=resolve(import.meta.dirname,'../../apps/api/app/api');
+ if(!transport&&!admin)throw Error('ACTUAL_DISPOSABLE_AUTH_USER_REQUIRED');
+ const users=transport?.users??(await admin!.query<{id:string;email:string}>('SELECT id,email FROM finnor_os.users WHERE tenant_id=$1 AND id=ANY($2::uuid[])',[tenant,[actor,otherActor]])).rows;
  const observed={userRequests:0,signatureRefusals:0,refreshRequests:0,apiRequests:[] as Array<{operation:string;status:number}>};
  const {NextRequest}=createRequire(import.meta.url)('next/server') as typeof import('next/server');
  let authOrigin='';
  const userBody=(u:{id:string;email:string})=>({id:u.id,email:u.email,aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{},created_at:new Date().toISOString()});
- let issued=0;const sessions=new Map(users.map(u=>[u.id,randomUUID()]));
+ let issued=0;const sessions=new Map(users.map(u=>[u.id,transport?.sessions[u.id]??randomUUID()]));
  const issue=(id:string,lifetime=1800)=>{
   const user=users.find(u=>u.id===id);if(!user)throw Error('ACTUAL_DISPOSABLE_AUTH_USER_REQUIRED');
-  const encode=(v:unknown)=>Buffer.from(JSON.stringify(v)).toString('base64url'),now=Math.floor(Date.now()/1000);
+  const encode=(v:unknown)=>Buffer.from(JSON.stringify(v)).toString('base64url'),now=Math.floor((transport?.issuedAt??Date.now())/1000);
   const body=encode({alg:'HS256',typ:'JWT'})+'.'+encode({sub:id,email:user.email,aud:'authenticated',role:'authenticated',iat:now,exp:now+lifetime,session_id:sessions.get(id),session_revision:++issued,iss:authOrigin+'/auth/v1'});
   return body+'.'+createHmac('sha256',secret).update(body).digest('base64url');
  };
@@ -48,16 +60,16 @@ export async function browserHttpFixture(admin:pg.Client,tenant:string,actor:str
    res.writeHead(404);res.end('{}');
   }catch{observed.signatureRefusals++;res.writeHead(401);res.end('{"msg":"Invalid disposable auth"}');}
  });
- async function listen(server:Server){
-  await new Promise<void>((yes,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',yes);});
+ async function listen(server:Server,port=0){
+  await new Promise<void>((yes,no)=>{server.once('error',no);server.listen(port,'127.0.0.1',yes);});
   const address=server.address();if(!address||typeof address==='string')throw Error('OWNED_LOOPBACK_PORT_REQUIRED');return 'http://127.0.0.1:'+address.port;
  }
- authOrigin=await listen(auth);
+ authOrigin=await listen(auth,transport?.authPort);
  const prior=Object.fromEntries(['AUTH_DEV_BYPASS','SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','RATE_LIMIT_PER_MINUTE','RATE_LIMIT_IP_PER_MINUTE'].map(k=>[k,process.env[k]]));
  process.env.AUTH_DEV_BYPASS='0';process.env.SUPABASE_URL=authOrigin;process.env.SUPABASE_SERVICE_ROLE_KEY='disposable-local-service-not-live';
  process.env.RATE_LIMIT_PER_MINUTE='100000';process.env.RATE_LIMIT_IP_PER_MINUTE='100000';
  const paths=(await readdir(apiDirectory,{recursive:true})).filter(p=>p==='route.ts'||p.endsWith('/route.ts')).map(file=>({
-  file:join(apiDirectory,file),segments:file.split('/').slice(0,-1),
+  file,segments:file.split('/').slice(0,-1),
  })).sort((a,b)=>a.segments.filter(s=>s.startsWith('[')).length-b.segments.filter(s=>s.startsWith('[')).length);
  const api=createServer(async(req,res)=>{
   try{
@@ -74,10 +86,21 @@ export async function browserHttpFixture(admin:pg.Client,tenant:string,actor:str
     if(s.startsWith('[...'))params[s.slice(4,-1)]=segments.slice(i);
     else if(s.startsWith('['))params[s.slice(1,-1)]=segments[i]!;
    });
-   const handler=(await import(pathToFileURL(route.file).href))[req.method??'GET'];
-   if(typeof handler!=='function'){res.writeHead(405);res.end('{}');return;}
-   let body='';for await(const chunk of req){body+=chunk;if(Buffer.byteLength(body)>1048576)throw Error('OWNED_REQUEST_BOUND');}
+   const chunks:Buffer[]=[];let size=0;
+   for await(const chunk of req){
+    const bytes=Buffer.from(chunk);size+=bytes.length;
+    if(size>1048576)throw Error('OWNED_REQUEST_BOUND');
+    chunks.push(bytes);
+   }
+   const bytes=Buffer.concat(chunks,size);
+   const body=transport?new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes):bytes.toString();
    const headers=new Headers();for(const [key,value]of Object.entries(req.headers))if(typeof value==='string')headers.set(key,value);
+   transport?.admit({method:req.method??'GET',target:req.url??'/',headers,body});
+   const implementation=transport?.loadRoute
+    ?await transport.loadRoute(route.file)
+    :await import(pathToFileURL(join(apiDirectory,route.file)).href);
+   const handler=implementation[req.method??'GET'];
+   if(typeof handler!=='function'){res.writeHead(405);res.end('{}');return;}
    const result:Response=await handler(new NextRequest(url,{method:req.method,headers,...(body?{body}:{})}),{params:Promise.resolve(params)});
    const responseHeaders: Record<string, string> = {'content-type':result.headers.get('content-type')??'application/json'};
    for (const name of ['content-disposition','cache-control']) {
@@ -87,7 +110,10 @@ export async function browserHttpFixture(admin:pg.Client,tenant:string,actor:str
    observed.apiRequests.push({operation:(req.method??'GET')+' '+url.pathname,status:result.status});
   }catch(error){console.error('OWNED_BROWSER_ROUTE_FAILURE',error instanceof Error?error.message:'UNKNOWN');res.writeHead(500);res.end('{"code":"OWNED_BROWSER_HTTP_FAILURE"}');}
  });
- const origin=await listen(api),token=issue(actor),otherToken=issue(otherActor);
+ const origin=await listen(api,transport?.apiPort).catch(async error=>{
+  await new Promise<void>(yes=>auth.close(()=>yes()));
+  throw error;
+ }),token=issue(actor),otherToken=issue(otherActor);
  const rawRequest=(path:string,body:unknown,identity:'actor'|'other'|'anonymous'|'invalid',upstream:string,method:'POST'|'GET',query?:Record<string,string>)=>{
   if(!/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(path))throw Error('EXACT_OWNED_API_PATH_REQUIRED');
   const headers:Record<string,string>={'content-type':'application/json'};
@@ -104,7 +130,8 @@ export async function browserHttpFixture(admin:pg.Client,tenant:string,actor:str
   request('company-brain/'+operation,body,identity,upstream);
  const read=(path:string,identity:'actor'|'other'|'anonymous'|'invalid'='actor')=>request(path,undefined,identity,origin,'GET');
  const readResponse=(path:string,query:Record<string,string>,identity:'actor'|'other'='actor')=>rawRequest(path,undefined,identity,origin,'GET',query);
- return {origin,authOrigin,loginEmail:users.find(u=>u.id===actor)!.email,call,request,read,readResponse,observed,close:async()=>{
+ return {origin,authOrigin,loginEmail:users.find(u=>u.id===actor)!.email,call,request,read,readResponse,observed,
+  recordedAuthorization:transport?{actor:'Bearer '+token,other:'Bearer '+otherToken}:undefined,close:async()=>{
   for(const server of [api,auth]){server.closeAllConnections();await new Promise<void>(yes=>server.close(()=>yes()));}
   for(const [key,value]of Object.entries(prior)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
  }};

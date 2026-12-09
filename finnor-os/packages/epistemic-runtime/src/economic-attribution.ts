@@ -355,6 +355,26 @@ export function reconcileEconomicAccounting(e: OutcomeEstimand, s: EconomicAccou
     return { clusterId: s.clusterId, controllerId: s.controllerId, wealth: wealth ? output(wealth) : null, realizedOwnerCash: leg('CASH_OWNER'), additionalCapital: leg('ADDITIONAL_CAPITAL'), residualEquity: leg('RESIDUAL_EQUITY'), extraLiabilities: leg('EXTRA_LIABILITY'), onceCosts: leg('COST_ONCE'), completeCosts, independentResidual, sourceReconciled, supportedHorizon: mature ? 'H2' : 'H1', reasons: [...new Set(reasons)], itemIds: s.items.map(i => i.canonicalId) };
 }
 const loadedPath = fileURLToPath(import.meta.url), loadedSourceDigests = [loadedPath, fileURLToPath(new URL('../../shared-types/src/economic-attribution.ts', import.meta.url)), fileURLToPath(new URL('../../governed-execution/src/protocol.ts', import.meta.url))].map(path => ({ path, sha256: createHash('sha256').update(readFileSync(path)).digest('hex') }));
+
+const registeredScoreSupport = (e: OutcomeEstimand) => e.clusters.reduce(
+    (total, cluster) => add(total, scale(sub(interval(cluster.wealthSupport), interval(cluster.wealthSupport)), Q.dec(cluster.weight))),
+    empty(),
+);
+
+function weightedAssignmentScore(wealth: I, weight: Q, probability: Q, treated: boolean): I {
+    const ratio = weight.div(probability);
+    return scale(wealth, treated ? ratio : ratio.mul(new Q(-1n)));
+}
+
+function completeDesignContrast(controllerId: string, businessAsUsualId: string, support: I, score: I, radius: Q, missing: boolean) {
+    const lower = max([support.l, score.l.sub(radius)]), upper = min([support.u, score.u.add(radius)]);
+    if (lower.cmp(upper) > 0)
+        refuse('DESIGN_SUPPORT_OR_NUMERICAL_CONTRADICTION');
+    return { controllerId, businessAsUsualId, identification: 'DESIGN_BASED_CONDITIONAL' as const,
+        interval: output({ l: lower, u: upper }), scoreInterval: output(score), samplingRadiusUpper: radius.out(true),
+        support: output(support), reasons: missing ? ['MISSING_OUTCOMES_RETAIN_FULL_REGISTERED_SUPPORT'] : [] };
+}
+
 export function assessEconomicAttribution(value: unknown): EconomicAssessment {
     const start = performance.now(), cpu = process.cpuUsage(), rss = process.memoryUsage().rss, r = parseEconomicAssessmentInput(value), e = r.estimand, reasons: string[] = [];
     unique(r.assignments.map(a => a.clusterId), 'ASSIGNMENT');
@@ -409,7 +429,7 @@ export function assessEconomicAttribution(value: unknown): EconomicAssessment {
         reasons.push('IDENTIFICATION_ASSUMPTIONS_NOT_INDEPENDENTLY_SUPPORTED');
     if (supportBroken)
         reasons.push('REGISTERED_WEALTH_SUPPORT_REFUTED');
-    const arms = e.controllers.filter(c => c.id !== e.businessAsUsualId), support = e.clusters.reduce((a, c) => add(a, scale(sub(interval(c.wealthSupport), interval(c.wealthSupport)), Q.dec(c.weight))), empty());
+    const arms = e.controllers.filter(c => c.id !== e.businessAsUsualId), support = registeredScoreSupport(e);
     const log = logUpper(new Q(BigInt(40 * arms.length * e.analysis.registeredLooks.length)));
     const contrasts = arms.map(arm => {
         let score = empty(), widthSquared = ZERO;
@@ -419,16 +439,14 @@ export function assessEconomicAttribution(value: unknown): EconomicAssessment {
                 const assignment = r.assignments.find(a => a.clusterId === c.id)!, actual = accounting.find(a => a.clusterId === c.id), w = Q.dec(c.weight), range = interval(c.wealthSupport);
                 const realized = actual?.wealth ? interval(actual.wealth) : range;
                 if (assignment.controllerId === arm.id)
-                    score = add(score, scale(realized, w.div(p)));
+                    score = add(score, weightedAssignmentScore(realized, w, p, true));
                 else if (assignment.controllerId === e.businessAsUsualId)
-                    score = add(score, scale(realized, w.div(p0).mul(new Q(-1n))));
+                    score = add(score, weightedAssignmentScore(realized, w, p0, false));
                 const low = min([ZERO, range.l.div(p), range.u.div(p0).mul(new Q(-1n))]), high = max([ZERO, range.u.div(p), range.l.div(p0).mul(new Q(-1n))]), width = high.sub(low).mul(w);
                 widthSquared = widthSquared.add(width.mul(width));
             }
-            const radius = sqrtUpper(widthSquared.mul(log).div(new Q(2n))), lower = max([support.l, score.l.sub(radius)]), upper = min([support.u, score.u.add(radius)]);
-            if (lower.cmp(upper) > 0)
-                refuse('DESIGN_SUPPORT_OR_NUMERICAL_CONTRADICTION');
-            return { controllerId: arm.id, businessAsUsualId: e.businessAsUsualId, identification: 'DESIGN_BASED_CONDITIONAL' as const, interval: output({ l: lower, u: upper }), scoreInterval: output(score), samplingRadiusUpper: radius.out(true), support: output(support), reasons: accounting.some(a => !a.wealth) ? ['MISSING_OUTCOMES_RETAIN_FULL_REGISTERED_SUPPORT'] : [] };
+            const radius = sqrtUpper(widthSquared.mul(log).div(new Q(2n)));
+            return completeDesignContrast(arm.id, e.businessAsUsualId, support, score, radius, accounting.some(a => !a.wealth));
         }
         return { controllerId: arm.id, businessAsUsualId: e.businessAsUsualId, identification: 'UNIDENTIFIED' as const, interval: supportBroken ? null : output(support), scoreInterval: null, samplingRadiusUpper: null, support: output(support), reasons: [...reasons, ...(e.assignment.kind === 'OBSERVATIONAL_UNIDENTIFIED' ? e.assignment.reasons : []), 'COUNTERFACTUAL_SUPPORT_ONLY_NO_POSITIVE_CAUSAL_CREDIT'] };
     });
@@ -445,6 +463,112 @@ export function assessEconomicAttribution(value: unknown): EconomicAssessment {
     const digest = economicHash(body);
     return immutableEconomic({ ...body, ref: { owner: 'S7', id: 'economic-assessment:' + digest, version: e.version, contentDigest: digest } });
 }
+
+/**
+ * Factor fixed evidence and the two possible outcomes per cluster in a
+ * generated statistical experiment. Each alternative receives the ordinary
+ * assessment first. Mixtures may only vary controller and that cluster's cash
+ * interval, so source identity, costs, scope and support stay proven by the
+ * two assessments. This evaluates contrasts and carries no admission receipt.
+ */
+export function prepareGeneratedEconomicTrials(control: unknown, intervention: unknown) {
+    const base = parseEconomicAssessmentInput(control), treated = parseEconomicAssessmentInput(intervention);
+    const { assignments: baseAssignments, accounting: baseAccounting, ...baseFixed } = base;
+    const { assignments: treatedAssignments, accounting: treatedAccounting, ...treatedFixed } = treated;
+    const e = base.estimand, count = e.clusters.length, bau = e.businessAsUsualId;
+    const arm = e.controllers.find(controller => controller.id !== bau)?.id;
+    if (!arm || e.controllers.length !== 2 || e.assignment.kind !== 'INDEPENDENT_CLUSTER_RANDOMIZATION'
+        || ![baseAssignments.length, treatedAssignments.length, baseAccounting.length, treatedAccounting.length].every(length => length === count)
+        || base.evidence.some(row => row.sourceOrigin !== 'GENERATED_CHALLENGE' || row.protectionDomain !== 'DISPOSABLE_TEST_AUTHORITY')
+        || !base.computeCost.amount || Q.dec(base.computeCost.amount.lower).n !== 0n || Q.dec(base.computeCost.amount.upper).n !== 0n
+        || canonicalEconomic(baseFixed) !== canonicalEconomic(treatedFixed)) {
+        return refuse('GENERATED_TRIAL_FIXED_CONTEXT_MISMATCH');
+    }
+
+    // Parsed templates are ordinary canonical inputs. Bound both byte size and
+    // traversal limits for all mixtures with the largest choice at each index.
+    if (canonicalEconomic(control) !== canonicalEconomic(base) || canonicalEconomic(intervention) !== canonicalEconomic(treated))
+        return refuse('GENERATED_TRIAL_TEMPLATE_NOT_CANONICAL');
+    const maximum = e.clusters.map(({ id }, index) => {
+        const a = baseAssignments[index]!, b = treatedAssignments[index]!, x = baseAccounting[index]!, y = treatedAccounting[index]!;
+        const cash = x.items.filter(item => item.destination === 'CASH_OWNER');
+        const cashIndex = cash.length === 1 ? x.items.indexOf(cash[0]!) : -1;
+        const totalIndex = cashIndex === -1 ? -1 : x.sourceTotals.findIndex(total =>
+            total.destination === 'CASH_OWNER' && total.itemIds.length === 1 && total.itemIds[0] === x.items[cashIndex]!.canonicalId);
+        const treatmentAmount = y.items[cashIndex]?.amount, treatmentTotal = y.sourceTotals[totalIndex]?.total;
+        if (a.clusterId !== id || b.clusterId !== id || x.clusterId !== id || y.clusterId !== id
+            || a.controllerId !== bau || b.controllerId !== arm || x.controllerId !== bau || y.controllerId !== arm
+            || canonicalEconomic({ ...a, controllerId: arm }) !== canonicalEconomic(b)
+            || !x.items[cashIndex]?.amount || !treatmentAmount || !treatmentTotal
+            || canonicalEconomic({
+                ...x, controllerId: arm,
+                items: x.items.map((item, itemIndex) => itemIndex === cashIndex ? { ...item, amount: treatmentAmount } : item),
+                sourceTotals: x.sourceTotals.map((total, indexOfTotal) => indexOfTotal === totalIndex ? { ...total, total: treatmentTotal } : total),
+            }) !== canonicalEconomic(y))
+            return refuse('GENERATED_TRIAL_ALTERNATIVE_MISMATCH');
+        const controlBytes = Buffer.byteLength(canonicalEconomic([a, x]));
+        const treatedBytes = Buffer.byteLength(canonicalEconomic([b, y]));
+        return treatedBytes > controlBytes ? { assignment: b, accounting: y } : { assignment: a, accounting: x };
+    });
+    parseEconomicAssessmentInput({ ...baseFixed, assignments: maximum.map(choice => choice.assignment), accounting: maximum.map(choice => choice.accounting) });
+
+    const baseAssessment = assessEconomicAttribution(control), treatedAssessment = assessEconomicAttribution(intervention);
+    const baselineContrast = baseAssessment.contrasts[0]!, variantContrast = treatedAssessment.contrasts[0]!;
+    // Analysis-cost items cannot enter or leave a mixture. Zero-cost coverage
+    // and independently reconciled, supported outcomes must hold in both arms.
+    const meteringRef = base.computeCost.meteringRef;
+    if (!meteringRef || baseAccounting.some(account => account.items.some(item =>
+        sameRef(item.sourceRef, meteringRef) && item.costCategory === 'COMPUTE'
+        && (item.destination === 'COST_ONCE' || item.destination === 'EMBEDDED_COST')))
+        || [baseAssessment, treatedAssessment].some(assessment =>
+            !assessment.completeCosts || !assessment.protectedHistoryComplete || assessment.supportedHorizon !== 'H1'
+            || assessment.accounting.some(account => !account.wealth || !account.completeCosts || !account.sourceReconciled
+                || !account.independentResidual || account.supportedHorizon !== 'H1'))
+        || baselineContrast.identification !== 'DESIGN_BASED_CONDITIONAL' || variantContrast.identification !== 'DESIGN_BASED_CONDITIONAL'
+        || !baselineContrast.samplingRadiusUpper || baselineContrast.samplingRadiusUpper !== variantContrast.samplingRadiusUpper)
+        return refuse('GENERATED_TRIAL_ALTERNATIVE_UNQUALIFIED');
+
+    const p0 = Q.dec(e.assignment.probabilities[bau]!), p = Q.dec(e.assignment.probabilities[arm]!);
+    const scores = e.clusters.map((cluster, index) => {
+        const weight = Q.dec(cluster.weight);
+        return [
+            weightedAssignmentScore(interval(baseAssessment.accounting[index]!.wealth!), weight, p0, false),
+            weightedAssignmentScore(interval(treatedAssessment.accounting[index]!.wealth!), weight, p, true),
+        ] as const;
+    });
+    let denominator = 1n;
+    for (const pair of scores)
+        for (const score of pair)
+            for (const bound of [score.l, score.u])
+                denominator = denominator / gcd(denominator, bound.d) * bound.d;
+    const numerators = scores.map(pair => pair.map(score => ({
+        lower: score.l.n * (denominator / score.l.d), upper: score.u.n * (denominator / score.u.d),
+    })));
+    const support = registeredScoreSupport(e), radius = Q.dec(baselineContrast.samplingRadiusUpper);
+    return {
+        population: baseAssessment.population,
+        supportedHorizon: baseAssessment.supportedHorizon,
+        evaluate(draw: readonly boolean[]) {
+            const began = performance.now();
+            if (draw.length !== count)
+                return refuse('GENERATED_TRIAL_POPULATION_MISMATCH');
+            let lower = 0n, upper = 0n;
+            for (let index = 0; index < count; index++) {
+                const choice = draw[index];
+                if (typeof choice !== 'boolean')
+                    return refuse('GENERATED_TRIAL_CHOICE_INVALID');
+                const score = numerators[index]![choice ? 1 : 0]!;
+                lower += score.lower;
+                upper += score.upper;
+            }
+            const result = completeDesignContrast(arm, bau, support, { l: new Q(lower, denominator), u: new Q(upper, denominator) }, radius, false);
+            if (performance.now() - began > e.budgets.maximumElapsedMs)
+                return refuse('ATTRIBUTION_COMPUTE_BUDGET_EXCEEDED');
+            return result;
+        },
+    };
+}
+
 export function collectEconomicRefs(value: unknown): EconomicRef[] {
     const refs = new Map<string, EconomicRef>();
     function walk(v: any) {

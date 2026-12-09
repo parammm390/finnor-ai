@@ -1,5 +1,34 @@
 import { COMPUTE_CLASSES } from "./compute-plane-policy.mjs"
 
+export function observedRuntimeReadiness(body, status, observedAt) {
+  const { provenance, checks } = body ?? {}
+  if (provenance?.service !== "finnor-api" || provenance?.environment !== "production" ||
+      provenance?.traceable !== true || provenance?.source !== "github-actions") return null
+  const fleet = checks?.workerFleet?.detail
+  const release = checks?.runtimeRelease?.detail
+  const provider = checks?.modelRoutes?.detail
+  return {
+    observedAt,
+    commitSha: provenance.commitSha,
+    deploymentId: provenance.deploymentId,
+    apiReady: status === 200 && body.ok === true,
+    workerReady: status === 200 && checks?.workerFleet?.ok === true && checks?.runtimeRelease?.ok === true &&
+      release?.releaseShas?.length === 1 && release.releaseShas[0] === provenance.commitSha &&
+      COMPUTE_CLASSES.every(name => Number.isInteger(fleet?.computeClassCounts?.[name]) && fleet.computeClassCounts[name] > 0),
+    workerPlacement: fleet?.computePlacements?.length === 1 ? fleet.computePlacements[0] : null,
+    oldestComputeHeartbeatAt: fleet?.oldestComputeHeartbeatAt ?? null,
+    migrationHead: checks?.migrations?.detail ?? null,
+    policyReady: checks?.migrations?.ok === true && checks?.productAuthority?.ok === true &&
+      checks?.productAuthority?.detail?.finalPeGateRequired === true &&
+      checks?.runtimeEpoch?.ok === true,
+    providerProfile: provider?.providerProfile ?? null,
+    providerReady: checks?.modelRoutes?.ok === true && provider?.configured === true &&
+      (provider?.providerProfile !== "bedrock-mantle" ||
+        Array.isArray(provider.mantleModels) && provider.mantleModels.length > 0 &&
+        provider.mantleModels.every(model => model?.ok === true)),
+  }
+}
+
 const ledgerTransitionSha = "f572d3e185d95c6ff15603e307ba4ce090cea16d"
 const ledgerTransitionHead = "postz_zzzzzzz_migration_ledger_runtime_acl.sql"
 
@@ -70,15 +99,18 @@ export function evaluateProductionReadiness({ responseOk, status, body, expected
     ...(aiDisabled ? [checks.database, checks.runtimeHeartbeat, checks.exactMigrationHead, checks.certifiedBuild] : []),
   ]
   const releaseShas = Array.isArray(release?.releaseShas) ? release.releaseShas : []
-  const mixedReleaseRuntimes = Number(release?.mixedRuntimes ?? 0)
-  const mixedMigrationRuntimes = Number(release?.mixedMigrationRuntimes ?? 0)
-  const incompatibleProtocolRuntimes = Number(release?.incompatibleProtocolRuntimes ?? 0)
+  const mixedReleaseRuntimes = release?.mixedRuntimes
+  const mixedMigrationRuntimes = release?.mixedMigrationRuntimes
+  const incompatibleProtocolRuntimes = release?.incompatibleProtocolRuntimes
+  const hasCompleteFleetCounts = [mixedReleaseRuntimes, mixedMigrationRuntimes, incompatibleProtocolRuntimes]
+    .every(count => Number.isSafeInteger(count) && count >= 0)
   const retryable = !ok
     && status === 503
     && stableChecks.every(Boolean)
     && (!aiDisabled || (body?.ok === false && body?.state === "not-ready" && !bootstrapRollback))
-    && checks.runtimeRelease === false
+    && body?.checks?.runtimeRelease?.ok === false
     && releaseShas.includes(expectedSha)
+    && hasCompleteFleetCounts
     && (mixedReleaseRuntimes > 0 || mixedMigrationRuntimes > 0)
     && incompatibleProtocolRuntimes === 0
 

@@ -62,6 +62,16 @@ describe.skipIf(!available)("keyset pages keep every row that shares a milliseco
 
   afterAll(async () => { await closePool(); });
 
+  it("returns a client error for an impossible calendar day in any page position", async () => {
+    const cursor = Buffer.from(JSON.stringify({ v: 1, at: "2026-02-30T09:00:00.123456Z", id: randomUUID(), filter: "pending" })).toString("base64url");
+    const responses = await Promise.all([
+      listThreads(request("/api/threads", { cursor })),
+      listPendingActions(request("/api/actions/pending", { cursor, filter: "pending" })),
+      listActivity(request("/api/activity", { since: cursor })),
+    ]);
+    expect(responses.map(response => response.status)).toEqual([400, 400, 400]);
+  });
+
   it("returns each Investigation once, newest first, one per page", async () => {
     const threadIds = idsAgainstTime();
     await withTenant(TENANT, db => db.insert(employeeConversationThreads).values(threadIds.map((id, index) => ({

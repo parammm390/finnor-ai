@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FINNOR observed production delivery receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "verdict", "verifiedAt", "intended", "observations", "firstFailure", "priorCompatible"],
+  "properties": {
+    "schema": { "const": "finnor.observed-delivery.v1" },
+    "verdict": { "enum": ["delivered", "not_delivered"] },
+    "verifiedAt": { "type": "string", "format": "date-time" },
+    "intended": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commitSha", "target", "migrationHead", "providerProfile"],
+      "properties": {
+        "commitSha": { "$ref": "#/$defs/commitSha" },
+        "target": { "$ref": "#/$defs/target" },
+        "migrationHead": { "$ref": "#/$defs/migrationHead" },
+        "providerProfile": { "type": ["string", "null"] }
+      }
+    },
+    "observations": {
+      "type": "object",
+      "properties": {
+        "frontend": { "$ref": "#/$defs/observation" },
+        "api": { "$ref": "#/$defs/observation" },
+        "worker": { "$ref": "#/$defs/observation" },
+        "realtime": { "$ref": "#/$defs/observation" },
+        "policySchema": { "$ref": "#/$defs/observation", "required": ["migrationHead"] },
+        "aiProvider": { "$ref": "#/$defs/observation", "required": ["providerProfile"] },
+        "publicReadback": { "$ref": "#/$defs/observation" }
+      }
+    },
+    "firstFailure": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["stage", "component", "expected", "observed"],
+      "properties": {
+        "stage": { "enum": ["configuration", "certification", "staging", "activation", "readback", "freshness"] },
+        "component": { "type": "string" },
+        "expected": {},
+        "observed": {}
+      }
+    },
+    "priorCompatible": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["commitSha", "migrationHead"],
+      "properties": {
+        "commitSha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "migrationHead": { "$ref": "#/$defs/migrationHead" }
+      }
+    }
+  },
+  "if": { "properties": { "verdict": { "const": "delivered" } } },
+  "then": {
+    "properties": {
+      "firstFailure": { "type": "null" },
+      "observations": { "required": ["frontend", "api", "worker", "realtime", "policySchema", "aiProvider", "publicReadback"], "maxProperties": 7 }
+    }
+  },
+  "else": { "properties": { "firstFailure": { "type": "object" } } },
+  "$defs": {
+    "commitSha": { "type": ["string", "null"], "pattern": "^[0-9a-f]{40}$" },
+    "target": { "enum": ["ec2", "legacy", null] },
+    "migrationHead": { "type": ["string", "null"], "pattern": "^[a-z0-9_-]+\\.sql$" },
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "observedAt", "commitSha", "target", "ready"],
+      "properties": {
+        "source": { "type": "string" },
+        "observedAt": { "type": ["string", "null"], "format": "date-time" },
+        "commitSha": { "$ref": "#/$defs/commitSha" },
+        "target": { "$ref": "#/$defs/target" },
+        "ready": { "type": "boolean" },
+        "migrationHead": { "$ref": "#/$defs/migrationHead" },
+        "providerProfile": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

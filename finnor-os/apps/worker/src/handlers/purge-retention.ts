@@ -13,6 +13,8 @@ export interface RetentionPurgeResult {
   dataClassDays: Record<string, number>;
 }
 
+const RETENTION_CLASSES = ["messages", "job_payloads", "computer_artifact_content", "model_records"];
+
 /** B7.T2's conservative policy. Holds are active until released_at is set; immutable
  * audit/event/receipt tables are never touched. Source discovery found inbox_events
  * stores only provider ids/hashes (not raw payloads), so it is deliberately retained
@@ -23,18 +25,39 @@ export async function purgeTenantRetention(tenantId: string): Promise<RetentionP
   const pool = getPool();
   const client = await pool.connect();
   try {
-    await client.query("BEGIN");
+    await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
     await client.query("SET LOCAL search_path = finnor_os, public");
     await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
-    const policy = await client.query<{ retention_days: number }>(
-      "SELECT retention_days FROM tenant_data_retention_policies WHERE tenant_id = $1", [tenantId],
-    );
-    const retentionDays = policy.rows[0]?.retention_days ?? 90;
-    const classes = await client.query<{ data_class: string; retention_days: number; legal_hold: boolean }>(
-      "SELECT data_class,retention_days,legal_hold FROM tenant_retention_policies WHERE tenant_id=$1", [tenantId],
-    );
-    const configured = new Map(classes.rows.map((row) => [row.data_class, row]));
+    // Wait for any policy writer before taking the snapshots used to purge.
+    await client.query("SELECT finnor_os.lock_tenant_retention_policy($1)", [tenantId]);
+    const settings = await client.query<{ retention_days: number; classes: Array<{
+      data_class: string; retention_days: number; legal_hold: boolean;
+    }>; any_due: boolean }>(`
+      WITH policy AS (
+        SELECT coalesce((SELECT retention_days FROM tenant_data_retention_policies WHERE tenant_id=$1),90) AS retention_days,
+          coalesce((SELECT jsonb_agg(jsonb_build_object('data_class',data_class,'retention_days',retention_days,'legal_hold',legal_hold))
+            FROM tenant_retention_policies WHERE tenant_id=$1),'[]'::jsonb) AS classes
+      ), deadlines AS (
+        SELECT policy.*,clock_timestamp()-retention_days*interval '24 hours' AS cutoff FROM policy
+      ) SELECT retention_days,classes,CASE WHEN classes<>'[]'::jsonb THEN true ELSE (
+        EXISTS (SELECT 1 FROM calls WHERE tenant_id=$1 AND created_at<deadlines.cutoff)
+        OR EXISTS (SELECT 1 FROM messages WHERE tenant_id=$1 AND sent_at<deadlines.cutoff)
+        OR EXISTS (SELECT 1 FROM jobs WHERE payload->>'tenantId'=$2::text AND status='completed' AND completed_at<deadlines.cutoff)
+        OR EXISTS (SELECT 1 FROM computer_artifacts WHERE tenant_id=$1 AND created_at<deadlines.cutoff)
+        OR EXISTS (SELECT 1 FROM llm_calls WHERE tenant_id=$1 AND created_at<deadlines.cutoff)
+        OR EXISTS (SELECT 1 FROM operational_deltas WHERE tenant_id=$1 AND occurred_at<clock_timestamp()-interval '168 hours')
+      ) END AS any_due FROM deadlines`, [tenantId,tenantId]);
+    const { retention_days: retentionDays, classes, any_due: anyDue } = settings.rows[0]!;
+    const configured = new Map(classes.map(row => [row.data_class, row]));
     const days = (dataClass: string) => configured.get(dataClass)?.retention_days ?? retentionDays;
+    const dataClassDays = Object.fromEntries(RETENTION_CLASSES.map(key => [key, days(key)]));
+    if (!anyDue) {
+      await client.query("COMMIT");
+      const result = { callsScrubbed: 0, messagesDeleted: 0, jobsDeleted: 0, computerArtifactContentsScrubbed: 0,
+        modelRecordsDeleted: 0, operationalDeltasDeleted: 0, retentionDays, dataClassDays };
+      getLogger().info({ tenantId, ...result }, "[retention] purge completed");
+      return result;
+    }
     const held = (dataClass: string) => configured.get(dataClass)?.legal_hold === true;
     const cutoff = (dataClass: string) => new Date(Date.now() - days(dataClass) * 86_400_000);
     const noHold = (type: string, idColumn: string) => `NOT EXISTS (SELECT 1 FROM data_retention_holds h WHERE h.tenant_id = $1 AND h.resource_type = '${type}' AND h.resource_id = ${idColumn} AND h.released_at IS NULL)`;
@@ -77,7 +100,7 @@ export async function purgeTenantRetention(tenantId: string): Promise<RetentionP
       modelRecordsDeleted: modelRecords.rowCount ?? 0,
       operationalDeltasDeleted: Number(deltaRetention.rows[0]?.deleted ?? 0),
       retentionDays,
-      dataClassDays: Object.fromEntries(["messages", "job_payloads", "computer_artifact_content", "model_records"].map((key) => [key, days(key)])),
+      dataClassDays,
     };
     getLogger().info({ tenantId, ...result }, "[retention] purge completed");
     return result;

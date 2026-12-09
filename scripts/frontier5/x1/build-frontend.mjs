@@ -32,9 +32,13 @@ const layout=frontendTracingLayout(repo);
 const started=Date.now(),cpuBefore=process.cpuUsage(),resources=[];
 const stageSdk=w2?await(await import('./frontend-sdk-custody.mjs')).captureFrontendSdkCustody(repo):null;
 if(w2&&Date.now()-started>=limits.finalBuildWallSeconds*1000)throw Error('X1_FINAL_BUILD_WALL_BOUND');
+const fontProxy=process.env.https_proxy||process.env.HTTPS_PROXY;
+const fontProxyCa=fontProxy&&process.env.NODE_EXTRA_CA_CERTS;
 const child=spawn(process.execPath,['--max-old-space-size=1536',join(repo,'node_modules/next/dist/bin/next'),'build','--webpack'],{
   cwd:repo,stdio:['ignore','pipe','pipe'],env:{PATH:'/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',
     NODE_ENV:'production',NODE_OPTIONS:'--max-old-space-size=1536',CI:'1',NEXT_TELEMETRY_DISABLED:'1',
+    ...(fontProxy?{HTTPS_PROXY:fontProxy}:{}),
+    ...(fontProxyCa?{NODE_EXTRA_CA_CERTS:fontProxyCa}:{}),
     ...(w2?{FINNOR_W2_FRONTEND_INSTALL:'1'}:{FINNOR_X1_FRONTEND_INSTALL:'1'}),FINNOR_BUILD_ID:label+'-'+source.commit,
     NEXT_PUBLIC_SUPABASE_URL:origin.origin,NEXT_PUBLIC_SUPABASE_ANON_KEY:'disposable-local-auth',
     NEXT_PUBLIC_CENTROPY_TEST_MODE:'0',CENTROPY_TEST_MODE:'0'}});

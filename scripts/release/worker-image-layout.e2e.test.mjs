@@ -13,14 +13,19 @@ const workerImportSpecifiers = [...readFileSync(join(backend, "apps/worker/src/i
   .matchAll(/^\s*import\b(?:[\s\S]*?\bfrom\s*)?["']([^"']+)["'];?/gm)]
   .map((match) => match[1])
 
-test("the actual image layout imports every worker owner and rechecks source custody outside the checkout", () => {
+test("the actual image layout imports every worker owner and rechecks source custody outside the checkout", (t) => {
   const dockerfile = readFileSync(join(backend, "Dockerfile.worker"), "utf8")
+  const context = readFileSync(join(backend, "Dockerfile.worker.dockerignore"), "utf8")
   const smoke = readFileSync(join(root, "scripts/release/smoke-worker-image.sh"), "utf8")
   assert.match(dockerfile, /^ARG FINNOR_S6_NATIVE_PLATFORM=linux\/arm64$/m)
   assert.match(dockerfile, /^FROM --platform=\$\{FINNOR_S6_NATIVE_PLATFORM\} .* AS s6-native-callee$/m)
   assert.match(dockerfile, /RUN test "\$\(uname -m\)" = aarch64/)
   assert.doesNotMatch(dockerfile, /^FROM --platform=linux\//m)
+  for (const path of ["finnor-os/Dockerfile.worker", "src/components/centropy/canvas/InteractionProtocolPanel.tsx"]) {
+    assert.ok(context.split("\n").includes(`!${path}`), `Docker context must include copied file ${path}`)
+  }
   const fixture = mkdtempSync(join(tmpdir(), "finnor-worker-image-layout-"))
+  t.after(() => rmSync(fixture, { recursive: true, force: true }))
   const workdir = [...dockerfile.matchAll(/^WORKDIR (\S+)$/gm)].at(-1)?.[1]
   assert.ok(workdir?.startsWith("/app"))
   const deployed = join(fixture, workdir.slice(1))
@@ -29,37 +34,53 @@ test("the actual image layout imports every worker owner and rechecks source cus
     recursive: true,
     filter: (path) => !relative(source, path).split("/").some((part) => part === "node_modules" || part === "evidence" || part.startsWith(".")),
   })
-  const dependencyStage = dockerfile.split("FROM node-runtime AS dependencies")[1].split("\nFROM ")[0]
-  for (const instruction of dependencyStage.matchAll(/^COPY (?! --)(.+)$/gm)) {
-    const operands = instruction[1].trim().split(/\s+/)
-    const destination = operands.pop()
-    const target = destination.startsWith("/") ? join(fixture, destination.slice(1)) : resolve(deployed, destination)
-    const directory = operands.length > 1 || destination.endsWith("/")
-    if (directory) mkdirSync(target, { recursive: true })
-    else mkdirSync(dirname(target), { recursive: true })
-    for (const source of operands) copy(join(root, source), directory ? join(target, source.split("/").at(-1)) : target)
+  const lock = readFileSync(join(backend, "package-lock.json"))
+  const workspacePackages = new Map(Object.entries(JSON.parse(lock).packages)
+    .filter(([, entry]) => entry.link)
+    .map(([path, entry]) => {
+      assert.match(entry.resolved, /^(apps|packages)\//)
+      return [path.slice("node_modules/".length), join(deployed, entry.resolved)]
+    }))
+  const copyStage = (header) => {
+    const stage = dockerfile.split(`\nFROM ${header}\n`)[1]?.split("\nFROM ")[0]
+    assert.ok(stage, `Missing image stage ${header}`)
+    const sources = []
+    for (const instruction of stage.matchAll(/^COPY (.+)$/gm)) {
+      const operands = instruction[1].trim().split(/\s+/)
+      const destination = operands.pop()
+      const target = destination.startsWith("/") ? join(fixture, destination.slice(1)) : resolve(deployed, destination)
+      const directory = operands.length > 1 || destination.endsWith("/")
+      if (directory) mkdirSync(target, { recursive: true })
+      else mkdirSync(dirname(target), { recursive: true })
+      for (const source of operands) {
+        copy(join(root, source), directory ? join(target, source.split("/").at(-1)) : target)
+        sources.push(source)
+      }
+    }
+    return { stage, sources }
   }
-  // Reuse third-party packages from the host install, but never its workspace
-  // links: those point back to another checkout and can make this relocation
-  // proof import stale package source instead of the candidate copied above.
+  const locked = copyStage("node-runtime AS workspace-dependencies")
+  const manifests = ["package.json", ...[...workspacePackages.values()].map(path => join(relative(deployed, path), "package.json"))]
+  const vendor = "vendor/finnor-picomatch-4.0.7-finnor.1.tgz"
+  assert.deepEqual(locked.sources.sort(), [...manifests, "package-lock.json"].map(path => `finnor-os/${path}`).concat(vendor).sort())
+  assert.match(locked.stage, /^RUN npm_config_nodedir=\/usr\/local npm ci --no-audit --no-fund$/m)
+  assert.deepEqual(readFileSync(join(fixture, "app", vendor)), readFileSync(join(root, vendor)))
+  assert.deepEqual(readFileSync(join(deployed, "package-lock.json")), lock)
+  for (const manifest of manifests) {
+    const original = readFileSync(join(backend, manifest))
+    assert.deepEqual(readFileSync(join(deployed, manifest)), original, `Missing or changed install manifest ${manifest}`)
+    const scripts = JSON.parse(original).scripts ?? {}
+    for (const event of ["preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare", "dependencies"]) {
+      assert.ok(!Object.hasOwn(scripts, event), `Source-free installation needs review for ${manifest} ${event}`)
+    }
+    assert.ok(!existsSync(join(backend, dirname(manifest), "binding.gyp")), `Source-free installation needs review for ${manifest} binding.gyp`)
+  }
+  const sources = copyStage("workspace-dependencies AS dependencies")
+  assert.doesNotMatch(sources.stage, /\bnpm ci\b/)
+  // Relocate workspace links to the copied tree. Reuse the third-party install.
   const sharedModules = join(backend, "node_modules")
   const imageModules = join(deployed, "node_modules")
   mkdirSync(imageModules, { recursive: true })
-  const workspacePackages = new Map()
-  const workspacePatterns = JSON.parse(readFileSync(join(backend, "package.json"), "utf8")).workspaces
-  for (const pattern of workspacePatterns) {
-    const wildcard = pattern.indexOf("*")
-    if (wildcard < 0) continue
-    const parent = pattern.slice(0, wildcard).replace(/\/$/, "")
-    for (const entry of readdirSync(join(backend, parent), { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue
-      const relativePath = join(parent, entry.name)
-      const manifestPath = join(backend, relativePath, "package.json")
-      if (!existsSync(manifestPath)) continue
-      const manifest = JSON.parse(readFileSync(manifestPath, "utf8"))
-      if (manifest.name) workspacePackages.set(manifest.name, join(deployed, relative(backend, join(backend, relativePath))))
-    }
-  }
   for (const entry of readdirSync(sharedModules, { withFileTypes: true })) {
     const source = join(sharedModules, entry.name)
     const destination = join(imageModules, entry.name)
@@ -187,8 +208,8 @@ test("the actual image layout imports every worker owner and rechecks source cus
     mkdirSync(directory, { recursive: true })
     writeFileSync(join(directory, "worker-image-layout.json"), JSON.stringify({
       schema: "finnor.worker-image-layout-proof.v1",
-      inputs: { workdir, dockerfileSha256: createHash("sha256").update(dockerfile).digest("hex"), smokeSha256: createHash("sha256").update(smoke).digest("hex") },
-      steps: ["Copy production source into image WORKDIR outside checkout", "Reuse host third-party dependencies while mapping workspace packages to relocated candidate source", "Execute the actual API prebuild source stamps and check pinned planner sources remain unchanged", "Import actual worker owners", "Recheck P4/M4 canonical source identities"],
+      inputs: { workdir, dockerfileSha256: createHash("sha256").update(dockerfile).digest("hex"), contextSha256: createHash("sha256").update(context).digest("hex"), smokeSha256: createHash("sha256").update(smoke).digest("hex") },
+      steps: ["Verify the install stage includes every locked workspace manifest and vendor tarball", "Copy production source into image WORKDIR outside checkout", "Reuse host third-party dependencies while mapping workspace packages to relocated candidate source", "Execute the actual API prebuild source stamps and check pinned planner sources remain unchanged", "Import actual worker owners", "Recheck P4/M4 canonical source identities"],
       observed: {
         installedOwnerCommitWired,
         prebuild,
@@ -201,7 +222,6 @@ test("the actual image layout imports every worker owner and rechecks source cus
       rerun: "node --test scripts/release/worker-image-layout.e2e.test.mjs",
       actualLinuxImageProof: false,
     }, null, 2) + "\n")
-    rmSync(fixture, { recursive: true, force: true })
   }
 })
 

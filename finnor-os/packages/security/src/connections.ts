@@ -7,8 +7,10 @@ import {
   getPool,
   oauthConnectionRequests,
   withTenant,
+  withTenantTransaction,
 } from "@finnor/db";
 import { and, eq, sql } from "drizzle-orm";
+import type { PoolClient } from "pg";
 import { authorizeAuthProfileConnection } from "./identity-access";
 import { readAwsSecretReference, writeAwsSecretReference } from "./secrets";
 import { resolveCredentialReferenceContext, resolveTenantBoundSecretBundle } from "./tenant-credentials";
@@ -393,6 +395,43 @@ export async function getConnectionStatus(input: { tenantId: string; actorId: st
     grantedScopes: stringArray(profile.grantedScopes),
     tokenExpiresAt: profile.tokenExpiresAt?.toISOString() ?? null,
   };
+}
+
+export async function connectedEvidenceAvailable(input: {
+  tenantId: string;
+  actorId: string;
+  root: { entityType: string; entityId: string };
+  sourceIds: string[];
+  versionIds?: string[];
+}, client?: PoolClient): Promise<boolean> {
+  const read = async (c: PoolClient) => (await c.query<{ available: boolean }>(
+    `WITH versions AS (
+       SELECT id, source_id FROM finnor_os.evidence_source_versions
+        WHERE id=ANY($5::uuid[]) AND (tenant_id=$1 OR (tenant_id IS NULL AND scope='public'))
+     ), relevant AS (
+       SELECT s.id, s.integration_id FROM finnor_os.integration_source_scopes s
+        WHERE s.tenant_id=$1 AND s.root_binding_type=$2 AND s.root_binding_id=$3
+       UNION
+       SELECT o.source_scope_id, o.integration_id FROM finnor_os.external_ref_observations o
+        WHERE o.tenant_id=$1 AND (o.evidence_source_id=ANY($4::uuid[])
+          OR o.evidence_source_id IN (SELECT source_id FROM versions)
+          OR o.evidence_version_id IN (SELECT id FROM versions))
+     )
+     SELECT (SELECT count(*) FROM versions)=cardinality($5::uuid[]) AND NOT EXISTS (
+       SELECT 1 FROM relevant r
+       LEFT JOIN finnor_os.tenant_integrations i ON i.tenant_id=$1 AND i.id=r.integration_id
+       LEFT JOIN finnor_os.integration_source_scopes s ON s.tenant_id=i.tenant_id AND s.integration_id=i.id AND s.id=r.id
+       LEFT JOIN finnor_os.auth_profiles p ON p.tenant_id=i.tenant_id AND p.id=i.auth_profile_id
+       WHERE i.id IS NULL OR (i.binding='microsoft_graph' AND s.id IS NULL)
+          OR (r.id IS NOT NULL AND (s.enabled IS DISTINCT FROM true
+            OR (s.effective_permissions @> s.required_permissions) IS DISTINCT FROM true))
+          OR (i.auth_profile_id IS NOT NULL AND (p.status IS DISTINCT FROM 'active'
+            OR (p.connection_status=ANY($6::text[])) IS DISTINCT FROM true))
+     ) AS available`,
+    [input.tenantId, input.root.entityType, input.root.entityId, input.sourceIds,
+      [...new Set(input.versionIds ?? [])], [...CONNECTION_OK]],
+  )).rows[0]?.available === true;
+  return client ? read(client) : withTenantTransaction(input.tenantId, { userId: input.actorId, readOnly: true }, (_db, c) => read(c));
 }
 
 export async function revokeConnection(input: { tenantId: string; actorId: string; authProfileRef: string; traceId?: string }) {

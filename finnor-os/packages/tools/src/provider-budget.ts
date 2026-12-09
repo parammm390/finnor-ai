@@ -6,6 +6,10 @@
 
 import { adminDb, apiRateLimits, getPool } from "@finnor/db";
 import { and, eq, sql } from "drizzle-orm";
+import { recordProviderBudget } from "./compute-receipt";
+
+export { captureComputeReceipt, DeterministicComputeViolation, recordComputeLane, rejectLaneChange, runDeterministicRead } from "./compute-receipt";
+export type { ComputeReceipt } from "./compute-receipt";
 
 function todayBucket(): string {
   return new Date().toISOString().slice(0, 10); // YYYY-MM-DD
@@ -73,6 +77,7 @@ export async function reserveBudget(
         );
         await client.query("COMMIT");
         const granted = marker.rows[0].count;
+        recordProviderBudget({ kind: "reservation_replay", provider, metric, date, requested: amount, granted });
         return { allowed: granted === amount, requested: amount, granted, used: aggregate.rows[0]?.count ?? granted, cap, date };
       }
     }
@@ -92,6 +97,7 @@ export async function reserveBudget(
       await client.query("INSERT INTO api_rate_limits (bucket_key, window_started_at, count) VALUES ($1, $2, $3)", [markerKey, windowStartedAt, granted]);
     }
     await client.query("COMMIT");
+    recordProviderBudget({ kind: "reserve", provider, metric, date, requested: amount, granted });
     return { allowed: granted === amount, requested: amount, granted, used, cap, date };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);
@@ -140,6 +146,7 @@ export async function releaseBudget(
         [key, windowStartedAt],
       );
       await client.query("COMMIT");
+      recordProviderBudget({ kind: "release", provider, metric, date, requested: amount, granted: released });
       return aggregate.rows[0]?.count ?? 0;
     } catch (error) {
       await client.query("ROLLBACK").catch(() => undefined);
@@ -153,6 +160,7 @@ export async function releaseBudget(
     .set({ count: sql`greatest(0, ${apiRateLimits.count} - ${amount})` })
     .where(and(eq(apiRateLimits.bucketKey, key), eq(apiRateLimits.windowStartedAt, windowStartedAt)))
     .returning({ count: apiRateLimits.count });
+  recordProviderBudget({ kind: "release", provider, metric, date, requested: amount, granted: row ? null : 0 });
   return row?.count ?? 0;
 }
 

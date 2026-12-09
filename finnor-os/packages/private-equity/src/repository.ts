@@ -1,7 +1,8 @@
 import { randomInt, randomUUID } from "node:crypto";
 import type pg from "pg";
 import { evaluateAuthority } from "@finnor/authority";
-import { attachWorkEntityTx, withTenantClientTransaction, transactionDb, type Db } from "@finnor/db";
+import { attachWorkEntityTx, ingestIntegrationEventTx, lockTenantMaterialCutTx, PE_PREREQUISITE_SOURCE,
+  pePrerequisiteResource, withTenantClientTransaction, transactionDb, type Db } from "@finnor/db";
 import { resolveParty } from "@finnor/read-models";
 import type { PartyRef } from "@finnor/shared-types";
 import { assertTransition, isMilestoneLate, isRequestOverdue } from "./state-machines";
@@ -40,6 +41,7 @@ export type PeClient = pg.PoolClient;
 type Client = PeClient;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export const isPeUuid = (value: string): boolean => UUID.test(value);
 const IDENTIFIER = /^[a-z][a-z0-9_]{1,62}$/;
 const DEPENDENCY_TYPES = new Set<string>(PE_DEPENDENCY_ENDPOINT_TYPES);
 const DEAL_PARTY_ROLE_SET = new Set<string>(DEAL_PARTY_ROLES);
@@ -290,6 +292,17 @@ async function getLifecycleRowForUpdate(
   return row;
 }
 
+async function publishPrerequisiteChange(db: Db, tenantId: string, type: string, eventType: string, row: SqlRow) {
+  if (pePrerequisiteResource(eventType) !== type) return;
+  const id = String(row.id);
+  await ingestIntegrationEventTx(db, {
+    tenantId, source: PE_PREREQUISITE_SOURCE, sourceEventId: `${eventType}:${id}:${row.version}`,
+    eventType, resource: { type, id }, trustClass: "trusted_runtime",
+    payload: { dealId: row.deal_id, version: row.version },
+    evidenceRefs: [{ type, id, version: row.version }],
+  });
+}
+
 async function transitionTx(params: {
   client: Client;
   ctx: PeMutationContext;
@@ -327,11 +340,20 @@ async function transitionTx(params: {
   );
   const updated = result.rows[0];
   if (!updated) throw new PeDomainError("PE_STALE_VERSION", "PE entity changed concurrently");
+  const resource = `pe_${params.lifecycle}`;
+  await publishPrerequisiteChange(transactionDb(params.client), params.ctx.auth.tenantId, resource, `${resource}_${params.targetState}`, updated);
   return { row: shapePeRow(updated), changed: true, idempotent: false };
 }
 
 async function transition(params: Omit<Parameters<typeof transitionTx>[0], "client">): Promise<PeMutationResult> {
-  return peTransaction(params.ctx, (_db, client) => transitionTx({ ...params, client }));
+  const publishesPrerequisite = pePrerequisiteResource(`pe_${params.lifecycle}_${params.targetState}`) !== undefined;
+  return peTransaction(params.ctx, async (db, client) => {
+    if (publishesPrerequisite) await lockTenantMaterialCutTx(db, params.ctx.auth.tenantId);
+    return transitionTx({ ...params, client });
+  // Take the tenant fence and then read the row at its actual commit version.
+  // A snapshot taken while waiting for the fence causes unrelated Deal writes
+  // to exhaust retries on the tenant's audit cursor.
+  }, publishesPrerequisite ? { isolation: "read committed" } : {});
 }
 
 async function createChild(
@@ -624,7 +646,8 @@ export async function createDeliverable(ctx: PeMutationContext, input: {
 export async function receiveDeliverable(ctx: PeMutationContext, input: {
   dealId: string; deliverableId: string; expectedVersion: number; documentId?: string; supersedesLinkId?: string;
 }): Promise<PeMutationResult> {
-  return peTransaction(ctx, async (_db, client) => {
+  return peTransaction(ctx, async (db, client) => {
+    await lockTenantMaterialCutTx(db, ctx.auth.tenantId);
     const current = await getLifecycleRowForUpdate(client, ctx.auth.tenantId, "pe_deliverables", input.deliverableId);
     if (current.state === "received") return { row: shapePeRow(current), changed: false, idempotent: true };
     if (current.requires_document && !input.documentId) {
@@ -643,7 +666,8 @@ export async function receiveDeliverable(ctx: PeMutationContext, input: {
 export async function acceptDeliverable(ctx: PeMutationContext, input: {
   dealId: string; deliverableId: string; expectedVersion: number; documentId?: string; supersedesLinkId?: string;
 }): Promise<PeMutationResult> {
-  return peTransaction(ctx, async (_db, client) => {
+  return peTransaction(ctx, async (db, client) => {
+    await lockTenantMaterialCutTx(db, ctx.auth.tenantId);
     const current = await getLifecycleRowForUpdate(client, ctx.auth.tenantId, "pe_deliverables", input.deliverableId);
     if (current.state === "accepted") return { row: shapePeRow(current), changed: false, idempotent: true };
     if (current.requires_document && !input.documentId) {
@@ -799,7 +823,8 @@ export async function removeDependency(ctx: PeMutationContext, input: {
   dependencyId: string; expectedVersion: number; reason: string;
 }): Promise<PeMutationResult> {
   assertPeText(input.reason, "Dependency removal reason");
-  return peTransaction(ctx, async (_db, client) => {
+  return peTransaction(ctx, async (db, client) => {
+    await lockTenantMaterialCutTx(db, ctx.auth.tenantId);
     const row = await getLifecycleRowForUpdate(client, ctx.auth.tenantId, "pe_dependencies", input.dependencyId);
     if (row.removed_at) return { row: shapePeRow(row), changed: false, idempotent: true };
     if (Number(row.version) !== input.expectedVersion) throw new PeDomainError("PE_STALE_VERSION", "Dependency changed concurrently");
@@ -811,8 +836,9 @@ export async function removeDependency(ctx: PeMutationContext, input: {
     );
     const updated = result.rows[0];
     if (!updated) throw new PeDomainError("PE_STALE_VERSION", "Dependency changed concurrently");
+    await publishPrerequisiteChange(db, ctx.auth.tenantId, "pe_dependency", "pe_dependency_removed", updated);
     return { row: shapePeRow(updated), changed: true, idempotent: false };
-  });
+  }, { isolation: "read committed" });
 }
 
 export async function createMilestone(ctx: PeMutationContext, input: {
@@ -854,7 +880,8 @@ export async function satisfyClosingCondition(ctx: PeMutationContext, input: {
   dealId: string; closingConditionId: string; expectedVersion: number;
   documentId?: string; evidenceSourceId?: string; evidenceVersionId?: string;
 }): Promise<PeMutationResult> {
-  return peTransaction(ctx, async (_db, client) => {
+  return peTransaction(ctx, async (db, client) => {
+    await lockTenantMaterialCutTx(db, ctx.auth.tenantId);
     const current = await getLifecycleRowForUpdate(client, ctx.auth.tenantId, "pe_closing_conditions", input.closingConditionId);
     if (current.state === "satisfied") return { row: shapePeRow(current), changed: false, idempotent: true };
     await assertPinnedEpistemicExecution(client,ctx,"satisfy_closing_condition");
@@ -924,7 +951,8 @@ export async function verifyClosingItem(ctx: PeMutationContext, input: {
   if (!input.verifierEmployeeId && !input.verificationSource?.trim()) {
     throw new PeDomainError("PE_VERIFIER_REQUIRED", "Closing Item verification requires an exact verifier identity or source");
   }
-  return peTransaction(ctx, async (_db, client) => {
+  return peTransaction(ctx, async (db, client) => {
+    await lockTenantMaterialCutTx(db, ctx.auth.tenantId);
     const current = await getLifecycleRowForUpdate(client, ctx.auth.tenantId, "pe_closing_items", input.closingItemId);
     if (current.state === "verified") return { row: shapePeRow(current), changed: false, idempotent: true };
     await assertPinnedEpistemicExecution(client,ctx,"verify_closing_item");
@@ -998,6 +1026,7 @@ export async function attachWorkToDealGraph(ctx: PeMutationContext, input: {
 
 async function attachWorkToDealGraphTx(db: Db, client: Client, ctx: PeMutationContext,
   input: Parameters<typeof attachWorkToDealGraph>[1]): Promise<void> {
+  await lockTenantMaterialCutTx(db, ctx.auth.tenantId);
   requireActivePeDeal(await lockPeDeal(client, ctx.auth.tenantId, input.dealId));
   const work = await client.query("SELECT 1 FROM finnor_os.works WHERE tenant_id=$1 AND id=$2", [ctx.auth.tenantId, input.workId]);
   if (!work.rows[0]) throw new PeDomainError("PE_WORK_NOT_FOUND", "Work was not found in the authenticated tenant");
@@ -1030,14 +1059,16 @@ function eligibilityShape(value: unknown): DealCloseEligibility {
   return result;
 }
 
+async function evaluateDealCloseEligibilityTx(client: Client, tenantId: string, dealId: string): Promise<DealCloseEligibility> {
+  const result = await client.query<{ eligibility: unknown }>(
+    "SELECT finnor_os.pe_evaluate_deal_close_eligibility($1::uuid,$2::uuid) AS eligibility",
+    [tenantId, dealId],
+  );
+  return eligibilityShape(result.rows[0]?.eligibility);
+}
+
 export async function evaluateDealCloseEligibility(ctx: PeMutationContext, dealId: string): Promise<DealCloseEligibility> {
-  return peTransaction(ctx, async (_db, client) => {
-    const result = await client.query<{ eligibility: unknown }>(
-      "SELECT finnor_os.pe_evaluate_deal_close_eligibility($1::uuid,$2::uuid) AS eligibility",
-      [ctx.auth.tenantId, dealId],
-    );
-    return eligibilityShape(result.rows[0]?.eligibility);
-  }, { readOnly: true });
+  return peClientTransaction(ctx, client => evaluateDealCloseEligibilityTx(client, ctx.auth.tenantId, dealId), { readOnly: true });
 }
 
 export async function declareDealClosed(ctx: PeMutationContext, input: {
@@ -1135,8 +1166,7 @@ async function getPeEntity(ctx: PeMutationContext, table: string, id: string): P
 
 export const getDeal = (ctx: PeMutationContext, dealId: string) => getPeEntity(ctx, "pe_deals", dealId);
 
-export async function loadDealExecutionGraph(ctx: PeMutationContext, dealId: string, now = new Date()): Promise<DealExecutionGraph> {
-  return peTransaction(ctx, async (_db, client) => {
+async function loadDealExecutionGraphTx(client: Client, ctx: PeMutationContext, dealId: string, now: Date): Promise<DealExecutionGraph> {
     const dealResult = await client.query<SqlRow>("SELECT * FROM finnor_os.pe_deals WHERE tenant_id=$1 AND id=$2", [ctx.auth.tenantId, dealId]);
     const deal = dealResult.rows[0];
     if (!deal) throw new PeDomainError("PE_DEAL_NOT_FOUND", "Deal was not found in the authenticated tenant");
@@ -1245,7 +1275,17 @@ export async function loadDealExecutionGraph(ctx: PeMutationContext, dealId: str
       decisionReceipts: decisionReceipts.rows.map(shapePeRow),
       asOf: (clock.rows[0]?.as_of ?? now).toISOString(),
     };
-  }, { readOnly: true });
+}
+
+export function loadDealExecutionGraph(ctx: PeMutationContext, dealId: string, now = new Date()): Promise<DealExecutionGraph> {
+  return peClientTransaction(ctx, client => loadDealExecutionGraphTx(client, ctx, dealId, now), { readOnly: true });
+}
+
+export function loadDealExecutionGraphWithCloseEligibility(ctx: PeMutationContext, dealId: string, now: Date) {
+  return peClientTransaction(ctx, async client => ({
+    graph: await loadDealExecutionGraphTx(client, ctx, dealId, now),
+    eligibility: await evaluateDealCloseEligibilityTx(client, ctx.auth.tenantId, dealId),
+  }), { readOnly: true, isolation: "repeatable read" });
 }
 
 export async function listDealHistory(ctx: PeMutationContext, dealId: string): Promise<Record<string, unknown>[]> {

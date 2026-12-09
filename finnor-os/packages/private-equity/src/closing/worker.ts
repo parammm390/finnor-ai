@@ -191,8 +191,23 @@ async function notice(ctx: PeMutationContext, q: ClosingProgrammeRow) {
     dependencies: [strip(q.spec.originalGrant.episodeRef)],
   });
 }
+async function currentCheck(ctx: PeMutationContext, q: ClosingProgrammeRow): Promise<ClosingCheck | undefined> {
+  if (!q.last_check_id) return;
+  const [row] = (await tx(ctx, c => c.query<{ body: ClosingCheck }>(
+    `SELECT check_row.body FROM finnor_os.pe_closing_checks check_row
+     JOIN finnor_os.pe_closing_profiles profile ON profile.tenant_id=check_row.tenant_id AND profile.id=$5
+     WHERE check_row.tenant_id=$1 AND check_row.programme_id=$2 AND check_row.id=$3 AND check_row.spec_digest=$4
+       AND profile.status='ACTIVE' AND profile.digest=$6 AND profile.valid_until>clock_timestamp()
+       AND check_row.checker_digest=profile.body->>'checkerDigest'
+       AND check_row.valid_until>clock_timestamp()
+       AND check_row.observation_cut_digest=finnor_os.pe_closing_cut_digest($1,$2)`,
+    [q.tenant_id, q.id, q.last_check_id, q.spec_digest, q.profile_id, q.profile_digest],
+  ), true)).rows;
+  return row?.body;
+}
+
 async function advance(ctx: PeMutationContext, q: ClosingProgrammeRow) {
-  const observed = await observe(ctx, q); // Read-only responsibility survives stop/expiry.
+  await observe(ctx, q); // Read-only responsibility survives stop/expiry.
   if (q.stopped_at || q.original_deadline_at.getTime() <= Date.now()) {
     const unresolved = await tx(ctx, async c => (await c.query(
       "SELECT 1 FROM finnor_os.pe_closing_node_links l JOIN finnor_os.external_operations o ON o.tenant_id=l.tenant_id AND o.business_effect_id=l.business_effect_id WHERE l.tenant_id=$1 AND l.programme_id=$2 AND o.verification_status<>'verified' LIMIT 1",
@@ -212,17 +227,9 @@ async function advance(ctx: PeMutationContext, q: ClosingProgrammeRow) {
   await assertClosingCurrent(ctx, q);
   await notice(ctx, q);
   await duties(ctx, q);
-  // Reuse only this invocation's unexpired independent receipt at the exact
-  // unchanged canonical cut. Settlement, duties, replanning or any other
-  // material change forces a fresh independently charged check.
-  const sameCut = observed && await tx(ctx, async c => Boolean((await c.query(
-    `SELECT 1 FROM finnor_os.pe_closing_checks
-     WHERE tenant_id=$1 AND programme_id=$2 AND id=$3 AND spec_digest=$4
-       AND valid_until>clock_timestamp()
-       AND observation_cut_digest=finnor_os.pe_closing_cut_digest($1,$2)`,
-    [q.tenant_id, q.id, q.last_check_id, q.spec_digest],
-  )).rows[0]), true);
-  let result = sameCut ? observed! : await check(ctx, q);
+  // A retry can reuse an independent receipt only while its exact canonical
+  // cut, profile, checker identity and freshness still apply.
+  let result = await currentCheck(ctx, q) ?? await check(ctx, q);
   if (result.accepted) {
     const deal = await tx(ctx, async c => (await c.query("SELECT version,graph_version FROM finnor_os.pe_deals WHERE tenant_id=$1 AND id=$2", [q.tenant_id, q.transaction_id])).rows[0], true);
     const publication = await child(ctx, q, "publish-close", "declare_deal_closed", {
@@ -230,7 +237,7 @@ async function advance(ctx: PeMutationContext, q: ClosingProgrammeRow) {
     }, q.principal_id);
     if (["failed", "cancelled"].includes(publication.action.status)) throw new ClosingError("CLOSING_ORIGINAL_PUBLICATION_FAILED_RETAINED");
     if ((await closingProgramme(ctx, q.id)).status === "CLOSED") return;
-    result = await check(ctx, q); // Includes the actual publication action/effect.
+    result = await currentCheck(ctx, q) ?? await check(ctx, q); // Includes the actual publication action/effect.
   } else {
     const links = await tx(ctx, async c => (await c.query<{ node_key: string }>("SELECT node_key FROM finnor_os.pe_closing_node_links WHERE tenant_id=$1 AND programme_id=$2", [q.tenant_id, q.id])).rows, true);
     const node = q.spec.steps.find(s => result.readyOperationKeys.includes(s.key) && !links.some(l => l.node_key === s.key));

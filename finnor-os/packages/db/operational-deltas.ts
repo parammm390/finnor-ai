@@ -111,3 +111,49 @@ export async function readOperationalDeltas(
     };
   });
 }
+
+
+/** One-statement, RLS-scoped durable checkpoint for shared SSE admission/tailing.
+ * A deletion generation changes even when time-based retention removes a middle
+ * row and min(seq) remains unchanged. The generation is committed in the same
+ * transaction as the deleted operational rows (migration 0207). */
+export interface OperationalDeltaCheckpoint {
+  scope: string;
+  cursor: string;
+  highWater: bigint;
+  minimum: bigint;
+  retentionRevision: string;
+}
+
+export async function readOperationalDeltaCheckpoint(tenantId: string): Promise<OperationalDeltaCheckpoint> {
+  return withTenant(tenantId, async (db) => {
+    const result = await db.execute<{
+      scope: string;
+      high_water: string;
+      minimum: string | null;
+      retention_revision: string;
+    }>(sql`
+      WITH state AS (
+        SELECT scope,last_seq FROM finnor_os.ensure_operational_delta_cursor(${tenantId}::uuid)
+      )
+      SELECT state.scope, state.last_seq::text AS high_water,
+        (SELECT min(seq)::text FROM finnor_os.operational_deltas WHERE tenant_id=${tenantId}::uuid) AS minimum,
+        COALESCE(
+          (SELECT revision::text FROM finnor_os.operational_delta_retention_revision
+             WHERE tenant_id=${tenantId}::uuid),
+          '0'
+        ) AS retention_revision
+      FROM state
+    `);
+    const row = result.rows[0];
+    if (!row) throw new Error("Operational delta checkpoint missing");
+    const highWater = BigInt(row.high_water);
+    return {
+      scope: row.scope,
+      cursor: encodeOperationalCursor(row.scope, highWater),
+      highWater,
+      minimum: row.minimum === null ? highWater + 1n : BigInt(row.minimum),
+      retentionRevision: row.retention_revision,
+    };
+  });
+}

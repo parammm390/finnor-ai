@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "cases": [
+    { "id": "ordinary", "steps": ["readback"] },
+    { "id": "delayed-callback", "steps": ["delayed"] },
+    { "id": "interrupted-worker", "steps": ["interrupt", "readback"] }
+  ]
+}

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { join, relative, resolve } from "node:path"
 import { readCanonicalPlanner } from "./canonical-planner.mjs"
+import { routeMethods } from "./route-methods.mjs"
 import { createRequire } from "node:module"
 
 const project = resolve(import.meta.dirname, "../..")
@@ -402,10 +403,7 @@ const routes = []
 for (const file of files(apiRoot)) {
   const source = relative(project, file).replaceAll("\\", "/")
   const code = readFileSync(file, "utf8")
-  const methods = new Set([
-    ...[...code.matchAll(/export\s+(?:async\s+)?function\s+(GET|POST|PUT|PATCH|DELETE)\b/g)].map((match) => match[1]),
-    ...[...code.matchAll(/export\s+const\s+(GET|POST|PUT|PATCH|DELETE)\s*=/g)].map((match) => match[1]),
-  ])
+  const methods = routeMethods(ts, source, code)
   const path = relative(apiRoot, file).replace(/\/route\.ts$/, "").replaceAll("\\", "/")
     .replaceAll(/\[([^\].]+)\]/g, ":$1")
     // Next shares the segment name with S4; existing nested clients still

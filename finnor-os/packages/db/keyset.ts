@@ -27,7 +27,12 @@ export function exactInstant(column: AnyColumn | SQL): SQL<ExactInstant> {
 }
 
 export function parseExactInstant(value: unknown): ExactInstant | null {
-  return typeof value === "string" && EXACT_INSTANT.test(value) && Number.isFinite(Date.parse(value)) ? value as ExactInstant : null;
+  if (typeof value !== "string" || !EXACT_INSTANT.test(value) || value.startsWith("0000-")) return null;
+  const milliseconds = Date.parse(value);
+  if (!Number.isFinite(milliseconds)) return null;
+  // Date.parse accepts normalized dates such as February 30 and 24:00.
+  // Compare the calendar fields while retaining all six original digits.
+  return new Date(milliseconds).toISOString().slice(0, 23) === value.slice(0, 23) ? value as ExactInstant : null;
 }
 
 /** The rows after `position` when the page is ordered by `column DESC, id DESC`. */

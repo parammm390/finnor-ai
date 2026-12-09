@@ -2,6 +2,8 @@
 // file never has a provider credential and never permits network egress.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { captureComputeReceipt } from "@finnor/tools/provider-budget";
+import { meterModelCall } from "../../packages/tools/src/compute-receipt";
 import {
   CompositeProvider,
   DeepSeekProvider,
@@ -75,6 +77,28 @@ describe("Phase 2 deterministic LLM fault matrix", () => {
     expect(provider.selectedProviderName).toBe("deepseek");
   });
 
+  it("accounts for failed and successful fallback attempts without pricing unknown usage as zero", async () => {
+    vi.stubEnv("LLM_INPUT_USD_PER_MILLION", "2");
+    vi.stubEnv("LLM_OUTPUT_USD_PER_MILLION", "4");
+    const fetchMock = vi.fn().mockResolvedValueOnce(response(500, "fixture failure")).mockResolvedValueOnce(successResponse());
+    vi.stubGlobal("fetch", fetchMock);
+    const save = vi.fn();
+    await captureComputeReceipt("actions", save, async () => {
+      const provider = new CompositeProvider([new MistralProvider(), new DeepSeekProvider()]);
+      await meterModelCall(() => provider.complete({ system: "s", user: "u", deadlineMs: 2_000 }));
+      return new Response(null, { status: 201 });
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({
+      status: 201, modelCalls: 1, modelRetries: 1, configuredModelCostUsd: null,
+      modelAttempts: [
+        expect.objectContaining({ provider: "mistral", status: "failed", admitted: true, costUsd: null }),
+        expect.objectContaining({ provider: "deepseek", status: "completed", admitted: true,
+          inputTokens: 7, outputTokens: 5, costUsd: 0.000034 }),
+      ],
+    }));
+  });
+
   it("converts an abortable provider timeout into a shared deadline error", async () => {
     const fetchMock = vi.fn((_url: string, init: RequestInit) => new Promise<never>((_resolve, reject) => {
       init.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })), { once: true });
@@ -132,10 +156,12 @@ describe("Phase 2 deterministic LLM fault matrix", () => {
     vi.stubEnv("MISTRAL_API_KEY", "");
     vi.stubEnv("DEEPSEEK_API_KEY", "");
     vi.stubEnv("AWS_BEDROCK_API_KEY", "phase2-test-bedrock");
-    const fetchMock = vi.fn().mockResolvedValue(response(200, {
-      output: { message: { content: [{ text: "BEDROCK_OK" }] } },
-      usage: { inputTokens: 3, outputTokens: 2 },
-    }));
+    const output = { message: { content: [{ text: "BEDROCK_OK" }] } };
+    const usage = { inputTokens: 3, outputTokens: 2 };
+    const fetchMock = vi.fn((url: string, _init: RequestInit) => Promise.resolve(response(200, {
+      output,
+      usage: url.includes("anthropic.") ? { ...usage, cacheReadInputTokens: 5, cacheWriteInputTokens: 7 } : usage,
+    })));
     vi.stubGlobal("fetch", fetchMock);
 
     const expectedModels = [
@@ -147,7 +173,9 @@ describe("Phase 2 deterministic LLM fault matrix", () => {
       const provider = resolveProvider(name);
       await expect(provider.complete({ system: "s", user: "u", purpose: "answer", channel: "text", deadlineMs: 2_000 }))
         .resolves.toBe("BEDROCK_OK");
-      expect(provider.lastUsage).toEqual({ model, inputTokens: 3, outputTokens: 2 });
+      expect(provider.lastUsage).toEqual({ model, ...usage, inputTokenClasses: {
+        uncached: 3, cacheRead: name === "sonnet" ? 5 : 0, cacheWrite: name === "sonnet" ? 7 : 0,
+      } });
     }
 
     expect(fetchMock).toHaveBeenCalledTimes(3);

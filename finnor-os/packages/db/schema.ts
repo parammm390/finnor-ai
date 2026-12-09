@@ -1100,6 +1100,7 @@ export const workEvents = pgTable(
   (t) => [
     unique("work_events_work_seq_idx").on(t.workId, t.seq),
     index("work_events_tenant_work_idx").on(t.tenantId, t.workId),
+    index("work_events_tenant_created_id_idx").on(t.tenantId, t.createdAt, t.id),
   ],
 );
 
@@ -2017,6 +2018,52 @@ export const workRecoveryDecisions = pgTable(
 
 // Phase 5 Certified Outcome Packs. These rows bind the pack/autonomy contract to the
 // existing Work + Objective controller; they do not own execution or authorization.
+export const underwritingResponsibilities = pgTable("underwriting_responsibilities", {
+  tenantId: uuid("tenant_id").notNull(),
+  id: uuid("id").notNull().defaultRandom(),
+  revision: integer("revision").notNull(),
+  state: text("state", { enum: ["active", "paused", "revoked"] }).notNull(),
+}, (t) => [primaryKey({ columns: [t.tenantId, t.id] })]);
+
+export const underwritingResponsibilityRevisions = pgTable("underwriting_responsibility_revisions", {
+  tenantId: uuid("tenant_id").notNull(),
+  responsibilityId: uuid("responsibility_id").notNull(),
+  revision: integer("revision").notNull(),
+  ownerId: uuid("owner_id").notNull(),
+  investmentCaseId: uuid("investment_case_id").notNull(),
+  modelId: uuid("model_id").notNull(),
+  baselineRunId: uuid("baseline_run_id").notNull(),
+  deadlineSeconds: integer("deadline_seconds").notNull(),
+  triggerKind: text("trigger_kind").notNull(),
+  verifier: text("verifier").notNull(),
+  grantMode: text("grant_mode").notNull(),
+  pausePolicy: text("pause_policy").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.tenantId, t.responsibilityId, t.revision] })]);
+
+export const underwritingObligations = pgTable("underwriting_obligations", {
+  tenantId: uuid("tenant_id").notNull(),
+  id: uuid("id").notNull().defaultRandom(),
+  responsibilityId: uuid("responsibility_id").notNull(),
+  responsibilityRevision: integer("responsibility_revision").notNull(),
+  sourceRunId: uuid("source_run_id").notNull(),
+  sourceModelVersionId: uuid("source_model_version_id").notNull(),
+  sourceInputHash: text("source_input_hash").notNull(),
+  deadlineAt: timestamp("deadline_at", { withTimezone: true }).notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.id] }),
+  unique().on(t.tenantId, t.responsibilityId, t.sourceModelVersionId, t.sourceInputHash),
+]);
+
+export const underwritingAcceptanceReceipts = pgTable("underwriting_acceptance_receipts", {
+  tenantId: uuid("tenant_id").notNull(),
+  obligationId: uuid("obligation_id").notNull(),
+  packRunId: uuid("pack_run_id").notNull(),
+  objectiveStepId: uuid("objective_step_id").notNull(),
+  verification: jsonb("verification").notNull(),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.tenantId, t.obligationId] })]);
+
 export const outcomePackRuns = pgTable(
   "outcome_pack_runs",
   {
@@ -2024,6 +2071,7 @@ export const outcomePackRuns = pgTable(
     tenantId: uuid("tenant_id").notNull().references(() => tenants.id),
     workId: uuid("work_id").notNull().references(() => works.id),
     objectiveLoopId: uuid("objective_loop_id").notNull().references(() => workObjectiveLoops.id),
+    underwritingObligationId: uuid("underwriting_obligation_id"),
     packId: text("pack_id").notNull(),
     packVersion: integer("pack_version").notNull(),
     mode: text("mode", { enum: ["shadow", "approval", "autopilot"] }).notNull(),
@@ -3826,6 +3874,7 @@ export const workflowSteps = pgTable(
     unique("workflow_steps_run_sequence_idx").on(t.workflowRunId, t.sequence),
     check("workflow_steps_dispatch_generation_check", sql`${t.dispatchGeneration} >= 0`),
     index("workflow_steps_claim_fence_idx").on(t.tenantId, t.id, t.dispatchGeneration, t.claimFence).where(sql`${t.status} = 'leased'`),
+    index("workflow_steps_tenant_updated_id_idx").on(t.tenantId, t.updatedAt, t.id),
   ],
 );
 
@@ -5092,6 +5141,7 @@ export const computerSteps = pgTable(
     unique("computer_steps_run_seq_unique").on(t.runId, t.seq),
     unique("computer_steps_tenant_id_id_key").on(t.tenantId, t.id),
     index("computer_steps_tenant_run_created_idx").on(t.tenantId, t.runId, t.createdAt),
+    index("computer_steps_tenant_created_id_idx").on(t.tenantId, t.createdAt, t.id),
   ],
 );
 

@@ -6,6 +6,8 @@ export interface WorkerFleetReadiness {
   legacyCompatibleWorkers?: number;
   computeCutoverState?: "preparing" | "authoritative";
   computeClassCounts?: Record<"REALTIME" | "INTERACTIVE" | "BACKGROUND" | "HEAVY", number>;
+  computePlacements?: string[];
+  oldestComputeHeartbeatAt?: string | null;
   computeReady?: boolean;
   freshRuntimes: number;
   releaseShas: string[];
@@ -29,6 +31,8 @@ export async function readWorkerFleetReadiness(expectedReleaseSha = process.env.
     interactive_workers: number;
     background_workers: number;
     heavy_workers: number;
+    compute_placements: string[] | null;
+    oldest_compute_heartbeat_at: Date | null;
     fresh_runtimes: number;
     release_shas: string[] | null;
     product_epochs: number[] | null;
@@ -76,6 +80,14 @@ export async function readWorkerFleetReadiness(expectedReleaseSha = process.env.
        count(*) FILTER (WHERE service='compute-heavy' AND migration_head=$1
          AND ($2::text IS NULL OR release_sha=$2) AND product_epoch=(SELECT epoch FROM authority)
          AND cutover_protocol>=greatest($3,(SELECT minimum_cutover_protocol FROM authority)))::int AS heavy_workers,
+       array_agg(DISTINCT CASE
+         WHEN instance_id LIKE 'ec2:%' THEN substring(instance_id from '^ec2:[^:]+:[^:]+:[^:]+')
+         WHEN instance_id LIKE 'ecs:arn:aws:ecs:%' THEN
+           'ecs:' || split_part(instance_id, ':', 5) || ':' || split_part(instance_id, ':', 6)
+         ELSE 'unknown' END)
+         FILTER (WHERE service IN ('compute-realtime','compute-interactive','compute-background','compute-heavy')) AS compute_placements,
+       min(last_beat_at) FILTER (WHERE service IN ('compute-realtime','compute-interactive','compute-background','compute-heavy'))
+         AS oldest_compute_heartbeat_at,
        count(*)::int AS fresh_runtimes,
        coalesce(array_agg(DISTINCT release_sha ORDER BY release_sha)
          FILTER (WHERE release_sha IS NOT NULL),ARRAY[]::text[]) AS release_shas,
@@ -103,6 +115,8 @@ export async function readWorkerFleetReadiness(expectedReleaseSha = process.env.
     legacyCompatibleWorkers: Number(row?.legacy_compatible_workers ?? 0),
     computeCutoverState: row?.compute_cutover_state ?? "preparing",
     computeClassCounts,
+    computePlacements: row?.compute_placements ?? [],
+    oldestComputeHeartbeatAt: row?.oldest_compute_heartbeat_at?.toISOString() ?? null,
     computeReady: Object.values(computeClassCounts).every((count) => count >= 1),
     freshRuntimes: Number(row?.fresh_runtimes ?? 0),
     releaseShas: row?.release_shas ?? [],

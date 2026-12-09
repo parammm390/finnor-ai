@@ -1,6 +1,6 @@
 ---------------------------- MODULE WorkRecovery ----------------------------
-(* POST /api/works/:id/retry for one failed Work, as the code runs it:
-   the route's unlocked owner read, claimWorkRecovery, the "understanding"
+(* POST /api/works/:id/retry for one failed Work on the planner lane:
+   the route's unlocked prechecks, claimWorkRecovery, the "understanding"
    transition in handleInstructionResult, beginWorkPlannerAttemptTx and the
    planner's end. Each step below is one transaction or one unlocked read in
    finnor-os/packages/db/index.ts or apps/api/app/api/works/[id]/retry/route.ts.
@@ -42,12 +42,17 @@ Init ==
 Stop(r) == pc' = [pc EXCEPT ![r] = "done"]
 
 (* The route reads workAggregate without a lock and answers 404 to anyone but
-   the current owner. Before 17034c60 the route had no owner check at all. *)
+   the current owner. The current planner lane can also stop before claiming
+   if truncated Work events make the original route unverifiable. Abstract
+   that read as a choice; the precheck does not change durable state.
+   Before 17034c60 the route had no owner check at all. *)
 Precheck(r) ==
   /\ pc[r] = "start"
-  /\ IF Variant \in {"pre_082260a2", "pre_17034c60"} \/ owner = Requester[r]
-       THEN pc' = [pc EXCEPT ![r] = "prechecked"]
-       ELSE Stop(r)
+  /\ \E routeVerifiable \in BOOLEAN :
+       IF /\ Variant \in {"pre_082260a2", "pre_17034c60"} \/ owner = Requester[r]
+          /\ Variant = "current" => routeVerifiable
+         THEN pc' = [pc EXCEPT ![r] = "prechecked"]
+         ELSE Stop(r)
   /\ UNCHANGED <<status, owner, lease, attempts, claims, handoffs>>
 
 Claimable(r) ==

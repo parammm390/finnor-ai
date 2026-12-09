@@ -876,6 +876,7 @@ export class LLMPlanner implements Planner {
           "You are a candidate-plan proposer for one authenticated Private Equity Work item.",
           "Canonical PE truth belongs only to @finnor/private-equity. Never guess a Deal, target, version, blocker, party, or evidence result.",
           "Task is not Request; Document is not Deliverable; Finding is not DealRisk; ready is not verified; Workstream is not Work; provider acknowledgement is not verified external outcome.",
+          "For a known owner prerequisite, use the exact resource ID and event. A Request fulfillment is pe_request_fulfilled on pe_request, removal of a Dependency is pe_dependency_removed on pe_dependency, and achieved Milestone evidence is pe_milestone_achieved on pe_milestone. Independently checked closing readiness uses pe_deal_closing_ready on the exact pe_deal. Follow the wake with a canonical read and the original completion checks.",
           "Votes, dissents, waivers, committee changes, voting open/close, and final decisions are human-only and forbidden in model proposals even if an approval could be requested.",
           "For IC preparation, inspect the exact Deal, Investment Case, model version, and IC case before proposing their mutations. A Deal ID alone cannot create an IC case or an underwriting run. If the next needed ID is absent, propose a native canonical read and replan after its recorded result.",
         ]
@@ -1143,6 +1144,15 @@ export class LLMPlanner implements Planner {
     goal: GoalSpec,
     opts: PlannerOptions,
   ): CandidatePlan | null {
+    // An explicit title and one selected company give the existing compiler a
+    // complete task proposal. Policy, currentness and effect review still apply.
+    const taskTitle = /^create a task titled ([^\r\n.;!?]{1,500}) for this company\.?$/i.exec(instruction.trim())?.[1]?.trim();
+    const company = interactionBusinessRoot(opts.operatingContext?.interactionContext ?? undefined);
+    if (taskTitle && company?.entityType === "external_organization" && allowedActionTypes.includes("create_task")
+      && !/\s(?:and then|then)\s/i.test(taskTitle)) {
+      return candidateForAction({ action_type: "create_task", payload: { title: taskTitle, subjectRef: company } },
+        goal, "exact-company-task");
+    }
     const request = /^ask\s+([\p{L}][\p{L}'-]*(?:\s+[\p{L}][\p{L}'-]*){0,2})\s+for\s+([^\n]+?)[.!]?$/iu.exec(instruction.trim());
     if (request && allowedActionTypes.includes("send_message") && opts.operatingContext) {
       const context = opts.operatingContext;

@@ -1,0 +1,9 @@
+.ct-standing-settlement { margin-block: 18px; }
+.ct-standing-settlement h4 { margin: 0 0 8px; color: var(--ct-muted); font-size: 12px; }
+.ct-standing-settlement article { padding-block: 12px; border-top: 1px solid var(--ct-line); }
+.ct-standing-settlement article p { margin-block: 4px; color: var(--ct-muted); font-size: 13px; }
+.ct-standing-settlement__heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 14px; font-size: 13px; }
+.ct-standing-settlement details { margin-top: 10px; font-size: 13px; }
+.ct-standing-settlement summary { cursor: pointer; }
+.ct-standing-settlement__proof { margin-top: 8px; padding: 10px 12px; border-left: 2px solid var(--ct-line); overflow-wrap: anywhere; }
+.ct-standing-settlement__proof small { display: block; margin-block: 4px; color: var(--ct-muted); }

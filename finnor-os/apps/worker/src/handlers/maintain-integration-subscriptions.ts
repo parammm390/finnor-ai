@@ -42,15 +42,6 @@ import { RetryableJobError, type JobHandler } from "../queue";
 
 const MICROSOFT_PROVIDER = "microsoft_graph" as const;
 const CURRENT_STATUSES = ["provisioning", "active", "renewing", "degraded", "reauthorization_required", "deleting"] as const;
-const NOTIFICATION_SOURCE_KINDS: readonly Microsoft365SourceKind[] = [
-  "outlook_mail_folder",
-  "outlook_calendar_view",
-  "teams_channel",
-  "teams_chat",
-  "teams_user_chat_feed",
-  "sharepoint_drive",
-  "sharepoint_list",
-];
 const FANOUT = 8;
 const LEASE_MS = 2 * 60_000;
 
@@ -178,36 +169,11 @@ async function discoverDue(payload: Record<string, unknown>, tenantId: string): 
   const afterScopeId = typeof payload.afterScopeId === "string" ? payload.afterScopeId : "";
   const rows = await withTenant(tenantId, async (db) => {
     const result = await db.execute<{ id: string; integration_id: string; scope_key: string }>(sql`
-      SELECT source_scope.id::text,source_scope.integration_id::text,source_scope.scope_key
-      FROM finnor_os.integration_source_scopes source_scope
-      JOIN finnor_os.tenant_integrations integration
-        ON integration.tenant_id=source_scope.tenant_id AND integration.id=source_scope.integration_id
-      LEFT JOIN LATERAL (
-        SELECT subscription.id,subscription.status,subscription.expiration_at,subscription.renew_at,
-               subscription.provider_subscription_id,subscription.lease_expires_at
-        FROM finnor_os.integration_subscriptions subscription
-        WHERE subscription.tenant_id=source_scope.tenant_id
-          AND subscription.source_scope_id=source_scope.id
-          AND subscription.status IN ('provisioning','active','renewing','degraded','reauthorization_required','deleting')
-        LIMIT 1
-      ) current_subscription ON true
-      WHERE source_scope.tenant_id=${tenantId}::uuid
-        AND source_scope.provider=${MICROSOFT_PROVIDER}
-        AND source_scope.source_kind=ANY(${NOTIFICATION_SOURCE_KINDS as string[]}::text[])
-        AND integration.binding=${MICROSOFT_PROVIDER} AND integration.mode='real'
-        AND (${afterScopeId}='' OR source_scope.id::text>${afterScopeId})
-        AND (
-          (source_scope.enabled AND source_scope.permission_verified_at IS NOT NULL AND (
-            current_subscription.id IS NULL
-            OR current_subscription.status IN ('provisioning','degraded','reauthorization_required')
-            OR current_subscription.expiration_at IS NULL
-            OR current_subscription.expiration_at<=now()
-            OR current_subscription.renew_at<=now()
-          ))
-          OR (NOT source_scope.enabled AND current_subscription.id IS NOT NULL)
-        )
-        AND (current_subscription.lease_expires_at IS NULL OR current_subscription.lease_expires_at<=now())
-      ORDER BY source_scope.id
+      SELECT id::text,integration_id::text,scope_key
+      FROM finnor_os.microsoft_subscription_deadlines
+      WHERE tenant_id=${tenantId}::uuid AND due_at<=now()
+        AND (${afterScopeId}='' OR id::text>${afterScopeId})
+      ORDER BY id
       LIMIT ${FANOUT + 1}
     `);
     return result.rows;

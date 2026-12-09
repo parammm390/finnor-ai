@@ -5,6 +5,8 @@ import { getOrchestrator } from "../../../../../lib/orchestrator";
 import { AcceptedInstructionRouteSchema, economicReadForInput, storedEconomicQuery, assertEconomicReadReplyAccess, answerEconomicQuery, linkRetriedObjectiveToConversation, OperationalQueryReplayUnavailable } from "@finnor/orchestration";
 import { PeDomainError } from "@finnor/private-equity/src/types";
 import { modelSelectionUnavailable, unavailableModelResponse } from "../../../../../lib/ai-capacity";
+import { captureComputeReceipt, DeterministicComputeViolation, recordComputeLane, rejectLaneChange, runDeterministicRead, type ComputeReceipt } from "@finnor/tools/provider-budget";
+import { getLogger } from "@finnor/tools/logger";
 
 const RetryWorkSchema = z.object({ idempotencyKey: z.string().min(1).max(200) });
 
@@ -16,9 +18,34 @@ function objectiveRecoveryKey(aggregate: Awaited<ReturnType<typeof workAggregate
   return typeof key === "string" ? key : null;
 }
 
+function originalDeterministicRequest(aggregate: NonNullable<Awaited<ReturnType<typeof workAggregate>>>, workInputId: string):
+  { hash: string; authorityRevision?: number } | undefined {
+  const events = aggregate.events;
+  if (!Array.isArray(events)) return undefined;
+  for (const event of events) {
+    if ((event?.eventType === "intake_processing_failed" || event?.eventType === "instruction_routed" || event?.eventType === "understanding_started")
+      && event.payload?.workInputId === workInputId
+      && typeof event.payload.deterministicRequestHash === "string") return {
+      hash: event.payload.deterministicRequestHash,
+      authorityRevision: typeof event.payload.authorityRevision === "number" ? event.payload.authorityRevision : undefined,
+    };
+  }
+  return undefined;
+}
+
+function contextObject(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
 /** Claims the same durable Work/input before retrying. Objectives resume their
  * existing loop; other Work re-enters the ordinary planner. */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
+  return captureComputeReceipt("retry", compute => {
+    getLogger().info({ event: "instruction_compute_receipt", compute });
+  }, async compute => retry(req, params, compute));
+}
+
+async function retry(req: Request, params: Promise<{ id: string }>, compute: ComputeReceipt): Promise<Response> {
   let requestContext: Awaited<ReturnType<typeof requireContext>> | null = null;
   let workId: string | null = null;
   let attemptKey: string | null = null;
@@ -26,6 +53,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const { id } = await params;
     workId = id;
     const ctx = await requireContext(req);
+    compute.tenantId = ctx.tenantId;
     requestContext = ctx;
     const body = RetryWorkSchema.safeParse(await req.json().catch(() => ({})));
     if (!body.success) return Response.json({ error: body.error.issues.map((issue) => issue.message).join("; ") }, { status: 400 });
@@ -40,30 +68,55 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       : null;
     if (!prior || currentOwner !== actorId) return Response.json({ error: "Work not found" }, { status: 404 });
     const latest = await latestRoutedWorkInput(ctx.tenantId, id);
-    if (latest && (economicReadForInput(latest.instructionText)
-        || /^Typed (?:economic query v1:|operational query:\s*(?:company_revenue|stock_quote)\b)/.test(latest.instructionText))) {
+    const economic = latest && (economicReadForInput(latest.instructionText)
+      || /^Typed (?:economic query v1:|operational query:\s*(?:company_revenue|stock_quote)\b)/.test(latest.instructionText));
+    const original = latest ? originalDeterministicRequest(prior, latest.id) : undefined;
+    const requestHash = economic ? undefined : original?.hash;
+    const deterministic = Boolean(economic || original);
+    if (latest) compute.work = { workId: id, workInputId: latest.id, instructionId: latest.instructionId };
+    if (deterministic) {
+      compute.selectedLane = "deterministic_read";
+      compute.workerStarted = false;
+    }
+    if (latest && economic) {
       // Original employee/input custody is checked BEFORE the tenant-wide Work
       // recovery lease. The lease is not a grant to another employee's reply.
       const owned = await readWorkInputResponse({ tenantId: ctx.tenantId, userId: ctx.userId, workId: id, workInputId: latest.id });
       if (owned.response) {
         const query = storedEconomicQuery(owned.response);
         if (!query) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "The complete original economic reply is unavailable.");
-        await assertEconomicReadReplyAccess(ctx, owned.response, { workId: id, workInputId: latest.id, instructionId: latest.instructionId });
+        compute.reuse = "checking";
+        await runDeterministicRead(() => assertEconomicReadReplyAccess(ctx, owned.response, { workId: id, workInputId: latest.id, instructionId: latest.instructionId }));
+        compute.reuse = "hit";
+        compute.resultId = query.metadata.queryId;
         const priorStatus = prior?.work && typeof prior.work === "object" ? (prior.work as { status?: unknown }).status : null;
-        if (priorStatus === "completed") return Response.json({ planned: [], query, answer: answerEconomicQuery(query),
-          workId: id, workInputId: latest.id, instructionId: latest.instructionId, recovery: true, duplicate: true },
-          { status: 200, headers: { "Cache-Control": "no-store" } });
+        if (priorStatus === "completed") {
+          recordComputeLane("replay");
+          return Response.json({ planned: [], query, answer: answerEconomicQuery(query),
+            workId: id, workInputId: latest.id, instructionId: latest.instructionId, recovery: true, duplicate: true },
+            { status: 200, headers: { "Cache-Control": "no-store" } });
+        }
       } else if (!economicReadForInput(latest.instructionText) && owned.queryExecutions.length !== 1) {
         // No request can be reconstructed from an old intent-only placeholder.
         throw new PeDomainError("PE_ENTITY_NOT_FOUND", "The original typed request is unavailable; request a new read.");
       }
+    }
+    if (deterministic && latest && (latest.createdBy !== actorId || original?.authorityRevision !== undefined
+        && original.authorityRevision !== ctx.authorityRevision)) {
+      return Response.json({ code: "original_read_authority_changed",
+        error: "The authority for the original request changed. Submit a new read." }, { status: 409, headers: { "Cache-Control": "no-store" } });
+    }
+    if (deterministic && prior.objectiveLoop) rejectLaneChange();
+    if (latest && !deterministic && prior.read?.truncatedTables.includes("work_events")) {
+      return Response.json({ code: "original_compute_route_unavailable",
+        error: "The original compute route cannot be verified. Submit a new request." }, { status: 409 });
     }
     if (objectiveRecoveryKey(prior) === attemptKey) {
       const status = prior?.work && typeof prior.work === "object"
         ? (prior.work as { status?: unknown }).status : null;
       return Response.json({ work: prior, duplicate: true, activeAttemptKey: attemptKey }, { status: status === "recovery" ? 202 : 200 });
     }
-    if (modelSelectionUnavailable(latest?.modelSelection)) return unavailableModelResponse();
+    if (!deterministic && modelSelectionUnavailable(latest?.modelSelection)) return unavailableModelResponse();
     const claim = await claimWorkRecovery({
       tenantId: ctx.tenantId,
       workId: id,
@@ -79,6 +132,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const input = claim.input!;
     const aggregate = await workAggregate(ctx.tenantId, id);
     if (aggregate?.objectiveLoop) {
+      if (deterministic) rejectLaneChange();
+      compute.selectedLane = "objective";
+      recordComputeLane("objective");
       const objective = await getOrchestrator().controlObjective({
         tenantId: ctx.tenantId,
         workId: id,
@@ -90,24 +146,35 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         recoveryClaim: { workInputId: input.id, attemptKey: claim.activeAttemptKey },
         correlationId: ctx.correlationId,
       });
+      compute.resultId = objective.id;
+      compute.durableSubmitted = true;
       return Response.json({ workId: id, instructionId: input.instructionId, recovery: true, objective }, { status: 202 });
     }
     const accepted = input.acceptedRoute == null ? undefined : AcceptedInstructionRouteSchema.parse(input.acceptedRoute);
-    const result = await getOrchestrator().handleInstructionResult(input.instructionText, ctx, {
+    const handle = () => getOrchestrator().handleInstructionResult(input.instructionText, ctx, {
       workId: id,
       workInputId: input.id,
       instructionId: input.instructionId,
       sessionId: input.sessionId ?? undefined,
       channel: input.channel,
-      modelSelection: input.modelSelection ?? undefined,
-      ...(input.contextSnapshot ? { activeContext: input.contextSnapshot as Record<string, unknown> } : {}),
+      modelSelection: deterministic ? undefined : input.modelSelection ?? undefined,
+      ...(input.contextSnapshot ? { activeContext: contextObject(input.contextSnapshot) ?? (input.contextSnapshot as Record<string, unknown>) } : {}),
+      ...(requestHash ? { expectedDeterministicRequestHash: requestHash } : {}),
       ...(accepted ? {
         instructionRouteDecision: accepted,
         reviewBeforeExecution: accepted.reviewBeforeExecution,
         skipFastReadClassification: accepted.route !== "QUERY",
       } : {}),
-      plannerAttemptKey: attemptKey,
+      plannerAttemptKey: claim.activeAttemptKey,
     });
+    const result = deterministic ? await runDeterministicRead(async () => {
+      recordComputeLane("deterministic_read");
+      const direct = await handle();
+      if (!direct.query || direct.actions.length || direct.objective) rejectLaneChange();
+      return direct;
+    }) : await handle();
+    compute.resultId = result.query?.metadata.queryId ?? result.objective?.objectiveLoopId ?? null;
+    compute.durableSubmitted = Boolean(result.objective);
     if (result.objective && input.createdBy === actorId) {
       try {
         await linkRetriedObjectiveToConversation({ tenantId: ctx.tenantId, employeeId: actorId, instructionId: input.instructionId,
@@ -127,6 +194,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       recovery: true,
     }, { status: result.objective ? 202 : 201, headers: result.query ? { "Cache-Control": "no-store" } : undefined });
   } catch (err) {
+    if (compute.reuse === "checking") compute.reuse = "denied";
+    if (err instanceof DeterministicComputeViolation) return Response.json({ code: "deterministic_route_mismatch",
+      error: "The original deterministic read cannot change execution lane. Submit a new request." },
+      { status: 409, headers: { "Cache-Control": "no-store" } });
     if (err instanceof WorkRecoveryAuthorizationError || err instanceof WorkControlAuthorizationError)
       return Response.json({ error: "Work not found" }, { status: 404 });
     if (err instanceof PeDomainError && err.code === "PE_ENTITY_NOT_FOUND") return Response.json({

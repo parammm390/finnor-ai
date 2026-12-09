@@ -949,13 +949,14 @@ export async function advanceWorkflow(tenantId: string, workflowRunId: string): 
  *    a reconciliation_case instead (the blueprint's own rule).
  *  - status 'failed':   a failed attempt delivered nothing — safe to reset and retry.
  */
-export async function recoverStaleSteps(tenantId: string): Promise<{ recovered: number; reconciled: number }> {
+export async function recoverStaleSteps(tenantId: string, stepId?: string): Promise<{ recovered: number; reconciled: number }> {
   await resolveTenantVertical(tenantId);
   const stale = await withTenant(tenantId, (db) =>
     db
       .select()
       .from(workflowSteps)
-      .where(and(eq(workflowSteps.tenantId, tenantId), eq(workflowSteps.status, "leased"), lt(workflowSteps.leaseExpiresAt, new Date()))),
+      .where(and(eq(workflowSteps.tenantId, tenantId), eq(workflowSteps.status, "leased"), lt(workflowSteps.leaseExpiresAt, new Date()),
+        stepId ? eq(workflowSteps.id, stepId) : undefined)),
   );
 
   let recovered = 0;

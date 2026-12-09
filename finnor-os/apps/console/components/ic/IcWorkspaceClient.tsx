@@ -58,7 +58,12 @@ export default function IcWorkspaceClient({ icCaseId }: { icCaseId: string }) {
     setBusy(label);
     setError(null);
     try {
-      await api(path, { method: "POST", body: JSON.stringify(body) });
+      const packetBound = ["begin-preparation", "ready-for-review", "ready-for-vote", "memos", "voting/open", "votes", "decision-proposals", "voting/close", "finalize"]
+        .some((action) => path.endsWith(`/${action}`));
+      if (packetBound && !workspace?.packetRevision) throw new Error("Refresh to review the current committee packet.");
+      await api(path, { method: "POST", body: JSON.stringify(packetBound
+        ? { ...body, expectedPacketRevision: workspace?.packetRevision?.id }
+        : body) });
       await load();
       return true;
     } catch (reason) {
@@ -79,10 +84,16 @@ export default function IcWorkspaceClient({ icCaseId }: { icCaseId: string }) {
   const process = workspace.case;
   const aggregation = workspace.readiness.aggregation;
   const recommendation = workspace.currentRecommendation;
-  const ownVote = workspace.votes.find((vote) => vote.employeeId === workspace.viewer.employeeId && vote.recommendationId === recommendation?.id);
-  const ownDissent = workspace.dissents.find((dissent) => dissent.employeeId === workspace.viewer.employeeId);
+  const ownVotes = workspace.votes.filter((vote) => vote.employeeId === workspace.viewer.employeeId);
+  const ownVote = ownVotes.find((vote) => vote.recommendationId === recommendation?.id
+    && vote.votingBasisVersion === process.votingBasisVersion && vote.packetRevisionId === workspace.packetRevision?.id);
+  const historicalVote = ownVotes.filter((vote) => vote !== ownVote)
+    .sort((left, right) => String(right.recordedAt ?? "").localeCompare(String(left.recordedAt ?? "")))[0];
+  const ownDissent = ownVote && workspace.dissents.find((dissent) => dissent.voteId === ownVote.id);
   const actionRoot = `/api/private-equity/ic/cases/${encodeURIComponent(process.id)}`;
   const disabled = busy !== null;
+  const renewReview = ["VOTING", "CONDITIONS_PENDING"].includes(process.state);
+  const proposalBlockers = workspace.controlBlockers.prepareDecisionProposal ?? [];
 
   const transition = (name: string, path: string) => run(name, `${actionRoot}/${path}`, { expectedVersion: process.version });
 
@@ -112,7 +123,7 @@ export default function IcWorkspaceClient({ icCaseId }: { icCaseId: string }) {
         <div className="ic-panel-head"><div><span className="ic-kicker">Backend-derived controls</span><h2>Process control</h2></div><Pill value={process.state} /></div>
         <div className="ic-actions">
           <button disabled={disabled || !workspace.controls.beginPreparation} onClick={() => void transition("begin preparation", "begin-preparation")}>Begin preparation</button>
-          <button disabled={disabled || !["PREPARING", "QUESTIONS_OPEN", "BLOCKED"].includes(process.state)} onClick={() => void transition("ready for review", "ready-for-review")}>Ready for review</button>
+          <button disabled={disabled || !workspace.controls.readyForReview} onClick={() => void transition(renewReview ? "renew review" : "ready for review", "ready-for-review")}>{renewReview ? "Renew review" : "Ready for review"}</button>
           <button disabled={disabled || process.state !== "READY_FOR_REVIEW"} onClick={() => void transition("open questions", "open-questions")}>Open questions</button>
           <button disabled={disabled || !workspace.controls.markReadyForVote} onClick={() => void transition("ready for vote", "ready-for-vote")}>Ready for vote</button>
           <button disabled={disabled || !workspace.controls.openVoting || !recommendation?.id || !workspace.memo?.id || !process.primaryUnderwritingRunId} onClick={() => {
@@ -126,6 +137,7 @@ export default function IcWorkspaceClient({ icCaseId }: { icCaseId: string }) {
             });
           }}>Open voting</button>
         </div>
+        {renewReview && workspace.controls.readyForReview ? <p role="status">The packet changed. Renew review, resolve the packet blockers, then record a new recommendation and open a new vote. Earlier votes will not count.</p> : null}
         {!workspace.readiness.votingEligible || !workspace.readiness.decisionEligible ? <div className="ic-blockers"><strong>Deterministic blockers</strong><ul>{workspace.readiness.blockers.length > 0 ? workspace.readiness.blockers.map((blocker) => <li key={blocker}>{readable(blocker)}</li>) : <li>State-specific transition preconditions remain</li>}</ul></div> : null}
       </section>
 
@@ -137,6 +149,26 @@ export default function IcWorkspaceClient({ icCaseId }: { icCaseId: string }) {
             <a className="ic-link-button" href={`/artifacts/${workspace.memo.documentId}?versionId=${workspace.memo.documentVersionId}`}>Open exact P3 artifact ↗</a>
           </div> : <p className="ic-muted">No exact P3 Memo DocumentVersion is selected.</p>}
           {workspace.deck ? <p>Deck revision {String(workspace.deck.revision)} · DocumentVersion {shortId(workspace.deck.documentVersionId, 16)} <a href={`/artifacts/${workspace.deck.documentId}?versionId=${workspace.deck.documentVersionId}`}>Open ↗</a></p> : <p className="ic-muted">No Deck version selected.</p>}
+          {process.state === "READY_FOR_REVIEW" && workspace.packetRevision ? (["memo", "deck"] as const).map((role) => {
+            const selection = workspace[role];
+            const head = workspace.artifacts[role]?.currentHeadVersionId;
+            if (!selection?.documentId || typeof head !== "string" || head === selection.documentVersionId) return null;
+            return <form key={head + role} className="ic-inline-form" onSubmit={(event) => {
+              event.preventDefault();
+              const fields = new FormData(event.currentTarget);
+              const cutoff = new Date(String(fields.get("evidenceCutoff")));
+              if (!Number.isFinite(cutoff.valueOf())) return;
+              void run(`pin exact ${role} version`, `${actionRoot}/memos`, { expectedCaseVersion: process.version,
+                artifactRole: role === "memo" ? "MEMO" : "DECK", documentId: selection.documentId,
+                documentVersionId: head, evidenceCutoffAt: cutoff.toISOString(), sourceCompleteness: fields.get("sourceCompleteness"),
+                idempotencyKey: key("pin-artifact") });
+            }}>
+              <a href={`/artifacts/${selection.documentId}?versionId=${head}`}>Review updated {role} version {shortId(head, 16)} ↗</a>
+              <label>Evidence cutoff<input name="evidenceCutoff" type="datetime-local" required /></label>
+              <label>Source completeness<select name="sourceCompleteness" defaultValue="" required><option value="" disabled>Select after review</option><option value="COMPLETE">Complete</option><option value="INCOMPLETE">Incomplete</option><option value="CONFLICTING">Conflicting</option><option value="UNKNOWN">Unknown</option></select></label>
+              <button disabled={disabled}>Pin reviewed {role} version</button>
+            </form>;
+          }) : null}
         </article>
 
         <article className="card ic-panel">
@@ -185,6 +217,7 @@ export default function IcWorkspaceClient({ icCaseId }: { icCaseId: string }) {
         <article className="card ic-panel">
           <div className="ic-panel-head"><div><span className="ic-kicker">Authenticated human attestation</span><h2>Your Vote</h2></div><Pill value={ownVote?.choice ?? "NOT RECORDED"} /></div>
           <p>Basis: Recommendation {shortId(recommendation?.id)} · Memo {shortId(workspace.memo?.id)} · Run {shortId(process.primaryUnderwritingRunId)}.</p>
+          {historicalVote ? <p><Pill value={historicalVote.choice} /> Cast on an earlier packet revision · not counted in this round. Recorded {timestamp(historicalVote.recordedAt)}.</p> : null}
           {!ownVote ? <form className="ic-inline-form" onSubmit={(event) => { event.preventDefault(); if (!recommendation?.id || !workspace.memo?.id || !process.primaryUnderwritingRunId || !process.votingBasisVersion) return; void run("record vote", `${actionRoot}/votes`, { recommendationId: recommendation.id, memoId: workspace.memo.id, underwritingRunId: process.primaryUnderwritingRunId, expectedVotingBasisVersion: process.votingBasisVersion, choice: voteChoice, ...(voteRationale.trim() ? { rationale: voteRationale } : {}), idempotencyKey: key("vote") }); }}>
             <label>Choice<select value={voteChoice} onChange={(event) => setVoteChoice(event.target.value as (typeof VOTE_CHOICES)[number])}>{VOTE_CHOICES.map((choice) => <option key={choice}>{choice}</option>)}</select></label>
             <label>Rationale<textarea value={voteRationale} onChange={(event) => setVoteRationale(event.target.value)} maxLength={10_000} /></label>
@@ -212,7 +245,7 @@ export default function IcWorkspaceClient({ icCaseId }: { icCaseId: string }) {
         <div className="ic-panel-head"><div><span className="ic-kicker">P1 owns the canonical investment Decision</span><h2>Decision</h2></div><Pill value={workspace.decision?.state ?? aggregation?.process.status ?? "NOT READY"} /></div>
         {workspace.decision ? <div className="ic-decision"><h3>{workspace.decision.title}</h3><strong>{readable(workspace.decision.decision)}</strong><p>{workspace.decision.rationale}</p><dl className="ic-definition"><dt>Decision ID</dt><dd>{String(workspace.decision.id)}</dd><dt>Effective</dt><dd>{timestamp(workspace.decision.decidedAt)}</dd><dt>Supersedes</dt><dd>{shortId(workspace.decision.supersedesDecisionId, 16)}</dd><dt>Provenance</dt><dd><code>{shortId(workspace.decisionProposal?.provenanceHash, 24)}</code></dd></dl><span className="ic-muted">Machine-readable proof is loaded from the authenticated API and shown above.</span></div> : <>
           <div className="ic-vote-breakdown"><span>Approve <strong>{aggregation?.counts.approve ?? 0}</strong></span><span>Reject <strong>{aggregation?.counts.reject ?? 0}</strong></span><span>Abstain <strong>{aggregation?.counts.abstain ?? 0}</strong></span><span>Defer <strong>{aggregation?.counts.defer ?? 0}</strong></span><span>Dissents <strong>{workspace.dissents.length}</strong></span></div>
-          {process.state === "VOTING" ? <div className="ic-actions"><button disabled={disabled} onClick={() => void run("prepare proposal", `${actionRoot}/decision-proposals`, { expectedCaseVersion: process.version, expectedVoteSetVersion: process.voteSetVersion, idempotencyKey: key("proposal") })}>Preview exact DecisionProposal</button><button disabled={disabled || !workspace.controls.closeVoting} onClick={() => void run("close voting", `${actionRoot}/voting/close`, { expectedCaseVersion: process.version, expectedVoteSetVersion: process.voteSetVersion, idempotencyKey: key("close-voting") })}>Close voting and freeze proposal</button></div> : null}
+          {process.state === "VOTING" ? <><div className="ic-actions"><button aria-describedby={proposalBlockers.length ? "ic-proposal-blockers" : undefined} disabled={disabled || !workspace.controls.prepareDecisionProposal} onClick={() => void run("prepare proposal", `${actionRoot}/decision-proposals`, { expectedCaseVersion: process.version, expectedVoteSetVersion: process.voteSetVersion, idempotencyKey: key("proposal") })}>Preview exact DecisionProposal</button><button disabled={disabled || !workspace.controls.closeVoting} onClick={() => void run("close voting", `${actionRoot}/voting/close`, { expectedCaseVersion: process.version, expectedVoteSetVersion: process.voteSetVersion, idempotencyKey: key("close-voting") })}>Close voting and freeze proposal</button></div>{proposalBlockers.length ? <p id="ic-proposal-blockers">Proposal preview blocked: {proposalBlockers.map(readable).join("; ")}.</p> : null}</> : null}
           {process.state === "CONDITIONS_PENDING" && workspace.decisionProposal ? <form className="ic-inline-form" onSubmit={(event) => { event.preventDefault(); if (!decisionTitle.trim() || !decisionRationale.trim()) return; void run("finalize decision", `${actionRoot}/finalize`, { decisionProposalId: workspace.decisionProposal?.id, expectedCaseVersion: process.version, title: decisionTitle, rationale: decisionRationale, idempotencyKey: key("final-decision") }); }}><label>Decision title<input value={decisionTitle} onChange={(event) => setDecisionTitle(event.target.value)} maxLength={500} /></label><label>Human rationale<textarea value={decisionRationale} onChange={(event) => setDecisionRationale(event.target.value)} maxLength={20_000} /></label><button disabled={disabled || !workspace.controls.finalizeDecision || !decisionTitle.trim() || !decisionRationale.trim()}>Finalize canonical P1 Decision</button></form> : null}
         </>}
         {workspace.dissents.length > 0 ? <div className="ic-dissents"><h3>Preserved Dissents</h3>{workspace.dissents.map((dissent) => <article key={dissent.id}><Pill value="DISSENT" /><p>{dissent.rationale}</p><SourceList sources={dissent.sources} /></article>)}</div> : null}

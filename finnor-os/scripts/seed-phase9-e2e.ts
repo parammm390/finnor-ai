@@ -521,8 +521,10 @@ async function main(): Promise<void> {
       workId: PRIMARY_WORK_ID,
       idempotencyKey: "phase9-ic-case-v1",
     });
-    await beginIcPreparation(ctx, { icCaseId: IC_CASE_ID, expectedVersion: 1 });
+    const packetId = async () => (await getIcWorkspace(ctx, { icCaseId: IC_CASE_ID })).packetRevision!.id;
+    await beginIcPreparation(ctx, { icCaseId: IC_CASE_ID, expectedVersion: 1, expectedPacketRevision: await packetId() });
     const selected = await selectIcMemoVersion(ctx, {
+      expectedPacketRevision: await packetId(),
       id: IC_MEMO_ID,
       icCaseId: IC_CASE_ID,
       expectedCaseVersion: 2,
@@ -565,7 +567,7 @@ async function main(): Promise<void> {
     });
     await resolveIcQuestion(ctx, { icCaseId: IC_CASE_ID, questionId: IC_QUESTION_ID, expectedQuestionVersion: Number(answered.row.version) });
     let workspace = await getIcWorkspace(ctx, { icCaseId: IC_CASE_ID });
-    await markIcReadyForReview(ctx, { icCaseId: IC_CASE_ID, expectedVersion: Number(workspace.case.version) });
+    await markIcReadyForReview(ctx, { icCaseId: IC_CASE_ID, expectedVersion: Number(workspace.case.version), expectedPacketRevision: workspace.packetRevision!.id });
     workspace = await getIcWorkspace(ctx, { icCaseId: IC_CASE_ID });
     const recommendation = await createIcRecommendation(ctx, {
       id: IC_RECOMMENDATION_ID,
@@ -604,9 +606,10 @@ async function main(): Promise<void> {
       verification: { source: { kind: "UNDERWRITING_RUN", underwritingRunId: run.id }, relationship: "VERIFIES", idempotencyKey: "phase9-ic-condition-proof-v1" },
     });
     workspace = await getIcWorkspace(ctx, { icCaseId: IC_CASE_ID });
-    await markIcReadyForVote(ctx, { icCaseId: IC_CASE_ID, expectedVersion: Number(workspace.case.version) });
+    await markIcReadyForVote(ctx, { icCaseId: IC_CASE_ID, expectedVersion: Number(workspace.case.version), expectedPacketRevision: workspace.packetRevision!.id });
     workspace = await getIcWorkspace(ctx, { icCaseId: IC_CASE_ID });
     const voting = await openIcVoting(ctx, {
+      expectedPacketRevision: workspace.packetRevision!.id,
       icCaseId: IC_CASE_ID,
       expectedCaseVersion: Number(workspace.case.version),
       recommendationId: IC_RECOMMENDATION_ID,
@@ -618,9 +621,10 @@ async function main(): Promise<void> {
     // boundary for browser certification. The default seed remains DECIDED.
     if (process.env.PHASE9_IC_VOTING_FIXTURE !== "1") {
     const votingBasisVersion = Number(voting.case.votingBasisVersion);
-    await recordIcVote(ctx, { id: VOTE_ONE_ID, icCaseId: IC_CASE_ID, recommendationId: IC_RECOMMENDATION_ID, memoId: IC_MEMO_ID, underwritingRunId: run.id, expectedVotingBasisVersion: votingBasisVersion, choice: "APPROVE", rationale: "Approve the exact represented basis.", idempotencyKey: "phase9-vote-one-v1" });
-    await recordIcVote(context(TENANT_ID, MEMBER_TWO_ID), { id: VOTE_TWO_ID, icCaseId: IC_CASE_ID, recommendationId: IC_RECOMMENDATION_ID, memoId: IC_MEMO_ID, underwritingRunId: run.id, expectedVotingBasisVersion: votingBasisVersion, choice: "APPROVE", rationale: "Approve with the recorded closing condition.", idempotencyKey: "phase9-vote-two-v1" });
-    await recordIcVote(context(TENANT_ID, MEMBER_THREE_ID), { id: VOTE_THREE_ID, icCaseId: IC_CASE_ID, recommendationId: IC_RECOMMENDATION_ID, memoId: IC_MEMO_ID, underwritingRunId: run.id, expectedVotingBasisVersion: votingBasisVersion, choice: "REJECT", rationale: "Customer concentration remains above my tolerance.", idempotencyKey: "phase9-vote-three-v1" });
+    const expectedPacketRevision = workspace.packetRevision!.id;
+    await recordIcVote(ctx, { expectedPacketRevision, id: VOTE_ONE_ID, icCaseId: IC_CASE_ID, recommendationId: IC_RECOMMENDATION_ID, memoId: IC_MEMO_ID, underwritingRunId: run.id, expectedVotingBasisVersion: votingBasisVersion, choice: "APPROVE", rationale: "Approve the exact represented basis.", idempotencyKey: "phase9-vote-one-v1" });
+    await recordIcVote(context(TENANT_ID, MEMBER_TWO_ID), { expectedPacketRevision, id: VOTE_TWO_ID, icCaseId: IC_CASE_ID, recommendationId: IC_RECOMMENDATION_ID, memoId: IC_MEMO_ID, underwritingRunId: run.id, expectedVotingBasisVersion: votingBasisVersion, choice: "APPROVE", rationale: "Approve with the recorded closing condition.", idempotencyKey: "phase9-vote-two-v1" });
+    await recordIcVote(context(TENANT_ID, MEMBER_THREE_ID), { expectedPacketRevision, id: VOTE_THREE_ID, icCaseId: IC_CASE_ID, recommendationId: IC_RECOMMENDATION_ID, memoId: IC_MEMO_ID, underwritingRunId: run.id, expectedVotingBasisVersion: votingBasisVersion, choice: "REJECT", rationale: "Customer concentration remains above my tolerance.", idempotencyKey: "phase9-vote-three-v1" });
     await recordIcDissent(context(TENANT_ID, MEMBER_THREE_ID), {
       id: DISSENT_ID,
       icCaseId: IC_CASE_ID,
@@ -631,12 +635,14 @@ async function main(): Promise<void> {
     });
     workspace = await getIcWorkspace(ctx, { icCaseId: IC_CASE_ID });
     const closed = await closeIcVoting(ctx, {
+      expectedPacketRevision,
       icCaseId: IC_CASE_ID,
       expectedCaseVersion: Number(workspace.case.version),
       expectedVoteSetVersion: Number(workspace.case.voteSetVersion),
       idempotencyKey: "phase9-close-voting-v1",
     });
     await finalizeIcDecision(ctx, {
+      expectedPacketRevision,
       icCaseId: IC_CASE_ID,
       decisionProposalId: idOf(closed.proposal),
       expectedCaseVersion: Number(closed.case.version),

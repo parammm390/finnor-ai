@@ -352,7 +352,11 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ env.FINNOR_COMMIT_SHA }}
             ai.finnor.build-id=${{ env.FINNOR_BUILD_ID }}
-          cache-from: type=gha,scope=finnor-worker-${{ runner.arch }}
+          cache-from: |
+            type=gha,scope=finnor-worker-${{ runner.arch }}
+            type=gha,scope=finnor-worker-r2-${{ runner.arch }}
+            type=gha,scope=finnor-worker-capabilities-${{ runner.arch }}
+            type=gha,scope=finnor-worker-dependencies-${{ runner.arch }}
           cache-to: type=gha,mode=max,scope=finnor-worker-${{ runner.arch }}
 
       - name: Build and smoke-test exact worker image without production credentials
@@ -442,6 +446,80 @@ jobs:
           authorization="$RUNNER_TEMP/finnor-ec2-stage-authorization.json"
           node scripts/release/production-mutation-guard.mjs issue --output "$authorization"
           echo "FINNOR_MUTATION_AUTHORIZATION=$authorization" >> "$GITHUB_ENV"
+      - name: Check supplier canary prerequisites before building the worker image
+        if: ${{ inputs.stage_existing_origin_only != true }}
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_SUPPLIER_CANARY_APP_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_SUPPLIER_CANARY_APP_AUTOMATION_BYPASS_SECRET }}
+          VERCEL_SUPPLIER_CANARY_AUTH_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_SUPPLIER_CANARY_AUTH_AUTOMATION_BYPASS_SECRET }}
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
+          ACTIONS_ID_TOKEN_REQUEST_URL: ""
+          FINNOR_MUTATION_AUTHORIZATION: ""
+        run: node scripts/release/verify-supplier-canary-team.mjs --preflight
+      - name: Install pinned Vercel CLI for supplier canaries
+        run: npm install --global vercel@50.15.1
+        env:
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
+          ACTIONS_ID_TOKEN_REQUEST_URL: ""
+      - name: Publish and verify the certified supplier canaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_SUPPLIER_CANARY_APP_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_SUPPLIER_CANARY_APP_AUTOMATION_BYPASS_SECRET }}
+          VERCEL_SUPPLIER_CANARY_AUTH_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_SUPPLIER_CANARY_AUTH_AUTOMATION_BYPASS_SECRET }}
+        run: |
+          set -euo pipefail
+          umask 077
+          phase="read the public canary releases"
+          trap 'printf "::error title=Supplier canary release::Could not %s (exit %s).\n" "$phase" "$?"' ERR
+          short="${GITHUB_SHA:0:12}"
+          public_url() {
+            node --input-type=module -e 'import {loadContract} from "./scripts/release/release-policy.mjs"; console.log(loadContract().topology[process.argv[1]].productionUrl)' "$1"
+          }
+          deployed_url() {
+            node --input-type=module - "$1" "$2" <<'JS'
+          import { readFileSync } from "node:fs"
+          const [, , receipt, component] = process.argv
+          const release = JSON.parse(readFileSync(receipt, "utf8"))
+          const url = new URL(release.deploymentUrl)
+          if (release.app !== component || release.commitSha !== process.env.GITHUB_SHA ||
+              url.protocol !== "https:" || !url.hostname.endsWith(".vercel.app")) {
+            throw new Error("Unexpected supplier canary deployment receipt")
+          }
+          console.log(url.origin)
+          JS
+          }
+          verify_canary() {
+            node scripts/release/verify-supplier-canary-release.mjs "$1" "$2" "$GITHUB_SHA" "finnor-$short" "0.1.0+$short"
+          }
+          missing=()
+          for component in supplierCanaryApp supplierCanaryAuth; do
+            alias="$(public_url "$component")"
+            if ! verify_canary "$component" "$alias"; then
+              missing+=("$component")
+            fi
+          done
+          if [[ -n "${missing[0]-}" ]]; then
+            phase="verify the Vercel team"
+            node scripts/release/verify-supplier-canary-team.mjs
+            for component in "${missing[@]}"; do
+              phase="prepare $component"
+              node scripts/release/deploy-production.mjs "$component" --prepare-only
+            done
+            for component in "${missing[@]}"; do
+              receipt="$RUNNER_TEMP/finnor-$component.json"
+              phase="publish $component"
+              node scripts/release/deploy-production.mjs "$component" --deploy-only --output-file "$receipt"
+              phase="verify the new $component deployment"
+              url="$(deployed_url "$receipt" "$component")"
+              verify_canary "$component" "$url"
+            done
+          fi
+          for component in supplierCanaryApp supplierCanaryAuth; do
+            phase="verify the public $component release"
+            alias="$(public_url "$component")"
+            verify_canary "$component" "$alias"
+          done
       - name: Assume the dedicated EC2 staging role
         uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c
         with:
@@ -470,6 +548,8 @@ jobs:
       group: finnor-production-release
       cancel-in-progress: false
     environment: production
+    outputs:
+      delivery_readback: ${{ steps.activate.outputs.delivery_readback }}
     permissions:
       contents: read
       actions: read
@@ -574,6 +654,7 @@ jobs:
           aws-region: us-east-1
           unset-current-credentials: true
       - name: Switch the prepared frontend and realtime origins and verify release
+        id: activate
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release/activate-ec2-release.mjs >> "$GITHUB_STEP_SUMMARY"
@@ -595,6 +676,8 @@ jobs:
       group: finnor-production-release
       cancel-in-progress: false
     environment: production
+    outputs:
+      delivery_readback: ${{ steps.production_readiness.outputs.delivery_readback }}
     env:
       FINNOR_RELEASE_SOURCE: github-actions
     steps:
@@ -996,9 +1079,10 @@ jobs:
           VERCEL_SUPPLIER_CANARY_AUTH_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_SUPPLIER_CANARY_AUTH_AUTOMATION_BYPASS_SECRET }}
 
       - name: Verify final PE product authority readiness
+        id: production_readiness
         run: |
           node scripts/release/verify-production-readiness.mjs "${{ steps.api.outputs.url }}" "$FINNOR_COMMIT_SHA" api
-          node scripts/release/verify-production-readiness.mjs https://api-psi-brown-95.vercel.app "$FINNOR_COMMIT_SHA" api
+          FINNOR_CAPTURE_DELIVERY_READBACK=true node scripts/release/verify-production-readiness.mjs https://api-psi-brown-95.vercel.app "$FINNOR_COMMIT_SHA" api
           npm --prefix finnor-os run release:p8-runtime-contract -- --readiness-url https://api-psi-brown-95.vercel.app
         env:
           ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
@@ -1031,57 +1115,40 @@ jobs:
     needs: [release-target, post-merge-certification, release, ec2-stage, ec2-deploy]
     runs-on: ubuntu-latest
     timeout-minutes: 3
-    permissions: {}
+    permissions:
+      contents: read
     steps:
-      - name: Require successful deployment of certified main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
         env:
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
+          ACTIONS_ID_TOKEN_REQUEST_URL: ""
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.22.3
+        env:
+          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
+          ACTIONS_ID_TOKEN_REQUEST_URL: ""
+      - name: Observe production and verify the delivery receipt
+        run: node scripts/release/verify-observed-delivery.mjs --output "$RUNNER_TEMP/observed-delivery.json"
+        env:
+          RELEASE_TARGET: ${{ needs.release-target.outputs.target }}
           TARGET_RESULT: ${{ needs.release-target.result }}
           CERTIFICATION_RESULT: ${{ needs.post-merge-certification.result }}
           DEPLOY_RESULT: ${{ needs.release.result }}
           EC2_STAGE_RESULT: ${{ needs.ec2-stage.result }}
           EC2_DEPLOY_RESULT: ${{ needs.ec2-deploy.result }}
-        run: |
-          if [[ "$TARGET_RESULT" != success ]]; then
-            echo '::error::Production delivery blocked by the deployment configuration check.'
-            exit 1
-          fi
-          if [[ "$CERTIFICATION_RESULT" == success && "$DEPLOY_RESULT" == success && "$EC2_DEPLOY_RESULT" == skipped ]]; then
-            exit 0
-          fi
-          if [[ "$CERTIFICATION_RESULT" != success || "$EC2_STAGE_RESULT" != success || "$EC2_DEPLOY_RESULT" != success || "$DEPLOY_RESULT" != skipped ]]; then
-            printf '::error::Production delivery blocked. Certification=%s legacy=%s EC2 stage=%s EC2 activation=%s\n' "$CERTIFICATION_RESULT" "$DEPLOY_RESULT" "$EC2_STAGE_RESULT" "$EC2_DEPLOY_RESULT"
-            exit 1
-          fi
-
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+          LEGACY_ENABLED: ${{ vars.FINNOR_LEGACY_DEPLOY_ENABLED }}
+          EC2_CONFIGURED: ${{ vars.FINNOR_EC2_ACTIVATE_ROLE_ARN != '' }}
+          EC2_INSTANCE: ${{ vars.FINNOR_EC2_STAGE_INSTANCE }}
+          EC2_DELIVERY_READBACK: ${{ needs.ec2-deploy.outputs.delivery_readback }}
+          LEGACY_DELIVERY_READBACK: ${{ needs.release.outputs.delivery_readback }}
+      - name: Retain the observed delivery receipt
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          node-version: 22.22.3
-
-        env:
-          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
-          ACTIONS_ID_TOKEN_REQUEST_URL: ""
-
-      - name: Read back the public frontend and API revision
-        run: |
-          node --input-type=module <<'NODE'
-          const sha = process.env.GITHUB_SHA
-          if (!/^[0-9a-f]{40}$/.test(sha ?? "")) throw new Error("Missing exact merged revision")
-          async function read(path) {
-            const response = await fetch(new URL(path, "https://finnorai.com"), {
-              cache: "no-store", redirect: "error", signal: AbortSignal.timeout(20_000),
-            })
-            if (!response.ok) throw new Error(path + " returned HTTP " + response.status)
-            return response.json()
-          }
-          const [site, api] = await Promise.all([read("/api/release"), read("/api/centropy/health")])
-          if (site?.service !== "finnor-frontend" || site?.environment !== "production"
-              || site?.traceable !== true || site?.commitSha !== sha) {
-            throw new Error("Public frontend did not report the certified revision " + sha)
-          }
-          if (api?.ok !== true || api?.service !== "finnor-api" || api?.environment !== "production"
-              || api?.release !== sha || api?.provenance?.commitSha !== sha
-              || api?.provenance?.traceable !== true) {
-            throw new Error("Public Centropy proxy did not reach the certified API revision " + sha)
-          }
-          console.log("Verified production frontend and API at " + sha)
-          NODE
+          name: observed-delivery-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/observed-delivery.json
+          if-no-files-found: error

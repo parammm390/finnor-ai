@@ -3,7 +3,7 @@ import { reconcileEnterpriseEconomicAggregate, readEnterpriseEconomicLearningAss
 import { z } from 'zod';
 import type { EconomicAssignment, EconomicRef, EconomicAssessmentInput } from '../../../../../../packages/shared-types/src/economic-attribution';
 import { registerEnterpriseOutcomeEstimand, readEnterpriseEconomicRecord, readEnterpriseEconomicHistory, appendEnterpriseEconomicRecord, assessEnterpriseEconomicAttribution, readEnterpriseEconomicExecutionEvidence, registerEnterpriseEconomicBenchmark, assessEnterpriseEconomicBenchmark } from '../../../../../../packages/private-equity/src/enterprise-economic-attribution';
-import { registerEnterpriseFieldTestMandate, appendEnterpriseFieldTestEntry, reconcileEnterpriseFieldTestLedger, readEnterpriseFieldTestLedgerHistory } from '../../../../../../packages/private-equity/src/enterprise-field-test-ledger';
+import { registerEnterpriseFieldTestMandate, appendEnterpriseFieldTestEntry, reconcileEnterpriseFieldTestLedger, readEnterpriseFieldTestLedgerHistory, readEnterpriseFieldTestValue } from '../../../../../../packages/private-equity/src/enterprise-field-test-ledger';
 import { EconomicContractError } from '../../../../../../packages/epistemic-runtime/src/economic-attribution';
 import { LedgerFault } from '../../../../../../packages/governed-execution/src/protocol';
 import { requireContext, errorResponse } from '../../../../lib/auth';
@@ -55,7 +55,13 @@ export async function POST(req: Request, { params }: {
                 const v = z.object({ estimand: z.unknown(), rightsRef: text, idempotencyKey: key.optional(), mode: z.enum(['PROSPECTIVE', 'RETROSPECTIVE']).optional() }).strict().parse(body);
                 return reply(await registerEnterpriseOutcomeEstimand(ctx, { ...v, estimand: v.estimand }));
             }
-            case 'read': return reply(await readEnterpriseEconomicRecord(ctx, z.object({ id: text, protectedReadback: z.boolean().optional() }).strict().parse(body)));
+            case 'read': {
+                const v = z.union([
+                    z.object({ id: text, projection: z.literal('field-test-value') }).strict(),
+                    z.object({ id: text, protectedReadback: z.boolean().optional() }).strict(),
+                ]).parse(body);
+                return reply('projection' in v ? await readEnterpriseFieldTestValue(ctx, v.id) : await readEnterpriseEconomicRecord(ctx, v));
+            }
             case 'history': return reply(await readEnterpriseEconomicHistory(ctx, z.object({ estimandId: text, knowledgeAt: z.string().datetime({ offset: true }).optional() }).strict().parse(body)));
             case 'append': {
                 const v = z.object({ kind: z.enum(['SOURCE', 'ASSIGNMENT', 'EXPOSURE', 'MEASUREMENT', 'VALUATION', 'COST', 'CORRECTION', 'INVALIDATION']), estimandRefId: text, record: z.record(z.string(), z.unknown()), sourceRefs: z.array(ref).max(256), validAt: z.string().datetime({ offset: true }), revisionOf: text.optional(), idempotencyKey: key }).strict().parse(body);
@@ -79,11 +85,11 @@ export async function POST(req: Request, { params }: {
                 return reply(await registerEnterpriseFieldTestMandate(ctx, { ...v, mandate: v.mandate }));
             }
             case 'append-field-test-entry': {
-                const v = z.object({ mandateRecordId: text, entryKind: z.enum(['INTENDED_ACTION', 'INTERVENTION_CHANGE', 'AUTHORIZATION', 'EXECUTION_OUTCOME', 'ACCOUNTING_LINE', 'INCREMENTAL_COST', 'RESTATEMENT', 'INVALIDATION']), entry: z.unknown(), validAt: z.string().datetime({ offset: true }), revisionOf: text.optional(), idempotencyKey: key }).strict().parse(body);
+                const v = z.object({ mandateRecordId: text, entryKind: z.enum(['INTENDED_ACTION', 'PRICE_LEAKAGE_VALIDATION', 'INTERVENTION_CHANGE', 'AUTHORIZATION', 'EXECUTION_OUTCOME', 'ACCOUNTING_LINE', 'INCREMENTAL_COST', 'RESTATEMENT', 'INVALIDATION']), entry: z.unknown(), validAt: z.string().datetime({ offset: true }), revisionOf: text.optional(), idempotencyKey: key }).strict().parse(body);
                 return reply(await appendEnterpriseFieldTestEntry(ctx, { ...v, entry: v.entry }));
             }
             case 'reconcile-field-test': {
-                const v = z.object({ mandateRecordId: text, asOf: z.string().datetime({ offset: true }), elapsedMonths: z.number().int().min(0).max(12), intendedActions: z.array(z.unknown()).max(4096), interventionChanges: z.array(z.unknown()).max(4096), authorizations: z.array(z.unknown()).max(4096), executionOutcomes: z.array(z.unknown()).max(4096), accountingLines: z.array(z.unknown()).max(16384), counterfactuals: z.array(z.unknown()).max(4096), opportunities: z.array(z.unknown()).max(4096), restatementNotices: z.array(z.unknown()).max(1024), jointReconciliationRef: ref.nullable().optional(), priorReconciliationId: text.optional(), allIncrementalCostsBookedOnce: z.boolean(), idempotencyKey: key }).strict().parse(body);
+                const v = z.object({ mandateRecordId: text, asOf: z.string().datetime({ offset: true }), elapsedMonths: z.number().int().min(0).max(12), intendedActions: z.array(z.unknown()).max(4096), interventionChanges: z.array(z.unknown()).max(4096), authorizations: z.array(z.unknown()).max(4096), executionOutcomes: z.array(z.unknown()).max(4096), accountingLines: z.array(z.unknown()).max(16384), counterfactuals: z.array(z.unknown()).max(4096), opportunities: z.array(z.unknown()).max(4096), restatementNotices: z.array(z.unknown()).max(1024), jointReconciliationRef: ref.nullable().optional(), priorReconciliationId: text.optional(), allIncrementalCostsBookedOnce: z.boolean(), priceLeakageClose: z.object({ financeSignoffRef: ref, comparisonRef: ref.nullable() }).strict().optional(), idempotencyKey: key }).strict().parse(body);
                 return reply(await reconcileEnterpriseFieldTestLedger(ctx, v as Parameters<typeof reconcileEnterpriseFieldTestLedger>[1]));
             }
             case 'field-test-history': return reply(await readEnterpriseFieldTestLedgerHistory(ctx, z.object({ mandateRecordId: text, knowledgeAt: z.string().datetime({ offset: true }).optional() }).strict().parse(body)));

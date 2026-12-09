@@ -4,14 +4,19 @@ import {
   UNDERWRITING_ENGINE_VERSION,
   UNDERWRITING_LIMITS,
   UnderwritingError,
+  analyzeScenarioInteractions,
   applyScenario,
   affectedNodes,
+  buildBranchParentBasis,
+  buildBranchParentRef,
   canonicalSerialize,
+  classifyInputChanges,
   compileUnderwritingModel,
   cmp,
   decimal,
   diffModels,
   diffRuns,
+  executeUnderwritingBranchIncremental,
   executeUnderwritingModel,
   explainOutput,
   fail,
@@ -20,13 +25,18 @@ import {
   sealInputSnapshot,
   runResultHash,
   semanticHash,
+  type BranchExecutionProof,
+  type BranchParentBasis,
+  type BranchParentRef,
   type CommitteeEbitdaSelection,
   type CompiledUnderwritingModel,
   type InputNode,
   type InputProvenanceRef,
   type InputTruthStatus,
+  type ModelDiff,
   type ModelValue,
   type ResolvedInput,
+  type ScenarioInteractionAnalysis,
   type ScenarioOverride,
   type SensitivityDefinition,
   type TruthClass,
@@ -613,6 +623,15 @@ export interface PreparedRun {
   effectiveSnapshot: Readonly<UnderwritingInputSnapshot>;
   scenario?: UnderwritingScenario;
   scenarioSemanticHash?: string;
+  parentRun?: {
+    id: string;
+    inputHash: string;
+    resultHash: string;
+    worldAt: string;
+    result: Readonly<UnderwritingRunResult>;
+  };
+  parentBasis?: Readonly<BranchParentRef>;
+  branchBasis?: Readonly<BranchParentBasis>;
 }
 
 export async function createUnderwritingSensitivity(ctx: PeMutationContext, input: {
@@ -751,6 +770,15 @@ export async function prepareUnderwritingRun(ctx: PeMutationContext, input: Omit
     if (scenario?.committeeEbitdaBasis && input.baseRunId !== scenario.committeeEbitdaBasis.baseRunId) {
       throw new PeDomainError("IC_SCENARIO_MODEL_CONFLICT", "The source scenario requires its exact base run");
     }
+    if (scenario?.branchBasis && input.baseRunId !== scenario.branchBasis.parentRunId) {
+      fail("SCENARIO_INVALID_TARGET", "Scenario declares an immutable parent run and requires that exact baseRunId", {
+        expectedParentRunId: scenario.branchBasis.parentRunId,
+        actualBaseRunId: input.baseRunId ?? null,
+      });
+    }
+    let parentRun: PreparedRun["parentRun"];
+    let parentBasis: Readonly<BranchParentRef> | undefined;
+    let branchBasis: Readonly<BranchParentBasis> | undefined;
     const baseSnapshot = input.baseRunId ? await (async () => {
       const base = (await client.query<StoredRunIntegrity & { investment_case_id: string; model_version_id: string; scenario_id: string | null; world_at: Date }>(
         `SELECT id::text,investment_case_id::text,model_version_id::text,scenario_id::text,world_at,
@@ -763,11 +791,39 @@ export async function prepareUnderwritingRun(ctx: PeMutationContext, input: Omit
       if (base.investment_case_id !== input.investmentCaseId || base.model_version_id !== input.modelVersionId || base.scenario_id !== null || asIso(base.world_at) !== worldAt) {
         fail("SCENARIO_INVALID_TARGET", "Pinned base Run must be a canonical run at the exact InvestmentCase, ModelVersion, and worldAt");
       }
-      return sealInputSnapshot(base.input_snapshot);
+      const sealedBase = sealInputSnapshot(base.input_snapshot);
+      parentRun = { id: base.id, inputHash: base.input_hash, resultHash: base.result_hash, worldAt: asIso(base.world_at), result: base.result };
+      parentBasis = buildBranchParentRef(compiled, sealedBase, base.result, { parentRunId: base.id, modelVersionId: row.id });
+      if (scenario) {
+        branchBasis = buildBranchParentBasis(compiled, sealedBase, base.result, scenario, {
+          parentRunId: base.id,
+          modelVersionId: row.id,
+          entityId: input.investmentCaseId,
+        });
+        if (scenario.branchBasis) {
+          const declared = scenario.branchBasis;
+          if (declared.parentRunId !== parentBasis.parentRunId
+            || declared.parentInputHash !== parentBasis.parentInputHash
+            || declared.parentResultHash !== parentBasis.parentResultHash
+            || declared.modelVersionId !== parentBasis.modelVersionId
+            || declared.modelSemanticHash !== parentBasis.modelSemanticHash
+            || declared.engineVersion !== parentBasis.engineVersion
+            || asIso(declared.worldAt) !== asIso(parentBasis.worldAt)
+            || declared.sourceCutDigest !== parentBasis.sourceCutDigest
+            || canonicalSerialize(declared.patch) !== canonicalSerialize(branchBasis.patch)) {
+            fail("SCENARIO_INVALID_TARGET", "Scenario branchBasis does not match the pinned parent run or typed assumption patches");
+          }
+        }
+      }
+      return sealedBase;
     })() : await resolveInputSnapshot(client, ctx.auth.tenantId, row, compiled, worldAt, input.explicitInputs ?? {},derivedInputs);
     await assertEvidenceSnapshotCurrent(ctx,baseSnapshot,client);
-    const applied = applyScenario(compiled, baseSnapshot, scenario);
-    return { row, compiled, baseSnapshot, effectiveSnapshot: applied.snapshot, scenario, scenarioSemanticHash: applied.scenarioSemanticHash };
+    const applied = applyScenario(compiled, baseSnapshot, scenario, parentBasis);
+    return {
+      row, compiled, baseSnapshot, effectiveSnapshot: applied.snapshot, scenario, scenarioSemanticHash: applied.scenarioSemanticHash,
+      ...(parentRun ? { parentRun, parentBasis } : {}),
+      ...(branchBasis ? { branchBasis } : {}),
+    };
   }, { readOnly: true });
   await verifyCommitteeEbitdaScenario(ctx, input.investmentCaseId, input.modelVersionId, prepared.scenario);
   return prepared;
@@ -841,13 +897,32 @@ export async function persistPreparedUnderwritingRun(ctx: PeMutationContext, ori
 export async function createUnderwritingRun(ctx: PeMutationContext, input: CreateUnderwritingRunInput) {
   const started = Date.now();
   const prepared = await prepareUnderwritingRun(ctx, input);
-  const result = executeUnderwritingModel(prepared.compiled, prepared.baseSnapshot, prepared.scenario);
+  let executionProof: Readonly<BranchExecutionProof> | undefined;
+  let result: Readonly<UnderwritingRunResult>;
+  if (prepared.parentRun) {
+    const branchExec = executeUnderwritingBranchIncremental(
+      prepared.compiled,
+      prepared.baseSnapshot,
+      prepared.parentRun.result,
+      prepared.scenario,
+      { parentRunId: prepared.parentRun.id, parentBasis: prepared.parentBasis },
+    );
+    result = branchExec.result;
+    executionProof = branchExec.proof;
+  } else {
+    result = executeUnderwritingModel(prepared.compiled, prepared.baseSnapshot, prepared.scenario);
+  }
   if (result.inputSemanticHash !== prepared.effectiveSnapshot.semanticHash) {
     recordUnderwritingMetric({ tenantId: ctx.auth.tenantId, investmentCaseId: input.investmentCaseId, modelVersionId: input.modelVersionId }, "underwriting_result_hash_mismatches", 1, "count");
     fail("RESULT_SEMANTIC_HASH_MISMATCH", "Execution result references a different InputSnapshot hash");
   }
   const persisted = await persistPreparedUnderwritingRun(ctx, { prepared, result, idempotencyKey: input.idempotencyKey, scenarioId: input.scenarioId, workId: input.workId });
-  if(hasConfidentialSnapshot(prepared.effectiveSnapshot))return persisted;
+  const enriched = {
+    ...persisted,
+    ...(executionProof ? { executionProof } : {}),
+    ...(prepared.branchBasis ? { branchBasis: prepared.branchBasis } : {}),
+  };
+  if(hasConfidentialSnapshot(prepared.effectiveSnapshot))return enriched;
   const metricContext = { tenantId: ctx.auth.tenantId, investmentCaseId: input.investmentCaseId, modelVersionId: input.modelVersionId, runId: persisted.id };
   recordUnderwritingMetric(metricContext, "underwriting_runs_total", 1, "count");
   recordUnderwritingMetric(metricContext, "underwriting_run_latency", Date.now() - started, "milliseconds");
@@ -860,7 +935,7 @@ export async function createUnderwritingRun(ctx: PeMutationContext, input: Creat
     if (result.failure?.code === "NON_CONVERGENT") recordUnderwritingMetric(metricContext, "underwriting_solver_nonconvergence", 1, "count");
   }
   if (result.validity === "INVALID") recordUnderwritingMetric(metricContext, "underwriting_invalid_runs", 1, "count");
-  return persisted;
+  return enriched;
 }
 
 export async function getUnderwritingRun(ctx: PeMutationContext, runId: string): Promise<Record<string, unknown>> {
@@ -1087,9 +1162,15 @@ export async function compareUnderwritingRuns(ctx: PeMutationContext, leftRunId:
   assertPeUuid(leftRunId, "leftRunId");
   assertPeUuid(rightRunId, "rightRunId");
   return peTransaction(ctx, async (_db, client) => {
-    type ComparedRun = StoredRunIntegrity & { model_version_id: string; model_semantic_hash: string; scenario_id: string | null; engine_version: string };
+    type ComparedRun = StoredRunIntegrity & {
+      model_version_id: string;
+      model_semantic_hash: string;
+      scenario_id: string | null;
+      engine_version: string;
+      world_at: Date;
+    };
     const rows = await client.query<ComparedRun>(
-      `SELECT id::text,model_version_id::text,scenario_id::text,engine_version,model_semantic_hash,input_hash,input_snapshot,result_hash,result
+      `SELECT id::text,model_version_id::text,scenario_id::text,engine_version,model_semantic_hash,world_at,input_hash,input_snapshot,result_hash,result
          FROM finnor_os.underwriting_runs WHERE tenant_id=$1 AND id=ANY($2::uuid[])`,
       [ctx.auth.tenantId, [leftRunId, rightRunId]],
     );
@@ -1103,15 +1184,30 @@ export async function compareUnderwritingRuns(ctx: PeMutationContext, leftRunId:
       const after = right.input_snapshot.values[nodeId] ?? null;
       if (canonicalSerialize(before) !== canonicalSerialize(after)) changedInputs[nodeId] = { left: before, right: after };
     }
+    const inputChangesByKind = classifyInputChanges(left.input_snapshot, right.input_snapshot);
     const resultDiff = diffRuns(left.result, right.result);
     let causalChangedInputsByOutput: Record<string, string[]> = {};
+    let formulaDiff: Readonly<ModelDiff> | null = null;
+    let interactionAnalysis: Readonly<ScenarioInteractionAnalysis> | null = null;
     if (left.model_version_id === right.model_version_id) {
-      const { compiled } = await loadModelVersion(client, ctx.auth.tenantId, left.model_version_id);
+      const { row: modelRow, compiled } = await loadModelVersion(client, ctx.auth.tenantId, left.model_version_id);
       const changedIds = new Set(Object.keys(changedInputs));
       causalChangedInputsByOutput = Object.fromEntries(Object.keys(resultDiff.changedOutputs).map((outputId) => [
         outputId,
         [...recursiveDependencies(compiled, outputId)].filter((id) => changedIds.has(id)).sort(),
       ]));
+      const leftIsRightParentBase = left.scenario_id === null
+        && (!right.input_snapshot.parentBasis || right.input_snapshot.parentBasis.parentRunId === leftRunId);
+      if (right.scenario_id && leftIsRightParentBase && left.result.status === "SUCCEEDED" && !inputChangesByKind.sourceCutChanged) {
+        const rightScenario = await loadScenario(client, ctx.auth.tenantId, right.scenario_id, modelRow);
+        if (rightScenario && rightScenario.overrides.length > 0) {
+          interactionAnalysis = analyzeScenarioInteractions(compiled, left.input_snapshot, left.result, rightScenario);
+        }
+      }
+    } else {
+      const leftModel = await loadModelVersion(client, ctx.auth.tenantId, left.model_version_id);
+      const rightModel = await loadModelVersion(client, ctx.auth.tenantId, right.model_version_id);
+      formulaDiff = diffModels(leftModel.row.model_definition, rightModel.row.model_definition);
     }
     const projectionBindings = await client.query<{ run_id: string; binding_ids: string[] }>(
       `SELECT run_id::text,binding_ids FROM finnor_os.underwriting_artifact_projections
@@ -1123,6 +1219,14 @@ export async function compareUnderwritingRuns(ctx: PeMutationContext, leftRunId:
       .flatMap((row) => row.binding_ids))].sort();
     const leftBindingIds = bindingIds(leftRunId);
     const rightBindingIds = bindingIds(rightRunId);
+    const artifactBindingChanged = canonicalSerialize(leftBindingIds) !== canonicalSerialize(rightBindingIds);
+    const parentBasis = right.input_snapshot.parentBasis ?? null;
+    const isolatedAssumptionComparison = left.model_version_id === right.model_version_id
+      && left.model_semantic_hash === right.model_semantic_hash
+      && left.engine_version === right.engine_version
+      && !artifactBindingChanged
+      && !inputChangesByKind.sourceCutChanged
+      && inputChangesByKind.assumptionChangedIds.length > 0;
     return {
       leftRunId,
       rightRunId,
@@ -1130,14 +1234,87 @@ export async function compareUnderwritingRuns(ctx: PeMutationContext, leftRunId:
       modelSemanticHashChanged: left.model_semantic_hash !== right.model_semantic_hash,
       engineVersionChanged: left.engine_version !== right.engine_version,
       scenarioIdentityChanged: left.scenario_id !== right.scenario_id,
-      artifactBindingChanged: canonicalSerialize(leftBindingIds) !== canonicalSerialize(rightBindingIds),
+      worldAtChanged: asIso(left.world_at) !== asIso(right.world_at),
+      sourceCutChanged: inputChangesByKind.sourceCutChanged,
+      isolatedAssumptionComparison,
+      artifactBindingChanged,
       artifactBindingIds: { left: leftBindingIds, right: rightBindingIds },
+      parentReference: {
+        explicitParentRunId: parentBasis?.parentRunId ?? null,
+        matchesLeftParent: parentBasis?.parentRunId === leftRunId,
+        parentBasis,
+      },
+      formulaDiff,
       changedInputs,
+      inputChangesByKind,
       causalAttribution: left.model_version_id === right.model_version_id ? "DEPENDENCY_GRAPH" : "MODEL_CHANGED",
       causalChangedInputsByOutput,
+      interactionAnalysis,
       ...resultDiff,
     };
   }, { readOnly: true });
+}
+
+export async function verifyRecurringUnderwritingCut(ctx: PeMutationContext, input: {
+  baselineRunId: string;
+  sourceRunId: string;
+  investmentCaseId: string;
+  modelId: string;
+  sourceModelVersionId: string;
+  sourceInputHash: string;
+}) {
+  return peTransaction(ctx, async (_db, client) => {
+    const rows = await client.query<StoredRunIntegrity & { model_version_id: string; model_semantic_hash: string }>(
+      `SELECT id::text,model_version_id::text,model_semantic_hash,input_hash,input_snapshot,result_hash,result
+       FROM finnor_os.underwriting_runs WHERE tenant_id=$1 AND investment_case_id=$2
+         AND id=ANY($3::uuid[]) AND scenario_id IS NULL AND status='SUCCEEDED' AND validity='VALID'`,
+      [ctx.auth.tenantId, input.investmentCaseId, [input.baselineRunId, input.sourceRunId]],
+    );
+    const baseline = rows.rows.find(row => row.id === input.baselineRunId);
+    const source = rows.rows.find(row => row.id === input.sourceRunId);
+    if (!baseline || !source || source.model_version_id !== input.sourceModelVersionId || source.input_hash !== input.sourceInputHash
+        || [baseline, source].some(row => hasConfidentialSnapshot(row.input_snapshot))) return null;
+    const models = [];
+    for (const run of [baseline, source]) {
+      const { row, compiled } = await loadModelVersion(client, ctx.auth.tenantId, run.model_version_id);
+      if (row.model_id !== input.modelId || row.semantic_hash !== run.model_semantic_hash
+          || inputSnapshotHash(run.input_snapshot) !== run.input_hash || run.input_snapshot.semanticHash !== run.input_hash
+          || runResultHash(run.result) !== run.result_hash || run.result.resultSemanticHash !== run.result_hash) return null;
+      const replay = executeUnderwritingModel(compiled, run.input_snapshot);
+      if (replay.status !== "SUCCEEDED" || replay.validity !== "VALID" || replay.resultSemanticHash !== run.result_hash) return null;
+      models.push(row.model_definition);
+    }
+    await assertEvidenceSnapshotCurrent(ctx, baseline.input_snapshot, client, false, { allowHistoricalCitedEntry: true });
+    await assertEvidenceSnapshotCurrent(ctx, source.input_snapshot, client);
+    const difference = diffRuns(baseline.result, source.result);
+    return {
+      verifier: "underwriting_replay_v1",
+      ...input,
+      baselineResultHash: baseline.result_hash,
+      sourceResultHash: source.result_hash,
+      comparisonHash: difference.semanticHash,
+      changedOutputs: Object.keys(difference.changedOutputs),
+      changedChecks: difference.changedChecks,
+      changedCalculations: diffModels(models[0]!, models[1]!).calculationChangedNodeIds,
+    };
+  }, { readOnly: true }).catch(error => {
+    if (error instanceof UnderwritingError) return null;
+    throw error;
+  });
+}
+
+export async function assertRecurringUnderwritingEvidenceCurrentTx(
+  ctx: PeMutationContext, binding: { baselineRunId: string; sourceRunId: string }, client: PeClient,
+): Promise<void> {
+  const runIds = [binding.baselineRunId, binding.sourceRunId];
+  const { rows } = await client.query<{ id: string; input_snapshot: UnderwritingInputSnapshot }>(
+    `SELECT id::text,input_snapshot FROM finnor_os.underwriting_runs WHERE tenant_id=$1 AND id=ANY($2::uuid[]) ORDER BY id`,
+    [ctx.auth.tenantId, runIds],
+  );
+  if (rows.length !== new Set(runIds).size) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "A bound underwriting run was not found");
+  for (const run of rows) await assertEvidenceSnapshotCurrent(ctx, run.input_snapshot, client, true, {
+    allowHistoricalCitedEntry: run.id !== binding.sourceRunId,
+  });
 }
 
 export async function explainUnderwritingOutput(ctx: PeMutationContext, runId: string, outputNodeId: string) {
@@ -1183,7 +1360,14 @@ export async function listUnderwritingWorkspace(ctx: PeMutationContext, investme
     const bindings = await client.query("SELECT * FROM finnor_os.underwriting_artifact_bindings WHERE tenant_id=$1 AND investment_case_id=$2 ORDER BY created_at DESC,id LIMIT 200", [ctx.auth.tenantId, investmentCaseId]);
     const projections = await client.query("SELECT * FROM finnor_os.underwriting_artifact_projections WHERE tenant_id=$1 AND investment_case_id=$2 ORDER BY created_at DESC,id LIMIT 200", [ctx.auth.tenantId, investmentCaseId]);
     const visibleRuns:Record<string,unknown>[]=[],invalidatedRuns:Record<string,unknown>[]=[];
-    for(const row of runs.rows){try{await assertEvidenceSnapshotCurrent(ctx,row.input_snapshot as UnderwritingInputSnapshot,client);visibleRuns.push(recordShape(row));}catch{invalidatedRuns.push({id:row.id,modelVersionId:row.model_version_id,status:'INVALIDATED',validity:'INVALID',result:null,inputSnapshot:null,reason:'EVIDENCE_DERIVATION_NOT_CURRENT'});}}
+    for (const row of runs.rows) {
+      try {
+        await assertEvidenceSnapshotCurrent(ctx, row.input_snapshot as UnderwritingInputSnapshot, client);
+        visibleRuns.push(recordShape(row));
+      } catch {
+        invalidatedRuns.push({ id: row.id, modelVersionId: row.model_version_id, computedAt: row.computed_at, sensitivityCell: row.sensitivity_cell, status: "INVALIDATED", validity: "INVALID", result: null, inputSnapshot: null, reason: "EVIDENCE_DERIVATION_NOT_CURRENT" });
+      }
+    }
     const visibleScenarios = [];
     for (const scenario of scenarios.rows) {
       const source = scenario.definition.committeeEbitdaBasis;

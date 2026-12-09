@@ -4,6 +4,7 @@ import pg, { type PoolClient } from "pg";
 import { channel } from "node:diagnostics_channel";
 import { LedgerFault } from "../../governed-execution/src/protocol";
 import { withTenantTransaction } from "@finnor/db";
+import { connectedEvidenceAvailable } from "../../security/src/connections";
 import {
   beliefOwnerRef,
   boundBeliefView,
@@ -69,15 +70,15 @@ export async function authorizeBeliefCandidateCut(ctx: PeMutationContext, client
 
 /** Recheck current provider permissions in a fresh transaction after the world
  * snapshot. Revocation changes access, including access to historical records. */
-export async function authorizeBeliefSourceScopes(ctx: PeMutationContext, root: PeWorldRootRef, evidenceSourceIds: string[], client?: PoolClient): Promise<void> {
-  const read = (c: PoolClient) => c.query<{ revoked: boolean }>(
-    `SELECT EXISTS (SELECT 1 FROM finnor_os.integration_source_scopes s
-       WHERE s.tenant_id=$1 AND (NOT s.enabled OR NOT s.effective_permissions @> s.required_permissions)
-         AND ((s.root_binding_type=$2 AND s.root_binding_id=$3::uuid) OR EXISTS (
-           SELECT 1 FROM finnor_os.external_ref_observations o WHERE o.tenant_id=s.tenant_id AND o.source_scope_id=s.id AND o.evidence_source_id=ANY($4::uuid[])
-         ))) AS revoked`, [ctx.auth.tenantId, root.entityType, root.entityId, evidenceSourceIds]);
-  const result = client ? await read(client) : await withTenantTransaction(ctx.auth.tenantId, { userId: ctx.auth.userId, readOnly: true }, (_db, c) => read(c));
-  if (result.rows[0]?.revoked) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "PE world root was not found in the authenticated tenant");
+export async function authorizeBeliefSourceScopes(ctx: PeMutationContext, root: PeWorldRootRef, evidenceSourceIds: string[], client?: PoolClient, versionIds?: string[]): Promise<void> {
+  if (!await connectedEvidenceAvailable({ tenantId: ctx.auth.tenantId, actorId: ctx.auth.employeeId ?? ctx.auth.userId,
+    root, sourceIds: evidenceSourceIds, versionIds }, client))
+    throw new PeDomainError("PE_ENTITY_NOT_FOUND", "PE world root was not found in the authenticated tenant");
+}
+
+export function authorizeRetainedBeliefViewSources(ctx: PeMutationContext, view: BeliefView, client?: PoolClient) {
+  return authorizeBeliefSourceScopes(ctx, view.root as PeWorldRootRef, [], client, view.claims
+    .filter(claim => claim.ownerRef.entityType === 'evidence_source_version').map(claim => claim.ownerRef.id));
 }
 
 export interface AuthorizedOwnerSnapshot {
@@ -149,7 +150,12 @@ export async function loadEnterpriseBeliefView(ctx: PeMutationContext, input: {
   if (!world.beliefView) throw new Error("S1 world integration did not emit BeliefView");
   let phase: "BOUND_VIEW" | "NATIVE_ENQUEUE" = "BOUND_VIEW";
   try {
-    const view = boundBeliefView(world.beliefView, input.maxClaims ?? 1000, input.decisionContext);
+    const limit = input.maxClaims ?? 1000;
+    // The world owner just built this exact view. Preserve the full second
+    // derivation whenever claims are truncated or a decision context is supplied.
+    const view = input.decisionContext === undefined && Number.isSafeInteger(limit) && limit >= 1
+      && limit <= 1000 && world.beliefView.claims.length <= limit
+      ? world.beliefView : boundBeliefView(world.beliefView, limit, input.decisionContext);
     phase = "NATIVE_ENQUEUE";
     if (options?.recordExperience !== false) await enqueueNativeBelief(ctx, view, world);
     return view;
@@ -165,7 +171,7 @@ export async function loadEnterpriseBeliefView(ctx: PeMutationContext, input: {
         "OWNER_ORIGIN_SCOPE_INVALID", "OWNER_ORIGIN_SEAL_INVALID", "OWNER_ORIGIN_SIGNATURE_INVALID",
         "OWNER_ORIGIN_SIGNER_MISMATCH", "OWNER_ORIGIN_SIGNER_UNAVAILABLE",
         "OWNER_TRANSPORT_AMBIGUOUS_IDENTITY", "OWNER_TRANSPORT_BUDGET_INVALID", "OWNER_TRANSPORT_BYTE_BOUND",
-        "OWNER_TRANSPORT_CONFIGURATION_EXPIRED", "OWNER_TRANSPORT_CONFIGURATION_SIGNATURE_INVALID",
+        "OWNER_TRANSPORT_CONFIGURATION_CHANGED", "OWNER_TRANSPORT_CONFIGURATION_EXPIRED", "OWNER_TRANSPORT_CONFIGURATION_SIGNATURE_INVALID",
         "OWNER_TRANSPORT_CREDENTIAL_NOT_ATTENUATED", "OWNER_TRANSPORT_DIGEST_INVALID", "OWNER_TRANSPORT_ENDPOINT_UNSUPPORTED",
         "OWNER_TRANSPORT_FIELD_SET_INVALID", "OWNER_TRANSPORT_IDENTITY_IMMUTABLE", "OWNER_TRANSPORT_KEY_TYPE_INVALID",
         "OWNER_TRANSPORT_LIST_INVALID", "OWNER_TRANSPORT_OBJECT_INVALID", "OWNER_TRANSPORT_ORIGIN_KEY_INVALID",

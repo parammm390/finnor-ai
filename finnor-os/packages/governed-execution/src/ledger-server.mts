@@ -1,5 +1,8 @@
 import { createServer } from 'node:http';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { ExperienceLedger, LedgerFault } from './ledger.js';
+import { EVIDENCE_BYTE_LIMIT, REFERENCE_PREIMAGE_MEDIA_TYPE, REFERENCE_PREIMAGE_REUSE_HEADER } from './protocol.js';
 const configPath=process.env.FINNOR_S6_LEDGER_CONFIG;
 if(!configPath)throw new Error('MISSING_EXTERNAL_LEDGER_CONFIG');
 const ledger=await ExperienceLedger.open(configPath,process.env.FINNOR_S6_LEDGER_RELEASE_ROOT??'');
@@ -17,16 +20,31 @@ const server=createServer(async(req,res)=>{
   else if(req.method==='GET'&&path.startsWith('/references/'))answer=await ledger.readReference(owner,decodeURIComponent(path.slice(12)));
   else if(req.method==='GET'&&path.startsWith('/execution-handoff/'))answer=await ledger.readExecutionHandoff(owner,decodeURIComponent(path.slice(19)));
   else if(req.method==='POST'&&['/append','/references','/reference-snapshot','/execution-handoffs','/verify-request','/dispatch','/reconcile','/takeover'].includes(path)){
-   let length=0;const chunks:Buffer[]=[];for await(const raw of req){const chunk=Buffer.from(raw);length+=chunk.length;if(length>8*1024*1024)throw new LedgerFault(413,'REQUEST_BYTE_LIMIT');chunks.push(chunk);}
-   let input:unknown;try{input=JSON.parse(Buffer.concat(chunks).toString());}catch{throw new LedgerFault(400,'INVALID_JSON');}
+   let length=0;const chunks:Buffer[]=[];for await(const raw of req){const chunk:Buffer=raw;length+=chunk.length;if(length>EVIDENCE_BYTE_LIMIT)throw new LedgerFault(413,'REQUEST_BYTE_LIMIT');chunks.push(chunk);}
+   let input:unknown;try{input=JSON.parse((chunks.length===1?chunks[0]!:Buffer.concat(chunks,length)).toString());}catch{throw new LedgerFault(400,'INVALID_JSON');}
    if(path==='/takeover'){if(!broker)throw new LedgerFault(503,'PROTECTED_DISPATCH_UNADMITTED');answer=await broker.takeover(owner,input);}
    else if(path==='/dispatch'||path==='/reconcile'){if(!broker)throw new LedgerFault(503,'PROTECTED_DISPATCH_UNADMITTED');answer=await broker.execute(owner,input,path==='/reconcile');}
-   else if(path==='/reference-snapshot')answer=await ledger.readReferenceSnapshot(owner,input);
+   else if(path==='/reference-snapshot'){
+    if(req.headers.accept===REFERENCE_PREIMAGE_MEDIA_TYPE){
+     const offer=req.headers[REFERENCE_PREIMAGE_REUSE_HEADER];
+     if(Array.isArray(offer))throw new LedgerFault(400,'REFERENCE_PREIMAGE_OFFER_INVALID');
+     const frames=await ledger.readReferencePreimages(owner,input,offer);
+     if(frames){
+      res.writeHead(200,{'content-type':REFERENCE_PREIMAGE_MEDIA_TYPE,'cache-control':'no-store',
+       'content-length':frames.reduce((total,frame)=>total+frame.length,0)});
+      if(frames.length===1)res.end(frames[0]);
+      else await pipeline(Readable.from(frames,{objectMode:false}),res);
+      return;
+     }
+    }
+    answer=await ledger.readReferenceSnapshot(owner,input);
+   }
    else if(path==='/execution-handoffs')answer=await ledger.readExecutionHandoffs(owner,input);
    else answer=path==='/append'?await ledger.append(owner,input):path==='/references'?await ledger.registerReference(owner,input):await ledger.verifyRequest(owner,input);
   }else throw new LedgerFault(404,'NOT_FOUND');
   res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(answer));
  }catch(error){
+  if(res.headersSent){res.destroy();return;}
   const known=error instanceof LedgerFault;
   if(!known){
    // Classify operational failures without exposing messages, stacks or data.

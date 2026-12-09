@@ -9,6 +9,7 @@ import {
   jobs,
   learningObservations,
   learningRevisions,
+  outcomePackRuns,
   workforceAssignments,
   workEventWaits,
   workObjectiveLoops,
@@ -29,6 +30,7 @@ import {
   effectiveAutonomyLimits,
   learningObservationHash,
   evaluateAssignmentEligibility,
+  compareAssignmentScores,
   rankEligibleWorkers,
   type AgentAutonomyLimits,
   type AgentCapabilityGrant,
@@ -298,9 +300,15 @@ export async function requestWorkforceAssignment(params: {
     await db.execute(sql`SELECT id FROM ${workObjectiveLoops} WHERE ${workObjectiveLoops.tenantId}=${params.tenantId} AND ${workObjectiveLoops.id}=${params.objectiveLoop.id} FOR SHARE`);
     await db.execute(sql`SELECT id FROM ${workPlanRevisions} WHERE ${workPlanRevisions.tenantId}=${params.tenantId} AND ${workPlanRevisions.id}=${params.planRevisionId} FOR SHARE`);
     await db.execute(sql`SELECT id FROM ${workObjectiveSteps} WHERE ${workObjectiveSteps.tenantId}=${params.tenantId} AND ${workObjectiveSteps.id}=${params.objectiveStepId} FOR UPDATE`);
-    const [currentLoop] = await db.select().from(workObjectiveLoops).where(and(
+    const [objective] = await db.select({
+      loop: workObjectiveLoops,
+      dealOutcomePack: sql<boolean>`EXISTS (SELECT 1 FROM ${outcomePackRuns}
+        WHERE ${outcomePackRuns.tenantId}=${params.tenantId} AND ${outcomePackRuns.workId}=${params.workId}
+          AND ${outcomePackRuns.packId} IN ('deal_request_resolution','critical_deal_dependency_resolution','deal_to_verified_closing_readiness'))`,
+    }).from(workObjectiveLoops).where(and(
       eq(workObjectiveLoops.tenantId, params.tenantId), eq(workObjectiveLoops.workId, params.workId), eq(workObjectiveLoops.id, params.objectiveLoop.id),
     )).limit(1);
+    const currentLoop = objective?.loop;
     if (!currentLoop || currentLoop.revision !== params.objectiveLoop.revision || ["blocked", "completed", "failed", "cancelled"].includes(currentLoop.state)) {
       return { status: "blocked", reason: "The Objective generation is no longer schedulable.", ineligibility: { objective: ["OBJECTIVE_REVISION_STALE"] } as Record<string, string[]> };
     }
@@ -471,7 +479,8 @@ export async function requestWorkforceAssignment(params: {
         queries: Math.max(0, currentCandidate.budgetUsage.queries - (existing.nodeKind === "query" ? 1 : 0)),
       } } : null;
       const existingEligibility = existingCandidate ? evaluateAssignmentEligibility(boundary, existingCandidate) : null;
-      if (existingEligibility?.eligible) {
+      if (existingEligibility && (existingEligibility.eligible
+        || existingEligibility.reasons.every(reason => reason === "CONCURRENCY_LIMIT_REACHED"))) {
         return { status: "assigned", assignment: existing, score: existing.assignmentScore as AssignmentScore, created: false };
       }
       const reasons = existingEligibility?.reasons ?? ["REVISION_INACTIVE"];
@@ -490,7 +499,16 @@ export async function requestWorkforceAssignment(params: {
       }
     }
     const evaluations = candidates.map((candidate) => ({ candidate, eligibility: evaluateAssignmentEligibility(boundary, candidate) }));
-    const ranked = rankEligibleWorkers(boundary, candidates);
+    const immediatelyAvailable = rankEligibleWorkers(boundary, candidates);
+    const capacityOnly = evaluations.filter(({ eligibility }) =>
+      eligibility.reasons.length === 1 && eligibility.reasons[0] === "CONCURRENCY_LIMIT_REACHED");
+    // A saturated profile can own a queued assignment. Capacity is a temporary
+    // physical claim constraint, not a terminal decision about the Work.
+    const ranked = immediatelyAvailable.length ? immediatelyAvailable : rankEligibleWorkers(boundary, capacityOnly.map(
+      ({ candidate }) => ({ ...candidate, currentLoad: 0 }),
+    )).map(item => ({
+      ...item, score: { ...item.score, currentLoad: loads.get(item.candidate.profile.id) ?? 0 },
+    })).sort((left, right) => compareAssignmentScores(left.score, right.score));
     if (ranked.length === 0) {
       const ineligibility = Object.fromEntries(evaluations.map(({ candidate, eligibility }) => [candidate.profile.id, eligibility.reasons]));
       return {
@@ -539,7 +557,9 @@ export async function requestWorkforceAssignment(params: {
       },
       idempotencyKey: `workforce:${assignment.id}:attempt:1`,
       lane: "interactive",
-      priority: 20,
+      // The checks and waits of these Outcome Packs are continuations of the
+      // original interactive controller. New planning cannot jump that queue.
+      priority: objective?.dealOutcomePack && params.node.kind !== "action" ? 100 : 20,
     }).onConflictDoNothing();
     return { status: "assigned", assignment, score: winner.score, created: true };
   });
@@ -613,7 +633,7 @@ export async function reassignWorkforceAssignment(params: {
 
 export type WorkforceClaimResult =
   | { status: "claimed"; assignment: typeof workforceAssignments.$inferSelect; leaseOwner: string }
-  | { status: "busy" | "expired" | "reassigned" | "reconciliation_required" | "invalid" | "terminal"; reason: string };
+  | { status: "capacity" | "busy" | "expired" | "reassigned" | "reconciliation_required" | "invalid" | "terminal"; reason: string };
 
 async function assignmentHasAmbiguousEffectTx(db: Db, assignment: typeof workforceAssignments.$inferSelect): Promise<boolean> {
   if (assignment.nodeKind !== "action") return false;
@@ -646,6 +666,7 @@ export async function claimWorkforceAssignment(params: {
       planRevisionId: workforceAssignments.planRevisionId,
       objectiveLoopId: workforceAssignments.objectiveLoopId,
       objectiveStepId: workforceAssignments.objectiveStepId,
+      agentProfileId: workforceAssignments.agentProfileId,
     }).from(workforceAssignments).where(and(
       eq(workforceAssignments.tenantId, params.tenantId),
       eq(workforceAssignments.id, params.assignmentId),
@@ -658,6 +679,10 @@ export async function claimWorkforceAssignment(params: {
     if (identity.objectiveStepId) {
       await db.execute(sql`SELECT id FROM ${workObjectiveSteps} WHERE ${workObjectiveSteps.tenantId}=${params.tenantId} AND ${workObjectiveSteps.id}=${identity.objectiveStepId} FOR UPDATE`);
     }
+    // Serialize grants of physical capacity across Work in this profile. The
+    // assignment transaction follows the same profile-before-assignment order.
+    await db.execute(sql`SELECT id FROM ${agentProfiles} WHERE ${agentProfiles.tenantId}=${params.tenantId}
+      AND ${agentProfiles.id}=${identity.agentProfileId} FOR NO KEY UPDATE`);
     await db.execute(sql`SELECT id FROM ${workforceAssignments} WHERE ${workforceAssignments.tenantId}=${params.tenantId} AND ${workforceAssignments.id}=${params.assignmentId} FOR UPDATE`);
     let [assignment] = await db.select().from(workforceAssignments).where(and(eq(workforceAssignments.tenantId, params.tenantId), eq(workforceAssignments.id, params.assignmentId))).limit(1);
     if (!assignment) return { status: "invalid", reason: "Assignment is not in the authenticated tenant." };
@@ -691,6 +716,7 @@ export async function claimWorkforceAssignment(params: {
       revisionProfileId: agentProfileRevisions.agentProfileId,
       modelRoute: agentProfileRevisions.modelRoute,
       autonomyLimits: agentProfileRevisions.autonomyLimits,
+      maxConcurrentAssignments: agentProfileRevisions.maxConcurrentAssignments,
       loopActionCount: workObjectiveLoops.actionCount,
       loopQueryCount: workObjectiveLoops.queryCount,
       loopStepCount: workObjectiveLoops.stepCount,
@@ -781,6 +807,16 @@ export async function claimWorkforceAssignment(params: {
         updatedAt: new Date(),
       }).where(and(eq(workforceAssignments.id, assignment.id), inArray(workforceAssignments.state, [...ACTIVE_ASSIGNMENT_STATES])));
       return { status: "reassigned", reason: `Assignment relinquished at claim: ${reassignmentReason}.` };
+    }
+    if (assignment.state === "queued") {
+      const [physical] = await db.select({ count: sql<number>`count(*)::int` }).from(workforceAssignments).where(and(
+        eq(workforceAssignments.tenantId, params.tenantId),
+        eq(workforceAssignments.agentProfileId, assignment.agentProfileId),
+        inArray(workforceAssignments.state, ["claimed", "running"]),
+      ));
+      if ((physical?.count ?? 0) >= scope.maxConcurrentAssignments) {
+        return { status: "capacity", reason: "The eligible worker profile is temporarily at its physical assignment limit." };
+      }
     }
     const leaseUntil = new Date(Date.now() + WORKFORCE_LEASE_MS);
     if (assignment.state === "queued") {

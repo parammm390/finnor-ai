@@ -1,3 +1,4 @@
+import { z } from "zod"
 import type { CompanyBrainProjection, InspectionTarget, PeWorldRootRef, SemanticActivityProjection } from "../pe/contracts"
 import type { ProductTruthState, SourceHealthSnapshot } from "./source-health"
 
@@ -94,6 +95,96 @@ export interface UnderwritingNodeResult {
   calculation: string
 }
 
+export interface UnderwritingBranchParentRef {
+  parentRunId: string
+  parentInputHash: string
+  parentResultHash: string
+  modelVersionId: string
+  modelSemanticHash: string
+  engineVersion: string
+  worldAt: string
+  sourceCutDigest: string
+  rebased: false
+  promoted: false
+}
+
+export interface UnderwritingBranchExecutionProof {
+  mode: "EXACT_INCREMENTAL" | "FULL_FALLBACK"
+  fallbackReason?: string
+  affectedNodeIds: string[]
+  recomputedNodeCount: number
+  reusedNodeCount: number
+  totalNodeCount: number
+  parentRunId?: string
+  parentResultHash?: string
+  oracleVerified?: boolean
+}
+
+export type UnderwritingInputChangeKind =
+  | "ASSUMPTION_OVERRIDE"
+  | "SOURCE_DATA_UPDATE"
+  | "TRUTH_STATUS_CHANGE"
+  | "MIXED"
+
+export interface UnderwritingInputChangeClassification {
+  worldAtChanged: boolean
+  sourceCutChanged: boolean
+  assumptionChangedIds: string[]
+  sourceDataChangedIds: string[]
+  truthStatusChangedIds: string[]
+  mixedChangedIds: string[]
+  byNodeId: Record<string, {
+    nodeId: string
+    kind: UnderwritingInputChangeKind
+    valueChanged: boolean
+    provenanceChanged: boolean
+    truthClassChanged: boolean
+    statusChanged: boolean
+  }>
+}
+
+export interface UnderwritingFormulaDiff {
+  leftModelHash: string
+  rightModelHash: string
+  addedNodes: string[]
+  removedNodes: string[]
+  changedFormulas: string[]
+  changedDependencies: string[]
+  changedUnitsOrTypes: string[]
+  changedChecks: string[]
+  changedPolicies: string[]
+}
+
+export interface UnderwritingStandaloneInputEffect {
+  nodeId: string
+  overrideValue: UnderwritingValue
+  standaloneValue: UnderwritingValue | null
+  standaloneDelta: UnderwritingValue | null
+}
+
+export interface UnderwritingInteractionOutputDecomposition {
+  outputNodeId: string
+  shape: "scalar" | "series"
+  unit: string
+  currency?: string
+  changedInputIds: string[]
+  classification: "SINGLE_INPUT_EFFECT" | "EXACTLY_ADDITIVE" | "NON_ADDITIVE_INTERACTION" | "INDETERMINATE_STANDALONE_FAILURE"
+  baseValue: UnderwritingValue
+  jointValue: UnderwritingValue
+  jointDelta: UnderwritingValue
+  sumOfStandaloneDeltas: UnderwritingValue | null
+  interactionResidual: UnderwritingValue | null
+  standaloneEffects: UnderwritingStandaloneInputEffect[]
+}
+
+export interface UnderwritingScenarioInteractionAnalysis {
+  schemaVersion: "underwriting-interaction-analysis.v1"
+  multiInput: boolean
+  overrideNodeIds: string[]
+  hasNonAdditiveInteraction: boolean
+  outputs: Record<string, UnderwritingInteractionOutputDecomposition>
+}
+
 export interface UnderwritingRun {
   id: string
   modelVersionId: string
@@ -110,7 +201,14 @@ export interface UnderwritingRun {
   status: "SUCCEEDED" | "FAILED"
   validity: "VALID" | "INVALID" | "INCOMPLETE" | "NON_CONVERGENT"
   failureCode: string | null
-  inputSnapshot: { schemaVersion: string; investmentCaseId: string; worldAt: string; semanticHash: string; values: Record<string, UnderwritingInput> }
+  inputSnapshot: {
+    schemaVersion: string
+    investmentCaseId: string
+    worldAt: string
+    semanticHash: string
+    parentBasis?: UnderwritingBranchParentRef
+    values: Record<string, UnderwritingInput>
+  }
   result: {
     status: "SUCCEEDED" | "FAILED"
     validity: "VALID" | "INVALID" | "INCOMPLETE" | "NON_CONVERGENT"
@@ -134,10 +232,21 @@ export interface UnderwritingRunDiff {
   modelSemanticHashChanged: boolean
   engineVersionChanged: boolean
   scenarioIdentityChanged: boolean
+  worldAtChanged?: boolean
+  sourceCutChanged?: boolean
+  isolatedAssumptionComparison?: boolean
   artifactBindingChanged: boolean
+  parentReference?: {
+    explicitParentRunId: string | null
+    matchesLeftParent: boolean
+    parentBasis: UnderwritingBranchParentRef | null
+  }
+  formulaDiff?: UnderwritingFormulaDiff | null
   changedInputs: Record<string, { left: UnderwritingInput | null; right: UnderwritingInput | null }>
+  inputChangesByKind?: UnderwritingInputChangeClassification
   causalAttribution: "DEPENDENCY_GRAPH" | "MODEL_CHANGED"
   causalChangedInputsByOutput: Record<string, string[]>
+  interactionAnalysis?: UnderwritingScenarioInteractionAnalysis | null
   changedOutputs: Record<string, { left: UnderwritingValue | null; right: UnderwritingValue | null }>
   changedChecks: string[]
   sponsorCashFlowsChanged: boolean
@@ -152,7 +261,7 @@ export interface UnderwritingWorkspace {
   modelInputBindings: Array<{ modelVersionId: string; inputNodeId: string; sourceKind: string; assumptionId: string | null; evidenceVersionId: string | null; documentId: string | null; documentVersionId: string | null; anchorId: string | null; anchorHash: string | null; valuePath: string | null; valueSelector: string | null; staleAfterDays: number | null }>
   scenarios: Array<{ id: string; modelVersionId: string; parentScenarioId: string | null; name: string; semanticHash: string; definition: { overrides: Array<{ nodeId: string; value: UnderwritingValue; reason?: string }> }; createdAt: string }>
   runs: UnderwritingRun[]
-  invalidatedRuns?: Array<{ id: string; modelVersionId: string; status: "INVALIDATED"; validity: "INVALID"; result: null; inputSnapshot: null; reason: "EVIDENCE_DERIVATION_NOT_CURRENT" }>
+  invalidatedRuns?: Array<{ id: string; modelVersionId: string; computedAt?: string; sensitivityCell?: boolean; status: "INVALIDATED"; validity: "INVALID"; result: null; inputSnapshot: null; reason: "EVIDENCE_DERIVATION_NOT_CURRENT" }>
   sensitivities: Array<{ id: string; modelVersionId: string; baseRunId: string; name: string; definitionHash: string; status: string; cellCount: number; createdAt: string }>
   artifactBindings: Array<{ id: string; modelVersionId: string; documentId: string; documentVersionId: string; direction: "input" | "output"; bindingMode: string; modelNodeId: string; anchorId: string; anchorHash: string; valueSelector: string | null; comparisonPolicy: Record<string, unknown> | null; bindingVersion: number; supersedesBindingId: string | null }>
   artifactProjections: Array<Record<string, unknown>>
@@ -171,6 +280,7 @@ export interface UnderwritingLineage {
 
 export type IcRecord = Record<string, unknown> & { id?: string }
 export interface IcWorkspace {
+  packetRevision: { id: string; openedRevisionId: string | null; sectionHashes: Record<string, string>; changedSections: string[]; blockedReasons: string[] } | null
   viewer: { employeeId: string | null }
   case: IcRecord & { id: string; dealId: string; investmentCaseId: string; state: string; version: number; voteSetVersion: number; votingBasisVersion: number | null; currentRecommendationId: string | null; currentMemoId: string | null; primaryUnderwritingRunId: string | null }
   investmentCase: IcRecord & { id: string; title?: string; summary?: string | null; state?: string; version?: number }
@@ -194,7 +304,49 @@ export interface IcWorkspace {
   asOf: string
 }
 
+const settlementTime = z.string().datetime()
+const settlementAmount = z.string().regex(/^\d+$/)
+
+export const standingSettlementView = z.object({
+  effectId: z.string().uuid(),
+  effectHash: z.string(),
+  materialEventId: z.string().uuid().nullable(),
+  materialEventAt: settlementTime.nullable(),
+  originalOwnerId: z.string().uuid(),
+  currentOwnerId: z.string().uuid(),
+  originalDeadlineAt: settlementTime,
+  approvedAt: settlementTime.nullable(),
+  settledAt: settlementTime.nullable(),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  exposureMinor: settlementAmount,
+  outstandingMinor: settlementAmount,
+  outstandingAtDeadlineMinor: settlementAmount.nullable(),
+  disposition: z.string(),
+  stepFailure: z.string().nullable(),
+  attempts: z.array(z.object({
+    operationId: z.string().uuid(),
+    attemptId: z.string().uuid(),
+    invocationId: z.string().uuid().nullable(),
+    ordinal: z.number().int(),
+    outcome: z.string().nullable(),
+    preparedAt: settlementTime.nullable(),
+    requestMayHaveLeftAt: settlementTime.nullable(),
+  })),
+  readbacks: z.array(z.object({
+    operationId: z.string().uuid(),
+    checkedAt: settlementTime,
+    classification: z.string(),
+    evidence: z.object({
+      observed: z.object({ postedCreditMinor: z.string().optional() }).nullish(),
+      mismatches: z.array(z.object({ path: z.string() })).optional(),
+    }),
+  })),
+})
+
+export type StandingSettlementView = z.infer<typeof standingSettlementView>
+
 export interface WorkAggregateView {
+  standingSettlement?: StandingSettlementView[]
   documentReview?: unknown
   read?: { limit: number; complete: boolean; truncatedTables: string[] }
   work: { id: string; status: string; initialInstruction: string; executionModel: string | null; currentOwnerId: string | null; assignedTo: string | null; createdAt: string; updatedAt: string; failure: unknown; recovery: unknown; finalOutcome: unknown }

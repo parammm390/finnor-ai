@@ -204,6 +204,26 @@ test("Atlas Work prepares a sourced IC memo and verified recommendation", async 
     expect(restored.case.currentMemoId).toBe(workspace.case.currentMemoId)
     expect(restored.case.currentRecommendationId).toBe(workspace.case.currentRecommendationId)
     observed.reloadState = restored.case.state
+
+    if ((page.viewportSize()?.width ?? 1440) < 780) await page.getByRole("group", { name: "Workspace view" }).getByRole("button", { name: "Canvas", exact: true }).click()
+    const canvas = page.getByRole("main", { name: "Investigation Canvas" })
+    const openMemo = canvas.getByRole("button", { name: "Open exact pinned memo", exact: true })
+    const editor = canvas.getByRole("heading", { name: "Edit a paragraph", exact: true })
+    const governance = canvas.getByRole("heading", { name: "Comment and review this version", exact: true })
+    await openMemo.click()
+    await expect(editor).toBeVisible()
+    await expect(governance).toBeVisible()
+    await canvas.getByRole("button", { name: "Back to Investigation Canvas", exact: true }).click()
+    await canvas.getByRole("link", { name: "Link to this exact committee revision", exact: true }).click()
+    await expect(canvas.getByText("Historical revision · read-only", { exact: true })).toBeVisible()
+    await openMemo.click()
+    await expect(canvas.getByText(new RegExp(` · version ${workspace.artifacts?.memo?.documentVersionId}$`))).toBeVisible()
+    await expect(canvas.getByRole("heading", { name: "Document structure", exact: true })).toBeVisible()
+    await expect(canvas.getByRole("button", { name: "Download exact version", exact: true })).toBeEnabled()
+    await expect(editor).toHaveCount(0)
+    await expect(governance).toHaveCount(0)
+    await expect(canvas.getByText("Manage exact artifact records", { exact: true })).toHaveCount(0)
+    await expect(canvas.getByText("Document intelligence · extraction and analysis", { exact: true })).toHaveCount(0)
   } finally {
     const screenshot = await page.screenshot({ path: screenshotPath, fullPage: true, animations: "disabled" }).catch(() => null)
     const proof = {

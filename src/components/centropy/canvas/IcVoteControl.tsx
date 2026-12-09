@@ -9,7 +9,7 @@ import { IC_VOTE_CHOICES, icVoteBasis, sameVoteBasis, type IcVoteBasis, type IcV
 import { userMessage } from "../lib/user-message"
 
 const VoteResponseSchema = z.object({
-  vote: z.object({ id: z.string().uuid(), icCaseId: z.string().uuid(), recommendationId: z.string().uuid(), memoId: z.string().uuid(), underwritingRunId: z.string().uuid(), votingBasisVersion: z.number().int(), choice: z.enum(IC_VOTE_CHOICES) }).passthrough(),
+  vote: z.object({ id: z.string().uuid(), icCaseId: z.string().uuid(), recommendationId: z.string().uuid(), memoId: z.string().uuid(), underwritingRunId: z.string().uuid(), votingBasisVersion: z.number().int(), packetRevisionId: z.string(), choice: z.enum(IC_VOTE_CHOICES) }).passthrough(),
   case: z.object({ id: z.string().uuid() }).passthrough(),
   idempotent: z.boolean(),
 }).passthrough()
@@ -51,9 +51,10 @@ export function IcVoteControl({ workspace, writable, onRefresh }: { workspace: I
       const result = VoteResponseSchema.parse(await centropyPost<unknown>(`private-equity/ic/cases/${currentReview.basis.caseId}/votes`, {
         recommendationId: currentReview.basis.recommendationId, memoId: currentReview.basis.memoId,
         underwritingRunId: currentReview.basis.underwritingRunId, expectedVotingBasisVersion: currentReview.basis.votingBasisVersion,
+        expectedPacketRevision: currentReview.basis.packetRevisionId,
         choice: currentReview.choice, ...(currentReview.rationale ? { rationale: currentReview.rationale } : {}), idempotencyKey: currentReview.idempotencyKey,
       }))
-      if (result.case.id !== currentReview.basis.caseId || result.vote.icCaseId !== currentReview.basis.caseId || result.vote.recommendationId !== currentReview.basis.recommendationId || result.vote.memoId !== currentReview.basis.memoId || result.vote.underwritingRunId !== currentReview.basis.underwritingRunId || result.vote.votingBasisVersion !== currentReview.basis.votingBasisVersion || result.vote.choice !== currentReview.choice) throw new Error("The vote response did not match the reviewed basis. Refresh the IC case before any further action.")
+      if (result.case.id !== currentReview.basis.caseId || result.vote.icCaseId !== currentReview.basis.caseId || result.vote.recommendationId !== currentReview.basis.recommendationId || result.vote.memoId !== currentReview.basis.memoId || result.vote.underwritingRunId !== currentReview.basis.underwritingRunId || result.vote.votingBasisVersion !== currentReview.basis.votingBasisVersion || result.vote.packetRevisionId !== currentReview.basis.packetRevisionId || result.vote.choice !== currentReview.choice) throw new Error("The vote response did not match the reviewed basis. Refresh the IC case before any further action.")
       setNotice(`${result.idempotent ? "Existing" : "Official"} ${label(result.vote.choice)} vote recorded · ${result.vote.id.slice(0, 8)}. Refreshing the case.`)
       setReviewed(null)
       setAcknowledged(false)

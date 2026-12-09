@@ -1,9 +1,9 @@
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import type { TenantContext } from '@finnor/shared-types';
 import type { PoolClient } from 'pg';
-import { canonical, fault, hash, Hex, Id, bytesHash, type InputArtifact } from './contracts';
+import { runtimeExecutableSha256 } from '../../../source-custody/runtime-sha256';
+import { canonical, fault, hash, Hex, Id, type InputArtifact } from './contracts';
 import { actor, artifact, head, readArtifact, tx, assertBasis, workBasis, type Head } from './store';
 import { currentInput } from './owners';
 import { beginControl, finishControl } from './accounting';
@@ -53,7 +53,7 @@ async function checkpointBinding(c: PoolClient, ctx: TenantContext, input: Input
   const permits = (await c.query(`SELECT body FROM finnor_os.p3_artifacts WHERE tenant_id=$1 AND principal_id=$2
     AND category='EVENT' AND body->>'attemptId'=$3 AND body->>'type'='RESOURCE_LEASES_ACQUIRED' ORDER BY id`,
     [ctx.tenantId, actor(ctx), h.attempt_id])).rows.map(r => r.body);
-  const runtimeDigest = hash({ node: process.version, binaryDigest: bytesHash(await readFile(process.execPath)),
+  const runtimeDigest = hash({ node: process.version, binaryDigest: await runtimeExecutableSha256(),
     architecture: process.arch, platform: process.platform, programme: input.programme.contentDigest });
   const imageDigest = input.profile === 'LINUX_GVISOR_DEVELOPMENT' ?
     hash((await verifiedLinuxProfile()).rootfsFiles) : runtimeDigest;

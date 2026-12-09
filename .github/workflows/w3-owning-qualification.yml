@@ -147,6 +147,8 @@ jobs:
             ${{ runner.temp }}/w3-qualification-reconstruction/evidence/confined-installed/native/source-cut.json
             ${{ runner.temp }}/w3-qualification-reconstruction/evidence/confined-installed/native/canonical-actor-roles.json
             ${{ runner.temp }}/w3-qualification-reconstruction/evidence/confined-installed/native/terminal-failure.json
+            ${{ runner.temp }}/w3-qualification-reconstruction/evidence/confined-installed/native/queue-pump-bound.json
+            ${{ runner.temp }}/w3-qualification-reconstruction/evidence/confined-installed/native/compiled-recipient-api-restart.json
             ${{ runner.temp }}/w3-qualification-reconstruction/evidence/confined-installed/native/cases/
             ${{ runner.temp }}/w3-qualification-reconstruction/evidence/confined-installed/native/mounted/
             ${{ runner.temp }}/w3-qualification-reconstruction/installation/finnor-os/w3-development-installation.json

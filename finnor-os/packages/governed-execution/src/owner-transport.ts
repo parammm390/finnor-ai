@@ -2,7 +2,13 @@
 import { createHash, createPrivateKey, createPublicKey, randomBytes, sign, verify } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
-import { canonical, LedgerFault,referencePreimageDigest } from './protocol.js';
+import {
+ canonical, CanonicalPreimageV1, checkReferenceSnapshotFootprint, EVIDENCE_BYTE_LIMIT, LedgerFault,
+ prepareEvidenceReference, referencePreimageDigest, referencePreimageReuseKey,
+ REFERENCE_PREIMAGE_HEADER_LIMIT, REFERENCE_PREIMAGE_MEDIA_TYPE, REFERENCE_PREIMAGE_REUSE_HEADER,
+ REFERENCE_PREIMAGE_SCHEMA, REFERENCE_SNAPSHOT_QUALIFICATION, type EvidenceReference, type JsonFootprint,
+ type ReferencePreimageManifest, type ReferencePreimageSlot,
+} from './protocol.js';
 import { GOVERNED_DISPATCH_RESPONSE_MS } from './broker-io.js';
 
 export interface OwnerTransportScope { semanticOwner:string; tenantId:string; principalId:string }
@@ -41,10 +47,28 @@ async function privateFile(path:string):Promise<Buffer>{
  finally{await fd.close();}
 }
 
+type VerifiedOwnerPolicy={
+ path:string;root:string;bytes:Buffer;after:number;until:number;
+ domain:OwnerTransportRoute['protectionDomain'];routes:OwnerTransportRoute[];
+};
+let verifiedOwnerPolicy:VerifiedOwnerPolicy|undefined;
+
+function routeFromPolicy(policy:VerifiedOwnerPolicy,identity:OwnerTransportScope,purpose:'OWNER'|'CONSUMER'){
+ const now=Date.now();
+ if(policy.after>now||policy.until<=now||policy.until<=policy.after)fail('OWNER_TRANSPORT_CONFIGURATION_EXPIRED');
+ const route=policy.routes.find(route=>sameScope(route,identity)&&(route.purpose??'OWNER')===purpose);
+ return route?{...structuredClone(route),protectionDomain:policy.domain}:null;
+}
+
 export async function ownerTransportRoute(identity:OwnerTransportScope,purpose:'OWNER'|'CONSUMER'='OWNER'):Promise<OwnerTransportRoute|null>{
  scope(identity);const path=process.env.FINNOR_S6_OWNER_TRANSPORT_CONFIG;if(!path)return null;
  const root=process.env.FINNOR_S6_OWNER_TRANSPORT_ROOT;if(!root)fail('OWNER_TRANSPORT_ROOT_UNAVAILABLE');
- const config=object(JSON.parse((await privateFile(path)).toString()));keys(config,['policy','signature']);
+ const bytes=await privateFile(path);
+ // Reopen and compare the complete signed config on each use. Exact file
+ // bytes and the same root reuse verification within this trusted process.
+ if(verifiedOwnerPolicy?.path===path&&verifiedOwnerPolicy.root===root&&verifiedOwnerPolicy.bytes.equals(bytes))
+  return routeFromPolicy(verifiedOwnerPolicy,identity,purpose);
+ const config=object(JSON.parse(bytes.toString()));keys(config,['policy','signature']);
  const policy=object(config.policy),encodedPolicy=bounded(policy);
  if(!verify(null,Buffer.from(encodedPolicy),publicKey(root),signature(config.signature)))fail('OWNER_TRANSPORT_CONFIGURATION_SIGNATURE_INVALID');
  keys(policy,['schema','domain','validAfter','validUntil','routes']);
@@ -67,45 +91,112 @@ export async function ownerTransportRoute(identity:OwnerTransportScope,purpose:'
   if(!Number.isInteger(route.requestTimeoutMs)||route.requestTimeoutMs<1000||route.requestTimeoutMs>10000||!Number.isInteger(route.leaseMs)||route.leaseMs<3000||route.leaseMs>60000||route.leaseMs<=route.requestTimeoutMs+500)fail('OWNER_TRANSPORT_BUDGET_INVALID');
  }
  for(const route of routes){const siblings=routes.filter(other=>sameScope(other,route)&&(other.purpose??'OWNER')!==(route.purpose??'OWNER'));if(siblings.some(other=>other.tokenSha256===route.tokenSha256))fail('OWNER_TRANSPORT_CREDENTIAL_NOT_ATTENUATED');}
- const route=routes.find(route=>sameScope(route,identity)&&(route.purpose??'OWNER')===purpose);return route?{...route,protectionDomain:policy.domain}:null;
+ verifiedOwnerPolicy={path,root,bytes,after,until,domain:policy.domain,routes};
+ return routeFromPolicy(verifiedOwnerPolicy,identity,purpose);
 }
 
-export function verifyOwnerDeliveryOrigin(route:OwnerTransportRoute,envelope:OwnerDeliveryEnvelope,encodedSignature:string){
- verifyOwnerDeliveryOriginBytes(route,envelope,encodedSignature,bounded(envelope));
+const ownerByteFault=()=>new LedgerFault(503,'OWNER_TRANSPORT_BYTE_BOUND');
+type PreparedReference=ReturnType<typeof prepareEvidenceReference>;
+
+function prepareReferencePayload(payload:Record<string,any>){
+ const related=payload.relatedReferences??[];
+ if(!Array.isArray(related)||related.length>255)fail('OWNER_ORIGIN_REFERENCE_BOUND');
+ const refs:PreparedReference[]=[];
+ let bytes=0;
+ for(const raw of [payload.reference,...related]){
+  const proof=prepareEvidenceReference(object(raw) as EvidenceReference);
+  bytes+=proof.preimage.bytes.byteLength;
+  if(bytes>EVIDENCE_BYTE_LIMIT)fail('OWNER_TRANSPORT_BYTE_BOUND');
+  refs.push(proof);
+ }
+ const encoded=CanonicalPreimageV1.encode({...payload,reference:refs[0]!.canonicalFields,
+  ...(Array.isArray(payload.relatedReferences)?{relatedReferences:refs.slice(1).map(r=>r.canonicalFields)}:{})},ownerByteFault());
+ return {encoded,refs};
 }
 
-function verifyOwnerDeliveryOriginBytes(route:OwnerTransportRoute,envelope:OwnerDeliveryEnvelope,
- encodedSignature:string,encodedEnvelope:string){
- object(envelope);keys(envelope,['schema','semanticOwner','tenantId','principalId','kind','identity','payload','signedAt','originKeyId']);
- if(envelope.schema!=='finnor.s6.owner-delivery.v1'||!sameScope(route,envelope)||!['REFERENCE','EVENT'].includes(envelope.kind))fail('OWNER_ORIGIN_SCOPE_INVALID');
- text(envelope.identity);const signedAt=time(envelope.signedAt),key=route.originKeys.find(k=>k.id===envelope.originKeyId);
+function encodeOrigin(envelope:OwnerDeliveryEnvelope){
+ let proof:ReturnType<typeof prepareReferencePayload>|undefined;
+ if(envelope.kind==='REFERENCE'){
+  // Preserve the legacy signature and rejection ordering for malformed inputs.
+  // Only a valid preimage can enter the fragment assembler.
+  try{proof=prepareReferencePayload(object(envelope.payload));}
+  catch(error){if(!(error instanceof LedgerFault))throw error;}
+ }
+ const encoded=CanonicalPreimageV1.encode(proof?{...envelope,payload:proof.encoded}:envelope,ownerByteFault());
+ return {encoded,proof};
+}
+
+function currentOriginKey(route:OwnerTransportRoute,envelope:Pick<OwnerDeliveryEnvelope,
+ 'semanticOwner'|'tenantId'|'principalId'|'signedAt'|'originKeyId'>){
+ if(!sameScope(route,envelope))fail('OWNER_ORIGIN_SCOPE_INVALID');
+ const signedAt=time(envelope.signedAt),key=route.originKeys.find(k=>k.id===envelope.originKeyId);
  if(!key||key.revoked||signedAt<time(key.validAfter)||signedAt>=time(key.validUntil)||signedAt>Date.now())fail('OWNER_ORIGIN_KEY_REVOKED_OR_UNAVAILABLE');
- if(!verify(null,Buffer.from(encodedEnvelope),publicKey(key.publicKey),signature(encodedSignature)))fail('OWNER_ORIGIN_SIGNATURE_INVALID');
- const payload=object(envelope.payload);let rights:any[];
+ return key.publicKey;
+}
+
+function checkOriginRights(route:OwnerTransportRoute,rights:string[]){
+ if(!rights.length||rights.length>256||rights.some(r=>!route.rightsRefs.includes(r)))fail('OWNER_ORIGIN_RIGHTS_INVALID');
+}
+
+function checkOrigin(route:OwnerTransportRoute,envelope:OwnerDeliveryEnvelope,encodedSignature:string,
+ {encoded,proof}:ReturnType<typeof encodeOrigin>){
+ object(envelope);keys(envelope,['schema','semanticOwner','tenantId','principalId','kind','identity','payload','signedAt','originKeyId']);
+ if(envelope.schema!=='finnor.s6.owner-delivery.v1'||!['REFERENCE','EVENT'].includes(envelope.kind))fail('OWNER_ORIGIN_SCOPE_INVALID');
+ text(envelope.identity);
+ const signer=currentOriginKey(route,envelope),signed=signature(encodedSignature);
+ if(!encoded.verify(publicKey(signer),signed))fail('OWNER_ORIGIN_SIGNATURE_INVALID');
+ const payload=object(envelope.payload);let rights:string[];
  if(envelope.kind==='REFERENCE'){
   keys(payload,['reference','rightsRefs'],['sealed','relatedReferences']);const ref=object(payload.reference);keys(ref,['id','owner','version','contentDigest','content'],['digestEncoding']);
-  if(ref.id!==envelope.identity||ref.owner!==route.semanticOwner||referencePreimageDigest(ref as any)!==hex(ref.contentDigest))fail('OWNER_ORIGIN_REFERENCE_INVALID');text(ref.version);rights=list(payload.rightsRefs);
+  if(ref.id!==envelope.identity||ref.owner!==route.semanticOwner||(proof?.refs[0]?.preimage.bytes.digest()??referencePreimageDigest(ref as any))!==hex(ref.contentDigest))fail('OWNER_ORIGIN_REFERENCE_INVALID');text(ref.version);rights=list(payload.rightsRefs);
   const related=payload.relatedReferences??[];if(!Array.isArray(related)||related.length>255)fail('OWNER_ORIGIN_REFERENCE_BOUND');const ids=new Set([ref.id]);
-  for(const raw of related){const item=object(raw);keys(item,['id','owner','version','contentDigest','content'],['digestEncoding']);text(item.id);text(item.version);if(item.owner!==route.semanticOwner||ids.has(item.id)||referencePreimageDigest(item as any)!==hex(item.contentDigest))fail('OWNER_ORIGIN_REFERENCE_INVALID');ids.add(item.id);}
+  for(const [i,raw] of related.entries()){
+   const item=object(raw);keys(item,['id','owner','version','contentDigest','content'],['digestEncoding']);text(item.id);text(item.version);
+   if(item.owner!==route.semanticOwner||ids.has(item.id)||(proof?.refs[i+1]?.preimage.bytes.digest()??referencePreimageDigest(item as any))!==hex(item.contentDigest))fail('OWNER_ORIGIN_REFERENCE_INVALID');ids.add(item.id);
+  }
  }else{
   keys(payload,['event','references'],['sealed']);const event=object(payload.event);
   if(event.eventId!==envelope.identity||event.semanticOwner!==route.semanticOwner||event.tenantId!==route.tenantId||event.principalId!==route.principalId)fail('OWNER_ORIGIN_EVENT_SCOPE_INVALID');
   const {eventId,...body}=event;if(eventId!==route.semanticOwner.toLowerCase()+'-event:'+ownerTransportHash(body))fail('OWNER_ORIGIN_EVENT_IDENTITY_INVALID');
   rights=event.rightsRefs??[event.rightsRef];if(!Array.isArray(payload.references)||payload.references.length>256)fail('OWNER_ORIGIN_REFERENCE_BOUND');
  }
- if(!rights.length||rights.length>256||rights.some(r=>!route.rightsRefs.includes(r)))fail('OWNER_ORIGIN_RIGHTS_INVALID');
+ checkOriginRights(route,rights);
  if(payload.sealed!==undefined&&typeof payload.sealed!=='boolean')fail('OWNER_ORIGIN_SEAL_INVALID');
+ return {rights:[...rights],signer,signed,encoded};
 }
 
-export async function signOwnerDeliveryOrigin(route:OwnerTransportRoute,input:Omit<OwnerDeliveryEnvelope,'schema'|'signedAt'|'originKeyId'>){
+export function verifyOwnerDeliveryOrigin(route:OwnerTransportRoute,envelope:OwnerDeliveryEnvelope,encodedSignature:string,
+ stored?:{kind:OwnerDeliveryEnvelope['kind'];identity:string;payload_digest:string}){
+ const preimage=encodeOrigin(envelope);
+ checkOrigin(route,envelope,encodedSignature,preimage);
+ if(stored)checkStoredOrigin(envelope,preimage,stored);
+}
+
+function checkStoredOrigin(envelope:OwnerDeliveryEnvelope,preimage:ReturnType<typeof encodeOrigin>,
+ stored:{kind:OwnerDeliveryEnvelope['kind'];identity:string;payload_digest:string}){
+ if(envelope.kind!==stored.kind||envelope.identity!==stored.identity
+  ||(preimage.proof?.encoded.digest()??ownerTransportHash(envelope.payload))!==stored.payload_digest)fail('OWNER_ORIGIN_STORAGE_BINDING_INVALID');
+}
+
+async function createSignedOrigin(route:OwnerTransportRoute,input:Omit<OwnerDeliveryEnvelope,'schema'|'signedAt'|'originKeyId'>){
  const signer=route.originSigner??fail('OWNER_ORIGIN_SIGNER_UNAVAILABLE');
  const key=createPrivateKey(await privateFile(signer.path));const expected=route.originKeys.find(k=>k.id===signer.keyId);
  if(key.asymmetricKeyType!=='ed25519'||!expected||createPublicKey(key).export({type:'spki',format:'pem'}).toString()!==publicKey(expected.publicKey).export({type:'spki',format:'pem'}).toString())fail('OWNER_ORIGIN_SIGNER_MISMATCH');
  const envelope:OwnerDeliveryEnvelope={schema:'finnor.s6.owner-delivery.v1',...input,signedAt:new Date().toISOString(),originKeyId:signer.keyId};
- const encodedEnvelope=bounded(envelope);
- const encoded=sign(null,Buffer.from(encodedEnvelope),key).toString('base64');
- verifyOwnerDeliveryOriginBytes(route,envelope,encoded,encodedEnvelope);
- return {envelope,signature:encoded};
+ const preimage=encodeOrigin(envelope);
+ const signature=preimage.encoded.sign(key).toString('base64');
+ checkOrigin(route,envelope,signature,preimage);
+ return {envelope,signature,preimage};
+}
+
+export async function signOwnerDeliveryOrigin(route:OwnerTransportRoute,input:Omit<OwnerDeliveryEnvelope,'schema'|'signedAt'|'originKeyId'>){
+ const {envelope,signature}=await createSignedOrigin(route,input);
+ return {envelope,signature};
+}
+
+export async function signStoredOwnerDeliveryOrigin(route:OwnerTransportRoute,input:Omit<OwnerDeliveryEnvelope,'schema'|'signedAt'|'originKeyId'>){
+ const {envelope,signature,preimage}=await createSignedOrigin(route,input);
+ return {signature,envelopeJson:preimage.encoded.text,payloadDigest:preimage.proof?.encoded.digest()??ownerTransportHash(envelope.payload)};
 }
 
 /** One native lease bounds the whole operation, including every parent read. */
@@ -114,7 +205,8 @@ function operationDeadline(route:OwnerTransportRoute,options:{deadlineAt?:number
  if(!Number.isFinite(requested)||requested<=now)fail('OWNER_TRANSPORT_LEASE_DEADLINE_EXCEEDED');
  return Math.min(requested-500,now+30000);
 }
-async function request(route:OwnerTransportRoute,path:string,body?:unknown,deadlineAt=Date.now()+route.requestTimeoutMs,timeoutMs=route.requestTimeoutMs):Promise<Record<string,any>>{
+async function ledgerResponse<T>(route:OwnerTransportRoute,path:string,body:unknown,deadlineAt:number,timeoutMs:number,
+ decode:(response:Response)=>Promise<T>,headers:Record<string,string>={}):Promise<T>{
  if(Date.now()>=deadlineAt)fail('OWNER_TRANSPORT_LEASE_DEADLINE_EXCEEDED');
  const secret=await privateFile(route.tokenPath);if(bytesHash(secret)!==route.tokenSha256)fail('OWNER_TRANSPORT_TOKEN_CHANGED');
  const token=secret.toString();if(!/^[\x21-\x7e]{16,4096}$/.test(token))fail('OWNER_TRANSPORT_TOKEN_INVALID');
@@ -122,26 +214,46 @@ async function request(route:OwnerTransportRoute,path:string,body?:unknown,deadl
  if(remaining<=0)fail('OWNER_TRANSPORT_LEASE_DEADLINE_EXCEEDED');
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),remaining);
  try{
-  const response=await fetch(route.ledger.endpoint+path,{method:body===undefined?'GET':'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},redirect:'error',signal:controller.signal,...(body===undefined?{}:{body:canonical(body)})});
-  const reader=response.body?.getReader();if(!reader)fail('LEDGER_RESPONSE_UNAVAILABLE');
-  const chunks:Uint8Array[]=[];let length=0;
-  for(;;){const part=await reader.read();if(part.done)break;length+=part.value.length;if(length>8*1024*1024){await reader.cancel();fail('LEDGER_RESPONSE_BYTE_BOUND');}chunks.push(part.value);}
-  const answer=object(JSON.parse(Buffer.concat(chunks).toString()));bounded(answer);
-  if(!response.ok){const code=typeof answer.error==='string'&&/^[A-Z0-9_]{1,64}$/.test(answer.error)?answer.error:'LEDGER_HTTP_UNAVAILABLE';fail(code);}
-  return answer;
+  const response=await fetch(route.ledger.endpoint+path,{method:body===undefined?'GET':'POST',
+   headers:{authorization:'Bearer '+token,'content-type':'application/json',...headers},redirect:'error',signal:controller.signal,
+   ...(body===undefined?{}:{body:body instanceof CanonicalPreimageV1?body.text:canonical(body)})});
+  return await decode(response);
  }catch(error){if(error instanceof LedgerFault)throw error;fail('LEDGER_TRANSPORT_UNAVAILABLE');}
- finally{clearTimeout(timer);}
+ finally{controller.abort();clearTimeout(timer);}
 }
 
-export function verifyOwnerTransportReceipt(route:OwnerTransportRoute,raw:unknown,expected:{kind:'REFERENCE'|'EVENT';identity:string;request?:Record<string,any>;semanticOwner?:string;principalId?:string;event?:Record<string,any>}){
- const receipt=object(raw);bounded(receipt);const {signature:encoded,...body}=receipt;
+async function ledgerJson(response:Response,checkResponseBound:boolean){
+ const reader=response.body?.getReader();if(!reader)fail('LEDGER_RESPONSE_UNAVAILABLE');
+ const chunks:Uint8Array[]=[];let length=0;
+ for(;;){const part=await reader.read();if(part.done)break;length+=part.value.length;if(length>EVIDENCE_BYTE_LIMIT){await reader.cancel();fail('LEDGER_RESPONSE_BYTE_BOUND');}chunks.push(part.value);}
+ const answer=object(JSON.parse((chunks.length===1?Buffer.from(chunks[0]!.buffer,chunks[0]!.byteOffset,chunks[0]!.byteLength):Buffer.concat(chunks,length)).toString()));
+ if(checkResponseBound||!response.ok)bounded(answer);
+ if(!response.ok){const code=typeof answer.error==='string'&&/^[A-Z0-9_]{1,64}$/.test(answer.error)?answer.error:'LEDGER_HTTP_UNAVAILABLE';fail(code);}
+ return answer;
+}
+
+async function request(route:OwnerTransportRoute,path:string,body?:unknown,deadlineAt=Date.now()+route.requestTimeoutMs,timeoutMs=route.requestTimeoutMs,checkResponseBound=true){
+ return ledgerResponse(route,path,body,deadlineAt,timeoutMs,response=>ledgerJson(response,checkResponseBound));
+}
+
+type ExpectedReceipt={kind:'REFERENCE'|'EVENT';identity:string;request?:Record<string,any>;semanticOwner?:string;principalId?:string;event?:Record<string,any>};
+type ReceiptRequestBinding={digest:string;descriptors:unknown[];rights:unknown[];sealed:boolean;episodeId:string|null;parentCheckpoints:unknown[]};
+
+export function verifyOwnerTransportReceipt(route:OwnerTransportRoute,raw:unknown,expected:ExpectedReceipt){
+ return verifyReceipt(route,raw,expected);
+}
+function verifyReceipt(route:OwnerTransportRoute,raw:unknown,expected:ExpectedReceipt,binding?:ReceiptRequestBinding,receiptPreimage?:CanonicalPreimageV1){
+ const receipt=object(raw);if(!receiptPreimage)bounded(receipt);const {signature:encoded,...body}=receipt;
  const pin=route.ledger.acceptedReceipts.find(p=>p.releaseId===body.releaseId&&p.verifierDigest===body.verifierDigest&&p.policyDigest===body.policyDigest)??fail('LEDGER_RECEIPT_RELEASE_UNADMITTED');
  if(!verify(null,Buffer.from(canonical(body)),publicKey(pin.signerPublicKey),signature(encoded)))fail('LEDGER_RECEIPT_SIGNATURE_INVALID');
  const {checkpointDigest,...preimage}=body;
  if(body.schema!=='finnor.s6.ledger-receipt.v1'||!['REFERENCE','EVENT'].includes(body.kind)||body.kind!==expected.kind||body.identity!==expected.identity||body.tenantId!==route.tenantId||expected.principalId!==undefined&&body.principalId!==expected.principalId||expected.semanticOwner!==undefined&&body.semanticOwner!==expected.semanticOwner||!Number.isSafeInteger(body.sequence)||body.sequence<1||body.sequence>100000||ownerTransportHash(preimage)!==checkpointDigest)fail('LEDGER_RECEIPT_BINDING_INVALID');
  if(!Array.isArray(body.rightsRefs)||!body.rightsRefs.length||body.rightsRefs.some((r:any)=>!route.rightsRefs.includes(r)))fail('LEDGER_RECEIPT_RIGHTS_INVALID');
  if(expected.event&&(body.eventId!==expected.event.eventId||body.eventDigest!==ownerTransportHash(expected.event)))fail('LEDGER_RECEIPT_EVENT_PREIMAGE_INVALID');
- if(expected.request){
+ if(binding){
+  if(body.requestDigest!==binding.digest||!same(body.references,binding.descriptors)||!same(body.rightsRefs,binding.rights)
+   ||body.sealed!==binding.sealed||body.episodeId!==binding.episodeId||!same(body.parentCheckpoints,binding.parentCheckpoints))fail('LEDGER_RECEIPT_REQUEST_PREIMAGE_INVALID');
+ }else if(expected.request){
   const payload=expected.request;const refs=body.kind==='REFERENCE'?[payload.reference,...(payload.relatedReferences??[])]:payload.references;
   const rights=body.kind==='REFERENCE'?payload.rightsRefs:(payload.event.rightsRefs??[payload.event.rightsRef]);
   const descriptors=refs.map(({content,...ref}:Record<string,any>)=>ref);
@@ -223,32 +335,60 @@ async function originalOwnerRequest(route:OwnerTransportRoute,envelope:OwnerDeli
  return payload;
 }
 
-async function preparedDelivery(identity:OwnerTransportScope,envelope:OwnerDeliveryEnvelope,originSignature:string,options:{deadlineAt?:number}){
+type DeliveryOptions={deadlineAt?:number;storedOrigin?:{kind:OwnerDeliveryEnvelope['kind'];identity:string;payload_digest:string}};
+
+async function preparedDelivery(identity:OwnerTransportScope,envelope:OwnerDeliveryEnvelope,originSignature:string,options:DeliveryOptions){
  const route=await ownerTransportRoute(identity)??fail('OWNER_TRANSPORT_ROUTE_UNAVAILABLE');
- // Validate ordinary storage independently BEFORE opening a credential file.
- verifyOwnerDeliveryOrigin(route,envelope,originSignature);
+ const preimage=encodeOrigin(envelope);
+ // Ordinary storage is independently checked before opening the bearer file.
+ const checked=checkOrigin(route,envelope,originSignature,preimage);
+ if(options.storedOrigin)checkStoredOrigin(envelope,preimage,options.storedOrigin);
  const deadlineAt=operationDeadline(route,options);
- const payload=await originalOwnerRequest(route,envelope,deadlineAt);
- // Re-read the externally signed route after parent resolution, including key revocation.
- const current=await ownerTransportRoute(identity)??fail('OWNER_TRANSPORT_ROUTE_UNAVAILABLE');verifyOwnerDeliveryOrigin(current,envelope,originSignature);
- return {route:current,payload,deadlineAt};
+ const {kind,identity:deliveryId,semanticOwner,tenantId,principalId,signedAt,originKeyId}=envelope;
+ const originScope={semanticOwner,tenantId,principalId,signedAt,originKeyId};
+ let payload:Record<string,any>|undefined,binding:ReceiptRequestBinding|undefined;
+ let committedReference:PreparedReference|undefined,requestPreimage:CanonicalPreimageV1;
+ if(kind==='REFERENCE'&&preimage.proof){
+  const {encoded,refs}=preimage.proof;
+  requestPreimage=encoded;
+  binding={digest:encoded.digest(),descriptors:refs.map(ref=>ref.identity),
+   rights:[...new Set(checked.rights)].sort(),sealed:envelope.payload.sealed===true,episodeId:null,parentCheckpoints:[]};
+  committedReference=refs[0];
+ }else{
+  payload=await originalOwnerRequest(route,envelope,deadlineAt);
+  requestPreimage=CanonicalPreimageV1.encode(payload,ownerByteFault());
+ }
+ // Re-read the signed route and enforce current scope, rights, revocation and
+ // validity. An identical public key can reuse this operation's verified bytes.
+ const current=await ownerTransportRoute(identity)??fail('OWNER_TRANSPORT_ROUTE_UNAVAILABLE');
+ const currentSigner=currentOriginKey(current,originScope);
+ if(currentSigner!==checked.signer&&!checked.encoded.verify(publicKey(currentSigner),checked.signed))fail('OWNER_ORIGIN_SIGNATURE_INVALID');
+ checkOriginRights(current,checked.rights);
+ return {route:current,kind,deliveryId,payload,binding,committedReference,requestPreimage,deadlineAt};
 }
 
-export async function deliverOwnerTransportIntent(identity:OwnerTransportScope,envelope:OwnerDeliveryEnvelope,originSignature:string,options:{deadlineAt?:number}={}){
- const {route,payload,deadlineAt}=await preparedDelivery(identity,envelope,originSignature,options);
- const response=await request(route,envelope.kind==='REFERENCE'?'/references':'/append',payload,deadlineAt);
- const receipt=verifyOwnerTransportReceipt(route,response.receipt,{kind:envelope.kind,identity:envelope.identity,request:payload,semanticOwner:identity.semanticOwner,principalId:identity.principalId,...(envelope.kind==='EVENT'?{event:payload.event}:{})});
- return {receipt,requestDigest:ownerTransportHash(payload)};
+export async function deliverOwnerTransportIntent(identity:OwnerTransportScope,envelope:OwnerDeliveryEnvelope,originSignature:string,options:DeliveryOptions={}){
+ const {route,kind,deliveryId,payload,binding,requestPreimage,deadlineAt}=await preparedDelivery(identity,envelope,originSignature,options);
+ const response=await request(route,kind==='REFERENCE'?'/references':'/append',requestPreimage,deadlineAt);
+ const receipt=verifyReceipt(route,response.receipt,{kind,identity:deliveryId,request:payload,semanticOwner:identity.semanticOwner,principalId:identity.principalId,...(kind==='EVENT'?{event:payload!.event}:{})},binding);
+ return {receipt,requestDigest:requestPreimage.digest()};
 }
 
 /** Exhausting append attempts permits only retrieval of the original commitment. */
-export async function recoverOwnerTransportIntent(identity:OwnerTransportScope,envelope:OwnerDeliveryEnvelope,originSignature:string,options:{deadlineAt?:number}={}){
- const {route,payload,deadlineAt}=await preparedDelivery(identity,envelope,originSignature,options);
- const response=await request(route,(envelope.kind==='REFERENCE'?'/references/':'/events/')+encodeURIComponent(envelope.identity),undefined,deadlineAt);
- const committed=envelope.kind==='REFERENCE'?response.reference:response.event;
- if(!same(committed,envelope.kind==='REFERENCE'?payload.reference:payload.event))fail('LEDGER_RECOVERY_CONTENT_PREIMAGE_INVALID');
- const receipt=verifyOwnerTransportReceipt(route,response.receipt,{kind:envelope.kind,identity:envelope.identity,request:payload,semanticOwner:identity.semanticOwner,principalId:identity.principalId,...(envelope.kind==='EVENT'?{event:payload.event}:{})});
- return {receipt,requestDigest:ownerTransportHash(payload)};
+export async function recoverOwnerTransportIntent(identity:OwnerTransportScope,envelope:OwnerDeliveryEnvelope,originSignature:string,options:DeliveryOptions={}){
+ const {route,kind,deliveryId,payload,binding,committedReference,requestPreimage,deadlineAt}=await preparedDelivery(identity,envelope,originSignature,options);
+ const response=await request(route,(kind==='REFERENCE'?'/references/':'/events/')+encodeURIComponent(deliveryId),undefined,deadlineAt);
+ const committed=kind==='REFERENCE'?response.reference:response.event;
+ const matches=committedReference
+  ?canonical(committed)===canonicalReference(committedReference)
+  :same(committed,kind==='REFERENCE'?payload!.reference:payload!.event);
+ if(!matches)fail('LEDGER_RECOVERY_CONTENT_PREIMAGE_INVALID');
+ const receipt=verifyReceipt(route,response.receipt,{kind,identity:deliveryId,request:payload,semanticOwner:identity.semanticOwner,principalId:identity.principalId,...(kind==='EVENT'?{event:payload!.event}:{})},binding);
+ return {receipt,requestDigest:requestPreimage.digest()};
+}
+
+function canonicalReference(reference:PreparedReference){
+ return CanonicalPreimageV1.encode(reference.canonicalFields).text;
 }
 
 export async function readOwnerTransportReference(identity:OwnerTransportScope,id:string){
@@ -256,45 +396,208 @@ export async function readOwnerTransportReference(identity:OwnerTransportScope,i
  const answer=await request(route,'/references/'+encodeURIComponent(id));
  return verifiedReferenceReadback(route,id,answer);
 }
-function verifiedReferenceReadback(route:OwnerTransportRoute,id:string,answer:Record<string,any>){
+function verifiedReferenceReadback(route:OwnerTransportRoute,id:string,answer:Record<string,any>,proof?:PreparedReference){
  const reference=object(answer.reference);
- const receipt=verifyOwnerTransportReceipt(route,answer.receipt,{kind:answer.receipt.kind,identity:answer.receipt.identity});
+ return verifyReferenceBinding(route,id,reference,object(answer.receipt),proof?.preimage.bytes.digest()??referencePreimageDigest(reference as any));
+}
+function verifyReferenceBinding(route:OwnerTransportRoute,id:string,reference:Record<string,any>,rawReceipt:Record<string,any>,digest:string,receiptPreimage?:CanonicalPreimageV1){
+ const receipt=verifyReceipt(route,rawReceipt,{kind:rawReceipt.kind,identity:rawReceipt.identity},undefined,receiptPreimage);
  const {content,...descriptor}=reference;
- if(reference.id!==id||referencePreimageDigest(reference as any)!==reference.contentDigest||!Array.isArray(receipt.references)||!receipt.references.some((r:any)=>same(r,descriptor)))fail('LEDGER_REFERENCE_READBACK_INVALID');
+ if(reference.id!==id||digest!==reference.contentDigest||!Array.isArray(receipt.references)||!receipt.references.some((r:any)=>same(r,descriptor)))fail('LEDGER_REFERENCE_READBACK_INVALID');
  return {reference,receipt,executionAuthorityGranted:false as const,qualification:'AUTHENTICATED_CONTENT_AND_COMMITMENT_ONLY_NO_EFFECT_ADMISSION_OR_BUSINESS_TRUTH'};
+}
+
+
+const snapshotFields=['schema','nonce','ids','semanticOwner','tenantId','principalId','rightsRefs','sequence','checkpointDigest',
+ 'checkedAt','releaseId','verifierDigest','policyDigest','domain','results','executionAuthorityGranted','qualification'];
+
+function snapshotRequest(ids:string[]){
+ const requested=list(ids,2).map(id=>text(id));
+ if(new Set(requested).size!==requested.length)fail('OWNER_REFERENCE_SNAPSHOT_IDS_INVALID');
+ return {requested,nonce:randomBytes(32).toString('hex'),sentAt:Date.now()};
+}
+type SnapshotRequest=ReturnType<typeof snapshotRequest>;
+
+function snapshotPin(route:OwnerTransportRoute,body:Record<string,any>){
+ return route.ledger.acceptedReceipts.find(p=>p.releaseId===body.releaseId&&p.verifierDigest===body.verifierDigest&&p.policyDigest===body.policyDigest)
+  ??fail('OWNER_REFERENCE_SNAPSHOT_RELEASE_UNADMITTED');
+}
+function checkSnapshotBinding(route:OwnerTransportRoute,body:Record<string,any>,{requested,nonce,sentAt}:SnapshotRequest,schema:string){
+ if(body.schema!==schema||body.nonce!==nonce||!same(body.ids,requested)||!sameScope(body as OwnerTransportScope,route)
+  ||!same(body.rightsRefs,[...route.rightsRefs].sort())||body.domain!==route.protectionDomain||body.executionAuthorityGranted!==false
+  ||body.qualification!==REFERENCE_SNAPSHOT_QUALIFICATION
+  ||!Array.isArray(body.results)||body.results.length!==requested.length)fail('OWNER_REFERENCE_SNAPSHOT_BINDING_INVALID');
+ if(!Number.isSafeInteger(body.sequence)||body.sequence<0||body.sequence>100000
+  ||(body.sequence===0?body.checkpointDigest!==null:!(/^[a-f0-9]{64}$/.test(body.checkpointDigest)))
+  ||time(body.checkedAt)<sentAt-1000||time(body.checkedAt)>Date.now()+1000)fail('OWNER_REFERENCE_SNAPSHOT_HEAD_OR_TIME_INVALID');
+}
+function checkReceiptAtSnapshotHead(body:Record<string,any>,receipt:Record<string,any>){
+ if(receipt.sequence>body.sequence||receipt.sequence===body.sequence&&receipt.checkpointDigest!==body.checkpointDigest)
+  fail('OWNER_REFERENCE_SNAPSHOT_RECEIPT_HEAD_INVALID');
+}
+async function checkCurrentSnapshotRoute(identity:OwnerTransportScope,route:OwnerTransportRoute,deadlineAt:number){
+ const current=await ownerTransportRoute(identity)??fail('OWNER_TRANSPORT_ROUTE_UNAVAILABLE');
+ if(!same(current,route))fail('OWNER_REFERENCE_SNAPSHOT_ROUTE_CHANGED');
+ if(bytesHash(await privateFile(current.tokenPath))!==current.tokenSha256)fail('OWNER_TRANSPORT_TOKEN_CHANGED');
+ if(Date.now()>=deadlineAt)fail('OWNER_TRANSPORT_LEASE_DEADLINE_EXCEEDED');
+}
+
+function verifyV1ReferenceSnapshot(route:OwnerTransportRoute,answer:Record<string,any>,input:SnapshotRequest){
+ keys(answer,['snapshot']);const snapshot=object(answer.snapshot),{signature:encoded,...body}=snapshot;
+ keys(body,snapshotFields);
+ const pin=snapshotPin(route,body);
+ const evidence=(Array.isArray(body.results)&&body.results.length===input.requested.length)
+  ?body.results.map((value:any)=>{
+   if(value===null)return undefined;
+   const row=object(value),reference=object(row.reference);
+   // Verify the original signed form before interpreting an invalid reference.
+   try{return prepareEvidenceReference(reference as EvidenceReference);}
+   catch(error){if(!(error instanceof LedgerFault))throw error;return undefined;}
+  }):undefined;
+ const exact=CanonicalPreimageV1.encode(evidence?{...body,
+  results:body.results.map((row:any,i:number)=>evidence[i]?{...row,reference:evidence[i]!.canonicalFields}:row)}:body);
+ const signed=signature(encoded);
+ exact.checkSignedWrapper('snapshot',encoded,ownerByteFault());
+ if(!exact.verify(publicKey(pin.signerPublicKey),signed))fail('OWNER_REFERENCE_SNAPSHOT_SIGNATURE_INVALID');
+ checkSnapshotBinding(route,body,input,'finnor.s6.reference-snapshot.v1');
+ const results=body.results.map((value:any,index:number)=>{
+  if(value===null)return null;
+  const row=object(value);keys(row,['reference','receipt']);
+  const accepted=verifiedReferenceReadback(route,input.requested[index]!,row,evidence?.[index]);
+  checkReceiptAtSnapshotHead(body,accepted.receipt);
+  return accepted;
+ });
+ return {snapshot,results,executionAuthorityGranted:false as const,qualification:REFERENCE_SNAPSHOT_QUALIFICATION};
 }
 
 /** Fresh signed absence and ordered content, from one complete S6 integrity pass. */
 export async function readOwnerTransportReferenceSnapshot(identity:OwnerTransportScope,ids:string[]){
  const route=await ownerTransportRoute(identity)??fail('OWNER_TRANSPORT_ROUTE_UNAVAILABLE');
- const requested=list(ids,2).map(id=>text(id));
- if(new Set(requested).size!==requested.length)fail('OWNER_REFERENCE_SNAPSHOT_IDS_INVALID');
- const nonce=randomBytes(32).toString('hex'),sentAt=Date.now(),deadlineAt=sentAt+route.requestTimeoutMs;
- const answer=await request(route,'/reference-snapshot',{ids:requested,nonce},deadlineAt);
- keys(answer,['snapshot']);const snapshot=object(answer.snapshot),{signature:encoded,...body}=snapshot;
- keys(body,['schema','nonce','ids','semanticOwner','tenantId','principalId','rightsRefs','sequence','checkpointDigest',
-  'checkedAt','releaseId','verifierDigest','policyDigest','domain','results','executionAuthorityGranted','qualification']);
- const pin=route.ledger.acceptedReceipts.find(p=>p.releaseId===body.releaseId&&p.verifierDigest===body.verifierDigest&&p.policyDigest===body.policyDigest)??fail('OWNER_REFERENCE_SNAPSHOT_RELEASE_UNADMITTED');
- if(!verify(null,Buffer.from(canonical(body)),publicKey(pin.signerPublicKey),signature(encoded)))fail('OWNER_REFERENCE_SNAPSHOT_SIGNATURE_INVALID');
- if(body.schema!=='finnor.s6.reference-snapshot.v1'||body.nonce!==nonce||!same(body.ids,requested)||!sameScope(body as OwnerTransportScope,identity)
-  ||!same(body.rightsRefs,[...route.rightsRefs].sort())||body.domain!==route.protectionDomain||body.executionAuthorityGranted!==false
-  ||body.qualification!=='AUTHENTICATED_REFERENCE_SNAPSHOT_ONLY_NO_EFFECT_AUTHORITY_OR_BUSINESS_TRUTH'
-  ||!Array.isArray(body.results)||body.results.length!==requested.length)fail('OWNER_REFERENCE_SNAPSHOT_BINDING_INVALID');
- if(!Number.isSafeInteger(body.sequence)||body.sequence<0||body.sequence>100000
-  ||(body.sequence===0?body.checkpointDigest!==null:!(/^[a-f0-9]{64}$/.test(body.checkpointDigest)))
-  ||time(body.checkedAt)<sentAt-1000||time(body.checkedAt)>Date.now()+1000)fail('OWNER_REFERENCE_SNAPSHOT_HEAD_OR_TIME_INVALID');
- const results=body.results.map((value:any,index:number)=>{
-  if(value===null)return null;
-  const row=object(value);keys(row,['reference','receipt']);
-  const accepted=verifiedReferenceReadback(route,requested[index]!,row);
-  if(accepted.receipt.sequence>body.sequence||accepted.receipt.sequence===body.sequence&&accepted.receipt.checkpointDigest!==body.checkpointDigest)fail('OWNER_REFERENCE_SNAPSHOT_RECEIPT_HEAD_INVALID');
-  return accepted;
- });
- const current=await ownerTransportRoute(identity)??fail('OWNER_TRANSPORT_ROUTE_UNAVAILABLE');
- if(!same(current,route))fail('OWNER_REFERENCE_SNAPSHOT_ROUTE_CHANGED');
- if(bytesHash(await privateFile(current.tokenPath))!==current.tokenSha256)fail('OWNER_TRANSPORT_TOKEN_CHANGED');
- if(Date.now()>=deadlineAt)fail('OWNER_TRANSPORT_LEASE_DEADLINE_EXCEEDED');
- return {snapshot,results,executionAuthorityGranted:false as const,qualification:'AUTHENTICATED_REFERENCE_SNAPSHOT_ONLY_NO_EFFECT_AUTHORITY_OR_BUSINESS_TRUTH'};
+ const input=snapshotRequest(ids),deadlineAt=input.sentAt+route.requestTimeoutMs;
+ const answer=await request(route,'/reference-snapshot',{ids:input.requested,nonce:input.nonce},deadlineAt,route.requestTimeoutMs,false);
+ const verified=verifyV1ReferenceSnapshot(route,answer,input);
+ await checkCurrentSnapshotRoute(identity,route,deadlineAt);
+ return verified;
+}
+
+type CachedPreimage={
+ key:string;
+ result:ReturnType<typeof verifiedReferenceReadback>;
+ footprint:{content:JsonFootprint;receipt:JsonFootprint};
+};
+const exactUtf8=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+function frozenJson<T>(value:T):T{
+ if(value&&typeof value==='object'&&!Object.isFrozen(value)){
+  for(const child of Object.values(value))frozenJson(child);
+  Object.freeze(value);
+ }
+ return value;
+}
+
+function verifyPreimageSlot(raw:unknown,id:string):ReferencePreimageSlot{
+ const slot=object(raw);keys(slot,['reference','checkpointDigest','contentBytes','receiptBytes','receiptDigest','reused']);
+ const ref=object(slot.reference);keys(ref,['id','owner','version','contentDigest'],['digestEncoding']);
+ if(ref.id!==id||ref.digestEncoding!==undefined&&ref.digestEncoding!=='NATIVE_UTF8_SHA256_V1')fail('OWNER_REFERENCE_PREIMAGE_SLOT_INVALID');
+ text(ref.owner);text(ref.version);hex(ref.contentDigest);hex(slot.checkpointDigest);hex(slot.receiptDigest);
+ if(typeof slot.reused!=='boolean'||!Number.isSafeInteger(slot.contentBytes)||slot.contentBytes<0||slot.contentBytes>EVIDENCE_BYTE_LIMIT
+  ||!Number.isSafeInteger(slot.receiptBytes)||slot.receiptBytes<1||slot.receiptBytes>EVIDENCE_BYTE_LIMIT)fail('OWNER_REFERENCE_PREIMAGE_SLOT_INVALID');
+ return slot as unknown as ReferencePreimageSlot;
+}
+
+async function readPreimageFrames(response:Response,route:OwnerTransportRoute,input:SnapshotRequest,offered:ReadonlyArray<CachedPreimage|undefined>){
+ const stream=response.body?.getReader()??fail('LEDGER_RESPONSE_UNAVAILABLE');
+ let chunk:Uint8Array<ArrayBufferLike>=new Uint8Array(0),offset=0,total=0;
+ async function next(){
+  const part=await stream.read();
+  if(part.done)return false;
+  chunk=part.value;offset=0;total+=chunk.length;
+  if(total>EVIDENCE_BYTE_LIMIT)fail('LEDGER_RESPONSE_BYTE_BOUND');
+  return true;
+ }
+ async function bytes(count:number){
+  if(count===0)return Buffer.alloc(0);
+  while(offset===chunk.length){if(!await next())fail('OWNER_REFERENCE_PREIMAGE_TRUNCATED');}
+  if(chunk.length-offset>=count){
+   const value=Buffer.from(chunk.buffer,chunk.byteOffset+offset,count);offset+=count;return value;
+  }
+  const value=Buffer.allocUnsafe(count);
+  for(let pos=0;pos<count;){
+   const size=Math.min(count-pos,chunk.length-offset);
+   value.set(chunk.subarray(offset,offset+size),pos);pos+=size;offset+=size;
+   if(pos<count&&offset===chunk.length&&!await next())fail('OWNER_REFERENCE_PREIMAGE_TRUNCATED');
+  }
+  return value;
+ }
+ try{
+  const length=(await bytes(4)).readUInt32BE();
+  if(length===0||length>REFERENCE_PREIMAGE_HEADER_LIMIT)fail('OWNER_REFERENCE_PREIMAGE_HEADER_BOUND');
+  const snapshot=object(JSON.parse(exactUtf8.decode(await bytes(length)))),{signature:encoded,...body}=snapshot;
+  keys(body,snapshotFields);
+  const pin=snapshotPin(route,body);
+  if(!CanonicalPreimageV1.encode(body,ownerByteFault()).verify(publicKey(pin.signerPublicKey),signature(encoded)))fail('OWNER_REFERENCE_SNAPSHOT_SIGNATURE_INVALID');
+  checkSnapshotBinding(route,body,input,REFERENCE_PREIMAGE_SCHEMA);
+  const slots=body.results.map((raw:any,index:number)=>raw===null?null:verifyPreimageSlot(raw,input.requested[index]!));
+  if(slots.reduce((n:number,slot:ReferencePreimageSlot|null)=>n+(slot&&!slot.reused?slot.contentBytes+slot.receiptBytes:0),length+4)>EVIDENCE_BYTE_LIMIT)
+   fail('LEDGER_RESPONSE_BYTE_BOUND');
+  const accepted:Array<CachedPreimage|null>=[];
+  for(const [index,slot] of slots.entries()){
+   if(!slot){accepted.push(null);continue;}
+   const key=referencePreimageReuseKey(slot);
+   if(slot.reused){
+    const cached=offered[index];
+    if(!cached||cached.key!==key)fail('OWNER_REFERENCE_PREIMAGE_REUSE_INVALID');
+    checkReceiptAtSnapshotHead(body,cached.result.receipt);
+    accepted.push(cached);continue;
+   }
+   const raw=await bytes(slot.contentBytes),receiptRaw=await bytes(slot.receiptBytes),digest=bytesHash(raw);
+   if(digest!==slot.reference.contentDigest||bytesHash(receiptRaw)!==slot.receiptDigest)fail('OWNER_REFERENCE_PREIMAGE_BYTES_INVALID');
+   const wire=exactUtf8.decode(raw),native=slot.reference.digestEncoding==='NATIVE_UTF8_SHA256_V1';
+   const structured=native?null:CanonicalPreimageV1.parseExact(wire);
+   const reference={...slot.reference,content:native?wire:structured!.value};
+   const {value,preimage:encodedReceipt}=CanonicalPreimageV1.parseExact(exactUtf8.decode(receiptRaw)),receipt=object(value);
+   if(receipt.checkpointDigest!==slot.checkpointDigest)fail('OWNER_REFERENCE_PREIMAGE_RECEIPT_INVALID');
+   const result=verifyReferenceBinding(route,input.requested[index]!,reference,receipt,digest,encodedReceipt);
+   checkReceiptAtSnapshotHead(body,result.receipt);
+   const measured=structured?.preimage??{nodes:1,depth:0,byteLength:Buffer.byteLength(JSON.stringify(wire))};
+   accepted.push({key,result:frozenJson(result),footprint:{
+    content:{nodes:measured.nodes,depth:measured.depth,byteLength:measured.byteLength},
+    receipt:{nodes:encodedReceipt.nodes,depth:encodedReceipt.depth,byteLength:receiptRaw.length},
+   }});
+  }
+  while(offset===chunk.length&&await next()){}
+  if(offset!==chunk.length)fail('OWNER_REFERENCE_PREIMAGE_TRAILING_BYTES');
+  checkReferenceSnapshotFootprint(body as unknown as ReferencePreimageManifest,accepted.map(row=>row?.footprint??null),ownerByteFault());
+  return {snapshot,accepted};
+ }finally{stream.releaseLock();}
+}
+
+/** A bounded, scope-local reader. It can retain two independently verified
+ * immutable results. Every request still pins the fresh signed cut, current
+ * route and token. Unsupported peers respond with the original V1 proof. */
+export function createOwnerTransportReferenceReader(scope:OwnerTransportScope){
+ const identity={...scope};
+ let retained=new Map<string,CachedPreimage>(),previousRoute:string|undefined;
+ return {
+  async read(ids:string[]){
+   const route=await ownerTransportRoute(identity)??fail('OWNER_TRANSPORT_ROUTE_UNAVAILABLE');
+   const routeDigest=ownerTransportHash(route),input=snapshotRequest(ids),deadlineAt=input.sentAt+route.requestTimeoutMs;
+   const offered=input.requested.map(id=>previousRoute===routeDigest?retained.get(id):undefined);
+   const verified=await ledgerResponse(route,'/reference-snapshot',{ids:input.requested,nonce:input.nonce},deadlineAt,route.requestTimeoutMs,
+    async response=>{
+     if(response.ok&&response.headers.get('content-type')===REFERENCE_PREIMAGE_MEDIA_TYPE){
+      const {snapshot,accepted}=await readPreimageFrames(response,route,input,offered);
+      return {snapshot,results:accepted.map(row=>row?.result??null),accepted,format:'PREIMAGES_V2' as const,
+       executionAuthorityGranted:false as const,qualification:REFERENCE_SNAPSHOT_QUALIFICATION};
+     }
+     return {...verifyV1ReferenceSnapshot(route,await ledgerJson(response,false),input),accepted:[],format:'SNAPSHOT_V1' as const};
+    },{accept:REFERENCE_PREIMAGE_MEDIA_TYPE,[REFERENCE_PREIMAGE_REUSE_HEADER]:offered.map(entry=>entry?.key??'-').join(',')});
+   await checkCurrentSnapshotRoute(identity,route,deadlineAt);
+   retained=new Map(verified.accepted.flatMap(row=>row&&!row.result.receipt.sealed?[[row.result.reference.id,row] as const]:[]));
+   previousRoute=routeDigest;
+   const {accepted:_accepted,...result}=verified;
+   return result;
+  },
+ };
 }
 
 /** Ordinary attenuated client. A fresh mechanical binding grants no effect. */

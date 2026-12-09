@@ -74,6 +74,10 @@ const mocks = vi.hoisted(() => {
   const transitionWork = vi.fn(async () => undefined);
   const workAggregate = vi.fn<() => Promise<MockWorkAggregate>>(async () => null);
   const ensureObjectiveIterationDelivery = vi.fn(async () => false);
+  const logInfo = vi.fn();
+  const assertEconomicReadReplyAccess = vi.fn(async () => undefined);
+  const storedEconomicQuery = vi.fn();
+  const withTenant = vi.fn(async () => []);
   const errorResponse = vi.fn((error: unknown) => Response.json({ error: String(error) }, { status: 500 }));
   return {
     receiveWork,
@@ -94,6 +98,10 @@ const mocks = vi.hoisted(() => {
     transitionWork,
     workAggregate,
     ensureObjectiveIterationDelivery,
+    logInfo,
+    assertEconomicReadReplyAccess,
+    storedEconomicQuery,
+    withTenant,
     errorResponse,
   };
 });
@@ -106,6 +114,7 @@ vi.mock("../../apps/api/lib/auth", () => ({
 vi.mock("../../apps/api/lib/backpressure", () => ({ enforceBatchBackpressure: mocks.enforceBatchBackpressure }));
 vi.mock("../../apps/api/lib/worker-readiness", () => ({ requireInteractiveWorkerReady: vi.fn(async () => undefined) }));
 vi.mock("../../apps/api/lib/orchestrator", () => ({ getOrchestrator: mocks.getOrchestrator }));
+vi.mock("@finnor/tools/logger", () => ({ getLogger: () => ({ info: mocks.logInfo }) }));
 vi.mock("@finnor/db", () => ({
   receiveWork: mocks.receiveWork,
   recordWorkResponse: mocks.recordWorkResponse,
@@ -114,6 +123,7 @@ vi.mock("@finnor/db", () => ({
   recordWorkInputRoute: vi.fn(async () => undefined),
   workAggregate: mocks.workAggregate,
   WorkControlAuthorizationError: class WorkControlAuthorizationError extends Error {},
+  withTenant: mocks.withTenant,
   WorkQueryInProgressError: class WorkQueryInProgressError extends Error {},
 }));
 vi.mock("@finnor/orchestration", () => ({
@@ -125,17 +135,21 @@ vi.mock("@finnor/orchestration", () => ({
   classifyConversationTurn: vi.fn(() => null),
   resolveOperatingInteractionContext: mocks.resolveOperatingInteractionContext,
   OperatingInteractionContextError: class OperatingInteractionContextError extends Error {},
+  previewEmployeeConversationTurn: vi.fn(async () => ({ resolution: { resolvedReferences: [] }, exactRecentMessages: [] })),
   prepareEmployeeConversationTurn: mocks.prepareEmployeeConversationTurn,
   linkEmployeeConversationTurnToWork: mocks.linkEmployeeConversationTurnToWork,
   persistEmployeeAssistantTurn: mocks.persistEmployeeAssistantTurn,
   parseObjectiveSuccessCondition: vi.fn((condition: unknown) => condition),
   ensureObjectiveIterationDelivery: mocks.ensureObjectiveIterationDelivery,
   economicReadForInput: vi.fn(() => null),
-  assertEconomicReadReplyAccess: vi.fn(async () => undefined),
+  assertEconomicReadReplyAccess: mocks.assertEconomicReadReplyAccess,
+  storedEconomicQuery: mocks.storedEconomicQuery,
+  answerEconomicQuery: vi.fn(() => ({ spokenSummary: "version-specific protected answer" })),
 }));
 
 import { POST as actionsPOST } from "../../apps/api/app/api/actions/route";
 import { POST as objectivesPOST } from "../../apps/api/app/api/objectives/route";
+import { PeDomainError } from "@finnor/private-equity/src/types";
 
 function request(path: string, body: Record<string, unknown>): Request {
   return new Request(`http://localhost${path}`, {
@@ -210,6 +224,33 @@ describe("production-correctness intake boundary", () => {
     });
     expect(mocks.transitionWork).not.toHaveBeenCalled();
     expect(mocks.recordWorkResponse).toHaveBeenCalledTimes(1);
+  });
+
+  it("serves the same version-bound replay only while the current access check passes", async () => {
+    const stored = { query: { metadata: { queryId: "committed-original-result", durationMs: 1 }, result: { fact: "protected fixture" } } };
+    const owned = { input: { instructionText: "Typed operational query: company_revenue" }, queryExecutions: [], response: stored };
+    mocks.receiveWork.mockResolvedValue({ ...received(), duplicate: true, status: "completed" });
+    mocks.readWorkInputResponse.mockResolvedValueOnce(owned as never).mockResolvedValueOnce(owned as never);
+    mocks.storedEconomicQuery.mockReturnValue(stored.query);
+    const post = () => actionsPOST(request("/api/actions", { instruction: "Typed operational query: company_revenue", channel: "text" }));
+
+    const allowed = await post();
+    expect(allowed.status).toBe(200);
+    await expect(allowed.json()).resolves.toMatchObject(stored);
+    expect(mocks.logInfo).toHaveBeenLastCalledWith({ event: "instruction_compute_receipt", compute: expect.objectContaining({
+      reuse: "hit", resultId: "committed-original-result", executedLane: "replay", modelAttempts: [],
+    }) });
+
+    mocks.assertEconomicReadReplyAccess.mockRejectedValueOnce(new PeDomainError("PE_ENTITY_NOT_FOUND", "Revoked source permission"));
+    const denied = await post();
+    expect(denied.status).toBe(404);
+    expect(await denied.text()).not.toContain("protected fixture");
+    expect(denied.headers.get("Cache-Control")).toBe("no-store");
+    expect(mocks.handleInstructionResult).not.toHaveBeenCalled();
+    expect(mocks.logInfo).toHaveBeenLastCalledWith({ event: "instruction_compute_receipt", compute: expect.objectContaining({
+      reuse: "denied", resultId: null, status: 404,
+    }) });
+    mocks.storedEconomicQuery.mockReset();
   });
 
   it("keeps objective core success when assistant projection persistence fails", async () => {

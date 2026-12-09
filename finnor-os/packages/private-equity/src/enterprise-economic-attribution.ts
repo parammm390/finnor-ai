@@ -9,9 +9,12 @@ import type { PeMutationContext } from './types';
 const same = (a: unknown, b: unknown) => economicHash(a) === economicHash(b);
 const fail = (code: string): never => { throw new EconomicContractError(code); };
 const identity = (ctx: PeMutationContext) => ({ semanticOwner: 'S7', tenantId: ctx.auth.tenantId, principalId: economicActor(ctx) });
-const economicSourceContent = (v: Readback | undefined): any => { const content = v?.reference.content; return v?.reference.owner === 'S7' && v.reference.version === 's7-economic-record-v2' && typeof content === 'object' && content?.schema === 'finnor.s7.semantic-content.v2' && typeof content?.canonicalPayload === 'string' ? JSON.parse(content.canonicalPayload) : content; };
+export const economicSourceContent = (v: Readback | undefined): any => { const content = v?.reference.content; return v?.reference.owner === 'S7' && v.reference.version === 's7-economic-record-v2' && typeof content === 'object' && content?.schema === 'finnor.s7.semantic-content.v2' && typeof content?.canonicalPayload === 'string' ? JSON.parse(content.canonicalPayload) : content; };
 type Readback = Awaited<ReturnType<typeof resolveEconomicOwnerReference>>;
-export async function resolveEconomicSourceCut(ctx: PeMutationContext, refs: EconomicRef[], e?: OutcomeEstimand) {
+export async function resolveEconomicSourceCut(ctx: PeMutationContext, refs: EconomicRef[], e?: OutcomeEstimand, sourceScope?: {
+    issuers: ReadonlyMap<string, string>;
+    rightsRef: string;
+}) {
     if (refs.length > 4096)
         fail('ECONOMIC_SOURCE_CUT_LIMIT');
     const evidence: EconomicEvidenceResolution[] = [], readbacks = new Map<string, Readback>(), started = Date.now();
@@ -19,7 +22,15 @@ export async function resolveEconomicSourceCut(ctx: PeMutationContext, refs: Eco
     for (let offset = 0; offset < refs.length; offset += 4) {
         if (Date.now() - started > 30000)
             fail('ECONOMIC_SOURCE_READ_BUDGET_EXCEEDED');
-        const results = await Promise.allSettled(refs.slice(offset, offset + 4).map(async (ref) => { const issuers = e?.valuationProtocol.authorityRefs.filter(a => a.owner === ref.owner && /^[a-f0-9-]{36}$/i.test(a.id)).map(a => a.id) ?? []; return resolveEconomicOwnerReference(identity(ctx), ref, { purpose, ...(issuers.length ? { allowedPrincipalIds: issuers } : {}) }); }));
+        const results = await Promise.allSettled(refs.slice(offset, offset + 4).map(async (ref) => {
+            const declared = sourceScope?.issuers.get(ref.owner);
+            const issuers = declared ? [declared] : e?.valuationProtocol.authorityRefs.filter(a => a.owner === ref.owner && /^[a-f0-9-]{36}$/i.test(a.id)).map(a => a.id) ?? [];
+            return resolveEconomicOwnerReference(identity(ctx), ref, {
+                purpose,
+                ...(issuers.length ? { allowedPrincipalIds: issuers } : {}),
+                ...(declared && sourceScope ? { rightsRef: sourceScope.rightsRef } : {}),
+            });
+        }));
         for (let j = 0; j < results.length; j++) {
             const ref = refs[offset + j]!, result = results[j]!;
             if (result.status === 'fulfilled') {

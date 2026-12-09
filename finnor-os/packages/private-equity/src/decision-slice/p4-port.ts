@@ -6,6 +6,7 @@ import { resolveEvidenceUnderwritingInputs } from '../evidence-execution/consume
 import { PeDomainError, type PeMutationContext } from '../types';
 import { p4Ref, unavailable, type DecisionSliceRequest, type WorkBinding } from './contracts';
 import { checkEpisode } from './budget';
+import { projectDecisionClaim } from './evidence-port';
 
 /** Only the installed P4 owner resolves results. No caller numbers, envelopes,
  * alternate extraction runtime or model-generated code enter this port. */
@@ -23,6 +24,7 @@ export async function resolveP4Inputs(ctx:PeMutationContext,request:DecisionSlic
         derivation.contradictions.length)throw Error('P4_CURRENT_COMPLETE_CHECKS_REQUIRED');
       if(derivation.work.id!==work.id||derivation.work.revision!==work.inputId)throw unavailable();
       if(Date.parse(derivation.knowledgeAt)>Date.parse(knowledgeAt))throw Error('P4_KNOWLEDGE_CUT_MISMATCH');
+      if(projectDecisionClaim(derivation,binding.output).sufficiency!=='SUFFICIENT_FOR_CALCULATION')throw Error('P4_CLAIM_WITNESS_INCOMPLETE');
       const resolved=await resolveEvidenceUnderwritingInputs(ctx,source.investmentCaseId,source.modelVersionId,{[nodeId]:binding});
       values[nodeId]=resolved[nodeId]!;
       if(!derivations.some(d=>d.id===derivation.id))derivations.push(derivation);

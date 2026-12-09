@@ -1,0 +1,444 @@
+{
+  "schemaVersion": 1,
+  "contracts": [
+    {
+      "id": "frontend",
+      "status": "canonical",
+      "owners": ["scripts/release/build-standalone-frontend.sh"],
+      "check": {
+        "script": "workspace:check"
+      },
+      "entrypoints": [
+        "package.json",
+        "next.config.mjs",
+        "src/app/centropy/page.tsx",
+        "src/app/api/centropy/[...path]/route.ts",
+        "scripts/release/build-standalone-frontend.sh",
+        "vercel.json"
+      ],
+      "summary": "Root Next.js/Centropy owns the release frontend. Browser requests cross the Centropy proxy to the API; the Virginia web artifact is the root standalone bundle.",
+      "current": "."
+    },
+    {
+      "id": "console",
+      "status": "gated",
+      "owners": ["finnor-os/apps/console/package.json"],
+      "check": {
+        "script": "build",
+        "package": "finnor-os/apps/console/package.json"
+      },
+      "entrypoints": [
+        "finnor-os/apps/console",
+        "finnor-os/apps/console/app/page.tsx",
+        "finnor-os/apps/console/lib/api.ts",
+        "finnor-os/apps/console/vercel.json",
+        "apps/console/vercel.json",
+        "finnor-os/infra/deployment/vercel.json",
+        "finnor-os/scripts/release/generate-environment-contract.ts",
+        "finnor-os/scripts/release/run-pe-p3-artifact-os-certification.ts",
+        "finnor-os/scripts/release/run-pe-p4-underwriting-certification.ts",
+        "finnor-os/scripts/release/run-pe-p5-actions-ic-certification.ts",
+        "finnor-os/scripts/release/run-pe-p6-planning-attention-certification.ts",
+        "finnor-os/tests/unit/phase6-attention.test.ts",
+        "finnor-os/tests/unit/production-correctness-pending-approvals.test.ts"
+      ],
+      "summary": "Alternate Mission Control: independent workspace build, backend dev:console, API client, phase certification references and unit-test imports. Docker copies the apps tree but explicitly builds API, not console. Neither production branch builds/deploys console explicitly. Vercel descriptors/instructions remain; external project configuration, real users and rollback obligations are unverified. Not approved for retirement."
+    },
+    {
+      "id": "api",
+      "status": "canonical",
+      "owners": ["finnor-os/apps/api/package.json"],
+      "check": {
+        "script": "build",
+        "package": "finnor-os/apps/api/package.json"
+      },
+      "entrypoints": [
+        "finnor-os/apps/api",
+        "finnor-os/apps/api/app/api",
+        "finnor-os/apps/api/vercel.json",
+        "apps/api/vercel.json"
+      ],
+      "summary": "API authorizes requests and delegates writes to backend owners. Worker image builds this Next.js workspace; the Virginia compose service starts it."
+    },
+    {
+      "id": "worker",
+      "status": "canonical",
+      "owners": ["finnor-os/apps/worker/src/index.ts"],
+      "check": {
+        "path": "scripts/release/smoke-worker-image.sh"
+      },
+      "entrypoints": [
+        "finnor-os/apps/worker",
+        "finnor-os/apps/worker/src/index.ts",
+        "finnor-os/apps/worker/src/sse-server.ts",
+        "finnor-os/Dockerfile.worker",
+        "finnor-os/Dockerfile.worker.dockerignore",
+        "finnor-os/docker-compose.yml"
+      ],
+      "summary": "Worker runtime and separate SSE start command; the shared image also packages the API. Local compose is not production topology."
+    },
+    {
+      "id": "orchestration",
+      "status": "canonical",
+      "owners": ["finnor-os/packages/orchestration/src/index.ts"],
+      "check": {
+        "path": "finnor-os/tests/integration/work-kernel.test.ts"
+      },
+      "entrypoints": [
+        "finnor-os/packages/orchestration/src/index.ts",
+        "finnor-os/apps/worker/src/index.ts"
+      ],
+      "summary": "Release contract embeds orchestration in INTERACTIVE compute rather than selecting a separate app deployment."
+    },
+    {
+      "id": "orchestrator-cli",
+      "status": "gated",
+      "owners": ["finnor-os/apps/orchestrator/src/index.ts"],
+      "check": {
+        "script": "start",
+        "package": "finnor-os/apps/orchestrator/package.json"
+      },
+      "entrypoints": [
+        "finnor-os/apps/orchestrator",
+        "finnor-os/apps/orchestrator/src/index.ts"
+      ],
+      "summary": "Standalone workspace entry point; not selected as a separate deployment by production topology."
+    },
+    {
+      "id": "supplier-canary",
+      "status": "gated",
+      "owners": ["finnor-os/apps/supplier-canary/package.json"],
+      "check": {
+        "path": "scripts/release/verify-supplier-canary-release.mjs"
+      },
+      "entrypoints": [
+        "finnor-os/apps/supplier-canary",
+        "finnor-os/apps/supplier-canary/vercel.json",
+        "scripts/release/verify-supplier-canary-release.mjs"
+      ],
+      "summary": "Verifier app/auth roles deploy from the same workspace on the legacy release route.",
+      "releaseComponents": [
+        "supplierCanaryApp",
+        "supplierCanaryAuth"
+      ]
+    },
+    {
+      "id": "production-selection",
+      "status": "canonical",
+      "owners": [".github/workflows/production-release.yml#release-target"],
+      "check": {
+        "job": ".github/workflows/production-release.yml#production-delivery"
+      },
+      "entrypoints": [
+        "infra/deployment/production.contract.json",
+        ".github/workflows/production-release.yml",
+        ".github/workflows/production-release.yml#release-target",
+        ".github/workflows/production-release.yml#production-delivery"
+      ],
+      "summary": "Exact-revision release target and final delivery check. Legacy and Virginia configurations are mutually exclusive; source certification alone is not deployment evidence.",
+      "current": ".github/workflows/production-release.yml"
+    },
+    {
+      "id": "production-inputs",
+      "status": "canonical",
+      "owners": ["infra/deployment/production.contract.json"],
+      "check": {
+        "script": "release:truth"
+      },
+      "entrypoints": [
+        "infra/deployment/production.contract.json",
+        "infra/deployment/release-toolchain.json",
+        "infra/deployment/production-database-admission-policy.json",
+        "infra/deployment/production-mutation-inventory.json"
+      ],
+      "summary": "Schema, migration head, and admission/release inputs. The topology provider fields still describe the gated legacy route; they do not establish the active deployment.",
+      "current": "infra/deployment/production.contract.json"
+    },
+    {
+      "id": "production-ec2",
+      "status": "gated",
+      "owners": [".github/workflows/production-release.yml#ec2-deploy"],
+      "check": {
+        "job": ".github/workflows/production-release.yml#production-delivery"
+      },
+      "entrypoints": [
+        ".github/workflows/production-release.yml#ec2-stage",
+        ".github/workflows/production-release.yml#ec2-deploy",
+        "infra/aws/finnor-ec2-stage.json",
+        "infra/aws/finnor-ec2-activate.json",
+        "infra/aws/finnor-virginia-origin/compose.yaml",
+        "scripts/release/stage-ec2-release.mjs",
+        "scripts/release/activate-ec2-release.mjs",
+        "scripts/release/verify-ec2-origins.mjs"
+      ],
+      "summary": "Virginia route requires configured staging and activation, certified artifacts, production environment protection and origin/readback verification; no live configuration inferred."
+    },
+    {
+      "id": "production-legacy",
+      "status": "gated",
+      "owners": [".github/workflows/production-release.yml#release"],
+      "check": {
+        "script": "release:preflight"
+      },
+      "entrypoints": [
+        ".github/workflows/production-release.yml#release",
+        "infra/aws/finnor-production.yaml",
+        "infra/aws/finnor-model-runtime.yaml",
+        "infra/deployment/vercel-build-settings.json",
+        "scripts/release/deploy-production.mjs",
+        "scripts/release/deploy-aws-compute-plane.mjs",
+        "scripts/release/verify-production-parity.mjs"
+      ],
+      "summary": "Explicit FINNOR_LEGACY_DEPLOY_ENABLED route: Vercel frontend/API and supplier canaries, plus the Fargate compute plane.",
+      "releaseComponents": [
+        "frontend",
+        "api"
+      ]
+    },
+    {
+      "id": "production-recovery",
+      "status": "recovery-only",
+      "owners": [".github/workflows/production-release.yml#ec2-recovery-prepared"],
+      "check": {
+        "job": ".github/workflows/production-release.yml#ec2-recovery-prepared"
+      },
+      "entrypoints": [
+        ".github/workflows/production-release.yml#ec2-recovery-prepared",
+        "scripts/release/activate-prepared-ec2-release.mjs"
+      ],
+      "summary": "Manual existing-origin preparation verifies no activation; recovery is handled by the protected EC2 path, not a second routine deploy."
+    },
+    {
+      "id": "production-profile",
+      "status": "gated",
+      "owners": ["scripts/release/select-phase-w-release-profile.mjs"],
+      "check": {
+        "job": ".github/workflows/production-release.yml#phase-w-release-gate"
+      },
+      "entrypoints": [
+        ".github/workflows/production-release.yml#release-profile",
+        ".github/workflows/production-release.yml#phase-w-release-gate",
+        "scripts/release/select-phase-w-release-profile.mjs",
+        "scripts/release/phase-w-release-profile.mjs",
+        "infra/deployment/phase-w-candidate-world.activation-contract.md",
+        "infra/deployment/phase-w-candidate-world.design.json"
+      ],
+      "summary": "Exact committed Phase W marker selects PHASE_W_FULL_PRD; verified absence selects LEGACY_VERIFIED_MARKER_ABSENT. This qualification profile is independent of the EC2/legacy infrastructure target."
+    },
+    {
+      "id": "production-certification",
+      "status": "canonical",
+      "owners": [".github/workflows/production-release.yml#post-merge-certification"],
+      "check": {
+        "job": ".github/workflows/production-release.yml#post-merge-certification"
+      },
+      "entrypoints": [
+        ".github/workflows/production-release.yml#source-release-gate",
+        ".github/workflows/production-release.yml#backend-release-gate",
+        ".github/workflows/production-release.yml#security-release-gate",
+        ".github/workflows/production-release.yml#readiness-release-gate",
+        ".github/workflows/production-release.yml#root-release-gate",
+        ".github/workflows/production-release.yml#post-merge-certification",
+        ".github/workflows/production-release.yml#frontend-artifact",
+        ".github/workflows/production-release.yml#runtime-artifact",
+        ".github/workflows/production-release.yml#runtime-arm64-artifact",
+        ".github/workflows/arm64-runtime-build.yml",
+        ".github/workflows/arm64-runtime-qualification.yml",
+        ".github/workflows/release-readiness.yml",
+        "scripts/release/publish-runtime-image.sh"
+      ],
+      "summary": "Shared checks certify merged revisions; frontend and worker/API artifacts are separate, with explicit ARM64 qualification."
+    },
+    {
+      "id": "source-checks",
+      "status": "canonical",
+      "owners": [".github/workflows/source-checks.yml"],
+      "check": {
+        "job": ".github/workflows/source-checks.yml#validate"
+      },
+      "entrypoints": [
+        ".github/workflows/source-checks.yml",
+        ".github/workflows/source-checks.yml#validate",
+        ".github/workflows/source-checks.yml#governance",
+        ".github/workflows/source-checks.yml#source"
+      ],
+      "summary": "Reusable source validation: workflow syntax, release/governance regressions and source diagnostics.",
+      "current": ".github/workflows/source-checks.yml"
+    },
+    {
+      "id": "pr-checks",
+      "status": "canonical",
+      "owners": [".github/workflows/pr-verdict.yml"],
+      "check": {
+        "path": "scripts/release/verify-ci-workflows.mjs"
+      },
+      "entrypoints": [
+        ".github/workflows/pr-verdict.yml",
+        ".github/workflows/ci.yml",
+        ".github/workflows/security.yml",
+        ".github/workflows/marketing-ci.yml",
+        ".github/workflows/ci-completion.yml",
+        ".github/workflows/worker-build-cache.yml"
+      ],
+      "summary": "PR, shared CI and supporting build/cache/security workflows; not production mutation owners."
+    },
+    {
+      "id": "qualification",
+      "status": "gated",
+      "owners": [".github/workflows/phase-w-verification.yml"],
+      "check": {
+        "path": "scripts/release/verify-ci-workflows.mjs"
+      },
+      "entrypoints": [
+        ".github/workflows/dealer-zero-replay.yml",
+        ".github/workflows/k6-nightly-lite.yml",
+        ".github/workflows/phase-w-native-episode.yml",
+        ".github/workflows/phase-w-verification.yml",
+        ".github/workflows/planner-live-evals.yml",
+        ".github/workflows/project-w4-owner.yml",
+        ".github/workflows/project-z0-native.yml",
+        ".github/workflows/tenant-isolation-nightly.yml",
+        ".github/workflows/w1-owning-episode.yml",
+        ".github/workflows/w1-owning-verification.yml",
+        ".github/workflows/w123-native-verification.yml",
+        ".github/workflows/w2-atomic-settlement-verification.yml",
+        ".github/workflows/w2-compensation-episode.yml",
+        ".github/workflows/w3-owning-episode.yml",
+        ".github/workflows/w3-owning-qualification.yml",
+        ".github/workflows/w3-owning-verification.yml"
+      ],
+      "summary": "In-repo replay, nightly and phase verification routes; each keeps its own environment and denominator. They are not release approvals."
+    },
+    {
+      "id": "documentation",
+      "status": "canonical",
+      "owners": ["README.md"],
+      "check": {
+        "script": "system:contracts:check"
+      },
+      "entrypoints": [
+        "README.md"
+      ],
+      "summary": "README owns supported current entry points and operating commands. The actual signed-in route/code wins on implementation disagreement.",
+      "current": "README.md"
+    },
+    {
+      "id": "product-guidance",
+      "status": "canonical",
+      "owners": ["AGENTS.md"],
+      "check": {
+        "script": "system:contracts:check"
+      },
+      "entrypoints": [
+        "AGENTS.md"
+      ],
+      "summary": "AGENTS owns product/engineering guidance, not deployment state. Phase contracts govern only their named verification contexts.",
+      "current": "AGENTS.md"
+    },
+    {
+      "id": "ic-basis",
+      "status": "canonical",
+      "owners": ["finnor-os/packages/private-equity/src/ic-repository.ts"],
+      "check": {
+        "path": "finnor-os/tests/integration/private-equity-p5-ic-runtime.test.ts"
+      },
+      "entrypoints": [
+        "finnor-os/packages/private-equity/src/ic-repository.ts",
+        "finnor-os/apps/api/app/api/private-equity/ic/cases/[id]/underwriting-run/route.ts",
+        "finnor-os/apps/api/app/api/private-equity/ic/cases/[id]/memos/route.ts"
+      ],
+      "summary": "IC repository owns IC case/basis writes, including primary underwriting and selected memo; API routes do not write them directly."
+    },
+    {
+      "id": "underwriting-runs",
+      "status": "canonical",
+      "owners": ["finnor-os/packages/private-equity/src/underwriting-repository.ts"],
+      "check": {
+        "path": "finnor-os/tests/integration/private-equity-p4-underwriting.test.ts"
+      },
+      "entrypoints": [
+        "finnor-os/packages/private-equity/src/underwriting-repository.ts",
+        "finnor-os/apps/api/app/api/underwriting/runs/route.ts"
+      ],
+      "summary": "P4 repository owns durable underwriting run persistence. Pinning an existing run is a separate IC mutation."
+    },
+    {
+      "id": "decision-slice-publication",
+      "status": "gated",
+      "owners": ["finnor-os/packages/private-equity/src/decision-slice/service.ts"],
+      "check": {
+        "path": "finnor-os/scripts/m1/run-e2e.mts"
+      },
+      "entrypoints": [
+        "finnor-os/packages/private-equity/src/decision-slice/service.ts",
+        "finnor-os/packages/private-equity/src/decision-slice/store.ts",
+        "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts"
+      ],
+      "summary": "M1 service writes publication/current heads, including cancellation and recompile, through the private store. The store is configuration-gated."
+    },
+    {
+      "id": "decision-slice-context",
+      "status": "gated",
+      "owners": ["finnor-os/packages/private-equity/src/decision-slice/context.ts"],
+      "check": {
+        "path": "finnor-os/scripts/m1/run-e2e.mts"
+      },
+      "entrypoints": [
+        "finnor-os/packages/private-equity/src/decision-slice/context.ts",
+        "finnor-os/packages/private-equity/src/decision-slice/store.ts"
+      ],
+      "summary": "M1 context module owns context revisions and working/context heads; it does not own publication heads."
+    },
+    {
+      "id": "historical-proof",
+      "status": "historical",
+      "owners": ["AGENTS.md"],
+      "check": {
+        "script": "system:contracts:check"
+      },
+      "entrypoints": [
+        "finnor-os/docs/phase-status.md",
+        "finnor-os/docs/jarvis-90-execution-blueprint.md",
+        "finnor-os/docs/jarvis-95-certification.md",
+        "finnor-os/docs/jarvis-99-roadmap.md",
+        "docs/release/private-equity-phase4.md",
+        "docs/release/evidence",
+        "docs/release/completed-release-2026-10-08"
+      ],
+      "summary": "Revision-scoped evidence, not current operating guidance. Selected receipts and historical indexes are content-pinned; use existing phase-specific seals/runners for nested evidence.",
+      "seals": {
+        "finnor-os/docs/phase-status.md": "1638b65f3cfc081770e814baac91a959c69bbd27b057bce0e945b6fa4ad66f04",
+        "finnor-os/docs/jarvis-90-execution-blueprint.md": "03e10ef28a9f0dd1cc8ffdb9ddd126fe7ce0ee0c35f6f75c6f1aa94e5b24c226",
+        "finnor-os/docs/jarvis-95-certification.md": "cacb44251eebf5f6af0edefc50e8a52184e4dbf2776cc961abe1e26f29cee167",
+        "finnor-os/docs/jarvis-99-roadmap.md": "fe018db7fe363fa614b0967d617d8a26a7815372f3b371fc2baba2ad5f3a8814",
+        "docs/release/private-equity-phase4.md": "e55aa3a5c08c7f9c57f8b40b905393a6f8159b8bf2f980f42a02414a54e6bbd4"
+      }
+    }
+  ],
+  "exceptions": [
+    {
+      "id": "legacy-topology-in-shared-release-inputs",
+      "source": "infra/deployment/production.contract.json",
+      "claim": "topology.providers",
+      "actual": [
+        "vercel",
+        "vercel",
+        "aws-ecs-fargate"
+      ],
+      "expected": [
+        "ec2",
+        "ec2",
+        "ec2"
+      ],
+      "reason": "The gated legacy release and existing validators still consume these fields. Do not reinterpret them as live topology or change them without migrating their callers."
+    },
+    {
+      "id": "alternate-vercel-console-instructions",
+      "source": "finnor-os/infra/deployment/vercel.json",
+      "claim": "comment",
+      "actual": "Deploy apps/api and apps/console as two Vercel projects, each with Root Directory set to finnor-os/apps/api and finnor-os/apps/console respectively. Env vars per finnor-os/.env.example.",
+      "expected": null,
+      "reason": "This deploy instruction describes an alternate configuration, not the root frontend selected by production-release.yml. Keep until external project, consumer and recovery inventory is verified."
+    }
+  ]
+}

@@ -72,13 +72,13 @@ function searchTerms(instruction: string): string[] {
   return [...new Set((instruction.toLocaleLowerCase().match(/[\p{L}\p{N}_@.-]{2,100}/gu) ?? []).filter(term => !STOP_WORDS.has(term)))].slice(0, 20);
 }
 
-async function retrieveEvidence(cut: PrivateConversationCut, instruction: string) {
+async function retrieveEvidence(cut: PrivateConversationCut, instruction: string, lexicalOnly = false) {
   let terms = searchTerms(instruction);
   let mode: "lexical" | "model_expanded" = "lexical";
   let degraded = false;
   // Expansion proposes search words only. All returned evidence is fetched from
   // original rows under the same private scope and immutable upper sequence.
-  if (RECALL.test(instruction) && isPurposeConfigured("classification", "text")) {
+  if (!lexicalOnly && RECALL.test(instruction) && isPurposeConfigured("classification", "text")) {
     try {
       const input = redactText(instruction);
       const raw = await resolveProviderForPurpose("classification", "text").complete({
@@ -102,6 +102,7 @@ async function retrieveEvidence(cut: PrivateConversationCut, instruction: string
 
 export async function hydrateConversationMemory(params: {
   tenantId: string; input: EmployeeConversationMessage; context: EmployeeConversationContext;
+  lexicalOnly?: boolean;
 }): Promise<EmployeeConversationContext> {
   const binding = ConversationMemoryBindingSchema.parse({
     version: 1, ownerEmployeeId: params.context.ownerEmployeeId, threadId: params.context.thread.id,
@@ -111,7 +112,7 @@ export async function hydrateConversationMemory(params: {
   const [checkpoint, loaded, retrieval, tenant] = await Promise.all([
     readConversationCheckpoint(cut),
     loadEmployeeConversationThread({ ...cut, messageLimit: 200 }),
-    retrieveEvidence(cut, params.input.originalText),
+    retrieveEvidence(cut, params.input.originalText, params.lexicalOnly),
     withTenant(params.tenantId, async db => {
       const [row] = await db.select({ timezone: tenants.timezone }).from(tenants).where(eq(tenants.id, params.tenantId)).limit(1);
       if (!row) throw new Error("conversation_tenant_unavailable");

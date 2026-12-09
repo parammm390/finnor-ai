@@ -273,3 +273,10 @@ condition = "AND"
 paths = ['''(^|/)scope-postx/y5-uniform-algorithm-discovery/preparation\.json$''']
 regexTarget = "match"
 regexes = ['''^officialReleaseApiDigest": "[0-9a-f]{64}"$''']
+
+[[rules.allowlists]]
+description = "Exact recovery rehearsal fixture nonce in integration test, not a credential"
+condition = "AND"
+paths = ['''(^|/)finnor\-os/tests/integration/recovery\-manifest\.test\.ts$''']
+regexTarget = "match"
+regexes = ['''^secretId:"fixture/encryption"$''']

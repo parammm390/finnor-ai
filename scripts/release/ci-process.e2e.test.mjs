@@ -1,16 +1,63 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { createHash } from "node:crypto"
 import { changedPullRequestFiles, classifyPullRequestFiles, evaluateRequiredPrVerdict } from "./pr-verdict-policy.mjs"
 import { ownerExportPath, sourceCheckFailures, verifyCiProcess, workflowJob } from "./ci-process-policy.mjs"
+import { verifyTestExecution } from "./verify-test-execution.mjs"
 import { readGit } from "./worktree-state.mjs"
 import { verifyLiveEc2Frontend } from "./stage-ec2-release.mjs"
 import { verifyEc2Origins } from "./verify-ec2-origins.mjs"
+import { observedRuntimeReadiness } from "./production-readiness-policy.mjs"
+import { expectedRelease, loadContract } from "./release-policy.mjs"
+import { collectDeliveryObservations, verifyObservedDelivery } from "./verify-observed-delivery.mjs"
+
+test("Vitest success requires the planned files and executed assertions", () => {
+  const directory = tmpdir()
+  const required = "tests/integration/keyset-pagination.test.ts"
+  const optional = "tests/integration/scope3-compute-load.test.ts"
+  const replay = "tests/integration/microsoft365-sync-replay.test.ts"
+  const shard = "1/3"
+  const inventory = { schema: "finnor.ci-shard-coverage.v1", status: "PASS", lists: [{ shard, files: [required, optional, replay] }] }
+  const row = (file, ...statuses) => ({
+    name: join(directory, file), status: "passed", assertionResults: statuses.map((status, index) => ({ status, title: `case ${index + 1}` })),
+  })
+  const skipped = row(optional, "skipped")
+  const skippedReplay = row(replay, "skipped")
+  const passed = row(required, "passed")
+  const report = { success: true, testResults: [passed, skipped, skippedReplay], numPassedTests: 1, numPendingTests: 2, numTotalTests: 3 }
+  const verify = (report, env = {}) => verifyTestExecution({ directory, env, inventory, report, shard })
+  assert.deepEqual(verify(report).optional, [
+    { file: optional, optIn: "FINNOR_SCOPE3_CERTIFICATION", cases: 1 },
+    { file: replay, optIn: "D01_REPLAY_OUTPUT", cases: 1 },
+  ])
+  assert.throws(() => verify(report, { D01_REPLAY_OUTPUT: directory }), /microsoft365-sync-replay.*was skipped/)
+  assert.throws(() => verify(report, { FINNOR_SCOPE3_CERTIFICATION: "1" }), /scope3-compute-load.*was skipped/)
+  assert.throws(() => verify({ ...report, testResults: [row(required, "skipped"), skipped, skippedReplay] }), /keyset-pagination.*was skipped/)
+  assert.throws(() => verify({ ...report, testResults: [row(required, "passed", "skipped"), skipped, skippedReplay] }), /keyset-pagination.*was skipped/)
+  assert.throws(() => verify({ ...report, testResults: [row(required), skipped, skippedReplay] }), /no successful assertion evidence/)
+  assert.throws(() => verify({ ...report, testResults: [skipped, skippedReplay] }), /differ from the execution plan/)
+  assert.throws(() => verify({ ...report, testResults: [passed, passed, skipped, skippedReplay] }), /Multiple Vitest results/)
+  assert.throws(() => verify({ ...report, numPassedTests: 2 }), /passed count disagrees/)
+})
+
+test("the operating-week replay requires execution when an evidence directory is supplied", () => {
+  const directory = tmpdir()
+  const required = "tests/integration/keyset-pagination.test.ts"
+  const replay = "tests/integration/outcome-pack-week.test.ts"
+  const shard = "3/3"
+  const row = (file, status) => ({ name: join(directory, file), status: "passed", assertionResults: [{ status }] })
+  const input = { directory, shard,
+    inventory: { schema: "finnor.ci-shard-coverage.v1", status: "PASS", lists: [{ shard, files: [required, replay] }] },
+    report: { success: true, testResults: [row(required, "passed"), row(replay, "skipped")],
+      numPassedTests: 1, numPendingTests: 1, numTotalTests: 2 } }
+  assert.equal(verifyTestExecution({ ...input, env: {} }).skipped, 1)
+  assert.throws(() => verifyTestExecution({ ...input, env: { FINNOR_OUTCOME_WEEK_EVIDENCE: directory } }), /outcome-pack-week.*was skipped/)
+})
 
 const root = fileURLToPath(new URL("../..", import.meta.url))
 const records = []
@@ -359,28 +406,100 @@ print(json.dumps([first, second]))
   records.push({ case: "virginia-api-slot-identity", deploymentBinding: "host and slot", heartbeatBinding: "host", healthcheck: "liveness only" })
 })
 
-test("production delivery accepts one completed deploy and refuses stage-only runs", () => {
+test("production delivery proves one exclusive target from fresh independent readbacks", async t => {
   const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
   const delivery = workflowJob(workflow, "production-delivery")
-  const guard = delivery.match(/name: Require successful deployment of certified main[\s\S]*?^ {8}run: \|\n((?:^ {10}[^\n]*\n)+)/m)?.[1]
-  assert.ok(guard)
-  const script = guard.replace(/^ {10}/gm, "")
-  const proofs = [
-    ["stage only", "success", "success", "skipped", "success", "skipped", 1],
-    ["Virginia delivered", "success", "success", "skipped", "success", "success", 0],
-    ["legacy delivered", "success", "success", "success", "skipped", "skipped", 0],
-    ["both participants reported success", "success", "success", "success", "success", "success", 1],
-    ["missing certification", "success", "failure", "skipped", "success", "success", 1],
-    ["missing Virginia stage", "success", "success", "skipped", "skipped", "success", 1],
-    ["missing deploy configuration", "failure", "success", "skipped", "success", "success", 1],
-  ]
-  for (const [name, target, certification, legacy, stage, activation, status] of proofs) {
-    const run = spawnSync("bash", ["-c", script], { encoding: "utf8", env: {
-      ...process.env, TARGET_RESULT: target, CERTIFICATION_RESULT: certification, DEPLOY_RESULT: legacy,
-      EC2_STAGE_RESULT: stage, EC2_DEPLOY_RESULT: activation,
-    } })
-    assert.equal(run.status, status, name + " " + run.stdout + run.stderr)
+  assert.match(delivery, /run: node scripts\/release\/verify-observed-delivery\.mjs --output/)
+  const contract = loadContract()
+  const commitSha = "a".repeat(40)
+  const previousSha = "b".repeat(40)
+  const instance = "i-0123456789abcdef0"
+  const now = Date.parse("2026-10-01T10:00:00Z")
+  const observedAt = new Date(now - 1_000).toISOString()
+  const migrationHead = contract.release.requiredMigrationHead
+  const priorCompatible = { commitSha: previousSha, migrationHead }
+  const identity = { ...expectedRelease(commitSha), traceable: true }
+  async function observe(target) {
+    const ec2 = target === "ec2"
+    const providerProfile = ec2 ? "bedrock-mantle" : "bedrock-iam"
+    const api = { ...identity, service: "finnor-api",
+      deploymentId: ec2 ? "finnor-aaaaaaaaaaaa-1234567890abcdef-api" : "dpl_api" }
+    const { worker } = contract.topology
+    const runtime = observedRuntimeReadiness({ ok: true, provenance: api, checks: {
+      runtimeRelease: { ok: true, detail: { releaseShas: [commitSha] } },
+      runtimeEpoch: { ok: true },
+      workerFleet: { ok: true, detail: {
+        computeClassCounts: { REALTIME: 1, INTERACTIVE: 1, BACKGROUND: 1, HEAVY: 1 },
+        computePlacements: [ec2 ? `ec2:147192460071:${worker.region}:${instance}` : `ecs:${worker.region}:${worker.accountId}`],
+        oldestComputeHeartbeatAt: observedAt,
+      } },
+      migrations: { ok: true, detail: migrationHead },
+      productAuthority: { ok: true, detail: { finalPeGateRequired: true } },
+      modelRoutes: { ok: true, detail: { configured: true, providerProfile, mantleModels: [{ ok: true }] } },
+    } }, 200, observedAt)
+    const bodies = {
+      "/api/release": { ...identity, service: "finnor-frontend", deploymentId: ec2 ? instance + "-frontend" : "dpl_web" },
+      "/api/centropy/health": { ok: true, release: commitSha, provenance: api },
+      "/healthz": { ok: true, realtime: true, capabilities: ["jobs", "realtime", "sse"], target,
+        release: { ...identity, service: "finnor-worker" } },
+    }
+    return collectDeliveryObservations({ contract, commitSha, instance, runtime,
+      read: async (_, path) => ({ observedAt, status: 200, body: bodies[path] }) })
   }
+  const ec2 = await observe("ec2")
+  const legacy = await observe("legacy")
+  const ec2Config = { legacyEnabled: "false", ec2Configured: true }
+  const legacyConfig = { legacyEnabled: "True", ec2Configured: false }
+  const success = { target: "success", certification: "success", legacy: "skipped", stage: "success", activation: "success" }
+  const proofs = [
+    ["stage only", {}, { activation: "skipped" }, "activation", "ec2"],
+    ["activation failed", {}, { activation: "failure" }, "activation", "ec2"],
+    ["Virginia delivered", {}, {}, null],
+    ["both participants reported success", {}, { legacy: "success" }, "configuration", "unselected deploy"],
+    ["legacy configured alongside EC2", { configuration: { ...ec2Config, legacyEnabled: "true" } }, {}, "configuration", "target"],
+    ["missing certification", {}, { certification: "failure" }, "certification", "source certification"],
+    ["missing Virginia stage", {}, { stage: "skipped" }, "staging", "EC2 stage"],
+    ["missing deploy configuration", {}, { target: "failure" }, "configuration", "target selection"],
+    ["legacy delivered", { target: "legacy", configuration: legacyConfig, observations: legacy },
+      { stage: "skipped", legacy: "success", activation: "skipped" }, null],
+    ["no readbacks despite success", { observations: {} }, {}, "readback", "frontend"],
+    ["unexpected component", { observations: { ...ec2, legacyWorker: ec2.worker } }, {}, "readback", "unexpected components"],
+    ["stale worker", { observations: { ...ec2, worker: { ...ec2.worker, observedAt: new Date(now - 91_000).toISOString() } } },
+      {}, "freshness", "worker"],
+    ["wrong revision", { observations: { ...ec2, realtime: { ...ec2.realtime, commitSha: previousSha } } }, {}, "readback", "realtime"],
+    ["wrong target profile", { observations: { ...ec2, worker: legacy.worker } }, {}, "readback", "worker"],
+    ["wrong migration head", { observations: { ...ec2, policySchema: { ...ec2.policySchema, migrationHead: "old.sql" } } },
+      {}, "readback", "policySchema"],
+    ["wrong model provider", { observations: { ...ec2, aiProvider: { ...ec2.aiProvider, providerProfile: "bedrock-iam" } } },
+      {}, "readback", "aiProvider"],
+  ]
+  for (const [name, input, jobs, stage, component] of proofs) {
+    const result = verifyObservedDelivery({ contract, commitSha, priorCompatible, now, target: "ec2",
+      configuration: ec2Config, observations: ec2, jobs: { ...success, ...jobs }, ...input })
+    assert.equal(result.verdict, stage ? "not_delivered" : "delivered", name)
+    assert.equal(result.firstFailure?.stage ?? null, stage, name)
+    assert.equal(result.firstFailure?.component, component, name)
+    assert.deepEqual(result.priorCompatible, priorCompatible)
+    assert.deepEqual(result.intended, {
+      commitSha, target: input.target ?? "ec2", migrationHead,
+      providerProfile: input.target === "legacy" ? "bedrock-iam" : "bedrock-mantle",
+    })
+  }
+  const evidence = mkdtempSync(join(tmpdir(), "finnor-observed-delivery-"))
+  t.after(() => rmSync(evidence, { recursive: true, force: true }))
+  const output = join(evidence, "receipt.json")
+  const summary = join(evidence, "summary.md")
+  const failed = spawnSync(process.execPath, ["scripts/release/verify-observed-delivery.mjs", "--output", output], {
+    cwd: root, encoding: "utf8", env: { GITHUB_SHA: commitSha, RELEASE_TARGET: "ec2", EC2_CONFIGURED: "true",
+      TARGET_RESULT: "success", CERTIFICATION_RESULT: "success", DEPLOY_RESULT: "skipped",
+      EC2_STAGE_RESULT: "success", EC2_DEPLOY_RESULT: "failure", GITHUB_STEP_SUMMARY: summary,
+      EC2_DELIVERY_READBACK: JSON.stringify({ priorCompatible }) },
+  })
+  assert.equal(failed.status, 1, failed.stderr)
+  assert.deepEqual(JSON.parse(readFileSync(output, "utf8")).firstFailure,
+    { stage: "activation", component: "ec2", expected: "success", observed: "failure" })
+  assert.deepEqual(JSON.parse(readFileSync(output, "utf8")).priorCompatible, priorCompatible)
+  assert.match(readFileSync(summary, "utf8"), /Production delivery: not_delivered/)
   records.push({ case: "production-delivery-job-results", checks: proofs.map(([name]) => name) })
 })
 
@@ -449,11 +568,11 @@ npm() {
 
 test("actual image-owner shell collects independent R4 evidence and fails closed", () => {
   const smoke = readFileSync(join(root, "scripts/release/smoke-worker-image.sh"), "utf8")
-  const start = smoke.indexOf("owner_failures=0\n(\n")
+  const start = smoke.indexOf("run_r3_owner() (\n")
   assert.ok(start > 0)
-  const scenarios = ["pass", "r3-case-fails", "r3-case-omitted", "r3-process-fails", "r4-process-fails"]
+  const scenarios = ["pass", "r3-case-fails", "r3-case-omitted", "r3-process-fails", "r4-process-fails", "r4-wrong-image"]
   const observations = []
-  for (const scenario of scenarios) {
+  for (const [scenario, schedule] of scenarios.flatMap(scenario => ["parallel", "serial"].map(schedule => [scenario, schedule]))) {
     const directory = mkdtempSync(join(tmpdir(), "finnor-image-owner-process-"))
     const put = (path, value) => { const target = join(directory, path); mkdirSync(dirname(target), { recursive: true }); writeFileSync(target, JSON.stringify(value)) }
     const commit = "a".repeat(40), tree = "c".repeat(40), image = `sha256:${"b".repeat(64)}`
@@ -466,15 +585,45 @@ test("actual image-owner shell collects independent R4 evidence and fails closed
       put("evidence/linux-r3-runtime/installed/results.json", { results: [{ status: "PASS" }] })
       put("evidence/linux-r3-runtime/owner/results.json", { cases, qualification: "SYNTHETIC_ORIGINALS_REAL_HTTP_AUTH_SQL_WORKER_ORDINARY_OWNERS", protectedAgreement: false, protectedEffect: false })
       put("evidence/linux-r4-runtime/owner/results.json", { results: Array.from({ length: 5 }, () => ({ status: "PASS" })) })
-      put("evidence/linux-r4-runtime/owner/freeze.json", { packagedSource: true, head: commit, tree, imageId: image })
-      // Only the container transport is substituted. The checked-in shell,
-      // subprocess exits, JSON acceptance and independent sequencing are real.
-      const prefix = `set -euo pipefail\nevidence=${JSON.stringify(join(directory, "evidence"))}\nimage=fixture-image\nimage_id=${image}\nsource_tree=${tree}\ndocker() {\ncase "$*" in\n*scripts/r3/run-owner-e2e.mts*) if [[ "$SCENARIO" == r3-process-fails ]]; then return 23; fi ;;\n*scripts/r4/run-integrated.mts*) echo R4_REACHED >> "$evidence/transport.log"; if [[ "$SCENARIO" == r4-process-fails ]]; then return 24; fi ;;\nesac\nreturn 0\n}\n`
-      const run = spawnSync("bash", ["-c", prefix + smoke.slice(start)], { cwd: directory, env: { ...process.env, SCENARIO: scenario, FINNOR_COMMIT_SHA: commit, FINNOR_BUILD_ID: "finnor-aaaaaaaaaaaa", FINNOR_VERSION: "0.1.0+aaaaaaaaaaaa" }, encoding: "utf8", timeout: 10000 })
+      put("evidence/linux-r4-runtime/owner/freeze.json", { packagedSource: true, head: commit, tree,
+        imageId: scenario === "r4-wrong-image" ? `sha256:${"d".repeat(64)}` : image })
+      // Use independent fixture container transports and fixed capacity. The
+      // checked-in shell starts, waits for and validates both actual subprocesses.
+      const prefix = `set -euo pipefail
+evidence=${JSON.stringify(join(directory, "evidence"))}
+image_id=${image}
+image="$image_id"
+source_tree=${tree}
+awk() { if [[ "$SCHEDULE" == parallel ]]; then echo 16777216; else echo 6291456; fi; }
+nproc() { echo 4; }
+docker() {
+  [[ " $* " == *" $image_id "* ]] || return 80
+  case "$*" in
+    *scripts/r3/run-owner-e2e.mts*)
+      if [[ "$SCHEDULE" == parallel ]]; then
+        for attempt in {1..100}; do [[ ! -f "$evidence/r4-started" ]] || break; sleep .01; done
+        [[ -f "$evidence/r4-started" ]] || return 81
+        touch "$evidence/overlap-observed"
+      fi
+      touch "$evidence/r3-finished"
+      if [[ "$SCENARIO" == r3-process-fails ]]; then return 23; fi ;;
+    *scripts/r4/run-integrated.mts*)
+      touch "$evidence/r4-started"
+      if [[ "$SCHEDULE" == serial && ! -f "$evidence/r3-finished" ]]; then return 82; fi
+      if [[ "$SCENARIO" == r4-process-fails ]]; then return 24; fi ;;
+  esac
+  return 0
+}
+`
+      const run = spawnSync("bash", ["-c", prefix + smoke.slice(start)], { cwd: directory,
+        env: { ...process.env, SCENARIO: scenario, SCHEDULE: schedule, FINNOR_COMMIT_SHA: commit,
+          FINNOR_BUILD_ID: "finnor-aaaaaaaaaaaa", FINNOR_VERSION: "0.1.0+aaaaaaaaaaaa" }, encoding: "utf8", timeout: 10000 })
       assert.equal(run.status, scenario === "pass" ? 0 : 1, `${scenario}: ${run.stderr}`)
-      assert.match(readFileSync(join(directory, "evidence/transport.log"), "utf8"), /R4_REACHED/)
+      assert.ok(existsSync(join(directory, "evidence/r3-finished")), `${scenario} ${schedule} R3 executed`)
+      assert.ok(existsSync(join(directory, "evidence/r4-started")), `${scenario} ${schedule} R4 executed`)
+      assert.equal(existsSync(join(directory, "evidence/overlap-observed")), schedule === "parallel")
       assert.doesNotMatch(run.stdout, /INVALID_CONTINUATION/)
-      observations.push({ scenario, exitCode: run.status, independentR4Reached: true, output: run.stderr })
+      observations.push({ scenario, schedule, exitCode: run.status, independentR4Reached: true, output: run.stderr })
     } finally { rmSync(directory, { recursive: true, force: true }) }
   }
   records.push({ case: "actual-image-owner-process-collection", smokeSha256: createHash("sha256").update(smoke).digest("hex"), observations, dockerTransportSubstituted: true, actualLinuxImageProven: false })
@@ -519,7 +668,9 @@ test("stable verdict requires source checks and applicable Dealer Zero, includin
       assert.equal(evaluateRequiredPrVerdict({ ...input, [key]: result }).verdict.verdict, "FAIL", `${key}/${result}`)
     }
   }
-  assert.equal(evaluateRequiredPrVerdict({ ...input, files: ["README.md"], backendApplicable: false, backendResult: "skipped", sourceResult: "skipped", replayResult: "skipped" }).verdict.verdict, "PASS")
+  const docsOnly = { ...input, backendApplicable: false, backendResult: "skipped", sourceResult: "skipped", replayResult: "skipped" }
+  assert.equal(evaluateRequiredPrVerdict({ ...docsOnly, files: ["docs/architecture.md"] }).verdict.verdict, "PASS")
+  assert.equal(evaluateRequiredPrVerdict({ ...docsOnly, files: ["README.md"] }).verdict.verdict, "FAIL")
   records.push({ case: "stable-verdict", successAccepted: true, applicableFailuresCancellationsAndSkipsRejected: 18, docsOnlyAccepted: true })
 })
 
@@ -567,7 +718,8 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["duplicate-main-trigger", "ci.yml", text => text.replace("  workflow_call:", "  push:\n    branches: [main]\n  workflow_call:")],
     ["worker-cache-export-on-pr", "ci.yml", text => text.replace("github.event_name != 'pull_request' && format('type=gha,mode=max,scope=finnor-worker-{0}'", "format('type=gha,mode=max,scope=finnor-worker-{0}'")],
     ["worker-cache-producer-not-on-main", "worker-build-cache.yml", text => text.replace("branches: [main]", "branches: [other]")],
-    ["worker-cache-producer-uses-wrong-scope", "worker-build-cache.yml", text => text.replace("cache-to: type=gha,mode=max,scope=finnor-worker-r2-", "cache-to: type=gha,mode=max,scope=finnor-worker-other-")],
+    ["worker-cache-producer-uses-wrong-scope", "worker-build-cache.yml", text => text.replace("cache-to: type=gha,mode=max,scope=finnor-worker-", "cache-to: type=gha,mode=max,scope=finnor-worker-other-")],
+    ["worker-cache-releases-miss-locked-inputs", "production-release.yml", text => text.replace("type=gha,scope=finnor-worker-dependencies-", "type=gha,scope=finnor-worker-other-")],
     ["unguarded-image-work", "pr-verdict.yml", text => text.replace("needs: [classify, source]", "needs: classify")],
     ...["frontend-artifact", "runtime-artifact", "ec2-stage", "ec2-deploy", "release"].map(job => [
       `skip-certified-${job}`, "production-release.yml", text => {
@@ -656,6 +808,10 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["source-bypasses-workflow-validation", "source-checks.yml", text => text.replace("needs: validate", "needs: []")],
     ["missing-readiness-certification", "release-readiness.yml", text => text.replace("certification: [scope4, scope5]", "certification: [scope4]")],
     ["missing-source-aggregate", "source-checks.yml", text => text.replace("sourceCheckFailures", "ignoredSourceFailures")],
+    ["missing-generated-source-chain", "source-checks.yml", text => text.replace("npm run release:generated:check", "true")],
+    ["source-lint-discards-exit-code", "source-checks.yml", text => text.replace('test "$LINT_EXIT_CODE" = 0', "true")],
+    ["missing-economic-constructor-check", "source-checks.yml", text => text.replace("node --import=tsx scripts/y1/build-constructor.mts --check", "true")],
+    ["missing-backend-execution-proof", "ci.yml", text => text.replace("node ../scripts/release/verify-test-execution.mjs", "echo")],
   ]
   for (const [name, file, mutate] of mutations) {
     const directory = mkdtempSync(join(tmpdir(), `finnor-ci-${name}-`))
@@ -673,7 +829,7 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
 })
 
 test("actual source diagnostic aggregate rejects all failed or omitted required checks", () => {
-  const names = ["shards", "workspace", "backend", "types", "inventory", "lint", "drift"]
+  const names = ["shards", "backend", "types", "inventory", "lint", "drift"]
   const outcomes = Object.fromEntries(names.map(name => [name, "success"]))
   assert.deepEqual(sourceCheckFailures({ backend: true, root: true, outcomes }), [])
   let rejected = 0

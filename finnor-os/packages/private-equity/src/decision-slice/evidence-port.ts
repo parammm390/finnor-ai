@@ -1,5 +1,11 @@
 import { epistemicHash } from '../../../epistemic-runtime/src/source-precedence';
 import { m1Ref, DecisionSliceError, type NativeBinding, type DecisionGraph, type EvidenceDemand } from './contracts';
+import type { EvidenceDerivation } from '@finnor/shared-types';
+import { projectCurrentClaims } from '../evidence-execution/claim-projection';
+
+export function projectDecisionClaim(derivation:EvidenceDerivation,output:string){
+  return projectCurrentClaims(derivation,[output])[0]!;
+}
 
 /** M1 demands only. Source handles/execution/derivations belong to P4. */
 export function compileEvidenceDemands(binding:NativeBinding,graph:DecisionGraph,deadlineAt:string):EvidenceDemand[]{
