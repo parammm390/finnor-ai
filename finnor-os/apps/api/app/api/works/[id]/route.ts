@@ -7,7 +7,7 @@ import { assertPrivateAnswerReadAccess } from "../../../../../../packages/orches
 import { PeDomainError } from "@finnor/private-equity/src/types";
 import { errorResponse, requireContext } from "../../../../lib/auth";
 import { readEmployeeDesk } from "../../../../lib/employee-desk";
-import { requireVisibleWork } from "../../../../lib/work-access";
+import { requestEmployee, requireVisibleWork } from "../../../../lib/work-access";
 
 const ReviewWork = z.object({
   status: z.literal("completed"),
@@ -30,8 +30,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     await requireVisibleWork(ctx, id);
     if (deskView) {
       const [work] = await readEmployeeDesk(ctx, id);
-      return work ? Response.json({ work }, { headers: privateHeaders })
-        : Response.json({ error: "Work not found" }, { status: 404, headers: privateHeaders });
+      if (!work) return Response.json({ error: "Work not found" }, { status: 404, headers: privateHeaders });
+      const standingSettlement = await readStandingSettlement(ctx.tenantId, id, requestEmployee(ctx));
+      return Response.json({ work: standingSettlement.length ? { ...work, standingSettlement } : work }, { headers: privateHeaders });
     }
     await reconcileWorkStatus(ctx.tenantId, id);
     const work = await workAggregate(ctx.tenantId, id);
@@ -102,7 +103,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       }).from(autonomyEvaluations).where(and(eq(autonomyEvaluations.tenantId, ctx.tenantId), eq(autonomyEvaluations.outcomePackRunId, run.id))).orderBy(desc(autonomyEvaluations.evaluatedAt), desc(autonomyEvaluations.id)).limit(1);
       return { ...run, latestAutonomyDecision: evaluation ?? null };
     });
-    const standingSettlement = await readStandingSettlement(ctx.tenantId, id, ctx.employeeId ?? ctx.userId);
+    const standingSettlement = await readStandingSettlement(ctx.tenantId, id, requestEmployee(ctx));
     return Response.json({ work: { ...work, outcomePack, standingSettlement, ...(documentReview ? { documentReview } : {}) } },
       { headers: privateHeaders });
   } catch (err) {

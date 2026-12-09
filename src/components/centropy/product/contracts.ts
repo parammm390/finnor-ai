@@ -1,3 +1,4 @@
+import { z } from "zod"
 import type { CompanyBrainProjection, InspectionTarget, PeWorldRootRef, SemanticActivityProjection } from "../pe/contracts"
 import type { ProductTruthState, SourceHealthSnapshot } from "./source-health"
 
@@ -194,38 +195,46 @@ export interface IcWorkspace {
   asOf: string
 }
 
-export interface StandingSettlementView {
-  effectId: string
-  effectHash: string
-  materialEventId: string | null
-  materialEventAt: string | null
-  originalOwnerId: string
-  currentOwnerId: string
-  originalDeadlineAt: string
-  approvedAt: string | null
-  settledAt: string | null
-  currency: string
-  exposureMinor: string
-  outstandingMinor: string
-  outstandingAtDeadlineMinor: string | null
-  disposition: string
-  stepFailure: string | null
-  attempts: Array<{
-    operationId: string
-    attemptId: string
-    invocationId: string | null
-    ordinal: number
-    outcome: string | null
-    preparedAt: string | null
-    requestMayHaveLeftAt: string | null
-  }>
-  readbacks: Array<{
-    operationId: string
-    checkedAt: string
-    classification: string
-    evidence: { observed?: { postedCreditMinor?: string }; mismatches?: Array<{ path: string }> }
-  }>
-}
+const settlementTime = z.string().datetime()
+const settlementAmount = z.string().regex(/^\d+$/)
+
+export const standingSettlementView = z.object({
+  effectId: z.string().uuid(),
+  effectHash: z.string(),
+  materialEventId: z.string().uuid().nullable(),
+  materialEventAt: settlementTime.nullable(),
+  originalOwnerId: z.string().uuid(),
+  currentOwnerId: z.string().uuid(),
+  originalDeadlineAt: settlementTime,
+  approvedAt: settlementTime.nullable(),
+  settledAt: settlementTime.nullable(),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  exposureMinor: settlementAmount,
+  outstandingMinor: settlementAmount,
+  outstandingAtDeadlineMinor: settlementAmount.nullable(),
+  disposition: z.string(),
+  stepFailure: z.string().nullable(),
+  attempts: z.array(z.object({
+    operationId: z.string().uuid(),
+    attemptId: z.string().uuid(),
+    invocationId: z.string().uuid().nullable(),
+    ordinal: z.number().int(),
+    outcome: z.string().nullable(),
+    preparedAt: settlementTime.nullable(),
+    requestMayHaveLeftAt: settlementTime.nullable(),
+  })),
+  readbacks: z.array(z.object({
+    operationId: z.string().uuid(),
+    checkedAt: settlementTime,
+    classification: z.string(),
+    evidence: z.object({
+      observed: z.object({ postedCreditMinor: z.string().optional() }).nullish(),
+      mismatches: z.array(z.object({ path: z.string() })).optional(),
+    }),
+  })),
+})
+
+export type StandingSettlementView = z.infer<typeof standingSettlementView>
 
 export interface WorkAggregateView {
   standingSettlement?: StandingSettlementView[]
