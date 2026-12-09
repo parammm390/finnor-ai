@@ -20,23 +20,43 @@ test("Vitest success requires the planned files and executed assertions", () => 
   const directory = tmpdir()
   const required = "tests/integration/keyset-pagination.test.ts"
   const optional = "tests/integration/scope3-compute-load.test.ts"
+  const replay = "tests/integration/microsoft365-sync-replay.test.ts"
   const shard = "1/3"
-  const inventory = { schema: "finnor.ci-shard-coverage.v1", status: "PASS", lists: [{ shard, files: [required, optional] }] }
+  const inventory = { schema: "finnor.ci-shard-coverage.v1", status: "PASS", lists: [{ shard, files: [required, optional, replay] }] }
   const row = (file, ...statuses) => ({
     name: join(directory, file), status: "passed", assertionResults: statuses.map((status, index) => ({ status, title: `case ${index + 1}` })),
   })
   const skipped = row(optional, "skipped")
+  const skippedReplay = row(replay, "skipped")
   const passed = row(required, "passed")
-  const report = { success: true, testResults: [passed, skipped], numPassedTests: 1, numPendingTests: 1, numTotalTests: 2 }
+  const report = { success: true, testResults: [passed, skipped, skippedReplay], numPassedTests: 1, numPendingTests: 2, numTotalTests: 3 }
   const verify = (report, env = {}) => verifyTestExecution({ directory, env, inventory, report, shard })
-  assert.deepEqual(verify(report).optional, [{ file: optional, optIn: "FINNOR_SCOPE3_CERTIFICATION", cases: 1 }])
+  assert.deepEqual(verify(report).optional, [
+    { file: optional, optIn: "FINNOR_SCOPE3_CERTIFICATION", cases: 1 },
+    { file: replay, optIn: "D01_REPLAY_OUTPUT", cases: 1 },
+  ])
+  assert.throws(() => verify(report, { D01_REPLAY_OUTPUT: directory }), /microsoft365-sync-replay.*was skipped/)
   assert.throws(() => verify(report, { FINNOR_SCOPE3_CERTIFICATION: "1" }), /scope3-compute-load.*was skipped/)
-  assert.throws(() => verify({ ...report, testResults: [row(required, "skipped"), skipped] }), /keyset-pagination.*was skipped/)
-  assert.throws(() => verify({ ...report, testResults: [row(required, "passed", "skipped"), skipped] }), /keyset-pagination.*was skipped/)
-  assert.throws(() => verify({ ...report, testResults: [row(required), skipped] }), /no successful assertion evidence/)
-  assert.throws(() => verify({ ...report, testResults: [skipped] }), /differ from the execution plan/)
-  assert.throws(() => verify({ ...report, testResults: [passed, passed, skipped] }), /Multiple Vitest results/)
+  assert.throws(() => verify({ ...report, testResults: [row(required, "skipped"), skipped, skippedReplay] }), /keyset-pagination.*was skipped/)
+  assert.throws(() => verify({ ...report, testResults: [row(required, "passed", "skipped"), skipped, skippedReplay] }), /keyset-pagination.*was skipped/)
+  assert.throws(() => verify({ ...report, testResults: [row(required), skipped, skippedReplay] }), /no successful assertion evidence/)
+  assert.throws(() => verify({ ...report, testResults: [skipped, skippedReplay] }), /differ from the execution plan/)
+  assert.throws(() => verify({ ...report, testResults: [passed, passed, skipped, skippedReplay] }), /Multiple Vitest results/)
   assert.throws(() => verify({ ...report, numPassedTests: 2 }), /passed count disagrees/)
+})
+
+test("the operating-week replay requires execution when an evidence directory is supplied", () => {
+  const directory = tmpdir()
+  const required = "tests/integration/keyset-pagination.test.ts"
+  const replay = "tests/integration/outcome-pack-week.test.ts"
+  const shard = "3/3"
+  const row = (file, status) => ({ name: join(directory, file), status: "passed", assertionResults: [{ status }] })
+  const input = { directory, shard,
+    inventory: { schema: "finnor.ci-shard-coverage.v1", status: "PASS", lists: [{ shard, files: [required, replay] }] },
+    report: { success: true, testResults: [row(required, "passed"), row(replay, "skipped")],
+      numPassedTests: 1, numPendingTests: 1, numTotalTests: 2 } }
+  assert.equal(verifyTestExecution({ ...input, env: {} }).skipped, 1)
+  assert.throws(() => verifyTestExecution({ ...input, env: { FINNOR_OUTCOME_WEEK_EVIDENCE: directory } }), /outcome-pack-week.*was skipped/)
 })
 
 const root = fileURLToPath(new URL("../..", import.meta.url))

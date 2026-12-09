@@ -15,6 +15,10 @@ const optionalSuites = new Map([
   ["tests/live/microsoft365-nervous-system.live.test.ts", "P2_M365_LIVE_CERTIFICATION"],
   ["tests/live/steel-provider.live.test.ts", "STEEL_LIVE"],
 ])
+const evidenceDirectorySuites = new Map([
+  ["tests/integration/microsoft365-sync-replay.test.ts", "D01_REPLAY_OUTPUT"],
+  ["tests/integration/outcome-pack-week.test.ts", "FINNOR_OUTCOME_WEEK_EVIDENCE"],
+])
 
 export function verifyTestExecution({ report, inventory, shard, directory = backend, env = process.env }) {
   assert.equal(inventory?.schema, "finnor.ci-shard-coverage.v1", "Expected the installed Vitest shard inventory")
@@ -40,8 +44,10 @@ export function verifyTestExecution({ report, inventory, shard, directory = back
       failures.push(`${file}: no successful assertion evidence`)
       continue
     }
-    const optIn = optionalSuites.get(file)
-    if (optIn && env[optIn] !== "1" && cases.every(test => test.status === "skipped")) {
+    const evidenceDirectory = evidenceDirectorySuites.get(file)
+    const optIn = evidenceDirectory ?? optionalSuites.get(file)
+    const requested = evidenceDirectory ? Boolean(env[evidenceDirectory]) : optIn && env[optIn] === "1"
+    if (optIn && !requested && cases.every(test => test.status === "skipped")) {
       optional.push({ file, optIn, cases: cases.length })
       skipped += cases.length
       continue
