@@ -156,10 +156,12 @@ describe("Phase 2 deterministic LLM fault matrix", () => {
     vi.stubEnv("MISTRAL_API_KEY", "");
     vi.stubEnv("DEEPSEEK_API_KEY", "");
     vi.stubEnv("AWS_BEDROCK_API_KEY", "phase2-test-bedrock");
-    const fetchMock = vi.fn().mockResolvedValue(response(200, {
-      output: { message: { content: [{ text: "BEDROCK_OK" }] } },
-      usage: { inputTokens: 3, outputTokens: 2 },
-    }));
+    const output = { message: { content: [{ text: "BEDROCK_OK" }] } };
+    const usage = { inputTokens: 3, outputTokens: 2 };
+    const fetchMock = vi.fn((url: string, _init: RequestInit) => Promise.resolve(response(200, {
+      output,
+      usage: url.includes("anthropic.") ? { ...usage, cacheReadInputTokens: 5, cacheWriteInputTokens: 7 } : usage,
+    })));
     vi.stubGlobal("fetch", fetchMock);
 
     const expectedModels = [
@@ -171,7 +173,9 @@ describe("Phase 2 deterministic LLM fault matrix", () => {
       const provider = resolveProvider(name);
       await expect(provider.complete({ system: "s", user: "u", purpose: "answer", channel: "text", deadlineMs: 2_000 }))
         .resolves.toBe("BEDROCK_OK");
-      expect(provider.lastUsage).toEqual({ model, inputTokens: 3, outputTokens: 2 });
+      expect(provider.lastUsage).toEqual({ model, ...usage, inputTokenClasses: {
+        uncached: 3, cacheRead: name === "sonnet" ? 5 : 0, cacheWrite: name === "sonnet" ? 7 : 0,
+      } });
     }
 
     expect(fetchMock).toHaveBeenCalledTimes(3);

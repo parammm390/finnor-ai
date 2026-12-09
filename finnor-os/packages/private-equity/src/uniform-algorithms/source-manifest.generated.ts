@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "3059f3b1c934eca08beb853fb1fbb83757bb96cf6caed285f9b672e7c3598475"
+      "sha256": "4e707041cc19648dc2de84df3c827114d5db54fc4a1af8b1366c92383d328a5f"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -840,7 +840,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/migrate.ts",
-      "sha256": "cfca153d25562a593d28d26f0fc58b6a09e3be647633441023f6deff5293c20d"
+      "sha256": "f56534ffd95921d30d0c38c4283d32e005f3faffd9377ae071bd82663a4410d8"
     },
     {
       "path": "finnor-os/packages/db/migration-head.ts",
@@ -1436,7 +1436,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/index.ts",
-      "sha256": "3008210a1be232b8026c2d08b1bd7a55db5d9a4bfc74bd792606a37bd529b2df"
+      "sha256": "121f79ec8584bc714934dfe7917f58c64289a08cecf2ea2560a667cc671cf6bf"
     },
     {
       "path": "finnor-os/packages/orchestration/src/instruction-routing.ts",
@@ -1516,7 +1516,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/planner.ts",
-      "sha256": "ae1019aca8ecbc57f61a22fd1cf390b3181fec50dc97be757bfcc2b695fd3845"
+      "sha256": "46f1d85974a0f00eac7b6858cb65b33833e9ad61db22ffe30e0d00dae3eb9297"
     },
     {
       "path": "finnor-os/packages/orchestration/src/planning-health.ts",
@@ -3600,7 +3600,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/tools/src/llm.ts",
-      "sha256": "f53fd87dd937f9a4f7a68eaf415053decf6d1fefc84cde51f619af1e5bd7a98c"
+      "sha256": "543dc973fc81a4f697657f0c8dcdcbe23deebae41153597fa32afc017870aa69"
     },
     {
       "path": "finnor-os/packages/tools/src/logger.ts",
@@ -4236,7 +4236,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/migrations-bundle.ts",
-      "sha256": "98d7b56a840f298b7399313f294a187f26b035c4feb91cc5e5058d2ec045c67b"
+      "sha256": "f310dbb35e7a6a8cf27a8cc5f2e21a67baad5f38e230e9e789d7dfee7ed240d9"
     },
     {
       "path": "finnor-os/packages/db/migrations/0150_portfolio_resource_clearing.sql",
@@ -4900,7 +4900,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/canonical-analysis.ts",
-      "sha256": "8745efc3282b63bb937f9c06ed767468ad809b30c658371dba4ffaf4cf0fb0e7"
+      "sha256": "d245f4ac1d0a3fa2b6b86026c758ff5c21c2ef4a3165c77bcdc32e9388110daf"
     },
     {
       "path": "finnor-os/packages/capability-evolution/src/economic-orchestration-port.ts",
@@ -6165,7 +6165,15 @@ export default {
     {
       "path": "scripts/release/release-policy.d.mts",
       "sha256": "c48b8d4eaf623b3c17725714eb98979bcd7c21fff49c2aad3d8336db82b48bc0"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/canonical-analysis-evidence.ts",
+      "sha256": "f35579ce0e83fb84584bfb3068db74e89b9ae83d2b30197a26f5414604bdffb9"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/canonical-metric-interpretation.ts",
+      "sha256": "2d4e3bc3305e8dce616d9b857b8a7b6ebeb5a665b7e1178ed3115c71efa30559"
     }
   ],
-  "sourceDigest": "66efffda6545cd4bb8f57d9ba1c7d56ff57252692c9a496df5137b57e566cf88"
+  "sourceDigest": "1662ec9bc91d4ee57a6fdde432667bbf00b45eec00c8ba0622a1a4523f4cfd46"
 } as const;
