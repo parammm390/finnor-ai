@@ -12,7 +12,7 @@ import { verifyAllocationCertificateAsync } from '../../epistemic-runtime/src/al
 import { allocationSourcesCurrent } from '../../epistemic-runtime/src/allocation-producer';
 import { runAllocationMethodProcess } from './search-process';
 import { canonical } from '../../governed-execution/src/protocol';
-import { readOwnerTransportReference, readOwnerTransportReferenceSnapshot, ownerTransportRoute, signOwnerDeliveryOrigin, deliverOwnerTransportIntent, resolveEconomicOwnerReference } from '../../governed-execution/src/owner-transport';
+import { createOwnerTransportReferenceReader, readOwnerTransportReference, ownerTransportRoute, signOwnerDeliveryOrigin, deliverOwnerTransportIntent, resolveEconomicOwnerReference } from '../../governed-execution/src/owner-transport';
 import { CapabilityJournal, privateFile, type JournalEntry } from './journal';
 import { InterfaceCapabilityPort } from './interface-port';
 import { InstitutionCapabilityPort } from './institution-port';
@@ -105,7 +105,8 @@ export class CapabilityEvolution {
     private handedOff = false;
     private importedLeases = new Map<string, CapabilityUseLease>();
     private inheritedHandoff: any = null;
-    private constructor(readonly policy: Policy, private journal: CapabilityJournal,boundary:CanonicalS8JournalBoundary|null) {
+    private constructor(readonly policy: Policy, private journal: CapabilityJournal,boundary:CanonicalS8JournalBoundary|null,
+        private readonly checkpointReader:ReturnType<typeof createOwnerTransportReferenceReader>) {
         this.canonicalBoundary=boundary;
         this.interfaces = new InterfaceCapabilityPort(policy);
         this.applications = new ApplicationCapabilityPort(policy);
@@ -174,14 +175,15 @@ export class CapabilityEvolution {
         const boundary=policy.specialistAnalysis?await(await import('./specialist-publication-lifecycle')).CanonicalS8JournalBoundary.open(policy,root,cfg.canonicalSpecialist):null;
         if(!enrollmentOnly)await boundary?.prepareStartup();
         if(enrollmentOnly&&!boundary)fault('S8_ORIGINAL_SPECIALIST_ENROLLMENT_REQUIRED',503);
+        const checkpointReader = createOwnerTransportReferenceReader({semanticOwner:'S8',tenantId:policy.tenantId,principalId:policy.principalId});
         let recovered: any = null;
         let journal:CapabilityJournal;
         try{journal = await CapabilityJournal.open(cfg.directory, cfg.signerPath, policy.journalPublicKey, digest(policy), policy.maxEntries, async (tail, discarded) => {
-            await CapabilityEvolution.verifyCheckpointTail(policy, tail);
+            await CapabilityEvolution.verifyCheckpointTail(policy, tail, checkpointReader);
             recovered = { schema: 'finnor.s8.journal-recovery.v1', policyDigest: digest(policy), retainedSequence: tail?.sequence ?? 0, retainedDigest: tail?.digest ?? null, discardedUnacceptedTail: discarded, qualification: 'VERIFIED_PREFIX_AND_S6_CHECKPOINT_BOUNDARY_ONLY_NO_OS_ADMIN_PROTECTION' };
         },(kind,id,payload)=>boundary?.beforeMutation(kind,id,payload)??Promise.resolve(),enrollmentOnly);
         }catch(error){await boundary?.close();throw error;}
-        const service = new CapabilityEvolution(policy, journal,boundary);
+        const service = new CapabilityEvolution(policy,journal,boundary,checkpointReader);
         try {
             if(enrollmentOnly){await boundary!.enrollOriginalHistory(service.canonicalHistorySource());return service;}
             const startup=async()=>{
@@ -469,12 +471,10 @@ export class CapabilityEvolution {
             result: { ...(await this.commitReference('capability-responsibility-import', body)), responsibilityImport: true, capsule: proof.capsule, liabilityBudgetReleased: false, executionAuthorityGranted: false } });
     }
     private checkpointId(sequence: number) { return `capability-checkpoint:${this.journal.policyDigest}:${sequence}`; }
-    private static async verifyCheckpointTail(policy: Policy, tail: JournalEntry | null | undefined) {
+    private static async verifyCheckpointTail(policy: Policy, tail: JournalEntry | null | undefined,
+        reader = createOwnerTransportReferenceReader({semanticOwner:'S8',tenantId:policy.tenantId,principalId:policy.principalId})) {
         const policyDigest = digest(policy), id = (sequence: number) => `capability-checkpoint:${policyDigest}:${sequence}`;
-        const snapshot = await readOwnerTransportReferenceSnapshot(
-            { semanticOwner: 'S8', tenantId: policy.tenantId, principalId: policy.principalId },
-            [id((tail?.sequence ?? 0) + 1), ...(tail ? [id(tail.sequence)] : [])],
-        );
+        const snapshot = await reader.read([id((tail?.sequence ?? 0) + 1), ...(tail ? [id(tail.sequence)] : [])]);
         if (snapshot.results[0])
             fault('S8_JOURNAL_ROLLBACK_DETECTED', 503);
         if (!tail)
@@ -492,7 +492,7 @@ export class CapabilityEvolution {
         return this.commitNamedReference({ owner: 'S8', id: this.checkpointId(entry.sequence), version: S8_VERSION, contentDigest: digest(content) }, content);
     }
     private async recoverCheckpoints() {
-        const tail = this.journal.entries.at(-1), accepted = await CapabilityEvolution.verifyCheckpointTail(this.policy, tail);
+        const tail = this.journal.entries.at(-1), accepted = await CapabilityEvolution.verifyCheckpointTail(this.policy, tail, this.checkpointReader);
         if (tail) await this.handoffEntry(tail);
         if (tail && !accepted)
             await this.checkpoint(tail);
