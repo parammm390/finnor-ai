@@ -292,8 +292,11 @@ export function verifyCiProcess(root, { productionConcurrencyGroup = "finnor-pro
     && delivery.includes("DEPLOY_RESULT: ${{ needs.release.result }}")
     && delivery.includes("EC2_DEPLOY_RESULT: ${{ needs.ec2-deploy.result }}"),
     "production delivery must check certification and deployment even when deployment was skipped")
-  require(delivery.includes('read("/api/release")') && delivery.includes('read("/api/centropy/health")'),
-    "production delivery must read back the public frontend and proxied API")
+  require(delivery.includes('node scripts/release/verify-observed-delivery.mjs --output "$RUNNER_TEMP/observed-delivery.json"')
+    && delivery.includes("EC2_DELIVERY_READBACK: ${{ needs.ec2-deploy.outputs.delivery_readback }}")
+    && delivery.includes("LEGACY_DELIVERY_READBACK: ${{ needs.release.outputs.delivery_readback }}")
+    && delivery.includes("path: ${{ runner.temp }}/observed-delivery.json"),
+    "production delivery must enforce and retain the receipt from independent runtime and public readbacks")
   require(!/run-p8-production-water-retirement\.mjs|release:scope5:rollout/.test(production), "software release must leave separately protected effects off")
   require(!/^  pull_request:/m.test(workflows["dealer-zero-replay.yml"] ?? ""), "Dealer Zero PR replay must be called by the stable verdict")
   for (const [file, text] of Object.entries(workflows)) {

@@ -1,5 +1,34 @@
 import { COMPUTE_CLASSES } from "./compute-plane-policy.mjs"
 
+export function observedRuntimeReadiness(body, status, observedAt) {
+  const { provenance, checks } = body ?? {}
+  if (provenance?.service !== "finnor-api" || provenance?.environment !== "production" ||
+      provenance?.traceable !== true || provenance?.source !== "github-actions") return null
+  const fleet = checks?.workerFleet?.detail
+  const release = checks?.runtimeRelease?.detail
+  const provider = checks?.modelRoutes?.detail
+  return {
+    observedAt,
+    commitSha: provenance.commitSha,
+    deploymentId: provenance.deploymentId,
+    apiReady: status === 200 && body.ok === true,
+    workerReady: status === 200 && checks?.workerFleet?.ok === true && checks?.runtimeRelease?.ok === true &&
+      release?.releaseShas?.length === 1 && release.releaseShas[0] === provenance.commitSha &&
+      COMPUTE_CLASSES.every(name => Number.isInteger(fleet?.computeClassCounts?.[name]) && fleet.computeClassCounts[name] > 0),
+    workerPlacement: fleet?.computePlacements?.length === 1 ? fleet.computePlacements[0] : null,
+    oldestComputeHeartbeatAt: fleet?.oldestComputeHeartbeatAt ?? null,
+    migrationHead: checks?.migrations?.detail ?? null,
+    policyReady: checks?.migrations?.ok === true && checks?.productAuthority?.ok === true &&
+      checks?.productAuthority?.detail?.finalPeGateRequired === true &&
+      checks?.runtimeEpoch?.ok === true,
+    providerProfile: provider?.providerProfile ?? null,
+    providerReady: checks?.modelRoutes?.ok === true && provider?.configured === true &&
+      (provider?.providerProfile !== "bedrock-mantle" ||
+        Array.isArray(provider.mantleModels) && provider.mantleModels.length > 0 &&
+        provider.mantleModels.every(model => model?.ok === true)),
+  }
+}
+
 const ledgerTransitionSha = "f572d3e185d95c6ff15603e307ba4ce090cea16d"
 const ledgerTransitionHead = "postz_zzzzzzz_migration_ledger_runtime_acl.sql"
 
