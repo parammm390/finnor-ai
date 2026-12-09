@@ -45,6 +45,7 @@ const other = randomUUID();
 const email = owner + "@test.invalid";
 await mkdir(out, { mode: 0o700 });
 await admin.connect();
+await admin.query("SET app.test_vertical_mode='explicit'");
 await admin.query("INSERT INTO finnor_os.tenants(id,client_key,name) VALUES($1,$2,'Office evidence replay')", [tenant, "office-replay-" + tenant]);
 await admin.query(`INSERT INTO finnor_os.users(id,tenant_id,email,role,status,display_name) VALUES
  ($1,$3,$4,'owner','active','Office Owner'),($2,$3,$5,'participant','active','Replay Observer')`,
