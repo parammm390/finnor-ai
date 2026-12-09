@@ -95,8 +95,15 @@ export async function scheduleDueTick(
     const result = await queryWithExecutionDeadline<{ enqueued: number | null; next_deadline?: Date | null }>(getPool(), `
       WITH outcome AS MATERIALIZED (
       SELECT CASE WHEN ${schedulerProductAuthority("$10")} THEN ${admission} END AS enqueued
-      ) SELECT enqueued${options.onDeadline ? ", CASE WHEN enqueued>=0 THEN finnor_os.next_scheduler_deadline($1,$2,$3,$5) END AS next_deadline" : ""}
-        FROM outcome`,
+      ), commitments AS MATERIALIZED (
+        SELECT enqueued, CASE WHEN enqueued>=0 AND 'recover_standing_settlement'=ANY($5) THEN
+          finnor_os.enqueue_standing_settlement_due($1,$2,$3,$7) ELSE 0 END AS additional
+        FROM outcome
+      ) SELECT enqueued+greatest(additional,0) AS enqueued${options.onDeadline ? `, CASE WHEN enqueued>=0 THEN least(
+        finnor_os.next_scheduler_deadline($1,$2,$3,$5),
+        CASE WHEN 'recover_standing_settlement'=ANY($5) THEN finnor_os.next_standing_settlement_check($1,$2,$3) END
+      ) END AS next_deadline` : ""}
+        FROM commitments`,
       [lease.ownerId, lease.token, lease.fence, clock, types, options.deadlineOnly === true, batch, repair, sourceBindings,
         PHASE5_CUTOVER_PROTOCOL, ...protocols],
     );
@@ -107,7 +114,7 @@ export async function scheduleDueTick(
     if (inserted < 0) return total || -1;
     options.onDeadline?.(result.rows[0]?.next_deadline ?? null);
     total += inserted;
-  } while (inserted === batch && !options.signal?.aborted);
+  } while (inserted >= batch && !options.signal?.aborted);
   return total;
 }
 
@@ -135,7 +142,7 @@ export async function scheduleDueWake(scans: readonly ScheduledScan[], ownerId: 
     if (decision.enqueued < 0) return { enqueued: total || -1, acquired: decision.acquired };
     total += decision.enqueued;
     options.onDeadline?.(decision.next_deadline ? new Date(decision.next_deadline) : null);
-    if (decision.enqueued !== batch) return { enqueued: total, acquired: true };
+    if (decision.enqueued < batch) return { enqueued: total, acquired: true };
     repair = false;
   } while (!options.signal?.aborted);
   return { enqueued: total, acquired: true };
@@ -224,7 +231,7 @@ export function startScheduler(scans: ScheduledScan[], tickMs = 15 * 60_000, sig
     void listener.stop();
     fallback?.stop();
   };
-  armSweep();
+  armSweep(0);
   signal?.addEventListener("abort", stop, { once: true });
   return { isLeader: () => fallback?.isLeader() === true || (listener.isCoordinator() && ownsLastTurn), stop };
 }

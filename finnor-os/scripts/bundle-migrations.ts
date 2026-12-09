@@ -47,7 +47,8 @@ for (const name of files) {
   if (name === "postz_zzzzzz_centropy_canvas_shape.sql" || name === "postz_zzzzzz_work_input_order.sql") continue;
   if (name === "postz_zzzzzzz_migration_ledger_runtime_acl.sql"
     || name === "postz_zzzzzzzz_durable_scheduler_due_state.sql"
-    || name === "postz_zzzzzzzzz_atomic_scheduler_scans.sql") continue;
+    || name === "postz_zzzzzzzzz_atomic_scheduler_scans.sql"
+    || name === "postz_zzzzzzzzzz_standing_settlement.sql") continue;
   const id = name.split("_")[0]!;
   if (!/^\d{4}[a-z]?$/.test(id)) throw new Error(`Invalid migration ID: ${name}`);
   const prior=ids.get(id),historical=historicalPairs.get(id);

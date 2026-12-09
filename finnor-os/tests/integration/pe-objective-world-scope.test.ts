@@ -45,6 +45,7 @@ import { assertClosingCurrent } from "../../packages/private-equity/src/closing/
 import { createDefaultRegistry } from "@finnor/tools";
 import { closingWorkGoalDigest } from "../../packages/orchestration/src/objective-loop";
 import { putAllocationResource, reserveEligibilityTestCapacity } from "../../packages/private-equity/src/allocation-store";
+import { offeredCases, replayStandingSettlement, type ProviderCall } from "./fixtures/standing-settlement/replay";
 
 // Authoring gate: this owns the authenticated non-Deal objective regression.
 // A real owner world read and the generic graph test do not exercise HTTP intake,
@@ -963,8 +964,13 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     "pdf", "xlsx", "sharepoint", "xlsx-cancel", "xlsx-zero-actions", "xlsx-execute", "xlsx-adds-rebate-tab", "xlsx-timeout", "xlsx-early-observation", "xlsx-crash-present", "xlsx-crash-unknown",
     "xlsx-crash-before-marker", "xlsx-expired-capacity-at-marker",
     "rebate-execute", "rebate-completion-interrupted", "rebate-business-evidence", "rebate-readback-before-wait", "rebate-opens-window", "rebate-removes-sourcing-tab", "rebate-zero-actions", "rebate-amend", "rebate-crash-present", "rebate-crash-unknown", "rebate-wrong-credit", "rebate-other-entity",
+    ...(process.env.FINNOR_STANDING_SETTLEMENT_ARM ? offeredCases.cases.map(row => `rebate-standing-${row.id}`) : []),
     "acquisition", "acquisition-bad-filing", "acquisition-expired", "diligence", "diligence-incompatible", "diligence-named",
   ])("delivers the %s source-revision wake of signed employee Work through the installed worker after disconnect", async (format) => {
+    const standingCase = offeredCases.cases.find(row => format === `rebate-standing-${row.id}`);
+    const enteredAt = new Date().toISOString();
+    const standingDeadline = standingCase && new Date(Date.parse(enteredAt) + offeredCases.originalDeadlineOffsetMs).toISOString();
+    const providerCalls: ProviderCall[] = [];
     const isAcquisition = format.startsWith("acquisition");
     const isDiligence = format.startsWith("diligence");
     const isSourcing = format.startsWith("sourcing");
@@ -1025,7 +1031,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     const timeoutFixture = format === "xlsx-timeout" || format === "sourcing-timeout";
     const earlyObservationFixture = format === "xlsx-early-observation" || format === "sourcing-early-observation";
     const zeroActionsFixture = format.endsWith("-zero-actions");
-    const executeFixture = ["xlsx-execute", "xlsx-adds-rebate-tab", "sourcing-execute", "rebate-execute", "rebate-completion-interrupted", "rebate-business-evidence", "rebate-opens-window", "rebate-wrong-credit"].includes(format)
+    const executeFixture = Boolean(standingCase) || ["xlsx-execute", "xlsx-adds-rebate-tab", "sourcing-execute", "rebate-execute", "rebate-completion-interrupted", "rebate-business-evidence", "rebate-opens-window", "rebate-wrong-credit"].includes(format)
       || removesSourcingTab || crashFixture || timeoutFixture || earlyObservationFixture || expiredCapacity;
     const temporaryEligibilityIntegration = mixedSourcing || expiryFixture || cancelFixture;
     const eligibilityIntegrationId = temporaryEligibilityIntegration ? randomUUID() : isSourcing ? null
@@ -1048,6 +1054,10 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           postedCreditMinor: format === "rebate-wrong-credit" ? "3100" : "3200", creditPostedOn: new Date().toISOString().slice(0, 10),
         } : { ...input, status: isSourcing ? "received" : "exercised" });
         submitted++;
+        const dropAcknowledgement = standingCase?.id === "acknowledgement-lost" || standingCase?.id === "restored";
+        if (standingCase) providerCalls.push({ at: new Date().toISOString(), method: "POST", effectId: String(input.effectId),
+          status: dropAcknowledgement ? "lost" : 200, body: input });
+        if (dropAcknowledgement) { res.destroy(); return; }
         if (timeoutFixture) return;
         if (crashFixture) {
           if (lostRequestFixture) awards.delete(String(input.effectId));
@@ -1058,9 +1068,14 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         res.end(JSON.stringify({ acknowledged: true }));
       } else if (req.method === "GET" && req.url?.startsWith("/operations/")) {
         readbacks++;
-        const award = awards.get(req.url.slice("/operations/".length));
-        res.statusCode = readbackUnavailable ? 503 : award ? 200 : 404;
-        res.end(JSON.stringify(res.statusCode === 200 ? award : {}));
+        const effectId = req.url.slice("/operations/".length);
+        const award = awards.get(effectId);
+        const temporarilyUnavailable = standingCase?.id === "acknowledgement-lost" && readbacks === 1;
+        const conflicting = standingCase?.id === "still-divergent" || standingCase?.id === "divergent-readback" && readbacks === 1;
+        res.statusCode = readbackUnavailable || temporarilyUnavailable ? 503 : award ? 200 : 404;
+        const body = res.statusCode === 200 ? conflicting ? { ...award, postedCreditMinor: "3100" } : award : {};
+        if (standingCase) providerCalls.push({ at: new Date().toISOString(), method: "GET", effectId, status: res.statusCode, body });
+        res.end(JSON.stringify(body));
       } else {
         res.statusCode = 404;
         res.end("{}");
@@ -1232,7 +1247,8 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       applicationRef: "current:default",
     };
     await configureAgentProfile(tenantId, createDefaultPluginRegistry(), {
-      key: `source-wait-${format}-${runId}`, name: "Source wait worker", actor: ctx.auth,
+      key: standingCase ? `settlement-${offeredCases.cases.indexOf(standingCase)}-${runId}` : `source-wait-${format}-${runId}`,
+      name: "Source wait worker", actor: ctx.auth,
       capabilityGrants: [{ kind: "wait", capability: "wait:event" }, { kind: "check", capability: "check:objective_success" }],
       autonomyLimits: { maxActions: 1, maxQueries: 1, maxReplans: 2, maxPlannerCalls: 3, maxWallClockMs: 60_000 },
     });
@@ -1257,7 +1273,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
         ...(format === "diligence-named" ? {} : {
           activeContext: context(acquisition || diligence ? { entityType: "pe_deal", entityId: acquisition?.dealId ?? incidentalDealId } : fund),
         }),
-        budgets: { maxSteps: 8, maxActions: zeroActionsFixture ? 0 : 1, deadlineAt: new Date(Date.now() + 60_000).toISOString() },
+        budgets: { maxSteps: 8, maxActions: zeroActionsFixture ? 0 : 1, deadlineAt: standingDeadline || new Date(Date.now() + 60_000).toISOString() },
         successCondition: {
           version: 1, source: "explicit", mode: "all", statement: rebate
             ? "A terms revision is necessary but not sufficient to verify that the vendor posted the credit."
@@ -1978,6 +1994,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
           expect(await orchestrator.decide(effect.domain_action_id, tenantId, "approve", actorId, {
             role: "owner", typedConfirmation: true, expectedEffectHash: effect.semantic_hash,
           })).toMatchObject({ status: "failure", output: { staleApproval: true } });
+          let stagedWorkRead: Awaited<ReturnType<typeof http.read>> | undefined;
           const approval = rebate ? await (async () => {
             const reviewSession = await browserHttpFixture(admin, tenantId, employeeId, actorId);
             try {
@@ -1987,6 +2004,17 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
                 id: effect.domain_action_id, canCurrentEmployeeApprove: true,
                 businessEffect: expect.objectContaining({ semanticHash: effect.semantic_hash }),
               }));
+              if (standingCase) {
+                stagedWorkRead = await reviewSession.read(`works/${workId}`);
+                expect(stagedWorkRead.status).toBe(200);
+                if (process.env.FINNOR_STANDING_SETTLEMENT_ARM === "candidate") {
+                  expect(stagedWorkRead.body.work.standingSettlement[0]).toMatchObject({
+                    disposition: "awaiting_approval", effectId: effect.id,
+                    materialEventId: satisfied.matched_event_id, approvedAt: null,
+                  });
+                  expect(new Date(stagedWorkRead.body.work.standingSettlement[0].originalDeadlineAt).toISOString()).toBe(standingDeadline);
+                }
+              }
               const response = await reviewSession.request(`actions/${effect.domain_action_id}/confirm`, {
                 typedConfirmation: true, expectedEffectHash: effect.semantic_hash,
               });
@@ -1999,6 +2027,14 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
             }
           })() : await approve(effect.semantic_hash);
           expect(approval).toMatchObject({ status: "success", output: { authorized: true, queued: true } });
+          if (standingCase && stagedWorkRead && standingDeadline) {
+            await replayStandingSettlement({ row: standingCase, admin, sourceUrl: SOURCE_DATABASE_URL!, tenantId,
+              workId, objectiveLoopId, originalOwnerId: employeeId, alternateOwnerId: actorId,
+              stepId: String(approval.output.workflowStepId), effectId: effect.id, effectHash: effect.semantic_hash,
+              actionId: effect.domain_action_id, materialEventId: satisfied.matched_event_id, sourceVersionId: revision.version.id,
+              enteredAt, deadlineAt: standingDeadline, providerCalls, evidenceDirectory, sourceCut, stagedWorkRead });
+            return;
+          }
           if (executeFixture) {
             const stepId = String(approval.output.workflowStepId);
             const observeTerminalFailure = async () => {

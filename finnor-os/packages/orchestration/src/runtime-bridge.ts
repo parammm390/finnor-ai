@@ -3,6 +3,7 @@
 // executable workflow job are committed in one database transaction. Pure reads keep
 // their synchronous path and therefore do not pay queue latency.
 
+import { trackPortfolioRebateSettlementTx } from "../../db/standing-settlement";
 import {
   withTenant,
   domainActions,
@@ -212,6 +213,10 @@ export async function authorizeActionExecutionTx(
     throw new Error("Durable execution refused: command exists without a runnable step");
   }
 
+  if (params.authorizationSource === "human_approval"
+      && effect.operation.name === "exercise_eligibility_distribution" && effect.delta.values.rebateScope) {
+    await trackPortfolioRebateSettlementTx(db, params.tenantId, effect.id);
+  }
   const [claimedAction] = await db.update(domainActions).set({ status: "executing", executionStartedAt: new Date() })
     .where(and(
       eq(domainActions.tenantId, params.tenantId),

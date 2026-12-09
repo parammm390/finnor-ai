@@ -194,7 +194,41 @@ export interface IcWorkspace {
   asOf: string
 }
 
+export interface StandingSettlementView {
+  effectId: string
+  effectHash: string
+  materialEventId: string | null
+  materialEventAt: string | null
+  originalOwnerId: string
+  currentOwnerId: string
+  originalDeadlineAt: string
+  approvedAt: string | null
+  settledAt: string | null
+  currency: string
+  exposureMinor: string
+  outstandingMinor: string
+  outstandingAtDeadlineMinor: string | null
+  disposition: string
+  stepFailure: string | null
+  attempts: Array<{
+    operationId: string
+    attemptId: string
+    invocationId: string | null
+    ordinal: number
+    outcome: string | null
+    preparedAt: string | null
+    requestMayHaveLeftAt: string | null
+  }>
+  readbacks: Array<{
+    operationId: string
+    checkedAt: string
+    classification: string
+    evidence: { observed?: { postedCreditMinor?: string }; mismatches?: Array<{ path: string }> }
+  }>
+}
+
 export interface WorkAggregateView {
+  standingSettlement?: StandingSettlementView[]
   documentReview?: unknown
   read?: { limit: number; complete: boolean; truncatedTables: string[] }
   work: { id: string; status: string; initialInstruction: string; executionModel: string | null; currentOwnerId: string | null; assignedTo: string | null; createdAt: string; updatedAt: string; failure: unknown; recovery: unknown; finalOutcome: unknown }

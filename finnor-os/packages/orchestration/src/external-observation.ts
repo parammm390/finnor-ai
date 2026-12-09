@@ -13,12 +13,15 @@ import {
   withTenant,
   workflowSteps,
 } from "@finnor/db";
+import { observeExternalEffect } from "@finnor/data-platform";
+import { recordStandingSettlementReadbackTx } from "../../db/standing-settlement";
 import type { BusinessEffectSet, ExternalEffectObservation } from "@finnor/shared-types";
 import { advanceWorkflow, completeReconciledStep, completeStep, failStep, type StepObservationFence } from "@finnor/workflow-runtime/steps";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { resumeObjectiveForAction } from "./objective-loop";
+import { ELIGIBILITY_TEST_PROVIDER } from "../../tools/src/eligibility-test-provider";
 import { ingestIntegrationEvent } from "./event-waits";
-import { eligibilityTestCapacityForEffect } from "./eligibility-effect";
+import { ELIGIBILITY_ACTION, eligibilityProviderInputForEffect, eligibilityTestCapacityForEffect } from "./eligibility-effect";
 
 export interface ExternalObservationReferences {
   integrationOperationId?: string;
@@ -104,7 +107,21 @@ export async function settleExternalEffectObservation(
   )).limit(1));
   if (!loaded || !loaded.effectActionId) throw new Error("External observation does not match a tenant Business Effect/action");
   if (refs.domainActionId && refs.domainActionId !== loaded.effectActionId) throw new Error("External observation action/effect mismatch");
-  const eligibilityCapacity = eligibilityTestCapacityForEffect(loaded.effect as BusinessEffectSet);
+  const effect = loaded.effect as BusinessEffectSet;
+  const eligibilityCapacity = eligibilityTestCapacityForEffect(effect);
+  const isPortfolioRebate = effect.operation.name === ELIGIBILITY_ACTION && Boolean(effect.delta.values.rebateScope);
+  if (isPortfolioRebate) {
+    const { providerProfileDigest, ...input } = eligibilityProviderInputForEffect(effect);
+    const checked = observeExternalEffect({
+      ...observation, expected: { ...input, status: "credit_posted", postedCreditMinor: input.grossMinor },
+    });
+    if (observation.provider !== ELIGIBILITY_TEST_PROVIDER || observation.externalObjectType !== "portfolio_service_rebate_credit"
+        || observation.integrationId !== effect.bindings[0]?.tenantIntegrationId || observation.externalId !== effect.id
+        || observation.evidence.mechanism !== "read_after_write" || checked.classification !== observation.classification) {
+      throw new Error("Portfolio rebate settlement requires the independent read of its exact contracted credit");
+    }
+    observation = checked;
+  }
 
   const [integration] = await withTenant(observation.tenantId, (db) => db.select({
     id: tenantIntegrations.id,
@@ -152,7 +169,16 @@ export async function settleExternalEffectObservation(
 
       // Exact member verification is monotonic. A late poll or out-of-order event
       // cannot turn already-proven state back into uncertainty or divergence.
-      const mayAdvanceMember = member.executionState !== "verified" || observation.classification === "present";
+      const retainedDivergence = isPortfolioRebate && member.executionState === "divergent" && observation.classification === "unknown";
+      const mayAdvanceMember = !retainedDivergence && (member.executionState !== "verified" || observation.classification === "present");
+      if (isPortfolioRebate) {
+        const marker = await db.execute(sql`SELECT 1 FROM finnor_os.provider_operation_attempts a
+          JOIN finnor_os.provider_invocations i ON i.tenant_id=a.tenant_id AND i.provider_operation_attempt_id=a.id
+          WHERE a.tenant_id=${observation.tenantId}::uuid AND a.external_operation_id=${member.id}::uuid
+            AND i.request_may_have_left_at<=${checkedAt} LIMIT 1`);
+        if (!marker.rows.length) throw new Error("Portfolio rebate readback requires the original provider dispatch reservation");
+        await recordStandingSettlementReadbackTx(db, observation, member.id);
+      }
       if (mayAdvanceMember) {
         const response = {
           ...record(member.response),
@@ -296,7 +322,8 @@ export async function settleExternalEffectObservation(
       },
     };
 
-    if (!immutableVerified && !immutableCompensated) await db.update(businessEffects).set({
+    const preserveDivergence = isPortfolioRebate && currentEffect.status === "divergent" && observation.classification === "unknown";
+    if (!immutableVerified && !immutableCompensated && !preserveDivergence) await db.update(businessEffects).set({
       status: aggregateState,
       observedResult: { latestObservation: observation, operationMembers: summary },
       verification,

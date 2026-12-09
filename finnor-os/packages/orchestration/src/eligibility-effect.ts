@@ -6,6 +6,7 @@ import { PORTFOLIO_REBATE_METHOD } from "@finnor/private-equity/src/economic-orc
 import type { BusinessEffectSet } from "@finnor/shared-types";
 import { z } from "zod";
 import { eligibilityProviderOrigin, eligibilityProviderProfileDigest, eligibilityProviderInput, ELIGIBILITY_TEST_PROVIDER, rebateScopeSchema } from "../../tools/src/eligibility-test-provider";
+import { trackPortfolioRebateSettlementTx } from "../../db/standing-settlement";
 import { hasObjectiveActionReservationTx, reserveObjectiveActionTx } from "./objective-action-budget";
 
 export const ELIGIBILITY_ACTION = "exercise_eligibility_distribution";
@@ -92,9 +93,10 @@ async function eligibilityDecisionViolationTx(db: Db, action: Pick<typeof domain
   }>(sql`
     SELECT h.version_id AS "currentVersion", v.byte_sha256 AS "byteDigest",
       p.planning_snapshot->'eligibilityDecision' AS record,
-      clock_timestamp() < ${input.latestSafeDate}::timestamptz AS "withinDeadline",
+      clock_timestamp() < least(${input.latestSafeDate}::timestamptz,l.deadline_at) AS "withinDeadline",
       (u.role='owner' AND u.status='active' AND u.id=${initiatedBy}::uuid) AS "ownerAuthorized"
     FROM finnor_os.work_plan_revisions p
+    JOIN finnor_os.work_objective_loops l ON l.tenant_id=p.tenant_id AND l.id=p.objective_loop_id
     JOIN finnor_os.works w ON w.tenant_id=p.tenant_id AND w.id=p.work_id
     JOIN finnor_os.users u ON u.tenant_id=w.tenant_id AND u.id=coalesce(w.current_owner_id,w.created_by)
     JOIN finnor_os.documents d ON d.tenant_id=p.tenant_id AND d.id=${input.documentId}::uuid AND d.archived_at IS NULL
@@ -156,6 +158,11 @@ export async function stageEligibilityEffectTx(db: Db, tenantId: string, workId:
     WHERE tenant_id=${tenantId}::uuid AND work_id=${workId}::uuid AND action_type=${ELIGIBILITY_ACTION}
       AND payload->>'planRevisionId'=${planRevisionId} LIMIT 1`);
   if (existing.rows.length) return;
+  if (values.rebateScope) {
+    const duplicate = await db.execute(sql`SELECT 1 FROM finnor_os.standing_settlement_commitments
+      WHERE tenant_id=${tenantId}::uuid AND work_id=${workId}::uuid AND source_version_id=${values.versionId}::uuid`);
+    if (duplicate.rows.length) return;
+  }
   const actionId = randomUUID(), effectId = randomUUID();
   const action = { id: actionId, tenantId, workId, actionType: ELIGIBILITY_ACTION, initiatedBy: decision.principalId };
   const operation = { name: ELIGIBILITY_ACTION, class: "external_side_effect", external: true } as const;
@@ -196,6 +203,7 @@ export async function stageEligibilityEffectTx(db: Db, tenantId: string, workId:
     .where(and(eq(domainActions.tenantId, tenantId), eq(domainActions.id, actionId)));
   await db.update(workObjectiveSteps).set({ domainActionId: actionId, iterationOutcome: "awaiting_approval" })
     .where(and(eq(workObjectiveSteps.tenantId, tenantId), eq(workObjectiveSteps.id, reservation.stepId)));
+  if (values.rebateScope) await trackPortfolioRebateSettlementTx(db, tenantId, effectId);
   await db.insert(actionLog).values({ tenantId, domainActionId: actionId, step: "review_required",
     input: {}, output: { planRevisionId, decisionDigest: decision.digest },
   });

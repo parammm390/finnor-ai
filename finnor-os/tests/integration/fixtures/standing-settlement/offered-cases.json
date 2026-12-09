@@ -1,0 +1,28 @@
+{
+  "schema": "finnor.standing-settlement-offered-cases.v1",
+  "currency": "USD",
+  "exposureMinorPerCase": "3200",
+  "contractId": "vendor-service-rebate",
+  "rebateScope": {
+    "operatingEntityId": "portfolio-co",
+    "servicePeriodStart": "2025-01-01",
+    "servicePeriodEndExclusive": "2025-04-01"
+  },
+  "originalDeadlineOffsetMs": 28000,
+  "queuePollMs": 120,
+  "schedulerPollMs": 300,
+  "dbPoolMax": 8,
+  "postgresMaxConnections": 28,
+  "agentSlots": 1,
+  "providerConcurrency": 1,
+  "cases": [
+    { "id": "healthy", "fault": "none", "expected": "settle", "authorizedProviderEffects": 1 },
+    { "id": "missed-delivery", "fault": "lose the first physical workflow delivery after final signed approval", "expected": "settle", "authorizedProviderEffects": 1 },
+    { "id": "acknowledgement-lost", "fault": "accept the write, drop its HTTP response, and return 503 for the first independent read", "expected": "settle", "authorizedProviderEffects": 1 },
+    { "id": "divergent-readback", "fault": "return an incorrect posted amount on the first independent read, then the exact posted amount", "expected": "settle", "authorizedProviderEffects": 1 },
+    { "id": "reassigned", "fault": "hand off the same Work after provider acceptance, then lose its first independent read delivery", "expected": "settle", "authorizedProviderEffects": 1 },
+    { "id": "still-divergent", "fault": "every independent read contradicts the approved posted amount through the original deadline", "expected": "hold", "holdReason": "persistent_provider_discrepancy", "authorizedProviderEffects": 1 },
+    { "id": "revoked", "fault": "remove the active owner's approval role after the workflow claims the effect and before provider egress", "expected": "hold", "holdReason": "authority_withdrawn_before_egress", "authorizedProviderEffects": 0 },
+    { "id": "restored", "fault": "after provider acceptance and a lost response, lose the observation deliveries and restore the original unfinished Work from its exact database checkpoint", "expected": "settle", "authorizedProviderEffects": 1 }
+  ]
+}

@@ -1565,5 +1565,7 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/apps/worker/src/scheduler-wake.ts",
   "finnor-os/packages/db/backup.ts",
   "finnor-os/packages/db/recovery-authority.ts",
-  "finnor-os/packages/orchestration/src/underwriting-responsibility.ts"
+  "finnor-os/packages/orchestration/src/underwriting-responsibility.ts",
+  "finnor-os/packages/db/standing-settlement.ts",
+  "finnor-os/apps/worker/src/handlers/recover-standing-settlement.ts"
 ] as const;

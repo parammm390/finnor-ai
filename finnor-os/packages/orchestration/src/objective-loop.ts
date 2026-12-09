@@ -4378,15 +4378,23 @@ export async function resumeObjectiveForAction(tenantId: string, actionId: strin
     if (!action) return null;
     const [latest] = await db.select({ id: actionLog.id, timestamp: actionLog.timestamp, step: actionLog.step }).from(actionLog)
       .where(and(eq(actionLog.tenantId, tenantId), eq(actionLog.domainActionId, actionId))).orderBy(desc(actionLog.timestamp)).limit(1);
-    return { action, latest };
+    const standing = action.actionType === ELIGIBILITY_ACTION && action.status === "completed"
+      ? (await db.execute<{ effect_id: string; settled_at: string }>(sql`
+          SELECT effect_id,settled_at FROM finnor_os.standing_settlement_commitments
+          WHERE tenant_id=${tenantId}::uuid AND action_id=${actionId}::uuid AND settled_at IS NOT NULL
+        `)).rows[0]
+      : undefined;
+    return { action, latest, standing };
   });
   if (!actionEvent) return false;
   const normalized = await ingestIntegrationEvent({
     tenantId,
     source: "objective_action_runtime",
-    sourceEventId: `action:${actionId}:${actionEvent.latest?.id ?? actionEvent.action.status}`,
+    sourceEventId: actionEvent.standing
+      ? `action:${actionId}:settled:${actionEvent.standing.effect_id}`
+      : `action:${actionId}:${actionEvent.latest?.id ?? actionEvent.action.status}`,
     eventType: "action.state_changed",
-    occurredAt: actionEvent.latest?.timestamp ?? new Date(),
+    occurredAt: actionEvent.standing ? new Date(actionEvent.standing.settled_at) : actionEvent.latest?.timestamp ?? new Date(),
     workId: actionEvent.action.workId,
     domainActionId: actionId,
     resource: { type: "domain_action", id: actionId },
@@ -4395,6 +4403,49 @@ export async function resumeObjectiveForAction(tenantId: string, actionId: strin
     trustClass: "trusted_runtime",
   });
   if (normalized.matchedWaitIds.length > 0) return true;
+  if (actionEvent.standing && !actionEvent.action.objectiveStepId) {
+    // A material-triggered rebate reserves the action from the Objective side.
+    // Recovery can settle it after its initial wait has already been consumed by
+    // an uncertain read. Wake the exact current plan from the durable receipt.
+    const resumed = await withTenant(tenantId, async db => {
+      await lockTenantMaterialCutTx(db, tenantId);
+      const result = await db.execute<{
+        id: string; work_id: string; work_input_id: string; step_count: number; revision: number;
+      }>(sql`
+        SELECT o.id,o.work_id,p.work_input_id,o.step_count,o.revision
+        FROM finnor_os.standing_settlement_commitments c
+        JOIN finnor_os.work_plan_revisions p ON p.tenant_id=c.tenant_id AND p.id=c.plan_revision_id AND p.work_id=c.work_id
+        JOIN finnor_os.work_objective_loops o ON o.tenant_id=p.tenant_id AND o.id=p.objective_loop_id AND o.work_id=p.work_id
+        JOIN finnor_os.work_objective_steps s ON s.tenant_id=o.tenant_id AND s.objective_loop_id=o.id
+          AND s.work_id=o.work_id AND s.domain_action_id=c.action_id AND s.objective_revision=o.revision
+        JOIN finnor_os.works w ON w.tenant_id=o.tenant_id AND w.id=o.work_id
+        WHERE w.status IN ('waiting','awaiting_approval','executing') AND c.tenant_id=${tenantId}::uuid AND c.action_id=${actionId}::uuid AND c.settled_at IS NOT NULL
+          AND p.status='active' AND s.budget_reservation_kind='action'
+          AND o.state IN ('awaiting_approval','waiting') AND o.deadline_at>clock_timestamp()
+          AND NOT EXISTS (
+            SELECT FROM finnor_os.work_event_waits wait
+            WHERE wait.tenant_id=o.tenant_id AND wait.objective_loop_id=o.id AND wait.status='waiting'
+              AND wait.domain_action_id IS DISTINCT FROM c.action_id
+          )
+        FOR NO KEY UPDATE OF o
+      `);
+      const current = result.rows[0];
+      if (!current) return false;
+      const now = new Date();
+      await transitionWorkTx(db, tenantId, current.work_id, "executing", "standing_settlement_observed", {
+        objectiveLoopId: current.id, actionId, businessEffectId: actionEvent.standing!.effect_id,
+      }, { expectedWorkInputId: current.work_input_id });
+      await db.update(workObjectiveLoops).set({
+        state: "continue", nextRunAt: now, updatedAt: now,
+        reason: "The original rebate has independently verified settlement.",
+        nextStep: "Evaluate the current Objective against the exact provider receipt.",
+      }).where(and(eq(workObjectiveLoops.tenantId, tenantId), eq(workObjectiveLoops.id, current.id)));
+      return scheduleIterationTx(db, {
+        tenantId, id: current.id, workId: current.work_id, stepCount: current.step_count, revision: current.revision,
+      }, now);
+    });
+    if (resumed) return true;
+  }
   const loop = await withTenant(tenantId, async (db) => {
     const [action] = await db.select({ objectiveStepId: domainActions.objectiveStepId }).from(domainActions).where(and(eq(domainActions.tenantId, tenantId), eq(domainActions.id, actionId))).limit(1);
     if (!action?.objectiveStepId) return null;

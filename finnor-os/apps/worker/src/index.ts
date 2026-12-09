@@ -61,6 +61,7 @@ import { scanConnectionHealth } from "./handlers/scan-connection-health";
 import { releaseProbe } from "./handlers/release-probe";
 import { syncSource, syncSources } from "./handlers/sync-source";
 import { observeExternalEffectHandler } from "./handlers/observe-external-effect";
+import { recoverStandingSettlement } from "./handlers/recover-standing-settlement";
 import { maintainIntegrationSubscriptions } from "./handlers/maintain-integration-subscriptions";
 import { runCapabilityProvider } from "./handlers/run-capability-provider";
 import { materializeArtifactVersion } from "./handlers/materialize-artifact-version";
@@ -152,6 +153,7 @@ export function createWorker(): JobQueue {
   queue.register("run_objective_iteration", runObjectiveIteration, PRODUCTION_JOB_CONTRACTS.run_objective_iteration);
   queue.register("compact_employee_conversation_v1", compactEmployeeConversationJob, PRODUCTION_JOB_CONTRACTS.compact_employee_conversation_v1);
   queue.register("run_workforce_assignment", runWorkforceAssignment, PRODUCTION_JOB_CONTRACTS.run_workforce_assignment);
+  queue.register("recover_standing_settlement", recoverStandingSettlement, PRODUCTION_JOB_CONTRACTS.recover_standing_settlement);
   queue.register("recover_objectives", recoverObjectives, PRODUCTION_JOB_CONTRACTS.recover_objectives);
   queue.register("run_computer_task", runComputerTask, PRODUCTION_JOB_CONTRACTS.run_computer_task);
   queue.register("recover_computer_tasks", recoverComputerTasks, PRODUCTION_JOB_CONTRACTS.recover_computer_tasks);
@@ -175,6 +177,7 @@ export function createWorker(): JobQueue {
 // Scan handlers retain their normal queue and authority checks. The trigger
 // identifies which durable deadlines also receive the faster indexed poll.
 export const ACTIVE_SCHEDULED_SCANS: ScheduledScan[] = [
+  { type: "recover_standing_settlement", trigger: "deadline", intervalHours: 1 / 6, payload: tenantId => ({ tenantId }) },
   { type: "recover_objectives", trigger: "deadline", intervalHours: 1 / 6, payload: (tenantId) => ({ tenantId }) },
   { type: "recover_computer_tasks", trigger: "state", intervalHours: 1 / 6, payload: (tenantId) => ({ tenantId }) },
   { type: "scan_approval_expiry", trigger: "deadline", intervalHours: 1, payload: (tenantId) => ({ tenantId }) },

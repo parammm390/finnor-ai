@@ -1,3 +1,4 @@
+import { readStandingSettlement } from "../../../../../../packages/db/standing-settlement";
 import { autonomyEvaluations, outcomePackRuns, reconcileWorkStatus, withTenant, workAggregate } from "@finnor/db";
 import { FinancialDocumentReviewReceiptSchema, type FinancialDocumentReview } from "@finnor/shared-types";
 import { and, desc, eq } from "drizzle-orm";
@@ -101,7 +102,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       }).from(autonomyEvaluations).where(and(eq(autonomyEvaluations.tenantId, ctx.tenantId), eq(autonomyEvaluations.outcomePackRunId, run.id))).orderBy(desc(autonomyEvaluations.evaluatedAt), desc(autonomyEvaluations.id)).limit(1);
       return { ...run, latestAutonomyDecision: evaluation ?? null };
     });
-    return Response.json({ work: { ...work, outcomePack, ...(documentReview ? { documentReview } : {}) } },
+    const standingSettlement = await readStandingSettlement(ctx.tenantId, id, ctx.employeeId ?? ctx.userId);
+    return Response.json({ work: { ...work, outcomePack, standingSettlement, ...(documentReview ? { documentReview } : {}) } },
       { headers: privateHeaders });
   } catch (err) {
     if (err instanceof PeDomainError && err.code === "PE_ENTITY_NOT_FOUND")

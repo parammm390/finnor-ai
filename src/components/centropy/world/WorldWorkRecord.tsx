@@ -3,7 +3,8 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { ArrowRight, RefreshCw, ShieldCheck } from "lucide-react"
 import { centropyGet } from "@/components/centropy/lib/api"
-import type { WorkAggregateView } from "@/components/centropy/product/contracts"
+import type { StandingSettlementView, WorkAggregateView } from "@/components/centropy/product/contracts"
+import { exactCapitalAmount } from "../canvas/capital-formation-view"
 import { CausalReplayPanel } from "../canvas/CausalReplayPanel"
 import { PendingEffects } from "../thread/PendingEffects"
 import { HumanControlDesk } from "../controls/HumanControlDesk"
@@ -38,6 +39,55 @@ function summary(value: unknown): string | null {
   }
   const fields = Object.entries(data).filter(([key, entry]) => !/id$|hash$|ref/i.test(key) && (typeof entry === "string" || typeof entry === "boolean" || typeof entry === "number"))
   return fields.length ? fields.slice(0, 4).map(([key, entry]) => `${label(key)}: ${displayValue(entry as string | boolean | number)}`).join(" · ") : null
+}
+
+function SettlementCommitments({ commitments }: { commitments: StandingSettlementView[] }) {
+  if (!commitments.length) return null
+  return <section className="ct-world-work__section" aria-label="Standing settlement">
+    <h4>Standing settlement</h4>
+    {commitments.map(commitment => {
+      const digits = new Intl.NumberFormat(undefined, { style: "currency", currency: commitment.currency })
+        .resolvedOptions().maximumFractionDigits ?? 2
+      const amount = (minor: string) => exactCapitalAmount(minor, digits, commitment.currency)
+      const originalDeadline = new Date(commitment.originalDeadlineAt)
+      return <article key={commitment.effectId}>
+        <div className="ct-world-work__action-head">
+          <strong>Portfolio rebate</strong>
+          <span>{label(commitment.disposition)}</span>
+        </div>
+        <p>Original deadline <time dateTime={commitment.originalDeadlineAt}>{originalDeadline.toLocaleString()}</time></p>
+        <p><strong>{amount(commitment.outstandingMinor)}</strong> outstanding of {amount(commitment.exposureMinor)}
+          {commitment.outstandingAtDeadlineMinor !== null
+            ? <> · {amount(commitment.outstandingAtDeadlineMinor)} outstanding at the deadline</> : null}</p>
+        {commitment.stepFailure ? <p>{commitment.stepFailure}</p> : null}
+        <details className="ct-record-controls">
+          <summary>Effect, attempts and independent readbacks</summary>
+          <div className="ct-world-work__proof">
+            <small>Effect <code>{commitment.effectId}</code></small>
+            <small>Authorized effect hash <code>{commitment.effectHash}</code></small>
+            {commitment.materialEventId ? <small>Material event <code>{commitment.materialEventId}</code>
+              {commitment.materialEventAt ? <> · {displayValue(commitment.materialEventAt)}</> : null}</small> : null}
+            {commitment.approvedAt ? <small>Approved {displayValue(commitment.approvedAt)}</small> : null}
+            <small>Original owner <code>{commitment.originalOwnerId}</code></small>
+            {commitment.currentOwnerId !== commitment.originalOwnerId
+              ? <small>Current owner <code>{commitment.currentOwnerId}</code></small> : null}
+            {commitment.attempts.map(attempt => <small key={attempt.invocationId ?? attempt.attemptId}>
+              Attempt {attempt.ordinal} · {label(attempt.outcome ?? "prepared")} · <code>{attempt.operationId}</code>
+              {attempt.requestMayHaveLeftAt ? <> · dispatch marked {displayValue(attempt.requestMayHaveLeftAt)}</> : null}
+            </small>)}
+            {commitment.readbacks.map(readback => <small key={`${readback.operationId}:${readback.checkedAt}:${readback.classification}`}>
+              Independent readback · {label(readback.classification)} · {displayValue(readback.checkedAt)}
+              {typeof readback.evidence.observed?.postedCreditMinor === "string"
+                ? <> · {amount(readback.evidence.observed.postedCreditMinor)} observed</> : null}
+              {readback.evidence.mismatches?.length
+                ? <> · Differences in {readback.evidence.mismatches.map(field => field.path).join(", ")}</> : null}
+            </small>)}
+            {commitment.settledAt ? <small>Settlement recorded {displayValue(commitment.settledAt)}</small> : null}
+          </div>
+        </details>
+      </article>
+    })}
+  </section>
 }
 
 function WorkToolsDisclosure({ children }: { children: ReactNode }) {
@@ -94,6 +144,7 @@ export function WorldWorkRecord({ workId, root, onChanged }: { workId: string; r
       {root ? <LiveInstitutionalControl root={root} focus={canonicalRootFocus(root)} workId={workId} label="This Work's canonical investment context" onChanged={onChanged} /> : null}
       <div className="ct-world-work__metrics"><div><span>Work</span><strong>{label(aggregate.work.status)}</strong></div><div><span>Verified effects</span><strong>{verified.length} / {aggregate.businessEffects.length}</strong></div><div><span>Finalized receipts</span><strong>{finalized.length} / {aggregate.receipts.length}</strong></div></div>
       <p className="ct-world-work__objective">{aggregate.work.initialInstruction}</p>
+      <SettlementCommitments commitments={aggregate.standingSettlement ?? []} />
       {root?.entityType === "pe_deal" ? <SharedWorkPanel key={`z1:${scope.key}`} root={{entityType:"pe_deal",entityId:root.entityId}} workId={workId} /> : null}
       <ClosingProgrammePanel key={workId} workId={workId} onChanged={onChanged} />
       <RealWorldServicePanel key={`service:${scope.key}`} workId={workId} />
