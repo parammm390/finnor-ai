@@ -11,6 +11,7 @@ import { seed, SEED_TENANT_ID } from "../../packages/db/seed";
 import { withTenant, closePool, tenants } from "@finnor/db";
 import { eq } from "drizzle-orm";
 import { dumpAllTables, restoreAllTables, verifyRestoredDatabase } from "../../packages/db/backup";
+import { installVerticalFixtureSeam } from "../vertical-fixture-seam";
 
 const SOURCE_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
 // This is a real schema-wide round trip, not a unit fixture. Keep enough headroom
@@ -67,6 +68,7 @@ describe.skipIf(!available)("backup/restore round-trip (A4.T4, no pg_dump depend
       }
     } finally { await provision.end(); }
     await migrate(targetUrl(targetDb));
+    await installVerticalFixtureSeam(targetUrl(targetDb));
   }, BACKUP_RESTORE_TIMEOUT_MS);
 
   afterAll(async () => {

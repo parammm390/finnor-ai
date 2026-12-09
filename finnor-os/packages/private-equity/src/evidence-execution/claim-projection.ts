@@ -28,12 +28,12 @@ export function affectedClaims(program:DerivationProgram,outputs:readonly string
  const changed=new Set(changedKeys),nodes=new Set(program.nodes.map(n=>n.id)),affected=new Set<string>();
  for(const key of changed){
   const matches=dependencies.filter(dep=>dep.key===key);
-  if(matches.length!==1||!matches[0]!.nodeIds.length||matches[0]!.nodeIds.some(id=>!nodes.has(id)))return [...outputs];
+  if(matches.length!==1||!matches[0]!.nodeIds.length||matches[0]!.nodeIds.some((id:string)=>!nodes.has(id)))return [...outputs];
   for(const id of matches[0]!.nodeIds)affected.add(id);
  }
  return outputs.filter(output=>{
   const cone=claimCone(program,output);
-  return !cone.complete||cone.transformations.some(node=>affected.has(node.id));
+  return !cone.complete||cone.transformations.some((node:Node)=>affected.has(node.id));
  });
 }
 
@@ -88,14 +88,14 @@ export function projectCurrentClaims(d:ClaimDerivation,outputs:readonly string[]
    coverage.status==='COMPLETE'||(coverage.reasons.length===1&&(
     (source.kind==='artifact'&&coverage.reasons[0]==='EXACT_REGISTERED_DOCUMENT_VALUE_ABSENT')||
     (source.kind==='metric'&&coverage.reasons[0]==='EXACT_SUBJECT_METRIC_PERIOD_UNIT_CURRENCY_UNAVAILABLE')))));
-  const completeHandles=inputs.length===inputIds.size&&new Set(inputs.map(input=>input.inputId)).size===inputIds.size;
+  const completeHandles=inputs.length===inputIds.size&&new Set(inputs.map((input:ClaimInput)=>input.inputId)).size===inputIds.size;
   const completeDependencies=cone.sources.every((node:Node)=>{
    const handle=node.op==='source'?handles.find((h:EvidenceHandle)=>h.inputId===node.inputId):undefined;
-   return !!handle?.dependencies.length&&handle.dependencies.every(dep=>
-    d.invalidationKeys.some(pin=>pin.key===dep.key&&pin.revision===dep.revision&&pin.nodeIds.includes(node.id)));
+   return !!handle?.dependencies.length&&handle.dependencies.every((dep:EvidenceDependency)=>
+    d.invalidationKeys.some((pin:EvidenceDependency)=>pin.key===dep.key&&pin.revision===dep.revision&&pin.nodeIds.includes(node.id)));
   });
-  const represented=new Set(inputs.flatMap(input=>input.witnesses.map(w=>w.id)));
-  const pinned=!!output&&inputs.every(input=>input.witnesses.length>0)&&output.witnessIds.length>0&&output.witnessIds.every(id=>represented.has(id));
+  const represented=new Set(inputs.flatMap((input:ClaimInput)=>input.witnesses.map((w:EvidenceWitness)=>w.id)));
+  const pinned=!!output&&inputs.every((input:ClaimInput)=>input.witnesses.length>0)&&output.witnessIds.length>0&&output.witnessIds.every((id:string)=>represented.has(id));
   const presence=missing?'MISSING':completeHandles&&handles.length>0&&handles.every((handle:EvidenceHandle)=>handle.coverage.rowCount>0)?'PRESENT':'UNKNOWN';
   const required=[
    ...handles.flatMap((handle:EvidenceHandle)=>['raw-fields:'+handle.inputId,'coverage:'+handle.inputId,...(handle.source.kind==='metric'?['count:'+handle.inputId]:[])]),

@@ -10,7 +10,7 @@ import { installVerticalFixtureSeam } from "../vertical-fixture-seam";
 vi.mock("../../apps/api/lib/orchestrator", () => ({
   getOrchestrator: () => ({ handleInstructionResult: async () => ({ actions: [], answer: "Synthetic response" }) }),
 }));
-vi.mock("../../apps/api/lib/worker-readiness", () => ({ requireWorkerFleetReady: async () => {} }));
+vi.mock("../../apps/api/lib/worker-readiness", () => ({ requireWorkerFleetReady: async () => {}, requireInteractiveWorkerReady: async () => {} }));
 vi.mock("../../apps/api/lib/backpressure", () => ({ enforceBatchBackpressure: async () => {} }));
 
 vi.mock("@finnor/memory", () => ({

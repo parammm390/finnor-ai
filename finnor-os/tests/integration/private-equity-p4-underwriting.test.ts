@@ -734,7 +734,7 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
       underwritingRepository.assertRecurringUnderwritingEvidenceCurrentTx(ctxA, { baselineRunId: run.id, sourceRunId: run.id }, client));
     await expect(checkIcBasis()).resolves.toBe(true);
     await expect(checkRecurringBasis()).resolves.toBeUndefined();
-    await put("Earnings", "Starting from seller adjusted EBITDA of 17, remove 3 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.", qoe);
+    const qoe2 = await put("Earnings", "Starting from seller adjusted EBITDA of 17, remove 3 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.", qoe);
     await expect(checkIcBasis()).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
     await expect(checkRecurringBasis()).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
     const fresh = await runCitedEntryUnderwriting(ctxA, {
@@ -773,7 +773,7 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
     await expect(selectPrimaryIcUnderwritingRun(ctxA, reselect)).resolves.toMatchObject({
       changed: false, idempotent: true, row: { version: 1, primaryUnderwritingRunId: fresh.id },
     });
-    await put("Earnings", "Starting from seller adjusted EBITDA of 16, remove 4 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.", qoe);
+    await put("Earnings", "Starting from seller adjusted EBITDA of 16, remove 4 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.", qoe2);
     await expect(checkFreshIcBasis()).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
     await expect(selectPrimaryIcUnderwritingRun(ctxA, reselect)).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
     await expect(getIcWorkspace(ctxA, { icCaseId })).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
