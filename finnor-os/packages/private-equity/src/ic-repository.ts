@@ -356,6 +356,7 @@ async function inspectUnderwritingBasisTx(
   runId: string,
   policy: IcPolicySnapshot,
   projectBlocked = false,
+  allowSupersededExhibit = false,
 ): Promise<IcUnderwritingBasis> {
   const row = (await client.query<SqlRow>(
     `SELECT id::text,tenant_id::text,investment_case_id::text,model_version_id::text,scenario_id::text,work_id::text,
@@ -371,9 +372,14 @@ async function inspectUnderwritingBasisTx(
     try {
       await assertEvidenceRunTransactionCurrent(client, tenantId, runId);
     } catch (error) {
-      if (!projectBlocked || !(error instanceof Error)
-        || (!(error instanceof PeDomainError) && !/^[A-Z][A-Z_0-9]+$/.test(error.message))) throw error;
-      blockers.push("UNDERWRITING_SOURCE_NOT_CURRENT");
+      if (error instanceof PeDomainError && error.code === "ENTRY_SOURCE_SUPERSEDED") {
+        if (!allowSupersededExhibit) throw error;
+        blockers.push(error.code);
+      } else {
+        if (!projectBlocked || !(error instanceof Error)
+          || (!(error instanceof PeDomainError) && !/^[A-Z][A-Z_0-9]+$/.test(error.message))) throw error;
+        blockers.push("UNDERWRITING_SOURCE_NOT_CURRENT");
+      }
     }
   }
   const checks = Array.isArray(row.checks) ? row.checks.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object" && !Array.isArray(item)) : [];
@@ -1019,14 +1025,15 @@ export async function selectPrimaryIcUnderwritingRun(ctx: PeMutationContext, inp
   assertPeUuid(input.underwritingRunId, "underwritingRunId");
   return peTransaction(bound, async (_db, client) => {
     const process = await loadCaseForUpdate(client, bound.auth.tenantId, input.icCaseId);
+    const sameRun = process.primary_underwriting_run_id === input.underwritingRunId.toLowerCase();
     expectedVersion(Number(process.version), input.expectedCaseVersion, "ICCase");
     await requirePacketRevisionTx(client, process, input);
-    if (process.primary_underwriting_run_id === input.underwritingRunId) return mutation(process, false, true);
-    if (["DECIDED", "WITHDRAWN", "SUPERSEDED"].includes(process.state)) {
+    if (!sameRun && ["DECIDED", "WITHDRAWN", "SUPERSEDED"].includes(process.state)) {
       throw new PeDomainError("IC_TERMINAL", "An underwriting run cannot be selected into a terminal IC case");
     }
     const policy = await policyForCase(client, bound.auth.tenantId, process.id);
     await requireEligibleUnderwritingBasisTx(client, bound.auth.tenantId, process.investment_case_id, input.underwritingRunId, policy.snapshot);
+    if (sameRun) return mutation(process, false, true);
     const invalidate = ["READY_FOR_VOTE", "VOTING", "CONDITIONS_PENDING"].includes(process.state);
     const updated = (await client.query<SqlRow>(
       `UPDATE finnor_os.pe_ic_cases SET primary_underwriting_run_id=$3,current_recommendation_id=NULL,
@@ -1579,6 +1586,7 @@ export async function recordIcVote(ctx: PeMutationContext, input: {
       [bound.auth.tenantId, input.recommendationId, actorId],
     )).rows[0];
     if (competing) throw new PeDomainError("IC_VOTE_ALREADY_RECORDED", "Member already has one immutable effective Vote for this Recommendation revision", { voteId: competing.id });
+    await requireVotingBasisTx(client, process, input);
     const row = (await client.query<SqlRow>(
       `INSERT INTO finnor_os.pe_ic_votes(
         id,tenant_id,deal_id,investment_case_id,ic_case_id,recommendation_id,memo_id,underwriting_run_id,
@@ -2729,6 +2737,7 @@ export async function listIcCases(ctx: PeMutationContext, input: { limit?: numbe
 export async function getIcWorkspace(ctx: PeMutationContext, input: {
   icCaseId: string;
   asOf?: string;
+  allowSupersededExhibit?: boolean;
 }): Promise<IcWorkspaceReadModel> {
   assertPeUuid(input.icCaseId, "icCaseId");
   const requestedAt = input.asOf ? new Date(input.asOf) : null;
@@ -2878,21 +2887,23 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
         String(process.primaryUnderwritingRunId),
         policySnapshot,
         true,
+        input.allowSupersededExhibit,
       )
       : null;
+    const staleExhibit = underwritingBasis?.blockers.includes("ENTRY_SOURCE_SUPERSEDED") ?? false;
     const underwriting = underwritingBasis ? (() => {
       const shaped = shapePeRow(underwritingBasis.row);
       delete shaped.checks;
       return {
         run: shaped,
-        checks: underwritingBasis.checks,
+        checks: staleExhibit ? [] : underwritingBasis.checks,
         eligibleUnderPinnedPolicy: underwritingBasis.eligible,
         eligibilityBlockers: underwritingBasis.blockers,
       };
     })() : null;
     const packetRevision = requestedAt ? null : await readPacketRevisionTx(client, processRaw as IcCaseRow, at, underwritingBasis);
     let aggregation: IcAggregationResult | null = null;
-    if (currentRecommendation && process.currentMemoId && process.primaryUnderwritingRunId) {
+    if (!staleExhibit && currentRecommendation && process.currentMemoId && process.primaryUnderwritingRunId) {
       const expiredVerifications = await expiredConditionVerificationsTx(client, ctx.auth.tenantId, input.icCaseId, queryAt);
       aggregation = aggregateIcDecision({
         asOf: at.toISOString(),
@@ -2997,8 +3008,13 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
     for (const key of ["markReadyForVote", "openVoting", "recordVote", "prepareDecisionProposal", "closeVoting", "finalizeDecision"]) {
       controlBlockers[key] = [...new Set([...controlBlockers[key]!, ...packetBlockers])];
     }
+    if (staleExhibit) {
+      for (const [control, blockers] of Object.entries(controlBlockers)) {
+        if (!blockers.includes("ENTRY_SOURCE_SUPERSEDED")) controlBlockers[control] = [...blockers, "ENTRY_SOURCE_SUPERSEDED"];
+      }
+    }
     const controls = Object.fromEntries(Object.entries(controlBlockers).map(([key, blockers]) => [key, blockers.length === 0]));
-    const readinessBlockers = state === "CONDITIONS_PENDING"
+    const readinessBlockers = state === "CONDITIONS_PENDING" && !staleExhibit
       ? (aggregation?.process.blockers ?? ["AGGREGATION_UNAVAILABLE"])
       : commonBasisBlockers;
     return {
@@ -3021,8 +3037,8 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
       decision,
       decisionProof,
       readiness: {
-        votingEligible: controls.openVoting === true,
-        decisionEligible: state === "CONDITIONS_PENDING" && currentProposalExact && (aggregation?.process.status === "PROCESS_ELIGIBLE"),
+        votingEligible: !staleExhibit && controls.openVoting === true,
+        decisionEligible: !staleExhibit && state === "CONDITIONS_PENDING" && currentProposalExact && (aggregation?.process.status === "PROCESS_ELIGIBLE"),
         blockers: [...new Set([...readinessBlockers, ...packetBlockers])],
         aggregation,
       },

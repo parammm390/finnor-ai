@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import { CentropyApiError, centropyGet, centropyPostRead } from "@/components/centropy/lib/api"
 import type { PeWorldRootRef, CompanyBrainProjection } from "@/components/centropy/pe/contracts"
-import type { IcWorkspace, UnderwritingWorkspace, WorkAggregateView } from "@/components/centropy/product/contracts"
+import type { IcWorkspace, UnderwritingRun, UnderwritingWorkspace, WorkAggregateView } from "@/components/centropy/product/contracts"
 import { verifiedWorkDeck, verifiedWorkIcCase } from "./work-deck-model"
 import { onBusinessInvalidation } from "../lib/business-invalidation"
 import { usePrivateRequestScope } from "../lib/use-private-request-scope"
@@ -40,7 +40,7 @@ function observeSource(
 }
 
 /** Loads only sources relevant to the selected Investigation. Previous data is never shown for a different identity. */
-export function useCanvasSources(workId: string | null, root: PeWorldRootRef | null, enabled: boolean, revision: number, underwritingRevision = 0, icCaseOverride: string | null = null, completedInstructionId: string | null = null) {
+export function useCanvasSources(workId: string | null, root: PeWorldRootRef | null, enabled: boolean, revision: number, underwritingRevision = 0, icCaseOverride: string | null = null, icAsOf: string | null | false = null, completedInstructionId: string | null = null) {
   const rootType = root?.entityType
   const rootId = root?.entityId
   const rootKey = rootType && rootId ? `${rootType}:${rootId}` : null
@@ -52,18 +52,21 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
   const graphEnabled = enabled && graphAllowed
   const [work, setWork] = useState<SourceState<WorkAggregateView>>(idle)
   const [projection, setProjection] = useState<SourceState<CompanyBrainProjection>>(idle)
-  const [underwriting, setUnderwriting] = useState<SourceState<UnderwritingWorkspace>>(idle)
+  const [underwriting, setUnderwriting] = useState<SourceState<UnderwritingWorkspace & { exactPin?: UnderwritingRun }>>(idle)
   const [ic, setIc] = useState<SourceState<IcWorkspace>>(idle)
   const [invalidations, setInvalidations] = useState({ work: 0, companyBrain: 0, underwriting: 0, ic: 0 })
   const currentProjection = graphEnabled && projection.key === rootKey && projection.scope === graphScopeKey ? projection : idle<CompanyBrainProjection>()
   const dealId = root?.entityType === "pe_deal" ? root.entityId : null
-  const caseId = currentProjection.data?.nodes.find((node) => node.type === "pe_investment_case")?.ref.id ?? null
   const currentWork = workEnabled && work.key === workId && work.scope === workScopeKey ? work : idle<WorkAggregateView>()
   const workDeck = verifiedWorkDeck(currentWork.data, dealId)
   const workIcCaseId = verifiedWorkIcCase(currentWork.data, dealId)
-  const icCaseId = dealId && icCaseOverride ? icCaseOverride : workIcCaseId
+  const icCaseId = icAsOf === false ? null : dealId && icCaseOverride ? icCaseOverride : workIcCaseId
     ?? workDeck?.caseId
     ?? currentProjection.data?.nodes.find((node) => node.type === "pe_ic_case")?.ref.id ?? null
+  const icKey = icCaseId ? `${icCaseId}:${icAsOf ?? "live"}` : null
+  const currentIc = enabled && ic.scope === scopeKey && ic.key === icKey ? ic : idle<IcWorkspace>()
+  const caseId = currentIc.data?.case.investmentCaseId ?? currentProjection.data?.nodes.find((node) => node.type === "pe_investment_case")?.ref.id ?? null
+  const pinId = currentIc.data?.case.primaryUnderwritingRunId
 
   useEffect(() => {
     if (!enabled) return
@@ -128,32 +131,37 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
         const result = await centropyGet<UnderwritingWorkspace>(`investment-cases/${caseId}/underwriting`)
         if (!scope.isCurrent()) return
         if (result.investmentCase?.id !== caseId || (dealId && result.investmentCase.dealId !== dealId) || result.complete !== true || !Array.isArray(result.runs) || !Array.isArray(result.models)) throw new Error("Underwriting response did not match the selected Deal and Investment Case")
-        setUnderwriting({ data: result, status: "ready", error: null, key: caseId, scope: scopeKey })
+        const pinInWorkspace = result.runs.some(run => run.id === pinId) || result.invalidatedRuns?.some(run => run.id === pinId)
+        const exactPin = pinId && !pinInWorkspace
+          ? await centropyGet<UnderwritingRun>(`underwriting/runs/${pinId}`, undefined, scope.signal).catch(() => undefined)
+          : undefined
+        if (!scope.isCurrent()) return
+        setUnderwriting({ data: { ...result, exactPin }, status: "ready", error: null, key: caseId, scope: scopeKey })
       } catch (cause) {
         if (scope.isCurrent()) setUnderwriting({ data: null, status: "error", error: userMessage(cause, "Underwriting unavailable"), key: caseId, scope: scopeKey })
       }
     })
-  }, [enabled, revision, underwritingRevision, invalidations.underwriting, caseId, dealId, scopeKey, isCurrent])
+  }, [enabled, revision, underwritingRevision, invalidations.underwriting, caseId, dealId, pinId, scopeKey, isCurrent])
 
   useEffect(() => {
-    if (!enabled || !icCaseId) { setIc(idle()); return }
-    setIc((previous) => ({ data: previous.key === icCaseId && previous.scope === scopeKey ? previous.data : null, key: icCaseId, scope: scopeKey, status: "loading", error: null }))
+    if (!enabled || !icCaseId || !icKey) { setIc(idle()); return }
+    setIc((previous) => ({ data: previous.key === icKey && previous.scope === scopeKey ? previous.data : null, key: icKey, scope: scopeKey, status: "loading", error: null }))
     return observeSource(() => isCurrent(scopeKey), async (scope) => {
       try {
-        const result = await centropyGet<IcWorkspace>(`private-equity/ic/cases/${icCaseId}`)
+        const result = await centropyGet<IcWorkspace>(`private-equity/ic/cases/${icCaseId}`, icAsOf ? { asOf: icAsOf } : undefined, scope.signal)
         if (!scope.isCurrent()) return
         if (result.case?.id !== icCaseId || (dealId && result.case.dealId !== dealId) || !result.readiness || !Array.isArray(result.readiness.blockers) || !Array.isArray(result.questions)) throw new Error("IC response did not match the selected Deal and case")
-        setIc({ data: result, status: "ready", error: null, key: icCaseId, scope: scopeKey })
+        setIc({ data: result, status: "ready", error: null, key: icKey, scope: scopeKey })
       } catch (cause) {
-        if (scope.isCurrent()) setIc({ data: null, status: "error", error: userMessage(cause, "IC unavailable"), key: icCaseId, scope: scopeKey })
+        if (scope.isCurrent()) setIc({ data: null, status: "error", error: userMessage(cause, "IC unavailable"), key: icKey, scope: scopeKey })
       }
     })
-  }, [enabled, revision, invalidations.ic, icCaseId, dealId, scopeKey, isCurrent])
+  }, [enabled, revision, invalidations.ic, icCaseId, icKey, icAsOf, dealId, scopeKey, isCurrent])
 
   return {
     work: currentWork,
     projection: currentProjection,
-    underwriting: enabled && underwriting.scope === scopeKey && underwriting.key === caseId ? underwriting : idle<UnderwritingWorkspace>(),
-    ic: enabled && ic.scope === scopeKey && ic.key === icCaseId ? ic : idle<IcWorkspace>(),
+    underwriting: enabled && underwriting.scope === scopeKey && underwriting.key === caseId ? underwriting : idle<UnderwritingWorkspace & { exactPin?: UnderwritingRun }>(),
+    ic: currentIc,
   }
 }
