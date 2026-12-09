@@ -10,12 +10,13 @@ type Anchor = { id: string; hash: string; kind: string }
 
 export function ArtifactRecordControls({ documentId, versionId, kind, anchors }: { documentId: string; versionId: string; kind: string; anchors: Anchor[] }) {
   const id = useId()
-  const [selectedId, setSelectedId] = useState(anchors.find((node) => ["cell", "paragraph", "shape", "tableCell"].includes(node.kind))?.id ?? anchors[0]?.id ?? "")
-  const selected = anchors.find((node) => node.id === selectedId)
+  const [chosen, setChosen] = useState<Anchor | null>(null)
+  const options = chosen && !anchors.some(node => node.id === chosen.id) ? [chosen, ...anchors] : anchors
+  const selected = chosen ?? options.find(node => ["cell", "paragraph", "shape", "tableCell"].includes(node.kind)) ?? options[0]
   const routes = ["artifact-templates", "documents/:id/artifact/bindings", "documents/:id/artifact/lineage", "documents/:id/artifact/publish", ...(["xlsx", "xlsm"].includes(kind) ? ["documents/:id/artifact/recalculate"] : [])]
-  return <details className="ct-artifact__section"><summary>Manage exact artifact records</summary><section aria-label="Artifact source records">
+  return <section aria-label="Artifact source records">
     <p>Record source bindings, an explicit version relationship, or an exact template version. Registration records this version; it does not certify firm approval.</p>
-    <label htmlFor={`${id}-anchor`}>Exact loaded anchor<select id={`${id}-anchor`} value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>{anchors.map((node) => <option key={node.id} value={node.id}>{node.kind} · {node.id}</option>)}</select></label>
+    <label htmlFor={`${id}-anchor`}>Exact loaded anchor<select id={`${id}-anchor`} value={selected?.id ?? ""} onChange={(event) => setChosen(options.find(node => node.id === event.target.value) ?? null)}>{options.map((node) => <option key={node.id} value={node.id}>{node.kind} · {node.id}</option>)}</select></label>
     <HumanControlDesk groups={["artifact-records"]} routePatterns={routes} paths={{ id: documentId }} context={{ documentId, versionId, targetVersionId: versionId, localVersionId: versionId, ...(selected ? { anchorId: selected.id, anchorHash: selected.hash } : {}) }} fixedFields={["documentId", "versionId", "targetVersionId", "localVersionId", "anchorId", "anchorHash"]} verify={async (form, response, body) => {
       if (form.routePattern.endsWith("/publish")) {
         const submitted = z.object({ id: z.string().uuid(), status: z.string() }).parse(response)
@@ -45,5 +46,5 @@ export function ArtifactRecordControls({ documentId, versionId, kind, anchors }:
       if (meta.documentId !== documentId || meta.version.id !== result.versionId || meta.semantic.calculationStatus !== "verified") throw new Error("The returned calculated version was not independently verified.")
       return meta
     }} onRecorded={() => undefined} />
-  </section></details>
+  </section>
 }
