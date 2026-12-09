@@ -476,7 +476,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/handlers/purge-retention.ts",
-      "sha256": "79e5e47573d348d55702737a402baa398b75194656d3c02ff3d46e41e1fec54d"
+      "sha256": "c55f93d7667f809d66af81c14f21532adaf8006a403b2e325a527c1d0170d1d6"
     },
     {
       "path": "finnor-os/apps/worker/src/handlers/reconciliation.ts",
@@ -840,7 +840,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/migrate.ts",
-      "sha256": "f56534ffd95921d30d0c38c4283d32e005f3faffd9377ae071bd82663a4410d8"
+      "sha256": "cfca153d25562a593d28d26f0fc58b6a09e3be647633441023f6deff5293c20d"
     },
     {
       "path": "finnor-os/packages/db/migration-head.ts",
@@ -4236,7 +4236,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/migrations-bundle.ts",
-      "sha256": "5de5164037be7f69c8b83085711f52cc2cca78b84bacea0cbf838554c7d0563c"
+      "sha256": "98d7b56a840f298b7399313f294a187f26b035c4feb91cc5e5058d2ec045c67b"
     },
     {
       "path": "finnor-os/packages/db/migrations/0150_portfolio_resource_clearing.sql",
@@ -6167,5 +6167,5 @@ export default {
       "sha256": "c48b8d4eaf623b3c17725714eb98979bcd7c21fff49c2aad3d8336db82b48bc0"
     }
   ],
-  "sourceDigest": "aa24d78cb912521aaa89e22a694f29a629830f3f507d63f2060ff1080f79f730"
+  "sourceDigest": "66efffda6545cd4bb8f57d9ba1c7d56ff57252692c9a496df5137b57e566cf88"
 } as const;

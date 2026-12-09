@@ -4,8 +4,8 @@
 import { readdir, readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join, dirname } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
 import { pgConnectionConfig } from "./index";
 import { isProtectedProductionDatabaseTarget } from "./production-target-guard";
@@ -19,27 +19,33 @@ import {
 import { orderMigrationNames } from "./migration-order";
 
 const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), "migrations");
+const ONLINE_DESK_CAPTURE = "0209_employee_desk_evidence_capture.sql";
 
 export interface MigrationFile {
   name: string;
   sql: string;
 }
 
-async function withMigrationLock<T>(client: pg.Client, apply: () => Promise<T>): Promise<T> {
-  const maxAttempts = 3;
-  for (let attempt = 1; ; attempt++) {
+async function withMigrationLock<T>(client: pg.Client, apply: () => Promise<{ result: T; finalSql?: string }>, retryBusy = false): Promise<T> {
+  const retryUntil = Date.now() + 5_000;
+  for (;;) {
     await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
     try {
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended('finnor_os._migrations', 0))");
-      const result = await apply();
-      await client.query("COMMIT");
+      const { result, finalSql } = await apply();
+      await client.query(finalSql ? `${finalSql}\nCOMMIT` : "COMMIT");
       return result;
     } catch (error) {
       const rolledBack = await client.query("ROLLBACK").then(() => true, () => false);
-      if (!rolledBack || !(error instanceof pg.DatabaseError) || error.code !== "40P01" || attempt >= maxAttempts) {
-        throw error;
+      const code = (error as { code?: string }).code;
+      if (rolledBack && code === "40P01" && Date.now() < retryUntil) {
+        // Deadlock on the migration transaction: retry while the busy window lasts.
+        await delay(100);
+        continue;
       }
-      await delay(100 * attempt);
+      if (!retryBusy || code !== "55P03" || Date.now() >= retryUntil) throw error;
+      // Retry only a failed NOWAIT attachment, after releasing all transaction locks.
+      await delay(25);
     }
   }
 }
@@ -135,20 +141,21 @@ export async function migrate(
       );
       const history = new Map(rows.map((row) => [row.name, row.source_sha256]));
       for (const file of files) assertMigrationChecksum(file.name, history.get(file.name), file.sourceSha256);
-      return history;
+      return { result: history };
     });
     // Serverless bundles can't readdir untraced folders — callers there pass the
     // migrations in-memory (packages/db/migrations-bundle.ts, generated + checked in).
     for (const { name: file, sql, sourceSha256 } of files) {
       if (tracked.has(file)) continue;
       try {
+        const onlineAttachment = file === ONLINE_DESK_CAPTURE;
         const didApply = await withMigrationLock(client, async () => {
           const { rows: [prior] } = await client.query<{ source_sha256: string | null }>(
             "SELECT source_sha256 FROM finnor_os._migrations WHERE name = $1", [file],
           );
           if (prior) {
             assertMigrationChecksum(file, prior.source_sha256, sourceSha256);
-            return false;
+            return { result: false };
           }
           // Supabase owns these extensions in deployed projects. Vanilla embedded
           // PostgreSQL cannot install them, so an explicit non-production test seam
@@ -188,13 +195,20 @@ export async function migrate(
             executableSql = executableSql.replace(addition[0],
               `ALTER TABLE finnor_os.s5_governed_resource_charges ADD CONSTRAINT s5_governed_resource_charges_phase_check CHECK ((${definition.slice(6)}) OR ${addition[1]});`);
           }
+          const recordChecksum = () => client.query("INSERT INTO finnor_os._migrations (name, source_sha256) VALUES ($1, $2)", [file, sourceSha256]);
+          if (onlineAttachment) {
+            // Keep the checksum transactional, then send the NOWAIT attachment and
+            // COMMIT in one message so no client round trip holds the Work lock.
+            await recordChecksum();
+            return { result: true, finalSql: executableSql };
+          }
           await client.query(executableSql);
-          await client.query("INSERT INTO finnor_os._migrations (name, source_sha256) VALUES ($1, $2)", [file, sourceSha256]);
-          return true;
-        });
+          await recordChecksum();
+          return { result: true };
+        }, onlineAttachment);
         if (didApply) applied.push(file);
       } catch (err) {
-        throw new Error(`Migration ${file} failed: ${(err as Error).message}`, { cause: err });
+        throw new Error(`Migration ${file} failed: ${(err as Error).message}`);
       }
     }
   } finally {
