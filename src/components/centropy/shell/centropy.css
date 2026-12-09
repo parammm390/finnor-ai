@@ -230,6 +230,20 @@
 .ct-missions__caveat { display: flex; align-items: start; gap: 5px; color: var(--ct-amber) !important; font-size: 12px; line-height: 1.5; }
 .ct-missions__error { color: var(--ct-red) !important; }
 .ct-missions__error button { border: 0; color: var(--ct-accent); background: transparent; text-decoration: underline; }
+.ct-missions__notice { color: var(--ct-green, #4ade80) !important; font-size: 12px; line-height: 1.5; }
+.ct-missions__install { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--ct-line); border-radius: 8px; background: rgba(255,255,255,.02); }
+.ct-missions__install-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.ct-missions__stage { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border: 1px solid var(--ct-line); border-radius: 999px; font-size: 11px; color: var(--ct-text); }
+.ct-missions__stage--ready { border-color: rgba(74,222,128,.35); color: #4ade80; }
+.ct-missions__stage--blocked { border-color: rgba(251,191,36,.35); color: var(--ct-amber); }
+.ct-missions__checks { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.ct-missions__sources { display: grid; gap: 6px; margin: 0; }
+.ct-missions__sources dt { color: var(--ct-faint); font-size: 11px; }
+.ct-missions__sources dd { margin: 2px 0 0; color: var(--ct-text); font-size: 12px; }
+.ct-missions__preview, .ct-missions__receipt { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--ct-line); }
+.ct-missions__preview strong, .ct-missions__receipt strong { font-size: 12px; font-weight: 600; color: var(--ct-text); }
+.ct-missions__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ct-missions__reject { display: inline-flex; align-items: center; justify-content: center; padding: 9px 11px; border: 1px solid rgba(248,113,113,.35); border-radius: 7px; color: var(--ct-red); background: rgba(248,113,113,.08); font-size: 12px; }
 .ct-objective__mismatch { color: var(--ct-amber) !important; border-left: 2px solid var(--ct-amber); padding-left: 10px; font-size: 12px !important; line-height: 1.5; }
 .ct-effects { margin: 0 0 27px; padding: 16px; border: 1px solid rgba(98,216,255,.23); border-radius: 11px; background: rgba(98,216,255,.035); }
 .ct-effects > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

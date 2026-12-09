@@ -124,3 +124,216 @@ export interface OutcomeAutonomyReadiness {
   metrics: OutcomeTrustMetrics;
   evaluatedAt: string;
 }
+
+export const INSTALLATION_TEMPLATE_CONTRACT_VERSION = 1 as const;
+export type InstallationActorRole = "owner" | "participant";
+
+export const INSTALLATION_READINESS_STAGES = [
+  "not_configured",
+  "preflight_blocked",
+  "preview_ready",
+  "shadow_verified",
+  "awaiting_reviewer_acceptance",
+  "ready_first_result_accepted",
+] as const;
+export type InstallationReadinessStage = (typeof INSTALLATION_READINESS_STAGES)[number];
+
+export interface InstallationTemplateSourceRequirement {
+  capability: string;
+  label: string;
+  required: boolean;
+  acceptedModes: Array<"real" | "sandbox">;
+  maxSourceLagMs: number | null;
+  requiredScopes: string[];
+  readPurpose: string;
+  writesExternal: boolean;
+}
+
+export interface InstallationTemplateHumanPermissions {
+  requesterRoles: InstallationActorRole[];
+  reviewerRoles: InstallationActorRole[];
+  effectApproverRoles: InstallationActorRole[];
+  requireIndependentReviewer: boolean;
+  visibilityBoundary: string;
+}
+
+export interface InstallationTemplateSampleInput {
+  kind: "restricted_sample" | "labeled_fixture";
+  label: string;
+  description: string;
+  reads: string[];
+  produces: string[];
+  visibleTo: string[];
+  requiresApprovalFor: string[];
+  /** Simulated or fixture previews never count toward installation readiness. */
+  countsTowardReadiness: false;
+}
+
+export interface InstallationTemplateFailureCheck {
+  code: string;
+  label: string;
+  severity: "blocker" | "warning";
+  remediation: string;
+}
+
+export interface InstallationTemplateExpectedOutput {
+  primaryArtifact: string;
+  canonicalQueryIntent: "closing_readiness" | "open_requests" | "critical_dependencies" | null;
+  verificationRule: string;
+  completionProofRequired: boolean;
+}
+
+export interface InstallationTemplateRunBudget {
+  maxSteps: number;
+  maxActions: number;
+  maxQueries: number;
+  maxPlannerFailures: number;
+  maxConsecutiveNoProgress: number;
+  defaultDeadlineMinutes: number;
+}
+
+export interface InstallationTemplateReviewerContract {
+  roleDescription: string;
+  acceptanceCriteria: string[];
+  forbidsSimulatedResults: true;
+  requiresCurrentRightsCheck: true;
+  requireIndependentReviewer: boolean;
+}
+
+export interface InstallationTemplateDeadlinePolicy {
+  defaultWindowMinutes: number;
+  escalationRule: string;
+  missedDeadlineCountsAsMiss: true;
+}
+
+export interface InstallationTemplateRollbackPolicy {
+  pauseBehavior: string;
+  revokeBehavior: string;
+  inFlightEffectRule: string;
+  historicalReceiptsPreserved: true;
+}
+
+export interface InstallationTemplateContract {
+  contractVersion: typeof INSTALLATION_TEMPLATE_CONTRACT_VERSION;
+  templateVersion: number;
+  packId: OutcomePackId;
+  packVersion: number;
+  packFingerprint: string;
+  templateFingerprint: string;
+  title: string;
+  responsibilitySummary: string;
+  requiresDealBinding: boolean;
+  requiredSources: InstallationTemplateSourceRequirement[];
+  humanPermissions: InstallationTemplateHumanPermissions;
+  sampleInput: InstallationTemplateSampleInput;
+  knownFailureChecks: InstallationTemplateFailureCheck[];
+  expectedOutput: InstallationTemplateExpectedOutput;
+  runBudget: InstallationTemplateRunBudget;
+  reviewerContract: InstallationTemplateReviewerContract;
+  deadlinePolicy: InstallationTemplateDeadlinePolicy;
+  rollbackPolicy: InstallationTemplateRollbackPolicy;
+  /** Template definitions remain strictly separate from live grants and runtime attempts. */
+  separatesConfigurationFromGrants: true;
+}
+
+export type InstallationPreflightStatus = "ready" | "missing" | "blocked" | "warning";
+
+export interface InstallationSourcePreflightCheck {
+  capability: string;
+  label: string;
+  required: boolean;
+  status: InstallationPreflightStatus;
+  configured: boolean;
+  boundToPack: boolean;
+  mode: string | null;
+  connectionStatus: string | null;
+  freshnessState: string | null;
+  sourceLagMs: number | null;
+  missingScopes: string[];
+  reasonCodes: string[];
+  remediation: string | null;
+}
+
+export interface InstallationPermissionPreflightCheck {
+  actorRole: InstallationActorRole;
+  actorEmployeeId: string | null;
+  canRequest: boolean;
+  canReview: boolean;
+  canApproveEffects: boolean;
+  requireIndependentReviewer: boolean;
+  reasonCodes: string[];
+  visibilityBoundary: string;
+}
+
+export interface InstallationFailurePreflightCheck {
+  code: string;
+  label: string;
+  severity: "blocker" | "warning";
+  passed: boolean;
+  detail: string;
+  remediation: string | null;
+}
+
+export interface InstallationPreviewPlan {
+  mode: "restricted_sample" | "labeled_fixture";
+  countsTowardReadiness: false;
+  label: string;
+  description: string;
+  dealId: string | null;
+  reads: string[];
+  produces: string[];
+  visibleTo: string[];
+  requiresApprovalFor: string[];
+  runBudget: InstallationTemplateRunBudget;
+  rollbackSummary: string;
+  blockedByPreflight: boolean;
+  missingItems: string[];
+}
+
+export interface InstallationReviewerReceipt {
+  receiptId: string;
+  packId: OutcomePackId;
+  packVersion: number;
+  templateVersion: number;
+  templateFingerprint: string;
+  runId: string;
+  workId: string;
+  dealId: string | null;
+  outcome: "accepted" | "rejected";
+  reviewerEmployeeId: string;
+  reviewerRole: InstallationActorRole;
+  reviewerAuthorityRevision: number | null;
+  runMode: OutcomePackAutonomyMode;
+  simulated: false;
+  evidenceDigest: string;
+  note: string;
+  kickoffAt: string | null;
+  acceptedAt: string;
+}
+
+export interface InstallationReadinessMetrics {
+  acceptedRealResultsCount: number;
+  rejectedReviewCount: number;
+  verifiedShadowRunsCount: number;
+  verifiedRealRunsCount: number;
+  simulatedPreviewsExcludedFromReadiness: true;
+  kickoffToFirstAcceptedMinutes: number | null;
+}
+
+export interface InstallationPreflightReport {
+  packId: OutcomePackId;
+  packVersion: number;
+  templateVersion: number;
+  templateFingerprint: string;
+  stage: InstallationReadinessStage;
+  readyForActivation: boolean;
+  missingItems: string[];
+  sourceChecks: InstallationSourcePreflightCheck[];
+  permissionCheck: InstallationPermissionPreflightCheck;
+  failureChecks: InstallationFailurePreflightCheck[];
+  preview: InstallationPreviewPlan;
+  latestReviewerReceipt: InstallationReviewerReceipt | null;
+  eligibleReviewRunId: string | null;
+  metrics: InstallationReadinessMetrics;
+  evaluatedAt: string;
+}

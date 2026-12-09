@@ -238,6 +238,14 @@ export const CreateAutonomyGrantSchema = z.object({
 
 export const RevokeAutonomyGrantSchema = z.object({ reason: z.string().trim().min(1).max(2_000) }).strict();
 export const SetOutcomePackEnabledSchema = z.object({ packId: OutcomePackIdSchema, enabled: z.boolean(), reason: z.string().trim().min(1).max(2_000) }).strict();
+export const RecordInstallationReviewerReceiptSchema = z.object({
+  packId: OutcomePackIdSchema,
+  runId: z.string().uuid(),
+  outcome: z.enum(["accepted", "rejected"]),
+  note: z.string().trim().min(1).max(2_000),
+  expectedTemplateFingerprint: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  kickoffAt: z.string().datetime().optional(),
+}).strict();
 
 export const HandoffWorkSchema = z.object({
   targetEmployeeId: z.string().uuid(),
