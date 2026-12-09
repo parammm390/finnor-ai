@@ -140,7 +140,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "cbf6ff4a98e8cb086b6db363470c0cde77facc337851fcf8849b24d5920d26ff"
+      "sha256": "efc6d25bb85166fb7f76b24b2d7a5f89b46318baa2774fb3669bde12d9805a3d"
     },
     {
       "path": "finnor-os/packages/authority/src/index.ts",
@@ -292,7 +292,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/security/src/workos-auth.ts",
-      "sha256": "e40fe7ea0195299bef6374d179fa86d909d3548fe74c4ac441f3c46f15e740ca"
+      "sha256": "0066b4bf4517d8d79fc3c5c4d8e0aafd1e077d2b6078c17d8fab4976d871756b"
     },
     {
       "path": "src/components/centropy/canvas/EnterpriseApplicationPanel.tsx",
