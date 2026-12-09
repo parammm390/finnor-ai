@@ -507,4 +507,104 @@ describe.skipIf(!available)("P2 Microsoft 365 sync/checkpoint runtime", () => {
     });
     expect(graphFetch).toHaveBeenCalledTimes(2);
   });
+
+  it("rejects a page whose verified scope was disabled during provider I/O", async () => {
+    setMicrosoftIdentityTestOverrides({
+      stsSender: async () => "aws-outbound-identity-token",
+      fetch: async () => Response.json({ access_token: "graph-access-token", expires_in: 3_600 }),
+    });
+    vi.stubGlobal("fetch", async () => {
+      await admin.query("UPDATE finnor_os.integration_source_scopes SET enabled=false,disabled_at=now() WHERE id=$1", [malformedScopeId]);
+      return Response.json({
+        value: [{ id: "in-flight-message", changeKey: "version-1", lastModifiedDateTime: "2026-09-08T10:00:01.000Z" }],
+        "@odata.deltaLink": "https://graph.microsoft.com/v1.0/users/mailbox-malformed/mailFolders/folder-1/messages/delta?deltatoken=in-flight",
+      });
+    });
+    try {
+      await expect(syncSource({
+        tenantId, integrationId, sourceScopeId: malformedScopeId, scope: "mail:malformed",
+      })).rejects.toThrow(/source scope changed/);
+      const { rows } = await admin.query(
+        `SELECT c.cursor,(SELECT count(*)::int FROM finnor_os.external_ref_observations o
+         WHERE o.source_scope_id=c.source_scope_id) observations
+         FROM finnor_os.integration_sync_checkpoints c WHERE c.source_scope_id=$1`,
+        [malformedScopeId],
+      );
+      expect(rows[0]).toEqual({ cursor: {}, observations: 0 });
+    } finally {
+      await admin.query("UPDATE finnor_os.integration_source_scopes SET enabled=true,disabled_at=NULL WHERE id=$1", [malformedScopeId]);
+    }
+  });
+
+  it("stores Drive evidence and its artifact jobs together and preserves the cursor on a job write failure", async () => {
+    const driveScopeId = randomUUID();
+    const driveScope = "drive:sync-replay";
+    const permissions = ["Files.Read.All", "Sites.Read.All"];
+    await withTenant(tenantId, async (db) => {
+      await db.update(authProfiles).set({ grantedScopes: ["Mail.Read", ...permissions] }).where(eq(authProfiles.id, authProfileId));
+      await db.insert(integrationSourceScopes).values({
+        id: driveScopeId, tenantId, integrationId, provider: "microsoft_graph", sourceKind: "sharepoint_drive",
+        providerScopeType: "drive_subtree", providerResourceId: "drive-replay", scopeKey: driveScope,
+        syncStrategy: "delta", recoveryStrategy: "EXACT_DELTA", permissionMode: "BROAD",
+        requiredPermissions: permissions, effectivePermissions: permissions,
+        providerRestrictionMethod: "Application permissions", permissionVerifiedAt: new Date(),
+        configuration: { driveId: "drive-replay" }, configuredBy: ownerId,
+      });
+      await db.insert(integrationSubscriptions).values({
+        tenantId, integrationId, sourceScopeId: driveScopeId, provider: "microsoft_graph",
+        providerSubscriptionId: `subscription-${driveScopeId}`, resource: "/drives/drive-replay/root",
+        changeTypes: ["created", "updated", "deleted"], status: "active",
+        expirationAt: new Date(Date.now() + 2 * 24 * 60 * 60_000), renewAt: new Date(Date.now() + 24 * 60 * 60_000),
+        createdAtProvider: new Date(), clientStateHash: "a".repeat(64),
+      });
+      await db.insert(integrationSyncCheckpoints).values({
+        tenantId, integrationId, sourceScopeId: driveScopeId, sourceScope: driveScope,
+        cursor: { version: 1, phase: "incremental" }, cursorVersion: 1,
+      });
+    });
+    setMicrosoftIdentityTestOverrides({
+      stsSender: async () => "aws-outbound-identity-token",
+      fetch: async () => Response.json({ access_token: "graph-access-token", expires_in: 3_600 }),
+    });
+    const first = {
+      id: "drive-item-1", name: "Same name.xlsx", eTag: "v1", lastModifiedDateTime: "2026-09-08T10:00:01.000Z",
+      file: { mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
+    };
+    vi.stubGlobal("fetch", async () => Response.json({
+      value: [first, { ...first, id: "drive-item-2" }, first],
+      "@odata.deltaLink": "https://graph.microsoft.com/v1.0/drives/drive-replay/root/delta?deltatoken=committed",
+    }));
+    await admin.query(`
+      CREATE FUNCTION finnor_os.test_artifact_job_failure() RETURNS trigger
+      LANGUAGE plpgsql SET search_path=pg_catalog,finnor_os AS $$
+      BEGIN
+        IF NEW.type='materialize_artifact_version' THEN RAISE EXCEPTION 'simulated artifact job write failure'; END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER test_artifact_job_failure BEFORE INSERT ON finnor_os.jobs
+        FOR EACH ROW EXECUTE FUNCTION finnor_os.test_artifact_job_failure();
+    `);
+    const job = { tenantId, integrationId, sourceScopeId: driveScopeId, scope: driveScope };
+    try {
+      await expect(syncSource(job)).rejects.toThrow(/Failed query/i);
+    } finally {
+      await admin.query("DROP TRIGGER test_artifact_job_failure ON finnor_os.jobs; DROP FUNCTION finnor_os.test_artifact_job_failure()");
+    }
+    const state = async () => (await admin.query(
+      `SELECT c.cursor,c.status,
+        (SELECT count(*)::int FROM finnor_os.external_ref_observations o WHERE o.source_scope_id=c.source_scope_id) observations,
+        (SELECT count(DISTINCT payload->>'documentId')::int FROM finnor_os.jobs j
+          WHERE j.type='materialize_artifact_version' AND j.payload->>'sourceScopeId'=c.source_scope_id::text) documents,
+        (SELECT count(*)::int FROM finnor_os.jobs j JOIN finnor_os.external_ref_observations o
+          ON o.evidence_version_id::text=j.payload->>'evidenceVersionId' AND o.source_link_id::text=j.payload->>'externalRefId'
+          WHERE o.source_scope_id=c.source_scope_id AND j.type='materialize_artifact_version' AND j.payload->>'expectedETag'='v1') jobs
+       FROM finnor_os.integration_sync_checkpoints c WHERE c.source_scope_id=$1`,
+      [driveScopeId],
+    )).rows[0];
+    expect(await state()).toEqual({ cursor: { version: 1, phase: "incremental" }, status: "degraded", observations: 0, documents: 0, jobs: 0 });
+    await syncSource(job);
+    expect(await state()).toMatchObject({
+      cursor: { token: expect.stringContaining("deltatoken=committed") }, status: "idle", observations: 2, documents: 2, jobs: 2,
+    });
+  });
 });

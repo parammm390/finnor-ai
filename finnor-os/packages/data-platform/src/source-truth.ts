@@ -53,18 +53,18 @@ export class SourceTruthError extends Error {
   }
 }
 
-function canonicalJson(value: unknown): string {
+export function canonicalSourceTruthJson(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (Array.isArray(value)) return `[${value.map(canonicalSourceTruthJson).join(",")}]`;
   return `{${Object.entries(value as Record<string, unknown>)
     .filter(([, nested]) => nested !== undefined)
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, nested]) => `${JSON.stringify(key)}:${canonicalJson(nested)}`)
+    .map(([key, nested]) => `${JSON.stringify(key)}:${canonicalSourceTruthJson(nested)}`)
     .join(",")}}`;
 }
 
 export function sourceTruthHash(value: unknown): string {
-  return createHash("sha256").update(canonicalJson(value)).digest("hex");
+  return createHash("sha256").update(canonicalSourceTruthJson(value)).digest("hex");
 }
 
 function parseObservedAt(value: string): Date {

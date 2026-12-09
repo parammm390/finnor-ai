@@ -545,10 +545,40 @@ export async function listCanonicalTruthRegistrations(tenantId: string): Promise
   });
 }
 
-/** Idempotent job enqueue — safe to call twice with the same key (§16). `correlationId`
- *  (Phase 16e) rides inside payload as `_correlationId` rather than a new column — the
- *  worker reads it back off `job.payload` at dispatch time (see apps/worker/src/queue.ts),
- *  so no migration is needed and every existing caller that omits it is unaffected. */
+interface JobEnqueueInput {
+  type: string;
+  payload: Record<string, unknown>;
+  idempotencyKey?: string;
+  correlationId?: string;
+  lane?: "interactive" | "batch";
+  priority?: number;
+}
+
+function jobEnqueueValues({
+  type, payload, idempotencyKey, correlationId, lane = "batch", priority = 0,
+}: JobEnqueueInput) {
+  if (isRetiredWaterJob(type) || (typeof payload.actionType === "string" && isRetiredWaterAction(payload.actionType))) {
+    throw new RetiredVerticalError("water");
+  }
+  const classification = classifyTrustedJobInstance({ type, lane });
+  const tenantId = typeof payload.tenantId === "string" ? payload.tenantId : null;
+  if (classification.tenantScope === "tenant" && !tenantId) throw new Error(`${type} requires durable tenant identity`);
+  if (isProductionJobType(type) && classification.tenantScope === "global" && tenantId) throw new Error(`${type} is global and cannot carry tenant identity`);
+  const fullPayload = correlationId ? { ...payload, _correlationId: correlationId } : payload;
+  const protocolVersion = isProductionJobType(type)
+    ? PRODUCTION_JOB_CONTRACTS[type].protocolVersions[0] ?? 1 : 1;
+  return { tenantId, type, payload: fullPayload, idempotencyKey: idempotencyKey ?? null, lane, priority, protocolVersion };
+}
+
+/** Enqueue alongside the authoritative writes in an already authorized tenant transaction. */
+export async function enqueueTenantJobsTx(db: Db, tenantId: string, input: readonly JobEnqueueInput[]): Promise<void> {
+  if (!input.length) return;
+  const values = input.map(jobEnqueueValues);
+  if (values.some((job) => job.tenantId !== tenantId)) throw new Error("Job enqueue crosses the transaction tenant");
+  await db.insert(schema.jobs).values(values).onConflictDoNothing({ target: schema.jobs.idempotencyKey });
+}
+
+/** Idempotent job enqueue. The correlation ID is stored in the durable payload. */
 export async function enqueueJob(
   type: string,
   payload: Record<string, unknown>,
@@ -557,24 +587,18 @@ export async function enqueueJob(
   lane: "interactive" | "batch" = "batch",
   priority = 0,
 ): Promise<void> {
-  if (isRetiredWaterJob(type) || (typeof payload.actionType === "string" && isRetiredWaterAction(payload.actionType))) {
-    throw new RetiredVerticalError("water");
-  }
-  const classification = classifyTrustedJobInstance({ type, lane });
-  const tenantId = typeof payload.tenantId === "string" ? payload.tenantId : null;
-  if (classification.tenantScope === "tenant" && !tenantId) throw new Error(`${type} requires durable tenant identity`);
-  if (isProductionJobType(type) && classification.tenantScope === "global" && tenantId) throw new Error(`${type} is global and cannot carry tenant identity`);
-  if (tenantId) await resolveTenantVertical(tenantId);
-  const fullPayload = correlationId ? { ...payload, _correlationId: correlationId } : payload;
-  const protocolVersion = isProductionJobType(type)
-    ? PRODUCTION_JOB_CONTRACTS[type].protocolVersions[0] ?? 1 : 1;
+  const values = jobEnqueueValues({ type, payload, idempotencyKey, correlationId, lane, priority });
   const insert = (client: Pick<pg.PoolClient, "query">) => client.query(
     `INSERT INTO jobs (tenant_id, type, payload, idempotency_key, lane, priority, protocol_version) VALUES ($1, $2, $3, $4, $5, $6, $7)
      ON CONFLICT (idempotency_key) DO NOTHING`,
-    [tenantId, type, JSON.stringify(fullPayload), idempotencyKey ?? null, lane, priority, protocolVersion],
+    [values.tenantId, values.type, JSON.stringify(values.payload), values.idempotencyKey, values.lane, values.priority, values.protocolVersion],
   );
-  if (tenantId) await withTenantTransaction(tenantId, {}, (_db, client) => insert(client));
-  else await insert(getPool());
+  if (values.tenantId) {
+    await resolveTenantVertical(values.tenantId);
+    await withTenantClientTransaction(values.tenantId, {}, insert);
+  } else {
+    await insert(getPool());
+  }
 }
 
 /** Scheduled variant of enqueueJob. The run time is part of the durable job row,
