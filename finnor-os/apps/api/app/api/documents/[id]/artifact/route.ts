@@ -1,4 +1,5 @@
-import { artifactContext, getArtifact } from "@finnor/artifacts";
+import { getArtifactWithContext } from "@finnor/artifacts";
+import { openArtifactInspection } from "../../../../../lib/artifact-inspection";
 import { requireContext } from "../../../../../lib/auth";
 import { artifactActor, artifactErrorResponse, requireReadableArtifact, UUID } from "../../../../../lib/artifacts";
 
@@ -10,11 +11,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     if (!UUID.test(id)) return Response.json({ error: "Invalid Document ID", code: "invalid_id" }, { status: 400 });
     const ctx = await requireContext(req);
     const actor = artifactActor(ctx);
-    const requestedVersion = new URL(req.url).searchParams.get("versionId") ?? undefined;
+    const query = new URL(req.url).searchParams;
+    const requestedVersion = query.get("versionId") ?? undefined;
     if (requestedVersion && !UUID.test(requestedVersion)) return Response.json({ error: "Invalid DocumentVersion ID", code: "invalid_id" }, { status: 400 });
     await requireReadableArtifact(ctx, id);
-    const artifact = await getArtifact(actor, id, requestedVersion);
-    const context = await artifactContext(actor, id, artifact.version.id);
+    const { artifact, context } = await getArtifactWithContext(actor, id, requestedVersion);
     return Response.json({
       documentId: id,
       document: artifact.document,
@@ -29,6 +30,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         warnings: artifact.ir.warnings,
         calculationStatus: artifact.calculationStatus,
       },
+      ...(query.get("view") === "inspection" ? { inspection: openArtifactInspection(ctx.tenantId, id, artifact, query) } : {}),
       comments: context.comments,
       reviews: context.reviews,
       bindings: context.bindings,

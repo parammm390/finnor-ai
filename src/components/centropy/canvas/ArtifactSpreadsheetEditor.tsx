@@ -16,8 +16,9 @@ type Review = { baseVersionId: string; anchor: string; before: unknown; operatio
 
 export function ArtifactSpreadsheetEditor({ documentId, versionId, cells, onVersionCreated }: { documentId: string; versionId: string; cells: EditableCell[]; onVersionCreated: (id: string) => void }) {
   const id = useId()
-  const [anchor, setAnchor] = useState(cells[0]?.id ?? "")
-  const selected = cells.find((cell) => cell.id === anchor)
+  const [choice, setChoice] = useState<EditableCell | null>(null)
+  const selected = choice ?? cells[0]
+  const options = choice && !cells.some(cell => cell.id === choice.id) ? [choice, ...cells] : cells
   const [type, setType] = useState<ValueType>("text")
   const [value, setValue] = useState("")
   const [review, setReview] = useState<Review | null>(null)
@@ -34,6 +35,7 @@ export function ArtifactSpreadsheetEditor({ documentId, versionId, cells, onVers
     if (type === "formula" && !value.replace(/^=/, "").trim()) { setError("Enter a formula to store. Its result requires Excel calculation."); return }
     if (type === "boolean" && !["true", "false"].includes(value)) { setError("Choose true or false."); return }
     const operation: Operation = type === "formula" ? { ...common, type: "set_formula", formula: value.replace(/^=/, "").trim() } : type === "number" ? { ...common, type: "set_number", value: value.trim() } : { ...common, type: "set_value", value: type === "blank" ? null : type === "boolean" ? value === "true" : value }
+    setChoice(selected)
     setReview({ baseVersionId: versionId, anchor: selected.id, before: selected.formula === null ? selected.value : { formula: selected.formula }, operation }); setError(null)
   }
 
@@ -71,9 +73,9 @@ export function ArtifactSpreadsheetEditor({ documentId, versionId, cells, onVers
 
   return <section className="ct-artifact__section ct-artifact__editor" aria-label="Versioned spreadsheet editor">
     <h3>Edit a recorded cell</h3><p>Review the exact cell and base version. Saving creates a new immutable workbook version. Formulas are stored without calculating a local result.</p>
-    {cells.length ? <>
-      <label htmlFor={`${id}-cell`}>Recorded cell<select id={`${id}-cell`} value={anchor} disabled={busy || !!review} onChange={(event) => { setAnchor(event.target.value); setValue(""); setError(null) }}>{cells.map((cell) => <option key={cell.id} value={cell.id}>{cell.address}</option>)}</select></label>
-      {!review ? <><label htmlFor={`${id}-type`}>Value type<select id={`${id}-type`} value={type} disabled={busy} onChange={(event) => { setType(event.target.value as ValueType); setValue(""); setError(null) }}><option value="text">Text</option><option value="number">Exact number</option><option value="formula">Stored formula</option><option value="boolean">Boolean</option><option value="blank">Blank</option></select></label>{type === "boolean" ? <label htmlFor={`${id}-value`}>New cell value<select id={`${id}-value`} value={value} onChange={(event) => setValue(event.target.value)}><option value="">Choose a value</option><option value="true">true</option><option value="false">false</option></select></label> : type !== "blank" ? <label htmlFor={`${id}-value`}>New cell value<input id={`${id}-value`} value={value} maxLength={100_000} onChange={(event) => setValue(event.target.value)} /></label> : null}<button type="button" disabled={busy} onClick={prepare}>Review exact cell change</button></> : <div className="ct-artifact__edit-review"><RecordedFields value={review} /><div className="ct-artifact__editor-actions"><button type="button" disabled={busy || !!draft || !!saved} onClick={() => { setReview(null); setError(null) }}>Back to edit</button><button type="button" disabled={busy} onClick={() => void apply()}>{busy ? "Saving and reading exact version…" : saved ? "Retry saved version readback" : draft ? "Retry exact workbook patch" : "Create workbook version"}</button></div></div>}
+    {options.length ? <>
+      <label htmlFor={`${id}-cell`}>Recorded cell<select id={`${id}-cell`} value={selected?.id ?? ""} disabled={busy || !!review} onChange={(event) => { setChoice(options.find(cell => cell.id === event.target.value) ?? null); setValue(""); setError(null) }}>{options.map((cell) => <option key={cell.id} value={cell.id}>{cell.address}</option>)}</select></label>
+      {!review ? <><label htmlFor={`${id}-type`}>Value type<select id={`${id}-type`} value={type} disabled={busy} onChange={(event) => { setChoice(selected ?? null); setType(event.target.value as ValueType); setValue(""); setError(null) }}><option value="text">Text</option><option value="number">Exact number</option><option value="formula">Stored formula</option><option value="boolean">Boolean</option><option value="blank">Blank</option></select></label>{type === "boolean" ? <label htmlFor={`${id}-value`}>New cell value<select id={`${id}-value`} value={value} onChange={(event) => { setChoice(selected ?? null); setValue(event.target.value) }}><option value="">Choose a value</option><option value="true">true</option><option value="false">false</option></select></label> : type !== "blank" ? <label htmlFor={`${id}-value`}>New cell value<input id={`${id}-value`} value={value} maxLength={100_000} onChange={(event) => { setChoice(selected ?? null); setValue(event.target.value) }} /></label> : null}<button type="button" disabled={busy} onClick={prepare}>Review exact cell change</button></> : <div className="ct-artifact__edit-review"><RecordedFields value={review} /><div className="ct-artifact__editor-actions"><button type="button" disabled={busy || !!draft || !!saved} onClick={() => { setReview(null); setError(null) }}>Back to edit</button><button type="button" disabled={busy} onClick={() => void apply()}>{busy ? "Saving and reading exact version…" : saved ? "Retry saved version readback" : draft ? "Retry exact workbook patch" : "Create workbook version"}</button></div></div>}
       {error ? <p role="alert">{error}</p> : null}
     </> : <p>No recorded editable cells are loaded. Read a range containing the target cell first.</p>}
   </section>

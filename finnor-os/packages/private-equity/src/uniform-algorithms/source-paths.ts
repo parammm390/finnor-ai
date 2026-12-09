@@ -1582,4 +1582,8 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/orchestration/src/canonical-metric-interpretation.ts",
   "finnor-os/apps/worker/src/ready-job-hints.ts",
   "finnor-os/packages/epistemic-runtime/src/allocation-evidence-archive.ts",
+  "finnor-os/packages/artifacts/src/inspection.ts",
+  "src/components/centropy/canvas/ArtifactInspection.tsx",
+  "src/components/centropy/canvas/InspectionWindow.tsx",
+  "src/components/centropy/canvas/artifact-inspection-contract.ts"
 ] as const;

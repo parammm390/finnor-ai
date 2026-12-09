@@ -708,6 +708,16 @@ export async function instantiateArtifactTemplate(ctx: ArtifactActor, input: { t
 
 export async function artifactContext(ctx: ArtifactActor, documentId: string, versionId: string) {
   await getArtifact(ctx, documentId, versionId);
+  return readArtifactContext(ctx, documentId, versionId);
+}
+
+export async function getArtifactWithContext(ctx: ArtifactActor, documentId: string, versionId?: string) {
+  const artifact = await getArtifact(ctx, documentId, versionId);
+  const context = await readArtifactContext(ctx, documentId, artifact.version.id);
+  return { artifact, context };
+}
+
+function readArtifactContext(ctx: ArtifactActor, documentId: string, versionId: string) {
   return withTenant(ctx.tenantId, async (db) => {
     // One transaction-scoped client is intentionally queried serially.
     const comments = await db.execute(sql`SELECT * FROM finnor_os.artifact_comments WHERE tenant_id=${ctx.tenantId}::uuid AND version_id=${versionId}::uuid ORDER BY created_at LIMIT 200`);
