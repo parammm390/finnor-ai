@@ -31,6 +31,7 @@ const sourcePaths=[
   'finnor-os/packages/db/execution-deadline.ts','finnor-os/packages/db/index.ts',
   'finnor-os/packages/private-equity/src/decision-slice/model-read-scope.ts','finnor-os/packages/private-equity/src/decision-slice/model-evidence-reader.ts',
   'finnor-os/packages/security/src/auth.ts','finnor-os/apps/api/app/api/company-brain/[operation]/route.ts',
+  'finnor-os/packages/security/src/connections.ts',
 ];
 const loadedSources=sourcePaths.map(path=>({path,sha256:createHash('sha256').update(readFileSync(resolve(repo,path))).digest('hex')}));
 function currentCode():void{
@@ -264,6 +265,7 @@ export async function recompileDecisionSlice(ctx:PeMutationContext,value:unknown
 export async function inspectDependencyChanges(ctx:PeMutationContext,value:unknown){
   const body=await readRecord<Omit<DecisionSlice,'ref'>>(ctx,'slices',value),publication=await readPrivate<Publication>(ctx,'publications',(value as M1Ref).contentDigest);
   const binding=await readRecord<NativeBinding>(ctx,'bindings',publication.bindingRef);await authorizeNativeBinding(ctx,binding);
+  if(!same(publication.sliceRef,value)||body.envelope.inputDigest!==epistemicHash(binding))throw unavailable();
   const {validAt:_validAt,knowledgeAt:_knowledgeAt,...request}=binding.request;
   const current=await resolveNativeDecision(ctx,request as DecisionSliceRequest),before=new Map(binding.dependencyVector.map(d=>[d.key,d.digest]));
   const changed=[...new Set([...before.keys(),...current.dependencyVector.map(d=>d.key)])]
