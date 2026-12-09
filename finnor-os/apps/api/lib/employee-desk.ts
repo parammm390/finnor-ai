@@ -56,6 +56,7 @@ export function employeeDeskEvidenceQuery(tenantId: string, workIds: string[]) {
         AND version_number = trunc(version_number)
         AND source_id COLLATE "C" ~ ${uuidPattern}
         AND (version->>'id') COLLATE "C" ~ ${uuidPattern}
+        AND jsonb_typeof(version->'contentHash') = 'string'
         AND (version->>'contentHash') COLLATE "C" ~* ${evidenceHashPattern.source}
         AND (version->>'asOf') COLLATE "C" ~ ${timestampPattern}
       ) IS TRUE AS valid
