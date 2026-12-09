@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "f823d7e6f4613b49b5f2490cc38dd57dde1cda3c8b5e4f4b4adc1f47d5d505ed"
+      "sha256": "3059f3b1c934eca08beb853fb1fbb83757bb96cf6caed285f9b672e7c3598475"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -324,7 +324,7 @@ export default {
     },
     {
       "path": "finnor-os/tsconfig.json",
-      "sha256": "b34fd9c731fbf1ceeee83c8c0b0c7ed77e1bba38374dca4252b5dec397d803a2"
+      "sha256": "11c2e2de5f1fb658188eab002ba946e622dc0c97de255183c0746b976e36ebcb"
     },
     {
       "path": "finnor-os/tsconfig.base.json",
@@ -564,7 +564,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/sse/gateway.ts",
-      "sha256": "2eca9fcd7e423e1fd637b55e53ac810cdf5391ca32b3c5f49d3d81a936d28870"
+      "sha256": "1289ad67b55f0617f5b9694cb378f32307ed078139edf6b778467b927d5b0994"
     },
     {
       "path": "finnor-os/apps/worker/src/sse/listener.ts",
@@ -848,7 +848,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/operational-deltas.ts",
-      "sha256": "6715c36d7091aa9d38bda8e5ad126cdfa50a39f09ae40f9d2fd206f1eac944f2"
+      "sha256": "bb1ab5979e95e9945e662691326992c5ba3d429c4570212aeaf18916cd5de849"
     },
     {
       "path": "finnor-os/packages/db/postgres-connection.d.mts",
@@ -4236,7 +4236,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/migrations-bundle.ts",
-      "sha256": "76e4bc7396928ba72ef489bfa18cdcb6d3c83c23a1f0868049a6e5a6b69439a1"
+      "sha256": "f310dbb35e7a6a8cf27a8cc5f2e21a67baad5f38e230e9e789d7dfee7ed240d9"
     },
     {
       "path": "finnor-os/packages/db/migrations/0150_portfolio_resource_clearing.sql",
@@ -6165,11 +6165,7 @@ export default {
     {
       "path": "scripts/release/release-policy.d.mts",
       "sha256": "c48b8d4eaf623b3c17725714eb98979bcd7c21fff49c2aad3d8336db82b48bc0"
-    },
-    {
-      "path": "finnor-os/apps/worker/src/sse/fanout.ts",
-      "sha256": "96ab132c4348586398e2b4f6c9a73ce622141874ad07cad45e5711834318c989"
     }
   ],
-  "sourceDigest": "88d06d812eb391963e037a9af15f5f839866be2c82b2c5aba9b13d5c5676af62"
+  "sourceDigest": "b41872aa1bff82a411d3b4c00aa2e8d66afb5b7642e3661fdf0fba784e56ff17"
 } as const;
