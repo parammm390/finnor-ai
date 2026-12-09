@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-09T12:22:18.862Z",
-  "sourceBaseCommit": "ff045b95ecf303bd26a874bad0928d17521fd6aa",
+  "generatedAt": "2026-12-09T14:57:41.638Z",
+  "sourceBaseCommit": "7dce7e13fc5aea4295393c279f3c619df59e83d7",
   "manifestSha256": "129b08a8d2703b9b9970ace04348f16a6a5ad2b6349bdfeb07f5b0d3d5dd912a",
   "formsSha256": "729a97f3e453520866309e2f2233f8f2470ccc47896dea6906f73bada2d88a64",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1432,7 +1432,7 @@
       },
       {
         "file": "finnor-os/packages/private-equity/src/evidence-execution/claim-projection.ts",
-        "sha256": "7c0413c4788ecc4866edd28b559c1cc44d54f5dee31284307d9775b01a733fef"
+        "sha256": "1df4d2cedd8506f0ad1dd51696130a422f98502bfc50a42861a65b80fa1c66a8"
       },
       {
         "file": "src/components/centropy/canvas/PrimaryDiligencePanel.tsx",
