@@ -48,6 +48,7 @@ const pin: UnderwritingRun = {
 }
 const newer: UnderwritingRun = { ...pin, id: CANDIDATE_ID, computedAt: CANDIDATE_AT, resultHash: "candidate-result" }
 const ic: IcWorkspace = {
+  packetRevision: null,
   viewer: { employeeId: null },
   case: { id: IC_CASE_ID, dealId: DEAL_ID, investmentCaseId: INVESTMENT_CASE_ID, state: "PREPARING", version: 3, voteSetVersion: 0, votingBasisVersion: 2, currentRecommendationId: null, currentMemoId: null, primaryUnderwritingRunId: PIN_ID },
   investmentCase: { id: INVESTMENT_CASE_ID, title: "Investment case" },

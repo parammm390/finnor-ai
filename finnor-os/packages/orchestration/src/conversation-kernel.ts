@@ -1,6 +1,7 @@
 import { resolveCanonicalHumanPrincipal } from "@finnor/authority";
 import { hydrateConversationMemory, scheduleConversationCompaction } from "./conversation-memory";
 import { isReadOnlyConversationQuestion } from "./conversation-intent";
+import { standaloneGreetingLocale } from "./standalone-greeting";
 import { logWithTrace } from "@finnor/tools";
 import { and, eq, isNull, or } from "drizzle-orm";
 import {

@@ -754,8 +754,8 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
     const conflict = await put("Conflict", "Starting from seller adjusted EBITDA of 18, remove 2 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.");
     await expect(readCitedEntryInputs(ctxA, { ...input, sources: [seller, conflict, debt, mandate] })).rejects.toMatchObject({ code: "ENTRY_SOURCE_CONFLICT" });
     await expect(readCitedEntryInputs(ctxA, { ...input, sources: [seller, qoe, debt] })).rejects.toMatchObject({ code: "ENTRY_SOURCE_MISSING" });
-    const checkIcBasis = () => peTransaction(ctxA, (_db, client) => assertEvidenceRunTransactionCurrent(client, tenantA, run.id));
-    await expect(checkIcBasis()).resolves.toBe(true);
+    const checkFreshIcBasis = () => peTransaction(ctxA, (_db, client) => assertEvidenceRunTransactionCurrent(client, tenantA, fresh.id));
+    await expect(checkFreshIcBasis()).resolves.toBe(true);
     const orgUnitId = randomUUID();
     await admin.query("INSERT INTO finnor_os.org_units(id,tenant_id,unit_key,name,kind,active) VALUES($1,$2,$3,'Investment Committee','team',true)", [orgUnitId, tenantA, orgUnitId]);
     const { config } = await createIcCommitteeConfiguration(ctxA, {
@@ -763,25 +763,25 @@ describe.skipIf(!available)("P4 deterministic PE underwriting persistence and P3
       members: [{ employeeId: ownerA, memberRole: "CHAIR", chair: true, votingEligible: true, effectiveFrom: new Date(Date.now() - 60_000).toISOString() }],
       idempotencyKey: randomUUID(),
     });
-    const opening = { dealId: sourceDealId, investmentCaseId, committeeConfigVersionId: idOf(config), primaryUnderwritingRunId: run.id };
+    const opening = { dealId: sourceDealId, investmentCaseId, committeeConfigVersionId: idOf(config), primaryUnderwritingRunId: fresh.id };
     const icCaseId = idOf((await createIcCase(ctxA, { ...opening, idempotencyKey: randomUUID() })).row);
     const initialWorkspace = await getIcWorkspace(ctxA, { icCaseId, allowSupersededExhibit: true });
     expect(initialWorkspace).toMatchObject({
-      underwriting: { run: { id: run.id }, eligibleUnderPinnedPolicy: true, eligibilityBlockers: [] },
+      underwriting: { run: { id: fresh.id }, eligibleUnderPinnedPolicy: true, eligibilityBlockers: [] },
     });
-    const reselect = { icCaseId, expectedCaseVersion: 1, underwritingRunId: run.id, expectedPacketRevision: initialWorkspace.packetRevision!.id };
+    const reselect = { icCaseId, expectedCaseVersion: 1, underwritingRunId: fresh.id, expectedPacketRevision: initialWorkspace.packetRevision!.id };
     await expect(selectPrimaryIcUnderwritingRun(ctxA, reselect)).resolves.toMatchObject({
-      changed: false, idempotent: true, row: { version: 1, primaryUnderwritingRunId: run.id },
+      changed: false, idempotent: true, row: { version: 1, primaryUnderwritingRunId: fresh.id },
     });
-    await put("Earnings", "Starting from seller adjusted EBITDA of 17, remove 3 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.", qoe);
-    await expect(checkIcBasis()).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
+    await put("Earnings", "Starting from seller adjusted EBITDA of 16, remove 4 of unsupported add-backs and 1 of nonrecurring income. Both adjustments reduce recurring earnings and are independent.", qoe);
+    await expect(checkFreshIcBasis()).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
     await expect(selectPrimaryIcUnderwritingRun(ctxA, reselect)).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
     await expect(getIcWorkspace(ctxA, { icCaseId })).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
     await expect(createIcCase(ctxA, { ...opening, idempotencyKey: randomUUID() })).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
     const stale = await getIcWorkspace(ctxA, { icCaseId, allowSupersededExhibit: true });
     expect(stale).toMatchObject({
-      case: { id: icCaseId, version: 1, primaryUnderwritingRunId: run.id },
-      underwriting: { run: { id: run.id }, checks: [], eligibleUnderPinnedPolicy: false, eligibilityBlockers: ["ENTRY_SOURCE_SUPERSEDED"] },
+      case: { id: icCaseId, version: 1, primaryUnderwritingRunId: fresh.id },
+      underwriting: { run: { id: fresh.id }, checks: [], eligibleUnderPinnedPolicy: false, eligibilityBlockers: ["ENTRY_SOURCE_SUPERSEDED"] },
       readiness: { votingEligible: false, decisionEligible: false, aggregation: null, blockers: expect.arrayContaining(["ENTRY_SOURCE_SUPERSEDED"]) },
     });
     expect(Object.values(stale.controls)).not.toContain(true);

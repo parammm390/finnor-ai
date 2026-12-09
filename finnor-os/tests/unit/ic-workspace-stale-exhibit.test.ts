@@ -36,8 +36,9 @@ function mockWorkspace(run = row) {
       : sql.includes("pe_ic_committee_config_versions") ? [{ policy_snapshot: policy }]
       : sql.includes("pe_ic_committee_membership_versions") ? [{ employee_id: owner, member_role: "CHAIR", chair: true, voting_eligible: true, effective_from: at }]
       : sql.includes("underwriting_runs") ? [run]
+      : sql.includes("FROM finnor_os.users") ? [{ "?column?": 1 }]
       : [];
-    return { rows };
+    return { rows, rowCount: rows.length };
   });
 }
 
@@ -55,12 +56,15 @@ describe("IC workspace with a superseded cited exhibit", () => {
       case: { id: caseId, primaryUnderwritingRunId: runId },
       underwriting: { run: { id: runId, modelVersionId: "model" }, checks: [], eligibleUnderPinnedPolicy: false, eligibilityBlockers: ["ENTRY_SOURCE_SUPERSEDED"] },
       controls: { recordVote: false, closeVoting: false, prepareDecisionProposal: false, finalizeDecision: false },
-      controlBlockers: { recordVote: ["ENTRY_SOURCE_SUPERSEDED"] },
+      controlBlockers: { recordVote: expect.arrayContaining(["ENTRY_SOURCE_SUPERSEDED"]) },
       readiness: { votingEligible: false, decisionEligible: false, aggregation: null },
     });
     await expect(getIcWorkspace(ctx, request)).rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
     checkEvidence.mockResolvedValue(true);
-    await expect(getIcWorkspace(ctx, inspection)).resolves.toMatchObject({ underwriting: { eligibleUnderPinnedPolicy: true }, controls: { recordVote: true } });
+    await expect(getIcWorkspace(ctx, inspection)).resolves.toMatchObject({
+      underwriting: { eligibleUnderPinnedPolicy: true },
+      controlBlockers: { recordVote: expect.not.arrayContaining(["ENTRY_SOURCE_SUPERSEDED"]) },
+    });
   });
 
   it("still refuses corrupted run identity and unrelated evidence errors", async () => {
@@ -78,14 +82,15 @@ describe("IC workspace with a superseded cited exhibit", () => {
       if (sql.includes("INSERT INTO finnor_os.pe_ic_votes")) throw new Error("Stale vote reached persistence");
       const rows = sql.includes("pe_ic_cases") && sql.includes("FOR UPDATE")
         ? [{ id: caseId, tenant_id: ctx.auth.tenantId, investment_case_id: "investment", state: "VOTING", voting_basis_version: 3, current_recommendation_id: recommendationId, current_memo_id: memoId, primary_underwriting_run_id: runId }]
+        : sql.includes("FROM finnor_os.users") ? [{ "?column?": 1 }]
         : sql.includes("pe_ic_committee_membership_versions") ? [{ voting_eligible: true, effective_from: new Date(at), effective_until: null }]
         : sql.includes("pe_ic_recommendations") ? [{ memo_id: memoId, underwriting_run_id: runId }]
         : sql.includes("pe_ic_committee_config_versions") ? [{ policy_snapshot: policy }]
         : sql.includes("underwriting_runs") ? [row]
         : [];
-      return { rows };
+      return { rows, rowCount: rows.length };
     });
-    await expect(recordIcVote(ctx, { icCaseId: caseId, recommendationId, memoId, underwritingRunId: runId, expectedVotingBasisVersion: 3, choice: "APPROVE", idempotencyKey: "stale-vote" }))
+    await expect(recordIcVote(ctx, { icCaseId: caseId, recommendationId, memoId, underwritingRunId: runId, expectedVotingBasisVersion: 3, expectedPacketRevision: "packet-rev-1", choice: "APPROVE", idempotencyKey: "stale-vote" }))
       .rejects.toMatchObject({ code: "ENTRY_SOURCE_SUPERSEDED" });
   });
 });

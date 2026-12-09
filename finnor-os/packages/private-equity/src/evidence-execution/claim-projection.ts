@@ -72,44 +72,44 @@ function emptyClaim(claimId:string,reason:string):ClaimEvidence{
 export function projectCurrentClaims(d:ClaimDerivation,outputs:readonly string[]):ClaimEvidence[]{
  return outputs.map(claimId=>{
   const cone=claimCone(d.queryProgram,claimId),output=d.result?.outputs[claimId];
-  const checksById=new Map(d.independentChecks.map(check=>[check.id,check]));
-  const inputIds=new Set(cone.sources.map(node=>node.inputId)),nodes=new Set(cone.transformations.map(node=>node.id));
-  const inputs=d.sourceHandles.filter(handle=>inputIds.has(handle.inputId)).map(handle=>{
+  const checksById=new Map<string,IndependentCheck>(d.independentChecks.map((check:IndependentCheck)=>[check.id,check]));
+  const inputIds=new Set(cone.sources.map((node:Node)=>node.op==='source'?node.inputId:'')),nodes=new Set(cone.transformations.map((node:Node)=>node.id));
+  const inputs=d.sourceHandles.filter((handle:EvidenceHandle)=>inputIds.has(handle.inputId)).map((handle:EvidenceHandle)=>{
    const witnessIds=new Set(checksById.get('raw-fields:'+handle.inputId)?.witnessIds);
    return {inputId:handle.inputId,handleId:handle.id,source:handle.source,digest:handle.digest,validAt:handle.validAt,knowledgeAt:handle.knowledgeAt,
-    witnesses:d.witnesses.filter(w=>witnessIds.has(w.id))};
+    witnesses:d.witnesses.filter((w:EvidenceWitness)=>witnessIds.has(w.id))};
   });
-  const checks=d.independentChecks.filter(check=>{
+  const checks=d.independentChecks.filter((check:IndependentCheck)=>{
    const split=check.id.indexOf(':'),kind=check.id.slice(0,split),target=check.id.slice(split+1);
    return ['count','raw-fields','coverage'].includes(kind)?inputIds.has(target):nodes.has(target);
   });
-  const handles=d.sourceHandles.filter(handle=>inputIds.has(handle.inputId));
-  const missing=handles.some(({coverage,source})=>coverage.rowCount===0&&(
+  const handles=d.sourceHandles.filter((handle:EvidenceHandle)=>inputIds.has(handle.inputId));
+  const missing=handles.some(({coverage,source}:EvidenceHandle)=>coverage.rowCount===0&&(
    coverage.status==='COMPLETE'||(coverage.reasons.length===1&&(
     (source.kind==='artifact'&&coverage.reasons[0]==='EXACT_REGISTERED_DOCUMENT_VALUE_ABSENT')||
     (source.kind==='metric'&&coverage.reasons[0]==='EXACT_SUBJECT_METRIC_PERIOD_UNIT_CURRENCY_UNAVAILABLE')))));
   const completeHandles=inputs.length===inputIds.size&&new Set(inputs.map(input=>input.inputId)).size===inputIds.size;
-  const completeDependencies=cone.sources.every(node=>{
-   const handle=handles.find(h=>h.inputId===node.inputId);
+  const completeDependencies=cone.sources.every((node:Node)=>{
+   const handle=node.op==='source'?handles.find((h:EvidenceHandle)=>h.inputId===node.inputId):undefined;
    return !!handle?.dependencies.length&&handle.dependencies.every(dep=>
     d.invalidationKeys.some(pin=>pin.key===dep.key&&pin.revision===dep.revision&&pin.nodeIds.includes(node.id)));
   });
   const represented=new Set(inputs.flatMap(input=>input.witnesses.map(w=>w.id)));
   const pinned=!!output&&inputs.every(input=>input.witnesses.length>0)&&output.witnessIds.length>0&&output.witnessIds.every(id=>represented.has(id));
-  const presence=missing?'MISSING':completeHandles&&handles.length>0&&handles.every(handle=>handle.coverage.rowCount>0)?'PRESENT':'UNKNOWN';
+  const presence=missing?'MISSING':completeHandles&&handles.length>0&&handles.every((handle:EvidenceHandle)=>handle.coverage.rowCount>0)?'PRESENT':'UNKNOWN';
   const required=[
-   ...handles.flatMap(handle=>['raw-fields:'+handle.inputId,'coverage:'+handle.inputId,...(handle.source.kind==='metric'?['count:'+handle.inputId]:[])]),
-   ...cone.sources.map(node=>'source-table:'+node.id),
-   ...cone.transformations.filter(node=>node.op!=='source').flatMap(node=>
+   ...handles.flatMap((handle:EvidenceHandle)=>['raw-fields:'+handle.inputId,'coverage:'+handle.inputId,...(handle.source.kind==='metric'?['count:'+handle.inputId]:[])]),
+   ...cone.sources.map((node:Node)=>'source-table:'+node.id),
+   ...cone.transformations.filter((node:Node)=>node.op!=='source').flatMap((node:Node)=>
     ['unique','add','subtract','multiply','ratio','growth'].includes(node.op)?['numeric:'+node.id,'output-semantics:'+node.id]:['table:'+node.id]),
   ];
-  const checkFailed=checks.some(check=>check.status==='FAIL');
+  const checkFailed=checks.some((check:IndependentCheck)=>check.status==='FAIL');
   const checkPassed=completeHandles&&cone.complete&&!!output&&required.every(id=>checksById.get(id)?.status==='PASS')&&!checkFailed;
   const reason=d.contradictions.length?'CONTRADICTORY_SOURCE_VALUES':missing?'MISSING_SOURCE':
    checkFailed?'INDEPENDENT_CHECK_FAILED':!cone.complete||!completeHandles||!completeDependencies?'INCOMPLETE_DEPENDENCY_COVERAGE':
-   d.coverage.status!=='COMPLETE_SELECTED_UNIVERSE'||handles.some(handle=>handle.coverage.status!=='COMPLETE')?'INCOMPLETE_SOURCE_COVERAGE':
+   d.coverage.status!=='COMPLETE_SELECTED_UNIVERSE'||handles.some((handle:EvidenceHandle)=>handle.coverage.status!=='COMPLETE')?'INCOMPLETE_SOURCE_COVERAGE':
    !pinned?'PINNED_WITNESS_UNAVAILABLE':!checkPassed?'INDEPENDENT_CHECK_UNAVAILABLE':
-   d.status!=='TESTED'||d.failure||d.independentChecks.some(check=>check.status==='FAIL')?'DERIVATION_NOT_ACCEPTED':null;
+   d.status!=='TESTED'||d.failure||d.independentChecks.some((check:IndependentCheck)=>check.status==='FAIL')?'DERIVATION_NOT_ACCEPTED':null;
   return {...emptyClaim(claimId,reason??''),reason,presence,freshness:'CURRENT',
    checkOutcome:checkFailed?'FAILED':checkPassed?'PASSED':'NOT_CHECKED',
    sufficiency:reason?'BLOCKED':'SUFFICIENT_FOR_CALCULATION',recheckRequired:!!reason,

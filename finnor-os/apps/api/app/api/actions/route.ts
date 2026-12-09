@@ -326,13 +326,35 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
           : { "Server-Timing": `query;dur=${Number(replayQuery.metadata.durationMs).toFixed(1)}` }) },
       });
     }
-    let routing;
+    let activeContext: Awaited<ReturnType<typeof resolveContext>>;
+    let preclassifiedRoute: Awaited<ReturnType<typeof classify>> | undefined;
     let prepared;
     try {
-      routing = preflight ?? await inspectRoute(received.instructionId, received.workId, true);
-      const deterministicRead = routing.route.instructionRouteDecision.route === "QUERY";
-      compute.selectedLane = routeToComputeLane(routing.route.instructionRouteDecision.route);
-      const baseContext = routing.baseContext;
+      const baseContext = preflight ? preflight.baseContext : await resolveContext(body.data.activeContext, received.workId);
+      let deterministicRead = false;
+      if (preflight) {
+        activeContext = preflight.activeContext;
+        if (preflight.route.instructionRouteDecision.route === "QUERY") {
+          preclassifiedRoute = preflight.route;
+          deterministicRead = true;
+          compute.selectedLane = routeToComputeLane("QUERY");
+        }
+      } else {
+        const preview = await previewEmployeeConversationTurn({
+          ctx, threadId: body.data.threadId, instruction: body.data.instruction, instructionId: received.instructionId,
+          workId: received.workId, activeContext: baseContext && { ...baseContext },
+        });
+        activeContext = await enrichContext(baseContext, preview, received.workId);
+        const fastCandidate = interactionAwareOperationalDecision(interpretOperationalQuery(body.data.instruction), activeContext, body.data.instruction);
+        if (fastCandidate.route === "fast_read") {
+          const candidateRoute = await classify(activeContext, preview, received.instructionId, true);
+          if (candidateRoute.instructionRouteDecision.route === "QUERY") {
+            preclassifiedRoute = candidateRoute;
+            deterministicRead = true;
+            compute.selectedLane = routeToComputeLane("QUERY");
+          }
+        }
+      }
       const linkedWork = body.data.workId ? { workId: received.workId, workInputId: received.workInputId } : undefined;
       const prepare = () => prepareTurn(baseContext, received.instructionId, linkedWork, deterministicRead);
       prepared = deterministicRead ? await runDeterministicRead(prepare) : await prepare();
@@ -349,7 +371,6 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
     }
     const humanCtx = { ...ctx, userId: prepared.employeeId, employeeId: prepared.employeeId };
     const projectionWarnings: ProjectionWarning[] = [];
-    const activeContext = routing.activeContext;
     if (activeContext) {
       try {
         await attachValidatedWorkInputContext({
@@ -362,16 +383,15 @@ async function submit(req: Request, compute: ComputeReceipt): Promise<Response> 
         return await recoverableWorkError(error, ctx.tenantId, received);
       }
     }
-    let fastReadDecision = routing.route.fastReadDecision;
-    let instructionRouteDecision = routing.route.instructionRouteDecision;
+    let fastReadDecision;
+    let instructionRouteDecision;
     try {
       // Classify once before planner-only gates. Authentication and the generic
       // authenticated-route limiter already ran in requireContext; this tighter
       // intake bucket and batch backpressure are reserved for planner work.
-      if (instructionRouteDecision.route !== "QUERY") {
-        ({ fastReadDecision, instructionRouteDecision } = await classify(activeContext, prepared.context, received.instructionId));
-        compute.selectedLane = routeToComputeLane(instructionRouteDecision.route);
-      }
+      ({ fastReadDecision, instructionRouteDecision } = preclassifiedRoute
+        ?? await classify(activeContext, prepared.context, received.instructionId));
+      compute.selectedLane = routeToComputeLane(instructionRouteDecision.route);
     } catch (error) {
       return await recoverableWorkError(error, ctx.tenantId, received);
     }

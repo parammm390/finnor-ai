@@ -372,6 +372,7 @@ async function inspectUnderwritingBasisTx(
     try {
       await assertEvidenceRunTransactionCurrent(client, tenantId, runId);
     } catch (error) {
+      if (error instanceof PeDomainError && error.code === "PE_ENTITY_NOT_FOUND") throw error;
       if (error instanceof PeDomainError && error.code === "ENTRY_SOURCE_SUPERSEDED") {
         if (!allowSupersededExhibit) throw error;
         blockers.push(error.code);

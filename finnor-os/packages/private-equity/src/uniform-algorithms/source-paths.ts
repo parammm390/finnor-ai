@@ -1563,5 +1563,18 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/apps/api/lib/conversation-thread-schemas.ts",
   "src/components/centropy/canvas/investigation-progress.ts",
   "scripts/centropy/route-methods.mjs",
-  "finnor-os/packages/source-custody/runtime-sha256.ts"
+  "finnor-os/packages/source-custody/runtime-sha256.ts",
+  "finnor-os/apps/worker/src/handlers/recover-standing-settlement.ts",
+  "finnor-os/apps/worker/src/scheduler-wake.ts",
+  "finnor-os/packages/db/backup.ts",
+  "finnor-os/packages/db/recovery-authority.ts",
+  "finnor-os/packages/db/standing-settlement.ts",
+  "finnor-os/packages/epistemic-runtime/src/price-leakage.ts",
+  "finnor-os/packages/orchestration/src/installation-templates.ts",
+  "finnor-os/packages/orchestration/src/underwriting-responsibility.ts",
+  "finnor-os/packages/private-equity/src/evidence-execution/claim-projection.ts",
+  "finnor-os/packages/tools/src/compute-receipt.ts",
+  "finnor-os/packages/underwriting/src/branch.ts",
+  "src/components/centropy/canvas/SettlementCommitments.tsx",
+  "src/components/centropy/canvas/standing-settlement.css"
 ] as const;
