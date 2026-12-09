@@ -573,7 +573,9 @@ test("stable verdict requires source checks and applicable Dealer Zero, includin
       assert.equal(evaluateRequiredPrVerdict({ ...input, [key]: result }).verdict.verdict, "FAIL", `${key}/${result}`)
     }
   }
-  assert.equal(evaluateRequiredPrVerdict({ ...input, files: ["README.md"], backendApplicable: false, backendResult: "skipped", sourceResult: "skipped", replayResult: "skipped" }).verdict.verdict, "PASS")
+  const docsOnly = { ...input, backendApplicable: false, backendResult: "skipped", sourceResult: "skipped", replayResult: "skipped" }
+  assert.equal(evaluateRequiredPrVerdict({ ...docsOnly, files: ["docs/architecture.md"] }).verdict.verdict, "PASS")
+  assert.equal(evaluateRequiredPrVerdict({ ...docsOnly, files: ["README.md"] }).verdict.verdict, "FAIL")
   records.push({ case: "stable-verdict", successAccepted: true, applicableFailuresCancellationsAndSkipsRejected: 18, docsOnlyAccepted: true })
 })
 

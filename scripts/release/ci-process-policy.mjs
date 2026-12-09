@@ -21,7 +21,7 @@ export function sourceCheckFailures({ backend, root, outcomes }) {
 }
 
 export function workflowJob(text, name) {
-  return text.match(new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  [\\w-]+:|(?![\\s\\S]))`, "m"))?.[1] ?? ""
+  return text.match(new RegExp(`^  ${name}:[ \\t]*(?:#[^\\r\\n]*)?\\r?\\n([\\s\\S]*?)(?=^  [\\w-]+:|(?![\\s\\S]))`, "m"))?.[1] ?? ""
 }
 
 export function verifyCiProcess(root, { productionConcurrencyGroup = "finnor-production-release" } = {}) {

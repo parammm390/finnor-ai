@@ -66,9 +66,19 @@ node scripts/centropy/run-local-e2e.mjs e2e/centropy-browser-sweep.spec.ts --wor
 
 ## Production
 
-Production deployment is governed by `infra/deployment/production.contract.json` and `.github/workflows/production-release.yml`. The workflow resolves the exact frontend, API, worker, orchestrator, database, release SHA, migration head, protocol, and product-authority state before mutation.
+The [production release workflow](.github/workflows/production-release.yml) selects one of two mutually exclusive routes. The Virginia EC2 route stages the root standalone frontend and activates certified web and runtime artifacts through the protected production environment. The Vercel/Fargate route requires explicit `FINNOR_LEGACY_DEPLOY_ENABLED`. The topology fields in [production inputs](infra/deployment/production.contract.json) still describe that legacy route; they do not say what is serving traffic.
 
-For a deployment claim, inspect the deploy job on the exact revision and its runtime parity evidence. The workflow gates the deploy job on `FINNOR_LEGACY_DEPLOY_ENABLED`. A successful prerequisite with a skipped deploy establishes a checked revision only. Final Phase 8 activation must use the existing privileged retirement protocol and must not bypass blockers with application-side updates.
+For a deployment claim, inspect the delivery job on the exact revision and its runtime parity evidence. A successful prerequisite with a skipped deploy establishes a checked revision only. Final Phase 8 activation must use the existing privileged retirement protocol and must not bypass blockers with application-side updates.
+
+The [system contract map](docs/release/system-contract-map.md) lists owners, release gates and historical proof. Verify it with `npm run system:contracts:check`.
+
+Current contract `frontend`: `.`.
+
+Current contract `production-selection`: `.github/workflows/production-release.yml`.
+
+Current contract `production-inputs`: `infra/deployment/production.contract.json`.
+
+Current contract `source-checks`: `.github/workflows/source-checks.yml`.
 
 ## UI credits
 
