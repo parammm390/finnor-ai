@@ -1175,8 +1175,8 @@
     },
     {
       "file": "packages/governed-execution/src/owner-transport.ts",
-      "bytes": 54295,
-      "sha256": "ffbdbc721d3f1b2ef6f29a85da3f162a3411db29ca67396e2e0762191b6161ce"
+      "bytes": 53831,
+      "sha256": "7d58fe3f44f8c8d5344de67fd333b764e4887e735b1b4833c24f658ecd56b616"
     },
     {
       "file": "packages/governed-execution/src/protocol.ts",

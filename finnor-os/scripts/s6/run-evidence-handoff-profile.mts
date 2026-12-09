@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import {createHash,createPrivateKey,createPublicKey,generateKeyPairSync,randomBytes,randomUUID,sign,verify} from 'node:crypto';
 import {execFileSync,fork,spawn,type ChildProcess} from 'node:child_process';
+import {createServer,type Server} from 'node:http';
+import {once} from 'node:events';
 import {createRequire} from 'node:module';
 import {cp,readFile,mkdir,writeFile} from 'node:fs/promises';
 import {resolve,dirname,join} from 'node:path';
@@ -163,6 +165,10 @@ if(work==='seed'){
   transcriptPath:join(custody,'witness-transcript.jsonl'),modePath:mode,signerPath:witnessKey,
   signerDigest:hash(pem(signer.publicKey)),ledgerPublicKey:pem(signer.publicKey)});
  const children:ChildProcess[]=[];
+ const interrupt=process.env.FINNOR_EVIDENCE_INTERRUPT==='1';
+ assert(!interrupt||!historical,'Fault replay requires a fresh ledger and original outbox');
+ let barrier:Server|undefined;
+ let recovery:unknown=null;
  async function boot(path:string,args:string[],env:Record<string,string>={}){
   const child=spawn(process.execPath,['--import=tsx',...(process.env.FINNOR_EVIDENCE_V8==='1'?['--cpu-prof','--cpu-prof-dir='+out]:[]),path,...args],{
    env:{PATH:process.env.PATH,...env},stdio:['ignore','pipe','inherit']});
@@ -204,30 +210,96 @@ if(work==='seed'){
    protectedDirectory:join(custody,'protected'),contentDirectory:join(custody,'content'),port:0});
   const ledger=await boot(join(sourcePath,'ledger-server.mts'),[],{FINNOR_S6_LEDGER_CONFIG:config,FINNOR_S6_LEDGER_RELEASE_ROOT:pem(reviewer.publicKey)});
   const pin={signerPublicKey:pem(signer.publicKey),releaseId:release.releaseId,verifierDigest:hash(sources),policyDigest:hash(policy)};
+  let faultResolve!:(value:{receipt:Record<string,any>;requestDigest:string})=>void;
+  let faultReject!:(error:unknown)=>void;
+  const fault=new Promise<{receipt:Record<string,any>;requestDigest:string}>((yes,no)=>{faultResolve=yes;faultReject=no;});
+  let endpoint=ledger.endpoint;
+  if(interrupt){
+   let held=false;
+   barrier=createServer(async(req,res)=>{
+    try{
+     const chunks:Buffer[]=[];let size=0;
+     for await(const chunk of req){size+=chunk.length;assert(size<=8*1024*1024);chunks.push(chunk);}
+     const body=Buffer.concat(chunks,size),path=req.url??'';
+     assert(path.startsWith('/')&&!path.startsWith('//'));
+     const response=await fetch(ledger.endpoint+path,{method:req.method,headers:{
+      authorization:req.headers.authorization??'', 'content-type':'application/json',
+      ...(typeof req.headers.accept==='string'?{accept:req.headers.accept}:{}),
+      ...(typeof req.headers['x-finnor-reference-preimages']==='string'?
+       {'x-finnor-reference-preimages':req.headers['x-finnor-reference-preimages']}:{}),
+     },...(size?{body}:{}),signal:AbortSignal.timeout(5000),redirect:'error'});
+     const bytes=Buffer.from(await response.arrayBuffer());
+     if(!held&&path==='/references'&&response.ok){
+      const requested=JSON.parse(body.toString());
+      if([requested.reference,...(requested.relatedReferences??[])].some(row=>row.id===cut.nativeId)){
+       held=true;
+       const {receipt}=JSON.parse(bytes.toString());
+       faultResolve({receipt,requestDigest:digest(body)});
+       return;
+      }
+     }
+     res.writeHead(response.status,{'content-type':response.headers.get('content-type')??'application/json'});res.end(bytes);
+    }catch(error){if(!held)faultReject(error);res.destroy();}
+   });
+   barrier.listen(0,'127.0.0.1');await once(barrier,'listening');
+   const address=barrier.address();assert(address&&typeof address!=='string');
+   endpoint='http://127.0.0.1:'+address.port;
+  }
   const routes=await Promise.all(cut.owners.map(async(owner,i)=>{
    const data=origins.get(owner)!;
    return {...workerScope(cut,owner),rightsRefs:[cut.rights],originKeys:[{id:'original-owner',publicKey:pem(data.key.publicKey),validAfter:after,validUntil:until,revoked:false}],
     ...(owner==='S8'?{}:{originSigner:{keyId:'original-owner',path:await writeSecret('origin-'+i+'.pem',data.key.privateKey.export({format:'pem',type:'pkcs8'}))}}),
-    tokenPath:await writeSecret('token-'+i,data.token),tokenSha256:digest(data.token),ledger:{endpoint:ledger.endpoint,acceptedReceipts:[pin,...historicalPins]},
+    tokenPath:await writeSecret('token-'+i,data.token),tokenSha256:digest(data.token),ledger:{endpoint,acceptedReceipts:[pin,...historicalPins]},
     requestTimeoutMs:5000,leaseMs:10000};
   }));
   const routePath=join(custody,'routes.json'),routePolicy={schema:'finnor.s6.owner-transport-policy.v1',domain:policy.domain,validAfter:after,validUntil:until,routes};
   await json(routePath,{policy:routePolicy,signature:signature(routePolicy,reviewer.privateKey)});
   const stages=historical?['readback'] as const:['source','delivery','readback'] as const;
-  const workers=await Promise.all(stages.map(async(role)=>{
+  async function startWorker(role:typeof stages[number]){
    const child=fork(self,[role],{execArgv:['--import=tsx'],env:{...process.env,
     FINNOR_EVIDENCE_RUN:out,FINNOR_EVIDENCE_FIXTURE:fixture,FINNOR_S6_OWNER_TRANSPORT_CONFIG:routePath,
     FINNOR_S6_OWNER_TRANSPORT_ROOT:pem(reviewer.publicKey),DATABASE_URL:dbUrl('DATABASE_URL')},stdio:['ignore','ignore','inherit','ipc']});
    children.push(child);
    await new Promise<void>((yes,no)=>{child.once('message',()=>yes());child.once('exit',code=>no(new Error(role+' boot '+code)));});
    return child;
-  }));
+  }
+  const workers=await Promise.all(stages.map(startWorker));
+  async function recoverInterruptedDelivery(child:ChildProcess){
+   const exited=once(child,'exit');
+   child.send('start');
+   const accepted=await Promise.race([fault,exited.then(()=>{throw Error('Outbox worker left before unacknowledged custody');})]);
+   const admin=new pg.Client({connectionString:dbUrl('FINNOR_S6_ADMIN_DATABASE_URL')});await admin.connect();
+   const state=async()=>(await admin.query(`SELECT o.identity,o.signature,o.payload_digest,s.status,s.attempts,s.receipt,
+    s.lease_until::text AS lease,ceil(1000*extract(epoch FROM s.lease_until-clock_timestamp()))::int AS remaining_ms
+    FROM finnor_os.s6_owner_delivery_origins o JOIN finnor_os.s6_owner_delivery_states s
+    USING(tenant_id,principal_id,semantic_owner,kind,identity)
+    WHERE o.tenant_id=$1 AND o.identity=$2`,[cut.tenantId,accepted.receipt.identity])).rows[0];
+   try{
+    const claimed=await state();
+    assert.equal(claimed.status,'CLAIMED');assert.equal(claimed.receipt,null);
+    assert.equal(accepted.requestDigest,accepted.receipt.requestDigest);
+    assert.equal(child.kill('SIGKILL'),true);
+    const [code,signal]=await exited;assert.equal(code,null);assert.equal(signal,'SIGKILL');
+    const pending=await state();assert.equal(pending.status,'CLAIMED');assert.equal(pending.lease,claimed.lease);
+    assert(pending.remaining_ms>=0&&pending.remaining_ms<=10000);
+    await new Promise<void>(done=>setTimeout(done,pending.remaining_ms+25));
+    const successor=await startWorker('delivery'),finished=once(successor,'exit');successor.send('start');
+    assert.deepEqual(await finished,[0,null]);
+    const recovered=await state();
+    assert.equal(recovered.status,'ACCEPTED');assert.equal(recovered.attempts,claimed.attempts+1);
+    assert.equal(recovered.signature,claimed.signature);assert.equal(recovered.payload_digest,claimed.payload_digest);
+    assert.deepEqual(recovered.receipt,accepted.receipt);
+    recovery={killedPid:child.pid,successorPid:successor.pid,signal,claimed,recovered,originalReceipt:accepted.receipt};
+    await json(join(out,'interruption.json'),recovery);
+   }finally{await admin.end();}
+  }
   const meters=()=>meter(dbPid,ledger.child.pid!,witnessProc.child.pid!);
   const parentStart=process.cpuUsage();
   const timings=[];
   for(const [index,role] of stages.entries()){
    const child=workers[index]!,before=meters();
-   await new Promise<void>((yes,no)=>{child.once('exit',code=>code===0?yes():no(new Error(role+' exited '+code)));child.send('start');});
+   if(interrupt&&role==='delivery')await recoverInterruptedDelivery(child);
+   else await new Promise<void>((yes,no)=>{child.once('exit',code=>code===0?yes():no(new Error(role+' exited '+code)));child.send('start');});
    const after=meters(),stage=JSON.parse(await readFile(join(out,role+'.json'),'utf8'));
    timings.push({role,cpuUs:stage.cpuUs,wallMs:stage.wallMs,postgresCpuUs:after[0]!.cpuUs-before[0]!.cpuUs,
     ledgerCpuUs:after[1]!.cpuUs-before[1]!.cpuUs,witnessCpuUs:after[2]!.cpuUs-before[2]!.cpuUs,
@@ -264,7 +336,16 @@ if(work==='seed'){
    assert.equal(hash(checkpoint),checkpointDigest);
    assert(verify(null,Buffer.from(canonical(body)),signer.publicKey,Buffer.from(receiptSignature,'base64')));
    const stored=await readFile(join(custody,'content',receipt.contentFile));
-   assert.equal(digest(stored),receipt.storedDigest);assert.equal(stored.toString(),canonical(origin.envelope.payload));
+   const expectedRequest={...origin.envelope.payload};
+   if(origin.envelope.kind==='EVENT'){
+    const event=origin.envelope.payload.event;
+    const parentIds=new Set<string>([...event.causalParents,...(event.preparedParentRefs??[]).filter((id:string)=>/^s[1-8]-event:/.test(id))]);
+    expectedRequest.parents=[...parentIds].map(id=>{
+     const parent=seen.slice(0,i).find(row=>row.receipt.eventId===id);assert(parent);return parent.receipt;
+    });
+    assert.deepEqual(receipt.parentCheckpoints,expectedRequest.parents.map((parent:any)=>parent.checkpointDigest));
+   }
+   assert.equal(digest(stored),receipt.storedDigest);assert.equal(stored.toString(),canonical(expectedRequest));
    assert.equal(digest(stored),receipt.requestDigest);
    assert.equal(receipt.protectedExecution,false);
    return {receipt,originPublicKey:pem(ownerKey),originSignature:origin.signature,originEnvelope:origin.envelope};
@@ -297,9 +378,10 @@ if(work==='seed'){
    signedSnapshot:reader.value.last.snapshot,reads:reader.value.reads,readbackLatencyMs:reader.value.latency,
    transport:{compact:reader.value.compact,reusedFrames:reader.value.reusedFrames,contentBytes:reader.value.contentBytes,
     receiptBytes:reader.value.receiptBytes},
-   completedOrigins:seen.length,orderedReceipts:seen.map(row=>row.receipt),originals,sources});
+   completedOrigins:seen.length,orderedReceipts:seen.map(row=>row.receipt),originals,recovery,sources});
   }
  }finally{
+  if(barrier){barrier.closeAllConnections();await new Promise<void>(done=>barrier!.close(()=>done()));}
   await Promise.all(children.map(async child=>{
    if(child.exitCode!==null||child.signalCode!==null)return;
    await new Promise<void>(done=>{const timer=setTimeout(()=>child.kill('SIGKILL'),2000);child.once('exit',()=>{clearTimeout(timer);done();});child.kill('SIGTERM');});
