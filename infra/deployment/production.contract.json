@@ -10,7 +10,7 @@
     "requireCleanWorktree": true
   },
   "release": {
-    "requiredMigrationHead": "postz_zzzzzzz_migration_ledger_runtime_acl.sql",
+    "requiredMigrationHead": "postz_zzzzzzzzz_atomic_scheduler_scans.sql",
     "ec2AiDisabledRollbackSha": "f572d3e185d95c6ff15603e307ba4ce090cea16d",
     "ec2BootstrapRollbackSha": "290f077d5df0619b974cd736ec831e56f3a1d1e9",
     "metadata": [

@@ -5,7 +5,7 @@ import { createServer } from 'node:net';
 import EmbeddedPostgres from 'embedded-postgres';
 import pg from 'pg';
 
-export async function createNativeOwnerDatabase() {
+export async function createNativeOwnerDatabase({ migrationFiles } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'finnor-capability-postgres-'));
   const port = await new Promise((resolve, reject) => {
     const server = createServer(); server.once('error', reject);
@@ -18,7 +18,7 @@ export async function createNativeOwnerDatabase() {
     const url = `postgres://finnor:finnor@127.0.0.1:${port}/finnor`;
     Object.assign(process.env, { NODE_ENV: 'test', AUTH_DEV_BYPASS: '1', SECRETS_PROVIDER: 'env', FINNOR_TEST_MANAGED_EXTENSIONS: 'omit', LOG_LEVEL: 'silent' });
     const { migrate } = await import('../../packages/db/migrate.ts');
-    const migrations = await migrate(url);
+    const migrations = await migrate(url, migrationFiles);
     admin = new pg.Client({ connectionString: url }); await admin.connect();
     await admin.query("ALTER ROLE finnor_app LOGIN PASSWORD 'finnor_app'");
     await admin.query("ALTER ROLE finnor_worker LOGIN PASSWORD 'finnor_worker'");
@@ -27,6 +27,7 @@ export async function createNativeOwnerDatabase() {
     process.env.FINNOR_CAPABILITY_WORKER_DATABASE_URL = workerUrl;
     process.env.DATABASE_URL = process.env.FINNOR_CAPABILITY_NATIVE_WORKER_ROLE === '1' ? workerUrl : appUrl;
     db = await import('../../packages/db/index.ts');
-    return { admin, db, port, migrations, appUrl, workerUrl, async stop() { await db.closePool(); await admin.end(); await postgres.stop(); } };
+    return { admin, db, port, migrations, appUrl, workerUrl, migrate: () => migrate(url),
+      async stop() { await db.closePool(); await admin.end(); await postgres.stop(); } };
   } catch (error) { await db?.closePool().catch(() => undefined); await admin?.end().catch(() => undefined); await postgres.stop().catch(() => undefined); throw error; }
 }

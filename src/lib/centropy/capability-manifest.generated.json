@@ -17460,6 +17460,38 @@
       "source": "finnor-os/apps/api/app/api/outcome-packs/grants/route.ts"
     },
     {
+      "capabilityId": "http.post.outcome-packs.underwriting-responsibility",
+      "family": "outcome-pack",
+      "owner": "@finnor/orchestration",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "outcome-packs/underwriting-responsibility",
+      "routeDepth": 2,
+      "classification": "MUTATION",
+      "kind": "mutation",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [
+        "THREAD",
+        "CANVAS"
+      ],
+      "invalidationTags": [
+        "objective",
+        "work"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/outcome-packs/underwriting-responsibility/route.ts"
+    },
+    {
       "capabilityId": "http.post.policies.$tenantId.$actionType.simulate",
       "family": "policies",
       "owner": "@finnor/api",

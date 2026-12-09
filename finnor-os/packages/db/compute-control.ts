@@ -57,6 +57,7 @@ export async function releaseComputeControlLease(lease: ComputeControlLease): Pr
 
 export interface ComputeControlLeadership {
   isLeader(): boolean;
+  currentLease(): ComputeControlLease | null;
   stop(): void;
 }
 
@@ -79,8 +80,13 @@ export function startComputeControlLeadership(
       if (lease) {
         if (!(await renewComputeControlLease(lease, ttlSeconds))) lease = null;
       } else {
-        lease = await acquireComputeControlLease(leaseName, ownerId, ttlSeconds);
-        if (lease) onAcquire?.();
+        const acquired = await acquireComputeControlLease(leaseName, ownerId, ttlSeconds);
+        if (acquired && (!active || signal?.aborted)) {
+          await releaseComputeControlLease(acquired);
+        } else {
+          lease = acquired;
+          if (lease) onAcquire?.();
+        }
       }
     } catch (error) {
       lease = null;
@@ -99,5 +105,6 @@ export function startComputeControlLeadership(
     if (owned) void releaseComputeControlLease(owned).catch(() => undefined);
   };
   signal?.addEventListener("abort", stop, { once: true });
-  return { isLeader: () => active && !signal?.aborted && lease !== null, stop };
+  const currentLease = () => active && !signal?.aborted ? lease : null;
+  return { isLeader: () => currentLease() !== null, currentLease, stop };
 }

@@ -1,19 +1,6 @@
-// scan_approval_expiry job (§2.8, closing the chaos matrix's "approval expiry" cell):
-// finds domain_actions sitting in "pending" past their policy's
-// confirmation_timeout_hours (default 24h if unset) and escalates them to
-// needs_human_review. Same scan-then-transition pattern as scan-service-due.ts.
-//
-// The confirmation gate is a security boundary (executor.ts's own words) — a timeout
-// can only make the situation LOUDER, never skip it. This scan never approves, never
-// rejects, never executes anything. needs_human_review is already an approvable
-// status (apps/api/app/api/actions/[id]/confirm/route.ts accepts "pending" OR
-// "needs_human_review") and is the exact status reflection.ts's own escalation path
-// already uses — reused machinery, not a new subsystem. Re-notifies via the same
-// voice_notify_failure job pattern scheduled-reminder.ts's AMC lapse notice and
-// executor.ts's integration-failure notice both already use.
-
-import { MAX_BACKGROUND_SCAN_BATCH, withTenant, domainActions, domainPolicies, domainPolicyRevisions } from "@finnor/db";
-import { and, asc, eq, gt, or } from "drizzle-orm";
+// Expiry escalates pending approvals. The action's own row lock and current
+// policy timeout decide whether it can advance to needs_human_review.
+import { MAX_BACKGROUND_SCAN_BATCH, withTenantTransaction } from "@finnor/db";
 import type { JobHandler } from "../queue";
 
 export const DEFAULT_CONFIRMATION_TIMEOUT_HOURS = 24;
@@ -21,68 +8,49 @@ export const DEFAULT_CONFIRMATION_TIMEOUT_HOURS = 24;
 export const scanApprovalExpiry: JobHandler = async (payload) => {
   const tenantId = String(payload.tenantId ?? "");
   if (!tenantId) throw new Error("scan_approval_expiry requires tenantId");
-
-  let cursor: { createdAt: Date; id: string } | null = null;
-  while (true) {
-    const pendingPlus = await withTenant(tenantId, (db) =>
-      db
-        .select({
-          id: domainActions.id,
-          actionType: domainActions.actionType,
-          createdAt: domainActions.createdAt,
-          summary: domainActions.summary,
-          confirmationTimeoutHours: domainPolicyRevisions.confirmationTimeoutHours,
-          legacyConfirmationTimeoutHours: domainPolicies.confirmationTimeoutHours,
-        })
-        .from(domainActions)
-        .leftJoin(domainPolicyRevisions, and(
-          eq(domainActions.policyId, domainPolicyRevisions.policyId),
-          eq(domainActions.policyVersion, domainPolicyRevisions.version),
-        ))
-        // Older callers legitimately create a DomainAction against the mutable
-        // policy row without a policy_version. Keep the expiry scan compatible
-        // with that durable shape while preferring the immutable revision.
-        .leftJoin(domainPolicies, eq(domainActions.policyId, domainPolicies.id))
-        .where(and(
-          eq(domainActions.tenantId, tenantId),
-          eq(domainActions.status, "pending"),
-          cursor ? or(
-            gt(domainActions.createdAt, cursor.createdAt),
-            and(eq(domainActions.createdAt, cursor.createdAt), gt(domainActions.id, cursor.id)),
-          ) : undefined,
-        ))
-        .orderBy(asc(domainActions.createdAt), asc(domainActions.id))
-        .limit(MAX_BACKGROUND_SCAN_BATCH + 1),
-    );
-    const pending = pendingPlus.slice(0, MAX_BACKGROUND_SCAN_BATCH);
-    if (pending.length === 0) return;
-
-    const now = Date.now();
-    const expired = pending.filter((row) => {
-      const timeoutHours = row.confirmationTimeoutHours ?? row.legacyConfirmationTimeoutHours ?? DEFAULT_CONFIRMATION_TIMEOUT_HOURS;
-      return now - row.createdAt.getTime() >= timeoutHours * 3600 * 1000;
+  // Jobs queued before the deadline index and the bounded repair sweep both
+  // support actions whose materialized deadline is missing or stale.
+  const deadlineJoin = payload.deadlineIndex === true
+    ? "JOIN finnor_os.scheduler_approval_due d ON (d.tenant_id,d.action_id)=(a.tenant_id,a.id) AND d.due_at<=clock_timestamp()"
+    : "";
+  for (;;) {
+    const more = await withTenantTransaction(tenantId, {}, async (_db, client) => {
+      const candidates = await client.query<{ id: string }>(`
+        SELECT a.id FROM finnor_os.domain_actions a
+        ${deadlineJoin}
+        LEFT JOIN finnor_os.domain_policy_revisions r
+          ON (r.tenant_id,r.policy_id,r.version)=(a.tenant_id,a.policy_id,a.policy_version)
+        LEFT JOIN finnor_os.domain_policies p ON (p.tenant_id,p.id)=(a.tenant_id,a.policy_id)
+        WHERE a.tenant_id=$1 AND a.status='pending'
+          AND finnor_os.approval_expiry_at(a.created_at,r.confirmation_timeout_hours,p.confirmation_timeout_hours)
+            <=clock_timestamp()
+        ORDER BY ${deadlineJoin ? "d.due_at" : "a.created_at"},a.id
+        LIMIT $2 FOR NO KEY UPDATE OF a SKIP LOCKED`, [tenantId, MAX_BACKGROUND_SCAN_BATCH]);
+      if (!candidates.rows.length) return false;
+      const ids = candidates.rows.map(row => row.id);
+      // Immutable revisions need no lock. A mutable legacy rule must remain
+      // stable through the final decision. Read the rule again after taking
+      // the shared lock in case a policy update won the race.
+      await client.query(`SELECT p.id FROM finnor_os.domain_policies p
+        WHERE p.tenant_id=$1 AND EXISTS (
+          SELECT 1 FROM finnor_os.domain_actions a
+          LEFT JOIN finnor_os.domain_policy_revisions r
+            ON (r.tenant_id,r.policy_id,r.version)=(a.tenant_id,a.policy_id,a.policy_version)
+          WHERE a.tenant_id=p.tenant_id AND a.policy_id=p.id AND a.id=ANY($2::uuid[])
+            AND r.confirmation_timeout_hours IS NULL)
+        ORDER BY p.id FOR SHARE OF p`, [tenantId, ids]);
+      const updated = await client.query(`
+        UPDATE finnor_os.domain_actions a SET status='needs_human_review'
+        FROM finnor_os.domain_actions selected
+        LEFT JOIN finnor_os.domain_policy_revisions r
+          ON (r.tenant_id,r.policy_id,r.version)=(selected.tenant_id,selected.policy_id,selected.policy_version)
+        LEFT JOIN finnor_os.domain_policies p ON (p.tenant_id,p.id)=(selected.tenant_id,selected.policy_id)
+        WHERE a.tenant_id=$1 AND a.id=ANY($2::uuid[]) AND a.status='pending'
+          AND (a.tenant_id,a.id)=(selected.tenant_id,selected.id)
+          AND finnor_os.approval_expiry_at(a.created_at,r.confirmation_timeout_hours,p.confirmation_timeout_hours)
+            <=clock_timestamp()`, [tenantId, ids]);
+      return ids.length === MAX_BACKGROUND_SCAN_BATCH && (updated.rowCount ?? 0) > 0;
     });
-
-    for (const row of expired) {
-    // Conditional on status still being 'pending' — naturally idempotent across
-    // repeated ticks (once escalated, this row never matches the query above again),
-    // and a defense against a genuine concurrent double-tick.
-    const [updated] = await withTenant(tenantId, (db) =>
-      db
-        .update(domainActions)
-        .set({ status: "needs_human_review" })
-        .where(and(eq(domainActions.id, row.id), eq(domainActions.tenantId, tenantId), eq(domainActions.status, "pending")))
-        .returning({ id: domainActions.id }),
-    );
-    if (!updated) continue; // another concurrent tick already escalated it
-
-    const timeoutHours = row.confirmationTimeoutHours ?? row.legacyConfirmationTimeoutHours ?? DEFAULT_CONFIRMATION_TIMEOUT_HOURS;
-    // The durable attention item remains canonical. A legacy direct Vapi reminder
-    // was retired because it could mutate the provider without an Effect Protocol
-    // operation/attempt/invocation chain.
-    }
-    const last = pending.at(-1);
-    if (pendingPlus.length <= MAX_BACKGROUND_SCAN_BATCH || !last) return;
-    cursor = { createdAt: last.createdAt, id: last.id };
+    if (!more) return;
   }
 };
