@@ -25,9 +25,11 @@ export async function purgeTenantRetention(tenantId: string): Promise<RetentionP
   const pool = getPool();
   const client = await pool.connect();
   try {
-    await client.query("BEGIN");
+    await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
     await client.query("SET LOCAL search_path = finnor_os, public");
     await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
+    // Wait for any policy writer before taking the snapshots used to purge.
+    await client.query("SELECT finnor_os.lock_tenant_retention_policy($1)", [tenantId]);
     const settings = await client.query<{ retention_days: number; classes: Array<{
       data_class: string; retention_days: number; legal_hold: boolean;
     }>; any_due: boolean }>(`
