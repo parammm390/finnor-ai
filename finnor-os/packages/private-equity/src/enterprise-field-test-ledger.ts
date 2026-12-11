@@ -3,6 +3,7 @@
  * authorizations, execution outcomes, restatements, and dual-ledger
  * reconciliations in finnor_os.s7_economic_records with tenant/principal
  * isolation and preimage verification. Never grants execution authority. */
+import { readableEmployeeWorkIds } from '../../db';
 import type { EconomicRef } from '../../shared-types/src/economic-attribution';
 import type {
   FieldTestAccountingLine,
@@ -45,6 +46,9 @@ import {
 } from '../../epistemic-runtime/src/price-leakage';
 import { economicSourceContent, resolveEconomicSourceCut } from './enterprise-economic-attribution';
 import { LedgerFault } from '../../governed-execution/src/protocol';
+import { readProtectedFieldSupplierPosting } from './enterprise-supplier-credit-posting';
+import { programmePlan } from '../../epistemic-runtime/src/field-programme';
+import type { AssessedFieldEvidence } from '../../epistemic-runtime/src/field-programme-evidence';
 import {
   economicActor,
   listStoredEconomicHistory,
@@ -143,6 +147,12 @@ export async function registerEnterpriseFieldTestMandate(
   const mode = input.mode ?? 'PROSPECTIVE';
   if (mandate.priceLeakagePilot && mode !== 'PROSPECTIVE')
     fail('PRICE_PILOT_REQUIRES_PROSPECTIVE_REGISTRATION');
+  const workIds = [...new Set(mandate.priceLeakagePilot?.eligibleLines.flatMap((v) => v.supplierCredit ? [v.supplierCredit.workId] : []))];
+  for (let i = 0; i < workIds.length; i += 100) {
+    const ids = workIds.slice(i, i + 100);
+    const visible = await readableEmployeeWorkIds(ctx.auth.tenantId, ids, economicActor(ctx));
+    if (visible.length !== ids.length) throw new LedgerFault(404, 'ECONOMIC_CONTEXT_UNAVAILABLE');
+  }
   const key = input.idempotencyKey ?? mandate.key;
   const semanticRequestDigest = economicHash({
     mandate,
@@ -232,6 +242,13 @@ export async function appendEnterpriseFieldTestEntry(
         parseFieldTestInterventionChange(parent.payload.entry).interventionId !== parsed.interventionId)
       fail('PRICE_INTERVENTION_CHANGE_HISTORY_CONFLICT');
   }
+  if ('expectedBaselineNetProfit' in parsed && parsed.expectedBaselineNetProfit === null &&
+      (mandate.counterfactualMethod !== 'OBSERVATIONAL_UNIDENTIFIED' ||
+       !pilot?.eligibleLines.some((v) => v.supplierCredit && v.interventionId === parsed.interventionId)))
+    fail('FIELD_TEST_BASELINE_REQUIRED');
+  if ('priceLeakageBasis' in parsed && parsed.priceLeakageBasis?.supplierCredit &&
+      !pilot?.eligibleLines.some((v) => v.supplierCredit && v.interventionId === parsed.interventionId))
+    fail('SUPPLIER_FINANCE_ENROLMENT_REQUIRED');
   const freezeBefore = pilot && input.entryKind === 'INTENDED_ACTION' ? mandate.periodStartAt : undefined;
   if (freezeBefore && 'registeredAt' in parsed && Date.parse(parsed.registeredAt) >= Date.parse(freezeBefore))
     fail('PRICE_INTENDED_ACTION_REGISTRATION_LATE');
@@ -311,6 +328,16 @@ export async function reconcileEnterpriseFieldTestLedger(
 
   const history = await listStoredEconomicHistory(ctx, mandateRecord.ref.id);
   const asOfMs = Date.parse(input.asOf);
+  const registeredFieldPerimeter = history.records.find(record =>
+    record.kind === 'BENCHMARK_REGISTRATION' && record.payload.schema === 'finnor.field-programme-registration.v1' &&
+    (record.payload.plan as {field?: unknown} | undefined)?.field);
+  const programmeObservation = input.elapsedMonths === 12 && asOfMs === Date.parse(mandate.periodEndAt) &&
+    registeredFieldPerimeter?.payload.scope === 'PROTECTED_FIELD_ENDORSEMENTS'
+    ? { registrationRef: registeredFieldPerimeter.ref,
+        untilExclusiveAt: programmePlan.parse(registeredFieldPerimeter.payload.plan).tailEndExclusiveAt }
+    : undefined;
+  const observedThrough = programmeObservation
+    ? Math.min(Date.now(), Date.parse(programmeObservation.untilExclusiveAt) - 1) : asOfMs;
   const storedIntended: FieldTestIntendedAction[] = [];
   const storedChanges = new Map<string, {
     change: FieldTestInterventionChange;
@@ -320,6 +347,7 @@ export async function reconcileEnterpriseFieldTestLedger(
   const storedAuths: FieldTestAuthorization[] = [];
   const storedExecs: FieldTestExecutionOutcome[] = [];
   const storedLines: FieldTestAccountingLine[] = [];
+  const supplierPostingIds = new Map<string, string>();
   const storedNotices: FieldTestRestatementNotice[] = [];
   const storedValidations: PriceLeakageValidation[] = [];
   const validationKnowledge = new Map<string, number>();
@@ -359,11 +387,18 @@ export async function reconcileEnterpriseFieldTestLedger(
         if (!afterAsOf) storedAuths.push(parseFieldTestAuthorization(entry));
         break;
       case 'EXECUTION_OUTCOME':
-        if (!afterAsOf) storedExecs.push(parseFieldTestExecutionOutcome(entry));
+        if (Date.parse(rec.validAt) <= observedThrough) {
+          const outcome = parseFieldTestExecutionOutcome(entry);
+          if (!programmeObservation || Date.parse(outcome.observedAt) <= observedThrough) storedExecs.push(outcome);
+        }
         break;
       case 'ACCOUNTING_LINE':
       case 'INCREMENTAL_COST':
-        storedLines.push(parseFieldTestAccountingLine(entry));
+        {
+          const line = parseFieldTestAccountingLine(entry);
+          storedLines.push(line);
+          if (line.priceLeakageBasis?.supplierCredit) supplierPostingIds.set(economicHash(line), rec.ref.id);
+        }
         break;
       case 'RESTATEMENT':
       case 'INVALIDATION':
@@ -417,6 +452,7 @@ export async function reconcileEnterpriseFieldTestLedger(
       validations: storedValidations,
       close: input.priceLeakageClose ? parsePriceLeakageClose(input.priceLeakageClose) : null,
       completeHistory: history.complete,
+      ...(programmeObservation ? { observation: programmeObservation } : {}),
     }} : {}),
   };
 
@@ -471,10 +507,50 @@ export async function reconcileEnterpriseFieldTestLedger(
         mark(close.comparisonRef, priceLeakageComparisonClaim(requestBase), mandate.independentCausalReviewerRef);
     }
   }
-  const reconciliation = reconcileFieldTestAttribution({
-    ...requestBase,
-    evidence: cut.evidence,
-  });
+  const protectedSupplierLines = new Set<string>();
+  const supplierPostings: NonNullable<AssessedFieldEvidence['supplierPostings']> = [];
+  if (input.priceLeakageClose && registeredFieldPerimeter?.payload.scope === 'PROTECTED_FIELD_ENDORSEMENTS' &&
+      supplierPostingIds.size) {
+    for (const line of accountingLines) {
+      const supplier = line.priceLeakageBasis?.supplierCredit;
+      const enrolled = mandate.priceLeakagePilot?.eligibleLines.find(row => row.interventionId === line.interventionId);
+      if (!supplier || !enrolled?.supplierCredit || Date.parse(line.accrualAt) > asOfMs) continue;
+      const digest = economicHash(line);
+      const id = supplierPostingIds.get(digest);
+      if (!id) continue;
+      const query = { id, workId: enrolled.supplierCredit.workId, effectId: supplier.effectId };
+      try {
+        const posting = await readProtectedFieldSupplierPosting(ctx, query);
+        if (posting.interventionId === line.interventionId) {
+          protectedSupplierLines.add(digest);
+          supplierPostings.push({ ...query, receiptDigest: posting.settlementReceiptDigest });
+        }
+      } catch (error) {
+        if (!(error instanceof LedgerFault) || ![404, 409].includes(error.status)) throw error;
+      }
+    }
+  }
+  const request = { ...requestBase, evidence: cut.evidence };
+  const reconciliation = protectedSupplierLines.size
+    ? reconcileFieldTestAttribution(request, protectedSupplierLines)
+    : reconcileFieldTestAttribution(request);
+
+  // Stage 4 must join its independent cash and destination cuts to the
+  // records actually used by this assessment, including unsuccessful cases.
+  let assessmentEvidence: AssessedFieldEvidence | undefined;
+  if (registeredFieldPerimeter) {
+    const supersededAtCut = new Set(accountingLines.filter(line => line.supersedesLineId !== null &&
+      Date.parse(line.accrualAt) <= asOfMs).map(line => line.supersedesLineId));
+    assessmentEvidence = {
+      ...(programmeObservation ? { observation: programmeObservation } : {}),
+      intendedActions: intendedActions.map(({ interventionId, intendedActionDigest }) => ({ interventionId, intendedActionDigest })),
+      outcomes: executionOutcomes,
+      authorizations,
+      supplierPostings,
+      costLines: accountingLines.filter(line => Date.parse(line.accrualAt) <= asOfMs && !supersededAtCut.has(line.lineId) &&
+        (line.recognitionClass === 'INCREMENTAL_COST' || line.recognitionClass === 'REALIZED_RESTRUCTURING_COST')),
+    };
+  }
 
   const resolvedRestatementNotices = restatementNotices.filter(
     (n) => n.resolvedByReconciliationRef !== null,
@@ -488,6 +564,7 @@ export async function reconcileEnterpriseFieldTestLedger(
       fieldGateStatus: reconciliation.fieldGate.status,
       resolvedRestatementNotices,
       ...(requestBase.priceLeakage ? {historyKnowledgeAt: history.knowledgeAt} : {}),
+      ...(assessmentEvidence ? {assessmentEvidence} : {}),
     },
     rightsRef: String(mandateRecord.event.rightsRef),
     idempotencyKey: input.idempotencyKey,

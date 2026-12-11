@@ -1,3 +1,5 @@
+import { fieldProgrammeRegistration, fieldProgrammeRead, registerFieldProgramme, readFieldProgramme } from '../../../../../../packages/private-equity/src/enterprise-field-programme';
+import { readEnterpriseSupplierCreditPosting } from '../../../../../../packages/private-equity/src/enterprise-supplier-credit-posting';
 import { registerEnterpriseEconomicAssignmentProtocol, assignEnterpriseEconomicProgramme } from '../../../../../../packages/private-equity/src/enterprise-economic-assignments';
 import { reconcileEnterpriseEconomicAggregate, readEnterpriseEconomicLearningAssessment } from '../../../../../../packages/private-equity/src/enterprise-economic-consumers';
 import { z } from 'zod';
@@ -44,6 +46,8 @@ export async function POST(req: Request, { params }: {
     try {
         const [auth, route, body] = await Promise.all([requireContext(req), params, boundedJson(req)]), ctx = { auth };
         switch (route.operation) {
+            case 'register-field-programme': return reply(await registerFieldProgramme(ctx, fieldProgrammeRegistration.parse(body)));
+            case 'read-field-programme': return reply(await readFieldProgramme(ctx, fieldProgrammeRead.parse(body)));
             case 'register-assignment-protocol': {
                 const v = z.object({ protocol: z.unknown(), rightsRef: text, idempotencyKey: key.optional() }).strict().parse(body);
                 return reply(await registerEnterpriseEconomicAssignmentProtocol(ctx, { ...v, protocol: v.protocol }));
@@ -57,9 +61,11 @@ export async function POST(req: Request, { params }: {
             }
             case 'read': {
                 const v = z.union([
+                    z.object({ id: text, projection: z.literal('supplier-credit-posting'), workId: z.string().uuid(), effectId: z.string().uuid() }).strict(),
                     z.object({ id: text, projection: z.literal('field-test-value') }).strict(),
                     z.object({ id: text, protectedReadback: z.boolean().optional() }).strict(),
                 ]).parse(body);
+                if ('workId' in v) return reply(await readEnterpriseSupplierCreditPosting(ctx, v));
                 return reply('projection' in v ? await readEnterpriseFieldTestValue(ctx, v.id) : await readEnterpriseEconomicRecord(ctx, v));
             }
             case 'history': return reply(await readEnterpriseEconomicHistory(ctx, z.object({ estimandId: text, knowledgeAt: z.string().datetime({ offset: true }).optional() }).strict().parse(body)));

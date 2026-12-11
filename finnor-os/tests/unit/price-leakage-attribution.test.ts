@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { EconomicRef } from '../../packages/shared-types/src/economic-attribution';
 import type { FieldTestReconciliationInput } from '../../packages/shared-types/src/field-test-attribution';
 import { parseFieldTestMandate, reconcileFieldTestAttribution } from '../../packages/epistemic-runtime/src/field-test-attribution';
-import { priceLeakageFinanceClaim } from '../../packages/epistemic-runtime/src/price-leakage';
+import { priceLeakageComparisonClaim, priceLeakageFinanceClaim } from '../../packages/epistemic-runtime/src/price-leakage';
 
 const ref = (id: string): EconomicRef => ({owner: 'SOURCE', id, version: 'v1', contentDigest: 'a'.repeat(64)});
 const date = (day: number) => `2026-01-${String(day).padStart(2, '0')}T00:00:00.000Z`;
@@ -210,4 +210,71 @@ describe('S7 price-leakage pilot', () => {
     input.accountingLines[0]!.amount = money('1000');
     expect(priceLeakageFinanceClaim(input).observationDigest).not.toEqual(original.observationDigest);
   });
+});
+
+describe('S7 first-year accounting through the registered field observation tail', () => {
+  function yearEndFixture() {
+    const input = fixture();
+    const lastPostingAt = '2026-12-31T00:00:00.000Z';
+    const laterReadAt = '2027-01-04T00:00:00.000Z';
+    const untilExclusiveAt = '2027-01-07T00:00:00.000Z';
+    const registrationRef = { ...ref('programme-registration'), owner: 'S7' };
+    input.elapsedMonths = 12;
+    input.asOf = input.mandate.periodEndAt;
+    input.reconciledAt = '2027-01-08T00:00:00.000Z';
+    input.interventionChanges[0]!.changedAt = '2026-12-28T00:00:00.000Z';
+    input.authorizations[0]!.authorizedAt = '2026-12-29T00:00:00.000Z';
+    input.authorizations[0]!.validUntil = input.asOf;
+    input.mandate.priceLeakagePilot!.eligibleLines[0]!.deadline = input.asOf;
+    input.accountingLines[0]!.accrualAt = lastPostingAt;
+    input.accountingLines[0]!.periodCloseAt = laterReadAt;
+    input.executionOutcomes[0]!.observedAt = laterReadAt;
+    input.priceLeakage!.observation = { registrationRef, untilExclusiveAt };
+    input.evidence.push({ ...input.evidence[0]!, ref: registrationRef });
+    for (const item of input.evidence) {
+      const line = input.accountingLines.find(line => line.sourceRef.id === item.ref.id);
+      if (line) item.knowledgeAt = line.periodCloseAt;
+      if (item.ref.id === 'dest-read') item.knowledgeAt = laterReadAt;
+      if (['finance-close', 'comparison-close'].includes(item.ref.id)) item.knowledgeAt = untilExclusiveAt;
+    }
+    return input;
+  }
+
+  it('reconciles a last-day accrual with a later readback and keeps the fiscal cutoff', () => {
+    const input = yearEndFixture();
+    expect(priceLeakageFinanceClaim(input).observation).toEqual(input.priceLeakage!.observation);
+    expect(priceLeakageComparisonClaim(input).observation).toEqual(input.priceLeakage!.observation);
+    const result = reconcileFieldTestAttribution(input);
+    expect(result.asOf).toBe(input.mandate.periodEndAt);
+    expect(result.priceLeakage?.reasons).toEqual([]);
+    expect(result.fieldAttributionLedger.attributableNetProfitAfterCosts).toEqual({ lower:'47', upper:'53' });
+    expect(result.priceLeakage?.cases[0]?.status).toBe('RECOGNIZED');
+  });
+
+  it('counts a later-verified reversal and its costs on the original fiscal books', () => {
+    const input = yearEndFixture();
+    const posting = input.accountingLines[0]!;
+    input.accountingLines.push({
+      ...posting, lineId:'adjustment', canonicalObjectId:'reversal-of-posting', amount:money('-100'),
+      sourceRef:ref('reversal'), priceLeakageBasis:{ kind:'REVERSAL', destinationRef, reversesLineId:posting.lineId },
+    });
+    input.evidence.find(item => item.ref.id === 'reversal')!.knowledgeAt = posting.periodCloseAt;
+    input.executionOutcomes[0]!.status = 'REVERSED';
+    const result = reconcileFieldTestAttribution(input);
+    expect(result.fieldAttributionLedger.attributableNetProfitAfterCosts).toEqual({ lower:'-53', upper:'-47' });
+    expect(result.priceLeakage?.cases[0]?.status).toBe('REVERSED');
+  });
+
+  it.each(['early-finance', 'early-readback', 'out-of-year-profit', 'premature-review', 'late-registration'] as const)(
+    'withholds attribution for %s', (kind) => {
+      const input = yearEndFixture();
+      if (kind === 'early-finance') input.evidence.find(item => item.ref.id === 'finance-close')!.knowledgeAt = input.asOf;
+      if (kind === 'early-readback') input.evidence.find(item => item.ref.id === 'dest-read')!.knowledgeAt = input.asOf;
+      if (kind === 'out-of-year-profit') input.accountingLines[0]!.accrualAt = input.asOf;
+      if (kind === 'premature-review') input.evidence.find(item => item.ref.id === 'comparison-close')!.knowledgeAt = input.asOf;
+      if (kind === 'late-registration') input.evidence.find(item => item.ref.id === 'programme-registration')!.knowledgeAt = input.mandate.periodStartAt;
+      const result = reconcileFieldTestAttribution(input);
+      expect(result.fieldAttributionLedger.attributableNetProfitAfterCosts).toBeNull();
+    },
+  );
 });

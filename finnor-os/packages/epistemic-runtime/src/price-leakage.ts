@@ -27,6 +27,7 @@ export function priceLeakageFinanceClaim(input: Omit<FieldTestReconciliationInpu
     destinationRef: input.mandate.priceLeakagePilot?.ledgerDestinationRef,
     coverage: ['IMPLEMENTATION', 'LOST_BUSINESS', 'OPERATING_EFFORT', 'REVERSALS'],
     completeIncrementalCosts: input.allIncrementalCostsBookedOnce,
+    ...(input.priceLeakage?.observation ? { observation: input.priceLeakage.observation } : {}),
     observationDigest: economicHash({
       validations: input.priceLeakage?.validations ?? [],
       intendedActions: input.intendedActions,
@@ -57,10 +58,12 @@ export function priceLeakageComparisonClaim(input: Omit<FieldTestReconciliationI
     comparatorProtocolRef: input.mandate.comparatorProtocolRef,
     counterfactualsDigest: economicHash(input.counterfactuals),
     jointReconciliationRef: input.jointReconciliationRef,
+    ...(input.priceLeakage?.observation ? { observation: input.priceLeakage.observation } : {}),
   };
 }
 
-export function evaluatePriceLeakage(input: FieldTestReconciliationInput, candidateLines: FieldTestAccountingLine[]) {
+export function evaluatePriceLeakage(input: FieldTestReconciliationInput, candidateLines: FieldTestAccountingLine[],
+  protectedSupplierLines: ReadonlySet<string> = new Set()) {
   const pilot = input.mandate.priceLeakagePilot;
   if (!pilot) return null;
   const reasons = new Set<string>();
@@ -87,7 +90,35 @@ export function evaluatePriceLeakage(input: FieldTestReconciliationInput, candid
   const comparison = input.mandate.counterfactualMethod === 'DESIGN_BASED_CLUSTER_CONTROL'
     ? 'CLUSTER_CONTROL' : 'OBSERVATIONAL_ONLY';
   const close = input.priceLeakage?.close;
+  const observation = input.priceLeakage?.observation;
+  const signedAt = (ref: EconomicRef | null | undefined) => {
+    const instant = ref && evidence.get(key(ref))?.knowledgeAt;
+    return instant ? time(instant) : -Infinity;
+  };
+  let observedThrough = at;
+  if (observation) {
+    const until = time(observation.untilExclusiveAt);
+    const registration = evidence.get(key(observation.registrationRef));
+    const financeAt = signedAt(close?.financeSignoffRef), comparisonAt = signedAt(close?.comparisonRef);
+    if (input.elapsedMonths !== 12 || at !== time(input.mandate.periodEndAt) ||
+        until < at + pilot.reversalWindowDays * dayMs || until > time(input.reconciledAt) ||
+        observation.registrationRef.owner !== 'S7' || !corroborated(observation.registrationRef) ||
+        registration?.protectionDomain !== 'REVIEWED_PROTECTED_DOMAIN' ||
+        signedAt(observation.registrationRef) >= time(input.mandate.periodStartAt) ||
+        !corroborated(close?.financeSignoffRef, true) || financeAt < until) {
+      moneyReasons.add('PRICE_FIELD_OBSERVATION_TAIL_UNPROVEN');
+    } else {
+      observedThrough = until - 1;
+    }
+    if (comparisonAt < financeAt) reasons.add('PRICE_CAUSAL_CLOSE_PREDATES_FINANCE');
+  }
   const inScope = (id: string | null) => id === null || cohort.has(id);
+  // Only the S7 owner can supply the current, same-Work Field posting witness.
+  // The independent close below still decides recognition and net attribution.
+  if (candidateLines.some(line => line.priceLeakageBasis?.supplierCredit &&
+      !protectedSupplierLines.has(economicHash(line)))) {
+    moneyReasons.add('SUPPLIER_CREDIT_FINANCE_RECOGNITION_NOT_QUALIFIED');
+  }
   if (!input.priceLeakage?.completeHistory) moneyReasons.add('PRICE_HISTORY_INCOMPLETE');
   if (!input.allIncrementalCostsBookedOnce) moneyReasons.add('PRICE_INCREMENTAL_COSTS_NOT_CLOSED');
   if (!corroborated(close?.financeSignoffRef, true)) moneyReasons.add('PRICE_FINANCE_CLOSE_UNPROVEN');
@@ -110,7 +141,8 @@ export function evaluatePriceLeakage(input: FieldTestReconciliationInput, candid
     const basis = line.priceLeakageBasis;
     if (!basis || !corroborated(line.sourceRef) || !close ||
         key(basis.destinationRef) !== key(pilot.ledgerDestinationRef) ||
-        time(line.periodCloseAt) > at || time(line.periodCloseAt) < time(line.accrualAt)) {
+        time(line.periodCloseAt) > observedThrough || time(line.periodCloseAt) < time(line.accrualAt) ||
+        (observation && (time(line.accrualAt) >= at || signedAt(line.sourceRef) < time(line.periodCloseAt)))) {
       moneyReasons.add('PRICE_LEDGER_OR_FINANCE_BASIS_UNPROVEN');
       continue;
     }
@@ -119,14 +151,15 @@ export function evaluatePriceLeakage(input: FieldTestReconciliationInput, candid
     if (basis.kind === 'POSTING') {
       const id = line.interventionId;
       if (!id || cohort.get(id)?.arm !== 'FINNOR' || postings.has(id) || basis.reversesLineId !== null ||
-          line.recognitionClass !== 'REALIZED_OPERATING_REVENUE' || line.costCategory !== null ||
+          line.recognitionClass !== (id && cohort.get(id)?.supplierCredit && basis.supplierCredit
+            ? 'REALIZED_EXPENSE_REDUCTION' : 'REALIZED_OPERATING_REVENUE') || line.costCategory !== null ||
           Number(line.amount.lower) < 0) moneyReasons.add('PRICE_DUPLICATE_OR_INVALID_POSTING');
       if (id) postings.set(id, line);
     } else if (basis.kind === 'REVERSAL') {
       const original = basis.reversesLineId && linesById.get(basis.reversesLineId);
       if (!original || original.priceLeakageBasis?.kind !== 'POSTING' ||
           original.interventionId !== line.interventionId || time(line.accrualAt) < time(original.accrualAt) ||
-          line.recognitionClass !== 'REALIZED_OPERATING_REVENUE' || line.costCategory !== null ||
+          line.recognitionClass !== original.recognitionClass || line.costCategory !== null ||
           Number(line.amount.upper) > 0) moneyReasons.add('PRICE_REVERSAL_NOT_LINKED_TO_POSTING');
       else if (line.interventionId) reversed.add(line.interventionId);
     } else {
@@ -145,7 +178,7 @@ export function evaluatePriceLeakage(input: FieldTestReconciliationInput, candid
     const change = changes.get(id);
     const approval = approvals.get(id);
     const candidateOutcome = outcomes.get(id);
-    const outcome = candidateOutcome && time(candidateOutcome.observedAt) <= at ? candidateOutcome : undefined;
+    const outcome = candidateOutcome && time(candidateOutcome.observedAt) <= observedThrough ? candidateOutcome : undefined;
     const posting = postings.get(id);
     const caseReasons = new Set<string>();
     const decisionAt = change ? time(change.changedAt) : Infinity;
@@ -178,17 +211,19 @@ export function evaluatePriceLeakage(input: FieldTestReconciliationInput, candid
       const observedAt = outcome ? time(outcome.observedAt) : Infinity;
       if (!isEnrolled || !changed || !validated || !approval || !outcome ||
           !['VERIFIED_READBACK', 'REVERSED'].includes(outcome.status) ||
-          outcome.providerKey !== posting.canonicalObjectId ||
+          outcome.providerKey !== (enrolled.supplierCredit && posting.priceLeakageBasis?.supplierCredit
+            ? posting.priceLeakageBasis.supplierCredit.effectId : posting.canonicalObjectId) ||
           !corroborated(outcome.providerReadbackRef) || !corroborated(approval.signedAuthorizationRef) ||
           approval.authorizedActionDigest !== change!.changedActionDigest ||
           time(approval.authorizedAt) < decisionAt || time(approval.authorizedAt) > time(posting.accrualAt) ||
           time(approval.validUntil) < time(posting.accrualAt) ||
           (approval.revokedAt !== null && time(approval.revokedAt) <= time(posting.accrualAt)) ||
-          time(posting.accrualAt) > observedAt || observedAt > at || decisionAt < shadow) {
+          time(posting.accrualAt) > observedAt || observedAt > observedThrough || decisionAt < shadow ||
+          (observation && signedAt(outcome.providerReadbackRef) < observedAt)) {
         caseReasons.add('PRICE_POSTING_CHAIN_UNPROVEN');
         moneyReasons.add('PRICE_POSTING_CHAIN_UNPROVEN');
       }
-      if (at < time(posting.accrualAt) + pilot.reversalWindowDays * dayMs) {
+      if (observedThrough < time(posting.accrualAt) + pilot.reversalWindowDays * dayMs) {
         caseReasons.add('PRICE_REVERSAL_WINDOW_OPEN');
         reasons.add('PRICE_REVERSAL_WINDOW_OPEN');
       }
