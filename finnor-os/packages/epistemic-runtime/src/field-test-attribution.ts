@@ -178,6 +178,10 @@ const mandateSchema = z
       eligibleLines: z.array(z.object({
         interventionId: T.max(256),
         invoiceLineId: T.max(256),
+        supplierCredit: z.object({
+          workId: z.string().uuid(), contractId: T.max(256),
+          servicePeriodStart: z.string().date(), servicePeriodEndExclusive: z.string().date(),
+        }).strict().optional(),
         clusterId: T.max(256),
         arm: z.enum(['FINNOR', 'CONTROL']),
         deadline: DT,
@@ -197,7 +201,7 @@ const intendedActionSchema = z
     comparatorRuleRef: R,
     registeredAt: DT,
     witnessedByRef: R,
-    expectedBaselineNetProfit: IS,
+    expectedBaselineNetProfit: IS.nullable(),
   })
   .strict();
 
@@ -260,6 +264,7 @@ const accountingLineSchema = z
       kind: z.enum(['POSTING', 'REVERSAL', 'IMPLEMENTATION', 'LOST_BUSINESS', 'OPERATING_EFFORT']),
       destinationRef: R,
       reversesLineId: T.max(256).nullable(),
+      supplierCredit: z.object({ effectId: z.string().uuid(), receiptDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/), claimBindingRef: R }).strict().optional(),
     }).strict().optional(),
   })
   .strict();
@@ -365,6 +370,7 @@ const reconciliationRequestSchema = z
       validations: z.array(priceValidationSchema).max(4096),
       close: priceCloseSchema.nullable(),
       completeHistory: z.boolean(),
+      observation: z.object({ registrationRef: R, untilExclusiveAt: DT }).strict().optional(),
     }).strict().optional(),
   })
   .strict();
@@ -413,6 +419,10 @@ export function parseFieldTestMandate(value: unknown): FieldTestMandate {
       if (Date.parse(line.deadline) <= Date.parse(pilot.shadowUntil) ||
           Date.parse(line.deadline) > Date.parse(m.periodEndAt) ||
           (arms.has(line.clusterId) && arms.get(line.clusterId) !== line.arm)) refuse('PRICE_PILOT_PROTOCOL_INVALID');
+      if (line.supplierCredit && (m.currency !== 'USD' ||
+          line.supplierCredit.servicePeriodStart >= line.supplierCredit.servicePeriodEndExclusive ||
+          !pilot.sourceIssuers.some((issuer) => issuer.owner === 'FINANCIAL_SOURCE') ||
+          pilot.ledgerDestinationRef.owner !== 'FINANCIAL_SOURCE')) refuse('SUPPLIER_FINANCE_ENROLMENT_INVALID');
       arms.set(line.clusterId, line.arm);
     }
     if (m.counterfactualMethod === 'DESIGN_BASED_CLUSTER_CONTROL' &&
@@ -448,6 +458,12 @@ export const parseFieldTestRestatementNotice = (v: unknown): FieldTestRestatemen
 export function parseFieldTestReconciliationInput(value: unknown): FieldTestReconciliationInput {
   const r = reconciliationRequestSchema.parse(value);
   const mandate = parseFieldTestMandate(r.mandate);
+  const enrolled = new Set(mandate.priceLeakagePilot?.eligibleLines.filter((v) => v.supplierCredit).map((v) => v.interventionId));
+  if (r.intendedActions.some((v) => v.expectedBaselineNetProfit === null &&
+      (!enrolled.has(v.interventionId) || mandate.counterfactualMethod !== 'OBSERVATIONAL_UNIDENTIFIED')))
+    refuse('FIELD_TEST_BASELINE_REQUIRED');
+  if (r.accountingLines.some((v) => v.priceLeakageBasis?.supplierCredit &&
+      (!v.interventionId || !enrolled.has(v.interventionId)))) refuse('SUPPLIER_FINANCE_ENROLMENT_REQUIRED');
   return immutableEconomic({ ...r, mandate } as FieldTestReconciliationInput);
 }
 
@@ -489,7 +505,8 @@ function isIndependentFieldEvidence(
   );
 }
 
-export function reconcileFieldTestAttribution(value: unknown): FieldTestReconciliationResult {
+export function reconcileFieldTestAttribution(value: unknown,
+  protectedSupplierLines?: ReadonlySet<string>): FieldTestReconciliationResult {
   const r = parseFieldTestReconciliationInput(value);
   const m = r.mandate;
   const reasons: string[] = [];
@@ -535,7 +552,7 @@ export function reconcileFieldTestAttribution(value: unknown): FieldTestReconcil
 
   // Only non-superseded accruals on or before `asOf` enter the historical reconciliation cut.
   const candidateLines = nonSupersededLines.filter((l) => Date.parse(l.accrualAt) <= asOfMs);
-  const price = evaluatePriceLeakage(r, candidateLines);
+  const price = evaluatePriceLeakage(r, candidateLines, protectedSupplierLines);
   const activeLines = price?.recognizedLines ?? candidateLines;
   const claimedObjects = new Set<string>();
 
@@ -930,7 +947,8 @@ export function reconcileFieldTestAttribution(value: unknown): FieldTestReconcil
   if (!predicates.observedIncrementDependsOnPolicy) blockingReasons.push('CAUSAL_ATTRIBUTION_UNIDENTIFIED');
   if (!predicates.claimRemainsCurrent) blockingReasons.push('UNRESOLVED_RESTATEMENT_OR_RECLASSIFICATION');
   if (!independentFieldEvidenceEstablished) blockingReasons.push('INDEPENDENT_FIELD_EVIDENCE_NOT_ESTABLISHED');
-  if (!targetMetAtLowerBound) blockingReasons.push('ATTRIBUTABLE_LOWER_BOUND_BELOW_200M_TARGET');
+  if (!targetMetAtLowerBound) blockingReasons.push(m.currency === 'USD' && targetQ.cmp(Q.dec('200000000')) === 0
+    ? 'ATTRIBUTABLE_LOWER_BOUND_BELOW_200M_TARGET' : 'ATTRIBUTABLE_LOWER_BOUND_BELOW_REGISTERED_TARGET');
 
   const fieldGateStatus = blockingReasons.length === 0 ? 'CLOSED' : 'OPEN';
 

@@ -766,16 +766,17 @@ export function employeeVisibleWork(employeeId: string): SQL {
   )!;
 }
 
-export async function canReadEmployeeWork(tenantId: string, workId: string, employeeId: string): Promise<boolean> {
+export async function canReadEmployeeWork(tenantId: string, workId: string, employeeId: string, db?: Db): Promise<boolean> {
   if (!isUuid(employeeId) || !isUuid(workId)) return false;
-  return withTenant(tenantId, async db => {
+  const read = async (db: Db) => {
     const [accessible] = await db.select({ id: schema.works.id }).from(schema.works).where(and(
       eq(schema.works.tenantId, tenantId),
       eq(schema.works.id, workId),
       employeeVisibleWork(employeeId),
     )).limit(1);
     return Boolean(accessible);
-  }, employeeId);
+  };
+  return db ? read(db) : withTenant(tenantId, read, employeeId);
 }
 
 /** Select the employee-visible subset of a bounded set of Work IDs in ONE
