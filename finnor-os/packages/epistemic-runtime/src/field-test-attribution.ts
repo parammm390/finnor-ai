@@ -370,6 +370,7 @@ const reconciliationRequestSchema = z
       validations: z.array(priceValidationSchema).max(4096),
       close: priceCloseSchema.nullable(),
       completeHistory: z.boolean(),
+      observation: z.object({ registrationRef: R, untilExclusiveAt: DT }).strict().optional(),
     }).strict().optional(),
   })
   .strict();
@@ -504,7 +505,8 @@ function isIndependentFieldEvidence(
   );
 }
 
-export function reconcileFieldTestAttribution(value: unknown): FieldTestReconciliationResult {
+export function reconcileFieldTestAttribution(value: unknown,
+  protectedSupplierLines?: ReadonlySet<string>): FieldTestReconciliationResult {
   const r = parseFieldTestReconciliationInput(value);
   const m = r.mandate;
   const reasons: string[] = [];
@@ -550,7 +552,7 @@ export function reconcileFieldTestAttribution(value: unknown): FieldTestReconcil
 
   // Only non-superseded accruals on or before `asOf` enter the historical reconciliation cut.
   const candidateLines = nonSupersededLines.filter((l) => Date.parse(l.accrualAt) <= asOfMs);
-  const price = evaluatePriceLeakage(r, candidateLines);
+  const price = evaluatePriceLeakage(r, candidateLines, protectedSupplierLines);
   const activeLines = price?.recognizedLines ?? candidateLines;
   const claimedObjects = new Set<string>();
 

@@ -2,16 +2,15 @@
  * assignment or accounting authority. Quantities ending in Minor are cents;
  * there are deliberately no floats, annualisation or forecast-to-cash paths. */
 import { z } from 'zod';
+import { economicsProtocol, economicsSources } from './realized-economics';
 import { economicHash, EconomicContractError } from './economic-attribution';
 import type { EconomicRef } from '../../shared-types/src/economic-attribution';
 import type { FieldTestMandate } from '../../shared-types/src/field-test-attribution';
+import { fieldCloseSources, fieldCosts, fieldEnrollment, fieldSourceRef, validFieldEnrollment,
+  fieldId as text, fieldMoney as nonnegative, fieldDigest as sha, fieldInstant as instant } from './field-programme-evidence';
 
-const text = z.string().min(1).max(256);
 const signed = z.string().regex(/^(?:0|-?[1-9]\d{0,25})$/);
-const nonnegative = z.string().regex(/^(?:0|[1-9]\d{0,25})$/);
-const sha = z.string().regex(/^[a-f0-9]{64}$/);
-const instant = z.string().datetime().refine(x => new Date(x).toISOString() === x);
-export const sourceRef = z.object({owner: text, id: z.string().min(1).max(4096), version: text, contentDigest: sha}).strict();
+export const sourceRef = fieldSourceRef;
 const day = 86400000;
 const midnight = (s: string) => Number.isFinite(Date.parse(s)) && Date.parse(s) % day === 0;
 export const fail = (code: string): never => { throw new EconomicContractError(code); };
@@ -20,7 +19,7 @@ export type ProgrammeRole = typeof programmeRoles[number];
 export const programmeEndorsements = z.object({
   BUSINESS_OWNER: sourceRef, FINANCIAL_SOURCE: sourceRef, INDEPENDENT_VALUER: sourceRef, TREASURY_SOURCE: sourceRef,
 }).strict();
-export const programmeSources = z.object({ bank: sourceRef, finance: sourceRef, comparison: sourceRef }).strict();
+export const programmeSources = z.object({ bank: sourceRef, finance: sourceRef, comparison: sourceRef.optional(), field: fieldCloseSources.optional(), economics:economicsSources.optional() }).strict();
 const headroomModel = z.object({
   schema:z.literal('finnor.field-headroom-upper.v1'),completeEligibleUniverseDigest:sha,
   // Consumption is a certified minimum; value is a post-ownership, net-of-
@@ -58,13 +57,26 @@ export function economicHeadroom(h:HeadroomModel) {
     opportunityCount:h.opportunities.length,resourceCount:h.resources.length,
     qualification:'CONDITIONAL_UPPER_BOUND_ONLY_NOT_A_FEASIBLE_PORTFOLIO_OR_REALIZED_MONEY' as const};
 }
+// One immutable Treasury account cut, one earmark. Splits need a fresh
+// owner cut reflecting the previous hold. A liquidity forecast is not a cut.
+const programmeFunding = z.object({
+  treasuryApprovalRef: sourceRef, reservationRef: sourceRef, fundedExposureMinor: nonnegative,
+  validFromAt: instant, validUntilAt: instant,
+  source: z.object({
+    accountId: text, revision: text, asOf: instant, unrestrictedMinor: nonnegative,
+    heldMinor: nonnegative, dueNowMinor: nonnegative,
+  }).strict(),
+}).strict();
+export function treasuryEarmarkKey(entity: string, account: string, revision: string) {
+  return 'treasury-earmark:' + economicHash([entity, account, revision]);
+}
 export const programmePlan = z.object({
   schema: z.literal('finnor.field-programme-protocol.v1'),
   siteId: text, currency: z.literal('USD'), ownerWaterfallDigest: sha, matchedEnvelopeDigest: sha,
   // Digests freeze the accounting/first-year basis and the preregistered
   // assignment, pairing, clustering, uncertainty and exclusion rules.
   accountingPolicyDigest: sha, inferencePolicyDigest: sha, permissionAndRiskScopeDigest: sha,
-  headroom:headroomModel.optional(), tailEndExclusiveAt: instant,
+  study:economicsProtocol.optional(), funding:programmeFunding.optional(), headroom:headroomModel.optional(), field:fieldEnrollment.optional(), tailEndExclusiveAt: instant,
   liquidityFloorMinor: nonnegative, peakFundedLimitMinor: nonnegative, grossDeploymentLimitMinor: nonnegative,
   stressLossLimitMinor: nonnegative, outstandingLimitMinor: nonnegative,
   challengers: z.array(z.object({ id:text, role:z.enum(['EQUIPPED_INCUMBENT','FULL_STACK_CHALLENGER']),
@@ -76,6 +88,26 @@ export function validProgramme(m: FieldTestMandate, p: ProgrammePlan) {
   plusYear.setUTCFullYear(plusYear.getUTCFullYear()+1);
   const pilots = m.priceLeakagePilot;
   if(p.headroom) economicHeadroom(p.headroom);
+  if (p.funding) {
+    const { source, treasuryApprovalRef, reservationRef, validFromAt, validUntilAt, fundedExposureMinor } = p.funding;
+    if (!p.field || treasuryApprovalRef.owner !== 'TREASURY_SOURCE' || reservationRef.owner !== 'TREASURY_SOURCE' ||
+        treasuryApprovalRef.id === reservationRef.id ||
+        reservationRef.id !== treasuryEarmarkKey(m.reportingEntityId, source.accountId, source.revision) ||
+        BigInt(fundedExposureMinor) === 0n || BigInt(fundedExposureMinor) < BigInt(p.peakFundedLimitMinor) ||
+        BigInt(source.unrestrictedMinor) - BigInt(source.heldMinor) - BigInt(source.dueNowMinor) -
+          BigInt(p.liquidityFloorMinor) < BigInt(fundedExposureMinor) ||
+        Date.parse(source.asOf) < Date.parse(m.registeredAt) || Date.parse(source.asOf) > Date.parse(validFromAt) ||
+        Date.parse(validFromAt) > start.getTime() || Date.parse(validUntilAt) < Date.parse(p.tailEndExclusiveAt)) {
+      fail('FIELD_PROGRAMME_TREASURY_FUNDING_SCOPE_INVALID');
+    }
+  }
+  if (p.field && (!p.headroom || !validFieldEnrollment(m, p.field,
+    new Set(p.headroom.resources.map(resource => resource.id)),
+    new Set(p.headroom.opportunities.map(opportunity => opportunity.id))) ||
+    !p.challengers.some(row => row.role === 'EQUIPPED_INCUMBENT' && row.id === p.field!.incumbent.challengerId &&
+      row.stackAndTermsDigest === p.field!.incumbent.stackAndTermsDigest))) {
+    fail('FIELD_PROGRAMME_ELIGIBLE_WORK_AND_FUNDS_REQUIRED');
+  }
   if (!pilots || m.currency !== 'USD' || !midnight(m.periodStartAt) || !midnight(m.periodEndAt) ||
       plusYear.getTime() !== end.getTime() || !midnight(p.tailEndExclusiveAt) ||
       Date.parse(p.tailEndExclusiveAt) < end.getTime() + pilots.reversalWindowDays * day ||
@@ -87,6 +119,30 @@ export function validProgramme(m: FieldTestMandate, p: ProgrammePlan) {
 }
 export const programmeIntent = (tenantId:string, mandateRef:EconomicRef, plan:ProgrammePlan) =>
   ({schema:'finnor.field-programme-endorsement.v1', tenantId, mandateRef, plan});
+/** Treasury attests existing approval and earmark in two immutable originals.
+ * The approval has no reservation reference in its preimage. The earmark binds
+ * the exact approval and assigns its funded exposure to this S7 mandate. */
+export function programmeFundingClaims(tenantId: string, m: FieldTestMandate, mandateRef: EconomicRef, p: ProgrammePlan) {
+  const funding = p.funding;
+  if (!funding || !p.field || !m.priceLeakagePilot) return fail('FIELD_PROGRAMME_TREASURY_FUNDING_REQUIRED');
+  const basis = {
+    tenantId, siteId: p.siteId, entityId: m.reportingEntityId, reportingEntityRef: m.reportingEntityRef,
+    fundedAccountsDigest: p.field.fundedAccountsDigest, source: funding.source,
+    permissionAndRiskScopeDigest: p.permissionAndRiskScopeDigest,
+    currency: m.currency, eligiblePopulationRef: m.eligiblePopulationRef, rightsGrantRef: m.rightsGrantRef,
+    cohortDigest: economicHash(m.priceLeakagePilot.eligibleLines), periodStartAt: m.periodStartAt,
+    periodEndAt: m.periodEndAt, tailEndExclusiveAt: p.tailEndExclusiveAt,
+    validFromAt: funding.validFromAt, validUntilAt: funding.validUntilAt,
+  };
+  return {
+    approval: { schema: 'finnor.field-programme-treasury-approval.v1', ...basis,
+      liquidityFloorMinor: p.liquidityFloorMinor, peakFundedLimitMinor: p.peakFundedLimitMinor,
+      grossDeploymentLimitMinor: p.grossDeploymentLimitMinor, stressLossLimitMinor: p.stressLossLimitMinor,
+      outstandingLimitMinor: p.outstandingLimitMinor },
+    reservation: { schema: 'finnor.field-programme-treasury-reservation.v1', ...basis, mandateRef,
+      treasuryApprovalRef: funding.treasuryApprovalRef, fundedExposureMinor: funding.fundedExposureMinor, status: 'RESERVED' },
+  };
+}
 export const controlTraceKey=(registrationRef:EconomicRef,assessmentRef:EconomicRef,id:string)=>'field-control:'+economicHash([registrationRef,assessmentRef,id]);
 export const closeKey = (registrationRef:EconomicRef, assessmentRef:EconomicRef, source:'bank'|'finance'|'comparison') =>
   'field-programme:'+source+':'+economicHash([registrationRef,assessmentRef]);
@@ -101,10 +157,12 @@ const amounts = {unrestrictedMinor: signed, restrictedMinor: nonnegative};
 const moneyEvent = z.enum(['OPERATING','INVESTING','DEBT_PRINCIPAL','EQUITY_PRINCIPAL','RESTRICT','RELEASE','RISK_ONLY','DAILY_CLOSE']);
 export const bankClose = z.object({schema:z.literal('finnor.field-programme-bank-close.v1'),...binding,
   entityId:text, currency:z.literal('USD'), opening:z.object(amounts).strict(),
-  checkpoints:z.array(z.object({eventId:text,at:instant,...amounts}).strict()).min(1).max(8192),
+  checkpoints:z.array(z.object({eventId:text,at:instant,...amounts,
+    movement:z.object({ bankEntryId:text.nullable(), kind:moneyEvent, actualMinor:signed }).strict().optional(),
+  }).strict()).min(1).max(8192),
   // Includes intraday movements as well as closing balances; the independent
   // source attests ALL local material events, not just a contestant's sample.
-  fullPopulationDigest:sha, allMaterialEventsAndDailyCloses:z.literal(true),
+  fullPopulationDigest:sha, fundedAccountsDigest:sha.optional(), allMaterialEventsAndDailyCloses:z.literal(true),
 }).strict();
 const risk = {fundedMinor: nonnegative, stressedLossMinor:nonnegative, outstandingMinor:nonnegative};
 export const financeClose = z.object({schema:z.literal('finnor.field-programme-finance-close.v1'),...binding,
@@ -115,7 +173,12 @@ export const financeClose = z.object({schema:z.literal('finnor.field-programme-f
   // NOT FINNOR-computed evidence of causal attribution; protected finance
   // explicitly accepts the exact S7 assessment, including paid/unpaid costs.
   bookAndCashReconciled:z.literal(true), costsLossesTaxAndReversalsClosed:z.literal(true),
-  noOtherClaimOnTheseUnits:z.literal(true), lossesAndNonadoptionIncluded:z.literal(true),
+  noOtherClaimOnTheseUnits:z.literal(true), lossesAndNonadoptionIncluded:z.literal(true), fieldCosts:fieldCosts.optional(),
+}).strict();
+export const armTreasuryClose=z.object({
+  schema:z.literal('finnor.matched-treasury-close.v1'),cutDigest:sha,ledgerDigest:sha,
+  reservationRef:sourceRef,bankRef:sourceRef,coverageThroughTail:z.literal(true),
+  V5:bankClose,NO_PRODUCT:bankClose,
 }).strict();
 export const comparisonClose = z.object({schema:z.literal('finnor.field-programme-comparison-close.v1'),...binding,
   financeRef:sourceRef,inferencePolicyDigest:sha,eligiblePopulationRef:sourceRef,
@@ -166,12 +229,18 @@ export type ComparisonClose = z.infer<typeof comparisonClose>;
 export function evaluateCash(p: ProgrammePlan, finance:FinanceClose, bank:BankClose) {
   const reasons = new Set<string>(), bad = (v:string) => reasons.add(v);
   const start = Date.parse(finance.from), end = Date.parse(finance.untilExclusive);
-  if (end <= start || end-start>732*day || !midnight(finance.from) || !midnight(finance.untilExclusive) ||
+  if (end <= start || end-start>(p.field ? 1098 : 732)*day || !midnight(finance.from) || !midnight(finance.untilExclusive) ||
+      (p.field && (p.field.cashFrom !== finance.from || bank.fundedAccountsDigest !== p.field.fundedAccountsDigest)) ||
       bank.from!==finance.from || bank.untilExclusive!==finance.untilExclusive || bank.entityId!==finance.entityId ||
       bank.fullPopulationDigest!==finance.fullPopulationDigest || bank.checkpoints.length!==finance.events.length ||
       bank.opening.unrestrictedMinor!==finance.opening.unrestrictedMinor || bank.opening.restrictedMinor!==finance.opening.restrictedMinor)
     bad('CASH_SOURCE_CUT_MISMATCH');
-  let free=BigInt(finance.opening.unrestrictedMinor), restricted=BigInt(finance.opening.restrictedMinor), incremental=0n, gross=0n;
+  let free=BigInt(finance.opening.unrestrictedMinor), restricted=BigInt(finance.opening.restrictedMinor), incremental=0n;
+  let gross=BigInt(p.field?.openingGrossDeployedMinor ?? '0');
+  const dated = [];
+  const floor=BigInt(p.liquidityFloorMinor);
+  let firstBreach: string | null = free < floor ? finance.from : null;
+  const negative = (value: bigint) => value < 0n ? value : 0n;
   let minimum=free, peak=0n, stress=0n, unresolved=0n;
   const maxima=(v:{fundedMinor:string;stressedLossMinor:string;outstandingMinor:string})=>{
     const max=(x:bigint,y:bigint)=>x>y?x:y;
@@ -179,7 +248,7 @@ export function evaluateCash(p: ProgrammePlan, finance:FinanceClose, bank:BankCl
     unresolved=max(unresolved,BigInt(v.outstandingMinor)); if(restricted<0n)bad('CASH_RESTRICTED_BALANCE_NEGATIVE');
   };
   maxima(finance.opening);
-  const ids=new Set<string>(); let previous=start, nextDailyClose=start+day-1;
+  const ids=new Set<string>(), bankEntries=new Set<string>(); let previous=start, nextDailyClose=start+day-1;
   for(const [i,v] of finance.events.entries()) {
     const at=Date.parse(v.at), amount=BigInt(v.amountMinor), deployed=BigInt(v.capitalDeployedMinor), base=BigInt(v.withoutPolicyNetMinor);
     if(ids.has(v.id)||at<previous||at<start||at>=end||at>nextDailyClose) bad('CASH_EVENT_ORDER_OR_COVERAGE_INVALID');
@@ -194,25 +263,46 @@ export function evaluateCash(p: ProgrammePlan, finance:FinanceClose, bank:BankCl
     // Both arms must classify operating/investing cash explicitly. A
     // comparator-only cash flow has zero actual movement but is still tagged
     // OPERATING or INVESTING, never a risk measurement or a financing entry.
-    if(v.kind==='OPERATING'||v.kind==='INVESTING')incremental+=amount-base;
-    else if(v.kind!=='RISK_ONLY'&&base!==0n)bad('CASH_FINANCING_IS_NOT_A_COMPARATOR_OUTCOME');
+    const economic = v.kind==='OPERATING'||v.kind==='INVESTING';
+    const principal = v.kind==='DEBT_PRINCIPAL'||v.kind==='EQUITY_PRINCIPAL';
+    let delta = 0n;
+    if(economic) delta = amount-base;
+    else if(p.field && principal) {
+      if(base>0n)bad('CASH_FINANCING_IS_NOT_A_COMPARATOR_OUTCOME');
+      delta = negative(amount)-negative(base);
+    } else if(v.kind!=='RISK_ONLY'&&base!==0n)bad('CASH_FINANCING_IS_NOT_A_COMPARATOR_OUTCOME');
+    incremental += delta;
     free+=amount; gross+=deployed; maxima(v);
-    // Full funding outlay counted once even when part of the risk is hedged.
-    if(v.kind==='INVESTING'&&amount<0n&&deployed< -amount)bad('CASH_CAPITAL_DEPLOYMENT_UNDERCOUNTED');
+    if (firstBreach === null && free < floor) firstBreach = v.at;
+    const countsDeployment=v.kind==='INVESTING'||(p.field&&(principal||economic));
+    if(countsDeployment&&amount<0n&&deployed< -amount)bad('CASH_CAPITAL_DEPLOYMENT_UNDERCOUNTED');
+    if(p.field) dated.push({eventId:v.id,at:v.at,kind:v.kind,actualMinor:v.amountMinor,
+      withoutPolicyMinor:v.withoutPolicyNetMinor,incrementalMinor:String(delta),
+      cumulativeIncrementalMinor:String(incremental),unrestrictedMinor:String(free),restrictedMinor:String(restricted),
+      capitalDeployedMinor:v.capitalDeployedMinor,fundedMinor:v.fundedMinor,
+      stressedLossMinor:v.stressedLossMinor,outstandingMinor:v.outstandingMinor});
     const b=bank.checkpoints[i];
+    if(p.field) {
+      const movement = b?.movement;
+      if (!movement || movement.kind !== v.kind || movement.actualMinor !== v.amountMinor ||
+          (amount === 0n) !== (movement.bankEntryId === null) ||
+          (movement.bankEntryId !== null && bankEntries.has(movement.bankEntryId))) bad('FIELD_PRIMARY_BANK_MOVEMENT_UNPROVEN');
+      if (movement?.bankEntryId) bankEntries.add(movement.bankEntryId);
+    }
     if(!b||b.eventId!==v.id||b.at!==v.at||BigInt(b.unrestrictedMinor)!==free||BigInt(b.restrictedMinor)!==restricted)
       bad('CASH_BANK_READBACK_MISMATCH');
   }
   if(nextDailyClose!==end+day-1 || finance.events.at(-1)?.kind!=='DAILY_CLOSE')bad('CASH_DAILY_COVERAGE_INCOMPLETE');
   if(incremental<=0n)bad('INCREMENTAL_LIFECYCLE_CASH_NOT_POSITIVE');
-  if(minimum<BigInt(p.liquidityFloorMinor))bad('MINIMUM_LIQUIDITY_BREACHED');
+  if(minimum<floor)bad('MINIMUM_LIQUIDITY_BREACHED');
   if(peak>BigInt(p.peakFundedLimitMinor))bad('PEAK_FUNDED_LIMIT_BREACHED');
   if(gross>BigInt(p.grossDeploymentLimitMinor))bad('GROSS_DEPLOYMENT_LIMIT_BREACHED');
   if(stress>BigInt(p.stressLossLimitMinor))bad('STRESSED_LOSS_LIMIT_BREACHED');
   if(unresolved>BigInt(p.outstandingLimitMinor))bad('OUTSTANDING_LIMIT_BREACHED');
   if(finance.events.at(-1)?.outstandingMinor!=='0')bad('OUTSTANDING_TAIL_NOT_DISCHARGED');
   return {reasons:[...reasons],eventCount:finance.events.length,incrementalMinor:String(incremental),minUnrestrictedMinor:String(minimum),
-    peakFundedMinor:String(peak),grossDeployedMinor:String(gross),peakStressLossMinor:String(stress),peakOutstandingMinor:String(unresolved)};
+    peakFundedMinor:String(peak),grossDeployedMinor:String(gross),peakStressLossMinor:String(stress),peakOutstandingMinor:String(unresolved),
+    ...(p.field ? {firstBreach,from:finance.from,untilExclusive:finance.untilExclusive,dated} : {})};
 }
 export function compareRealized(p:ProgrammePlan, compare:ComparisonClose, candidateLowerMinor:bigint|null) {
   const registered=new Map(p.challengers.map(v=>[v.id,v]));

@@ -14,12 +14,15 @@ import { economicActor, listStoredEconomicHistory, readStoredEconomicRecord } fr
 import { economicSourceContent, resolveEconomicSourceCut } from './enterprise-economic-attribution';
 import type { PeMutationContext } from './types';
 import { z } from 'zod';
+import { ELIGIBILITY_TEST_PROVIDER } from '../../tools/src/eligibility-test-provider';
 
 const missing = (): never => { throw new LedgerFault(404, 'ECONOMIC_CONTEXT_UNAVAILABLE'); };
 const hold = (reason: string): never => { throw new LedgerFault(409, reason); };
 const dt = z.string().datetime({offset: true});
 const dig = z.string().regex(/^sha256:[0-9a-f]{64}$/);
 const receiptShape = z.object({
+  allocation:z.object({owner:z.literal('S5'),id:z.string().min(1),version:z.string().min(1),
+    contentDigest:z.string().regex(/^[a-f0-9]{64}$/)}).strict().nullish(),
   schema: z.literal('finnor.supplier-credit-readback.v1'), tenantId: z.string().uuid(), workId: z.string().uuid(),
   effectId: z.string().uuid(), classification: z.literal('present'), receiptDigest: dig, readbackDigest: dig,
   externalId: z.string().min(1), externalObjectType: z.literal('portfolio_service_rebate_credit'),
@@ -91,15 +94,21 @@ export const supplierUnitClaim = (mandateRef: EconomicRef, workId: string, effec
 // displayed readback history is bounded; do not infer currentness from the
 // presence of any matching member in that display. Recheck the exact operation
 // after S6 returns, at the same DB snapshot as the final Work-authority check.
-async function readCurrentDestination(principalId: string, receipt: z.infer<typeof receiptShape>) {
+async function readCurrentDestination(principalId: string, receipt: z.infer<typeof receiptShape>,
+    mandateId: string, recordIds: string[]) {
   const { tenantId, workId, effectId, operationId } = receipt;
   return withTenantTransaction(tenantId, {userId: principalId, readOnly: true, isolation: 'repeatable read'}, async (db, client) => {
     if (!await canReadEmployeeWork(tenantId, workId, principalId, db)) return missing();
     const {rows} = await client.query<{
       checkedAt: string; classification: string; originalWitnessTime: string;
+      reservation: EconomicRef | null; budgetUnit: string | null; voteId:string|null; packet:string|null;
+      attemptId:string; sentAt:string; originalOwnerId:string; materialEventId:string;
       evidence: Record<string, unknown> | null;
     }>(`SELECT to_char(head.checked_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "checkedAt",
-        head.classification, head.evidence, original.evidence->>'observedAt' AS "originalWitnessTime"
+        head.classification, head.evidence, original.evidence->>'observedAt' AS "originalWitnessTime",
+        c.original_owner_id AS "originalOwnerId", c.material_event_id AS "materialEventId",
+        sent.attempt_id AS "attemptId", to_char(sent.sent_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "sentAt",
+        slot.reservation,slot.budget_unit AS "budgetUnit",slot.vote_id AS "voteId",slot.packet
       FROM finnor_os.standing_settlement_commitments c
       JOIN finnor_os.standing_settlement_readbacks original
         ON original.tenant_id=c.tenant_id AND original.effect_id=c.effect_id AND original.operation_id=$4::uuid
@@ -109,8 +118,39 @@ async function readCurrentDestination(principalId: string, receipt: z.infer<type
         WHERE (b.tenant_id,b.effect_id,b.operation_id)=(original.tenant_id,original.effect_id,original.operation_id)
         ORDER BY b.checked_at DESC FETCH FIRST 1 ROW WITH TIES
       ) head
-      WHERE c.tenant_id=$1::uuid AND c.work_id=$2::uuid AND c.effect_id=$3::uuid`,
-    [tenantId, workId, effectId, operationId, receipt.observedAt]);
+      CROSS JOIN LATERAL (
+        SELECT p.id AS attempt_id,i.request_may_have_left_at AS sent_at
+        FROM finnor_os.provider_operation_attempts p
+        JOIN finnor_os.provider_invocations i ON i.tenant_id=p.tenant_id AND i.provider_operation_attempt_id=p.id
+        WHERE p.tenant_id=c.tenant_id AND p.external_operation_id=original.operation_id
+          AND i.request_may_have_left_at>=c.approved_at AND i.request_may_have_left_at<c.original_deadline_at
+          AND i.request_may_have_left_at<=original.checked_at
+      ) sent
+      LEFT JOIN LATERAL (
+        SELECT o.body->'ref' AS reservation,
+          CASE WHEN p.problem #>> '{limits,activityClass}'='DISPOSABLE_ELIGIBILITY_CAPACITY'
+            THEN 'test-award-slot' END AS budget_unit,
+          p.problem #>> '{limits,reviewedBasis,decisionId}' AS vote_id,
+          p.problem #>> '{limits,reviewedBasis,packetRevisionId}' AS packet
+        FROM finnor_os.s5_reservation_origins o
+        JOIN finnor_os.s5_reservations r USING(tenant_id,reservation_id)
+        JOIN finnor_os.s5_proposals p ON p.tenant_id=r.tenant_id AND p.content_digest=r.allocation_digest
+        JOIN finnor_os.s5_consumptions u ON u.tenant_id=r.tenant_id AND u.reservation_id=r.reservation_id
+        JOIN finnor_os.s5_consumption_states s ON s.tenant_id=u.tenant_id AND s.consumption_id=u.consumption_id
+        WHERE o.tenant_id=c.tenant_id AND o.reservation_id=$9 AND r.status='SETTLED_RETAINED'
+          AND s.status='RECONCILED' AND s.effect_ref->>'id'=c.effect_id::text
+          AND u.body->'reservationRef'=o.body->'ref' AND r.revocation_reason IS NULL
+          AND (p.problem #>> '{limits,activityClass}' IS DISTINCT FROM 'DISPOSABLE_ELIGIBILITY_CAPACITY' OR (
+            p.problem #>> '{limits,workId}'=c.work_id::text
+            AND p.problem #>> '{limits,reviewedBasis,versionId}'=c.source_version_id::text
+            AND (p.problem #>> '{limits,reviewedBasis,originalDeadlineAt}')::timestamptz=c.original_deadline_at))
+      ) slot ON true
+      WHERE c.tenant_id=$1::uuid AND c.work_id=$2::uuid AND c.effect_id=$3::uuid
+        AND NOT EXISTS (
+          SELECT FROM finnor_os.s7_economic_records r
+          WHERE r.tenant_id=c.tenant_id AND r.principal_id=$6::uuid AND r.estimand_id=$7
+            AND NOT (r.record_id=ANY($8::text[])))`,
+    [tenantId, workId, effectId, operationId, receipt.observedAt, principalId, mandateId, recordIds, receipt.allocation?.id ?? null]);
     const head = rows[0];
     // The PK permits competing classifications at the same microsecond. Neither
     // insertion order nor an older affirmative read resolves that disagreement.
@@ -121,7 +161,13 @@ async function readCurrentDestination(principalId: string, receipt: z.infer<type
         sha256({...head.evidence, observedAt: head.originalWitnessTime}) !== receipt.readbackDigest) {
       return hold('SUPPLIER_DESTINATION_RECONCILIATION_REQUIRED');
     }
-    return {operationId, checkedAt: head.checkedAt, readbackDigest: sha256(head.evidence)};
+    if (receipt.allocation && (!head.reservation || economicHash(head.reservation)!==economicHash(receipt.allocation) ||
+        (head.budgetUnit && (!head.voteId || !head.packet)))) return hold('SUPPLIER_FIELD_RESERVATION_CUSTODY_UNPROVEN');
+    return {operationId, checkedAt: head.checkedAt, readbackDigest: sha256(head.evidence),
+      attemptId:head.attemptId, sentAt:head.sentAt, originalOwnerId:head.originalOwnerId,materialEventId:head.materialEventId,
+      reservation:head.reservation ?? null, historicalVoteId:head.voteId ?? null, packetRevision:head.packet ?? null,
+      remainingBudget:head.budgetUnit ? {unit:head.budgetUnit,quantity:'0'} : null};
+
   });
 }
 
@@ -142,7 +188,8 @@ export async function readEnterpriseSupplierCreditPosting(ctx: PeMutationContext
   ]);
   const row = rows.find((v: Record<string, unknown>) => v.effectId === query.effectId);
   const {receipt, cohort} = bindSupplierCreditPosting(mandate, line, row?.verifiedReceipt, {tenantId, ...query});
-  if (us(stored.validAt) !== us(line.accrualAt)) return hold('SUPPLIER_FINANCE_POSTING_MISMATCH');
+  if (us(receipt.approvedAt) >= us(receipt.originalDeadlineAt) || us(receipt.observedAt) > us(receipt.settledAt) ||
+      us(receipt.settledAt) > us(history.knowledgeAt) || us(stored.validAt) !== us(line.accrualAt)) return hold('SUPPLIER_FINANCE_POSTING_MISMATCH');
   if (!history.complete || !history.records.some((v) => v.ref.id === stored.ref.id)) return hold('SUPPLIER_FINANCE_HISTORY_UNAVAILABLE');
   const intended = history.records.filter(({payload}) => payload.entryKind === 'INTENDED_ACTION')
     .map(({payload}) => parseFieldTestIntendedAction(payload.entry))
@@ -158,6 +205,7 @@ export async function readEnterpriseSupplierCreditPosting(ctx: PeMutationContext
     if (rec.payload.entryKind !== 'ACCOUNTING_LINE' && rec.payload.entryKind !== 'INCREMENTAL_COST') continue;
     const other = parseFieldTestAccountingLine(rec.payload.entry);
     if (other.canonicalObjectId === line.canonicalObjectId || other.lineId === line.lineId ||
+        (other.interventionId === line.interventionId && other.priceLeakageBasis?.kind === 'POSTING') ||
         other.priceLeakageBasis?.supplierCredit?.effectId === receipt.effectId ||
         other.priceLeakageBasis?.reversesLineId === line.lineId || other.supersedesLineId === line.lineId)
       return hold('SUPPLIER_POSTING_RECONCILIATION_REQUIRED');
@@ -181,19 +229,31 @@ export async function readEnterpriseSupplierCreditPosting(ctx: PeMutationContext
       return hold('SUPPLIER_INDEPENDENT_FINANCE_UNVERIFIED');
     return resolved;
   };
-  check(dest, supplierCreditDestinationClaim(dest.id, mandate.reportingEntityId));
+  const destination = check(dest, supplierCreditDestinationClaim(dest.id, mandate.reportingEntityId));
   const unit = check(claimRef, supplierUnitClaim(mandateRecord.ref, query.workId, receipt.effectId,
     receipt.receiptDigest, dest, line.canonicalObjectId));
   const posting = check(line.sourceRef, priceLeakagePostingClaim(mandateRecord.ref, line));
+  if ([destination, unit].some(item => item.sourceOrigin !== posting.sourceOrigin ||
+      item.protectionDomain !== posting.protectionDomain)) return hold('SUPPLIER_INDEPENDENT_FINANCE_UNVERIFIED');
   if (us(posting.knowledgeAt) < us(line.periodCloseAt) || us(unit.knowledgeAt) < us(receipt.observedAt))
     return hold('SUPPLIER_FINANCE_PUBLICATION_PREDATES_EVIDENCE');
-  const currentDestination = await readCurrentDestination(principalId, receipt);
+  // The issuer can take time to answer. A new correction or competing line
+  // invalidates the entire cut, even if it arrived with an earlier valid date.
+  const latest = await listStoredEconomicHistory(ctx, mandateRecord.ref.id);
+  if (!latest.complete || latest.records.length !== history.records.length ||
+      latest.records.some((row, i) => row.ref.id !== history.records[i]!.ref.id))
+    return hold('SUPPLIER_POSTING_RECONCILIATION_REQUIRED');
+  const currentDestination = await readCurrentDestination(principalId, receipt,
+    mandateRecord.ref.id, latest.records.map(row => row.ref.id));
   return {schema: 'finnor.supplier-credit-posting-readback.v1', status: 'MATCHED_GROSS_POSTING',
     postingRecordRef: stored.ref, mandateRef: mandateRecord.ref, financeSourceRef: line.sourceRef,
     claimBindingRef: claimRef, uniqueUnitReceiptRef: unit.protectedReceiptRef,
     independentFinanceReceiptRef: posting.protectedReceiptRef, sourceOrigin: posting.sourceOrigin,
     protectionDomain: posting.protectionDomain, originalWorkId: query.workId, effectId: receipt.effectId,
     settlementReceiptDigest: receipt.receiptDigest, destinationReadbackDigest: receipt.readbackDigest, currentDestination,
+    financeIssuerId:issuer, sourceVersionId:receipt.sourceVersionId, decisionDigest:receipt.decisionDigest,
+    authorizedAt:receipt.approvedAt, fundingStatus:currentDestination.reservation?'SETTLED_RETAINED':'UNVERIFIED',
+    deliveryStatus:'OBSERVED', recognitionStatus:'GROSS_ONLY',collectionStatus:'UNVERIFIED',openLiabilityMinor:null,
     custodyProvider: receipt.provider, qualification: 'GROSS_POSTING_ONLY_NOT_INCOME_OR_CASH',
     journalId: dest.id, journalLineId: line.canonicalObjectId, interventionId: cohort.interventionId,
     entityId: line.reportingEntityId, currency: line.currency, grossCreditMinor: receipt.postedCreditMinor,
@@ -202,4 +262,59 @@ export async function readEnterpriseSupplierCreditPosting(ctx: PeMutationContext
     settledOnTime: us(receipt.settledAt) <= us(receipt.originalDeadlineAt), asOf: history.knowledgeAt,
     recognizedNetProfit: null, attributableNetProfit: null, incrementalCash: null, fieldGate: 'OPEN', executionAuthorityGranted: false,
   } as const;
+}
+
+
+export async function readProtectedFieldSupplierPosting(ctx: PeMutationContext, query: {id: string; workId: string; effectId: string}) {
+  const posting = await readEnterpriseSupplierCreditPosting(ctx, query);
+  if (posting.sourceOrigin !== 'FIELD' || posting.protectionDomain !== 'REVIEWED_PROTECTED_DOMAIN' ||
+      posting.custodyProvider === ELIGIBILITY_TEST_PROVIDER || !posting.settledOnTime) {
+    return hold('SUPPLIER_PROTECTED_FIELD_POSTING_REQUIRED');
+  }
+  const custody = posting.currentDestination;
+  if (!custody.reservation || !custody.attemptId || custody.remainingBudget?.unit==='test-award-slot')
+    return hold('SUPPLIER_FIELD_RESERVATION_CUSTODY_UNPROVEN');
+  return { ...posting, reservationId:custody.reservation.id };
+}
+
+/** Owner read for the original Work even when the gross projection must
+ * withhold a disputed line. Only return scoped references and state. Never
+ * restore stale amounts from a previous successful lookup. */
+export async function readSupplierEconomicHistory(ctx:PeMutationContext, query:{id:string;workId:string;effectId:string}) {
+  const tenantId=ctx.auth.tenantId, principal=economicActor(ctx);
+  const visible=()=>canReadEmployeeWork(tenantId,query.workId,principal);
+  if (!await visible()) return missing();
+  const entry=await readStoredEconomicRecord(ctx,query.id);
+  if (!entry.estimandId || entry.kind!=='MEASUREMENT' || entry.payload.entryKind!=='ACCOUNTING_LINE') return missing();
+  const record=await readStoredEconomicRecord(ctx,entry.estimandId);
+  if (record.kind!=='PREREGISTRATION' || record.payload.mode!=='PROSPECTIVE') return missing();
+  const mandate=parseFieldTestMandate(record.payload.mandate);
+  const line=parseFieldTestAccountingLine(entry.payload.entry);
+  const eligible=mandate.priceLeakagePilot?.eligibleLines.find(item=>item.interventionId===line.interventionId);
+  if (eligible?.supplierCredit?.workId!==query.workId || line.priceLeakageBasis?.supplierCredit?.effectId!==query.effectId)
+    return missing();
+  let gross=null, reason:string|null=null;
+  try { gross=await readEnterpriseSupplierCreditPosting(ctx,query); }
+  catch (error) {
+    if (!(error instanceof LedgerFault) || error.status!==409) throw error;
+    reason=error.code;
+  }
+  const cut=await listStoredEconomicHistory(ctx,record.ref.id,undefined,gross?.asOf);
+  const corrections:EconomicRef[]=[];
+  for (const event of cut.records) {
+    if (event.payload.entryKind==='INVALIDATION' || event.payload.entryKind==='RESTATEMENT') corrections.push(event.ref);
+    if (event.payload.entryKind!=='ACCOUNTING_LINE' || event.ref.id===entry.ref.id) continue;
+    const other=parseFieldTestAccountingLine(event.payload.entry);
+    if (other.priceLeakageBasis?.reversesLineId===line.lineId || other.supersedesLineId===line.lineId)
+      corrections.push(event.ref);
+  }
+  if (!cut.complete || cut.hasFieldTestEntriesCommittedAfterCut || corrections.length) {
+    gross=null;
+    reason='SUPPLIER_POSTING_RECONCILIATION_REQUIRED';
+  }
+  if (!await visible()) return missing();
+  return {schema:'finnor.supplier-economic-history.v1',originalWorkId:query.workId,effectId:query.effectId,
+    originalDeadlineAt:eligible.deadline,mandateRef:record.ref,postingRecordRef:entry.ref,unitId:eligible.invoiceLineId,
+    asOf:cut.knowledgeAt,status:gross?'MATCHED_GROSS_POSTING':'RECONCILIATION_REQUIRED',
+    corrections,reason,gross,recognizedNetProfit:null,incrementalCash:null,executionAuthorityGranted:false};
 }

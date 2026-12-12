@@ -75,6 +75,7 @@ export function projectSupplierCredit(row: Record<string, unknown>, bound: unkno
   const observedUtc = instant && `${instant[1]}.${(instant[2] ?? "").padEnd(6, "0")}Z`;
   if (evidence.tenantId !== original.tenantId || evidence.businessEffectId !== original.effectId || evidence.externalId !== original.effectId
       || integrationId !== t.integrationId || integrationId !== evidence.integrationId || observedUtc !== checkedAt || checkedAt < approval.data.approvedAt
+      || approval.data.approvedAt >= original.originalDeadlineAt || checkedAt > approval.data.settledAt
       || canonicalJson(witness.expected) !== canonicalJson(expected) || canonicalJson(actual) !== canonicalJson(expected)
       || creditPostedOn < t.rebateScope.servicePeriodEndExclusive || creditPostedOn > checkedAt.slice(0, 10)) {
     return { preparedAction, verifiedReceipt: null };

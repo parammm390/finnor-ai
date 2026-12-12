@@ -16,11 +16,12 @@ implementation supports design-based cluster controls, USD, one reporting
 entity, complete UTC fiscal days and a separately registered cash/reversal
 tail. There is no extrapolation across companies, currencies or partial years.
 
-Five distinct locally authorised principals must exist in the reviewed S6
-transport policy: the actual `BUSINESS_OWNER`, `FINANCIAL_SOURCE`,
-`INDEPENDENT_VALUER`, `TREASURY_SOURCE` and `CONTROL_SOURCE` (the equipped
-operator's independent primary recorder). The corresponding owner/principal
-pairs and `rightsRef` are bound on the existing field mandate. The signed
+A field programme requires distinct principals for the actual BUSINESS_OWNER,
+FINANCIAL_SOURCE, INDEPENDENT_VALUER, TREASURY_SOURCE, CONTROL_SOURCE,
+ALLOCATION_SOURCE and DESTINATION_SOURCE in the reviewed S6 transport policy.
+The control source records each equipped operator's primary evidence. The
+owner/principal pairs and rightsRef are bound on the existing field mandate.
+The signed
 finance and evaluator refs name their respective authorities. Source origin
 and transport protection are verified separately; describing a disposable
 receipt as “field” does not change its protection domain.
@@ -42,8 +43,10 @@ Send the resulting four refs and the plan to
 `{ mandateRecordId, plan, endorsements }`. The programme reuses S7's
 tenant/principal checks, database-time prospective fence and idempotency. In
 production the source evidence must originate in the independently reviewed
-field protection domain. Four correctly signed fixture sources are only
-enough to exercise a shadow registration.
+field protection domain. For a field registration, bind each eligible case to
+its original Work, approved resource and permission scope, and a Finance-owned
+exclusive economic-unit claim. The allocation owner signs the funded
+perimeter. Disposable signed sources qualify for shadow runs.
 
 ### Before spending capital: falsify insufficient headroom
 
@@ -105,22 +108,39 @@ For the same programme and S7 assessment the primary owners separately publish:
    itself validate the statistical identification; that remains an explicit
    independent adjudication.
 
-Use the three immutable output IDs returned by `closeKey(registrationRef, assessmentRef,
-'bank'|'finance'|'comparison')`; the protected owner prevents overwrites.
-`POST /api/economic-outcomes/read-field-programme` takes `{registrationId,
-assessmentId?, sources?:{bank, finance, comparison}}`. The read rechecks
-current consent/registered issuers, matched immutable source preimages,
-cohort arithmetic, and S7 assessment freshness. Any missing owner, time,
-positive qualified comparator, complete field/cash evidence, prior revenue,
-pre-intervention commitment, risk limit, or final realized threshold keeps the
-gate **OPEN** and the cash/profit/ratio claim **null**. An independent corrected
-S7 correction invalidates the old conclusion. Reconcile its successor, then
-obtain a new separately signed set of terminal records under the deterministic
-slots for that specific assessment. Old evidence cannot be attached to a revision.
-There is no automatic economic re-recognition. Readback success is not permission to spend, book, or aggregate.
+Obtain the Controller's first-year accounting close after the registered
+cash and reversal tail. Send the original fiscal year-end as `asOf` to the
+S7 reconciliation. S7 derives the observation tail from the protected
+programme registration. The Controller's claim and the independent causal
+review both bind that registration and date. A late destination readback or
+ledger confirmation may substantiate a first-year accrual or adjustment.
+An accrual dated at or after the fiscal cutoff is outside the first year.
+An early signature leaves the corresponding evidence incomplete.
 
-An arithmetic pass requires positive lifecycle *incremental* cash (excluding
-debt/equity principal and restricted-cash transfers), no interim floor,
+`POST /api/economic-outcomes/read-field-programme` takes
+`{ registrationId, assessmentId?, sources?: { bank, finance, field?, comparison? } }`.
+For field measurement, supply the bank and finance refs from `closeKey` and
+the destination and allocation refs from `fieldCloseKey`, each tied to the
+same assessment. The reader verifies the first-year accounting and causal
+evidence and can return `fieldMeasurement` before the matched equipped-stack
+comparison arrives. The separate V5 gate stays open until its comparator,
+dollar threshold, cash and all downside conditions pass.
+
+The read rechecks current Work visibility, issuer authority, immutable
+preimages, and assessment freshness. An independently recognized late cost
+or reversal can invalidate the older result. Obtain a successor assessment
+and use the deterministic output slots for that assessment. The outcome
+reader grants zero execution, booking or aggregation authority.
+
+For a supplier credit, the protected field join requires a live destination
+owner's receipt for the original Work, effect and S5 reservation. The native
+standing-settlement receipt currently supports the disposable supplier
+provider. It can substantiate a gross fixture posting. Live supplier credit
+stays held until a reviewed destination adapter supplies protected custody.
+
+An arithmetic pass requires positive lifecycle *incremental* cash. The
+field calculation excludes financing inflows and restricted-cash transfers
+and includes principal repayments as outflows. It also requires no interim floor,
 exposure, stress or obligation breach, and discharge of outstanding cash-tail
 obligations. A comparator-only cash flow must have zero actual movement and
 an explicit operating or investing classification; a risk snapshot has no
@@ -134,8 +154,14 @@ zero, annualized short pilot, or money transferred is a denominator.
 From `finnor-os` with the repository-locked dependencies and matching Node
 22.22.3 / native fs-ext ABI:
 
-    node --import=tsx scripts/s7/run-field-programme-e2e.mts /tmp/field-programme-evidence
-    node node_modules/vitest/vitest.mjs run tests/unit/field-programme.test.ts tests/unit/supplier-credit-finance.test.ts tests/unit/price-leakage-value.test.ts tests/unit/price-leakage-attribution.test.ts tests/unit/price-leakage-revision.test.ts --maxWorkers=1 --no-file-parallelism
+    stage4_run_dir="$(mktemp -d)"
+    node --import=tsx scripts/s7/run-field-programme-e2e.mts "$stage4_run_dir/field-programme"
+    FINNOR_S7_EVIDENCE_DIR="$stage4_run_dir/legacy" node --import=tsx scripts/s7/run-field-test-ledger-e2e.mts
+    node node_modules/vitest/vitest.mjs run --maxWorkers=2 \
+      tests/unit/enterprise-field-programme.test.ts tests/unit/field-programme.test.ts \
+      tests/unit/field-programme-evidence.test.ts tests/unit/supplier-credit-finance.test.ts \
+      tests/unit/supplier-credit-receipt.test.ts tests/unit/price-leakage-value.test.ts \
+      tests/unit/price-leakage-attribution.test.ts tests/unit/price-leakage-revision.test.ts
     node node_modules/typescript/bin/tsc --noEmit -p tsconfig.field-programme.json
 
 The replay provisions two separate local tenants, role-scoped S6 receipts,
@@ -145,3 +171,53 @@ deliberate negative controls. No days elapse by changing either production
 or test clocks. Both sites must remain OPEN. A passing CI job is never a
 customer installation, evidence of headroom, a funded obligation, a field
 denominator, a first real adoption, a booked dollar or a comparative win.
+
+## Treasury admission and realized economics
+
+Use the existing signed programme routes. The sponsoring owner must still
+be active and able to read every enrolled Work. A protected registration
+also needs a Treasury approval and earmark. First freeze the source account
+revision, entity, unrestricted balance, holds and current dues. Publish the
+approval returned by `programmeFundingClaims`, then the earmark against
+that exact approval in `treasuryEarmarkKey(entity, account, revision)`.
+The earmark must cover the peak limit after preserving the liquidity floor.
+Its dates cover the year and the whole tail. Have Treasury endorse the
+protocol after the earmark. A historical earmark reports headroom at that
+cut. Only the allocation owner can authorize another use on current facts.
+
+The optional `plan.study` adds matched triples to the single-site screen.
+Before intervention, the control owner signs the outside roster and the
+independent valuer signs the ceiling inventory over `studyBasis`. A treated
+unit, its no-product holdout and a distinct qualified V5 unit form one
+triple. Cross-arm cluster overlap, missing cases and unsupported assignment
+designs withhold the result. The independently priced inventory includes
+ownership, costs, dates, legal combinations and shared resource minima.
+Unknown market coverage leaves the certified ceiling empty. A ceiling
+alone supplies no executable portfolio.
+
+At close, use `sources.economics` with the four slots derived by `studySlot`.
+The signed cut digest covers the tenant, mandate, registration, assessment,
+plan, primary bank and primary finance references in that order. Treasury
+reconciles separate bank histories. The controller binds the complete unit
+ledger and matching books. The control owner certifies the qualified V5
+campaign. The independent evaluator signs the error bounds, interference
+review and exact sources. The destination and allocation owners independently
+bind `realizationCustody`. Preserve the original attempt, receipt, rights,
+reviewed vote, remaining budget and deadline through any correction.
+
+The supported close uses one entity, USD, one full collection per posting
+and fully linked refunds. Unsettled exposure, netted payments, partial
+refunds, principal flows in a matched study and ambiguous ordering keep the
+economic result open. Charge each displaced opportunity once. Report the
+full original population including losses. Reconcile the no-product series
+against both books by instant and amount. Reconcile every material movement
+and daily balance through the tail. Store a fresh signed assessment after
+a correction. Older reads must withhold superseded amounts.
+
+Read `realizedEconomics` separately from the inherited screen. On the fixed
+$100 billion perimeter the first-year lower bound must reach both $100
+trillion and 100 times the positive qualified V5 upper bound. Independently
+require positive incremental cash through the tail at 100 times the positive
+V5 upper bound. All inherited financial conditions continue to apply.
+Missing evidence yields `UNSCORED`. Receipt capacity and elapsed time need
+a separate matched campaign. Fixture outputs carry no live credit.

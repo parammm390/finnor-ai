@@ -48,6 +48,13 @@ describe("signed Work's projected supplier credit", () => {
     expect(verifiedReceipt).not.toHaveProperty("cash");
   });
 
+  it("cannot verify a future destination observation or backdate authorization", () => {
+    for (const invalid of [{ ...row, settledAt: "2026-12-09T20:00:13.000999Z" },
+      { ...row, approvedAt: row.originalDeadlineAt }]) {
+      expect(projectSupplierCredit(invalid, bound, proof).verifiedReceipt).toBeNull();
+    }
+  });
+
   it("does not reinterpret a missing or changed material cut as an exact prepared action", () => {
     for (const incompatible of [{ ...row, materialEventId: null }, { ...row, sourceVersionId: id(20) }, { ...row, exposureMinor: "100" }]) {
       expect(projectSupplierCredit(incompatible, bound, proof)).toEqual({ preparedAction: null, verifiedReceipt: null });
