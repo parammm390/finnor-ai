@@ -1,0 +1,117 @@
+import { createPublicKey, verify } from "node:crypto";
+import { z } from "zod";
+import type { AllocationOutstandingCommitment, AllocationResource } from "@finnor/shared-types";
+import { AllocationContractError, allocationDerivedQuantity, sameAllocationRef } from "../../epistemic-runtime/src/allocation-contracts";
+import { allocationSchedule, verifyCanonicalResourceSchedules } from "../../epistemic-runtime/src/allocation-resource-check";
+import { canonicalJson, epistemicHash } from "../../epistemic-runtime/src/source-precedence";
+import { originalReliefBook, proposeReliefPolicy } from "../../epistemic-runtime/src/project-z/z3-viability/relief-policy";
+import { liftReliefWitness, verifyReliefPolicy } from "../../epistemic-runtime/src/project-z/z3-viability/relief-verification";
+import { ExperimentRefSchema } from "../../epistemic-runtime/src/experiments";
+import { evaluateSupplierScenarios, supplierBasis } from "./supplier-underwriting";
+import type { ReviewedRebateBasis } from "./reviewed-rebate-basis";
+import type { reviewedSupplierInputsTx } from "./underwriting-repository";
+
+type Inputs = NonNullable<Awaited<ReturnType<typeof reviewedSupplierInputsTx>>>;
+const hash = z.string().regex(/^[a-f0-9]{64}$/);
+const signature = z.string().regex(/^[A-Za-z0-9_-]{86}$/);
+const receipt = z.object({
+  cut: z.object({
+    schema: z.literal("finnor.disposable.supplier-portfolio.v1"),
+    basis: supplierBasis, book: originalReliefBook, cashRef: ExperimentRefSchema,
+    slotRef: ExperimentRefSchema, loopId: z.uuid(), documentId: z.uuid(), versionId: z.uuid(),
+    sourceHash: hash, runId: z.uuid(), resultHash: z.string().regex(/^sha256:[a-f0-9]{64}$/), reviewId: z.uuid(), dealId: z.uuid(),
+    // One pre-empted unit of a non-transferable, named collection right.
+    collectionRight: hash, exclusiveUntil: z.number().int().positive(),
+    purpose: z.literal("DISPOSABLE_PORTFOLIO_REBATE"),
+  }).strict(),
+  signatures: z.object({ demand: signature, supplier: signature, treasury: signature }).strict(),
+  selected: z.string().min(1).max(128),
+}).strict();
+
+const unavailable = () => new AllocationContractError("STALE_INPUT","Current reviewed supplier backing is unavailable");
+
+/** A memo or planner cannot install keys. These are isolated test issuers,
+ * not a live trust registry. Require all three, signing the complete same
+ * cut with distinct keys and role-separated preimages. No live fallback. */
+function authenticated(input: z.infer<typeof receipt>) {
+  try {
+    if (process.env.NODE_ENV !== "test" ||
+        !["127.0.0.1","localhost","[::1]"].includes(new URL(process.env.DATABASE_URL ?? "").hostname)) return false;
+    const keys = JSON.parse(process.env.FINNOR_TEST_PORTFOLIO_KEYS ?? "{}");
+    const distinct = new Set<string>();
+    for (const role of ["demand","supplier","treasury"] as const) {
+      const key = createPublicKey({ type: "spki", format: "der", key: Buffer.from(keys[role], "base64url") });
+      distinct.add(key.export({ type: "spki", format: "der" }).toString("base64url"));
+      if (key.asymmetricKeyType !== "ed25519" ||
+          !verify(null, Buffer.from(canonicalJson({ role, cut: input.cut })), key, Buffer.from(input.signatures[role],"base64url")))
+        return false;
+    }
+    return distinct.size === 3;
+  } catch { return false; }
+}
+
+/** Only further restrict an existing one-slot test decision. Nothing here
+ * authenticates a live supplier, authorizes a transfer, or records income. */
+export function verifyReviewedPortfolio(inputs: Inputs, vote: ReviewedRebateBasis,
+  identity: { tenantId: string; principalId: string; entityId: string }, now: number) {
+  const parsed = receipt.safeParse(inputs.portfolio);
+  if (!parsed.success || !authenticated(parsed.data)) throw unavailable();
+  const { cut, selected } = parsed.data, { basis: b, book } = cut;
+  if (cut.runId !== inputs.runId || cut.resultHash !== inputs.resultHash || b.evidence !== inputs.inputHash ||
+      cut.sourceHash !== vote.sourceByteSha256 || cut.documentId !== vote.documentId || cut.versionId !== vote.versionId ||
+      cut.reviewId !== vote.reviewId || cut.loopId !== vote.objectiveLoopId || cut.dealId !== vote.dealId ||
+      b.workId !== vote.workId || b.tenantId !== identity.tenantId || b.principalId !== identity.principalId ||
+      b.entityId !== identity.entityId || b.originalDeadline !== Date.parse(vote.originalDeadlineAt) ||
+      !sameAllocationRef(cut.slotRef,vote.resourceRef) || book.revision !== b.revision || book.decideAt !== b.dates[0] ||
+      b.dates[0] > inputs.memoAt || book.deadline !== b.originalDeadline || book.deliverAt !== book.deadline ||
+      cut.exclusiveUntil <= Math.max(book.deadline,b.dates[4]) || b.dates[1] <= book.deadline ||
+      book.programmes.some(p => p.earlyActor !== b.principalId || p.release.expiresAt <= now))
+    throw unavailable();
+  const assessment = evaluateSupplierScenarios(b,selected,now);
+  if (assessment.status !== "CHECKED") throw unavailable();
+  const policy = proposeReliefPolicy(book);
+  const proof = verifyReliefPolicy(book,policy);
+  if (proof.status !== "CHECKED" || proof.worst.units > 1) throw unavailable();
+  const plan = {
+    cutDigest: epistemicHash(cut), collectionRight: cut.collectionRight, policy, proof,
+    worstAssignments: liftReliefWitness(book,policy,proof.worst), assessment,
+    dependencies: { runId: inputs.runId, inputHash: inputs.inputHash, resultHash: inputs.resultHash,
+      memoId: inputs.memoId, decisionId: vote.decisionId, packet: vote.packetRevisionId, rights: b.rights },
+    originalDeadlineAt: vote.originalDeadlineAt, executionAuthorityGranted: false as const,
+  };
+  return { plan, cut, remaining: inputs.remaining };
+}
+
+export type ReviewedPortfolio = ReturnType<typeof verifyReviewedPortfolio>;
+
+/** Rebuild the independent funding schedule under the current portfolio
+ * lock. Cash and the award use distinct calendars and cannot share a
+ * covenant. The fixed owner rejects any crossing term before projecting. */
+export function checkReviewedCash(portfolio: ReviewedPortfolio, cash: AllocationResource,
+  outstanding: AllocationOutstandingCommitment[], now: number) {
+  const { basis: b } = portfolio.cut;
+  const due = BigInt(b.prior) + BigInt(b.amendment);
+  if (!sameAllocationRef(cash.ref,portfolio.cut.cashRef) || cash.tenantId !== b.tenantId ||
+      cash.ownerRef.id !== b.principalId || cash.legalEntityRef.id !== b.entityId ||
+      cash.rightsRef !== b.rights || cash.unit !== b.currency || cash.currency !== b.currency ||
+      cash.resourceClass !== "CASH" || cash.kind !== "STOCK" || cash.beliefPins.length ||
+      cash.covenants.length || !cash.permittedRoots.some(r => r.entityType === "pe_deal" && r.entityId === portfolio.cut.dealId) ||
+      cash.horizon.periods !== 4 || cash.safetyMargin !== b.floor || !(Date.parse(cash.validUntil) > b.dates[4]) ||
+      !b.dates.every((date,i) => date === Date.parse(cash.horizon.startAt) + i * cash.horizon.periodMs &&
+        cash.availability[i]?.amount === b.opening && cash.existingUse[i] === (i ? "0" : String(due)))) throw unavailable();
+  // The restatement and prior exposure are already in the owner ledger.
+  // They survive cancellation. Reserve only incremental unconditional cost.
+  const funding = portfolio.plan.assessment.selected.funding.slice();
+  funding[0] = String(BigInt(funding[0]!) - BigInt(b.amendment));
+  const increment = allocationSchedule([cash],4);
+  increment.set(cash.resourceId,funding.map(allocationDerivedQuantity));
+  const prior = outstanding.map(o => ({ ...o, envelopes: o.envelopes.filter(e => e.resourceId === cash.resourceId) }))
+    .filter(o => o.envelopes.length);
+  const check = verifyCanonicalResourceSchedules({ horizon: cash.horizon, resources: [cash],
+    knowledgeAt: new Date(now).toISOString(), outstanding: prior, paths: [{ id: "unconditional-cash", increment }] });
+  const envelope = check.envelopes[0]!;
+  if (!check.feasible || !sameAllocationRef(envelope.quantities,funding) ||
+      !sameAllocationRef(envelope.minimumQuantities,funding)) throw unavailable();
+  return { envelope, witnesses: check.witnesses, competing: prior.length,
+    amount: String(funding.reduce((sum,x) => sum + BigInt(x),0n)) };
+}
