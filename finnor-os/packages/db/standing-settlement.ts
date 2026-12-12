@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { ExternalEffectObservation } from "@finnor/shared-types";
-import { withTenantTransaction, type Db } from "./index";
+import { employeeVisibleWork, withTenantTransaction, works, type Db } from "./index";
 import { exactInstant } from "./keyset";
 import { projectSupplierCredit } from "./supplier-credit-receipt";
 
@@ -140,6 +140,8 @@ export async function readStandingSettlement(tenantId: string, workId: string, u
         ORDER BY rb.recorded_at,rb.checked_at,rb.operation_id LIMIT 1
       ) first_read ON true
       WHERE c.tenant_id=${tenantId}::uuid AND c.work_id=${workId}::uuid
+        AND EXISTS (SELECT FROM ${works} WHERE ${works.tenantId}=c.tenant_id AND ${works.id}=c.work_id
+          AND ${employeeVisibleWork(userId)})
       ORDER BY c.recorded_at,c.effect_id LIMIT 100
     `);
     return rows.map(({ _boundTerms, _retainedRead, ...row }) => ({
