@@ -312,7 +312,16 @@ async function matchingWaitsForEventTx(db: Db, event: EventRow): Promise<WaitRow
     isNull(workEventWaits.domainActionId),
     event.domainActionId ? eq(workEventWaits.domainActionId, event.domainActionId) : undefined,
   )) : undefined;
-  const candidateScope = documentScope ?? actionScope;
+  // Action-less waits can share a resource across Works. Eliminate only
+  // contradictions of the exact matcher. Null on the wait is a wildcard and
+  // an event without a Work can still satisfy multiple eligible owners.
+  const candidateScope = documentScope ?? (actionScope && and(
+    actionScope,
+    event.workId ? eq(workEventWaits.workId, event.workId) : undefined,
+    or(isNull(workEventWaits.resourceId), event.resourceId && event.resourceType
+      ? and(eq(workEventWaits.resourceId, event.resourceId), eq(workEventWaits.resourceType, event.resourceType))
+      : undefined),
+  ));
   const matches = (await read(candidateScope)).filter(wait => integrationEventMatchesWait(event, wait));
   // The original ordering has no final tie-breaker. Let the canonical search
   // retain custody of ordering when the indexed search can encounter a tie.
@@ -338,7 +347,11 @@ async function firstMatchingEventTx(db: Db, wait: WaitRow, ...criteria: Array<SQ
     ? and(actionEventScope, eq(integrationEvents.domainActionId, wait.domainActionId),
       gte(integrationEvents.occurredAt, wait.earliestAt))
     : undefined;
-  const candidateScope = documentScope ?? actionScope;
+  const resourceScope = wait.expectedEventType === ACTION_STATE_EVENT && wait.resourceId && wait.resourceType
+    ? and(eq(integrationEvents.resourceId, wait.resourceId), eq(integrationEvents.resourceType, wait.resourceType),
+      or(isNull(integrationEvents.workId), eq(integrationEvents.workId, wait.workId)))
+    : undefined;
+  const candidateScope = documentScope ?? and(actionScope, resourceScope);
   const candidates = await read(candidateScope);
   const index = candidates.findIndex(event => integrationEventMatchesWait(event, wait));
   if (index < 0) return undefined;

@@ -84,6 +84,30 @@ describe.skipIf(!process.env.DATABASE_URL)("standing Work recovery", () => {
       max_actions: 2, cause: "event", payload: { expectedRevision: 1, expectedStepNumber: 2, wakeEventId: eventId } }]);
   });
 
+  it("preserves wildcard waits, shared resources and Work-bound actions without a duplicate claim", async () => {
+    const first = await fixture(), second = await fixture(), third = await fixture(), separate = await fixture();
+    const resource = first.waitFor.resource;
+    const correlationId = randomUUID();
+    const eventType = first.waitFor.eventType;
+    const registered: string[] = [];
+    for (const row of [
+      first, { ...second, waitFor: first.waitFor },
+      { ...third, waitFor: { eventType, correlationId } }, separate,
+    ]) {
+      registered.push((await withTenant(tenantId, db => createWorkEventWaitTx(db, row))).wait.id);
+    }
+    const ingest = (sourceEventId: string, workId?: string) => withTenant(tenantId, db =>
+      ingestIntegrationEventTx(db, {tenantId,source:"test",sourceEventId,eventType,resource,correlationId,workId}));
+    const bound = await ingest(randomUUID(), first.workId);
+    expect(bound.matchedWaitIds).toEqual([registered[0]]);
+    const sharedId = randomUUID();
+    const shared = await ingest(sharedId);
+    expect(shared.matchedWaitIds.sort()).toEqual(registered.slice(1,3).sort());
+    expect((await ingest(sharedId)).wakeClaimIds).toEqual([]);
+    const outstanding = (await admin.query("SELECT status FROM finnor_os.work_event_waits WHERE id=$1",[registered[3]])).rows;
+    expect(outstanding).toEqual([{status:"waiting"}]);
+  });
+
   it("keeps a late result as evidence and settles the original deadline only once", async () => {
     const input = await fixture(true);
     const {wait} = await withTenant(tenantId, db => createWorkEventWaitTx(db, input));
