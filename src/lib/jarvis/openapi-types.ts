@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 31d9e3b9dcb960abea5b4a7061e61d032da4a410693789382fa93465b20824fa.
+// Generated from finnor-os/openapi.json, SHA-256 17da3b08808f61c5e5c124a64f4fc1a99a9fe579f5d77dcc85bda04580b0be62.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -4602,6 +4602,62 @@ export interface paths {
                     content?: never;
                 };
                 /** @description Instruction not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/works/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    view?: "desk" | "financial-evidence";
+                    /** @description Required for financial-evidence. */
+                    metric?: string;
+                    /** @description FinancialSemantics as JSON for the saved review subject. Required for financial-evidence. */
+                    basis?: string;
+                    export?: "valuation-brief";
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Authorized Work, current review or non-executable financial evidence from a completed read-only Work. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Invalid question */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Review unavailable */
                 404: {
                     headers: {
                         [name: string]: unknown;

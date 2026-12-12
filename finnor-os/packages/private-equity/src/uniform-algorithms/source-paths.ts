@@ -1599,5 +1599,8 @@ export const UNIFORM_SOURCE_PATHS=[
   "src/components/centropy/canvas/CalculationReceiptView.tsx",
   "src/lib/centropy/browser-route-decisions.generated.json",
   "src/lib/centropy/browser-route-decisions.ts",
-  "src/lib/centropy/route-pattern.ts"
+  "src/lib/centropy/route-pattern.ts",
+  "finnor-os/packages/artifacts/src/verified-version.ts",
+  "finnor-os/packages/artifacts/src/workbook-literal.ts",
+  "finnor-os/packages/private-equity/src/financial-evidence.ts"
 ] as const;

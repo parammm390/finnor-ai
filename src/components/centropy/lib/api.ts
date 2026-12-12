@@ -275,11 +275,15 @@ export async function centropyDownload(path: string, fileName: string, params: R
     }
     const bytes = await response.blob()
     responseScope.assertCurrent()
-    if (scope?.expectedSha256 !== undefined) {
+    const transportDigest = response.headers.get("x-finnor-document-sha256")
+    let receivedDigest: string | undefined
+    if (scope?.expectedSha256 !== undefined || transportDigest !== null || (path.startsWith("documents/") && params.versionId)) {
       const digest = await crypto.subtle.digest("SHA-256", await bytes.arrayBuffer())
       const hex = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2,"0")).join("")
       responseScope.assertCurrent()
-      if (hex !== scope.expectedSha256) throw new CentropyApiError("Downloaded bytes do not match the cited version.", 409, false)
+      receivedDigest = hex
+      if ((transportDigest !== null && transportDigest !== hex) ||
+          (scope?.expectedSha256 !== undefined && hex !== scope.expectedSha256)) throw new CentropyApiError("Downloaded bytes do not match the cited version.", 409, false)
     }
     // A selected version or an employee's rights can change during a slow body.
     // Recheck the exact signed route after the last byte, within the original timeout.
@@ -289,7 +293,7 @@ export async function centropyDownload(path: string, fileName: string, params: R
         `documents/${exactDocument[1]}`, { versionId: params.versionId, view: "version-access" }, controller.signal)
       responseScope.assertCurrent()
       if (current.documentId !== exactDocument[1] || current.versionId !== params.versionId ||
-          (scope?.expectedSha256 !== undefined && current.sha256 !== scope.expectedSha256)) {
+          current.sha256 !== receivedDigest) {
         throw new CentropyApiError("The cited version could not be verified.", 409, false)
       }
     }

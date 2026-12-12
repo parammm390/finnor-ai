@@ -82,6 +82,9 @@ export function parseWorkbook(pkg: OfficePackage): WorkbookIR {
   ensure(pkg.format === "xlsx" || pkg.format === "xlsm", "NOT_SPREADSHEET");
   const workbook = pkg.xml(pkg.mainPart);
   const sheets = worksheetNodes(pkg);
+  ensure(new Set(sheets.map(x => x.id)).size === sheets.length &&
+    new Set(sheets.map(x => x.name.toLowerCase())).size === sheets.length &&
+    new Set(sheets.map(x => x.part)).size === sheets.length, "AMBIGUOUS_WORKSHEET");
   const workbookRelationships = pkg.relationships(pkg.mainPart);
   const sharedStringsPart = workbookRelationships.find((item) => item.type.endsWith("/sharedStrings"))?.resolved;
   const strings = sharedStringsPart
@@ -136,9 +139,15 @@ export function parseWorkbook(pkg: OfficePackage): WorkbookIR {
       conditionalFormatting: descendants(worksheet, "conditionalFormatting", NS.sheet).map((item) => ({ attrs: item.attrs, rules: children(item, "cfRule", NS.sheet).map((rule) => rule.attrs) })),
     }, `sheet:${sheet.id}`));
 
+    const seen = new Set<string>();
     for (const cell of descendants(worksheet, "c", NS.sheet)) {
       ensure(cell.attrs.r, "CELL_MISSING_ADDRESS");
       parseA1(cell.attrs.r);
+      const addressKey = cell.attrs.r.replaceAll("$", "").toUpperCase();
+      ensure(!seen.has(addressKey), "DUPLICATE_CELL_ADDRESS");
+      seen.add(addressKey);
+      ensure(children(cell, "v", NS.sheet).length <= 1 && children(cell, "f", NS.sheet).length <= 1 &&
+        children(cell, "is", NS.sheet).length <= 1, "AMBIGUOUS_CELL_VALUE");
       const formula = children(cell, "f", NS.sheet)[0];
       const value = scalar(cell, strings);
       const styleIndex = Number(cell.attrs.s ?? 0);
@@ -230,7 +239,7 @@ export function parseWorkbook(pkg: OfficePackage): WorkbookIR {
     warnings.push(...analysis.warnings);
   }
   for (const [source, targets] of Object.entries(dependencies)) {
-    for (const target of targets) dependents[target] = [...(dependents[target] ?? []), source];
+    for (const target of targets) (dependents[target] ??= []).push(source);
   }
   for (const cell of nodes.filter((item) => item.kind === "cell")) {
     cell.data.dependents = [...new Set(dependents[cell.id] ?? [])].sort();
@@ -282,7 +291,14 @@ export function patchWorkbook(pkg: OfficePackage, operations: SpreadsheetOperati
   const byId = new Map(ir.nodes.map((item) => [item.id, item]));
   const replacements = new Map<string, XmlReplacement[]>();
   const addedParts = new Map<string, Buffer>();
-  const add = (part: string, replacement: XmlReplacement) => replacements.set(part, [...(replacements.get(part) ?? []), replacement]);
+  const add = (part: string, replacement: XmlReplacement) => {
+    const list = replacements.get(part);
+    if (list) list.push(replacement);
+    else replacements.set(part, [replacement]);
+  };
+  // Keep at most one indexed edit window, independent of the sheet count.
+  // All offsets and expected hashes still refer to the immutable original.
+  let active: { part: string; xml: string; root: XmlNode; cells: Map<string, XmlNode>; merges: XmlNode[] } | undefined;
   let invalidateCalculation = false;
 
   ensure(operations.filter((item) => item.type === "create_sheet").length <= 1, "MULTIPLE_WORKSHEET_CREATION_UNSUPPORTED");
@@ -361,7 +377,13 @@ export function patchWorkbook(pkg: OfficePackage, operations: SpreadsheetOperati
     if (operation.type === "set_range" || operation.type === "set_formula_range" || operation.type === "fill_formula") throw new ArtifactError("UNCOMPILED_OPERATION");
     const sheet = ir.sheets.find((item) => item.id === operation.sheetId);
     ensure(sheet, "UNKNOWN_SHEET");
-    const worksheet = pkg.xml(sheet.part);
+    if (active?.part !== sheet.part) {
+      const xml = pkg.text(sheet.part);
+      const root = parseXml(xml);
+      active = { part: sheet.part, xml, root, merges: descendants(root, "mergeCell", NS.sheet),
+        cells: new Map(descendants(root, "c", NS.sheet).map(c => [c.attrs.r!, c])) };
+    }
+    const worksheet = active.root;
     ensure(!children(worksheet, "sheetProtection", NS.sheet).length, "PROTECTED_WORKSHEET");
     if (operation.type === "set_visibility" || operation.type === "rename_sheet") {
       const sheetNode = byId.get(`sheet:${sheet.id}`)!;
@@ -382,12 +404,13 @@ export function patchWorkbook(pkg: OfficePackage, operations: SpreadsheetOperati
     const cellNode = byId.get(`cell:${sheet.id}!${operation.address}`);
     ensure(cellNode && cellNode.hash === operation.expectedHash, "STALE_ANCHOR");
     parseA1(operation.address);
-    ensure(!descendants(worksheet, "mergeCell", NS.sheet).some((merge) => {
+    ensure(!active.merges.some((merge) => {
       try { return rangeAddresses(merge.attrs.ref!).includes(operation.address); } catch { return true; }
     }), "MERGED_CELL_WRITE_UNSUPPORTED");
-    const sourceCell = descendants(worksheet, "c", NS.sheet).find((item) => item.attrs.r === operation.address)!;
+    const sourceCell = active.cells.get(operation.address);
+    ensure(sourceCell, "STALE_ANCHOR");
     ensure(cellNode.data.formulaType === null || cellNode.data.formulaType === "normal", "SPECIAL_FORMULA_WRITE_UNSUPPORTED");
-    const source = pkg.text(sheet.part);
+    const source = active.xml;
     if (operation.type === "set_style" || operation.type === "set_number_format") {
       ensure(Number.isInteger(operation.styleIndex) && operation.styleIndex >= 0, "INVALID_STYLE");
       const styleRelationship = pkg.relationships(pkg.mainPart).find((item) => item.type.endsWith("/styles"));
@@ -434,7 +457,6 @@ export function patchWorkbook(pkg: OfficePackage, operations: SpreadsheetOperati
   const parts = new Map<string, Buffer>(addedParts);
   for (const [part, changes] of replacements) {
     const updated = replaceXml(pkg.text(part), changes);
-    parseXml(updated);
     parts.set(part, Buffer.from(updated));
   }
   return pkg.patch(parts, [...parts.keys()]);

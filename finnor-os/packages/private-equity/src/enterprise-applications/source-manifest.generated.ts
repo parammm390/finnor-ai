@@ -80,7 +80,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-beliefs.ts",
-      "sha256": "1e73738b944bc17ac2991722b7fab35361fbc60c63ba235ae4283954811944db"
+      "sha256": "0295b8e0c9c2d82c59c713f019f8d4efe832533bd470b55573ccf37485acad33"
     },
     {
       "path": "finnor-os/packages/db/compute-contract.ts",

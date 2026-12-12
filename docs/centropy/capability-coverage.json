@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2026-12-12T11:25:23.301Z",
-  "sourceBaseCommit": "949cf7069d28a74cfe074c0d97d94d5f1fdb2b1f",
+  "generatedAt": "2026-12-12T11:34:26.223Z",
+  "sourceBaseCommit": "ec4088e1ee85a363f42dfdcff1ef020a0661f18d",
   "manifestSha256": "e004e4030403a1b20f306c2aec9fe173d6560bc8b38c700db0e2402c50fd7fce",
   "formsSha256": "729a97f3e453520866309e2f2233f8f2470ccc47896dea6906f73bada2d88a64",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -164,7 +164,7 @@
       "file": "src/components/centropy/lib/api.ts",
       "route": "documents/:ref",
       "method": "GET",
-      "line": 288,
+      "line": 292,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -1136,7 +1136,7 @@
       },
       {
         "file": "src/components/centropy/lib/api.ts",
-        "sha256": "18164e1138a0fa172b99a899a2ddeffc42f00b93e53135966078ce568266535c"
+        "sha256": "493fd830403585e54b5a661a92129f24a89b2f4ad971fcc324369183b9939d98"
       },
       {
         "file": "src/components/centropy/lib/centropy-auth.tsx",
@@ -1408,7 +1408,7 @@
       },
       {
         "file": "src/lib/jarvis/openapi-types.ts",
-        "sha256": "b51fda3ca56475d714f94b935fc7d2ff1b47dcefe5d178055d6edca5d479ce2f"
+        "sha256": "80a4d573fb394fdced5ff23519f6575d74b3301c51956d1f495fc0b31ebae0e9"
       },
       {
         "file": "src/components/centropy/canvas/ProgramSynthesisPanel.tsx",
@@ -1824,7 +1824,7 @@
       },
       {
         "file": "src/lib/centropy/openapi-types.ts",
-        "sha256": "b51fda3ca56475d714f94b935fc7d2ff1b47dcefe5d178055d6edca5d479ce2f"
+        "sha256": "80a4d573fb394fdced5ff23519f6575d74b3301c51956d1f495fc0b31ebae0e9"
       },
       {
         "file": "src/components/centropy/thread/PromptBoxMotion.tsx",
@@ -3493,7 +3493,7 @@
           "file": "src/components/centropy/lib/api.ts",
           "route": "documents/:ref",
           "method": "GET",
-          "line": 288,
+          "line": 292,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -7364,6 +7364,7 @@
       "tests": [
         "e2e/centropy-real-demo.spec.ts",
         "e2e/phase9-institutional-workstation.spec.ts",
+        "finnor-os/tests/integration/artifact-os.test.ts",
         "finnor-os/tests/integration/capability-discovery-http.test.ts",
         "finnor-os/tests/integration/microsoft365-sync-replay.test.ts",
         "finnor-os/tests/integration/outcome-pack-week.test.ts",
@@ -9121,6 +9122,7 @@
         "finnor-os/tests/integration/actions-pending-cockpit-fields.test.ts",
         "finnor-os/tests/integration/actions-pending-receipts.test.ts",
         "finnor-os/tests/integration/actions-revert.test.ts",
+        "finnor-os/tests/integration/artifact-os.test.ts",
         "finnor-os/tests/integration/audit-immutability.test.ts",
         "finnor-os/tests/integration/backup-restore.test.ts",
         "finnor-os/tests/integration/capability-discovery-http.test.ts",

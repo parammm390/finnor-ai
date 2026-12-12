@@ -125,8 +125,14 @@ jobs:
         if: ${{ inputs.backend }}
         working-directory: finnor-os
         run: |
-          timeout --signal=TERM --kill-after=5s 15s node --import=tsx scripts/release/check-secret-refresh.mts
-          timeout --signal=TERM --kill-after=10s 90s node --import=tsx scripts/release/check-work-wake-upgrade.mts
+          # Each rehearsal owns its own loopback cluster, ports and temporary files.
+          status=0
+          timeout --signal=TERM --kill-after=10s 90s node --import=tsx scripts/release/check-signed-review.mts &
+          signed_read=$!
+          timeout --signal=TERM --kill-after=5s 15s node --import=tsx scripts/release/check-secret-refresh.mts || status=1
+          timeout --signal=TERM --kill-after=10s 90s node --import=tsx scripts/release/check-work-wake-upgrade.mts || status=1
+          wait "$signed_read" || status=1
+          exit "$status"
       - name: Verify the actual backend inventory is partitioned exactly once
         id: shards
         continue-on-error: true

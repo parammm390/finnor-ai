@@ -528,6 +528,13 @@ const paths = {
     "401": { description: "Bad auth" },
     "404": { description: "Instruction not found" },
   } } },
+  "/api/works/{id}": { get: { security: secured, parameters: [documentIdParameter,
+    { name: "view", in: "query", schema: { type: "string", enum: ["desk", "financial-evidence"] } },
+    { name: "metric", in: "query", schema: { type: "string", maxLength: 120 }, description: "Required for financial-evidence." },
+    { name: "basis", in: "query", schema: { type: "string", maxLength: 2048 }, description: "FinancialSemantics as JSON for the saved review subject. Required for financial-evidence." },
+    { name: "export", in: "query", schema: { type: "string", enum: ["valuation-brief"] } },
+  ], responses: { "200": { description: "Authorized Work, current review or non-executable financial evidence from a completed read-only Work." },
+    "400": { description: "Invalid question" }, "404": { description: "Review unavailable" } } } },
   "/api/works/{id}/execution": { get: { security: secured, parameters: [documentIdParameter], responses: { "200": { description: "Exact Work execution projection" } } } },
   "/api/works/{id}/replay": { get: { security: secured, parameters: [documentIdParameter], responses: { "200": { description: "Exact Work causal replay" } } } },
   "/api/works/{id}/objective": {

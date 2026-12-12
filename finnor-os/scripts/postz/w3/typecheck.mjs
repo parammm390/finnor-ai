@@ -58,10 +58,23 @@ if (args[0] === "--worker") {
   };
   if (part === "discover") {
     const buckets = Array.from({ length: partitions }, (_, id) => ({ id, bytes: 0, files: [] }));
-    for (const source of graph.filter(source => !source.declaration)
-      .sort((a, b) => b.bytes - a.bytes || a.path.localeCompare(b.path))) {
-      const bucket = [...buckets].sort((a, b) => a.bytes - b.bytes || a.id - b.id)[0];
-      bucket.files.push(source.path); bucket.bytes += source.bytes;
+    // Walk compiler dependency order. Scattering every package into every
+    // process repeatedly instantiates unrelated generic types and exhausts
+    // the worker before it can return a receipt. Keep the sorted identity
+    // and the independent exact-cover check over the whole program below.
+    const sources = program.getSourceFiles().filter(source => !source.isDeclarationFile);
+    // A single JSON schema or generated SQL literal can be larger than a
+    // partition. Account for the fixed cost of each file and cap scheduling
+    // weight only. Never trim source text or the actual graph byte counts.
+    const weight = source => 2048 + Math.min(128 * 1024, Buffer.byteLength(source.text));
+    const total = sources.reduce((sum, source) => sum + weight(source), 0);
+    let offset = 0;
+    for (const source of sources) {
+      const bucket = buckets[Math.min(partitions - 1, Math.floor(offset * partitions / Math.max(1, total)))];
+      const bytes = Buffer.byteLength(source.text);
+      bucket.files.push(source.fileName);
+      bucket.bytes += bytes;
+      offset += weight(source);
     }
     save(join(output, "graph.json"), { identity, files: graph, buckets });
     reportPart(part, [], [...commonDiagnostics, ...program.getSyntacticDiagnostics()]);

@@ -1,3 +1,5 @@
+import { readWorkFinancialEvidence } from "@finnor/private-equity/src/document-financial-review";
+import { FinancialSemanticsSchema } from "@finnor/shared-types";
 import { readStandingSettlement } from "../../../../../../packages/db/standing-settlement";
 import { reconcileWorkStatus, withTenant, workAggregate } from "@finnor/db";
 import { authorizeWorkAnswer, readWorkDocumentReview, readWorkOutcomePack } from "../../../../lib/work-presentation";
@@ -8,6 +10,7 @@ import { requestEmployee, requireVisibleWork } from "../../../../lib/work-access
 
 /** Canonical Work read: one tenant-scoped aggregate with every durable causal edge. */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
+  const started = Date.now();
   const searchParams = new URL(req.url).searchParams;
   const deskView = searchParams.get("view") === "desk";
   const privateHeaders = { "cache-control": "private, no-store" };
@@ -15,6 +18,24 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const { id } = await params;
     const ctx = await requireContext(req);
     await requireVisibleWork(ctx, id);
+    if (searchParams.get("view") === "financial-evidence") {
+      // No caller-selected root, owner, clock, grant or proof of completeness.
+      const metric = searchParams.get("metric")?.trim();
+      const raw = searchParams.get("basis") ?? "";
+      const invalid = () => Response.json({ error: "Invalid financial question" }, { status: 400, headers: privateHeaders });
+      if (!metric || metric.length > 120 || raw.length > 2048 || searchParams.size !== 3) return invalid();
+      let value: unknown;
+      try { value = JSON.parse(raw); } catch { return invalid(); }
+      const basis = FinancialSemanticsSchema.safeParse(value);
+      if (!basis.success || Date.parse(basis.data.periodStart) > Date.parse(basis.data.periodEnd)) return invalid();
+      const deadline = started + 20_000;
+      const evidence = await readWorkFinancialEvidence({ auth: ctx }, id,
+        { metric, basis: basis.data, deadline }, undefined, req.signal);
+      await requireVisibleWork(ctx, id);
+      req.signal.throwIfAborted();
+      if (Date.now() >= evidence.expires) return Response.json({ error: "Review expired" }, { status: 408, headers: privateHeaders });
+      return Response.json({ evidence }, { headers: privateHeaders });
+    }
     if (deskView) {
       const [work] = await readEmployeeDesk(ctx, id);
       if (!work) return Response.json({ error: "Work not found" }, { status: 404, headers: privateHeaders });
@@ -49,7 +70,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     if (err instanceof PeDomainError && err.code === "PE_ENTITY_NOT_FOUND")
       return Response.json({ error: "Work not found" }, { status: 404, headers: { "cache-control": "private, no-store" } });
     const response = errorResponse(err);
-    if (deskView) response.headers.set("cache-control", privateHeaders["cache-control"]);
+    if (deskView || searchParams.get("view") === "financial-evidence") response.headers.set("cache-control", privateHeaders["cache-control"]);
     return response;
   }
 }

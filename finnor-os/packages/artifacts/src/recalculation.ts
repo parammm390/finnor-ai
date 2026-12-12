@@ -1,7 +1,8 @@
+import { appendVerifiedVersion, checkVersionBytes } from "./verified-version";
 import { sql } from "drizzle-orm";
 import { evaluateAuthority } from "@finnor/authority";
 import { lockTenantMaterialCutTx, withTenant, type Db } from "@finnor/db";
-import { appendDocumentVersion, loadDocumentVersion, recordBusinessEvent, setDocumentVersionHead, type DocumentVersion } from "@finnor/data-platform";
+import { loadDocumentVersion, recordBusinessEvent, setDocumentVersionHead, type DocumentVersion } from "@finnor/data-platform";
 import {
   MicrosoftDelegatedExcelTransport,
   MicrosoftDriveArtifactTransport,
@@ -148,6 +149,7 @@ async function recalculateArtifactWorkbookInternal(
   const prepared = await withTenant(actor.tenantId, async (db) => {
     const loaded = await loadDocumentVersion(db, actor.tenantId, input.documentId, input.versionId);
     ensure(loaded && (loaded.version.format === "xlsx" || loaded.version.format === "xlsm"), "RECALCULATION_REQUIRES_WORKBOOK");
+    checkVersionBytes(loaded.version, loaded.bytes);
     const snapshot = await loadArtifactIRSnapshot(db, actor.tenantId, input.versionId);
     const ir = snapshot?.ir ?? await interpret(loaded.bytes);
     const binding = await loadBinding(db, actor, input.documentId, input.versionId, providerOperation === null);
@@ -353,7 +355,7 @@ async function recalculateArtifactWorkbookInternal(
     const expectedCurrent=(current.rows[0]?.version_id as string|undefined)??null;
     if(expectedCurrent!==null && expectedCurrent!==input.versionId)
       return {status:"stale" as const,versionId:input.versionId,reason:"EXCEL_CURRENT_HEAD_MOVED",outputs:[]};
-    const version = await appendDocumentVersion(db, {
+    const version = await appendVerifiedVersion(db, {
       tenantId: actor.tenantId,
       documentId: input.documentId,
       bytes: readback.bytes,

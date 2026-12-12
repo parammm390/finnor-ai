@@ -90,8 +90,8 @@
     },
     {
       "file": "packages/artifacts/src/creation.ts",
-      "bytes": 49130,
-      "sha256": "7108e9b442d4f34a81282cf1e3bcb339cfb8376f3b0e0ef2152be63604a5f29c"
+      "bytes": 49165,
+      "sha256": "70741e67565a3bc2f8e95d5d86b71d8abb1df18549cc852b69b176bcd23e3994"
     },
     {
       "file": "packages/artifacts/src/index.ts",
@@ -105,23 +105,33 @@
     },
     {
       "file": "packages/artifacts/src/publication.ts",
-      "bytes": 41413,
-      "sha256": "911f86ee4ac6e228c98b7d550fec1c44b8dd8592892cda05340ee60e4f96c5c0"
+      "bytes": 41448,
+      "sha256": "fabd915424dcc87cd303863ecc75554a78b4ef3734c498252c3e5eb756da31c8"
     },
     {
       "file": "packages/artifacts/src/recalculation.ts",
-      "bytes": 22508,
-      "sha256": "7d472de005592e3354f631934d18be73be3350e887a1f129364422b9272403d3"
+      "bytes": 22617,
+      "sha256": "d9a027674912095528f88de24de6127ff0f99c6fd1a121751b9cbf663b7dbfbf"
     },
     {
       "file": "packages/artifacts/src/service.ts",
-      "bytes": 40201,
-      "sha256": "13b5f7538e2ef78303347185fb7cdf06adc317192abedf9b80a7aab387488c06"
+      "bytes": 45526,
+      "sha256": "9cfb0dc6409716238fd1ee02c224ffd820b8d8b12efad54e93745497b5fca7f4"
     },
     {
       "file": "packages/artifacts/src/telemetry.ts",
       "bytes": 1752,
       "sha256": "3be50a3081ff632fd0ec77b2ba54bbe76318d44ac20a986c73afc24d086e9e1d"
+    },
+    {
+      "file": "packages/artifacts/src/verified-version.ts",
+      "bytes": 1574,
+      "sha256": "fb07f321e3a48d179096bf4936489daf49a19fd5890eed1ec521b8890697b363"
+    },
+    {
+      "file": "packages/artifacts/src/workbook-literal.ts",
+      "bytes": 1916,
+      "sha256": "fdb1c0d0e0600dfb3cf210dba81c2dd6b726d57c75715f0639a7d02a4f950aa0"
     },
     {
       "file": "packages/authority/package.json",
@@ -1385,8 +1395,8 @@
     },
     {
       "file": "packages/ooxml/src/index.ts",
-      "bytes": 16713,
-      "sha256": "524fb042bde8de881948c9a7ddba317c94d5ae3bc204ffc4d71294437baaee78"
+      "bytes": 21904,
+      "sha256": "73ad236fb7b1dfb8f30edebf9d65129c0b1411cfd81ba73e2d01d55541fe208d"
     },
     {
       "file": "packages/orchestration/package.json",
@@ -2465,8 +2475,8 @@
     },
     {
       "file": "packages/private-equity/src/document-financial-review.ts",
-      "bytes": 13500,
-      "sha256": "2cb3587f78c9eff3a6280dae1e6536ab0868ae21471e8e4056163a9685c8a925"
+      "bytes": 18756,
+      "sha256": "4df49e75ee0d1ff66c0d3e19824da3663ee45f8a79af3eabb5a21b17f45b89ed"
     },
     {
       "file": "packages/private-equity/src/economic-action-theory/contracts.ts",
@@ -2676,7 +2686,7 @@
     {
       "file": "packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
       "bytes": 8809,
-      "sha256": "1d33415882b5b162da46704366de558f2b585b6555f0ef8f12b1e1e05dbfeb4d"
+      "sha256": "e2e43d3162d48625bbe6aa53127e58530efea8a3f431c94b9532a2c3423c3167"
     },
     {
       "file": "packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -2690,8 +2700,8 @@
     },
     {
       "file": "packages/private-equity/src/enterprise-beliefs.ts",
-      "bytes": 21733,
-      "sha256": "1e73738b944bc17ac2991722b7fab35361fbc60c63ba235ae4283954811944db"
+      "bytes": 22506,
+      "sha256": "0295b8e0c9c2d82c59c713f019f8d4efe832533bd470b55573ccf37485acad33"
     },
     {
       "file": "packages/private-equity/src/enterprise-control.ts",
@@ -2745,8 +2755,8 @@
     },
     {
       "file": "packages/private-equity/src/evidence-execution/documents-parser.ts",
-      "bytes": 11542,
-      "sha256": "f0db20687dd2f38d142f660bfe7c146e7969b3ab8727afad5ab1621a4facc6f8"
+      "bytes": 11567,
+      "sha256": "be29215f9797c95bb6c0a985e14e0ef099b242b28006f885521e3d067b7401a2"
     },
     {
       "file": "packages/private-equity/src/evidence-execution/exact.ts",
@@ -2762,6 +2772,11 @@
       "file": "packages/private-equity/src/evidence-execution/store.ts",
       "bytes": 11964,
       "sha256": "c935e46661d510adeeb88d6aa9d5651da5588b8cf175099ef123c61a2e222476"
+    },
+    {
+      "file": "packages/private-equity/src/financial-evidence.ts",
+      "bytes": 6296,
+      "sha256": "77be9bb8e28e7fea774b18b26cebd16ab529e5c8e488f378d6d76aa345b72323"
     },
     {
       "file": "packages/private-equity/src/financial-explanation.ts",
@@ -3131,7 +3146,7 @@
     {
       "file": "packages/private-equity/src/policy-learning/source-manifest.generated.ts",
       "bytes": 13772,
-      "sha256": "60fba3734fcd93a0787d424a17ca36b1cd743b4bb82ee302d7138af64ccba77d"
+      "sha256": "6fbc35205e855d6bbf814e6524ff5bba051f550ef932451defe84cf944d49853"
     },
     {
       "file": "packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3691,7 +3706,7 @@
     {
       "file": "packages/private-equity/src/system-identification/source-manifest.generated.ts",
       "bytes": 19716,
-      "sha256": "ad1a0211c5e5938f966d2255098107e37f8e77b9b14a3c87e4ba425e72e91918"
+      "sha256": "4bb9eaad49bc123a3b06f5d606028dc7927508b05f32afd1a523c3d0496f4d24"
     },
     {
       "file": "packages/private-equity/src/system-identification/source-paths.ts",
@@ -3750,13 +3765,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 279905,
-      "sha256": "77699fcd649276bd815a521bb67f7e73dd8a33a6aefb9bbff55c1cdc78ac3d8b"
+      "bytes": 280410,
+      "sha256": "f3abba2ca3377fdf7506bd73edcdb313cd8f0b5b461bc03a926c830126e309f4"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 107001,
-      "sha256": "1586a8e12a743a038af6b6b0fb230e3e42c214de27eb32eeaae75153867a8f72"
+      "bytes": 107182,
+      "sha256": "b9d125ccdc66f13036ed05b99798370ccd8774902197b0d921b5086b179275e6"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
@@ -4265,8 +4280,8 @@
     },
     {
       "file": "packages/spreadsheet-ir/src/index.ts",
-      "bytes": 24289,
-      "sha256": "0a3eb4ed102d27606e0ea674e1a59aa85c6de0ea621c44294abc33f2e600557b"
+      "bytes": 25422,
+      "sha256": "a9cdc655461b05e47ba26ab8bab66f50131e36d77720fb5768182c2aab1cec55"
     },
     {
       "file": "packages/tools/package.json",
