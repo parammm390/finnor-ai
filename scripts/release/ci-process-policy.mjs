@@ -144,6 +144,13 @@ function verifyWorkflowSet(workflows, workflowJob, productionConcurrencyGroup) {
   require(readinessWrapper.includes("uses: ./.github/workflows/release-readiness.yml") && readinessWrapper.includes("canonical_source: true") && !/^\s+gate:/m.test(readinessWrapper), "production must call the entire shared readiness path once for canonical main")
   const certificates = workflowJob(readiness, "phase5-readiness")
   require(certificates.includes("certification: [scope4, scope5]") && certificates.includes("fail-fast: false") && certificates.includes("${{ matrix.certification }}"), "independent readiness certifications must run in two complete, isolated matrix jobs")
+  const installBoth = [
+    "if: ${{ matrix.certification == 'scope4' }}", "run: |",
+    'status=0', 'npm ci &', 'root_install=$!', 'npm ci --prefix finnor-os &', 'backend_install=$!',
+    'wait "$root_install" || status=1', 'wait "$backend_install" || status=1', 'exit "$status"',
+  ].join("\n")
+  require(certificates.split("\n").map(line => line.trim()).join("\n").includes(installBoth),
+    "readiness must install and await both locked workspaces before checking shared contracts")
   const sourceWorkflow = workflows["source-checks.yml"] ?? ""
   for (const name of ["source", "governance"]) {
     require(/needs: validate\b/.test(workflowJob(sourceWorkflow, name)), `${name}: workflow validation must precede parallel source/governance work`)

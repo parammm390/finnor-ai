@@ -2282,6 +2282,17 @@ function workJsonRows(query: SQL, order: SQL = sql.empty()) {
  * active or an approval is still outstanding. */
 export async function reconcileWorkStatus(tenantId: string, workId: string): Promise<WorkStatus> {
   const snapshot = await withTenantTransaction(tenantId, { isolation: "repeatable read", readOnly: true }, async (db) => {
+    // PostgreSQL takes relation locks before evaluating CASE. Check the parent
+    // first so terminal reads never wait on a plan before the aggregate starts
+    // its own snapshot. The active query still shares this repeatable-read cut.
+    const [work] = await db.select({
+      status: schema.works.status,
+      eventSequence: sql<number>`(SELECT coalesce(max(${schema.workEvents.seq}), 0)::int FROM ${schema.workEvents}
+        WHERE ${schema.workEvents.tenantId} = ${tenantId} AND ${schema.workEvents.workId} = ${workId})`,
+    }).from(schema.works).where(and(eq(schema.works.tenantId, tenantId), eq(schema.works.id, workId))).limit(1);
+    if (!work) throw new Error("Work not found");
+    if (isImmutableWorkStatus(work.status)) return { kind: "terminal", status: work.status } as const;
+
     const currentInput = db.select({ id: schema.workInputs.id }).from(schema.workInputs)
       .where(currentWorkInputMatch(tenantId, workId));
     const currentInputId = sql`(SELECT id FROM current_input)`;
@@ -2319,12 +2330,8 @@ export async function reconcileWorkStatus(tenantId: string, workId: string): Pro
       .groupBy(schema.workProgrammeOccupations.status);
     const loop = db.select({ id: schema.workObjectiveLoops.id, state: schema.workObjectiveLoops.state })
       .from(schema.workObjectiveLoops).where(and(eq(schema.workObjectiveLoops.tenantId, tenantId), eq(schema.workObjectiveLoops.workId, workId))).limit(1);
-    // Keep child counts and the event fence on one PostgreSQL snapshot. Terminal
-    // Work skips the child queries, including the current-input selector.
     const { rows: [row] } = await db.execute<{
-      status: WorkStatus;
-      eventSequence: number;
-      children: null | {
+      children: {
         actions: WorkStatusCount[];
         runs: WorkStatusCount[];
         repairs: WorkStatusCount[];
@@ -2334,23 +2341,16 @@ export async function reconcileWorkStatus(tenantId: string, workId: string): Pro
       };
     }>(sql`
       WITH current_input AS MATERIALIZED (${currentInput.getSQL()})
-      SELECT ${schema.works.status},
-        (SELECT coalesce(max(${schema.workEvents.seq}), 0)::int FROM ${schema.workEvents}
-          WHERE ${schema.workEvents.tenantId} = ${tenantId} AND ${schema.workEvents.workId} = ${workId}) AS "eventSequence",
-        CASE WHEN ${notInArray(schema.works.status, IMMUTABLE_WORK_STATUSES)} THEN json_build_object(
-          'actions', ${workJsonRows(actions.getSQL())},
-          'runs', ${workJsonRows(runs.getSQL())},
-          'repairs', ${workJsonRows(repairs.getSQL())},
-          'operations', ${workJsonRows(operations.getSQL())},
-          'programmes', ${workJsonRows(programmes.getSQL())},
-          'objectiveLoop', (SELECT row_to_json(objective_loop) FROM (${loop.getSQL()}) AS objective_loop)
-        ) END AS children
-      FROM ${schema.works}
-      WHERE ${schema.works.tenantId} = ${tenantId} AND ${schema.works.id} = ${workId}
-      LIMIT 1
+      SELECT json_build_object(
+        'actions', ${workJsonRows(actions.getSQL())},
+        'runs', ${workJsonRows(runs.getSQL())},
+        'repairs', ${workJsonRows(repairs.getSQL())},
+        'operations', ${workJsonRows(operations.getSQL())},
+        'programmes', ${workJsonRows(programmes.getSQL())},
+        'objectiveLoop', (SELECT row_to_json(objective_loop) FROM (${loop.getSQL()}) AS objective_loop)
+      ) AS children
     `);
-    if (!row) throw new Error("Work not found");
-    if (!row.children) return { kind: "terminal", status: row.status } as const;
+    if (!row?.children) throw new Error("Missing Work reconciliation counts");
     const statusGroup = (rows: WorkStatusCount[]) => ({
       counts: new Map(rows.map((row) => [row.status, row.count])),
       total: rows.reduce((total, row) => total + row.count, 0),
@@ -2363,7 +2363,7 @@ export async function reconcileWorkStatus(tenantId: string, workId: string): Pro
       operations: statusGroup(row.children.operations),
       programmes: statusGroup(row.children.programmes),
       objectiveLoop: row.children.objectiveLoop,
-      work: { status: row.status, eventSequence: row.eventSequence },
+      work,
     } as const;
   });
   if (snapshot.kind === "terminal") return snapshot.status;

@@ -790,6 +790,8 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["missing-public-z4", "ci.yml", "independent public phase", text => text.replace("--phase=z4", "--phase=z3")],
     ["source-bypasses-workflow-validation", "source-checks.yml", "workflow validation must precede", text => text.replace("needs: validate", "needs: []")],
     ["missing-readiness-certification", "release-readiness.yml", "independent readiness certifications", text => text.replace("certification: [scope4, scope5]", "certification: [scope4]")],
+    ["readiness-backend-only", "release-readiness.yml", "install and await both locked workspaces", text => text.replace("npm ci &", "true &")],
+    ["readiness-ignored-install", "release-readiness.yml", "install and await both locked workspaces", text => text.replace('wait "$backend_install" || status=1', 'wait "$backend_install" || true')],
     ["missing-source-aggregate", "source-checks.yml", "fail-closed aggregate", text => text.replace("sourceCheckFailures", "ignoredSourceFailures")],
     ["missing-generated-source-chain", "source-checks.yml", "full generated chain", text => text.replace("npm run release:generated:check", "true")],
     ["source-lint-discards-exit-code", "source-checks.yml", "source lint must consume", text => text.replace('test "$LINT_EXIT_CODE" = 0', "true")],
