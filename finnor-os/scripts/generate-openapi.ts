@@ -14,6 +14,7 @@ import { ExpressionSchema as SharedWorkExpressionSchema, PredicateSchema as Shar
 import {createHash} from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
+import { workbookRecalculationReplySchema } from "../packages/shared-types/src/workbook-recalculation";
 import { EconomicReadReplySchema, RevenueReadRequestSchema, QuoteReadRequestSchema } from "@finnor/shared-types/src/economic-reads";
 import {
   SubmitInstructionSchema,
@@ -511,7 +512,7 @@ const paths = {
   "/api/vitals": { get: { security: secured, responses: { "200": { description: "Queue and runtime vitals" } } } },
   "/api/activity": { get: { security: secured, responses: { "200": { description: "Tenant-scoped raw diagnostic activity", ...json(RawActivityPageSchema) } } } },
   "/api/semantic-activity": { post: { security: secured, requestBody: json(SemanticActivityInputSchema), responses: { "200": { description: "Deterministic tenant-scoped PE semantic activity from P1-P7 canonical records" }, "400": { description: "Strict request schema rejected unknown or invalid input" }, "404": { description: "PE root absent from the authenticated tenant" } } } },
-  "/api/company-brain/{operation}": { post: { security: secured, parameters: [{ name: "operation", in: "path", required: true, schema: { type: "string", enum: ["opportunity-promote", "belief-view", "belief-pin", "roots", "projection", "search", "object", "traverse", "provenance", "history", "evidence-lineage", "decision-lineage", "available-actions", "context", ...EVIDENCE_OPERATIONS, ...PROGRAM_OPERATIONS, ...COMPUTE_SEARCH_OPERATIONS, ...INTERFACE_OPERATIONS, ...M1_OPERATIONS, ...CONTINUATION_OPERATIONS, ...PROCEDURE_OPERATIONS, ...DELIBERATION_OPERATIONS, ...ECONOMIC_ORCHESTRATION_OPERATIONS, ...Object.keys(CAPITAL_FORMATION_OPERATIONS)] } }], responses: { "200": { description: "Tenant-scoped Company Brain operation. Owner request schemas and current authority are checked by each delegated handler." }, "400": { description: "Strict request schema rejected unknown or invalid input" }, "404": { description: "Root or object absent from the authenticated tenant" } } } },
+  "/api/company-brain/{operation}": { post: { security: secured, parameters: [{ name: "operation", in: "path", required: true, schema: { type: "string", enum: ["opportunity-promote", "belief-view", "belief-pin", "roots", "projection", "canvas-cut", "search", "object", "traverse", "provenance", "history", "evidence-lineage", "decision-lineage", "available-actions", "context", ...EVIDENCE_OPERATIONS, ...PROGRAM_OPERATIONS, ...COMPUTE_SEARCH_OPERATIONS, ...INTERFACE_OPERATIONS, ...M1_OPERATIONS, ...CONTINUATION_OPERATIONS, ...PROCEDURE_OPERATIONS, ...DELIBERATION_OPERATIONS, ...ECONOMIC_ORCHESTRATION_OPERATIONS, ...Object.keys(CAPITAL_FORMATION_OPERATIONS)] } }], responses: { "200": { description: "Tenant-scoped Company Brain operation. Owner request schemas and current authority are checked by each delegated handler." }, "400": { description: "Strict request schema rejected unknown or invalid input" }, "404": { description: "Root or object absent from the authenticated tenant" } } } },
   "/api/private-equity/digital-twin": { post: { security: secured, requestBody: json(PeDigitalTwinRequestSchema), responses: { "200": { description: "Tenant-scoped PE Digital Twin query or transition" }, "201": { description: "Evidence-backed canonical PE fact, identity, observation, or exact relation created" }, "400": { description: "Strict request schema rejected unknown or invalid input" }, "404": { description: "Canonical reference absent from the authenticated tenant" }, "409": { description: "Expected version or concurrent canonical truth conflict" }, "422": { description: "Canonical invariant rejected the requested fact" } } } },
   "/api/workflows/runs": { get: { security: secured, responses: { "200": { description: "Tenant-scoped workflow runs" } } } },
   "/api/workflows/runs/{id}/pause": { post: { security: secured, parameters: [documentIdParameter], requestBody: json(WorkflowRunControlSchema), responses: { "200": { description: "Authorized workflow pause" } } } },
@@ -527,6 +528,13 @@ const paths = {
     "401": { description: "Bad auth" },
     "404": { description: "Instruction not found" },
   } } },
+  "/api/works/{id}": { get: { security: secured, parameters: [documentIdParameter,
+    { name: "view", in: "query", schema: { type: "string", enum: ["desk", "financial-evidence"] } },
+    { name: "metric", in: "query", schema: { type: "string", maxLength: 120 }, description: "Required for financial-evidence." },
+    { name: "basis", in: "query", schema: { type: "string", maxLength: 2048 }, description: "FinancialSemantics as JSON for the saved review subject. Required for financial-evidence." },
+    { name: "export", in: "query", schema: { type: "string", enum: ["valuation-brief"] } },
+  ], responses: { "200": { description: "Authorized Work, current review or non-executable financial evidence from a completed read-only Work." },
+    "400": { description: "Invalid question" }, "404": { description: "Review unavailable" } } } },
   "/api/works/{id}/execution": { get: { security: secured, parameters: [documentIdParameter], responses: { "200": { description: "Exact Work execution projection" } } } },
   "/api/works/{id}/replay": { get: { security: secured, parameters: [documentIdParameter], responses: { "200": { description: "Exact Work causal replay" } } } },
   "/api/works/{id}/objective": {
@@ -760,6 +768,19 @@ const paths = {
   "/api/artifacts": {
     post: { security: secured, requestBody: json(ArtifactCreateSchema), responses: { "201": { description: "Core Document and first immutable local DocumentVersion created" } } },
   },
+  "/api/documents/{id}": {
+    get: { security: secured, parameters: [documentIdParameter,
+      { ...artifactVersionQueryParameter, required: false },
+      { name: "view", in: "query", schema: { type: "string", enum: ["version-access"] }, description: "Requires one exact versionId. Recheck current document visibility before releasing buffered bytes." },
+    ], responses: {
+      "200": { description: "Authorized bytes or a current exact-version access check", content: {
+        "application/octet-stream": { schema: { type: "string", format: "binary" } },
+        "application/json": { schema: { type: "object", required: ["documentId", "versionId", "sha256"],
+          properties: { documentId: { type: "string", format: "uuid" }, versionId: { type: "string", format: "uuid" }, sha256: { type: "string" } } } },
+      } },
+      "400": { description: "Invalid document or version" }, "404": { description: "Document version unavailable" },
+    } },
+  },
   "/api/documents/{id}/artifact": {
     get: { security: secured, parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }], responses: { "200": { description: "Artifact summary, immutable version timeline, distinct heads, semantic status, and pinned context" } } },
   },
@@ -839,7 +860,7 @@ const paths = {
     ], responses: { "200": { description: "Version-pinned comments, review, bindings, lineage, remaps, and external operation state" } } },
   },
   "/api/documents/{id}/artifact/recalculate": {
-    post: { security: secured, parameters: [documentIdParameter], requestBody: json(ArtifactRecalculateSchema), responses: { "200": { description: "Delegated Excel calculation requested and required ranges read back" }, "409": { description: "Provider or authorization precondition failed; calculation remains stale" } } },
+    post: { security: secured, parameters: [documentIdParameter], requestBody: json(ArtifactRecalculateSchema), responses: { "200": { description: "Scoped Excel recalculation reply: requested ranges, immutable verified version, historical readback, or stale observation. It never selects a new current version for the client.", ...json(workbookRecalculationReplySchema(z)) }, "409": { description: "Provider or authorization precondition failed; calculation remains stale" } } },
   },
   "/api/artifact-templates": {
     get: { security: secured, responses: { "200": { description: "Active immutable artifact templates" } } },

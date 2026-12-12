@@ -1,9 +1,9 @@
+import { appendVerifiedVersion } from "./verified-version";
 import { sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { evaluateAuthority } from "@finnor/authority";
 import { enqueueJob, withTenant, type Db } from "@finnor/db";
 import {
-  appendDocumentVersion,
   loadDocumentVersion,
   recordBusinessEvent,
   recordExternalReferenceAcknowledgement,
@@ -487,7 +487,7 @@ async function captureRemoteConflict(
   const remoteIR = await interpret(remote.bytes, { fileName: remote.metadata.name });
   const report = threeWayArtifactDiff(prepared.base.ir, prepared.local.ir, remoteIR);
   await withTenant(actor.tenantId, async (db) => {
-    const version = await appendDocumentVersion(db, {
+    const version = await appendVerifiedVersion(db, {
       tenantId: actor.tenantId,
       documentId: prepared.local.version.document_id,
       bytes: remote.bytes,
@@ -728,7 +728,7 @@ export async function publishArtifact(
       }
     }
     await withTenant(actor.tenantId, async (db) => {
-      const version = await appendDocumentVersion(db, {
+      const version = await appendVerifiedVersion(db, {
         tenantId: actor.tenantId,
         documentId: input.documentId,
         bytes: readback.bytes,

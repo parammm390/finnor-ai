@@ -4,7 +4,7 @@
 // the bucket key convention below is this module's own, that table has no other
 // current writer.
 
-import { adminDb, apiRateLimits, getPool } from "@finnor/db";
+import { adminDb, apiRateLimits, getPool, transactionClient, type Db } from "@finnor/db";
 import { and, eq, sql } from "drizzle-orm";
 import { recordProviderBudget } from "./compute-receipt";
 
@@ -39,6 +39,71 @@ export interface BudgetReservation extends BudgetCheck {
   date: string;
 }
 
+function prepareReservation(tenantId: string, provider: string, metric: string, cap: number, amount: number,
+  bucketDate?: string | Date, reservationKey?: string) {
+  if (!Number.isInteger(amount) || amount < 0) throw new Error("Provider budget amount must be a non-negative integer");
+  if (!Number.isInteger(cap) || cap < 0) throw new Error("Provider budget cap must be a non-negative integer");
+  const date = normalizeBucketDate(bucketDate);
+  const key = bucketKey(tenantId, provider, metric, date);
+  const markerKey = reservationKey ? `budget-reservation:${tenantId}:${provider}:${metric}:${date}:${reservationKey}` : null;
+  const windowStartedAt = new Date(`${date}T00:00:00.000Z`);
+  return { provider, metric, cap, amount, date, key, markerKey, windowStartedAt };
+}
+
+type ReservationDecision = { result: BudgetReservation; fact: Parameters<typeof recordProviderBudget>[0] };
+
+/** Both callers use the same lock, ledger, and replay semantics. The owner of the
+ * surrounding transaction publishes positive receipt facts only after commit. */
+async function reserveOnClient(client: ReturnType<typeof transactionClient>,
+  { provider, metric, cap, amount, date, key, markerKey, windowStartedAt }: ReturnType<typeof prepareReservation>,
+): Promise<ReservationDecision> {
+  // A transaction-scoped lock avoids two reservations both reading the same prior
+  // count. hashtextextended keeps the key stable without exposing tenant data.
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [key]);
+  if (markerKey) {
+    const marker = await client.query<{ count: number }>(
+      "SELECT count FROM api_rate_limits WHERE bucket_key = $1 AND window_started_at = $2",
+      [markerKey, windowStartedAt],
+    );
+    if (marker.rows[0]) {
+      const aggregate = await client.query<{ count: number }>(
+        "SELECT count FROM api_rate_limits WHERE bucket_key = $1 AND window_started_at = $2",
+        [key, windowStartedAt],
+      );
+      const granted = marker.rows[0].count;
+      return { result: { allowed: granted === amount, requested: amount, granted, used: aggregate.rows[0]?.count ?? granted, cap, date },
+        fact: { kind: "reservation_replay", provider, metric, date, requested: amount, granted } };
+    }
+  }
+  const existing = await client.query<{ count: number }>(
+    "SELECT count FROM api_rate_limits WHERE bucket_key = $1 AND window_started_at = $2 FOR UPDATE",
+    [key, windowStartedAt],
+  );
+  const prior = existing.rows[0]?.count ?? 0;
+  const granted = Math.max(0, Math.min(amount, cap - prior));
+  const used = prior + granted;
+  if (existing.rowCount) {
+    await client.query("UPDATE api_rate_limits SET count = $3 WHERE bucket_key = $1 AND window_started_at = $2", [key, windowStartedAt, used]);
+  } else {
+    await client.query("INSERT INTO api_rate_limits (bucket_key, window_started_at, count) VALUES ($1, $2, $3)", [key, windowStartedAt, used]);
+  }
+  if (markerKey) {
+    await client.query("INSERT INTO api_rate_limits (bucket_key, window_started_at, count) VALUES ($1, $2, $3)", [markerKey, windowStartedAt, granted]);
+  }
+  return { result: { allowed: granted === amount, requested: amount, granted, used, cap, date },
+    fact: { kind: "reserve", provider, metric, date, requested: amount, granted } };
+}
+
+/** Exactly one operational submission, on the already-fenced dispatch transaction.
+ * This never starts a transaction or borrows another connection. */
+export function reserveSubmissionForCheckpoint(db: Db, tenantId: string, provider: string, cap: number,
+  acceptedDay: Date, runId: string): Promise<ReservationDecision> {
+  return reserveOnClient(transactionClient(db),
+    prepareReservation(tenantId, provider, "capability_submissions", cap, 1, acceptedDay, runId));
+}
+
+export { recordProviderBudget };
+
 /** Atomically reserves up to `amount` units on any calendar bucket. Unlike the old
  * increment-then-check implementation, refused capacity is never counted as usage;
  * callers can reserve a future 200-call Vapi batch without racing another campaign. */
@@ -51,54 +116,16 @@ export async function reserveBudget(
   bucketDate?: string | Date,
   reservationKey?: string,
 ): Promise<BudgetReservation> {
-  if (!Number.isInteger(amount) || amount < 0) throw new Error("Provider budget amount must be a non-negative integer");
-  if (!Number.isInteger(cap) || cap < 0) throw new Error("Provider budget cap must be a non-negative integer");
-  const date = normalizeBucketDate(bucketDate);
-  const key = bucketKey(tenantId, provider, metric, date);
-  const markerKey = reservationKey ? `budget-reservation:${tenantId}:${provider}:${metric}:${date}:${reservationKey}` : null;
-  const windowStartedAt = new Date(`${date}T00:00:00.000Z`);
+  const request = prepareReservation(tenantId, provider, metric, cap, amount, bucketDate, reservationKey);
   const client = await getPool().connect();
   try {
     await client.query("BEGIN");
     await client.query("SET LOCAL search_path = finnor_os, public");
     await client.query("SET LOCAL statement_timeout = 10000");
-    // A transaction-scoped lock avoids two reservations both reading the same prior
-    // count. hashtextextended keeps the key stable without exposing tenant data.
-    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [key]);
-    if (markerKey) {
-      const marker = await client.query<{ count: number }>(
-        "SELECT count FROM api_rate_limits WHERE bucket_key = $1 AND window_started_at = $2",
-        [markerKey, windowStartedAt],
-      );
-      if (marker.rows[0]) {
-        const aggregate = await client.query<{ count: number }>(
-          "SELECT count FROM api_rate_limits WHERE bucket_key = $1 AND window_started_at = $2",
-          [key, windowStartedAt],
-        );
-        await client.query("COMMIT");
-        const granted = marker.rows[0].count;
-        recordProviderBudget({ kind: "reservation_replay", provider, metric, date, requested: amount, granted });
-        return { allowed: granted === amount, requested: amount, granted, used: aggregate.rows[0]?.count ?? granted, cap, date };
-      }
-    }
-    const existing = await client.query<{ count: number }>(
-      "SELECT count FROM api_rate_limits WHERE bucket_key = $1 AND window_started_at = $2 FOR UPDATE",
-      [key, windowStartedAt],
-    );
-    const prior = existing.rows[0]?.count ?? 0;
-    const granted = Math.max(0, Math.min(amount, cap - prior));
-    const used = prior + granted;
-    if (existing.rowCount) {
-      await client.query("UPDATE api_rate_limits SET count = $3 WHERE bucket_key = $1 AND window_started_at = $2", [key, windowStartedAt, used]);
-    } else {
-      await client.query("INSERT INTO api_rate_limits (bucket_key, window_started_at, count) VALUES ($1, $2, $3)", [key, windowStartedAt, used]);
-    }
-    if (markerKey) {
-      await client.query("INSERT INTO api_rate_limits (bucket_key, window_started_at, count) VALUES ($1, $2, $3)", [markerKey, windowStartedAt, granted]);
-    }
+    const { result, fact } = await reserveOnClient(client, request);
     await client.query("COMMIT");
-    recordProviderBudget({ kind: "reserve", provider, metric, date, requested: amount, granted });
-    return { allowed: granted === amount, requested: amount, granted, used, cap, date };
+    recordProviderBudget(fact);
+    return result;
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);
     throw error;

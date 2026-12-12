@@ -34462,6 +34462,7 @@
                 "belief-pin",
                 "roots",
                 "projection",
+                "canvas-cut",
                 "search",
                 "object",
                 "traverse",
@@ -37308,6 +37309,76 @@
           },
           "404": {
             "description": "Instruction not found"
+          }
+        }
+      }
+    },
+    "/api/works/{id}": {
+      "get": {
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "desk",
+                "financial-evidence"
+              ]
+            }
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "Required for financial-evidence."
+          },
+          {
+            "name": "basis",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 2048
+            },
+            "description": "FinancialSemantics as JSON for the saved review subject. Required for financial-evidence."
+          },
+          {
+            "name": "export",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "valuation-brief"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized Work, current review or non-executable financial evidence from a completed read-only Work."
+          },
+          "400": {
+            "description": "Invalid question"
+          },
+          "404": {
+            "description": "Review unavailable"
           }
         }
       }
@@ -50674,6 +50745,88 @@
         }
       }
     },
+    "/api/documents/{id}": {
+      "get": {
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "versionId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "version-access"
+              ]
+            },
+            "description": "Requires one exact versionId. Recheck current document visibility before releasing buffered bytes."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized bytes or a current exact-version access check",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "documentId",
+                    "versionId",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "documentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "versionId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "sha256": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid document or version"
+          },
+          "404": {
+            "description": "Document version unavailable"
+          }
+        }
+      }
+    },
     "/api/documents/{id}/artifact": {
       "get": {
         "security": [
@@ -51752,7 +51905,299 @@
         },
         "responses": {
           "200": {
-            "description": "Delegated Excel calculation requested and required ranges read back"
+            "description": "Scoped Excel recalculation reply: requested ranges, immutable verified version, historical readback, or stale observation. It never selects a new current version for the client.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "stale"
+                        },
+                        "versionId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "outputs": {
+                          "maxItems": 0,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "worksheetId": {
+                                "type": "string"
+                              },
+                              "address": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              }
+                            },
+                            "required": [
+                              "worksheetId",
+                              "address",
+                              "value"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "versionId",
+                        "reason",
+                        "outputs"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "ranges_verified"
+                        },
+                        "sourceVersionId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "readbackSemanticHash": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "coveredFormulas": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "formulaCount": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "outputs": {
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "worksheetId": {
+                                "type": "string"
+                              },
+                              "address": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              }
+                            },
+                            "required": [
+                              "worksheetId",
+                              "address",
+                              "value"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "sourceVersionId",
+                        "readbackSemanticHash",
+                        "coveredFormulas",
+                        "formulaCount",
+                        "outputs"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "verified"
+                        },
+                        "versionId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "outputSource": {
+                          "type": "string",
+                          "const": "provider_readback"
+                        },
+                        "outputs": {
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "worksheetId": {
+                                "type": "string"
+                              },
+                              "address": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              }
+                            },
+                            "required": [
+                              "worksheetId",
+                              "address",
+                              "value"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "versionId",
+                        "outputs"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "verified"
+                        },
+                        "versionId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "outputSource": {
+                          "type": "string",
+                          "const": "stored_readback"
+                        },
+                        "outputStatus": {
+                          "type": "string",
+                          "const": "available"
+                        },
+                        "outputs": {
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "worksheetId": {
+                                "type": "string"
+                              },
+                              "address": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              }
+                            },
+                            "required": [
+                              "worksheetId",
+                              "address",
+                              "value"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "versionId",
+                        "outputSource",
+                        "outputStatus",
+                        "outputs"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "verified"
+                        },
+                        "versionId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "outputSource": {
+                          "type": "string",
+                          "const": "stored_readback"
+                        },
+                        "outputStatus": {
+                          "type": "string",
+                          "const": "unavailable"
+                        },
+                        "outputs": {
+                          "maxItems": 0,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "worksheetId": {
+                                "type": "string"
+                              },
+                              "address": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              }
+                            },
+                            "required": [
+                              "worksheetId",
+                              "address",
+                              "value"
+                            ]
+                          }
+                        },
+                        "reason": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "versionId",
+                        "outputSource",
+                        "outputStatus",
+                        "outputs",
+                        "reason"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
           },
           "409": {
             "description": "Provider or authorization precondition failed; calculation remains stale"

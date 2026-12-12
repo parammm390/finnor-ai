@@ -41,16 +41,40 @@ try{
     AND t.tgrelid<>'finnor_os.pe_closing_programmes'::regclass ORDER BY c.relname,t.tgname`;
   const aclSql=`SELECT c.relname,c.relacl::text acl FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
    WHERE n.nspname='finnor_os' AND c.relkind IN('r','p') ORDER BY c.relname`;
-  const fencesBefore=(await admin.query(fenceSql)).rows,aclBefore=JSON.stringify((await admin.query(aclSql)).rows);
+  const fencesBefore = (await admin.query(fenceSql)).rows;
+  const aclBefore = (await admin.query<{relname: string; acl: string | null}>(aclSql)).rows;
   process.env.FINNOR_TEST_MANAGED_EXTENSIONS='omit';
   const {migrate}=await import('../../packages/db/migrate');
   const applied=await migrate(`postgres://finnor_v3@127.0.0.1:${port}/${input.database.name}`);
   const replay=await migrate(`postgres://finnor_v3@127.0.0.1:${port}/${input.database.name}`);
   assert.equal(replay.length,0,'Official migration replay must be empty');
   assert(JSON.stringify((await admin.query(fenceSql)).rows)===JSON.stringify(fencesBefore),'Unrelated material fences changed');
-  assert(JSON.stringify((await admin.query(aclSql)).rows)===aclBefore,'Existing table privileges changed');
+  const aclAfter = (await admin.query<{relname: string; acl: string | null}>(aclSql)).rows;
+  const originalTables = new Set(aclBefore.map(row => row.relname));
+  assert.deepEqual(aclAfter.filter(row => originalTables.has(row.relname)), aclBefore,
+    'Existing table privileges changed');
+
+  // An interrupted exact episode can leave this registered migration pending.
+  const addedTables = aclAfter.filter(row => !originalTables.has(row.relname)).map(row => row.relname);
+  const modelSelectionApplied = applied.includes('0208_work_input_model_selection.sql');
+  assert.deepEqual(addedTables, modelSelectionApplied ? ['work_input_model_selections'] : [],
+    'Unexpected tables added by migration replay');
+  if (modelSelectionApplied) {
+    const relation = (await admin.query(`SELECT relrowsecurity, relforcerowsecurity
+      FROM pg_class WHERE oid = 'finnor_os.work_input_model_selections'::regclass`)).rows;
+    assert.deepEqual(relation, [{relrowsecurity: true, relforcerowsecurity: true}],
+      'Model selection must enforce row-level security');
+    const grants = (await admin.query(`SELECT acl.grantee = 'finnor_app'::regrole AS application,
+        acl.grantor = relation.relowner AS granted_by_owner, acl.privilege_type, acl.is_grantable
+      FROM pg_class relation CROSS JOIN LATERAL aclexplode(relation.relacl) acl
+      WHERE relation.oid = 'finnor_os.work_input_model_selections'::regclass
+        AND acl.grantee <> relation.relowner ORDER BY acl.privilege_type`)).rows;
+    assert.deepEqual(grants, ['INSERT', 'SELECT'].map(privilege_type => ({
+      application: true, granted_by_owner: true, privilege_type, is_grantable: false,
+    })), 'Model selection must grant only application INSERT and SELECT');
+  }
   observations.push({case:'official-forward-migration',applied:applied.length,replay:replay.length,
-   unrelatedMaterialFencesUnchanged:fencesBefore.length,existingTablePrivilegesUnchanged:true});
+   unrelatedMaterialFencesUnchanged:fencesBefore.length,existingTablePrivilegesUnchanged:true,addedTables});
  }
  const databaseRole=selected.includes('lease')?'finnor_worker':'finnor_app';
  process.env.DATABASE_URL=`postgres://${databaseRole}@127.0.0.1:${port}/${input.database.name}`;

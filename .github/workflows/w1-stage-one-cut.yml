@@ -1,0 +1,25 @@
+name: "W1 - Verify the exact stage one cut without deploying"
+on:
+  push:
+    branches: [qualification/v5-w1-proof]
+permissions:
+  contents: read
+concurrency:
+  group: w1-stage-one-cut-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  native:
+    name: "Prove original native owner"
+    uses: ./.github/workflows/w1-owning-episode.yml
+    with:
+      mode: native
+  failed-baselines:
+    name: "Replay original failed gate (${{ matrix.mode }})"
+    needs: native
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [internal-pressure, abc]
+    uses: ./.github/workflows/w1-owning-episode.yml
+    with:
+      mode: ${{ matrix.mode }}

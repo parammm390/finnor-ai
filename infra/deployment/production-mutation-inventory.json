@@ -262,6 +262,7 @@
         "scripts/release/release-policy.d.mts",
         "scripts/release/verify-live-release.mjs",
         "scripts/release/verify-observed-delivery.mjs",
+        "scripts/release/observe-v5-comparison.mjs",
         "infra/deployment/observed-delivery-receipt.schema.json",
         "scripts/release/verify-production-parity.mjs",
         "scripts/release/verify-production-readiness.mjs",
@@ -330,6 +331,7 @@
         "scripts/release/compute-plane-policy.test.mjs",
         "scripts/release/pr-verdict-policy.test.mjs",
         "scripts/release/ci-process.e2e.test.mjs",
+        "scripts/release/observe-v5-comparison.test.mjs",
         "scripts/release/ec2-stage-account-plan.test.mjs",
         "scripts/release/ec2-traffic.e2e.test.mjs",
         "scripts/release/postgres-connection.test.mjs",
@@ -383,6 +385,7 @@
         ".github/workflows/w2-compensation-episode.yml",
         ".github/workflows/w1-owning-episode.yml",
         ".github/workflows/w1-owning-verification.yml",
+        ".github/workflows/w1-stage-one-cut.yml",
         ".github/workflows/w3-owning-episode.yml",
         ".github/workflows/w3-owning-verification.yml",
         ".github/workflows/w3-owning-qualification.yml",
@@ -406,6 +409,8 @@
         "scope-postz/phase-w-ci/check-ci-boundaries.mjs",
         "scope-postz/phase-w-ci/failure-model.md",
         "scripts/release/phase-w-release-profile.mjs",
+        "scripts/release/phase-w-installed-evidence.mjs",
+        "scripts/release/phase-w-installed-evidence.test.mjs",
         "scripts/release/select-phase-w-release-profile.mjs",
         "infra/deployment/phase-w-candidate-world.activation-contract.md",
         "infra/deployment/phase-w-candidate-world.design.json"
@@ -459,6 +464,10 @@
     {
       "id": "repository-release-input-generation",
       "paths": [
+        "finnor-os/scripts/release/check-secret-refresh.mts",
+        "finnor-os/scripts/release/check-signed-review.mts",
+        "finnor-os/scripts/release/check-work-wake-upgrade.mts",
+        "finnor-os/scripts/release/first-diagnostics.mjs",
         "scripts/release/generate-release-inputs.mjs"
       ],
       "classification": "READ_ONLY",

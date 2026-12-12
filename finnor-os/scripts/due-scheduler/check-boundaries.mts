@@ -163,18 +163,34 @@ try {
     const unwoken=await action(500-86_400_000);
     await admin.query("ALTER TABLE finnor_os.scheduler_approval_due ENABLE TRIGGER scheduler_approval_wake");
     const deadline=unwoken.createdAt+86_400_000;
-    // No producer notification or direct scheduler call. The running scheduler
-    // must recover it from the durable index on its own.
-    let state=await actionState(unwoken.id);
-    for (let attempt=0;state.status==="pending" && attempt<40;attempt++) {
-      await sleep(50);
-      await queue.tick();
-      state=await actionState(unwoken.id);
+    // Observe admission without inducing JobQueue's 2s empty-claim backoff
+    // before the 500ms deadline. Keep the 40 x 50ms observation budget and
+    // exercise the same real worker after the autonomous scheduler commits.
+    const probeEnds = performance.now() + 40 * 50;
+    const pendingJob = async () => (await admin.query<{id:string;accepted_at:Date}>(
+      `SELECT id,accepted_at FROM finnor_os.jobs WHERE tenant_id=$1
+       AND type='scan_approval_expiry' AND status='queued' AND accepted_at >= $2
+       ORDER BY accepted_at,id LIMIT 1`, [tenant,new Date(deadline)],
+    )).rows[0];
+    let admission = await pendingJob();
+    while (!admission && performance.now()<probeEnds) {
+      await sleep(Math.min(50,Math.max(0,probeEnds-performance.now())));
+      admission=await pendingJob();
     }
+    assert(admission && performance.now()<=probeEnds, "Autonomous scheduler did not enqueue the unnotified deadline in time");
+    assert(await queue.tick(),"The real worker did not claim the admitted deadline");
+    const state=await actionState(unwoken.id);
     assert.equal(state.status,"needs_human_review");
+    const delivery=(await admin.query(
+      "SELECT job_id,outcome,finished_at FROM finnor_os.job_delivery_attempts WHERE job_id=$1", [admission.id],
+    )).rows;
+    assert.equal(delivery.length,1);
+    assert.equal(delivery[0].outcome,"completed");
+    assert(delivery[0].finished_at);
+    assert(performance.now()<=probeEnds, "Missed-notification readback exceeded the original local observation window");
     cases.push({kind:"poll_after_missed_wake",actionId:unwoken.id,deadline:new Date(deadline),
-      committedAt:state.committed_at,observed:state.status,originalBoundMs:3_600_000,
-      latenessMs:finished(deadline,state.committed_at,3_600_000)});
+      schedulerAdmission:admission,workerDelivery:delivery[0],committedAt:state.committed_at,
+      observed:state.status,originalBoundMs:3_600_000,latenessMs:finished(deadline,state.committed_at,3_600_000)});
   } finally { running.stop(); }
 
   let discoveryLease:Awaited<ReturnType<typeof db.acquireComputeControlLease>> = null;

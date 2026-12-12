@@ -10,12 +10,12 @@
 // today per the credentials ledger, so this is real machinery that will typically
 // report null until that key exists, not a fake "pending" placeholder).
 
-import { withTenant, domainActions, businessEffects, decisionReceipts, actionLog, decodeKeysetCursor, employeeVisibleWork, encodeKeysetCursor, exactInstant, InvalidKeysetCursorError, olderThan, works, type KeysetPosition } from "@finnor/db";
-import { inArray, desc, asc, eq, and, exists, notInArray, or } from "drizzle-orm";
+import { withTenant, domainActions, businessEffects, decisionReceipts, actionLog, authorityApprovalRequests, authorityStates, decodeKeysetCursor, employeeRoleAssignments, employeeVisibleWork, encodeKeysetCursor, exactInstant, InvalidKeysetCursorError, olderThan, works, type KeysetPosition } from "@finnor/db";
+import { inArray, desc, asc, eq, and, exists, notExists, notInArray, or, sql } from "drizzle-orm";
 import { requireContext, errorResponse } from "../../../../lib/auth";
 import { requestEmployee, workScopedApprovalActions } from "../../../../lib/work-access";
 import { extractPredicted } from "../../../../lib/predicted-outcome";
-import { canExerciseAuthority, eligibleApproversForActions } from "@finnor/authority";
+import { canExerciseAuthorityBatch, eligibleApproversForActions } from "@finnor/authority";
 import type { AuthorityResource, BusinessEffectSet } from "@finnor/shared-types";
 import { delegatedEffectViolationTx, isDelegatedTestAction } from "../../../../../../packages/orchestration/src/delegated-test-effects";
 import { z } from "zod";
@@ -67,7 +67,7 @@ export async function GET(req: Request): Promise<Response> {
     const employee = z.uuid().safeParse(requestEmployee(ctx));
     const rows = await withTenant(ctx.tenantId, (db) =>
       db
-        .select({ action: domainActions, at: exactInstant(domainActions.createdAt) })
+        .select({ action: domainActions, at: exactInstant(domainActions.createdAt), authorityAsOf: exactInstant(sql`statement_timestamp()`) })
         .from(domainActions)
         .where(and(
           eq(domainActions.tenantId, ctx.tenantId),
@@ -142,24 +142,31 @@ export async function GET(req: Request): Promise<Response> {
 
     const approversByAction = new Map(Object.entries(await eligibleApproversForActions(ctx.tenantId, actionIds)));
     const reviewMarkers = actionIds.length ? await withTenant(ctx.tenantId, (db) => db.select({ domainActionId: actionLog.domainActionId })
-      .from(actionLog).where(and(eq(actionLog.tenantId, ctx.tenantId), eq(actionLog.step, "review_required"), inArray(actionLog.domainActionId, actionIds)))) : [];
+      .from(actionLog).where(and(eq(actionLog.tenantId, ctx.tenantId), eq(actionLog.step, "review_required"), inArray(actionLog.domainActionId, actionIds),
+        notExists(db.select({ id: authorityApprovalRequests.id }).from(authorityApprovalRequests).where(and(
+          eq(authorityApprovalRequests.tenantId, actionLog.tenantId), eq(authorityApprovalRequests.domainActionId, actionLog.domainActionId),
+        )))))) : [];
     const reviewRequired = new Set(reviewMarkers.map((row) => row.domainActionId));
+    const directReviews = pageRows.filter(row => reviewRequired.has(row.id));
+    const direct = await canExerciseAuthorityBatch(ctx, directReviews.map(row => {
+      const context = row.authorityContext && typeof row.authorityContext === "object" ? row.authorityContext as Record<string, unknown> : {};
+      return {
+        operation: "approval",
+        capability: `approve:${row.actionType}`,
+        resources: Array.isArray(context.resources) ? context.resources as AuthorityResource[] : [],
+        risk: context.risk === "low" || context.risk === "high" ? context.risk : "medium",
+        amountUsd: typeof context.amountUsd === "number" ? context.amountUsd : undefined,
+        workId: row.workId ?? undefined,
+        domainActionId: row.id,
+        businessEffectId: row.businessEffectId ?? undefined,
+        businessEffectHash: effectByActionId.get(row.id)?.semanticHash,
+      };
+    }));
+    const directEligible = new Set(directReviews.filter((_row, index) => direct[index]).map(row => row.id));
     const actions = await Promise.all(pageRows.map(async (r) => {
       const chainEligible = approversByAction.get(r.id) ?? [];
       const effect = effectByActionId.get(r.id);
-      const authorityContext = r.authorityContext && typeof r.authorityContext === "object" ? r.authorityContext as Record<string, unknown> : {};
-      const directReviewEligible = reviewRequired.has(r.id) && chainEligible.length === 0 && await canExerciseAuthority(ctx, {
-        operation: "approval",
-        capability: `approve:${r.actionType}`,
-        resources: Array.isArray(authorityContext.resources) ? authorityContext.resources as AuthorityResource[] : [],
-        risk: authorityContext.risk === "low" || authorityContext.risk === "high" ? authorityContext.risk : "medium",
-        amountUsd: typeof authorityContext.amountUsd === "number" ? authorityContext.amountUsd : undefined,
-        workId: r.workId ?? undefined,
-        domainActionId: r.id,
-        businessEffectId: r.businessEffectId ?? undefined,
-        businessEffectHash: effect?.semanticHash,
-      });
-      const approvalEligible = chainEligible.includes(requestEmployee(ctx)) || directReviewEligible;
+      const approvalEligible = chainEligible.includes(requestEmployee(ctx)) || directEligible.has(r.id);
       const canCurrentEmployeeApprove = approvalEligible && (!isDelegatedTestAction(r.actionType) || Boolean(
         effect && r.initiatedBy === requestEmployee(ctx) && await withTenant(ctx.tenantId, async db =>
           !(await delegatedEffectViolationTx(db, r, effect.effect as BusinessEffectSet, requestEmployee(ctx))), requestEmployee(ctx)),
@@ -180,6 +187,31 @@ export async function GET(req: Request): Promise<Response> {
       predicted: extractPredicted(r.predictedReceipt),
       };
     }));
+    // Several owners contribute to this response. Refuse a mixed authority cut
+    // or a scoped action whose Work was reassigned before the final owner read.
+    const scopedWorkIds = [...new Set(pageRows.filter(r => r.workId && workScopedApprovalActions.some(type => type === r.actionType)).map(r => r.workId!))];
+    const authorityAsOf = rows[0]?.authorityAsOf;
+    if (ctx.authorityRevision !== undefined || scopedWorkIds.length) {
+      const current = await withTenant(ctx.tenantId, async db => {
+        const boundary = (column: typeof employeeRoleAssignments.effectiveFrom | typeof employeeRoleAssignments.expiresAt) =>
+          sql`${column}>${authorityAsOf}::timestamptz AND ${column}<=statement_timestamp()`;
+        const [state] = await db.select({
+          revision: authorityStates.revision,
+          authorityWindowCurrent: authorityAsOf ? notExists(db.select({ id: employeeRoleAssignments.id }).from(employeeRoleAssignments).where(and(
+            eq(employeeRoleAssignments.tenantId, ctx.tenantId), eq(employeeRoleAssignments.active, true),
+            or(boundary(employeeRoleAssignments.effectiveFrom), boundary(employeeRoleAssignments.expiresAt)),
+          ))) : sql<boolean>`true`,
+          visible: scopedWorkIds.length && employee.success ? sql<number>`(
+            SELECT count(*)::int FROM ${works} WHERE ${works.tenantId}=${ctx.tenantId}
+              AND ${inArray(works.id, scopedWorkIds)} AND ${employeeVisibleWork(employee.data)}
+          )` : sql<number>`0`,
+        }).from(authorityStates).where(eq(authorityStates.tenantId, ctx.tenantId)).limit(1);
+        return (ctx.authorityRevision === undefined || (state?.revision ?? 1) === ctx.authorityRevision)
+          && (state?.authorityWindowCurrent ?? true) && (state?.visible ?? 0) === scopedWorkIds.length;
+      }, requestEmployee(ctx));
+      if (!current) return Response.json({ error: "Approval authority changed. Refresh the approval queue.", code: "APPROVAL_AUTHORITY_CHANGED" },
+        { status: 409, headers: { "cache-control": "private, no-store" } });
+    }
     return Response.json({
       actions,
       page: {
@@ -188,7 +220,7 @@ export async function GET(req: Request): Promise<Response> {
         complete: !hasMore,
         nextCursor: hasMore && last ? encodeKeysetCursor({ at: last.at, id: last.action.id }, { filter }) : null,
       },
-    });
+    }, { headers: { "cache-control": "private, no-store" } });
   } catch (err) {
     return errorResponse(err);
   }

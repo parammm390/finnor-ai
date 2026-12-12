@@ -241,6 +241,7 @@ export interface DealExecutionGraph {
 export type TemporalCompletenessStatus = "complete" | "partial" | "unavailable_before_baseline";
 
 export interface PeWorldState {
+  evidenceSourceIds?: string[];
   beliefView?: BeliefView;
   root: PeWorldRootRef;
   stateAt: string;

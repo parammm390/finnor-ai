@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": { "deploymentEnabled": { "codex/frozen-v6r2-6a72308a": false, "codex/v6r2-6a72308a-l0": false, "codex/v6r2-6a72308a-l1": false, "codex/v6r2-6a72308a-l2": false, "codex/v6r2-6a72308a-l3": false, "codex/v6r2-6a72308a-l4": false, "codex/v6r2-6a72308a-l5": false, "codex/v6r2-6a72308a-l6": false, "codex/v6r2-6a72308a-l7": false, "codex/v6r2-6a72308a-l8": false, "codex/v6r2-6a72308a-l9": false, "qualification/v5-w1-proof": false } },
   "functions": { "api/index.mjs": { "maxDuration": 10 } },
   "rewrites": [{ "source": "/(.*)", "destination": "/api/index.mjs" }],
   "headers": [{

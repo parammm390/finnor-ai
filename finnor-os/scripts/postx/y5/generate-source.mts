@@ -15,6 +15,10 @@ const optionsFor=(file:string)=>{
  return ts.parseJsonConfigFileContent(config.config,ts.sys,dirname(configPath)).options;
 };
 const backendOptions=optionsFor('finnor-os/'),frontendOptions=optionsFor('src/');
+const canonicalName=(name:string)=>ts.sys.useCaseSensitiveFileNames?name:name.toLowerCase();
+// The check reads one source cut. Reuse lookup work only within that invocation and compiler configuration.
+const backendResolution=ts.createModuleResolutionCache(resolve(root,'finnor-os'),canonicalName,backendOptions);
+const frontendResolution=ts.createModuleResolutionCache(root,canonicalName,frontendOptions);
 // The planner replay manifest hashes this generator's output, so pinning it here would make each hash depend on the other.
 const hashCycle=new Set(['finnor-os/packages/orchestration/src/capabilities/planner-replay-manifest.json']);
 const paths=new Set<string>(UNIFORM_SOURCE_PATHS);
@@ -66,6 +70,7 @@ for(let index=0;index<queue.length;index++){
   ts.forEachChild(node,visit);
  };
  visit(tree);
+ const frontend=file.startsWith('src/');
  for(const spec of importedSpecifiers){
   if(!spec.startsWith('.')&&!spec.startsWith('@/')&&!spec.startsWith('@finnor/'))continue;
   let direct=false;
@@ -73,7 +78,8 @@ for(let index=0;index<queue.length;index++){
    const absolute=resolve(root,dirname(file),spec);
    if(ts.sys.fileExists(absolute)){add(absolute);direct=true;}
   }
-  const found=ts.resolveModuleName(spec,resolve(root,file),file.startsWith('src/')?frontendOptions:backendOptions,ts.sys).resolvedModule;
+  const found=ts.resolveModuleName(spec,resolve(root,file),frontend?frontendOptions:backendOptions,ts.sys,
+   frontend?frontendResolution:backendResolution).resolvedModule;
   if(found){
    if(found.resolvedFileName.includes('/node_modules/'))throw Error('Y5_FIRST_PARTY_RESOLVED_TO_DEPENDENCY:'+file+':'+spec);
    add(found.resolvedFileName);

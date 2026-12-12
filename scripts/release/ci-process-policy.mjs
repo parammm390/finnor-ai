@@ -24,9 +24,30 @@ export function workflowJob(text, name) {
   return text.match(new RegExp(`^  ${name}:[ \\t]*(?:#[^\\r\\n]*)?\\r?\\n([\\s\\S]*?)(?=^  [\\w-]+:|(?![\\s\\S]))`, "m"))?.[1] ?? ""
 }
 
-export function verifyCiProcess(root, { productionConcurrencyGroup = "finnor-production-release" } = {}) {
-  const directory = join(root, ".github/workflows")
-  const workflows = Object.fromEntries(readdirSync(directory).filter(name => /\.ya?ml$/.test(name)).map(name => [name, readFileSync(join(directory, name), "utf8")]))
+export function verifyCiProcess(root, options) {
+  return createCiProcessVerifier()(root, options)
+}
+
+export function createCiProcessVerifier() {
+  let previous = new Map()
+  return (root, { productionConcurrencyGroup = "finnor-production-release" } = {}) => {
+    const directory = join(root, ".github/workflows")
+    const workflows = Object.fromEntries(readdirSync(directory).filter(name => /\.ya?ml$/.test(name)).map(name => [name, readFileSync(join(directory, name), "utf8")]))
+    // Re-read every file. Only identical decoded text can reuse a parsed job block;
+    // retain one checkout's inputs, never a decision, a path timestamp, or a run result.
+    const blocks = new Map(Object.values(workflows).map(text => [text, previous.get(text) ?? new Map()]))
+    previous = blocks
+    const job = (text, name) => {
+      const byName = blocks.get(text)
+      if (!byName) return workflowJob(text, name)
+      if (!byName.has(name)) byName.set(name, workflowJob(text, name))
+      return byName.get(name)
+    }
+    return verifyWorkflowSet(workflows, job, productionConcurrencyGroup)
+  }
+}
+
+function verifyWorkflowSet(workflows, workflowJob, productionConcurrencyGroup) {
   const failures = []
   const require = (condition, message) => { if (!condition) failures.push(message) }
   const ci = workflows["ci.yml"] ?? ""
@@ -123,6 +144,13 @@ export function verifyCiProcess(root, { productionConcurrencyGroup = "finnor-pro
   require(readinessWrapper.includes("uses: ./.github/workflows/release-readiness.yml") && readinessWrapper.includes("canonical_source: true") && !/^\s+gate:/m.test(readinessWrapper), "production must call the entire shared readiness path once for canonical main")
   const certificates = workflowJob(readiness, "phase5-readiness")
   require(certificates.includes("certification: [scope4, scope5]") && certificates.includes("fail-fast: false") && certificates.includes("${{ matrix.certification }}"), "independent readiness certifications must run in two complete, isolated matrix jobs")
+  const installBoth = [
+    "if: ${{ matrix.certification == 'scope4' }}", "run: |",
+    'status=0', 'npm ci &', 'root_install=$!', 'npm ci --prefix finnor-os &', 'backend_install=$!',
+    'wait "$root_install" || status=1', 'wait "$backend_install" || status=1', 'exit "$status"',
+  ].join("\n")
+  require(certificates.split("\n").map(line => line.trim()).join("\n").includes(installBoth),
+    "readiness must install and await both locked workspaces before checking shared contracts")
   const sourceWorkflow = workflows["source-checks.yml"] ?? ""
   for (const name of ["source", "governance"]) {
     require(/needs: validate\b/.test(workflowJob(sourceWorkflow, name)), `${name}: workflow validation must precede parallel source/governance work`)
@@ -322,10 +350,11 @@ export function verifyCiProcess(root, { productionConcurrencyGroup = "finnor-pro
   }
   const w1Episode = workflows["w1-owning-episode.yml"] ?? ""
   require(w1Episode.includes("name: Retain a finite W1 outcome")
-    && w1Episode.includes('schema: "finnor.w1.finite-outcome.v1"')
-    && w1Episode.includes("OWNER_NOT_STARTED_OR_RECEIPT_MISSING")
-    && w1Episode.includes("terminal-summary.json")
-    && w1Episode.includes("console.log(JSON.stringify(summary))"),
+    && w1Episode.includes("node finnor-os/scripts/postz-w1/finite-outcome.mjs")
+    && ["steps.preflight.outcome", "steps.owner.outcome", "steps.preservation.outcome", "steps.preservation.outputs.tree"]
+      .every(step => w1Episode.includes(step))
+    && w1Episode.includes('test "$(git rev-parse HEAD)" = "$GITHUB_SHA"')
+    && w1Episode.includes("git status --porcelain=v1 --untracked-files=all"),
     "W1 failures require a privacy-safe finite outcome with exact mode and case identities")
   const w3Episode = workflows["w3-owning-episode.yml"] ?? ""
   require(w3Episode.includes("node --max-old-space-size=3072 finnor-os/node_modules/typescript/bin/tsc -p finnor-os/scripts/postz/w3/tsconfig.json"),

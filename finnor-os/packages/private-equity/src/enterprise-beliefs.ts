@@ -1,5 +1,6 @@
 import type { BeliefClaim, BeliefDecisionContext, BeliefView, BeliefViewPin, BeliefViewPinValidation } from "@finnor/shared-types";
-import { canExerciseAuthorityBatch, canExerciseAuthorityTx, employeeAuthoritySnapshot, employeeAuthoritySnapshotTx } from "@finnor/authority";
+import { canExerciseAuthorityBatch, canExerciseAuthorityBatchTx, canExerciseAuthorityTx, employeeAuthoritySnapshot, employeeAuthoritySnapshotTx } from "@finnor/authority";
+import type { AuthorityRequest } from "@finnor/shared-types";
 import pg, { type PoolClient } from "pg";
 import { channel } from "node:diagnostics_channel";
 import { LedgerFault } from "../../governed-execution/src/protocol";
@@ -23,7 +24,8 @@ export async function authorizeBeliefResources(ctx: PeMutationContext, resources
   // role is insufficient; the existing authority owner must resolve the actor.
   try {
     const lock = client ? (await client.query('SHOW transaction_read_only')).rows[0]?.transaction_read_only !== 'on' : false;
-    const snapshot = client ? await employeeAuthoritySnapshotTx(ctx.auth, client, lock) : await employeeAuthoritySnapshot(ctx.auth);
+    const borrowed = client ? await employeeAuthoritySnapshotTx(ctx.auth, client, lock) : null;
+    const snapshot = borrowed ?? await employeeAuthoritySnapshot(ctx.auth);
     // Reject query policies containing any active deny before grouping. The
     // verifier applies one grant to a whole list; homogeneous resource groups
     // then reduce repeated I/O without hiding a narrower deny. Requiring a grant
@@ -31,20 +33,36 @@ export async function authorizeBeliefResources(ctx: PeMutationContext, resources
     await authorizeBeliefCandidateCut(ctx, client);
     const unique = [...new Map(resources.map(resource => [`${resource.type}:${resource.id}`, resource])).values()];
     const groups = new Map<string, Array<{ type: string; id: string }>>();
-    for (const resource of unique) groups.set(resource.type, [...(groups.get(resource.type) ?? []), resource]);
+    for (const resource of unique) {
+      const group = groups.get(resource.type);
+      if (group) group.push(resource);
+      else groups.set(resource.type, [resource]);
+    }
     const grouped = [...groups.values()];
     for (let offset = 0; offset < grouped.length; offset += 16) {
-      const allowed: boolean[] = [];
-      if (client) {
-        for (const group of grouped.slice(offset, offset + 16)) allowed.push(await canExerciseAuthorityTx(ctx.auth,
-          { operation: "query", capability: "query:pe_world_state", resources: group, risk: "low" }, client, lock));
-      } else allowed.push(...await canExerciseAuthorityBatch(ctx.auth, grouped.slice(offset, offset + 16).map(group =>
-        ({ operation: "query", capability: "query:pe_world_state", resources: group, risk: "low" }))));
-      if (allowed.some(value => !value)) throw new Error("Unavailable");
+      const requests: AuthorityRequest[] = grouped.slice(offset, offset + 16).map(group =>
+        ({ operation: "query", capability: "query:pe_world_state", resources: group, risk: "low" }));
+      let allowed: boolean[];
+      if (client && lock) {
+        allowed = [];
+        for (const request of requests) allowed.push(await canExerciseAuthorityTx(ctx.auth, request, client));
+      } else if (client) {
+        // Reuse the principal's grants within this bounded read. Each resource
+        // group still uses the canonical evaluator and its original scope.
+        allowed = await canExerciseAuthorityBatchTx(ctx.auth, requests, client);
+      } else {
+        allowed = await canExerciseAuthorityBatch(ctx.auth, requests);
+      }
+      if (allowed.length !== requests.length || allowed.some(value => !value)) throw new Error("Unavailable");
     }
     await authorizeBeliefCandidateCut(ctx, client);
     const after = client ? await employeeAuthoritySnapshotTx(ctx.auth, client, lock) : await employeeAuthoritySnapshot(ctx.auth);
     if (after.revision !== snapshot.revision) throw new Error("Rights changed");
+    if (client && !lock && borrowed?.validUntil) {
+      const validity = await client.query<{ current: boolean }>(
+        "SELECT clock_timestamp() < $1::timestamptz AS current", [borrowed.validUntil]);
+      if (!validity.rows[0]?.current) throw new Error("Role assignment changed during the read");
+    }
     return { revision: after.revision, evaluatedAt: new Date().toISOString() };
   } catch {
     // Denied, foreign, absent and revoked resources have one policy-safe result.

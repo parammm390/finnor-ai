@@ -138,6 +138,7 @@ async function doForward(
     : capability
     ? capability.timeoutClass === "WRITE" ? CENTROPY_PROXY_WRITE_TIMEOUT_MS : CENTROPY_PROXY_READ_TIMEOUT_MS
     : method === "GET" ? CENTROPY_PROXY_READ_TIMEOUT_MS : CENTROPY_PROXY_WRITE_TIMEOUT_MS;
+  let handedOff = false;
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   const init: RequestInit = {
     method,
@@ -194,6 +195,39 @@ async function doForward(
     if ([401,403].includes(upstream.status) && upstream.headers.get("x-finnor-identity-state") === "denied") headers.set("x-finnor-identity-state", "denied");
     if (upstream.headers.get("retry-after")) headers.set("retry-after", upstream.headers.get("retry-after")!);
     if (connection) oauthResponseHeaders(req, connection, upstream, headers);
+    const digest = upstream.headers.get("x-finnor-document-sha256");
+    if (method === "GET" && segments.length === 2 && segments[0] === "documents" &&
+        url.searchParams.has("versionId") && upstream.status === 200 && upstream.body && digest && /^[0-9a-f]{64}$/.test(digest)) {
+      const reader = upstream.body.getReader();
+      const finish = () => {
+        clearTimeout(timeoutId);
+        signal.removeEventListener("abort", abort);
+      };
+      const cancel = (reason: unknown) => {
+        finish();
+        void reader.cancel(reason).catch(() => {});
+      };
+      const abort = () => cancel(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+      if (signal.aborted) { abort(); signal.throwIfAborted(); }
+      const stream = new ReadableStream<Uint8Array>({
+        async pull(target) {
+          try {
+            signal.throwIfAborted();
+            const result = await reader.read();
+            signal.throwIfAborted();
+            if (result.done) { finish(); target.close(); }
+            else target.enqueue(result.value);
+          } catch (error) { cancel(error); target.error(error); }
+        },
+        cancel,
+      }, { highWaterMark: 0 });
+      headers.set("x-finnor-document-sha256", digest);
+      headers.set("x-content-type-options", "nosniff");
+      const response = new Response(stream, { headers });
+      handedOff = true;
+      return traced(response);
+    }
     // Keep the proxy byte-preserving even though active P8 projections are JSON.
     const body = [204, 205, 304].includes(upstream.status) ? null : await upstream.arrayBuffer();
     return traced(new Response(body, {
@@ -211,7 +245,7 @@ async function doForward(
     // rejected fetch escape turns a recoverable outage into an opaque Next.js 500.
     return traced(proxyError("Centropy backend is unavailable", 502));
   } finally {
-    clearTimeout(timeoutId);
+    if (!handedOff) clearTimeout(timeoutId);
   }
 }
 
