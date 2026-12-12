@@ -9,6 +9,27 @@ const canonical=x=>x===null||typeof x!=="object"?JSON.stringify(x):Array.isArray
   ?"["+x.map(canonical).join(",")+"]":"{"+Object.keys(x).sort().map(k=>JSON.stringify(k)+":"+canonical(x[k])).join(",")+"}";
 const exact=(a,b,message)=>assert.deepEqual(a,b,message);
 function us(t) {const x=/^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,6}))?Z$/.exec(t);assert(x);return BigInt(Date.parse(x[1]+"Z"))*1000n+BigInt((x[2]??"").padEnd(6,"0"));}
+// This fixture authorizes a single invocation. A lost acknowledgement
+// authorizes further observations only, even if the provider deduplicates.
+function verifyOneAttempt(s, r, post) {
+  const c = s.signedRead.commitment;
+  exact(s.providerAttempts.length, 1, "Expected one durable attempt");
+  exact(c.attempts.length, 1, "Expected one signed attempt");
+  const [actual] = s.providerAttempts, [signed] = c.attempts;
+  assert(actual.invocation_id && actual.attempt_id && actual.request_may_have_left_at, "Missing dispatch marker");
+  exact(actual.operation_id, r.operationId);
+  exact(actual.operation_key, r.operationKey);
+  exact(signed.attemptId, actual.attempt_id, "Signed attempt identity");
+  exact(signed.invocationId, actual.invocation_id, "Signed invocation identity");
+  exact(signed.operationId, r.operationId);
+  exact(signed.operationKey, r.operationKey);
+  exact(signed.outcome, actual.outcome);
+  exact(signed.ordinal, actual.ordinal);
+  exact(us(signed.requestMayHaveLeftAt), us(actual.request_may_have_left_at));
+  assert(us(r.approvedAt) <= us(signed.preparedAt) && us(signed.preparedAt) <= us(signed.requestMayHaveLeftAt));
+  assert(us(signed.requestMayHaveLeftAt) <= us(post.at), "Dispatch after destination arrival");
+  for (const key of ["commandId","planRevisionId","decisionDigest","sourceVersionId"]) exact(c[key],r[key]);
+}
 export function verifyJoined(d) {
   exact(d.schema,"finnor.v5.supplier-joined-case.v1"); assert(["ordinary","adverse","adverse-100","successor","successor-100"].includes(d.mode));
   const {review,capacity,settlement:s,posting:p,receipt:r}=d, b=capacity.basis, c=s.signedRead.commitment, a=review.preparedAction;
@@ -41,7 +62,16 @@ export function verifyJoined(d) {
   const {receiptDigest,...preimage}=r;exact(receiptDigest,"sha256:"+h(canonical(preimage)));
   exact(us(r.approvedAt)<=us(post.at),true);exact(us(post.at)<=us(s.originalDeadlineAt),true);
   verifyDestination(s, r, post);
-  assert(s.providerAttempts.length>=1&&s.providerAttempts.every(x=>x.operation_id===r.operationId));
+  verifyOneAttempt(s,r,post);
+  exact(d.sourceCut,s.sourceCut,"Mismatched original source cut");
+  exact(d.sourceCut.workingPatchSha256,h(""));
+  exact(d.sourceCut.untrackedSources,[]);
+  exact(d.sourceCut.node,"v22.22.3");
+  exact(d.sourceCut.postgresVersion,"18.4");
+  exact(c.preparedAction,a,"Signed Work changed the reviewed action");
+  exact(s.caseId,d.caseId ?? (d.mode==="ordinary" ? "healthy" : "acknowledgement-lost"));
+  exact(s.exposureMinor,"3200");
+  exact(s.currency,"USD");
   exact(s.signedRead.httpStatus,200,"Signed Work HTTP status");
   exact(s.signedRead.work.status,"completed");exact(c.disposition,"settled_on_time");exact(c.outstandingMinor,"0");exact(c.verifiedReceipt,r);
   if(d.mode!=="ordinary"){
@@ -263,6 +293,7 @@ export function verifyCustody(s) {
   exact(calls.filter(i=>i.method==='GET').map(i=>i.status),s.caseId==='post-acceptance-kill'?[200,503,200]:[503,200]);exact(calls.at(-1).body.effectId,s.effectId);exact(calls.at(-1).body.postedCreditMinor,'3200');
   const r=w.commitment.verifiedReceipt;exact(r.workId,s.workId);exact(r.effectId,s.effectId);exact(r.effectHash,s.effectHash);exact(r.sourceVersionId,s.sourceVersionId);
   const {receiptDigest,...preimage}=r;exact(receiptDigest,'sha256:'+h(canonical(preimage)));exact(r.requestDigest,'sha256:'+h(canonical(post[0].body)));
+  verifyOneAttempt(s,r,post[0]);
   assert(us(post[0].at)<=us(lost.current.observed_at)&&us(lost.current.observed_at)<=us(r.settledAt)&&us(r.settledAt)<=us(s.originalDeadlineAt));
   exact(seen.committed.principal_id,s.originalOwnerId);exact(seen.committed.reservation_status,'SETTLED_RETAINED');exact(seen.committed.settlements,1);
   exact(seen.committed.consumption_id,lost.custodyAtDispatch.consumption_id);exact(r.allocation.id,seen.committed.reservation_id);

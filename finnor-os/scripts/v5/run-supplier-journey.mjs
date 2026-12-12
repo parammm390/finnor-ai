@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
 import pg from "pg";
+import {readDispatchLedger,verifyDispatch} from "./independent/dispatch.mjs";
 import {verifyJoined,verifyCustody,verifyConflict,verifyFinanceRegistration,verifyCorrelated} from "./verify-supplier-journey.mjs";
 
 const [mode, outputArg, browserFlag] = process.argv.slice(2);
@@ -74,6 +75,7 @@ try{
     await command(["scripts/standing-settlement/ledger.mjs","freeze",output,join(directory,"control-oracle.pem"),baseline,rev]);
     env.FINNOR_STANDING_SETTLEMENT_ARM="candidate";env.FINNOR_STANDING_SETTLEMENT_FROZEN=join(output,"frozen-workload.json");
   } else env.FINNOR_V5_SUPPLIER_JOURNEY="1";
+  env.NODE_OPTIONS="--import="+new URL("./independent/observe-destination.mjs",import.meta.url).href;
   const filter=mode==="control"?"delivers the rebate-standing-(healthy|acknowledgement-lost)"
     : sourcing ? `delivers the ${mode} ` : "delivers the rebate-v5-"+mode+" ";
   await command(["node_modules/vitest/vitest.mjs","run","tests/integration/pe-objective-world-scope.test.ts",
@@ -82,6 +84,15 @@ try{
   for(const name of sourcing ? [] : mode==="control" ? ["standing-healthy.json","standing-acknowledgement-lost.json"] : [`v5-${mode}${mode==="custody"?"-settlement":""}.json`]){
     const bytes=await readFile(join(output,name)),record=JSON.parse(bytes);
     assert.equal(record.sourceCut.revision,rev);assert.equal(record.sourceCut.workingPatchSha256,sha(""));
+    if (mode !== "control") {
+      const s = record.settlement ?? record;
+      const arrivals = (await readFile(join(output,"destination.ndjson"),"utf8")).trim().split("\n").map(line=>JSON.parse(line));
+      const ledger = await readDispatchLedger(admin,s.tenantId);
+      const census = JSON.stringify({revision:rev,mode,tenant:s.tenantId,ledger,arrivals});
+      await writeFile(join(output,"dispatch.json"),census,{flag:"wx",mode:0o600});
+      verifyDispatch(record,ledger,arrivals,correlated?.authorizedProviderEffects ?? 1);
+      if (mode !== "custody") assert.equal(correlated ? record.caseId : record.mode, mode);
+    }
     receipts.push({name,sha256:sha(bytes),workId:record.workId,...(mode==="control"?{}:{
       verified:correlated ? verifyCorrelated(record,correlated) : mode==="custody" ? verifyCustody(record) : verifyJoined(record),
     })});
