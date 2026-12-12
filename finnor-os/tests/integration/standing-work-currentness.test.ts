@@ -52,6 +52,12 @@ describe.skipIf(!process.env.DATABASE_URL)("standing Work recovery", () => {
       ["work-event-wait:"+original.wait.id+":deadline"])).rows;
     expect(+timer.run_at).toBe(+input.deadlineAt + WORK_EVENT_WAIT_SETTLEMENT_MS);
     expect(timer.payload._correlationId).toBe(input.workId);
+    const ctx = {tenantId,userId:principal,role:"owner" as const};
+    const idle = await readWorkAccessVersion(ctx, input.workId, "work");
+    expect(idle.obligations).toMatchObject([{waitId:original.wait.id,stepId:input.objectiveStepId,
+      deadlineJobId:timer.id,recoveryOwnerId:principal}]);
+    expect(Date.parse(idle.obligations[0]!.dueAt!)).toBe(+input.deadlineAt);
+    expect(Date.parse(idle.obligations[0]!.nextCheckAt!)).toBe(+timer.run_at);
     // Simulate a committed owner event when no wake handler was running.
     const eventId = randomUUID();
     await admin.query(`INSERT INTO finnor_os.integration_events(id,tenant_id,source,source_event_id,event_type,occurred_at,resource_type,resource_id)
@@ -62,6 +68,8 @@ describe.skipIf(!process.env.DATABASE_URL)("standing Work recovery", () => {
       earliestAt: new Date(), deadlineAt: new Date(+input.deadlineAt + 10000) }));
     const attempts = await Promise.all([retry(), retry()]);
     expect(attempts.filter(result => result.wakeClaimId)).toHaveLength(1);
+    await expect(assertCurrentWorkAccess(ctx,idle,"work")).rejects.toMatchObject({status:409});
+    expect(await readWorkAccessVersion(ctx,input.workId,"work")).toMatchObject({wakeCause:"event",obligations:[]});
     for (const {wait} of attempts) expect(wait).toMatchObject({ id: original.wait.id, matchedEventId: eventId,
       deadlineAt: input.deadlineAt, earliestAt: input.earliestAt, status: "satisfied", workId: input.workId });
     await expect(withTenant(tenantId, db => createWorkEventWaitTx(db, { ...input,

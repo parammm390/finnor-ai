@@ -193,7 +193,7 @@ describe("shared durable SSE tail", () => {
     }
   });
 
-  it.each([false, true])("disconnects a revoked viewer before releasing a provisional frame to its authorized peer (proof already read %s)", async delayed => {
+  it.each(["before", "after", "notify"])("disconnects a revoked viewer before releasing a provisional frame to its authorized peer (%s)", async edge => {
     const f = fixture();
     const revoked = { userId: "employee-a", email: "a@example.test" };
     const peer = { userId: "employee-b", email: "b@example.test" };
@@ -207,13 +207,14 @@ describe("shared durable SSE tail", () => {
     ]);
     f.tail.attach(oldSocket.response(), old);
     f.tail.attach(currentSocket.response(), current);
-    const gate = f.pauseVerification(delayed);
+    const gate = f.pauseVerification(edge !== "before");
     try {
       f.add(1n);
       f.tail.wake();
       await gate.paused;
       f.revoke(revoked);
-      oldSocket.emit("drain");
+      if (edge === "notify") void f.tail.wake(true);
+      else oldSocket.emit("drain");
       gate.release();
       await until(() => oldSocket.destroyed && currentSocket.text.includes("id: " + SCOPE + ":1"));
       expect(oldSocket.text).not.toContain("id: " + SCOPE + ":1");

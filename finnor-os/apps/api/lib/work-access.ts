@@ -43,11 +43,22 @@ export async function requireVisibleInstruction(ctx: TenantContext, instructionI
 }
 
 export type WorkReadPurpose = "work" | "desk" | "approval" | "valuation-brief" | "observation";
+/** Server-only identity of one outstanding wait. Null means the owner has
+ * no scheduled check or named assignee. Never infer a replacement. */
+export interface StandingWorkObligation {
+  readonly waitId: string;
+  readonly stepId: string;
+  readonly dueAt: string | null;
+  readonly nextCheckAt: string | null;
+  readonly deadlineJobId: string | null;
+  readonly recoveryOwnerId: string | null;
+}
 export interface WorkAccessVersion {
   readonly workId: string;
   readonly purpose: WorkReadPurpose;
   readonly version: string;
   readonly validBefore: string | null;
+  readonly obligations: readonly StandingWorkObligation[];
   readonly wakeCause: "event" | "deadline" | null;
   readonly executionAuthorityGranted: false;
 }
@@ -72,7 +83,7 @@ async function currentWork(ctx: TenantContext, workId: string, purpose: WorkRead
   const read = async (client: Db) => {
     const row = (await client.execute<{
       work_version: string; input: string | null; last_event: string | null; role: string; revision: number;
-      boundary: string | null; wake_id: string | null; cause: "event" | "deadline" | null;
+      obligations: StandingWorkObligation[]; boundary: string | null; wake_id: string | null; cause: "event" | "deadline" | null;
     }>(sql`
       SELECT ${works}.xmin::text AS work_version,u.role,coalesce(a.revision,1) AS revision,
         finnor_os.current_work_input_id(${works.tenantId},${works.id}) AS input,
@@ -87,6 +98,16 @@ async function currentWork(ctx: TenantContext, workId: string, purpose: WorkRead
           AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS boundary,
         (SELECT string_agg(concat_ws('/',p.id,p.xmin,p.version,p.effective_from<=statement_timestamp()),',' ORDER BY p.id)
           FROM finnor_os.domain_policies p WHERE p.tenant_id=u.tenant_id AND p.active) AS policy_version,
+        coalesce((SELECT jsonb_agg(jsonb_build_object(
+          'waitId',w.id,'stepId',w.objective_step_id,
+          'dueAt',to_char(w.deadline_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+          'nextCheckAt',to_char(j.run_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+          'deadlineJobId',j.id,'recoveryOwnerId',${works.currentOwnerId}) ORDER BY w.deadline_at,w.id)
+          FROM finnor_os.work_event_waits w LEFT JOIN finnor_os.jobs j ON j.tenant_id=w.tenant_id
+            AND j.idempotency_key='work-event-wait:'||w.id::text||':deadline'
+            AND j.type='process_work_event_wait_deadline' AND j.payload->>'waitId'=w.id::text
+            AND j.status IN ('queued','running')
+          WHERE w.tenant_id=u.tenant_id AND w.work_id=${works.id} AND w.status='waiting'),'[]'::jsonb) AS obligations,
         wake.id AS wake_id,wake.cause
       FROM ${works}
       JOIN finnor_os.users u ON u.tenant_id=${works.tenantId} AND u.id=${id} AND u.status='active' AND u.role=${ctx.role}
@@ -102,7 +123,7 @@ async function currentWork(ctx: TenantContext, workId: string, purpose: WorkRead
     const version = createHash("sha256").update(JSON.stringify([
       ctx.tenantId, id, ctx.deliverySession?.sessionId, ctx.deliverySession?.subject, purpose, workId, row,
     ])).digest("hex");
-    return { workId, purpose, version, validBefore: row.boundary, wakeCause: row.cause, executionAuthorityGranted: false as const };
+    return { workId, purpose, version, validBefore: row.boundary, obligations: row.obligations, wakeCause: row.cause, executionAuthorityGranted: false as const };
   };
   return db ? read(db) : withTenant(ctx.tenantId, read, id);
 }

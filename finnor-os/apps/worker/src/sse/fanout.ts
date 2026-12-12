@@ -50,6 +50,8 @@ type Subscriber = {
 };
 export type AdmissionPlan = { scope: string; startSeq: bigint; resyncCursor: string | null; viewer?: StreamViewer };
 
+class SupersededCheckpoint extends Error {}
+
 export class StreamViewerError extends Error {
   readonly code = "stream_viewer_inactive";
   constructor() { super("Realtime access is unavailable"); }
@@ -155,7 +157,7 @@ export class TenantDeltaFanout {
     });
     // Replay and socket drain also pass through a fresh scoped read. A buffered
     // invalidation can outlive the grant that authorized the connection.
-    this.wake();
+    void this.synchronize().catch(error => { this.onError(error); this.disconnect(session); });
   }
 
   /** An open TCP stream is not a successful database read. Keep this
@@ -207,7 +209,9 @@ export class TenantDeltaFanout {
 
   async wake(notified = false): Promise<void> {
     if (this.disposed) return;
-    if (!notified) this.invalidation++;
+    // A notification can also be a revocation or reassignment. A final
+    // permission cut taken before that signal may not authorize a write.
+    this.invalidation++;
     this.notified ||= notified;
     await this.synchronize().catch((error) => {
       this.onError(error);
@@ -225,8 +229,13 @@ export class TenantDeltaFanout {
         this.syncWanted = false;
         const hinted = this.notified;
         this.notified = false;
-        await withDatabaseExecutionDeadline(performance.now() + FANOUT_LIMITS.readMillis,
-          () => this.fetchAndDispatch(hinted));
+        try {
+          await withDatabaseExecutionDeadline(performance.now() + FANOUT_LIMITS.readMillis,
+            () => this.fetchAndDispatch(hinted));
+        } catch (error) {
+          if (!(error instanceof SupersededCheckpoint)) throw error;
+          this.syncWanted = true;
+        }
       }
     })();
     this.syncPromise = task;
@@ -262,7 +271,7 @@ export class TenantDeltaFanout {
       const cut = await this.reader.checkpoint(this.tenantId, viewers, workIds);
       if (generation === this.invalidation && performance.now() - started < FANOUT_LIMITS.pollMillis) return cut;
     }
-    throw new Error("No current viewer proof");
+    throw new SupersededCheckpoint();
   }
 
   private async readCheckpoint(pending: readonly Frame[] = []): Promise<Checkpoint> {
@@ -487,6 +496,7 @@ export class TenantDeltaFanout {
       this.activeReplays++;
       void withDatabaseExecutionDeadline(performance.now() + FANOUT_LIMITS.readMillis, () => this.replay(session))
         .catch((error) => {
+          if (error instanceof SupersededCheckpoint) return;
           this.onError(error);
           this.disconnect(session);
         })

@@ -132,12 +132,20 @@ export async function readOperationalDeltaSnapshot(deadline: number): Promise<st
       const result = await client.query<{ snapshot: string | null }>(
         // Acquiring the same relation locks matters. A transaction can block
         // the ledger before it advances the visible transaction horizon.
+        // Use independent constant-false subqueries to avoid planning a join
+        // across the RLS policies of all watched relations on every poll.
         `SELECT ${primarySnapshot} AS snapshot
-         WHERE NOT EXISTS (SELECT FROM finnor_os.tenant_operational_delta_cursors,
-           finnor_os.operational_deltas, finnor_os.users, finnor_os.auth_delivery_sessions,
-           finnor_os.employee_role_assignments, finnor_os.role_authority_grants,
-           finnor_os.domain_policies, finnor_os.authority_states, finnor_os.employee_roles,
-           finnor_os.operational_delta_retention_revision, finnor_os.works WHERE FALSE)`,
+         WHERE NOT EXISTS (SELECT FROM finnor_os.tenant_operational_delta_cursors WHERE FALSE)
+           AND NOT EXISTS (SELECT FROM finnor_os.operational_deltas WHERE FALSE)
+           AND NOT EXISTS (SELECT FROM finnor_os.users WHERE FALSE)
+           AND NOT EXISTS (SELECT FROM finnor_os.auth_delivery_sessions WHERE FALSE)
+           AND NOT EXISTS (SELECT FROM finnor_os.employee_role_assignments WHERE FALSE)
+           AND NOT EXISTS (SELECT FROM finnor_os.role_authority_grants WHERE FALSE)
+           AND NOT EXISTS (SELECT FROM finnor_os.domain_policies WHERE FALSE)
+           AND NOT EXISTS (SELECT FROM finnor_os.authority_states WHERE FALSE)
+           AND NOT EXISTS (SELECT FROM finnor_os.employee_roles WHERE FALSE)
+           AND NOT EXISTS (SELECT FROM finnor_os.operational_delta_retention_revision WHERE FALSE)
+           AND NOT EXISTS (SELECT FROM finnor_os.works WHERE FALSE)`,
       );
       return result.rows[0]?.snapshot ?? null;
     } finally {

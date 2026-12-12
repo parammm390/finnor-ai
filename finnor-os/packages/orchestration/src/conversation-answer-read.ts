@@ -4,8 +4,8 @@ import type { PoolClient } from "pg";
 import { z } from "zod";
 import { withTenantTransaction, type LoadedEmployeeConversationThread } from "@finnor/db";
 import { FinancialExplanationSchema, type TenantContext } from "@finnor/shared-types";
-import { validateBeliefViewPin } from "../../private-equity/src/enterprise-beliefs";
-import { PeDomainError } from "@finnor/private-equity/src/types";
+import { loadEnterpriseBeliefView, validateBeliefViewPin } from "../../private-equity/src/enterprise-beliefs";
+import { PeDomainError, type PeWorldRootRef } from "@finnor/private-equity/src/types";
 import { legacyGreetingReply } from "./standalone-greeting";
 
 const Pin = z.object({
@@ -48,8 +48,25 @@ const GreetingConversation = z.object({
 });
 const Outcome = z.object({ kind: z.literal("answer"), spokenSummary: z.string(), answer: Answer });
 
+const CanonicalReferences = z.array(z.object({ source: z.string().min(1), kind: z.literal("CANONICAL"),
+  ref: z.string().min(1), timestamp: z.iso.datetime({ offset: true }) }).strict());
+type PinEvidence = Map<string, ReadonlySet<string> | null>;
+
+// Current-use validation covers the root, interpretation, time and rights.
+// Additionally bind every emitted citation to provenance visible at that cut.
+// A still-current root cannot bless an appended reference from a different book.
+async function currentReferences(ctx: TenantContext, pin: z.infer<typeof Pin>, client: PoolClient) {
+  if ((await validateBeliefViewPin({ auth: ctx }, pin, client, {recordExperience:false})).status !== "CURRENT") return null;
+  const view = await loadEnterpriseBeliefView({auth:ctx}, {root:pin.root as PeWorldRootRef,validAt:pin.validAt},
+    {client,recordExperience:false});
+  if (view.dependencyDigest !== pin.dependencyDigest || view.rights.revision !== pin.rightsRevision ||
+      view.tenantId !== ctx.tenantId || view.principalId !== pin.principalId) return null;
+  return new Set(view.claims.flatMap(claim => claim.provenance.map(ref =>
+    JSON.stringify([ref.id, `${ref.owner}:${ref.entityType}:${ref.revisionId}:${ref.contentDigest}`, claim.knowledgeAt]))));
+}
+
 async function currentAnswer(ctx: TenantContext, candidate: { instruction_text: string; final_outcome: unknown },
-  client: PoolClient, pins: Map<string, boolean>): Promise<string | null> {
+  client: PoolClient, pins: PinEvidence): Promise<string | null> {
   const parsed = Outcome.safeParse(candidate.final_outcome);
   if (!parsed.success) return null;
   const { answer, spokenSummary } = parsed.data;
@@ -72,13 +89,12 @@ async function currentAnswer(ctx: TenantContext, candidate: { instruction_text: 
         || !candidate.instruction_text.includes(source.quote) || !source.quote.includes(source.literal))
       || witness.instructionDigest !== createHash("sha256").update(candidate.instruction_text).digest("hex")) return null;
   } else {
-    if (answer.intent !== "pe_world_state" || answer.analysis !== undefined ||
-        !z.array(z.object({ source: z.string().min(1), kind: z.literal("CANONICAL"),
-          ref: z.string().min(1), timestamp: z.iso.datetime({ offset: true }) }).strict()).safeParse(answer.evidence).success) return null;
+    const refs = CanonicalReferences.safeParse(answer.evidence);
+    if (answer.intent !== "pe_world_state" || answer.analysis !== undefined || !refs.success) return null;
     const key = JSON.stringify(witness.pin);
-    if (!pins.has(key)) pins.set(key, (await validateBeliefViewPin({ auth: ctx }, witness.pin, client,
-      { recordExperience: false })).status === "CURRENT");
-    if (!pins.get(key)) return null;
+    if (!pins.has(key)) pins.set(key, await currentReferences(ctx,witness.pin,client));
+    const permitted = pins.get(key);
+    if (!permitted || refs.data.some(item => !permitted.has(JSON.stringify([item.ref,item.source,item.timestamp])))) return null;
   }
   return spokenSummary;
 }
@@ -183,7 +199,7 @@ export async function hydrateEmployeeConversationAnswers(
                 OR e.payload @> '{"fence":true}'::jsonb OR e.payload @> '{"canonical":true}'::jsonb))`,
       [ctx.tenantId, loaded.thread.id, principal, ids,ctx.role,ctx.deliverySession?.sessionId ?? null,
         ctx.deliverySession?.expiresAt ?? null,ctx.deliverySession?.subject ?? null]);
-      const result = new Map<string, string>(), pins = new Map<string, boolean>();
+      const result = new Map<string, string>(), pins: PinEvidence = new Map();
       for (const candidate of candidates.rows) {
         signal?.throwIfAborted();
         const summary = await currentAnswer(ctx, candidate, client, pins);
