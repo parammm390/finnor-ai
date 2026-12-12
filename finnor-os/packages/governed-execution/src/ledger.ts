@@ -449,8 +449,16 @@ export class ExperienceLedger {
   }
   const contentFile=bytesHash(key)+'.json';await atomic(join(this.config.contentDirectory,contentFile),stored);
   const preimage={schema:'finnor.s6.ledger-receipt.v1',kind,identity,...(kind==='EVENT'?{eventId:identity,eventDigest:hash(request.event)}:{}),tenantId:owner.tenantId,principalId:owner.principalId,semanticOwner:owner.owner,protectedExecution:owner.protectedExecution===true,rightsRefs,episodeId,sequence:(this.last?.sequence??0)+1,previousCheckpoint:this.last?.checkpointDigest??null,sealed,requestDigest,contentFile,storedDigest,references:refs.map(ref=>ref.identity),parentCheckpoints:(request.parents??[]).map((p:Receipt)=>p.checkpointDigest),releaseId:this.config.release.releaseId,verifierDigest:this.verifierDigest,policyDigest:this.policyDigest,appendAt:new Date().toISOString()};
-  const receipt=this.signed({...preimage,checkpointDigest:hash(preimage)}) as Receipt;
-  const fd=await open(this.journalPath,'a',0o600);try{await fd.writeFile(canonical(receipt)+'\n');await fd.sync();}finally{await fd.close();}
+  // A large descriptor set occurs in all three canonical byte strings. Only
+  // share that immutable fragment inside this append. All enclosing limits,
+  // checkpoint hashing, signing, journal sync and witness acknowledgments remain.
+  const references=CanonicalPreimageV1.fromJson(preimage.references);
+  const fields={...preimage,references};
+  const checkpointDigest=CanonicalPreimageV1.encode(fields).digest();
+  const signature=CanonicalPreimageV1.encode({...fields,checkpointDigest}).sign(this.privateKey).toString('base64');
+  const receipt={...preimage,checkpointDigest,signature} as Receipt;
+  const journalEntry=CanonicalPreimageV1.encode({...fields,checkpointDigest,signature});
+  const fd=await open(this.journalPath,'a',0o600);try{await fd.writeFile(journalEntry.text+'\n');await fd.sync();}finally{await fd.close();}
   this.install(receipt,exact.spans);this.last=receipt;this.journalHash=bytesHash(await safeRead(this.journalPath,true));await this.persistAnchor();await this.acknowledgeAppend(receipt);return {receipt};
  }
  async read(owner:Owner,identity:string){if(!owner.read)deny(403,'READ_NOT_AUTHORIZED');return this.serialized(async()=>{await this.integrity();const state=this.states.get(canonical(['EVENT',owner.tenantId,identity]));if(!state)deny(404,'EVENT_NOT_FOUND');if(state.receipt.sealed&&!owner.sealedRead||state.receipt.rightsRefs.some(r=>!owner.rightsRefs.includes(r)))deny(403,'EVALUATOR_OR_RIGHTS_NOT_AUTHORIZED');return {event:(await this.loadContent(state.receipt)).event,receipt:state.receipt};});}
@@ -504,7 +512,7 @@ export class ExperienceLedger {
    return {snapshot:{...body,signature}};
   });
  }
- private async referenceFramesAtHead(owner:Owner,id:string,requests:Map<Receipt,ObjectValue>,checked:Set<Receipt>,audited?:ReadonlyMap<Receipt,Buffer>){
+ private async referenceFramesAtHead(owner:Owner,id:string,requests:Map<Receipt,ObjectValue>,checked:Set<Receipt>,encodings:Map<Receipt,CanonicalPreimageV1>,audited?:ReadonlyMap<Receipt,Buffer>){
   const accepted=this.readableReference(owner,id);if(!accepted)return null;
   const key=refKey(owner.tenantId,id),previous=this.referenceFrames.get(key);
   if(previous?.receipt===accepted.receipt){
@@ -540,9 +548,14 @@ export class ExperienceLedger {
    measured=referenceContentFootprint(row.verified);
   }
   checked.add(accepted.receipt);
-  const receipt=CanonicalPreimageV1.encode(accepted.receipt),originalReceipt=receipt.copyBytes();
+  let receipt=encodings.get(accepted.receipt);
+  if(!receipt){
+   receipt=CanonicalPreimageV1.fromJson(accepted.receipt);
+   encodings.set(accepted.receipt,receipt);
+  }
+  const originalReceipt=receipt.copyBytes();
   const descriptor={reference:accepted.reference,checkpointDigest:accepted.receipt.checkpointDigest,
-   contentBytes:content.length,receiptBytes:originalReceipt.length,receiptDigest:bytesHash(originalReceipt)};
+   contentBytes:content.length,receiptBytes:originalReceipt.length,receiptDigest:receipt.digest()};
   const length=content.length+originalReceipt.length;
   const frames={receipt:accepted.receipt,descriptor,reuseKey:referencePreimageReuseKey(descriptor),content,originalReceipt,
    footprint:{content:{nodes:measured.nodes,depth:measured.depth,byteLength:measured.byteLength},
@@ -572,9 +585,9 @@ export class ExperienceLedger {
       &&this.referenceFrames.get(key)?.receipt!==receipt)retain.add(receipt);
    }
    const audited=await this.auditSnapshot(retain);
-   const requests=new Map<Receipt,ObjectValue>(),checked=new Set<Receipt>(),frames=[];
+   const requests=new Map<Receipt,ObjectValue>(),checked=new Set<Receipt>(),encodings=new Map<Receipt,CanonicalPreimageV1>(),frames=[];
    for(const id of ids){
-    const row=await this.referenceFramesAtHead(owner,id,requests,checked,audited);
+    const row=await this.referenceFramesAtHead(owner,id,requests,checked,encodings,audited);
     if(row===undefined)return null;
     frames.push(row);
    }
@@ -585,7 +598,12 @@ export class ExperienceLedger {
    const prefix=Buffer.from(JSON.stringify(this.signed(manifest))),size=Buffer.alloc(4),tail:Buffer[]=[];
    if(prefix.length>REFERENCE_PREIMAGE_HEADER_LIMIT)return null;
    size.writeUInt32BE(prefix.length);
-   for(const [index,frame] of frames.entries())if(frame&&!manifest.results[index]?.reused)tail.push(frame.content,frame.originalReceipt);
+   for(const [index,frame] of frames.entries())if(frame&&!manifest.results[index]?.reused){
+    // A transport may transfer or mutate its buffers. Never expose retained
+    // frames to a caller of readReferencePreimages.
+    if(this.referenceFrames.get(refKey(owner.tenantId,ids[index]!))===frame)tail.push(Buffer.from(frame.content),Buffer.from(frame.originalReceipt));
+    else tail.push(frame.content,frame.originalReceipt);
+   }
    if(tail.reduce((total,part)=>total+part.length,size.length+prefix.length)>EVIDENCE_BYTE_LIMIT) return null;
    return tail.length?[size,prefix,...tail]:[Buffer.concat([size,prefix])];
   });

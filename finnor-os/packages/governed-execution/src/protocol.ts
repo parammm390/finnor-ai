@@ -13,23 +13,24 @@ const CANONICAL_ENCODING = 'S6_CANONICAL_JSON_V1';
 
 class ExactUtf8 {
   #digest?: string;
+  #length?: number;
   #bytes?: Buffer;
 
   constructor(readonly text: string) {}
 
-  get byteLength(): number { return this.#bytes?.length ?? Buffer.byteLength(this.text); }
+  get byteLength(): number { return this.#length ??= this.#bytes?.length ?? Buffer.byteLength(this.text); }
 
   digest(): string { return this.#digest ??= createHash('sha256').update(this.#bytes ?? this.text).digest('hex'); }
 
-  sign(key: KeyObject): Buffer { return sign(null, this.bytes(), key); }
+  sign(key: KeyObject): Buffer { return sign(null, this.#cryptoBytes(), key); }
 
-  verify(key: KeyObject, signature: Buffer): boolean { return verify(null, this.bytes(), key, signature); }
+  verify(key: KeyObject, signature: Buffer): boolean { return verify(null, this.#cryptoBytes(), key, signature); }
 
   // Network frames receive their own buffer and cannot mutate a preimage
   // already authenticated or retained for another use.
   copyBytes(): Buffer { return Buffer.from(this.text, 'utf8'); }
 
-  private bytes(): Buffer { return this.#bytes ??= Buffer.from(this.text, 'utf8'); }
+  #cryptoBytes(): Buffer { return this.#bytes ??= Buffer.from(this.text, 'utf8'); }
 }
 
 /** An immutable fragment of the historical S6 canonical encoding. */
@@ -51,10 +52,19 @@ export class CanonicalPreimageV1 extends ExactUtf8 {
     return new CanonicalPreimageV1(encoded.text, encoded.nodes, encoded.depth);
   }
 
+  /** Untrusted input cannot introduce an already-encoded fragment. */
+  static fromJson(value: unknown, byteFault?: LedgerFault): CanonicalPreimageV1 {
+    const encoded = encode(value, false, byteFault);
+    return new CanonicalPreimageV1(encoded.text, encoded.nodes, encoded.depth);
+  }
+
   /** Independently accept exact canonical UTF-8 text. Most canonical
    * objects survive JSON.parse in canonical key order. Verify that order and
    * use the native JSON writer, with the legacy encoder for reordered keys. */
   static parseExact(text: string) {
+    if (text.length > EVIDENCE_BYTE_LIMIT || Buffer.byteLength(text) > EVIDENCE_BYTE_LIMIT) {
+      throw new LedgerFault(413, 'EVIDENCE_PREIMAGE_BYTE_BOUND');
+    }
     const value: unknown = JSON.parse(text);
     let nodes = 0, depth = 0;
     const orderedShapes = new Map<string, string[]>();
@@ -196,7 +206,7 @@ function encode(value: unknown, allowFragments: boolean, byteFault?: LedgerFault
   }
   function visit(v: unknown, level: number): void {
     if (++nodes > MAX_NODES || level > MAX_DEPTH) throw new LedgerFault(413, 'JSON_COMPLEXITY_LIMIT');
-    if (allowFragments && level > depth) depth = level;
+    if (level > depth) depth = level;
     if (v === null) { write('null'); return; }
     if (typeof v === 'string' || typeof v === 'boolean' || typeof v === 'number' && Number.isFinite(v)) {
       write(JSON.stringify(v)); return;

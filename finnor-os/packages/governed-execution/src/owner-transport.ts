@@ -244,20 +244,24 @@ export function verifyOwnerTransportReceipt(route:OwnerTransportRoute,raw:unknow
 }
 function verifyReceipt(route:OwnerTransportRoute,raw:unknown,expected:ExpectedReceipt,binding?:ReceiptRequestBinding,receiptPreimage?:CanonicalPreimageV1){
  const receipt=object(raw);if(!receiptPreimage)bounded(receipt);const {signature:encoded,...body}=receipt;
+ // Never reuse a caller's descriptors or a previous verification decision.
+ // Derive this fragment from the independently received receipt.
+ const references=CanonicalPreimageV1.fromJson(body.references);
+ const fields={...body,references};
  const pin=route.ledger.acceptedReceipts.find(p=>p.releaseId===body.releaseId&&p.verifierDigest===body.verifierDigest&&p.policyDigest===body.policyDigest)??fail('LEDGER_RECEIPT_RELEASE_UNADMITTED');
- if(!verify(null,Buffer.from(canonical(body)),publicKey(pin.signerPublicKey),signature(encoded)))fail('LEDGER_RECEIPT_SIGNATURE_INVALID');
- const {checkpointDigest,...preimage}=body;
- if(body.schema!=='finnor.s6.ledger-receipt.v1'||!['REFERENCE','EVENT'].includes(body.kind)||body.kind!==expected.kind||body.identity!==expected.identity||body.tenantId!==route.tenantId||expected.principalId!==undefined&&body.principalId!==expected.principalId||expected.semanticOwner!==undefined&&body.semanticOwner!==expected.semanticOwner||!Number.isSafeInteger(body.sequence)||body.sequence<1||body.sequence>100000||ownerTransportHash(preimage)!==checkpointDigest)fail('LEDGER_RECEIPT_BINDING_INVALID');
+ if(!CanonicalPreimageV1.encode(fields).verify(publicKey(pin.signerPublicKey),signature(encoded)))fail('LEDGER_RECEIPT_SIGNATURE_INVALID');
+ const {checkpointDigest,...preimage}:Record<string,any>=fields;
+ if(body.schema!=='finnor.s6.ledger-receipt.v1'||!['REFERENCE','EVENT'].includes(body.kind)||body.kind!==expected.kind||body.identity!==expected.identity||body.tenantId!==route.tenantId||expected.principalId!==undefined&&body.principalId!==expected.principalId||expected.semanticOwner!==undefined&&body.semanticOwner!==expected.semanticOwner||!Number.isSafeInteger(body.sequence)||body.sequence<1||body.sequence>100000||CanonicalPreimageV1.encode(preimage).digest()!==checkpointDigest)fail('LEDGER_RECEIPT_BINDING_INVALID');
  if(!Array.isArray(body.rightsRefs)||!body.rightsRefs.length||body.rightsRefs.some((r:any)=>!route.rightsRefs.includes(r)))fail('LEDGER_RECEIPT_RIGHTS_INVALID');
  if(expected.event&&(body.eventId!==expected.event.eventId||body.eventDigest!==ownerTransportHash(expected.event)))fail('LEDGER_RECEIPT_EVENT_PREIMAGE_INVALID');
  if(binding){
-  if(body.requestDigest!==binding.digest||!same(body.references,binding.descriptors)||!same(body.rightsRefs,binding.rights)
+  if(body.requestDigest!==binding.digest||references.digest()!==ownerTransportHash(binding.descriptors)||!same(body.rightsRefs,binding.rights)
    ||body.sealed!==binding.sealed||body.episodeId!==binding.episodeId||!same(body.parentCheckpoints,binding.parentCheckpoints))fail('LEDGER_RECEIPT_REQUEST_PREIMAGE_INVALID');
  }else if(expected.request){
   const payload=expected.request;const refs=body.kind==='REFERENCE'?[payload.reference,...(payload.relatedReferences??[])]:payload.references;
   const rights=body.kind==='REFERENCE'?payload.rightsRefs:(payload.event.rightsRefs??[payload.event.rightsRef]);
   const descriptors=refs.map(({content,...ref}:Record<string,any>)=>ref);
-  if(body.requestDigest!==ownerTransportHash(payload)||!same(body.references,descriptors)||!same(body.rightsRefs,[...new Set(rights)].sort())||body.sealed!==(payload.sealed===true)||body.episodeId!==(body.kind==='EVENT'?payload.event.episodeId:null)||!same(body.parentCheckpoints,(payload.parents??[]).map((p:any)=>p.checkpointDigest)))fail('LEDGER_RECEIPT_REQUEST_PREIMAGE_INVALID');
+  if(body.requestDigest!==ownerTransportHash(payload)||references.digest()!==ownerTransportHash(descriptors)||!same(body.rightsRefs,[...new Set(rights)].sort())||body.sealed!==(payload.sealed===true)||body.episodeId!==(body.kind==='EVENT'?payload.event.episodeId:null)||!same(body.parentCheckpoints,(payload.parents??[]).map((p:any)=>p.checkpointDigest)))fail('LEDGER_RECEIPT_REQUEST_PREIMAGE_INVALID');
  }
  return receipt;
 }
@@ -331,7 +335,6 @@ async function originalOwnerRequest(route:OwnerTransportRoute,envelope:OwnerDeli
   }
   payload.parents=[...parents.values()];
  }
- bounded(payload);
  return payload;
 }
 
@@ -356,7 +359,13 @@ async function preparedDelivery(identity:OwnerTransportScope,envelope:OwnerDeliv
   committedReference=refs[0];
  }else{
   payload=await originalOwnerRequest(route,envelope,deadlineAt);
-  requestPreimage=CanonicalPreimageV1.encode(payload,ownerByteFault());
+  requestPreimage=CanonicalPreimageV1.fromJson(payload,ownerByteFault());
+  if(kind==='EVENT'){
+   const rights=payload.event.rightsRefs??[payload.event.rightsRef];
+   binding={digest:requestPreimage.digest(),descriptors:payload.references.map(({content,...ref}:Record<string,unknown>)=>ref),
+    rights:[...new Set(rights)].sort(),sealed:payload.sealed===true,episodeId:payload.event.episodeId,
+    parentCheckpoints:payload.parents.map((parent:any)=>parent.checkpointDigest)};
+  }
  }
  // Re-read the signed route and enforce current scope, rights, revocation and
  // validity. An identical public key can reuse this operation's verified bytes.
