@@ -734,6 +734,65 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
     }
   });
 
+  it("rotates a waiting peer past a fresh priority flood before the class aging timer", async () => {
+    const producer = queueFor("BACKGROUND");
+    for (let i = 0; i < 8; i++) {
+      await producer.enqueue("learning_digest", { tenantId: SEED_TENANT_ID }, "scope3:hot-" + i, "batch", 100);
+    }
+    await producer.enqueue("learning_digest", { tenantId: OTHER_TENANT_ID }, "scope3:small", "batch", 0);
+    await getPool().query("UPDATE jobs SET run_at=now()-interval '1 second' WHERE idempotency_key LIKE 'scope3:%'");
+    await getPool().query("UPDATE compute_tenant_claim_state SET last_claimed_at=NULL WHERE workload_class='BACKGROUND'");
+    for (let i = 0; i < 2; i++) expect(await producer.tick()).toBe(true);
+    const { rows } = await getPool().query("SELECT status FROM jobs WHERE idempotency_key='scope3:small'");
+    expect(rows).toEqual([{ status: "completed" }]);
+  });
+
+  it("protects an observation within four tenant grants and still drains aged planning", async () => {
+    const order: string[] = [];
+    const queue = new JobQueue("scope3:protected", 3, "INTERACTIVE");
+    for (const type of ["observe_external_effect", "run_objective_iteration"] as const) {
+      queue.register(type, async () => { order.push(type); }, PRODUCTION_JOB_CONTRACTS[type]);
+    }
+    for (let i = 0; i < 6; i++) {
+      await queue.enqueue("run_objective_iteration", { tenantId: SEED_TENANT_ID }, "scope3:plan-" + i, "interactive", 100);
+    }
+    await getPool().query("UPDATE jobs SET run_at=now()-interval '1 hour' WHERE idempotency_key LIKE 'scope3:plan-%'");
+    await queue.enqueue("observe_external_effect", { tenantId: SEED_TENANT_ID }, "scope3:observe", "interactive", 0);
+    for (let i = 0; i < 4; i++) expect(await queue.tick()).toBe(true);
+    expect(order.filter(type => type === "observe_external_effect")).toHaveLength(1);
+    expect(order.filter(type => type === "run_objective_iteration")).toHaveLength(3);
+  });
+
+  it("rechecks the durable queue on a new poll even when no notification arrived", async () => {
+    const consumer = queueFor("INTERACTIVE");
+    expect(await consumer.tick()).toBe(false);
+    await enqueue("process_instruction", SEED_TENANT_ID);
+    expect(await consumer.tick()).toBe(true);
+  });
+
+  it("serializes competing multi-resource grants and never spends a fence twice", async () => {
+    const keys = ["scope3:one", "scope3:two"];
+    await getPool().query(`INSERT INTO compute_resource_policies(resource_key,capacity,per_tenant_capacity,source)
+      SELECT k,1,1,'disposable' FROM unnest($1::text[]) k`, [keys]);
+    const results = await Promise.allSettled(Array.from({ length: 12 }, (_, i) => acquireComputeResourceLeases({
+      resourceKeys: i%2 ? [...keys].reverse() : keys, requiredResourceKeys: keys,
+      ownerId: "scope3:race-" + i, tenantId: i%2 ? SEED_TENANT_ID : OTHER_TENANT_ID, workloadClass: "INTERACTIVE",
+    })));
+    const winners = results.flatMap(row => row.status === "fulfilled" ? [row.value] : []);
+    expect(winners).toHaveLength(1);
+    for (const row of results) if (row.status === "rejected") expect(row.reason).toBeInstanceOf(ComputeCapacityUnavailableError);
+    const first = winners[0]!;
+    expect(first.map(lease => lease.resourceKey)).toEqual(keys);
+    await releaseComputeResourceLeases(first, "fixture");
+    const next = await acquireComputeResourceLeases({ resourceKeys: keys, requiredResourceKeys: keys,
+      ownerId: "scope3:successor", tenantId: OTHER_TENANT_ID, workloadClass: "INTERACTIVE" });
+    expect(next.map(lease => lease.fence)).toEqual([2, 2]);
+    expect(await renewComputeResourceLeases(first)).toBe(false);
+    await releaseComputeResourceLeases(first, "stale");
+    expect(await renewComputeResourceLeases(next)).toBe(true);
+    await releaseComputeResourceLeases(next, "fixture");
+  });
+
   it("cannot publish a retry from an expired physical delivery, even before takeover", async () => {
     await enqueue("process_instruction", SEED_TENANT_ID);
     const queue = queueFor("INTERACTIVE", async () => {
@@ -802,6 +861,8 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
     expect(await reserve("competing")).toMatchObject({ allowed: false, granted: 1, used: 3 });
     expect(await releaseBudget(SEED_TENANT_ID, provider, "calls", 2, day, "owned")).toBe(1);
     expect(await releaseBudget(SEED_TENANT_ID, provider, "calls", 2, day, "owned")).toBe(1);
+    expect(await reserve("owned")).toMatchObject({ allowed: false, granted: 0, used: 1 });
+    await expect(reserveBudget(SEED_TENANT_ID, provider, "calls", 3, 1, "2026-02-30")).rejects.toThrow("Invalid provider budget");
   });
 
   it("reserves model capacity for foreground and enforces per-tenant limits", async () => {

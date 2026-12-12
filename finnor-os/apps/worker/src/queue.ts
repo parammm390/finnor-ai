@@ -114,6 +114,12 @@ function classClaimSql(scoped: boolean): string {
          AND eligible.status='queued' AND eligible.run_at<=now()
          ${scoped ? "AND eligible.tenant_id=$5::uuid AND eligible.id=$6::uuid" : ""}
          AND (eligible.type,eligible.protocol_version) IN (SELECT type,version FROM supported)`;
+  const protectedTypes = `('observe_external_effect','reconciliation','process_work_event_wait_deadline',
+    'recover_standing_settlement','scan_approval_expiry','prove_exact_execution_v1')`;
+  const aged = (alias: string) => `${alias}.run_at<=now()-make_interval(secs=>$3::int)`;
+  // Every fourth tenant grant offers the oldest protection job a turn even
+  // against a permanently aged backlog. Other grants retain aging and the
+  // priority bands. An unused turn falls through without reserving a worker.
   return `
   WITH supported AS MATERIALIZED (
     SELECT type,"protocolVersion" AS version
@@ -122,28 +128,30 @@ function classClaimSql(scoped: boolean): string {
   SELECT j.id,j.tenant_id AS "tenantId",j.type,j.protocol_version AS "protocolVersion",
          s.tenant_key AS "tenantKey"
     FROM compute_tenant_claim_state s
-    JOIN LATERAL (
-      SELECT eligible.id,eligible.tenant_id,eligible.type,eligible.protocol_version,eligible.priority,
-             eligible.run_at<=now()-make_interval(secs=>$3::int) AS aged
-        FROM jobs eligible ${eligible}
-       ORDER BY CASE WHEN eligible.run_at<=now()-make_interval(secs=>$3::int) THEN eligible.run_at END NULLS LAST,
-                eligible.priority DESC,
-                (eligible.run_at>now()-make_interval(secs=>$3::int) AND eligible.type IN (
-                  'run_workflow_step_v2','run_workflow_step_v3','observe_external_effect','reconciliation',
-                  'process_work_event_wait_deadline','recover_standing_settlement','scan_approval_expiry',
-                  'prove_exact_execution_v1')) DESC,
-                eligible.run_at,eligible.id
-       LIMIT 1
-    ) j ON true
+    JOIN jobs j ON j.id=coalesce(
+      CASE WHEN s.claim_count%4=3 THEN (
+        SELECT eligible.id FROM jobs eligible ${eligible} AND eligible.type IN ${protectedTypes}
+        ORDER BY eligible.run_at,eligible.id LIMIT 1
+      ) END,
+      (SELECT eligible.id FROM jobs eligible ${eligible} AND ${aged("eligible")}
+       ORDER BY eligible.run_at,eligible.priority DESC,eligible.id LIMIT 1),
+      (SELECT eligible.id FROM jobs eligible ${eligible}
+       ORDER BY eligible.priority DESC,
+                (eligible.type IN ${protectedTypes} OR eligible.type IN ('run_workflow_step_v2','run_workflow_step_v3')) DESC,
+                eligible.run_at,eligible.id LIMIT 1)
+    )
    WHERE s.workload_class=$2
      ${scoped ? "AND s.tenant_key=$5::uuid::text" : ""}
      AND (SELECT count(*) FROM jobs active
            WHERE active.workload_class=$2 AND active.tenant_key=s.tenant_key
              AND active.status='running')<$4::int
-   ORDER BY j.aged DESC,
-            CASE WHEN NOT j.aged THEN CASE WHEN j.priority>=100 THEN 0 WHEN j.priority>=50 THEN 1 ELSE 2 END END,
+   ORDER BY CASE WHEN ${aged("j")} OR (s.claim_count%4=3 AND j.type IN ${protectedTypes}) THEN -1
+                 -- Limit priority inversion across tenants. After 100ms the
+                 -- oldest due peer competes in the top fresh band. The
+                 -- durable cursor breaks ties, including across restarts.
+                 WHEN j.run_at<=now()-interval '100 milliseconds' OR j.priority>=100 THEN 0 WHEN j.priority>=50 THEN 1 ELSE 2 END,
             s.last_claimed_at NULLS FIRST,s.tenant_key
-   FOR UPDATE OF s SKIP LOCKED
+   FOR UPDATE OF s,j SKIP LOCKED
    LIMIT 1`;
 }
 
@@ -491,25 +499,40 @@ export class JobQueue {
         }
         const claimToken = randomUUID();
         const claimed = await client.query(
-          `UPDATE jobs
-              SET status = 'running', attempts = attempts + 1, started_at = clock_timestamp(),
-                  lease_owner = $2,
-                  lease_expires_at = clock_timestamp() + ($3 || ' seconds')::interval,
-                  lease_heartbeat_at = clock_timestamp(),claim_token=$4,
-                  claim_fence=claim_fence+1,retry_safety=$5,
-                  tenant_id=coalesce(tenant_id,$6::uuid)
-            WHERE id=$1 AND status='queued' AND protocol_version=$7 AND run_at<=clock_timestamp()
-              AND tenant_id IS NOT DISTINCT FROM $6::uuid AND type=$9
-              AND ($8::text IS NULL OR (SELECT count(*) FROM jobs active
-                 WHERE active.workload_class=$8 AND active.tenant_key=$10 AND active.status='running')<$11::int)
-              AND ($8::text IS NULL OR workload_class=$8::text)
-          RETURNING id,tenant_id AS "tenantId",type,payload,payload::text AS "exactPayloadJson",attempts,
-                    max_attempts AS "maxAttempts",protocol_version AS "protocolVersion",
-                    retry_safety AS "retrySafety",claim_token AS "claimToken",
-                    claim_fence AS "claimFence",workload_class AS "workloadClass",
-                    (extract(epoch FROM started_at)*1000000)::bigint::text AS "originalClaimAcquiredUtcMicros",
-                    (extract(epoch FROM lease_expires_at)*1000000)::bigint::text AS "originalClaimExpiresUtcMicros"`,
-          [candidate.id, this.instanceId, String(this.leaseSeconds), claimToken,
+          `WITH claimed AS (
+             UPDATE jobs
+                SET status='running',attempts=attempts+1,started_at=statement_timestamp(),
+                    lease_owner=$2,lease_expires_at=statement_timestamp()+make_interval(secs=>$3::int),
+                    lease_heartbeat_at=statement_timestamp(),claim_token=$4,
+                    claim_fence=claim_fence+1,retry_safety=$5
+              WHERE id=$1 AND status='queued' AND protocol_version=$7 AND run_at<=clock_timestamp()
+                AND tenant_id IS NOT DISTINCT FROM $6::uuid AND type=$9
+                AND ($8::text IS NULL OR (workload_class=$8 AND tenant_key=$10 AND
+                  (SELECT count(*) FROM jobs active WHERE active.workload_class=$8
+                     AND active.tenant_key=$10 AND active.status='running')<$11::int))
+              RETURNING id,tenant_id,type,payload,attempts,max_attempts,protocol_version,retry_safety,
+                        claim_token,claim_fence,workload_class,started_at,lease_expires_at
+           ), advanced AS (
+             UPDATE compute_tenant_claim_state
+                SET last_claimed_at=clock_timestamp(),claim_count=claim_count+1,updated_at=clock_timestamp()
+              WHERE workload_class=$8 AND tenant_key=$10 AND EXISTS (SELECT FROM claimed)
+              RETURNING tenant_key
+           ), delivery AS (
+             INSERT INTO job_delivery_attempts(
+               job_id,tenant_id,claim_token,claim_fence,worker_id,protocol_version,retry_safety,outcome
+             )
+             SELECT id,tenant_id,claim_token,claim_fence,$2,protocol_version,retry_safety,'running'
+               FROM claimed WHERE $8 IS NULL OR EXISTS (SELECT FROM advanced)
+             RETURNING id
+           )
+           SELECT c.id,tenant_id AS "tenantId",type,payload,payload::text AS "exactPayloadJson",attempts,
+                  max_attempts AS "maxAttempts",protocol_version AS "protocolVersion",
+                  retry_safety AS "retrySafety",claim_token AS "claimToken",claim_fence AS "claimFence",
+                  workload_class AS "workloadClass",delivery.id AS "deliveryAttemptId",
+                  (extract(epoch FROM started_at)*1000000)::bigint::text AS "originalClaimAcquiredUtcMicros",
+                  (extract(epoch FROM lease_expires_at)*1000000)::bigint::text AS "originalClaimExpiresUtcMicros"
+             FROM claimed c CROSS JOIN delivery`,
+          [candidate.id, this.instanceId, this.leaseSeconds, claimToken,
             registration.contract.retrySafety, candidate.tenantId, candidate.protocolVersion, this.workloadClass,
             candidate.type, candidate.tenantKey, this.tenantInflightLimit],
         );
@@ -517,31 +540,16 @@ export class JobQueue {
           await client.query("ROLLBACK");
           return false;
         }
-        if (this.workloadClass) {
-          await client.query(
-            `UPDATE compute_tenant_claim_state
-                SET last_claimed_at=clock_timestamp(),claim_count=claim_count+1,updated_at=clock_timestamp()
-              WHERE workload_class=$1 AND tenant_key=$2`,
-            [this.workloadClass, candidate.tenantKey],
-          );
-        }
-        // PostgreSQL bigint values arrive as decimal strings. Normalize at the
-        // queue boundary so every handler receives the declared numeric fence.
-        const rawClaim = claimed.rows[0] as Omit<ClaimedJob, "deliveryAttemptId" | "claimFence"> & { claimFence: number | string;
+        // Read the exact claimed payload and the new delivery together. The
+        // second statement after locking the tenant rechecks the in-flight cap
+        // with a fresh snapshot, including a just-committed concurrent claim.
+        const rawClaim = claimed.rows[0] as Omit<ClaimedJob, "claimFence"> & { claimFence: number | string;
           originalClaimAcquiredUtcMicros: string; originalClaimExpiresUtcMicros: string };
         const claimFence = Number(rawClaim.claimFence);
         if (!Number.isSafeInteger(claimFence) || claimFence < 1) {
           throw new Error("Durable job claim fence exceeds the supported integer range");
         }
-        const claimedJob: Omit<ClaimedJob, "deliveryAttemptId"> = { ...rawClaim, claimFence };
-        const delivery = await client.query<{ id: string }>(
-          `INSERT INTO job_delivery_attempts(
-             job_id,tenant_id,claim_token,claim_fence,worker_id,protocol_version,retry_safety,outcome
-           ) VALUES($1,$2,$3,$4,$5,$6,$7,'running') RETURNING id`,
-          [claimedJob.id, claimedJob.tenantId, claimedJob.claimToken, claimedJob.claimFence,
-            this.instanceId, claimedJob.protocolVersion, claimedJob.retrySafety],
-        );
-        job = { ...claimedJob, deliveryAttemptId: delivery.rows[0]!.id };
+        job = { ...rawClaim, claimFence };
         captureActualInitialJobClaim(job, {
           schema: "finnor.specialist.actual-initial-job-claim.v1", jobId: job.id,
           deliveryAttemptId: job.deliveryAttemptId, claimFence: job.claimFence, workerId: this.instanceId,
