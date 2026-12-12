@@ -95,10 +95,12 @@ export interface PriceLeakageValidation {
 export interface PriceLeakageClose {
   financeSignoffRef: EconomicRef;
   comparisonRef: EconomicRef | null;
+  /** Through when the finance owner observed reversals, separately from the first-year accrual cut. */
+  observationThroughAt?: string;
 }
 
 export interface PriceLeakageAccountingBasis {
-  kind: 'POSTING' | 'REVERSAL' | 'IMPLEMENTATION' | 'LOST_BUSINESS' | 'OPERATING_EFFORT';
+  kind: 'POSTING' | 'REVERSAL' | 'IMPLEMENTATION' | 'LOST_BUSINESS' | 'OPERATING_EFFORT' | 'PROGRAMME_COST';
   destinationRef: EconomicRef;
   reversesLineId: string | null;
   /** Distinguishes the effect from the finance journal's own canonicalObjectId. */
@@ -206,6 +208,9 @@ export interface FieldTestExecutionOutcome {
   manualAttestationRef: EconomicRef | null;
   overrideOrFailureNote: string | null;
   partialEffectRatio: string | null;
+  /** Explicit null records an offer that never created a Work. */
+  originalWorkId?: string | null;
+  originalEffect?: {workId: string; effectId: string; semanticHash: string; reservationRef: EconomicRef};
 }
 
 export interface FieldTestAccountingLine {

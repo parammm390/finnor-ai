@@ -242,6 +242,9 @@ const executionOutcomeSchema = z
     manualAttestationRef: R.nullable(),
     overrideOrFailureNote: T.nullable(),
     partialEffectRatio: D.nullable(),
+    originalWorkId: z.string().uuid().nullable().optional(),
+    originalEffect: z.object({ workId: z.string().uuid(), effectId: z.string().uuid(),
+      semanticHash: z.string().regex(/^[a-f0-9]{64}$/), reservationRef: R }).strict().optional(),
   })
   .strict();
 
@@ -261,7 +264,7 @@ const accountingLineSchema = z
     controllerSignoffRef: R.nullable(),
     supersedesLineId: T.max(256).nullable(),
     priceLeakageBasis: z.object({
-      kind: z.enum(['POSTING', 'REVERSAL', 'IMPLEMENTATION', 'LOST_BUSINESS', 'OPERATING_EFFORT']),
+      kind: z.enum(['POSTING', 'REVERSAL', 'IMPLEMENTATION', 'LOST_BUSINESS', 'OPERATING_EFFORT', 'PROGRAMME_COST']),
       destinationRef: R,
       reversesLineId: T.max(256).nullable(),
       supplierCredit: z.object({ effectId: z.string().uuid(), receiptDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/), claimBindingRef: R }).strict().optional(),
@@ -338,7 +341,7 @@ const resolutionSchema = z
 const priceValidationSchema = z.object({
   interventionId: T.max(256), validatedAt: DT, contractRef: R, fulfillmentRef: R, invoiceRef: R, reviewerRef: R,
 }).strict();
-const priceCloseSchema = z.object({ financeSignoffRef: R, comparisonRef: R.nullable() }).strict();
+const priceCloseSchema = z.object({ financeSignoffRef: R, comparisonRef: R.nullable(), observationThroughAt: DT.optional() }).strict();
 export const parsePriceLeakageValidation = (v: unknown): PriceLeakageValidation =>
   immutableEconomic(priceValidationSchema.parse(v));
 export const parsePriceLeakageClose = (v: unknown): PriceLeakageClose =>

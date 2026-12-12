@@ -1,6 +1,9 @@
 import {describe,it,expect} from 'vitest';
 import {evaluateCash,compareRealized,economicHeadroom,exactUsdMinor,type ProgrammePlan,type FinanceClose,type BankClose,
-  type ComparisonClose,type HeadroomModel,controlPoint,type ControlTrace,controlTraceAtClosedCut} from '../../packages/epistemic-runtime/src/field-programme';
+  type ComparisonClose,type HeadroomModel,controlPoint,type ControlTrace,controlTraceAtClosedCut,
+  evaluateOperatingAccount, fieldJournalKey} from '../../packages/epistemic-runtime/src/field-programme';
+import type { FieldTestAccountingLine, FieldTestExecutionOutcome, FieldTestMandate, FieldTestReconciliationResult }
+  from '../../packages/shared-types/src/field-test-attribution';
 
 const day=86400000, time=Date.parse('2027-01-01T00:00:00.000Z'), ts=(offset:number)=>new Date(time+offset).toISOString();
 const h=(n:number)=>n.toString(16).padStart(64,'0'), ref={owner:'owner',id:'unit',version:'1',contentDigest:h(0)};
@@ -27,7 +30,7 @@ describe('Stage 4 separate realized/cash denominators',()=>{
     const {f,b}=make([e('draw',1,'DEBT_PRINCIPAL','50'),e('purchase',2,'INVESTING','-40',{capitalDeployedMinor:'40',fundedMinor:'40'}),
       e('lock',3,'RESTRICT','-20'),close1,e('release',day+1,'RELEASE','20'),e('sale',day+2,'INVESTING','100',{withoutPolicyNetMinor:'35'}),
       e('repay',day+3,'DEBT_PRINCIPAL','-50'),close2],[['150','0'],['110','0'],['90','20'],['90','20'],['110','0'],['210','0'],['160','0'],['160','0']]);
-    expect(evaluateCash(plan,f,b)).toEqual({reasons:[],eventCount:8,incrementalMinor:'25',minUnrestrictedMinor:'90',
+    expect(evaluateCash(plan,f,b)).toEqual({reasons:[],reconciled:true,eventCount:8,incrementalMinor:'25',minUnrestrictedMinor:'90',
       peakFundedMinor:'40',grossDeployedMinor:'40',peakStressLossMinor:'0',peakOutstandingMinor:'0'});
   });
   it('does not report one trillion in and 1.1 trillion out as positive cash',()=>{
@@ -114,6 +117,69 @@ describe('Stage 4 separate realized/cash denominators',()=>{
     expect(exactUsdMinor('90071992547409.93')).toBe(9007199254740993n);
     expect(exactUsdMinor('-10.2000')).toBe(-1020n);expect(exactUsdMinor('1.001')).toBeNull();
   });
+});
+
+describe('Stage 4 original Work and signed operating bill', () => {
+  const predecessor = '00000000-0000-4000-8000-000000000001';
+  const work = '00000000-0000-4000-8000-000000000002';
+  const refused = '00000000-0000-4000-8000-000000000003';
+  const verifiedEffect = '00000000-0000-4000-8000-000000000004';
+  const reservationRef = {...ref, owner: 'S5', id: 'resource-reservation'};
+  const destinationReadbackRef = {...ref, owner: 'DESTINATION_SOURCE', id: 'destination'};
+  const ledgerRef = (id: string) => ({...ref, owner: 'FINANCIAL_SOURCE', id: fieldJournalKey(ref, id)});
+  function fixture() {
+    const enrolled = [{interventionId: 'resolved', arm: 'FINNOR'}, {interventionId: 'refused', arm: 'FINNOR'},
+      {interventionId: 'incumbent', arm: 'CONTROL'}];
+    const m = {periodStartAt: ts(day), periodEndAt: ts(2 * day), priceLeakagePilot: {ledgerDestinationRef: ref, eligibleLines: enrolled}} as FieldTestMandate;
+    const p: ProgrammePlan = {...plan, tailEndExclusiveAt: ts(3 * day), admission: {cashStartsAt: ts(0), predecessorWorkIds: [predecessor],
+      incumbent: {id: 'team', operator: 'equipped team', operatingPolicyRef: ref, staffingAndTools: 'metered operator and tool stack', fullyLoadedOperatingBudgetMinor: '100'},
+      sources: {BUSINESS_OWNER: ref, FINANCIAL_SOURCE: ref, TREASURY_SOURCE: ref, CONTROL_SOURCE: ref}}};
+    const {f} = make([e('setup', 1, 'OPERATING', '-9'), e('service', day + 1, 'OPERATING', '-8'),
+      e('refund', 2 * day + 1, 'OPERATING', '-5')], [['91','0'], ['83','0'], ['78','0']]);
+    const outcomes = [
+      {interventionId: 'resolved', status: 'VERIFIED_READBACK', providerReadbackRef: destinationReadbackRef, originalWorkId: work,
+        originalEffect: {workId: work, effectId: verifiedEffect, semanticHash: h(40), reservationRef}},
+      {interventionId: 'refused', status: 'REFUSED', originalWorkId: refused},
+      {interventionId: 'incumbent', status: 'NONADOPTED', originalWorkId: null},
+    ] as FieldTestExecutionOutcome[];
+    const result = {fieldAttributionLedger: {interventions: outcomes.map(outcome => ({interventionId: outcome.interventionId,
+      executionVerified: !!outcome.originalEffect, executionStatus: outcome.status}))}} as FieldTestReconciliationResult;
+    const journalLine = {lineId: 'labor', canonicalObjectId: 'labor', interventionId: 'refused', currency: 'USD',
+      reportingEntityId: 'unit', accrualAt: ts(day + 1), periodCloseAt: ts(day + 1), recognitionClass: 'INCREMENTAL_COST',
+      sourceRef: ledgerRef('labor'), amount: {lower: '0.08', upper: '0.08'}, costCategory: 'HUMAN',
+      controllerSignoffRef: null, supersedesLineId: null} satisfies FieldTestAccountingLine;
+    const account: NonNullable<FinanceClose['operatingAccount']> = {
+      cases: [{interventionId: 'resolved', workId: work, destinationReadbackRef,
+        effect: {id: verifiedEffect, semanticHash: h(40), reservationRef}},
+      {interventionId: 'refused', workId: refused, destinationReadbackRef: null, effect: null},
+      {interventionId: 'incumbent', workId: null, destinationReadbackRef: null, effect: null}],
+      coveredWorkIds: [predecessor, work, refused],
+      costs: [{canonicalId: 'setup', workId: predecessor, accruedAt: ts(1), kind: 'OPERATING', amountMinor: '9',
+        sourceRef: ledgerRef('setup'), cashPayments: [{eventId: 'setup', amountMinor: '9'}]},
+      {canonicalId: 'labor', workId: refused, accruedAt: ts(day + 1), kind: 'OPERATING', amountMinor: '8',
+        cashPayments: [{eventId: 'service', amountMinor: '8'}]},
+      {canonicalId: 'late-reversal', workId: work, accruedAt: ts(2 * day + 1), kind: 'REVERSAL', amountMinor: '5',
+        sourceRef: ledgerRef('late-reversal'), cashPayments: [{eventId: 'refund', amountMinor: '5'}]}],
+    };
+    return {p, m, f: {...f, from: ts(0), untilExclusive: ts(3 * day), operatingAccount: account}, result, outcomes, account, lines: [journalLine]};
+  }
+  it('charges 9 predecessor and 5 tail cents, while the 8 refused-Work cents stay in the first-year books', () => {
+    const {p,m,f,result,outcomes,lines} = fixture();
+    expect(evaluateOperatingAccount(p,m,f,result,outcomes,lines)).toEqual({reasons: [], outsideYearChargeMinor: 14n});
+  });
+  it.each(['cohort', 'predecessor', 'effect', 'receipt', 'overlap', 'cash', 'book', 'cut'])(
+    'withholds an inconsistent operating account for %s', issue => {
+      const {p,m,f,result,outcomes,lines,account} = fixture();
+      if (issue === 'cohort') account.cases.pop();
+      if (issue === 'predecessor') account.coveredWorkIds.shift();
+      if (issue === 'effect') account.cases[0]!.effect!.semanticHash = h(41);
+      if (issue === 'receipt') account.cases[0]!.destinationReadbackRef = {...destinationReadbackRef, id: 'sibling'};
+      if (issue === 'overlap') account.costs.push({...account.costs[0]!});
+      if (issue === 'cash') account.costs[1]!.cashPayments[0]!.eventId = 'setup';
+      if (issue === 'book') account.costs.splice(1, 1);
+      if (issue === 'cut') account.costs.at(-1)!.accruedAt = ts(3 * day);
+      expect(evaluateOperatingAccount(p,m,f,result,outcomes,lines).reasons.length).toBeGreaterThan(0);
+    });
 });
 
 describe('prospective upper bound, never realized wealth',()=>{

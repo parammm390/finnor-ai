@@ -16,10 +16,11 @@ implementation supports design-based cluster controls, USD, one reporting
 entity, complete UTC fiscal days and a separately registered cash/reversal
 tail. There is no extrapolation across companies, currencies or partial years.
 
-Five distinct locally authorised principals must exist in the reviewed S6
+Six distinct locally authorised principals must exist in the reviewed S6
 transport policy: the actual `BUSINESS_OWNER`, `FINANCIAL_SOURCE`,
-`INDEPENDENT_VALUER`, `TREASURY_SOURCE` and `CONTROL_SOURCE` (the equipped
-operator's independent primary recorder). The corresponding owner/principal
+`INDEPENDENT_VALUER`, `TREASURY_SOURCE`, `DESTINATION_SOURCE` and
+`CONTROL_SOURCE` (the equipped operator's independent primary recorder).
+The corresponding owner/principal
 pairs and `rightsRef` are bound on the existing field mandate. The signed
 finance and evaluator refs name their respective authorities. Source origin
 and transport protection are verified separately; describing a disposable
@@ -44,6 +45,21 @@ tenant/principal checks, database-time prospective fence and idempotency. In
 production the source evidence must originate in the independently reviewed
 field protection domain. Four correctly signed fixture sources are only
 enough to exercise a shadow registration.
+
+Protected registration also requires `plan.admission`. Set `cashStartsAt` to
+the first covered UTC date, including work and outlays incurred before the
+reporting year. Include every original predecessor Work ID and the selected
+equipped incumbent's operating policy, actual staffing and tools, and fully
+loaded budget. The exact incumbent preimage hashes to its registered stack
+digest. The business owner binds the cohort, permission grant and destination.
+Finance binds the legal entity, prior revenue, waterfall and accounting basis.
+Treasury binds the approved, already available resource and downside limits.
+The control recorder binds the incumbent to the same eligible roster and
+operating constraints. Each publishes its exact `programmeAdmissionClaims`
+record under its own reviewed source role before the period opens. Add their
+references to `plan.admission.sources` before signing the four programme
+endorsements. The Work owner must be able to read the original predecessor
+Works under current rights. Legacy shadow records stay readable.
 
 ### Before spending capital: falsify insufficient headroom
 
@@ -78,20 +94,35 @@ asset or duty. No aggregate claim is emitted by this implementation.
 The existing S7 append, reconcile and signed source routes remain the owners
 of intervention/effect evidence, incurred cost, realized results, causal
 identification, losers/refusals, costs and corrections. One closed causal
-S7 assessment must be current for the registered reporting entity, exact full
-year and first $100B prior revenue / $1T incremental **net-profit** target.
-This adapter does not assign revenue or AP credits to income on its own.
+S7 assessment must be current for the registered reporting entity and exact
+first-year accrual cut. Finance separately signs `observationThroughAt` equal to
+the registered tail end in its S7 close. The signer must have observed that
+cut by the time it publishes. Finance includes programme costs in the S7 close
+and records any tail restatement of the first-year accounts in S7. Incremental
+costs booked outside the year reduce the Stage 4 economic result separately.
 
 For the same programme and S7 assessment the primary owners separately publish:
 
 1. TREASURY_SOURCE: the complete opening unrestricted/restricted balance and
    independently observed **material-event** bank checkpoints plus one final
-   daily UTC checkpoint for each date through the last cash-tail day.
+   daily UTC checkpoint for each date from `cashStartsAt` through the last
+   cash-tail day. Sign `exposureDigest` over the corresponding opening and
+   dated funded exposure, stress, obligations and gross deployment.
 2. FINANCIAL_SOURCE: typed financing, operating, investing, restriction and
    risk events, the fixed no-FINNOR cash contrast, gross deployment, funded
    exposure, stress and outstanding obligations. Finance binds the exact bank
    ref, signs coverage and ownership, and attests losses, cost, tax, reversal
    and exclusivity against the same S7 assessment. Unknown cash is not zero.
+   Its `operatingAccount` lists every offered case and exact `originalWorkId`
+   from its S7 outcome, including refusals and offers with no resulting Work.
+   The destination owner signs the independently observed S7 outcome with
+   the original Work, effect hash and S5 reservation for a verified effect.
+   Readback checks the native Work, Business Effect and settled S5 consumption.
+   Include predecessor and offered Work in `coveredWorkIds`. Join each cost or
+   reversal to its canonical S7 journal line or to a separate finance-signed
+   pre-year or tail charge, with the exact cash payments where paid. Use
+   `fieldJournalKey` for the immutable journal object across mandates and
+   `outsideYearChargeClaim` for a separately signed outside-year charge.
 3. CONTROL_SOURCE: one primary equipped stack trace per registered contender,
    under its unique immutable `controlTraceKey`. List every eligible case,
    its receipt and disposition, recognized operating result, without-policy
@@ -113,11 +144,19 @@ current consent/registered issuers, matched immutable source preimages,
 cohort arithmetic, and S7 assessment freshness. Any missing owner, time,
 positive qualified comparator, complete field/cash evidence, prior revenue,
 pre-intervention commitment, risk limit, or final realized threshold keeps the
-gate **OPEN** and the cash/profit/ratio claim **null**. An independent corrected
+gate **OPEN** and the final cash, profit and ratio headlines **null**. An independent corrected
 S7 correction invalidates the old conclusion. Reconcile its successor, then
 obtain a new separately signed set of terminal records under the deterministic
 slots for that specific assessment. Old evidence cannot be attached to a revision.
 There is no automatic economic re-recognition. Readback success is not permission to spend, book, or aggregate.
+
+After independent field reconciliation, `fieldOutcome` can report the bounded
+site's measured first-year books, attributable range after all offered costs,
+and dated cash, including a breached downside limit or a sub-target result.
+The final gate still requires the original $100B baseline, $1T target, matched
+100× result and all downside limits. The comparator close is optional on the
+field outcome read and remains required for the final gate. The single-site
+screen withholds overlapping exposure until disjoint settlement is established.
 
 An arithmetic pass requires positive lifecycle *incremental* cash (excluding
 debt/equity principal and restricted-cash transfers), no interim floor,
@@ -138,7 +177,7 @@ From `finnor-os` with the repository-locked dependencies and matching Node
     node node_modules/vitest/vitest.mjs run tests/unit/field-programme.test.ts tests/unit/supplier-credit-finance.test.ts tests/unit/price-leakage-value.test.ts tests/unit/price-leakage-attribution.test.ts tests/unit/price-leakage-revision.test.ts --maxWorkers=1 --no-file-parallelism
     node node_modules/typescript/bin/tsc --noEmit -p tsconfig.field-programme.json
 
-The replay provisions two separate local tenants, role-scoped S6 receipts,
+The replay provisions the original two separate local tenants, role-scoped S6 receipts,
 signed HTTP sessions (no auth bypass) and a disposable PostgreSQL. Its
 generated contracts and 12-month future-looking journal/trace samples are
 deliberate negative controls. No days elapse by changing either production

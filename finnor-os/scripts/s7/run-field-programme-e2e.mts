@@ -1,4 +1,4 @@
-/** Signed normal HTTP handlers with a new disposable DB, five distinct S6
+/** Signed normal HTTP handlers with a new disposable DB, six distinct S6
  * principals per fixture site and no external connector or live cash. */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -8,7 +8,8 @@ import { createNativeOwnerDatabase } from './native-owner-database.mjs';
 import { createEconomicLedger } from './ledger-fixture.mjs';
 import { browserHttpFixture } from '../v2/browser-http-fixture.mjs';
 import { economicHash } from '../../packages/epistemic-runtime/src/economic-attribution';
-import { programmeRoles,programmeIntent,closeKey,controlTraceKey,type ProgrammePlan,type ProgrammeRole } from '../../packages/epistemic-runtime/src/field-programme';
+import { admissionRoles, programmeAdmissionClaims, programmeExposureDigest, fieldJournalKey, outsideYearChargeClaim,
+  programmeRoles,programmeIntent,closeKey,controlTraceKey,type ProgrammePlan,type ProgrammeRole,type FinanceClose } from '../../packages/epistemic-runtime/src/field-programme';
 import type { EconomicRef } from '../../packages/shared-types/src/economic-attribution';
 import type { FieldTestMandate } from '../../packages/shared-types/src/field-test-attribution';
 const iso=(n:number)=>new Date(n).toISOString(),day=86400000;
@@ -17,23 +18,33 @@ const output=process.argv[2];if(!output)throw Error('Provide a private local evi
 const db=await createNativeOwnerDatabase(),sites:Array<Record<string,unknown>>=[];
 try {
   for(const siteId of ['generated-a','generated-b']){
-    const tenant=randomUUID(),actor=randomUUID(),other=randomUUID(),finance=randomUUID(),causal=randomUUID(),treasury=randomUUID(),control=randomUUID();
+    const tenant=randomUUID(),actor=randomUUID(),other=randomUUID(),finance=randomUUID(),causal=randomUUID(),treasury=randomUUID(),control=randomUUID(),destination=randomUUID();
+    const predecessor = randomUUID();
     await db.admin.query('INSERT INTO finnor_os.tenants(id,name) VALUES($1,$2)',[tenant,siteId]);
     await db.admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role,status) VALUES($1,$3,$4,'owner','active'),($2,$3,$5,'owner','active')",
       [actor,other,tenant,actor+'@example.invalid',other+'@example.invalid']);
-    const ledger=await createEconomicLedger(tenant,actor,causal,{financialPrincipal:finance,treasuryPrincipal:treasury,controlPrincipal:control,rightsRef:'generated-site-rights:'+siteId});
+    await db.admin.query("INSERT INTO finnor_os.works (id,tenant_id,initial_channel,initial_instruction,created_by) VALUES($1,$2,'text','Fixture predecessor work',$3)",
+      [predecessor, tenant, actor]);
+    const ledger=await createEconomicLedger(tenant,actor,causal,{financialPrincipal:finance,treasuryPrincipal:treasury,controlPrincipal:control,
+      destinationPrincipal:destination,rightsRef:'generated-site-rights:'+siteId});
     const http=await browserHttpFixture(db.admin,tenant,actor,other);
     const request=(op:string,body:unknown,who:'actor'|'other'|'anonymous'='actor')=>http.request('economic-outcomes/'+op,body,who);
     const ok=async(op:string,body:unknown)=>{const r=await request(op,body);assert.equal(r.status,200,op+': '+JSON.stringify(r.body));return r.body;};
-    const publish=async(owner:ProgrammeRole|'CONTROL_SOURCE',id:string,claim:unknown)=>{
-      const content={claim,sourceOrigin:'GENERATED_CHALLENGE',independent:owner!=='BUSINESS_OWNER'};
+    const witnesses: unknown[] = [];
+    const publish=async(owner:ProgrammeRole|'CONTROL_SOURCE'|'DESTINATION_SOURCE',id:string,claim:unknown)=>{
+      const content={claim,sourceOrigin:siteId==='generated-b'?'FIELD':'GENERATED_CHALLENGE',independent:owner!=='BUSINESS_OWNER'};
       const ref={owner,id,version:'generated-field-programme-v1',contentDigest:economicHash(content)};
-      await ledger.publish({...ref,content});return ref;
+      await ledger.publish({...ref,content});
+      const readback = await ledger.call('/references/'+encodeURIComponent(id));
+      assert.equal(readback.status, 200);
+      witnesses.push(readback.body);
+      return ref;
     };
     try{
       const roleRefs={} as Record<ProgrammeRole,EconomicRef>;
       for(const role of programmeRoles)roleRefs[role]=await publish(role,siteId+':identity:'+role,{role,siteId});
-      const issuer={BUSINESS_OWNER:actor,FINANCIAL_SOURCE:finance,INDEPENDENT_VALUER:causal,TREASURY_SOURCE:treasury};
+      const issuer={BUSINESS_OWNER:actor,FINANCIAL_SOURCE:finance,INDEPENDENT_VALUER:causal,TREASURY_SOURCE:treasury,
+        CONTROL_SOURCE:control,DESTINATION_SOURCE:destination};
       const m:FieldTestMandate={schema:'finnor.field-test-mandate.v1',version:'s7-field-test-net-profit-v1',semanticOwner:'S7',
         key:'shadow-mandate:'+siteId,episodeId:siteId,reportingEntityId:siteId,reportingEntityRef:roleRefs.BUSINESS_OWNER,
         accountingBasis:'Generated USD site; no real books or cash',currency:'USD',annualRevenueBaseline:'100000000000',targetAdditionalNetProfit:'1000000000000',
@@ -43,12 +54,14 @@ try {
         independentCausalReviewerRef:roleRefs.INDEPENDENT_VALUER,excludedGainCategories:['MARKET_GAIN','UNRELATED_ACQUISITION_GAIN'],correctionOf:null,
         priceLeakagePilot:{contractFamilyRef:roleRefs.BUSINESS_OWNER,eligibilityRuleRef:roleRefs.BUSINESS_OWNER,
           decisionRuleRef:roleRefs.BUSINESS_OWNER,ledgerDestinationRef:roleRefs.FINANCIAL_SOURCE,
-          sourceIssuers:[...programmeRoles.map(owner=>({owner,principalId:issuer[owner]})),{owner:'CONTROL_SOURCE',principalId:control}],
+          sourceIssuers:Object.entries(issuer).map(([owner,principalId])=>({owner,principalId})),
           reversalWindowDays:1,shadowUntil:iso(start),
           eligibleLines:['FINNOR','CONTROL'].map((arm,i)=>({interventionId:siteId+':'+i,invoiceLineId:siteId+':invoice:'+i,
             clusterId:siteId+':cluster:'+i,arm:arm as 'FINNOR'|'CONTROL',deadline:iso(start+day)}))}};
       const {ref:mandateRef}=await ok('register-field-test',{mandate:m,rightsRef:ledger.rights});
       const h=(s:string)=>economicHash({siteId,purpose:s,source:'GENERATED_CHALLENGE'});
+      const incumbent={id:'equipped-operator',operator:siteId+':generated-operator-team',operatingPolicyRef:roleRefs.INDEPENDENT_VALUER,
+        staffingAndTools:'Generated current operator with contract, billing and review fixtures',fullyLoadedOperatingBudgetMinor:'1000'};
       const plan:ProgrammePlan={schema:'finnor.field-programme-protocol.v1',currency:'USD',siteId,
         ownerWaterfallDigest:h('waterfall'),matchedEnvelopeDigest:h('matched-equipment-and-limits'),accountingPolicyDigest:h('operating-basis'),
         inferencePolicyDigest:h('predeclared-cluster-95-lower-upper-and-ITT'),permissionAndRiskScopeDigest:h('bounded-authorization'),
@@ -57,13 +70,25 @@ try {
           opportunities:['9000000000000','10000000000000'].map((v,i)=>({id:'bounded-opportunity:'+i,maxEligibleUnits:'10',netProfitUpperPerUnitMinor:v,
             minimumUse:[{resourceId:'shared-funded-slot',amount:'1'}]}))},
         liquidityFloorMinor:'10000',peakFundedLimitMinor:'50000',grossDeploymentLimitMinor:'80000',stressLossLimitMinor:'40000',outstandingLimitMinor:'12000',
-        tailEndExclusiveAt:iso(end.getTime()+day),challengers:[{id:'equipped-operator',role:'EQUIPPED_INCUMBENT',stackAndTermsDigest:h('operator')},
-          {id:'full-stack',role:'FULL_STACK_CHALLENGER',stackAndTermsDigest:h('challenger')}]};
+        tailEndExclusiveAt:iso(end.getTime()+day),challengers:[{id:'equipped-operator',role:'EQUIPPED_INCUMBENT',stackAndTermsDigest:economicHash(incumbent)},
+          {id:'full-stack',role:'FULL_STACK_CHALLENGER',stackAndTermsDigest:h('challenger')}],
+        admission:{cashStartsAt:iso(start-day),predecessorWorkIds:[predecessor],incumbent,
+          sources:{BUSINESS_OWNER:roleRefs.BUSINESS_OWNER,FINANCIAL_SOURCE:roleRefs.FINANCIAL_SOURCE,
+            TREASURY_SOURCE:roleRefs.TREASURY_SOURCE,CONTROL_SOURCE:roleRefs.INDEPENDENT_VALUER}}};
+      const claims = programmeAdmissionClaims(tenant, m, mandateRef, plan);
+      for (const role of admissionRoles) plan.admission!.sources[role] = await publish(role, siteId+':admission:'+role, claims[role]);
       const intent=programmeIntent(tenant,mandateRef,plan),endorsements={} as Record<ProgrammeRole,EconomicRef>;
       for(const role of programmeRoles)endorsements[role]=await publish(role,siteId+':protocol:'+role,{...intent,role});
       const reg={mandateRecordId:mandateRef.id,plan,endorsements};
       const wrong=await request('register-field-programme',{...reg,endorsements:{...endorsements,FINANCIAL_SOURCE:roleRefs.FINANCIAL_SOURCE}});
       assert.equal(wrong.status,400);assert.equal(wrong.body.code,'FIELD_PROGRAMME_PREINTERVENTION_ENDORSEMENT_UNVERIFIED');
+      const swappedPlan=structuredClone(plan);
+      swappedPlan.admission!.sources.TREASURY_SOURCE=roleRefs.TREASURY_SOURCE;
+      const swappedEndorsements={} as Record<ProgrammeRole,EconomicRef>;
+      for (const role of programmeRoles) swappedEndorsements[role]=await publish(role,siteId+':swapped:'+role,
+        {...programmeIntent(tenant,mandateRef,swappedPlan),role});
+      const swapped=await request('register-field-programme',{...reg,plan:swappedPlan,endorsements:swappedEndorsements});
+      assert.equal(swapped.status,400);assert.equal(swapped.body.code,'FIELD_PROGRAMME_OPERATING_ADMISSION_UNVERIFIED');
       const first=await ok('register-field-programme',reg), retry=await ok('register-field-programme',reg);
       assert.equal(retry.semanticReplay,true);assert.deepEqual(first.ref,retry.ref);assert.equal(first.payload.scope,'NON_FIELD_SHADOW');
       const rewrite=await request('register-field-programme',{...reg,plan:{...plan,liquidityFloorMinor:'1'}});
@@ -77,6 +102,8 @@ try {
       assert.equal(gate.registeredChallengers,2);assert.equal(gate.status,'OPEN');
       assert.equal(gate.lifecycleCash,null);assert.equal(gate.attributableProfitLowerMinor,null);assert.equal(gate.strongestControlUpperMinor,null);
       assert.ok(gate.reasons.includes('NO_LIVE_SITE_WITH_PROTECTED_FIELD_AUTHORIZATION'));
+      assert.ok(gate.reasons.includes('PROTECTED_OPERATING_ADMISSION_MISSING'));
+      assert.equal(gate.fieldOutcome,null);
       const asOf=iso(Date.now());
       const assessment=await ok('reconcile-field-test',{mandateRecordId:mandateRef.id,asOf,elapsedMonths:0,
         intendedActions:[],interventionChanges:[],authorizations:[],executionOutcomes:[],accountingLines:[],counterfactuals:[],opportunities:[],
@@ -89,20 +116,53 @@ try {
       assert.equal(hostileSlots.status,409);assert.equal(hostileSlots.body.code,'FIELD_PROGRAMME_CLOSE_SLOT_CONFLICT');
       // Real signed terminal documents, but EMPTY field evidence. Simulate a
       // future instant in the DOCUMENTS ONLY, never change server or DB clocks.
-      const binding={registrationRef:first.ref,assessmentRef:assessment.ref,matchedEnvelopeDigest:plan.matchedEnvelopeDigest,from:m.periodStartAt,untilExclusive:plan.tailEndExclusiveAt};
+      const binding={registrationRef:first.ref,assessmentRef:assessment.ref,matchedEnvelopeDigest:plan.matchedEnvelopeDigest,
+        from:plan.admission!.cashStartsAt,untilExclusive:plan.tailEndExclusiveAt};
       const e={fundedMinor:'0',stressedLossMinor:'0',outstandingMinor:'0'},funds={unrestrictedMinor:'10000',restrictedMinor:'0'};
-      const events=Array.from({length:(Date.parse(plan.tailEndExclusiveAt)-start)/day},(_,i)=>({id:'close:'+i,at:iso(start+(i+1)*day-1),kind:'DAILY_CLOSE',
+      const opened=Date.parse(binding.from);
+      const events: FinanceClose['events']=Array.from({length:(Date.parse(plan.tailEndExclusiveAt)-opened)/day},(_,i)=>({id:'close:'+i,at:iso(opened+(i+1)*day-1),kind:'DAILY_CLOSE',
         amountMinor:'0',withoutPolicyNetMinor:'0',capitalDeployedMinor:'0',...e}));
-      events.unshift({id:'generated-collection',at:iso(start+1),kind:'OPERATING',amountMinor:'1',withoutPolicyNetMinor:'0',capitalDeployedMinor:'0',...e});
+      const operating = (id: string, at: number, amountMinor: string): FinanceClose['events'][number] =>
+        ({id,at:iso(at),kind:'OPERATING',amountMinor,withoutPolicyNetMinor:'0',capitalDeployedMinor:'0',...e});
+      const setup=operating('generated-predecessor-outlay',opened+1,'-3');
+      const collection=operating('generated-collection',start+1,'1');
+      const refund=operating('generated-tail-refund',end.getTime()+1,'-2');
+      events.push(setup,collection,refund);
       // The second site's signed, reconciled bank series has no movement for
       // this risk snapshot. Its negative BAU amount must not improve cash.
-      if(siteId==='generated-b')events.splice(1,0,{id:'risk-not-cash',at:iso(start+2),kind:'RISK_ONLY',
+      if(siteId==='generated-b')events.push({id:'risk-not-cash',at:iso(start+2),kind:'RISK_ONLY',
         amountMinor:'0',withoutPolicyNetMinor:'-99999',capitalDeployedMinor:'0',...e});
-      const bank=await publish('TREASURY_SOURCE',closeKey(first.ref,assessment.ref,'bank'),{schema:'finnor.field-programme-bank-close.v1',...binding,entityId:siteId,currency:'USD',
-        opening:funds,checkpoints:events.map(v=>({eventId:v.id,at:v.at,...funds,unrestrictedMinor:'10001'})),fullPopulationDigest:h('entire-event-stream'),allMaterialEventsAndDailyCloses:true});
-      const fin=await publish('FINANCIAL_SOURCE',closeKey(first.ref,assessment.ref,'finance'),{schema:'finnor.field-programme-finance-close.v1',...binding,entityId:siteId,currency:'USD',
-        bankRef:bank,fullPopulationDigest:h('entire-event-stream'),opening:{...funds,...e},events,bookAndCashReconciled:true,costsLossesTaxAndReversalsClosed:true,
-        noOtherClaimOnTheseUnits:true,lossesAndNonadoptionIncluded:true});
+      events.sort((a,b)=>a.at.localeCompare(b.at));
+      const operatingAccount: NonNullable<FinanceClose['operatingAccount']>={
+        cases:m.priceLeakagePilot!.eligibleLines.map(line=>({interventionId:line.interventionId,workId:null,destinationReadbackRef:null,effect:null})),
+        coveredWorkIds:siteId==='generated-a'?[predecessor]:[],
+        costs:[{canonicalId:'fixture-setup',workId:predecessor,accruedAt:setup.at,kind:'OPERATING',amountMinor:'3',
+          cashPayments:[{eventId:setup.id,amountMinor:'3'}]},
+        {canonicalId:'fixture-refund',workId:null,accruedAt:refund.at,kind:'REVERSAL',amountMinor:'2',
+          cashPayments:[{eventId:refund.id,amountMinor:'2'}]}],
+      };
+      if (siteId==='generated-b') {
+        operatingAccount.cases[0] = {interventionId:m.priceLeakagePilot!.eligibleLines[0]!.interventionId,workId:predecessor,
+          destinationReadbackRef:await publish('DESTINATION_SOURCE',siteId+':wrong-readback',{schema:'generated-unrelated-readback'}),
+          effect:{id:randomUUID(),semanticHash:h('unrecorded-effect'),reservationRef:{owner:'S5',id:'generated-unheld-reservation',version:'v1',contentDigest:h('unheld')}}};
+      }
+      const financeCloseBody: FinanceClose={schema:'finnor.field-programme-finance-close.v1',...binding,entityId:siteId,currency:'USD',
+        bankRef:roleRefs.TREASURY_SOURCE,fullPopulationDigest:h('entire-event-stream'),opening:{...funds,...e},events,
+        bookAndCashReconciled:true,costsLossesTaxAndReversalsClosed:true,noOtherClaimOnTheseUnits:true,lossesAndNonadoptionIncluded:true,operatingAccount};
+      for (const charge of operatingAccount.costs) {
+        charge.sourceRef=await publish('FINANCIAL_SOURCE',fieldJournalKey(m.priceLeakagePilot!.ledgerDestinationRef,charge.canonicalId),
+          outsideYearChargeClaim(financeCloseBody,charge));
+      }
+      let free=BigInt(funds.unrestrictedMinor);
+      const bank=await publish('TREASURY_SOURCE',closeKey(first.ref,assessment.ref,'bank'),{schema:'finnor.field-programme-bank-close.v1',...binding,
+        entityId:siteId,currency:'USD',opening:funds,fullPopulationDigest:h('entire-event-stream'),allMaterialEventsAndDailyCloses:true,
+        exposureDigest:siteId==='generated-a'?programmeExposureDigest(financeCloseBody):h('unrelated-risk-cut'),
+        checkpoints:events.map(v=>({eventId:v.id,at:v.at,restrictedMinor:funds.restrictedMinor,unrestrictedMinor:String(free+=BigInt(v.amountMinor))}))});
+      financeCloseBody.bankRef=bank;
+      const fin=await publish('FINANCIAL_SOURCE',closeKey(first.ref,assessment.ref,'finance'),financeCloseBody);
+      const withoutComparison=await ok('read-field-programme',{registrationId:first.ref.id,assessmentId:assessment.ref.id,sources:{bank,finance:fin}});
+      assert.ok(withoutComparison.reasons.includes('POSITIVE_MATCHED_EQUIPPED_STACK_COMPARISON_MISSING'));
+      assert.equal(withoutComparison.fieldOutcome,null);
       const traces=await Promise.all(plan.challengers.map(async c=>{
         const trace={schema:'finnor.field-programme-control-trace.v1',...binding,id:c.id,stackAndTermsDigest:c.stackAndTermsDigest,
           eligiblePopulationRef:m.eligiblePopulationRef,currency:'USD',entityId:siteId,
@@ -118,9 +178,15 @@ try {
         inferencePolicyDigest:plan.inferencePolicyDigest,eligiblePopulationRef:m.eligiblePopulationRef,independentlyAcceptedFullPopulation:true,residualConfoundingUnresolved:false,
         controls:traces});
       const fake=await ok('read-field-programme',{registrationId:first.ref.id,assessmentId:assessment.ref.id,sources:{bank,finance:fin,comparison:comparator}});
-      for(const code of ['GENERATED_OR_UNPROTECTED_CLOSE_IS_NOT_FIELD_EVIDENCE','CLOSE_PREDATES_FINAL_OBSERVATION','PRIMARY_CONTROL_TRACE_OUTSIDE_SIGNED_CUT','S7_FULL_YEAR_ATTRIBUTABLE_NET_PROFIT_NOT_QUALIFIED']) assert.ok(fake.reasons.includes(code));
+      for(const code of ['GENERATED_OR_UNPROTECTED_CLOSE_IS_NOT_FIELD_EVIDENCE','CLOSE_PREDATES_FINAL_OBSERVATION','PRIMARY_CONTROL_TRACE_OUTSIDE_SIGNED_CUT',
+        'S7_FULL_YEAR_ATTRIBUTABLE_NET_PROFIT_NOT_QUALIFIED','FIELD_DESTINATION_OR_OUTSIDE_YEAR_SOURCE_UNVERIFIED',
+        'INCREMENTAL_LIFECYCLE_CASH_NOT_POSITIVE']) assert.ok(fake.reasons.includes(code), code);
       assert.equal(fake.reasons.includes('CASH_RISK_EVENT_HAS_MOVEMENT'),siteId==='generated-b');
+      assert.equal(fake.reasons.includes('FIELD_OFFERED_WORK_COST_COVERAGE_INCOMPLETE'),siteId==='generated-b');
+      assert.equal(fake.reasons.includes('FIELD_NATIVE_WORK_OR_RESERVATION_UNVERIFIED'),siteId==='generated-b');
+      assert.equal(fake.reasons.includes('TREASURY_EXPOSURE_CUT_UNPROVEN'),siteId==='generated-b');
       assert.equal(fake.status,'OPEN');assert.equal(fake.lifecycleCash,null);assert.equal(fake.strongestControlUpperMinor,null);
+      assert.equal(fake.fieldOutcome,null);
       assert.equal(fake.executionAuthorityGranted,false);assert.equal(fake.aggregateCreditGranted,false);
       assert.equal(fake.releaseAuthorityGranted,false);
       const restatedAt=iso(Date.now());
@@ -143,8 +209,11 @@ try {
       assert.equal(demoted.status,404);
       sites.push({siteId,postCorrectionStaleHeld:true,oldClosesOnRevisedAssessment:oldEvidence.status,demotedOwnerRead:demoted.status,scope:'GENERATED_CHALLENGE',signedOwnerGate:gate,generatedCompleteClose:fake,
         foreignRead:foreign.status,anonymousRead:noAuth.status,endorsementSubstitution:wrong.status,changedFrozenPlan:rewrite.status,
-        substitutedCloseSlot:hostileSlots.status,replaySameIdentity:retry.semanticReplay,signoffRoleCount:programmeRoles.length,distinctOwnerPrincipals:programmeRoles.length+1,primaryComparatorTraces:traces.length,
-        generatedBankCheckpoints:events.length,observed:http.observed});
+        substitutedAdmissionProof:swapped.status,substitutedCloseSlot:hostileSlots.status,replaySameIdentity:retry.semanticReplay,
+        signoffRoleCount:programmeRoles.length,distinctOwnerPrincipals:Object.keys(issuer).length,primaryComparatorTraces:traces.length,
+        generatedBankCheckpoints:events.length,observed:http.observed,signedEvidence:{tenant,issuer,rights:ledger.rights,
+          publicKey:ledger.publicKey,reviewerPublicKey:ledger.transportRoot,policy:ledger.policy,release:ledger.release,witnesses},
+        declaredSourceOrigin:siteId==='generated-b'?'FIELD':'GENERATED_CHALLENGE'});
     }finally{await http.close();await ledger.stop();}
   }
   await mkdir(output,{recursive:true});

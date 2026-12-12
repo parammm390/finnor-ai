@@ -107,6 +107,20 @@ function fixture(): FieldTestReconciliationInput {
 }
 
 describe('S7 price-leakage pilot', () => {
+  it('uses an independently observed reversal window without moving the first-year accounting cut', () => {
+    const input = fixture();
+    input.asOf = date(12);
+    expect(reconcileFieldTestAttribution(input).priceLeakage?.reasons).toContain('PRICE_REVERSAL_WINDOW_OPEN');
+    input.priceLeakage!.close!.observationThroughAt = date(13);
+    expect(reconcileFieldTestAttribution(input).priceLeakage?.reasons).toContain('PRICE_REVERSAL_OBSERVATION_CUT_UNPROVEN');
+    input.evidence.find(e => e.ref.id === financeSignoffRef.id)!.knowledgeAt = date(14);
+    expect(priceLeakageFinanceClaim(input).observationThroughAt).toBe(date(13));
+    const supported = reconcileFieldTestAttribution(input);
+    expect(supported.asOf).toBe(date(12));
+    expect(supported.priceLeakage?.reasons).toEqual([]);
+    expect(supported.fieldAttributionLedger.attributableNetProfitAfterCosts).toEqual({lower: '47', upper: '53'});
+  });
+
   it('preserves the full cohort and separates signed estimate, recognized net and attributed interval', () => {
     const result = reconcileFieldTestAttribution(fixture());
     expect(result.programmeOpportunityLedger.pending).toEqual(money('1000'));
