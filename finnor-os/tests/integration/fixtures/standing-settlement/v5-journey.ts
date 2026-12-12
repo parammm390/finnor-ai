@@ -205,5 +205,33 @@ export async function finishJourney(input:{
   for (const t of [clocks.workTransitionBeforeDelivery.committed_at,clocks.firstSignedWorkAt,published.committed_at,firstFinanceObservedAt,finalSignedWorkAt]) {
     expect(instant(t),`original delivery cutoff exceeded by ${t}`).toBeLessThanOrEqual(instant(b.originalDeadlineAt));
   }
+  if (mode === 'ordinary') {
+    // Exercise the actual Stage 4 Work/S5/S6 read after measuring the original
+    // gross fixture. Keep its outcome independent of gross and field income.
+    const {verifyFieldOperatingWork} = await import('../../../../packages/private-equity/src/enterprise-field-programme');
+    const row = {interventionId: b.workId, workId: b.workId, destinationReadbackRef: null,
+      effect: {id: effectId, semanticHash: effectHash, reservationRef: capacity.reservationRef}};
+    const verify = (claim: typeof row, start = settlement.enteredAt, actor = b.actorId) =>
+      verifyFieldOperatingWork(b.tenantId, actor, {cases:[claim],coveredWorkIds:[claim.workId]}, start, b.originalDeadlineAt);
+    const wrongHash = {...row,effect:{...row.effect,semanticHash:bytesHash(effectHash)}};
+    const wrongReservation = {...row,effect:{...row.effect,reservationRef:{...row.effect.reservationRef,
+      contentDigest:bytesHash(row.effect.reservationRef.contentDigest)}}};
+    const foreignOwner = await b.admin.query<{id: string}>(`SELECT id FROM finnor_os.users
+      WHERE tenant_id=$1 AND id<>$2 AND status='active' LIMIT 1`, [b.tenantId,b.actorId]);
+    expect(foreignOwner.rows).toHaveLength(1);
+    const checks = {
+      original: await verify(row),
+      substitutedEffectDigest: await verify(wrongHash),
+      substitutedReservationDigest: await verify(wrongReservation),
+      laterShadowStart: await verify(row, b.originalDeadlineAt),
+      differentPrincipal: await verify(row, settlement.enteredAt, foreignOwner.rows[0]!.id),
+    };
+    await writeFile(join(input.evidenceDirectory, 'field-native-verification.json'), JSON.stringify({
+      scope:'DISPOSABLE_ORIGINAL_WORK_AND_SETTLED_RESERVATION', sourceRevision:settlement.sourceCut.revision,
+      tenantId:b.tenantId, actorId:b.actorId, workId:b.workId, effectId, effectHash, reservationRef:capacity.reservationRef,
+      originalDeadlineAt:b.originalDeadlineAt, checks,
+    },null,2)+'\n');
+    expect(checks).toEqual({original:true,substitutedEffectDigest:false,substitutedReservationDigest:false,laterShadowStart:false,differentPrincipal:false});
+  }
   return evidence;
 }

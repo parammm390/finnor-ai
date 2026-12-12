@@ -20,12 +20,15 @@ export function priceLeakageValidationClaim(input: Pick<FieldTestReconciliationI
 }
 
 export function priceLeakageFinanceClaim(input: Omit<FieldTestReconciliationInput, 'evidence'>) {
+  const through = input.priceLeakage?.close?.observationThroughAt;
   return {
     schema: 'finnor.price-leakage-finance-close.v1',
     mandateRef: input.mandateRef,
     asOf: input.asOf,
     destinationRef: input.mandate.priceLeakagePilot?.ledgerDestinationRef,
-    coverage: ['IMPLEMENTATION', 'LOST_BUSINESS', 'OPERATING_EFFORT', 'REVERSALS'],
+    coverage: ['IMPLEMENTATION', 'LOST_BUSINESS', 'OPERATING_EFFORT', 'REVERSALS',
+      ...(input.accountingLines.some(line => line.priceLeakageBasis?.kind === 'PROGRAMME_COST') ? ['PROGRAMME_COST'] : [])],
+    ...(through ? { observationThroughAt: through } : {}),
     completeIncrementalCosts: input.allIncrementalCostsBookedOnce,
     observationDigest: economicHash({
       validations: input.priceLeakage?.validations ?? [],
@@ -87,6 +90,7 @@ export function evaluatePriceLeakage(input: FieldTestReconciliationInput, candid
   const comparison = input.mandate.counterfactualMethod === 'DESIGN_BASED_CLUSTER_CONTROL'
     ? 'CLUSTER_CONTROL' : 'OBSERVATIONAL_ONLY';
   const close = input.priceLeakage?.close;
+  const observationThroughAt = close?.observationThroughAt ? time(close.observationThroughAt) : at;
   const inScope = (id: string | null) => id === null || cohort.has(id);
   // A verified supplier credit is not a collected cash flow or recognized net income.
   // Keep this cohort out of the sales-invoice recognition policy until finance qualifies it.
@@ -97,6 +101,11 @@ export function evaluatePriceLeakage(input: FieldTestReconciliationInput, candid
   if (!input.priceLeakage?.completeHistory) moneyReasons.add('PRICE_HISTORY_INCOMPLETE');
   if (!input.allIncrementalCostsBookedOnce) moneyReasons.add('PRICE_INCREMENTAL_COSTS_NOT_CLOSED');
   if (!corroborated(close?.financeSignoffRef, true)) moneyReasons.add('PRICE_FINANCE_CLOSE_UNPROVEN');
+  if (close?.observationThroughAt) {
+    const finance = evidence.get(key(close.financeSignoffRef));
+    if (observationThroughAt < at || !finance || observationThroughAt > time(finance.knowledgeAt))
+      moneyReasons.add('PRICE_REVERSAL_OBSERVATION_CUT_UNPROVEN');
+  }
   if (validations.size !== validationList.length ||
       [validationList, input.intendedActions, input.interventionChanges, input.authorizations,
         input.executionOutcomes, input.counterfactuals, candidateLines, input.opportunities]
@@ -137,9 +146,10 @@ export function evaluatePriceLeakage(input: FieldTestReconciliationInput, candid
           Number(line.amount.upper) > 0) moneyReasons.add('PRICE_REVERSAL_NOT_LINKED_TO_POSTING');
       else if (line.interventionId) reversed.add(line.interventionId);
     } else {
-      const category = { IMPLEMENTATION: 'INTEGRATION', LOST_BUSINESS: 'INTERVENTION', OPERATING_EFFORT: 'HUMAN' }[basis.kind];
+      const categoryMatches = basis.kind === 'PROGRAMME_COST' ? line.costCategory !== null :
+        line.costCategory === { IMPLEMENTATION: 'INTEGRATION', LOST_BUSINESS: 'INTERVENTION', OPERATING_EFFORT: 'HUMAN' }[basis.kind];
       if (basis.reversesLineId !== null || line.recognitionClass !== 'INCREMENTAL_COST' ||
-          line.costCategory !== category || Number(line.amount.lower) < 0) moneyReasons.add('PRICE_COST_CLASSIFICATION_MISMATCH');
+          !categoryMatches || Number(line.amount.lower) < 0) moneyReasons.add('PRICE_COST_CLASSIFICATION_MISMATCH');
     }
   }
 
@@ -196,7 +206,7 @@ export function evaluatePriceLeakage(input: FieldTestReconciliationInput, candid
         caseReasons.add('PRICE_POSTING_CHAIN_UNPROVEN');
         moneyReasons.add('PRICE_POSTING_CHAIN_UNPROVEN');
       }
-      if (at < time(posting.accrualAt) + pilot.reversalWindowDays * dayMs) {
+      if (observationThroughAt < time(posting.accrualAt) + pilot.reversalWindowDays * dayMs) {
         caseReasons.add('PRICE_REVERSAL_WINDOW_OPEN');
         reasons.add('PRICE_REVERSAL_WINDOW_OPEN');
       }

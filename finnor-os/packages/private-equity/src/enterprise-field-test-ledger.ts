@@ -502,6 +502,9 @@ export async function reconcileEnterpriseFieldTestLedger(
       fieldGateStatus: reconciliation.fieldGate.status,
       resolvedRestatementNotices,
       ...(requestBase.priceLeakage ? {historyKnowledgeAt: history.knowledgeAt} : {}),
+      ...(requestBase.priceLeakage?.close?.observationThroughAt ? {
+        priceLeakageObservationThroughAt: requestBase.priceLeakage.close.observationThroughAt,
+      } : {}),
     },
     rightsRef: String(mandateRecord.event.rightsRef),
     idempotencyKey: input.idempotencyKey,
