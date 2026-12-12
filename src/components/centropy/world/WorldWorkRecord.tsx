@@ -59,7 +59,7 @@ export function WorldWorkRecord({ workId, root, onChanged }: { workId: string; r
   const [revision, setRevision] = useState(0)
   const [replay, setReplay] = useState(false)
 
-  const { invalidate, allowed } = scope
+  const { invalidate, allowed, key, isCurrent } = scope
   useEffect(() => {
     if (!allowed) return
     return onBusinessInvalidation(({ path, tags, source }) => {
@@ -72,18 +72,17 @@ export function WorldWorkRecord({ workId, root, onChanged }: { workId: string; r
 
   useEffect(() => {
     let active = true
-    const key = scope.key
-    setStored(null); setError(null); setLoading(scope.allowed); setReplay(false)
-    if (!scope.allowed) return
+    setStored(null); setError(null); setLoading(allowed); setReplay(false)
+    if (!allowed) return
     void centropyGet<{ work: WorkAggregateView }>(`works/${workId}`).then((result) => {
       if (!result.work || result.work.work?.id !== workId || !Array.isArray(result.work.actions) || !Array.isArray(result.work.businessEffects) || !Array.isArray(result.work.receipts)) {
         throw new Error("The Work record did not match the selected WORLD object")
       }
-      if (active && scope.isCurrent(key)) setStored({ scope: key, value: result.work })
-    }).catch((cause) => { if (active && scope.isCurrent(key)) setError(userMessage(cause, "Work record unavailable")) })
-      .finally(() => { if (active && scope.isCurrent(key)) setLoading(false) })
+      if (active && isCurrent(key)) setStored({ scope: key, value: result.work })
+    }).catch((cause) => { if (active && isCurrent(key)) setError(userMessage(cause, "Work record unavailable")) })
+      .finally(() => { if (active && isCurrent(key)) setLoading(false) })
     return () => { active = false }
-  }, [workId, revision, scope.key, scope.allowed, scope.isCurrent])
+  }, [workId, revision, key, allowed, isCurrent])
 
   if (replay && aggregate) return <CausalReplayPanel key={scope.key} workId={workId} onClose={() => setReplay(false)} returnLabel="Work record" />
   const finalized = aggregate?.receipts.filter((item) => Boolean(item.finalizedAt)) ?? []

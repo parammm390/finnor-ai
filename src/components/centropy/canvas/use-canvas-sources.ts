@@ -193,7 +193,7 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
     gap: visible?.pending ? "Records changed. Checking the latest decision before you can act."
       : visible?.error ? "The last read could not be refreshed. Controls are paused."
       : cut ? decisionGap(cut) : null,
-    generation: visible?.generation ?? 0,
+    generation: visible?.generation,
     scope: key,
     isLive: visible?.live,
     withdraw: () => { if (isCurrent(key)) withdraw.current?.() },
