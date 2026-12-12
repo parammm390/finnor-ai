@@ -9,7 +9,9 @@ import { getPool, closePool } from "@finnor/db";
 import { scheduleTick } from "../../apps/worker/src/scheduler";
 
 const DB_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
-const TENANT_ID = "00000000-0000-4000-8000-000000000001";
+// Dedicated fixtures, not the owner tenant reused by unrelated integration suites.
+const TENANT_ID = "b9898135-0784-4447-a38b-56524d4c9e97";
+const UNASSIGNED_ID = "1dafc945-38ce-4b8a-b22d-c271da5557f3";
 
 async function dbUp(): Promise<boolean> {
   const c = new pg.Client({ connectionString: DB_URL, connectionTimeoutMillis: 2000 });
@@ -28,8 +30,18 @@ describe.skipIf(!available)("proactive scheduler", () => {
     process.env.DATABASE_URL = DB_URL;
     await migrate(DB_URL);
     await getPool().query(
-      `INSERT INTO tenants (id, name) VALUES ($1, 'Scheduler Test Tenant') ON CONFLICT (id) DO NOTHING`,
-      [TENANT_ID],
+      `INSERT INTO tenants (id, name) VALUES ($1, 'Eligible Scheduler Fixture'), ($2, 'Unassigned Scheduler Fixture')
+       ON CONFLICT (id) DO NOTHING`, [TENANT_ID, UNASSIGNED_ID],
+    );
+    // A tenant is not by itself eligible. Scope both sides of this control
+    // explicitly rather than relying on demo seeds or another suite's writes.
+    await getPool().query(
+      `INSERT INTO tenant_vertical_assignments (tenant_id, vertical_key, source_system, created_by)
+       VALUES ($1, 'private_equity', 'fixture:scheduler-compat', 'fixture'),
+              ($2, 'none', 'fixture:scheduler-compat', 'fixture')
+       ON CONFLICT (tenant_id) DO UPDATE SET vertical_key=excluded.vertical_key,
+         source_system=excluded.source_system, created_by=excluded.created_by`,
+      [TENANT_ID, UNASSIGNED_ID],
     );
   });
 
@@ -40,8 +52,11 @@ describe.skipIf(!available)("proactive scheduler", () => {
   it("enqueues one job per tenant per scan on a tick", async () => {
     await getPool().query("DELETE FROM jobs WHERE type = 'test_scan_a'");
     await scheduleTick([{ type: "test_scan_a", intervalHours: 24, payload: (tenantId) => ({ tenantId }) }]);
-    const { rows } = await getPool().query("SELECT count(*)::int AS n FROM jobs WHERE type = 'test_scan_a'");
-    expect(rows[0].n).toBeGreaterThanOrEqual(1);
+    const { rows } = await getPool().query(
+      `SELECT payload->>'tenantId' AS tenant FROM jobs WHERE type='test_scan_a'
+       AND payload->>'tenantId'=ANY($1::text[])`, [[TENANT_ID, UNASSIGNED_ID]],
+    );
+    expect(rows).toEqual([{ tenant: TENANT_ID }]);
   });
 
   it("a second tick in the same window is a no-op — the idempotency guarantee", async () => {

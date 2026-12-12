@@ -31,7 +31,7 @@ if (protectedCandidate) {
 const snapshot = () => Promise.all([...new Set([...sourceFiles, ...requiredCapabilitySourcePaths])].map(async (path) => ({ path, sha256: byteDigest(await readFile(path)) }))), before = await snapshot();
 const nativePath = process.env.FINNOR_S8_NATIVE_OWNER_EVIDENCE, native = nativePath ? JSON.parse(await readFile(nativePath, 'utf8')) : null;
 const tenant = native?.issued.problem.tenantId ?? randomUUID(), principal = native?.issued.problem.principalId ?? randomUUID(), evaluator = randomUUID(), promoter = randomUUID(), rights = native?.issued.problem.mandate.rightsRef ?? 'generated-owner-rights';
-const service = await createCapabilityLifecycle({ tenant, principal, evaluator, promoter, rightsRef: rights, sourcePins: before.filter(s => !s.path.includes('/scripts/') && (!protectedCandidate || !s.path.startsWith(protectedCandidate))), ...(compiledSubstrate ? { protectedEvents: { contract: 'S8_CAPABILITY_EVENTS_V1', maxRecoveryEvents: 64 } } : {}) });
+const service = await createCapabilityLifecycle({ tenant, principal, evaluator, promoter, rightsRef: rights, sourcePins: before.filter(s => requiredCapabilitySourcePaths.includes(s.path) || (!s.path.includes('/scripts/') && !s.path.includes('/capability-evolution/src/') && (!protectedCandidate || !s.path.startsWith(protectedCandidate)))), ...(compiledSubstrate ? { protectedEvents: { contract: 'S8_CAPABILITY_EVENTS_V1', maxRecoveryEvents: 64 } } : {}) });
 let proxyEndpoint: string | undefined, dropAppend = false, proxyLedgerEndpoint = '';
 let methodResponseMode: 'PASS' | 'PASS_THEN_REPLAY' | 'REPLAY' | 'INVALID_SIGNATURE' | 'UNADMITTED_RELEASE' = 'PASS', cachedMethodResponse = '';
 const methodRequests: any[] = [], methodIssuer = generateKeyPairSync('ed25519'), methodAdmissions = new Map<string, any>();
@@ -332,7 +332,7 @@ try {
                     stdout: string;
                     stderr: string;
                 }>((resolve, reject) => {
-                    const worker = spawn(process.execPath, ['--import=tsx', 'packages/capability-evolution/src/evaluator.mts'], { env: { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, FINNOR_S5_PYTHON: process.env.FINNOR_S5_PYTHON, FINNOR_S3_PYTHON: process.env.FINNOR_S3_PYTHON, FINNOR_S8_EVALUATOR_CONFIG: evaluatorPath, FINNOR_S8_EVALUATOR_ROOT: pub('release'), FINNOR_S6_OWNER_TRANSPORT_CONFIG: ledger.evaluatorTransportPath!, FINNOR_S6_OWNER_TRANSPORT_ROOT: ledger.transportRoot }, stdio: ['ignore', 'pipe', 'pipe'] });
+                    const worker = spawn(process.execPath, ['--import=tsx', 'packages/capability-evolution/src/evaluator.mts'], { env: { NODE_ENV: 'test', PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, FINNOR_S5_PYTHON: process.env.FINNOR_S5_PYTHON, FINNOR_S3_PYTHON: process.env.FINNOR_S3_PYTHON, FINNOR_S8_EVALUATOR_CONFIG: evaluatorPath, FINNOR_S8_EVALUATOR_ROOT: pub('release'), FINNOR_S6_OWNER_TRANSPORT_CONFIG: ledger.evaluatorTransportPath!, FINNOR_S6_OWNER_TRANSPORT_ROOT: ledger.transportRoot }, stdio: ['ignore', 'pipe', 'pipe'] });
                     let stdout = '', stderr = '';
                     const timer = setTimeout(() => worker.kill('SIGKILL'), 90000);
                     worker.stdout!.on('data', b => {

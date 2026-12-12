@@ -300,6 +300,7 @@
         ".github/workflows/tenant-isolation-nightly.yml",
         ".github/workflows/w1-owning-episode.yml",
         ".github/workflows/w1-owning-verification.yml",
+        ".github/workflows/w1-stage-one-cut.yml",
         ".github/workflows/w123-native-verification.yml",
         ".github/workflows/w2-atomic-settlement-verification.yml",
         ".github/workflows/w2-compensation-episode.yml",

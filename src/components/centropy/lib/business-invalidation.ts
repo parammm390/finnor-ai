@@ -1,4 +1,5 @@
-import { resolveProductRoute, type ProductMethod, type RegisteredProjectionTag } from "@/lib/centropy/capability-manifest"
+import { resolveBrowserRouteDecision } from "@/lib/centropy/browser-route-decisions"
+import type { ProductMethod, RegisteredProjectionTag } from "@/lib/centropy/capability-manifest"
 
 export type ProjectionTag = RegisteredProjectionTag |
   "workspace" | "preference" | "operating-profile" | "outcome-pack" | "receipt" | "m365" | "corrections" | "connections"
@@ -31,9 +32,9 @@ export function publishBusinessInvalidation(signal: Omit<BusinessInvalidationSig
 
 /** The same route manifest that guards the proxy owns targeted invalidation. */
 export function mutationProjectionTags(path: string, method: ProductMethod = "POST"): ProjectionTag[] {
-  const capability = resolveProductRoute(method, path.replace(/^\/+/, "").split("/"))
+  const capability = resolveBrowserRouteDecision(method, path.replace(/^\/+/, "").split("/"))
   if (!capability || capability.classification === "READ") return []
-  return capability.invalidationTags
+  return [...capability.invalidationTags]
 }
 
 export function businessEventProjectionTags(eventType: string, entityType: string): ProjectionTag[] {

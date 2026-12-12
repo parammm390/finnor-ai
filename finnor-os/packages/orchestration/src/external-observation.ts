@@ -212,10 +212,16 @@ export async function settleExternalEffectObservation(
         )).returning({ id: externalOperations.id });
         if (!updated) throw new Error("Logical provider operation changed during observation settlement");
         if (eligibilityCapacity && observation.classification === "present") {
-          const { reconcileEligibilityTestCapacity } = await import("../../private-equity/src/allocation-store");
-          await reconcileEligibilityTestCapacity({ auth: {
-            tenantId: observation.tenantId, userId: loaded.actionOwnerId!, role: "owner",
-          } }, transactionClient(db), { ...eligibilityCapacity, externalOperationId: updated.id });
+          const allocation = await import("../../private-equity/src/allocation-store");
+          if (isPortfolioRebate) {
+            // A durable dispatch has already happened. Record what this exact provider read
+            // proved, not a new allocation decision on behalf of the former approver.
+            await allocation.reconcileObservedRebateCapacityTx(transactionClient(db), observation.tenantId, updated.id, checkedAt);
+          } else {
+            await allocation.reconcileEligibilityTestCapacity({ auth: {
+              tenantId: observation.tenantId, userId: loaded.actionOwnerId!, role: "owner",
+            } }, transactionClient(db), { ...eligibilityCapacity, externalOperationId: updated.id });
+          }
         }
 
         const [latestAttempt] = await db.select({ id: providerOperationAttempts.id }).from(providerOperationAttempts).where(and(

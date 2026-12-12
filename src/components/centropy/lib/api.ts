@@ -9,7 +9,7 @@
 
 import { getCurrentAccessToken, getCurrentSessionKey, getCurrentAccessGeneration, rejectCurrentWorkspaceAccess } from "./centropy-auth"
 import { businessInvalidationRevision, mutationProjectionTags, publishBusinessInvalidation } from "./business-invalidation"
-import { resolveProductRoute } from "@/lib/centropy/capability-manifest"
+import { resolveBrowserRouteDecision } from "@/lib/centropy/browser-route-decisions"
 import { advancePrivateReadGeneration, getPrivateReadGeneration } from "./private-read-generation"
 
 const TEST_KEY_STORAGE = "centropy_admin_key"
@@ -171,7 +171,7 @@ async function centropyRequest<T>(method: CentropyMethod, path: string, body?: u
     responseScope.assertCurrent()
     const value = parseJsonResponse<T>(res, text, method, path)
     if (method !== "GET" && invalidate) {
-      if (resolveProductRoute(method, path.replace(/^\/+/, "").split("/"))?.classification !== "READ")
+      if (resolveBrowserRouteDecision(method, path.replace(/^\/+/, "").split("/"))?.classification !== "READ")
         advancePrivateReadGeneration()
       publishBusinessInvalidation({ tags: mutationProjectionTags(path, method), source: "mutation", path })
     }
@@ -218,7 +218,7 @@ export async function centropyGet<T>(path: string, params?: Record<string, strin
 }
 
 export async function centropyPost<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
-  const capability = resolveProductRoute("POST", path.replace(/^\/+/, "").split("/"))
+  const capability = resolveBrowserRouteDecision("POST", path.replace(/^\/+/, "").split("/"))
   if (signal) return centropyRequest<T>("POST", path, body, undefined, capability?.classification !== "READ", signal)
   if (capability?.classification === "READ") return sharedRead<T>("POST", path, body)
   return centropyRequest<T>("POST", path, body)
@@ -227,7 +227,7 @@ export async function centropyPost<T>(path: string, body: unknown, signal?: Abor
 export async function centropyPostRead<T>(
   path: string, body: unknown, scope: { signal: AbortSignal; isCurrent: () => boolean },
 ): Promise<T> {
-  if (resolveProductRoute("POST", path.replace(/^\/+/, "").split("/"))?.classification !== "READ") {
+  if (resolveBrowserRouteDecision("POST", path.replace(/^\/+/, "").split("/"))?.classification !== "READ") {
     throw new Error("Expected a registered read operation")
   }
   if (!scope.isCurrent()) throw new CentropyApiError("The authenticated Work scope changed.", 401, false)
@@ -249,7 +249,7 @@ export async function centropyDelete<T>(path: string, body?: unknown): Promise<T
 }
 
 /** Download immutable bytes through the same authenticated, tenant-scoped proxy. */
-export async function centropyDownload(path: string, fileName: string, params: Record<string, string>, scope?: { isCurrent: () => boolean }): Promise<void> {
+export async function centropyDownload(path: string, fileName: string, params: Record<string, string>, scope?: { isCurrent: () => boolean; expectedSha256?: string }): Promise<void> {
   const responseScope = captureResponseScope(() => {
     if (scope && !scope.isCurrent()) throw new CentropyApiError("Artifact selection changed. Download discarded.", 401, false)
   })
@@ -271,6 +271,12 @@ export async function centropyDownload(path: string, fileName: string, params: R
     }
     const bytes = await response.blob()
     responseScope.assertCurrent()
+    if (scope?.expectedSha256 !== undefined) {
+      const digest = await crypto.subtle.digest("SHA-256", await bytes.arrayBuffer())
+      const hex = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2,"0")).join("")
+      responseScope.assertCurrent()
+      if (hex !== scope.expectedSha256) throw new CentropyApiError("Downloaded bytes do not match the cited version.", 409, false)
+    }
     const href = URL.createObjectURL(bytes)
     const link = document.createElement("a")
     link.href = href

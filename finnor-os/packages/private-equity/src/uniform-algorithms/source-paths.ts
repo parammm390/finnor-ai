@@ -1581,4 +1581,12 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/orchestration/src/canonical-analysis-evidence.ts",
   "finnor-os/packages/orchestration/src/canonical-metric-interpretation.ts",
   "finnor-os/apps/worker/src/ready-job-hints.ts",
+  "finnor-os/apps/api/lib/canvas-cut.ts",
+  "finnor-os/apps/api/lib/work-access.ts",
+  "finnor-os/apps/api/lib/work-presentation.ts",
+  "finnor-os/packages/private-equity/src/document-valuation.ts",
+  "finnor-os/packages/private-equity/src/ic-canvas-evidence.ts",
+  "finnor-os/packages/shared-types/src/canvas-cut.ts",
+  "finnor-os/packages/shared-types/src/work-committee-links.ts",
+  "src/components/centropy/canvas/canvas-read-cut.ts"
 ] as const;

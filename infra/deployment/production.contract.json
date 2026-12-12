@@ -10,7 +10,7 @@
     "requireCleanWorktree": true
   },
   "release": {
-    "requiredMigrationHead": "postz_zzzzzzzzzz_standing_settlement.sql",
+    "requiredMigrationHead": "postz_zzzzzzzzzzz_0223_reviewed_rebate_slot.sql",
     "deliveryProfiles": {
       "ec2": {
         "accountId": "147192460071",

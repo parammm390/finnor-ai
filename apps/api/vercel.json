@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "qualification/v5-w1-proof": false,
       "factory/postx-y1-economic-action-theory": false,
       "factory/postx-y2-strategic-response-world-model": false,
       "factory/postx-y3-dynamic-interaction-synthesizer": false,

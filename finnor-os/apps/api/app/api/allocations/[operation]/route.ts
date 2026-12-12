@@ -1,6 +1,8 @@
 import {readEnterpriseExactAllocation,validateEnterpriseExactAllocation,reconcileEnterpriseExactAllocation,releaseEnterpriseExactAllocation} from '../../../../../../packages/private-equity/src/r7/accounting';
 import {R7Error} from '../../../../../../packages/private-equity/src/r7/contracts';
 import { z } from 'zod';
+import { reserveReviewedRebateCapacity } from '../../../../../../packages/private-equity/src/allocation-store';
+import { reviewedRebateBasisSchema } from '../../../../../../packages/private-equity/src/reviewed-rebate-basis';
 import {
   AllocationContractError,
   AllocationOperationSchemas,
@@ -50,6 +52,7 @@ export async function POST(req:Request,{params}:{params:Promise<{operation:strin
       case 'coalition-read':return response(await readEnterpriseCoalitionAllocation(ctx,coalitionRead.parse(body).allocationRef));
       case 'coalition-consume':return response(await consumeEnterpriseCoalitionAllocation(ctx,coalitionConsume.parse(body)));
       case 'coalition-release':return response(await releaseEnterpriseCoalitionAllocation(ctx,coalitionConsume.parse(body)));
+      case 'reserve-reviewed-capacity':return response(await reserveReviewedRebateCapacity(ctx,reviewedRebateBasisSchema.parse(body)));
       case 'resource':{const p=resource.parse(body);return response(await registerEnterpriseAllocationResource(ctx,{resource:p.resource,expectedRef:p.expectedRef}));}
       case 'resources':AllocationOperationSchemas.resources.parse(body);return response(await listEnterpriseAllocationResources(ctx));
       case 'clear':{const p=clearing.parse(body);return response(await clearEnterprisePortfolio(ctx,{...p,mandate:p.mandate,jointModel:p.jointModel}));}

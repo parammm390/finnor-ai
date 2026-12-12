@@ -80,10 +80,23 @@ export async function stageInternalSources(e: any, queue: any, searchIds: string
     const rows = (await e.admin.query("SELECT id,status,reason,context FROM finnor_os.p2_requests WHERE id=ANY($1::uuid[])", [searchIds])).rows;
     if (rows.length === searchIds.length && rows.every((row: any) => row.context)) return rows;
     const terminal = rows.some((row: any) => ["FAILED", "INVALIDATED", "CANCELLED"].includes(row.status));
-    if (terminal) await writeFile(join(e.evidence, "source-stage-terminal-" + randomUUID() + ".json"),
-      JSON.stringify({ schema: "finnor.w1.source-stage-terminal.v1", searchIds, rows, decision,
-        observedAt: new Date().toISOString(), registeredTypes: queue.registeredTypes(),
-        qualification: "ACTUAL_SOURCE_REFUSAL_NOT_PREPARED_OR_ACCEPTED" }, null, 2) + "\n", { flag: "wx" });
+    if (terminal) {
+      // Only on rejection. The child reason alone cannot tell a real original
+      // deadline from a preparation refusal. Keep these private owner readbacks
+      // separate from the small allow-listed CI diagnostics.
+      const parents = (await e.admin.query(`SELECT s.id AS search_id,p.status,p.failure,
+        p.updated_at::text AS updated_at,episode.deadline_at::text AS deadline_at,
+        p.updated_at >= episode.deadline_at AS parent_changed_after_deadline
+        FROM finnor_os.p2_requests s JOIN finnor_os.p1_requests p
+          ON p.tenant_id=s.tenant_id AND p.principal_id=s.principal_id AND p.id=s.program_id
+        JOIN finnor_os.p1_episodes episode ON episode.id=p.episode_id
+          AND episode.tenant_id=p.tenant_id AND episode.principal_id=p.principal_id
+        WHERE s.id=ANY($1::uuid[]) ORDER BY s.id`, [searchIds])).rows;
+      await writeFile(join(e.evidence, "source-stage-terminal-" + randomUUID() + ".json"),
+        JSON.stringify({ schema: "finnor.w1.source-stage-terminal.v1", searchIds, rows, parents, decision,
+          observedAt: new Date().toISOString(), registeredTypes: queue.registeredTypes(),
+          qualification: "ACTUAL_SOURCE_REFUSAL_NOT_PREPARED_OR_ACCEPTED" }, null, 2) + "\n", { flag: "wx" });
+    }
     assert(!terminal,
       "A failed original source stage is not a prepared native subject");
     if (!await queue.tick()) await waitInternalBackoff(e, queue, expires);

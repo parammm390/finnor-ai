@@ -95,7 +95,7 @@ export function WorldWorkRecord({ workId, root, onChanged }: { workId: string; r
       {root ? <LiveInstitutionalControl root={root} focus={canonicalRootFocus(root)} workId={workId} label="This Work's canonical investment context" onChanged={onChanged} /> : null}
       <div className="ct-world-work__metrics"><div><span>Work</span><strong>{label(aggregate.work.status)}</strong></div><div><span>Verified effects</span><strong>{verified.length} / {aggregate.businessEffects.length}</strong></div><div><span>Finalized receipts</span><strong>{finalized.length} / {aggregate.receipts.length}</strong></div></div>
       <p className="ct-world-work__objective">{aggregate.work.initialInstruction}</p>
-      <SettlementCommitments commitments={aggregate.standingSettlement ?? []} />
+      <SettlementCommitments commitments={aggregate.standingSettlement ?? []} workId={workId} isCurrent={() => scope.isCurrent(scope.key)} />
       {root?.entityType === "pe_deal" ? <SharedWorkPanel key={`z1:${scope.key}`} root={{entityType:"pe_deal",entityId:root.entityId}} workId={workId} /> : null}
       <ClosingProgrammePanel key={workId} workId={workId} onChanged={onChanged} />
       <RealWorldServicePanel key={`service:${scope.key}`} workId={workId} />
