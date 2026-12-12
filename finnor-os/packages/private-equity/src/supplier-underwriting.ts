@@ -1,3 +1,4 @@
+import { sha256 } from "@finnor/planning";
 import { z } from "zod";
 import { epistemicHash } from "../../epistemic-runtime/src/source-precedence";
 
@@ -121,4 +122,92 @@ export function evaluateSupplierScenarios(original: SupplierBasis, proposedId: s
   return { status: selected.excluded.length ? "REJECTED" as const : "CHECKED" as const,
     basisDigest: epistemicHash(b), selected, alternatives, executionAuthorityGranted: false as const,
     recognitionGranted: false as const };
+}
+
+// Projection of proposeCommercialChoices. Ignore rankings, claimed approval,
+// price ceilings and explanations. They are never copied to the owner record.
+const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/);
+const instant = z.iso.datetime({ precision: 3 });
+const point = z.object({ at: z.union([instant,z.literal("entry")]), balance: z.string().max(18) });
+const proposal = z.object({
+  status: z.literal("proposal"), authorityGranted: z.literal(false), basis: digest,
+  unit: id, currency: z.literal("USD"), deadline: instant, asOf: tick, proposal: digest,
+  assumptions: z.object({
+    source: id, purpose: id, rightsRevision: id, budget: z.object({deadline:instant}).passthrough(),
+    usage: z.object({}).passthrough(),
+    scope: z.object({tenantId:id,principalId:id,workId:id,decisionId:id}).passthrough(),
+    terms: z.object({
+      unit: id, currency:z.literal("USD"), start:amount, held:amount, dueNow:amount, floor:amount,
+      commitBy:instant, early:instant, fixedDue:instant, late:instant,
+      collection:z.object({id,amount,irrevocable:z.literal(true)}),
+      histories:z.array(z.string().length(1)).length(2),
+      lossLimit:amount, minimumSurplus:amount, spendingLimit:amount,
+    }).passthrough(),
+  }).strict(),
+  methods:z.array(z.object({
+    method:id.nullable(), state:id, mechanism:id, cutoff:tick,
+    selectedAnswer:z.number().int().nullable(), observedAt:instant.nullable(),
+    evidence:z.array(id).max(64), disclosure:amount,
+  })).max(13),
+  alternatives:z.array(z.object({
+    key:digest, offer:id, method:id.nullable(), termRef:id.nullable(), latest:tick, reasons:z.array(id).max(32),
+    dueNow:amount, deferred:amount, trigger:z.enum(["at-entry","fixed","on-collection"]),
+    triggerRef:z.string().max(128).nullable(), fee:amount, reserved:amount, displaced:amount, reserve:z.int().nonnegative(),
+    histories:z.array(z.object({collection:z.enum(["early","late","absent"]),points:z.array(point).length(4),
+      outstanding:amount,surplus:z.string().max(18)})).length(3),
+    missingRights:z.array(id).max(32),
+  })).min(1).max(256),
+});
+
+/** The mandate owner supplies the digest of its original assumptions (including
+ * the remaining budget and consumed actions) and the supplier's binding from
+ * CommercialOwners.boundTerm. Neither pin may be taken from planner output.
+ * Narrow profile: a single binary route with no extra placement or displacement
+ * costs. More complex proposals require separate underwriting. */
+export function verifyCommercialProposal(original: SupplierBasis, raw: unknown, now: number,
+  pins: { assumptionsDigest: string; boundKey: string; ownerOfferId: string }) {
+  const fail = (reason:string) => ({status:"UNRESOLVED" as const,reason,executionAuthorityGranted:false as const});
+  const parsed = proposal.safeParse(raw), basis = supplierBasis.safeParse(original);
+  if (!basis.success || !parsed.success) return fail("NO_SUPPORTED_PROPOSAL");
+  const b = basis.data, p = parsed.data, a = p.assumptions, t = a.terms;
+  if (sha256(a) !== pins.assumptionsDigest || a.source !== b.evidence || a.scope.workId !== b.workId ||
+      a.scope.principalId !== b.principalId || a.scope.tenantId !== b.tenantId || p.deadline !== a.budget.deadline ||
+      Date.parse(p.deadline) !== b.originalDeadline || p.asOf > now || p.asOf < b.dates[0] ||
+      now >= Date.parse(t.commitBy) || p.unit !== t.unit || t.start !== b.opening || t.held !== b.prior ||
+      t.dueNow !== b.amendment || t.floor !== b.floor || t.collection.amount !== b.collection ||
+      t.lossLimit !== b.lossLimit || t.histories.slice().sort().join("") !== "01" ||
+      [t.early,t.fixedDue,t.late].some((v,i)=>Date.parse(v) !== b.dates[i+1]) ||
+      p.basis !== sha256({source:a.source,terms:t,scope:a.scope,purpose:a.purpose,rights:a.rightsRevision,deadline:p.deadline}))
+    return fail("STALE_COMMERCIAL_CUT");
+  const picks = p.alternatives.filter(x=>x.key===p.proposal), v = picks[0];
+  const offer = b.offers.find(o=>o.id===pins.ownerOfferId);
+  if (!v || picks.length !== 1 || !offer || v.key !== pins.boundKey ||
+      v.key !== sha256({basis:p.basis,offer:v.offer,method:v.method,now:v.dueNow,deferred:v.deferred,
+        trigger:v.trigger,triggerRef:v.triggerRef}) ||
+      v.termRef !== offer.termRef || now >= v.latest || v.reasons.length ||
+      v.missingRights.some(r=>!["fresh-vote","funding-reservation","destination-acceptance"].includes(r)))
+    return fail("NO_CURRENT_BOUND_TERM");
+  const trigger = offer.obligation==="NONE" ? "at-entry" : offer.obligation==="FIXED" ? "fixed" : "on-collection";
+  const ref = trigger==="at-entry" ? null : trigger==="fixed" ? t.fixedDue : t.collection.id;
+  if (v.dueNow !== offer.upfront || v.deferred !== offer.deferred || v.trigger !== trigger || v.triggerRef !== ref ||
+      v.reserve !== 0 || v.reserved !== "0" || v.displaced !== "0") return fail("TERMS_OUTSIDE_BINARY_PROFILE");
+  if (offer.routes==="one") {
+    const methods = p.methods.filter(m=>m.method===v.method), m = methods[0], answer = b.answer;
+    if (!answer || !v.method || !m || methods.length !== 1 || m.mechanism !== "binary" || m.state !== "observed" ||
+        !m.observedAt || Date.parse(m.observedAt) !== answer.availableAt || answer.availableAt > p.asOf ||
+        !m.evidence.includes(answer.ref) || m.selectedAnswer !== (answer.route==="A" ? 0 : 1) ||
+        m.cutoff <= now || m.disclosure !== "0" || answer.fee !== v.fee) return fail("NO_MATCHING_RECEIPT");
+  } else if (v.method !== null || v.fee !== "0") return fail("UNSUPPORTED_METHOD");
+  const checked = evaluateSupplierScenarios(b,offer.id,now);
+  if (checked.status !== "CHECKED") return checked;
+  for (const scenario of checked.selected.scenarios) {
+    const h = v.histories.find(x=>x.collection===scenario.event);
+    if (!h || h.outstanding !== scenario.contingentOutstanding || h.surplus !== String(-BigInt(scenario.loss)) ||
+        h.points.some((pt,i)=>pt.balance !== scenario.dates[i]!.balance ||
+          (i===0 ? pt.at!=="entry" : Date.parse(pt.at)!==scenario.dates[i]!.date))) return fail("PLANNER_SCENARIO_MISMATCH");
+  }
+  if (-BigInt(checked.selected.scenarios[0]!.loss) < BigInt(t.minimumSurplus) ||
+      BigInt(v.fee)+BigInt(v.dueNow)+BigInt(v.deferred) > BigInt(t.spendingLimit)) return fail("MANDATE_LIMIT");
+  // No substitution of an authenticated answer, committee vote or reservation.
+  return {...checked, proposalKey:v.key, required:["fresh-vote","funding-reservation","destination-acceptance"]};
 }
