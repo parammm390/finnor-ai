@@ -225,6 +225,7 @@ export async function readFieldProgramme(ctx:PeMutationContext,v:z.infer<typeof 
     reasons.add('S7_FULL_YEAR_ATTRIBUTABLE_NET_PROFIT_NOT_QUALIFIED');
   if(candidate !== null && candidate < 100_000_000_000_000n) reasons.add('FIRST_YEAR_PROFIT_AFTER_ALL_PROGRAMME_COSTS_BELOW_1T');
   let cash:ReturnType<typeof evaluateCash>|null=null,comparison:ReturnType<typeof compareRealized>|null=null;
+  const supplierProofs = new Map<string,Awaited<ReturnType<typeof readProtectedFieldSupplierPosting>>>();
   let adjustedCandidate: bigint | null = candidate;
   let fieldEvidence: { destination: EconomicRef; allocation: EconomicRef; costCoverageDigest: string | null;
     additionalProgrammeCostsMinor: string | null } | null = null;
@@ -290,6 +291,7 @@ export async function readFieldProgramme(ctx:PeMutationContext,v:z.infer<typeof 
         }
         for (const issue of checkFieldOutcomes(m, enrolled, assessed, landed, reserved)) reasons.add(issue);
         const postings = new Map((assessed.supplierPostings ?? []).map(posting => [posting.workId, posting]));
+        const unitByWork = new Map(enrolled.cases.map(entry=>[entry.workId,entry.canonicalUnitId]));
         const supplierWorks = new Set(m.priceLeakagePilot!.eligibleLines.flatMap(row => row.supplierCredit ? [row.supplierCredit.workId] : []));
         for (const row of landed.cases) {
           if (!row.performed || !supplierWorks.has(row.workId)) continue;
@@ -300,6 +302,8 @@ export async function readFieldProgramme(ctx:PeMutationContext,v:z.infer<typeof 
               continue;
             }
             const current = await readProtectedFieldSupplierPosting(ctx, posted);
+            const originalUnit=unitByWork.get(row.workId);
+            if (originalUnit) supplierProofs.set(originalUnit,current);
             const financeUnit=posted.workId===row.workId && current.originalWorkId===posted.workId &&
               current.interventionId===row.interventionId && same(current.mandateRef,mand.ref);
             if (!financeUnit || current.effectId !== row.performed.effectId || current.reservationId !== row.performed.reservationId ||
@@ -312,6 +316,8 @@ export async function readFieldProgramme(ctx:PeMutationContext,v:z.infer<typeof 
         const costs = checkFieldCosts(enrolled, readFinance.fieldCosts, assessed, readFinance.events,
           m.periodStartAt, m.periodEndAt, plan.tailEndExclusiveAt, exactUsdMinor);
         for (const issue of costs.issues) reasons.add(issue);
+        if (readFinance.fieldCosts?.entries.some(cost=>cost.payableAtTailMinor!=='0'))
+          reasons.add('FIELD_COST_LIABILITY_STILL_OPEN');
         if (costs.extraMinor !== null && candidate !== null) {
           adjustedCandidate = candidate - costs.extraMinor;
           if (adjustedCandidate < 100_000_000_000_000n) reasons.add('FIRST_YEAR_PROFIT_AFTER_ALL_PROGRAMME_COSTS_BELOW_1T');
@@ -323,6 +329,17 @@ export async function readFieldProgramme(ctx:PeMutationContext,v:z.infer<typeof 
           if (!independent) economicReasons.add('QUALIFIED_V5_AND_COMPLETE_ARM_CLOSE_MISSING');
           else {
             for (const reason of independent.reasons) economicReasons.add(reason);
+            for (const unit of independent.ledger.units) {
+              const proof=supplierProofs.get(unit.unitId);
+              if (!proof) continue;
+              const current=proof.currentDestination;
+              if (unit.delivery?.attemptId!==current.attemptId || !current.historicalVoteId || !current.packetRevision ||
+                  unit.delivery.historicalVoteDigest!==economicHash([current.historicalVoteId,current.packetRevision]) ||
+                  unit.delivery.evidenceDigest!==economicHash([proof.sourceVersionId,proof.decisionDigest,
+                    proof.settlementReceiptDigest,current.materialEventId,current.readbackDigest]) ||
+                  unit.delivery.posting?.amountMinor!==proof.grossCreditMinor)
+                economicReasons.add('SUPPLIER_REALIZATION_CUSTODY_MISMATCH');
+            }
             const digest = realizationCustody(independent.ledger.units);
             if (digest!==reserved.realizationCustodyDigest || digest!==landed.realizationCustodyDigest)
               economicReasons.add('DESTINATION_OR_RESERVATION_CUSTODY_MISMATCH');
@@ -435,7 +452,9 @@ export async function readFieldProgramme(ctx:PeMutationContext,v:z.infer<typeof 
     } : null;
   if (!realized) economicReasons.add('RECONCILED_THREE_ARM_TAIL_MISSING');
   for (const issue of realized?.reasons ?? []) economicReasons.add(issue);
-  const accepted = realized && !economicReasons.size && measured && !comparisonReasons.size ? realized.measurement : null;
+  const comparisonComplete=[...comparisonReasons].every(reason=>reason==='CONSERVATIVE_100X_NOT_MET');
+  const accepted = realized && !economicReasons.size && measured && comparisonComplete &&
+    !reasons.has('V5_100B_BASELINE_1T_TARGET_NOT_REGISTERED') ? realized.measurement : null;
   const realizedEconomics = {
     status:!accepted ? 'UNSCORED' : success && !realized!.adverse.length ? 'PASSED_ECONOMIC_SCREEN' : 'BELOW_THRESHOLD',
     reasons:[...new Set([...reasons,...comparisonReasons,...economicReasons,...(accepted ? realized!.adverse : [])])],

@@ -109,7 +109,7 @@ export const fieldCosts = z.object({
     canonicalId: fieldId, caseId: fieldId.nullable(),
     phase: z.enum(['PREDECESSOR', 'OFFERED', 'OPERATING', 'TAIL']),
     incurredAt: fieldInstant, chargeMinor: fieldMoney.refine(value => value !== '0'),
-    recognizedLineId: fieldId.nullable(), payableAtTailMinor: fieldMoney,
+    displacedUnitId: fieldId.optional(), recognizedLineId: fieldId.nullable(), payableAtTailMinor: fieldMoney,
     payments: z.array(z.object({ eventId: fieldId, amountMinor: fieldMoney.refine(value => value !== '0') }).strict())
       .max(128),
   }).strict()).max(8192),
@@ -191,6 +191,7 @@ export function checkFieldCosts(field: FieldEnrollment, costs: FieldCosts | unde
   const byLine = new Map(assessed.costLines.map(line => [line.lineId, line]));
   const claimedLines = new Set<string>(), payments = new Map<string, bigint>();
   const caseIds = new Set(field.cases.map(item => item.interventionId));
+  const displaced = new Set<string>(), units = new Set(field.cases.map(item => item.canonicalUnitId));
   const from = Date.parse(field.cashFrom), start = Date.parse(periodStartAt);
   const end = Date.parse(periodEndAt), until = Date.parse(tailEnd);
   let extra = 0n;
@@ -201,6 +202,17 @@ export function checkFieldCosts(field: FieldEnrollment, costs: FieldCosts | unde
     if (incurred < from || incurred >= until || (row.phase === 'PREDECESSOR' && incurred >= start) ||
         (row.phase === 'TAIL' && incurred < end) || (row.caseId !== null && !caseIds.has(row.caseId)) ||
         (row.phase === 'OFFERED' && row.caseId === null)) issues.add('FIELD_COST_OUTSIDE_REGISTERED_PERIMETER');
+    if (row.displacedUnitId) {
+      // A foregone opportunity reduces net value once, with no cash payment
+      // or payable. An already enrolled loser cannot be charged again.
+      if (units.has(row.displacedUnitId) || displaced.has(row.displacedUnitId) ||
+          row.payments.length || row.payableAtTailMinor !== '0' || row.recognizedLineId !== null) {
+        issues.add('FIELD_DUPLICATE_OR_PAID_DISPLACEMENT');
+      }
+      displaced.add(row.displacedUnitId);
+      extra += charge;
+      continue;
+    }
     let paid = 0n;
     for (const entry of row.payments) {
       const event = cash.get(entry.eventId), amount = BigInt(entry.amountMinor);

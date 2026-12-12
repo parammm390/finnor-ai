@@ -256,7 +256,7 @@ it.each(['account','revision','hold','due','dates','amount','issuer','other mand
 
 // Fabricated owner records, including the positive branch, for contract tests
 // only. The signed S7 runner independently checks the disposable authority.
-function matched(change?:(ledger:ReturnType<typeof realizedLedger.parse>)=>void) {
+function matched(change?:(ledger:ReturnType<typeof realizedLedger.parse>)=>void, refund=false) {
   const seed=scenario();
   const {ctx,input,comparison,reconciliation,evidence,sources,plan,mandate,registrationRef,assessmentRef,
     put,mandateRef,registeredAt,from,untilExclusive,knowledgeAt,effectAt,scopeRef}=seed;
@@ -319,6 +319,24 @@ function matched(change?:(ledger:ReturnType<typeof realizedLedger.parse>)=>void)
         delivery:{...delivery,effectId:'x-effect',reservationId:'x-reserve',attemptId:'x-attempt',
           posting:{...delivery.posting,amountMinor:v5,lineId:'x-line',canonicalId:'x-entry'}}},
     ]});
+  if (refund) {
+    const correctedAt=instant(end+1), refundAt=instant(end+2);
+    const target=ledger.units[0]!, original=target.delivery!.posting!;
+    original.reversal={lineId:'reverse',canonicalId:'negative',correctedAt,refundId:'refund'};
+    target.disposition='REVERSED';
+    evidence.outcomes[0]!.status='REVERSED';
+    evidence.outcomes[0]!.observedAt=correctedAt;
+    const receipt=destination.cases[0]!;
+    receipt.disposition='REVERSED';
+    receipt.recordedAt=correctedAt;
+    receipt.outcomeDigest=target.receiptDigest=economicHash(evidence.outcomes[0]);
+    const balance=c.primary.checkpoints.at(-1)!;
+    c.ledger.events.splice(-1,0,{...c.ledger.events[0]!,id:'refund',at:refundAt,amountMinor:'-'+candidate,
+      capitalDeployedMinor:candidate});
+    balance.unrestrictedMinor='100';
+    c.primary.checkpoints.splice(-1,0,{...balance,eventId:'refund',at:refundAt,
+      movement:{kind:'OPERATING',actualMinor:'-'+candidate,bankEntryId:'refund-proof'}});
+  }
   change?.(ledger);
   const ledgerDigest=economicHash(ledger), custody=realizationCustody(ledger.units);
   put(field.destination,{...destination,realizationCustodyDigest:custody},knowledgeAt);
@@ -330,6 +348,12 @@ function matched(change?:(ledger:ReturnType<typeof realizedLedger.parse>)=>void)
     recognitionClass:'REALIZED_OPERATING_REVENUE',amount:{lower:dollars,upper:dollars},costCategory:null,sourceRef:finance,
     controllerSignoffRef:finance,supersedesLineId:null,
     priceLeakageBasis:{kind:'POSTING',destinationRef:mandate.priceLeakagePilot!.ledgerDestinationRef,reversesLineId:null}}];
+  if (refund) {
+    reconciliation.fieldAttributionLedger.attributableNetProfitAfterCosts.lower='0';
+    evidence.realizedLines.push({...evidence.realizedLines[0]!,lineId:'reverse',canonicalObjectId:'negative',
+      periodCloseAt:instant(end+1),amount:{lower:'-'+dollars,upper:'-'+dollars},
+      priceLeakageBasis:{kind:'REVERSAL',destinationRef:mandate.priceLeakagePilot!.ledgerDestinationRef,reversesLineId:'posted'}});
+  }
   const finding={schema:'finnor.economic-inference.v1',cutDigest,ledgerDigest,controlRef,treasuryRef,controllerRef,
     inferencePolicyDigest:plan.inferencePolicyDigest,interferenceBoundaryDigest:roster.interferenceBoundaryDigest,
     fullAssignedPopulation:true,unresolvedInterference:false,
@@ -401,4 +425,22 @@ it('uses independent ownership, capacities and roster, keeping missing interacti
   roster.matches[0]!.v5ClusterId='cluster-a';
   expect(completeAssignment(mandate,plan,roster)).toBe(false);
   await expect(read()).rejects.toThrow(/MATCHED_ASSIGNMENT_INVALID/);
+});
+
+it('restates profit on the original books and cash only on the actual refund date',async()=>{
+  const fixture=matched(undefined,true);
+  const result=(await fixture.read()).realizedEconomics;
+  expect(result.status).toBe('BELOW_THRESHOLD');
+  expect(result.measurement).toMatchObject({candidateLowerMinor:'0',candidateCashLowerMinor:'0'});
+  expect(result.measurement!.history[0]).toMatchObject({disposition:'REVERSED',collectedAt:instant(start+2),
+    refundedAt:instant(end+2),netMinor:'0',cashMinor:'0'});
+  fixture.evidence.realizedLines![1]!.periodCloseAt=instant(end);
+  expect((await fixture.read()).realizedEconomics.measurement).toBeNull();
+});
+
+it('refuses a false no-product comparison when the bank contradicts the controller mid-year',async()=>{
+  const fixture=matched();
+  fixture.n.primary.checkpoints[70]!.unrestrictedMinor='101';
+  expect((await fixture.read()).realizedEconomics).toMatchObject({
+    status:'UNSCORED',reasons:expect.arrayContaining(['NO_PRODUCT_CASH_BANK_READBACK_MISMATCH'])});
 });

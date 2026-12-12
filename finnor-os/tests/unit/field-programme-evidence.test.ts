@@ -106,3 +106,14 @@ describe('Stage 4 original cohort and field finance', () => {
       expect(checkFieldCosts(field,costs,inputs,cash,ts(2),ts(3),ts(4),exactUsdMinor)).toMatchObject({extraMinor:null});
     });
 });
+
+it('charges a displaced option once without inventing a payment or an outstanding bank liability',()=>{
+  const {field,inputs,costs,cash}=fixture();
+  const loss={...costs.entries[1]!,canonicalId:'forgone',chargeMinor:'2',displacedUnitId:'alternative',
+    recognizedLineId:null,payableAtTailMinor:'0',payments:[]};
+  costs.entries.push(loss);
+  const check=()=>checkFieldCosts(field,costs,inputs,cash,ts(2),ts(3),ts(4),exactUsdMinor);
+  expect(check()).toEqual({issues:[],extraMinor:8n});
+  costs.entries.push({...loss,canonicalId:'relabelled'});
+  expect(check().issues).toContain('FIELD_DUPLICATE_OR_PAID_DISPLACEMENT');
+});

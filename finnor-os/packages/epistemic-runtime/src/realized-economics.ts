@@ -292,7 +292,9 @@ export function reconcileRealizations(input:StudyClose, exactMinor:(dollars:stri
           if (unit.arm!=='CANDIDATE') return;
           const line=lines.get(lineId);
           if (!line || line.canonicalObjectId!==canonical || line.interventionId!==intervention ||
-              line.accrualAt!==when || line.reportingEntityId!==unit.entityId || line.currency!==unit.currency ||
+              (reverses===null ? line.accrualAt!==when :
+                (line.accrualAt<post.earnedAt || Date.parse(line.accrualAt)>=Date.parse(mandate.periodEndAt) ||
+                 line.accrualAt>when || line.periodCloseAt<when)) || line.reportingEntityId!==unit.entityId || line.currency!==unit.currency ||
               line.priceLeakageBasis?.reversesLineId!==reverses || exactMinor(line.amount.lower)!==value ||
               exactMinor(line.amount.upper)!==value) reasons.add('CONTROLLER_POSTING_UNBOUND');
           lines.delete(lineId);
@@ -328,7 +330,7 @@ export function reconcileRealizations(input:StudyClose, exactMinor:(dollars:stri
       net-=amount;
       if (unit.arm==='CANDIDATE') {
         const known=expenses.get(cost.canonicalId);
-        if (!known || known.chargeMinor!==cost.amountMinor || known.incurredAt!==cost.incurredAt ||
+        if (!known || (known.displacedUnitId ?? null)!==cost.displacedUnitId || known.chargeMinor!==cost.amountMinor || known.incurredAt!==cost.incurredAt ||
             (known.caseId!==null && known.caseId!==intervention) || known.payments.length!==Number(Boolean(cost.paymentId)) ||
             (cost.paymentId && (known.payments[0]?.eventId!==cost.paymentId || known.payments[0]?.amountMinor!==cost.amountMinor)))
           reasons.add('ORIGINAL_COST_ALLOCATION_MISMATCH');
