@@ -539,6 +539,26 @@ async function readPacketRevisionTx(
   return { id, openedRevisionId, sectionHashes, changedSections, blockedReasons };
 }
 
+/** Recompute this read's dependencies in the final authority snapshot. A
+ * historical selection has no live packet and never authorizes a transition. */
+export async function recheckCanvasPacketTx(client: PeClient, tenantId: string, ic: IcWorkspaceReadModel) {
+  if (!ic.packetRevision) return;
+  const current = (await client.query<IcCaseRow>(
+    `SELECT p.*, clock_timestamp() AS checked_at FROM finnor_os.pe_ic_cases p
+      WHERE p.tenant_id=$1 AND p.id=$2 AND p.version=$3 AND p.vote_set_version=$4`,
+    [tenantId, ic.case.id, ic.case.version, ic.case.voteSetVersion],
+  )).rows[0];
+  if (!current) throw new PeDomainError("IC_PACKET_REVISION_CONFLICT", "The selected committee case changed");
+  const basis = current.primary_underwriting_run_id
+    ? await inspectUnderwritingBasisTx(client, tenantId, current.investment_case_id,
+      current.primary_underwriting_run_id, parseIcPolicySnapshot(ic.committee.config.policySnapshot), true, true)
+    : null;
+  const packet = await readPacketRevisionTx(client, current, current.checked_at as Date, basis);
+  if (packet.id !== ic.packetRevision.id || packet.openedRevisionId !== ic.packetRevision.openedRevisionId) {
+    throw new PeDomainError("IC_PACKET_REVISION_CONFLICT", "The committee packet changed during review");
+  }
+}
+
 async function requirePacketRevisionTx(
   client: PeClient,
   process: IcCaseRow,
@@ -3047,7 +3067,16 @@ export async function getIcWorkspace(ctx: PeMutationContext, input: {
       underwriting,
       questions,
       recommendations,
-      currentRecommendation,
+      // Only the selected recommendation's locators travel with Canvas.
+      // The Canvas owner checks the pinned versions and current resource rights.
+      currentRecommendation: input.includeCanvasRevision && currentRecommendation ? {
+        ...currentRecommendation,
+        sources: sourcesFor("RECOMMENDATION", currentRecommendation.id).map(link => ({
+          sourceKind: link.sourceKind, documentId: link.documentId, documentVersionId: link.documentVersionId,
+          anchorId: link.anchorId, anchorHash: link.anchorHash, evidenceVersionId: link.evidenceVersionId,
+          expiresAt: link.expiresAt, relationship: link.relationship, truthStatus: link.truthStatus,
+        })),
+      } : currentRecommendation,
       votes,
       dissents,
       conditions,

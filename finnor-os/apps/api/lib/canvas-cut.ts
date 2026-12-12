@@ -5,7 +5,7 @@ import { reconcileWorkStatus, withReadSavepoint, withTenantTransaction, workAggr
 import { readCompanyBrainCanvasCut } from "@finnor/private-equity/src/company-brain";
 import { authorizeBeliefResources, authorizeBeliefSourceScopes } from "@finnor/private-equity/src/enterprise-beliefs";
 import { readIcWorkspaceCanvasEvidence } from "@finnor/private-equity/src/ic-canvas-evidence";
-import { getIcWorkspace } from "@finnor/private-equity/src/ic-repository";
+import { getIcWorkspace, recheckCanvasPacketTx } from "@finnor/private-equity/src/ic-repository";
 import { withPeReadClient } from "@finnor/private-equity/src/repository";
 import type { PeMutationContext, PeWorldRootRef } from "@finnor/private-equity/src/types";
 import { CanvasCutManifestSchema, type CanvasCutManifest, type CanvasOwner } from "../../../packages/shared-types/src/canvas-cut";
@@ -85,8 +85,10 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
         if (ic.case.primaryUnderwritingRunId && pinnedRun?.id !== ic.case.primaryUnderwritingRunId) return withheld("ic");
         const evidence = (!past ? graph.committees.get(icId) : null)
           ?? await readIcWorkspaceCanvasEvidence(client, tenantId, ic);
-        if (!evidence) return withheld("ic");
+        if (!evidence || (!past && !ic.packetRevision)) return withheld("ic");
+        if (past && (ic.asOf !== past || ic.packetRevision || Object.values(ic.controls).some(Boolean))) return withheld("ic");
         const verifyAccess = async (currentClient: PoolClient) => {
+          await recheckCanvasPacketTx(currentClient, tenantId, ic);
           if ((past || !graph.committees.has(icId)) && pinnedRun && !graph.verifiedWorkspaceRunIds.has(pinnedRun.id)) {
             await authorizeCanvasIcRun(ctx, currentClient, ic);
           }
@@ -149,7 +151,8 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
     });
 
   // Recheck permissions on fresh authority state before exposing any snapshot.
-  // Changes to the business heads themselves can wait for the next read cut.
+  // Recheck live committee dependencies and the selected Work head as well.
+  // This is a read fence. The mutation owner must still compare the packet.
   signal.throwIfAborted();
   const { work, workReview, graph, underwriting, committee } = await withTenantTransaction(tenantId,
     { userId: auth.userId, isolation: "repeatable read", readOnly: true }, async (db, client) => {
@@ -160,6 +163,12 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
         work = await withReadSavepoint(client, async () => {
           await requireVisibleWork(auth, candidate.work.id, db);
           await authorizeWorkAnswer(auth, candidate.work.id, candidate, client);
+          if (snapshot.decision?.committee) {
+            const head = await client.query<{ seq: number }>(
+              "SELECT seq FROM finnor_os.work_events WHERE tenant_id=$1 AND work_id=$2 ORDER BY seq DESC LIMIT 1",
+              [tenantId, candidate.work.id]);
+            if ((head.rows[0]?.seq ?? null) !== snapshot.workHead) return withheld("work");
+          }
           return candidate;
         }).catch(error => withheld("work", error));
       }

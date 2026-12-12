@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react"
 import { ArrowRight, RefreshCw, ShieldCheck } from "lucide-react"
+import { onBusinessInvalidation } from "../lib/business-invalidation"
 import { centropyGet } from "@/components/centropy/lib/api"
 import type { WorkAggregateView } from "@/components/centropy/product/contracts"
 import { SettlementCommitments } from "../canvas/SettlementCommitments"
@@ -57,6 +58,17 @@ export function WorldWorkRecord({ workId, root, onChanged }: { workId: string; r
   const [loading, setLoading] = useState(true)
   const [revision, setRevision] = useState(0)
   const [replay, setReplay] = useState(false)
+
+  const { invalidate, allowed } = scope
+  useEffect(() => {
+    if (!allowed) return
+    return onBusinessInvalidation(({ path, tags, source }) => {
+      if (source === "resync" || tags.some(tag => ["authority", "m365", "connections"].includes(tag))) return invalidate()
+      const id = path?.match(/^\/?works\/([0-9a-f-]{36})(?:\/|$)/i)?.[1]
+      if (id ? id.toLowerCase() === workId.toLowerCase() : tags.some(tag => ["work", "receipt", "corrections"].includes(tag)))
+        invalidate()
+    })
+  }, [workId, invalidate, allowed])
 
   useEffect(() => {
     let active = true
