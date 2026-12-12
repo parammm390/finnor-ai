@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import { jobs, withTenant } from "@finnor/db";
+import { createInterface } from "node:readline";
+import { jobs, withTenant, workflowSteps } from "@finnor/db";
+import { and, eq } from "drizzle-orm";
 import {
   advanceWorkflow,
   claimStep,
@@ -33,6 +35,26 @@ async function main(): Promise<void> {
   const mode = required(process.argv[2], "mode");
   const tenantId = required(process.argv[3], "tenantId");
 
+  if (mode === "v5-prepared-worker") {
+    const { executeAuthorizedEffectStep } = await import("@finnor/orchestration/durable-execution");
+    const commands = createInterface({ input: process.stdin });
+    process.stdout.write("V5_WORKER_READY\n");
+    for await (const line of commands) {
+      const { stepId, beforeDispatch } = JSON.parse(line) as { stepId: string; beforeDispatch: boolean };
+      if (beforeDispatch) process.env.FINNOR_CHAOS_KILL_POINT = "post_commit_pre_ack";
+      const step = await claimStep(tenantId, stepId);
+      if (!step) throw new Error("Could not claim the original V5 workflow step");
+      if (beforeDispatch) throw new Error("The pre-dispatch interruption did not kill the claim owner");
+      await executeAuthorizedEffectStep(tenantId, stepId, {}, stepFence(step));
+      const [actual] = await withTenant(tenantId, db => db.select({
+        status: workflowSteps.status, executionState: workflowSteps.executionState, reason: workflowSteps.terminalReason,
+        leaseExpiresAt: workflowSteps.leaseExpiresAt,
+      }).from(workflowSteps).where(and(eq(workflowSteps.tenantId, tenantId), eq(workflowSteps.id, stepId))));
+      throw new Error(`The V5 workflow finished without the injected interruption: ${JSON.stringify(actual)}`);
+    }
+    throw new Error("The V5 worker received no original claim");
+  }
+
   if (mode === "eligibility-execute-until-killed" || mode === "eligibility-crash-before-marker") {
     const stepId = required(process.argv[4], "stepId");
     const step = await claimStep(tenantId, stepId);
@@ -42,8 +64,8 @@ async function main(): Promise<void> {
     if (tools) {
       const call = tools.callWithRuntimeContext.bind(tools);
       tools.callWithRuntimeContext = (name, input, runtime) => call(name, input, {
-        ...runtime, commitConsequentialDispatch: async client => {
-          await runtime.commitConsequentialDispatch!(client);
+        ...runtime, commitConsequentialDispatch: async (client, invocationId) => {
+          await runtime.commitConsequentialDispatch!(client, invocationId);
           kill();
         },
       });

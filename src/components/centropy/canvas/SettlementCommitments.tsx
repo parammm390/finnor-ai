@@ -1,11 +1,81 @@
-import type { StandingSettlementView } from "../product/contracts"
+"use client"
+
+import { useEffect, useRef, useState } from "react"
+import { supplierReceiptView, type StandingSettlementView } from "../product/contracts"
+import { CentropyApiError, centropyDownload, centropyGet } from "../lib/api"
 import { exactCapitalAmount } from "./capital-formation-view"
 import "./standing-settlement.css"
 
 const label = (value: string) => value.replaceAll("_", " ").toLowerCase()
 const readableTime = (value: string) => new Date(value).toLocaleString()
 
-export function SettlementCommitments({ commitments }: { commitments: StandingSettlementView[] }) {
+type ScopedView = { workId: string; isCurrent: () => boolean; onWorkUnavailable: () => void }
+
+// Do not infer settlement from a POST, a balance, or a later list entry. Only
+// the bound, historical witness on this exact signed Work can open this panel.
+function CreditReceipt({ workId, commitment, isCurrent, onWorkUnavailable }: ScopedView & { commitment: StandingSettlementView }) {
+  const receipt = supplierReceiptView.safeParse(commitment.verifiedReceipt)
+  const alive = useRef(true)
+  const [message,setMessage] = useState("")
+  const [busy,setBusy] = useState(false)
+  useEffect(() => { alive.current=true; return () => { alive.current=false } }, [])
+  if (!receipt.success) return null
+  const r=receipt.data
+  if (r.workId !== workId || r.effectId !== commitment.effectId || r.effectHash !== commitment.effectHash ||
+      r.currency !== commitment.currency || r.postedCreditMinor !== commitment.exposureMinor ||
+      r.originalDeadlineAt !== commitment.originalDeadlineAt || r.settledAt !== commitment.settledAt) return null
+  async function download() {
+    const available=() => alive.current && isCurrent()
+    if (busy || !available()) return
+    setBusy(true); setMessage("")
+    try {
+      await centropyDownload(`documents/${r.documentId}`, `Supplier terms ${r.sourceVersionId}.xlsx`,
+        { versionId:r.sourceVersionId }, {
+          isCurrent:available, expectedSha256:r.sourceByteSha256,
+          beforePublication: async signal => {
+            // Both owners finish their checks even when the document refuses
+            // first. A Work refusal must still invalidate the mounted receipt.
+            const [workRead, versionRead] = await Promise.allSettled([
+              centropyGet<{ work: { id: string; standingSettlement?: StandingSettlementView[] } }>(
+                `works/${workId}`, { view: "desk" }, signal).catch(error => {
+                if (available() && error instanceof CentropyApiError && [401, 403, 404].includes(error.status)) onWorkUnavailable()
+                throw error
+              }),
+              centropyGet<{ documentId: string; versionId: string; sha256: string }>(
+                `documents/${r.documentId}`, { versionId: r.sourceVersionId, view: "version-access" }, signal),
+            ])
+            if (workRead.status === "rejected") throw workRead.reason
+            if (versionRead.status === "rejected") throw versionRead.reason
+            const result = workRead.value
+            const version = versionRead.value
+            const current = supplierReceiptView.safeParse(result.work?.standingSettlement?.find(item => item.effectId === r.effectId)?.verifiedReceipt)
+            if (result.work?.id !== workId || !current.success || current.data.receiptDigest !== r.receiptDigest ||
+                version.documentId !== r.documentId || version.versionId !== r.sourceVersionId || version.sha256 !== r.sourceByteSha256) {
+              throw new CentropyApiError("The cited Work or version is unavailable.", 409, false)
+            }
+          },
+        })
+      if (available()) setMessage("Downloaded the exact cited version.")
+    } catch {
+      if (available()) setMessage("The cited version could not be verified or downloaded. No substitute was opened.")
+    } finally { if (available()) setBusy(false) }
+  }
+  const digits = new Intl.NumberFormat(undefined,{style:"currency",currency:r.currency}).resolvedOptions().maximumFractionDigits ?? 2
+  return <details className="ct-standing-settlement__receipt">
+    <summary>Verified supplier credit receipt</summary>
+    <p>The supplier posted {exactCapitalAmount(r.postedCreditMinor,digits,r.currency)} at settlement. This historical receipt does not establish the current balance, profit, or cash received.</p>
+    <div className="ct-standing-settlement__proof">
+      <small>Receipt <code>{r.receiptDigest}</code></small>
+      <small>Destination operation <code>{r.operationId}</code></small>
+      <small>Cited workbook version <code>{r.sourceVersionId}</code></small>
+      <small>Workbook SHA-256 <code>{r.sourceByteSha256}</code></small>
+    </div>
+    <button type="button" onClick={() => void download()} disabled={busy}>{busy ? "Verifying workbook…" : "Download cited workbook"}</button>
+    <span role="status">{message}</span>
+  </details>
+}
+
+export function SettlementCommitments({ commitments, workId, isCurrent, onWorkUnavailable }: ScopedView & { commitments: StandingSettlementView[] }) {
   if (!commitments.length) return null
   return <section className="ct-standing-settlement" aria-label="Standing settlement">
     <h4>Standing settlement</h4>
@@ -23,6 +93,7 @@ export function SettlementCommitments({ commitments }: { commitments: StandingSe
         <p><strong>{amount(commitment.outstandingMinor)}</strong> outstanding of {amount(commitment.exposureMinor)}
           {commitment.outstandingAtDeadlineMinor !== null
             ? <> · {amount(commitment.outstandingAtDeadlineMinor)} outstanding at the deadline</> : null}</p>
+        {commitment.verifiedReceipt != null && <CreditReceipt key={commitment.effectId + ":" + (commitment.settledAt ?? "")} workId={workId} commitment={commitment} isCurrent={isCurrent} onWorkUnavailable={onWorkUnavailable} />}
         {commitment.stepFailure ? <p>{commitment.stepFailure}</p> : null}
         <details>
           <summary>Effect, attempts and independent readbacks</summary>

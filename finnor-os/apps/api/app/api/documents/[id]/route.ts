@@ -6,7 +6,7 @@
 import { withTenant, documents } from "@finnor/db";
 import { getDocumentContent } from "@finnor/data-platform";
 import { loadDocumentVersion } from "@finnor/data-platform";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { requireContext } from "../../../../lib/auth";
 import { artifactErrorResponse, requireReadableArtifact } from "../../../../lib/artifacts";
 
@@ -17,9 +17,26 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const { id } = await params;
     if (!UUID.test(id)) return Response.json({ error: "Invalid Document ID" }, { status: 400 });
     const ctx = await requireContext(req);
-    const versionId = new URL(req.url).searchParams.get("versionId");
+    const search = new URL(req.url).searchParams;
+    const versionId = search.get("versionId");
     if (versionId && !UUID.test(versionId)) return Response.json({ error: "Invalid Document version ID" }, { status: 400 });
     await requireReadableArtifact(ctx, id);
+    // A client releasing already-buffered bytes can recheck the exact version
+    // and its current access without downloading or parsing the workbook again.
+    if (search.get("view") === "version-access" && versionId) {
+      const [version] = await withTenant(ctx.tenantId, async db => (await db.execute<{
+        documentId: string; versionId: string; sha256: string;
+      }>(sql`
+        SELECT d.id AS "documentId", v.id AS "versionId", v.byte_sha256 AS sha256
+        FROM finnor_os.documents d JOIN finnor_os.document_versions v
+          ON v.tenant_id=d.tenant_id AND v.document_id=d.id
+        WHERE d.tenant_id=${ctx.tenantId}::uuid AND d.id=${id}::uuid AND v.id=${versionId}::uuid
+          AND d.archived_at IS NULL
+      `)).rows, ctx.employeeId ?? ctx.userId);
+      return Response.json(version ?? { error: "Document version not found" }, {
+        status: version ? 200 : 404, headers: { "cache-control": "private, no-store" },
+      });
+    }
     const result = await withTenant(ctx.tenantId, async (db) => {
       const [doc] = await db
         .select()

@@ -57,10 +57,12 @@ export function allocationSchedule(resources:AllocationResource[],periods:number
  * lower envelopes used by negative covenant coefficients. No solver matrix. */
 export function prepareAllocationResourceBasis(resources:AllocationResource[],outstanding:AllocationOutstandingCommitment[],
  periods:number,knowledgeAt:string,additionalReasons:string[]=[]){
- const baseline=allocationSchedule(resources,periods),minimumBaseline=allocationSchedule(resources,periods),initialReasons:string[]=[];
+ const baseline:AllocationSchedule=new Map(),minimumBaseline:AllocationSchedule=new Map(),initialReasons:string[]=[];
  for(const resource of resources){
-  baseline.set(resource.resourceId,resource.existingUse.map(quantity));
-  minimumBaseline.set(resource.resourceId,resource.existingUse.map(quantity));
+  // Rationals are immutable; the two writable schedules must remain separate.
+  const existing=resource.existingUse.map(quantity);
+  baseline.set(resource.resourceId,existing);
+  minimumBaseline.set(resource.resourceId,existing.slice());
   if(resource.revoked)initialReasons.push(`RESOURCE_REVOKED:${resource.resourceId}`);
   if(Date.parse(resource.knowledgeAt)>Date.parse(knowledgeAt)||Date.parse(resource.validUntil)<=Date.parse(knowledgeAt))
    initialReasons.push(`RESOURCE_KNOWLEDGE_OR_EXPIRY:${resource.resourceId}`);
@@ -77,12 +79,24 @@ export function prepareAllocationResourceBasis(resources:AllocationResource[],ou
     initialReasons.push("OUTSTANDING_COMMITMENT_RESOURCE_SEMANTICS_UNRESOLVED");continue;
    }
    const raw=baseline.get(resource.resourceId)!,lower=minimumBaseline.get(resource.resourceId)!;
+   // Parse each receipt's values once. The original check orders errors by the
+   // first upper quantity, then the entire lower envelope, then the remaining
+   // upper quantities. Preserve that order even if several fields are corrupt.
+   const firstUpper=quantity(envelope.quantities[0]!);
+   const minima=Array.from(envelope.minimumQuantities,quantity);
+   const cumulative=resource.kind==="STOCK"||resource.kind==="CUMULATIVE_EXPENDITURE";
+   let upperPrefix=ER_ZERO,lowerPrefix=ER_ZERO;
    for(let period=0;period<=periods;period++){
-    raw[period]=raw[period]!.add(quantity(envelope.quantities[period]!));
-    lower[period]=lower[period]!.add(quantity(envelope.minimumQuantities[period]!));
-    if(canonicalResourceUsage(resource.kind,envelope.minimumQuantities.map(quantity),period)
-     .compare(canonicalResourceUsage(resource.kind,envelope.quantities.map(quantity),period))>0)
-     initialReasons.push("OUTSTANDING_COMMITMENT_LOWER_ENVELOPE_INVALID");
+    const minimum=minima[period]!;
+    const maximum=period===0?firstUpper:
+     envelope.quantities[period]===envelope.minimumQuantities[period]?minimum:quantity(envelope.quantities[period]!);
+    raw[period]=raw[period]!.add(maximum);
+    lower[period]=lower[period]!.add(minimum);
+    // A lower raw increment can exceed the upper one while its prefix remains
+    // legal. Flow, exposure and occupancy compare only the current period.
+    upperPrefix=cumulative?upperPrefix.add(maximum):maximum;
+    lowerPrefix=cumulative?lowerPrefix.add(minimum):minimum;
+    if(lowerPrefix.compare(upperPrefix)>0)initialReasons.push("OUTSTANDING_COMMITMENT_LOWER_ENVELOPE_INVALID");
    }
   }
  }

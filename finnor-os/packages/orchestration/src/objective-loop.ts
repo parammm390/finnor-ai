@@ -1556,7 +1556,7 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
   }
   const aggregate = await workAggregate(tenantId, workId);
   if (!aggregate) throw new Error("Objective Work aggregate not found");
-  const work = isRecord(aggregate.work) ? aggregate.work : {};
+  const work = aggregate.work;
   const vertical = await resolveTenantVertical(tenantId);
   const input = await latestWorkInput(tenantId, workId);
   const context = OperatingInteractionContextSchema.safeParse(input?.contextSnapshot ?? work.activeContext);
@@ -3376,7 +3376,12 @@ export class ObjectiveLoopRuntime {
             canonicalVersions: [...inputs.snapshot.canonicalVersions, sourceDecision],
           });
         }
-        const conversationContext = await loadWorkInputConversation({ ctx, workId: params.workId, workInputId: inputs.workInputId });
+        // A typed supplier plan is derived solely from current, authorized source
+        // facts and the original Work criteria. A handoff neither needs nor
+        // transfers the creator's private thread. Consult it only in a branch
+        // that explicitly consumes conversational context; that loader retains
+        // its normal owner checks and failures.
+        const privateConversation = () => loadWorkInputConversation({ ctx, workId: params.workId, workInputId: inputs.workInputId });
         let planning: PlanningResult;
         let compatibilityDecision: ObjectiveDecision | undefined;
         if (eligibilityDecision?.method === PORTFOLIO_REBATE_METHOD && eligibilityDecision.recommendation === "switch_to_revised") {
@@ -3396,7 +3401,7 @@ export class ObjectiveLoopRuntime {
           const { plannerActionTypesForVertical } = await import("./plugin-registry");
           const allowedActionTypes = plannerActionTypesForVertical(this.plugins, inputs.verticalKey);
           const proposed = await this.compatibilityPlanner.decide({
-            conversationContext,
+            conversationContext: await privateConversation(),
             objective: loop.objective,
             inspection,
             allowedActionTypes,
@@ -3440,7 +3445,7 @@ export class ObjectiveLoopRuntime {
           )).orderBy(desc(workPlannerAttempts.attempt)).limit(1));
           const previousCompilation = previousRejected?.compilationResult as { candidates?: Array<{ candidateKey?: string; violations?: unknown[] }> } | null | undefined;
           const operating = economicReadAcceptanceRequests(loop.successCondition) ? null : await assembleOperatingContext(ctx, {
-            conversationContext: conversationContext ?? undefined,
+            conversationContext: (await privateConversation()) ?? undefined,
             instruction: loop.objective,
             workId: params.workId,
             ...(isRecord(inspection.work.activeContext) ? { activeContext: inspection.work.activeContext } : {}),

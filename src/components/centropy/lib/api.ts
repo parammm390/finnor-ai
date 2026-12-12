@@ -249,7 +249,11 @@ export async function centropyDelete<T>(path: string, body?: unknown): Promise<T
 }
 
 /** Download immutable bytes through the same authenticated, tenant-scoped proxy. */
-export async function centropyDownload(path: string, fileName: string, params: Record<string, string>, scope?: { isCurrent: () => boolean }): Promise<void> {
+export async function centropyDownload(path: string, fileName: string, params: Record<string, string>, scope?: {
+  isCurrent: () => boolean
+  expectedSha256?: string
+  beforePublication?: (signal: AbortSignal) => Promise<void>
+}): Promise<void> {
   const responseScope = captureResponseScope(() => {
     if (scope && !scope.isCurrent()) throw new CentropyApiError("Artifact selection changed. Download discarded.", 401, false)
   })
@@ -271,6 +275,16 @@ export async function centropyDownload(path: string, fileName: string, params: R
     }
     const bytes = await response.blob()
     responseScope.assertCurrent()
+    if (scope?.expectedSha256 !== undefined) {
+      const digest = await crypto.subtle.digest("SHA-256", await bytes.arrayBuffer())
+      const hex = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2,"0")).join("")
+      responseScope.assertCurrent()
+      if (hex !== scope.expectedSha256) throw new CentropyApiError("Downloaded bytes do not match the cited version.", 409, false)
+    }
+    if (scope?.beforePublication) {
+      await scope.beforePublication(controller.signal)
+      responseScope.assertCurrent()
+    }
     const href = URL.createObjectURL(bytes)
     const link = document.createElement("a")
     link.href = href
