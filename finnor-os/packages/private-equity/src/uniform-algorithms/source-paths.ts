@@ -1581,4 +1581,7 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/orchestration/src/canonical-analysis-evidence.ts",
   "finnor-os/packages/orchestration/src/canonical-metric-interpretation.ts",
   "finnor-os/apps/worker/src/ready-job-hints.ts",
+  "finnor-os/packages/db/supplier-credit-receipt.ts",
+  "finnor-os/packages/orchestration/src/eligibility-capacity-scope.ts",
+  "finnor-os/packages/private-equity/src/reviewed-rebate-basis.ts"
 ] as const;

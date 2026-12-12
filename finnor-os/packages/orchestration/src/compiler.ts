@@ -946,14 +946,23 @@ export async function ensureBusinessEffect(params: {
   });
 }
 
-export async function verifyBusinessEffectPreconditions(tenantId: string, effect: BusinessEffectSet): Promise<void> {
+export function verifyBusinessEffectPreconditions(tenantId: string, effect: BusinessEffectSet): Promise<void>;
+export function verifyBusinessEffectPreconditions(
+  tenantId: string, effect: BusinessEffectSet, dispatch: { db: Db; verticalKey: string },
+): Promise<string | null>;
+export async function verifyBusinessEffectPreconditions(
+  tenantId: string,
+  effect: BusinessEffectSet,
+  dispatch?: { db: Db; verticalKey: string },
+): Promise<string | null | void> {
   // Resolve the governed runtime identity before inspecting or executing any
   // effect. A real tenant with no explicit assignment must fail closed; an
   // absent row can never be interpreted as Core or Private Equity implicitly.
-  const vertical = await resolveTenantVertical(tenantId);
-  await withTenant(tenantId, async (db) => {
+  const verticalKey = dispatch?.verticalKey ?? (await resolveTenantVertical(tenantId)).verticalKey;
+  const verify = async (db: Db) => {
+    let validBefore: string | null = null;
     if (effect.operation.external) {
-      if (vertical.verticalKey === "private_equity") {
+      if (verticalKey === "private_equity") {
         const binding = effect.bindings.find((candidate) => candidate.provider || candidate.applicationAccountId || candidate.tenantIntegrationId);
         const capabilityByAction: Record<string, Array<typeof tenantIntegrations.$inferSelect["capability"]>> = {
           send_message: ["communications"], place_call: ["communications"], notify_group: ["communications"],
@@ -984,12 +993,13 @@ export async function verifyBusinessEffectPreconditions(tenantId: string, effect
       }
       const binding = effect.bindings.find((candidate) => candidate.provider || candidate.applicationAccountId || candidate.tenantIntegrationId);
       if (binding?.provider) {
-        const rows = await db.select().from(tenantIntegrations).where(and(
+        const query = db.select().from(tenantIntegrations).where(and(
           eq(tenantIntegrations.tenantId, tenantId),
           eq(tenantIntegrations.binding, binding.provider),
           ...(binding.tenantIntegrationId ? [eq(tenantIntegrations.id, binding.tenantIntegrationId)] : []),
           ...(binding.applicationAccountId ? [eq(tenantIntegrations.applicationAccountId, binding.applicationAccountId)] : []),
         )).limit(2);
+        const rows = await (dispatch ? query.for("share") : query);
         if (rows.length !== 1) {
           throw new BusinessEffectBoundaryError("stale_precondition", `External source ${binding.provider} is not bound to one exact tenant account`);
         }
@@ -1016,6 +1026,10 @@ export async function verifyBusinessEffectPreconditions(tenantId: string, effect
           ));
           throw new BusinessEffectBoundaryError("stale_precondition", `External source ${binding.provider} is beyond its configured freshness window; refresh/reconcile before execution`);
         }
+        if (dispatch && requiresFresh && maxAgeSeconds !== null && integration.lastSuccessfulSyncAt) {
+          const expires = new Date(integration.lastSuccessfulSyncAt.getTime() + maxAgeSeconds * 1000);
+          if (Number.isFinite(expires.getTime())) validBefore = expires.toISOString();
+        }
       }
     }
     for (const precondition of effect.preconditions) {
@@ -1030,7 +1044,10 @@ export async function verifyBusinessEffectPreconditions(tenantId: string, effect
         throw new BusinessEffectBoundaryError("stale_precondition", `${precondition.target.type} changed after effect compilation; recompile and renew authorization`);
       }
     }
-  });
+    return validBefore;
+  };
+  if (dispatch) return verify(dispatch.db);
+  await withTenant(tenantId, verify);
 }
 
 export async function markBusinessEffectAuthorized(tenantId: string, effectId: string): Promise<void> {

@@ -75,6 +75,8 @@ export interface PriceLeakagePilot {
   eligibleLines: Array<{
     interventionId: string;
     invoiceLineId: string;
+    /** Opt-in for the existing USD supplier-credit owner. No recognition authority. */
+    supplierCredit?: {workId: string; contractId: string; servicePeriodStart: string; servicePeriodEndExclusive: string};
     clusterId: string;
     arm: 'FINNOR' | 'CONTROL';
     deadline: string;
@@ -99,6 +101,8 @@ export interface PriceLeakageAccountingBasis {
   kind: 'POSTING' | 'REVERSAL' | 'IMPLEMENTATION' | 'LOST_BUSINESS' | 'OPERATING_EFFORT';
   destinationRef: EconomicRef;
   reversesLineId: string | null;
+  /** Distinguishes the effect from the finance journal's own canonicalObjectId. */
+  supplierCredit?: {effectId: string; receiptDigest: string; claimBindingRef: EconomicRef};
 }
 
 export interface PriceLeakageProof {
@@ -166,7 +170,8 @@ export interface FieldTestIntendedAction {
   comparatorRuleRef: EconomicRef;
   registeredAt: string;
   witnessedByRef: EconomicRef;
-  expectedBaselineNetProfit: EconomicInterval;
+  /** Null only for prospectively enrolled supplier cases without a qualified counterfactual. */
+  expectedBaselineNetProfit: EconomicInterval | null;
 }
 
 export interface FieldTestInterventionChange {

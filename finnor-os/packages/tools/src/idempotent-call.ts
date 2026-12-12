@@ -536,7 +536,9 @@ export async function prepareProviderInvocation(
 
 /** Called immediately before entering the provider adapter. This is intentionally
  * conservative: a crash afterward is a tracked possible effect, never a silent one. */
-export async function markProviderRequestMayHaveLeft(tenantId: string, invocationId: string, principalId?: string, beforeCommit?: (client: PoolClient) => Promise<void>): Promise<void> {
+export type ProviderDispatchCommit = (client: PoolClient, invocationId: string) => Promise<string | null | void>;
+
+export async function markProviderRequestMayHaveLeft(tenantId: string, invocationId: string, principalId?: string, beforeCommit?: ProviderDispatchCommit): Promise<void> {
   const marked = await withTenantTransaction(tenantId, { userId: principalId }, async (db, client) => {
     // Serialize with logical retry, failure and recovery. The database clock is
     // checked in the marker update after any lock wait or asynchronous preflight;
@@ -584,13 +586,22 @@ export async function markProviderRequestMayHaveLeft(tenantId: string, invocatio
         error instanceof Error ? error.message : "Recovery dispatch admission failed",
         false, "conflict", "definite_pre_dispatch");
     }
+    let validBefore: string | null | void;
+    try {
+      validBefore = await beforeCommit?.(client, invocationId);
+    } catch (error) {
+      throw new IntegrationError(owner.rows[0]?.provider ?? "provider",
+        error instanceof Error ? error.message : "Consequential dispatch precondition failed",
+        false, "conflict", "definite_pre_dispatch");
+    }
     const [row] = await db.update(providerInvocations).set({
       outcome: "request_may_have_left",
-      requestMayHaveLeftAt: new Date(),
+      requestMayHaveLeftAt: sql`statement_timestamp()`,
     }).where(and(
       eq(providerInvocations.tenantId, tenantId),
       eq(providerInvocations.id, invocationId),
       eq(providerInvocations.outcome, "prepared"),
+      validBefore ? sql`statement_timestamp()<${validBefore}::timestamptz` : undefined,
       sql`EXISTS (
         SELECT 1 FROM ${providerOperationAttempts} a
          JOIN ${externalOperations} o ON o.tenant_id=a.tenant_id AND o.id=a.external_operation_id
@@ -607,15 +618,8 @@ export async function markProviderRequestMayHaveLeft(tenantId: string, invocatio
       )`,
     )).returning({ id: providerInvocations.id });
     if (!row) throw new IntegrationError(owner.rows[0]?.provider ?? 'provider',
-      'Provider invocation lost its native attempt fence or safe-repeat window before request egress',
+      'Provider invocation lost its native attempt fence, authority window or safe-repeat window before request egress',
       false, 'conflict', 'definite_pre_dispatch');
-    try {
-      await beforeCommit?.(client);
-    } catch (error) {
-      throw new IntegrationError(owner.rows[0]?.provider ?? "provider",
-        error instanceof Error ? error.message : "Consequential dispatch precondition failed",
-        false, "conflict", "definite_pre_dispatch");
-    }
     return row;
   });
   if (!marked) throw new Error("Provider invocation marker was not persisted");

@@ -3541,6 +3541,36 @@
       "source": "finnor-os/apps/api/app/api/allocations/[operation]/route.ts"
     },
     {
+      "capabilityId": "http.post.allocations.reserve-reviewed-capacity",
+      "family": "allocations",
+      "owner": "@finnor/api",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "allocations/reserve-reviewed-capacity",
+      "routeDepth": 2,
+      "classification": "MUTATION",
+      "kind": "mutation",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [
+        "CANVAS"
+      ],
+      "invalidationTags": [
+        "allocations"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/allocations/[operation]/route.ts"
+    },
+    {
       "capabilityId": "http.post.allocations.resource",
       "family": "allocations",
       "owner": "@finnor/api",

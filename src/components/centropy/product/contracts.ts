@@ -307,6 +307,16 @@ export interface IcWorkspace {
 const settlementTime = z.string().datetime()
 const settlementAmount = z.string().regex(/^\d+$/)
 
+// Historical proof from the signed Work response. Unknown/legacy shapes must not
+// remove the rest of the brief or be upgraded into verified receipts by the UI.
+export const supplierReceiptView = z.object({
+  schema: z.literal("finnor.supplier-credit-readback.v1"),
+  workId: z.string().uuid(), effectId: z.string().uuid(), effectHash: z.string().regex(/^[a-f0-9]{64}$/),
+  originalDeadlineAt: settlementTime, settledAt: settlementTime,
+  documentId: z.string().uuid(), sourceVersionId: z.string().uuid(), sourceByteSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  operationId: z.string().uuid(), receiptDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+  postedCreditMinor: settlementAmount, currency: z.string().regex(/^[A-Z]{3}$/), classification: z.literal("present"),
+})
 export const standingSettlementView = z.object({
   effectId: z.string().uuid(),
   effectHash: z.string(),
@@ -319,6 +329,7 @@ export const standingSettlementView = z.object({
   settledAt: settlementTime.nullable(),
   currency: z.string().regex(/^[A-Z]{3}$/),
   exposureMinor: settlementAmount,
+  verifiedReceipt: z.unknown().optional(),
   outstandingMinor: settlementAmount,
   outstandingAtDeadlineMinor: settlementAmount.nullable(),
   disposition: z.string(),
