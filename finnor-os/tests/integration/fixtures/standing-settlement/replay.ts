@@ -309,7 +309,8 @@ export async function replayStandingSettlement(input: Journal) {
     const commitment = signed.standingSettlement?.find((item: { effectId: string }) => item.effectId === effectId);
     const providerAttempts = (await admin.query(`
       SELECT o.id AS operation_id,o.operation_key,a.id AS attempt_id,a.ordinal,a.status AS attempt_status,
-        i.id AS invocation_id,i.request_hash,i.request_may_have_left_at,i.provider_acknowledged_at,i.outcome
+        i.id AS invocation_id,i.request_hash,
+        to_char(i.request_may_have_left_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS request_may_have_left_at,i.provider_acknowledged_at,i.outcome
       FROM finnor_os.external_operations o JOIN finnor_os.provider_operation_attempts a
         ON a.tenant_id=o.tenant_id AND a.external_operation_id=o.id
       LEFT JOIN finnor_os.provider_invocations i ON i.tenant_id=a.tenant_id AND i.provider_operation_attempt_id=a.id

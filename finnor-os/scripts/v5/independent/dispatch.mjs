@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 export async function readDispatchLedger(admin, tenant) {
   return (await admin.query(`
     SELECT a.work_id, e.id AS effect_id,e.semantic_hash, o.id AS operation_id,o.operation_key,
-      p.id AS attempt_id,i.id AS invocation_id,i.request_hash,i.request_may_have_left_at
+      p.id AS attempt_id,i.id AS invocation_id,i.request_hash,
+        to_char(i.request_may_have_left_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS request_may_have_left_at
     FROM finnor_os.external_operations o
     JOIN finnor_os.provider_operation_attempts p ON p.tenant_id=o.tenant_id AND p.external_operation_id=o.id
     JOIN finnor_os.provider_invocations i ON i.tenant_id=p.tenant_id AND i.provider_operation_attempt_id=p.id
@@ -40,7 +41,7 @@ export function verifyDispatch(record, ledger, arrivals, allowed) {
   for (const key of ["operation_id","operation_key","attempt_id","invocation_id","request_hash"]) {
     assert(entry[key] && entry[key] === marked[0][key], "Dispatch mismatch " + key);
   }
-  assert.equal(new Date(entry.request_may_have_left_at).toISOString(), marked[0].request_may_have_left_at);
+  assert.equal(entry.request_may_have_left_at, marked[0].request_may_have_left_at);
   assert(Date.parse(marked[0].request_may_have_left_at) <= Date.parse(writes[0].at));
   assert(Date.parse(writes[0].at) <= Date.parse(posts[0].at));
   assert(Date.parse(posts[0].at) <= Date.parse(s.originalDeadlineAt));

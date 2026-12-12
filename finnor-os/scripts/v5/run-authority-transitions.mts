@@ -122,7 +122,7 @@ try {
   assert.equal(warm.status,404);
   for (let i=0; i<grantTransitions; i++) {
     const requiresConfirmation = i%2===0;
-    const put = await signed.request(policyPath, {policy:{threshold:i+1},requiresConfirmation},"other",signed.origin,"PUT");
+    const put: Awaited<ReturnType<typeof signed.request>> = await signed.request(policyPath, {policy:{threshold:i+1},requiresConfirmation},"other",signed.origin,"PUT");
     assert.equal(put.status,200,JSON.stringify(put.body));
     const read = await signed.read(policyPath,"other"), seen = nowMicros();
     const [row] = (await query(`
