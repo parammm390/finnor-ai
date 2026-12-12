@@ -105,44 +105,51 @@ const DEFAULT_PRIORITY_AGING_SECONDS: Record<WorkloadClass, number> = {
   REALTIME: 5, INTERACTIVE: 60, BACKGROUND: 900, HEAVY: 1800,
 };
 
-/** Shared verbatim by execution and the disposable 100k-row query-plan proof.
- * Within an equal fresh priority, advance accepted effects before planning.
- * Aging, priority bands and the inter-tenant cursor still govern arbitration. */
-export const CLASS_CLAIM_SQL = `
-  SELECT j.id,j.tenant_id AS "tenantId",j.type,j.payload,j.attempts,
-         j.max_attempts AS "maxAttempts",j.protocol_version AS "protocolVersion",
-         j.workload_class AS "workloadClass",j.tenant_key AS "tenantKey"
-    FROM compute_tenant_claim_state s
-    JOIN LATERAL (
-      SELECT eligible.* FROM jobs eligible
+// Do not rank or transfer payloads when choosing a tenant. The claimed row
+// supplies the exact payload, and the durable tenant cursor serializes admission.
+// The compatibility relation is independent of each tenant's backlog.
+function classClaimSql(scoped: boolean): string {
+  const eligible = `
        WHERE eligible.workload_class=$2 AND eligible.tenant_key=s.tenant_key
          AND eligible.status='queued' AND eligible.run_at<=now()
-         AND EXISTS (
-           SELECT 1 FROM jsonb_to_recordset($1::jsonb) AS supported(type text,"protocolVersion" integer)
-            WHERE supported.type=eligible.type AND supported."protocolVersion"=eligible.protocol_version
-         )
-       ORDER BY CASE WHEN eligible.run_at<=now()-($3::int || ' seconds')::interval THEN 0 ELSE 1 END,
-                CASE WHEN eligible.run_at<=now()-($3::int || ' seconds')::interval THEN eligible.run_at END,
+         ${scoped ? "AND eligible.tenant_id=$5::uuid AND eligible.id=$6::uuid" : ""}
+         AND (eligible.type,eligible.protocol_version) IN (SELECT type,version FROM supported)`;
+  return `
+  WITH supported AS MATERIALIZED (
+    SELECT type,"protocolVersion" AS version
+      FROM jsonb_to_recordset($1::jsonb) AS h(type text,"protocolVersion" integer)
+  )
+  SELECT j.id,j.tenant_id AS "tenantId",j.type,j.protocol_version AS "protocolVersion",
+         s.tenant_key AS "tenantKey"
+    FROM compute_tenant_claim_state s
+    JOIN LATERAL (
+      SELECT eligible.id,eligible.tenant_id,eligible.type,eligible.protocol_version,eligible.priority,
+             eligible.run_at<=now()-make_interval(secs=>$3::int) AS aged
+        FROM jobs eligible ${eligible}
+       ORDER BY CASE WHEN eligible.run_at<=now()-make_interval(secs=>$3::int) THEN eligible.run_at END NULLS LAST,
                 eligible.priority DESC,
-                CASE WHEN eligible.run_at>now()-($3::int || ' seconds')::interval
-                  AND eligible.type IN ('run_workflow_step_v2','observe_external_effect') THEN 0 ELSE 1 END,
+                (eligible.run_at>now()-make_interval(secs=>$3::int) AND eligible.type IN (
+                  'run_workflow_step_v2','run_workflow_step_v3','observe_external_effect','reconciliation',
+                  'process_work_event_wait_deadline','recover_standing_settlement','scan_approval_expiry',
+                  'prove_exact_execution_v1')) DESC,
                 eligible.run_at,eligible.id
        LIMIT 1
     ) j ON true
    WHERE s.workload_class=$2
+     ${scoped ? "AND s.tenant_key=$5::uuid::text" : ""}
      AND (SELECT count(*) FROM jobs active
            WHERE active.workload_class=$2 AND active.tenant_key=s.tenant_key
              AND active.status='running')<$4::int
-   ORDER BY CASE WHEN j.run_at<=now()-($3::int || ' seconds')::interval THEN 0 ELSE 1 END,
-            -- An aged tenant's obligation outranks another tenant's fresh
-            -- high-priority flood; priority remains within each tenant.
-            CASE WHEN j.run_at<=now()-($3::int || ' seconds')::interval
-                 THEN s.last_claimed_at END NULLS FIRST,
-            CASE WHEN j.run_at>now()-($3::int || ' seconds')::interval
-                 THEN CASE WHEN j.priority>=100 THEN 0 WHEN j.priority>=50 THEN 1 ELSE 2 END END,
+   ORDER BY j.aged DESC,
+            CASE WHEN NOT j.aged THEN CASE WHEN j.priority>=100 THEN 0 WHEN j.priority>=50 THEN 1 ELSE 2 END END,
             s.last_claimed_at NULLS FIRST,s.tenant_key
    FOR UPDATE OF s SKIP LOCKED
    LIMIT 1`;
+}
+
+/** The disposable large-backlog plan check runs the exact production query. */
+export const CLASS_CLAIM_SQL = classClaimSql(false);
+const SCOPED_CLASS_CLAIM_SQL = classClaimSql(true);
 
 function boundedPositive(value: string | undefined, fallback: number, max: number): number {
   const parsed = Number.parseInt(value ?? "", 10);
@@ -156,7 +163,10 @@ export class JobQueue {
   private authorityCheckedAt = 0;
   private authorityCheck: Promise<void> | null = null;
   private claimGate: Promise<void> = Promise.resolve();
-  private emptyUntil = 0;
+  // Collapse overlapping empty probes only. A later tick is a genuine poll,
+  // even when the caller's recovery interval is shorter than two seconds.
+  private emptyProbe = 0;
+  private compatibilityJson: string | undefined;
   // Capture an immutable deployment identity after the normal managed-secret
   // bootstrap. A running process cannot acquire the successor's epoch by refresh.
   private recoveryOwner: RecoveryOwner | null | undefined;
@@ -240,6 +250,7 @@ export class JobQueue {
       contract.leaseRecovery !== "immediate_after_expiry" || contract.retrySafety !== "locally_idempotent"
     )) throw new Error("Immediate expired-lease recovery requires a locally idempotent handler");
     if (this.workloadClass && contract.allowedClasses && !contract.allowedClasses.includes(this.workloadClass)) return;
+    this.compatibilityJson = undefined;
     this.handlers.set(type, {
       handler,
       contract: { ...contract, protocolVersions: [...new Set(contract.protocolVersions)].sort((a, b) => a - b) },
@@ -274,6 +285,7 @@ export class JobQueue {
        ON CONFLICT (idempotency_key) DO NOTHING`,
       [tenantId, type, JSON.stringify(payload), idempotencyKey ?? null, lane, priority, protocolVersion, registration?.contract.retrySafety ?? "unsafe_legacy"],
     );
+    if (registration) this.wake();
   }
 
   /**
@@ -381,6 +393,7 @@ export class JobQueue {
         [ids, RETIRED_WATER_JOB_TYPES, JSON.stringify(immediateRecovery)],
       );
       await client.query("COMMIT");
+      if (recovered.rowCount) this.wake();
       return recovered.rowCount ?? 0;
     } catch (error) {
       await client.query("ROLLBACK").catch(() => undefined);
@@ -399,10 +412,12 @@ export class JobQueue {
     // A queue instance may intentionally host only a subset of handlers (tests,
     // lane-specific workers, rolling deploys). It must never claim and poison a job
     // it cannot execute; leave that row queued for a capable worker instead.
-    const compatibility = [...this.handlers.entries()].flatMap(([type, registration]) =>
+    if (this.handlers.size === 0) return false;
+    const compatibilityJson = this.compatibilityJson ??= JSON.stringify([...this.handlers.entries()].flatMap(([type, registration]) =>
       registration.contract.protocolVersions.map((protocolVersion) => ({ type, protocolVersion })),
-    );
-    if (compatibility.length === 0) return false;
+    ));
+    const emptyAtEntry = this.emptyProbe;
+    const versionAtEntry = this.readyVersion;
     // One process-level idle probe, not N identical empty SELECTs per slot. Claim
     // transactions are short; only execution remains concurrent.
     const previousClaim = this.claimGate;
@@ -413,7 +428,7 @@ export class JobQueue {
       releaseClaim();
       return false;
     }
-    if (Date.now() < this.emptyUntil) {
+    if (emptyAtEntry !== this.emptyProbe && versionAtEntry === this.readyVersion) {
       releaseClaim();
       return false;
     }
@@ -436,7 +451,7 @@ export class JobQueue {
             "SELECT state FROM compute_plane_cutover WHERE singleton=true FOR SHARE",
           );
           if (cutover.rows[0]?.state !== "authoritative") {
-            this.emptyUntil = Date.now() + 2_000;
+            this.emptyProbe++;
             await client.query("COMMIT");
             return false;
           }
@@ -444,17 +459,14 @@ export class JobQueue {
         await client.query("SELECT set_config('finnor.compute_epoch',$1,true), set_config('finnor.workload_class',$2,true)", [
           String(COMPUTE_CUTOVER_EPOCH), this.workloadClass ?? "",
         ]);
-        const compatibilityJson = JSON.stringify(compatibility);
         const { rows } = this.workloadClass
           ? await client.query(
-            this.claimScope?CLASS_CLAIM_SQL.replace("WHERE eligible.workload_class=$2",
-              "WHERE eligible.tenant_id=$5::uuid AND eligible.id=$6::uuid AND eligible.workload_class=$2"):CLASS_CLAIM_SQL,
+            this.claimScope ? SCOPED_CLASS_CLAIM_SQL : CLASS_CLAIM_SQL,
             [compatibilityJson, this.workloadClass, this.priorityAgingSeconds, this.tenantInflightLimit,
               ...(this.claimScope?[this.claimScope.tenantId,this.claimScope.jobId]:[])],
           )
           : await client.query(
-            `SELECT id,tenant_id AS "tenantId",type,payload,attempts,
-                    max_attempts AS "maxAttempts",protocol_version AS "protocolVersion",
+            `SELECT id,tenant_id AS "tenantId",type,protocol_version AS "protocolVersion",
                     workload_class AS "workloadClass",tenant_key AS "tenantKey"
                FROM jobs
               WHERE status='queued' AND run_at<=now()
@@ -467,11 +479,11 @@ export class JobQueue {
             [compatibilityJson],
           );
         if (rows.length === 0) {
-          if (checkedVersion === this.readyVersion) this.emptyUntil = Date.now() + 2_000;
+          if (checkedVersion === this.readyVersion) this.emptyProbe++;
           await client.query("COMMIT");
           return false;
         }
-        const candidate = rows[0] as Omit<ClaimedJob, "retrySafety" | "claimToken" | "claimFence" | "deliveryAttemptId"> & { tenantKey: string };
+        const candidate = rows[0] as Pick<ClaimedJob, "id" | "tenantId" | "type" | "protocolVersion"> & { tenantKey: string };
         const registration = this.handlers.get(candidate.type);
         if (!registration || !registration.contract.protocolVersions.includes(Number(candidate.protocolVersion))) {
           await client.query("ROLLBACK");
@@ -480,13 +492,16 @@ export class JobQueue {
         const claimToken = randomUUID();
         const claimed = await client.query(
           `UPDATE jobs
-              SET status = 'running', attempts = attempts + 1, started_at = now(),
+              SET status = 'running', attempts = attempts + 1, started_at = clock_timestamp(),
                   lease_owner = $2,
-                  lease_expires_at = now() + ($3 || ' seconds')::interval,
-                  lease_heartbeat_at = now(),claim_token=$4,
+                  lease_expires_at = clock_timestamp() + ($3 || ' seconds')::interval,
+                  lease_heartbeat_at = clock_timestamp(),claim_token=$4,
                   claim_fence=claim_fence+1,retry_safety=$5,
                   tenant_id=coalesce(tenant_id,$6::uuid)
-            WHERE id=$1 AND status='queued' AND protocol_version=$7
+            WHERE id=$1 AND status='queued' AND protocol_version=$7 AND run_at<=clock_timestamp()
+              AND tenant_id IS NOT DISTINCT FROM $6::uuid AND type=$9
+              AND ($8::text IS NULL OR (SELECT count(*) FROM jobs active
+                 WHERE active.workload_class=$8 AND active.tenant_key=$10 AND active.status='running')<$11::int)
               AND ($8::text IS NULL OR workload_class=$8::text)
           RETURNING id,tenant_id AS "tenantId",type,payload,payload::text AS "exactPayloadJson",attempts,
                     max_attempts AS "maxAttempts",protocol_version AS "protocolVersion",
@@ -495,7 +510,8 @@ export class JobQueue {
                     (extract(epoch FROM started_at)*1000000)::bigint::text AS "originalClaimAcquiredUtcMicros",
                     (extract(epoch FROM lease_expires_at)*1000000)::bigint::text AS "originalClaimExpiresUtcMicros"`,
           [candidate.id, this.instanceId, String(this.leaseSeconds), claimToken,
-            registration.contract.retrySafety, candidate.tenantId, candidate.protocolVersion, this.workloadClass],
+            registration.contract.retrySafety, candidate.tenantId, candidate.protocolVersion, this.workloadClass,
+            candidate.type, candidate.tenantKey, this.tenantInflightLimit],
         );
         if (claimed.rows.length !== 1) {
           await client.query("ROLLBACK");
@@ -637,8 +653,6 @@ export class JobQueue {
       });
       await heartbeat.stop();
       const ms = Date.now() - start;
-      Sentry.addBreadcrumb({ category: "job", message: job.type, data: { ok: true, ms, correlationId } });
-      log.info({ ok: true, ms }, `job ${job.type} completed`);
       if (heartbeat.lost) throw new Error("Worker lost the durable job lease before completion could be committed");
       const completed = await getPool().query(
         `WITH finished AS (
@@ -653,6 +667,8 @@ export class JobQueue {
         [job.id, this.instanceId, job.claimToken, job.claimFence, job.deliveryAttemptId],
       );
       if (completed.rowCount !== 1) throw new Error("Worker no longer owns the durable job lease");
+      Sentry.addBreadcrumb({ category: "job", message: job.type, data: { ok: true, ms, correlationId } });
+      log.info({ ok: true, ms }, `job ${job.type} completed`);
       if (recoveryReservation) await finishRecoveryDispatch(recoveryReservation, "completed");
     } catch (err) {
       await heartbeat.stop();
@@ -667,7 +683,7 @@ export class JobQueue {
               started_at=NULL,lease_owner=NULL,lease_expires_at=NULL,
               lease_heartbeat_at=NULL,claim_token=NULL
              WHERE id=$1 AND status='running' AND lease_owner=$2
-               AND claim_token=$3 AND claim_fence=$4 RETURNING id
+               AND claim_token=$3 AND claim_fence=$4 AND lease_expires_at>clock_timestamp() RETURNING id
           )
           UPDATE job_delivery_attempts SET outcome='drained_before_dispatch',
             finished_at=clock_timestamp(),failure_kind='worker_draining',
@@ -693,7 +709,7 @@ export class JobQueue {
             UPDATE jobs SET status=$5,attempts=greatest(0,attempts-1),last_error=$6,
               run_at=now()+interval '5 seconds',started_at=NULL,lease_owner=NULL,
               lease_expires_at=NULL,lease_heartbeat_at=NULL,claim_token=NULL
-             WHERE id=$1 AND status='running' AND lease_owner=$2 AND claim_token=$3 AND claim_fence=$4
+             WHERE id=$1 AND status='running' AND lease_owner=$2 AND claim_token=$3 AND claim_fence=$4 AND lease_expires_at>clock_timestamp()
              RETURNING id
           )
           UPDATE job_delivery_attempts SET outcome=$7,finished_at=clock_timestamp(),
@@ -791,14 +807,14 @@ export class JobQueue {
               capacity_defer_count=capacity_defer_count+1,capacity_deferred_at=clock_timestamp(),
               capacity_defer_reason=$6,started_at=NULL,lease_owner=NULL,lease_expires_at=NULL,
               lease_heartbeat_at=NULL,claim_token=NULL
-             WHERE id=$1 AND status='running' AND lease_owner=$2 AND claim_token=$3 AND claim_fence=$4
+             WHERE id=$1 AND status='running' AND lease_owner=$2 AND claim_token=$3 AND claim_fence=$4 AND lease_expires_at>clock_timestamp()
              RETURNING id
           )
           UPDATE job_delivery_attempts SET outcome='capacity_deferred',finished_at=clock_timestamp(),
             failure_kind='capacity_deferred',failure_detail=$6
            WHERE id=$7 AND claim_token=$3 AND EXISTS(SELECT 1 FROM deferred)`,
         [job.id, this.instanceId, job.claimToken, job.claimFence, deferMs, err.resourceKey, job.deliveryAttemptId]);
-        log.warn({ resourceKey: err.resourceKey, deferMs, ms }, `job ${job.type} deferred for shared capacity`);
+        if (deferred.rowCount === 1) log.warn({ resourceKey: err.resourceKey, deferMs, ms }, `job ${job.type} deferred for shared capacity`);
         if (recoveryReservation) await finishRecoveryDispatch(recoveryReservation,
           deferred.rowCount === 1 ? "retryable" : "unknown");
         return true;
@@ -822,7 +838,7 @@ export class JobQueue {
         `WITH finished AS (
            UPDATE jobs SET status=$5,last_error=$6,run_at=now()+($7 || ' milliseconds')::interval,
                            started_at=NULL,lease_owner=NULL,lease_expires_at=NULL,lease_heartbeat_at=NULL,claim_token=NULL
-            WHERE id=$1 AND status='running' AND lease_owner=$2 AND claim_token=$3 AND claim_fence=$4
+            WHERE id=$1 AND status='running' AND lease_owner=$2 AND claim_token=$3 AND claim_fence=$4 AND lease_expires_at>clock_timestamp()
             RETURNING id
          )
          UPDATE job_delivery_attempts
@@ -842,17 +858,18 @@ export class JobQueue {
     return true;
   }
 
+  private wake(): void {
+    this.readyVersion++;
+    for (const wake of this.idle) wake();
+  }
+
   async runLoop(pollMs = 2000, signal?: AbortSignal, concurrency = workerConcurrency()): Promise<void> {
     // Each slot claims through FOR UPDATE SKIP LOCKED. The cap prevents one process
     // from turning an outage into an unbounded set of in-flight provider calls.
     const wantsHints = ["run_objective_iteration", "run_workforce_assignment", "advance_closing_programme_v1",
       "run_workflow_step_v2", "observe_external_effect"]
       .some(type => this.handlers.has(type));
-    const unlisten = wantsHints ? listenForReadyObjectiveJobs(() => {
-      this.readyVersion++;
-      this.emptyUntil = 0;
-      for (const wake of this.idle) wake();
-    }) : undefined;
+    const unlisten = wantsHints ? listenForReadyObjectiveJobs(() => this.wake()) : undefined;
     try {
       await Promise.all(Array.from({ length: concurrency }, () => this.runSlot(pollMs, signal)));
     } finally {

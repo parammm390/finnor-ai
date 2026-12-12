@@ -17,6 +17,7 @@ import {
   renewComputeControlLease,
   renewComputeResourceLeases,
   withGovernedProviderInvocation,
+  withGovernedModelInvocation,
 } from "@finnor/db";
 import { readComputePressureSignals } from "../../apps/api/lib/backpressure";
 import { JobQueue } from "../../apps/worker/src/queue";
@@ -24,6 +25,7 @@ import { startHeartbeat, WORKER_HEARTBEAT_ID } from "../../apps/worker/src/heart
 import { migrate } from "../../packages/db/migrate";
 import { assertDisposableDatabaseTarget } from "../../packages/db/production-target-guard";
 import { seed, SEED_TENANT_ID } from "../../packages/db/seed";
+import { releaseBudget, reserveBudget } from "../../packages/tools/src/provider-budget";
 import { resolveProvider } from "@finnor/tools";
 
 const DB_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@127.0.0.1:5432/finnor";
@@ -730,6 +732,76 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
     }
+  });
+
+  it("cannot publish a retry from an expired physical delivery, even before takeover", async () => {
+    await enqueue("process_instruction", SEED_TENANT_ID);
+    const queue = queueFor("INTERACTIVE", async () => {
+      await getPool().query(`UPDATE jobs SET lease_expires_at=clock_timestamp()-interval '1 second'
+        WHERE idempotency_key LIKE 'scope3:%' AND status='running'`);
+      throw new ComputeCapacityUnavailableError("model:global");
+    });
+    await queue.tick();
+    expect(await queue.recoverExpiredRunningJobs()).toBe(1);
+    const { rows } = await getPool().query(`SELECT j.status,j.attempts,j.capacity_defer_count,d.outcome
+      FROM jobs j JOIN job_delivery_attempts d ON j.id=d.job_id WHERE j.idempotency_key LIKE 'scope3:%'`);
+    expect(rows).toEqual([{ status: "queued", attempts: 1, capacity_defer_count: 0, outcome: "lease_lost" }]);
+  });
+
+  it("accounts for occupied units and rolls back the entire policy set on refusal", async () => {
+    const keys = ["scope3:a", "scope3:b"];
+    await getPool().query(`INSERT INTO compute_resource_policies(resource_key,capacity,per_tenant_capacity,source)
+      SELECT k,3,3,'disposable' FROM unnest($1::text[]) k`, [keys]);
+    const input = { workloadClass: "INTERACTIVE" as const, tenantId: SEED_TENANT_ID,
+      ownerId: "scope3:weighted", requiredResourceKeys: keys, resourceKeys: keys };
+    const leases = await acquireComputeResourceLeases(input);
+    await getPool().query("UPDATE compute_resource_leases SET units=3 WHERE lease_token=$1", [leases[1]!.token]);
+    await expect(acquireComputeResourceLeases({ ...input, ownerId: "scope3:blocked", tenantId: OTHER_TENANT_ID }))
+      .rejects.toBeInstanceOf(ComputeCapacityUnavailableError);
+    const { rows } = await getPool().query("SELECT next_fence FROM compute_resource_policies WHERE resource_key=ANY($1)", [keys]);
+    expect(rows).toEqual([{ next_fence: "2" }, { next_fence: "2" }]);
+    await releaseComputeResourceLeases(leases, "fixture");
+  });
+
+  it("does not start protected model work after its original deadline passes in admission", async () => {
+    const ownerId = "scope3:admission-wait";
+    const key = "model:bedrock:scope3-deadline";
+    await getPool().query(`INSERT INTO compute_resource_policies(resource_key,capacity,per_tenant_capacity,lease_seconds,source)
+      VALUES($1,1,1,120,'disposable')`, [key]);
+    const lock = await getPool().connect();
+    let calls = 0;
+    try {
+      await lock.query("BEGIN");
+      await lock.query("SELECT resource_key FROM compute_resource_policies WHERE resource_key=$1 FOR UPDATE", [key]);
+      const result = withGovernedModelInvocation({ provider: "bedrock", model: "scope3-deadline",
+        ownerId, tenantId: SEED_TENANT_ID, requireGovernance: true, deadlineAt: Date.now() + 150 },
+      async () => ++calls).catch((error: unknown) => error);
+      await new Promise(resolve => setTimeout(resolve, 220));
+      await lock.query("COMMIT");
+      expect(await result).toBeInstanceOf(Error);
+      expect(calls).toBe(0);
+      const { rows } = await getPool().query("SELECT id FROM compute_resource_leases WHERE owner_id=$1 AND released_at IS NULL", [ownerId]);
+      expect(rows).toEqual([]);
+    } finally {
+      await lock.query("ROLLBACK");
+      lock.release();
+    }
+  });
+
+  it("keeps a peer's keyed allocation through anonymous cancellation and UTC rollover", async () => {
+    const provider = "scope3-" + randomUUID();
+    const day = new Date("2026-01-31T23:59:59.999Z");
+    const nextDay = new Date(day.getTime() + 1);
+    const reserve = (key: string, date: Date = day) =>
+      reserveBudget(SEED_TENANT_ID, provider, "calls", 3, 2, date, key);
+    expect(await reserve("owned")).toMatchObject({ granted: 2, used: 2 });
+    expect(await reserveBudget(SEED_TENANT_ID, provider, "calls", 3, 1, day)).toMatchObject({ granted: 1 });
+    expect(await releaseBudget(SEED_TENANT_ID, provider, "calls", 3, day)).toBe(2);
+    expect(await reserve("unrelated", nextDay)).toMatchObject({ date: "2026-02-01", used: 2 });
+    expect(await reserve("owned")).toMatchObject({ date: "2026-01-31", used: 2 });
+    expect(await reserve("competing")).toMatchObject({ allowed: false, granted: 1, used: 3 });
+    expect(await releaseBudget(SEED_TENANT_ID, provider, "calls", 2, day, "owned")).toBe(1);
+    expect(await releaseBudget(SEED_TENANT_ID, provider, "calls", 2, day, "owned")).toBe(1);
   });
 
   it("reserves model capacity for foreground and enforces per-tenant limits", async () => {

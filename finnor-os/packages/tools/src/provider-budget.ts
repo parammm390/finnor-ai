@@ -5,7 +5,7 @@
 // current writer.
 
 import { adminDb, apiRateLimits, getPool, transactionClient, type Db } from "@finnor/db";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { recordProviderBudget } from "./compute-receipt";
 
 export { captureComputeReceipt, DeterministicComputeViolation, recordComputeLane, rejectLaneChange, runDeterministicRead } from "./compute-receipt";
@@ -20,6 +20,7 @@ function normalizeBucketDate(value?: string | Date): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(new Date(`${date}T00:00:00.000Z`).getTime())) {
     throw new Error(`Invalid provider budget date: ${date}`);
   }
+  if (new Date(date + "T00:00:00.000Z").toISOString().slice(0, 10) !== date) throw new Error("Invalid provider budget day");
   return date;
 }
 
@@ -41,8 +42,8 @@ export interface BudgetReservation extends BudgetCheck {
 
 function prepareReservation(tenantId: string, provider: string, metric: string, cap: number, amount: number,
   bucketDate?: string | Date, reservationKey?: string) {
-  if (!Number.isInteger(amount) || amount < 0) throw new Error("Provider budget amount must be a non-negative integer");
-  if (!Number.isInteger(cap) || cap < 0) throw new Error("Provider budget cap must be a non-negative integer");
+  if (!Number.isSafeInteger(amount) || amount < 0) throw new Error("Provider budget amount must be a non-negative integer");
+  if (!Number.isSafeInteger(cap) || cap < 0 || cap > 2_147_483_647) throw new Error("Provider budget cap must fit a non-negative PostgreSQL integer");
   const date = normalizeBucketDate(bucketDate);
   const key = bucketKey(tenantId, provider, metric, date);
   const markerKey = reservationKey ? `budget-reservation:${tenantId}:${provider}:${metric}:${date}:${reservationKey}` : null;
@@ -60,36 +61,32 @@ async function reserveOnClient(client: ReturnType<typeof transactionClient>,
   // A transaction-scoped lock avoids two reservations both reading the same prior
   // count. hashtextextended keeps the key stable without exposing tenant data.
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [key]);
-  if (markerKey) {
-    const marker = await client.query<{ count: number }>(
-      "SELECT count FROM api_rate_limits WHERE bucket_key = $1 AND window_started_at = $2",
-      [markerKey, windowStartedAt],
-    );
-    if (marker.rows[0]) {
-      const aggregate = await client.query<{ count: number }>(
-        "SELECT count FROM api_rate_limits WHERE bucket_key = $1 AND window_started_at = $2",
-        [key, windowStartedAt],
-      );
-      const granted = marker.rows[0].count;
-      return { result: { allowed: granted === amount, requested: amount, granted, used: aggregate.rows[0]?.count ?? granted, cap, date },
-        fact: { kind: "reservation_replay", provider, metric, date, requested: amount, granted } };
-    }
-  }
-  const existing = await client.query<{ count: number }>(
-    "SELECT count FROM api_rate_limits WHERE bucket_key = $1 AND window_started_at = $2 FOR UPDATE",
-    [key, windowStartedAt],
+  const priorRows = await client.query<{ bucket_key: string; count: number }>(
+    "SELECT bucket_key,count FROM api_rate_limits WHERE bucket_key=ANY($1::text[]) AND window_started_at=$2 FOR UPDATE",
+    [markerKey ? [key, markerKey] : [key], windowStartedAt],
   );
-  const prior = existing.rows[0]?.count ?? 0;
+  const existing = priorRows.rows.find(row => row.bucket_key === key);
+  const marker = priorRows.rows.find(row => row.bucket_key === markerKey);
+  const prior = existing?.count ?? 0;
+  if (marker) {
+    const granted = marker.count;
+    if (!existing || prior < granted) throw new Error("Inconsistent provider reservation ledger");
+    return { result: { allowed: granted === amount, requested: amount, granted, used: prior, cap, date },
+      fact: { kind: "reservation_replay", provider, metric, date, requested: amount, granted } };
+  }
   const granted = Math.max(0, Math.min(amount, cap - prior));
   const used = prior + granted;
-  if (existing.rowCount) {
-    await client.query("UPDATE api_rate_limits SET count = $3 WHERE bucket_key = $1 AND window_started_at = $2", [key, windowStartedAt, used]);
-  } else {
-    await client.query("INSERT INTO api_rate_limits (bucket_key, window_started_at, count) VALUES ($1, $2, $3)", [key, windowStartedAt, used]);
-  }
-  if (markerKey) {
-    await client.query("INSERT INTO api_rate_limits (bucket_key, window_started_at, count) VALUES ($1, $2, $3)", [markerKey, windowStartedAt, granted]);
-  }
+  // Keep the aggregate and any replay marker in the caller's transaction.
+  // An unexpected insert conflict must abort, never overwrite another grant.
+  await client.query(`
+    WITH changed AS (
+      UPDATE api_rate_limits SET count=$3
+       WHERE bucket_key=$1 AND window_started_at=$2 RETURNING bucket_key
+    )
+    INSERT INTO api_rate_limits (bucket_key,window_started_at,count)
+    SELECT $1,$2,$3 WHERE NOT EXISTS (SELECT 1 FROM changed)
+    UNION ALL SELECT $4::text,$2,$5::int WHERE $4::text IS NOT NULL`,
+  [key, windowStartedAt, used, markerKey, granted]);
   return { result: { allowed: granted === amount, requested: amount, granted, used, cap, date },
     fact: { kind: "reserve", provider, metric, date, requested: amount, granted } };
 }
@@ -144,51 +141,53 @@ export async function releaseBudget(
   bucketDate?: string | Date,
   reservationKey?: string,
 ): Promise<number> {
-  if (!Number.isInteger(amount) || amount < 0) throw new Error("Provider budget release must be a non-negative integer");
-  const date = normalizeBucketDate(bucketDate);
-  const key = bucketKey(tenantId, provider, metric, date);
-  const windowStartedAt = new Date(`${date}T00:00:00.000Z`);
-  if (reservationKey) {
-    const markerKey = `budget-reservation:${tenantId}:${provider}:${metric}:${date}:${reservationKey}`;
-    const client = await getPool().connect();
-    try {
-      await client.query("BEGIN");
-      await client.query("SET LOCAL search_path = finnor_os, public");
-      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [key]);
+  const { key, date, markerKey, windowStartedAt } = prepareReservation(
+    tenantId, provider, metric, 0, amount, bucketDate, reservationKey);
+  const client = await getPool().connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL search_path = finnor_os, public");
+    await client.query("SET LOCAL statement_timeout = 10000");
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [key]);
+    const aggregate = await client.query<{ count: number }>(
+      "SELECT count FROM api_rate_limits WHERE bucket_key=$1 AND window_started_at=$2 FOR UPDATE",
+      [key, windowStartedAt]);
+    const prior = aggregate.rows[0]?.count ?? 0;
+    let refundable: number;
+    if (markerKey) {
       const marker = await client.query<{ count: number }>(
-        "SELECT count FROM api_rate_limits WHERE bucket_key = $1 AND window_started_at = $2 FOR UPDATE",
-        [markerKey, windowStartedAt],
-      );
-      const released = Math.min(amount, marker.rows[0]?.count ?? 0);
-      if (released > 0) {
-        await client.query("UPDATE api_rate_limits SET count = greatest(0, count - $3) WHERE bucket_key = $1 AND window_started_at = $2", [key, windowStartedAt, released]);
-        if (released >= (marker.rows[0]?.count ?? 0)) {
-          await client.query("DELETE FROM api_rate_limits WHERE bucket_key = $1 AND window_started_at = $2", [markerKey, windowStartedAt]);
-        } else {
-          await client.query("UPDATE api_rate_limits SET count = count - $3 WHERE bucket_key = $1 AND window_started_at = $2", [markerKey, windowStartedAt, released]);
-        }
-      }
-      const aggregate = await client.query<{ count: number }>(
-        "SELECT count FROM api_rate_limits WHERE bucket_key = $1 AND window_started_at = $2",
-        [key, windowStartedAt],
-      );
-      await client.query("COMMIT");
-      recordProviderBudget({ kind: "release", provider, metric, date, requested: amount, granted: released });
-      return aggregate.rows[0]?.count ?? 0;
-    } catch (error) {
-      await client.query("ROLLBACK").catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
+        "SELECT count FROM api_rate_limits WHERE bucket_key=$1 AND window_started_at=$2 FOR UPDATE",
+        [markerKey, windowStartedAt]);
+      refundable = marker.rows[0]?.count ?? 0;
+    } else {
+      // Legacy anonymous refunds can touch only the unmarked remainder.
+      // Resolve it under the same daily lock, including pre-upgrade markers.
+      const marked = await client.query<{ held: string }>(`
+        SELECT coalesce(sum(count),0)::text AS held FROM api_rate_limits
+         WHERE window_started_at=$1 AND starts_with(bucket_key,$2)`,
+      [windowStartedAt, `budget-reservation:${tenantId}:${provider}:${metric}:${date}:`]);
+      refundable = prior - Number(marked.rows[0]!.held);
     }
+    if (refundable < 0 || refundable > prior) throw new Error("Inconsistent provider reservation ledger");
+    const released = Math.min(amount, refundable);
+    if (released > 0) {
+      await client.query("UPDATE api_rate_limits SET count=count-$3 WHERE bucket_key=$1 AND window_started_at=$2",
+        [key, windowStartedAt, released]);
+      // A zero marker prevents replay of a cancelled attempt from buying
+      // another grant or a delayed refund from touching a successor.
+      if (markerKey) await client.query(
+        "UPDATE api_rate_limits SET count=count-$3 WHERE bucket_key=$1 AND window_started_at=$2",
+        [markerKey, windowStartedAt, released]);
+    }
+    await client.query("COMMIT");
+    recordProviderBudget({ kind: "release", provider, metric, date, requested: amount, granted: released });
+    return prior - released;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
   }
-  const [row] = await adminDb()
-    .update(apiRateLimits)
-    .set({ count: sql`greatest(0, ${apiRateLimits.count} - ${amount})` })
-    .where(and(eq(apiRateLimits.bucketKey, key), eq(apiRateLimits.windowStartedAt, windowStartedAt)))
-    .returning({ count: apiRateLimits.count });
-  recordProviderBudget({ kind: "release", provider, metric, date, requested: amount, granted: row ? null : 0 });
-  return row?.count ?? 0;
 }
 
 /** Atomically claims one unit against today's cap for (tenant, provider, metric).
@@ -201,8 +200,9 @@ export async function claimBudget(tenantId: string, provider: string, metric: st
 }
 
 export async function budgetUsage(tenantId: string, provider: string, metric: string): Promise<number> {
-  const key = bucketKey(tenantId, provider, metric);
-  const windowStartedAt = new Date(`${todayBucket()}T00:00:00.000Z`);
+  const date = todayBucket();
+  const key = bucketKey(tenantId, provider, metric, date);
+  const windowStartedAt = new Date(`${date}T00:00:00.000Z`);
   const [row] = await adminDb()
     .select()
     .from(apiRateLimits)
