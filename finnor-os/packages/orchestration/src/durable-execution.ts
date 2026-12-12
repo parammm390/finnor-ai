@@ -59,6 +59,7 @@ import {
 } from "./compiler";
 import { classifyExecutionFailure } from "./runtime-bridge";
 import { delegatedEffectViolationTx, delegatedTestDispatch, isDelegatedTestAction } from "./delegated-test-effects";
+import { supplierRight } from "../../tools/src/supplier-acceptance";
 import { eligibilityTestCapacityForEffect } from "./eligibility-effect";
 import { appendEpisode } from "@finnor/memory/episodic";
 import { advanceWorkflowForActionRequired } from "./workflow";
@@ -894,6 +895,7 @@ async function commitDelegatedDispatch(
       reservationRef: testCapacity?.reservationRef ?? null, workflowStepClaimId: loaded.workflowStepClaimId },
     output: { authorityDecisionId: decision.id, authorityRevision: decision.authorityRevision, actorId },
   });
+  if (delta.values.supplierRight !== undefined) window.requireBefore(supplierRight.parse(delta.values.supplierRight).acceptBefore);
   window.requireBefore(current.valid_before);
 }
 

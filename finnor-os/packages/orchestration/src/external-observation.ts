@@ -19,9 +19,13 @@ import type { BusinessEffectSet, ExternalEffectObservation } from "@finnor/share
 import { advanceWorkflow, completeReconciledStep, completeStep, failStep, type StepObservationFence } from "@finnor/workflow-runtime/steps";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { resumeObjectiveForAction } from "./objective-loop";
-import { ELIGIBILITY_TEST_PROVIDER } from "../../tools/src/eligibility-test-provider";
+import { createHash } from "node:crypto";
+import { exactInstant } from "../../db/keyset";
+import { supplierRight, verifySupplierResult, type SupplierAttempt } from "../../tools/src/supplier-acceptance";
+import { delegatedTestDispatch } from "./delegated-test-effects";
+import { awardSchema } from "../../tools/src/eligibility-test-provider";
 import { ingestIntegrationEvent } from "./event-waits";
-import { ELIGIBILITY_ACTION, eligibilityProviderInputForEffect, eligibilityTestCapacityForEffect } from "./eligibility-effect";
+import { ELIGIBILITY_ACTION, eligibilityTestCapacityForEffect } from "./eligibility-effect";
 
 export interface ExternalObservationReferences {
   integrationOperationId?: string;
@@ -110,15 +114,29 @@ export async function settleExternalEffectObservation(
   const effect = loaded.effect as BusinessEffectSet;
   const eligibilityCapacity = eligibilityTestCapacityForEffect(effect);
   const isPortfolioRebate = effect.operation.name === ELIGIBILITY_ACTION && Boolean(effect.delta.values.rebateScope);
-  if (isPortfolioRebate) {
-    const { providerProfileDigest, ...input } = eligibilityProviderInputForEffect(effect);
-    const checked = observeExternalEffect({
-      ...observation, expected: { ...input, status: "credit_posted", postedCreditMinor: input.grossMinor },
-    });
-    if (observation.provider !== ELIGIBILITY_TEST_PROVIDER || observation.externalObjectType !== "portfolio_service_rebate_credit"
-        || observation.integrationId !== effect.bindings[0]?.tenantIntegrationId || observation.externalId !== effect.id
-        || observation.evidence.mechanism !== "read_after_write" || checked.classification !== observation.classification) {
-      throw new Error("Portfolio rebate settlement requires the independent read of its exact contracted credit");
+  const delegated = delegatedTestDispatch(effect.operation.name);
+  const input = delegated?.input(effect);
+  const right = isPortfolioRebate && effect.delta.values.supplierRight !== undefined
+    ? supplierRight.parse(effect.delta.values.supplierRight) : null;
+  if (delegated && input) {
+    const { providerProfileDigest, ...request } = input;
+    const sourcing = effect.operation.name !== ELIGIBILITY_ACTION;
+    const expected = isPortfolioRebate && "grossMinor" in request
+      ? { ...request, status: "credit_posted", postedCreditMinor: request.grossMinor }
+      : { ...request, status: sourcing ? "received" : "exercised" };
+    const { tenantId, businessEffectId, integrationId, provider, externalObjectType, externalId, observedAt, observed } = observation;
+    // Never forward caller-supplied classification, mismatches or an unproved
+    // definitelyAbsent flag. Missing and failed GETs keep the original exposure.
+    const checked = observeExternalEffect({ tenantId, businessEffectId, integrationId, provider,
+      externalObjectType, externalId, observedAt, observed, expected, evidence: { mechanism: "read_after_write" } });
+    if (refs.integrationOperationId || !refs.externalOperationKey || !refs.domainActionId
+        || effect.id !== businessEffectId || effect.semanticHash !== loaded.semanticHash || effect.source.workId !== loaded.actionWorkId
+        || effect.source.domainActionId !== loaded.effectActionId || provider !== delegated.provider
+        || externalObjectType !== (sourcing ? "sourcing_indication" : isPortfolioRebate ? "portfolio_service_rebate_credit" : "eligibility_award")
+        || integrationId !== effect.bindings[0]?.tenantIntegrationId || externalId !== effect.id
+        || observation.evidence.mechanism !== "read_after_write" || checked.classification !== observation.classification
+        || !Number.isFinite(Date.parse(observedAt)) || new Date(observedAt).toISOString() !== observedAt) {
+      throw new Error("Delegated settlement requires the independent read of its exact operation");
     }
     observation = checked;
   }
@@ -151,6 +169,7 @@ export async function settleExternalEffectObservation(
     )).limit(1);
     if (!currentEffect) throw new Error("Business Effect disappeared during observation settlement");
 
+    let dispatchedAttemptId: string | undefined;
     let exactExternalOperationId: string | null = null;
     if (refs.externalOperationKey && refs.domainActionId) {
       await db.execute(sql`SELECT id FROM ${externalOperations}
@@ -169,16 +188,47 @@ export async function settleExternalEffectObservation(
 
       // Exact member verification is monotonic. A late poll or out-of-order event
       // cannot turn already-proven state back into uncertainty or divergence.
-      const retainedDivergence = isPortfolioRebate && member.executionState === "divergent" && observation.classification === "unknown";
-      const mayAdvanceMember = !retainedDivergence && (member.executionState !== "verified" || observation.classification === "present");
-      if (isPortfolioRebate) {
-        const marker = await db.execute(sql`SELECT 1 FROM finnor_os.provider_operation_attempts a
+      if (delegated && input) {
+        const requestHash = createHash("sha256").update(JSON.stringify(input)).digest("hex");
+        const key = delegated.tool + ":semantic:" + createHash("sha256").update(effect.id).digest("hex").slice(0, 32);
+        const marker = await db.execute<SupplierAttempt & { timely: boolean }>(sql`
+          SELECT a.id AS "attemptId",i.id AS "invocationId",${exactInstant(sql`i.request_may_have_left_at`)} AS "dispatchedAt",
+            ${exactInstant(sql`least(c.original_deadline_at,(e.effect #>> '{delta,values,latestSafeDate}')::timestamptz)`)} AS deadline,
+            i.request_may_have_left_at<=${checkedAt} AND ${checkedAt}::timestamptz<=clock_timestamp() AS timely
+          FROM finnor_os.provider_operation_attempts a
           JOIN finnor_os.provider_invocations i ON i.tenant_id=a.tenant_id AND i.provider_operation_attempt_id=a.id
+          JOIN finnor_os.business_effects e ON e.tenant_id=i.tenant_id AND e.id=${effect.id}::uuid
+          LEFT JOIN finnor_os.standing_settlement_commitments c ON c.tenant_id=e.tenant_id AND c.effect_id=e.id
           WHERE a.tenant_id=${observation.tenantId}::uuid AND a.external_operation_id=${member.id}::uuid
-            AND i.request_may_have_left_at<=${checkedAt} LIMIT 1`);
-        if (!marker.rows.length) throw new Error("Portfolio rebate readback requires the original provider dispatch reservation");
-        await recordStandingSettlementReadbackTx(db, observation, member.id);
+            AND e.effect=${JSON.stringify(effect)}::jsonb AND i.request_may_have_left_at IS NOT NULL
+            AND i.provider=${delegated.provider} AND i.integration_id=${observation.integrationId}::uuid
+            AND i.request_hash=${requestHash} LIMIT 2`);
+        const dispatch = marker.rows[0];
+        if (marker.rows.length !== 1 || !dispatch?.timely || member.provider !== delegated.provider
+            || member.operationKey !== key || member.requestHash !== requestHash) {
+          throw new Error("Delegated readback requires the original provider dispatch reservation");
+        }
+        dispatchedAttemptId = dispatch.attemptId;
+        if (isPortfolioRebate && "grossMinor" in input) {
+          const { providerProfileDigest, ...request } = input;
+          const state = observation.observed;
+          if (state) {
+            const { supplierProof, ...award } = state;
+            const parsed = awardSchema.safeParse(award);
+            const credit = parsed.success && parsed.data.status === "credit_posted"
+              && parsed.data.creditPostedOn >= parsed.data.rebateScope.servicePeriodEndExclusive
+              && parsed.data.creditPostedOn <= observation.observedAt.slice(0, 10);
+            const authentic = right ? verifySupplierResult(right, request, dispatch, state, observation.observedAt)
+              : supplierProof === undefined;
+            if (!authentic || (!credit && !(right && state.status === "closed_unaccepted"))) {
+              observation = { ...observation, observed: undefined, mismatches: [], classification: "unknown" };
+            }
+          }
+          await recordStandingSettlementReadbackTx(db, observation, member.id);
+        }
       }
+      const retainedDivergence = isPortfolioRebate && member.executionState === "divergent" && observation.classification === "unknown";
+      const mayAdvanceMember = !retainedDivergence && (member.executionState !== "verified" || (!isPortfolioRebate && observation.classification === "present"));
       if (mayAdvanceMember) {
         const response = {
           ...record(member.response),
@@ -224,7 +274,7 @@ export async function settleExternalEffectObservation(
           }
         }
 
-        const [latestAttempt] = await db.select({ id: providerOperationAttempts.id }).from(providerOperationAttempts).where(and(
+        const [latestAttempt] = dispatchedAttemptId ? [{ id: dispatchedAttemptId }] : await db.select({ id: providerOperationAttempts.id }).from(providerOperationAttempts).where(and(
           eq(providerOperationAttempts.tenantId, observation.tenantId),
           eq(providerOperationAttempts.externalOperationId, member.id),
         )).orderBy(desc(providerOperationAttempts.ordinal)).limit(1);
@@ -294,7 +344,8 @@ export async function settleExternalEffectObservation(
 
     const immutableVerified = currentEffect.status === "verified";
     const immutableCompensated = currentEffect.status === "compensated";
-    const allVerified = immutableVerified || summary.verifiedCount === summary.memberCount;
+    const contested = immutableVerified && isPortfolioRebate && observation.classification === "divergent";
+    const allVerified = !contested && (immutableVerified || summary.verifiedCount === summary.memberCount);
     const aggregateState = immutableVerified ? "verified" as const
       : immutableCompensated ? "compensated" as const
         : summary.divergentCount > 0 ? "divergent" as const
@@ -354,7 +405,7 @@ export async function settleExternalEffectObservation(
       eq(domainActions.id, loaded.effectActionId!),
       inArray(domainActions.status, ["executing", "needs_human_review", "blocked_integration_unavailable", "failed"]),
     ));
-    await db.update(decisionReceipts).set({ executedEffectHash: loaded.semanticHash, verification }).where(and(
+    if (!immutableVerified) await db.update(decisionReceipts).set({ executedEffectHash: loaded.semanticHash, verification }).where(and(
       eq(decisionReceipts.tenantId, observation.tenantId),
       eq(decisionReceipts.businessEffectId, observation.businessEffectId),
     ));
@@ -379,7 +430,7 @@ export async function settleExternalEffectObservation(
         eq(reconciliationCases.status, "open"),
       ));
     }
-    if (allVerified) {
+    if (allVerified && observation.classification === "present") {
       await db.update(reconciliationCases).set({
         status: "resolved",
         resolution: { classification: "present", observedAt: checkedAt.toISOString(), aggregate: summary },

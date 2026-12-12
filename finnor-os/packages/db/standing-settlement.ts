@@ -14,17 +14,22 @@ export async function recordStandingSettlementReadbackTx(
   operationId: string,
 ): Promise<void> {
   const { tenantId, businessEffectId, classification, observedAt } = observation;
-  if (classification === "absent") return;
+  if (classification === "absent") throw new Error("Absence does not close a standing commitment");
   // Bind the independent read to an actual dispatch on this exact operation.
   // Retain the first verification when replay repairs publication after a crash.
-  await db.execute(sql`
+  const receipt = await db.execute(sql`
     WITH readback AS (
       INSERT INTO finnor_os.standing_settlement_readbacks
         (tenant_id,effect_id,operation_id,checked_at,classification,evidence)
       SELECT c.tenant_id,c.effect_id,o.id,${observedAt}::timestamptz,${classification},${JSON.stringify(observation)}::jsonb
       FROM finnor_os.standing_settlement_commitments c
+      JOIN finnor_os.commands cmd ON cmd.tenant_id=c.tenant_id AND cmd.id=c.command_id
+        AND cmd.business_effect_id=c.effect_id AND cmd.authorized_at=c.approved_at
+      JOIN finnor_os.business_effects e ON e.tenant_id=c.tenant_id AND e.id=c.effect_id AND e.semantic_hash=cmd.authorized_effect_hash
       JOIN finnor_os.external_operations o ON o.tenant_id=c.tenant_id AND o.business_effect_id=c.effect_id
         AND o.domain_action_id=c.action_id AND o.id=${operationId}::uuid
+        AND o.provider=${observation.provider} AND o.integration_id=${observation.integrationId}::uuid
+        AND o.integration_id::text=e.effect #>> '{bindings,0,tenantIntegrationId}'
       WHERE c.tenant_id=${tenantId}::uuid AND c.effect_id=${businessEffectId}::uuid AND c.command_id IS NOT NULL
         AND NOT EXISTS (SELECT FROM finnor_os.external_operations other
           WHERE other.tenant_id=o.tenant_id AND other.business_effect_id=c.effect_id AND other.id<>o.id)
@@ -32,11 +37,13 @@ export async function recordStandingSettlementReadbackTx(
           SELECT FROM finnor_os.provider_operation_attempts a JOIN finnor_os.provider_invocations i
             ON i.tenant_id=a.tenant_id AND i.provider_operation_attempt_id=a.id
           WHERE a.tenant_id=o.tenant_id AND a.external_operation_id=o.id
+            AND i.provider=o.provider AND i.integration_id=o.integration_id AND i.request_hash=o.request_hash
+            AND i.request_may_have_left_at>=c.approved_at AND i.request_may_have_left_at<c.original_deadline_at
             AND i.request_may_have_left_at<=${observedAt}::timestamptz
         )
       ON CONFLICT DO NOTHING
       RETURNING tenant_id,effect_id,operation_id,classification,recorded_at,checked_at
-    )
+    ), advanced AS (
     UPDATE finnor_os.standing_settlement_commitments c
     SET settled_at=CASE WHEN r.classification='present' THEN
       CASE WHEN o.verified_at=r.checked_at AND o.verified_at<c.recorded_at THEN o.verified_at ELSE r.recorded_at END
@@ -50,8 +57,15 @@ export async function recordStandingSettlementReadbackTx(
         THEN least(c.next_check_at,statement_timestamp()+interval '150 milliseconds') ELSE c.next_check_at END
     FROM readback r JOIN finnor_os.external_operations o ON o.tenant_id=r.tenant_id AND o.id=r.operation_id
     WHERE r.tenant_id=c.tenant_id AND r.effect_id=c.effect_id
-      AND c.settled_at IS NULL
+      AND c.settled_at IS NULL RETURNING c.effect_id
+    )
+    SELECT 1 FROM readback UNION ALL
+    SELECT 1 FROM finnor_os.standing_settlement_readbacks prior
+    WHERE prior.tenant_id=${tenantId}::uuid AND prior.effect_id=${businessEffectId}::uuid
+      AND prior.operation_id=${operationId}::uuid AND prior.checked_at=${observedAt}::timestamptz
+      AND prior.classification=${classification} AND prior.evidence=${JSON.stringify(observation)}::jsonb
   `);
+  if (receipt.rows.length !== 1) throw new Error("Standing readback conflicts with prior evidence or lacks an authorized dispatch");
 }
 
 /** Signed Work reads call this after the normal employee-visible Work check.
@@ -94,6 +108,14 @@ export async function readStandingSettlement(tenantId: string, workId: string, u
             'operationName',e.effect #>> '{operation,name}', 'provider',e.effect #>> '{bindings,0,provider}',
             'integrationId',e.effect #>> '{bindings,0,tenantIntegrationId}') END AS "_boundTerms",
         first_read.proof AS "_retainedRead",
+        e.effect #> '{delta,values,supplierRight}' AS "supplierRight",
+        CASE WHEN first_read.proof IS NOT NULL AND EXISTS (
+          SELECT FROM finnor_os.standing_settlement_readbacks later
+          WHERE later.tenant_id=c.tenant_id AND later.effect_id=c.effect_id
+            AND later.checked_at>=(first_read.proof->>'checkedAt')::timestamptz
+            AND (later.classification='divergent' OR (later.classification='present'
+              AND later.evidence->'observed' IS DISTINCT FROM first_read.proof #> '{evidence,observed}')))
+          THEN c.exposure_minor::text ELSE '0' END AS "disputedMinor",
         coalesce(attempts.items,'[]'::jsonb) AS attempts,
         coalesce(readbacks.items,'[]'::jsonb) AS readbacks
       FROM finnor_os.standing_settlement_commitments c

@@ -75,7 +75,8 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
         possibleEgress: sql<boolean>`EXISTS (SELECT 1 FROM finnor_os.provider_operation_attempts a
           JOIN finnor_os.provider_invocations i ON i.tenant_id=a.tenant_id AND i.provider_operation_attempt_id=a.id
           WHERE a.tenant_id=${externalOperations.tenantId} AND a.external_operation_id=${externalOperations.id}
-            AND i.request_may_have_left_at IS NOT NULL)`,
+            AND i.provider=${externalOperations.provider} AND i.integration_id=${externalOperations.integrationId}
+            AND i.request_hash=${externalOperations.requestHash} AND i.request_may_have_left_at IS NOT NULL)`,
         businessEffectId: externalOperations.businessEffectId,
         integrationId: externalOperations.integrationId,
         provider: externalOperations.provider,
@@ -177,6 +178,8 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
         if (await settleRecoveredEligibilityRefusal(tenantId, parkedRuntimeId, operation.externalOperationId)) return;
       } else if (operation.executionState === "known_failed") return;
     }
+    // A queued poll or a pre-egress refusal confers no observation right.
+    if (!("possibleEgress" in operation) || !operation.possibleEgress) return;
     if (!standing && !parkedRuntimeId && operation.workflowStepId) {
       const [step] = await withTenant(tenantId, async db => (await db.execute<{
         status: string; runtime_readback_scheduled: boolean;
