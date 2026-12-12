@@ -23,11 +23,11 @@ function originalDeterministicRequest(aggregate: NonNullable<Awaited<ReturnType<
   const events = aggregate.events;
   if (!Array.isArray(events)) return undefined;
   for (const event of events) {
-    if ((event?.eventType === "intake_processing_failed" || event?.eventType === "instruction_routed" || event?.eventType === "understanding_started")
-      && event.payload?.workInputId === workInputId
-      && typeof event.payload.deterministicRequestHash === "string") return {
-      hash: event.payload.deterministicRequestHash,
-      authorityRevision: typeof event.payload.authorityRevision === "number" ? event.payload.authorityRevision : undefined,
+    if (event?.eventType !== "intake_processing_failed" && event?.eventType !== "instruction_routed" && event?.eventType !== "understanding_started") continue;
+    const payload = contextObject(event.payload);
+    if (payload?.workInputId === workInputId && typeof payload.deterministicRequestHash === "string") return {
+      hash: payload.deterministicRequestHash,
+      authorityRevision: typeof payload.authorityRevision === "number" ? payload.authorityRevision : undefined,
     };
   }
   return undefined;

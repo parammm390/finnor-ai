@@ -1,167 +1,122 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { CentropyApiError, centropyGet, centropyPostRead } from "@/components/centropy/lib/api"
-import type { PeWorldRootRef, CompanyBrainProjection } from "@/components/centropy/pe/contracts"
-import type { IcWorkspace, UnderwritingRun, UnderwritingWorkspace, WorkAggregateView } from "@/components/centropy/product/contracts"
-import { verifiedWorkDeck, verifiedWorkIcCase } from "./work-deck-model"
+import { useEffect, useRef, useState } from "react"
+import { CentropyApiError, centropyPostRead } from "../lib/api"
+import type { PeWorldRootRef } from "../pe/contracts"
 import { onBusinessInvalidation } from "../lib/business-invalidation"
 import { usePrivateRequestScope } from "../lib/use-private-request-scope"
 import { userMessage } from "../lib/user-message"
+import { affectsCanvas, canvasOwnerNames, stageCanvasCut, type CanvasCut } from "./canvas-read-cut"
+import type { CanvasOwner } from "../../../../finnor-os/packages/shared-types/src/canvas-cut"
 
-interface SourceState<T> { data: T | null; status: "idle" | "loading" | "ready" | "error"; error: string | null; key: string | null; scope?: string }
-const idle = <T,>(): SourceState<T> => ({ data: null, status: "idle", error: null, key: null })
-
+interface SourceState<T> { data: T | null; status: "idle" | "loading" | "ready" | "error"; error: string | null; key: string | null }
 const SOURCE_REFRESH_MS = 30_000
 const ACTIVE_WORK_REFRESH_MS = 5_000
 const WORK_RETRY_MS = 10_000
 
-type CanvasReadScope = { signal: AbortSignal; isCurrent: () => boolean }
+type Display = { scope: string; cut: CanvasCut | null; refreshing: boolean; error?: string }
+const authorityTags = new Set(["authority", "connections", "m365"])
+const relevantTags = new Set(["work", "company-brain", "underwriting", "ic"])
 
-// Local writes refresh immediately. Serial background reads also observe changes
-// committed by other owners without restarting a slow read on a timer.
-function observeSource(
-  isInScope: () => boolean,
-  read: (scope: CanvasReadScope) => Promise<number | void>,
-) {
-  const controller = new AbortController()
-  const scope = { signal: controller.signal, isCurrent: () => !controller.signal.aborted && isInScope() }
-  let timer: number | undefined
-  const refresh = async () => {
-    if (!scope.isCurrent()) return
-    const delay = await read(scope)
-    if (scope.isCurrent()) timer = window.setTimeout(refresh, delay ?? SOURCE_REFRESH_MS)
-  }
-  void refresh()
-  return () => {
-    controller.abort()
-    window.clearTimeout(timer)
-  }
-}
-
-/** Loads only sources relevant to the selected Investigation. Previous data is never shown for a different identity. */
-export function useCanvasSources(workId: string | null, root: PeWorldRootRef | null, enabled: boolean, revision: number, underwritingRevision = 0, icCaseOverride: string | null = null, icAsOf: string | null | false = null, completedInstructionId: string | null = null) {
+export function useCanvasSources(workId: string | null, root: PeWorldRootRef | null, enabled: boolean, revision: number, underwritingRevision = 0, icCaseId: string | null = null, icAsOf: string | null | false = null, completedInstructionId: string | null = null) {
   const rootType = root?.entityType
   const rootId = root?.entityId
-  const rootKey = rootType && rootId ? `${rootType}:${rootId}` : null
-  const { key: scopeKey, isCurrent, allowed } = usePrivateRequestScope(`${workId ?? "none"}:${root?.entityType ?? "none"}:${root?.entityId ?? "none"}`)
-  const { key: workScopeKey, isCurrent: isWorkCurrent, allowed: workAllowed } = usePrivateRequestScope(workId ?? "no-work")
-  const { key: graphScopeKey, isCurrent: isGraphCurrent, allowed: graphAllowed } = usePrivateRequestScope(rootKey ?? "no-root")
-  enabled = enabled && allowed
-  const workEnabled = enabled && workAllowed
-  const graphEnabled = enabled && graphAllowed
-  const [work, setWork] = useState<SourceState<WorkAggregateView>>(idle)
-  const [projection, setProjection] = useState<SourceState<CompanyBrainProjection>>(idle)
-  const [underwriting, setUnderwriting] = useState<SourceState<UnderwritingWorkspace & { exactPin?: UnderwritingRun }>>(idle)
-  const [ic, setIc] = useState<SourceState<IcWorkspace>>(idle)
-  const [invalidations, setInvalidations] = useState({ work: 0, companyBrain: 0, underwriting: 0, ic: 0 })
-  const currentProjection = graphEnabled && projection.key === rootKey && projection.scope === graphScopeKey ? projection : idle<CompanyBrainProjection>()
-  const dealId = root?.entityType === "pe_deal" ? root.entityId : null
-  const currentWork = workEnabled && work.key === workId && work.scope === workScopeKey ? work : idle<WorkAggregateView>()
-  const workDeck = verifiedWorkDeck(currentWork.data, dealId)
-  const workIcCaseId = verifiedWorkIcCase(currentWork.data, dealId)
-  const icCaseId = icAsOf === false ? null : dealId && icCaseOverride ? icCaseOverride : workIcCaseId
-    ?? workDeck?.caseId
-    ?? currentProjection.data?.nodes.find((node) => node.type === "pe_ic_case")?.ref.id ?? null
-  const icKey = icCaseId ? `${icCaseId}:${icAsOf ?? "live"}` : null
-  const currentIc = enabled && ic.scope === scopeKey && ic.key === icKey ? ic : idle<IcWorkspace>()
-  const caseId = currentIc.data?.case.investmentCaseId ?? currentProjection.data?.nodes.find((node) => node.type === "pe_investment_case")?.ref.id ?? null
-  const pinId = currentIc.data?.case.primaryUnderwritingRunId
+  const { key, isCurrent, allowed } = usePrivateRequestScope(JSON.stringify([workId, rootType, rootId, icCaseId, icAsOf]))
+  const open = enabled && allowed && Boolean(workId || rootId)
+  const [display, setDisplay] = useState<Display | null>(null)
+  const refresh = useRef<(() => void) | null>(null)
+  const nonce = JSON.stringify([revision, underwritingRevision, completedInstructionId])
+  const previousNonce = useRef(nonce)
 
   useEffect(() => {
-    if (!enabled) return
-    return onBusinessInvalidation(({ tags }) => {
-      const work = Number(tags.includes("work"))
-      const companyBrain = Number(tags.includes("company-brain"))
-      const underwriting = Number(tags.includes("underwriting"))
-      const ic = Number(tags.includes("ic"))
-      if (work || companyBrain || underwriting || ic) {
-        setInvalidations((previous) => ({
-          work: previous.work + work,
-          companyBrain: previous.companyBrain + companyBrain,
-          underwriting: previous.underwriting + underwriting,
-          ic: previous.ic + ic,
-        }))
+    if (!open) return
+    const selection = { workId, root: rootType && rootId ? { entityType: rootType, entityId: rootId } : null, icCaseId, ...(icAsOf === null ? {} : { icAsOf }) }
+    let disposed = false
+    const current = () => !disposed && isCurrent(key)
+    let timer: ReturnType<typeof setTimeout>
+    let shown: CanvasCut | null = null
+    let inFlight: AbortController | null = null
+    let pending = false
+    const read = async () => {
+      if (!current()) return
+      clearTimeout(timer)
+      if (inFlight) {
+        pending = true
+        return
       }
-    })
-  }, [enabled])
-
-  useEffect(() => {
-    if (!workEnabled || !workId) { setWork(idle()); return }
-    setWork((previous) => ({ data: previous.key === workId && previous.scope === workScopeKey ? previous.data : null, key: workId, scope: workScopeKey, status: "loading", error: null }))
-    return observeSource(() => isWorkCurrent(workScopeKey), async ({ isCurrent, signal }) => {
+      const request = new AbortController()
+      inFlight = request
+      const admitted = () => inFlight === request && current()
+      let nextDelay = SOURCE_REFRESH_MS
+      setDisplay(previous => ({ scope: key, cut: previous?.scope === key ? previous.cut : null,
+        error: previous?.scope === key ? previous.error : undefined, refreshing: true }))
+      let received = false
       try {
-        const result = await centropyGet<{ work: WorkAggregateView }>(`works/${workId}`, undefined, signal)
-        if (!isCurrent()) return
-        if (!result.work || result.work.work.id !== workId) throw new Error("Work response did not match the selected Investigation")
-        const { work } = result
-        setWork({ data: work, status: "ready", error: null, key: workId, scope: workScopeKey })
-        if (!["completed", "failed", "cancelled"].includes(work.work.status)) return ACTIVE_WORK_REFRESH_MS
+        const raw = await centropyPostRead<unknown>("company-brain/canvas-cut", selection, { signal: request.signal, isCurrent: admitted })
+        received = true
+        const staged = await stageCanvasCut(raw, selection)
+        if (!admitted()) return
+        shown = staged
+        setDisplay({ scope: key, cut: staged, refreshing: false })
+        if (staged.manifest.unavailable.includes("work")) nextDelay = WORK_RETRY_MS
+        else if (staged.work && !["completed", "failed", "cancelled"].includes(staged.work.work.status)) nextDelay = ACTIVE_WORK_REFRESH_MS
       } catch (cause) {
-        if (!isCurrent()) return
-        setWork(previous => ({ data: cause instanceof CentropyApiError && cause.retryable
-          && previous.key === workId && previous.scope === workScopeKey ? previous.data : null,
-          status: "error", error: userMessage(cause, "Work unavailable"), key: workId, scope: workScopeKey }))
-        return WORK_RETRY_MS
+        if (!admitted()) return
+        if (received || !(cause instanceof CentropyApiError && cause.retryable)) shown = null
+        setDisplay({ scope: key, cut: shown, refreshing: false, error: userMessage(cause, "Canvas sources unavailable") })
+        if (workId) nextDelay = WORK_RETRY_MS
+      } finally {
+        if (inFlight === request) {
+          inFlight = null
+          if (current()) timer = setTimeout(() => void read(), pending ? 0 : nextDelay)
+          pending = false
+        }
       }
+    }
+    refresh.current = () => void read()
+    const release = onBusinessInvalidation(({ tags, path }) => {
+      if (tags.some(tag => authorityTags.has(tag))) {
+        inFlight?.abort()
+        inFlight = null
+        pending = false
+        shown = null
+        setDisplay({ scope: key, cut: null, refreshing: true })
+        void read()
+        return
+      }
+      if (tags.some(tag => relevantTags.has(tag)) && affectsCanvas(selection, shown, path)) void read()
     })
-  }, [workEnabled, revision, invalidations.work, workId, workScopeKey, isWorkCurrent, completedInstructionId])
+    void read()
+    return () => {
+      disposed = true
+      inFlight?.abort()
+      clearTimeout(timer)
+      release()
+      refresh.current = null
+    }
+  }, [open, key, isCurrent, workId, rootType, rootId, icCaseId, icAsOf])
 
   useEffect(() => {
-    if (!graphEnabled || !rootType || !rootId || !rootKey) { setProjection(idle()); return }
-    setProjection((previous) => ({ data: previous.key === rootKey && previous.scope === graphScopeKey ? previous.data : null, key: rootKey, scope: graphScopeKey, status: "loading", error: null }))
-    return observeSource(() => isGraphCurrent(graphScopeKey), async (scope) => {
-      try {
-        const result = await centropyPostRead<CompanyBrainProjection>("company-brain/projection",
-          { root: { entityType: rootType, entityId: rootId } }, scope)
-        if (!scope.isCurrent()) return
-        if (result.root?.entityType !== rootType || result.root?.entityId !== rootId || !Array.isArray(result.nodes)) throw new Error("Company Brain response did not match the selected context")
-        setProjection({ data: result, status: "ready", error: null, key: rootKey, scope: graphScopeKey })
-      } catch (cause) {
-        if (scope.isCurrent()) setProjection({ data: null, status: "error", error: userMessage(cause, "Company Brain unavailable"), key: rootKey, scope: graphScopeKey })
-      }
-    })
-  }, [graphEnabled, revision, invalidations.companyBrain, rootKey, rootType, rootId, graphScopeKey, isGraphCurrent])
+    if (previousNonce.current === nonce) return
+    previousNonce.current = nonce
+    refresh.current?.()
+  }, [nonce])
 
-  useEffect(() => {
-    if (!enabled || !caseId) { setUnderwriting(idle()); return }
-    setUnderwriting((previous) => ({ data: previous.key === caseId && previous.scope === scopeKey ? previous.data : null, key: caseId, scope: scopeKey, status: "loading", error: null }))
-    return observeSource(() => isCurrent(scopeKey), async (scope) => {
-      try {
-        const result = await centropyGet<UnderwritingWorkspace>(`investment-cases/${caseId}/underwriting`)
-        if (!scope.isCurrent()) return
-        if (result.investmentCase?.id !== caseId || (dealId && result.investmentCase.dealId !== dealId) || result.complete !== true || !Array.isArray(result.runs) || !Array.isArray(result.models)) throw new Error("Underwriting response did not match the selected Deal and Investment Case")
-        const pinInWorkspace = result.runs.some(run => run.id === pinId) || result.invalidatedRuns?.some(run => run.id === pinId)
-        const exactPin = pinId && !pinInWorkspace
-          ? await centropyGet<UnderwritingRun>(`underwriting/runs/${pinId}`, undefined, scope.signal).catch(() => undefined)
-          : undefined
-        if (!scope.isCurrent()) return
-        setUnderwriting({ data: { ...result, exactPin }, status: "ready", error: null, key: caseId, scope: scopeKey })
-      } catch (cause) {
-        if (scope.isCurrent()) setUnderwriting({ data: null, status: "error", error: userMessage(cause, "Underwriting unavailable"), key: caseId, scope: scopeKey })
-      }
-    })
-  }, [enabled, revision, underwritingRevision, invalidations.underwriting, caseId, dealId, pinId, scopeKey, isCurrent])
-
-  useEffect(() => {
-    if (!enabled || !icCaseId || !icKey) { setIc(idle()); return }
-    setIc((previous) => ({ data: previous.key === icKey && previous.scope === scopeKey ? previous.data : null, key: icKey, scope: scopeKey, status: "loading", error: null }))
-    return observeSource(() => isCurrent(scopeKey), async (scope) => {
-      try {
-        const result = await centropyGet<IcWorkspace>(`private-equity/ic/cases/${icCaseId}`, icAsOf ? { asOf: icAsOf } : undefined, scope.signal)
-        if (!scope.isCurrent()) return
-        if (result.case?.id !== icCaseId || (dealId && result.case.dealId !== dealId) || !result.readiness || !Array.isArray(result.readiness.blockers) || !Array.isArray(result.questions)) throw new Error("IC response did not match the selected Deal and case")
-        setIc({ data: result, status: "ready", error: null, key: icKey, scope: scopeKey })
-      } catch (cause) {
-        if (scope.isCurrent()) setIc({ data: null, status: "error", error: userMessage(cause, "IC unavailable"), key: icKey, scope: scopeKey })
-      }
-    })
-  }, [enabled, revision, invalidations.ic, icCaseId, icKey, icAsOf, dealId, scopeKey, isCurrent])
-
+  const visible = open && display?.scope === key ? display : null
+  const cut = visible?.cut ?? null
+  const source = <K extends CanvasOwner,>(owner: K, requested: boolean, id: string | null): SourceState<CanvasCut[K]> => {
+    const unavailable = cut?.manifest.unavailable.includes(owner)
+    const error = unavailable ? canvasOwnerNames[owner] + " could not be verified for this cut" : requested ? visible?.error ?? null : null
+    const data = cut?.[owner] ?? null
+    return { data, status: error ? "error" : data ? "ready" : requested && (!visible || visible.refreshing) ? "loading" : "idle", error, key: id }
+  }
   return {
-    work: currentWork,
-    projection: currentProjection,
-    underwriting: enabled && underwriting.scope === scopeKey && underwriting.key === caseId ? underwriting : idle<UnderwritingWorkspace & { exactPin?: UnderwritingRun }>(),
-    ic: currentIc,
+    work: source("work", open && Boolean(workId), workId),
+    projection: source("projection", open && Boolean(rootId), rootId ?? null),
+    underwriting: source("underwriting", open && Boolean(rootId), cut?.underwriting?.investmentCase.id ?? null),
+    ic: source("ic", open && Boolean(rootId), cut?.ic?.case.id ?? null),
+    signature: cut?.signature ?? null,
+    checkedAt: cut?.manifest.checkedAt,
+    refreshing: visible?.refreshing ?? open,
   }
 }

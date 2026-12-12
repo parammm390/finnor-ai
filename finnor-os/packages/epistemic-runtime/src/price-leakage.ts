@@ -88,6 +88,12 @@ export function evaluatePriceLeakage(input: FieldTestReconciliationInput, candid
     ? 'CLUSTER_CONTROL' : 'OBSERVATIONAL_ONLY';
   const close = input.priceLeakage?.close;
   const inScope = (id: string | null) => id === null || cohort.has(id);
+  // A verified supplier credit is not a collected cash flow or recognized net income.
+  // Keep this cohort out of the sales-invoice recognition policy until finance qualifies it.
+  if (pilot.eligibleLines.some((line) => line.supplierCredit) ||
+      candidateLines.some((line) => line.priceLeakageBasis?.supplierCredit)) {
+    moneyReasons.add('SUPPLIER_CREDIT_FINANCE_RECOGNITION_NOT_QUALIFIED');
+  }
   if (!input.priceLeakage?.completeHistory) moneyReasons.add('PRICE_HISTORY_INCOMPLETE');
   if (!input.allIncrementalCostsBookedOnce) moneyReasons.add('PRICE_INCREMENTAL_COSTS_NOT_CLOSED');
   if (!corroborated(close?.financeSignoffRef, true)) moneyReasons.add('PRICE_FINANCE_CLOSE_UNPROVEN');
@@ -119,14 +125,15 @@ export function evaluatePriceLeakage(input: FieldTestReconciliationInput, candid
     if (basis.kind === 'POSTING') {
       const id = line.interventionId;
       if (!id || cohort.get(id)?.arm !== 'FINNOR' || postings.has(id) || basis.reversesLineId !== null ||
-          line.recognitionClass !== 'REALIZED_OPERATING_REVENUE' || line.costCategory !== null ||
+          line.recognitionClass !== (id && cohort.get(id)?.supplierCredit && basis.supplierCredit
+            ? 'REALIZED_EXPENSE_REDUCTION' : 'REALIZED_OPERATING_REVENUE') || line.costCategory !== null ||
           Number(line.amount.lower) < 0) moneyReasons.add('PRICE_DUPLICATE_OR_INVALID_POSTING');
       if (id) postings.set(id, line);
     } else if (basis.kind === 'REVERSAL') {
       const original = basis.reversesLineId && linesById.get(basis.reversesLineId);
       if (!original || original.priceLeakageBasis?.kind !== 'POSTING' ||
           original.interventionId !== line.interventionId || time(line.accrualAt) < time(original.accrualAt) ||
-          line.recognitionClass !== 'REALIZED_OPERATING_REVENUE' || line.costCategory !== null ||
+          line.recognitionClass !== original.recognitionClass || line.costCategory !== null ||
           Number(line.amount.upper) > 0) moneyReasons.add('PRICE_REVERSAL_NOT_LINKED_TO_POSTING');
       else if (line.interventionId) reversed.add(line.interventionId);
     } else {
@@ -178,7 +185,8 @@ export function evaluatePriceLeakage(input: FieldTestReconciliationInput, candid
       const observedAt = outcome ? time(outcome.observedAt) : Infinity;
       if (!isEnrolled || !changed || !validated || !approval || !outcome ||
           !['VERIFIED_READBACK', 'REVERSED'].includes(outcome.status) ||
-          outcome.providerKey !== posting.canonicalObjectId ||
+          outcome.providerKey !== (enrolled.supplierCredit && posting.priceLeakageBasis?.supplierCredit
+            ? posting.priceLeakageBasis.supplierCredit.effectId : posting.canonicalObjectId) ||
           !corroborated(outcome.providerReadbackRef) || !corroborated(approval.signedAuthorizationRef) ||
           approval.authorizedActionDigest !== change!.changedActionDigest ||
           time(approval.authorizedAt) < decisionAt || time(approval.authorizedAt) > time(posting.accrualAt) ||

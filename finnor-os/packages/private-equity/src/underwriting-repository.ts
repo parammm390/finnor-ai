@@ -46,6 +46,7 @@ import {
   type UnderwritingScenario,
 } from "@finnor/underwriting";
 import { PeDomainError, type PeMutationContext } from "./types";
+import type { IcWorkspaceReadModel } from "./ic-types";
 import { assertPeText, assertPeUuid, peProvenance, peTransaction, type PeClient } from "./repository";
 import { recordUnderwritingMetric } from "./underwriting-telemetry";
 import {resolveEvidenceUnderwritingInputs,assertEvidenceSnapshotCurrent,assertCommitteeFinancialSourceCurrent,type EvidenceUnderwritingBinding} from './evidence-execution/consumer';
@@ -1389,6 +1390,36 @@ export async function listUnderwritingWorkspace(ctx: PeMutationContext, investme
       complete: true,
     };
   }, { readOnly: true });
+}
+
+/** Revalidate the existing owner checks for all derived values that will leave the snapshot.
+ * An object-level read grant alone is not a grant over the inputs of an earlier computation. */
+export async function authorizeCanvasUnderwritingRead(ctx: PeMutationContext, client: PeClient,
+  investmentCaseId: string, workspace: Record<string, unknown>) {
+  for (const row of (workspace.runs as Array<{ inputSnapshot: UnderwritingInputSnapshot }>)) {
+    await assertEvidenceSnapshotCurrent(ctx, row.inputSnapshot, client);
+  }
+  for (const row of (workspace.scenarios as Array<{ definition: UnderwritingScenario }>)) {
+    const source = row.definition.committeeEbitdaBasis;
+    if (source) await assertCommitteeFinancialSourceCurrent(ctx, investmentCaseId, source, client);
+  }
+}
+
+/** IC can reference an exact run outside the bounded underwriting workspace. Recheck
+ * those inputs too. A previously qualified, superseded cited entry may remain historical;
+ * that exception never skips role, citation, archive, or other input checks. */
+export async function authorizeCanvasIcRun(ctx: PeMutationContext, client: PeClient, ic: IcWorkspaceReadModel) {
+  const basis = ic.underwriting;
+  if (!basis || basis.run.status !== "SUCCEEDED") return;
+  const { rows: [row] } = await client.query<{ input_snapshot: UnderwritingInputSnapshot }>(
+    `SELECT input_snapshot FROM finnor_os.underwriting_runs WHERE tenant_id=$1 AND investment_case_id=$2 AND id=$3
+       AND model_version_id=$4 AND input_hash=$5 AND result_hash=$6`,
+    [ctx.auth.tenantId, ic.investmentCase.id, basis.run.id, basis.run.modelVersionId, basis.run.inputHash, basis.run.resultHash],
+  );
+  if (!row) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "Exact committee run is no longer available");
+  const allowHistoricalCitedEntry = !basis.eligibleUnderPinnedPolicy && basis.checks.length === 0
+    && basis.eligibilityBlockers.includes("ENTRY_SOURCE_SUPERSEDED");
+  await assertEvidenceSnapshotCurrent(ctx, row.input_snapshot, client, false, { allowHistoricalCitedEntry });
 }
 
 export async function listInvestmentCasesForUnderwriting(ctx: PeMutationContext): Promise<Record<string, unknown>> {

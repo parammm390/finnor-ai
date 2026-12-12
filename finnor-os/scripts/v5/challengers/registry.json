@@ -1,0 +1,504 @@
+{
+  "schema": "finnor.v5.stage4-frontiers.v1",
+  "candidateCommit": "33e38f683d3d60b683d6da07ded8bcad1f4631f3",
+  "evidenceDateUtc": "2026-12-09",
+  "policy": "Predeclared, metric-specific strongest matched eligible contender. No single vendor winner; a public reference, paper, mechanism or fixture is not an end-to-end denominator. Never turn zero, missing, absolute or mismatched measures into positive ratios. Non-independent repeats don't create new company/period samples.",
+  "records": [
+    {
+      "capability": 1,
+      "name": "Proactive operation and 24/7 responsibility",
+      "contenders": [
+        "Devin Bots",
+        "Dots",
+        "Grok Bot",
+        "LangGraph SQLite",
+        "Cloudflare Workflows"
+      ],
+      "frozenChallenge": "Leave the same authorized supplier responsibility idle; change exactly one approved term, drop a notification and resume after restart.",
+      "acceptance": "Hours tested, all standby and operator cost; action-ready p95; false/missed wakes, deadline, revoked eligibility.",
+      "blockedBy": "Paid/equipped multi-day bot workspaces, invoice and human review; LangGraph checkpoint recovery is only a mechanism.",
+      "sources": [
+        {
+          "title": "Devin case",
+          "url": "https://devin.ai/blog/introducing-devin-bots"
+        },
+        {
+          "title": "Automations",
+          "url": "https://docs.devin.ai/product-guides/automations"
+        },
+        {
+          "title": "Sleep",
+          "url": "https://docs.devin.ai/admin/billing/usage"
+        },
+        {
+          "title": "Public Outpost",
+          "url": "https://github.com/CognitionAI/devin-outpost-k8s/tree/c5909d878d829d4333cd36f3477189126a6fbd8b"
+        },
+        {
+          "title": "Dots",
+          "url": "https://openai.com/index/introducing-dots/"
+        },
+        {
+          "title": "Grok Bot",
+          "url": "https://forum.cursor.com/t/introducing-grok-bot/168053"
+        },
+        {
+          "title": "Cloudflare waits",
+          "url": "https://developers.cloudflare.com/workflows/build/sleeping-and-retrying/"
+        },
+        {
+          "title": "LangChain persistent agents; architecture, not a measured comparison",
+          "url": "https://www.langchain.com/blog/building-persistent-agents"
+        }
+      ],
+      "endToEndQualified": false,
+      "frontierX": null
+    },
+    {
+      "capability": 2,
+      "name": "Intelligence without model training",
+      "contenders": [
+        "Copilot Fusion/GitHub Copilot",
+        "Claude Code",
+        "Codex",
+        "τ²-Bench and WorkArena verifiers"
+      ],
+      "frozenChallenge": "Freeze model route separately from harness; use the same withheld finance and terminal tasks and evaluator; replay restart/replan.",
+      "acceptance": "Severity-weighted failure; accepted results per full budget; restart-to-verified p95 and p99, refused/timed-out work.",
+      "blockedBy": "No paid execution or common hidden cohort. Public rankings are submitted model+harness pairs, not matched FINNOR business traces.",
+      "sources": [
+        {
+          "title": "Terminal-Bench 4.1 leaderboard",
+          "url": "https://www.tbench.ai/?efforts=all&version=4.1"
+        },
+        {
+          "title": "Verifier release",
+          "url": "https://www.tbench.ai/news/terminal-bench-4-1"
+        },
+        {
+          "title": "Terminal-Bench 2.1",
+          "url": "https://www.tbench.ai/news/terminal-bench-2-1"
+        },
+        {
+          "title": "Long-running harness",
+          "url": "https://www.anthropic.com/research/effective-harnesses-for-long-running-agents"
+        },
+        {
+          "title": "Planner/generator/evaluator study",
+          "url": "https://www.anthropic.com/research/harness-design-long-running-apps"
+        },
+        {
+          "title": "Codex harness",
+          "url": "https://developers.openai.com/blog/codex-as-a-platform"
+        },
+        {
+          "title": "τ²-Bench",
+          "url": "https://github.com/sierra-research/tau2-bench"
+        },
+        {
+          "title": "WorkArena",
+          "url": "https://github.com/ServiceNow/WorkArena"
+        }
+      ],
+      "endToEndQualified": false,
+      "frontierX": null
+    },
+    {
+      "capability": 3,
+      "name": "Product and supervised decisions",
+      "contenders": [
+        "Linear permission-filtered sync",
+        "Stripe Radar review queue"
+      ],
+      "frozenChallenge": "Mount current and historical Work; edit workbook during review, delay an old response, revoke, try action and keyboard disclosure.",
+      "acceptance": "Valid decisions per total staff-hour, material commit to ready p95, p99 freshness, zero stale views or missing controls.",
+      "blockedBy": "Comparable installed signed product surfaces, staffed review and device/time telemetry.",
+      "sources": [
+        {
+          "title": "Linear sync",
+          "url": "https://linear.app/now/rebuilding-delta-sync-read-path"
+        },
+        {
+          "title": "Stripe reviews",
+          "url": "https://docs.stripe.com/radar/transaction-reviews"
+        }
+      ],
+      "endToEndQualified": false,
+      "frontierX": null
+    },
+    {
+      "capability": 4,
+      "name": "Grounded financial knowledge and evidence",
+      "contenders": [
+        "Stanford Grounded Reasoning Cup accuracy",
+        "UMass correct-answer speed",
+        "AlphaSense cited search"
+      ],
+      "frozenChallenge": "Freeze permitted corpus and document cuts; ask blind finance questions, require exact page/table and handle unanswerable cases.",
+      "acceptance": "Severity-weighted unsupported assertions, honest abstentions, verified p95 plus accepted results per complete budget.",
+      "blockedBy": "Same rights-cleared withheld corpus, primary competitor runs including human work; contest performance is not a field baseline.",
+      "sources": [
+        {
+          "title": "Competition and methods",
+          "url": "https://www.databricks.com/blog/evaluating-ai-agents-live-grounded-reasoning-cup"
+        },
+        {
+          "title": "OfficeQA Pro V2",
+          "url": "https://community.databricks.com/t5/announcements/announcement-introducing-officeqa-pro-v2-grounded-reasoning/m-p/165045"
+        },
+        {
+          "title": "AlphaSense Generative Search",
+          "url": "https://help.alpha-sense.com/hc/en-us/articles/41666587181203-Interacting-with-Generative-Search"
+        }
+      ],
+      "endToEndQualified": false,
+      "frontierX": null
+    },
+    {
+      "capability": 5,
+      "name": "Exact Office lifecycle",
+      "contenders": [
+        "Excel/Microsoft Graph historical versions",
+        "Apache POI SXSSF",
+        "LibreOffice Calc",
+        "openpyxl"
+      ],
+      "frozenChallenge": "Cold open original workbook, edit a decision input, retain historical bytes; check amended number, all other cells, formulas and untouched parts.",
+      "acceptance": "Peak incremental memory and edit-through-readback p95; no regression in ordinary/feature-rich files; enforce limits.",
+      "blockedBy": "No live Excel/Graph history or shared concurrency, provider, Office native CPU; POI's streaming writer is not random-access Excel.",
+      "sources": [
+        {
+          "title": "Excel calculation",
+          "url": "https://learn.microsoft.com/en-us/office/vba/excel/concepts/excel-performance/excel-improving-calculation-performance"
+        },
+        {
+          "title": "Version contents",
+          "url": "https://learn.microsoft.com/en-us/graph/api/driveitemversion-get-contents"
+        },
+        {
+          "title": "ECMA-376",
+          "url": "https://ecma-international.org/publications-and-standards/standards/ecma-376/"
+        },
+        {
+          "title": "POI streaming",
+          "url": "https://poi.apache.org/components/spreadsheet/how-to.html"
+        },
+        {
+          "title": "openpyxl workbook semantics and limitations",
+          "url": "https://openpyxl.readthedocs.io/en/stable/tutorial.html"
+        }
+      ],
+      "endToEndQualified": false,
+      "frontierX": null
+    },
+    {
+      "capability": 6,
+      "name": "Currentness, source change and derived memory",
+      "contenders": [
+        "Materialize SUBSCRIBE",
+        "DBSP/Feldera",
+        "Linear catch-up"
+      ],
+      "frozenChallenge": "Deliver both relevant and unrelated commits; drop/reorder notifications; compare each current projection, authority and cursor to canonical owner.",
+      "acceptance": "Fixed trace repeat CPU, WAL/write/fanout/rebuild cost; throughput at original current-cut p99.",
+      "blockedBy": "An identically provisioned long-running incremental deployment and product/readback adapters across permission changes.",
+      "sources": [
+        {
+          "title": "Materialize views",
+          "url": "https://materialize.com/docs/sql/create-materialized-view/"
+        },
+        {
+          "title": "Materialize subscription",
+          "url": "https://materialize.com/docs/sql/subscribe/"
+        },
+        {
+          "title": "DBSP",
+          "url": "https://mihaibudiu.github.io/work/budiu-vldb23.pdf"
+        },
+        {
+          "title": "Linear sync",
+          "url": "https://linear.app/now/rebuilding-delta-sync-read-path"
+        }
+      ],
+      "endToEndQualified": false,
+      "frontierX": null
+    },
+    {
+      "capability": 7,
+      "name": "Identity, authority, privacy and revocation",
+      "contenders": [
+        "SpiceDB at_least_as_fresh",
+        "Zanzibar as published design"
+      ],
+      "frozenChallenge": "Start granted; record write token, revoke read and allocate individually then regrant. Keep unrelated access valid and history intact.",
+      "acceptance": "Correct grant changes per unit capacity; commit-to-correct-answer p95; also demand zero stale mounted or executable decisions.",
+      "blockedBy": "In-memory loopback checks lack the signed UI/effect owners, comparable persistent datastore, external causal clients and repeated districts.",
+      "sources": [
+        {
+          "title": "Google Zanzibar",
+          "url": "https://www.usenix.org/conference/atc19/presentation/pang"
+        },
+        {
+          "title": "SpiceDB consistency",
+          "url": "https://authzed.com/docs/spicedb/concepts/consistency"
+        }
+      ],
+      "endToEndQualified": false,
+      "frontierX": null
+    },
+    {
+      "capability": 8,
+      "name": "Signed evidence, proof and forensic verification",
+      "contenders": [
+        "Sigstore/Rekor",
+        "in-toto/SLSA",
+        "independently implemented JCS where bytes actually agree",
+        "Ed25519 verification"
+      ],
+      "frozenChallenge": "Original Work, exact historical bytes, signer and proof; change value, scope, version and signing identity. Distinguish canonical formats.",
+      "acceptance": "Total signing-to-independent-readback CPU/p95; reject changed bytes and keep historical valid signatures.",
+      "blockedBy": "FINNOR's canonical format, key custody and a transparency inclusion proof are different contracts; an offline algorithm isn't a full audit log.",
+      "sources": [
+        {
+          "title": "Rekor",
+          "url": "https://docs.sigstore.dev/logging/overview/"
+        },
+        {
+          "title": "SLSA provenance",
+          "url": "https://slsa.dev/spec/v1.2/provenance"
+        },
+        {
+          "title": "RFC 8785",
+          "url": "https://www.rfc-editor.org/rfc/rfc8785.html"
+        },
+        {
+          "title": "RFC 9162",
+          "url": "https://www.rfc-editor.org/rfc/rfc9162.html"
+        },
+        {
+          "title": "Nova",
+          "url": "https://github.com/microsoft/Nova"
+        }
+      ],
+      "endToEndQualified": false,
+      "frontierX": null
+    },
+    {
+      "capability": 9,
+      "name": "Durable execution, irreversible effects and settlement",
+      "contenders": [
+        "Temporal",
+        "Stripe idempotency",
+        "TigerBeetle pending/post/void"
+      ],
+      "frozenChallenge": "Material review then accept a credit, lose acknowledgment, rotate worker, revoke authority, reconcile against destination using original effect only.",
+      "acceptance": "Approval-to-verified-visible p95, wrongly unresolved exposure, duplicate and false close counts, legitimate holds.",
+      "blockedBy": "Local workflow and synthetic provider are not actual Stripe/TigerBeetle, human approval, end-to-end clock or partner schedule.",
+      "sources": [
+        {
+          "title": "Temporal durability",
+          "url": "https://docs.temporal.io/durable-execution"
+        },
+        {
+          "title": "Temporal Activities",
+          "url": "https://docs.temporal.io/activities"
+        },
+        {
+          "title": "Stripe idempotency",
+          "url": "https://docs.stripe.com/api/idempotent_requests"
+        },
+        {
+          "title": "TigerBeetle transfers",
+          "url": "https://docs.tigerbeetle.com/coding/two-phase-transfers/"
+        }
+      ],
+      "endToEndQualified": false,
+      "frontierX": null
+    },
+    {
+      "capability": 10,
+      "name": "Compute, inference, queues and total runtime economics",
+      "contenders": [
+        "Strata in SGLang",
+        "vLLM+LMCache",
+        "DistServe",
+        "SYMPHONY",
+        "Firecracker"
+      ],
+      "frozenChallenge": "Keep model/quotas/hardware and deadlines fixed; offer increasing interactive/short/heavy mix; count denied, expired and unfinished demand.",
+      "acceptance": "Verified on-time closures, whole bill per closure and p95; per-class p99, fairness, shifted I/O and review.",
+      "blockedBy": "No identical accelerated compute fleet, real provider bills, physical telemetry or staffed line.",
+      "sources": [
+        {
+          "title": "DistServe",
+          "url": "https://www.usenix.org/conference/osdi24/presentation/zhong-yinmin"
+        },
+        {
+          "title": "Strata",
+          "url": "https://www.usenix.org/conference/osdi26/presentation/xie-zhiqiang"
+        },
+        {
+          "title": "SYMPHONY",
+          "url": "https://www.usenix.org/conference/nsdi26/presentation/agarwal"
+        },
+        {
+          "title": "Firecracker",
+          "url": "https://www.usenix.org/conference/nsdi20/presentation/agache"
+        },
+        {
+          "title": "Mantle quota",
+          "url": "https://docs.aws.amazon.com/bedrock/latest/userguide/quotas-mantle.html"
+        }
+      ],
+      "endToEndQualified": false,
+      "frontierX": null
+    },
+    {
+      "capability": 11,
+      "name": "DevOps, recoverability, isolation and safe upgrade",
+      "contenders": [
+        "Warm recovery peer",
+        "FoundationDB deterministic simulator",
+        "SRE canaries"
+      ],
+      "frozenChallenge": "Cut serving owner before and after dispatch; fail between release stages; check restored original Work, authority, generation and effect.",
+      "acceptance": "Loss-to-safe-serving p95, change-to-verified-live p95, good releases per staff-hour; bill both standby and cold starts.",
+      "blockedBy": "No authorized paired fleets, release rollout, real RPO measurement, staffed changes or downstream custody independently confirmed.",
+      "sources": [
+        {
+          "title": "FoundationDB",
+          "url": "https://www.foundationdb.org/files/fdb-paper.pdf"
+        },
+        {
+          "title": "Google SRE canaries",
+          "url": "https://sre.google/workbook/canarying-releases/"
+        },
+        {
+          "title": "Firecracker",
+          "url": "https://www.usenix.org/conference/nsdi20/presentation/agache"
+        }
+      ],
+      "endToEndQualified": false,
+      "frontierX": null
+    },
+    {
+      "capability": 12,
+      "name": "Deal flow, data-room diligence and underwriting",
+      "contenders": [
+        "Equipped private-market team with PitchBook, Datasite, FactSet, Excel",
+        "Calc and exact solvers as subengine controls"
+      ],
+      "frozenChallenge": "Freeze mandate, source rights, edited figures and debt assumptions; prove calculation and review; retain ambiguous inputs as holds.",
+      "acceptance": "Accepted cases/staff-hour, changed input-to-vote p95, independently feasible scenarios and avoidable decision loss at equal spend/capital.",
+      "blockedBy": "No named staffed incumbent/licensed sources, hidden deal population, terminal outcomes or expert acceptance; return-function agreement is narrow.",
+      "sources": [
+        {
+          "title": "PitchBook process",
+          "url": "https://pitchbook.com/research-process-faqs"
+        },
+        {
+          "title": "Datasite diligence",
+          "url": "https://www.datasite.com/en/resources/faqs/what-is-datasite-diligence"
+        },
+        {
+          "title": "FactSet diligence",
+          "url": "https://www.factset.com/product-blog/overviews/from-first-look-to-committee-how-factset-supports-private-company-diligence"
+        },
+        {
+          "title": "FactSet modelling",
+          "url": "https://www.factset.com/marketplace/catalog/product/excel-model-api"
+        },
+        {
+          "title": "SCIP exact solve",
+          "url": "https://www.scipopt.org/doc/html/EXACT.php"
+        },
+        {
+          "title": "Calc XIRR/financial function semantics",
+          "url": "https://help.libreoffice.org/latest/en-US/text/scalc/01/04060118.html?DbPAR=CALC"
+        }
+      ],
+      "endToEndQualified": false,
+      "frontierX": null
+    },
+    {
+      "capability": 13,
+      "name": "Shared constraints, capital and operating policy",
+      "contenders": [
+        "Palantir Actions and equipped operating team",
+        "SCIP exact and independent integer oracle"
+      ],
+      "frozenChallenge": "Issue two eligible obligations against one binding slot plus unrelated hold; check actual selected set and resource margins, independently test prior occupancy.",
+      "acceptance": "Simultaneously feasible decisions and avoidable loss; change-to-valid reservation p95 with exact resource vectors; actual acceptance required.",
+      "blockedBy": "A single-slot feasibility proof doesn't establish portfolio optimality, useful capacity, real operating loss or signed live action.",
+      "sources": [
+        {
+          "title": "Foundry Actions",
+          "url": "https://www.palantir.com/docs/foundry/action-types/overview/"
+        },
+        {
+          "title": "Exact solving",
+          "url": "https://www.scipopt.org/doc/html/EXACT.php"
+        },
+        {
+          "title": "Capstone",
+          "url": "https://www.kkr.com/approach/capstone"
+        },
+        {
+          "title": "Bounded counters",
+          "url": "https://arxiv.org/abs/1503.09052"
+        },
+        {
+          "title": "Invariant confluence",
+          "url": "https://www.vldb.org/pvldb/vol8/p185-bailis.pdf"
+        }
+      ],
+      "endToEndQualified": false,
+      "frontierX": null
+    },
+    {
+      "capability": 14,
+      "name": "Realized finance, profit and capital exposure",
+      "contenders": [
+        "Best finance-controlled equipped institution",
+        "TigerBeetle pending/posted as ledger analogue"
+      ],
+      "frozenChallenge": "Register the same cohort prospectively; independently reconcile effect, journal and bank cash incl reversals, uncollected effects, losses and funding.",
+      "acceptance": "$1T first-full-year recognized attributable net profit, 100× strongest positive matched net profit, positive dated cash, floors, peak exposure.",
+      "blockedBy": "No authorized field mandate/control-positive profit, counterfactual, finance acceptance, actual ledger/bank cash or tail.",
+      "sources": [
+        {
+          "title": "TigerBeetle transfers",
+          "url": "https://docs.tigerbeetle.com/coding/two-phase-transfers/"
+        },
+        {
+          "title": "IAS 7",
+          "url": "https://www.ifrs.org/issued-standards/list-of-standards/ias-7-statement-of-cash-flows/"
+        },
+        {
+          "title": "IFRS 10",
+          "url": "https://www.ifrs.org/issued-standards/list-of-standards/ifrs-10-consolidated-financial-statements/"
+        }
+      ],
+      "endToEndQualified": false,
+      "frontierX": null
+    },
+    {
+      "capability": 15,
+      "name": "Installation, replication and continued adoption",
+      "contenders": [
+        "Foundry Marketplace install and equipped local deployment team"
+      ],
+      "frozenChallenge": "Register two independent sites; retain authorization boundaries, failed or paused installs, local effect and signed adoption.",
+      "acceptance": "Verified first live outcomes per total install person-hour; eligible provisioning to first owner-accepted result p95; follow-on active use.",
+      "blockedBy": "No consented second installation, signed provisioning clock, independent local owner or follow-on use.",
+      "sources": [
+        {
+          "title": "Foundry install",
+          "url": "https://www.palantir.com/docs/foundry/marketplace/install-product"
+        }
+      ],
+      "endToEndQualified": false,
+      "frontierX": null
+    }
+  ]
+}

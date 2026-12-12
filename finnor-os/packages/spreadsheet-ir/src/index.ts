@@ -40,9 +40,9 @@ function scalar(cell: XmlNode, strings: string[]): unknown {
     ensure(Number.isSafeInteger(index) && index >= 0 && index < strings.length, "INVALID_SHARED_STRING");
     return strings[index];
   }
-  if (type === "b") return raw === "1";
+  if (type === "b") return raw === "1" || raw === "true" ? true : raw === "0" || raw === "false" ? false : null;
   if (type === "e" || type === "str" || type === "d") return raw ?? null;
-  if (raw === undefined) return null;
+  if (raw === undefined || raw.trim() === "") return null;
   const numeric = Number(raw);
   return Number.isFinite(numeric) ? numeric : raw;
 }
@@ -89,7 +89,7 @@ export function parseWorkbook(pkg: OfficePackage): WorkbookIR {
     : [];
 
   const calculation = children(workbook, "calcPr", NS.sheet)[0];
-  const cachedValuesAreStale = calculation?.attrs.fullCalcOnLoad === "1" || calculation?.attrs.forceFullCalc === "1";
+  const cachedValuesAreStale = [calculation?.attrs.fullCalcOnLoad, calculation?.attrs.forceFullCalc].some(flag => flag === "1" || flag === "true");
   const workbookView = descendants(workbook, "workbookView", NS.sheet)[0];
   const nodes: SemanticNode[] = [node(pkg.mainPart, workbook, "workbook", {
     properties: children(workbook, "workbookPr", NS.sheet)[0]?.attrs ?? {},

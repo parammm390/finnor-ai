@@ -80,7 +80,7 @@ const effectStage = (effect: WorkEffect, index: number) => {
 }
 
 /** Compose presentation from canonical records. No business fact is persisted in browser state. */
-export function composeCanvasDocument(params: { thread: LoadedConversationThread["thread"]; work: WorkAggregateView | null; projection: CompanyBrainProjection | null; underwriting?: (UnderwritingWorkspace & { exactPin?: Run }) | null; ic?: IcWorkspace | null; basisIntent?: CommitteeBasisIntent | null; builtAt?: string }): CanvasDocument {
+export function composeCanvasDocument(params: { thread: LoadedConversationThread["thread"]; work: WorkAggregateView | null; projection: CompanyBrainProjection | null; underwriting?: (UnderwritingWorkspace & { exactPin?: Run }) | null; ic?: IcWorkspace | null; basisIntent?: CommitteeBasisIntent | null; cutSignature?: string | null; builtAt?: string }): CanvasDocument {
   const { thread, work, projection, underwriting, basisIntent } = params
   const ic = basisIntent && !matchesCommitteeBasis(params.ic, basisIntent) ? null : params.ic
   const builtAt = params.builtAt ?? new Date().toISOString()
@@ -263,6 +263,6 @@ export function composeCanvasDocument(params: { thread: LoadedConversationThread
       entityRefs: entityRefs(icNodes), sourceRefs: sourceRefs(icNodes), workRefs: [], truthState: "KNOWN", asOf: ic.asOf, createdAt: ic.asOf, updatedAt: ic.asOf,
     })
   }
-  const canonicalSignature = `${thread.revision}:${work?.work.id ?? "none"}:${work?.work.updatedAt ?? "none"}:${projection?.root.entityId ?? "none"}:${projection?.asOf ?? "none"}:${candidate?.id ?? "none"}:${candidate?.status ?? "none"}:${candidate && "resultHash" in candidate ? candidate.resultHash : underwriting?.investmentCase.updatedAt ?? "none"}:${basis.runId ?? "none"}:${basis.state}:${ic?.case.version ?? "none"}:${ic?.case.voteSetVersion ?? "none"}`
+  const canonicalSignature = params.cutSignature ?? `${thread.revision}:${work?.work.id ?? "none"}:${work?.work.updatedAt ?? "none"}:${projection?.root.entityId ?? "none"}:${projection?.asOf ?? "none"}:${candidate?.id ?? "none"}:${candidate?.status ?? "none"}:${candidate && "resultHash" in candidate ? candidate.resultHash : underwriting?.investmentCase.updatedAt ?? "none"}:${basis.runId ?? "none"}:${basis.state}:${ic?.case.version ?? "none"}:${ic?.case.voteSetVersion ?? "none"}`
   return CanvasDocumentSchema.parse({ schemaVersion: 1, threadId: thread.id, title: thread.title ?? "Investigation", revision: { uiRevision: thread.revision, canonicalSignature, builtAt }, layout: { mode: "document", blockIds: blocks.map((block) => block.id) }, blocks })
 }

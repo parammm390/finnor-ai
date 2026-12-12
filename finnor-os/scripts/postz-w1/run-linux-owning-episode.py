@@ -3,6 +3,7 @@ import argparse
 import fcntl
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -25,6 +26,92 @@ def census():
         if len(parts) == 8:
             rows[int(parts[0])] = (int(parts[1]), " ".join(parts[2:7]))
     return rows
+
+
+def pressure_diagnostics(owner):
+    """Only closed classifications and hashes leave the disposable pressure owner.
+    Nothing here decides a pass; the original native owner and oracle still do."""
+    digest = lambda data: hashlib.sha256(data).hexdigest()
+    labels = {"A_CANCELLED_IN_FLIGHT", "D_NATIVE_QUEUE_DEADLINE_MISSED",
+              "B_UNAFFECTED_PROGRESS", "C_ORIGINAL_PREPRESSURE_DEADLINE_MISSED"}
+    types = {"run_compute_search_unit_v1", "run_harness_program_v1", "run_evidence_derivation_v1"}
+    outcomes = {"claimed", "running", "completed", "known_failed", "capacity_deferred", "lease_lost",
+                "reconciliation_required", "dead_lettered", "drained_before_dispatch"}
+    statuses = {"QUEUED", "RUNNING", "WAITING", "WAITING_EVIDENCE", "TESTED", "FAILED", "PARTIAL",
+                "INVALIDATED", "CANCELLED", "STOPPED"}
+    allowed = lambda value, domain: value if isinstance(value, str) and value in domain else "OTHER"
+    result = {"schema": "finnor.w1.pressure-triage.v1", "qualification": "DIAGNOSTIC_ONLY", "terminalSources": []}
+    for path in sorted(owner.glob("source-stage-terminal-*.json")):
+        raw = path.read_bytes()
+        source = json.loads(raw)
+        result["terminalSources"].append({
+            "cutSha256": digest(raw),
+            "children": [allowed(s.get("status"), statuses) for s in source.get("rows", [])],
+            "parents": [{"status": allowed(p.get("status"), statuses),
+                         "changedAfterDeadline": p.get("parent_changed_after_deadline")
+                         if type(p.get("parent_changed_after_deadline")) is bool else None,
+                         "failureSha256": digest(p["failure"].encode()) if isinstance(p.get("failure"), str) else None}
+                        for p in source.get("parents", [])],
+        })
+    path = owner / "internal-pressure" / "contended-claim-cut.json"
+    result["contended"] = None
+    if path.is_file():
+        raw = path.read_bytes()
+        cut = json.loads(raw)
+        held, after = cut["held"], cut["contended"]
+        prior = {d["id"]: d for d in held["job_delivery_attempts"]}
+        jobs = {job["id"]: job for job in after["jobs"]}
+        cohort = {p["searchId"]: allowed(p["label"], labels) for p in cut["population"]}
+        changed = []
+        for d in after["job_delivery_attempts"]:
+            if prior.get(d["id"]) == d:
+                continue
+            job = jobs.get(d["job_id"], {})
+            changed.append({"cohort": cohort.get(job.get("payload", {}).get("searchId"), "OTHER"),
+                            "jobType": allowed(job.get("type"), types),
+                            "outcome": allowed(d.get("outcome"), outcomes),
+                            "newDelivery": d["id"] not in prior})
+        result["contended"] = {"cutSha256": digest(raw), "changedDeliveries": changed[:32],
+                              "changedDeliveryCount": len(changed),
+                              "physicalAttemptsBefore": len(held["p2_attempts"]),
+                              "physicalAttemptsAfter": len(after["p2_attempts"])}
+    return result
+
+
+ABC_IDS = ("A-owner-backed-adaptive-P1", "B-atomic-endpoint-admission", "C-recovery-currentness-outstanding")
+# Written by the unmodified C story itself. A marker before an assertion is NOT
+# proof the assertion passed. Never copy raw requests, private data or directory IDs.
+ABC_C_MARKERS = (
+    ("C_PARENT_PREPARATION_OBSERVED_BEFORE_ASSERTIONS", "parent-preparation-failure-before-assertions.json"),
+    ("C_CANCEL_AND_CURRENTNESS_RECORDED", "durable-cancel-currentness.json"),
+    ("C_COLD_RECOVERY_OBSERVED_BEFORE_ASSERTIONS", "cold-process-recovery-before-assertions.json"),
+    ("C_ORIGINAL_CRASH_OBSERVATION_RECORDED", "submitted-crash-cold-recovery.json"),
+)
+
+
+def abc_diagnostics(owner):
+    """Postmortem only; no probes, fixture changes or waits on the original clock."""
+    path = owner / "results.json"
+    try:
+        rows = json.loads(path.read_text()).get("results")
+        rows = rows if isinstance(rows, list) else []
+    except (FileNotFoundError, OSError, ValueError, AttributeError):
+        rows = []
+    cases = []
+    for case_id in ABC_IDS:
+        matches = [row for row in rows if isinstance(row, dict) and row.get("id") == case_id]
+        row = matches[0] if len(matches) == 1 else {}
+        status = row.get("status")
+        duration = row.get("durationMs")
+        cases.append({"id": case_id, "recordedOutcome": status if status in ("PASS","FAIL","NOT_RUN")
+                      else "NO_TERMINAL_OBSERVATION",
+                      "ownerElapsedMs": duration if type(duration) in (int,float)
+                      and math.isfinite(duration) and duration >= 0 else None})
+    owners = [p for p in owner.glob("ADAPTIVE-*") if p.is_dir() and not p.is_symlink()]
+    return {"schema":"finnor.w1.abc-postmortem.v1", "qualification":"DIAGNOSTIC_ONLY",
+            "originalCases":cases, "originalCArtifactCounts":{
+                label:sum((p / name).is_file() and not (p / name).is_symlink() for p in owners)
+                for label, name in ABC_C_MARKERS}}
 
 
 def main():
@@ -108,6 +195,9 @@ def main():
             receipt = json.loads((owner / name).read_text())
             (report / name).write_text(json.dumps(receipt, indent=2) + "\n")
             owning = json.loads((owner / "results.json").read_text())
+            if args.mode == "internal-pressure":
+                (report / "pressure-triage.json").write_text(json.dumps(
+                    {"sourceCommit": record["sourceCommit"], **pressure_diagnostics(owner)}, indent=2) + "\n")
             pressure_preparation = owner / "internal-pressure/source-preparation.json"
             if args.mode == "internal-pressure" and pressure_preparation.exists():
                 shutil.copyfile(pressure_preparation, report / "pressure-source-preparation.json")
@@ -189,6 +279,11 @@ def main():
         lingering = [pid for pid, identity in owned.items() if pid in rows and rows[pid][1] == identity]
         if lingering:
             record.update(status="FAIL", ownedProcessesStillPresent=len(lingering))
+        if args.mode == "abc":
+            try:
+                (report / "abc-postmortem.json").write_text(json.dumps(abc_diagnostics(owner), indent=2) + "\n")
+            except (OSError, ValueError):
+                record["abcPostmortemUnavailable"] = True  # diagnostics cannot grant, reverse or extend a result
         record["finishedAt"] = time.time()
         save()
     print(json.dumps(record))

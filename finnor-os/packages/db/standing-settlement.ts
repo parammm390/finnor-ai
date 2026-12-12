@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import type { ExternalEffectObservation } from "@finnor/shared-types";
 import { withTenantTransaction, type Db } from "./index";
 import { exactInstant } from "./keyset";
+import { projectSupplierCredit } from "./supplier-credit-receipt";
 
 export async function trackPortfolioRebateSettlementTx(db: Db, tenantId: string, effectId: string): Promise<void> {
   await db.execute(sql`SELECT finnor_os.track_portfolio_rebate_settlement(${tenantId}::uuid,${effectId}::uuid)`);
@@ -47,8 +48,8 @@ export async function recordStandingSettlementReadbackTx(
 
 /** Signed Work reads call this after the normal employee-visible Work check.
  * Attempts and readbacks refer to the original effect even after ownership changes. */
-export async function readStandingSettlement(tenantId: string, workId: string, userId: string) {
-  return withTenantTransaction(tenantId, { userId, readOnly: true }, async db => {
+export async function readStandingSettlement(tenantId: string, workId: string, userId: string, snapshot?: Db) {
+  const read = async (db: Db) => {
     const { rows } = await db.execute(sql`
       SELECT c.effect_id AS "effectId",e.semantic_hash AS "effectHash",c.action_id AS "actionId",
         c.command_id AS "commandId",c.plan_revision_id AS "planRevisionId",
@@ -75,6 +76,16 @@ export async function readStandingSettlement(tenantId: string, workId: string, u
           WHEN coalesce(w.current_owner_id,w.created_by)<>c.original_owner_id OR s.status='failed' THEN 'held'
           ELSE 'authorized'
         END AS disposition,
+        CASE WHEN src.trust_class='trusted_runtime' AND src.resource_type='document'
+          AND src.resource_id::text=e.effect #>> '{delta,values,documentId}'
+          AND src.payload->>'versionId'=c.source_version_id::text
+          AND src.payload->>'byteSha256'=e.effect #>> '{delta,values,sourceByteSha256}'
+          AND e.effect #>> '{source,workId}'=c.work_id::text AND e.effect #>> '{source,domainActionId}'=c.action_id::text
+          AND e.effect->>'semanticHash'=e.semantic_hash AND e.effect->>'id'=c.effect_id::text
+          THEN (e.effect #> '{delta,values}') || jsonb_build_object(
+            'operationName',e.effect #>> '{operation,name}', 'provider',e.effect #>> '{bindings,0,provider}',
+            'integrationId',e.effect #>> '{bindings,0,tenantIntegrationId}') END AS "_boundTerms",
+        first_read.proof AS "_retainedRead",
         coalesce(attempts.items,'[]'::jsonb) AS attempts,
         coalesce(readbacks.items,'[]'::jsonb) AS readbacks
       FROM finnor_os.standing_settlement_commitments c
@@ -105,9 +116,35 @@ export async function readStandingSettlement(tenantId: string, workId: string, u
           ORDER BY rb.checked_at DESC,rb.classification LIMIT 100
         ) b
       ) readbacks ON true
+      -- Keep the first settlement proof independent of the 100-row display window.
+      -- An unapproved/unfinished row requires no proof lookup. In particular, a
+      -- second GET with a later clock cannot change the receipt digest.
+      LEFT JOIN LATERAL (
+        SELECT jsonb_build_object('operationId',o.id,'operationKey',o.operation_key,'integrationId',o.integration_id,
+          'checkedAt',${exactInstant(sql`rb.checked_at`)},'evidence',rb.evidence) AS proof
+        FROM finnor_os.standing_settlement_readbacks rb
+        JOIN finnor_os.external_operations o ON o.tenant_id=rb.tenant_id AND o.id=rb.operation_id
+          AND o.business_effect_id=c.effect_id AND o.domain_action_id=c.action_id
+          AND o.provider='eligibility_distribution_test' AND o.integration_id::text=e.effect #>> '{bindings,0,tenantIntegrationId}'
+        JOIN finnor_os.commands cmd ON cmd.tenant_id=c.tenant_id AND cmd.id=c.command_id
+          AND cmd.business_effect_id=c.effect_id AND cmd.authorized_effect_hash=e.semantic_hash AND cmd.authorized_at=c.approved_at
+        WHERE c.settled_at IS NOT NULL AND rb.tenant_id=c.tenant_id AND rb.effect_id=c.effect_id
+          AND rb.classification='present' AND c.settled_at IN (rb.recorded_at, rb.checked_at)
+          AND NOT EXISTS (SELECT FROM finnor_os.external_operations other
+            WHERE other.tenant_id=c.tenant_id AND other.business_effect_id=c.effect_id AND other.id<>o.id)
+          AND EXISTS (SELECT FROM finnor_os.provider_operation_attempts p
+            JOIN finnor_os.provider_invocations i ON i.tenant_id=p.tenant_id AND i.provider_operation_attempt_id=p.id
+            WHERE p.tenant_id=o.tenant_id AND p.external_operation_id=o.id AND i.provider=o.provider AND i.integration_id=o.integration_id
+              AND i.request_may_have_left_at>=c.approved_at AND i.request_may_have_left_at<c.original_deadline_at
+              AND i.request_may_have_left_at<=rb.checked_at)
+        ORDER BY rb.recorded_at,rb.checked_at,rb.operation_id LIMIT 1
+      ) first_read ON true
       WHERE c.tenant_id=${tenantId}::uuid AND c.work_id=${workId}::uuid
       ORDER BY c.recorded_at,c.effect_id LIMIT 100
     `);
-    return rows;
-  });
+    return rows.map(({ _boundTerms, _retainedRead, ...row }) => ({
+      ...row, ...projectSupplierCredit({ ...row, tenantId, workId }, _boundTerms, _retainedRead),
+    }));
+  };
+  return snapshot ? read(snapshot) : withTenantTransaction(tenantId, { userId, readOnly: true }, read);
 }

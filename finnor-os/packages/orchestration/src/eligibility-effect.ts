@@ -7,16 +7,13 @@ import type { BusinessEffectSet } from "@finnor/shared-types";
 import { z } from "zod";
 import { eligibilityProviderOrigin, eligibilityProviderProfileDigest, eligibilityProviderInput, ELIGIBILITY_TEST_PROVIDER, rebateScopeSchema } from "../../tools/src/eligibility-test-provider";
 import { trackPortfolioRebateSettlementTx } from "../../db/standing-settlement";
+import { eligibilityCapacityForWork, eligibilityCapacityRef as testCapacityRef } from "./eligibility-capacity-scope";
 import { hasObjectiveActionReservationTx, reserveObjectiveActionTx } from "./objective-action-budget";
 
 export const ELIGIBILITY_ACTION = "exercise_eligibility_distribution";
 
 const digest = z.string().regex(/^sha256:[0-9a-f]{64}$/);
 const amount = z.string().regex(/^(0|[1-9]\d{0,29})$/);
-const testCapacityRef = z.object({
-  owner: z.literal("S5"), id: z.string(), version: z.string(), contentDigest: z.string().regex(/^[a-f0-9]{64}$/),
-}).strict();
-const capacityProfile = z.object({ testCapacity: testCapacityRef.optional() });
 const decisionSchema = z.object({
   digest, workId: z.uuid(), objectiveLoopId: z.uuid(), principalId: z.uuid(),
   tenantId: z.uuid(), documentId: z.uuid(), versionId: z.uuid(),
@@ -120,8 +117,8 @@ async function eligibilityDecisionViolationTx(db: Db, action: Pick<typeof domain
       AND binding=${ELIGIBILITY_TEST_PROVIDER} AND capability='payments' AND mode='emulator' AND health<>'down'`)).rows[0];
   const origin = eligibilityProviderOrigin(integration?.config);
   if (!origin || eligibilityProviderProfileDigest(origin) !== input.providerProfileDigest) return "Eligibility disposable provider profile changed";
-  const capacity = capacityProfile.safeParse(integration?.config);
-  if (!capacity.success || sha256(capacity.data.testCapacity ?? null) !== sha256(input.testCapacity ?? null)) return "Eligibility disposable S5 capacity profile changed";
+  const capacity = eligibilityCapacityForWork(integration?.config, workId);
+  if (!capacity.ok || sha256(capacity.ref ?? null) !== sha256(input.testCapacity ?? null)) return "Eligibility disposable S5 capacity profile changed";
   return null;
 }
 
@@ -151,9 +148,9 @@ export async function stageEligibilityEffectTx(db: Db, tenantId: string, workId:
   if (integrations.length !== 1) return;
   const origin = eligibilityProviderOrigin(integrations[0]!.config);
   if (!origin) return;
-  const capacity = capacityProfile.safeParse(integrations[0]!.config);
-  if (!capacity.success) return;
-  const values = bindDecision(decision, planRevisionId, eligibilityProviderProfileDigest(origin), capacity.data.testCapacity);
+  const capacity = eligibilityCapacityForWork(integrations[0]!.config, workId);
+  if (!capacity.ok) return;
+  const values = bindDecision(decision, planRevisionId, eligibilityProviderProfileDigest(origin), capacity.ref);
   const existing = await db.execute(sql`SELECT id FROM finnor_os.domain_actions
     WHERE tenant_id=${tenantId}::uuid AND work_id=${workId}::uuid AND action_type=${ELIGIBILITY_ACTION}
       AND payload->>'planRevisionId'=${planRevisionId} LIMIT 1`);

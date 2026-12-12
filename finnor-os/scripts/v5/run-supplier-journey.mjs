@@ -1,0 +1,99 @@
+// From finnor-os: node --import=tsx scripts/v5/run-supplier-journey.mjs MODE NEW_OUTPUT_DIRECTORY
+// Every invocation owns a new, bounded loopback database. No deployment, external account or provider credentials.
+import assert from "node:assert/strict";
+import { spawn, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import EmbeddedPostgres from "embedded-postgres";
+import pg from "pg";
+import {verifyJoined,verifyCustody,verifyConflict,verifyFinanceRegistration} from "./verify-supplier-journey.mjs";
+
+const [mode, outputArg, browserFlag] = process.argv.slice(2);
+assert(!browserFlag || (browserFlag==="--mounted" && (mode==="ordinary" || mode.startsWith("successor"))), "Mounted receipt needs ordinary or successor mode");
+assert(["control","ordinary","adverse","adverse-100","custody","successor","successor-100"].includes(mode) && outputArg,
+  "Use control|ordinary|adverse|adverse-100|custody|successor|successor-100 and a new evidence directory outside the repository");
+const output=resolve(outputArg);
+const root=execFileSync("git",["rev-parse","--show-toplevel"],{encoding:"utf8"}).trim();
+const baseline="6d73961b32493ed0584f8d98058e7421b0d6c151";
+const rev=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim();
+assert(!output.startsWith(root+"/") && output !== root,"Keep receipts outside the checkout");
+assert.match(process.version,/^v22\.22\.3$/,"Use the frozen Node version");
+assert.equal(execFileSync("git",["status","--porcelain"],{encoding:"utf8"}),"","Use a clean committed candidate");
+await mkdir(output,{recursive:false,mode:0o700});
+const profile=JSON.parse(await readFile(new URL("../../tests/integration/fixtures/standing-settlement/offered-cases.json", import.meta.url)));
+const profileBytes=JSON.stringify({baseline,revision:rev,mode,original:profile,extraCommits:mode.endsWith("-100")?100:1,
+  ...(mode.startsWith("successor") ? {custodyContract:"Pre-enrolled finance principal is distinct from the original approving employee. After confirmed destination acceptance, hand off the same Work, suspend the original, retain historical custody, await canonical Work completion and signed gross posting under the unchanged original 28s cutoff."}:{}),
+  joinedCutoff:{from:"original standing Work admission",offsetMillis:28000,
+    appliesTo:["durable original Work completion","signed Work with matching receipt","committed signed S7 gross posting","employee read of both confirmed facts"],
+    scope:"new prospective joined-fixture delivery gate; does not invent a historical production S7 SLA"},
+  finalRead:"original Work + immutable XLSX + independent destination + signed S7 gross AP, no recognition/cash",node:process.version});
+const sha=bytes=>createHash("sha256").update(bytes).digest("hex");
+await writeFile(join(output,"run-input.json"),profileBytes+"\n",{flag:"wx"});
+// Keep each caller's credential-bearing configuration outside the fixture process.
+const env=Object.fromEntries(["PATH","HOME","TMPDIR","LD_LIBRARY_PATH","LANG","LC_ALL"].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
+Object.assign(env,{NODE_ENV:"test",AUTH_DEV_BYPASS:"0",SECRETS_PROVIDER:"env",FINNOR_TEST_MANAGED_EXTENSIONS:"omit",
+  LOG_LEVEL:"silent",VITE_CONFIG_NATIVE_IGNORE_WARNING:"true",FINNOR_DB_POOL_MAX:String(profile.dbPoolMax),FINNOR_PE_OBJECTIVE_EVIDENCE_DIR:output});
+if(browserFlag==="--mounted") Object.assign(env,{FINNOR_V5_MOUNTED_RECEIPT:"1",...(process.env.FINNOR_TEST_CHROMIUM ? {FINNOR_TEST_CHROMIUM:process.env.FINNOR_TEST_CHROMIUM}:{})});
+Object.assign(process.env,{NODE_ENV:"test",FINNOR_TEST_MANAGED_EXTENSIONS:"omit"});
+const socket=createServer();socket.listen(0,"127.0.0.1");await once(socket,"listening");const port=socket.address().port;
+await new Promise((ok,no)=>socket.close(e=>e?no(e):ok()));
+const directory=await mkdtemp(join(tmpdir(),"finnor-v5-supplier-pg-"));
+const db=new EmbeddedPostgres({databaseDir:directory,user:"finnor",password:"finnor",port,persistent:false,
+  postgresFlags:["-c","unix_socket_directories=","-c","listen_addresses=127.0.0.1","-c","track_commit_timestamp=on",
+    "-c","max_connections="+profile.postgresMaxConnections],onLog(){}});
+async function command(args) {
+  const child=spawn(process.execPath,args,{env,stdio:"inherit"});
+  const timer=setTimeout(()=>child.kill("SIGTERM"),240_000);
+  const kill=setTimeout(()=>child.kill("SIGKILL"),245_000);
+  try {const [code,signal]=await once(child,"exit");assert.equal(signal,null);assert.equal(code,0,"Child returned "+code);}
+  finally{clearTimeout(timer);clearTimeout(kill);}
+}
+let admin;
+try{
+  await db.initialise();await db.start();await db.createDatabase("finnor");
+  const url=`postgres://finnor:finnor@127.0.0.1:${port}/finnor`;
+  const {migrate}=await import("../../packages/db/migrate.ts");
+  await migrate(url);
+  admin=new pg.Client({connectionString:url});await admin.connect();
+  await admin.query("ALTER ROLE finnor_worker LOGIN PASSWORD 'finnor_worker'");
+  const server=(await admin.query("SHOW server_version")).rows[0].server_version;
+  assert.equal(server,"18.4");
+  Object.assign(env,{DATABASE_URL:url,ADMIN_DATABASE_URL:url});
+  if(mode==="control") {
+    await command(["scripts/standing-settlement/ledger.mjs","freeze",output,join(directory,"control-oracle.pem"),baseline,rev]);
+    env.FINNOR_STANDING_SETTLEMENT_ARM="candidate";env.FINNOR_STANDING_SETTLEMENT_FROZEN=join(output,"frozen-workload.json");
+  } else env.FINNOR_V5_SUPPLIER_JOURNEY="1";
+  const filter=mode==="control"?"delivers the rebate-standing-(healthy|acknowledgement-lost)":"delivers the rebate-v5-"+mode+" ";
+  await command(["node_modules/vitest/vitest.mjs","run","tests/integration/pe-objective-world-scope.test.ts",
+    "--maxWorkers=1","--no-file-parallelism","-t",filter]);
+  const receipts=[];
+  for(const name of mode==="control"?["standing-healthy.json","standing-acknowledgement-lost.json"]:[`v5-${mode}${mode==="custody"?"-settlement":""}.json`]){
+    const bytes=await readFile(join(output,name)),record=JSON.parse(bytes);
+    assert.equal(record.sourceCut.revision,rev);assert.equal(record.sourceCut.workingPatchSha256,sha(""));
+    receipts.push({name,sha256:sha(bytes),workId:record.workId,...(mode==="control"?{}:{verified:mode==="custody"?verifyCustody(record):verifyJoined(record)})});
+  }
+  if(mode!=="control" && mode!=="custody") {
+    const names=(await readdir(output)).filter(n=>/^world-scope-[a-f0-9-]+[.]json$/.test(n));assert.equal(names.length,1);
+    const bytes=await readFile(join(output,names[0]));
+    const d=JSON.parse(await readFile(join(output,`v5-${mode}.json`)));
+    assert(d.finalReadbackEvidence && d.financePrincipalId && d.posting.financeSourceIssuer,"Require current signed finance witnesses on this run");
+    const world=JSON.parse(bytes);
+    receipts.push({name:names[0],sha256:sha(bytes),registeredFinance:verifyFinanceRegistration(d,world),
+      ...(mode==="ordinary" ? {verifiedConflict:verifyConflict(d,world)} : {})});
+  }
+  if(browserFlag==="--mounted"){
+    const name="mounted-supplier-receipt.json",bytes=await readFile(join(output,name)),ui=JSON.parse(bytes);
+    assert.equal(ui.revision,rev);assert.equal(ui.status,"PASS");assert.equal(ui.workId,receipts[0].workId);
+    assert.equal(ui.downloads,1);assert.equal(ui.checks.length,5);
+    receipts.push({name,sha256:sha(bytes),workId:ui.workId,qualification:"SIGNED_DESK_MOUNT"});
+  }
+  await writeFile(join(output,"verdict.json"),JSON.stringify({status:"PASS",mode,revision:rev,postgres:server,
+    runInputSha256:sha(profileBytes+"\n"),receipts,qualification:"LOCAL_DISPOSABLE_ONLY_NOT_A_RATIO"},null,2)+"\n",{flag:"wx"});
+} catch(error) {
+  await writeFile(join(output,"verdict.json"),JSON.stringify({status:"FAIL",mode,revision:rev,error:String(error)},null,2)+"\n",{flag:"wx"});
+  throw error;
+} finally {await admin?.end();await db.stop();}

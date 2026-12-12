@@ -3541,6 +3541,36 @@
       "source": "finnor-os/apps/api/app/api/allocations/[operation]/route.ts"
     },
     {
+      "capabilityId": "http.post.allocations.reserve-reviewed-capacity",
+      "family": "allocations",
+      "owner": "@finnor/api",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "allocations/reserve-reviewed-capacity",
+      "routeDepth": 2,
+      "classification": "MUTATION",
+      "kind": "mutation",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [
+        "CANVAS"
+      ],
+      "invalidationTags": [
+        "allocations"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/allocations/[operation]/route.ts"
+    },
+    {
       "capabilityId": "http.post.allocations.resource",
       "family": "allocations",
       "owner": "@finnor/api",
@@ -5474,6 +5504,35 @@
         "company-brain"
       ],
       "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts"
+    },
+    {
+      "capabilityId": "http.post.company-brain.canvas-cut",
+      "family": "company-brain",
+      "owner": "@finnor/private-equity",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "company-brain/canvas-cut",
+      "routeDepth": 2,
+      "classification": "READ",
+      "kind": "read",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "query",
+      "effectClass": null,
+      "verificationClass": "canonical_read",
+      "presentationTargets": [
+        "WORLD",
+        "CANVAS"
+      ],
+      "invalidationTags": [],
+      "timeoutClass": "READ",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/company-brain/[operation]/route.ts"
     },
@@ -15034,6 +15093,34 @@
       "source": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts"
     },
     {
+      "capabilityId": "http.post.economic-outcomes.read-field-programme",
+      "family": "economic-outcomes",
+      "owner": "@finnor/api",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "economic-outcomes/read-field-programme",
+      "routeDepth": 2,
+      "classification": "ADMIN",
+      "kind": "mutation",
+      "userProduct": false,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": true,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [],
+      "invalidationTags": [
+        "economic-outcomes"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts"
+    },
+    {
       "capabilityId": "http.post.economic-outcomes.reconcile-aggregate",
       "family": "economic-outcomes",
       "owner": "@finnor/api",
@@ -15152,6 +15239,34 @@
       "transport": "http",
       "method": "POST",
       "routePattern": "economic-outcomes/register-benchmark",
+      "routeDepth": 2,
+      "classification": "ADMIN",
+      "kind": "mutation",
+      "userProduct": false,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": true,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [],
+      "invalidationTags": [
+        "economic-outcomes"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/economic-outcomes/[operation]/route.ts"
+    },
+    {
+      "capabilityId": "http.post.economic-outcomes.register-field-programme",
+      "family": "economic-outcomes",
+      "owner": "@finnor/api",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "economic-outcomes/register-field-programme",
       "routeDepth": 2,
       "classification": "ADMIN",
       "kind": "mutation",
