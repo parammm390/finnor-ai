@@ -490,8 +490,8 @@
     },
     {
       "file": "packages/db/event-fabric.ts",
-      "bytes": 26330,
-      "sha256": "8dfbc189eec478fb5b8b2193eb53f018d39732105af0f2368b4678b965b439df"
+      "bytes": 29617,
+      "sha256": "46c4bc8f5aaec3591eb4d0fd5ca815ec31d5ba58c0562a4eb5990b544c6c0815"
     },
     {
       "file": "packages/db/execution-deadline.ts",
@@ -510,8 +510,8 @@
     },
     {
       "file": "packages/db/index.ts",
-      "bytes": 196285,
-      "sha256": "9f3dc08298bd43546924a290b0176a573fb274aeb46056e621afd81cedfa8a0b"
+      "bytes": 200434,
+      "sha256": "b26bf36ef039d839a6ced6b4e665d92c99ef778af360a5a3d854fc6d1ec2b009"
     },
     {
       "file": "packages/db/keyset.ts",
@@ -520,13 +520,13 @@
     },
     {
       "file": "packages/db/migration-head.ts",
-      "bytes": 157,
-      "sha256": "f5ae5b073655a924badf958dfb9fdc21043840960a46a5791191b9744d247dc5"
+      "bytes": 170,
+      "sha256": "0e8d13e624c64cc7c635d3b94e516fa53bb9377fb6ae839d9fa11f69a4f0ead0"
     },
     {
       "file": "packages/db/migration-order.ts",
-      "bytes": 3680,
-      "sha256": "531bd51cdceedf13b1d1b5e2bd786d9d5f417b1893a2b76522fe6a1bf2c96102"
+      "bytes": 3897,
+      "sha256": "bf3319f4f3a14719dff6afd027934f3235f9275d1052e81a4f1d6f3d286ef935"
     },
     {
       "file": "packages/db/migrations/0150_portfolio_resource_clearing.sql",
@@ -535,8 +535,8 @@
     },
     {
       "file": "packages/db/operational-deltas.ts",
-      "bytes": 6493,
-      "sha256": "6715c36d7091aa9d38bda8e5ad126cdfa50a39f09ae40f9d2fd206f1eac944f2"
+      "bytes": 11173,
+      "sha256": "3274f7f457e00c0dcedf5caa094a9dde7cc53d374601af1974579d79573b3301"
     },
     {
       "file": "packages/db/package.json",
@@ -1630,8 +1630,8 @@
     },
     {
       "file": "packages/orchestration/src/objective-loop.ts",
-      "bytes": 292203,
-      "sha256": "1a77faeccba7cd2b483a936b2912fa651906ce08d290a368d245b6fea481e0bf"
+      "bytes": 293370,
+      "sha256": "612ef303fcdbe223a1bfa56b33272faf31fb86f17fc7e032af5048629750be37"
     },
     {
       "file": "packages/orchestration/src/objective-success.ts",
@@ -2651,7 +2651,7 @@
     {
       "file": "packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
       "bytes": 8809,
-      "sha256": "37a79fc5f1455c328ebc505a9a9fd396110ba0e75876c39df09c70c6fee51039"
+      "sha256": "a9706fadcbdab706e4d8822be1860cda46e7c03ba9a22a2d15c0e16ee77067a6"
     },
     {
       "file": "packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -3101,7 +3101,7 @@
     {
       "file": "packages/private-equity/src/policy-learning/source-manifest.generated.ts",
       "bytes": 13772,
-      "sha256": "75194a6fb5d2d76c9a3f9a8eb9db6d514556f4d4037e1ec2d15e3cd9d11e2ba0"
+      "sha256": "922967dabe5bbcf38968eae8ff4bd06b11edd6a0672fd33c8515780231bc4376"
     },
     {
       "file": "packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3656,7 +3656,7 @@
     {
       "file": "packages/private-equity/src/system-identification/source-manifest.generated.ts",
       "bytes": 19716,
-      "sha256": "297ce64dcb0628507bda41f273e31ff9081a155ce44e35eff1ff2347dc942f33"
+      "sha256": "b25b71fea92285b63f1e3759cefa73ea882c793d86db25e4787d5a4d18c9db66"
     },
     {
       "file": "packages/private-equity/src/system-identification/source-paths.ts",
@@ -3716,7 +3716,7 @@
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
       "bytes": 276766,
-      "sha256": "3ff3b1edf29b907dea47e5e9fe92511a6738daadf9874b6cf7936beb70a10110"
+      "sha256": "5b0b170cde404a48ebbaa5294dad6be871c10c80002234d35333f0503bea8552"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
@@ -3905,8 +3905,8 @@
     },
     {
       "file": "packages/security/src/auth.ts",
-      "bytes": 7391,
-      "sha256": "fa19dc8721b09e0bdbae794f12fc3e3d51318c94a93e0d2f02c097044899e530"
+      "bytes": 7959,
+      "sha256": "0a7aa096c2f3c9a1f1b7078341e97c499bae5e20c94deda45ec89be334a6e14a"
     },
     {
       "file": "packages/security/src/connections.ts",

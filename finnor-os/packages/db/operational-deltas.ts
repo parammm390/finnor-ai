@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { CanonicalEntityRef, OperationalDelta, OperationalDeltaPage, OperationalDeltaPriority } from "@finnor/shared-types";
-import { withTenant } from "./index";
+import { getPool, withTenant } from "./index";
+import { connectWithExecutionDeadline, withDatabaseExecutionDeadline } from "./execution-deadline";
 
 export const OPERATIONAL_DELTA_RETENTION_DAYS = 7;
 export const OPERATIONAL_DELTA_MAX_PAGE = 250;
@@ -113,39 +114,131 @@ export async function readOperationalDeltas(
 }
 
 
+// Only compare PostgreSQL visibility cuts from the same running primary and
+// database. Standbys and connections without a TCP server identity take the
+// canonical scoped read. This value stays inside the gateway.
+const primarySnapshot = `CASE
+  WHEN pg_catalog.pg_is_in_recovery() OR pg_catalog.inet_server_addr() IS NULL THEN NULL
+  ELSE pg_catalog.json_build_array(
+    pg_catalog.current_database(), pg_catalog.inet_server_addr(), pg_catalog.inet_server_port(),
+    extract(epoch FROM pg_catalog.pg_postmaster_start_time()), pg_catalog.pg_current_snapshot()::text
+  )::text END`;
+
+/** Cheap negative proof for periodic reconciliation. Equality can only skip a
+ * checkpoint that already observed the same committed transaction visibility.
+ * This query reads no tenant data and runs on the existing read pool. */
+export async function readOperationalDeltaSnapshot(deadline: number): Promise<string | null> {
+  return withDatabaseExecutionDeadline(deadline, async () => {
+    const client = await connectWithExecutionDeadline(getPool());
+    try {
+      const result = await client.query<{ snapshot: string | null }>(
+        `SELECT ${primarySnapshot} AS snapshot`,
+      );
+      return result.rows[0]?.snapshot ?? null;
+    } finally {
+      client.release();
+    }
+  });
+}
+
 /** One-statement, RLS-scoped durable checkpoint for shared SSE admission/tailing.
  * A deletion generation changes even when time-based retention removes a middle
  * row and min(seq) remains unchanged. The generation is committed in the same
- * transaction as the deleted operational rows (migration 0207). */
+ * transaction as the deleted operational rows (migration 0217). */
 export interface OperationalDeltaCheckpoint {
   scope: string;
   cursor: string;
   highWater: bigint;
   minimum: bigint;
   retentionRevision: string;
+  snapshot: string | null;
+  activeViewers: ReadonlySet<string>;
 }
 
-export async function readOperationalDeltaCheckpoint(tenantId: string): Promise<OperationalDeltaCheckpoint> {
+export interface OperationalDeltaViewer {
+  userId: string;
+  email: string;
+  session?: { id: string; subject: string };
+}
+
+export function operationalDeltaViewerKey(viewer: OperationalDeltaViewer): string {
+  return JSON.stringify([viewer.userId, viewer.email, viewer.session?.id ?? null, viewer.session?.subject ?? null]);
+}
+
+function watchViewer(tenantId: string, viewer: OperationalDeltaViewer, position: number) {
+  return { position, tenant_id: tenantId, principal_id: viewer.userId, email: viewer.email,
+    session_id: viewer.session?.id ?? null, subject: viewer.session?.subject ?? null };
+}
+
+export interface OperationalWatchRequest {
+  tenantId: string;
+  checkpoint: OperationalDeltaCheckpoint;
+  viewers: readonly OperationalDeltaViewer[];
+}
+
+/** Check known watermarks and exact session bindings without reading payloads or
+ * opening a transaction per tenant. Positions are local to this request. */
+export async function readOperationalWatchProof(requests: readonly OperationalWatchRequest[], deadline: number) {
+  const viewers = requests.flatMap(({ tenantId, viewers }, watch) => viewers.map(viewer => ({ tenantId, viewer, watch })));
+  const marks = requests.map(({ tenantId, checkpoint }, position) => ({
+    position, tenant_id: tenantId, scope: checkpoint.scope, high_water: checkpoint.highWater.toString(),
+    retention_revision: checkpoint.retentionRevision,
+  }));
+  const result = await withDatabaseExecutionDeadline(deadline, async () => {
+    const client = await connectWithExecutionDeadline(getPool());
+    try {
+      return await client.query<{ snapshot: string | null; active_positions: number[]; unchanged_positions: number[] }>(
+        `SELECT ${primarySnapshot} AS snapshot, proof.*
+         FROM finnor_os.prove_operational_watch($1::jsonb, $2::jsonb) proof`,
+        [JSON.stringify(viewers.map(({ tenantId, viewer }, position) => watchViewer(tenantId, viewer, position))), JSON.stringify(marks)],
+      );
+    } finally {
+      client.release();
+    }
+  });
+  const row = result.rows[0];
+  if (!row) throw new Error("Missing operational watch proof");
+  const active = requests.map(() => new Set<string>());
+  for (const position of row.active_positions) {
+    const { viewer, watch } = viewers[position]!;
+    active[watch]!.add(operationalDeltaViewerKey(viewer));
+  }
+  return { snapshot: row.snapshot, active, unchanged: new Set(row.unchanged_positions) };
+}
+
+export async function readOperationalDeltaCheckpoint(
+  tenantId: string,
+  viewers: readonly OperationalDeltaViewer[] = [],
+): Promise<OperationalDeltaCheckpoint> {
   return withTenant(tenantId, async (db) => {
-    const result = await db.execute<{
+    // The STABLE identity and session lookup shares the cursor read's snapshot.
+    const activeViewers = viewers.length ? sql`(
+      SELECT active_positions FROM finnor_os.prove_operational_watch(
+        ${JSON.stringify(viewers.map((viewer, position) => watchViewer(tenantId, viewer, position)))}::jsonb,'[]'::jsonb)
+    )` : sql`ARRAY[]::int[]`;
+    const read = () => db.execute<{
       scope: string;
       high_water: string;
       minimum: string | null;
       retention_revision: string;
+      snapshot: string | null;
+      active_viewers: number[];
     }>(sql`
-      WITH state AS (
-        SELECT scope,last_seq FROM finnor_os.ensure_operational_delta_cursor(${tenantId}::uuid)
-      )
-      SELECT state.scope, state.last_seq::text AS high_water,
+      SELECT state.scope, state.last_seq::text AS high_water, ${sql.raw(primarySnapshot)} AS snapshot,
         (SELECT min(seq)::text FROM finnor_os.operational_deltas WHERE tenant_id=${tenantId}::uuid) AS minimum,
         COALESCE(
           (SELECT revision::text FROM finnor_os.operational_delta_retention_revision
              WHERE tenant_id=${tenantId}::uuid),
           '0'
-        ) AS retention_revision
-      FROM state
+        ) AS retention_revision, ${activeViewers} AS active_viewers
+      FROM finnor_os.tenant_operational_delta_cursors AS state
+      WHERE state.tenant_id=${tenantId}::uuid
     `);
-    const row = result.rows[0];
+    let row = (await read()).rows[0];
+    if (!row) {
+      await db.execute(sql`SELECT finnor_os.ensure_operational_delta_cursor(${tenantId}::uuid)`);
+      row = (await read()).rows[0];
+    }
     if (!row) throw new Error("Operational delta checkpoint missing");
     const highWater = BigInt(row.high_water);
     return {
@@ -154,6 +247,8 @@ export async function readOperationalDeltaCheckpoint(tenantId: string): Promise<
       highWater,
       minimum: row.minimum === null ? highWater + 1n : BigInt(row.minimum),
       retentionRevision: row.retention_revision,
+      snapshot: row.snapshot,
+      activeViewers: new Set(row.active_viewers.map(position => operationalDeltaViewerKey(viewers[position]!))),
     };
   });
 }

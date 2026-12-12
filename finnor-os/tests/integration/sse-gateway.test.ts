@@ -11,10 +11,13 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import pg from "pg";
 import http from "node:http";
+import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
 import { migrate } from "../../packages/db/migrate";
 import { getPool, closePool, adminDb, tenants, domainActions } from "@finnor/db";
 import { startCentropyEventListener, stopCentropyEventListener, onCentropyEvent } from "../../apps/worker/src/sse/listener";
 import { createSseGateway } from "../../apps/worker/src/sse/gateway";
+import { ownedHttp } from "../../scripts/v5/owned-http.mts";
 
 const DB_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
 
@@ -30,18 +33,23 @@ async function dbUp(): Promise<boolean> {
 }
 const available = await dbUp();
 
-function connectSse(port: number, tenantId: string, lastEventId?: string): Promise<{ req: http.ClientRequest; chunks: string[] }> {
+function connectSse(port: number, tenantId: string, lastEventId?: string, bearer?: string): Promise<{
+  req: http.ClientRequest; chunks: string[]; response: http.IncomingMessage;
+}> {
   return new Promise((resolve, reject) => {
     const chunks: string[] = [];
     const req = http.get(
-      { host: "127.0.0.1", port, path: "/events", headers: { "x-tenant-id": tenantId, ...(lastEventId ? { "last-event-id": lastEventId } : {}) } },
+      { host: "127.0.0.1", port, path: "/events", headers: {
+        ...(bearer ? { authorization: "Bearer " + bearer } : { "x-tenant-id": tenantId }),
+        ...(lastEventId ? { "last-event-id": lastEventId } : {}),
+      } },
       (res) => {
         if (res.statusCode !== 200) {
           reject(new Error(`Expected 200, got ${res.statusCode}`));
           return;
         }
         res.on("data", (chunk) => chunks.push(chunk.toString("utf8")));
-        resolve({ req, chunks });
+        resolve({ req, chunks, response: res });
       },
     );
     req.on("error", reject);
@@ -159,5 +167,74 @@ describe.skipIf(!available)("B1.T2 — SSE gateway", () => {
         resolve();
       }).on("error", reject);
     });
+  });
+
+  it("fences suspension and the exact ended session while authorized signed streams keep their sockets", async () => {
+    const admin = new pg.Client({ connectionString: DB_URL });
+    await admin.connect();
+    const keys = ["AUTH_DEV_BYPASS", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "FINNOR_AUTH_PROVIDER",
+      "RATE_LIMIT_PER_MINUTE", "RATE_LIMIT_IP_PER_MINUTE"];
+    const env = new Map(keys.map(key => [key, process.env[key]]));
+    let issuer: Awaited<ReturnType<typeof ownedHttp>> | undefined;
+    const opened: Awaited<ReturnType<typeof connectSse>>[] = [];
+    try {
+      process.env.FINNOR_AUTH_PROVIDER = "supabase";
+      const [suspended, active, foreign] = [randomUUID(), randomUUID(), randomUUID()];
+      await admin.query(`INSERT INTO finnor_os.users(id,tenant_id,email,role)
+        VALUES ($1,$3,$4,'participant'),($2,$3,$5,'owner'),($6,$7,$8,'owner')`,
+        [suspended, active, tenantId, suspended + "@example.test", active + "@example.test",
+          foreign, otherTenantId, foreign + "@example.test"]);
+      issuer = await ownedHttp(resolve(import.meta.dirname, "../../.."), admin);
+      const [suspendedToken, activeToken] = await Promise.all([issuer.issue(suspended), issuer.issue(active)]);
+      const old = await connectSse(port, tenantId, undefined, suspendedToken);
+      opened.push(old);
+      const peer = await connectSse(port, tenantId, undefined, activeToken);
+      opened.push(peer);
+      const foreignStream = await connectSse(port, otherTenantId, undefined, await issuer.issue(foreign));
+      opened.push(foreignStream);
+      const saw = (stream: typeof old, id: string) =>
+        operationalFrames(stream.chunks).some(frame => JSON.stringify(frame.data.entityRefs).includes(id));
+      const emit = async () => (await adminDb().insert(domainActions).values({
+        tenantId, actionType: "signed_viewer_probe", payload: {}, status: "draft",
+      }).returning())[0]!.id;
+      const before = await emit();
+      await vi.waitFor(() => expect(saw(old, before) && saw(peer, before)).toBe(true), { timeout: 2000 });
+      await admin.query("UPDATE finnor_os.users SET status='suspended' WHERE id=$1", [suspended]);
+      // Revocation has no operational-delta cue. Let the durable check catch it
+      // while the active peer continues using the same socket.
+      await vi.waitFor(() => expect(old.response.destroyed).toBe(true), { timeout: 2000 });
+      const after = await emit();
+      await vi.waitFor(() => expect(saw(peer, after)).toBe(true), { timeout: 2000 });
+      expect(saw(old, after)).toBe(false);
+      expect(peer.response.destroyed).toBe(false);
+      await expect(connectSse(port, tenantId, undefined, suspendedToken)).rejects.toThrow("403");
+
+      // The same employee has two separately signed provider sessions. The
+      // real end-delivery handler writes the tombstone for only the latest one.
+      issuer.sessions.delete(active);
+      const endedToken = await issuer.issue(active);
+      const ending = await connectSse(port, tenantId, undefined, endedToken);
+      opened.push(ending);
+      const beforeEnd = await emit();
+      await vi.waitFor(() => expect(saw(ending, beforeEnd) && saw(peer, beforeEnd)).toBe(true), { timeout: 2000 });
+      const ended = await issuer.call(active, "live-controls", { operation: "end-delivery", input: {} });
+      expect(ended).toEqual({ status: 200, body: { deliveryEnded: true, effectsCancelled: false, responsibilityRetained: true } });
+      await vi.waitFor(() => expect(ending.response.destroyed).toBe(true), { timeout: 2000 });
+      await expect(connectSse(port, tenantId, undefined, endedToken)).rejects.toThrow("403");
+      const afterEnd = await emit();
+      await vi.waitFor(() => expect(saw(peer, afterEnd)).toBe(true), { timeout: 2000 });
+      expect(saw(ending, afterEnd)).toBe(false);
+      expect(saw(foreignStream, afterEnd)).toBe(false);
+      expect(peer.response.destroyed).toBe(false);
+      expect(foreignStream.response.destroyed).toBe(false);
+    } finally {
+      for (const stream of opened) stream.req.destroy();
+      await issuer?.close();
+      await admin.end();
+      for (const [key, value] of env) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
   });
 });

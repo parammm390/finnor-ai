@@ -14,11 +14,12 @@ import { EconomicReadRequestSchema, economicReadAcceptanceRequests, isClosingPro
 import { economicObjectiveRequestsPositiveEffect, originalEconomicObjectiveContext, readObjectiveEconomicQueryReply } from "./objective-economic-reads";
 import { z } from "zod";
 import { assembleOperatingContext } from "./operating-context";
-import { and, asc, desc, eq, exists, inArray, isNotNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, lt, lte, notExists, or, sql } from "drizzle-orm";
 import { PE_WORLD_ROOT_TYPES, type ClosingWorkContinuation, type DomainAction, type ExecutionResult, type MemorySnapshot, type ObjectiveSuccessCondition, type ObjectiveSuccessCriterionResult, type ObjectiveSuccessVerification, type OperatingInteractionContext, type OperationalQueryRequest, type OutcomePackStartBinding, type PeWorldRootRef, type Role, type TenantContext } from "@finnor/shared-types";
 import { OperatingInteractionContextSchema } from "@finnor/policy-schema";
 import {
   MAX_HIGH_EGRESS_ROWS,
+  MAX_WORK_AGGREGATE_ROWS,
   ComputeCapacityUnavailableError,
   assertCurrentEmployeeWorkOwnerTx,
   activeWorkPlanRevision,
@@ -46,6 +47,7 @@ import {
   delegations,
   acknowledgementRequests,
   jobs,
+  readObjectiveWorkHistory,
   receiveWork,
   tenantSettings,
   transactionClient,
@@ -242,22 +244,27 @@ export interface ObjectiveInspection extends Record<string, unknown> {
 
 async function inspectPrivateEquityIcBasis(tenantId: string, dealId: string, workId: string): Promise<Record<string, unknown>> {
   return withTenant(tenantId, async (db) => {
-    const investments = await db.execute(sql`
+    const investments = sql`
       SELECT id::text,title,state,version FROM finnor_os.pe_investment_cases
       WHERE tenant_id=${tenantId}::uuid AND deal_id=${dealId}::uuid
       ORDER BY updated_at DESC,id LIMIT 8
-    `);
-    const versions = await db.execute(sql`
-      SELECT version.id::text,version.investment_case_id::text,version.version_key,version.model_definition
+    `;
+    const versions = sql`
+      SELECT version.id::text,version.investment_case_id::text,version.version_key,
+             version.model_definition->'nodes' nodes, version.model_definition->'modelKey' model_key,
+             jsonb_typeof(version.model_definition)='object' AND version.model_definition ? 'modelKey' has_model_key
       FROM finnor_os.underwriting_model_versions version
       JOIN finnor_os.pe_investment_cases investment
         ON investment.tenant_id=version.tenant_id AND investment.id=version.investment_case_id
       WHERE version.tenant_id=${tenantId}::uuid AND investment.deal_id=${dealId}::uuid
       ORDER BY version.created_at DESC,version.id LIMIT 8
-    `);
-    const runs = await db.execute(sql`
+    `;
+    const runs = sql`
       SELECT run.id::text,run.investment_case_id::text,run.model_version_id::text,run.work_id::text,
-             run.scenario_id::text,run.status,run.validity,run.computed_at,run.input_snapshot,
+             run.scenario_id::text,run.status,run.validity,run.computed_at,
+             run.input_snapshot#>'{values,operating.revenue_explicit}' revenue_input,
+             run.input_snapshot#>'{values,operating.revenue_growth}' growth_input,
+             run.input_snapshot#>'{values,exit.multiple}' exit_multiple_input,
              version.model_definition->>'modelKey' model_key
       FROM finnor_os.underwriting_runs run
       JOIN finnor_os.pe_investment_cases investment
@@ -272,25 +279,25 @@ async function inspectPrivateEquityIcBasis(tenantId: string, dealId: string, wor
         )
       ORDER BY CASE WHEN run.work_id=${workId}::uuid THEN 0 WHEN run.scenario_id IS NULL THEN 1 ELSE 2 END,
         run.computed_at DESC,run.id LIMIT 16
-    `);
-    const cases = await db.execute(sql`
+    `;
+    const cases = sql`
       SELECT id::text,investment_case_id::text,committee_config_version_id::text,final_decision_id::text,
              state,version,primary_underwriting_run_id::text,current_memo_id::text,current_deck_id::text,current_recommendation_id::text
       FROM finnor_os.pe_ic_cases
       WHERE tenant_id=${tenantId}::uuid AND deal_id=${dealId}::uuid
       ORDER BY updated_at DESC,id LIMIT 8
-    `);
-    const configs = await db.execute(sql`
+    `;
+    const configs = sql`
       SELECT id::text,config_version,committee_org_unit_id::text
       FROM finnor_os.pe_ic_committee_config_versions
       WHERE tenant_id=${tenantId}::uuid ORDER BY created_at DESC,id LIMIT 8
-    `);
-    const templates = await db.execute(sql`
+    `;
+    const templates = sql`
       SELECT DISTINCT ON (template_key) template_key,version_id::text,kind,status
       FROM finnor_os.artifact_templates
       WHERE tenant_id=${tenantId}::uuid ORDER BY template_key,created_at DESC LIMIT 20
-    `);
-    const memoDrafts = await db.execute(sql`
+    `;
+    const memoDrafts = sql`
       SELECT link.entity_id::text ic_case_id,document.id::text document_id,
              version.id::text document_version_id,version.created_at,
              document.external_id action_id, assessment.source_completeness
@@ -311,22 +318,38 @@ async function inspectPrivateEquityIcBasis(tenantId: string, dealId: string, wor
         AND document.source_system='ic_memo_draft' AND document.archived_at IS NULL
         AND version.source_ref=document.external_id
       ORDER BY version.created_at DESC,version.id LIMIT 12
-    `);
-    const memoSelections = await db.execute(sql`
+    `;
+    const memoSelections = sql`
       SELECT id::text,ic_case_id::text,document_id::text,document_version_id::text,
              source_completeness,underwriting_run_id::text,created_at
       FROM finnor_os.pe_ic_memos WHERE tenant_id=${tenantId}::uuid AND deal_id=${dealId}::uuid
         AND artifact_role='MEMO' ORDER BY created_at DESC,id LIMIT 12
+    `;
+    // These independent, already ordered owner reads make up one reasoning
+    // basis. Read them at one committed cut without pulling full model inputs
+    // over the pool or mixing observations from before and after an edit.
+    const orderedRows = (query: typeof investments) =>
+      sql`array_to_json(ARRAY(SELECT row_to_json(selected) FROM (${query}) AS selected))`;
+    const result = await db.execute<Record<
+      "investments" | "versions" | "runs" | "cases" | "configs" | "templates" | "memo_drafts" | "memo_selections",
+      Record<string, unknown>[]
+    >>(sql`
+      SELECT ${orderedRows(investments)} investments, ${orderedRows(versions)} versions,
+             ${orderedRows(runs)} runs, ${orderedRows(cases)} cases, ${orderedRows(configs)} configs,
+             ${orderedRows(templates)} templates, ${orderedRows(memoDrafts)} memo_drafts,
+             ${orderedRows(memoSelections)} memo_selections
     `);
+    const basis = result.rows[0]!;
+    // Preserve the existing driver timestamp representation in the inspection.
+    const timestamp = (value: unknown) => typeof value === "string" ? new Date(value) : value;
     return {
       dealId,
-      investmentCases: investments.rows,
-      modelVersions: versions.rows.map((raw) => {
-        const row = raw as Record<string, unknown>;
-        const definition = isRecord(row.model_definition) ? row.model_definition : {};
-        const nodes = Array.isArray(definition.nodes) ? definition.nodes : [];
+      investmentCases: basis.investments,
+      modelVersions: basis.versions.map((row) => {
+        const nodes = Array.isArray(row.nodes) ? row.nodes : [];
         return {
-          id: row.id, investmentCaseId: row.investment_case_id, versionKey: row.version_key, modelKey: definition.modelKey,
+          id: row.id, investmentCaseId: row.investment_case_id, versionKey: row.version_key,
+          modelKey: row.has_model_key === true ? row.model_key : undefined,
           // The objective planner can only construct or validate these scenario
           // inputs. Carrying every model node for every historical version can
           // exceed the durable inspection bound and erase the entire IC basis.
@@ -335,23 +358,19 @@ async function inspectPrivateEquityIcBasis(tenantId: string, dealId: string, wor
             .map((node) => ({ id: node.id, unit: node.unit, shape: node.shape, valueType: node.valueType })),
         };
       }),
-      recentRuns: runs.rows.map((raw) => {
-        const row = raw as Record<string, unknown>;
-        const snapshot = isRecord(row.input_snapshot) ? row.input_snapshot : {};
-        const values = isRecord(snapshot.values) ? snapshot.values : {};
-        const revenue = isRecord(values["operating.revenue_explicit"]) ? values["operating.revenue_explicit"] : null;
-        const growth = isRecord(values["operating.revenue_growth"]) ? values["operating.revenue_growth"] : null;
-        const exitMultiple = isRecord(values["exit.multiple"]) ? values["exit.multiple"] : null;
+      recentRuns: basis.runs.map((row) => {
+        const revenue = isRecord(row.revenue_input) ? row.revenue_input : null;
+        const growth = isRecord(row.growth_input) ? row.growth_input : null;
+        const exitMultiple = isRecord(row.exit_multiple_input) ? row.exit_multiple_input : null;
         return {
           id: row.id, investmentCaseId: row.investment_case_id, modelVersionId: row.model_version_id, modelKey: row.model_key,
-          workId: row.work_id, scenarioId: row.scenario_id, status: row.status, validity: row.validity, computedAt: row.computed_at,
+          workId: row.work_id, scenarioId: row.scenario_id, status: row.status, validity: row.validity, computedAt: timestamp(row.computed_at),
           revenueInput: revenue ? { nodeId: revenue.nodeId, status: revenue.status, value: revenue.value } : null,
           growthInput: growth ? { nodeId: growth.nodeId, status: growth.status, value: growth.value } : null,
           exitMultipleInput: exitMultiple ? { nodeId: exitMultiple.nodeId, status: exitMultiple.status, value: exitMultiple.value } : null,
         };
       }),
-      icCases: cases.rows.map((raw) => {
-        const row = raw as Record<string, unknown>;
+      icCases: basis.cases.map((row) => {
         return {
           id: row.id, investmentCaseId: row.investment_case_id, committeeConfigVersionId: row.committee_config_version_id,
           state: row.state, version: row.version, primaryUnderwritingRunId: row.primary_underwriting_run_id,
@@ -360,10 +379,10 @@ async function inspectPrivateEquityIcBasis(tenantId: string, dealId: string, wor
           finalDecisionId: row.final_decision_id,
         };
       }),
-      committeeConfigVersions: configs.rows,
-      artifactTemplates: templates.rows,
-      generatedMemoDrafts: memoDrafts.rows,
-      memoSelections: memoSelections.rows,
+      committeeConfigVersions: basis.configs,
+      artifactTemplates: basis.templates,
+      generatedMemoDrafts: basis.memo_drafts.map(row => ({ ...row, created_at: timestamp(row.created_at) })),
+      memoSelections: basis.memo_selections.map(row => ({ ...row, created_at: timestamp(row.created_at) })),
     };
   });
 }
@@ -1554,9 +1573,9 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
     };
     return { inspection, inspectionHash: hash(inspection) };
   }
-  const aggregate = await workAggregate(tenantId, workId);
+  const aggregate = await readObjectiveWorkHistory(tenantId, workId, step.id);
   if (!aggregate) throw new Error("Objective Work aggregate not found");
-  const work = isRecord(aggregate.work) ? aggregate.work : {};
+  const work = aggregate.work;
   const vertical = await resolveTenantVertical(tenantId);
   const input = await latestWorkInput(tenantId, workId);
   const context = OperatingInteractionContextSchema.safeParse(input?.contextSnapshot ?? work.activeContext);
@@ -1608,7 +1627,6 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
   });
   const privateEquityIcBasis = businessRequest.intent === "closing_readiness"
     ? await inspectPrivateEquityIcBasis(tenantId, businessRequest.dealId, workId) : undefined;
-  const objectiveSteps = aggregate.objectiveSteps as Array<typeof workObjectiveSteps.$inferSelect>;
   const actorId = ctx.employeeId ?? (/^[0-9a-f-]{36}$/i.test(ctx.userId) ? ctx.userId : null);
   const [identityAccess, computerConfig, computerRunRows, delegationRows, acknowledgementRows, eventWake] = await Promise.all([
     actorId ? listAvailableIdentityAccess(tenantId, actorId) : Promise.resolve({ communicationIdentities: [], applicationAccounts: [], authProfiles: [] }),
@@ -1785,7 +1803,7 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
     }),
     operations,
     receipts,
-    priorIterations: objectiveSteps.filter((item) => item.id !== step.id).slice(-8).map((item) => ({
+    priorIterations: aggregate.objectiveSteps.map((item) => ({
       stepNumber: item.stepNumber, decisionKind: item.decisionKind, decisionReason: item.decisionReason,
       outcome: item.iterationOutcome, observation: bounded(redactEconomicReadPayload(item.observation), 8_000), progressMade: item.progressMade,
     })),
@@ -4308,36 +4326,32 @@ export async function controlWorkObjective(params: {
  * performs the tenant-scoped inspection and all authority checks. */
 export async function recoverRunnableObjectives(tenantId: string): Promise<number> {
   let enqueued = await recoverDueWorkEventWaits(tenantId);
-  const loops = await withTenant(tenantId, (db) => db.select().from(workObjectiveLoops).where(and(
-    eq(workObjectiveLoops.tenantId, tenantId),
-    sql`${workObjectiveLoops.state} IN ('continue','waiting','awaiting_approval')`,
-  )));
-  for (const loop of loops) {
-    const [openWait] = await withTenant(tenantId, (db) => db.select({ id: workEventWaits.id }).from(workEventWaits).where(and(
+  const loops = await withTenant(tenantId, db => {
+    const openWait = db.select({ id: workEventWaits.id }).from(workEventWaits).where(and(
       eq(workEventWaits.tenantId, tenantId),
-      eq(workEventWaits.objectiveLoopId, loop.id),
+      eq(workEventWaits.objectiveLoopId, workObjectiveLoops.id),
       eq(workEventWaits.status, "waiting"),
-    )).limit(1));
-    // One waiting branch must not serialize independent ready branches. Node-level
-    // waits leave the loop in `continue`; a loop-level waiting/approval state still
-    // waits for its exact correlation before another controller is enqueued.
-    if (openWait && loop.state !== "continue") continue;
-    const due = loop.state === "continue" || (loop.state === "waiting" && (!loop.nextRunAt || loop.nextRunAt <= new Date()));
-    if (due) {
-      await scheduleIteration(loop, new Date(), loop.workId);
-      enqueued += 1;
-      continue;
-    }
-    if (loop.state === "awaiting_approval") {
-      const aggregate = await workAggregate(tenantId, loop.workId);
-      const actions = (aggregate?.actions ?? []) as Array<{ status: string }>;
-      if (!actions.some((action) => action.status === "pending"
-        || action.status === "needs_human_review"
-        || action.status === "blocked_integration_unavailable")) {
-        await scheduleIteration(loop, new Date(), loop.workId);
-        enqueued += 1;
-      }
-    }
+    ));
+    // Preserve the approval recovery owner's original visible action prefix.
+    // It needs only the statuses, not the Work, plans, receipts or other history.
+    const actions = db.select({ status: domainActions.status }).from(domainActions)
+      .where(and(eq(domainActions.tenantId, tenantId), eq(domainActions.workId, workObjectiveLoops.workId)))
+      .orderBy(asc(domainActions.createdAt), asc(domainActions.id)).limit(MAX_WORK_AGGREGATE_ROWS).as("objective_action_prefix");
+    const blockingAction = db.select({ status: actions.status }).from(actions)
+      .where(inArray(actions.status, ["pending", "needs_human_review", "blocked_integration_unavailable"]));
+    return db.select().from(workObjectiveLoops).where(and(
+      eq(workObjectiveLoops.tenantId, tenantId),
+      sql`${workObjectiveLoops.state} IN ('continue','waiting','awaiting_approval')`,
+      // A node wait leaves the controller free to progress other branches.
+      or(eq(workObjectiveLoops.state, "continue"), and(notExists(openWait), or(
+        and(eq(workObjectiveLoops.state, "waiting"), or(isNull(workObjectiveLoops.nextRunAt), lte(workObjectiveLoops.nextRunAt, new Date()))),
+        and(eq(workObjectiveLoops.state, "awaiting_approval"), notExists(blockingAction)),
+      ))),
+    ));
+  });
+  for (const loop of loops) {
+    await scheduleIteration(loop, new Date(), loop.workId);
+    enqueued += 1;
   }
   return enqueued;
 }
