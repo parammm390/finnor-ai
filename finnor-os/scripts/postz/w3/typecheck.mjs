@@ -78,8 +78,11 @@ if (args[0] === "--worker") {
     }
     save(join(output, "graph.json"), { identity, files: graph, buckets });
     reportPart(part, [], [...commonDiagnostics, ...program.getSyntacticDiagnostics()]);
-  } else {
-    const manifest = json(join(output, "graph.json")), ordinal = Number(part);
+  }
+  // The discovering process already holds the complete compiler graph.
+  // Start the first semantic partition on it only after clean syntax checks.
+  if (!process.exitCode) {
+    const manifest = json(join(output, "graph.json")), ordinal = part === "discover" ? 0 : Number(part);
     assert(Number.isSafeInteger(ordinal) && ordinal >= 0 && ordinal < partitions);
     assert.deepEqual(identity, manifest.identity, "W3_TYPECHECK_COMPLETE_GRAPH_CHANGED");
     const lookup = new Map(all.map(source => [source.fileName, source]));
@@ -138,7 +141,9 @@ if (args[0] === "--worker") {
     let next = 0;
     while (next < partitions) {
       const first = next;
-      run(String(first));
+      // Discovery wrote at least the first independent semantic receipt.
+      // Every receipt, including that one, must cover the exact partition.
+      if (first !== 0) run(String(first));
       while (next < partitions && existsSync(join(output, next + ".json"))) {
         const files = checkReceipt(String(next));
         assert.deepEqual(files, graph.buckets[next].files, "W3_TYPECHECK_PARTITION_POPULATION_CHANGED");

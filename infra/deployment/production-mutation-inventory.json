@@ -465,6 +465,7 @@
       "id": "repository-release-input-generation",
       "paths": [
         "finnor-os/scripts/release/check-secret-refresh.mts",
+        "finnor-os/scripts/release/check-signed-review.mts",
         "finnor-os/scripts/release/check-work-wake-upgrade.mts",
         "finnor-os/scripts/release/first-diagnostics.mjs",
         "scripts/release/generate-release-inputs.mjs"
