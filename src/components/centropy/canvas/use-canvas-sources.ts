@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react"
 import { getCurrentSessionKey, getVerifiedWorkspaceIdentity } from "../lib/centropy-auth"
 import { CentropyApiError, centropyPostRead } from "../lib/api"
 import type { PeWorldRootRef } from "../pe/contracts"
+import { createCanvasWorkRefresh } from "./canvas-work-refresh"
 import { onBusinessInvalidation } from "../lib/business-invalidation"
 import { usePrivateRequestScope } from "../lib/use-private-request-scope"
 import { userMessage } from "../lib/user-message"
@@ -51,6 +52,8 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
   const rootType = root?.entityType
   const rootId = root?.entityId
   const { key, isCurrent, allowed } = usePrivateRequestScope(JSON.stringify([enabled, workId, rootType, rootId, icCaseId, icAsOf]))
+  // The layout cleanup clears all callbacks before a different scope opens.
+  const [workRefresh] = useState(() => createCanvasWorkRefresh(ACTIVE_WORK_REFRESH_MS))
   const open = enabled && allowed && Boolean(workId || rootId)
   const [display, setDisplay] = useState<Display | null>(null)
   const refresh = useRef<(() => void) | null>(null)
@@ -187,17 +190,29 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
         if (inFlight === request) {
           clearTimeout(stalled)
           inFlight = null
-          if (current()) timer = setTimeout(() => void read(), pending ? 0 : nextDelay)
+          const retry = pending
           pending = false
+          if (current()) {
+            // Give the current decision priority over detail reads. While
+            // superseded, retain one trailing read per panel up to its bound.
+            if (retry) queueMicrotask(() => void read())
+            else {
+              timer = setTimeout(() => void read(), nextDelay)
+              workRefresh.finish()
+            }
+          }
         }
       }
     }
     refresh.current = () => invalidate(false)
     withdraw.current = () => invalidate(true)
-    const release = onBusinessInvalidation(({ tags, path, source }) => {
+    const release = onBusinessInvalidation(signal => {
+      const { tags, path, source } = signal
       const withdraw = source === "resync" || tags.some(tag => authorityTags.has(tag))
       if (!withdraw && !tags.some(tag => relevantTags.has(tag))) return
-      if (source !== "resync" && !affectsCanvas(selection, shown, path)) return
+      if (!withdraw && !affectsCanvas(selection, shown, path)) return
+      if (withdraw) workRefresh.clear()
+      else workRefresh.begin(signal)
       invalidate(withdraw)
     })
     void read()
@@ -208,10 +223,11 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
       clearTimeout(timer)
       clearTimeout(expiry)
       release()
+      workRefresh.clear()
       refresh.current = null
       withdraw.current = null
     }
-  }, [open, key, isCurrent, workId, rootType, rootId, icCaseId, icAsOf])
+  }, [open, key, isCurrent, workId, rootType, rootId, icCaseId, icAsOf, workRefresh])
 
   useLayoutEffect(() => {
     if (previousNonce.current === nonce) return
@@ -237,6 +253,7 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
       : cut ? decisionGap(cut) : null,
     generation: visible?.generation,
     scope: key,
+    workRefresh,
     isLive: visible?.live,
     recheckVote: visible?.recheckVote,
     withdraw: () => { if (isCurrent(key)) withdraw.current?.() },

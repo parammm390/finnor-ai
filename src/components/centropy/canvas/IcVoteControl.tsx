@@ -18,13 +18,13 @@ const VoteResponseSchema = z.object({
 type Review = { generation: number; basis: IcVoteBasis; choice: IcVoteChoice; rationale: string; idempotencyKey: string }
 const label = (value: string) => value.replaceAll("_", " ").toLowerCase()
 
-export function IcVoteControl({ workspace, writable, generation = 0, isLive, recheckVote, onRefresh }: { recheckVote?: (signal: AbortSignal) => Promise<ReviewedWorkspace>; generation?: number; isLive?: () => boolean; workspace: IcWorkspace; writable: boolean; onRefresh: () => void }) {
+export function IcVoteControl({ workspace, writable, previous = false, generation = 0, isLive, recheckVote, onRefresh }: { previous?: boolean; recheckVote?: (signal: AbortSignal) => Promise<ReviewedWorkspace>; generation?: number; isLive?: () => boolean; workspace: IcWorkspace; writable: boolean; onRefresh: () => void }) {
   const [choice, setChoice] = useState<IcVoteChoice | "">("")
   const [rationale, setRationale] = useState("")
   const [reviewed, setReviewed] = useState<Review | null>(null)
   const [acknowledged, setAcknowledged] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNotice] = useState<{ voteId: string; packet: string; message: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const lock = useRef(false)
   const { basis, reasons } = icVoteBasis(workspace)
@@ -70,7 +70,8 @@ export function IcVoteControl({ workspace, writable, generation = 0, isLive, rec
       }))
       if (signal.aborted) return
       if (result.case.id !== currentReview.basis.caseId || result.vote.icCaseId !== currentReview.basis.caseId || result.vote.recommendationId !== currentReview.basis.recommendationId || result.vote.memoId !== currentReview.basis.memoId || result.vote.underwritingRunId !== currentReview.basis.underwritingRunId || result.vote.votingBasisVersion !== currentReview.basis.votingBasisVersion || result.vote.packetRevisionId !== currentReview.basis.packetRevisionId || result.vote.choice !== currentReview.choice) throw new Error("The vote response did not match the reviewed basis. Refresh the IC case before any further action.")
-      setNotice(`${result.idempotent ? "Existing" : "Official"} ${label(result.vote.choice)} vote recorded · ${result.vote.id.slice(0, 8)}. Refreshing the case.`)
+      setNotice({ voteId: result.vote.id, packet: result.vote.packetRevisionId,
+        message: `${result.idempotent ? "Existing" : "Official"} ${label(result.vote.choice)} vote recorded · ${result.vote.id.slice(0, 8)}.` })
       setReviewed(null)
       setAcknowledged(false)
       onRefresh()
@@ -95,8 +96,11 @@ export function IcVoteControl({ workspace, writable, generation = 0, isLive, rec
       <label className="ct-ic-vote__field">Your rationale<textarea readOnly={busy} value={rationale} maxLength={10_000} rows={3} onChange={(event) => { setReviewed(null); setRationale(event.target.value); setAcknowledged(false) }} placeholder="Optional rationale recorded with your vote" /></label>
       {!currentReview ? <button className="ct-ic-vote__primary" type="button" disabled={!basis || !writable || !choice || busy} onClick={reviewVote}>Review official vote <ArrowRight size={14} /></button> : <div className="ct-ic-vote__review"><strong>Review before recording</strong><p>You are recording {label(currentReview.choice)} on the exact recommendation, memo, underwriting run, and voting basis above. This vote becomes an immutable IC record.</p><label><input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} /> I reviewed the pinned basis and this is my official vote.</label><div><button type="button" disabled={busy} onClick={() => { setReviewed(null); setAcknowledged(false) }}>Cancel</button><button type="button" disabled={!writable || !acknowledged || busy} onClick={() => void recordVote()}>{busy ? "Recording…" : "Record my vote"}</button></div></div>}
     </> : null}
-    {!writable ? <p className="ct-ic-vote__error">The IC source is stale or unavailable. Refresh before voting.</p> : null}
-    {notice ? <p role="status" className="ct-ic-vote__notice">{notice}</p> : null}
+    {!writable ? <p className="ct-ic-vote__error">{previous
+      ? "The packet changed. Review the new evidence before a new vote."
+      : "A vote is unavailable on the current basis."}</p> : null}
+    {notice && !previous && notice.packet === workspace.packetRevision?.id && !workspace.votes.some(v => v.id === notice.voteId)
+      ? <p role="status" className="ct-ic-vote__notice">{notice.message}</p> : null}
     {error ? <p role="alert" className="ct-ic-vote__error">{error}</p> : null}
   </section>
 }

@@ -1,5 +1,6 @@
 "use client"
 
+import type { CanvasWorkRefresh } from "./canvas-work-refresh"
 import type { ReviewedWorkspace } from "./canvas-read-cut"
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react"
 import type { IcWorkspace, UnderwritingWorkspace, WorkAggregateView } from "../product/contracts"
@@ -30,7 +31,7 @@ export function SourceDialog({ citation, live, close }: { citation: Citation; li
   </dialog>
 }
 
-export type ReviewState = { recheckVote?: (signal: AbortSignal) => Promise<ReviewedWorkspace>; href: string | null; historical: boolean; canVote: boolean; generation?: number; isLive?: () => boolean; withdraw?: () => void; gap?: string | null }
+export type ReviewState = { workRefresh?: CanvasWorkRefresh; recheckVote?: (signal: AbortSignal) => Promise<ReviewedWorkspace>; href: string | null; historical: boolean; canVote: boolean; generation?: number; isLive?: () => boolean; withdraw?: () => void; gap?: string | null }
 
 export function DecisionReview({ ic, underwriting, work, review, ready, onRefresh, onGovernance }: {
   ic: IcWorkspace; underwriting?: UnderwritingWorkspace | null; work?: WorkAggregateView | null
@@ -91,6 +92,6 @@ export function DecisionReview({ ic, underwriting, work, review, ready, onRefres
     </div>
     {visible && current && <SourceDialog citation={inspection.ref} live={review.isLive} close={() => inspect(null)} />}
     {!review.historical && ic.case.state === "VOTING" && !ic.underwriting?.eligibilityBlockers.includes("ENTRY_SOURCE_SUPERSEDED")
-      ? <IcVoteControl workspace={ic} writable={canVote} recheckVote={review.recheckVote} isLive={review.isLive} generation={review.generation} onRefresh={onRefresh} /> : null}
+      ? <IcVoteControl workspace={ic} writable={canVote} previous={previous} recheckVote={review.recheckVote} isLive={review.isLive} generation={review.generation} onRefresh={onRefresh} /> : null}
   </section>
 }

@@ -122,6 +122,11 @@ try {
   const aggregate='company-brain/canvas-cut', doc='documents/'+artifact.documentId+'/artifact';
   const allowed=new Set(['GET me','POST '+aggregate,'GET '+icPath,'POST '+icPath+'/votes',
     'GET '+doc,'GET '+doc+'/ir/'+artifact.version.id]);
+  const adjacent=['POST company-brain/application-projection','GET workforce/execution-programs',
+    'POST company-brain/institution-read','GET organization/transformation-programs/read',
+    'GET organization/transformation-programs/offers','GET organization/transformation-programs/packets'];
+  for(const route of adjacent) allowed.add(route);
+  const billing:Record<string,{starts:number,finished:number,status:Record<string,number>,bytes:number,elapsedMs:number}>={};
   const calls:string[]=[], cuts:string[]=[], sizes:number[]=[], errors:string[]=[];
   // Independently observe the fixture's decision facts in PostgreSQL rather
   // than reusing stageCanvasCut or the presenter to decide what is correct.
@@ -129,7 +134,9 @@ try {
   const witnesses=new Map<string,Expected>();
   const invalid=new Set<string>();
   const timings:number[]=[];
-  async function witness(data:Record<string,any>) {
+  let streaming = false, lowWater = -1;
+  const intervals: Array<{from:number,observed:number,through:number}> = [];
+  async function witness(data:Record<string,any>, lower:number) {
     const { versions, checkedAt }=data.manifest;
     if (!versions.ic || !versions.work || !versions.underwriting) return;
     const start=performance.now();
@@ -163,7 +170,18 @@ try {
     assert.equal(mv.pinnedRun.inputHash,observed.input_hash);
     assert.equal(mv.pinnedRun.resultHash,observed.result_hash);
     assert.equal(versions.underwriting.investmentCaseVersion,observed.investment_version);
-    assert.equal(versions.work.eventSequence,observed.seq);
+    if (lower < 0) assert.equal(versions.work.eventSequence,observed.seq);
+    else {
+      // A concurrent writer can advance the tip after the owner's read.
+      // Require the real event, with lower and upper bounds from separate
+      // database reads on either side of the signed request.
+      const value=versions.work.eventSequence;
+      assert(Number.isSafeInteger(value) && lower<=value && value<=observed.seq);
+      const hit=await cluster.admin.query("select 1 from finnor_os.work_events where tenant_id=$1 and work_id=$2 and seq=$3",
+        [fixture.tenantId,fixture.workId,value]);
+      assert.equal(hit.rowCount,1);
+      intervals.push({from:lower,observed:value,through:observed.seq});
+    }
     assert.equal(pin.pinnedContentHash,createHash('sha256').update(bytes1).digest('hex'));
     assert.equal(pin.currentVersionId,observed.version_id);
     assert.equal(pin.currentContentHash,observed.byte_sha256);
@@ -173,7 +191,7 @@ try {
     const opened=reviewed.frame.ic!.packetRevision!.id;
     assert.equal(mv.packetRevisionId===opened,!historical);
     witnesses.set(data.signature,{ packet:mv.packetRevisionId,basis:opened,eligible,historical,
-      head:observed.version_id,seq:observed.seq,rationale:observed.rationale });
+      head:observed.version_id,seq:versions.work.eventSequence,rationale:observed.rationale });
     timings.push(performance.now()-start);
   }
   let jsBytes=0, mode:'live'|'missing'|'duplicate'|'delay'='live';
@@ -202,15 +220,25 @@ try {
       const op=req.method+' '+path;
       calls.push(op);
       if(!allowed.has(op))return send(404,{error:'OUTSIDE_FIXTURE'});
+      const started=performance.now();
+      const row=adjacent.includes(op)?(billing[op]??={starts:0,finished:0,status:{},bytes:0,elapsedMs:0}):null;
+      if(row)row.starts++;
       const parts:Buffer[]=[];for await(const part of req)parts.push(Buffer.from(part));
+      const lower=streaming ? lowWater : -1;
       const upstream=await fetch(fixtureHttp.origin+'/api/'+path+url.search,{method:req.method!,
         headers:{authorization:req.headers.authorization??'','content-type':'application/json'},
         ...(parts.length?{body:Buffer.concat(parts).toString()}:{}),signal:AbortSignal.timeout(15000)});
       const data=await upstream.json() as Record<string,any>;
+      if(row){
+        row.finished++;
+        row.status[String(upstream.status)]=(row.status[String(upstream.status)]??0)+1;
+        row.bytes+=Buffer.byteLength(JSON.stringify(data));
+        row.elapsedMs+=performance.now()-started;
+      }
       if(path===aggregate && upstream.ok && data.manifest.selection.workId && data.manifest.selection.root) {
         cuts.push(data.signature);sizes.push(Buffer.byteLength(JSON.stringify(data)));
         if(mode==='missing'||mode==='duplicate') invalid.add(data.signature);
-        else await witness(data);
+        else await witness(data,lower);
         if(mode==='missing') delete data.sources.ic;
         if(mode==='duplicate') data.sources.underwriting.runs.push(data.sources.underwriting.runs[0]);
         if(mode==='delay') { reached();await new Promise<void>(yes=>{release=yes;}); }
@@ -228,7 +256,8 @@ try {
     page.on('pageerror',error=>errors.push(error.message));
     // Intercept only the four complete payload digests at the actual atomic
     // admission point. No reimplementation of the hook, renderer or validator.
-    const frames:{ signature:string; state:string; packet:string; enabled:boolean; text:string }[]=[];
+    const frames:{ signature:string; state:string; packet:string; enabled:boolean; pending:boolean; hasChoice:boolean;
+      hasReview:boolean; confirming:boolean; submitting:boolean; text:string }[]=[];
     await page.exposeFunction('captureDecision',(frame:typeof frames[number])=>frames.push(frame));
     await page.addInitScript({content:`
       let previous='';
@@ -237,7 +266,12 @@ try {
         if (!review) { previous='';return; }
         const signature=review.closest('[data-canvas-cut]')?.dataset.canvasCut;
         const enabled=!!review.querySelector('.ct-ic-vote__primary:not(:disabled)');
-        const frame={signature,state:review.dataset.reviewState,packet:review.dataset.packet,enabled,text:review.innerText};
+        const vote=review.querySelector('.ct-ic-vote');
+        const frame={signature,state:review.dataset.reviewState,packet:review.dataset.packet,enabled,
+          pending:review.innerText.includes('Checking the latest decision before you can act.'),
+          hasChoice:!!vote?.querySelector('select')?.value,hasReview:!!vote?.querySelector('.ct-ic-vote__primary'),
+          confirming:!!vote?.querySelector('.ct-ic-vote__review'),submitting:!!vote?.querySelector('textarea[readonly]'),
+          text:review.innerText};
         const value=JSON.stringify(frame);
         if(value!==previous) { previous=value;void window.captureDecision(frame); }
       }
@@ -347,6 +381,15 @@ try {
         SELECT tenant_id,id,COALESCE((SELECT max(seq) FROM finnor_os.work_events WHERE work_id=$1),0)+1,
           'review_observation',status FROM finnor_os.works WHERE id=$1 RETURNING seq`,[id])).rows[0].seq;
     }
+    let phase='ordinary';
+    const fanout:Record<string,Record<string,number>>={};
+    page.on("request",request=>{
+      const u=new URL(request.url());
+      if(!u.pathname.startsWith('/api/centropy/'))return;
+      const key=request.method()+' '+u.pathname.slice('/api/centropy/'.length).replace(/[a-f0-9]{8}-[a-f0-9-]{27}/ig,':id');
+      const scope=fanout[phase]??={};
+      scope[key]=(scope[key]??0)+1;
+    });
     const normalAt=cuts.length;
     await event(unrelated);
     await event(fixture.workId);
@@ -357,6 +400,7 @@ try {
     const normalMs=performance.now()-ordinary;
     const normalReads=cuts.length-normalAt;
     assert.equal(normalReads,1);
+    phase="unrelated";
     const before=cuts.length;
     const signals:string[]=[];
     let seq=0;
@@ -368,6 +412,7 @@ try {
     await changed(signals.filter((_,i)=>i%2===0));
     await ready();
     assert.equal(cuts.length,before);
+    phase="batched";
     const loaded=performance.now();
     await changed(signals);
     await expect.poll(()=>cuts.length-before).toBe(1);
@@ -377,6 +422,40 @@ try {
     assert.equal(burstReads,1);
     const afterBurst=await read();
     assert.equal(afterBurst.frame.manifest.versions.work!.eventSequence,seq);
+    // Additional stress with an independent browser task per durable event.
+    await choice.selectOption('APPROVE');await rationale.fill('Review supplier terms');
+    phase="individual";
+    const flowStart=performance.now(), baseline=cuts.length;
+    const delivery: {seq:number,atMs:number}[]=[];
+    lowWater=seq;
+    streaming=true;
+    for(let j=0;j<100;j++){
+      await event(unrelated);await changed(['works/'+unrelated]);
+      seq=await event(fixture.workId);
+      lowWater=seq;
+      delivery.push({seq,atMs:performance.now()-flowStart});
+      await changed(['works/'+fixture.workId]);
+    }
+    await ready();
+    const latest=await page.locator('[data-canvas-cut]').getAttribute('data-canvas-cut');
+    assert(latest);
+    assert.equal(witnesses.get(latest)?.seq,seq);
+    phase="afterIndividual";
+    const settled=performance.now()-flowStart;
+    const reads=cuts.length-baseline;
+    assert(reads>0);
+    streaming=false;
+    assert.equal((await read()).frame.manifest.versions.work!.eventSequence,seq);
+    assert(!calls.some(op=>op.endsWith('/votes')));
+    assert.equal(await choice.inputValue(),'APPROVE');
+    assert.equal(await rationale.inputValue(),'Review supplier terms');
+    console.log("STREAM_OBSERVATIONS "+JSON.stringify({pairs:100,reads,intervals,settled,delivery,
+      afterLastMs:settled-delivery.at(-1)!.atMs,afterFirstMs:settled-delivery[0]!.atMs}));
+    // Account for owner reads released by the final cut, even when they
+    // finish after the primary decision is actionable.
+    const panels=['GET workforce/execution-programs','POST company-brain/application-projection'];
+    const panelReads=(op:string)=>calls.filter(call=>call===op).length;
+    const panelStart=panels.map(panelReads);
     // Hold an older snapshot until a selected notification arrives in
     // a different browser task. The second read must still happen exactly once.
     const ahead=cuts.length;
@@ -387,12 +466,32 @@ try {
     await event(unrelated);
     seq=await event(fixture.workId);
     await changed(signals);
+    await expect(vote.getByRole('button',{name:'Review official vote'})).toBeDisabled();
+    // Separate browser tasks while the aggregate is deliberately held.
+    // A synchronous React batch alone cannot satisfy this check.
+    const heldStart=panels.map(panelReads);
+    for(let i=0;i<8;i++){
+      await changed(['works/'+fixture.workId]);
+      await page.evaluate(()=>new Promise<void>(ok=>requestAnimationFrame(()=>ok())));
+    }
+    for(const [index,op] of panels.entries()){
+      assert(panelReads(op)-heldStart[index]!<=1,'Repeated '+op+' during one held decision');
+    }
+    const beforeRelease=panels.map(panelReads);
     mode='live'; release();
     await expect.poll(()=>cuts.length-ahead).toBe(2);
     await ready();
     assert.equal(cuts.length-ahead,2);
     assert.equal(witnesses.get(cuts.at(-1)!)?.seq,seq);
     assert(!frames.some(f=>f.signature===delayed));
+    for(const [index,op] of panels.entries()){
+      await expect.poll(()=>panelReads(op)).toBeGreaterThan(beforeRelease[index]!);
+    }
+    console.log("FANOUT "+JSON.stringify(fanout));
+    console.log("TRAILING_READS "+JSON.stringify(panels.map((op,i)=>({
+      op,throughNextDecision:panelReads(op)-panelStart[i]!,whileHeld:beforeRelease[i]!-heldStart[i]!,
+      afterRelease:panelReads(op)-beforeRelease[i]!,
+    }))));
     for(const fault of ['missing','duplicate'] as const){
       mode=fault;
       await refresh();
@@ -460,6 +559,8 @@ try {
     await review.getByText(/Recorded votes/).click();
     await expect(review).toContainText('Historical vote');
     await expect(review).toContainText(row.packet_revision_id);
+    assert.equal(await review.getByText(/Refreshing the case/).count(),0,"Historical evidence cannot keep the pending vote notice");
+    await expect(review.locator('.ct-ic-vote__notice')).toHaveCount(0);
     const head=await read();
     assert.equal(pinOf(head).currentVersionId,replacement.version.id);
     assert.equal(head.frame.ic!.controls.recordVote,false);
@@ -484,15 +585,21 @@ try {
       assert.equal(frame.packet,expected.packet);
       assert(frame.text.includes(expected.rationale),'Recommendation disagreed with the decision');
       if(frame.enabled || frame.state==='vote') assert(expected.eligible,'Ineligible vote displayed');
+      if(frame.pending) assert(!frame.enabled && frame.state!=='vote','Action survived a superseded cut');
+      if(expected.eligible && !frame.pending) {
+        assert.equal(frame.state,'vote','Eligible decision lost its vote path');
+        assert(frame.confirming || frame.hasReview,'No visible review or confirmation control');
+        if(frame.hasChoice && !frame.confirming && !frame.submitting) assert(frame.enabled,'Eligible draft cannot be reviewed');
+      }
       if(expected.historical) {
         assert(frame.text.includes(expected.head.slice(-8)));
         assert.equal(frame.enabled,false);
       }
     }
     assert(frames.some(f=>witnesses.get(f.signature)?.historical && f.text.includes('Historical vote')));
-    const evidence=frames.map(({signature,packet,state,enabled})=>({
-      signature,packet,state,enabled,...witnesses.get(signature) && {seq:witnesses.get(signature)!.seq,
-        eligible:witnesses.get(signature)!.eligible,historical:witnesses.get(signature)!.historical},
+    const evidence=frames.map(({text:description,...frame})=>({
+      ...frame,labelDigest:createHash('sha256').update(description).digest('hex'),...witnesses.get(frame.signature) && {seq:witnesses.get(frame.signature)!.seq,
+        eligible:witnesses.get(frame.signature)!.eligible,historical:witnesses.get(frame.signature)!.historical},
     }));
     if (process.env.FINNOR_TEST_FRAME_TRACE==='1') console.log('DECISION_TRACE '+JSON.stringify(evidence));
     console.log(JSON.stringify({status:'PASS',profile:'Disposable database, signed loopback, authored thread and Next navigation, scripted reviewer',
@@ -505,6 +612,7 @@ try {
     console.error({errors,cuts:cuts.length,last:calls.slice(-6)});
     throw error;
   } finally {
+    console.log('ADJACENT_DUE '+JSON.stringify(billing));
     release();await browser.close();host.closeAllConnections();host.close();
   }
 } finally {
