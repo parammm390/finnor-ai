@@ -55,12 +55,12 @@ const closed = z.object({
   keyPermanentlyClosed: z.literal(true), reason: z.enum(["withdrawn", "expired", "refused"]),
 }).strict();
 
-export interface SupplierAttempt {
+export type SupplierAttempt = {
   attemptId: string;
   invocationId: string;
   dispatchedAt: string;
   deadline: string;
-}
+};
 
 /** A negative is evidence of a permanently closed destination key, never an
  * instruction to release S5 capacity. Missing, stale and unsigned reads cannot

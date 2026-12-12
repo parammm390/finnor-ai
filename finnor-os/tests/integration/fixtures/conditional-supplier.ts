@@ -24,7 +24,7 @@ export function conditionalSupplier(path: string) {
     return { ...terms, signature: signed(issuer.privateKey, terms) };
   }
   function read(effectId: string): Record<string, unknown> | undefined {
-    const row = db.prepare("SELECT receipt FROM results WHERE effect=?").get(effectId);
+    const row = db.prepare("SELECT receipt FROM results WHERE effect=?").get(effectId) as { receipt: string } | undefined;
     return row && JSON.parse(String(row.receipt));
   }
   function accept(subject: Subject, right: ReturnType<typeof issue>, request: Record<string, unknown>,

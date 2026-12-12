@@ -224,6 +224,17 @@ export async function settleExternalEffectObservation(
               observation = { ...observation, observed: undefined, mismatches: [], classification: "unknown" };
             }
           }
+          // An independently witnessed closure permanently excludes acceptance
+          // of this key. A later signed credit would contradict the destination
+          // contract. Preserve both statements for review without posting it.
+          if (right && observation.classification === "present") {
+            const prior = await db.execute(sql`SELECT 1 FROM finnor_os.standing_settlement_readbacks b
+              WHERE b.tenant_id=${observation.tenantId}::uuid AND b.effect_id=${effect.id}::uuid
+                AND b.operation_id=${member.id}::uuid AND b.classification='divergent'
+                AND b.evidence #>> '{observed,status}'='closed_unaccepted' LIMIT 1`);
+            if (prior.rows.length) observation = { ...observation, classification: "divergent",
+              mismatches: [{ path: "status", expected: "closed_unaccepted", observed: "credit_posted" }] };
+          }
           await recordStandingSettlementReadbackTx(db, observation, member.id);
         }
       }
@@ -405,7 +416,7 @@ export async function settleExternalEffectObservation(
       eq(domainActions.id, loaded.effectActionId!),
       inArray(domainActions.status, ["executing", "needs_human_review", "blocked_integration_unavailable", "failed"]),
     ));
-    if (!immutableVerified) await db.update(decisionReceipts).set({ executedEffectHash: loaded.semanticHash, verification }).where(and(
+    if (!immutableVerified || !isPortfolioRebate) await db.update(decisionReceipts).set({ executedEffectHash: loaded.semanticHash, verification }).where(and(
       eq(decisionReceipts.tenantId, observation.tenantId),
       eq(decisionReceipts.businessEffectId, observation.businessEffectId),
     ));
@@ -446,7 +457,7 @@ export async function settleExternalEffectObservation(
         eq(reconciliationCases.businessEffectId, observation.businessEffectId),
         eq(reconciliationCases.status, "open"),
       ));
-    } else if (observation.classification === "divergent" || observation.classification === "unknown") {
+    } else if (observation.classification === "divergent" || (!allVerified && observation.classification === "unknown")) {
       const openPredicate = exactExternalOperationId
         ? and(
             eq(reconciliationCases.tenantId, observation.tenantId),

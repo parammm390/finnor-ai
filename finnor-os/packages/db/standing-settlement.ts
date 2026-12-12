@@ -50,7 +50,8 @@ export async function recordStandingSettlementReadbackTx(
       ELSE c.settled_at END,
       -- One prompt follow-up after an inconclusive first read. Persistent
       -- ambiguity stays on the bounded scheduler, including after the cutoff.
-      next_check_at=CASE WHEN r.classification<>'present' AND c.next_check_at IS NOT NULL
+      next_check_at=CASE WHEN r.classification='divergent' AND ${observation.observed?.status === "closed_unaccepted"}
+        THEN NULL WHEN r.classification<>'present' AND c.next_check_at IS NOT NULL
         AND c.original_deadline_at>statement_timestamp()
         AND NOT EXISTS (SELECT FROM finnor_os.standing_settlement_readbacks prior
           WHERE prior.tenant_id=c.tenant_id AND prior.effect_id=c.effect_id)
@@ -109,6 +110,9 @@ export async function readStandingSettlement(tenantId: string, workId: string, u
             'integrationId',e.effect #>> '{bindings,0,tenantIntegrationId}') END AS "_boundTerms",
         first_read.proof AS "_retainedRead",
         e.effect #> '{delta,values,supplierRight}' AS "supplierRight",
+        closed.proof AS "terminalNegative",
+        CASE WHEN closed.proof IS NOT NULL AND c.settled_at IS NULL
+          THEN c.exposure_minor::text ELSE '0' END AS "closedHeldMinor",
         CASE WHEN first_read.proof IS NOT NULL AND EXISTS (
           SELECT FROM finnor_os.standing_settlement_readbacks later
           WHERE later.tenant_id=c.tenant_id AND later.effect_id=c.effect_id
@@ -148,6 +152,16 @@ export async function readStandingSettlement(tenantId: string, workId: string, u
           ORDER BY rb.checked_at DESC,rb.classification LIMIT 100
         ) b
       ) readbacks ON true
+      -- A closed key proves non-acceptance, never a release of reserved capacity.
+      LEFT JOIN LATERAL (
+        SELECT jsonb_build_object('operationId',rb.operation_id,'checkedAt',${exactInstant(sql`rb.checked_at`)},
+          'recordedAt',${exactInstant(sql`rb.recorded_at`)},'evidence',rb.evidence) AS proof
+        FROM finnor_os.standing_settlement_readbacks rb
+        WHERE e.effect #> '{delta,values,supplierRight}' IS NOT NULL
+          AND rb.tenant_id=c.tenant_id AND rb.effect_id=c.effect_id AND rb.classification='divergent'
+          AND rb.evidence #>> '{observed,status}'='closed_unaccepted'
+        ORDER BY rb.recorded_at,rb.checked_at,rb.operation_id LIMIT 1
+      ) closed ON true
       -- Keep the first settlement proof independent of the 100-row display window.
       -- An unapproved/unfinished row requires no proof lookup. In particular, a
       -- second GET with a later clock cannot change the receipt digest.
