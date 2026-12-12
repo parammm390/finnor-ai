@@ -63,7 +63,23 @@ export const recoverStandingSettlement: JobHandler = async (payload) => {
   let commitment = await load();
   if (!commitment) return;
   if (commitment.step_status === "leased") {
-    if (!commitment.lease_expired) return;
+    if (!commitment.lease_expired) {
+      // The earlier-due trigger wakes the existing scheduler. Only the exact
+      // step's lease makes recovery eligible, including a subsequent renewal.
+      const stepId = commitment.step_id;
+      await withTenant(tenantId, db => db.execute(sql`
+        UPDATE finnor_os.standing_settlement_commitments c
+        SET next_check_at=greatest(s.lease_expires_at,statement_timestamp())
+        FROM finnor_os.workflow_steps s
+        WHERE c.tenant_id=${tenantId}::uuid AND c.effect_id=${effectId}::uuid
+          AND c.work_id=${workId}::uuid AND c.delivery_generation=${generation}
+          AND s.tenant_id=c.tenant_id AND s.id=${stepId}::uuid AND s.business_effect_id=c.effect_id
+          AND s.domain_action_id=c.action_id AND s.status='leased' AND s.lease_expires_at IS NOT NULL
+          AND c.original_deadline_at>statement_timestamp()
+          AND c.next_check_at>greatest(s.lease_expires_at,statement_timestamp())
+      `));
+      return;
+    }
     await recoverStaleSteps(tenantId, commitment.step_id);
     commitment = await load();
     if (!commitment || commitment.step_status === "leased") return;

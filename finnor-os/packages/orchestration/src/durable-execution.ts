@@ -16,7 +16,9 @@ import {
   lockTenantMaterialCutTx,
   reconcileWorkStatus,
   reconciliationCases,
+  resolveTenantVertical,
   transitionWork,
+  transactionDb,
   withTenant,
   workObjectiveLoops,
   workObjectiveSteps,
@@ -28,7 +30,10 @@ import {
   users,
   type Db,
 } from "@finnor/db";
-import { revalidateActionExecution } from "@finnor/authority";
+import { createHash } from "node:crypto";
+import { sha256 } from "@finnor/planning";
+import type { ProviderDispatchWindow } from "../../tools/src/idempotent-call";
+import { revalidateActionExecution, employeeAuthoritySnapshotTx, evaluateAuthorityTx } from "@finnor/authority";
 import {
   ScopedToolRegistry,
   createDefaultRegistry,
@@ -44,6 +49,7 @@ import {
 } from "@finnor/workflow-runtime/steps";
 import { openReconciliationCase } from "@finnor/workflow-runtime/reconciliation";
 import { and, desc, eq, lte, sql } from "drizzle-orm";
+import type { PoolClient } from "pg";
 import { isClosingProviderAction, type BusinessEffectSet, type DomainAction, type DraftAction, type ExecutionResult, type ErrorKind } from "@finnor/shared-types";
 import { createDefaultPluginRegistry } from "./plugin-registry";
 import {
@@ -53,6 +59,8 @@ import {
 } from "./compiler";
 import { classifyExecutionFailure } from "./runtime-bridge";
 import { delegatedEffectViolationTx, delegatedTestDispatch, isDelegatedTestAction } from "./delegated-test-effects";
+import { supplierRight } from "../../tools/src/supplier-acceptance";
+import { eligibilityTestCapacityForEffect } from "./eligibility-effect";
 import { appendEpisode } from "@finnor/memory/episodic";
 import { advanceWorkflowForActionRequired } from "./workflow";
 import { emitInstructionEvent } from "./instruction-trace";
@@ -98,9 +106,9 @@ function redactExecutionOutput<T>(value: T): T {
   return restoreOpaqueIds(value, redacted) as T;
 }
 
-async function assertMaterialPolicyStillValid(tenantId: string, effect: BusinessEffectSet): Promise<void> {
+async function assertMaterialPolicyStillValid(tenantId: string, effect: BusinessEffectSet, transaction?: Db, cutAt?: string): Promise<void> {
   if (!effect.authority.policyId || !effect.authority.policyVersion) return;
-  const rows = await withTenant(tenantId, async (db) => {
+  const read = async (db: Db) => {
     const [authorized] = await db.select().from(domainPolicyRevisions).where(and(
       eq(domainPolicyRevisions.tenantId, tenantId),
       eq(domainPolicyRevisions.policyId, effect.authority.policyId!),
@@ -109,10 +117,11 @@ async function assertMaterialPolicyStillValid(tenantId: string, effect: Business
     const [current] = await db.select().from(domainPolicyRevisions).where(and(
       eq(domainPolicyRevisions.tenantId, tenantId),
       eq(domainPolicyRevisions.policyId, effect.authority.policyId!),
-      lte(domainPolicyRevisions.effectiveFrom, new Date()),
+      lte(domainPolicyRevisions.effectiveFrom, cutAt ? sql`${cutAt}::timestamptz` : sql`clock_timestamp()`),
     )).orderBy(desc(domainPolicyRevisions.effectiveFrom), desc(domainPolicyRevisions.version)).limit(1);
     return { authorized, current };
-  });
+  };
+  const rows = transaction ? await read(transaction) : await withTenant(tenantId, read);
   if (!rows.authorized || !rows.current) throw new DurableExecutionBlocked("The authorized policy revision is no longer available");
   if (rows.authorized.version === rows.current.version) return;
   const material = stable(rows.authorized.policy) !== stable(rows.current.policy)
@@ -670,13 +679,23 @@ async function boundDeferredChildRuntime(loaded:LoadedExecution,result:Execution
  return null;
 }
 
-/** Last enforceable boundary for the existing trusted plugin adapter. Provider
- * acceptance after this check is not retroactively fenced by local revocation. */
+/** Bind the exact provider envelope. The disposable source-bound adapters
+ * independently admit egress within the durable invocation-marker transaction. */
 async function verifyConsequentialToolDispatch(loaded: LoadedExecution, fence: StepFence | undefined, request: ConsequentialDispatchRequest): Promise<void> {
   const tenantId = loaded.action.tenantId;
   if (request.runtime.tenantId !== tenantId || request.runtime.domainActionId !== loaded.action.id
       || request.runtime.businessEffectId !== loaded.effect.id || request.runtime.businessEffectHash !== loaded.effect.semanticHash
       || request.runtime.actorId !== loaded.action.initiatedBy) throw new DurableExecutionBlocked("Dispatch identity does not match the exact authorized effect");
+  const delegated = delegatedTestDispatch(loaded.effect.operation.name);
+  if (delegated) {
+    if (!request.runtime.commitConsequentialDispatch || request.toolName !== delegated.tool || request.provider !== delegated.provider
+        || request.runtime.providerIntegrationId !== loaded.effect.bindings[0]?.tenantIntegrationId
+        || request.runtime.semanticMemberKey !== loaded.effect.id
+        || stable(request.input) !== stable(delegated.input(loaded.effect))) {
+      throw new DurableExecutionBlocked(`Concrete dispatch differs from the approved ${delegated.label}`);
+    }
+    return;
+  }
   const current = await loadExecution(tenantId, loaded.step.id);
   if (current.step.status !== "leased" || current.step.executionState !== "commit_started"
       || current.run.status !== "running" || current.command.status !== "running" || current.action.status !== "executing"
@@ -688,16 +707,6 @@ async function verifyConsequentialToolDispatch(loaded: LoadedExecution, fence: S
   }
   const eligibility = await revalidateAuthorizedEffectEligibility(tenantId, loaded.action.id, loaded.effect.id);
   if (!eligibility.allowed) throw new DurableExecutionBlocked(eligibility.reason);
-  const delegated = delegatedTestDispatch(loaded.effect.operation.name);
-  if (delegated) {
-    if (request.toolName !== delegated.tool || request.provider !== delegated.provider
-        || request.runtime.providerIntegrationId !== loaded.effect.bindings[0]?.tenantIntegrationId
-        || request.runtime.semanticMemberKey !== loaded.effect.id
-        || stable(request.input) !== stable(delegated.input(loaded.effect))) {
-      throw new DurableExecutionBlocked(`Concrete dispatch differs from the approved ${delegated.label}`);
-    }
-    return;
-  }
   if (isClosingProviderAction(loaded.effect.operation.name)) {
     const [actor] = await withTenant(tenantId, db => db.select({ role: users.role, status: users.status }).from(users)
       .where(and(eq(users.tenantId, tenantId), eq(users.id, loaded.action.initiatedBy!))).limit(1));
@@ -741,15 +750,157 @@ async function verifyConsequentialToolDispatch(loaded: LoadedExecution, fence: S
   }
 }
 
+/** One local egress admission. Competing source, owner and authority writes are
+ * ordered against the marker, while provider I/O runs outside these locks. */
+async function commitDelegatedDispatch(
+  loaded: LoadedExecution,
+  fence: StepFence | undefined,
+  testCapacity: ReturnType<typeof eligibilityTestCapacityForEffect>,
+  client: PoolClient,
+  window?: ProviderDispatchWindow,
+): Promise<void> {
+  const { tenantId, workId, initiatedBy: actorId } = loaded.action;
+  const { effect, command, step } = loaded;
+  if (!workId || !actorId || command.requestedBy !== actorId) {
+    throw new DurableExecutionBlocked("Delegated effect lost its original approving Work owner");
+  }
+  const delegated = delegatedTestDispatch(effect.operation.name);
+  const { source, operation, targets, bindings, delta, expected } = effect;
+  const scope = { operation, targets, bindings, delta };
+  const integrationId = bindings[0]?.tenantIntegrationId;
+  const documentId = delta.values.documentId;
+  // These are the two native, typed-confirmation-only compilers. Never infer
+  // an equivalent authority request for a different compiler or target.
+  if (!window || !delegated || !integrationId || typeof documentId !== "string"
+      || source.workId !== workId || operation.name !== loaded.action.actionType
+      || effect.preconditions.length || bindings.length !== 1 || bindings[0]?.provider !== delegated.provider
+      || targets.length !== 1 || targets[0]?.id !== documentId || targets[0]?.type !== "document"
+      || sha256(scope) !== "sha256:" + effect.scopeHash
+      || sha256({ source, ...scope, expected }) !== "sha256:" + effect.semanticHash) {
+    throw new DurableExecutionBlocked("Unbound delegated request, source, or destination");
+  }
+  const { invocationId } = window;
+  const requestHash = createHash("sha256").update(JSON.stringify(delegated.input(effect))).digest("hex");
+  const operationKey = delegated.tool + ":semantic:" + createHash("sha256").update(effect.id).digest("hex").slice(0, 32);
+  const db = transactionDb(client);
+  // Approval and reviewed allocation use this same order.
+  if (testCapacity) await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`s5-portfolio:${tenantId}`]);
+  await lockTenantMaterialCutTx(db, tenantId);
+  // Serialize the profile read below with account replacement. The normal
+  // compiler preflight also runs before entering the invocation transaction.
+  const [account] = (await client.query<{ expires: string | null; initialized: boolean; required: boolean }>(`
+    SELECT CASE WHEN (freshness_policy->>'maxAgeSeconds')::numeric > 0
+      THEN (last_successful_sync_at + (freshness_policy->>'maxAgeSeconds')::numeric * interval '1 second')::text END AS expires,
+      (sync_initialized_at IS NOT NULL AND last_successful_sync_at IS NOT NULL) AS initialized,
+      coalesce(source_policy->>'requireFreshBeforeEffect'='true' OR freshness_policy->>'requireFreshBeforeEffect'='true'
+        OR freshness_policy->>'criticality'='consequential' OR freshness_policy->>'staleBehavior'='refresh_then_block',false) AS required
+    FROM finnor_os.tenant_integrations
+    WHERE tenant_id=$1 AND id=$2 AND binding=$3 AND mode='emulator' AND health<>'down'
+      AND sync_status<>'blocked' AND reconciliation_status<>'blocked' FOR SHARE
+  `, [tenantId, integrationId, delegated.provider])).rows;
+  if (!account || (account.required && !account.initialized)) throw new DurableExecutionBlocked("Delegated provider is unavailable");
+  const sourceValidBefore = account.required ? account.expires : null;
+  const violation = await delegatedEffectViolationTx(db, loaded.action, effect, actorId);
+  if (violation) throw new DurableExecutionBlocked(violation);
+  const generation = await orchestrationGenerationViolationTx(db, tenantId, loaded.action);
+  if (generation) throw new DurableExecutionBlocked(`Orchestration generation invalidated: ${generation}`);
+  const epistemic = await epistemicExecutionViolationTx(db, tenantId, loaded.action);
+  if (epistemic) throw new DurableExecutionBlocked(epistemic);
+
+  const auth = { tenantId, userId: actorId, employeeId: actorId, role: "owner" as const };
+  const { validUntil: validBefore } = await employeeAuthoritySnapshotTx(auth, client);
+  const decision = await evaluateAuthorityTx(auth, {
+    operation: "execution", capability: "action:" + operation.name, risk: "high",
+    resources: [{ type: "document", id: documentId }, { type: "work", id: workId }],
+    workId, domainActionId: loaded.action.id, businessEffectId: effect.id, businessEffectHash: effect.semanticHash,
+  }, client);
+  if (decision.outcome === "denied") throw new DurableExecutionBlocked(`Authority invalidated: ${decision.reasonCode}`);
+  if (decision.outcome !== "allowed" || (loaded.action.authorityContext as Record<string, unknown>)?.outcome === "approval_required") {
+    const approved = await client.query(`SELECT id FROM finnor_os.authority_approval_requests
+      WHERE tenant_id=$1 AND domain_action_id=$2 AND business_effect_id=$3 AND business_effect_hash=$4
+        AND status='approved' FOR SHARE`, [tenantId, loaded.action.id, effect.id, effect.semanticHash]);
+    if (approved.rowCount !== 1) throw new DurableExecutionBlocked("The required exact approval is unavailable");
+  }
+  let policyCut: string | null = null;
+  if (effect.authority.policyId) {
+    // The policy route acquires the exclusive form of this lock for revisions.
+    await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1,906))", [`${tenantId}:${loaded.action.actionType}`]);
+    policyCut = (await client.query<{cut:string}>("SELECT clock_timestamp()::text AS cut")).rows[0]!.cut;
+    await assertMaterialPolicyStillValid(tenantId, effect, db, policyCut);
+  }
+  if (testCapacity) {
+    const { bindEligibilityTestCapacity } = await import("../../private-equity/src/allocation-store");
+    await bindEligibilityTestCapacity({ auth },
+      { ...testCapacity, workId }, client);
+  }
+
+  const [current] = (await client.query<{ valid_before: string; attempt_id: string; operation_id: string }>(`
+    SELECT pa.id AS attempt_id, o.id AS operation_id, least(s.lease_expires_at, l.deadline_at, c.original_deadline_at, $10::timestamptz,
+      $11::timestamptz, $16::timestamptz, (SELECT min(p.effective_from) FROM finnor_os.domain_policy_revisions p
+        WHERE p.tenant_id=cmd.tenant_id AND p.policy_id=cmd.policy_id AND p.effective_from>$15::timestamptz))::text AS valid_before
+    FROM finnor_os.workflow_steps s
+    JOIN finnor_os.workflow_runs r ON r.tenant_id=s.tenant_id AND r.id=s.workflow_run_id
+    JOIN finnor_os.commands cmd ON cmd.tenant_id=r.tenant_id AND cmd.id=r.command_id
+    JOIN finnor_os.domain_actions a ON a.tenant_id=s.tenant_id AND a.id=s.domain_action_id
+    JOIN finnor_os.business_effects e ON e.tenant_id=a.tenant_id AND e.id=a.business_effect_id AND e.id=s.business_effect_id
+    JOIN finnor_os.works w ON w.tenant_id=a.tenant_id AND w.id=a.work_id AND w.id=r.work_id
+    JOIN finnor_os.work_objective_loops l ON l.tenant_id=w.tenant_id AND l.work_id=w.id AND l.id=$12
+    LEFT JOIN finnor_os.standing_settlement_commitments c ON c.tenant_id=e.tenant_id AND c.effect_id=e.id
+    JOIN finnor_os.external_operations o ON o.tenant_id=e.tenant_id AND o.business_effect_id=e.id AND o.domain_action_id=a.id
+    JOIN finnor_os.provider_operation_attempts pa ON pa.tenant_id=o.tenant_id AND pa.external_operation_id=o.id
+    JOIN finnor_os.provider_invocations i ON i.tenant_id=pa.tenant_id AND i.provider_operation_attempt_id=pa.id
+    WHERE s.tenant_id=$1 AND s.id=$2 AND cmd.id=$3 AND e.id=$4 AND w.id=$5
+      AND i.id=$17 AND o.integration_id=$18 AND o.request_hash=$19 AND o.provider=$20
+      AND pa.workflow_step_claim_id IS NOT DISTINCT FROM $21::uuid AND e.effect=$22::jsonb
+      AND o.operation_key=$23 AND o.target_key=o.operation_key AND a.id=$24 AND e.domain_action_id=a.id
+      AND NOT EXISTS (
+        SELECT FROM finnor_os.external_operations prev JOIN finnor_os.provider_operation_attempts attempt
+          ON attempt.tenant_id=prev.tenant_id AND attempt.external_operation_id=prev.id
+        JOIN finnor_os.provider_invocations sent ON sent.tenant_id=attempt.tenant_id AND sent.provider_operation_attempt_id=attempt.id
+        WHERE prev.tenant_id=e.tenant_id AND prev.business_effect_id=e.id AND sent.request_may_have_left_at IS NOT NULL
+      )
+      AND a.initiated_by=$6 AND cmd.requested_by=$6::text AND coalesce(w.current_owner_id,w.created_by)=$6
+      AND s.claim_token IS NOT DISTINCT FROM $7::uuid
+      AND (s.protocol_version<2 OR (s.claim_fence=$8 AND s.dispatch_generation=$9))
+      AND s.status='leased' AND s.execution_state='commit_started' AND s.lease_expires_at IS NOT NULL
+      AND s.cancellation_requested_at IS NULL AND r.status='running'
+      AND cmd.status='running' AND cmd.cancellation_requested_at IS NULL AND cmd.authorized_at IS NOT NULL
+      AND a.status='executing' AND e.status='executing' AND cmd.business_effect_id=e.id
+      AND e.semantic_hash=$13 AND cmd.authorized_effect_hash=e.semantic_hash AND e.effect->>'semanticHash'=e.semantic_hash
+      AND e.effect->'source'->>'domainActionId'=a.id::text
+      AND w.status NOT IN ('cancelled','completed') AND l.state NOT IN ('cancelled','completed','failed')
+      AND (NOT $14::boolean OR (c.work_id=w.id AND c.action_id=a.id AND c.command_id=cmd.id
+        AND c.approved_at=cmd.authorized_at AND c.original_owner_id=a.initiated_by AND c.settled_at IS NULL
+        AND c.decision_digest=e.effect #>> '{delta,values,decisionDigest}'
+        AND c.source_version_id::text=e.effect #>> '{delta,values,versionId}'
+        AND c.plan_revision_id::text=e.effect #>> '{delta,values,planRevisionId}'
+        AND c.currency=e.effect #>> '{delta,values,currency}' AND c.exposure_minor::text=e.effect #>> '{delta,values,grossMinor}'))
+      AND EXISTS (
+        SELECT FROM finnor_os.action_log approval WHERE approval.tenant_id=a.tenant_id AND approval.domain_action_id=a.id
+          AND approval.step='confirmed' AND approval.input->>'by'=cmd.requested_by
+          AND approval.input->>'typedConfirmation'='true' AND approval.output->>'businessEffectId'=e.id::text
+          AND approval.output->>'authorizedEffectHash'=e.semantic_hash
+      )
+    FOR SHARE OF s,r,cmd,a,e,w,l
+  `, [tenantId, step.id, command.id, effect.id, workId, actorId, fence?.claimToken ?? null,
+    fence?.claimFence ?? null, fence?.dispatchGeneration ?? null, effect.delta.values.latestSafeDate, validBefore,
+    effect.delta.values.objectiveLoopId, effect.semanticHash, Boolean(effect.delta.values.rebateScope), policyCut, sourceValidBefore,
+    invocationId, integrationId, requestHash, delegated.provider, loaded.workflowStepClaimId, JSON.stringify(effect),
+    operationKey, loaded.action.id])).rows;
+  if (!current) throw new DurableExecutionBlocked("The original Work, approval or dispatch claim no longer permits egress");
+  await db.insert(actionLog).values({
+    tenantId, domainActionId: loaded.action.id, step: "provider_dispatch_authorized",
+    input: { invocationId, commandId: command.id, workId, businessEffectId: effect.id, authorizedEffectHash: effect.semanticHash,
+      operationId: current.operation_id, attemptId: current.attempt_id, integrationId, requestHash,
+      reservationRef: testCapacity?.reservationRef ?? null, workflowStepClaimId: loaded.workflowStepClaimId },
+    output: { authorityDecisionId: decision.id, authorityRevision: decision.authorityRevision, actorId },
+  });
+  if (delta.values.supplierRight !== undefined) window.requireBefore(supplierRight.parse(delta.values.supplierRight).acceptBefore);
+  window.requireBefore(current.valid_before);
+}
+
 async function relationshipBoundDispatch(loaded:LoadedExecution,fence:StepFence|undefined,request:ConsequentialDispatchRequest,dispatch:()=>Promise<Record<string,unknown>>){
   await verifyConsequentialToolDispatch(loaded,fence,request);
-  if (isDelegatedTestAction(loaded.effect.operation.name)) {
-    return withTenant(loaded.action.tenantId, async db => {
-      const violation = await delegatedEffectViolationTx(db, loaded.action, loaded.effect, loaded.command.requestedBy ?? "");
-      if (violation) throw new DurableExecutionBlocked(violation);
-      return dispatch();
-    }, loaded.action.initiatedBy ?? undefined);
-  }
   if(!["send_message","notify_group","place_call"].includes(loaded.effect.operation.name))return dispatch();
   const match=/^delivery:([a-f0-9-]{36})$/i.exec(request.runtime.semanticMemberKey??'');
   if(!match)throw new DurableExecutionBlocked('Current canonical contact member is required');
@@ -973,10 +1124,17 @@ export async function executeAuthorizedEffectStep(
       // only when it still says allowed.
       await appendEpisode(tenantId, loaded.action.id, "authority_revision_revalidated", { authorizedRevision: loaded.command.authorityRevision }, { currentRevision: authority.authorityRevision, decisionId: authority.id, outcome: authority.outcome });
     }
-    const eligibility = await revalidateAuthorizedEffectEligibility(tenantId, loaded.action.id, loaded.effect.id);
-    if (!eligibility.allowed) throw new DurableExecutionBlocked(eligibility.reason);
-    await assertMaterialPolicyStillValid(tenantId, loaded.effect);
-    await verifyBusinessEffectPreconditions(tenantId, loaded.effect);
+    if (isDelegatedTestAction(loaded.effect.operation.name)) {
+      if ((await resolveTenantVertical(tenantId)).verticalKey !== "private_equity") {
+        throw new DurableExecutionBlocked("Delegated source-bound effects require the Private Equity runtime");
+      }
+      await verifyBusinessEffectPreconditions(tenantId, loaded.effect);
+    } else {
+      const eligibility = await revalidateAuthorizedEffectEligibility(tenantId, loaded.action.id, loaded.effect.id);
+      if (!eligibility.allowed) throw new DurableExecutionBlocked(eligibility.reason);
+      await assertMaterialPolicyStillValid(tenantId, loaded.effect);
+      await verifyBusinessEffectPreconditions(tenantId, loaded.effect);
+    }
   } catch (error) {
     const reason = error instanceof BusinessEffectBoundaryError || error instanceof DurableExecutionBlocked
       ? error.message
@@ -1034,7 +1192,6 @@ export async function executeAuthorizedEffectStep(
       result = { status: "failure", output: {}, error: `No plugin handles ${loaded.action.actionType}`, errorKind: "terminal" };
     } else {
       const binding = loaded.effect.bindings[0];
-      const { eligibilityTestCapacityForEffect } = await import("./eligibility-effect");
       const testCapacity = eligibilityTestCapacityForEffect(loaded.effect);
       const values = structuredClone(loaded.effect.delta.values);
       const draft: DraftAction = {
@@ -1066,41 +1223,14 @@ export async function executeAuthorizedEffectStep(
         businessEffectHash: loaded.effect.semanticHash,
         ...(loaded.workflowStepClaimId ? { workflowStepClaimId: loaded.workflowStepClaimId } : {}),
         beforeConsequentialDispatch: request => verifyConsequentialToolDispatch(loaded, fence, request),
-        ...(testCapacity || delegated?.provider === "eligibility_distribution_test" && values.rebateScope ? {
-          commitConsequentialDispatch: async client => {
-          if (values.rebateScope) {
-            // The marker is the dispatch boundary. Recheck after the independent
-            // recovery reservation and serialize with Work handoff and revocation.
-            const work = await client.query(`SELECT w.id FROM finnor_os.works w
-              JOIN finnor_os.users u ON u.tenant_id=w.tenant_id AND u.id=coalesce(w.current_owner_id,w.created_by)
-              WHERE w.tenant_id=$1 AND w.id=$2 AND u.id=$3 AND u.status='active' AND u.role='owner'
-                AND w.status NOT IN ('cancelled','completed') FOR SHARE OF w,u`,
-              [tenantId, loaded.action.workId, loaded.action.initiatedBy]);
-            const dispatch = await client.query(`SELECT 1 FROM finnor_os.standing_settlement_commitments c
-              JOIN finnor_os.workflow_steps s ON s.tenant_id=c.tenant_id AND s.business_effect_id=c.effect_id
-              JOIN finnor_os.workflow_runs r ON r.tenant_id=s.tenant_id AND r.id=s.workflow_run_id
-              JOIN finnor_os.commands command ON command.tenant_id=r.tenant_id AND command.id=c.command_id
-              WHERE c.tenant_id=$1 AND c.effect_id=$2 AND c.command_id=$3 AND c.original_deadline_at>clock_timestamp()
-                AND s.id=$4 AND s.claim_token=$5 AND s.claim_fence=$6 AND s.dispatch_generation=$7
-                AND s.status='leased' AND s.execution_state='commit_started' AND s.lease_expires_at>clock_timestamp()
-                AND s.cancellation_requested_at IS NULL AND r.status='running' AND r.command_id=command.id
-                AND command.status='running' AND command.cancellation_requested_at IS NULL`,
-              [tenantId, loaded.effect.id, loaded.command.id, stepId, fence?.claimToken, fence?.claimFence, fence?.dispatchGeneration]);
-            if (work.rowCount !== 1 || dispatch.rowCount !== 1) {
-              throw new DurableExecutionBlocked("The original rebate deadline, current owner or dispatch claim no longer permits egress");
-            }
-          }
-          if (testCapacity) {
-          const { bindEligibilityTestCapacity } = await import("../../private-equity/src/allocation-store");
-          const ownerId = loaded.action.initiatedBy!;
-          await bindEligibilityTestCapacity({ auth: { tenantId, userId: ownerId, employeeId: ownerId, role: "owner" } },
-            { ...testCapacity, workId: loaded.action.workId! }, client);
-          }
-        } } : {}),
+        ...(delegated ? {
+          commitConsequentialDispatch: (client: PoolClient, window?: ProviderDispatchWindow) =>
+            commitDelegatedDispatch(loaded, fence, testCapacity, client, window),
+        } : {}),
         // The financing preflight binds S5 before the invocation marker. Its
         // separate broker owns the final egress fence; a second preflight would
         // try to credit the just-bound UNKNOWN_OUTCOME hold.
-        ...(loaded.effect.operation.name === "financing_draw" ? {} : {
+        ...(delegated || loaded.effect.operation.name === "financing_draw" ? {} : {
           withConsequentialDispatch: (request, dispatch) => relationshipBoundDispatch(loaded, fence, request, dispatch),
         }),
       });
@@ -1146,6 +1276,20 @@ export async function executeAuthorizedEffectStep(
         eq(integrationOperations.operationKey, `business-effect:${loaded.effect.semanticHash}`),
       )).limit(1);
       if (!operation) throw new Error("Eligibility observation has no durable dispatch attempt");
+      if (loaded.effect.delta.values.rebateScope && result.errorKind === "unknown_outcome") {
+        // Move the original loss backstop forward once. Never create a second
+        // write, skip the normal observer or replace the scheduler's generation.
+        await db.execute(sql`
+          UPDATE finnor_os.jobs j SET run_at=statement_timestamp()
+          FROM finnor_os.standing_settlement_commitments c
+          WHERE c.tenant_id=${tenantId}::uuid AND c.effect_id=${loaded.effect.id}::uuid
+            AND c.command_id=${loaded.command.id}::uuid AND c.delivery_generation=0
+            AND c.settled_at IS NULL AND c.original_deadline_at>statement_timestamp()
+            AND j.tenant_id=c.tenant_id AND j.type='recover_standing_settlement'
+            AND j.idempotency_key='scan:recover_standing_settlement:'||c.tenant_id::text||':'||c.effect_id::text||':0'
+            AND j.status='queued' AND j.run_at>statement_timestamp()
+        `);
+      }
       await db.insert(jobs).values({
         tenantId, type: "observe_external_effect", lane: "interactive", priority: 100,
         payload: { tenantId, integrationOperationId: operation.id },

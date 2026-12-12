@@ -45,6 +45,9 @@ export const runWorkflowStep: JobHandler = async (payload, jobContext) => {
     rawGeneration >= 0
       ? rawGeneration
       : 0;
+  if (rawGeneration !== undefined && rawGeneration !== requestedGeneration) {
+    throw new Error("Invalid workflow step generation");
+  }
   if (!tenantId || !stepId) {
     throw new Error("run_workflow_step requires tenantId and workflowStepId");
   }
