@@ -10,6 +10,7 @@ import { parseFieldTestAccountingLine, parseFieldTestExecutionOutcome, parseFiel
 import { programmeRoles, programmePlan, programmeEndorsements, programmeSources, programmeIntent, closeKey, admissionRoles,
   validProgramme, bankClose, financeClose, comparisonClose, controlTrace, controlPoint, controlTraceAtClosedCut, controlTraceKey, exactUsdMinor, evaluateCash, economicHeadroom, compareRealized, fail,
   programmeAdmissionClaims, programmeExposureDigest, evaluateOperatingAccount, outsideYearChargeClaim,
+  cashBaselineClose, cashBaselineReconciles, cashAttributionClaim, fieldOfferDispositionClaim, conservativeUsdMinorBounds,
   V5_PRIOR_REVENUE_MINOR, V5_NET_PROFIT_TARGET_MINOR, type FinanceClose, type ProgrammeRole } from '../../epistemic-runtime/src/field-programme';
 import { LedgerFault } from '../../governed-execution/src/protocol';
 import { economicActor,listStoredEconomicHistory,persistEconomicRecord,readEconomicReplay,readStoredEconomicRecord } from './economic-store';
@@ -56,32 +57,31 @@ function source(cut:Cut, ref:EconomicRef, owner:SourceRole, issuers:RoleSources)
     field:body.sourceOrigin==='FIELD'&&evidence.protectionDomain==='REVIEWED_PROTECTED_DOMAIN'};
 }
 
-async function visibleFieldWorks(ctx: PeMutationContext, ids: readonly string[], db?: Parameters<typeof readableEmployeeWorkIds>[3]) {
+async function visibleFieldWorks(tenantId: string, actor: string, ids: readonly string[], db: Parameters<typeof readableEmployeeWorkIds>[3]) {
   for (let offset = 0; offset < ids.length; offset += 100) {
     const batch = ids.slice(offset, offset + 100);
-    if ((await readableEmployeeWorkIds(ctx.auth.tenantId, batch, economicActor(ctx), db)).length !== batch.length) return false;
+    if ((await readableEmployeeWorkIds(tenantId, batch, actor, db)).length !== batch.length) return false;
   }
   return true;
 }
 
 async function visiblePredecessors(ctx: PeMutationContext, ids: readonly string[], from: string, periodStart: string) {
   if (!ids.length) return true;
-  return withTenantTransaction(ctx.auth.tenantId, {userId: economicActor(ctx), readOnly: true, isolation: 'repeatable read'}, async (db, client) => {
-    if (!await visibleFieldWorks(ctx, ids, db)) return false;
+  const actor = economicActor(ctx), tenant = ctx.auth.tenantId;
+  return withTenantTransaction(tenant, {userId: actor, readOnly: true, isolation: 'repeatable read'}, async (db, client) => {
+    if (!await visibleFieldWorks(tenant, actor, ids, db)) return false;
     const {rowCount} = await client.query(`SELECT id FROM finnor_os.works WHERE tenant_id=$1 AND id=ANY($2::uuid[])
-      AND created_at >= $3::timestamptz AND created_at < $4::timestamptz`, [ctx.auth.tenantId, ids, from, periodStart]);
+      AND created_at >= $3::timestamptz AND created_at < $4::timestamptz`, [tenant, ids, from, periodStart]);
     return rowCount === ids.length;
   });
 }
 
-async function nativeFieldAccount(ctx: PeMutationContext, finance: FinanceClose, shadowUntil: string) {
-  const account = finance.operatingAccount;
-  if (!account) return false;
+export async function verifyFieldOperatingWork(tenant: string, actor: string,
+    account: Pick<NonNullable<FinanceClose['operatingAccount']>, 'cases' | 'coveredWorkIds'>, shadowUntil: string, tailEnd: string) {
   const workIds = [...new Set([...account.coveredWorkIds, ...account.cases.flatMap(c => c.workId ? [c.workId] : [])])];
   const effects = account.cases.flatMap(c => c.effect ? [{ workId: c.workId, ...c.effect }] : []);
-  const actor = economicActor(ctx), tenant = ctx.auth.tenantId;
   return withTenantTransaction(tenant, {userId: actor, readOnly: true, isolation: 'repeatable read'}, async (db, client) => {
-    if (!await visibleFieldWorks(ctx, workIds, db)) return false;
+    if (!await visibleFieldWorks(tenant, actor, workIds, db)) return false;
     if (!effects.length) return true;
     const found = await client.query(`
       SELECT claim.id FROM jsonb_to_recordset($2::jsonb)
@@ -100,7 +100,7 @@ async function nativeFieldAccount(ctx: PeMutationContext, finance: FinanceClose,
           WHERE u.tenant_id=r.tenant_id AND u.reservation_id=r.reservation_id AND s.status='RECONCILED'
             AND s.effect_ref->>'owner'='S6' AND s.effect_ref->>'id'=claim.id::text
             AND s.effect_ref->>'contentDigest'=claim."semanticHash" )`,
-      [tenant, JSON.stringify(effects), shadowUntil, finance.untilExclusive]);
+      [tenant, JSON.stringify(effects), shadowUntil, tailEnd]);
     return new Set(found.rows.map(row => row.id)).size === effects.length;
   });
 }
@@ -205,15 +205,14 @@ export async function readFieldProgramme(ctx: PeMutationContext, v: z.infer<type
   const result = assessment?.payload.reconciliation as FieldTestReconciliationResult | undefined;
   const profit = result?.fieldAttributionLedger.attributableNetProfitAfterCosts;
   const recognized = result?.fieldAttributionLedger.recognizedNetProfitAfterCosts;
-  const bookLower = profit ? exactUsdMinor(profit.lower) : null;
-  const bookUpper = profit ? exactUsdMinor(profit.upper) : null;
+  const book = profit ? conservativeUsdMinorBounds(profit) : null;
   const substantiveS7Reasons = result?.fieldGate.blockingReasons.filter(reason =>
     !/^ATTRIBUTABLE_LOWER_BOUND_BELOW_(REGISTERED|200M)_TARGET$/.test(reason));
   const firstYearQualified = !!result && same(result.mandateRef, mand.ref) && result.reportingEntityId === m.reportingEntityId &&
     result.currency === 'USD' && Date.parse(result.asOf) === yearEnd && result.programmeOpportunityLedger.elapsedMonths === 12 &&
     result.fieldGate.independentFieldEvidenceEstablished && substantiveS7Reasons?.length === 0 &&
     result.priceLeakage?.completeEligibleCohort && result.priceLeakage.financeRecognized && result.fieldAttributionLedger.claimCurrent &&
-    result.fieldAttributionLedger.completeCosts && bookLower !== null && bookUpper !== null;
+    result.fieldAttributionLedger.completeCosts && book !== null;
   if (!firstYearQualified) reasons.add('S7_FULL_YEAR_ATTRIBUTABLE_NET_PROFIT_NOT_QUALIFIED');
   if (m.priceLeakagePilot!.eligibleLines.some(l => l.supplierCredit) && !firstYearQualified) {
     reasons.add('SUPPLIER_GROSS_POSTING_IS_NOT_NET_PROFIT_OR_CASH');
@@ -231,6 +230,7 @@ export async function readFieldProgramme(ctx: PeMutationContext, v: z.infer<type
 
   let cash: ReturnType<typeof evaluateCash> | null = null, financeCloseBody: FinanceClose | null = null;
   let fieldFinancialEvidence = false;
+  let independentCash = false;
   let candidate: bigint | null = null, candidateUpper: bigint | null = null;
   let outsideYearChargeMinor = 0n;
   let comparison: ReturnType<typeof compareRealized> | null = null;
@@ -239,7 +239,8 @@ export async function readFieldProgramme(ctx: PeMutationContext, v: z.infer<type
     reasons.add('SIGNED_TREASURY_AND_FINANCE_CLOSE_MISSING');
   } else {
     const outputs = v.sources;
-    const names = ['bank', 'finance', ...(outputs.comparison ? ['comparison'] as const : [])] as const;
+    const names = (['bank', 'finance', 'cashBaseline', 'cashAttribution', 'comparison'] as const)
+      .filter(name => outputs[name] !== undefined);
     if (names.some(name => outputs[name]?.id !== closeKey(trial.ref, assessment.ref, name))) fail('FIELD_PROGRAMME_CLOSE_SLOT_CONFLICT');
     const cut = await resolveEconomicSourceCut(ctx, names.map(name => outputs[name]!), undefined, scope);
     const b = source(cut, outputs.bank, 'TREASURY_SOURCE', scope.issuers);
@@ -259,6 +260,23 @@ export async function readFieldProgramme(ctx: PeMutationContext, v: z.infer<type
     for (const reason of cash.reasons) reasons.add(reason);
     financeCloseBody = finance;
 
+    if (outputs.cashBaseline && outputs.cashAttribution) {
+      const baseline = source(cut, outputs.cashBaseline, 'CONTROL_SOURCE', scope.issuers);
+      const valuer = source(cut, outputs.cashAttribution, 'INDEPENDENT_VALUER', scope.issuers);
+      if (!baseline || !valuer) return fail('FIELD_CASH_COUNTERFACTUAL_OWNER_UNVERIFIED');
+      const body = cashBaselineClose.parse(baseline.claim);
+      if (!sameCut(body) || body.entityId !== m.reportingEntityId ||
+          !same(body.eligiblePopulationRef, m.eligiblePopulationRef) || body.inferencePolicyDigest !== plan.inferencePolicyDigest ||
+          !same(valuer.claim, cashAttributionClaim(body, {financeRef: outputs.finance, baselineRef: outputs.cashBaseline}))) {
+        fail('FIELD_CASH_COUNTERFACTUAL_CUT_CONFLICT');
+      }
+      if (!cashBaselineReconciles(finance, body)) reasons.add('FIELD_CASH_BASELINE_DOES_NOT_MATCH_FINANCE');
+      else if (!baseline.field || !valuer.field) reasons.add('FIELD_CASH_COUNTERFACTUAL_NOT_PROTECTED_FIELD_EVIDENCE');
+      else if (!controlTraceAtClosedCut(body.untilExclusive, assessment.knowledgeAt, baseline.knowledgeAt, valuer.knowledgeAt) ||
+          Date.parse(valuer.knowledgeAt) < Date.parse(f.knowledgeAt)) reasons.add('FIELD_CASH_COUNTERFACTUAL_BEFORE_FINAL_CUT');
+      else independentCash = true;
+    }
+
     if (plan.admission && finance.operatingAccount) {
       const account = finance.operatingAccount;
       const fieldIssues = new Set<string>();
@@ -274,24 +292,35 @@ export async function readFieldProgramme(ctx: PeMutationContext, v: z.infer<type
       for (const reason of ledger.reasons) fieldIssues.add(reason);
       if (!history.complete) fieldIssues.add('FIELD_OPERATING_HISTORY_INCOMPLETE');
       if (result.fieldAttributionLedger.overlappingExposureUnitIds.length) fieldIssues.add('FIELD_OVERLAP_REQUIRES_DISJOINT_SETTLEMENT');
-      if (!await nativeFieldAccount(ctx, finance, m.priceLeakagePilot!.shadowUntil)) fieldIssues.add('FIELD_NATIVE_WORK_OR_RESERVATION_UNVERIFIED');
+      if (!await verifyFieldOperatingWork(ctx.auth.tenantId, economicActor(ctx), account,
+          m.priceLeakagePilot!.shadowUntil, finance.untilExclusive)) fieldIssues.add('FIELD_NATIVE_WORK_OR_RESERVATION_UNVERIFIED');
 
       const outside = account.costs.filter(charge => Date.parse(charge.accruedAt) < Date.parse(m.periodStartAt) || Date.parse(charge.accruedAt) >= yearEnd);
-      const required: { ref: EconomicRef; owner: SourceRole; claim: unknown; at: string }[] = outside.flatMap(charge =>
-        charge.sourceRef ? [{ref: charge.sourceRef, owner: 'FINANCIAL_SOURCE', claim: outsideYearChargeClaim(finance, charge), at: charge.accruedAt}] : []);
+      const financialRefusal = 'FIELD_DESTINATION_OR_OUTSIDE_YEAR_SOURCE_UNVERIFIED';
+      const dispositionRefusal = 'FIELD_OFFER_DISPOSITION_WITNESS_UNVERIFIED';
+      const required: { ref: EconomicRef; owner: SourceRole; claim: unknown; at: string; refusal: string }[] = outside.flatMap(charge =>
+        charge.sourceRef ? [{ref: charge.sourceRef, owner: 'FINANCIAL_SOURCE', claim: outsideYearChargeClaim(finance, charge),
+          at: charge.accruedAt, refusal: financialRefusal}] : []);
       for (const outcome of outcomes) {
-        if (!outcome.originalEffect || !outcome.providerReadbackRef) continue;
+        if (!outcome.originalEffect) {
+          const witness = outcome.manualAttestationRef;
+          if (witness?.owner !== 'INDEPENDENT_VALUER') fieldIssues.add('FIELD_OFFER_DISPOSITION_WITNESS_MISSING');
+          else required.push({ref: witness, owner: 'INDEPENDENT_VALUER', at: outcome.observedAt, refusal: dispositionRefusal,
+            claim: fieldOfferDispositionClaim(mand.ref, m.eligiblePopulationRef, outcome)});
+          continue;
+        }
+        if (!outcome.providerReadbackRef) continue;
         const {providerReadbackRef, manualAttestationRef: _, ...facts} = outcome;
-        required.push({ref: providerReadbackRef, owner: 'DESTINATION_SOURCE', at: outcome.observedAt,
+        required.push({ref: providerReadbackRef, owner: 'DESTINATION_SOURCE', at: outcome.observedAt, refusal: financialRefusal,
           claim: {schema: 'finnor.price-leakage-destination-readback.v1', mandateRef: mand.ref,
             destinationRef: m.priceLeakagePilot!.ledgerDestinationRef, outcome: facts}});
       }
       const owned = await resolveEconomicSourceCut(ctx, required.map(item => item.ref), undefined, scope);
-      if (required.some(item => {
+      for (const item of required) {
         const read = source(owned, item.ref, item.owner, scope.issuers);
-        return !read?.field || !same(read.claim, item.claim) || Date.parse(read.knowledgeAt) < Date.parse(item.at) ||
-          Date.parse(read.knowledgeAt) > Date.parse(f.knowledgeAt);
-      })) fieldIssues.add('FIELD_DESTINATION_OR_OUTSIDE_YEAR_SOURCE_UNVERIFIED');
+        if (!read?.field || !same(read.claim, item.claim) || Date.parse(read.knowledgeAt) < Date.parse(item.at) ||
+            Date.parse(read.knowledgeAt) > Date.parse(f.knowledgeAt)) fieldIssues.add(item.refusal);
+      }
       for (const issue of fieldIssues) reasons.add(issue);
       outsideYearChargeMinor = ledger.outsideYearChargeMinor;
       fieldFinancialEvidence = fieldIssues.size === 0 && b.field && f.field && closedInOrder && cash.reconciled;
@@ -310,6 +339,7 @@ export async function readFieldProgramme(ctx: PeMutationContext, v: z.infer<type
       for (const reason of await matchedControlReasons(ctx, trial.ref, assessment, m, plan, scope, body, c.knowledgeAt)) reasons.add(reason);
     }
   }
+  if (!v.sources?.cashBaseline || !v.sources.cashAttribution) reasons.add('SIGNED_FIELD_CASH_COUNTERFACTUAL_MISSING');
   if (!compare) reasons.add('POSITIVE_MATCHED_EQUIPPED_STACK_COMPARISON_MISSING');
 
   // Recheck committed history after remote I/O, including later corrections.
@@ -320,10 +350,10 @@ export async function readFieldProgramme(ctx: PeMutationContext, v: z.infer<type
       !history.records.some(r => r.kind === 'ASSESSMENT' && r.ref.id !== assessment.ref.id && Date.parse(r.knowledgeAt) >= Date.parse(assessment.knowledgeAt))));
   if (!current) reasons.add('S7_ASSESSMENT_OR_HISTORY_NEEDS_RECONCILIATION');
   const fieldReady = protectedTrial && admitted && preintervention && current && now >= tailEnd && firstYearQualified && maturityProven &&
-    fieldFinancialEvidence;
-  if (fieldReady && bookLower !== null && bookUpper !== null) {
-    candidate = bookLower - outsideYearChargeMinor;
-    candidateUpper = bookUpper - outsideYearChargeMinor;
+    fieldFinancialEvidence && independentCash;
+  if (fieldReady && book) {
+    candidate = book.lower - outsideYearChargeMinor;
+    candidateUpper = book.upper - outsideYearChargeMinor;
   }
   if (candidate === null || candidate < V5_NET_PROFIT_TARGET_MINOR) reasons.add('V5_FULL_YEAR_NET_AFTER_OFFERED_COSTS_BELOW_TARGET_OR_UNVERIFIED');
   if (compare) {
@@ -348,6 +378,7 @@ export async function readFieldProgramme(ctx: PeMutationContext, v: z.infer<type
       outsideFirstYearChargesMinor: outsideYearChargeMinor.toString(),
       coverage: {from: cashStartsAt, reportingEnd: m.periodEndAt, tailEndExclusiveAt: plan.tailEndExclusiveAt},
       cash, datedCash: financeCloseBody.events, financeRef: v.sources.finance, treasuryRef: v.sources.bank,
+      cashBaselineRef: v.sources.cashBaseline, cashAttributionRef: v.sources.cashAttribution,
     } : null,
     executionAuthorityGranted: false, aggregateCreditGranted: false, releaseAuthorityGranted: false,
   };

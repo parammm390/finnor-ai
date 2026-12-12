@@ -3,7 +3,7 @@
  * there are deliberately no floats, annualisation or forecast-to-cash paths. */
 import { z } from 'zod';
 import { economicHash, EconomicContractError } from './economic-attribution';
-import type { EconomicRef } from '../../shared-types/src/economic-attribution';
+import type { EconomicInterval, EconomicRef } from '../../shared-types/src/economic-attribution';
 import type {
   FieldTestAccountingLine, FieldTestExecutionOutcome, FieldTestMandate, FieldTestReconciliationResult,
 } from '../../shared-types/src/field-test-attribution';
@@ -24,7 +24,10 @@ export type ProgrammeRole = typeof programmeRoles[number];
 export const programmeEndorsements = z.object({
   BUSINESS_OWNER: sourceRef, FINANCIAL_SOURCE: sourceRef, INDEPENDENT_VALUER: sourceRef, TREASURY_SOURCE: sourceRef,
 }).strict();
-export const programmeSources = z.object({ bank: sourceRef, finance: sourceRef, comparison: sourceRef.optional() }).strict();
+export const programmeSources = z.object({
+  bank: sourceRef, finance: sourceRef, cashBaseline: sourceRef.optional(), cashAttribution: sourceRef.optional(),
+  comparison: sourceRef.optional(),
+}).strict();
 export const admissionRoles = ['BUSINESS_OWNER', 'FINANCIAL_SOURCE', 'TREASURY_SOURCE', 'CONTROL_SOURCE'] as const;
 const admission = z.object({
   cashStartsAt: instant,
@@ -140,18 +143,35 @@ export function programmeAdmissionClaims(tenantId: string, m: FieldTestMandate, 
   };
 }
 export const controlTraceKey=(registrationRef:EconomicRef,assessmentRef:EconomicRef,id:string)=>'field-control:'+economicHash([registrationRef,assessmentRef,id]);
-export const closeKey = (registrationRef:EconomicRef, assessmentRef:EconomicRef, source:'bank'|'finance'|'comparison') =>
+export const closeKey = (registrationRef:EconomicRef, assessmentRef:EconomicRef,
+  source:'bank'|'finance'|'cashBaseline'|'cashAttribution'|'comparison') =>
   'field-programme:'+source+':'+economicHash([registrationRef,assessmentRef]);
-export function exactUsdMinor(dollars:string): bigint | null {
+function usdMinorParts(dollars: string) {
   const m=/^(-?)(\d+)(?:\.(\d+))?$/.exec(dollars);
-  if(!m || dollars.length>36 || /[1-9]/.test((m[3]??'').slice(2))) return null;
-  return (m[1]==='-'?-1n:1n)*(BigInt(m[2]!)*100n+BigInt((m[3]??'').padEnd(2,'0').slice(0,2)));
+  if (!m || dollars.length > 36) return null;
+  const sign = m[1] === '-' ? -1n : 1n;
+  const fraction = (m[3] ?? '').padEnd(2, '0');
+  return {sign, cents:sign * (BigInt(m[2]!) * 100n + BigInt(fraction.slice(0,2))), subcent:/[1-9]/.test(fraction.slice(2))};
+}
+export function exactUsdMinor(dollars: string): bigint | null {
+  const value = usdMinorParts(dollars);
+  return value && !value.subcent ? value.cents : null;
+}
+/** Confidence bounds may contain fractions of a cent. Expand the interval
+ * outwards before applying the cent-denominated thresholds. */
+export function conservativeUsdMinorBounds(dollars: EconomicInterval) {
+  const lower = usdMinorParts(dollars.lower), upper = usdMinorParts(dollars.upper);
+  if (!lower || !upper) return null;
+  const low = lower.cents - (lower.sign < 0n && lower.subcent ? 1n : 0n);
+  const high = upper.cents + (upper.sign > 0n && upper.subcent ? 1n : 0n);
+  return low <= high ? {lower: low, upper: high} : null;
 }
 const bounds = z.object({lowerMinor:signed,upperMinor:signed}).strict().refine(x=>BigInt(x.lowerMinor)<=BigInt(x.upperMinor));
 const binding = {registrationRef:sourceRef, assessmentRef:sourceRef, matchedEnvelopeDigest:sha, from:instant, untilExclusive:instant};
 const amounts = {unrestrictedMinor: signed, restrictedMinor: nonnegative};
 const risk = {fundedMinor: nonnegative, stressedLossMinor:nonnegative, outstandingMinor:nonnegative};
 const moneyEvent = z.enum(['OPERATING','INVESTING','DEBT_PRINCIPAL','EQUITY_PRINCIPAL','RESTRICT','RELEASE','RISK_ONLY','DAILY_CLOSE']);
+const counterfactualCashEvent = z.enum(['OPERATING','INVESTING']);
 export const bankClose = z.object({schema:z.literal('finnor.field-programme-bank-close.v1'),...binding,
   entityId:text, currency:z.literal('USD'), opening:z.object(amounts).strict(),
   checkpoints:z.array(z.object({eventId:text,at:instant,...amounts}).strict()).min(1).max(8192),
@@ -185,6 +205,12 @@ export const financeClose = z.object({schema:z.literal('finnor.field-programme-f
   bookAndCashReconciled:z.literal(true), costsLossesTaxAndReversalsClosed:z.literal(true),
   noOtherClaimOnTheseUnits:z.literal(true), lossesAndNonadoptionIncluded:z.literal(true),
   operatingAccount: postingsAndCosts.optional(),
+}).strict();
+export const cashBaselineClose = z.object({
+  schema: z.literal('finnor.field-programme-cash-baseline.v1'), ...binding, entityId: text,
+  currency: z.literal('USD'), eligiblePopulationRef: sourceRef, inferencePolicyDigest: sha,
+  controlCashRecordsDigest: sha, completeMaterialCashCoverage: z.literal(true),
+  events: z.array(z.object({eventId: text, at: instant, kind: counterfactualCashEvent, amountMinor: signed}).strict()).max(8192),
 }).strict();
 export const comparisonClose = z.object({schema:z.literal('finnor.field-programme-comparison-close.v1'),...binding,
   financeRef:sourceRef,inferencePolicyDigest:sha,eligiblePopulationRef:sourceRef,
@@ -228,6 +254,35 @@ export function controlPoint(t:ControlTrace,enrolled:ReadonlyArray<{intervention
 export type BankClose = z.infer<typeof bankClose>;
 export type FinanceClose = z.infer<typeof financeClose>;
 export type ComparisonClose = z.infer<typeof comparisonClose>;
+export type CashBaselineClose = z.infer<typeof cashBaselineClose>;
+
+/** The controller allocates the observed no-FINNOR cash to the trial's
+ * canonical events. The independent control source supplies the same terms
+ * on its own signed series, including an explicit zero where warranted. */
+export function cashBaselineReconciles(finance: FinanceClose, baseline: CashBaselineClose) {
+  const cashRows = finance.events.filter(event => event.kind === 'OPERATING' || event.kind === 'INVESTING');
+  const sourceRows = new Map(baseline.events.map(event => [event.eventId, event]));
+  return cashRows.length === baseline.events.length && sourceRows.size === baseline.events.length &&
+    new Set(cashRows.map(event => event.id)).size === cashRows.length && cashRows.every(event => {
+    const control = sourceRows.get(event.id);
+    return control?.at === event.at && control.kind === event.kind && control.amountMinor === event.withoutPolicyNetMinor;
+  });
+}
+
+export function cashAttributionClaim(baseline: CashBaselineClose, refs: {financeRef: EconomicRef; baselineRef: EconomicRef}) {
+  return {
+    schema: 'finnor.field-programme-cash-attribution.v1',
+    registrationRef: baseline.registrationRef, assessmentRef: baseline.assessmentRef, entityId: baseline.entityId,
+    currency: baseline.currency, from: baseline.from, untilExclusive: baseline.untilExclusive,
+    eligiblePopulationRef: baseline.eligiblePopulationRef, inferencePolicyDigest: baseline.inferencePolicyDigest,
+    matchedEnvelopeDigest: baseline.matchedEnvelopeDigest, ...refs, independentlyAcceptedFixedCounterfactual: true,
+  };
+}
+
+export function fieldOfferDispositionClaim(mandateRef: EconomicRef, populationRef: EconomicRef, outcome: FieldTestExecutionOutcome) {
+  const {manualAttestationRef: _, ...facts} = outcome;
+  return {schema: 'finnor.field-programme-offer-disposition.v1', mandateRef, populationRef, outcome: facts};
+}
 
 export function programmeExposureDigest(finance: FinanceClose) {
   const amounts = ({ fundedMinor, stressedLossMinor, outstandingMinor }: Pick<FinanceClose['opening'], keyof typeof risk>) =>

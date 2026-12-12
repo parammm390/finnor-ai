@@ -9,9 +9,10 @@ import { createEconomicLedger } from './ledger-fixture.mjs';
 import { browserHttpFixture } from '../v2/browser-http-fixture.mjs';
 import { economicHash } from '../../packages/epistemic-runtime/src/economic-attribution';
 import { admissionRoles, programmeAdmissionClaims, programmeExposureDigest, fieldJournalKey, outsideYearChargeClaim,
-  programmeRoles,programmeIntent,closeKey,controlTraceKey,type ProgrammePlan,type ProgrammeRole,type FinanceClose } from '../../packages/epistemic-runtime/src/field-programme';
+  programmeRoles,programmeIntent,closeKey,controlTraceKey,cashAttributionClaim,fieldOfferDispositionClaim,
+  type ProgrammePlan,type ProgrammeRole,type FinanceClose,type CashBaselineClose } from '../../packages/epistemic-runtime/src/field-programme';
 import type { EconomicRef } from '../../packages/shared-types/src/economic-attribution';
-import type { FieldTestMandate } from '../../packages/shared-types/src/field-test-attribution';
+import type { FieldTestExecutionOutcome,FieldTestMandate } from '../../packages/shared-types/src/field-test-attribution';
 const iso=(n:number)=>new Date(n).toISOString(),day=86400000;
 const now=Date.now(), start=Math.floor(now/day)*day+day, end=new Date(start);end.setUTCFullYear(end.getUTCFullYear()+1);
 const output=process.argv[2];if(!output)throw Error('Provide a private local evidence directory');
@@ -104,6 +105,17 @@ try {
       assert.ok(gate.reasons.includes('NO_LIVE_SITE_WITH_PROTECTED_FIELD_AUTHORIZATION'));
       assert.ok(gate.reasons.includes('PROTECTED_OPERATING_ADMISSION_MISSING'));
       assert.equal(gate.fieldOutcome,null);
+      for (const line of m.priceLeakagePilot!.eligibleLines) {
+        const outcome: FieldTestExecutionOutcome = {interventionId:line.interventionId,observedAt:iso(Date.now()),
+          status:line.arm==='CONTROL'?'NONADOPTED':'REFUSED',providerKey:null,providerReadbackRef:null,
+          manualAttestationRef:null,originalWorkId:null,partialEffectRatio:null,overrideOrFailureNote:'Generated control disposition'};
+        if (siteId==='generated-a' || line.arm==='CONTROL') {
+          outcome.manualAttestationRef=await publish('INDEPENDENT_VALUER',line.interventionId+':offered-disposition',
+            fieldOfferDispositionClaim(mandateRef,m.eligiblePopulationRef,outcome));
+        }
+        await ok('append-field-test-entry',{mandateRecordId:mandateRef.id,entryKind:'EXECUTION_OUTCOME',validAt:outcome.observedAt,
+          idempotencyKey:'case-outcome:'+line.interventionId,entry:outcome});
+      }
       const asOf=iso(Date.now());
       const assessment=await ok('reconcile-field-test',{mandateRecordId:mandateRef.id,asOf,elapsedMonths:0,
         intendedActions:[],interventionChanges:[],authorizations:[],executionOutcomes:[],accountingLines:[],counterfactuals:[],opportunities:[],
@@ -127,6 +139,7 @@ try {
       const setup=operating('generated-predecessor-outlay',opened+1,'-3');
       const collection=operating('generated-collection',start+1,'1');
       const refund=operating('generated-tail-refund',end.getTime()+1,'-2');
+      if(siteId==='generated-b')collection.withoutPolicyNetMinor='-100';
       events.push(setup,collection,refund);
       // The second site's signed, reconciled bank series has no movement for
       // this risk snapshot. Its negative BAU amount must not improve cash.
@@ -160,7 +173,17 @@ try {
         checkpoints:events.map(v=>({eventId:v.id,at:v.at,restrictedMinor:funds.restrictedMinor,unrestrictedMinor:String(free+=BigInt(v.amountMinor))}))});
       financeCloseBody.bankRef=bank;
       const fin=await publish('FINANCIAL_SOURCE',closeKey(first.ref,assessment.ref,'finance'),financeCloseBody);
-      const withoutComparison=await ok('read-field-programme',{registrationId:first.ref.id,assessmentId:assessment.ref.id,sources:{bank,finance:fin}});
+      const missingCash=await ok('read-field-programme',{registrationId:first.ref.id,assessmentId:assessment.ref.id,sources:{bank,finance:fin}});
+      assert.ok(missingCash.reasons.includes('SIGNED_FIELD_CASH_COUNTERFACTUAL_MISSING'));
+      const cashBasis: CashBaselineClose={schema:'finnor.field-programme-cash-baseline.v1',...binding,entityId:siteId,currency:'USD',
+        eligiblePopulationRef:m.eligiblePopulationRef,inferencePolicyDigest:plan.inferencePolicyDigest,
+        controlCashRecordsDigest:h('independent-control-cash-observations'),completeMaterialCashCoverage:true,
+        events:[setup,collection,refund].map(row=>({eventId:row.id,at:row.at,kind:'OPERATING',amountMinor:'0'}))};
+      const baselineRef=await publish('CONTROL_SOURCE',closeKey(first.ref,assessment.ref,'cashBaseline'),cashBasis);
+      const attributionRef=await publish('INDEPENDENT_VALUER',closeKey(first.ref,assessment.ref,'cashAttribution'),
+        cashAttributionClaim(cashBasis,{financeRef:fin,baselineRef}));
+      const fieldSources={bank,finance:fin,cashBaseline:baselineRef,cashAttribution:attributionRef};
+      const withoutComparison=await ok('read-field-programme',{registrationId:first.ref.id,assessmentId:assessment.ref.id,sources:fieldSources});
       assert.ok(withoutComparison.reasons.includes('POSITIVE_MATCHED_EQUIPPED_STACK_COMPARISON_MISSING'));
       assert.equal(withoutComparison.fieldOutcome,null);
       const traces=await Promise.all(plan.challengers.map(async c=>{
@@ -177,10 +200,15 @@ try {
       const comparator=await publish('INDEPENDENT_VALUER',closeKey(first.ref,assessment.ref,'comparison'),{schema:'finnor.field-programme-comparison-close.v1',...binding,financeRef:fin,
         inferencePolicyDigest:plan.inferencePolicyDigest,eligiblePopulationRef:m.eligiblePopulationRef,independentlyAcceptedFullPopulation:true,residualConfoundingUnresolved:false,
         controls:traces});
-      const fake=await ok('read-field-programme',{registrationId:first.ref.id,assessmentId:assessment.ref.id,sources:{bank,finance:fin,comparison:comparator}});
+      const terminalSources={...fieldSources,comparison:comparator};
+      const fake=await ok('read-field-programme',{registrationId:first.ref.id,assessmentId:assessment.ref.id,sources:terminalSources});
       for(const code of ['GENERATED_OR_UNPROTECTED_CLOSE_IS_NOT_FIELD_EVIDENCE','CLOSE_PREDATES_FINAL_OBSERVATION','PRIMARY_CONTROL_TRACE_OUTSIDE_SIGNED_CUT',
         'S7_FULL_YEAR_ATTRIBUTABLE_NET_PROFIT_NOT_QUALIFIED','FIELD_DESTINATION_OR_OUTSIDE_YEAR_SOURCE_UNVERIFIED',
-        'INCREMENTAL_LIFECYCLE_CASH_NOT_POSITIVE']) assert.ok(fake.reasons.includes(code), code);
+        'FIELD_OFFER_DISPOSITION_WITNESS_UNVERIFIED']) assert.ok(fake.reasons.includes(code), code);
+      assert.equal(fake.reasons.includes('INCREMENTAL_LIFECYCLE_CASH_NOT_POSITIVE'),siteId==='generated-a');
+      assert.equal(fake.reasons.includes('FIELD_CASH_COUNTERFACTUAL_NOT_PROTECTED_FIELD_EVIDENCE'),siteId==='generated-a');
+      assert.equal(fake.reasons.includes('FIELD_CASH_BASELINE_DOES_NOT_MATCH_FINANCE'),siteId==='generated-b');
+      assert.equal(fake.reasons.includes('FIELD_OFFER_DISPOSITION_WITNESS_MISSING'),siteId==='generated-b');
       assert.equal(fake.reasons.includes('CASH_RISK_EVENT_HAS_MOVEMENT'),siteId==='generated-b');
       assert.equal(fake.reasons.includes('FIELD_OFFERED_WORK_COST_COVERAGE_INCOMPLETE'),siteId==='generated-b');
       assert.equal(fake.reasons.includes('FIELD_NATIVE_WORK_OR_RESERVATION_UNVERIFIED'),siteId==='generated-b');
@@ -194,13 +222,13 @@ try {
         entry:{noticeId:'late-cost:'+siteId,kind:'LATE_COST',affectedInterventionIds:[m.priceLeakagePilot!.eligibleLines[0]!.interventionId],
           affectedLineIds:[],effectiveAt:restatedAt,recordedAt:restatedAt,reason:'Generated late cost; must reopen old cut',
           sourceRef:roleRefs.FINANCIAL_SOURCE,resolvedByReconciliationRef:null}});
-      const stale=await ok('read-field-programme',{registrationId:first.ref.id,assessmentId:assessment.ref.id,sources:{bank,finance:fin,comparison:comparator}});
+      const stale=await ok('read-field-programme',{registrationId:first.ref.id,assessmentId:assessment.ref.id,sources:terminalSources});
       assert.ok(stale.reasons.includes('S7_ASSESSMENT_OR_HISTORY_NEEDS_RECONCILIATION'));
       const refreshed=await ok('reconcile-field-test',{mandateRecordId:mandateRef.id,asOf:iso(Date.now()),elapsedMonths:0,
         intendedActions:[],interventionChanges:[],authorizations:[],executionOutcomes:[],accountingLines:[],counterfactuals:[],opportunities:[],
         restatementNotices:[],allIncrementalCostsBookedOnce:false,priorReconciliationId:assessment.ref.id,idempotencyKey:'refreshed:'+siteId});
       assert.notEqual(refreshed.ref.id,assessment.ref.id);
-      const oldEvidence=await request('read-field-programme',{registrationId:first.ref.id,assessmentId:refreshed.ref.id,sources:{bank,finance:fin,comparison:comparator}});
+      const oldEvidence=await request('read-field-programme',{registrationId:first.ref.id,assessmentId:refreshed.ref.id,sources:terminalSources});
       assert.equal(oldEvidence.status,409);assert.equal(oldEvidence.body.code,'FIELD_PROGRAMME_CLOSE_SLOT_CONFLICT');
       const refreshedGate=await ok('read-field-programme',{registrationId:first.ref.id,assessmentId:refreshed.ref.id});
       assert.equal(refreshedGate.status,'OPEN');assert.ok(refreshedGate.reasons.includes('SIGNED_TREASURY_AND_FINANCE_CLOSE_MISSING'));

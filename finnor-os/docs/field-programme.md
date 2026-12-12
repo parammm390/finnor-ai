@@ -118,6 +118,9 @@ For the same programme and S7 assessment the primary owners separately publish:
    The destination owner signs the independently observed S7 outcome with
    the original Work, effect hash and S5 reservation for a verified effect.
    Readback checks the native Work, Business Effect and settled S5 consumption.
+   For an offer without a verified effect, put the independent causal
+   reviewer's signed `fieldOfferDispositionClaim` in the S7 `manualAttestationRef`.
+   It binds the offered cohort, observed disposition and any original Work.
    Include predecessor and offered Work in `coveredWorkIds`. Join each cost or
    reversal to its canonical S7 journal line or to a separate finance-signed
    pre-year or tail charge, with the exact cash payments where paid. Use
@@ -135,11 +138,20 @@ For the same programme and S7 assessment the primary owners separately publish:
    derived under the frozen inference protocol. Recomputing a point does not
    itself validate the statistical identification; that remains an explicit
    independent adjudication.
+4. CONTROL_SOURCE signs `finnor.field-programme-cash-baseline.v1` over the
+   identified no-FINNOR operating and investing cash series with its source
+   record digest, matched trial cut and full material coverage. Include the
+   explicit zero rows and comparator-only events. INDEPENDENT_VALUER signs
+   `cashAttributionClaim` binding this control evidence and the exact finance
+   close under the registered inference policy. Submit both for any attributed
+   cash read. The reader joins every event identity, date, class and amount.
 
-Use the three immutable output IDs returned by `closeKey(registrationRef, assessmentRef,
-'bank'|'finance'|'comparison')`; the protected owner prevents overwrites.
+Use the immutable output IDs returned by `closeKey(registrationRef, assessmentRef,
+'bank'|'finance'|'cashBaseline'|'cashAttribution'|'comparison')`. The protected
+owner prevents overwrites.
 `POST /api/economic-outcomes/read-field-programme` takes `{registrationId,
-assessmentId?, sources?:{bank, finance, comparison}}`. The read rechecks
+assessmentId?, sources?:{bank, finance, cashBaseline, cashAttribution, comparison}}`.
+The read rechecks
 current consent/registered issuers, matched immutable source preimages,
 cohort arithmetic, and S7 assessment freshness. Any missing owner, time,
 positive qualified comparator, complete field/cash evidence, prior revenue,
@@ -155,7 +167,9 @@ site's measured first-year books, attributable range after all offered costs,
 and dated cash, including a breached downside limit or a sub-target result.
 The final gate still requires the original $100B baseline, $1T target, matched
 100× result and all downside limits. The comparator close is optional on the
-field outcome read and remains required for the final gate. The single-site
+field outcome read and remains required for the final gate. A fractional-cent
+confidence bound rounds outward before the whole-cent threshold. Booked lines
+and paid amounts retain exact-cent checks. The single-site
 screen withholds overlapping exposure until disjoint settlement is established.
 
 An arithmetic pass requires positive lifecycle *incremental* cash (excluding

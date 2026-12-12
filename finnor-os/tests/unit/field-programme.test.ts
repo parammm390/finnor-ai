@@ -1,7 +1,8 @@
 import {describe,it,expect} from 'vitest';
 import {evaluateCash,compareRealized,economicHeadroom,exactUsdMinor,type ProgrammePlan,type FinanceClose,type BankClose,
   type ComparisonClose,type HeadroomModel,controlPoint,type ControlTrace,controlTraceAtClosedCut,
-  evaluateOperatingAccount, fieldJournalKey} from '../../packages/epistemic-runtime/src/field-programme';
+  evaluateOperatingAccount, fieldJournalKey, cashBaselineReconciles, conservativeUsdMinorBounds,
+  V5_NET_PROFIT_TARGET_MINOR, type CashBaselineClose} from '../../packages/epistemic-runtime/src/field-programme';
 import type { FieldTestAccountingLine, FieldTestExecutionOutcome, FieldTestMandate, FieldTestReconciliationResult }
   from '../../packages/shared-types/src/field-test-attribution';
 
@@ -116,6 +117,51 @@ describe('Stage 4 separate realized/cash denominators',()=>{
   it('does not round up income or lose a cent beyond IEEE integer precision',()=>{
     expect(exactUsdMinor('90071992547409.93')).toBe(9007199254740993n);
     expect(exactUsdMinor('-10.2000')).toBe(-1020n);expect(exactUsdMinor('1.001')).toBeNull();
+  });
+
+  it('rounds fractional confidence bounds away from the interval before testing the original threshold', () => {
+    expect(conservativeUsdMinorBounds({lower:'999999999999.999',upper:'1000000000000.001'})).toEqual({
+      lower:V5_NET_PROFIT_TARGET_MINOR-1n, upper:V5_NET_PROFIT_TARGET_MINOR+1n,
+    });
+    expect(conservativeUsdMinorBounds({lower:'-0.001',upper:'0.001'})).toEqual({lower:-1n,upper:1n});
+    expect(conservativeUsdMinorBounds({lower:'1000000000000.009',upper:'1000000000000.019'})?.lower).toBe(V5_NET_PROFIT_TARGET_MINOR);
+  });
+});
+
+describe('Stage 4 independently observed no-FINNOR cash', () => {
+  function fixture() {
+    const {f,b} = make([e('debt',1,'DEBT_PRINCIPAL','50'),e('advance',2,'INVESTING','-20',
+      {capitalDeployedMinor:'20',withoutPolicyNetMinor:'-20'}),close1,e('collection',day+1,'OPERATING','50',
+      {withoutPolicyNetMinor:'25'}),e('comparator-only',day+2,'OPERATING','0',{withoutPolicyNetMinor:'-5'}),close2],
+    [['150','0'], ['130','0'], ['130','0'], ['180','0'], ['180','0'], ['180','0']]);
+    const baseline: CashBaselineClose = {schema:'finnor.field-programme-cash-baseline.v1', ...binding, entityId:'unit',
+      currency:'USD', eligiblePopulationRef:ref, inferencePolicyDigest:plan.inferencePolicyDigest,
+      controlCashRecordsDigest:h(44), completeMaterialCashCoverage:true, events:[
+        {eventId:'advance',at:ts(2),kind:'INVESTING',amountMinor:'-20'},
+        {eventId:'collection',at:ts(day+1),kind:'OPERATING',amountMinor:'25'},
+        {eventId:'comparator-only',at:ts(day+2),kind:'OPERATING',amountMinor:'-5'},
+      ]};
+    return {f,b,baseline};
+  }
+  it('reconciles independently identified cash including a zero-actual comparator outlay and borrowing', () => {
+    const {f,b,baseline} = fixture();
+    expect(cashBaselineReconciles(f,baseline)).toBe(true);
+    expect(evaluateCash(plan,f,b)).toMatchObject({reasons:[],incrementalMinor:'30',grossDeployedMinor:'20'});
+  });
+  it('rejects favorable BAU inflation even when every actual bank balance still reconciles', () => {
+    const {f,b,baseline} = fixture();
+    f.events.find(row => row.id==='comparator-only')!.withoutPolicyNetMinor='-500';
+    expect(evaluateCash(plan,f,b)).toMatchObject({reasons:[],incrementalMinor:'525'});
+    expect(cashBaselineReconciles(f,baseline)).toBe(false);
+  });
+  it.each(['date','kind','missing','duplicate','duplicate-in-finance'])('refuses a misaligned cash population for %s', issue => {
+    const {f,baseline} = fixture();
+    if(issue==='date') baseline.events[1]!.at=ts(day+2);
+    if(issue==='kind') baseline.events[1]!.kind='INVESTING';
+    if(issue==='missing') baseline.events.pop();
+    if(issue==='duplicate') baseline.events[1]={...baseline.events[0]!};
+    if(issue==='duplicate-in-finance') f.events[3]={...f.events[1]!};
+    expect(cashBaselineReconciles(f,baseline)).toBe(false);
   });
 });
 
