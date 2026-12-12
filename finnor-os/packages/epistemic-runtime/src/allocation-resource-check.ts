@@ -69,6 +69,7 @@ export function allocationSchedule(resources:AllocationResource[],periods:number
  * lower envelopes used by negative covenant coefficients. No solver matrix. */
 export function prepareAllocationResourceBasis(resources:AllocationResource[],outstanding:AllocationOutstandingCommitment[],
  periods:number,knowledgeAt:string,additionalReasons:string[]=[]){
+ const cut=Date.parse(knowledgeAt);
  const baseline:AllocationSchedule=new Map(),minimumBaseline:AllocationSchedule=new Map(),initialReasons:string[]=[];
  for(const resource of resources){
   // Rationals are immutable; the two writable schedules must remain separate.
@@ -76,7 +77,7 @@ export function prepareAllocationResourceBasis(resources:AllocationResource[],ou
   baseline.set(resource.resourceId,existing);
   minimumBaseline.set(resource.resourceId,existing.slice());
   if(resource.revoked)initialReasons.push(`RESOURCE_REVOKED:${resource.resourceId}`);
-  if(Date.parse(resource.knowledgeAt)>Date.parse(knowledgeAt)||Date.parse(resource.validUntil)<=Date.parse(knowledgeAt))
+  if(!(Date.parse(resource.asOf)<=cut && Date.parse(resource.knowledgeAt)<=cut && cut<Date.parse(resource.validUntil)))
    initialReasons.push(`RESOURCE_KNOWLEDGE_OR_EXPIRY:${resource.resourceId}`);
   if(resource.availability.some(availability=>availability.basis!=="REPORTED_AVAILABLE"||availability.amount===null))
    initialReasons.push(`RESOURCE_AVAILABILITY_UNRESOLVED:${resource.resourceId}`);
@@ -97,6 +98,10 @@ export function prepareAllocationResourceBasis(resources:AllocationResource[],ou
   return value;
  }:quantity;
  for(const commitment of outstanding){
+  // An absent receipt is not an empty schedule. Validate before adding it
+  // to another commitment, where a negative leg could disappear.
+  if(!commitment.envelopes.length||new Set(commitment.envelopes.map(e=>e.resourceId)).size!==commitment.envelopes.length)
+   initialReasons.push("OUTSTANDING_COMMITMENT_RESOURCE_SEMANTICS_UNRESOLVED");
   if(commitment.status==="RESERVED"&&commitment.effectRefs.length)initialReasons.push("RESERVATION_EFFECT_STAGE_INCONSISTENT");
   for(const envelope of commitment.envelopes){
    const resource=resources.find(resource=>resource.resourceId===envelope.resourceId);
@@ -123,7 +128,7 @@ export function prepareAllocationResourceBasis(resources:AllocationResource[],ou
     // legal. Flow, exposure and occupancy compare only the current period.
     upperPrefix=cumulative?upperPrefix.add(maximum):maximum;
     lowerPrefix=cumulative?lowerPrefix.add(minimum):minimum;
-    if(lowerPrefix.compare(upperPrefix)>0)initialReasons.push("OUTSTANDING_COMMITMENT_LOWER_ENVELOPE_INVALID");
+    if(lowerPrefix.n<0n||lowerPrefix.compare(upperPrefix)>0)initialReasons.push("OUTSTANDING_COMMITMENT_LOWER_ENVELOPE_INVALID");
    }
   }
  }

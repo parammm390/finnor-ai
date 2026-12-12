@@ -136,6 +136,10 @@ async function snapshot(c:pg.PoolClient,tenantId:string):Promise<AllocationSnaps
   }
   const outstanding:AllocationOutstandingCommitment[]=[];
   for(const row of live){const origins=row.body as AllocationReservation,cert=row.certificate as AllocationCertificate;
+    // Check before projection onto one pool. A missing retained leg would
+    // otherwise be indistinguishable from a disjoint claim.
+    if(!row.envelopes?.length||!sameAllocationRef(row.envelopes,origins.envelopes))
+      throw new AllocationContractError('PERMITTED_CONTEXT_UNAVAILABLE','Original retained capacity differs');
     const effects=effectsByReservation.get(String(row.reservation_id))??[];
     outstanding.push({reservationRef:origins.ref,certificateRef:origins.certificateRef,envelopes:row.envelopes,status:row.status,policyRefs:cert.policyBindings.map(b=>b.policyRef),effectRefs:effects});
   }
@@ -206,7 +210,8 @@ async function authorizeReviewedSlotTx(ctx:PeMutationContext,c:pg.PoolClient,b:R
    || resource.legalEntityRef.id!==company || resource.unit!=='test-award-slot' || resource.currency!==null
    || resource.resourceClass!=='OPERATIONAL_CAPACITY' || resource.kind!=='CUMULATIVE_EXPENDITURE'
    || !resource.permittedRoots.some(root=>root.entityType==='pe_deal'&&root.entityId===b.dealId)
-   || Date.now()>=Date.parse(resource.validUntil))throw denied();
+   || !(Date.parse(resource.asOf)<=Date.now() && Date.parse(resource.knowledgeAt)<=Date.now() &&
+     Date.now()<Date.parse(resource.validUntil) && Date.now()<Date.parse(b.originalDeadlineAt)))throw denied();
  await authorizeResources(ctx,c,[resource]);
  if(!await canExerciseAuthorityTx(ctx.auth,{operation:'action',capability:'action:allocate_resource',risk:'high',
    exactAmountUsd:'0',resources:allocationPermissionResources([resource])},c))throw denied();
@@ -399,15 +404,22 @@ async function reserveFixedBudget(ctx:PeMutationContext,input:FixedPrimaryInput|
   if(Date.now()>=Date.parse(until))throw new LedgerFault(422,'PRIMARY_FIXED_BUDGET_EXPIRED');
   const envelopes=actual.map(r=>{const amount=eligibility?'1':r===cash?input.maximumMicroUsd:input.maximumCpuMicros;
    if(r.availability.length!==r.existingUse.length||r.availability.length!==r.horizon.periods+1||r.existingUse.some(n=>!/^(0|[1-9]\d*)$/.test(n)))throw new LedgerFault(422,'PRIMARY_FIXED_RESOURCE_DOMAIN_UNSUPPORTED');
-   let existing=0n;
+   // Decode each original held envelope once; a prefix must not borrow
+   // from future dates or lose an earlier uncertain attempt.
+   const heldByPeriod=r.existingUse.map(()=>0n);
+   for(const held of current.outstanding)for(const env of held.envelopes){
+    if(env.resourceId!==r.resourceId)continue;
+    if(env.unit!==r.unit||env.kind!==r.kind||!sameAllocationRef(env.horizon,r.horizon)||
+       env.quantities.length!==heldByPeriod.length||env.quantities.some(q=>!/^(0|[1-9]\d*)$/.test(q)))
+      throw new LedgerFault(422,'PRIMARY_OUTSTANDING_ENVELOPE_INCOMPATIBLE');
+    env.quantities.forEach((q,i)=>{heldByPeriod[i]=heldByPeriod[i]!+BigInt(q);});
+   }
+   let existing=0n,outstanding=0n;
    for(let period=0;period<r.availability.length;period++){
     const capacity=r.availability[period]!;
     if(capacity.basis!=='REPORTED_AVAILABLE'||capacity.amount===null||!/^(0|[1-9]\d*)$/.test(capacity.amount)||!/^(0|[1-9]\d*)$/.test(r.safetyMargin))throw new LedgerFault(422,'PRIMARY_FIXED_CAPACITY_UNKNOWN');
-    existing+=BigInt(r.existingUse[period]!);let outstanding=0n;
-    for(const held of current.outstanding)for(const env of held.envelopes.filter(e=>e.resourceId===r.resourceId)){
-     if(env.unit!==r.unit||env.kind!==r.kind||epistemicHash(env.horizon)!==epistemicHash(r.horizon)||env.quantities.some(q=>!/^(0|[1-9]\d*)$/.test(q)))throw new LedgerFault(422,'PRIMARY_OUTSTANDING_ENVELOPE_INCOMPATIBLE');
-     outstanding+=env.quantities.slice(0,period+1).reduce((a,b)=>a+BigInt(b),0n);
-    }
+    existing+=BigInt(r.existingUse[period]!);
+    outstanding+=heldByPeriod[period]!;
     if(existing+outstanding+BigInt(amount)+BigInt(r.safetyMargin)>BigInt(capacity.amount))throw new LedgerFault(409,'ORIGINAL_PORTFOLIO_PRIMARY_CAPACITY_EXHAUSTED');
    }
    return {resourceId:r.resourceId,unit:r.unit,kind:r.kind,horizon:r.horizon,quantities:[amount,...Array(r.horizon.periods).fill('0')],minimumQuantities:[amount,...Array(r.horizon.periods).fill('0')]};
@@ -441,6 +453,7 @@ async function reserveFixedBudget(ctx:PeMutationContext,input:FixedPrimaryInput|
   await c.query("INSERT INTO finnor_os.s5_reservations(tenant_id,reservation_id,allocation_digest,revision,status,envelopes) VALUES($1,$2,$3,1,'RESERVED',$4::jsonb)",[ctx.auth.tenantId,reservation.ref.id,certificate.ref.contentDigest,JSON.stringify(envelopes)]);
   await c.query('INSERT INTO finnor_os.s5_requests(tenant_id,principal_id,idempotency_key,request_digest,allocation_digest) VALUES($1,$2,$3,$4,$5)',[ctx.auth.tenantId,actor(ctx),input.idempotencyKey,digest,certificate.ref.contentDigest]);
   await c.query("INSERT INTO finnor_os.s5_history(tenant_id,subject_id,revision,operation,body) VALUES($1,$2,1,'FIXED_PRIMARY_RESERVATION',$3::jsonb)",[ctx.auth.tenantId,reservation.ref.id,JSON.stringify({problem,certificate,reservation})]);
+  if(!(Date.now()<Date.parse(until)))throw new LedgerFault(422,'PRIMARY_FIXED_BUDGET_EXPIRED');
   return {reservationRef:{owner:'S5',id:reservation.ref.id,revision:reservation.ref.version,contentDigest:reservation.ref.contentDigest},certificateRef:{owner:'S5',id:certificate.ref.id,revision:certificate.ref.version,contentDigest:certificate.ref.contentDigest}};
  });
 }
@@ -825,6 +838,7 @@ export async function commitAllocationReservation(ctx:PeMutationContext,problem:
       // S1, not the caller callback, owns the standing/configured approval proof.
       await validateExactControlApprovalsTx(ctx.auth,exact.authorityRequest,exact.approvalDecisionIds,c);
     }
+    if(!(Date.now()<Date.parse(certificate.validUntil)))throw new AllocationContractError('STALE_INPUT','Allocation backing expired during final exact check');
     if(performance.now()>=deadlineAt)throw new AllocationContractError('LIMIT_EXCEEDED','Whole allocation decision deadline exhausted during final exact check');
     const body:Omit<AllocationReservation,'ref'>={schema:'finnor.allocation-reservation.v1',certificateRef:certificate.ref,tenantId:ctx.auth.tenantId,principalId:actor(ctx),idempotencyKey:key,requestDigest:digest,createdAt:new Date().toISOString(),envelopes:check.envelopes,status:'RESERVED',revocationReason:null,revision:1,executionAuthorityGranted:false,protectedReceipt:null};
     const reservation={...body,ref:allocationRef('S5','allocation-reservation',body)};bounded(reservation);
