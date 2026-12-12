@@ -3,7 +3,9 @@
 import assert from "node:assert/strict";
 
 export async function readDispatchLedger(admin, tenant) {
-  return (await admin.query(`
+  return (
+    await admin.query(
+      `
     SELECT a.work_id, e.id AS effect_id,e.semantic_hash, o.id AS operation_id,o.operation_key,
       p.id AS attempt_id,i.id AS invocation_id,i.request_hash,
         to_char(i.request_may_have_left_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS request_may_have_left_at
@@ -13,21 +15,30 @@ export async function readDispatchLedger(admin, tenant) {
     LEFT JOIN finnor_os.business_effects e ON e.tenant_id=o.tenant_id AND e.id=o.business_effect_id
     LEFT JOIN finnor_os.domain_actions a ON a.tenant_id=e.tenant_id AND a.id=e.domain_action_id
     WHERE o.tenant_id=$1 AND i.request_may_have_left_at IS NOT NULL
-    ORDER BY i.id`,[tenant])).rows;
+    ORDER BY i.id`,
+      [tenant],
+    )
+  ).rows;
 }
 
 export function verifyDispatch(record, ledger, arrivals, allowed) {
   const s = record.settlement ?? record;
-  const writes = arrivals.filter(x => x.kind === "submission");
-  const reads = arrivals.filter(x => x.kind === "observation");
-  assert(arrivals.some(x => x.kind === "work-read"), "Missing HTTP observer");
+  const writes = arrivals.filter((x) => x.kind === "submission");
+  const reads = arrivals.filter((x) => x.kind === "observation");
+  assert(
+    arrivals.some((x) => x.kind === "work-read"),
+    "Missing HTTP observer",
+  );
   assert.equal(writes.length, allowed, "Unexpected physical submission count");
   assert.equal(ledger.length, allowed, "Unexpected durable dispatch count");
-  const marked = s.providerAttempts.filter(a => a.request_may_have_left_at);
-  const posts = s.providerCalls.filter(c => c.method === "POST");
+  const marked = s.providerAttempts.filter((a) => a.request_may_have_left_at);
+  const posts = s.providerCalls.filter((c) => c.method === "POST");
   assert.equal(marked.length, allowed);
   assert.equal(posts.length, allowed);
-  assert(reads.every(r => r.effect === s.effectId), "Different destination effect");
+  assert(
+    reads.every((r) => r.effect === s.effectId),
+    "Different destination effect",
+  );
   if (allowed === 0) {
     assert.equal(reads.length, 0);
     return;
@@ -38,7 +49,7 @@ export function verifyDispatch(record, ledger, arrivals, allowed) {
   assert.equal(entry.work_id, s.workId);
   assert.equal(entry.effect_id, s.effectId);
   assert.equal(entry.semantic_hash, s.effectHash);
-  for (const key of ["operation_id","operation_key","attempt_id","invocation_id","request_hash"]) {
+  for (const key of ["operation_id", "operation_key", "attempt_id", "invocation_id", "request_hash"]) {
     assert(entry[key] && entry[key] === marked[0][key], "Dispatch mismatch " + key);
   }
   assert.equal(entry.request_may_have_left_at, marked[0].request_may_have_left_at);

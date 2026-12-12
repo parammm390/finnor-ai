@@ -113,7 +113,7 @@ try {
   assert(!rolled.underwriting!.runs.some(r=>r.id===fixture.underwritingRunId));
   assert.equal(rolled.underwriting!.exactPin?.id,fixture.underwritingRunId);
   assert.equal(rolled.underwriting!.exactPin?.resultHash,rolled.manifest.versions.ic!.pinnedRun?.resultHash);
-  console.log(JSON.stringify({status:'PASS',orders,boundedRead:{visibleRuns:rolled.underwriting!.runs.length,exactPin:rolled.underwriting!.exactPin?.id},profile:'signed fixture HTTP; disposable PostgreSQL; independent artifact byte digests',selection:select,original:reviewed.frame.signature,replacement:changed.frame.signature,historical:historical.frame.signature,pin:evidence,staleVoteStatus:denied.status,durableVotes:votes.rows[0].n,packetBefore:reviewed.frame.ic!.packetRevision!.id,packetAfter:changed.frame.ic!.packetRevision!.id,partial:partial.body.manifest.unavailable},null,2));
+  console.log(JSON.stringify({revision:execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),status:'PASS',orders,boundedRead:{visibleRuns:rolled.underwriting!.runs.length,exactPin:rolled.underwriting!.exactPin?.id},profile:'signed fixture HTTP; disposable PostgreSQL; independent artifact byte digests',selection:select,original:reviewed.frame.signature,replacement:changed.frame.signature,historical:historical.frame.signature,pin:evidence,staleVoteStatus:denied.status,durableVotes:votes.rows[0].n,packetBefore:reviewed.frame.ic!.packetRevision!.id,packetAfter:changed.frame.ic!.packetRevision!.id,partial:partial.body.manifest.unavailable},null,2));
 } finally {
   await http?.close();
   await cluster.stop();

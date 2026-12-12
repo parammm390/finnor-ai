@@ -2,7 +2,7 @@
 // A caller supplies the original authority record, never the solver's maximum.
 import assert from "node:assert/strict";
 
-export function nominations({sites, exceptions}: {sites:number; exceptions:number}) {
+export function nominations({ sites, exceptions }: { sites: number; exceptions: number }) {
   assert(Number.isInteger(sites) && sites >= 1 && sites <= 16);
   assert(Number.isInteger(exceptions) && exceptions >= 0 && exceptions <= sites);
   const rows = [];
@@ -19,11 +19,15 @@ export function nominations({sites, exceptions}: {sites:number; exceptions:numbe
 export function comparePopulation(original: string[], producer: string[], checker: string[]) {
   const expected = new Set(original);
   assert(expected.size && expected.size === original.length, "Invalid owner roster");
-  return [producer, checker].map(rows => {
+  return [producer, checker].map((rows) => {
     const supplied = new Set(rows);
-    const missing = original.filter(id => !supplied.has(id));
-    const extra = rows.filter(id => !expected.has(id));
-    return {complete: !missing.length && !extra.length && rows.length === supplied.size,
-      missing, extra, duplicates: rows.length - supplied.size};
+    const missing = original.filter((id) => !supplied.has(id));
+    const extra = rows.filter((id) => !expected.has(id));
+    return {
+      complete: !missing.length && !extra.length && rows.length === supplied.size,
+      missing,
+      extra,
+      duplicates: rows.length - supplied.size,
+    };
   });
 }
