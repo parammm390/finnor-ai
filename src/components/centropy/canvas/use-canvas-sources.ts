@@ -7,7 +7,7 @@ import type { PeWorldRootRef } from "../pe/contracts"
 import { onBusinessInvalidation } from "../lib/business-invalidation"
 import { usePrivateRequestScope } from "../lib/use-private-request-scope"
 import { userMessage } from "../lib/user-message"
-import { affectsCanvas, canvasOwnerNames, decisionGap, stageCanvasCut, type CanvasCut } from "./canvas-read-cut"
+import { affectsCanvas, canvasOwnerNames, decisionGap, decisionVersion, stageCanvasCut, type CanvasCut } from "./canvas-read-cut"
 import type { CanvasOwner } from "../../../../finnor-os/packages/shared-types/src/canvas-cut"
 
 interface SourceState<T> { data: T | null; status: "idle" | "loading" | "ready" | "error"; error: string | null; key: string | null }
@@ -15,7 +15,7 @@ const SOURCE_REFRESH_MS = 30_000
 const ACTIVE_WORK_REFRESH_MS = 5_000
 const WORK_RETRY_MS = 10_000
 
-type Display = { scope: string; cut: CanvasCut | null; refreshing: boolean; error?: string; live?: () => boolean; generation: number; pending?: boolean }
+type Display = { recheckVote?: (signal: AbortSignal) => Promise<NonNullable<CanvasCut["ic"]>>; scope: string; cut: CanvasCut | null; refreshing: boolean; error?: string; live?: () => boolean; generation: number; pending?: boolean }
 const authorityTags = new Set(["authority", "connections", "m365"])
 const relevantTags = new Set(["work", "company-brain", "underwriting", "ic", "artifacts", "documents", "receipt", "corrections", "closing"])
 
@@ -54,6 +54,7 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
     const current = () => !disposed && isCurrent(key)
     let timer: ReturnType<typeof setTimeout>
     let shown: CanvasCut | null = null
+    let reviewedVersion: string | null = null
     let inFlight: AbortController | null = null
     let pending = false
     let generation = 0
@@ -113,9 +114,9 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
           throw new Error("An older Canvas response arrived. Refresh to verify the current records.")
         }
         const ic = staged.ic
-        const packetChanged = shown?.ic?.packetRevision?.id !== ic?.packetRevision?.id
-          || shown?.ic?.case.voteSetVersion !== ic?.case.voteSetVersion
-          || shown?.manifest.versions.projection?.authorityRevision !== staged.manifest.versions.projection?.authorityRevision
+        const version = decisionVersion(staged)
+        const packetChanged = version !== reviewedVersion
+        reviewedVersion = version
         // Use the owner's clock, subtract the full request duration and never
         // extend a membership or source beyond the next known change.
         const remaining = ic && ic.packetRevision ? nextBoundary(ic, staged.manifest.checkedAt) : Infinity
@@ -131,7 +132,28 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
         clearTimeout(expiry)
         const live = () => !stale && generation === accepted && current() && performance.now() < expires
         if (remaining < 2_147_483_647) expiry = setTimeout(() => invalidate(true), expires - performance.now())
-        setDisplay({ scope: key, cut: staged, refreshing: false, generation: accepted, live })
+        // A missed Work event need not change the IC packet. Confirm the
+        // complete decision again at the explicit submit boundary. Never
+        // replace the displayed decision from this independent read.
+        async function recheckVote(signal: AbortSignal) {
+          const stillCurrent = () => !signal.aborted && live()
+          const start = performance.now()
+          const raw = await centropyPostRead<unknown>("company-brain/canvas-cut", selection, { signal, isCurrent: stillCurrent })
+          const session = getCurrentSessionKey()
+          const viewer = session && getVerifiedWorkspaceIdentity(session)
+          if (!stillCurrent() || !viewer || typeof viewer !== "object") throw new Error("Review closed.")
+          const fresh = await stageCanvasCut(raw, selection, viewer)
+          if (!stillCurrent()) throw new Error("Review closed.")
+          if (!fresh.ic || decisionGap(fresh) || !fresh.ic.controls.recordVote
+            || decisionVersion(fresh) !== version
+            || Date.parse(fresh.manifest.checkedAt) < Date.parse(staged.manifest.checkedAt)
+            || start + nextBoundary(fresh.ic, fresh.manifest.checkedAt) <= performance.now()) {
+            if (fresh.manifest.unavailable.length || !fresh.ic) invalidate(true)
+            throw new Error("This decision changed. Check the new evidence before confirming your vote.")
+          }
+          return fresh.ic
+        }
+        setDisplay({ scope: key, cut: staged, refreshing: false, generation: accepted, live, recheckVote })
         if (staged.manifest.unavailable.includes("work")) nextDelay = WORK_RETRY_MS
         else if (ic?.case.state === "VOTING" || staged.work && !["completed", "failed", "cancelled"].includes(staged.work.work.status)) nextDelay = ACTIVE_WORK_REFRESH_MS
       } catch (cause) {
@@ -196,6 +218,7 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
     generation: visible?.generation,
     scope: key,
     isLive: visible?.live,
+    recheckVote: visible?.recheckVote,
     withdraw: () => { if (isCurrent(key)) withdraw.current?.() },
     signature: cut?.signature ?? null,
     checkedAt: cut?.manifest.checkedAt,

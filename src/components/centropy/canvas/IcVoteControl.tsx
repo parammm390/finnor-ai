@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState } from "react"
 import { ArrowRight, ShieldCheck } from "lucide-react"
 import { z } from "zod"
-import { centropyGet, centropyPost } from "@/components/centropy/lib/api"
+import { centropyPost } from "@/components/centropy/lib/api"
 import type { IcWorkspace } from "@/components/centropy/product/contracts"
 import { IC_VOTE_CHOICES, icVoteBasis, sameVoteBasis, type IcVoteBasis, type IcVoteChoice } from "./ic-vote-model"
 import { userMessage } from "../lib/user-message"
@@ -17,7 +17,7 @@ const VoteResponseSchema = z.object({
 type Review = { generation: number; basis: IcVoteBasis; choice: IcVoteChoice; rationale: string; idempotencyKey: string }
 const label = (value: string) => value.replaceAll("_", " ").toLowerCase()
 
-export function IcVoteControl({ workspace, writable, generation = 0, isLive, onRefresh }: { generation?: number; isLive?: () => boolean; workspace: IcWorkspace; writable: boolean; onRefresh: () => void }) {
+export function IcVoteControl({ workspace, writable, generation = 0, isLive, recheckVote, onRefresh }: { recheckVote?: (signal: AbortSignal) => Promise<IcWorkspace>; generation?: number; isLive?: () => boolean; workspace: IcWorkspace; writable: boolean; onRefresh: () => void }) {
   const [choice, setChoice] = useState<IcVoteChoice | "">("")
   const [rationale, setRationale] = useState("")
   const [reviewed, setReviewed] = useState<Review | null>(null)
@@ -51,12 +51,15 @@ export function IcVoteControl({ workspace, writable, generation = 0, isLive, onR
     setBusy(true)
     setError(null)
     setNotice(null)
+    let submitted = false
     try {
-      const fresh = await centropyGet<IcWorkspace>(`private-equity/ic/cases/${currentReview.basis.caseId}`, undefined, signal)
+      if (!recheckVote) throw new Error("Reopen the committee decision to verify the complete review.")
+      const fresh = await recheckVote(signal)
       if (signal.aborted || (isLive && !isLive())) return
       if (fresh.viewer?.employeeId !== workspace.viewer.employeeId || fresh.case?.tenantId !== workspace.case.tenantId || fresh.case?.id !== currentReview.basis.caseId) throw new Error("The IC read did not return the reviewed case.")
       const next = icVoteBasis(fresh).basis
       if (!next || !sameVoteBasis(next, currentReview.basis)) throw new Error("The official voting basis or your eligibility changed. Refresh and review again.")
+      submitted = true
       const result = VoteResponseSchema.parse(await centropyPost<unknown>(`private-equity/ic/cases/${currentReview.basis.caseId}/votes`, {
         recommendationId: currentReview.basis.recommendationId, memoId: currentReview.basis.memoId,
         underwritingRunId: currentReview.basis.underwritingRunId, expectedVotingBasisVersion: currentReview.basis.votingBasisVersion,
@@ -71,7 +74,11 @@ export function IcVoteControl({ workspace, writable, generation = 0, isLive, onR
       onRefresh()
     } catch (cause) {
       if (signal.aborted) return
-      setError(`${userMessage(cause, "The vote could not be verified.")} If the request may have reached the server, refresh the case before retrying.`)
+      setReviewed(null)
+      setAcknowledged(false)
+      setError(submitted
+        ? `${userMessage(cause, "The vote could not be verified.")} If the request may have reached the server, refresh the case before retrying.`
+        : "No vote sent. The decision needs a fresh review. Your draft is still here.")
       onRefresh()
     } finally { setBusy(false); lock.current = false }
   }

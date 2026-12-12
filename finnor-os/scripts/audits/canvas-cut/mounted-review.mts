@@ -291,6 +291,21 @@ try {
     await rationale.fill('Verify the cited payment term');
     await vote.getByRole('button',{name:'Review official vote'}).click();
     await vote.getByRole('checkbox').check();
+    // The IC packet itself stays eligible while a selected Work commit is
+    // missed by the notification channel. A stale confirmation cannot travel.
+    const oldCut=await page.locator('[data-canvas-cut]').getAttribute('data-canvas-cut');
+    await event(fixture.workId);
+    const retryAt=performance.now();
+    await vote.getByRole('button',{name:'Record my vote'}).click();
+    await expect(page.locator('[data-canvas-cut]')).not.toHaveAttribute('data-canvas-cut',oldCut!);
+    assert.equal(calls.filter(c=>c.endsWith('/votes')).length,0,'Confirmation crossed a missed Work revision');
+    await ready();
+    await expect(choice).toHaveValue('DEFER');
+    await expect(rationale).toHaveValue('Verify the cited payment term');
+    await vote.getByRole('button',{name:'Review official vote'}).click();
+    await vote.getByRole('checkbox').check();
+    const retryMs=performance.now()-retryAt;
+    await event(unrelated);
     const saved=page.waitForResponse(r=>r.url().endsWith('/votes'));
     await vote.getByRole('button',{name:'Record my vote'}).click();
     const result=await saved;
@@ -337,7 +352,7 @@ try {
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({status:'PASS',profile:'Disposable database, signed loopback, authored thread and Next navigation, scripted reviewer',
       firstOpenMs,slowOpenMs,slowWithinFiveSeconds:slowOpenMs<=5000,initialJs,initialCalls,disclosureMs,disclosureJs,orders:times.length,
-      gatedRefreshP99Ms:Math.max(...times),automationMs,workbookWriteMs:acknowledged-start,refreshedMs,
+      gatedRefreshP99Ms:Math.max(...times),retryMs,automationMs,workbookWriteMs:acknowledged-start,refreshedMs,
       peerCanVote,selectedEvents:100,otherEvents:100,burstReads:2,jsBytes,requests:calls.length,
       cutCount:cuts.length,cutBytes:sizes.reduce((a,b)=>a+b,0),refused:1,corrupted:2},null,2));
   } catch(error) {

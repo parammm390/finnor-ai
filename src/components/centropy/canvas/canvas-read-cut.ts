@@ -201,6 +201,23 @@ export async function stageCanvasCut(raw: unknown, selection: CanvasSelection, v
   return { signature, manifest, work, projection, underwriting, ic: ic ? { ...ic, canvasEvidence: versions.ic?.evidence ?? null } : null }
 }
 
+/** Checksums include the time of the read. Compare the actual owner versions
+ * instead, so an unchanged read neither consumes nor cancels confirmation.
+ * Use the full projection dependency list, including the selected employee's
+ * visible links. A Work revision alone does not move the IC packet. */
+export function decisionVersion(cut: CanvasCut) {
+  const { work, projection, underwriting, ic } = cut.manifest.versions
+  return JSON.stringify([
+    cut.manifest.selection, cut.manifest.unavailable,
+    work && [work.id, work.eventSequence, work.planRevision, work.committeeCaseId, work.reviewDocuments],
+    projection && [projection.authorityRevision, projection.records, projection.documents, projection.visibleWorkIds],
+    underwriting && [underwriting.investmentCaseId, underwriting.investmentCaseVersion, underwriting.runs],
+    ic && [ic.caseId, ic.caseVersion, ic.caseRecordVersion, ic.caseRecordHash, ic.voteSetVersion, ic.votingBasisVersion,
+      ic.configId, ic.packetRevisionId, ic.memoId, ic.recommendationId, ic.pinnedRun, ic.decisionId, ic.evidence?.revision],
+    cut.ic?.viewer.employeeId, cut.ic?.controls.recordVote,
+  ])
+}
+
 /** Keep lawful partial reads independently inspectable. Never let a
  * selected Work borrow another case's eligible controls. */
 export function decisionGap(cut: CanvasCut): string | null {
