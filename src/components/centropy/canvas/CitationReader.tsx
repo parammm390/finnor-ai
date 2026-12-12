@@ -17,10 +17,9 @@ const pageSchema = z.object({
 
 export async function readCitation(ref: Citation, signal: AbortSignal) {
   const { documentId, documentVersionId: versionId, anchorId, anchorHash } = ref
-  const path = `documents/${documentId}/artifact`
   const [meta, page] = await Promise.all([
-    centropyGet(path, { versionId }, signal).then(value => metaSchema.parse(value)),
-    centropyGet(`${path}/ir/${versionId}`, { id: anchorId, limit: "2" }, signal).then(value => pageSchema.parse(value)),
+    centropyGet(`documents/${documentId}/artifact`, { versionId }, signal).then(value => metaSchema.parse(value)),
+    centropyGet(`documents/${documentId}/artifact/ir/${versionId}`, { id: anchorId, limit: "2" }, signal).then(value => pageSchema.parse(value)),
   ])
   const node = page.nodes[0]
   if (meta.documentId !== documentId || meta.document.id !== documentId || meta.version.id !== versionId

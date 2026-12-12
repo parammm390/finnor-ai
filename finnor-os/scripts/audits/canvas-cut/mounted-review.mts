@@ -2,7 +2,7 @@
  * Never reads a pre-existing database or sends a provider effect. */
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {randomUUID} from 'node:crypto';
+import {randomUUID, createHash} from 'node:crypto';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
 import {build} from 'esbuild';
@@ -73,6 +73,23 @@ try {
   const pinOf=(result:typeof reviewed)=>result.frame.manifest.versions.ic!.evidence!.documents.find(d=>d.documentId===artifact.documentId)!;
   assert.equal(pinOf(reviewed).pinnedVersionId,artifact.version.id);
   assert.equal(pinOf(reviewed).currentVersionId,artifact.version.id);
+  // This optional lane runs on the unmodified joined route. Its absence
+  // on a seed-only checkout must stay observable to the integrator.
+  if (process.env.FINNOR_TEST_CANVAS_JOIN === '1') {
+    const fence = reviewed.frame.ic!.reviewedWork;
+    assert(fence, 'The shared Canvas route has not enabled the Work precondition');
+    assert.equal(fence.workId, fixture.workId);
+    await cluster.admin.query(`INSERT INTO finnor_os.work_events
+      (tenant_id,work_id,seq,event_type,to_status)
+      SELECT tenant_id,id,COALESCE((SELECT max(seq) FROM finnor_os.work_events WHERE work_id=$1),0)+1,
+        'review_observation',status FROM finnor_os.works WHERE id=$1`, [fixture.workId]);
+    const stale = await http.request(icPath+'/votes',{...pinned, expectedVotingBasisVersion:reviewed.frame.ic!.case.votingBasisVersion,
+      expectedPacketRevision:reviewed.frame.ic!.packetRevision!.id, reviewedWork:fence, choice:'DEFER', idempotencyKey:randomUUID()});
+    assert.equal(stale.status,409,JSON.stringify(stale.body));
+    assert.equal((await cluster.admin.query('SELECT id FROM finnor_os.pe_ic_votes WHERE tenant_id=$1 AND ic_case_id=$2',
+      [fixture.tenantId,fixture.icCaseId])).rowCount,0);
+    console.log('Write owner rejected a changed Work after the last read');
+  }
   // The shell needs a thread and a Next navigation adapter. Business reads,
   // identity, the committee write and every evidence request use signed HTTP.
   const fixtureHttp=http;
@@ -106,6 +123,59 @@ try {
   const allowed=new Set(['GET me','POST '+aggregate,'GET '+icPath,'POST '+icPath+'/votes',
     'GET '+doc,'GET '+doc+'/ir/'+artifact.version.id]);
   const calls:string[]=[], cuts:string[]=[], sizes:number[]=[], errors:string[]=[];
+  // Independently observe the fixture's decision facts in PostgreSQL rather
+  // than reusing stageCanvasCut or the presenter to decide what is correct.
+  type Expected={ packet:string; basis:string; eligible:boolean; rationale:string; historical:boolean; head:string; seq:number|null };
+  const witnesses=new Map<string,Expected>();
+  const invalid=new Set<string>();
+  const timings:number[]=[];
+  async function witness(data:Record<string,any>) {
+    const { versions, checkedAt }=data.manifest;
+    if (!versions.ic || !versions.work || !versions.underwriting) return;
+    const start=performance.now();
+    const observed=(await cluster.admin.query(`
+      SELECT c.version,c.vote_set_version,c.voting_basis_version,c.state,c.current_recommendation_id,c.current_memo_id,
+        c.primary_underwriting_run_id, r.rationale, u.input_hash,u.result_hash,i.version AS investment_version,
+        h.version_id, v.byte_sha256, m.voting_eligible AND m.effective_from <= $6
+          AND (m.effective_until IS NULL OR $6 < m.effective_until) AND person.status='active' AS eligible,
+        EXISTS (SELECT 1 FROM finnor_os.pe_ic_votes vote WHERE vote.tenant_id=c.tenant_id AND vote.ic_case_id=c.id
+          AND vote.employee_id=m.employee_id AND vote.voting_basis_version=c.voting_basis_version) AS voted,
+        (SELECT max(seq) FROM finnor_os.work_events WHERE tenant_id=c.tenant_id AND work_id=$4) AS seq
+      FROM finnor_os.pe_ic_cases c
+      JOIN finnor_os.pe_ic_recommendations r ON r.tenant_id=c.tenant_id AND r.id=c.current_recommendation_id
+      JOIN finnor_os.pe_investment_cases i ON i.tenant_id=c.tenant_id AND i.id=c.investment_case_id
+      JOIN finnor_os.underwriting_runs u ON u.tenant_id=c.tenant_id AND u.id=c.primary_underwriting_run_id
+      JOIN finnor_os.pe_ic_committee_membership_versions m ON m.tenant_id=c.tenant_id
+        AND m.committee_config_version_id=c.committee_config_version_id AND m.employee_id=$3
+      JOIN finnor_os.users person ON person.tenant_id=c.tenant_id AND person.id=m.employee_id
+      JOIN finnor_os.document_version_heads h ON h.tenant_id=c.tenant_id AND h.document_id=$5
+        AND h.kind='current' AND h.head_key='default'
+      JOIN finnor_os.document_versions v ON v.tenant_id=h.tenant_id AND v.id=h.version_id
+      WHERE c.tenant_id=$1 AND c.id=$2`,[fixture.tenantId,fixture.icCaseId,fixture.ownerId,fixture.workId,
+        artifact.documentId,checkedAt])).rows[0];
+    assert(observed);
+    const mv=versions.ic, pin=mv.evidence.documents.find((r:{documentId:string})=>r.documentId===artifact.documentId);
+    assert.equal(mv.caseVersion,observed.version);
+    assert.equal(mv.voteSetVersion,observed.vote_set_version);
+    assert.equal(mv.recommendationId,observed.current_recommendation_id);
+    assert.equal(mv.memoId,observed.current_memo_id);
+    assert.equal(mv.pinnedRun.id,observed.primary_underwriting_run_id);
+    assert.equal(mv.pinnedRun.inputHash,observed.input_hash);
+    assert.equal(mv.pinnedRun.resultHash,observed.result_hash);
+    assert.equal(versions.underwriting.investmentCaseVersion,observed.investment_version);
+    assert.equal(versions.work.eventSequence,observed.seq);
+    assert.equal(pin.pinnedContentHash,createHash('sha256').update(bytes1).digest('hex'));
+    assert.equal(pin.currentVersionId,observed.version_id);
+    assert.equal(pin.currentContentHash,observed.byte_sha256);
+    const historical=observed.version_id!==artifact.version.id;
+    const eligible=observed.eligible && !observed.voted && !historical && observed.state==='VOTING';
+    assert.equal(data.sources.ic.controls.recordVote,eligible);
+    const opened=reviewed.frame.ic!.packetRevision!.id;
+    assert.equal(mv.packetRevisionId===opened,!historical);
+    witnesses.set(data.signature,{ packet:mv.packetRevisionId,basis:opened,eligible,historical,
+      head:observed.version_id,seq:observed.seq,rationale:observed.rationale });
+    timings.push(performance.now()-start);
+  }
   let jsBytes=0, mode:'live'|'missing'|'duplicate'|'delay'='live';
   let release=()=>{}, reached=()=>{};
   const host=createServer(async(req,res)=>{
@@ -139,6 +209,8 @@ try {
       const data=await upstream.json() as Record<string,any>;
       if(path===aggregate && upstream.ok && data.manifest.selection.workId && data.manifest.selection.root) {
         cuts.push(data.signature);sizes.push(Buffer.byteLength(JSON.stringify(data)));
+        if(mode==='missing'||mode==='duplicate') invalid.add(data.signature);
+        else await witness(data);
         if(mode==='missing') delete data.sources.ic;
         if(mode==='duplicate') data.sources.underwriting.runs.push(data.sources.underwriting.runs[0]);
         if(mode==='delay') { reached();await new Promise<void>(yes=>{release=yes;}); }
@@ -156,6 +228,22 @@ try {
     page.on('pageerror',error=>errors.push(error.message));
     // Intercept only the four complete payload digests at the actual atomic
     // admission point. No reimplementation of the hook, renderer or validator.
+    const frames:{ signature:string; state:string; packet:string; enabled:boolean; text:string }[]=[];
+    await page.exposeFunction('captureDecision',(frame:typeof frames[number])=>frames.push(frame));
+    await page.addInitScript({content:`
+      let previous='';
+      function observe() {
+        const review=document.querySelector('[aria-label="Decision review"]');
+        if (!review) { previous='';return; }
+        const signature=review.closest('[data-canvas-cut]')?.dataset.canvasCut;
+        const enabled=!!review.querySelector('.ct-ic-vote__primary:not(:disabled)');
+        const frame={signature,state:review.dataset.reviewState,packet:review.dataset.packet,enabled,text:review.innerText};
+        const value=JSON.stringify(frame);
+        if(value!==previous) { previous=value;void window.captureDecision(frame); }
+      }
+      const watch=()=>{observe();requestAnimationFrame(watch);};
+      requestAnimationFrame(watch);
+    `});
     await page.addInitScript(()=>{
       const native=crypto.subtle.digest.bind(crypto.subtle);
       const pending=new Map<string,()=>void>();
@@ -200,6 +288,15 @@ try {
     await page.keyboard.press('Escape');await expect(cite).toBeFocused();
     assert.equal(page.url(),route);
     const disclosureJs=jsBytes-initialJs;
+    await page.setViewportSize({width:390,height:844});
+    const pane=page.getByRole('group',{name:'Workspace view'}).getByRole('button',{name:'Canvas',exact:true});
+    await pane.click();
+    await expect(pane).toHaveAttribute('aria-pressed','true');
+    await cite.focus();await page.keyboard.press('Enter');
+    await expect(anchor).toContainText(artifact.version.id);
+    assert(await anchor.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await page.keyboard.press('Escape');await expect(cite).toBeFocused();
+    await page.setViewportSize({width:1440,height:1000});
     function orders(owners:string[]):string[][] {
       return owners.length?owners.flatMap(owner=>orders(owners.filter(k=>k!==owner)).map(tail=>[owner,...tail])):[[]];
     }
@@ -250,6 +347,16 @@ try {
         SELECT tenant_id,id,COALESCE((SELECT max(seq) FROM finnor_os.work_events WHERE work_id=$1),0)+1,
           'review_observation',status FROM finnor_os.works WHERE id=$1 RETURNING seq`,[id])).rows[0].seq;
     }
+    const normalAt=cuts.length;
+    await event(unrelated);
+    await event(fixture.workId);
+    const ordinary=performance.now();
+    await changed(['works/'+unrelated,'works/'+fixture.workId]);
+    await expect.poll(()=>cuts.length-normalAt).toBeGreaterThanOrEqual(1);
+    await ready();
+    const normalMs=performance.now()-ordinary;
+    const normalReads=cuts.length-normalAt;
+    assert.equal(normalReads,1);
     const before=cuts.length;
     const signals:string[]=[];
     let seq=0;
@@ -261,12 +368,31 @@ try {
     await changed(signals.filter((_,i)=>i%2===0));
     await ready();
     assert.equal(cuts.length,before);
+    const loaded=performance.now();
     await changed(signals);
-    await expect.poll(()=>cuts.length-before).toBeGreaterThanOrEqual(2);
+    await expect.poll(()=>cuts.length-before).toBe(1);
     await ready();
-    assert.equal(cuts.length-before,2);
+    const loadedMs=performance.now()-loaded;
+    const burstReads=cuts.length-before;
+    assert.equal(burstReads,1);
     const afterBurst=await read();
     assert.equal(afterBurst.frame.manifest.versions.work!.eventSequence,seq);
+    // Hold an older snapshot until a selected notification arrives in
+    // a different browser task. The second read must still happen exactly once.
+    const ahead=cuts.length;
+    const arrived=new Promise<void>(ok=>{reached=ok;});
+    mode='delay';
+    await refresh();await arrived;
+    const delayed=cuts.at(-1)!;
+    await event(unrelated);
+    seq=await event(fixture.workId);
+    await changed(signals);
+    mode='live'; release();
+    await expect.poll(()=>cuts.length-ahead).toBe(2);
+    await ready();
+    assert.equal(cuts.length-ahead,2);
+    assert.equal(witnesses.get(cuts.at(-1)!)?.seq,seq);
+    assert(!frames.some(f=>f.signature===delayed));
     for(const fault of ['missing','duplicate'] as const){
       mode=fault;
       await refresh();
@@ -350,10 +476,30 @@ try {
     await expect(review).toHaveCount(0);release();await refusal;
     await expect(page.locator('[data-canvas-cut]')).toHaveCount(0);
     assert.deepEqual(errors,[]);
+    assert(frames.length>=24);
+    for(const frame of frames) {
+      assert(!invalid.has(frame.signature),'Malformed response reached a frame');
+      const expected=witnesses.get(frame.signature);
+      assert(expected,'No durable readback for visible decision');
+      assert.equal(frame.packet,expected.packet);
+      assert(frame.text.includes(expected.rationale),'Recommendation disagreed with the decision');
+      if(frame.enabled || frame.state==='vote') assert(expected.eligible,'Ineligible vote displayed');
+      if(expected.historical) {
+        assert(frame.text.includes(expected.head.slice(-8)));
+        assert.equal(frame.enabled,false);
+      }
+    }
+    assert(frames.some(f=>witnesses.get(f.signature)?.historical && f.text.includes('Historical vote')));
+    const evidence=frames.map(({signature,packet,state,enabled})=>({
+      signature,packet,state,enabled,...witnesses.get(signature) && {seq:witnesses.get(signature)!.seq,
+        eligible:witnesses.get(signature)!.eligible,historical:witnesses.get(signature)!.historical},
+    }));
+    if (process.env.FINNOR_TEST_FRAME_TRACE==='1') console.log('DECISION_TRACE '+JSON.stringify(evidence));
     console.log(JSON.stringify({status:'PASS',profile:'Disposable database, signed loopback, authored thread and Next navigation, scripted reviewer',
-      firstOpenMs,slowOpenMs,slowWithinFiveSeconds:slowOpenMs<=5000,initialJs,initialCalls,disclosureMs,disclosureJs,orders:times.length,
+      renderedTransitions:frames.length,verifiedSnapshots:witnesses.size,independentSqlMs:timings.reduce((a,b)=>a+b,0),
+      normalReads,normalMs,loadedMs,firstOpenMs,slowOpenMs,slowWithinFiveSeconds:slowOpenMs<=5000,initialJs,initialCalls,disclosureMs,disclosureJs,orders:times.length,
       gatedRefreshP99Ms:Math.max(...times),retryMs,automationMs,workbookWriteMs:acknowledged-start,refreshedMs,
-      peerCanVote,selectedEvents:100,otherEvents:100,burstReads:2,jsBytes,requests:calls.length,
+      peerCanVote,selectedEvents:100,otherEvents:100,burstReads,inFlightRetries:1,jsBytes,requests:calls.length,
       cutCount:cuts.length,cutBytes:sizes.reduce((a,b)=>a+b,0),refused:1,corrupted:2},null,2));
   } catch(error) {
     console.error({errors,cuts:cuts.length,last:calls.slice(-6)});

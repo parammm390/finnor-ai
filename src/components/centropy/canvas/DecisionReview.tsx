@@ -1,5 +1,6 @@
 "use client"
 
+import type { ReviewedWorkspace } from "./canvas-read-cut"
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react"
 import type { IcWorkspace, UnderwritingWorkspace, WorkAggregateView } from "../product/contracts"
 import { reviewFacts, words, type Citation } from "./decision-review"
@@ -12,7 +13,7 @@ function At({ time }: { time: string }) {
   return <time dateTime={time}>{new Date(time).toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC")}</time>
 }
 
-function SourceDialog({ citation, live, close }: { citation: Citation; live?: () => boolean; close: () => void }) {
+export function SourceDialog({ citation, live, close }: { citation: Citation; live?: () => boolean; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
     const element = dialog.current!
@@ -29,7 +30,7 @@ function SourceDialog({ citation, live, close }: { citation: Citation; live?: ()
   </dialog>
 }
 
-export type ReviewState = { recheckVote?: (signal: AbortSignal) => Promise<IcWorkspace>; href: string | null; historical: boolean; canVote: boolean; generation?: number; isLive?: () => boolean; withdraw?: () => void; gap?: string | null }
+export type ReviewState = { recheckVote?: (signal: AbortSignal) => Promise<ReviewedWorkspace>; href: string | null; historical: boolean; canVote: boolean; generation?: number; isLive?: () => boolean; withdraw?: () => void; gap?: string | null }
 
 export function DecisionReview({ ic, underwriting, work, review, ready, onRefresh, onGovernance }: {
   ic: IcWorkspace; underwriting?: UnderwritingWorkspace | null; work?: WorkAggregateView | null
@@ -47,8 +48,8 @@ export function DecisionReview({ ic, underwriting, work, review, ready, onRefres
   const recommendation = ic.currentRecommendation
   const changes = ic.canvasEvidence?.documents.filter(row => row.currentVersionId && row.currentVersionId !== row.pinnedVersionId) ?? []
   const current = inspection && inspection.generation === review.generation && citations.some(ref =>
-    ref.anchorHash === inspection.ref.anchorHash && ref.documentVersionId === inspection.ref.documentVersionId && ref.anchorId === inspection.ref.anchorId)
-  const controls = Object.keys(ic.controls).filter(key => ic.controls[key] && (key !== "recordVote" || canVote))
+    ref.documentId === inspection.ref.documentId && ref.anchorHash === inspection.ref.anchorHash && ref.documentVersionId === inspection.ref.documentVersionId && ref.anchorId === inspection.ref.anchorId)
+  const controls = Object.keys(ic.controls).filter(key => ic.controls[key] === true && (key !== "recordVote" || canVote))
   return <section aria-label="Decision review" className="ct-review" data-packet={ic.packetRevision?.id} data-review-state={canVote ? "vote" : canRenew ? "renew" : "inspect"}>
     <div className="ct-review__lead">
       <p className="ct-eyebrow">{review.historical ? "HISTORICAL REVIEW" : previous ? "PACKET CHANGED" : "COMMITTEE REVIEW"} · <At time={ic.asOf} /></p>
@@ -66,8 +67,9 @@ export function DecisionReview({ ic, underwriting, work, review, ready, onRefres
         ? "You may " + controls.map(words).join(", ") + "." : "No current action verified for you."}
         {ic.conditions.filter(item => item.required && item.ownerEmployeeId && item.state === "PENDING").map(item =>
           <p key={item.id}>{item.title} · {item.ownerEmployeeId === ic.viewer.employeeId ? "You" : item.ownerEmployeeId}</p>)}</dd></div>
-      <div><dt>Time limit</dt><dd>{boundaries.length ? boundaries.map(({at,label},i) => <p key={i}>{label} · <At time={at} /></p>) : "No binding date supplied."}
-        <p>Last safe start is unverified.</p></dd></div>
+      <div><dt>Next deadline</dt><dd>{boundaries.length ? boundaries.map(({at,label},i) => <p key={i}>
+        {Date.parse(at) <= Date.parse(ic.asOf) ? "Elapsed · " : ""}{label} · <At time={at} /></p>) : "No binding date supplied."}
+        <p>No verified lead time for a safe start.</p></dd></div>
       <div><dt>Nearest failing alternative</dt><dd>{failure && visible ? <details><summary>{failure.failures[0].message} · {failure.changed.length} changed inputs</summary>
         <p>Fewest changed inputs among evaluated runs in this model and time. This comparison changes no records.</p>
         <p>{failure.changed.join(", ")} · {failure.run.id}</p>

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { bindCanvasChoices, type CanvasChoices } from "./canvas-choices";
 import { channel } from "node:diagnostics_channel";
 import type { PoolClient } from "pg";
 import { reconcileWorkStatus, withReadSavepoint, withTenantTransaction, workAggregate } from "@finnor/db";
@@ -24,7 +25,12 @@ const runRef = (run: Record<string, unknown>): RunRef => ({
   id: String(run.id), modelVersionId: String(run.modelVersionId), inputHash: String(run.inputHash), resultHash: String(run.resultHash),
 });
 
-export async function readCanvasCut(ctx: PeMutationContext, selection: Selection, signal: AbortSignal) {
+type OwnerReads = {
+  commercialReview?: (auth: PeMutationContext["auth"], workId: string, signal: AbortSignal) => Promise<unknown>;
+  workVoteFence?: true;
+};
+
+export async function readCanvasCut(ctx: PeMutationContext, selection: Selection, signal: AbortSignal, owners: OwnerReads = {}) {
   const { auth } = ctx;
   const tenantId = auth.tenantId;
   const { root, workId } = selection;
@@ -42,6 +48,12 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
     } catch (error) { withheld("work", error); }
   }
   signal.throwIfAborted();
+  // A conditional comparison is useful only on a current, selected deal.
+  // Do the independent owner's work outside the snapshot. Read its exact
+  // bindings back in both transactions before including it in Work's digest.
+  const proposed = workId && !past && root?.entityType === "pe_deal" && !unavailable.has("work") && owners.commercialReview
+    ? await owners.commercialReview(auth, workId, signal).catch(() => null) : null;
+  signal.throwIfAborted();
   const snapshot = await withTenantTransaction(tenantId,
     { userId: auth.userId, isolation: "repeatable read", readOnly: true }, async (db, client) => {
       const observed = await client.query<{ checkedAt: string }>(
@@ -52,7 +64,7 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
         const value = await workAggregate(tenantId, workId, db);
         if (!value) return withheld("work");
         await authorizeWorkAnswer(auth, workId, value, client);
-        return { ...value, standingSettlement: await readStandingSettlement(tenantId, workId, requestEmployee(auth), db), documentReview: undefined as Awaited<ReturnType<typeof readWorkDocumentReview>>["documentReview"], outcomePack: await readWorkOutcomePack(db, tenantId, workId) };
+        return { ...value, canvasChoices: undefined as CanvasChoices | undefined, standingSettlement: await readStandingSettlement(tenantId, workId, requestEmployee(auth), db), documentReview: undefined as Awaited<ReturnType<typeof readWorkDocumentReview>>["documentReview"], outcomePack: await readWorkOutcomePack(db, tenantId, workId) };
       }).catch(error => withheld("work", error)) : null;
       const workHead = work && work.read.complete ? work.events.at(-1)?.seq ?? null
         : work ? (await client.query<{ seq: number }>(
@@ -163,7 +175,7 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
         work = await withReadSavepoint(client, async () => {
           await requireVisibleWork(auth, candidate.work.id, db);
           await authorizeWorkAnswer(auth, candidate.work.id, candidate, client);
-          if (snapshot.decision?.committee) {
+          if (snapshot.decision?.committee || proposed) {
             const head = await client.query<{ seq: number }>(
               "SELECT seq FROM finnor_os.work_events WHERE tenant_id=$1 AND work_id=$2 ORDER BY seq DESC LIMIT 1",
               [tenantId, candidate.work.id]);
@@ -212,12 +224,53 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
           underwriting = workspace;
         }
       }
+      if (proposed && work?.read.complete && graph && graph.projection.beliefView && !past) {
+        const plan = work.planRevisions.at(-1);
+        const choices = bindCanvasChoices(proposed, {
+          tenantId, employeeId: requestEmployee(auth) ?? "", workId: work.work.id, checkedAt: snapshot.checkedAt,
+          authorityRevision: graph.projection.beliefView.rights.revision,
+          plans: work.planRevisions,
+          documents: graph.bundle.world.documents.map(doc => ({
+            documentId: string(doc.id) ?? '', versionId: string(doc.currentVersionId), contentHash: string(doc.currentContentHash),
+          })),
+        });
+        if (choices && plan && plan.plannerAttemptId === choices.plannerAttemptId && plan.workInputId === choices.workInputId
+          && plan.objectiveLoopId === choices.objectiveLoopId) {
+          const valid = await withReadSavepoint(client, async () => {
+            const { remaining, documentId, versionId, planRevisionId, workId, employeeId, deadlineAt, latestExclusive } = choices;
+            const row = await client.query(`
+              SELECT 1 FROM finnor_os.work_plan_revisions p
+              JOIN finnor_os.work_objective_loops l ON l.tenant_id=p.tenant_id AND l.id=p.objective_loop_id AND l.work_id=p.work_id
+              JOIN finnor_os.works w ON w.tenant_id=p.tenant_id AND w.id=p.work_id
+              WHERE p.tenant_id=$1 AND p.work_id=$2 AND p.id=$3 AND p.status='active'
+                AND p.work_input_id=finnor_os.current_work_input_id(p.tenant_id,p.work_id)
+                AND p.semantic_hash=$4 AND coalesce(w.current_owner_id,w.created_by)=$5
+                AND w.status NOT IN ('failed','completed','cancelled')
+                AND l.state IN ('continue','waiting','awaiting_approval') AND l.deadline_at=$6::timestamptz
+                AND l.max_steps-l.step_count=$7 AND l.max_queries-l.query_count=$8
+                AND l.max_actions-l.action_count=$9 AND l.max_estimated_cost_micros-l.reserved_estimated_cost_micros=$10
+                AND l.revision::text=p.planning_snapshot->'sourcingDecision'->>'objectiveRevision'
+                AND p.planning_snapshot->'sourcingDecision'->>'digest'=$11 AND clock_timestamp()<$12::timestamptz
+                AND EXISTS (SELECT 1 FROM finnor_os.document_version_heads h
+                  WHERE h.tenant_id=p.tenant_id AND h.document_id=$13 AND h.version_id=$14
+                  AND h.kind='current' AND h.head_key='default')`,
+              [tenantId, workId, planRevisionId, plan.semanticHash, employeeId, deadlineAt,
+                remaining.steps, remaining.queries, remaining.actions, remaining.estimatedCostMicros,
+                choices.decisionDigest, latestExclusive, documentId, versionId]);
+            return row.rowCount === 1;
+          }).catch(() => false);
+          if (valid) work = { ...work, canvasChoices: choices };
+        }
+      }
       return { work, workReview, graph, underwriting, committee };
     });
   signal.throwIfAborted();
 
   const projection = graph?.projection ?? null;
-  const ic = committee?.ic ?? null;
+  const ic = committee?.ic && owners.workVoteFence && !past && work && projection?.beliefView
+    ? { ...committee.ic, reviewedWork: { workId: work.work.id, eventSequence: snapshot.workHead,
+      planRevision: work.planRevisions.at(-1)?.revision ?? null, authorityRevision: projection.beliefView.rights.revision } }
+    : committee?.ic ?? null;
   const selectedCase = graph ? snapshot.decision?.underwritingVersion ?? null : null;
   const sources = { work, projection, underwriting, ic };
   const manifest = CanvasCutManifestSchema.parse({

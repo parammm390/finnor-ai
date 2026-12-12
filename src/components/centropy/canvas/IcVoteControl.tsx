@@ -1,6 +1,7 @@
 "use client"
 
 import { useLayoutEffect, useRef, useState } from "react"
+import type { ReviewedWorkspace } from "./canvas-read-cut"
 import { ArrowRight, ShieldCheck } from "lucide-react"
 import { z } from "zod"
 import { centropyPost } from "@/components/centropy/lib/api"
@@ -17,7 +18,7 @@ const VoteResponseSchema = z.object({
 type Review = { generation: number; basis: IcVoteBasis; choice: IcVoteChoice; rationale: string; idempotencyKey: string }
 const label = (value: string) => value.replaceAll("_", " ").toLowerCase()
 
-export function IcVoteControl({ workspace, writable, generation = 0, isLive, recheckVote, onRefresh }: { recheckVote?: (signal: AbortSignal) => Promise<IcWorkspace>; generation?: number; isLive?: () => boolean; workspace: IcWorkspace; writable: boolean; onRefresh: () => void }) {
+export function IcVoteControl({ workspace, writable, generation = 0, isLive, recheckVote, onRefresh }: { recheckVote?: (signal: AbortSignal) => Promise<ReviewedWorkspace>; generation?: number; isLive?: () => boolean; workspace: IcWorkspace; writable: boolean; onRefresh: () => void }) {
   const [choice, setChoice] = useState<IcVoteChoice | "">("")
   const [rationale, setRationale] = useState("")
   const [reviewed, setReviewed] = useState<Review | null>(null)
@@ -64,6 +65,7 @@ export function IcVoteControl({ workspace, writable, generation = 0, isLive, rec
         recommendationId: currentReview.basis.recommendationId, memoId: currentReview.basis.memoId,
         underwritingRunId: currentReview.basis.underwritingRunId, expectedVotingBasisVersion: currentReview.basis.votingBasisVersion,
         expectedPacketRevision: currentReview.basis.packetRevisionId,
+        ...(fresh.reviewedWork ? { reviewedWork: fresh.reviewedWork } : {}),
         choice: currentReview.choice, ...(currentReview.rationale ? { rationale: currentReview.rationale } : {}), idempotencyKey: currentReview.idempotencyKey,
       }))
       if (signal.aborted) return

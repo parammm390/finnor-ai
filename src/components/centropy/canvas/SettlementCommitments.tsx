@@ -71,7 +71,11 @@ function CreditReceipt({ workId, commitment, isCurrent, onWorkUnavailable }: Sco
     } catch (error) {
       if (available() && error instanceof CentropyApiError && [401, 403, 404].includes(error.status)) onWorkUnavailable()
       if (available()) setMessage("The cited version could not be verified or downloaded. No substitute was opened.")
-    } finally { if (available()) setBusy(false) }
+    } finally {
+      // A refresh can retire the read while leaving this exact receipt
+      // mounted. Clear only the local spinner, never publish stale bytes.
+      if (alive.current) setBusy(false)
+    }
   }
   const digits = new Intl.NumberFormat(undefined,{style:"currency",currency:r.currency}).resolvedOptions().maximumFractionDigits ?? 2
   return <details className="ct-standing-settlement__receipt">

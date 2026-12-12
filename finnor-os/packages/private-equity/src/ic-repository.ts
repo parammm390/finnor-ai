@@ -1,7 +1,7 @@
 import {assertEvidenceRunTransactionCurrent} from './evidence-execution/consumer';
 import { randomUUID } from "node:crypto";
 import { canExerciseAuthority, evaluateAuthority, evaluateAuthorityTx } from "@finnor/authority";
-import { attachWorkEntityTx, type Db } from "@finnor/db";
+import { attachWorkEntityTx, canReadEmployeeWork, type Db } from "@finnor/db";
 import type { AuthorityDecision, TenantContext } from "@finnor/shared-types";
 import { finalizeReceiptTx, openReceiptTx } from "@finnor/workflow-runtime/receipts";
 import { aggregateIcDecision, icSemanticHash } from "./ic-aggregation";
@@ -1564,6 +1564,9 @@ export async function recordIcVote(ctx: PeMutationContext, input: {
   memoId: string;
   underwritingRunId: string;
   expectedVotingBasisVersion: number;
+  // An additional precondition for a joined Canvas. It can only narrow
+  // the original committee path, never grant membership or replace a packet.
+  reviewedWork?: { workId: string; eventSequence: number | null; planRevision: number | null; authorityRevision: number };
   choice: IcVoteChoice;
   rationale?: string;
   idempotencyKey: string;
@@ -1597,6 +1600,24 @@ export async function recordIcVote(ctx: PeMutationContext, input: {
     }
     if (process.current_recommendation_id !== input.recommendationId || process.current_memo_id !== input.memoId || process.primary_underwriting_run_id !== input.underwritingRunId) {
       throw new PeDomainError("IC_BASIS_MISMATCH", "Vote does not pin the exact currently-open Recommendation/Memo/UnderwritingRun basis");
+    }
+    if (input.reviewedWork) {
+      const { workId, eventSequence, planRevision, authorityRevision } = input.reviewedWork;
+      assertPeUuid(workId, "Reviewed Work");
+      const tenantId = bound.auth.tenantId;
+      // Keep the event append owner and the case mutation in the same
+      // transaction. Check the current revision after acquiring the Work lock.
+      const locked = await client.query(
+        "SELECT id FROM finnor_os.works WHERE tenant_id=$1 AND id=$2 FOR UPDATE", [tenantId, workId]);
+      const current = locked.rowCount === 1 && await canReadEmployeeWork(tenantId, workId, actorId, _db)
+        && (await client.query(`SELECT 1 WHERE
+          (SELECT seq FROM finnor_os.work_events WHERE tenant_id=$1 AND work_id=$2 ORDER BY seq DESC LIMIT 1)
+            IS NOT DISTINCT FROM $3::bigint
+          AND (SELECT revision FROM finnor_os.work_plan_revisions WHERE tenant_id=$1 AND work_id=$2 ORDER BY revision DESC LIMIT 1)
+            IS NOT DISTINCT FROM $4::integer
+          AND COALESCE((SELECT revision FROM finnor_os.authority_states WHERE tenant_id=$1),1)=$5::integer`,
+          [tenantId, workId, eventSequence, planRevision, authorityRevision])).rowCount === 1;
+      if (!current) throw new PeDomainError("IC_STALE_PRECONDITION", "Reopen the selected Work before voting");
     }
     const recordedAt = new Date();
     const packet = await requirePacketRevisionTx(client, process, input, { ready: true, at: recordedAt });

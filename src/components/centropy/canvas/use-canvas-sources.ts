@@ -19,6 +19,17 @@ type Display = { recheckVote?: (signal: AbortSignal) => Promise<NonNullable<Canv
 const authorityTags = new Set(["authority", "connections", "m365"])
 const relevantTags = new Set(["work", "company-brain", "underwriting", "ic", "artifacts", "documents", "receipt", "corrections", "closing"])
 
+function remainingLife(cut: CanvasCut) {
+  const { ic, work, manifest } = cut
+  const committee = ic?.packetRevision ? nextBoundary(ic, manifest.checkedAt) : Infinity
+  const view = work?.canvasChoices
+  if (!view) return committee
+  const proposal = view.exploration.result
+  const choice = proposal.alternatives.find(a => a.key === proposal.proposal)
+  return Math.min(committee, Math.min(choice?.latest ?? Infinity, Date.parse(proposal.assumptions.terms.commitBy),
+    Date.parse(view.latestExclusive)) - Date.parse(manifest.checkedAt))
+}
+
 function nextBoundary(ic: NonNullable<CanvasCut["ic"]>, checkedAt: string) {
   const evaluated = Date.parse(ic.asOf)
   let next = Infinity
@@ -56,19 +67,20 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
     let shown: CanvasCut | null = null
     let reviewedVersion: string | null = null
     let inFlight: AbortController | null = null
+    let queued = false
     let pending = false
     let generation = 0
     let expiry: ReturnType<typeof setTimeout> | undefined
     let stale = false
     let stalled: ReturnType<typeof setTimeout> | undefined
-    // This token also fences an already-started vote eligibility GET.
+    // This token also fences an already-started vote recheck.
     // Invalidating it is synchronous, even before React commits an update.
     function invalidate(withdraw: boolean) {
       if (!current()) return
       generation++
       stale = true
-      clearTimeout(expiry)
       if (withdraw) {
+        clearTimeout(expiry)
         clearTimeout(stalled)
         inFlight?.abort()
         inFlight = null
@@ -76,7 +88,15 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
         shown = null
       }
       setDisplay({ scope: key, cut: shown, refreshing: true, pending: true, generation })
-      void read()
+      // One signed read per synchronous notification batch. The previous
+      // confirmation is already unusable, even before this microtask runs.
+      if (!queued) {
+        queued = true
+        queueMicrotask(() => {
+          queued = false
+          if (current()) void read()
+        })
+      }
     }
     const read = async () => {
       if (!current()) return
@@ -119,7 +139,7 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
         reviewedVersion = version
         // Use the owner's clock, subtract the full request duration and never
         // extend a membership or source beyond the next known change.
-        const remaining = ic && ic.packetRevision ? nextBoundary(ic, staged.manifest.checkedAt) : Infinity
+        const remaining = remainingLife(staged)
         const expires = started + remaining
         if (expires <= performance.now()) {
           shown = null
@@ -147,7 +167,7 @@ export function useCanvasSources(workId: string | null, root: PeWorldRootRef | n
           if (!fresh.ic || decisionGap(fresh) || !fresh.ic.controls.recordVote
             || decisionVersion(fresh) !== version
             || Date.parse(fresh.manifest.checkedAt) < Date.parse(staged.manifest.checkedAt)
-            || start + nextBoundary(fresh.ic, fresh.manifest.checkedAt) <= performance.now()) {
+            || start + remainingLife(fresh) <= performance.now()) {
             if (fresh.manifest.unavailable.length || !fresh.ic) invalidate(true)
             throw new Error("This decision changed. Check the new evidence before confirming your vote.")
           }

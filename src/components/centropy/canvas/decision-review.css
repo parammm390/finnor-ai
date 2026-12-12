@@ -27,3 +27,16 @@
 .ct-review-dialog article { margin-block-start: 18px; }
 .ct-review-dialog dd { white-space: pre-wrap; }
 .ct-review-dialog code, .ct-review code { white-space: normal; font-size: .88em; }
+
+.ct-choices__select { display:flex; flex-wrap:wrap; align-items:end; gap:10px; }
+.ct-choices__select label { display:grid; flex:1 1 16rem; min-width:0; gap:6px; }
+.ct-choices__select :is(select,button) {
+  max-width:100%; min-width:0; min-height:44px; padding:8px; background:var(--ct-bg);
+  color:var(--ct-text); border:1px solid var(--ct-line); border-radius:8px; font:inherit;
+}
+.ct-choices__select button { color:var(--ct-accent); cursor:pointer; }
+.ct-choices__select button[aria-disabled=true] { color:var(--ct-muted); cursor:default; }
+.ct-choices table { width:100%; border-collapse:collapse; table-layout:fixed; font-variant-numeric:tabular-nums; }
+.ct-choices :is(td,th,caption) { text-align:start; padding:8px 4px; border-bottom:1px solid var(--ct-line); }
+.ct-choices caption { font-weight:600; }
+.ct-choices td { vertical-align:top; }

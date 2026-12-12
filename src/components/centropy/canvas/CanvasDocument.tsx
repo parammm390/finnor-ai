@@ -9,6 +9,7 @@ import type { IcWorkspace, UnderwritingWorkspace, WorkAggregateView } from "@/co
 import { CanvasBlockSchema, CanvasDocumentEnvelopeSchema, type CanvasBlock } from "./canvas-contract"
 import { WorkStageGlyph } from "../thread/AgentMotion"
 import { CanvasSectionNav, canvasSectionDomId } from "./CanvasSectionNav"
+import type { CanvasCut } from "./canvas-read-cut"
 import { DecisionReview, type ReviewState } from "./DecisionReview"
 import { CanvasInstrument } from "./CanvasInstrument"
 import type { CreatedDeck } from "./ArtifactTemplateDesk"
@@ -16,6 +17,7 @@ import { useCanvasPreferences } from "./use-canvas-preferences"
 import { verifiedWorkDeck, type WorkDeck } from "./work-deck-model"
 
 const SettlementCommitments = lazy(() => import("./SettlementCommitments").then(module => ({ default: module.SettlementCommitments })))
+const CommercialComparison = lazy(() => import("./CommercialComparison").then(module => ({ default: module.CommercialComparison })))
 const ComputeSearchPanel = lazy(() => import("./ComputeSearchPanel").then(module=>({default:module.ComputeSearchPanel})))
 const CapitalProgramPanel = lazy(() => import("./CapitalProgramPanel").then(module=>({default:module.CapitalProgramPanel})))
 const CapitalFormationPanel = lazy(() => import("./CapitalFormationPanel").then(module=>({default:module.CapitalFormationPanel})))
@@ -199,7 +201,7 @@ export function displayedTruthState(block: CanvasBlock, errors: CanvasSourceErro
   return errors.some((error) => error.kind === block.sourceKind && error.retained) ? "STALE" : block.truthState
 }
 
-export function CanvasDocument({ onSelectProgramWork, document, root, sourceErrors, refreshing, onRefresh, onRefreshUnderwriting, onInspectEntity, onOpenReplay, onSelectIcCase, onFocusThread, onChooseSource, work, underwriting, underwritingReady, ic, icReady, basisReview }: { onSelectProgramWork?: (workId: string) => void; document: unknown; root?: PeWorldRootRef | null; sourceErrors: CanvasSourceError[]; refreshing: boolean; onRefresh: () => void; onRefreshUnderwriting?: () => void; onInspectEntity?: (id: string) => void; onOpenReplay?: (workId: string) => void; onSelectIcCase?: (id: string) => void; onFocusThread?: () => void; onChooseSource?: () => void; work?: WorkAggregateView | null; underwriting?: UnderwritingWorkspace | null; underwritingReady?: boolean; ic?: IcWorkspace | null; icReady?: boolean; basisReview?: BasisReview }) {
+export function CanvasDocument({ onSelectProgramWork, document, root, sourceErrors, refreshing, onRefresh, onRefreshUnderwriting, onInspectEntity, onOpenReplay, onSelectIcCase, onFocusThread, onChooseSource, work, underwriting, underwritingReady, ic, icReady, basisReview }: { onSelectProgramWork?: (workId: string) => void; document: unknown; root?: PeWorldRootRef | null; sourceErrors: CanvasSourceError[]; refreshing: boolean; onRefresh: () => void; onRefreshUnderwriting?: () => void; onInspectEntity?: (id: string) => void; onOpenReplay?: (workId: string) => void; onSelectIcCase?: (id: string) => void; onFocusThread?: () => void; onChooseSource?: () => void; work?: CanvasCut["work"]; underwriting?: UnderwritingWorkspace | null; underwritingReady?: boolean; ic?: IcWorkspace | null; icReady?: boolean; basisReview?: BasisReview }) {
   const pathname = usePathname()
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -258,6 +260,10 @@ export function CanvasDocument({ onSelectProgramWork, document, root, sourceErro
         <DecisionReview ic={ic} work={work} underwriting={underwriting} ready={Boolean(icReady)} review={basisReview}
           onRefresh={onRefresh} onGovernance={focusGovernance} />
       </div> : null}
+    {work?.canvasChoices && basisReview?.isLive && !basisReview.historical && !basisReview.gap
+      ? <Suspense fallback={<p role="status">Opening the conditional terms…</p>}>
+        <CommercialComparison key={work.canvasChoices.exploration.result.basis} view={work.canvasChoices} live={basisReview.isLive} />
+      </Suspense> : null}
     {work?.standingSettlement?.length && basisReview?.isLive && basisReview.withdraw && !basisReview.historical
       && !sourceErrors.some(error => error.kind === "work")
       ? <Suspense fallback={<p role="status">Checking the original Work receipt…</p>}>

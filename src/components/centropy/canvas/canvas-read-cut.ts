@@ -1,3 +1,4 @@
+import type { CanvasChoices } from "../../../../finnor-os/apps/api/lib/canvas-choices"
 import { CanvasCutEnvelopeSchema, type CanvasCutManifest, type CanvasOwner } from "../../../../finnor-os/packages/shared-types/src/canvas-cut"
 import type { BeliefView } from "../../../../finnor-os/packages/shared-types/src/enterprise-beliefs"
 import { standingSettlementView } from "../product/contracts"
@@ -6,13 +7,16 @@ import type { CompanyBrainProjection, PeWorldRootRef } from "../pe/contracts"
 import type { IcWorkspace, UnderwritingRun, UnderwritingWorkspace, WorkAggregateView } from "../product/contracts"
 
 export type CanvasSelection = { workId: string | null; root: PeWorldRootRef | null; icCaseId: string | null; icAsOf?: string | null | false }
+export type ReviewedWorkspace = IcWorkspace & {
+  reviewedWork?: { workId: string; eventSequence: number | null; planRevision: number | null; authorityRevision: number }
+}
 export type CanvasCut = {
   signature: string
   manifest: CanvasCutManifest
-  work: WorkAggregateView | null
+  work: (WorkAggregateView & { canvasChoices?: CanvasChoices }) | null
   projection: CompanyBrainProjection | null
   underwriting: (UnderwritingWorkspace & { exactPin?: UnderwritingRun }) | null
-  ic: IcWorkspace | null
+  ic: ReviewedWorkspace | null
 }
 
 const owners = ["work", "projection", "underwriting", "ic"] as const
@@ -89,6 +93,16 @@ export async function stageCanvasCut(raw: unknown, selection: CanvasSelection, v
   const workRow = work?.work as { tenantId?: string } | undefined
   const tenant = viewer?.tenantId ?? belief?.tenantId ?? workRow?.tenantId
   const employee = viewer?.employeeId ?? viewer?.userId ?? belief?.principalId
+  if (work?.canvasChoices !== undefined) {
+    check(!past && Boolean(graph) && work.read?.complete && typeof tenant === "string" && typeof employee === "string")
+    const { bindCanvasChoices } = await import("../../../../finnor-os/apps/api/lib/canvas-choices")
+    const choices = bindCanvasChoices(work.canvasChoices, {
+      tenantId: tenant, employeeId: employee, workId: work.work.id, plans: work.planRevisions,
+      documents: graph!.documents, authorityRevision: graph!.authorityRevision, checkedAt: manifest.checkedAt,
+    })
+    check(choices)
+    work.canvasChoices = choices
+  }
   if (workRow?.tenantId) check(workRow.tenantId === tenant)
   if (work) {
     if (work.standingSettlement !== undefined) {
@@ -136,6 +150,12 @@ export async function stageCanvasCut(raw: unknown, selection: CanvasSelection, v
     }
   }
   if (ic && versions.ic) {
+    if (ic.reviewedWork !== undefined) {
+      const guard = ic.reviewedWork
+      check(!past && versions.work && graph && guard && guard.workId === versions.work.id
+        && guard.eventSequence === versions.work.eventSequence && guard.planRevision === versions.work.planRevision
+        && guard.authorityRevision === graph.authorityRevision)
+    }
     const selected = versions.ic
     const revision = (ic as IcWorkspace & { canvasRevision?: { entityVersion: number; snapshotHash: string } }).canvasRevision
     const canonical = record("pe_ic_case", ic.case.id)
@@ -214,7 +234,9 @@ export function decisionVersion(cut: CanvasCut) {
     underwriting && [underwriting.investmentCaseId, underwriting.investmentCaseVersion, underwriting.runs],
     ic && [ic.caseId, ic.caseVersion, ic.caseRecordVersion, ic.caseRecordHash, ic.voteSetVersion, ic.votingBasisVersion,
       ic.configId, ic.packetRevisionId, ic.memoId, ic.recommendationId, ic.pinnedRun, ic.decisionId, ic.evidence?.revision],
-    cut.ic?.viewer.employeeId, cut.ic?.controls.recordVote,
+    cut.ic?.viewer.employeeId, cut.ic?.controls.recordVote, Boolean(cut.ic?.reviewedWork),
+    cut.work?.canvasChoices?.decisionDigest, cut.work?.canvasChoices?.exploration.result.proposal,
+    cut.work?.canvasChoices?.remaining, cut.work?.canvasChoices?.latestExclusive,
   ])
 }
 

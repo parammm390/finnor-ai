@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest"
 import type { IcWorkspace, UnderwritingRun } from "../product/contracts"
-import { affectsCanvas, decisionGap, type CanvasCut } from "./canvas-read-cut"
+import { affectsCanvas, decisionGap, decisionVersion, type CanvasCut } from "./canvas-read-cut"
 import { decisionCitations, nearestFailure, reviewFacts } from "./decision-review"
+import { bindCanvasChoices } from "../../../../finnor-os/apps/api/lib/canvas-choices"
 import { icVoteBasis } from "./ic-vote-model"
 
 const id = (n: number) => "90000000-0000-4000-8000-" + String(n).padStart(12, "0")
@@ -74,4 +75,56 @@ describe("Cash paths cannot confer a review or execution right", () => {
       }
     })
   }
+})
+
+
+describe("Rechecking a reviewed decision", () => {
+  it("holds confirmation across repeated reads only if all owner versions still agree", () => {
+    const version = (eventSequence = 4, authorityRevision = 2, planRevision = 1, current = id(9), signature = "a") =>
+      decisionVersion({ signature, manifest: { selection: { workId: id(1) }, unavailable: [],
+        versions: {
+          work: { id: id(1), eventSequence, planRevision, payloadHash: signature },
+          projection: { authorityRevision, documents: [{ documentId: id(2), versionId: current }] },
+          underwriting: { runs: [{ id: id(3), inputHash: "original" }] },
+          ic: { evidence: { revision: "packet" } },
+        } } } as unknown as CanvasCut)
+    expect(version()).toBe(version(4, 2, 1, id(9), "reread"))
+    for (const moved of [version(5), version(4, 3), version(4, 2, 2), version(4, 2, 1, id(10))])
+      expect(moved).not.toBe(version())
+  })
+
+  it("admits a conditional comparison only on its exact active decision, viewer, bytes and time", () => {
+    const end = "2026-04-01T00:01:00.000Z"
+    const digest = "sha256:" + "1".repeat(64)
+    const wake = { workId: id(1), tenantId: id(2), principalId: id(3), workInputId: id(4), objectiveLoopId: id(5),
+      documentId: id(6), versionId: id(7), previousVersionId: id(8), decisionAt: time, digest,
+      sourceByteSha256: "a".repeat(64), previousByteSha256: "b".repeat(64) }
+    const scope = { tenantId: id(2), principalId: id(3), workId: id(1), decisionId: digest }
+    const binding = { workId: id(1), tenantId: id(2), employeeId: id(3), checkedAt: time, authorityRevision: 5,
+      plans: [{ id: id(9), status: "active", planningSnapshot: { sourcingDecision: wake } }],
+      documents: [{ documentId: id(6), versionId: id(7), contentHash: "a".repeat(64) }] }
+    const minimum = { at: "entry", balance: "102" }
+    const option = { key: digest, offer: "shared", kind: "partnership", method: "routing", latest: Date.parse(end),
+      trigger: "on-collection", triggerRef: "invoice", dueNow: "39", deferred: "6", displaced: "0", reserved: "0",
+      reserve: 0, fee: "0", reasons: [], missingRights: ["binding-supplier-term", "verified-answer"],
+      histories: ["early", "late", "absent"].map(collection => ({ collection, minimum, breach: null,
+        outstanding: collection === "absent" ? "6" : "0" })),
+      worst: { ...minimum, collection: "absent" }, onRefusalOrSilence: { move: "decline", cost: "0", retainPriorHold: "36" } }
+    const result = { status: "proposal", authorityGranted: false, basis: digest, deadline: end, currency: "USD", unit: "mandate",
+      asOf: Date.parse(time), assumptions: { purpose: "sourcing", rightsRevision: "5", scope,
+        terms: { unit: "mandate", currency: "USD", commitBy: end, floor: "100", held: "36", dueNow: "3", fixedDue: end,
+          collection: { id: "invoice", amount: "62", irrevocable: true } } },
+      proposal: digest, alternatives: [option] }
+    const read = { ...wake, employeeId: id(3), planRevisionId: id(9), plannerAttemptId: id(10), authorityRevision: 5,
+      accessDecisionId: id(11), decisionDigest: digest, deadlineAt: end, latestExclusive: end, authorityGranted: false,
+      priorVoteAppliesToProposal: false, remaining: { steps: 1, actions: 0, queries: 0, estimatedCostMicros: "0" },
+      exploration: { conditionalOnly: true, anchor: { sheet: "Terms", address: "A1", id: "cell", hash: "c".repeat(64) }, result } }
+    expect(bindCanvasChoices(read, binding)?.exploration.result.alternatives[0].histories[2].outstanding).toBe("6")
+    for (const change of [{ checkedAt: end }, { employeeId: id(7) }, { authorityRevision: 6 }, { workId: id(4) },
+      { documents: [{ ...binding.documents[0], contentHash: "d".repeat(64) }] }, { plans: [] }])
+      expect(bindCanvasChoices(read, { ...binding, ...change })).toBeNull()
+    for (const change of [{ authorityGranted: true }, { priorVoteAppliesToProposal: true },
+      { exploration: { ...read.exploration, result: { ...result, alternatives: [option, option] } } }])
+      expect(bindCanvasChoices({ ...read, ...change }, binding)).toBeNull()
+  })
 })
