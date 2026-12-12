@@ -27,6 +27,24 @@ import { awardSchema } from "../../tools/src/eligibility-test-provider";
 import { ingestIntegrationEvent } from "./event-waits";
 import { ELIGIBILITY_ACTION, eligibilityTestCapacityForEffect } from "./eligibility-effect";
 
+/** A signed refusal has no credit fields. Do not invent them or hash
+ * undefined through the generic credit comparator. This is provisional until
+ * the settlement transaction authenticates the independent result key. */
+export function observeDelegatedEffect(input: Omit<ExternalEffectObservation, "classification" | "mismatches">): ExternalEffectObservation {
+  if (input.externalObjectType === "portfolio_service_rebate_credit" && input.observed) {
+    if (input.observed.status === "closed_unaccepted") {
+      return { ...input, classification: "divergent",
+        mismatches: [{ path: "status", expected: "credit_posted", observed: "closed_unaccepted" }] };
+    }
+    const { supplierProof, ...credit } = input.observed;
+    const parsed = awardSchema.safeParse(credit);
+    if (!parsed.success || parsed.data.status !== "credit_posted") {
+      return { ...input, observed: undefined, classification: "unknown", mismatches: [] };
+    }
+  }
+  return observeExternalEffect(input);
+}
+
 export interface ExternalObservationReferences {
   integrationOperationId?: string;
   domainActionId?: string;
@@ -127,7 +145,7 @@ export async function settleExternalEffectObservation(
     const { tenantId, businessEffectId, integrationId, provider, externalObjectType, externalId, observedAt, observed } = observation;
     // Never forward caller-supplied classification, mismatches or an unproved
     // definitelyAbsent flag. Missing and failed GETs keep the original exposure.
-    const checked = observeExternalEffect({ tenantId, businessEffectId, integrationId, provider,
+    const checked = observeDelegatedEffect({ tenantId, businessEffectId, integrationId, provider,
       externalObjectType, externalId, observedAt, observed, expected, evidence: { mechanism: "read_after_write" } });
     if (refs.integrationOperationId || !refs.externalOperationKey || !refs.domainActionId
         || effect.id !== businessEffectId || effect.semanticHash !== loaded.semanticHash || effect.source.workId !== loaded.actionWorkId

@@ -12,7 +12,7 @@ import { advanceWorkflow } from "@finnor/workflow-runtime/steps";
 import { materializeSourceRecord, observeExternalEffect } from "@finnor/data-platform";
 import { createSourceAdapterRegistry, IntegrationError, recoverStaleProviderOperations } from "@finnor/tools";
 import { observeRecoveredAuthorizedAttempt, settleRecoveredEligibilityRefusal } from "@finnor/orchestration/durable-execution";
-import { settleExternalEffectObservation } from "@finnor/orchestration/external-observation";
+import { observeDelegatedEffect, settleExternalEffectObservation } from "@finnor/orchestration/external-observation";
 import { delegatedTestDispatch } from "../../../../packages/orchestration/src/delegated-test-effects";
 import { ELIGIBILITY_TEST_PROVIDER, readEligibilityTestProvider } from "../../../../packages/tools/src/eligibility-test-provider";
 import { readSourcingTestProvider, SOURCING_TEST_PROVIDER } from "../../../../packages/tools/src/sourcing-test-provider";
@@ -199,7 +199,7 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
     const rebate = "rebateScope" in expected && expected.rebateScope;
     const observed = await (sourcing ? readSourcingTestProvider : readEligibilityTestProvider)(
       tenantId, integration.id, effect.id, providerProfileDigest).catch(() => undefined);
-    await settleExternalEffectObservation(observeExternalEffect({
+    await settleExternalEffectObservation(observeDelegatedEffect({
       tenantId, businessEffectId: effect.id, integrationId: integration.id, provider: operation.provider,
       externalObjectType: sourcing ? "sourcing_indication" : rebate ? "portfolio_service_rebate_credit" : "eligibility_award",
       externalId: effect.id, observedAt: new Date().toISOString(),

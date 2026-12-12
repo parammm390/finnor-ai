@@ -60,3 +60,17 @@ describe.skipIf(!local)("provider invocation at the last local write", () => {
     await expect(markProviderRequestMayHaveLeft(tenantId, id)).rejects.toThrow(/fence/);
   });
 });
+
+it("preserves a closed-key read without hashing nonexistent credit fields or authorizing replay", async () => {
+  const { observeDelegatedEffect } = await import("../../packages/orchestration/src/external-observation");
+  const businessEffectId = randomUUID();
+  const read = { tenantId, businessEffectId, integrationId: randomUUID(), externalId: businessEffectId,
+    provider: "eligibility_distribution_test" as const, externalObjectType: "portfolio_service_rebate_credit",
+    evidence: { mechanism: "read_after_write" as const }, observedAt: new Date().toISOString(),
+    expected: { effectId: businessEffectId, status: "credit_posted", postedCreditMinor: "3200" } };
+  const negative = { effectId: businessEffectId, status: "closed_unaccepted", reason: "withdrawn", keyPermanentlyClosed: true };
+  expect(observeDelegatedEffect({ ...read, observed: negative })).toMatchObject({
+    classification: "divergent", observed: negative, mismatches: [{ path: "status", observed: "closed_unaccepted" }],
+  });
+  expect(observeDelegatedEffect({ ...read, observed: { effectId: businessEffectId } }).classification).toBe("unknown");
+});
