@@ -19,6 +19,7 @@ import { PE_WORLD_ROOT_TYPES, type ClosingWorkContinuation, type DomainAction, t
 import { OperatingInteractionContextSchema } from "@finnor/policy-schema";
 import {
   MAX_HIGH_EGRESS_ROWS,
+  MAX_WORK_AGGREGATE_ROWS,
   ComputeCapacityUnavailableError,
   assertCurrentEmployeeWorkOwnerTx,
   activeWorkPlanRevision,
@@ -33,6 +34,7 @@ import {
   authorityApprovalRequests,
   authorityApprovalRequestSteps,
   businessEffects,
+  businessOperations,
   actionLog,
   canonicalRefsFromContext,
   attachValidatedWorkInputContext,
@@ -46,6 +48,7 @@ import {
   delegations,
   acknowledgementRequests,
   jobs,
+  readWorkObjectiveInspection,
   receiveWork,
   tenantSettings,
   transactionClient,
@@ -53,7 +56,7 @@ import {
   transitionWorkTx,
   users,
   withTenant,
-  workAggregate,
+  withTenantTransaction,
   workObjectiveLoops,
   workObjectivePlannerAttempts,
   workObjectiveSteps,
@@ -631,28 +634,29 @@ async function scheduleIterationTx(
   runAt: Date,
   correlationId?: string,
 ): Promise<boolean> {
-  const [unfinished] = await db.select({ stepNumber: workObjectiveSteps.stepNumber }).from(workObjectiveSteps).where(and(
-    eq(workObjectiveSteps.tenantId, loop.tenantId),
-    eq(workObjectiveSteps.objectiveLoopId, loop.id),
-    sql`${workObjectiveSteps.completedAt} IS NULL`,
-    sql`(${workObjectiveSteps.executionRole} IS NULL OR ${workObjectiveSteps.executionRole}='controller')`,
-  )).orderBy(desc(workObjectiveSteps.stepNumber)).limit(1);
-  const nextStep = unfinished?.stepNumber ?? loop.stepCount + 1;
-  const scope = and(
-    eq(jobs.type, "run_objective_iteration"),
-    sql`${jobs.payload}->>'objectiveLoopId'=${loop.id}`,
-    sql`${jobs.payload}->>'expectedRevision'=${String(loop.revision)}`,
-    sql`${jobs.payload}->>'expectedStepNumber'=${String(nextStep)}`,
-  );
-  const [actionable] = await db.select({ id: jobs.id }).from(jobs).where(and(
-    scope,
-    inArray(jobs.status, ["queued", "running"]),
-  )).limit(1);
-  if (actionable) return false;
-
-  const [latestTerminal] = await db.select({ id: jobs.id }).from(jobs).where(scope)
-    .orderBy(sql`${jobs.completedAt} DESC NULLS LAST`, sql`${jobs.startedAt} DESC NULLS LAST`, desc(jobs.id))
-    .limit(1);
+  const { rows: [delivery] } = await db.execute<{ nextStep: number; active: boolean; priorId: string | null }>(sql`
+    WITH next_step AS (
+      SELECT coalesce((SELECT ${workObjectiveSteps.stepNumber} FROM ${workObjectiveSteps}
+        WHERE ${workObjectiveSteps.tenantId} = ${loop.tenantId} AND ${workObjectiveSteps.objectiveLoopId} = ${loop.id}
+          AND ${workObjectiveSteps.completedAt} IS NULL
+          AND (${workObjectiveSteps.executionRole} IS NULL OR ${workObjectiveSteps.executionRole} = 'controller')
+        ORDER BY ${workObjectiveSteps.stepNumber} DESC LIMIT 1), ${loop.stepCount + 1}::integer) AS step_number
+    ), matching_delivery AS NOT MATERIALIZED (
+      SELECT ${jobs.id}, ${jobs.status}, ${jobs.completedAt}, ${jobs.startedAt}
+      FROM ${jobs} WHERE ${jobs.type} = 'run_objective_iteration'
+        AND ${jobs.payload}->>'objectiveLoopId' = ${loop.id}
+        AND ${jobs.payload}->>'expectedRevision' = ${String(loop.revision)}
+        AND ${jobs.payload}->>'expectedStepNumber' = (SELECT step_number::text FROM next_step)
+    ), active_delivery AS MATERIALIZED (
+      SELECT EXISTS (SELECT 1 FROM matching_delivery WHERE status IN ('queued','running')) AS active
+    )
+    SELECT step_number AS "nextStep", active,
+      CASE WHEN NOT active THEN (SELECT id FROM matching_delivery
+        ORDER BY completed_at DESC NULLS LAST, started_at DESC NULLS LAST, id DESC LIMIT 1) END AS "priorId"
+    FROM next_step CROSS JOIN active_delivery
+  `);
+  const { nextStep, active, priorId } = delivery!;
+  if (active) return false;
   const payload = {
     tenantId: loop.tenantId,
     workId: loop.workId,
@@ -666,7 +670,7 @@ async function scheduleIterationTx(
     type: "run_objective_iteration",
     payload,
     runAt,
-    idempotencyKey: objectiveIterationJobKey(loop.id, loop.revision, nextStep, latestTerminal?.id),
+    idempotencyKey: objectiveIterationJobKey(loop.id, loop.revision, nextStep, priorId ?? undefined),
     lane: "interactive",
     priority: 100,
   }).onConflictDoNothing({ target: jobs.idempotencyKey }).returning({ id: jobs.id });
@@ -675,11 +679,12 @@ async function scheduleIterationTx(
 
 async function scheduleIteration(loop: SchedulableObjectiveLoop, runAt: Date, correlationId?: string): Promise<void> {
   await withTenant(loop.tenantId, async (db) => {
-    await db.execute(sql`SELECT id FROM ${workObjectiveLoops} WHERE ${workObjectiveLoops.tenantId}=${loop.tenantId} AND ${workObjectiveLoops.id}=${loop.id} FOR NO KEY UPDATE`);
-    const [current] = await db.select().from(workObjectiveLoops).where(and(
+    const [current] = await db.select({ id: workObjectiveLoops.id, tenantId: workObjectiveLoops.tenantId,
+      workId: workObjectiveLoops.workId, stepCount: workObjectiveLoops.stepCount, revision: workObjectiveLoops.revision, state: workObjectiveLoops.state,
+    }).from(workObjectiveLoops).where(and(
       eq(workObjectiveLoops.tenantId, loop.tenantId),
       eq(workObjectiveLoops.id, loop.id),
-    )).limit(1);
+    )).limit(1).for("no key update");
     if (!current || ["blocked", "completed", "failed", "cancelled"].includes(current.state)) return;
     await scheduleIterationTx(db, current, runAt, correlationId);
   });
@@ -1554,9 +1559,9 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
     };
     return { inspection, inspectionHash: hash(inspection) };
   }
-  const aggregate = await workAggregate(tenantId, workId);
+  const aggregate = await readWorkObjectiveInspection(tenantId, workId, step.id);
   if (!aggregate) throw new Error("Objective Work aggregate not found");
-  const work = isRecord(aggregate.work) ? aggregate.work : {};
+  const work = aggregate.work;
   const vertical = await resolveTenantVertical(tenantId);
   const input = await latestWorkInput(tenantId, workId);
   const context = OperatingInteractionContextSchema.safeParse(input?.contextSnapshot ?? work.activeContext);
@@ -1608,7 +1613,6 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
   });
   const privateEquityIcBasis = businessRequest.intent === "closing_readiness"
     ? await inspectPrivateEquityIcBasis(tenantId, businessRequest.dealId, workId) : undefined;
-  const objectiveSteps = aggregate.objectiveSteps as Array<typeof workObjectiveSteps.$inferSelect>;
   const actorId = ctx.employeeId ?? (/^[0-9a-f-]{36}$/i.test(ctx.userId) ? ctx.userId : null);
   const [identityAccess, computerConfig, computerRunRows, delegationRows, acknowledgementRows, eventWake] = await Promise.all([
     actorId ? listAvailableIdentityAccess(tenantId, actorId) : Promise.resolve({ communicationIdentities: [], applicationAccounts: [], authProfiles: [] }),
@@ -1683,11 +1687,10 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
       createdAt: artifact.createdAt.toISOString(),
     })),
   }));
-  const aggregateActions = aggregate.actions as Array<typeof domainActions.$inferSelect>;
-  const actions = aggregateActions.slice(-20).map((action) => ({
+  const actions = aggregate.actions.map((action) => ({
     id: action.id, actionType: action.actionType, status: action.status, summary: action.summary, payload: bounded(action.payload, 8_000), objectiveStepId: action.objectiveStepId, businessEffectId: action.businessEffectId,
   }));
-  const actionIds = aggregateActions.map((action) => action.id);
+  const actionIds = aggregate.actionIds;
   const effectRows = actionIds.length === 0 ? [] : await withTenant(tenantId, (db) => db.select({
     id: businessEffects.id,
     domainActionId: businessEffects.domainActionId,
@@ -1697,15 +1700,15 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
     observedResult: businessEffects.observedResult,
     observedAt: businessEffects.observedAt,
   }).from(businessEffects).where(and(eq(businessEffects.tenantId, tenantId), inArray(businessEffects.domainActionId, actionIds))).orderBy(asc(businessEffects.createdAt)));
-  const operations = (aggregate.operations as Array<Record<string, unknown>>).slice(-10).map((operation) => ({
+  const operations = aggregate.operations.map((operation) => ({
     id: operation.id, domainActionId: operation.domainActionId, operationType: operation.operationType, status: operation.status,
     targetCount: operation.targetCount, pendingCount: operation.pendingCount, runningCount: operation.runningCount,
     succeededCount: operation.succeededCount, failedCount: operation.failedCount, retryCount: operation.retryCount,
     finalOutcome: bounded(operation.finalOutcome, 8_000), failure: bounded(operation.failure, 8_000),
   }));
-  const receipts = (aggregate.receipts as Array<Record<string, unknown>>).slice(-12).map((receipt) => ({
+  const receipts = aggregate.receipts.map((receipt) => ({
     id: receipt.id, domainActionId: receipt.domainActionId, operationId: receipt.operationId, objective: receipt.objective,
-    actualResult: bounded(receipt.actualResult, 8_000), failure: bounded(receipt.failure, 8_000), finalizedAt: receipt.finalizedAt,
+    actualResult: bounded(receipt.actualResult, 8_000), failure: bounded(receipt.failure, 8_000), finalizedAt: receipt.finalizedAt ? new Date(receipt.finalizedAt) : null,
   }));
   const inspection: ObjectiveInspection = {
     inspectedAt: new Date().toISOString(),
@@ -1721,7 +1724,7 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
         maxConsecutiveNoProgress: loop.maxConsecutiveNoProgress, deadlineAt: loop.deadlineAt.toISOString(),
       },
     },
-    companyGraph: { entityLinks: aggregate.entityLinks },
+    companyGraph: { entityLinks: aggregate.entityLinks.map(link => ({ ...link, createdAt: new Date(link.createdAt) })) },
     executionAccess: { identityAccess, computerTask: computerConfig },
     computerRuns: computerRunInspection,
     delegations: delegationRows.map((row) => ({
@@ -1741,17 +1744,17 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
       updatedAt: row.updatedAt.toISOString(),
     })),
     eventWake: bounded(eventWake, 24_000),
-    eventWaits: (aggregate.eventWaits as Array<Record<string, unknown>>).map((wait) => ({
+    eventWaits: aggregate.eventWaits.map((wait) => ({
       id: wait.id, objectiveStepId: wait.objectiveStepId, status: wait.status, expectedEventType: wait.expectedEventType,
       matchedEventId: wait.matchedEventId, conditionSummary: wait.conditionSummary,
-      deadlineAt: wait.deadlineAt instanceof Date ? wait.deadlineAt.toISOString() : wait.deadlineAt ?? null,
+      deadlineAt: wait.deadlineAt ? new Date(wait.deadlineAt).toISOString() : null,
     })),
-    integrationEvents: (aggregate.integrationEvents as Array<Record<string, unknown>>).map((event) => ({
+    integrationEvents: aggregate.integrationEvents.map((event) => ({
       id: event.id, eventType: event.eventType, status: event.status, source: event.source,
-      workId: event.workId, occurredAt: event.occurredAt instanceof Date ? event.occurredAt.toISOString() : event.occurredAt,
+      workId: event.workId, occurredAt: new Date(event.occurredAt).toISOString(),
       trustClass: event.trustClass,
     })),
-    queryExecutions: (aggregate.queryExecutions as Array<Record<string, unknown>>).map((query) => ({
+    queryExecutions: aggregate.queryExecutions.map((query) => ({
       id: query.id, intent: query.intent, status: query.status,
     })),
     businessState: bounded(businessState, 40_000),
@@ -1785,9 +1788,8 @@ async function inspectCanonicalState(tenantId: string, workId: string, loop: typ
     }),
     operations,
     receipts,
-    priorIterations: objectiveSteps.filter((item) => item.id !== step.id).slice(-8).map((item) => ({
-      stepNumber: item.stepNumber, decisionKind: item.decisionKind, decisionReason: item.decisionReason,
-      outcome: item.iterationOutcome, observation: bounded(redactEconomicReadPayload(item.observation), 8_000), progressMade: item.progressMade,
+    priorIterations: aggregate.priorIterations.map((item) => ({
+      ...item, observation: bounded(redactEconomicReadPayload(item.observation), 8_000),
     })),
     inspectionAuthority: { businessState: businessAuthority.id, companyContext: null },
   };
@@ -2331,12 +2333,28 @@ async function finishIteration(params: {
 }
 
 async function latestActionObservation(tenantId: string, workId: string, actionId: string): Promise<Record<string, unknown>> {
-  const aggregate = await workAggregate(tenantId, workId);
-  if (!aggregate) return { actionId, missing: true };
-  const action = (aggregate.actions as Array<Record<string, unknown>>).find((item) => item.id === actionId);
-  const operations = (aggregate.operations as Array<Record<string, unknown>>).filter((item) => item.domainActionId === actionId);
-  const receipts = (aggregate.receipts as Array<Record<string, unknown>>).filter((item) => item.domainActionId === actionId);
-  return { action: bounded(action, 12_000), operations: bounded(operations, 16_000), receipts: bounded(receipts, 20_000) };
+  return withTenantTransaction(tenantId, { isolation: "repeatable read", readOnly: true }, async db => {
+    const [work] = await db.select({ id: works.id }).from(works)
+      .where(and(eq(works.tenantId, tenantId), eq(works.id, workId))).limit(1);
+    if (!work) return { actionId, missing: true };
+    // Apply the action filter to the same ordered Work prefix used by the
+    // aggregate. Matching a newer row must not widen the observation cut.
+    const actionPrefix = db.select().from(domainActions)
+      .where(and(eq(domainActions.tenantId, tenantId), eq(domainActions.workId, workId)))
+      .orderBy(asc(domainActions.createdAt), asc(domainActions.id)).limit(MAX_WORK_AGGREGATE_ROWS).as("action_prefix");
+    const operationPrefix = db.select().from(businessOperations)
+      .where(and(eq(businessOperations.tenantId, tenantId), eq(businessOperations.workId, workId)))
+      .orderBy(asc(businessOperations.createdAt), asc(businessOperations.id)).limit(MAX_WORK_AGGREGATE_ROWS).as("operation_prefix");
+    const receiptPrefix = db.select().from(decisionReceipts)
+      .where(and(eq(decisionReceipts.tenantId, tenantId), eq(decisionReceipts.workId, workId)))
+      .orderBy(asc(decisionReceipts.createdAt), asc(decisionReceipts.id)).limit(MAX_WORK_AGGREGATE_ROWS).as("receipt_prefix");
+    const [action] = await db.select().from(actionPrefix).where(eq(actionPrefix.id, actionId));
+    const operations = await db.select().from(operationPrefix).where(eq(operationPrefix.domainActionId, actionId))
+      .orderBy(asc(operationPrefix.createdAt), asc(operationPrefix.id));
+    const receipts = await db.select().from(receiptPrefix).where(eq(receiptPrefix.domainActionId, actionId))
+      .orderBy(asc(receiptPrefix.createdAt), asc(receiptPrefix.id));
+    return { action: bounded(action, 12_000), operations: bounded(operations, 16_000), receipts: bounded(receipts, 20_000) };
+  });
 }
 
 function operationStillRunning(observation: Record<string, unknown>): boolean {
@@ -4308,35 +4326,31 @@ export async function controlWorkObjective(params: {
  * performs the tenant-scoped inspection and all authority checks. */
 export async function recoverRunnableObjectives(tenantId: string): Promise<number> {
   let enqueued = await recoverDueWorkEventWaits(tenantId);
-  const loops = await withTenant(tenantId, (db) => db.select().from(workObjectiveLoops).where(and(
+  const loops = await withTenant(tenantId, db => db.select({
+    id: workObjectiveLoops.id, tenantId: workObjectiveLoops.tenantId, workId: workObjectiveLoops.workId,
+    stepCount: workObjectiveLoops.stepCount, revision: workObjectiveLoops.revision,
+    state: workObjectiveLoops.state, nextRunAt: workObjectiveLoops.nextRunAt,
+  }).from(workObjectiveLoops).where(and(
     eq(workObjectiveLoops.tenantId, tenantId),
     sql`${workObjectiveLoops.state} IN ('continue','waiting','awaiting_approval')`,
+    // Open node waits leave independent ready branches runnable. Loop waits
+    // and approval holds keep waiting for the exact event or approval owner.
+    sql`(${workObjectiveLoops.state} = 'continue' OR NOT EXISTS (
+      SELECT 1 FROM ${workEventWaits} WHERE ${workEventWaits.tenantId} = ${tenantId}
+        AND ${workEventWaits.objectiveLoopId} = ${workObjectiveLoops.id} AND ${workEventWaits.status} = 'waiting'
+    ))`,
+    sql`(${workObjectiveLoops.state} <> 'awaiting_approval' OR NOT EXISTS (
+      SELECT 1 FROM (
+        SELECT ${domainActions.status} FROM ${domainActions}
+        WHERE ${domainActions.tenantId} = ${tenantId} AND ${domainActions.workId} = ${workObjectiveLoops.workId}
+        ORDER BY ${domainActions.createdAt}, ${domainActions.id} LIMIT ${MAX_WORK_AGGREGATE_ROWS}
+      ) AS action_prefix WHERE action_prefix.status IN ('pending','needs_human_review','blocked_integration_unavailable')
+    ))`,
   )));
   for (const loop of loops) {
-    const [openWait] = await withTenant(tenantId, (db) => db.select({ id: workEventWaits.id }).from(workEventWaits).where(and(
-      eq(workEventWaits.tenantId, tenantId),
-      eq(workEventWaits.objectiveLoopId, loop.id),
-      eq(workEventWaits.status, "waiting"),
-    )).limit(1));
-    // One waiting branch must not serialize independent ready branches. Node-level
-    // waits leave the loop in `continue`; a loop-level waiting/approval state still
-    // waits for its exact correlation before another controller is enqueued.
-    if (openWait && loop.state !== "continue") continue;
-    const due = loop.state === "continue" || (loop.state === "waiting" && (!loop.nextRunAt || loop.nextRunAt <= new Date()));
-    if (due) {
+    if (loop.state !== "waiting" || !loop.nextRunAt || loop.nextRunAt <= new Date()) {
       await scheduleIteration(loop, new Date(), loop.workId);
       enqueued += 1;
-      continue;
-    }
-    if (loop.state === "awaiting_approval") {
-      const aggregate = await workAggregate(tenantId, loop.workId);
-      const actions = (aggregate?.actions ?? []) as Array<{ status: string }>;
-      if (!actions.some((action) => action.status === "pending"
-        || action.status === "needs_human_review"
-        || action.status === "blocked_integration_unavailable")) {
-        await scheduleIteration(loop, new Date(), loop.workId);
-        enqueued += 1;
-      }
     }
   }
   return enqueued;

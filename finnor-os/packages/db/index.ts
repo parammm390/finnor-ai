@@ -6,7 +6,8 @@
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import * as schema from "./schema";
-import { and, asc, desc, eq, getTableColumns, gt, inArray, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gt, inArray, isNull, lt, ne, notInArray, or, sql, type GetColumnData, type SQL } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { createHash, randomUUID } from "node:crypto";
 import {connectWithExecutionDeadline,queryWithExecutionDeadline} from "./execution-deadline";
 import { CURRENT_MIGRATION_HEAD } from "./migration-head";
@@ -684,8 +685,10 @@ export const WORK_STATUSES = [
 ] as const;
 export type WorkStatus = (typeof WORK_STATUSES)[number];
 
+const IMMUTABLE_WORK_STATUSES: WorkStatus[] = ["completed", "failed", "cancelled"];
+
 export function isImmutableWorkStatus(status: WorkStatus): boolean {
-  return status === "completed" || status === "failed" || status === "cancelled";
+  return IMMUTABLE_WORK_STATUSES.includes(status);
 }
 
 export class WorkTransitionConflictError extends Error {
@@ -2250,30 +2253,25 @@ export async function workExists(tenantId: string, workId: string): Promise<bool
   return Boolean(row);
 }
 
+type WorkStatusCount = { status: string; count: number };
+
+function workJsonRows(query: SQL, order: SQL = sql.empty()) {
+  return sql`(SELECT coalesce(json_agg(work_rows${order}), '[]'::json) FROM (${query}) AS work_rows)`;
+}
+
 /** Recomputes Work from durable child records. This is called after every existing
  * executor/workflow transition, so Work never claims completion while a real run is
  * active or an approval is still outstanding. */
 export async function reconcileWorkStatus(tenantId: string, workId: string): Promise<WorkStatus> {
   const snapshot = await withTenantTransaction(tenantId, { isolation: "repeatable read", readOnly: true }, async (db) => {
-    const [work] = await db.select({
-      status: schema.works.status,
-      eventSequence: sql<number>`(SELECT coalesce(max(${schema.workEvents.seq}), 0)::int FROM ${schema.workEvents}
-        WHERE ${schema.workEvents.tenantId} = ${tenantId} AND ${schema.workEvents.workId} = ${workId})`,
-    }).from(schema.works).where(and(eq(schema.works.tenantId, tenantId), eq(schema.works.id, workId))).limit(1);
-    if (!work) throw new Error("Work not found");
-    if (isImmutableWorkStatus(work.status)) return { kind: "terminal", status: work.status } as const;
-
-    const [currentInput] = await db.select({ id: schema.workInputs.id }).from(schema.workInputs)
+    const currentInput = db.select({ id: schema.workInputs.id }).from(schema.workInputs)
       .where(currentWorkInputMatch(tenantId, workId));
+    const currentInputId = sql`(SELECT id FROM current_input)`;
     // Plan repairs may carry the original instruction ID and a newer planner input.
     const actionInput = sql<string | null>`coalesce(${schema.workPlanRevisions.workInputId},
       ${schema.workPlannerAttempts.workInputId}, ${schema.workInputs.id})`;
-    // Reconciliation only needs status predicates and counts. Fetching every child
-    // row here made one status refresh proportional to the entire Work history and
-    // was one of the production paths that could turn append-only tables into an
-    // egress source. Grouping in PostgreSQL preserves the exact state-machine
-    // predicates without moving the history across the network.
-    const actionStatusRows = await db.select({ status: schema.domainActions.status, count: sql<number>`count(*)::int` })
+    const count = sql<number>`count(*)::int`.as("count");
+    const actions = db.select({ status: schema.domainActions.status, count })
       .from(schema.domainActions)
       .leftJoin(schema.workPlanRevisions, and(eq(schema.workPlanRevisions.tenantId, tenantId),
         eq(schema.workPlanRevisions.workId, workId), eq(schema.workPlanRevisions.id, schema.domainActions.planRevisionId)))
@@ -2282,39 +2280,72 @@ export async function reconcileWorkStatus(tenantId: string, workId: string): Pro
       .leftJoin(schema.workInputs, and(eq(schema.workInputs.tenantId, tenantId),
         eq(schema.workInputs.workId, workId), eq(schema.workInputs.instructionId, schema.domainActions.instructionId)))
       .where(and(eq(schema.domainActions.tenantId, tenantId), eq(schema.domainActions.workId, workId),
-        currentInput ? or(isNull(actionInput), eq(actionInput, currentInput.id),
-          notInArray(schema.domainActions.status, ["completed", "failed", "rejected", "blocked_integration_unavailable"])) : undefined))
+        or(isNull(currentInputId), isNull(actionInput), sql`${actionInput} = ${currentInputId}`,
+          notInArray(schema.domainActions.status, ["completed", "failed", "rejected", "blocked_integration_unavailable"]))))
       .groupBy(schema.domainActions.status);
-    const runStatusRows = await db.select({ status: schema.workflowRuns.status, count: sql<number>`count(*)::int` })
+    const runs = db.select({ status: schema.workflowRuns.status, count })
       .from(schema.workflowRuns)
       .where(and(eq(schema.workflowRuns.tenantId, tenantId), eq(schema.workflowRuns.workId, workId)))
       .groupBy(schema.workflowRuns.status);
-    const repairStatusRows = await db.select({ status: schema.planRepairs.status, count: sql<number>`count(*)::int` })
+    const repairs = db.select({ status: schema.planRepairs.status, count })
       .from(schema.planRepairs)
       .where(and(eq(schema.planRepairs.tenantId, tenantId), eq(schema.planRepairs.workId, workId)))
       .groupBy(schema.planRepairs.status);
-    const operationStatusRows = await db.select({ status: schema.businessOperations.status, count: sql<number>`count(*)::int` })
+    const operations = db.select({ status: schema.businessOperations.status, count })
       .from(schema.businessOperations)
       .where(and(eq(schema.businessOperations.tenantId, tenantId), eq(schema.businessOperations.workId, workId)))
       .groupBy(schema.businessOperations.status);
-    const programmeStatusRows = await db.select({ status: schema.workProgrammeOccupations.status, count: sql<number>`count(*)::int` })
+    const programmes = db.select({ status: schema.workProgrammeOccupations.status, count })
       .from(schema.workProgrammeOccupations)
       .where(and(eq(schema.workProgrammeOccupations.tenantId, tenantId), eq(schema.workProgrammeOccupations.workId, workId)))
       .groupBy(schema.workProgrammeOccupations.status);
-    const [objectiveLoop] = await db.select({ id: schema.workObjectiveLoops.id, state: schema.workObjectiveLoops.state }).from(schema.workObjectiveLoops).where(and(eq(schema.workObjectiveLoops.tenantId, tenantId), eq(schema.workObjectiveLoops.workId, workId))).limit(1);
-    const statusGroup = (rows: Array<{ status: string; count: number }>) => ({
-      counts: new Map(rows.map((row) => [row.status, Number(row.count)])),
-      total: rows.reduce((total, row) => total + Number(row.count), 0),
+    const loop = db.select({ id: schema.workObjectiveLoops.id, state: schema.workObjectiveLoops.state })
+      .from(schema.workObjectiveLoops).where(and(eq(schema.workObjectiveLoops.tenantId, tenantId), eq(schema.workObjectiveLoops.workId, workId))).limit(1);
+    // Keep child counts and the event fence on one PostgreSQL snapshot. Terminal
+    // Work skips the child queries, including the current-input selector.
+    const { rows: [row] } = await db.execute<{
+      status: WorkStatus;
+      eventSequence: number;
+      children: null | {
+        actions: WorkStatusCount[];
+        runs: WorkStatusCount[];
+        repairs: WorkStatusCount[];
+        operations: WorkStatusCount[];
+        programmes: WorkStatusCount[];
+        objectiveLoop: Pick<typeof schema.workObjectiveLoops.$inferSelect, "id" | "state"> | null;
+      };
+    }>(sql`
+      WITH current_input AS MATERIALIZED (${currentInput.getSQL()})
+      SELECT ${schema.works.status},
+        (SELECT coalesce(max(${schema.workEvents.seq}), 0)::int FROM ${schema.workEvents}
+          WHERE ${schema.workEvents.tenantId} = ${tenantId} AND ${schema.workEvents.workId} = ${workId}) AS "eventSequence",
+        CASE WHEN ${notInArray(schema.works.status, IMMUTABLE_WORK_STATUSES)} THEN json_build_object(
+          'actions', ${workJsonRows(actions.getSQL())},
+          'runs', ${workJsonRows(runs.getSQL())},
+          'repairs', ${workJsonRows(repairs.getSQL())},
+          'operations', ${workJsonRows(operations.getSQL())},
+          'programmes', ${workJsonRows(programmes.getSQL())},
+          'objectiveLoop', (SELECT row_to_json(objective_loop) FROM (${loop.getSQL()}) AS objective_loop)
+        ) END AS children
+      FROM ${schema.works}
+      WHERE ${schema.works.tenantId} = ${tenantId} AND ${schema.works.id} = ${workId}
+      LIMIT 1
+    `);
+    if (!row) throw new Error("Work not found");
+    if (!row.children) return { kind: "terminal", status: row.status } as const;
+    const statusGroup = (rows: WorkStatusCount[]) => ({
+      counts: new Map(rows.map((row) => [row.status, row.count])),
+      total: rows.reduce((total, row) => total + row.count, 0),
     });
     return {
       kind: "active",
-      actions: statusGroup(actionStatusRows),
-      runs: statusGroup(runStatusRows),
-      repairs: statusGroup(repairStatusRows),
-      operations: statusGroup(operationStatusRows),
-      programmes: statusGroup(programmeStatusRows),
-      objectiveLoop,
-      work,
+      actions: statusGroup(row.children.actions),
+      runs: statusGroup(row.children.runs),
+      repairs: statusGroup(row.children.repairs),
+      operations: statusGroup(row.children.operations),
+      programmes: statusGroup(row.children.programmes),
+      objectiveLoop: row.children.objectiveLoop,
+      work: { status: row.status, eventSequence: row.eventSequence },
     } as const;
   });
   if (snapshot.kind === "terminal") return snapshot.status;
@@ -2390,6 +2421,7 @@ export async function reconcileWorkStatus(tenantId: string, workId: string): Pro
 }
 
 export type WorkAggregate = Record<string, unknown> & {
+  actions: Array<typeof schema.domainActions.$inferSelect>;
   planRevisions: Array<typeof schema.workPlanRevisions.$inferSelect>;
   businessEffects: Array<typeof schema.businessEffects.$inferSelect>;
   entityLinks: Array<typeof schema.workEntityLinks.$inferSelect>;
@@ -2496,6 +2528,121 @@ export async function workAggregate(tenantId: string, workId: string): Promise<W
       workforceAssignments: workforceAssignmentRows, recoveryDecisions, eventWaits, wakeClaims, integrationEvents,
       read: { limit: MAX_WORK_AGGREGATE_ROWS, complete: truncatedTables.length === 0, truncatedTables } };
   });
+}
+
+type WorkJsonField<T> = T extends Date ? string : T;
+type WorkJsonRecord<T extends Record<string, AnyPgColumn>> = { [K in keyof T]: WorkJsonField<GetColumnData<T[K]>> };
+
+function orderedWorkJson<T extends Record<string, AnyPgColumn>>(columns: T, from: SQL, order: SQL) {
+  const projection = sql.join(Object.entries(columns).map(([key, column]) => sql`${column} AS ${sql.identifier(key)}`), sql`, `);
+  return workJsonRows(sql`SELECT ${projection} ${from}`, sql` ORDER BY ${order}`) as SQL<WorkJsonRecord<T>[]>;
+}
+
+/** The canonical Work prefix used by an Objective inspection. Fetch its small
+ * projections together on one snapshot and keep the same evidence boundaries
+ * as the public Work aggregate. */
+export async function readWorkObjectiveInspection(tenantId: string, workId: string, stepId: string) {
+  const { works, domainActions: actions, businessOperations: operations, decisionReceipts: receipts,
+    workQueryExecutions: queries, workEntityLinks: links, workEventWaits: waits, workWakeClaims: claims,
+    integrationEvents: events, workObjectiveLoops: loops, workObjectiveSteps: steps } = schema;
+  const scope = (table: typeof actions | typeof operations | typeof receipts | typeof queries | typeof links | typeof waits | typeof claims | typeof loops) =>
+    and(eq(table.tenantId, tenantId), eq(table.workId, workId));
+  const prefixTail = (table: typeof operations | typeof receipts, size: number) => sql`
+    SELECT id FROM (
+      SELECT id, created_at FROM ${table} WHERE ${scope(table)}
+      ORDER BY created_at, id LIMIT ${MAX_WORK_AGGREGATE_ROWS}
+    ) AS work_prefix ORDER BY created_at DESC, id DESC LIMIT ${size}
+  `;
+  const actionRows = orderedWorkJson({
+    id: actions.id, actionType: actions.actionType, status: actions.status, summary: actions.summary,
+    payload: actions.payload, objectiveStepId: actions.objectiveStepId, businessEffectId: actions.businessEffectId,
+    createdAt: actions.createdAt,
+  }, sql`FROM ${actions} WHERE ${scope(actions)} AND ${actions.id} IN (
+    SELECT id FROM action_prefix ORDER BY created_at DESC, id DESC LIMIT 20
+  )`, sql`"createdAt", id`);
+  const operationRows = orderedWorkJson({
+    id: operations.id, domainActionId: operations.domainActionId, operationType: operations.operationType, status: operations.status,
+    targetCount: operations.targetCount, pendingCount: operations.pendingCount, runningCount: operations.runningCount,
+    succeededCount: operations.succeededCount, failedCount: operations.failedCount, retryCount: operations.retryCount,
+    finalOutcome: operations.finalOutcome, failure: operations.failure, createdAt: operations.createdAt,
+  }, sql`FROM ${operations} WHERE ${scope(operations)} AND ${operations.id} IN (${prefixTail(operations, 10)})`, sql`"createdAt", id`);
+  const receiptRows = orderedWorkJson({
+    id: receipts.id, domainActionId: receipts.domainActionId, operationId: receipts.operationId, objective: receipts.objective,
+    actualResult: receipts.actualResult, failure: receipts.failure, finalizedAt: receipts.finalizedAt, createdAt: receipts.createdAt,
+  }, sql`FROM ${receipts} WHERE ${scope(receipts)} AND ${receipts.id} IN (${prefixTail(receipts, 12)})`, sql`"createdAt", id`);
+  const queryRows = orderedWorkJson({ id: queries.id, intent: queries.intent, status: queries.status, startedAt: queries.startedAt },
+    sql`FROM ${queries} WHERE ${scope(queries)} ORDER BY started_at, id LIMIT ${MAX_WORK_AGGREGATE_ROWS}`, sql`"startedAt", id`);
+  const linkRows = orderedWorkJson(getTableColumns(links),
+    sql`FROM ${links} WHERE ${scope(links)} ORDER BY created_at, id LIMIT ${MAX_WORK_AGGREGATE_ROWS}`, sql`"createdAt", id`);
+  const waitRows = orderedWorkJson({
+    id: waits.id, objectiveStepId: waits.objectiveStepId, status: waits.status, expectedEventType: waits.expectedEventType,
+    matchedEventId: waits.matchedEventId, conditionSummary: waits.conditionSummary, deadlineAt: waits.deadlineAt, createdAt: waits.createdAt,
+  }, sql`FROM ${waits} WHERE ${scope(waits)} ORDER BY created_at, id LIMIT ${MAX_WORK_AGGREGATE_ROWS}`, sql`"createdAt", id`);
+  const eventRows = orderedWorkJson({
+    id: events.id, eventType: events.eventType, status: events.status, source: events.source,
+    workId: events.workId, occurredAt: events.occurredAt, trustClass: events.trustClass,
+  }, sql`FROM ${events} WHERE ${eq(events.tenantId, tenantId)} AND (${eq(events.workId, workId)} OR ${events.id} IN (
+    SELECT integration_event_id FROM (
+      SELECT integration_event_id FROM ${claims} WHERE ${scope(claims)}
+      ORDER BY claimed_at, id LIMIT ${MAX_WORK_AGGREGATE_ROWS}
+    ) AS claim_prefix
+  )) ORDER BY occurred_at, id LIMIT ${MAX_WORK_AGGREGATE_ROWS}`, sql`"occurredAt", id`);
+  const stepRows = orderedWorkJson({
+    id: steps.id, stepNumber: steps.stepNumber, decisionKind: steps.decisionKind, decisionReason: steps.decisionReason,
+    iterationOutcome: steps.iterationOutcome, observation: steps.observation, progressMade: steps.progressMade,
+    decision: steps.decision, queryExecutionId: steps.queryExecutionId,
+  }, sql`FROM ${steps} WHERE ${eq(steps.tenantId, tenantId)} AND ${steps.id} IN (
+    SELECT id FROM (
+      SELECT id, step_number FROM ${steps} WHERE ${eq(steps.tenantId, tenantId)}
+        AND ${steps.objectiveLoopId} = (SELECT id FROM ${loops} WHERE ${scope(loops)} LIMIT 1)
+      ORDER BY step_number, id LIMIT ${MAX_WORK_AGGREGATE_ROWS}
+    ) AS step_prefix WHERE id <> ${stepId} ORDER BY step_number DESC, id DESC LIMIT 8
+  )`, sql`"stepNumber", id`);
+  const row = await withTenantTransaction(tenantId, { readOnly: true }, async db => {
+    const result = await db.execute<{
+      status: WorkStatus;
+      activeContext: typeof works.$inferSelect.activeContext;
+      actionIds: string[];
+      actions: typeof actionRows["_"]["type"];
+      operations: typeof operationRows["_"]["type"];
+      receipts: typeof receiptRows["_"]["type"];
+      entityLinks: typeof linkRows["_"]["type"];
+      eventWaits: typeof waitRows["_"]["type"];
+      integrationEvents: typeof eventRows["_"]["type"];
+      queryExecutions: typeof queryRows["_"]["type"];
+      steps: typeof stepRows["_"]["type"];
+    }>(sql`
+      WITH action_prefix AS MATERIALIZED (
+        SELECT id, created_at FROM ${actions} WHERE ${scope(actions)}
+        ORDER BY created_at, id LIMIT ${MAX_WORK_AGGREGATE_ROWS}
+      )
+      SELECT ${works.status}, ${works.activeContext} AS "activeContext",
+        ARRAY(SELECT id FROM action_prefix ORDER BY created_at, id) AS "actionIds",
+        ${actionRows} AS actions, ${operationRows} AS operations, ${receiptRows} AS receipts,
+        ${linkRows} AS "entityLinks", ${waitRows} AS "eventWaits", ${eventRows} AS "integrationEvents",
+        ${queryRows} AS "queryExecutions", ${stepRows} AS steps
+      FROM ${works} WHERE ${eq(works.tenantId, tenantId)} AND ${eq(works.id, workId)}
+      LIMIT 1
+    `);
+    return result.rows[0];
+  });
+  if (!row) return null;
+  const financialIds = new Set(row.queryExecutions.filter(query => isEconomicReadIntent(query.intent)).map(query => query.id));
+  const priorIterations = row.steps.map(step => {
+    const request = jsonObject(jsonObject(step.decision).request);
+    const financial = isEconomicReadIntent(request.intent) || Boolean(step.queryExecutionId && financialIds.has(step.queryExecutionId));
+    return {
+      stepNumber: step.stepNumber, decisionKind: step.decisionKind,
+      decisionReason: financial ? "Private economic query observation." : step.decisionReason,
+      outcome: step.iterationOutcome,
+      observation: financial ? { kind: "private_economic_query", queryExecutionId: step.queryExecutionId } : redactEconomicReadPayload(step.observation),
+      progressMade: step.progressMade,
+    };
+  });
+  const { status, activeContext, actionIds, actions: objectiveActions, operations: objectiveOperations, receipts: objectiveReceipts } = row;
+  return { work: { status, activeContext }, actionIds, actions: objectiveActions, operations: objectiveOperations,
+    receipts: objectiveReceipts, entityLinks: row.entityLinks, eventWaits: row.eventWaits, integrationEvents: row.integrationEvents,
+    queryExecutions: row.queryExecutions, priorIterations };
 }
 
 // ---------------------------------------------------------------------------

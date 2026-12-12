@@ -9,11 +9,13 @@ import {
   beginWorkPlannerAttempt,
   claimWorkRecovery,
   ExactWorkIntakeConflict,
+  MAX_WORK_AGGREGATE_ROWS,
   WorkRecoveryAuthorizationError,
   closePool,
   domainActions,
   finishWorkPlannerAttempt,
   latestWorkInput,
+  readWorkObjectiveInspection,
   receiveWork,
   reconcileWorkStatus,
   tenants,
@@ -24,10 +26,12 @@ import {
   withTenant,
   workAggregate,
   workInputs,
+  workObjectiveLoops,
+  workObjectiveSteps,
 } from "@finnor/db";
 import { FinnorOrchestrator } from "@finnor/orchestration";
 import { openReceipt, submitCommand } from "@finnor/workflow-runtime";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 const DB_URL = process.env.DATABASE_URL ?? "postgres://finnor:finnor@localhost:5432/finnor";
 const TENANT_ID = randomUUID();
@@ -527,6 +531,48 @@ describe.skipIf(!available)("Upgrade 2 durable Work kernel", () => {
     }));
     expect(await reconcileWorkStatus(TENANT_ID, received.workId)).toBe("cancelled");
     expect((await workAggregate(TENANT_ID, received.workId))!.work).toMatchObject({ status: "cancelled" });
+  });
+
+  it("keeps an older executing action visible until the work it owns settles", async () => {
+    const first = await receiveWork({ tenantId: TENANT_ID, instruction: "Start the original action", channel: "text" });
+    const next = await receiveWork({ tenantId: TENANT_ID, workId: first.workId, instruction: "Review the replacement action", channel: "text" });
+    const originalActionId = randomUUID();
+    await withTenant(TENANT_ID, db => db.insert(domainActions).values([
+      { id: originalActionId, tenantId: TENANT_ID, workId: first.workId, instructionId: first.instructionId,
+        actionType: "original_action", status: "executing" },
+      { tenantId: TENANT_ID, workId: first.workId, instructionId: next.instructionId,
+        actionType: "replacement_action", status: "rejected" },
+    ]));
+    expect(await reconcileWorkStatus(TENANT_ID, first.workId)).toBe("executing");
+    await withTenant(TENANT_ID, db => db.update(domainActions).set({ status: "completed" }).where(eq(domainActions.id, originalActionId)));
+    expect(await reconcileWorkStatus(TENANT_ID, first.workId)).toBe("cancelled");
+  });
+
+  it("keeps the original Work prefix and economic redaction in a bounded Objective inspection", async () => {
+    const { workId } = await receiveWork({ tenantId: TENANT_ID, instruction: "Review the original Work history", channel: "text" });
+    const loopId = randomUUID(), activeStepId = randomUUID();
+    await withTenant(TENANT_ID, async db => {
+      await db.insert(workObjectiveLoops).values({ id: loopId, tenantId: TENANT_ID, workId,
+        objective: "Review the Work history", initialChannel: "text", successCondition: {} });
+      await db.insert(workObjectiveSteps).values([
+        { tenantId: TENANT_ID, workId, objectiveLoopId: loopId, stepNumber: 1, idempotencyKey: "older",
+          decisionKind: "query", decision: { request: { intent: "company_revenue" } },
+          decisionReason: "Private evidence body", observation: { privateBody: "Private evidence body" } },
+        { id: activeStepId, tenantId: TENANT_ID, workId, objectiveLoopId: loopId, stepNumber: 2, idempotencyKey: "current" },
+      ]);
+      // Tie the timestamps so the exact ID tie-breaker determines the boundary.
+      await db.execute(sql`INSERT INTO ${domainActions} (id,tenant_id,work_id,action_type,payload,created_at)
+        SELECT ('10000000-0000-4000-8000-' || lpad(n::text,12,'0'))::uuid,
+          ${TENANT_ID}::uuid, ${workId}::uuid, 'bounded_evidence', jsonb_build_object('number',n), '2000-01-01T00:00:00Z'
+        FROM generate_series(1,${MAX_WORK_AGGREGATE_ROWS + 2}) AS n`);
+    });
+    const aggregate = (await workAggregate(TENANT_ID, workId))!;
+    const inspection = (await readWorkObjectiveInspection(TENANT_ID, workId, activeStepId))!;
+    expect(inspection.actionIds).toEqual(aggregate.actions.map(action => action.id));
+    expect(inspection.actions.map(action => action.payload)).toEqual(aggregate.actions.slice(-20).map(action => action.payload));
+    expect(inspection.priorIterations).toMatchObject([{ stepNumber: 1,
+      decisionReason: "Private economic query observation.", observation: { kind: "private_economic_query", queryExecutionId: null } }]);
+    expect(await readWorkObjectiveInspection(randomUUID(), workId, activeStepId)).toBeNull();
   });
 
   it("accepts meaningful persistent work before a legacy one-shot planner can time out and deduplicates the Objective", async () => {
