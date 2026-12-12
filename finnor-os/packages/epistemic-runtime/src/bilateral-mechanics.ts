@@ -33,27 +33,39 @@ export function bilateralMechanics(terms: BilateralTerms, bounds: BilateralBound
   return [...new Set(reasons)];
 }
 
+// A known amendment is not necessarily in force. In the current V1 grammar
+// there is no authority to act today on a projected effective date.
+function availableAt(source: BilateralCompanyRecord["companySource"], at: string) {
+  return Date.parse(source.observedAt) <= Date.parse(at) && Date.parse(source.effectiveAt) <= Date.parse(at);
+}
+
 export function preliminaryBilateralFit(mandate: BilateralMandate, company: BilateralCompanyRecord, at: string) {
   return mandate.preliminaryPredicates.map(predicate => {
     const fact = company.facts[predicate.field], source = company.factSources[predicate.field];
     let supported = false;
-    if (fact !== undefined && fact !== null && source &&
-        source.exactFields.includes(predicate.field) && Date.parse(source.observedAt) <= Date.parse(at) &&
-        Date.parse(at) - Date.parse(source.observedAt) <= predicate.maximumAgeMs) {
+    const usable = source && availableAt(source, at) && source.exactFields.includes(predicate.field)
+      && Date.parse(at) - Date.parse(source.observedAt) <= predicate.maximumAgeMs;
+    if (fact !== undefined && fact !== null && usable) {
       if (predicate.operator === "EQ") supported = fact === predicate.expected;
       else if (typeof fact === "string" && typeof predicate.expected === "string" &&
         /^-?(0|[1-9]\d{0,95})$/.test(fact) && /^-?(0|[1-9]\d{0,95})$/.test(predicate.expected)) {
         supported = predicate.operator === "GTE" ? BigInt(fact) >= BigInt(predicate.expected) : BigInt(fact) <= BigInt(predicate.expected);
       }
     }
-    return { id: predicate.id, field: predicate.field, evidence: source ?? null,
-      status: supported ? "SUPPORTED" as const : fact === undefined || fact === null || !source ? "UNRESOLVED" as const : "CONTRADICTED" as const };
+    return { id: predicate.id, field: predicate.field, evidence: usable ? source : null,
+      status: supported ? "SUPPORTED" as const : fact === undefined || fact === null || !usable ? "UNRESOLVED" as const : "CONTRADICTED" as const };
   });
 }
 
 export function searchBilateralStructures(mandate: BilateralMandate, company: BilateralCompanyRecord, at: string): BilateralTerms[] {
   const b = mandate.bounds, o = company.ownerObjectives;
-  if (o.majoritySaleConsidered === false) return [];
+  if (o.majoritySaleConsidered === false || !availableAt(o.source, at)
+    || !availableAt(company.companySource, at) || !availableAt(company.roleSource, at)
+    || !availableAt(company.originationEvidence, at)
+    || mandate.preliminaryPredicates.some(({ field }) => {
+      const source = company.factSources[field];
+      return source && !availableAt(source, at);
+    })) return [];
   const minimum = Math.max(5001, b.minimumControlBps), maximum = Math.min(b.maximumControlBps, 10000 - (o.minimumRetainedBps ?? 0));
   if (minimum > maximum) return [];
   const closing = Math.max(Date.parse(b.earliestClosingAt), Date.parse(o.earliestClosingAt ?? b.earliestClosingAt));
