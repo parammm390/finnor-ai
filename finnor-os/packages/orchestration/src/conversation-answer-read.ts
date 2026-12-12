@@ -4,8 +4,8 @@ import type { PoolClient } from "pg";
 import { z } from "zod";
 import { withTenantTransaction, type LoadedEmployeeConversationThread } from "@finnor/db";
 import { FinancialExplanationSchema, type TenantContext } from "@finnor/shared-types";
-import { validateBeliefViewPin } from "../../private-equity/src/enterprise-beliefs";
-import { PeDomainError } from "@finnor/private-equity/src/types";
+import { loadEnterpriseBeliefView, validateBeliefViewPin } from "../../private-equity/src/enterprise-beliefs";
+import { PeDomainError, type PeWorldRootRef } from "@finnor/private-equity/src/types";
 import { legacyGreetingReply } from "./standalone-greeting";
 
 const Pin = z.object({
@@ -48,8 +48,25 @@ const GreetingConversation = z.object({
 });
 const Outcome = z.object({ kind: z.literal("answer"), spokenSummary: z.string(), answer: Answer });
 
+const CanonicalReferences = z.array(z.object({ source: z.string().min(1), kind: z.literal("CANONICAL"),
+  ref: z.string().min(1), timestamp: z.iso.datetime({ offset: true }) }).strict());
+type PinEvidence = Map<string, ReadonlySet<string> | null>;
+
+// Current-use validation covers the root, interpretation, time and rights.
+// Additionally bind every emitted citation to provenance visible at that cut.
+// A still-current root cannot bless an appended reference from a different book.
+async function currentReferences(ctx: TenantContext, pin: z.infer<typeof Pin>, client: PoolClient) {
+  if ((await validateBeliefViewPin({ auth: ctx }, pin, client, {recordExperience:false})).status !== "CURRENT") return null;
+  const view = await loadEnterpriseBeliefView({auth:ctx}, {root:pin.root as PeWorldRootRef,validAt:pin.validAt},
+    {client,recordExperience:false});
+  if (view.dependencyDigest !== pin.dependencyDigest || view.rights.revision !== pin.rightsRevision ||
+      view.tenantId !== ctx.tenantId || view.principalId !== pin.principalId) return null;
+  return new Set(view.claims.flatMap(claim => claim.provenance.map(ref =>
+    JSON.stringify([ref.id, `${ref.owner}:${ref.entityType}:${ref.revisionId}:${ref.contentDigest}`, claim.knowledgeAt]))));
+}
+
 async function currentAnswer(ctx: TenantContext, candidate: { instruction_text: string; final_outcome: unknown },
-  client: PoolClient, pins: Map<string, boolean>): Promise<string | null> {
+  client: PoolClient, pins: PinEvidence): Promise<string | null> {
   const parsed = Outcome.safeParse(candidate.final_outcome);
   if (!parsed.success) return null;
   const { answer, spokenSummary } = parsed.data;
@@ -60,15 +77,24 @@ async function currentAnswer(ctx: TenantContext, candidate: { instruction_text: 
     return GreetingConversation.safeParse(answer).success && legacyGreetingReply(candidate.instruction_text) === spokenSummary
       ? spokenSummary : null;
   }
+  // A supplied-input witness cannot authorize a document, query or a
+  // canonical source. Check the exact ordered inputs the producer recorded.
+  if (answer.query !== undefined || answer.documentReviewReceipt !== undefined) return null;
   if (witness.kind === "supplied_financial") {
-    if (answer.intent !== "conversation" || !answer.analysis
+    const evidence = z.array(z.object({ source: z.literal("user_supplied_conditional_input"),
+      kind: z.literal("SESSION"), ref: z.string(), timestamp: z.iso.datetime({ offset: true }) }).strict()).safeParse(answer.evidence);
+    if (answer.intent !== "conversation" || !answer.analysis || !evidence.success
+      || evidence.data.length !== answer.analysis.sources.length
+      || answer.analysis.sources.some((source, i) => evidence.data[i]?.ref !== source.id
+        || !candidate.instruction_text.includes(source.quote) || !source.quote.includes(source.literal))
       || witness.instructionDigest !== createHash("sha256").update(candidate.instruction_text).digest("hex")) return null;
   } else {
-    if (answer.intent !== "pe_world_state") return null;
+    const refs = CanonicalReferences.safeParse(answer.evidence);
+    if (answer.intent !== "pe_world_state" || answer.analysis !== undefined || !refs.success) return null;
     const key = JSON.stringify(witness.pin);
-    if (!pins.has(key)) pins.set(key, (await validateBeliefViewPin({ auth: ctx }, witness.pin, client,
-      { recordExperience: false })).status === "CURRENT");
-    if (!pins.get(key)) return null;
+    if (!pins.has(key)) pins.set(key, await currentReferences(ctx,witness.pin,client));
+    const permitted = pins.get(key);
+    if (!permitted || refs.data.some(item => !permitted.has(JSON.stringify([item.ref,item.source,item.timestamp])))) return null;
   }
   return spokenSummary;
 }
@@ -77,6 +103,8 @@ export function isPrivateAnswer(value: unknown): boolean {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const answer = value as Record<string, unknown>;
   return answer.analysis !== undefined || answer.readback !== undefined || answer.intent === "pe_world_state"
+    || (Array.isArray(answer.evidence) && answer.evidence.some(item =>
+      item?.source === "conversation_model" || item?.source === "user_supplied_conditional_input"))
     || ModelConversation.safeParse(answer).success;
 }
 
@@ -90,11 +118,15 @@ export async function assertPrivateAnswerReadAccess(ctx: TenantContext, value: u
       const rows = await client.query<{ instruction_text: string; final_outcome: unknown }>(`
         SELECT i.instruction_text,w.final_outcome
         FROM finnor_os.works w
-        JOIN finnor_os.users u ON u.tenant_id=w.tenant_id AND u.id=$2 AND u.status='active'
+        JOIN finnor_os.users u ON u.tenant_id=w.tenant_id AND u.id=$2 AND u.status='active' AND u.role=$6
         JOIN finnor_os.work_inputs i ON i.id=finnor_os.current_work_input_id(w.tenant_id,w.id) AND i.created_by=u.id
         JOIN finnor_os.instruction_sessions s ON s.tenant_id=i.tenant_id AND s.id=i.instruction_id
           AND s.work_id=w.id AND s.user_id=u.id
         WHERE w.tenant_id=$1 AND w.id=$3 AND w.status='completed'
+          AND ($7::uuid IS NULL OR ($8::timestamptz>statement_timestamp()
+            AND NOT EXISTS (SELECT FROM finnor_os.auth_delivery_sessions d
+              WHERE d.tenant_id=w.tenant_id AND d.principal_id=u.id AND d.session_id=$7
+                AND (d.revoked_at IS NOT NULL OR d.subject IS DISTINCT FROM $9 OR d.expires_at<=statement_timestamp()))))
           AND ($4::uuid IS NULL OR i.id=$4) AND ($5::uuid IS NULL OR i.instruction_id=$5)
           AND (w.created_by=u.id OR w.current_owner_id=u.id OR w.assigned_to=u.id)
           AND octet_length(w.final_outcome::text)<=1048576
@@ -102,7 +134,8 @@ export async function assertPrivateAnswerReadAccess(ctx: TenantContext, value: u
             WHERE e.tenant_id=s.tenant_id AND e.instruction_id=s.id AND e.phase='cancelled'
               AND (jsonb_typeof(e.payload->'actionId') IS DISTINCT FROM 'string'
                 OR e.payload @> '{"fence":true}'::jsonb OR e.payload @> '{"canonical":true}'::jsonb))`,
-      [ctx.tenantId, principal, input.workId, input.workInputId ?? null, input.instructionId ?? null]);
+      [ctx.tenantId, principal, input.workId, input.workInputId ?? null, input.instructionId ?? null,ctx.role,
+        ctx.deliverySession?.sessionId ?? null,ctx.deliverySession?.expiresAt ?? null,ctx.deliverySession?.subject ?? null]);
       const row = rows.rows[0];
       if (!row || !row.final_outcome || typeof row.final_outcome !== "object"
         || !isDeepStrictEqual((row.final_outcome as Record<string, unknown>).answer, value)) return false;
@@ -120,6 +153,13 @@ export async function hydrateEmployeeConversationAnswers(
   ctx: TenantContext, loaded: LoadedEmployeeConversationThread, signal?: AbortSignal,
 ): Promise<LoadedEmployeeConversationThread> {
   const principal = ctx.employeeId ?? ctx.userId;
+  // A previously rendered turn can be handed back after an owner change,
+  // including one with stripped references. Never use its presentation as
+  // the fallback text when the new read cannot prove the same source.
+  if (loaded.messages.some(m => m.hydratedText != null)) {
+    loaded = { ...loaded, messages: loaded.messages.map(m => m.hydratedText == null ? m :
+      { ...m, originalText: "Reopen this answer to check current access.", hydratedText: null }) };
+  }
   const ids = loaded.messages.filter(message => message.role === "assistant" && message.workId
     && message.workInputId && message.instructionId && message.outcomeRefs.length > 0).map(message => message.id);
   if (!ids.length) return loaded;
@@ -146,15 +186,20 @@ export async function hydrateEmployeeConversationAnswers(
           AND i.id=finnor_os.current_work_input_id(w.tenant_id,w.id)
         JOIN finnor_os.instruction_sessions s ON s.tenant_id=i.tenant_id AND s.id=i.instruction_id
           AND s.work_id=w.id AND s.user_id=u.id
-        WHERE m.tenant_id=$1 AND m.thread_id=$2 AND m.owner_employee_id=$3 AND m.id=ANY($4::uuid[])
+        WHERE m.tenant_id=$1 AND m.thread_id=$2 AND m.owner_employee_id=$3 AND m.id=ANY($4::uuid[]) AND u.role=$5
+          AND ($6::uuid IS NULL OR ($7::timestamptz>statement_timestamp()
+            AND NOT EXISTS (SELECT FROM finnor_os.auth_delivery_sessions d
+              WHERE d.tenant_id=w.tenant_id AND d.principal_id=u.id AND d.session_id=$6
+                AND (d.revoked_at IS NOT NULL OR d.subject IS DISTINCT FROM $8 OR d.expires_at<=statement_timestamp()))))
           AND m.role='assistant' AND (w.created_by=u.id OR w.current_owner_id=u.id OR w.assigned_to=u.id)
           AND octet_length(w.final_outcome #>> '{answer,spokenSummary}') BETWEEN 1 AND 60000
           AND NOT EXISTS (SELECT 1 FROM finnor_os.instruction_events e
             WHERE e.tenant_id=s.tenant_id AND e.instruction_id=s.id AND e.phase='cancelled'
               AND (jsonb_typeof(e.payload->'actionId') IS DISTINCT FROM 'string'
                 OR e.payload @> '{"fence":true}'::jsonb OR e.payload @> '{"canonical":true}'::jsonb))`,
-      [ctx.tenantId, loaded.thread.id, principal, ids]);
-      const result = new Map<string, string>(), pins = new Map<string, boolean>();
+      [ctx.tenantId, loaded.thread.id, principal, ids,ctx.role,ctx.deliverySession?.sessionId ?? null,
+        ctx.deliverySession?.expiresAt ?? null,ctx.deliverySession?.subject ?? null]);
+      const result = new Map<string, string>(), pins: PinEvidence = new Map();
       for (const candidate of candidates.rows) {
         signal?.throwIfAborted();
         const summary = await currentAnswer(ctx, candidate, client, pins);
