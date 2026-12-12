@@ -763,6 +763,28 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
     expect(order.filter(type => type === "run_objective_iteration")).toHaveLength(3);
   });
 
+  it("skips incompatible protection and aged deliveries without consuming their attempts", async () => {
+    const seen: string[] = [];
+    const consumer = new JobQueue("scope3:filter", 3, "INTERACTIVE");
+    for (const type of ["observe_external_effect", "process_instruction"] as const) {
+      consumer.register(type, async payload => { seen.push(String(payload.label)); }, PRODUCTION_JOB_CONTRACTS[type]);
+    }
+    for (const type of ["observe_external_effect", "process_instruction"] as const) {
+      await consumer.enqueue(type, { tenantId: SEED_TENANT_ID, label: type }, "scope3:future-version-" + type, "interactive", 100);
+    }
+    await getPool().query(`UPDATE jobs SET run_at=now()-interval '1 hour',protocol_version=999
+      WHERE idempotency_key LIKE 'scope3:future-version-%'`);
+    await getPool().query(`UPDATE compute_tenant_claim_state SET claim_count=3
+      WHERE tenant_key=$1 AND workload_class='INTERACTIVE'`, [SEED_TENANT_ID]);
+    await consumer.enqueue("process_instruction", { tenantId: SEED_TENANT_ID, label: "ready" }, "scope3:ready", "interactive", 0);
+    expect(await consumer.tick()).toBe(true);
+    expect(await consumer.tick()).toBe(false);
+    expect(seen).toEqual(["ready"]);
+    const untouched = await getPool().query(`SELECT count(*)::int AS n FROM jobs
+      WHERE idempotency_key LIKE 'scope3:future-version-%' AND status='queued' AND attempts=0`);
+    expect(untouched.rows).toEqual([{ n: 2 }]);
+  });
+
   it("rechecks the durable queue on a new poll even when no notification arrived", async () => {
     const consumer = queueFor("INTERACTIVE");
     expect(await consumer.tick()).toBe(false);

@@ -113,7 +113,7 @@ function classClaimSql(scoped: boolean): string {
        WHERE eligible.workload_class=$2 AND eligible.tenant_key=s.tenant_key
          AND eligible.status='queued' AND eligible.run_at<=now()
          ${scoped ? "AND eligible.tenant_id=$5::uuid AND eligible.id=$6::uuid" : ""}
-         AND (eligible.type,eligible.protocol_version) IN (SELECT type,version FROM supported)`;
+         AND ((eligible.type,eligible.protocol_version) IN (SELECT type,version FROM supported)) IS TRUE`;
   const protectedTypes = `('observe_external_effect','reconciliation','process_work_event_wait_deadline',
     'recover_standing_settlement','scan_approval_expiry','prove_exact_execution_v1')`;
   const aged = (alias: string) => `${alias}.run_at<=now()-make_interval(secs=>$3::int)`;
