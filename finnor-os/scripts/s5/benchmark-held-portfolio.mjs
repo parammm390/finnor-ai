@@ -67,9 +67,22 @@ if(process.argv[3]==='--freeze'){
       (summary[k]??={})[side]={min:v[0],median:v[4],max:v[8]};}
     for(const k of ['cpuMs','wallMs'])summary[k].multiple=summary[k].before.median/summary[k].after.median;
     stats[label]=summary;}
+  // Paired individual wire latencies. Denials stay in the same timed loop.
+  // Keep the original batch comparison separate from these order statistics.
+  const tails={};
+  if(process.env.FINNOR_S5_CONTROL==='315')for(const name of Object.keys(cases)){
+    const sides={before:[],after:[]};
+    for(let i=0;i<101;i++)for(const side of (i%2?['after','before']:['before','after']))
+      sides[side].push(trial(side,name,'wireToResult',1));
+    tails[name]=Object.fromEntries(Object.entries(sides).map(([side,samples])=>{
+      const times=samples.map(s=>s.wallMs).sort((a,b)=>a-b);
+      return [side,{n:times.length,p95:times[95],p99:times[99],maximum:times[100],
+        denied:samples.reduce((sum,s)=>sum+s.denied,0),cpuMs:samples.reduce((sum,s)=>sum+s.cpuMs,0)}];
+    }));
+  }
   const current=fileURLToPath(new URL('../../packages/epistemic-runtime/src/allocation-resource-check.ts',import.meta.url));
   console.log(JSON.stringify({schema:'finnor.s5.held-resource-paired-check.v1',baseCut,baselineFile:digest(sourceAtCut.stdout),candidateFile:digest(readFileSync(current,'utf8')),
     versions:{node:process.version,v8:process.versions.v8},machine:{cpusVisible:availableParallelism(),loadavg:loadavg(),totalmem:totalmem(),processPeakRSSBytes:process.resourceUsage().maxRSS*1024},
-    limits:'local in-process S5 resource checker under shared host load; no signed/hosted/authority/field result',cases:Object.fromEntries(Object.entries(compiled).map(([k,v])=>[k,{parameters:v.parameters,inputDigest:digest(v.json),inputBytes:v.bytes,resultDigest:v.digest}])),behavioral,stats,trials},null,2));
+    limits:'local in-process S5 resource checker under shared host load; no signed/hosted/authority/field result',cases:Object.fromEntries(Object.entries(compiled).map(([k,v])=>[k,{parameters:v.parameters,inputDigest:digest(v.json),inputBytes:v.bytes,resultDigest:v.digest}])),behavioral,stats,trials,tails},null,2));
 }
 }

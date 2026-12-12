@@ -1,7 +1,7 @@
 import { allocationSchedule, verifyCanonicalResourceSchedules, type CanonicalResourceScheduleInput } from "../../allocation-resource-check";
 import { allocationDerivedQuantity as quantity } from "../../allocation-contracts";
 import { epistemicHash } from "../../source-precedence";
-import { originalReliefBook, type ReliefBook, type ReliefPolicy, type Programme } from "./relief-policy";
+import { originalReliefBook, reliefPolicy, type ReliefBook, type ReliefPolicy, type Programme } from "./relief-policy";
 
 type Use = { history: number; message: string; units: number };
 type Extremum = { units: number; local: Use[] };
@@ -10,7 +10,7 @@ const unresolved = (reason: string) => ({ status: "UNRESOLVED" as const, reason 
 
 function distance(a: string, b: string) {
   let mismatches = 0;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) mismatches++;
+  for (let i = 0; i < a.length; i++) if (a.charCodeAt(i) !== b.charCodeAt(i)) mismatches++;
   return mismatches;
 }
 
@@ -76,6 +76,9 @@ export function liftReliefWitness(book: ReliefBook, policy: ReliefPolicy, point:
 export function verifyReliefPolicy(source: ReliefBook, policy: ReliefPolicy) {
   const parsed = originalReliefBook.safeParse(source);
   if (!parsed.success) return unsupported("RELIEF_PROFILE");
+  const candidate = reliefPolicy.safeParse(policy);
+  if (!candidate.success) return unresolved("POLICY_GRAMMAR");
+  policy = candidate.data;
   const b = parsed.data, n = b.programmes.length;
   if (b.decideAt >= b.deliverAt || b.deliverAt > b.deadline) return unsupported("DELIVERY_CLOCK");
   const sites = b.programmes.flatMap(p => p.sites);

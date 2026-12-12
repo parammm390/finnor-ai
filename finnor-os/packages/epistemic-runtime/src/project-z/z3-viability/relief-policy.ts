@@ -35,16 +35,16 @@ export const originalReliefBook = z.object({
 
 export type ReliefBook = z.infer<typeof originalReliefBook>;
 export type Programme = ReliefBook["programmes"][number];
-export type ReliefPolicy = {
-  revision: string;
-  sourceDigest: string;
-  assignments: {
-    programme: string; actor: string;
-    /** Keyed only by the locally permitted message. No world index. */
-    freeByMessage: { message: string; free: string }[];
-    later: "USE_NOMINATED_LANE_OR_RELIEF";
-  }[];
-};
+export const reliefPolicy = z.object({
+  revision: id, sourceDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  assignments: z.array(z.object({
+    programme: id, actor: id,
+    // No scenario identifier, time override or hidden action channel.
+    freeByMessage: z.array(z.object({ message: z.string().min(1).max(255), free: vector }).strict()).min(1).max(4097),
+    later: z.literal("USE_NOMINATED_LANE_OR_RELIEF"),
+  }).strict()).min(1).max(128),
+}).strict();
+export type ReliefPolicy = z.infer<typeof reliefPolicy>;
 
 const complement = (s: string) => s.replace(/[AB]/g, c => c === "A" ? "B" : "A");
 function placement(p: Programme, answer: "none" | "raw", value = "") {

@@ -1,3 +1,4 @@
+import { clearReliefCapacity, solveJointRelief } from "../../packages/epistemic-runtime/src/project-z/z3-viability/relief-allocation.ts";
 import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
 import { proposeReliefPolicy } from "../../packages/epistemic-runtime/src/project-z/z3-viability/relief-policy.ts";
@@ -130,3 +131,50 @@ assert.equal(result.witness.flatMap(p=>p.assignments).filter(x=>x.late==="RELIEF
 assert.equal(check(many,cut(128,1)).status,"INFEASIBLE");
 console.log(JSON.stringify({sites:[7,255],newCounterexamples:added.length,programmes:128,originals:result.proof.histories,
   productProofMilliseconds:elapsed,qualification:"LOCAL_SYNTHETIC_ONLY"}));
+
+const claims = b => b.programmes.map((p,i)=>({ programme:p.id, value:String(i+1), required:false }));
+const clear = (b,c,offers=claims(b))=>clearReliefCapacity(b,offers,c,c.resources[0].resourceId,1);
+const retained = clear(many,cut(128,1));
+assert.equal(retained.status,"CHECKED");
+assert.equal(retained.accepted.length,127);
+assert.equal(retained.coverage.proof.worst.units,127);
+assert.deepEqual(retained.displaced,[{programme:"p0",value:"1",required:false,relief:1,shortfall:1,date:deliverAt}]);
+assert.deepEqual(retained.marginal,{date:deliverAt,additionalProgrammes:1,changeInPlanningValue:"1"});
+assert.equal(clear(pair,cut(3)).status,"UNSUPPORTED");
+assert.equal(clear(original,negative).status,"UNSUPPORTED");
+const mixed=book(programme(7,"raw"),programme(7,"pattern",1),programme(7,"pattern",2),programme(7,"detail",3));
+const bids=claims(mixed);
+bids[0].value="9007199254740995";
+for (let available=0;available<=7;available++) {
+  const out=clear(mixed,cut(available),bids);
+  const oracle=Array.from({length:16},(_,mask)=>bids.filter((_,i)=>mask & (1<<i)))
+    .filter(xs=>xs.reduce((v,x)=>v+brute(mixed.programmes[bids.indexOf(x)]),0)<=available)
+    .map(xs=>({count:xs.length,value:xs.reduce((sum,c)=>sum+BigInt(c.value),0n)}))
+    .sort((a,b)=>b.count-a.count||(b.value>a.value?1:-1))[0];
+  assert.equal(out.accepted.length,oracle.count);assert.equal(out.planningValue,String(oracle.value));
+}
+bids[0].required=true;
+assert.equal(clear(mixed,cut(3),bids).status,"INFEASIBLE");
+assert.deepEqual(clear(mixed,cut(4),bids).accepted.map(c=>c.programme),["p0","p3"]);
+assert.equal(clear(original,cut(0)).accepted.length,0);
+const covert=structuredClone(policy);
+covert.assignments[0].freeByMessage[0].history=0;
+assert.equal(verifyReliefPolicy(original,covert).status,"UNRESOLVED");
+console.log("Displacement and every mixed-book capacity matched exhaustive selection");
+
+// The two locals see no early information. Every joint row nominates the
+// same vector on both programmes. Identical local choices need six units,
+// while complementary assignments always consume exactly three.
+const linked=book(programme(3,"none",0),programme(3,"none",1));
+linked.programmes[1].pattern=linked.programmes[0].pattern;
+linked.programmes[1].nominations=linked.programmes[0].nominations.slice();
+linked.joint={tuples:linked.programmes[0].nominations.map((_,i)=>[i,i])};
+assert.equal(check(linked,cut(3)).proof.worst.units,6);
+const solved=solveJointRelief(linked,cut(3),cut(3).resources[0].resourceId,1);
+assert.equal(solved.result.status,"COVERED");
+assert(solved.evaluated>1);
+const independent=verifyReliefPolicy(linked,solved.policy);
+assert.equal(independent.worst.units,3);
+assert.equal(independent.best.units,3);
+assert.equal(independent.minimumProved,true);
+assert.equal(check(linked,cut(2)).status,"INFEASIBLE");
