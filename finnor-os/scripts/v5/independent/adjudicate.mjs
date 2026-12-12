@@ -104,6 +104,7 @@ function readArm(arm, packet, study, key, read, release) {
     const source = read(role, packet[role], context);
     data[role] = exactMap(source, study.units);
   }
+  const booked = new Set();
   const receipts = new Set(),
     uses = new Set();
   const all = study.units.map((unit) => {
@@ -159,6 +160,34 @@ function readArm(arm, packet, study, key, read, release) {
       observation.sustained = firstUse(unit, record, local, money, study.asOf);
     }
     const finance = { ...money, cash: bank.cash, tailComplete: bank.complete === true };
+    if (unit.book === "C14") {
+      // Controller and treasury retain independent, signed ledgers against
+      // the same without-product policy. Negative adjustments remain charged.
+      const incremental = (source, category) => {
+        hex(unit.policy);
+        assert.equal(source.policy, unit.policy);
+        if (!source.lines?.length)
+          throw new assert.AssertionError({ message: "Incomplete finance or cash tail" });
+        let sum = 0;
+        for (const entry of source.lines) {
+          token(entry.id);
+          const id = JSON.stringify([category, entry.id]);
+          assert(!booked.has(id), "Reused ledger record");
+          booked.add(id);
+          assert.equal(entry.unit, unit.economicId);
+          nonnegative(entry.at);
+          assert(entry.at >= unit.start && entry.at <= study.asOf && entry.final === true);
+          assert(Number.isSafeInteger(entry.actual) && Number.isSafeInteger(entry.without));
+          const lift = entry.actual - entry.without;
+          assert(Number.isSafeInteger(lift) && Number.isSafeInteger(sum + lift));
+          sum += lift;
+        }
+        assert.equal(source[category], sum);
+        return sum;
+      };
+      finance.profit = incremental(money, "profit");
+      finance.cash = incremental(bank, "cash");
+    }
     const row = reconstruct(unit, observation, at("cost"), finance);
     if (["PROGRAMME", "C14", "C15"].includes(unit.book)) assert(row.settled, "Incomplete finance or cash tail");
     if (record.at !== null) assert(record.at <= study.asOf);
@@ -231,7 +260,7 @@ function compare(study, arms, proof, challengers) {
           const stable = clusters.every((c) => c.every((r) => r.observation.stable === true));
           const interval = estimate(m, clusters, study.limits[m.id], family);
           groupsForReport(name, load, stable, interval, clusters);
-          if (!load || stable) eligible.push(interval);
+          if ((!load && !["C06", "C10"].includes(m.capability)) || stable) eligible.push(interval);
         }
         if (eligible.length && eligible.every((v) => v.lower !== null)) {
           const best = (field) => Math.max(...eligible.map((x) => x[field]));

@@ -423,3 +423,43 @@ export function verifyConflict(snapshot,source) {
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   const d=JSON.parse(await readFile(process.argv[2],"utf8"));const r=d.schema==="finnor.standing-settlement-case.v1"?verifyCustody(d):verifyJoined(d);console.log(JSON.stringify(r,null,2));
 }
+// Compare the fresh journal with the original signed facts. Reconstruct the
+// negative source claim from the fixed journal terms, including its old line.
+export function verifyReversal(d, packet) {
+  const {reversal, rows} = packet;
+  const {workId,tenantId,receipt,posting} = d;
+  exact(packet.workId,workId); exact(packet.tenantId,tenantId);
+  exact(packet.effectId,receipt.effectId); exact(packet.receipt,receipt);
+  exact(reversal.original,posting.postingRef);
+  exact(reversal.refusal,"SUPPLIER_POSTING_RECONCILIATION_REQUIRED");
+  exact(reversal.oldAssessment,"RECONCILIATION_REQUIRED");
+  exact(reversal.foreign,404);
+  exact(rows.map(r=>r.record_id),[posting.postingRef.id,reversal.correction.id]);
+  exact(reversal.correction.owner,"S7");
+  exact(reversal.correction.id,"economic-record:"+reversal.correction.contentDigest);
+  assert(reversal.original.id!==reversal.correction.id);
+  const [prior,now]=rows;
+  exact(us(prior.committed_at),us(d.clocks.postingCommittedAt));
+  assert(us(now.committed_at)>us(prior.committed_at));
+  const lineId="ap-line-"+workId;
+  exact(prior.entry.lineId,lineId);
+  exact(prior.entry.sourceRef,posting.projection.financeSourceRef);
+  exact(prior.entry.priceLeakageBasis.supplierCredit.effectId,receipt.effectId);
+  exact(prior.entry.priceLeakageBasis.supplierCredit.receiptDigest,receipt.receiptDigest);
+  exact(prior.entry.amount,{lower:"32.00",upper:"32.00"});
+  const destination=prior.entry.priceLeakageBasis.destinationRef;
+  exact(destination.id,"supplier-ap-"+workId);
+  const at=now.entry.accrualAt;
+  assert(us(d.clocks.finalSignedWorkAt)<=us(at) && us(at)<=us(now.committed_at));
+  const line={lineId:"reverse-"+workId,canonicalObjectId:"reversal-fixture-invoice-credit-"+workId,
+    interventionId:"supplier-credit-"+workId, reportingEntityId:receipt.operatingEntityId,currency:receipt.currency,
+    accrualAt:at,periodCloseAt:at,recognitionClass:"REALIZED_EXPENSE_REDUCTION",amount:{lower:"-32.00",upper:"-32.00"},
+    costCategory:null,supersedesLineId:null,priceLeakageBasis:{kind:"REVERSAL",destinationRef:destination,reversesLineId:lineId}};
+  const claim={schema:"finnor.price-leakage-ledger-line.v1",mandateRef:posting.mandateRef,line};
+  const sourceRef={owner:"FINANCIAL_SOURCE",version:"supplier-finance-fixture-v1",
+    id:"supplier-journal-line:"+h(canonical([destination.owner,destination.id,line.canonicalObjectId])),
+    contentDigest:h(canonical({sourceOrigin:"GENERATED_CHALLENGE",independent:true,claim}))};
+  exact(reversal.line,{...line,sourceRef,controllerSignoffRef:null});
+  exact(now.entry,reversal.line);
+  return {originalRetained:true,current:"RECONCILIATION_REQUIRED",recognized:null,cash:null};
+}

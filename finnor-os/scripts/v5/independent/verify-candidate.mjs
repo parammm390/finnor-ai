@@ -13,6 +13,7 @@ import {
   verifyCorrelated,
   verifyConflict,
   verifyFinanceRegistration,
+  verifyReversal,
 } from "../verify-supplier-journey.mjs";
 import { verifyDispatch } from "./dispatch.mjs";
 import { verifySupport } from "./supporting.mjs";
@@ -115,6 +116,7 @@ export function verifyCase(directory, mode, commit, integrated = false) {
   verifyDispatch(d, observation.ledger, observation.arrivals, special?.authorizedProviderEffects ?? 1);
   const result = special ? verifyCorrelated(d, special) : verifyJoined(d);
   if (special?.expected !== "hold") verifyFinanceRegistration(d, world);
+  if (mode === "adverse") verifyReversal(d, read("later-reversal.json"));
   if (mode === "ordinary") {
     verifyConflict(d, world);
     const field = read("field-native-verification.json");
@@ -232,6 +234,21 @@ function main([repo, commit, tree, out, profile, trustFile, ...extra]) {
   const supportFiles = [];
   let support = "PASS";
   try {
+    const attempts = bytes(evidence, "attempts");
+    const calls = [
+      ...cases.map((r) => r.mode + ".log"),
+      "sites.json",
+      "canvas.json",
+      "history.json",
+      "upgrade.log",
+      ...(integrated ? ["authority.log"] : []),
+      "regressions.log",
+    ];
+    assert.deepEqual(
+      attempts.toString("utf8").trim().split("\n"),
+      calls.map((c) => c + " 0"),
+    );
+    supportFiles.push(["attempts", sha(attempts)]);
     verifySupport(
       (f) => {
         const b = bytes(evidence, f);

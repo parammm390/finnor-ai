@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { verifyCase, verifyBook } from "./verify-candidate.mjs";
 import { verifyDispatch } from "./dispatch.mjs";
-import { verifyJoined } from "../verify-supplier-journey.mjs";
+import { verifyJoined, verifyReversal } from "../verify-supplier-journey.mjs";
 
 test("an empty case book keeps all failures in the denominator", () => {
   const dir = mkdtempSync(join(tmpdir(), "empty-test-"));
@@ -51,6 +51,25 @@ if (book) {
     copy.settlement.providerAttempts.pop();
     a.request_may_have_left_at = null;
     assert.throws(() => verifyJoined(copy));
+  });
+  test("correction preserves the exact original receipt, line, source and tenant", () => {
+    const adverse = (name) => JSON.parse(readFileSync(join(book, "adverse", name)));
+    const source = adverse("v5-adverse.json"),
+      after = adverse("later-reversal.json");
+    verifyReversal(source, after);
+    for (const mutate of [
+      (c) => c.rows.pop(),
+      (c) => (c.receipt.receiptDigest = "wrong"),
+      (c) => (c.reversal.line.amount.lower = "0"),
+      (c) => (c.reversal.line.priceLeakageBasis.reversesLineId = "unrelated"),
+      (c) => (c.reversal.oldAssessment = "AS_RECONCILED"),
+      (c) => (c.tenantId = "other"),
+      (c) => c.rows.push(c.rows[1]),
+    ]) {
+      const trial = structuredClone(after);
+      mutate(trial);
+      assert.throws(() => verifyReversal(source, trial));
+    }
   });
   if (process.env.FINNOR_REQUIRE_FIELD === "1") {
     test("the funding owner must reject all four substitutions on the same Work", () => {
