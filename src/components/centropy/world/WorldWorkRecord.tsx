@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react"
 import { ArrowRight, RefreshCw, ShieldCheck } from "lucide-react"
+import { onBusinessInvalidation } from "../lib/business-invalidation"
 import { centropyGet } from "@/components/centropy/lib/api"
 import type { WorkAggregateView } from "@/components/centropy/product/contracts"
 import { SettlementCommitments } from "../canvas/SettlementCommitments"
@@ -58,20 +59,30 @@ export function WorldWorkRecord({ workId, root, onChanged }: { workId: string; r
   const [revision, setRevision] = useState(0)
   const [replay, setReplay] = useState(false)
 
+  const { invalidate, allowed, key, isCurrent } = scope
+  useEffect(() => {
+    if (!allowed) return
+    return onBusinessInvalidation(({ path, tags, source }) => {
+      if (source === "resync" || tags.some(tag => ["authority", "m365", "connections"].includes(tag))) return invalidate()
+      const id = path?.match(/^\/?works\/([0-9a-f-]{36})(?:\/|$)/i)?.[1]
+      if (id ? id.toLowerCase() === workId.toLowerCase() : tags.some(tag => ["work", "receipt", "corrections"].includes(tag)))
+        invalidate()
+    })
+  }, [workId, invalidate, allowed])
+
   useEffect(() => {
     let active = true
-    const key = scope.key
-    setStored(null); setError(null); setLoading(scope.allowed); setReplay(false)
-    if (!scope.allowed) return
+    setStored(null); setError(null); setLoading(allowed); setReplay(false)
+    if (!allowed) return
     void centropyGet<{ work: WorkAggregateView }>(`works/${workId}`).then((result) => {
       if (!result.work || result.work.work?.id !== workId || !Array.isArray(result.work.actions) || !Array.isArray(result.work.businessEffects) || !Array.isArray(result.work.receipts)) {
         throw new Error("The Work record did not match the selected WORLD object")
       }
-      if (active && scope.isCurrent(key)) setStored({ scope: key, value: result.work })
-    }).catch((cause) => { if (active && scope.isCurrent(key)) setError(userMessage(cause, "Work record unavailable")) })
-      .finally(() => { if (active && scope.isCurrent(key)) setLoading(false) })
+      if (active && isCurrent(key)) setStored({ scope: key, value: result.work })
+    }).catch((cause) => { if (active && isCurrent(key)) setError(userMessage(cause, "Work record unavailable")) })
+      .finally(() => { if (active && isCurrent(key)) setLoading(false) })
     return () => { active = false }
-  }, [workId, revision, scope.key, scope.allowed, scope.isCurrent])
+  }, [workId, revision, key, allowed, isCurrent])
 
   if (replay && aggregate) return <CausalReplayPanel key={scope.key} workId={workId} onClose={() => setReplay(false)} returnLabel="Work record" />
   const finalized = aggregate?.receipts.filter((item) => Boolean(item.finalizedAt)) ?? []
@@ -95,7 +106,8 @@ export function WorldWorkRecord({ workId, root, onChanged }: { workId: string; r
       {root ? <LiveInstitutionalControl root={root} focus={canonicalRootFocus(root)} workId={workId} label="This Work's canonical investment context" onChanged={onChanged} /> : null}
       <div className="ct-world-work__metrics"><div><span>Work</span><strong>{label(aggregate.work.status)}</strong></div><div><span>Verified effects</span><strong>{verified.length} / {aggregate.businessEffects.length}</strong></div><div><span>Finalized receipts</span><strong>{finalized.length} / {aggregate.receipts.length}</strong></div></div>
       <p className="ct-world-work__objective">{aggregate.work.initialInstruction}</p>
-      <SettlementCommitments commitments={aggregate.standingSettlement ?? []} workId={workId} isCurrent={() => scope.isCurrent(scope.key)} />
+      <SettlementCommitments commitments={aggregate.standingSettlement ?? []} workId={workId} isCurrent={() => scope.isCurrent(scope.key)}
+        onWorkUnavailable={() => { if (scope.isCurrent(scope.key)) { setStored(null); setError("Work is no longer available.") } }} />
       {root?.entityType === "pe_deal" ? <SharedWorkPanel key={`z1:${scope.key}`} root={{entityType:"pe_deal",entityId:root.entityId}} workId={workId} /> : null}
       <ClosingProgrammePanel key={workId} workId={workId} onChanged={onChanged} />
       <RealWorldServicePanel key={`service:${scope.key}`} workId={workId} />

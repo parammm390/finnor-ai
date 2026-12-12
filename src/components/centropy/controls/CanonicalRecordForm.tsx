@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState, type ReactNode } from "react"
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { centropyDelete, centropyPost, centropyPut } from "@/components/centropy/lib/api"
 import { RecordedFields, StructuredFields, schemaDefaults, type FieldSchema } from "./StructuredFields"
@@ -15,6 +15,9 @@ export function CanonicalRecordForm({ form, initialValues = {}, fixedValues = {}
   const [paths, setPaths] = useState(pathValues)
   const [review, setReview] = useState<Review | null>(null)
   const [ack, setAck] = useState(false)
+  useLayoutEffect(() => {
+    if (!writable) { setAck(false); setReview(null) }
+  }, [writable])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [observed, setObserved] = useState<unknown>(null)

@@ -1,0 +1,42 @@
+.ct-review, .ct-review-dialog {
+  color: var(--ct-text);
+  background: var(--ct-thread);
+  border: 1px solid var(--ct-line);
+  border-radius: 14px;
+  line-height: 1.52;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.ct-review { display: grid; gap: 14px; padding: clamp(14px, 3vw, 24px); min-width: 0; }
+.ct-review :is(h3, dl, p, dd), .ct-review-dialog dd { margin: 0; }
+.ct-review__lead { display: grid; gap: 6px; border-left: 3px solid var(--ct-accent); padding-inline-start: 14px; }
+.ct-review__lead h3 { font-size: 21px; line-height: 1.22; letter-spacing: -.02em; }
+.ct-review__facts, .ct-review-dialog dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr)); gap: 14px 20px; }
+.ct-review__facts > div, .ct-review-dialog dl > div { padding-block-start: 10px; border-top: 1px solid var(--ct-line); }
+.ct-review__facts dt, .ct-review-dialog dt { margin-bottom: 5px; font-weight: 600; color: var(--ct-muted); font-size: 13px; }
+.ct-review time { font-variant-numeric: tabular-nums; }
+.ct-review__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ct-review summary { cursor: pointer; color: var(--ct-accent); padding: 6px 0; }
+.ct-review__actions button, .ct-review-dialog button {
+  background: var(--ct-bg); color: var(--ct-accent); min-height: 44px; padding: 8px 12px;
+  cursor: pointer; border: 1px solid var(--ct-line); border-radius: 8px; font: inherit;
+}
+.ct-review :focus-visible, .ct-review-dialog :focus-visible { outline: 2px solid var(--ct-accent); outline-offset: 3px; }
+.ct-review-dialog { width: min(36rem, 92vw); max-height: 85dvh; padding: 24px; }
+.ct-review-dialog::backdrop { background: rgb(0 0 0 / 60%); }
+.ct-review-dialog article { margin-block-start: 18px; }
+.ct-review-dialog dd { white-space: pre-wrap; }
+.ct-review-dialog code, .ct-review code { white-space: normal; font-size: .88em; }
+
+.ct-choices__select { display:flex; flex-wrap:wrap; align-items:end; gap:10px; }
+.ct-choices__select label { display:grid; flex:1 1 16rem; min-width:0; gap:6px; }
+.ct-choices__select :is(select,button) {
+  max-width:100%; min-width:0; min-height:44px; padding:8px; background:var(--ct-bg);
+  color:var(--ct-text); border:1px solid var(--ct-line); border-radius:8px; font:inherit;
+}
+.ct-choices__select button { color:var(--ct-accent); cursor:pointer; }
+.ct-choices__select button[aria-disabled=true] { color:var(--ct-muted); cursor:default; }
+.ct-choices table { width:100%; border-collapse:collapse; table-layout:fixed; font-variant-numeric:tabular-nums; }
+.ct-choices :is(td,th,caption) { text-align:start; padding:8px 4px; border-bottom:1px solid var(--ct-line); }
+.ct-choices caption { font-weight:600; }
+.ct-choices td { vertical-align:top; }
