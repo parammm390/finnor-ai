@@ -205,6 +205,23 @@ export async function finishJourney(input:{
   for (const t of [clocks.workTransitionBeforeDelivery.committed_at,clocks.firstSignedWorkAt,published.committed_at,firstFinanceObservedAt,finalSignedWorkAt]) {
     expect(instant(t),`original delivery cutoff exceeded by ${t}`).toBeLessThanOrEqual(instant(b.originalDeadlineAt));
   }
+  if (mode === 'adverse' && !input.caseId) {
+    const reversal = await finance.reverse();
+    const rows = (await b.admin.query(`
+      SELECT record_id,body->'payload'->'entry' AS entry,
+        to_char(pg_xact_commit_timestamp(xmin) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS committed_at
+      FROM finnor_os.s7_economic_records WHERE tenant_id=$1 AND estimand_id=$2
+        AND body->'payload'->>'entryKind'='ACCOUNTING_LINE' ORDER BY pg_xact_commit_timestamp(xmin),record_id`,
+    [b.tenantId,posting.mandateRef.id])).rows;
+    expect(rows.map(r=>r.record_id)).toEqual([posting.postingRef.id,reversal.correction.id]);
+    const current = await signed.read('works/'+b.workId);
+    expect(current.status).toBe(200);
+    const after = current.body.work.standingSettlement.find((row:{effectId:string})=>row.effectId===effectId);
+    expect(after?.verifiedReceipt).toEqual(receipt);
+    await writeFile(join(input.evidenceDirectory,'later-reversal.json'),
+      JSON.stringify({workId:b.workId,tenantId:b.tenantId,effectId,rows,reversal,receipt:after.verifiedReceipt})+'\n',
+      {flag:'wx',mode:0o600});
+  }
   if (mode === 'ordinary' && !input.caseId) {
     // Exercise the actual Stage 4 Work/S5/S6 read after measuring the original
     // gross fixture. Keep its outcome independent of gross and field income.
