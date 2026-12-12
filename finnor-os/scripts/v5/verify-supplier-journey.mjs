@@ -48,7 +48,8 @@ export function verifyJoined(d) {
     assert(d.competingWork?.effectId&&d.competingWork.refusal);assert.notEqual(d.competingWork.workId,d.workId);
     exact(capacity.check.competitorWorkId,d.competingWork.workId);assert(!s.providerCalls.some(x=>x.effectId===d.competingWork.effectId));
     exact(post.status,"lost");
-    for (const name of ["observation_delivery_lost","queue_consumer_replaced","post_acceptance_role_assignment_withdrawn"])
+    const handoffFault = d.caseId === "post-acceptance-kill" ? "worker_killed" : "observation_delivery_lost";
+    for (const name of [handoffFault,"queue_consumer_replaced","post_acceptance_role_assignment_withdrawn"])
       assert(s.faults.some(x=>x.fault===name&&us(x.at)>=us(post.at)));
   }
   const k=d.clocks;exact(k.workTransitionBeforeDelivery.to_status,'completed');
@@ -126,7 +127,7 @@ function verifyDestination(s, receipt, post) {
     canonical(call.body) === canonical(observed));
   assert(matchedGet, "Destination GET does not match the retained reviewed credit");
   assert(us(receipt.observedAt) <= us(receipt.settledAt));
-  if (post.status === "lost") {
+  if (post.status === "lost" && s.caseId !== "late-ack") {
     assert(s.providerCalls.some(call => call.method === "GET" && call.status === 503 &&
       call.effectId === s.effectId && us(post.at) < us(call.at) && us(call.at) < us(matchedGet.at)),
     "Missing failed GET for the original effect before recovery");
@@ -259,7 +260,7 @@ export function verifyCustody(s) {
   assert.notEqual(s.currentOwnerId,s.originalOwnerId);exact(seen.authorizedReader,s.currentOwnerId);exact(w.httpStatus,200);
   exact(w.commitment.originalOwnerId,s.originalOwnerId);exact(w.commitment.currentOwnerId,s.currentOwnerId);exact(w.commitment.disposition,'settled_on_time');
   const post=calls.filter(i=>i.method==='POST');exact(post.length,1);exact(post[0].status,'lost');exact(post[0].effectId,s.effectId);
-  exact(calls.filter(i=>i.method==='GET').map(i=>i.status),[503,200]);exact(calls.at(-1).body.effectId,s.effectId);exact(calls.at(-1).body.postedCreditMinor,'3200');
+  exact(calls.filter(i=>i.method==='GET').map(i=>i.status),s.caseId==='post-acceptance-kill'?[200,503,200]:[503,200]);exact(calls.at(-1).body.effectId,s.effectId);exact(calls.at(-1).body.postedCreditMinor,'3200');
   const r=w.commitment.verifiedReceipt;exact(r.workId,s.workId);exact(r.effectId,s.effectId);exact(r.effectHash,s.effectHash);exact(r.sourceVersionId,s.sourceVersionId);
   const {receiptDigest,...preimage}=r;exact(receiptDigest,'sha256:'+h(canonical(preimage)));exact(r.requestDigest,'sha256:'+h(canonical(post[0].body)));
   assert(us(post[0].at)<=us(lost.current.observed_at)&&us(lost.current.observed_at)<=us(r.settledAt)&&us(r.settledAt)<=us(s.originalDeadlineAt));
@@ -268,6 +269,111 @@ export function verifyCustody(s) {
   return {sourceRevision:s.sourceCut.revision,workId:s.workId,effectId:s.effectId,successorStatus:w.httpStatus,oldUserStatus:seen.oldReadAfter,
     commitmentDisposition:w.commitment.disposition,workStatus:w.work.status,reservationStatus:seen.committed.reservation_status,settlements:1,
     qualification:'CUSTODY_AND_EXPOSURE_ONLY_NOT_COMPLETED_WORK_OR_FINANCE'};
+}
+
+export function verifyCorrelated(d, registered) {
+  const s = d.settlement, c = s.signedRead.commitment, caseId = registered.id, deadline = us(s.originalDeadlineAt);
+  exact(d.caseId, caseId);
+  exact(s.caseId, caseId);
+  exact(c.effectId, s.effectId);
+  exact(c.effectHash, s.effectHash);
+  exact(c.currentOwnerId, s.currentOwnerId);
+  exact(c.originalOwnerId, s.originalOwnerId);
+  exact(c.sourceVersionId, s.sourceVersionId);
+  exact(us(c.originalDeadlineAt), deadline);
+  exact(deadline - us(s.enteredAt), 28000000n);
+  exact(s.signedRead.httpStatus, 200);
+  const posts = s.providerCalls.filter(call => call.method === "POST");
+  const reads = s.providerCalls.filter(call => call.method === "GET");
+  assert(s.providerCalls.every(call => call.effectId === s.effectId));
+  exact(posts.length, registered.authorizedProviderEffects);
+  const marked = s.providerAttempts.filter(attempt => attempt.request_may_have_left_at);
+  exact(marked.length, posts.length);
+  const authorities = s.correlated.writeAuthority;
+  exact(authorities.length, posts.length);
+  for (const [index, attempt] of marked.entries()) {
+    const authority = authorities.find(row => row.input.invocationId === attempt.invocation_id);
+    assert(authority);
+    exact(authority.employee_id, s.originalOwnerId);
+    exact(authority.output.actorId, s.originalOwnerId);
+    exact(authority.input.workId, s.workId);
+    exact(authority.input.businessEffectId, s.effectId);
+    exact(authority.input.authorizedEffectHash, s.effectHash);
+    exact(authority.operation, "execution");
+    exact(authority.capability, "action:exercise_eligibility_distribution");
+    exact(authority.outcome, "allowed");
+    assert(us(c.approvedAt) <= us(attempt.request_may_have_left_at));
+    assert(us(attempt.request_may_have_left_at) <= us(posts[index].at));
+    assert(us(posts[index].at) < deadline);
+  }
+  const witnesses = Object.fromEntries(s.faults.map(entry => [entry.fault, entry]));
+  if (caseId.endsWith("-kill")) {
+    exact(witnesses.worker_killed.detail.process.signal, "SIGKILL");
+    exact(witnesses.worker_killed.detail.killed.step_status, "leased");
+    assert(witnesses.worker_killed.detail.killed.lease_expires_at);
+  }
+  if (caseId === "pre-dispatch-kill") {
+    assert(us(witnesses.worker_killed.at) < us(posts[0].at));
+    assert(s.final.dispatch_generation > witnesses.worker_killed.detail.killed.dispatch_generation);
+  }
+  if (caseId === "post-acceptance-kill") {
+    assert(us(posts[0].at) <= us(witnesses.worker_killed.at));
+    const amendment = witnesses.workbook_advanced_after_acceptance;
+    exact(amendment.detail.originalVersionId, s.sourceVersionId);
+    assert.notEqual(amendment.detail.newVersionId, s.sourceVersionId);
+    assert(us(amendment.at) <= us(d.receipt.observedAt));
+    exact(reads[0].body.postedCreditMinor, "3100");
+    exact(reads[1].status, 503);
+    exact(reads[2].body.postedCreditMinor, "3200");
+    assert(c.readbacks.some(read => read.classification === "divergent"));
+    assert(c.readbacks.some(read => read.classification === "unknown"));
+  }
+  if (caseId === "late-ack") {
+    exact(s.correlated.acknowledgements.length, 1);
+    exact(s.correlated.acknowledgements[0].delivered, false);
+    assert(us(s.correlated.acknowledgements[0].at) - us(posts[0].at) >= 3000000n);
+    exact(marked[0].provider_acknowledged_at, null);
+  }
+  const summary = { caseId, workId: s.workId, effectId: s.effectId, disposition: c.disposition,
+    approvedAt: c.approvedAt, originalDeadlineAt: c.originalDeadlineAt, observedAt: s.signedRead.at,
+    physicalWrites: posts.length, independentReads: reads.length, currency: s.currency };
+  if (registered.expected === "settle") {
+    return { ...summary, ...verifyJoined(d), exposureAtDeadlineMinor: "0",
+      approvalToVerifiedWorkMs: Number(us(s.signedRead.at) - us(c.approvedAt)) / 1000,
+      approvalToPairedWorkMs: Number(us(d.clocks.finalSignedWorkAt) - us(c.approvedAt)) / 1000 };
+  }
+  exact(d.schema, "finnor.v5.supplier-held-case.v1");
+  exact(d.reopened.status, 200);
+  exact(d.reopened.work.id, s.workId);
+  assert.notEqual(d.reopened.work.status, "completed");
+  exact(d.reopened.commitment.verifiedReceipt, null);
+  exact(c.verifiedReceipt, null);
+  exact(c.outstandingAtDeadlineMinor, s.exposureMinor);
+  exact(d.finance.denied.status, 404);
+  exact(d.finance.history.status, 200);
+  exact(d.finance.financeLines, []);
+  assert(d.finance.history.body.records.every(entry => entry.payload.entryKind !== "ACCOUNTING_LINE"));
+  exact(d.reviewed.sha256, d.review.current.sha256);
+  exact(d.historical.sha256, d.review.prior.sha256);
+  if (caseId === "held-contradiction") {
+    assert(reads.length && reads.every(call => call.status === 200 && call.body.postedCreditMinor === "3100"));
+    exact(c.disposition, "divergent_readback");
+  }
+  if (caseId === "unknown-destination") {
+    assert(reads.length && reads.every(call => call.status === 503));
+    exact(c.disposition, "provider_uncertain");
+  }
+  if (caseId === "revoked-at-write") assert(witnesses.write_grant_withdrawn_before_invocation_commit);
+  if (caseId === "new-workbook") {
+    exact(witnesses.workbook_advanced_before_dispatch.detail.originalVersionId, s.sourceVersionId);
+    assert.notEqual(witnesses.workbook_advanced_before_dispatch.detail.newVersionId, s.sourceVersionId);
+  }
+  if (!posts.length) {
+    exact(reads.length, 0);
+    assert(["failed", "cancelled"].includes(s.signedRead.effect.status));
+  }
+  return { ...summary, heldReason: registered.holdReason, exposureAtDeadlineMinor: c.outstandingAtDeadlineMinor,
+    possibleEgressMinor: marked.length ? s.exposureMinor : "0", wrongUnresolvedExposureMinor: "0" };
 }
 export function verifyConflict(snapshot,source) {
   const observations = source.observations.filter(x => x.step === 'joined-finance-later-conflict');

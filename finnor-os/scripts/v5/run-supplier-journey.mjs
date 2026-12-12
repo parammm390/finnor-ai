@@ -10,12 +10,17 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
 import pg from "pg";
-import {verifyJoined,verifyCustody,verifyConflict,verifyFinanceRegistration} from "./verify-supplier-journey.mjs";
+import {verifyJoined,verifyCustody,verifyConflict,verifyFinanceRegistration,verifyCorrelated} from "./verify-supplier-journey.mjs";
 
 const [mode, outputArg, browserFlag] = process.argv.slice(2);
-assert(!browserFlag || (browserFlag==="--mounted" && (mode==="ordinary" || mode.startsWith("successor"))), "Mounted receipt needs ordinary or successor mode");
-assert(["control","ordinary","adverse","adverse-100","custody","successor","successor-100"].includes(mode) && outputArg,
-  "Use control|ordinary|adverse|adverse-100|custody|successor|successor-100 and a new evidence directory outside the repository");
+const sourcing = mode === "sourcing-execute" || mode === "sourcing-crash-absent";
+const correlatedBytes = await readFile(new URL("../../tests/integration/fixtures/standing-settlement/correlated-cases.json", import.meta.url));
+const roster = JSON.parse(correlatedBytes);
+const correlated = Object.hasOwn(roster,mode) ? roster[mode] : undefined;
+assert(!browserFlag || (browserFlag==="--mounted" && (mode==="ordinary" || mode.startsWith("successor")))
+  || (browserFlag==="--mounted-remote" && mode.startsWith("successor")), "Mounted receipt needs a registered ordinary or successor mode");
+assert((correlated || sourcing || ["control","ordinary","adverse","adverse-100","custody","successor","successor-100"].includes(mode)) && outputArg,
+  "Use a registered supplier mode and a new evidence directory outside the repository");
 const output=resolve(outputArg);
 const root=execFileSync("git",["rev-parse","--show-toplevel"],{encoding:"utf8"}).trim();
 const baseline="6d73961b32493ed0584f8d98058e7421b0d6c151";
@@ -26,6 +31,8 @@ assert.equal(execFileSync("git",["status","--porcelain"],{encoding:"utf8"}),"","
 await mkdir(output,{recursive:false,mode:0o700});
 const profile=JSON.parse(await readFile(new URL("../../tests/integration/fixtures/standing-settlement/offered-cases.json", import.meta.url)));
 const profileBytes=JSON.stringify({baseline,revision:rev,mode,original:profile,extraCommits:mode.endsWith("-100")?100:1,
+  ...(sourcing ? {distinctPath:"Disposable non-binding CRM indication, with separate signed approval and destination owner",fixtureDeadline:"Original native sourcing objective and latest-safe date"} : {}),
+  ...(correlated ? {correlated,correlatedCasesSha256:createHash("sha256").update(correlatedBytes).digest("hex")} : {}),
   ...(mode.startsWith("successor") ? {custodyContract:"Pre-enrolled finance principal is distinct from the original approving employee. After confirmed destination acceptance, hand off the same Work, suspend the original, retain historical custody, await canonical Work completion and signed gross posting under the unchanged original 28s cutoff."}:{}),
   joinedCutoff:{from:"original standing Work admission",offsetMillis:28000,
     appliesTo:["durable original Work completion","signed Work with matching receipt","committed signed S7 gross posting","employee read of both confirmed facts"],
@@ -37,7 +44,7 @@ await writeFile(join(output,"run-input.json"),profileBytes+"\n",{flag:"wx"});
 const env=Object.fromEntries(["PATH","HOME","TMPDIR","LD_LIBRARY_PATH","LANG","LC_ALL"].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
 Object.assign(env,{NODE_ENV:"test",AUTH_DEV_BYPASS:"0",SECRETS_PROVIDER:"env",FINNOR_TEST_MANAGED_EXTENSIONS:"omit",
   LOG_LEVEL:"silent",VITE_CONFIG_NATIVE_IGNORE_WARNING:"true",FINNOR_DB_POOL_MAX:String(profile.dbPoolMax),FINNOR_PE_OBJECTIVE_EVIDENCE_DIR:output});
-if(browserFlag==="--mounted") Object.assign(env,{FINNOR_V5_MOUNTED_RECEIPT:"1",...(process.env.FINNOR_TEST_CHROMIUM ? {FINNOR_TEST_CHROMIUM:process.env.FINNOR_TEST_CHROMIUM}:{})});
+if(browserFlag) Object.assign(env,{FINNOR_V5_MOUNTED_RECEIPT:browserFlag==="--mounted-remote"?"remote":"1",...(process.env.FINNOR_TEST_CHROMIUM ? {FINNOR_TEST_CHROMIUM:process.env.FINNOR_TEST_CHROMIUM}:{})});
 Object.assign(process.env,{NODE_ENV:"test",FINNOR_TEST_MANAGED_EXTENSIONS:"omit"});
 const socket=createServer();socket.listen(0,"127.0.0.1");await once(socket,"listening");const port=socket.address().port;
 await new Promise((ok,no)=>socket.close(e=>e?no(e):ok()));
@@ -67,28 +74,56 @@ try{
     await command(["scripts/standing-settlement/ledger.mjs","freeze",output,join(directory,"control-oracle.pem"),baseline,rev]);
     env.FINNOR_STANDING_SETTLEMENT_ARM="candidate";env.FINNOR_STANDING_SETTLEMENT_FROZEN=join(output,"frozen-workload.json");
   } else env.FINNOR_V5_SUPPLIER_JOURNEY="1";
-  const filter=mode==="control"?"delivers the rebate-standing-(healthy|acknowledgement-lost)":"delivers the rebate-v5-"+mode+" ";
+  const filter=mode==="control"?"delivers the rebate-standing-(healthy|acknowledgement-lost)"
+    : sourcing ? `delivers the ${mode} ` : "delivers the rebate-v5-"+mode+" ";
   await command(["node_modules/vitest/vitest.mjs","run","tests/integration/pe-objective-world-scope.test.ts",
     "--maxWorkers=1","--no-file-parallelism","-t",filter]);
   const receipts=[];
-  for(const name of mode==="control"?["standing-healthy.json","standing-acknowledgement-lost.json"]:[`v5-${mode}${mode==="custody"?"-settlement":""}.json`]){
+  for(const name of sourcing ? [] : mode==="control" ? ["standing-healthy.json","standing-acknowledgement-lost.json"] : [`v5-${mode}${mode==="custody"?"-settlement":""}.json`]){
     const bytes=await readFile(join(output,name)),record=JSON.parse(bytes);
     assert.equal(record.sourceCut.revision,rev);assert.equal(record.sourceCut.workingPatchSha256,sha(""));
-    receipts.push({name,sha256:sha(bytes),workId:record.workId,...(mode==="control"?{}:{verified:mode==="custody"?verifyCustody(record):verifyJoined(record)})});
+    receipts.push({name,sha256:sha(bytes),workId:record.workId,...(mode==="control"?{}:{
+      verified:correlated ? verifyCorrelated(record,correlated) : mode==="custody" ? verifyCustody(record) : verifyJoined(record),
+    })});
   }
   if(mode!=="control" && mode!=="custody") {
     const names=(await readdir(output)).filter(n=>/^world-scope-[a-f0-9-]+[.]json$/.test(n));assert.equal(names.length,1);
     const bytes=await readFile(join(output,names[0]));
-    const d=JSON.parse(await readFile(join(output,`v5-${mode}.json`)));
-    assert(d.finalReadbackEvidence && d.financePrincipalId && d.posting.financeSourceIssuer,"Require current signed finance witnesses on this run");
     const world=JSON.parse(bytes);
-    receipts.push({name:names[0],sha256:sha(bytes),registeredFinance:verifyFinanceRegistration(d,world),
-      ...(mode==="ordinary" ? {verifiedConflict:verifyConflict(d,world)} : {})});
+    if (sourcing) {
+      const outcome = mode==="sourcing-execute" ? "sourcing-provider-independent-readback" : "sourcing-crash-not-found-stays-open";
+      const matches = world.observations.filter(witness=>witness.step===outcome);
+      assert.equal(matches.length,1);
+      const value = matches[0].value, employee = value.employee;
+      assert.equal(value.submitted,1);
+      assert.equal(employee.work.id,value.workId);
+      assert.equal(employee.effect.id,value.effectId);
+      assert.equal(employee.effect.semanticHash,employee.command.authorized_effect_hash);
+      assert(employee.signedApproval.some(witness=>witness.status===200 && witness.operation.endsWith("/confirm")));
+      assert(employee.requests.some(witness=>witness.status===200 && witness.operation.endsWith(value.workId)));
+      assert.equal(employee.effect.status,mode==="sourcing-execute"?"verified":"reconciliation_required");
+      if(mode==="sourcing-execute") {
+        assert.equal(value.receipt.indication,"non_binding_test_only");
+        assert.equal(value.receipt.exclusivity,"evidence_hold");
+        assert.equal(value.readbacks,1);
+      }
+      receipts.push({name:names[0],sha256:sha(bytes),workId:value.workId,distinctEffect:value.effectId,
+        providerSubmissions:value.submitted, independentReadbacks:value.readbacks, employeeEffectStatus:employee.effect.status});
+    } else {
+      const d=JSON.parse(await readFile(join(output,`v5-${mode}.json`)));
+      if (correlated?.expected !== "hold") {
+        assert(d.finalReadbackEvidence && d.financePrincipalId && d.posting.financeSourceIssuer,"Require current signed finance witnesses on this run");
+      }
+      receipts.push({name:names[0],sha256:sha(bytes),
+        ...(correlated?.expected === "hold" ? {} : {registeredFinance:verifyFinanceRegistration(d,world)}),
+        ...(mode==="ordinary" ? {verifiedConflict:verifyConflict(d,world)} : {})});
+    }
   }
-  if(browserFlag==="--mounted"){
+  if(browserFlag){
     const name="mounted-supplier-receipt.json",bytes=await readFile(join(output,name)),ui=JSON.parse(bytes);
     assert.equal(ui.revision,rev);assert.equal(ui.status,"PASS");assert.equal(ui.workId,receipts[0].workId);
-    assert.equal(ui.downloads,1);assert.equal(ui.checks.length,5);
+    assert.equal(ui.downloads,1);assert.equal(ui.checks.length,browserFlag==="--mounted-remote"?6:5);
+    if(browserFlag==="--mounted-remote") assert(ui.remoteRevocation.sessionStillPresent && [401,403,404].includes(ui.remoteRevocation.status));
     receipts.push({name,sha256:sha(bytes),workId:ui.workId,qualification:"SIGNED_DESK_MOUNT"});
   }
   await writeFile(join(output,"verdict.json"),JSON.stringify({status:"PASS",mode,revision:rev,postgres:server,

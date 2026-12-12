@@ -22,6 +22,7 @@ export const offeredCases = JSON.parse(offeredCaseBytes.toString()) as {
   dbPoolMax: number; postgresMaxConnections: number; cases: Case[];
 };
 export const offeredCaseSha = createHash("sha256").update(offeredCaseBytes).digest("hex");
+export const correlatedCases: Record<string, Case> = JSON.parse(readFileSync(new URL("./correlated-cases.json", import.meta.url), "utf8"));
 if (process.env.FINNOR_STANDING_SETTLEMENT_ARM) {
   const path = process.env.FINNOR_STANDING_SETTLEMENT_FROZEN;
   if (!path) throw new Error("Sign the offered cases before running the paired replay");
@@ -42,6 +43,11 @@ type Journal = {
   materialEventId: string; sourceVersionId: string; enteredAt: string; deadlineAt: string;
   providerCalls: ProviderCall[]; evidenceDirectory: string; sourceCut: Record<string, unknown>;
   stagedWorkRead: Awaited<ReturnType<Awaited<ReturnType<typeof browserHttpFixture>>["read"]>>;
+  correlated?: {
+    interrupt: () => Promise<unknown>;
+    advanceWorkbook: () => Promise<unknown>;
+    acknowledgements: Array<{ at: string; delivered: boolean }>;
+  };
 };
 
 export async function replayStandingSettlement(input: Journal) {
@@ -87,6 +93,7 @@ export async function replayStandingSettlement(input: Journal) {
   const state = async () => (await admin.query(`
     SELECT e.status AS effect_status,e.observed_at,e.verification,w.status AS work_status,
       s.status AS step_status,s.terminal_reason,s.claimed_at,s.effect_commit_at,
+      s.lease_expires_at,s.dispatch_generation,
       coalesce(w.current_owner_id,w.created_by) AS owner_id,l.deadline_at,l.state AS objective_state
     FROM finnor_os.business_effects e JOIN finnor_os.workflow_steps s ON s.tenant_id=e.tenant_id AND s.business_effect_id=e.id
     JOIN finnor_os.domain_actions a ON a.tenant_id=e.tenant_id AND a.id=e.domain_action_id
@@ -118,14 +125,49 @@ export async function replayStandingSettlement(input: Journal) {
       activated_release_sha=$2,activated_at=clock_timestamp() WHERE singleton=true`,
     [COMPUTE_CUTOVER_EPOCH, input.sourceCut.revision]);
 
+    if (input.correlated && (row.id === "pre-dispatch-kill" || row.id === "post-acceptance-kill")) {
+      const process = await input.correlated.interrupt();
+      const killed = await state();
+      expect(killed.step_status).toBe("leased");
+      expect(input.providerCalls.filter(call => call.method === "POST")).toHaveLength(row.id === "pre-dispatch-kill" ? 0 : 1);
+      attest("worker_killed", { process, killed });
+    }
+    if (input.correlated && row.id === "new-workbook") {
+      attest("workbook_advanced_before_dispatch", await input.correlated.advanceWorkbook());
+      const step = await claimStep(tenantId, stepId);
+      expect(step).not.toBeNull();
+      await executeAuthorizedEffectStep(tenantId, stepId, {}, stepFence(step!));
+    }
+    if (input.correlated && row.id === "revoked-at-write") {
+      const step = await claimStep(tenantId, stepId);
+      expect(step).not.toBeNull();
+      const tools = createDefaultRegistry();
+      const call = tools.callWithRuntimeContext.bind(tools);
+      tools.callWithRuntimeContext = (name, value, ctx) => call(name, value, {
+        ...ctx,
+        beforeConsequentialDispatch: async request => {
+          await ctx.beforeConsequentialDispatch!(request);
+          const changed = await admin.query(`
+            INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,resource_type,effect,max_risk)
+            VALUES($1,$2,'action:exercise_eligibility_distribution','*','deny','high')
+            RETURNING id,clock_timestamp() AS observed_at
+          `, [tenantId, input.joined!.authorityRoleId]);
+          attest("write_grant_withdrawn_before_invocation_commit", changed.rows[0]);
+        },
+      });
+      await executeAuthorizedEffectStep(tenantId, stepId, { tools }, stepFence(step!));
+    }
+
     if (input.joined && input.joined.mode !== "ordinary") {
-      await dispatchOnce();
+      if (row.id !== "post-acceptance-kill") await dispatchOnce();
       // The destination committed, the original acknowledgement was lost, and
       // there is not yet a valid independent observation. Never issue another POST.
       const before = await state();
       expect(input.providerCalls).toContainEqual(expect.objectContaining({method:"POST",status:"lost",effectId}));
       expect(before.effect_status).not.toBe("verified");
-      await loseObservation();
+      if (row.id === "post-acceptance-kill") {
+        attest("workbook_advanced_after_acceptance", await input.correlated!.advanceWorkbook());
+      } else await loseObservation();
       workers = runtime(true);
       attest("queue_consumer_replaced", {workId,stepId,effectId,prior:before.step_status});
       const revoked = await admin.query(`UPDATE finnor_os.employee_role_assignments SET active=false
@@ -269,29 +311,47 @@ export async function replayStandingSettlement(input: Journal) {
         ON a.tenant_id=o.tenant_id AND a.external_operation_id=o.id
       LEFT JOIN finnor_os.provider_invocations i ON i.tenant_id=a.tenant_id AND i.provider_operation_attempt_id=a.id
       WHERE o.tenant_id=$1 AND o.business_effect_id=$2 ORDER BY a.ordinal,i.ordinal`, [tenantId, effectId])).rows;
+    let custodyFailure: { error: unknown } | undefined;
     if (input.joined?.custodyDemotion) {
-      expect(providerAttempts).toHaveLength(1);
-      expect(custodyAtDispatch).toBeDefined();
-      expect(commitment?.verifiedReceipt).toMatchObject({workId,effectId,effectHash:input.effectHash,actionId,
-        operationId:providerAttempts[0].operation_id,allocation:{id:custodyAtDispatch!.reservation_id}});
-      expect(input.providerCalls.map(c=>[c.method,c.status])).toEqual([["POST","lost"],["GET",503],["GET",200]]);
-      const committed = await readCustody();
-      expect(committed).toHaveLength(1);
-      expect(committed[0]).toMatchObject({reservation_status:"SETTLED_RETAINED",consumption_status:"RECONCILED",settlements:1,
-        principal_id:input.originalOwnerId,reservation_id:custodyAtDispatch!.reservation_id,
-        effect_ref:custodyAtDispatch!.effect_ref,envelopes:custodyAtDispatch!.envelopes,consumption_id:custodyAtDispatch!.consumption_id});
-      const { observeExternalEffectHandler } = await import("../../../../apps/worker/src/handlers/observe-external-effect");
-      await observeExternalEffectHandler({tenantId,domainActionId:actionId,externalOperationKey:providerAttempts[0].operation_key,
-        standingCommitmentEffectId:effectId});
-      expect(await readCustody()).toEqual(committed);
-      expect(input.providerCalls).toHaveLength(3);
-      const old = await session.read(`works/${workId}`);
-      expect([401,403,404]).toContain(old.status);expect(old.body.work).toBeUndefined();
-      attest("same_custody_retained_after_redelivery",{committed:committed[0],oldReadAfter:old.status,authorizedReader:ownerId});
+      try {
+        expect(providerAttempts).toHaveLength(1);
+        expect(custodyAtDispatch).toBeDefined();
+        expect(commitment?.verifiedReceipt).toMatchObject({workId,effectId,effectHash:input.effectHash,actionId,
+          operationId:providerAttempts[0].operation_id,allocation:{id:custodyAtDispatch!.reservation_id}});
+        if (row.id !== "post-acceptance-kill") {
+          expect(input.providerCalls.map(c=>[c.method,c.status])).toEqual([["POST","lost"],["GET",503],["GET",200]]);
+        }
+        const committed = await readCustody();
+        expect(committed).toHaveLength(1);
+        expect(committed[0]).toMatchObject({reservation_status:"SETTLED_RETAINED",consumption_status:"RECONCILED",settlements:1,
+          principal_id:input.originalOwnerId,reservation_id:custodyAtDispatch!.reservation_id,
+          effect_ref:custodyAtDispatch!.effect_ref,envelopes:custodyAtDispatch!.envelopes,consumption_id:custodyAtDispatch!.consumption_id});
+        const { observeExternalEffectHandler } = await import("../../../../apps/worker/src/handlers/observe-external-effect");
+        await observeExternalEffectHandler({tenantId,domainActionId:actionId,externalOperationKey:providerAttempts[0].operation_key,
+          standingCommitmentEffectId:effectId});
+        expect(await readCustody()).toEqual(committed);
+        if (row.id !== "post-acceptance-kill") expect(input.providerCalls).toHaveLength(3);
+        const old = await session.read(`works/${workId}`);
+        expect([401,403,404]).toContain(old.status);expect(old.body.work).toBeUndefined();
+        attest("same_custody_retained_after_redelivery",{committed:committed[0],oldReadAfter:old.status,authorizedReader:ownerId});
+      } catch (error) {
+        custodyFailure = { error };
+      }
     }
     const approvals = signed.approvals.filter((approval: { domainActionId: string }) => approval.domainActionId === actionId);
     const ownerTrace = input.joined ? {
       completedBeforeRead,
+      approvalCommit: (await admin.query(`
+        SELECT id,to_char(pg_xact_commit_timestamp(xmin) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS committed_at
+        FROM finnor_os.action_log WHERE tenant_id=$1 AND domain_action_id=$2 AND step='confirmed'
+          AND output->>'authorizedEffectHash'=$3
+      `, [tenantId,actionId,input.effectHash])).rows[0],
+      destinationCommits: (await admin.query(`
+        SELECT classification,operation_id,
+          to_char(checked_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS checked_at,
+          to_char(pg_xact_commit_timestamp(xmin) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS committed_at
+        FROM finnor_os.standing_settlement_readbacks WHERE tenant_id=$1 AND effect_id=$2 ORDER BY checked_at,classification
+      `, [tenantId,effectId])).rows,
       objectiveLoop: (await admin.query(`SELECT id,state,completed_at,
         to_char(pg_xact_commit_timestamp(xmin) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS row_committed_at
         FROM finnor_os.work_objective_loops WHERE tenant_id=$1 AND id=$2`,[tenantId,input.objectiveLoopId])).rows[0],
@@ -313,12 +373,28 @@ export async function replayStandingSettlement(input: Journal) {
       currency: "USD", exposureMinor: offeredCases.exposureMinorPerCase,
       stagedWork: { status: input.stagedWorkRead.status, commitment: input.stagedWorkRead.body.work?.standingSettlement?.[0] },
       approvals, faults, checkpoint, ownerTrace, providerCalls: input.providerCalls, providerAttempts, schedulerAdmissions, final,
+      ...(custodyFailure ? { custodyFailure: String(custodyFailure.error) } : {}),
+      ...(input.correlated ? {
+        correlated: {
+          acknowledgements: input.correlated.acknowledgements,
+          custody: await readCustody(),
+          writeAuthority: (await admin.query(`
+            SELECT l.input,l.output,d.employee_id,d.authority_revision,d.operation,d.capability,d.outcome,d.reason_code,d.evidence,
+              to_char(pg_xact_commit_timestamp(l.xmin) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS committed_at
+            FROM finnor_os.action_log l JOIN finnor_os.authority_decisions d
+              ON d.tenant_id=l.tenant_id AND d.id::text=l.output->>'authorityDecisionId'
+            WHERE l.tenant_id=$1 AND l.domain_action_id=$2 AND l.step='provider_dispatch_authorized'
+          `, [tenantId, actionId])).rows,
+        },
+      } : {}),
       signedRead: { at: signedObservedAt, httpStatus: response.status, apiRequests: session.observed.apiRequests,
         work: signed.work, effect, commitment, workflowSteps: signed.workflowSteps,
         events: signed.events.filter((event: { eventType: string }) => event.eventType.includes("handoff")) },
     };
-    const path = input.joined ? `v5-${input.joined.custodyDemotion && !input.joined.mode.startsWith("successor") ? "custody" : input.joined.mode}-settlement` : `standing-${row.id}`;
+    const path = input.correlated ? `v5-${row.id}-settlement`
+      : input.joined ? `v5-${input.joined.custodyDemotion && !input.joined.mode.startsWith("successor") ? "custody" : input.joined.mode}-settlement` : `standing-${row.id}`;
     await writeFile(`${input.evidenceDirectory}/${path}.json`, JSON.stringify(sample, null, 2) + "\n");
+    if (custodyFailure) throw custodyFailure.error;
     if (arm === "candidate" || input.joined) {
       const staged = input.stagedWorkRead.body.work.standingSettlement.find((item: { effectId: string }) => item.effectId === effectId);
       expect(staged?.preparedAction).toMatchObject({
