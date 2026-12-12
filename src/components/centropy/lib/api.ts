@@ -286,7 +286,7 @@ export async function centropyDownload(path: string, fileName: string, params: R
     const exactDocument = /^documents\/([a-f0-9-]+)$/i.exec(path)
     if (exactDocument && params.versionId) {
       const current = await centropyGet<{ documentId: string; versionId: string; sha256: string }>(
-        path, { versionId: params.versionId, view: "version-access" }, controller.signal)
+        `documents/${exactDocument[1]}`, { versionId: params.versionId, view: "version-access" }, controller.signal)
       responseScope.assertCurrent()
       if (current.documentId !== exactDocument[1] || current.versionId !== params.versionId ||
           (scope?.expectedSha256 !== undefined && current.sha256 !== scope.expectedSha256)) {
