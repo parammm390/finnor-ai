@@ -26,7 +26,7 @@ export function fiscalPeriod(site: Site, day: string) {
 // change the reader, never the terms or identities of an exposed attempt.
 const Duty = z.object({
   tenant: z.string().uuid(), work: z.string().uuid(), effect:z.string().uuid(),
-  operation:z.string().uuid(), invocation:z.string().uuid(), reservation:z.string().uuid(),
+  operation:z.string().uuid(), invocation:z.string().uuid(), reservation:z.string().regex(/^allocation-reservation:[0-9a-f]{64}$/),
   deadline:text, owner:z.string().uuid(), state: text, material:sha,
 }).strict();
 type DutyRecord = z.infer<typeof Duty>;
