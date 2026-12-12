@@ -105,7 +105,9 @@ const DEFAULT_PRIORITY_AGING_SECONDS: Record<WorkloadClass, number> = {
   REALTIME: 5, INTERACTIVE: 60, BACKGROUND: 900, HEAVY: 1800,
 };
 
-/** Shared verbatim by execution and the disposable 100k-row query-plan proof. */
+/** Shared verbatim by execution and the disposable 100k-row query-plan proof.
+ * Within an equal fresh priority, advance accepted effects before planning.
+ * Aging, priority bands and the inter-tenant cursor still govern arbitration. */
 export const CLASS_CLAIM_SQL = `
   SELECT j.id,j.tenant_id AS "tenantId",j.type,j.payload,j.attempts,
          j.max_attempts AS "maxAttempts",j.protocol_version AS "protocolVersion",
@@ -121,7 +123,10 @@ export const CLASS_CLAIM_SQL = `
          )
        ORDER BY CASE WHEN eligible.run_at<=now()-($3::int || ' seconds')::interval THEN 0 ELSE 1 END,
                 CASE WHEN eligible.run_at<=now()-($3::int || ' seconds')::interval THEN eligible.run_at END,
-                eligible.priority DESC,eligible.run_at,eligible.id
+                eligible.priority DESC,
+                CASE WHEN eligible.run_at>now()-($3::int || ' seconds')::interval
+                  AND eligible.type IN ('run_workflow_step_v2','observe_external_effect') THEN 0 ELSE 1 END,
+                eligible.run_at,eligible.id
        LIMIT 1
     ) j ON true
    WHERE s.workload_class=$2
@@ -840,7 +845,8 @@ export class JobQueue {
   async runLoop(pollMs = 2000, signal?: AbortSignal, concurrency = workerConcurrency()): Promise<void> {
     // Each slot claims through FOR UPDATE SKIP LOCKED. The cap prevents one process
     // from turning an outage into an unbounded set of in-flight provider calls.
-    const wantsHints = ["run_objective_iteration", "run_workforce_assignment", "advance_closing_programme_v1"]
+    const wantsHints = ["run_objective_iteration", "run_workforce_assignment", "advance_closing_programme_v1",
+      "run_workflow_step_v2", "observe_external_effect"]
       .some(type => this.handlers.has(type));
     const unlisten = wantsHints ? listenForReadyObjectiveJobs(() => {
       this.readyVersion++;
