@@ -219,7 +219,7 @@ function DeskItems({ works }: { works: WorkItem[] }) {
   </>
 }
 
-function DecisionBrief({ work, isCurrent }: { work: z.infer<typeof decisionBrief>; isCurrent: () => boolean }) {
+function DecisionBrief({ work, isCurrent, onWorkUnavailable }: { work: z.infer<typeof decisionBrief>; isCurrent: () => boolean; onWorkUnavailable: () => void }) {
   return <article className="ed-card">
     <WorkHeading work={work} />
     <div className="ed-detail-grid">
@@ -247,7 +247,7 @@ function DecisionBrief({ work, isCurrent }: { work: z.infer<typeof decisionBrief
       </section>
       <section aria-label="Impact">
         <h3>Impact</h3>
-        {work.standingSettlement.length ? <SettlementCommitments commitments={work.standingSettlement} workId={work.id} isCurrent={isCurrent} />
+        {work.standingSettlement.length ? <SettlementCommitments commitments={work.standingSettlement} workId={work.id} isCurrent={isCurrent} onWorkUnavailable={onWorkUnavailable} />
           : <p>Financial impact isn’t known from this record. {work.evidence.length ? "Only version identifiers and dates are visible; exhibit content is not shown." : work.evidenceComplete ? "No cited exhibit versions are recorded on this Work." : "The complete cited exhibit history is unavailable."}</p>}
         {work.evidence.length > 0 && <Provenance items={work.evidence} />}
       </section>
@@ -312,6 +312,7 @@ export function EmployeeDeskWork({ workId }: { workId: string | null }) {
         (auth.session ? "Your Work record is unavailable." : <Link href="/centropy/login">Sign in to view Work</Link>)}</p>
       : !current ? <Skeleton message="Loading your decision brief…" />
       : !current.work ? <p className="ed-card ed-message" role="alert">Work not found or unavailable.</p>
-      : <DecisionBrief key={key} work={current.work} isCurrent={() => isCurrent(key)} />}
+      : <DecisionBrief key={key} work={current.work} isCurrent={() => isCurrent(key)}
+          onWorkUnavailable={() => { if (isCurrent(key)) setRead({ key, work: null }) }} />}
   </DeskFrame>
 }
