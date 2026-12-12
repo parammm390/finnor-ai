@@ -1,0 +1,175 @@
+// L1. Disposable PostgreSQL only. No provider, timer service, or model.
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { assertCurrentWorkAccess, readWorkAccessVersion } from "../../apps/api/lib/work-access";
+import { canExerciseAuthority } from "@finnor/authority";
+import { hydrateEmployeeConversationAnswers, isPrivateAnswer } from "../../packages/orchestration/src/conversation-answer-read";
+import { withTenant } from "@finnor/db";
+import {
+  createWorkEventWaitTx, ingestIntegrationEventTx, processWorkEventWaitDeadlineTx,
+  WORK_EVENT_WAIT_SETTLEMENT_MS,
+} from "../../packages/db/event-fabric";
+
+const tenantId = randomUUID();
+const principal = randomUUID();
+const unrelated = randomUUID();
+const admin = new pg.Client({ connectionString: process.env.ADMIN_DATABASE_URL ?? process.env.DATABASE_URL });
+
+async function fixture(elapsed = false) {
+  const workId = randomUUID(), objectiveLoopId = randomUUID(), objectiveStepId = randomUUID();
+  const earliestAt = new Date(Date.now() - 60_000);
+  const deadlineAt = new Date(Date.now() + (elapsed ? -5_000 : 25_000));
+  await admin.query(`INSERT INTO finnor_os.works(id,tenant_id,status,initial_channel,initial_instruction,execution_model,created_by,current_owner_id)
+    VALUES($1,$2,'executing','console','Wait for confirmation','objective',$3,$3)`, [workId, tenantId, principal]);
+  await admin.query(`INSERT INTO finnor_os.work_objective_loops(
+    id,tenant_id,work_id,objective,state,revision,step_count,max_steps,max_actions,max_queries,max_planner_failures,max_consecutive_no_progress,
+    max_parallel_nodes,max_node_attempts,max_waits,max_estimated_cost_micros,deadline_at,created_by,initial_channel,success_condition)
+    VALUES($1,$2,$3,'Confirm','waiting',1,1,5,2,4,3,3,1,2,2,5000,$4,$5,'console',$6)`,
+    [objectiveLoopId,tenantId,workId,deadlineAt,principal,{ version: 1, statement: "Confirmed", mode: "all", source: "explicit", criteria: [] }]);
+  await admin.query(`INSERT INTO finnor_os.work_objective_steps(id,tenant_id,objective_loop_id,work_id,step_number,idempotency_key)
+    VALUES($1,$2,$3,$4,1,$5)`, [objectiveStepId,tenantId,objectiveLoopId,workId,randomUUID()]);
+  const documentId = randomUUID();
+  await admin.query("INSERT INTO finnor_os.documents(id,tenant_id,kind,title,created_by) VALUES($1,$2,'memo','Selected',$3)",[documentId,tenantId,principal]);
+  return { tenantId, workId, objectiveLoopId, objectiveStepId, objectiveRevision: 1, earliestAt, deadlineAt,
+    conditionSummary: "Shared resource status", waitFor: { eventType: "action.state_changed", resource: { type: "document", id: documentId } } };
+}
+
+describe.skipIf(!process.env.DATABASE_URL)("standing Work recovery", () => {
+  beforeAll(async () => {
+    await admin.connect();
+    await admin.query("INSERT INTO finnor_os.tenants(id,name) VALUES($1,'Standing test')", [tenantId]);
+    await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role) VALUES($1,$2,$3,'owner')",
+      [principal,tenantId,principal+"@example.test"]);
+    await admin.query("INSERT INTO finnor_os.documents(id,tenant_id,kind,title,created_by) VALUES($1,$2,'memo','Other',$3)",[unrelated,tenantId,principal]);
+  });
+  afterAll(async () => { await admin.end(); });
+
+  it("repairs a suppressed event without rebinding the step, owner, next check or budget", async () => {
+    const input = await fixture();
+    const original = await withTenant(tenantId, db => createWorkEventWaitTx(db, input));
+    const [timer] = (await admin.query("SELECT id,run_at,payload FROM finnor_os.jobs WHERE idempotency_key=$1",
+      ["work-event-wait:"+original.wait.id+":deadline"])).rows;
+    expect(+timer.run_at).toBe(+input.deadlineAt + WORK_EVENT_WAIT_SETTLEMENT_MS);
+    expect(timer.payload._correlationId).toBe(input.workId);
+    // Simulate a committed owner event when no wake handler was running.
+    const eventId = randomUUID();
+    await admin.query(`INSERT INTO finnor_os.integration_events(id,tenant_id,source,source_event_id,event_type,occurred_at,resource_type,resource_id)
+      SELECT CASE WHEN i=100 THEN $3 ELSE gen_random_uuid() END,$1,'test',i::text,'action.state_changed',now()-interval '1 second',
+        'document',CASE WHEN i=100 THEN $2::uuid ELSE $4::uuid END FROM generate_series(0,100) i`,
+      [tenantId,input.waitFor.resource.id,eventId,unrelated]);
+    const retry = () => withTenant(tenantId, db => createWorkEventWaitTx(db, { ...input,
+      earliestAt: new Date(), deadlineAt: new Date(+input.deadlineAt + 10000) }));
+    const attempts = await Promise.all([retry(), retry()]);
+    expect(attempts.filter(result => result.wakeClaimId)).toHaveLength(1);
+    for (const {wait} of attempts) expect(wait).toMatchObject({ id: original.wait.id, matchedEventId: eventId,
+      deadlineAt: input.deadlineAt, earliestAt: input.earliestAt, status: "satisfied", workId: input.workId });
+    await expect(withTenant(tenantId, db => createWorkEventWaitTx(db, { ...input,
+      waitFor: { ...input.waitFor, resource: { type: "document", id: unrelated } } }))).rejects.toThrow(/identity changed/);
+    expect((await admin.query("SELECT id,run_at,payload FROM finnor_os.jobs WHERE idempotency_key=$1",
+      ["work-event-wait:"+original.wait.id+":deadline"])).rows).toEqual([timer]);
+    const rows = await admin.query(`SELECT w.current_owner_id,l.deadline_at,l.step_count,l.max_actions,c.cause,j.payload
+      FROM finnor_os.work_wake_claims c JOIN finnor_os.works w ON w.id=c.work_id
+      JOIN finnor_os.work_objective_loops l ON l.id=c.objective_loop_id JOIN finnor_os.jobs j ON j.id=c.job_id
+      WHERE c.wait_id=$1`, [original.wait.id]);
+    expect(rows.rows).toMatchObject([{ current_owner_id: principal, deadline_at: input.deadlineAt, step_count: 1,
+      max_actions: 2, cause: "event", payload: { expectedRevision: 1, expectedStepNumber: 2, wakeEventId: eventId } }]);
+  });
+
+  it("keeps a late result as evidence and settles the original deadline only once", async () => {
+    const input = await fixture(true);
+    const {wait} = await withTenant(tenantId, db => createWorkEventWaitTx(db, input));
+    const late = await withTenant(tenantId, db => ingestIntegrationEventTx(db, { tenantId, source: "test",
+      sourceEventId: randomUUID(), eventType: input.waitFor.eventType, resource: input.waitFor.resource }));
+    expect(late.wakeClaimIds).toEqual([]);
+    const timer = () => withTenant(tenantId, db => processWorkEventWaitDeadlineTx(db, tenantId, wait.id));
+    expect((await Promise.all([timer(),timer()])).map(r => r.outcome).sort()).toEqual(["terminal","timed_out"]);
+    const replay = await withTenant(tenantId, db => createWorkEventWaitTx(db, {...input, earliestAt: undefined}));
+    expect(replay.wait).toMatchObject({id: wait.id, status: "timed_out", deadlineAt: input.deadlineAt});
+    expect(replay.wakeClaimId).toBeNull();
+  });
+
+  it("cannot demote mixed evidence or replay a rendered answer without its source binding", async () => {
+    expect(isPrivateAnswer({kind:"answer",intent:"conversation",readOnly:true,evidence:[
+      {source:"conversation_model",kind:"SESSION",ref:"turn"},{source:"restricted",kind:"CANONICAL",ref:"other"},
+    ]})).toBe(true);
+    const rendered = { messages: [{id:randomUUID(),role:"assistant",workId:null,workInputId:null,
+      instructionId:randomUUID(),outcomeRefs:[],originalText:"prior privileged result",hydratedText:"prior privileged result"}] };
+    const read = await hydrateEmployeeConversationAnswers({tenantId,userId:principal,role:"owner"},
+      rendered as unknown as Parameters<typeof hydrateEmployeeConversationAnswers>[1]);
+    expect(read.messages[0]?.hydratedText).toBeNull();
+    expect(JSON.stringify(read)).not.toContain("prior privileged result");
+  });
+
+  it("invalidates a late read on reassignment, purpose change, version change and end-delivery", async () => {
+    const { workId } = await fixture();
+    const peer = randomUUID(), sessionId = randomUUID();
+    const ctx = { tenantId, userId: peer, employeeId: peer, role: "owner" as const,
+      deliverySession: { sessionId, subject: peer, expiresAt: new Date(Date.now()+60_000).toISOString() } };
+    await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role) VALUES($1,$2,$3,'owner')", [peer,tenantId,peer+"@example.test"]);
+    await admin.query("UPDATE finnor_os.works SET current_owner_id=$2 WHERE id=$1", [workId,peer]);
+    const prior = await readWorkAccessVersion(ctx, workId, "desk");
+    expect(prior.executionAuthorityGranted).toBe(false);
+    await assertCurrentWorkAccess(ctx, prior, "desk");
+    await expect(assertCurrentWorkAccess(ctx, prior, "valuation-brief")).rejects.toMatchObject({status:409});
+    await admin.query("UPDATE finnor_os.works SET current_owner_id=created_by WHERE id=$1",[workId]);
+    await expect(assertCurrentWorkAccess(ctx, prior, "desk")).rejects.toMatchObject({status:404});
+    await admin.query("UPDATE finnor_os.works SET current_owner_id=$2 WHERE id=$1", [workId,peer]);
+    await expect(assertCurrentWorkAccess(ctx, prior, "desk")).rejects.toMatchObject({status:409});
+    const fresh = await readWorkAccessVersion(ctx, workId, "desk");
+    await admin.query(`INSERT INTO finnor_os.auth_delivery_sessions(tenant_id,session_id,principal_id,subject,expires_at,revoked_at)
+      VALUES($1,$2,$3,$4,$5,now())`, [tenantId,sessionId,peer,peer,ctx.deliverySession.expiresAt]);
+    await expect(assertCurrentWorkAccess(ctx, fresh, "desk")).rejects.toMatchObject({status:404});
+    expect((await readWorkAccessVersion({...ctx, deliverySession:{...ctx.deliverySession,sessionId:randomUUID()}},workId,"desk")).version)
+      .not.toBe(fresh.version);
+  });
+
+  it("separates a timely scoped answer, a historical vote, observation and execution", async () => {
+    const {workId,deadlineAt} = await fixture();
+    const actor = randomUUID(), role = randomUUID(), effect = randomUUID();
+    const ctx = { tenantId, userId: actor, employeeId: actor, role: "owner" as const };
+    await admin.query("INSERT INTO finnor_os.users(id,tenant_id,email,role) VALUES($1,$2,$3,'owner')", [actor,tenantId,actor+"@example.test"]);
+    await admin.query("UPDATE finnor_os.employee_role_assignments SET active=false WHERE employee_id=$1",[actor]);
+    await admin.query("INSERT INTO finnor_os.employee_roles(id,tenant_id,key,name) VALUES($1,$2,$3,'Review')",[role,tenantId,role]);
+    await admin.query(`INSERT INTO finnor_os.employee_role_assignments(tenant_id,employee_id,role_id,resource_scope)
+      VALUES($1,$2,$3,$4)`, [tenantId,actor,role,{kind:"resources",resourceType:"work",resourceIds:[workId]}]);
+    await admin.query(`INSERT INTO finnor_os.role_authority_grants(tenant_id,role_id,capability,resource_type,max_amount_usd)
+      VALUES($1,$2,'query:term','work',44),($1,$2,'query:receipt','work',NULL)`, [tenantId,role]);
+    const request = {operation:"query" as const,capability:"query:term",risk:"low" as const,resource:{type:"work",id:workId},exactAmountUsd:"44"};
+    const permitted = await canExerciseAuthority(ctx, request);
+    expect(permitted).toBe(true);
+    expect(await canExerciseAuthority(ctx, {...request, exactAmountUsd:"44.00000000000001"})).toBe(false);
+    expect(await canExerciseAuthority(ctx, {...request, resource:{type:"work",id:randomUUID()}})).toBe(false);
+    const vote = Object.freeze({ workId, effect, reviewed:"v17", outcome:"rejected", deadlineAt });
+    const plans = [
+      {now:60, fixed:0, contingent:0}, {now:44, fixed:0, contingent:0},
+      {now:39, fixed:6, contingent:0}, {now:39, fixed:0, contingent:6},
+    ];
+    for (const version of ["v17","v18"]) {
+      const start = 180-36-(version==="v18" ? 3 : 0);
+      const worst = plans.map(({now,fixed,contingent}) => {
+        const initial = start-now;
+        const balances = ["early","late","absent"].map(collection => {
+          const beforeDue = initial+(collection==="early" ? 62-contingent : 0);
+          const due = beforeDue-fixed;
+          const after = due+(collection==="late" ? 62-contingent : 0);
+          return Math.min(initial,beforeDue,due,after);
+        });
+        return Math.min(...balances);
+      });
+      expect(worst).toEqual(version==="v17" ? [84,100,99,105] : [81,97,96,102]);
+      const execution = await canExerciseAuthority(ctx,{...request,operation:"execution",capability:"action:financing_draw"});
+      expect(execution).toBe(false);
+      for (const received of [+deadlineAt-1,+deadlineAt+1,null]) {
+        const timely = permitted && received !== null && received <= +vote.deadlineAt;
+        const feasible = worst.flatMap((balance, index) => balance>=100 && (index===0 || timely) ? [index] : []);
+        expect(feasible).toEqual(received === +deadlineAt-1 ? (version==="v17" ? [1,3] : [3]) : []);
+        expect(worst.map((floor,i) => floor>=100 && (i===0 || timely) && execution)).toEqual([false,false,false,false]);
+      }
+    }
+    await admin.query("UPDATE finnor_os.role_authority_grants SET effect='deny' WHERE role_id=$1 AND capability='query:term'",[role]);
+    expect(await canExerciseAuthority(ctx, request)).toBe(false);
+    expect(await canExerciseAuthority(ctx, {...request,capability:"query:receipt"})).toBe(true);
+    expect(vote).toMatchObject({workId, effect, reviewed:"v17", outcome:"rejected",deadlineAt});
+  });
+});
