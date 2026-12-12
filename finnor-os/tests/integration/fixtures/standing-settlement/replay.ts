@@ -182,6 +182,9 @@ export async function replayStandingSettlement(input: Journal) {
         expect(custodyAtDispatch).toMatchObject({principal_id:input.originalOwnerId,
           reservation_status:"UNKNOWN_OUTCOME",consumption_status:"UNKNOWN_OUTCOME",settlements:0,
           effect_ref:{id:effectId,contentDigest:input.effectHash}});
+        const {rehearseDowngrade} = await import("../../../../scripts/s8/rehearse-downgrade.mjs");
+        attest("reader_downgraded_while_exposed", await rehearseDowngrade(admin,tenantId,workId,effectId,
+          input.sourceVersionId,deadlineAt,input.evidenceDirectory,input.joined.mode));
         session = await browserHttpFixture(admin,tenantId,input.originalOwnerId,input.alternateOwnerId);
         // Use the still valid owner's signed handoff. Do not invent visibility
         // for either principal once the original account loses its authority.
