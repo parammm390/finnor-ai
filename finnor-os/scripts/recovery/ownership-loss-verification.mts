@@ -172,7 +172,7 @@ export async function rehearseOwnershipLoss(options: {
     }
     phase = performance.now();
     const replacementAdmin = await activateRecoveryOwner(options.authorityAdminUrl, original.domainId, "replacement", original.epoch);
-    const replacement = await provisionRecoveryWorkerRole(options.authorityAdminUrl, replacementAdmin,
+    let replacement = await provisionRecoveryWorkerRole(options.authorityAdminUrl, replacementAdmin,
       "ownership_replacement_" + randomUUID().replaceAll("-", ""), randomUUID() + randomUUID());
     phases.takeoverMs = performance.now() - phase;
     phase = performance.now(); target = await disposablePostgres(root, "empty-effect-target");
@@ -185,6 +185,21 @@ export async function rehearseOwnershipLoss(options: {
     const effect = (await getRecoveryEffects(replacement)).find(row => (row.metadata as any).operationId === originalResult.operationId); assert(effect);
     await assert.rejects(() => reserveRecoveryEffect(replacement, { ...(effect.metadata as any),
       operationId: randomUUID(), attemptId: randomUUID(), invocationId: randomUUID() }), /RECOVERY_DISPATCH_RESERVED/);
+    // Exercise a rollback before any independent readback. Restoring the
+    // original stack identity must never restore its old dispatch epoch.
+    const rollbackAdmin = await activateRecoveryOwner(options.authorityAdminUrl, original.domainId, original.stackId, replacement.epoch);
+    const rollback = await provisionRecoveryWorkerRole(options.authorityAdminUrl, rollbackAdmin,
+      "rollback_" + randomUUID().replaceAll("-", ""), randomUUID() + randomUUID());
+    await assert.rejects(() => reserveRecoveryDispatch(replacement, { ...(priorDispatch.job_envelope as any),
+      deliveryId: randomUUID() }), /RECOVERY_OWNER_REVOKED/);
+    await assert.rejects(() => reserveRecoveryDispatch(rollback, { ...(priorDispatch.job_envelope as any),
+      deliveryId: randomUUID() }), /RECOVERY_DISPATCH_RESERVED/);
+    await assert.rejects(() => reserveRecoveryEffect(rollback, { ...(effect.metadata as any),
+      operationId: randomUUID(), attemptId: randomUUID(), invocationId: randomUUID() }), /RECOVERY_DISPATCH_RESERVED/);
+    assert.equal(physicalPosts, 1);
+    assert.equal(independentGets, 0);
+    const rollbackEpoch = rollback.epoch;
+    replacement = rollback;
     phase = performance.now();
     replacementRuntime = await launch(root, { mode: "replacement", tenantId: options.tenantId,
       fixtureKey, endpoint, request, requestHash, original: originalResult, lossBoundary }, target.url(), replacement, token, options.nodeExecutable);
@@ -205,7 +220,7 @@ export async function rehearseOwnershipLoss(options: {
     const stale = await stalePromise; assert.equal(stale.refusedAtNativeProviderMarker, true);
     phases.originalReappearanceRefusalMs = performance.now() - phase;
     assert.equal(physicalPosts, 1); assert.equal(independentGets, 1); assert.equal(providerRecords.size, 1);
-    const report = { status: "PASS", lossBoundary,
+    const report = { status: "PASS", lossBoundary, rollbackEpoch,
       scope: "REAL_QUEUE_WITH_EXPLICIT_PROVIDER_FAULT_FIXTURE_NOT_A_PRODUCTION_BUSINESS_HANDLER",
       declaredLoss, recoveryPoint: dump.recoveryPoint, backupSha256: dump.sha256, phases,
       lossToVerifiedExternalSettlementMs: performance.now() - lossBegan, totalMs: performance.now() - began,

@@ -249,7 +249,11 @@ export async function centropyDelete<T>(path: string, body?: unknown): Promise<T
 }
 
 /** Download immutable bytes through the same authenticated, tenant-scoped proxy. */
-export async function centropyDownload(path: string, fileName: string, params: Record<string, string>, scope?: { isCurrent: () => boolean; expectedSha256?: string }): Promise<void> {
+export async function centropyDownload(path: string, fileName: string, params: Record<string, string>, scope?: {
+  isCurrent: () => boolean
+  expectedSha256?: string
+  beforePublication?: (signal: AbortSignal) => Promise<void>
+}): Promise<void> {
   const responseScope = captureResponseScope(() => {
     if (scope && !scope.isCurrent()) throw new CentropyApiError("Artifact selection changed. Download discarded.", 401, false)
   })
@@ -277,6 +281,21 @@ export async function centropyDownload(path: string, fileName: string, params: R
       responseScope.assertCurrent()
       if (hex !== scope.expectedSha256) throw new CentropyApiError("Downloaded bytes do not match the cited version.", 409, false)
     }
+    // A selected version or an employee's rights can change during a slow body.
+    // Recheck the exact signed route after the last byte, within the original timeout.
+    const exactDocument = /^documents\/([a-f0-9-]+)$/i.exec(path)
+    if (exactDocument && params.versionId) {
+      const current = await centropyGet<{ documentId: string; versionId: string; sha256: string }>(
+        path, { versionId: params.versionId, view: "version-access" }, controller.signal)
+      responseScope.assertCurrent()
+      if (current.documentId !== exactDocument[1] || current.versionId !== params.versionId ||
+          (scope?.expectedSha256 !== undefined && current.sha256 !== scope.expectedSha256)) {
+        throw new CentropyApiError("The cited version could not be verified.", 409, false)
+      }
+    }
+    if (scope?.beforePublication) await scope.beforePublication(controller.signal)
+    controller.signal.throwIfAborted()
+    responseScope.assertCurrent()
     const href = URL.createObjectURL(bytes)
     const link = document.createElement("a")
     link.href = href

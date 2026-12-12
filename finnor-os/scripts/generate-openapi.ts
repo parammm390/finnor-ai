@@ -761,6 +761,19 @@ const paths = {
   "/api/artifacts": {
     post: { security: secured, requestBody: json(ArtifactCreateSchema), responses: { "201": { description: "Core Document and first immutable local DocumentVersion created" } } },
   },
+  "/api/documents/{id}": {
+    get: { security: secured, parameters: [documentIdParameter,
+      { ...artifactVersionQueryParameter, required: false },
+      { name: "view", in: "query", schema: { type: "string", enum: ["version-access"] }, description: "Requires one exact versionId. Recheck current document visibility before releasing buffered bytes." },
+    ], responses: {
+      "200": { description: "Authorized bytes or a current exact-version access check", content: {
+        "application/octet-stream": { schema: { type: "string", format: "binary" } },
+        "application/json": { schema: { type: "object", required: ["documentId", "versionId", "sha256"],
+          properties: { documentId: { type: "string", format: "uuid" }, versionId: { type: "string", format: "uuid" }, sha256: { type: "string" } } } },
+      } },
+      "400": { description: "Invalid document or version" }, "404": { description: "Document version unavailable" },
+    } },
+  },
   "/api/documents/{id}/artifact": {
     get: { security: secured, parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }], responses: { "200": { description: "Artifact summary, immutable version timeline, distinct heads, semantic status, and pinned context" } } },
   },

@@ -19,6 +19,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       const [work] = await readEmployeeDesk(ctx, id);
       if (!work) return Response.json({ error: "Work not found" }, { status: 404, headers: privateHeaders });
       const standingSettlement = await readStandingSettlement(ctx.tenantId, id, requestEmployee(ctx));
+      await requireVisibleWork(ctx, id);
       return Response.json({ work: standingSettlement.length ? { ...work, standingSettlement } : work }, { headers: privateHeaders });
     }
     await reconcileWorkStatus(ctx.tenantId, id);
@@ -27,6 +28,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     await authorizeWorkAnswer(ctx, id, work);
     const exportBrief = searchParams.get("export") === "valuation-brief";
     const { documentReview, brief } = await readWorkDocumentReview(ctx, work, req.signal, exportBrief);
+    await requireVisibleWork(ctx, id);
     if (brief !== undefined) return new Response(brief, { headers: {
       ...privateHeaders,
       "content-type": "text/markdown; charset=utf-8",
@@ -40,6 +42,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     }
     const outcomePack = await withTenant(ctx.tenantId, db => readWorkOutcomePack(db, ctx.tenantId, id));
     const standingSettlement = await readStandingSettlement(ctx.tenantId, id, requestEmployee(ctx));
+    await requireVisibleWork(ctx, id);
     return Response.json({ work: { ...work, outcomePack, standingSettlement, ...(documentReview ? { documentReview } : {}) } },
       { headers: privateHeaders });
   } catch (err) {

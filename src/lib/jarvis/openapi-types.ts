@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 a199e17699382e381deb2ac9b1f0c7f3f741dfae9e61d2c069dd602ae030da5e.
+// Generated from finnor-os/openapi.json, SHA-256 31d9e3b9dcb960abea5b4a7061e61d032da4a410693789382fa93465b20824fa.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -11382,6 +11382,68 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    versionId?: string;
+                    /** @description Requires one exact versionId. Recheck current document visibility before releasing buffered bytes. */
+                    view?: "version-access";
+                };
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Authorized bytes or a current exact-version access check */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/octet-stream": string;
+                        "application/json": {
+                            /** Format: uuid */
+                            documentId: string;
+                            /** Format: uuid */
+                            versionId: string;
+                            sha256: string;
+                        };
+                    };
+                };
+                /** @description Invalid document or version */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Document version unavailable */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;

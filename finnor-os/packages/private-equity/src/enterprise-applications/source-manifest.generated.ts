@@ -96,7 +96,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/migration-head.ts",
-      "sha256": "0a507b69658164d5afe7b2514b5597c61d7823c5bca3f0f8d11bb145a0601937"
+      "sha256": "cfcf923e9edf9c8c6db78c830d3c99b8fb056a9eefde781ca2c00dcb2be237a7"
     },
     {
       "path": "finnor-os/packages/db/migrations/0189_x3_enterprise_applications.sql",
@@ -152,7 +152,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/index.ts",
-      "sha256": "d839bbe68d9e0851f0e1ae9ef5616f06fc4aa21d866e3e0bd947bb95b7a2a7c2"
+      "sha256": "c1bc32a33ad5a6a1637e7d51cbbb6919fdfb8b90a3438c071261872a1896b9c9"
     },
     {
       "path": "finnor-os/packages/security/src/auth.ts",

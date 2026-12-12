@@ -18,7 +18,7 @@ const command = (id, path, cwd = root, generateArguments = [], loader = false) =
 })
 const plan = [
   command("workspace", "scripts/generate-workspace-contract.mjs"),
-  command("migrations", "scripts/bundle-migrations.ts", backend, [], true),
+  command("migrations", "scripts/bundle-migrations.ts", backend),
   command("authorization", "scripts/generate-authz-matrix.ts", backend, [], true),
   command("openapi", "scripts/generate-openapi.ts", backend, [], true),
   command("action-manifest", "scripts/release/verify-action-manifest.ts", backend, ["--write"], true),
@@ -80,17 +80,26 @@ function retain({ observed, stdout, stderr }) {
 
 if (check) {
   // Check mode reads the same tracked inputs for every command. Start the
-  // expensive readers first and keep the original receipt order.
-  const longChecks = ["frontend-coverage", "openapi", "uniform-algorithm-source", "capabilities", "planner-replay"]
-  const jobs = [...longChecks.map(id => plan.find(step => step.id === id)).filter(Boolean),
-    ...plan.filter(step => !longChecks.includes(step.id))]
+  // longest reader immediately. Use the second slot to detect cheap structural
+  // failures first. Retain every result in the original receipt order.
+  const firstChecks = ["frontend-coverage", "migrations", "workspace", "release-provenance", "openapi", "uniform-algorithm-source", "capabilities", "planner-replay"]
+  const jobs = [...firstChecks.map(id => plan.find(step => step.id === id)).filter(Boolean),
+    ...plan.filter(step => !firstChecks.includes(step.id))]
   const results = new Map()
   let next = 0
   await Promise.all(Array.from({ length: Math.min(2, availableParallelism()) }, async () => {
     for (;;) {
       const step = jobs[next++]
       if (!step) break
-      results.set(step.id, await execute(step))
+      const result = await execute(step)
+      results.set(step.id, result)
+      if (result.observed.exitCode !== 0) {
+        // Stream the reproducible command now, even when a longer peer is still
+        // working. Only the complete ordered receipt below can certify success.
+        process.stderr.write(JSON.stringify({ failedCheck: step.id, args: step.args,
+          cwd: step.cwd === backend ? "finnor-os" : step.cwd === api ? "finnor-os/apps/api" : ".",
+          elapsedMs: result.observed.durationMs, signal: result.observed.signal }) + "\n")
+      }
     }
   }))
   for (const step of plan) retain(results.get(step.id))

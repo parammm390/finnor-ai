@@ -409,6 +409,8 @@
         "scope-postz/phase-w-ci/check-ci-boundaries.mjs",
         "scope-postz/phase-w-ci/failure-model.md",
         "scripts/release/phase-w-release-profile.mjs",
+        "scripts/release/phase-w-installed-evidence.mjs",
+        "scripts/release/phase-w-installed-evidence.test.mjs",
         "scripts/release/select-phase-w-release-profile.mjs",
         "infra/deployment/phase-w-candidate-world.activation-contract.md",
         "infra/deployment/phase-w-candidate-world.design.json"
@@ -462,6 +464,9 @@
     {
       "id": "repository-release-input-generation",
       "paths": [
+        "finnor-os/scripts/release/check-secret-refresh.mts",
+        "finnor-os/scripts/release/check-work-wake-upgrade.mts",
+        "finnor-os/scripts/release/first-diagnostics.mjs",
         "scripts/release/generate-release-inputs.mjs"
       ],
       "classification": "READ_ONLY",

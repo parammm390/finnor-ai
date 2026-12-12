@@ -60,8 +60,8 @@
     },
     {
       "file": "apps/worker/src/ready-job-hints.ts",
-      "bytes": 1848,
-      "sha256": "f66cdf3db92e35a1be6e4fbc899fa983303fa1143be7fdb355e88ae8567518e3"
+      "bytes": 2066,
+      "sha256": "1cbd302182bc1e2c91b360df7ab4c05dec19533e9e75f90d2b61b7319ff6e25d"
     },
     {
       "file": "apps/worker/tsconfig.json",
@@ -520,8 +520,8 @@
     },
     {
       "file": "packages/db/index.ts",
-      "bytes": 197285,
-      "sha256": "d839bbe68d9e0851f0e1ae9ef5616f06fc4aa21d866e3e0bd947bb95b7a2a7c2"
+      "bytes": 206520,
+      "sha256": "c1bc32a33ad5a6a1637e7d51cbbb6919fdfb8b90a3438c071261872a1896b9c9"
     },
     {
       "file": "packages/db/keyset.ts",
@@ -530,13 +530,13 @@
     },
     {
       "file": "packages/db/migration-head.ts",
-      "bytes": 164,
-      "sha256": "0a507b69658164d5afe7b2514b5597c61d7823c5bca3f0f8d11bb145a0601937"
+      "bytes": 167,
+      "sha256": "cfcf923e9edf9c8c6db78c830d3c99b8fb056a9eefde781ca2c00dcb2be237a7"
     },
     {
       "file": "packages/db/migration-order.ts",
-      "bytes": 3779,
-      "sha256": "e85942bb54ef8cc015a4cddd9fa981f40e186c2b2c7658194ccb533b8b022bb3"
+      "bytes": 4443,
+      "sha256": "31bf65cce36d22b159ecbe44c812ef6ea16d6b3b561b374393a15040efb5a89a"
     },
     {
       "file": "packages/db/migrations/0150_portfolio_resource_clearing.sql",
@@ -1460,8 +1460,8 @@
     },
     {
       "file": "packages/orchestration/src/compiler.ts",
-      "bytes": 94467,
-      "sha256": "9edc124c079b055ccb886f0ddac548c9942b1e19da9e127ff35d6c36e301666f"
+      "bytes": 95424,
+      "sha256": "9fff5efa7111fc06a46faea4f4595a15233aa58b16051f72f140f068cd3748ff"
     },
     {
       "file": "packages/orchestration/src/conversation-answer-read.ts",
@@ -1655,8 +1655,8 @@
     },
     {
       "file": "packages/orchestration/src/objective-loop.ts",
-      "bytes": 292578,
-      "sha256": "f593c7f566b1058e76d0ee9d47851e3650c1f6697e761c40da5ce8b556d173a2"
+      "bytes": 295036,
+      "sha256": "4101a5bbdb66179aab0dabc5ac946394e8e574ce7ea1cbcd140820dcccc96508"
     },
     {
       "file": "packages/orchestration/src/objective-success.ts",
@@ -2676,7 +2676,7 @@
     {
       "file": "packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
       "bytes": 8809,
-      "sha256": "a357203700fc7260482750fd0e573f1237dbc8d56720b8539da91783b406681d"
+      "sha256": "1d33415882b5b162da46704366de558f2b585b6555f0ef8f12b1e1e05dbfeb4d"
     },
     {
       "file": "packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -3131,7 +3131,7 @@
     {
       "file": "packages/private-equity/src/policy-learning/source-manifest.generated.ts",
       "bytes": 13772,
-      "sha256": "95b20f1b8cd1903c3d7c829dbac3e79a43f5b7dbae63a5e314687a297e9376d6"
+      "sha256": "60fba3734fcd93a0787d424a17ca36b1cd743b4bb82ee302d7138af64ccba77d"
     },
     {
       "file": "packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3691,7 +3691,7 @@
     {
       "file": "packages/private-equity/src/system-identification/source-manifest.generated.ts",
       "bytes": 19716,
-      "sha256": "06b605c47040af9a215deb6ffdf1ffb6141d77a0f591f239d1f1fe0c1286192b"
+      "sha256": "ad1a0211c5e5938f966d2255098107e37f8e77b9b14a3c87e4ba425e72e91918"
     },
     {
       "file": "packages/private-equity/src/system-identification/source-paths.ts",
@@ -3751,7 +3751,7 @@
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
       "bytes": 279905,
-      "sha256": "c7d56efefdae09619a0295144e32ca6939f3cc633d863365ea236ccd2daf4ec7"
+      "sha256": "77699fcd649276bd815a521bb67f7e73dd8a33a6aefb9bbff55c1cdc78ac3d8b"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
@@ -3975,8 +3975,8 @@
     },
     {
       "file": "packages/security/src/secrets.ts",
-      "bytes": 10455,
-      "sha256": "51ca9666359112e8dd51521516010ae169a12c87ccfac4a03ea2127824f159e7"
+      "bytes": 12331,
+      "sha256": "22bd0ad9aa0bbb395ead80d74197f4feb3e9e378c5c287d8aaaa35206152625e"
     },
     {
       "file": "packages/security/src/tenant-credentials.ts",
@@ -4430,8 +4430,8 @@
     },
     {
       "file": "packages/tools/src/registry.ts",
-      "bytes": 21804,
-      "sha256": "4402cbfdea42df3bef141df5b50a657e5856ade57422707734969d1745f5fc05"
+      "bytes": 21794,
+      "sha256": "401fcf9fe64b71eb23c43dd45c7dc8988d74bd9d8c6e94bc1b21c881597c7a60"
     },
     {
       "file": "packages/tools/src/release.ts",

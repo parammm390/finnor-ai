@@ -55,7 +55,7 @@ jobs:
         run: |
           npm run release:truth
           npm run test:release
-          node --test scripts/release/ci-process.e2e.test.mjs finnor-os/scripts/postz-w1/test-finite-outcome.mjs
+          node --test scripts/release/ci-process.e2e.test.mjs finnor-os/scripts/postz-w1/test-finite-outcome.mjs scripts/release/phase-w-installed-evidence.test.mjs
           PYTHONDONTWRITEBYTECODE=1 python3 finnor-os/scripts/postz-w1/test-abc-postmortem.py
           PYTHONDONTWRITEBYTECODE=1 python3 finnor-os/scripts/postz-w1/test-pressure-triage.py
           node scripts/release/project-z-ci.e2e.mjs
@@ -77,6 +77,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
@@ -103,8 +104,29 @@ jobs:
         env:
           FINNOR_R1_EVIDENCE_DIR: ${{ runner.temp }}/finnor-r1-migration-preflight
         run: |
+          # Speculation has no vote. Use the first parent of the actual PR merge,
+          # cancel when migrations finish and never reuse a diagnostic as a pass.
+          early_pid=
+          finish_early() {
+            if [[ -n "$early_pid" ]]; then
+              kill "$early_pid" 2>/dev/null || true
+              wait "$early_pid" || true
+            fi
+          }
+          trap finish_early EXIT
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$(nproc)" -ge 4 ]] &&
+             base="$(git rev-parse --verify HEAD^1)" && [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]; then
+            timeout --signal=TERM --kill-after=3s 40s node --max-old-space-size=2304 scripts/release/first-diagnostics.mjs "$base" &
+            early_pid=$!
+          fi
           timeout --signal=TERM --kill-after=10s 90s node --import=tsx scripts/r1/run-owners.mts runtime-migrations
           timeout --signal=TERM --kill-after=10s 90s node --import=tsx scripts/r4/run-integrated.mts --migration-only --output "$RUNNER_TEMP/finnor-r4-migration-preflight"
+      - name: Check combined migration history and credential rotation
+        if: ${{ inputs.backend }}
+        working-directory: finnor-os
+        run: |
+          timeout --signal=TERM --kill-after=5s 15s node --import=tsx scripts/release/check-secret-refresh.mts
+          timeout --signal=TERM --kill-after=10s 90s node --import=tsx scripts/release/check-work-wake-upgrade.mts
       - name: Verify the actual backend inventory is partitioned exactly once
         id: shards
         continue-on-error: true
