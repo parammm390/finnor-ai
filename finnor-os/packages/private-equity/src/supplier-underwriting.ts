@@ -1,0 +1,124 @@
+import { z } from "zod";
+import { epistemicHash } from "../../epistemic-runtime/src/source-precedence";
+
+// Fixed integer units of one currency. Dates are commit, early receipt,
+// fixed due date, late receipt, and end of the enforceable window.
+// No FX, financing, forecasts as cash, retroactive netting or clawbacks.
+const amount = z.string().regex(/^(0|[1-9][0-9]{0,11})$/);
+const id = z.string().regex(/^[a-zA-Z0-9_.:-]{1,128}$/);
+const tick = z.number().int().nonnegative();
+export const supplierBasis = z.object({
+  tenantId: id, workId: id, principalId: id, entityId: id, originalDeadline: tick,
+  evidence: id, rights: id, revision: id, currency: z.literal("USD"),
+  dates: z.tuple([tick, tick, tick, tick, tick]),
+  opening: amount, prior: amount, floor: amount, amendment: amount, collection: amount,
+  lossLimit: amount,
+  answer: z.object({
+    ref: id, recipient: id, availableAt: tick, expiresAt: tick, allowed: z.boolean(),
+    route: z.enum(["A","B"]), fee: amount,
+  }).strict().nullable(),
+  offers: z.array(z.object({
+    id, termRef: id, availableAt: tick, bindingUntil: tick, enforceable: z.boolean(),
+    routes: z.enum(["both","one"]), upfront: amount, deferred: amount,
+    obligation: z.enum(["NONE","FIXED","ONLY_AGAINST_IRREVOCABLE_COLLECTION"]),
+  }).strict()).min(1).max(32),
+}).strict();
+export type SupplierBasis = z.infer<typeof supplierBasis>;
+type Offer = SupplierBasis["offers"][number];
+type Collection = "early" | "late" | "absent";
+const events: readonly Collection[] = ["early","late","absent"];
+const collectionDate = (event: Collection) => event === "early" ? 1 : event === "late" ? 3 : Infinity;
+
+function project(b: SupplierBasis, offer: Offer, event: Collection) {
+  const fixed = offer.obligation === "FIXED";
+  const contingent = offer.obligation === "ONLY_AGAINST_IRREVOCABLE_COLLECTION";
+  const cost = BigInt(offer.upfront) + (offer.routes === "one" ? BigInt(b.answer?.fee ?? "0") : 0n);
+  let balance = BigInt(b.opening) - BigInt(b.prior), collected = 0n, paid = 0n;
+  let worst = balance, binding = b.dates[0]!;
+  const dates = b.dates.map((date, index) => {
+    const debit = index === 0 ? cost + BigInt(b.amendment) : 0n;
+    // Receipt is observed before the contingent debit. No earlier payment
+    // depends on a later observation. Absent never enters the receipt branch.
+    const receipt = index === collectionDate(event) ? BigInt(b.collection) : 0n;
+    const deferred = (fixed && index === 2) || (contingent && receipt > 0n) ? BigInt(offer.deferred) : 0n;
+    collected += receipt;
+    paid += deferred;
+    balance += receipt - debit - deferred;
+    if (balance < worst) { worst = balance; binding = date; }
+    return { date, debit: String(debit), receipt: String(receipt), deferred: String(deferred),
+      balance: String(balance), margin: String(balance - BigInt(b.floor)) };
+  });
+  return { event, dates, worst: String(worst), binding, loss: String(cost + paid - collected),
+    contingentOutstanding: contingent && !collected ? offer.deferred : "0" };
+}
+
+type Scenario = ReturnType<typeof project>;
+/** A second, closed-form check of every prefix and of the tail. Takes the
+ * original dated facts, not a ledger, proposed minima or chosen scenario. */
+export function verifySupplierScenarios(b: SupplierBasis, offer: Offer, scenarios: Scenario[]) {
+  if (scenarios.length !== 3 || new Set(scenarios.map(x => x.event)).size !== 3) return false;
+  for (const row of scenarios) {
+    if (!events.includes(row.event) || row.dates.length !== 5) return false;
+    const first = BigInt(offer.upfront) + BigInt(b.amendment) +
+      (offer.routes === "both" ? 0n : BigInt(b.answer?.fee ?? "0"));
+    const at = row.event === "absent" ? 5 : row.event === "late" ? 3 : 1;
+    const due = offer.obligation === "FIXED" ? 2 : offer.obligation === "NONE" ? 5 : at;
+    const base = BigInt(b.opening) - BigInt(b.prior) - first;
+    let low = base, when = b.dates[0]!;
+    for (let i = 0; i < 5; i++) {
+      const v = row.dates[i]!;
+      const net = base + (i >= at ? BigInt(b.collection) : 0n) - (i >= due ? BigInt(offer.deferred) : 0n);
+      if (v.date !== b.dates[i] || v.debit !== (i === 0 ? String(first) : "0") ||
+          v.receipt !== (i === at ? b.collection : "0") || v.deferred !== (i === due ? offer.deferred : "0") ||
+          v.balance !== String(net) || v.margin !== String(net - BigInt(b.floor))) return false;
+      if (net < low) { low = net; when = v.date; }
+    }
+    const loss = BigInt(b.opening) - BigInt(b.prior) - BigInt(b.amendment) - BigInt(row.dates[4]!.balance);
+    if (row.worst !== String(low) || row.binding !== when || row.loss !== String(loss) ||
+        row.contingentOutstanding !== (due === 5 ? offer.deferred : "0")) return false;
+  }
+  return true;
+}
+
+/**
+ * Proposal interface: the planner can name an offer, never change an owner
+ * fact. A ready comparison is neither a committee vote nor a reservation.
+ * The caller must independently authenticate the basis and pin the vote.
+ */
+export function evaluateSupplierScenarios(original: SupplierBasis, proposedId: string, asOf: number) {
+  const parsed = supplierBasis.safeParse(original);
+  if (!parsed.success) return { status: "UNSUPPORTED" as const, reason: "SUPPLIER_PROFILE" };
+  const b = parsed.data, start = b.dates[0], end = b.dates[4];
+  if (b.dates.some((date,i) => i > 0 && date <= b.dates[i-1]!) ||
+      new Set(b.offers.map(x => x.id)).size !== b.offers.length || b.collection === "0" ||
+      b.offers.some(x => (x.deferred === "0") !== (x.obligation === "NONE")))
+    return { status: "UNSUPPORTED" as const, reason: "AMBIGUOUS_TERMS_OR_CALENDAR" };
+  if (!Number.isSafeInteger(asOf) || asOf < start || asOf >= b.originalDeadline || asOf >= b.dates[1])
+    return { status: "UNRESOLVED" as const, reason: "ORIGINAL_WINDOW_CLOSED" };
+  const alternatives = b.offers.map(offer => {
+    const excluded: string[] = [], answer = b.answer;
+    if (!offer.enforceable || offer.availableAt > start || offer.bindingUntil <= end) excluded.push("TERM_UNAVAILABLE");
+    if (offer.routes === "one" && (!answer?.allowed || answer.recipient !== b.principalId ||
+        answer.availableAt > start || answer.expiresAt <= asOf)) excluded.push("NO_AUTHORIZED_EARLY_ANSWER");
+    if (offer.obligation === "ONLY_AGAINST_IRREVOCABLE_COLLECTION" && BigInt(offer.deferred) > BigInt(b.collection))
+      excluded.push("COLLECTION_CANNOT_FUND_TERM");
+    const scenarios = events.map(event => project(b,offer,event));
+    if (!verifySupplierScenarios(b,offer,scenarios)) excluded.push("INDEPENDENT_REPLAY_MISMATCH");
+    const worst = scenarios.reduce((a,v) => BigInt(v.worst) < BigInt(a.worst) ? v : a);
+    const downside = scenarios.reduce((a,v) => BigInt(v.loss) > BigInt(a.loss) ? v : a);
+    if (BigInt(worst.worst) < BigInt(b.floor)) excluded.push("DATED_CASH_FLOOR");
+    if (BigInt(downside.loss) > BigInt(b.lossLimit)) excluded.push("INVESTMENT_LOSS_LIMIT");
+    // The separate collection right is senior and non-recourse in this
+    // profile. Unconditional S5 use never decreases for a forecast receipt.
+    const funding = [scenarios[0]!.dates[0]!.debit, "0", offer.obligation === "FIXED" ? offer.deferred : "0", "0", "0"];
+    return { id: offer.id, termRef: offer.termRef, excluded, scenarios, funding,
+      route: offer.routes === "both" ? "both" : excluded.includes("NO_AUTHORIZED_EARLY_ANSWER") ? null : answer!.route,
+      worst: { event: worst.event, date: worst.binding, balance: worst.worst },
+      downside: { event: downside.event, loss: downside.loss } };
+  });
+  const selected = alternatives.find(v => v.id === proposedId);
+  if (!selected) return { status: "UNRESOLVED" as const, reason: "NO_SUCH_OWNER_OFFER" };
+  return { status: selected.excluded.length ? "REJECTED" as const : "CHECKED" as const,
+    basisDigest: epistemicHash(b), selected, alternatives, executionAuthorityGranted: false as const,
+    recognitionGranted: false as const };
+}
