@@ -26,7 +26,7 @@ if(process.argv[2]==='--child'){
 const { verifyCanonicalResourceSchedules:after }=await import('../../packages/epistemic-runtime/src/allocation-resource-check.ts');
 const { digest, hydrate, portfolioWire }=await import('./held-portfolio-fixture.mjs');
 const { controls }=await import('./test-held-portfolio.mjs');
-const baseRoot=resolve(process.argv[2]);const baseCut='c9ffcaf1e57860c827e12165e20866ca8be16f80';
+const baseRoot=resolve(process.argv[2]);const baseCut=process.env.FINNOR_S5_CONTROL==='315'?'6a72308aafe7aba7a08cdc62be5830dfaf23c48e':'c9ffcaf1e57860c827e12165e20866ca8be16f80';
 const sourceAtCut=spawnSync('git',['-C',baseRoot,'show',`${baseCut}:${relative}`],{encoding:'utf8'});
 assert.equal(sourceAtCut.status,0,sourceAtCut.stderr);assert.equal(readFileSync(resolve(baseRoot,relative),'utf8'),sourceAtCut.stdout);
 const before=(await import(pathToFileURL(resolve(baseRoot,relative)).href)).verifyCanonicalResourceSchedules;
