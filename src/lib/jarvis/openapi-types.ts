@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 d41f4bd2d642c433c5ef6d46a4cb9087c1307c1759b4cb88aa0ea457b9069120.
+// Generated from finnor-os/openapi.json, SHA-256 a199e17699382e381deb2ac9b1f0c7f3f741dfae9e61d2c069dd602ae030da5e.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -3562,7 +3562,7 @@ export interface paths {
                 query?: never;
                 header?: never;
                 path: {
-                    operation: "opportunity-promote" | "belief-view" | "belief-pin" | "roots" | "projection" | "search" | "object" | "traverse" | "provenance" | "history" | "evidence-lineage" | "decision-lineage" | "available-actions" | "context" | "evidence-handles" | "evidence-submit" | "evidence-read" | "evidence-witness" | "evidence-replay" | "evidence-cancel" | "evidence-consume" | "program-submit" | "program-read" | "program-witness" | "program-module" | "program-projection" | "program-cancel" | "program-resume" | "program-artifact" | "program-ports" | "program-interface-module" | "compute-search-submit" | "compute-search-read" | "compute-search-projection" | "compute-search-cancel" | "compute-search-resume" | "compute-search-reconcile" | "interface-acquire" | "interface-read" | "interface-projection" | "interface-catalogue" | "interface-module" | "interface-cancel" | "interface-resume" | "interface-reconcile" | "interface-admission" | "interface-invoke" | "interface-ports" | "decision-slice-compile" | "decision-slice-read" | "decision-slice-context" | "decision-slice-patch" | "decision-slice-witness" | "decision-slice-consume" | "decision-slice-cancel" | "decision-slice-recompile" | "decision-slice-changes" | "decision-slice-view" | "continuation-submit" | "continuation-read" | "continuation-projection" | "procedure-experience" | "procedure-induce" | "procedure-induction-read" | "procedure-induction-cancel" | "procedure-read" | "procedure-component" | "procedure-counterexample" | "procedure-projection" | "procedure-admission-request" | "procedure-interface" | "procedure-costs" | "deliberation-submit" | "deliberation-read" | "deliberation-projection" | "deliberation-cancel" | "deliberation-resume" | "deliberation-reconcile" | "deliberation-calibrate" | "deliberation-evidence-read" | "deliberation-module-read" | "economic-orchestration-research" | "economic-orchestration-submit" | "economic-orchestration-read" | "economic-orchestration-projection" | "economic-orchestration-cancel" | "economic-orchestration-resume" | "economic-orchestration-reconcile" | "economic-orchestration-invalidate" | "economic-orchestration-response-refresh" | "capital-formation-submit" | "capital-formation-read" | "capital-formation-list" | "capital-formation-profiles" | "capital-formation-advance" | "capital-formation-event" | "capital-formation-proposal" | "capital-formation-cancel" | "capital-formation-draw-handoff" | "viability-submit" | "viability-read" | "viability-recover" | "z1-reserve-original-budget" | "z1-submit-shared-work" | "z1-read-shared-work" | "z1-admit-shared-work" | "z1-project-original-work" | "z1-cancel-shared-work" | "application-submit" | "application-maintain" | "application-command" | "application-read" | "application-record" | "application-list" | "application-history" | "application-asset" | "application-cancel" | "application-rollback" | "application-impact" | "application-upload" | "application-prepare-effect" | "application-s8-propose" | "application-admission" | "application-acquire" | "application-execute" | "application-projection" | "application-resume" | "institution-submit" | "institution-revise" | "institution-read" | "institution-status" | "institution-cancel" | "institution-resume" | "institution-witness" | "institution-sources" | "institution-inputs" | "institution-mandate" | "institution-register-source" | "institution-consent" | "learning-consent" | "learning-revoke-consent" | "learning-experience" | "learning-submit" | "learning-read" | "learning-list" | "learning-execute" | "learning-evaluate" | "learning-cancel" | "learning-invalidate" | "learning-retry" | "learning-rollback" | "learning-s8-propose" | "learning-admission" | "learning-register-assignment" | "learning-retrain" | "identification-targets" | "identification-consent" | "identification-revoke-consent" | "identification-submit" | "identification-read" | "identification-list" | "identification-history" | "identification-experiment" | "identification-replicate" | "identification-use" | "identification-cancel" | "identification-invalidate" | "identification-retry" | "identification-s8-propose" | "identification-admission" | "economic-theory-submit" | "economic-theory-read" | "economic-theory-list" | "economic-theory-admit" | "economic-theory-resume" | "economic-theory-cancel" | "economic-theory-artifact" | "economic-theory-compare" | "economic-programme-create" | "economic-programme-run" | "economic-programme-read" | "economic-programme-reconcile" | "economic-reservation-create" | "economic-reservation-read" | "response-model-submit" | "response-model-list" | "response-model-read" | "response-model-admit" | "response-model-resume" | "response-model-cancel" | "response-model-artifact" | "response-model-compare" | "response-forecast" | "response-programme" | "response-use-read" | "response-use-resume" | "response-use-cancel" | "interaction-submit" | "interaction-read" | "interaction-list" | "interaction-admit" | "interaction-resume" | "interaction-cancel" | "interaction-artifact" | "interaction-compare" | "interaction-terms" | "interaction-local" | "interaction-consent" | "interaction-start" | "interaction-run-read" | "interaction-observe" | "interaction-action" | "interaction-materialize" | "interaction-run" | "interaction-reconcile" | "coalition-submit" | "coalition-read" | "execution-proof-intake" | "execution-proof-plan" | "execution-proof-submit" | "execution-proof-read" | "execution-proof-list" | "execution-proof-audit" | "execution-proof-consume" | "execution-proof-cancel" | "confidential-intake" | "confidential-source-handle" | "confidential-plan" | "confidential-submit" | "confidential-read" | "confidential-list" | "confidential-consent" | "confidential-revoke" | "confidential-prepare" | "confidential-commit" | "confidential-import-release" | "confidential-cancel" | "confidential-invalidate" | "confidential-retry" | "confidential-reconcile" | "confidential-underwriting" | "confidential-control-choice" | "confidential-allocation" | "confidential-obligation" | "confidential-s8-propose" | "confidential-s8-current" | "institution-contract-register" | "institution-link-submit" | "institution-link-read" | "institution-link-projection" | "institution-link-cancel" | "institution-link-admit" | "institution-link-use" | "institution-contract-revoke";
+                    operation: "opportunity-promote" | "belief-view" | "belief-pin" | "roots" | "projection" | "canvas-cut" | "search" | "object" | "traverse" | "provenance" | "history" | "evidence-lineage" | "decision-lineage" | "available-actions" | "context" | "evidence-handles" | "evidence-submit" | "evidence-read" | "evidence-witness" | "evidence-replay" | "evidence-cancel" | "evidence-consume" | "program-submit" | "program-read" | "program-witness" | "program-module" | "program-projection" | "program-cancel" | "program-resume" | "program-artifact" | "program-ports" | "program-interface-module" | "compute-search-submit" | "compute-search-read" | "compute-search-projection" | "compute-search-cancel" | "compute-search-resume" | "compute-search-reconcile" | "interface-acquire" | "interface-read" | "interface-projection" | "interface-catalogue" | "interface-module" | "interface-cancel" | "interface-resume" | "interface-reconcile" | "interface-admission" | "interface-invoke" | "interface-ports" | "decision-slice-compile" | "decision-slice-read" | "decision-slice-context" | "decision-slice-patch" | "decision-slice-witness" | "decision-slice-consume" | "decision-slice-cancel" | "decision-slice-recompile" | "decision-slice-changes" | "decision-slice-view" | "continuation-submit" | "continuation-read" | "continuation-projection" | "procedure-experience" | "procedure-induce" | "procedure-induction-read" | "procedure-induction-cancel" | "procedure-read" | "procedure-component" | "procedure-counterexample" | "procedure-projection" | "procedure-admission-request" | "procedure-interface" | "procedure-costs" | "deliberation-submit" | "deliberation-read" | "deliberation-projection" | "deliberation-cancel" | "deliberation-resume" | "deliberation-reconcile" | "deliberation-calibrate" | "deliberation-evidence-read" | "deliberation-module-read" | "economic-orchestration-research" | "economic-orchestration-submit" | "economic-orchestration-read" | "economic-orchestration-projection" | "economic-orchestration-cancel" | "economic-orchestration-resume" | "economic-orchestration-reconcile" | "economic-orchestration-invalidate" | "economic-orchestration-response-refresh" | "capital-formation-submit" | "capital-formation-read" | "capital-formation-list" | "capital-formation-profiles" | "capital-formation-advance" | "capital-formation-event" | "capital-formation-proposal" | "capital-formation-cancel" | "capital-formation-draw-handoff" | "viability-submit" | "viability-read" | "viability-recover" | "z1-reserve-original-budget" | "z1-submit-shared-work" | "z1-read-shared-work" | "z1-admit-shared-work" | "z1-project-original-work" | "z1-cancel-shared-work" | "application-submit" | "application-maintain" | "application-command" | "application-read" | "application-record" | "application-list" | "application-history" | "application-asset" | "application-cancel" | "application-rollback" | "application-impact" | "application-upload" | "application-prepare-effect" | "application-s8-propose" | "application-admission" | "application-acquire" | "application-execute" | "application-projection" | "application-resume" | "institution-submit" | "institution-revise" | "institution-read" | "institution-status" | "institution-cancel" | "institution-resume" | "institution-witness" | "institution-sources" | "institution-inputs" | "institution-mandate" | "institution-register-source" | "institution-consent" | "learning-consent" | "learning-revoke-consent" | "learning-experience" | "learning-submit" | "learning-read" | "learning-list" | "learning-execute" | "learning-evaluate" | "learning-cancel" | "learning-invalidate" | "learning-retry" | "learning-rollback" | "learning-s8-propose" | "learning-admission" | "learning-register-assignment" | "learning-retrain" | "identification-targets" | "identification-consent" | "identification-revoke-consent" | "identification-submit" | "identification-read" | "identification-list" | "identification-history" | "identification-experiment" | "identification-replicate" | "identification-use" | "identification-cancel" | "identification-invalidate" | "identification-retry" | "identification-s8-propose" | "identification-admission" | "economic-theory-submit" | "economic-theory-read" | "economic-theory-list" | "economic-theory-admit" | "economic-theory-resume" | "economic-theory-cancel" | "economic-theory-artifact" | "economic-theory-compare" | "economic-programme-create" | "economic-programme-run" | "economic-programme-read" | "economic-programme-reconcile" | "economic-reservation-create" | "economic-reservation-read" | "response-model-submit" | "response-model-list" | "response-model-read" | "response-model-admit" | "response-model-resume" | "response-model-cancel" | "response-model-artifact" | "response-model-compare" | "response-forecast" | "response-programme" | "response-use-read" | "response-use-resume" | "response-use-cancel" | "interaction-submit" | "interaction-read" | "interaction-list" | "interaction-admit" | "interaction-resume" | "interaction-cancel" | "interaction-artifact" | "interaction-compare" | "interaction-terms" | "interaction-local" | "interaction-consent" | "interaction-start" | "interaction-run-read" | "interaction-observe" | "interaction-action" | "interaction-materialize" | "interaction-run" | "interaction-reconcile" | "coalition-submit" | "coalition-read" | "execution-proof-intake" | "execution-proof-plan" | "execution-proof-submit" | "execution-proof-read" | "execution-proof-list" | "execution-proof-audit" | "execution-proof-consume" | "execution-proof-cancel" | "confidential-intake" | "confidential-source-handle" | "confidential-plan" | "confidential-submit" | "confidential-read" | "confidential-list" | "confidential-consent" | "confidential-revoke" | "confidential-prepare" | "confidential-commit" | "confidential-import-release" | "confidential-cancel" | "confidential-invalidate" | "confidential-retry" | "confidential-reconcile" | "confidential-underwriting" | "confidential-control-choice" | "confidential-allocation" | "confidential-obligation" | "confidential-s8-propose" | "confidential-s8-current" | "institution-contract-register" | "institution-link-submit" | "institution-link-read" | "institution-link-projection" | "institution-link-cancel" | "institution-link-admit" | "institution-link-use" | "institution-contract-revoke";
                 };
                 cookie?: never;
             };
@@ -12187,12 +12187,89 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description Delegated Excel calculation requested and required ranges read back */
+                /** @description Scoped Excel recalculation reply: requested ranges, immutable verified version, historical readback, or stale observation. It never selects a new current version for the client. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            /** @constant */
+                            status: "stale";
+                            /** Format: uuid */
+                            versionId: string;
+                            reason: string;
+                            outputs: {
+                                worksheetId: string;
+                                address: string;
+                                value: {
+                                    [key: string]: unknown;
+                                };
+                            }[];
+                        } | {
+                            /** @constant */
+                            status: "ranges_verified";
+                            /** Format: uuid */
+                            sourceVersionId: string;
+                            readbackSemanticHash: string;
+                            coveredFormulas: number;
+                            formulaCount: number;
+                            outputs: {
+                                worksheetId: string;
+                                address: string;
+                                value: {
+                                    [key: string]: unknown;
+                                };
+                            }[];
+                        } | {
+                            /** @constant */
+                            status: "verified";
+                            /** Format: uuid */
+                            versionId: string;
+                            /** @constant */
+                            outputSource?: "provider_readback";
+                            outputs: {
+                                worksheetId: string;
+                                address: string;
+                                value: {
+                                    [key: string]: unknown;
+                                };
+                            }[];
+                        } | {
+                            /** @constant */
+                            status: "verified";
+                            /** Format: uuid */
+                            versionId: string;
+                            /** @constant */
+                            outputSource: "stored_readback";
+                            /** @constant */
+                            outputStatus: "available";
+                            outputs: {
+                                worksheetId: string;
+                                address: string;
+                                value: {
+                                    [key: string]: unknown;
+                                };
+                            }[];
+                        } | {
+                            /** @constant */
+                            status: "verified";
+                            /** Format: uuid */
+                            versionId: string;
+                            /** @constant */
+                            outputSource: "stored_readback";
+                            /** @constant */
+                            outputStatus: "unavailable";
+                            outputs: {
+                                worksheetId: string;
+                                address: string;
+                                value: {
+                                    [key: string]: unknown;
+                                };
+                            }[];
+                            reason: string;
+                        };
+                    };
                 };
                 /** @description Provider or authorization precondition failed; calculation remains stale */
                 409: {

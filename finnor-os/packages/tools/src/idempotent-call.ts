@@ -1255,6 +1255,7 @@ export async function markOwnedExternalOperationDivergent(
   externalOperationId: string,
   evidence: Record<string, unknown>,
   providerOperationAttemptId?: string,
+  observedOperationVersion?: number,
 ): Promise<ExternalOperationRow> {
   const redacted = redactStructured(evidence) as Record<string, unknown>;
   return withTenant(tenantId, async (db) => {
@@ -1270,8 +1271,9 @@ export async function markOwnedExternalOperationDivergent(
       eq(externalOperations.tenantId, tenantId),
       eq(externalOperations.id, externalOperationId),
       sql`${externalOperations.executionState} <> 'verified'`,
+      ...(observedOperationVersion===undefined?[]:[eq(externalOperations.version,observedOperationVersion)]),
     )).returning();
-    if (!row) throw new Error("Verified external operation cannot regress to divergent");
+    if (!row) throw new Error(observedOperationVersion===undefined?"Verified external operation cannot regress to divergent":"External operation changed before divergent observation was recorded");
     const attemptId = providerOperationAttemptId ?? (await db.select({ id: providerOperationAttempts.id })
       .from(providerOperationAttempts)
       .where(and(

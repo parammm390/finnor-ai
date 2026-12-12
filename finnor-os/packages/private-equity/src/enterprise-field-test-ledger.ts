@@ -3,6 +3,7 @@
  * authorizations, execution outcomes, restatements, and dual-ledger
  * reconciliations in finnor_os.s7_economic_records with tenant/principal
  * isolation and preimage verification. Never grants execution authority. */
+import { readableEmployeeWorkIds } from '../../db';
 import type { EconomicRef } from '../../shared-types/src/economic-attribution';
 import type {
   FieldTestAccountingLine,
@@ -143,6 +144,12 @@ export async function registerEnterpriseFieldTestMandate(
   const mode = input.mode ?? 'PROSPECTIVE';
   if (mandate.priceLeakagePilot && mode !== 'PROSPECTIVE')
     fail('PRICE_PILOT_REQUIRES_PROSPECTIVE_REGISTRATION');
+  const workIds = [...new Set(mandate.priceLeakagePilot?.eligibleLines.flatMap((v) => v.supplierCredit ? [v.supplierCredit.workId] : []))];
+  for (let i = 0; i < workIds.length; i += 100) {
+    const ids = workIds.slice(i, i + 100);
+    const visible = await readableEmployeeWorkIds(ctx.auth.tenantId, ids, economicActor(ctx));
+    if (visible.length !== ids.length) throw new LedgerFault(404, 'ECONOMIC_CONTEXT_UNAVAILABLE');
+  }
   const key = input.idempotencyKey ?? mandate.key;
   const semanticRequestDigest = economicHash({
     mandate,
@@ -232,6 +239,13 @@ export async function appendEnterpriseFieldTestEntry(
         parseFieldTestInterventionChange(parent.payload.entry).interventionId !== parsed.interventionId)
       fail('PRICE_INTERVENTION_CHANGE_HISTORY_CONFLICT');
   }
+  if ('expectedBaselineNetProfit' in parsed && parsed.expectedBaselineNetProfit === null &&
+      (mandate.counterfactualMethod !== 'OBSERVATIONAL_UNIDENTIFIED' ||
+       !pilot?.eligibleLines.some((v) => v.supplierCredit && v.interventionId === parsed.interventionId)))
+    fail('FIELD_TEST_BASELINE_REQUIRED');
+  if ('priceLeakageBasis' in parsed && parsed.priceLeakageBasis?.supplierCredit &&
+      !pilot?.eligibleLines.some((v) => v.supplierCredit && v.interventionId === parsed.interventionId))
+    fail('SUPPLIER_FINANCE_ENROLMENT_REQUIRED');
   const freezeBefore = pilot && input.entryKind === 'INTENDED_ACTION' ? mandate.periodStartAt : undefined;
   if (freezeBefore && 'registeredAt' in parsed && Date.parse(parsed.registeredAt) >= Date.parse(freezeBefore))
     fail('PRICE_INTENDED_ACTION_REGISTRATION_LATE');

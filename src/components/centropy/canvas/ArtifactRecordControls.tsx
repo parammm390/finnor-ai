@@ -3,6 +3,7 @@
 import { useId, useState } from "react"
 import { z } from "zod"
 import { centropyGet } from "@/components/centropy/lib/api"
+import { readCalculationReceipt, CalculationReceiptView, type CalculationReceipt } from "./CalculationReceiptView"
 import { HumanControlDesk } from "../controls/HumanControlDesk"
 
 const RowsSchema = z.array(z.record(z.string(), z.unknown()))
@@ -39,11 +40,11 @@ export function ArtifactRecordControls({ documentId, versionId, kind, anchors }:
         if (!found) throw new Error("The version relationship did not match the reviewed pair.")
         return found
       }
-      const result = z.object({ status: z.string(), versionId: z.string().uuid(), reason: z.string().optional() }).parse(response)
-      if (result.status !== "verified") throw new Error(`Excel calculation was not verified: ${result.reason ?? result.status}. The stored formula remains unverified.`)
-      const meta = z.object({ documentId: z.string().uuid(), version: z.object({ id: z.string().uuid() }), semantic: z.object({ calculationStatus: z.string() }) }).parse(await centropyGet<unknown>(`documents/${documentId}/artifact`, { versionId: result.versionId }))
-      if (meta.documentId !== documentId || meta.version.id !== result.versionId || meta.semantic.calculationStatus !== "verified") throw new Error("The returned calculated version was not independently verified.")
-      return meta
-    }} onRecorded={() => undefined} />
+      if (!form.routePattern.endsWith("/recalculate")) throw new Error("Unknown artifact readback.")
+      return readCalculationReceipt(documentId, versionId, body, response, async returnedVersion =>
+        centropyGet<unknown>(`documents/${documentId}/artifact`, { versionId: returnedVersion }))
+    }} renderReadback={(form, phase, value, failed) => !form.routePattern.endsWith("/recalculate") ? null : phase === "accepted"
+      ? <strong>{failed ? "Calculation response not independently confirmed" : "Checking the calculation receipt"}</strong>
+      : <CalculationReceiptView receipt={value as CalculationReceipt} documentId={documentId} />} onRecorded={() => undefined} />
   </section></details>
 }

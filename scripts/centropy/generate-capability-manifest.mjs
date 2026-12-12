@@ -8,6 +8,7 @@ const project = resolve(import.meta.dirname, "../..")
 const apiRoot = join(project, "finnor-os/apps/api/app/api")
 const output = join(project, "src/lib/centropy/capability-manifest.generated.json")
 const projectionOutput = join(project, "src/lib/centropy/capability-projection-tags.generated.ts")
+const browserOutput = join(project, "src/lib/centropy/browser-route-decisions.generated.json")
 const require = createRequire(import.meta.url)
 const ts = require(require.resolve("typescript", { paths: [project, join(project, "finnor-os")] }))
 
@@ -140,7 +141,7 @@ const companyBrainReads = new Set([
   "viability-read",
   "z1-read-shared-work", "z1-project-original-work",
   "institution-read", "institution-status", "institution-witness", "institution-sources", "institution-inputs",
-  "belief-view", "belief-pin", "roots", "projection", "search", "object", "traverse",
+  "belief-view", "belief-pin", "roots", "projection", "canvas-cut", "search", "object", "traverse",
   "provenance", "history", "evidence-lineage", "decision-lineage", "available-actions", "context",
   "evidence-handles", "evidence-read", "evidence-witness",
   "primary-context", "primary-read",
@@ -463,7 +464,32 @@ const projectionDocument = [
   ...projectionTags.map(tag => `  | ${JSON.stringify(tag)}`),
   "",
 ].join("\n")
-for (const [path, contents] of [[output, document], [projectionOutput, projectionDocument]]) {
+// A signed-in page needs cache/invalidation decisions and the human-control label,
+// not planner internals, authority declarations, or the server's full route objects.
+// Preserve catalogue order within each bucket: overlapping patterns are first-match.
+const decisions = [], decisionIds = new Map(), buckets = new Map()
+for (const capability of capabilities) {
+  if (capability.transport !== "http" || !capability.userProduct) continue
+  const key = JSON.stringify([capability.classification, ...capability.invalidationTags])
+  if (!decisionIds.has(key)) {
+    decisionIds.set(key, decisions.length)
+    decisions.push({ classification: capability.classification, invalidationTags: capability.invalidationTags })
+  }
+  const bucket = `${capability.method} ${capability.routeDepth}`
+  if (!buckets.has(bucket)) buckets.set(bucket, [])
+  buckets.get(bucket).push([capability.routePattern, decisionIds.get(key)])
+}
+const humanOnlyPlannerActions = capabilities.filter(c => c.transport === "planner" && c.humanOnly)
+  .map(c => c.planning.capability)
+const browserDocument = [
+  "{",
+  '  "decisions": [', decisions.map(d => "    " + JSON.stringify(d)).join(",\n"), "  ],",
+  '  "buckets": {', [...buckets].map(([bucket, entries]) =>
+    `    ${JSON.stringify(bucket)}: [\n${entries.map(e => "      " + JSON.stringify(e)).join(",\n")}\n    ]`).join(",\n"), "  },",
+  '  "humanOnlyPlannerActions": ' + JSON.stringify(humanOnlyPlannerActions),
+  "}", "",
+].join("\n")
+for (const [path, contents] of [[output, document], [projectionOutput, projectionDocument], [browserOutput, browserDocument]]) {
   if (process.argv.includes("--check")) {
     if (!existsSync(path) || readFileSync(path, "utf8") !== contents) {
       throw new Error(`CENTROPY capability manifest is stale (${relative(project, path)}); run npm run centropy:manifest`)

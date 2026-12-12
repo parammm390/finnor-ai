@@ -16,7 +16,7 @@ import {
 import { MicrosoftDelegatedExcelTransport, MicrosoftDriveArtifactTransport, MicrosoftGraphClient, MicrosoftGraphError, type MicrosoftGraphMutationAudit } from "@finnor/provider-microsoft365";
 import { ProviderAuthError } from "@finnor/security";
 import * as security from "@finnor/security";
-import { OfficePackage, writeZip } from "@finnor/ooxml";
+import { OfficePackage, writeZip, sha256 } from "@finnor/ooxml";
 import { DeterministicLocalEmbedder, appendEvidenceVersion, createEvidenceSource, querySemantic, querySemanticDocumentVersion, writeSemantic } from "@finnor/memory";
 import { createAssumption, createDeal, createInvestmentCase, type PeMutationContext } from "@finnor/private-equity";
 import {
@@ -141,8 +141,7 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
     process.env.DATABASE_URL = SUPER_URL;
   });
 
-  async function bindProviderDocument(label: string) {
-    const bytes = readFileSync(resolve(CORPUS, "lbo-style.xlsx"));
+  async function bindProviderDocument(label: string, bytes:Buffer = readFileSync(resolve(CORPUS, "lbo-style.xlsx"))) {
     const externalId = `drive-p3/item-${label}-${randomUUID()}`;
     const eTag = `"etag-${label}"`;
     const base = await ingestArtifact(actorA, {
@@ -948,6 +947,155 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
     expect(conflict).toMatchObject({ status: "conflict", failure: "PROVIDER_CREATE_NAME_CONFLICT", providerItemId: null });
   });
 
+  it.each(["D5", "D6", "no_op"] as const)("does not promote partial %s readback; observation-only retry admits 47/47", async edit => {
+    const {cases,baseReads,source,stamp,compact} = await import("../helpers/workbook-saved-calculation");
+    const lane = edit==="no_op"?{dirty:source,saved:source,reads:baseReads}:cases[edit], base = await bindProviderDocument("typed-saved-"+edit,lane.dirty);
+    const selected = lane.reads.find(r=>r.worksheetId==="Summary"&&r.address===(edit==="D6"?"D12":"D5"))!;
+    const calls:Array<{method:string; path:string; session:string|null;etag:string}>=[]; let closed=false, failRange=false, saveTag=base.eTag, persisted=lane.dirty;
+    const stages:unknown[]=[];
+    const state=async()=>{
+      const heads=(await admin.query("SELECT kind,version_id FROM finnor_os.document_version_heads WHERE tenant_id=$1 AND document_id=$2 ORDER BY kind",[tenantA,base.documentId])).rows;
+      const events=(await admin.query("SELECT payload FROM finnor_os.business_events WHERE tenant_id=$1 AND entity_id=$2 AND event_type='artifact_excel_recalculated'",[tenantA,base.documentId])).rows;
+      const verified=(await admin.query("SELECT s.version_id FROM finnor_os.artifact_ir_snapshots s JOIN finnor_os.document_versions v ON v.id=s.version_id WHERE v.tenant_id=$1 AND v.document_id=$2 AND s.calculation_status='verified'",[tenantA,base.documentId])).rows;
+      const versions=(await admin.query("SELECT id,parent_version_id,provider_etag,byte_sha256 FROM finnor_os.document_versions WHERE tenant_id=$1 AND document_id=$2 ORDER BY version_ordinal",[tenantA,base.documentId])).rows;
+      return {heads,events,verified,versions};
+    };
+    type DelayedView={bytes:Buffer;tag:string; signalRead:()=>void; release:Promise<void>};
+    const run=async(observations:typeof lane.reads,late?:DelayedView)=>{
+      const response = await recalculateArtifactWorkbook(actorA, {documentId:base.documentId,versionId:base.version.id,
+        ranges:observations.map(({worksheetId,address})=>({worksheetId,address}))}, {transports: async (_actor, mutationAudit)=>{
+        const client = artifactGraphFixture(mutationAudit, async (url,init)=>{
+          const path=decodeURIComponent(new URL(String(url)).pathname), method=init?.method??"GET",session=new Headers(init?.headers).get("workbook-session-id");
+          calls.push({method,path,session,etag:late?.tag??saveTag});expect(path.startsWith(`/v1.0/drives/drive-p3/items/${base.itemId}`)).toBe(true);
+          if(method==="POST"){
+            if(path.endsWith("/createSession")) {expect(JSON.parse(String(init?.body))).toEqual({persistChanges:true});return Response.json({id:"typed-saved"});}
+            expect(session).toBe("typed-saved");
+            if(path.endsWith("/calculate")) {expect(JSON.parse(String(init?.body))).toEqual({calculationType:"FullRebuild"});return Response.json({});}
+            if(path.endsWith("/closeSession")) {closed=true;saveTag='"save-pending"';return new Response(null,{status:204});}
+          }
+          if(method==="GET"&&path.includes("/range(")){
+            if(failRange) return Response.json({error:{code:"serviceUnavailable",message:"fixture range read temporarily unavailable"}},{status:503});
+            const obs=observations.find(o=>path.endsWith(`/worksheets/${o.worksheetId}/range(address='${o.address}')`));
+            expect(obs).toBeDefined(); return Response.json(obs!.value);
+          }
+          if(method==="GET"&&path.endsWith("/content")){
+            if(late){late.signalRead();await late.release;}
+            return new Response(new Uint8Array(late?.bytes??persisted));
+          }
+          if(method==="GET") return Response.json({id:base.itemId,name:"typed-saved.xlsx",size:(late?.bytes??persisted).length,eTag:late?.tag??saveTag,file:{mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}});
+          throw new Error("Unexpected fixture request "+method+" "+path);
+        });
+        return {excel:new MicrosoftDelegatedExcelTransport(client),file:new MicrosoftDriveArtifactTransport(client,"delegated")};
+      }});
+      const snapshot={response,...await state()};stages.push(snapshot); return snapshot;
+    };
+    const first=await run([selected]);
+    expect(first.response).toMatchObject(edit==="no_op"?{status:"ranges_verified",coveredFormulas:1}:{status:"stale",reason:"EXCEL_SAVED_CALCULATION_INCOMPLETE",outputs:[]});
+    expect(closed).toBe(true);
+    persisted=edit==="no_op"?lane.saved:stamp(lane.saved); saveTag='"saved-after-close"';
+    failRange=true;
+    let transient:unknown;
+    try { await run([selected]); } catch(error){transient=error;}
+    expect(transient).toMatchObject({kind:"provider_down",status:503,retryable:true});
+    const failure={response:{status:"local_transport_error",http:503},...await state()};stages.push(failure);
+    failRange=false;
+    const second=await run([selected]);
+    expect(second.response).toMatchObject({status:"ranges_verified",sourceVersionId:base.version.id,coveredFormulas:1,formulaCount:47,outputs:[selected]});
+    for(const result of [first,failure,second]) {
+      expect(result.events).toHaveLength(0);expect(result.verified).toHaveLength(0);expect(result.heads.map(h=>h.version_id)).toEqual([base.version.id,base.version.id]);
+      expect(result.versions).toHaveLength(1);expect(result.versions[0].id).toBe(base.version.id);
+    }
+    const grouped=compact(lane.reads); let atomic:unknown=null,race:unknown=null, legacy:unknown=null;
+    async function operationState() {
+      return (await admin.query("SELECT id,version,status,execution_state,verification_status,response FROM finnor_os.external_operations WHERE tenant_id=$1 AND owner_type='artifact_operation' AND owner_key=$2",[tenantA,base.documentId])).rows[0];
+    }
+    if(edit==="D5"){
+      // A fixture-only statement failure at the final event is after the version,
+      // snapshot, both heads and logical reconciliation within the same transaction.
+      const suffix=randomUUID().replaceAll("-",""), fn="injected_recalc_"+suffix;
+      await admin.query(`CREATE FUNCTION finnor_os.${fn}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture_failed_final_calculation_event'; END $$`);
+      await admin.query(`CREATE TRIGGER ${fn} BEFORE INSERT ON finnor_os.business_events FOR EACH ROW WHEN(NEW.entity_id='${base.documentId}' AND NEW.event_type='artifact_excel_recalculated') EXECUTE FUNCTION finnor_os.${fn}()`);
+      try{
+        let failure:unknown; try{await run(grouped);}catch(e){failure=e;}
+        const op=await operationState(), snap=await state();
+        const cause=(failure instanceof Error && failure.cause instanceof Error)?failure.cause.message:"";
+        expect(cause).toBe("fixture_failed_final_calculation_event");
+        expect(op).toMatchObject({status:"succeeded",execution_state:"awaiting_observation",verification_status:"awaiting_observation"});
+        expect(snap.versions).toHaveLength(1);expect(snap.verified).toHaveLength(0);expect(snap.events).toHaveLength(0);
+        expect(snap.heads.map(h=>h.version_id)).toEqual([base.version.id,base.version.id]);
+        atomic={fault:"injected_final_event_statement_failure",databaseError:cause,snapshot:snap,operation:op};
+      }finally{await admin.query(`DROP TRIGGER ${fn} ON finnor_os.business_events`);await admin.query(`DROP FUNCTION finnor_os.${fn}()`);}
+    }
+    let lateResult:Promise<string>|undefined,resumeLate:()=>void=()=>{};
+    if(edit==="D5"){
+      let reached:()=>void=()=>{};const atContent=new Promise<void>(r=>{reached=r;});const release=new Promise<void>(r=>{resumeLate=r;});
+      // One earlier observation reads a genuinely different saved fixture. Hold its
+      // content until the valid observer commits, then allow it to finish.
+      lateResult=run(grouped,{bytes:cases.D9.dirty,tag:'"earlier-divergent-observation"',signalRead:reached,release})
+        .then(()=>"unexpected promotion",e=>String(e)); await atContent;
+    }
+    const finalStart=calls.length;
+    const third=await run(grouped).finally(()=>resumeLate());
+    expect(third.response.status).toBe("verified"); if(third.response.status!=="verified") throw Error("missing verified result");
+    const savedId=third.response.versionId;
+    expect(third.verified).toEqual([{version_id:savedId}]);expect(third.versions).toHaveLength(2);
+    expect(third.heads.map(h=>h.version_id)).toEqual([savedId,savedId]);
+    expect(third.events).toHaveLength(1); expect(third.events[0].payload.documentVersionId).toBe(savedId);
+    expect(calls.filter(c=>c.method==="POST").map(c=>c.path.split("/").at(-1))).toEqual(["createSession","calculate","closeSession"]);
+    expect(calls.slice(finalStart).filter(c=>c.path.includes("/range(")&&c.session===null)).toHaveLength(3);
+    if(lateResult){
+      const error=await lateResult, op=await operationState(), snap=await state();
+      expect(error).toContain("External operation changed before divergent observation was recorded");
+      expect(op).toMatchObject({status:"succeeded",execution_state:"reconciled",verification_status:"verified"});
+      expect(snap.verified).toHaveLength(1);expect(snap.events).toHaveLength(1);expect(snap.versions).toHaveLength(2);
+      race={fault:"different_read_released_after_original_reconciliation",error,operation:op,snapshot:snap};
+    }
+    const loaded=await withTenant(tenantA,db=>loadDocumentVersion(db,tenantA,base.documentId,savedId));
+    expect(loaded?.version).toMatchObject({id:savedId,parent_version_id:base.version.id,provider_etag:saveTag,byte_sha256:sha256(persisted)});
+    expect(loaded!.bytes.equals(persisted)).toBe(true);
+    const http=await downloadDocument(new Request(`http://localhost/api/documents/${base.documentId}?versionId=${savedId}`,{headers:{
+      "x-tenant-id":tenantA,"x-user-id":ownerA,"x-user-role":"owner",
+    }}),{params:Promise.resolve({id:base.documentId})});
+    expect(http.status).toBe(200);const served=Buffer.from(await http.arrayBuffer());expect(served.equals(persisted)).toBe(true);
+    const readback={savedId,parent:loaded!.version.parent_version_id,eTag:loaded!.version.provider_etag,sourceSha:sha256(base.bytes),
+      expectedSha:sha256(persisted),dbBytesSha:sha256(loaded!.bytes),historicalHttpStatus:http.status,historicalHttpSha:sha256(served),bytes:served.length,
+      finalRangeGETs:calls.slice(finalStart).filter(c=>c.path.includes("/range(")).length};
+    // Verify the actual normal historical body is retained in the evidence capsule, not only its digest.
+    const proofDir=process.env.FINNOR_S6_NATIVE_EVIDENCE_DIR;
+    if(proofDir) {await mkdir(proofDir,{recursive:true});await writeFile(resolve(proofDir,"saved-"+edit+".xlsx"),served);}
+    const originalEnd=calls.length;
+    const same=await run(grouped); const afterSame=calls.length;
+    // A legitimate later manual version becomes current under the canonical document owner;
+    // it does not change the authority or identity of the original FullRebuild.
+    const independent = await withTenant(tenantA,db=>appendDocumentVersion(db,{
+      tenantId:tenantA,documentId:base.documentId,bytes:cases.D9.dirty,mediaType:loaded!.version.media_type,format:"xlsx",origin:"manual_upload",
+      actor:ownerA,parentVersionId:savedId,head:{kind:"current",key:"default",expectedVersionId:savedId},
+    }));
+    saveTag='"unrelated-later-save"'; persisted=stamp(lane.saved,"2026-12-11T00:01:00Z");
+    const later=await run(grouped);
+    const terminal={sameRead:same.response,laterRead:later.response,independentVersion:independent.id,originalEnd,
+      requestsOnSameReplay:afterSame-originalEnd,requestsOnLaterReplay:calls.length-afterSame, laterHeads:later.heads, laterVersions:later.versions,originalEvent:third.events[0]};
+    if(edit==="D5"){
+      // Model a historical terminal row whose original byte witness was never
+      // recorded. It is not authority to bind the latest observed remote save.
+      const op=await operationState();
+      try{
+        await admin.query("UPDATE finnor_os.external_operations SET response=response-'readbackByteSha256' WHERE id=$1",[op.id]);
+        const v=await run(grouped);expect(v.response).toMatchObject({status:"stale",reason:"EXCEL_TERMINAL_WITNESS_UNAVAILABLE",outputs:[]});
+        expect(v.versions).toHaveLength(3);expect(v.events).toHaveLength(1);expect(v.heads).toEqual(later.heads);
+        legacy={absent:"readbackByteSha256",snapshot:v};
+      }finally{await admin.query("UPDATE finnor_os.external_operations SET response=$2::jsonb WHERE id=$1",[op.id,JSON.stringify(op.response)]);}
+    }
+    const evidence=await recordArtifactTransportEvidence("artifact-typed-calculation-"+edit,base.documentId,{edit,stages,calls,readback,terminal,atomic,race,legacy});
+    if(evidence){expect(evidence.invocations).toHaveLength(3);expect(evidence.operations[0].verification_status).toBe("verified");}
+    for(const result of [same,later]) {expect(result.response).toMatchObject({status:"verified",versionId:savedId,outputSource:"stored_readback"});
+      expect(result.response.outputs).toMatchObject(grouped.map(x=>({worksheetId:x.worksheetId,address:x.address,value:{values:x.value.values,valueTypes:x.value.valueTypes}})));
+      expect(result.events).toHaveLength(1);expect(result.events[0].payload.documentVersionId).toBe(savedId);}
+    expect(same.versions).toHaveLength(2);expect(later.versions).toHaveLength(3);
+    expect(later.heads).toEqual([{kind:"current",version_id:independent.id},{kind:"provider",version_id:savedId}]);
+    expect(calls.length).toBe(originalEnd);
+  },120_000);
+
   it.each(["exact", "wrong_record_readback"] as const)("uses delegated Excel sessions and exact readback at %s", async (readback) => {
     const base = await bindProviderDocument("recalculate");
     const requests: Array<{ method: string; path: string }> = [];
@@ -968,7 +1116,7 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
             if (path.endsWith("/calculate")) { expect(JSON.parse(String(init?.body))).toEqual({ calculationType: "FullRebuild" }); return Response.json({}); }
             if (path.endsWith("/closeSession")) return new Response(null, { status: 204 });
           }
-          if (method === "GET" && path.includes("/range(")) return Response.json({ address: "D5:D6", values: [[25], [8]] });
+          if (method === "GET" && path.includes("/range(")) return Response.json({ address: "Assumptions!D5:D6", values: [[25], [8]], valueTypes: [["Integer"], ["Integer"]] });
           if (method === "GET" && path.endsWith("/content")) return new Response(new Uint8Array(base.bytes));
           if (method === "GET") return Response.json({ ...item, id: readback === "wrong_record_readback" && requests.some(row => row.path.endsWith("/closeSession")) ? "decoy-calculation-item" : base.itemId });
           throw new Error(`Unexpected recalculation request ${method} ${path}`);
@@ -976,7 +1124,7 @@ describe.skipIf(!available)("P3 Artifact OS persistence and provider truth", () 
         return { excel: new MicrosoftDelegatedExcelTransport(client), file: new MicrosoftDriveArtifactTransport(client, "delegated") };
       },
     }); } catch (e) { error = String(e); }
-    if (readback === "exact") { expect(error).toBeNull(); expect(result).toMatchObject({ status: "verified", outputs: [{ worksheetId: "Assumptions", address: "D5:D6", value: { address: "D5:D6", values: [[25], [8]] } }] }); }
+    if (readback === "exact") { expect(error).toBeNull(); expect(result).toMatchObject({ status: "ranges_verified", coveredFormulas: 0, formulaCount: 47, outputs: [{ worksheetId: "Assumptions", address: "D5:D6", value: { address: "Assumptions!D5:D6", values: [[25], [8]] } }] }); }
     expect(requests.filter(row => row.method === "POST").map(row => row.path.split("/").at(-1))).toEqual(["createSession", "calculate", "closeSession"]);
     const evidence = await recordArtifactTransportEvidence(`artifact-real-client-recalculation-${readback}`, base.documentId, { readback, requests, error, result });
     if (evidence) {

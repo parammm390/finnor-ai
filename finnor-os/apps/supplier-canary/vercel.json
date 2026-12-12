@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": { "deploymentEnabled": { "qualification/v5-w1-proof": false } },
   "functions": { "api/index.mjs": { "maxDuration": 10 } },
   "rewrites": [{ "source": "/(.*)", "destination": "/api/index.mjs" }],
   "headers": [{

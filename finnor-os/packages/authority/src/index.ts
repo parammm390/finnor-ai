@@ -676,13 +676,39 @@ export async function finalizeApprovalAuthorityTx(db: Db, params: {
   await db.update(authorityApprovalRequests).set(update).where(eq(authorityApprovalRequests.id, request.id));
 }
 
+/** A role-list read is not a grant evaluation. Compute exactly the returned
+ * shape, at one database instant and inside the caller's RLS transaction.
+ * Neither results nor authority are cached. Grant-based decisions still load
+ * the full graph and retain their existing independent write/egress fences. */
+async function readRoleProjection(ctx: TenantContext, client: PoolClient, workforceParticipant: boolean, temporal: boolean) {
+  const employeeId = ctx.employeeId ?? ctx.userId;
+  const result = await client.query<{ employee_id:string; revision:number; roles:string[]; valid_until:Date|null }>(
+    `WITH cut AS MATERIALIZED (SELECT clock_timestamp() AS t),
+          assignments AS MATERIALIZED (
+            SELECT a.id,a.role_id,a.effective_from,a.expires_at FROM finnor_os.employee_role_assignments a
+            WHERE a.tenant_id=$1 AND a.employee_id=$2 AND a.active)
+     SELECT u.id AS employee_id, coalesce(state.revision,1) AS revision,
+       ARRAY(SELECT r.key FROM assignments a JOIN finnor_os.employee_roles r
+                ON r.id=a.role_id AND r.tenant_id=$1 AND r.active
+              WHERE a.effective_from<=cut.t AND (a.expires_at IS NULL OR a.expires_at>cut.t)
+              ORDER BY a.id) AS roles,
+       CASE WHEN $4::boolean THEN (SELECT least(min(a.effective_from) FILTER (WHERE a.effective_from>cut.t),
+                                               min(a.expires_at) FILTER (WHERE a.expires_at>cut.t)) FROM assignments a)
+            ELSE NULL END AS valid_until
+     FROM finnor_os.users u CROSS JOIN cut
+     LEFT JOIN finnor_os.authority_states state ON state.tenant_id=u.tenant_id
+     WHERE u.tenant_id=$1 AND u.id=$2 AND u.status='active' AND u.role=ANY($3::text[])`,
+    [ctx.tenantId, employeeId, workforceParticipant ? ["owner","participant"] : ["owner"], temporal]);
+  return result.rows[0];
+}
+
 export async function employeeAuthoritySnapshot(ctx: TenantContext, workforceParticipant = false): Promise<{ employeeId: string; revision: number; roles: string[] }> {
   const employeeId = ctx.employeeId ?? ctx.userId;
   if (!UUID.test(employeeId)) throw new Error("Canonical employee identity is required");
-  return withAuthorityRead(ctx.tenantId, async (db) => {
-    const auth = await loadAuthority(db, ctx.tenantId, employeeId, workforceParticipant);
-    if (!auth.employee || auth.employee.status !== "active") throw new Error("Employee identity is not active");
-    return { employeeId, revision: auth.revision, roles: auth.assignments.map((row) => row.roleKey) };
+  return withTenantClientTransaction(ctx.tenantId, {readOnly:true}, async client => {
+    const snapshot = await readRoleProjection(ctx, client, workforceParticipant, false);
+    if (!snapshot) throw new Error("Employee identity is not active");
+    return { employeeId, revision:snapshot.revision, roles:snapshot.roles };
   });
 }
 
@@ -698,23 +724,22 @@ async function authorityTemporalBoundaryTx(ctx: TenantContext, client: PoolClien
   return temporal.rows[0]?.valid_until?.toISOString() ?? null;
 }
 
-export async function employeeAuthoritySnapshotTx(ctx: TenantContext, client: PoolClient, lock = true) {
-  const revision = await lockCurrentAuthorityTx(ctx, client, lock);
-  const validUntil = await authorityTemporalBoundaryTx(ctx, client);
-  const auth = await loadAuthority(authorityReadDb(client), ctx.tenantId, ctx.employeeId ?? ctx.userId);
-  if (!auth.employee || auth.employee.status !== "active") throw new Error("CURRENT_CANONICAL_AUTHORITY_UNAVAILABLE");
-  return { employeeId: auth.employee.id, revision, roles: auth.assignments.map(row => row.roleKey), validUntil };
+async function lockedRoleProjection(ctx: TenantContext, client: PoolClient, lock: boolean, workforceParticipant:boolean) {
+  // Acquire the existing revision and principal lock first. The second query
+  // gets a new READ COMMITTED snapshot after a wait for a concurrent writer.
+  const revision = await lockCanonicalAuthorityTx(ctx, client, lock, workforceParticipant);
+  const snapshot = await readRoleProjection(ctx, client, workforceParticipant, true);
+  if (!snapshot || snapshot.revision!==revision) throw new Error("CURRENT_CANONICAL_AUTHORITY_UNAVAILABLE");
+  return { employeeId:snapshot.employee_id, revision, roles:snapshot.roles, validUntil:snapshot.valid_until?.toISOString() ?? null };
 }
 
-/** A non-owner can participate only under already configured canonical grants.
- * This does not reactivate the retired role in the generic authority evaluator,
- * grant owner status, or authorize any financial/protected adapter capability. */
+export async function employeeAuthoritySnapshotTx(ctx: TenantContext, client: PoolClient, lock = true) {
+  return lockedRoleProjection(ctx, client, lock, false);
+}
+
+/** Non-owner participation stays inside the canonical workforce-only port. */
 export async function workforceEmployeeAuthoritySnapshotTx(ctx: TenantContext, client: PoolClient) {
-  const revision = await lockCanonicalAuthorityTx(ctx, client, true, true);
-  const validUntil = await authorityTemporalBoundaryTx(ctx, client);
-  const auth = await loadAuthority(transactionDb(client), ctx.tenantId, ctx.employeeId ?? ctx.userId, true);
-  if (!auth.employee || auth.employee.status !== "active") throw new Error("CURRENT_CANONICAL_AUTHORITY_UNAVAILABLE");
-  return { employeeId: auth.employee.id, revision, roles: auth.assignments.map(row => row.roleKey), validUntil };
+  return lockedRoleProjection(ctx, client, true, true);
 }
 
 export async function canExerciseWorkforceAuthorityTx(ctx: TenantContext, request: AuthorityRequest, client: PoolClient) {
@@ -992,10 +1017,10 @@ async function canExerciseAuthorityOnDb(ctx: TenantContext, request: AuthorityRe
     return request.policyRequiresApproval !== true && chosen.grant.approvalRequired !== true;
 }
 
-export async function eligibleApproversForActions(tenantId: string, actionIds: string[]): Promise<Record<string, string[]>> {
+export async function eligibleApproversForActions(tenantId: string, actionIds: string[], scopedDb?: Db): Promise<Record<string, string[]>> {
   const uniqueActionIds = [...new Set(actionIds)];
   if (uniqueActionIds.length === 0) return {};
-  return withTenant(tenantId, async (db) => {
+  const read = async (db: Db) => {
     const actions = await db.select({ id: domainActions.id, actionType: domainActions.actionType, authorityContext: domainActions.authorityContext })
       .from(domainActions)
       .where(and(eq(domainActions.tenantId, tenantId), inArray(domainActions.id, uniqueActionIds)))
@@ -1047,7 +1072,8 @@ export async function eligibleApproversForActions(tenantId: string, actionIds: s
       }
     }
     return result;
-  });
+  };
+  return scopedDb ? read(scopedDb) : withTenant(tenantId, read);
 }
 
 export async function eligibleApproversForAction(tenantId: string, actionId: string): Promise<string[]> {

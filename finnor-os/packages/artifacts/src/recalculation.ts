@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { evaluateAuthority } from "@finnor/authority";
-import { withTenant, type Db } from "@finnor/db";
+import { lockTenantMaterialCutTx, withTenant, type Db } from "@finnor/db";
 import { appendDocumentVersion, loadDocumentVersion, recordBusinessEvent, setDocumentVersionHead, type DocumentVersion } from "@finnor/data-platform";
 import {
   MicrosoftDelegatedExcelTransport,
@@ -10,18 +10,19 @@ import {
   type MicrosoftDriveItemMetadata,
 } from "@finnor/provider-microsoft365";
 import { ProviderAuthError, resolveMicrosoftDelegatedAuthContext } from "@finnor/security";
-import { diffIR, ensure, type SemanticIR } from "@finnor/ooxml";
+import { ensure, sha256 } from "@finnor/ooxml";
 import {
   claimOwnedExternalOperation,
   markOwnedExternalOperationDivergent,
   readOwnedExternalOperation,
-  reconcileOwnedExternalOperation,
+  reconcileOwnedExternalOperationTx,
   recordOwnedExternalOperationResult,
   type ClaimedProviderOperation,
   type ExternalOperationRow,
 } from "@finnor/tools";
 import type { ArtifactActor } from "./service";
 import { interpret, loadArtifactIRSnapshot, saveArtifactIRSnapshot } from "./service";
+import { verifyCalculationReadback, storedCalculationRanges } from "./calculation-readback";
 import { recordArtifactMetric } from "./telemetry";
 import { artifactOperationRequestHash, assertArtifactOperationDispatch, assertArtifactProviderIdentity, microsoftGraphMutationAudit } from "./provider-operation";
 
@@ -106,12 +107,33 @@ function validRange(range: RecalculationRange): boolean {
     && !/[\u0000-\u001f]/.test(range.worksheetId + range.address);
 }
 
-function readbackIsCalculationOnly(before: SemanticIR, after: SemanticIR): boolean {
-  return diffIR(before, after).every((change) =>
-    change.kind === "cached-value-change"
-    || (change.kind === "modified" && change.id === "workbook")
-    || (change.kind === "OPAQUE_PART_CHANGED" && ["docProps/core.xml", "docProps/app.xml", "xl/calcChain.xml"].includes(change.id)),
-  );
+const terminal = (state:string) => state==="verified" || state==="reconciled";
+
+// A completed source operation owns one immutable historical child. Resolve that
+// record from the canonical event and receipt; a later remote save is a different
+// observation and cannot move either head on behalf of the old operation.
+async function originalCalculation(db:Db, actor:ArtifactActor,
+  input:{documentId:string;versionId:string;ranges:RecalculationRange[]}, key:string, operationId:string) {
+  const witness=await db.execute(sql`SELECT ev.payload->>'documentVersionId' AS child, op.response AS receipt
+    FROM finnor_os.external_operations op JOIN finnor_os.business_events ev ON ev.tenant_id=op.tenant_id
+    WHERE op.tenant_id=${actor.tenantId}::uuid AND op.id=${operationId}::uuid
+      AND op.owner_type='artifact_operation' AND op.owner_key=${input.documentId} AND op.operation_key=${key}
+      AND op.status='succeeded' AND op.verification_status='verified' AND op.execution_state IN ('verified','reconciled')
+      AND ev.entity_type='document' AND ev.entity_id=${input.documentId}::uuid AND ev.event_type='artifact_excel_recalculated'
+      AND ev.payload->>'operationKey'=${key} AND ev.payload->>'sourceVersionId'=${input.versionId}
+      AND ev.payload->>'artifactOperationId'=${operationId} LIMIT 2`);
+  const row=witness.rows[0], receipt=object(row?.receipt);
+  if(witness.rows.length!==1 || typeof row?.child!=="string" || row.child!==receipt.documentVersionId || receipt.sourceVersionId!==input.versionId
+    || receipt.verification!=="all_formula_cache_values_observed" || receipt.providerAcknowledged!==true || receipt.calculationType!=="FullRebuild")return null;
+  const saved=await loadDocumentVersion(db,actor.tenantId,input.documentId,row.child);
+  const snapshot=await loadArtifactIRSnapshot(db,actor.tenantId,row.child);
+  if(!saved || saved.version.parent_version_id!==input.versionId || saved.version.origin!=="readback" || saved.version.provider_etag!==receipt.eTag
+    || saved.version.byte_sha256!==receipt.readbackByteSha256 || sha256(saved.bytes)!==saved.version.byte_sha256
+    || snapshot?.calculationStatus!=="verified" || snapshot.ir.semanticHash!==receipt.readbackSemanticHash)return null;
+  const outputs=storedCalculationRanges(snapshot.ir,input.ranges);
+  return {status:"verified" as const,versionId:saved.version.id,outputSource:"stored_readback" as const,
+    outputStatus:outputs?"available" as const:"unavailable" as const,outputs:outputs??[],
+    ...(outputs?{}:{reason:"EXCEL_HISTORICAL_RANGE_MAPPING_UNAVAILABLE"})};
 }
 
 async function recalculateArtifactWorkbookInternal(
@@ -149,6 +171,12 @@ async function recalculateArtifactWorkbookInternal(
     risk: "medium",
   });
   ensure(decision.outcome === "allowed", decision.outcome === "approval_required" ? "ARTIFACT_RECALCULATION_APPROVAL_REQUIRED" : "ARTIFACT_RECALCULATION_DENIED");
+
+  const missingTerminal = () => ({status:"stale" as const,versionId:input.versionId,reason:"EXCEL_TERMINAL_WITNESS_UNAVAILABLE",outputs:[]});
+  if(providerOperation && terminal(providerOperation.executionState)){
+    const opId=providerOperation.id;
+    return (await withTenant(actor.tenantId,db=>originalCalculation(db,actor,input,operationKey,opId))) ?? missingTerminal();
+  }
 
   let transports: { excel: ExcelTransport; file: FileTransport };
   try {
@@ -291,24 +319,40 @@ async function recalculateArtifactWorkbookInternal(
   const readback = await transports.file.download(prepared.binding);
   assertArtifactProviderIdentity(readback.metadata, prepared.binding);
   const readbackIR = await interpret(readback.bytes, { fileName: readback.metadata.name });
-  if (!readbackIsCalculationOnly(prepared.ir, readbackIR)) {
+  const saved = verifyCalculationReadback(prepared.ir, readbackIR, outputs, { source: prepared.loaded.bytes, saved: readback.bytes });
+  if (saved.status === "divergent") {
     await markOwnedExternalOperationDivergent(actor.tenantId, providerOperation.id, {
-      verification: "divergent",
-      driveItemId: readback.metadata.id,
-      eTag: readback.metadata.eTag,
-      readbackSemanticHash: readbackIR.semanticHash,
-    }, providerClaim?.providerOperationAttemptId);
-    ensure(false, "EXCEL_RECALCULATION_CHANGED_UNEXPECTED_SEMANTICS");
+      verification: "divergent", driveItemId: readback.metadata.id,
+      eTag: readback.metadata.eTag, readbackSemanticHash: readbackIR.semanticHash,
+    }, providerClaim?.providerOperationAttemptId, providerOperation.version);
+    ensure(false, saved.reason);
   }
-  if (providerOperation.executionState !== "verified" && providerOperation.executionState !== "reconciled") {
-    providerOperation = await reconcileOwnedExternalOperation(actor.tenantId, providerOperation.id, "succeeded", {
-      verification: "calculation_only_readback",
-      driveItemId: readback.metadata.id,
-      eTag: readback.metadata.eTag,
-      readbackSemanticHash: readbackIR.semanticHash,
-    });
-  }
-  const result = await withTenant(actor.tenantId, async (db) => {
+  if (saved.status === "stale") return { status: "stale" as const, versionId: input.versionId, reason: saved.reason, outputs: [] };
+  // Range GETs are observation only: they cannot prove that an ambiguous prior
+  // FullRebuild was dispatched and acknowledged. Nor can observing some formula
+  // cells turn unobserved caches into globally verified financial inputs.
+  const receipt = object(providerOperation.response);
+  if (providerOperation.status !== "succeeded" || receipt.providerAcknowledged !== true || receipt.calculationType !== "FullRebuild")
+    return { status: "stale" as const, versionId: input.versionId, reason: "EXCEL_FULL_REBUILD_ACKNOWLEDGEMENT_MISSING", outputs: [] };
+  if (saved.status === "ranges_only") return {
+    status: "ranges_verified" as const, sourceVersionId: input.versionId, readbackSemanticHash: readbackIR.semanticHash,
+    coveredFormulas: saved.coveredFormulas, formulaCount: saved.formulaCount, outputs,
+  };
+  const operationId=providerOperation.id;
+  const readbackByteSha256=sha256(readback.bytes);
+  return withTenant(actor.tenantId, async (db) => {
+    // Same owner lock/order as document-version writers; reconciliation, both heads,
+    // verified snapshot and event commit together or not at all.
+    await lockTenantMaterialCutTx(db,actor.tenantId);
+    const op=await db.execute(sql`SELECT execution_state FROM finnor_os.external_operations
+        WHERE tenant_id=${actor.tenantId}::uuid AND id=${operationId}::uuid FOR UPDATE`);
+    if(terminal(String(op.rows[0]?.execution_state)))
+      return (await originalCalculation(db,actor,input,operationKey,operationId)) ?? missingTerminal();
+    const current=await db.execute(sql`SELECT version_id FROM finnor_os.document_version_heads
+      WHERE tenant_id=${actor.tenantId}::uuid AND document_id=${input.documentId}::uuid AND kind='current' AND head_key='default'`);
+    const expectedCurrent=(current.rows[0]?.version_id as string|undefined)??null;
+    if(expectedCurrent!==null && expectedCurrent!==input.versionId)
+      return {status:"stale" as const,versionId:input.versionId,reason:"EXCEL_CURRENT_HEAD_MOVED",outputs:[]};
     const version = await appendDocumentVersion(db, {
       tenantId: actor.tenantId,
       documentId: input.documentId,
@@ -323,25 +367,25 @@ async function recalculateArtifactWorkbookInternal(
       providerVersionId: readback.metadata.providerVersionId ?? undefined,
       providerEtag: readback.metadata.eTag,
       providerCtag: readback.metadata.cTag ?? undefined,
-      head: { kind: "provider", key: prepared.binding.externalRefId, expectedVersionId: prepared.binding.providerHeadVersionId },
+      head: { kind: "provider", key: prepared.binding.externalRefId, expectedVersionId: input.versionId },
     });
     await saveArtifactIRSnapshot(db, actor.tenantId, version.id, readbackIR, "verified");
-    const current = await db.execute(sql`SELECT version_id FROM finnor_os.document_version_heads WHERE tenant_id=${actor.tenantId}::uuid AND document_id=${input.documentId}::uuid AND kind='current' AND head_key='default'`);
-    await setDocumentVersionHead(db, { tenantId: actor.tenantId, documentId: input.documentId, kind: "current", key: "default", versionId: version.id, expectedVersionId: (current.rows[0]?.version_id as string | undefined) ?? null });
-    const priorEvent = await db.execute(sql`SELECT id FROM finnor_os.business_events
-      WHERE tenant_id=${actor.tenantId}::uuid AND entity_type='document' AND entity_id=${input.documentId}::uuid
-        AND event_type='artifact_excel_recalculated' AND payload->>'operationKey'=${operationKey} LIMIT 1`);
-    if (!priorEvent.rows[0]) await recordBusinessEvent(db, {
+    await setDocumentVersionHead(db, { tenantId: actor.tenantId, documentId: input.documentId, kind: "current", key: "default", versionId: version.id, expectedVersionId: expectedCurrent });
+    await reconcileOwnedExternalOperationTx(db,actor.tenantId,operationId,"succeeded",{
+      verification:"all_formula_cache_values_observed",calculationType:"FullRebuild",providerAcknowledged:true,
+      coveredFormulas:saved.coveredFormulas,sourceVersionId:input.versionId,documentVersionId:version.id,
+      driveItemId:readback.metadata.id,eTag:readback.metadata.eTag,readbackSemanticHash:readbackIR.semanticHash,readbackByteSha256,
+    });
+    await recordBusinessEvent(db, {
       tenantId: actor.tenantId,
       entityType: "document",
       entityId: input.documentId,
       eventType: "artifact_excel_recalculated",
-      payload: { operationKey, documentVersionId: version.id, sourceVersionId: input.versionId, calculationStatus: "verified", ranges: input.ranges, authorityDecisionId: decision.id },
+      payload: { operationKey, artifactOperationId:operationId, documentVersionId: version.id, sourceVersionId: input.versionId, calculationStatus: "verified", ranges: input.ranges, authorityDecisionId: decision.id },
       source: "microsoft_graph_excel",
     });
-    return version;
+    return {status:"verified" as const,versionId:version.id,outputSource:"provider_readback" as const,outputs};
   });
-  return { status: "verified" as const, versionId: result.id, outputs };
 }
 
 export async function recalculateArtifactWorkbook(

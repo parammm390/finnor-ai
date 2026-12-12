@@ -2,7 +2,7 @@ import { assertCurrentClaim, CapabilityJobClaimSchema, type CapabilityJobClaim }
 import { sql } from "drizzle-orm";
 import { withTenant } from "@finnor/db";
 import { runPythonEngine, CapabilityEngineError } from "@finnor/tools/capabilities/python-runner";
-import { reserveBudget, releaseBudget } from "@finnor/tools/provider-budget";
+import { reserveBudget, releaseBudget, reserveSubmissionForCheckpoint, recordProviderBudget } from "@finnor/tools/provider-budget";
 import { CAPABILITY_PROVIDERS, type CapabilityActor, type CapabilityRun, type FrozenDocumentSource } from "./contracts";
 import { appendCapabilityEvent, jsonbBytes, loadCapabilitySource, rowToCapabilityRun } from "./repository";
 import { assertCapabilityAuthorityRevision, assertCapabilityOwnerValidity, authorizeCapability, capabilityDigest, requireActiveCapabilityPrincipal } from "./policy";
@@ -72,6 +72,7 @@ function remoteCheckpoint(actor: CapabilityActor, run: CapabilityRun, claim: Cap
       return;
     }
     const decision = await authorizeCapability(actor, run.request, run.sources);
+    let parallel: { limit: number; acceptedDay: Date } | undefined;
     if (event === "PROVIDER_DISPATCH" && ["parallel_task", "parallel_find", "parallel_monitor", "pageindex_index", "pageindex_retrieve", "modal_execute", "gepa_optimize", "shinka_evolve"].includes(run.kind)) {
       const provider = CAPABILITY_PROVIDERS[run.kind].provider;
       const key = provider === "pageindex" ? "FINNOR_PAGEINDEX_MAX_RUNS_PER_TENANT_DAY" : provider === "modal" ? "FINNOR_MODAL_MAX_RUNS_PER_TENANT_DAY"
@@ -79,8 +80,11 @@ function remoteCheckpoint(actor: CapabilityActor, run: CapabilityRun, claim: Cap
       const limit = Number(process.env[key] ?? 1);
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) throw new CapabilityEngineError("PROVIDER_DAILY_LIMIT_INVALID");
       const acceptedDay = new Date(Date.parse(run.deadlineAt) - run.request.timeoutMs);
-      const reservation = await reserveBudget(actor.tenantId, provider, "capability_submissions", limit, 1, acceptedDay, run.id);
-      if (!reservation.allowed) throw new CapabilityEngineError("PROVIDER_DAILY_SUBMISSION_LIMIT");
+      if (provider === "parallel") parallel = { limit, acceptedDay };
+      else {
+        const reservation = await reserveBudget(actor.tenantId, provider, "capability_submissions", limit, 1, acceptedDay, run.id);
+        if (!reservation.allowed) throw new CapabilityEngineError("PROVIDER_DAILY_SUBMISSION_LIMIT");
+      }
       if (run.kind === "shinka_evolve" && Array.isArray(state.sandboxes)) {
         const latest: unknown = state.sandboxes.at(-1);
         if (latest && typeof latest === "object" && "physicalId" in latest && typeof latest.physicalId === "string" && "state" in latest
@@ -92,16 +96,27 @@ function remoteCheckpoint(actor: CapabilityActor, run: CapabilityRun, claim: Cap
         }
       }
     }
-    await withTenant(actor.tenantId, async db => {
+    const committedBudget = await withTenant(actor.tenantId, async db => {
+      // Budget contention must precede the job lease, authority, and deadline
+      // checks: a worker's lease can expire while its request is waiting.
+      const budget = parallel && await reserveSubmissionForCheckpoint(db, actor.tenantId, "parallel", parallel.limit, parallel.acceptedDay, run.id);
       await assertCurrentClaim(db, claim, actor.tenantId);
       await requireActiveCapabilityPrincipal(db, actor);
       await assertCapabilityAuthorityRevision(db, actor.tenantId, decision.authorityRevision);
+      if (budget && !budget.result.allowed) {
+        // A refusal was observed under the lock. It is not a grant, and the
+        // transaction is about to roll back every provisional ledger write.
+        recordProviderBudget(budget.fact);
+        throw new CapabilityEngineError("PROVIDER_DAILY_SUBMISSION_LIMIT");
+      }
       const updated = await db.execute(sql`UPDATE finnor_os.capability_runs SET remote_state=${JSON.stringify(state)}::jsonb,updated_at=clock_timestamp()
         WHERE tenant_id=${actor.tenantId}::uuid AND id=${run.id}::uuid AND job_id=${claim.jobId}::uuid AND status='RUNNING'
         AND worker_claim_token=${claim.claimToken}::uuid AND deadline_at>clock_timestamp() RETURNING id`);
       if (!updated.rows.length) throw new CapabilityEngineError("CAPABILITY_CHECKPOINT_FENCED_OR_EXPIRED");
       await appendCapabilityEvent(db, actor.tenantId, run.id, event, state);
+      return budget?.fact;
     }, actor.userId);
+    if (committedBudget) recordProviderBudget(committedBudget);
     progress.active = true; progress.state = structuredClone(state);
   };
 }

@@ -83,11 +83,10 @@ export function isPrivateAnswer(value: unknown): boolean {
 /** All retained private-answer surfaces validate the exact same accepted Work
  * answer. A missing witness cannot turn a financial reply into generic replay. */
 export async function assertPrivateAnswerReadAccess(ctx: TenantContext, value: unknown,
-  input: { workId: string; workInputId?: string; instructionId?: string }): Promise<void> {
+  input: { workId: string; workInputId?: string; instructionId?: string }, snapshot?: PoolClient): Promise<void> {
   if (!isPrivateAnswer(value)) return;
   const principal = ctx.employeeId ?? ctx.userId;
-  const permitted = await withTenantTransaction(ctx.tenantId,
-    { userId: principal, isolation: "repeatable read", readOnly: true }, async (_db, client) => {
+  const read = async (client: PoolClient) => {
       const rows = await client.query<{ instruction_text: string; final_outcome: unknown }>(`
         SELECT i.instruction_text,w.final_outcome
         FROM finnor_os.works w
@@ -108,7 +107,9 @@ export async function assertPrivateAnswerReadAccess(ctx: TenantContext, value: u
       if (!row || !row.final_outcome || typeof row.final_outcome !== "object"
         || !isDeepStrictEqual((row.final_outcome as Record<string, unknown>).answer, value)) return false;
       return (await currentAnswer(ctx, row, client, new Map())) !== null;
-    });
+  };
+  const permitted = snapshot ? await read(snapshot) : await withTenantTransaction(ctx.tenantId,
+    { userId: principal, isolation: "repeatable read", readOnly: true }, (_db, client) => read(client));
   if (!permitted) throw new PeDomainError("PE_ENTITY_NOT_FOUND", "The original answer is unavailable under current source and permissions");
 }
 

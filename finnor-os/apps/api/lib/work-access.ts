@@ -19,8 +19,8 @@ export async function canReadWorkScopedAction(
 }
 
 /** Answers a foreign Work exactly like a missing one, before the route reads it. */
-export async function requireVisibleWork(ctx: TenantContext, workId: string): Promise<void> {
-  if (!(await canReadEmployeeWork(ctx.tenantId, workId, requestEmployee(ctx)))) throw new AuthError("Work not found", 404);
+export async function requireVisibleWork(ctx: TenantContext, workId: string, db?: Db): Promise<void> {
+  if (!(await canReadEmployeeWork(ctx.tenantId, workId, requestEmployee(ctx), db))) throw new AuthError("Work not found", 404);
 }
 
 /** Answers a foreign instruction exactly like a missing one, before the route reads it. */
