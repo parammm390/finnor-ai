@@ -14,6 +14,22 @@ vi.mock("../../apps/api/lib/artifacts",async(importOriginal)=>{
 })
 import { POST } from "../../apps/api/app/api/documents/[id]/artifact/[...action]/route"
 
+function expectExactDispatch(calls: readonly (readonly unknown[])[], expected: unknown) {
+  expect(calls).toHaveLength(1)
+  const [call] = calls
+  if (!call) throw new Error("Workbook owner was not called")
+  expect(call[1]).toStrictEqual(expected)
+}
+
+it("rejects absent, repeated and wrong-version workbook dispatches", () => {
+  const payload = { documentId: fixture.documentId, versionId: fixture.source, ranges: [{ worksheetId: "Summary", address: "D5" }] }
+  const call = [{}, payload]
+  expectExactDispatch([call], payload)
+  for (const calls of [[], [call, call], [[{}, { ...payload, versionId: fixture.legacy.source }]], [[{}, { ...payload, ranges: [] }]]]) {
+    expect(() => expectExactDispatch(calls, payload)).toThrow()
+  }
+})
+
 for (const name of ["stale","partial","fresh","historical","legacy"] as const) {
   it("keeps the exact "+name+" owner result intact through POST /documents/:id/artifact/recalculate",async()=>{
     const isLegacy=name==="legacy", wire=isLegacy?fixture.legacy.response:fixture[name]
@@ -22,7 +38,7 @@ for (const name of ["stale","partial","fresh","historical","legacy"] as const) {
     const ranges=declared.map(({worksheetId,address})=>({worksheetId,address}))
     owner.mockReset();owner.mockResolvedValueOnce(wire)
     const response=await POST(new Request("http://localhost/api/documents/"+documentId+"/artifact/recalculate",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({versionId,ranges})}),{params:Promise.resolve({id:documentId,action:["recalculate"]})})
-    expect(owner).toHaveBeenCalledOnce();expect(owner.mock.calls[0][1]).toEqual({documentId,versionId,ranges})
+    expect(owner).toHaveBeenCalledOnce();expectExactDispatch(owner.mock.calls, {documentId,versionId,ranges})
     expect(response.status).toBe(200);expect(response.headers.get("cache-control")).toBe("private, no-store")
     const received=await response.json();expect(received).toEqual(wire);expect(workbookRecalculationReplySchema(z).parse(received)).toEqual(wire)
   })
