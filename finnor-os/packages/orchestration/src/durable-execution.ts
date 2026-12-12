@@ -1274,6 +1274,20 @@ export async function executeAuthorizedEffectStep(
         eq(integrationOperations.operationKey, `business-effect:${loaded.effect.semanticHash}`),
       )).limit(1);
       if (!operation) throw new Error("Eligibility observation has no durable dispatch attempt");
+      if (loaded.effect.delta.values.rebateScope && result.errorKind === "unknown_outcome") {
+        // Move the original loss backstop forward once. Never create a second
+        // write, skip the normal observer or replace the scheduler's generation.
+        await db.execute(sql`
+          UPDATE finnor_os.jobs j SET run_at=statement_timestamp()
+          FROM finnor_os.standing_settlement_commitments c
+          WHERE c.tenant_id=${tenantId}::uuid AND c.effect_id=${loaded.effect.id}::uuid
+            AND c.command_id=${loaded.command.id}::uuid AND c.delivery_generation=0
+            AND c.settled_at IS NULL AND c.original_deadline_at>statement_timestamp()
+            AND j.tenant_id=c.tenant_id AND j.type='recover_standing_settlement'
+            AND j.idempotency_key='scan:recover_standing_settlement:'||c.tenant_id::text||':'||c.effect_id::text||':0'
+            AND j.status='queued' AND j.run_at>statement_timestamp()
+        `);
+      }
       await db.insert(jobs).values({
         tenantId, type: "observe_external_effect", lane: "interactive", priority: 100,
         payload: { tenantId, integrationOperationId: operation.id },

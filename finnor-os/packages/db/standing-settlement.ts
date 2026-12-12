@@ -38,11 +38,19 @@ export async function recordStandingSettlementReadbackTx(
       RETURNING tenant_id,effect_id,operation_id,classification,recorded_at,checked_at
     )
     UPDATE finnor_os.standing_settlement_commitments c
-    SET settled_at=CASE WHEN o.verified_at=r.checked_at AND o.verified_at<c.recorded_at
-      THEN o.verified_at ELSE r.recorded_at END
+    SET settled_at=CASE WHEN r.classification='present' THEN
+      CASE WHEN o.verified_at=r.checked_at AND o.verified_at<c.recorded_at THEN o.verified_at ELSE r.recorded_at END
+      ELSE c.settled_at END,
+      -- One prompt follow-up after an inconclusive first read. Persistent
+      -- ambiguity stays on the bounded scheduler, including after the cutoff.
+      next_check_at=CASE WHEN r.classification<>'present' AND c.next_check_at IS NOT NULL
+        AND c.original_deadline_at>statement_timestamp()
+        AND NOT EXISTS (SELECT FROM finnor_os.standing_settlement_readbacks prior
+          WHERE prior.tenant_id=c.tenant_id AND prior.effect_id=c.effect_id)
+        THEN least(c.next_check_at,statement_timestamp()+interval '150 milliseconds') ELSE c.next_check_at END
     FROM readback r JOIN finnor_os.external_operations o ON o.tenant_id=r.tenant_id AND o.id=r.operation_id
     WHERE r.tenant_id=c.tenant_id AND r.effect_id=c.effect_id
-      AND r.classification='present' AND c.settled_at IS NULL
+      AND c.settled_at IS NULL
   `);
 }
 
@@ -99,7 +107,9 @@ export async function readStandingSettlement(tenantId: string, workId: string, u
         SELECT jsonb_agg(to_jsonb(i) ORDER BY i.ordinal,i."preparedAt",i."invocationId") AS items FROM (
           SELECT o.id AS "operationId",o.operation_key AS "operationKey",p.id AS "attemptId",p.ordinal,
             v.id AS "invocationId",${exactInstant(sql`v.started_at`)} AS "preparedAt",${exactInstant(sql`v.request_may_have_left_at`)} AS "requestMayHaveLeftAt",
-            v.outcome,o.execution_state AS "operationState"
+            v.outcome,o.execution_state AS "operationState",p.workflow_step_claim_id AS "workflowStepClaimId",
+            p.authorization_basis AS "authorizationBasis",v.request_hash AS "requestHash",v.integration_id AS "integrationId",
+            v.ordinal AS "invocationOrdinal"
           FROM finnor_os.external_operations o JOIN finnor_os.provider_operation_attempts p
             ON p.tenant_id=o.tenant_id AND p.external_operation_id=o.id
           LEFT JOIN finnor_os.provider_invocations v ON v.tenant_id=p.tenant_id AND v.provider_operation_attempt_id=p.id

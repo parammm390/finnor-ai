@@ -104,7 +104,8 @@ async function eligibilityDecisionViolationTx(db: Db, action: Pick<typeof domain
       AND p.objective_loop_id=${input.objectiveLoopId}::uuid AND p.status='active'
   `)).rows;
   const decision = reviewedDecision(record);
-  if (!decision || decision.principalId !== initiatedBy || sha256(bindDecision(decision, input.planRevisionId, input.providerProfileDigest, input.testCapacity)) !== sha256(input)) {
+  if (!decision || decision.tenantId !== tenantId || decision.workId !== workId || decision.principalId !== initiatedBy
+      || sha256(bindDecision(decision, input.planRevisionId, input.providerProfileDigest, input.testCapacity)) !== sha256(input)) {
     return "Eligibility effect has no exact current decision";
   }
   if (!ownerAuthorized || (approver !== undefined && approver !== initiatedBy)) return "Eligibility effect requires its current authorized Work owner";
