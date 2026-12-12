@@ -512,6 +512,28 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
     expect(first.rows).toEqual([{ idempotency_key: high }]);
   });
 
+  it("advances an accepted workflow before equal-priority planning while honoring aged Work", async () => {
+    const worker = new JobQueue(`scope3:INTERACTIVE:${randomUUID()}`, 3, "INTERACTIVE");
+    const order: unknown[] = [];
+    worker.register("run_objective_iteration", async payload => { order.push(payload.qualification); },
+      PRODUCTION_JOB_CONTRACTS.run_objective_iteration);
+    worker.register("run_workflow_step_v2", async payload => { order.push(payload.qualification); },
+      PRODUCTION_JOB_CONTRACTS.run_workflow_step_v2);
+    for (const qualification of ["aged", "fresh"]) {
+      await worker.enqueue("run_objective_iteration", { tenantId: SEED_TENANT_ID, qualification },
+        `scope3:${qualification}`, "interactive", 100);
+    }
+    await worker.enqueue("run_workflow_step_v2", { tenantId: SEED_TENANT_ID, qualification: "workflow" },
+      "scope3:workflow", "interactive", 100, 2);
+    await getPool().query(
+      `UPDATE jobs SET run_at=now()-interval '1 second' WHERE idempotency_key='scope3:fresh'`);
+    await getPool().query(
+      `UPDATE jobs SET run_at=now()-($1::int+1)*interval '1 second' WHERE idempotency_key='scope3:aged'`,
+      [worker.priorityAgingSeconds]);
+    for (let claim = 0; claim < 3; claim++) expect(await worker.tick()).toBe(true);
+    expect(order).toEqual(["aged", "workflow", "fresh"]);
+  });
+
   it("keeps global jobs in an explicit fair bucket independent of tenant backlog", async () => {
     const tenantProducer = queueFor("BACKGROUND");
     for (let i = 0; i < 20; i += 1) {
