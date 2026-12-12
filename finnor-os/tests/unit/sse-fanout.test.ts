@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { EventEmitter } from "node:events";
 import type { ServerResponse } from "node:http";
 import type { OperationalDelta } from "@finnor/shared-types";
+import { operationalDeltaViewerKey, type OperationalDeltaViewer } from "@finnor/db";
 import { TenantDeltaFanout } from "../../apps/worker/src/sse/fanout";
 
 const SCOPE = "11111111-1111-4111-8111-111111111111";
@@ -31,6 +32,9 @@ function fixture() {
   let revision = "0";
   let checkpointCalls = 0;
   let pageCalls = 0;
+  let afterPage: (() => Promise<void>) | undefined;
+  let beforeCheckpoint: (() => Promise<void>) | undefined;
+  const activeViewers = new Set<string>();
   const record = (seq: bigint): OperationalDelta => ({
     cursor: SCOPE + ":" + seq,
     changeType: "domain_actions.insert",
@@ -41,15 +45,23 @@ function fixture() {
     occurredAt: "2026-12-05T00:00:00.000Z",
   });
   const reader = {
-    checkpoint: async () => {
+    checkpoint: async (_tenantId: string, viewers: readonly OperationalDeltaViewer[] = []) => {
       checkpointCalls++;
+      const pause = beforeCheckpoint;
+      beforeCheckpoint = undefined;
+      if (pause) await pause();
       return {
         scope: SCOPE, cursor: SCOPE + ":" + highWater,
-        highWater, minimum, retentionRevision: revision,
+        highWater, minimum, retentionRevision: revision, snapshot: null,
+        activeViewers: new Set(viewers.map(operationalDeltaViewerKey).filter(key => activeViewers.has(key))),
       };
     },
     page: async (_tenantId: string, cursor?: string | null) => {
       pageCalls++;
+      if (afterPage) {
+        beforeCheckpoint = afterPage;
+        afterPage = undefined;
+      }
       const from = BigInt((cursor ?? SCOPE + ":0").split(":")[1]!);
       const visible = rows.filter((row) => row.seq > from).slice(0, 250);
       return {
@@ -71,6 +83,19 @@ function fixture() {
       revision = String(Number(revision) + 1);
     },
     expire(min: bigint) { minimum = min; },
+    allow(viewer: OperationalDeltaViewer) { activeViewers.add(operationalDeltaViewerKey(viewer)); },
+    revoke(viewer: OperationalDeltaViewer) { activeViewers.delete(operationalDeltaViewerKey(viewer)); },
+    pauseVerification() {
+      let reached!: () => void;
+      let release!: () => void;
+      const paused = new Promise<void>(resolve => { reached = resolve; });
+      const released = new Promise<void>(resolve => { release = resolve; });
+      afterPage = () => {
+        reached();
+        return released;
+      };
+      return { paused, release };
+    },
     counters() { return { checkpointCalls, pageCalls }; },
   };
 }
@@ -106,7 +131,7 @@ describe("shared durable SSE tail", () => {
     expect(plan.resyncCursor).toBe(SCOPE + ":2");
     const socket = new WritableSse();
     f.tail.attach(socket.response(), plan);
-    expect(socket.text).toContain("event: resync");
+    await until(() => socket.text.includes("event: resync"));
     expect(socket.text).not.toContain("event: operational_delta");
     f.tail.dispose();
   });
@@ -140,5 +165,58 @@ describe("shared durable SSE tail", () => {
     await until(() => blocked.destroyed);
     expect(blocked.text).not.toContain("event: operational_delta");
     expect(f.tail.subscriberCount).toBe(0);
+  });
+
+  it("holds newly read frames during drain until the retention generation is checked", async () => {
+    const f = fixture();
+    const socket = new WritableSse();
+    f.tail.attach(socket.response(), await f.tail.prepare(SCOPE + ":0"));
+    const gate = f.pauseVerification();
+    try {
+      f.add(1n);
+      f.tail.wake();
+      await gate.paused;
+      socket.emit("drain");
+      expect(socket.text).not.toContain("id: " + SCOPE + ":1");
+      f.purgeMiddle(1n);
+      f.add(2n);
+      gate.release();
+      await until(() => socket.text.includes("id: " + SCOPE + ":2"));
+      expect(socket.text).not.toContain("id: " + SCOPE + ":1");
+    } finally {
+      gate.release();
+      f.tail.dispose();
+    }
+  });
+
+  it("disconnects a revoked viewer before releasing a provisional frame to its authorized peer", async () => {
+    const f = fixture();
+    const revoked = { userId: "employee-a", email: "a@example.test" };
+    const peer = { userId: "employee-b", email: "b@example.test" };
+    f.allow(revoked);
+    f.allow(peer);
+    const oldSocket = new WritableSse();
+    const currentSocket = new WritableSse();
+    const [old, current] = await Promise.all([
+      f.tail.prepare(SCOPE + ":0", revoked),
+      f.tail.prepare(SCOPE + ":0", peer),
+    ]);
+    f.tail.attach(oldSocket.response(), old);
+    f.tail.attach(currentSocket.response(), current);
+    const gate = f.pauseVerification();
+    try {
+      f.add(1n);
+      f.tail.wake();
+      await gate.paused;
+      f.revoke(revoked);
+      oldSocket.emit("drain");
+      gate.release();
+      await until(() => oldSocket.destroyed && currentSocket.text.includes("id: " + SCOPE + ":1"));
+      expect(oldSocket.text).not.toContain("id: " + SCOPE + ":1");
+      expect(currentSocket.text.match(/event: operational_delta/g)).toHaveLength(1);
+    } finally {
+      gate.release();
+      f.tail.dispose();
+    }
   });
 });

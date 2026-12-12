@@ -4,14 +4,14 @@
 
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { Role, TenantContext } from "@finnor/shared-types";
-import { resolveTenantFromBearerToken, AuthVerificationError } from "@finnor/security";
+import { resolveBoundTenantIdentity, AuthVerificationError } from "@finnor/security";
 import { getLogger, getRuntimeReleaseMetadata } from "@finnor/tools";
+import { readOperationalDeltaSnapshot, readOperationalWatchProof } from "@finnor/db";
 import { onCentropyEvent } from "./listener";
-import { TenantDeltaFanout, FANOUT_LIMITS } from "./fanout";
+import { TenantDeltaFanout, StreamViewerError, FANOUT_LIMITS, type StreamViewer } from "./fanout";
 
-type IdentityContext = Omit<TenantContext, "correlationId">;
+type IdentityContext = Omit<TenantContext, "correlationId"> & { viewer?: StreamViewer };
 
-const HEARTBEAT_MS = 15_000;
 const activeSseResponses = new Set<ServerResponse>();
 
 export function activeSseConnectionCount(): number { return activeSseResponses.size; }
@@ -71,11 +71,24 @@ async function authenticate(req: IncomingMessage, url: URL): Promise<IdentityCon
   const authHeader = req.headers.authorization;
   const token = typeof authHeader === "string" && authHeader.startsWith("Bearer ") ? authHeader.slice("Bearer ".length) : undefined;
   if (!token) throw new AuthVerificationError("Missing bearer token", 401);
-  return resolveTenantFromBearerToken(token);
+  const { context, email, expiresAt } = await resolveBoundTenantIdentity(token);
+  return {
+    ...context,
+    viewer: {
+      userId: context.userId,
+      email,
+      expiresAt,
+      session: context.deliverySession ? {
+        id: context.deliverySession.sessionId,
+        subject: context.deliverySession.subject,
+      } : undefined,
+    },
+  };
 }
 
 function statusForError(error: unknown): number {
   if (error instanceof AuthVerificationError) return error.status;
+  if (error instanceof StreamViewerError) return 403;
   const code = error && typeof error === "object" && "code" in error ? String((error as { code?: unknown }).code) : null;
   if (code === "scope_mismatch") return 409;
   if (code === "invalid_cursor") return 400;
@@ -104,7 +117,7 @@ function handleEvents(
       try {
         // Cursor format, scope, retention and high-water are checked against a
         // durable checkpoint before any HTTP 200 headers can be sent.
-        admission = await tail.prepare(lastEventId);
+        admission = await tail.prepare(lastEventId, ctx.viewer);
       } catch (error) {
         releaseIdle(tail);
         throw error;
@@ -143,23 +156,94 @@ export function createSseGateway(): http.Server {
   // The tenant UUID is not shared across principals; the durable scope UUID
   // is checked at every admission and when a tail's checkpoint changes.
   const tails = new Map<string, TenantDeltaFanout>();
+  let pollTimer: NodeJS.Timeout | null = null;
+  let pollInFlight = false;
+  async function applyPoll(snapshot: string | null): Promise<void> {
+    type Request = NonNullable<ReturnType<TenantDeltaFanout["pollRequest"]>>;
+    // Bound statement input while sharing the same committed check across
+    // busy unrelated tenants. Oversize tails keep their scoped reader.
+    const batches: Array<Array<{ tail: TenantDeltaFanout; request: Request }>> = [];
+    const maxViewers = 512;
+    let batch: (typeof batches)[number] = [];
+    let viewers = 0;
+    for (const tail of tails.values()) {
+      const request = tail.pollRequest(snapshot);
+      if (!request) continue;
+      if (request.viewers.length > maxViewers) {
+        tail.wake();
+        continue;
+      }
+      if (viewers + request.viewers.length > maxViewers) {
+        batches.push(batch);
+        batch = [];
+        viewers = 0;
+      }
+      batch.push({ tail, request });
+      viewers += request.viewers.length;
+    }
+    if (batch.length) batches.push(batch);
+    await Promise.all(batches.map(async group => {
+      if (group.length === 1) {
+        group[0]!.tail.wake();
+        return;
+      }
+      try {
+        const proof = await readOperationalWatchProof(group.map(entry => entry.request),
+          performance.now() + FANOUT_LIMITS.pollMillis / 3);
+        group.forEach(({ tail, request }, index) =>
+          tail.applyWatchProof(request, proof.snapshot, proof.active[index]!, proof.unchanged.has(index)));
+      } catch {
+        for (const { tail } of group) tail.wake();
+      }
+    }));
+  }
+
+  function reconcile(): void {
+    if (!activeTails()) return;
+    if (pollInFlight) {
+      for (const tail of tails.values()) tail.reconcile(null);
+      return;
+    }
+    pollInFlight = true;
+    // Retain the one-second recovery cadence. A slow or unavailable proof
+    // must fall through to the original scoped reads, including after failover.
+    void readOperationalDeltaSnapshot(performance.now() + FANOUT_LIMITS.pollMillis / 10)
+      .then(applyPoll, () => applyPoll(null))
+      .finally(() => { pollInFlight = false; });
+  }
+  function activeTails(): boolean {
+    for (const tail of tails.values()) if (tail.subscriberCount) return true;
+    return false;
+  }
+  function removeTail(tail: TenantDeltaFanout): void {
+    if (tails.get(tail.tenantId) !== tail) return;
+    tails.delete(tail.tenantId);
+    if (!tails.size && pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }
   const getTail = (tenantId: string): TenantDeltaFanout => {
     const current = tails.get(tenantId);
     if (current) return current;
     const tail = new TenantDeltaFanout(
       tenantId,
-      () => { if (tails.get(tenantId) === tail) tails.delete(tenantId); },
+      () => removeTail(tail),
       (error) => getLogger().error({
         tenantId,
         error: error instanceof Error ? error.message : String(error),
       }, "[sse] durable tenant tail reconciliation failed"),
     );
     tails.set(tenantId, tail);
+    if (!pollTimer) {
+      pollTimer = setInterval(reconcile, FANOUT_LIMITS.pollMillis);
+      pollTimer.unref();
+    }
     return tail;
   };
   const releaseIdle = (tail: TenantDeltaFanout): void => {
-    if (tail.subscriberCount) return;
-    if (tails.get(tail.tenantId) === tail) tails.delete(tail.tenantId);
+    if (tail.inUse) return;
+    removeTail(tail);
     tail.dispose();
   };
   const unsubscribe = onCentropyEvent((event) => {
@@ -197,6 +281,8 @@ export function createSseGateway(): http.Server {
   });
   server.on("close", () => {
     unsubscribe();
+    if (pollTimer) clearInterval(pollTimer);
+    pollTimer = null;
     for (const tail of tails.values()) tail.dispose();
     tails.clear();
   });

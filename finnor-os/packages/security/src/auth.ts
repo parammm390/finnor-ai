@@ -57,7 +57,7 @@ function supabaseAuthClient(url: string, key: string): SupabaseClient {
 /** Verifies a Supabase-issued bearer token and returns the caller's email. Throws
  *  AuthVerificationError (never a bare Error) so every caller can map it to the right
  *  HTTP status without knowing anything about Supabase's own error shape. */
-type VerifiedIdentity = { provider: "supabase"; email: string; deliverySession?: TenantContext["deliverySession"] }
+type VerifiedIdentity = { provider: "supabase"; email: string; expiresAt?: number; deliverySession?: TenantContext["deliverySession"] }
   | { provider: "workos"; email: string; principalId: string; tenantId: string; deliverySession: NonNullable<TenantContext["deliverySession"]> };
 
 export async function verifyBearerToken(token: string): Promise<VerifiedIdentity> {
@@ -84,13 +84,12 @@ export async function verifyBearerToken(token: string): Promise<VerifiedIdentity
   const claims = data!.claims;
   const subject = claims.sub;
   const sessionId = claims.session_id;
-  const expires = claims.exp;
+  const expiresAt = typeof claims.exp === "number" && Number.isSafeInteger(claims.exp) ? claims.exp * 1000 : undefined;
   const deliverySession = typeof subject === "string" && subject.length <= 256
     && typeof sessionId === "string" && /^[a-f0-9-]{36}$/i.test(sessionId)
-    && typeof expires === "number" && Number.isSafeInteger(expires)
-    && expires * 1000 > Date.now()
-    ? { subject, sessionId, expiresAt: new Date(expires * 1000).toISOString() } : undefined;
-  return { provider: "supabase", email, ...(deliverySession ? { deliverySession } : {}) };
+    && expiresAt !== undefined && expiresAt > Date.now() && Number.isFinite(new Date(expiresAt).getTime())
+    ? { subject, sessionId, expiresAt: new Date(expiresAt).toISOString() } : undefined;
+  return { provider: "supabase", email, expiresAt, ...(deliverySession ? { deliverySession } : {}) };
 }
 
 /** Identity → tenant lookup. Outside any withTenant() scope deliberately — tenant
@@ -122,11 +121,20 @@ export async function resolveTenantContextByEmail(email: string): Promise<Identi
 /** Bearer token → tenant context in one call. No Next.js Request dependency, so any
  *  Node HTTP surface (Next.js route handlers, apps/worker's SSE gateway) can use it. */
 export async function resolveTenantFromBearerToken(token: string): Promise<IdentityContext> {
+  return (await resolveBoundTenantIdentity(token)).context;
+}
+
+/** A streaming caller needs to recheck the same identity on later read cuts. */
+export async function resolveBoundTenantIdentity(token: string): Promise<{ context: IdentityContext; email: string; expiresAt?: number }> {
   const identity = await verifyBearerToken(token);
   const ctx = await resolveTenantContextByEmail(identity.email);
   if (!ctx) throw new AuthVerificationError("User has no tenant — contact your administrator", 403);
   if (identity.provider === "workos" && (ctx.userId !== identity.principalId || ctx.tenantId !== identity.tenantId)) {
     throw new AuthVerificationError("Identity is not linked to this FINNOR account", 403);
   }
-  return { ...ctx, ...(identity.deliverySession ? { deliverySession: identity.deliverySession } : {}) };
+  return {
+    context: { ...ctx, ...(identity.deliverySession ? { deliverySession: identity.deliverySession } : {}) },
+    email: identity.email,
+    expiresAt: identity.provider === "workos" ? Date.parse(identity.deliverySession.expiresAt) : identity.expiresAt,
+  };
 }

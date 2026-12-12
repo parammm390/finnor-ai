@@ -2412,51 +2412,64 @@ export type WorkAggregate = Record<string, unknown> & {
   };
 };
 
-export async function workAggregate(tenantId: string, workId: string): Promise<WorkAggregate | null> {
+type ObjectiveStepSummary = Pick<typeof schema.workObjectiveSteps.$inferSelect,
+  "id" | "stepNumber" | "decisionKind" | "decisionReason" | "observation" | "progressMade" | "iterationOutcome" | "decision" | "queryExecutionId">;
+type ObjectiveWorkHistory = Pick<WorkAggregate, "entityLinks" | "operations" | "eventWaits" | "integrationEvents"> & {
+    work: typeof schema.works.$inferSelect;
+    actions: Array<typeof schema.domainActions.$inferSelect>;
+    receipts: Array<typeof schema.decisionReceipts.$inferSelect>;
+    objectiveSteps: ObjectiveStepSummary[];
+    queryExecutions: Pick<typeof schema.workQueryExecutions.$inferSelect, "id" | "intent" | "status">[];
+  };
+
+// Work clients display this order when a read reaches its retained-row ceiling.
+const workAggregateTableOrder = [
+  "work_inputs", "work_planner_attempts", "work_plan_revisions", "work_events", "domain_actions",
+  "business_effects", "action_log", "workflow_runs", "workflow_steps", "decision_receipts", "plan_repairs",
+  "work_query_executions", "work_entity_links", "business_operations", "business_operation_targets", "business_operation_events",
+  "work_objective_steps", "work_objective_planner_attempts", "workforce_assignments", "work_recovery_decisions",
+  "work_event_waits", "work_wake_claims", "integration_events",
+] as const;
+
+function objectiveStepPrivacy(row: ObjectiveStepSummary, financialIds: ReadonlySet<string>) {
+  const request = jsonObject(jsonObject(row.decision).request);
+  const financial = isEconomicReadIntent(request.intent) || Boolean(row.queryExecutionId && financialIds.has(row.queryExecutionId));
+  return {
+    financial,
+    observation: financial ? { kind: "private_economic_query", queryExecutionId: row.queryExecutionId } : redactEconomicReadPayload(row.observation),
+    decision: financial ? { kind: "query", request, reason: "Private economic query observation." } : redactEconomicReadPayload(row.decision),
+    decisionReason: financial ? "Private economic query observation." : row.decisionReason,
+  };
+}
+
+/** Objective decisions consume a limited history rather than the full Work
+ * display aggregate. Keep its historical prefix, ordering and privacy policy. */
+export function readObjectiveWorkHistory(tenantId: string, workId: string, stepId: string): Promise<ObjectiveWorkHistory | null> {
+  return readWorkHistory(tenantId, workId, stepId);
+}
+
+export function workAggregate(tenantId: string, workId: string): Promise<WorkAggregate | null> {
+  return readWorkHistory(tenantId, workId);
+}
+
+function readWorkHistory(tenantId: string, workId: string, stepId: string): Promise<ObjectiveWorkHistory | null>;
+function readWorkHistory(tenantId: string, workId: string): Promise<WorkAggregate | null>;
+function readWorkHistory(tenantId: string, workId: string, stepId?: string): Promise<WorkAggregate | ObjectiveWorkHistory | null> {
   return withTenantTransaction(tenantId, { isolation: "repeatable read", readOnly: true }, async (db) => {
     const [work] = await db.select().from(schema.works).where(and(eq(schema.works.tenantId, tenantId), eq(schema.works.id, workId))).limit(1);
     if (!work) return null;
-    const truncatedTables: string[] = [];
-    const bounded = <T>(table: string, rows: T[]): T[] => {
-      if (rows.length > MAX_WORK_AGGREGATE_ROWS) truncatedTables.push(table);
+    const truncated = new Set<typeof workAggregateTableOrder[number]>();
+    const bounded = <T>(table: typeof workAggregateTableOrder[number], rows: T[]): T[] => {
+      if (rows.length > MAX_WORK_AGGREGATE_ROWS) truncated.add(table);
       return rows.slice(0, MAX_WORK_AGGREGATE_ROWS);
     };
-    const inputs = bounded("work_inputs", await db.select().from(schema.workInputs)
-      .where(and(eq(schema.workInputs.tenantId, tenantId), eq(schema.workInputs.workId, workId)))
-      .orderBy(asc(currentWorkInputMatch(tenantId, workId)), asc(schema.workInputs.createdAt), asc(schema.workInputs.id))
-      .limit(MAX_WORK_AGGREGATE_ROWS + 1));
-    const plannerAttempts = bounded("work_planner_attempts", await db.select().from(schema.workPlannerAttempts).where(eq(schema.workPlannerAttempts.workId, workId)).orderBy(asc(schema.workPlannerAttempts.attempt), asc(schema.workPlannerAttempts.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
-    const planRevisions = bounded("work_plan_revisions", await db.select().from(schema.workPlanRevisions).where(and(eq(schema.workPlanRevisions.tenantId, tenantId), eq(schema.workPlanRevisions.workId, workId))).orderBy(asc(schema.workPlanRevisions.revision), asc(schema.workPlanRevisions.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
-    const events = bounded("work_events", await db.select().from(schema.workEvents).where(eq(schema.workEvents.workId, workId)).orderBy(asc(schema.workEvents.seq), asc(schema.workEvents.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
     const actions = bounded("domain_actions", await db.select().from(schema.domainActions).where(eq(schema.domainActions.workId, workId)).orderBy(asc(schema.domainActions.createdAt), asc(schema.domainActions.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
-    const actionIds = actions.map((row) => row.id);
-    const businessEffects = actionIds.length === 0 ? [] : bounded("business_effects", await db.select().from(schema.businessEffects).where(and(
-      eq(schema.businessEffects.tenantId, tenantId),
-      inArray(schema.businessEffects.domainActionId, actionIds),
-    )).orderBy(asc(schema.businessEffects.createdAt), asc(schema.businessEffects.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
-    const approvals = actionIds.length === 0 ? [] : bounded("action_log", await db.select().from(schema.actionLog).where(and(inArray(schema.actionLog.domainActionId, actionIds), inArray(schema.actionLog.step, ["gate", "confirmed", "rejected", "escalated", "policy_ungated_authorized"])) ).orderBy(asc(schema.actionLog.timestamp), asc(schema.actionLog.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
-    const workflowRuns = bounded("workflow_runs", await db.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.workId, workId)).orderBy(asc(schema.workflowRuns.createdAt), asc(schema.workflowRuns.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
-    const runIds = workflowRuns.map((row) => row.id);
-    const workflowSteps = runIds.length === 0 ? [] : bounded("workflow_steps", await db.select().from(schema.workflowSteps).where(inArray(schema.workflowSteps.workflowRunId, runIds)).orderBy(asc(schema.workflowSteps.sequence), asc(schema.workflowSteps.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
     const receipts = bounded("decision_receipts", await db.select().from(schema.decisionReceipts).where(eq(schema.decisionReceipts.workId, workId)).orderBy(asc(schema.decisionReceipts.createdAt), asc(schema.decisionReceipts.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
-    const repairs = bounded("plan_repairs", await db.select().from(schema.planRepairs).where(eq(schema.planRepairs.workId, workId)).orderBy(asc(schema.planRepairs.createdAt), asc(schema.planRepairs.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
-    const queryExecutions = bounded("work_query_executions", await db.select().from(schema.workQueryExecutions).where(and(
-      eq(schema.workQueryExecutions.tenantId, tenantId),
-      eq(schema.workQueryExecutions.workId, workId),
-    )).orderBy(asc(schema.workQueryExecutions.startedAt), asc(schema.workQueryExecutions.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
     const entityLinks = bounded("work_entity_links", await db.select().from(schema.workEntityLinks).where(and(
       eq(schema.workEntityLinks.tenantId, tenantId),
       eq(schema.workEntityLinks.workId, workId),
     )).orderBy(asc(schema.workEntityLinks.createdAt), asc(schema.workEntityLinks.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
     const operations = bounded("business_operations", await db.select().from(schema.businessOperations).where(and(eq(schema.businessOperations.tenantId, tenantId), eq(schema.businessOperations.workId, workId))).orderBy(asc(schema.businessOperations.createdAt), asc(schema.businessOperations.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
-    const operationIds = operations.map((operation) => operation.id);
-    const operationTargets = operationIds.length === 0 ? [] : bounded("business_operation_targets", await db.select().from(schema.businessOperationTargets).where(and(eq(schema.businessOperationTargets.tenantId, tenantId), inArray(schema.businessOperationTargets.operationId, operationIds))).orderBy(asc(schema.businessOperationTargets.ordinal), asc(schema.businessOperationTargets.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
-    const operationEvents = operationIds.length === 0 ? [] : bounded("business_operation_events", await db.select().from(schema.businessOperationEvents).where(and(eq(schema.businessOperationEvents.tenantId, tenantId), inArray(schema.businessOperationEvents.operationId, operationIds))).orderBy(asc(schema.businessOperationEvents.sequence), asc(schema.businessOperationEvents.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
-    const [objectiveLoop] = await db.select().from(schema.workObjectiveLoops).where(and(eq(schema.workObjectiveLoops.tenantId, tenantId), eq(schema.workObjectiveLoops.workId, workId))).limit(1);
-    const objectiveSteps = objectiveLoop ? bounded("work_objective_steps", await db.select().from(schema.workObjectiveSteps).where(and(eq(schema.workObjectiveSteps.tenantId, tenantId), eq(schema.workObjectiveSteps.objectiveLoopId, objectiveLoop.id))).orderBy(asc(schema.workObjectiveSteps.stepNumber), asc(schema.workObjectiveSteps.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1)) : [];
-    const objectivePlannerAttempts = objectiveLoop ? bounded("work_objective_planner_attempts", await db.select().from(schema.workObjectivePlannerAttempts).where(and(eq(schema.workObjectivePlannerAttempts.tenantId, tenantId), eq(schema.workObjectivePlannerAttempts.objectiveLoopId, objectiveLoop.id))).orderBy(asc(schema.workObjectivePlannerAttempts.startedAt), asc(schema.workObjectivePlannerAttempts.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1)) : [];
-    const workforceAssignmentRows = bounded("workforce_assignments", await db.select().from(schema.workforceAssignments).where(and(eq(schema.workforceAssignments.tenantId, tenantId), eq(schema.workforceAssignments.workId, workId))).orderBy(asc(schema.workforceAssignments.createdAt), asc(schema.workforceAssignments.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
-    const recoveryDecisions = bounded("work_recovery_decisions", await db.select().from(schema.workRecoveryDecisions).where(and(eq(schema.workRecoveryDecisions.tenantId, tenantId), eq(schema.workRecoveryDecisions.workId, workId))).orderBy(asc(schema.workRecoveryDecisions.createdAt), asc(schema.workRecoveryDecisions.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
     const eventWaits = bounded("work_event_waits", await db.select().from(schema.workEventWaits).where(and(eq(schema.workEventWaits.tenantId, tenantId), eq(schema.workEventWaits.workId, workId))).orderBy(asc(schema.workEventWaits.createdAt), asc(schema.workEventWaits.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
     const wakeClaims = bounded("work_wake_claims", await db.select().from(schema.workWakeClaims).where(and(eq(schema.workWakeClaims.tenantId, tenantId), eq(schema.workWakeClaims.workId, workId))).orderBy(asc(schema.workWakeClaims.claimedAt), asc(schema.workWakeClaims.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
     const wakeEventIds = wakeClaims.map((claim) => claim.integrationEventId);
@@ -2466,35 +2479,90 @@ export async function workAggregate(tenantId: string, workId: string): Promise<W
         ? or(eq(schema.integrationEvents.workId, workId), inArray(schema.integrationEvents.id, wakeEventIds))
         : eq(schema.integrationEvents.workId, workId),
     )).orderBy(asc(schema.integrationEvents.occurredAt), asc(schema.integrationEvents.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
+
+    const history = { work: { ...work, finalOutcome: workLifecycleOutcome(work.finalOutcome) }, actions, receipts,
+      entityLinks, operations, eventWaits, integrationEvents };
+    const queryScope = and(eq(schema.workQueryExecutions.tenantId, tenantId), eq(schema.workQueryExecutions.workId, workId));
+    const queryOrder = [asc(schema.workQueryExecutions.startedAt), asc(schema.workQueryExecutions.id)];
+    const loopScope = and(eq(schema.workObjectiveLoops.tenantId, tenantId), eq(schema.workObjectiveLoops.workId, workId));
+    const steps = schema.workObjectiveSteps;
+    const stepOrder = [asc(steps.stepNumber), asc(steps.id)];
+    const stepScope = (loopId: string) => and(eq(steps.tenantId, tenantId), eq(steps.objectiveLoopId, loopId));
+
+    if (stepId !== undefined) {
+      const { id, intent, status } = schema.workQueryExecutions;
+      const queryExecutions = bounded("work_query_executions", await db.select({ id, intent, status })
+        .from(schema.workQueryExecutions).where(queryScope).orderBy(...queryOrder).limit(MAX_WORK_AGGREGATE_ROWS + 1));
+      const [loop] = await db.select({ id: schema.workObjectiveLoops.id }).from(schema.workObjectiveLoops).where(loopScope).limit(1);
+      if (!loop) return { ...history, queryExecutions, objectiveSteps: [] };
+      const prefix = db.select({
+        id: steps.id, stepNumber: steps.stepNumber, decisionKind: steps.decisionKind, decisionReason: steps.decisionReason,
+        observation: steps.observation, progressMade: steps.progressMade, iterationOutcome: steps.iterationOutcome,
+        decision: steps.decision, queryExecutionId: steps.queryExecutionId,
+      }).from(steps).where(stepScope(loop.id)).orderBy(...stepOrder).limit(MAX_WORK_AGGREGATE_ROWS).as("objective_step_prefix");
+      const prior = await db.select().from(prefix).where(ne(prefix.id, stepId))
+        .orderBy(desc(prefix.stepNumber), desc(prefix.id)).limit(8);
+      const financialIds = new Set(queryExecutions.filter(row => isEconomicReadIntent(row.intent)).map(row => row.id));
+      const objectiveSteps = prior.reverse().map(row => {
+        const { observation, decision, decisionReason } = objectiveStepPrivacy(row, financialIds);
+        return { ...row, observation, decision, decisionReason };
+      });
+      return { ...history, queryExecutions, objectiveSteps };
+    }
+
+    const inputs = bounded("work_inputs", await db.select().from(schema.workInputs)
+      .where(and(eq(schema.workInputs.tenantId, tenantId), eq(schema.workInputs.workId, workId)))
+      .orderBy(asc(currentWorkInputMatch(tenantId, workId)), asc(schema.workInputs.createdAt), asc(schema.workInputs.id))
+      .limit(MAX_WORK_AGGREGATE_ROWS + 1));
+    const plannerAttempts = bounded("work_planner_attempts", await db.select().from(schema.workPlannerAttempts).where(eq(schema.workPlannerAttempts.workId, workId)).orderBy(asc(schema.workPlannerAttempts.attempt), asc(schema.workPlannerAttempts.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
+    const planRevisions = bounded("work_plan_revisions", await db.select().from(schema.workPlanRevisions).where(and(eq(schema.workPlanRevisions.tenantId, tenantId), eq(schema.workPlanRevisions.workId, workId))).orderBy(asc(schema.workPlanRevisions.revision), asc(schema.workPlanRevisions.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
+    const events = bounded("work_events", await db.select().from(schema.workEvents).where(eq(schema.workEvents.workId, workId)).orderBy(asc(schema.workEvents.seq), asc(schema.workEvents.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
+    const actionIds = actions.map(row => row.id);
+    const businessEffects = actionIds.length === 0 ? [] : bounded("business_effects", await db.select().from(schema.businessEffects).where(and(
+      eq(schema.businessEffects.tenantId, tenantId),
+      inArray(schema.businessEffects.domainActionId, actionIds),
+    )).orderBy(asc(schema.businessEffects.createdAt), asc(schema.businessEffects.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
+    const approvals = actionIds.length === 0 ? [] : bounded("action_log", await db.select().from(schema.actionLog).where(and(inArray(schema.actionLog.domainActionId, actionIds), inArray(schema.actionLog.step, ["gate", "confirmed", "rejected", "escalated", "policy_ungated_authorized"])) ).orderBy(asc(schema.actionLog.timestamp), asc(schema.actionLog.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
+    const workflowRuns = bounded("workflow_runs", await db.select().from(schema.workflowRuns).where(eq(schema.workflowRuns.workId, workId)).orderBy(asc(schema.workflowRuns.createdAt), asc(schema.workflowRuns.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
+    const runIds = workflowRuns.map(row => row.id);
+    const workflowSteps = runIds.length === 0 ? [] : bounded("workflow_steps", await db.select().from(schema.workflowSteps).where(inArray(schema.workflowSteps.workflowRunId, runIds)).orderBy(asc(schema.workflowSteps.sequence), asc(schema.workflowSteps.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
+    const repairs = bounded("plan_repairs", await db.select().from(schema.planRepairs).where(eq(schema.planRepairs.workId, workId)).orderBy(asc(schema.planRepairs.createdAt), asc(schema.planRepairs.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
+    const queryExecutions = bounded("work_query_executions", await db.select().from(schema.workQueryExecutions).where(queryScope).orderBy(...queryOrder).limit(MAX_WORK_AGGREGATE_ROWS + 1));
+    const operationIds = operations.map(operation => operation.id);
+    const operationTargets = operationIds.length === 0 ? [] : bounded("business_operation_targets", await db.select().from(schema.businessOperationTargets).where(and(eq(schema.businessOperationTargets.tenantId, tenantId), inArray(schema.businessOperationTargets.operationId, operationIds))).orderBy(asc(schema.businessOperationTargets.ordinal), asc(schema.businessOperationTargets.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
+    const operationEvents = operationIds.length === 0 ? [] : bounded("business_operation_events", await db.select().from(schema.businessOperationEvents).where(and(eq(schema.businessOperationEvents.tenantId, tenantId), inArray(schema.businessOperationEvents.operationId, operationIds))).orderBy(asc(schema.businessOperationEvents.sequence), asc(schema.businessOperationEvents.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
+    const [objectiveLoop] = await db.select().from(schema.workObjectiveLoops).where(loopScope).limit(1);
+    const objectiveSteps = objectiveLoop ? bounded("work_objective_steps", await db.select().from(steps).where(stepScope(objectiveLoop.id)).orderBy(...stepOrder).limit(MAX_WORK_AGGREGATE_ROWS + 1)) : [];
+    const objectivePlannerAttempts = objectiveLoop ? bounded("work_objective_planner_attempts", await db.select().from(schema.workObjectivePlannerAttempts).where(and(eq(schema.workObjectivePlannerAttempts.tenantId, tenantId), eq(schema.workObjectivePlannerAttempts.objectiveLoopId, objectiveLoop.id))).orderBy(asc(schema.workObjectivePlannerAttempts.startedAt), asc(schema.workObjectivePlannerAttempts.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1)) : [];
+    const workforceAssignmentRows = bounded("workforce_assignments", await db.select().from(schema.workforceAssignments).where(and(eq(schema.workforceAssignments.tenantId, tenantId), eq(schema.workforceAssignments.workId, workId))).orderBy(asc(schema.workforceAssignments.createdAt), asc(schema.workforceAssignments.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
+    const recoveryDecisions = bounded("work_recovery_decisions", await db.select().from(schema.workRecoveryDecisions).where(and(eq(schema.workRecoveryDecisions.tenantId, tenantId), eq(schema.workRecoveryDecisions.workId, workId))).orderBy(asc(schema.workRecoveryDecisions.createdAt), asc(schema.workRecoveryDecisions.id)).limit(MAX_WORK_AGGREGATE_ROWS + 1));
     const financialIds = new Set(queryExecutions.filter(row => isEconomicReadIntent(row.intent)).map(row => row.id));
     const sharedSteps = objectiveSteps.map(row => {
-      const decision = jsonObject(row.decision), request = jsonObject(decision.request);
-      const financial = isEconomicReadIntent(request.intent) || Boolean(row.queryExecutionId && financialIds.has(row.queryExecutionId));
+      const { financial, observation, decision, decisionReason } = objectiveStepPrivacy(row, financialIds);
       return { ...row, claimOwner: null,
         inspection: redactEconomicReadPayload(row.inspection),
-        observation: financial ? { kind: "private_economic_query", queryExecutionId: row.queryExecutionId } : redactEconomicReadPayload(row.observation),
-        decision: financial ? { kind: "query", request, reason: "Private economic query observation." } : redactEconomicReadPayload(row.decision),
-        decisionReason: financial ? "Private economic query observation." : row.decisionReason,
+        observation, decision, decisionReason,
         failure: financial && row.failure ? { code: "ECONOMIC_READ_UNAVAILABLE" } : redactEconomicReadPayload(row.failure),
         successVerification: redactEconomicReadPayload(row.successVerification),
         verificationResult: redactEconomicReadPayload(row.verificationResult),
       };
     });
-    return { work: { ...work, finalOutcome: workLifecycleOutcome(work.finalOutcome) }, inputs,
+    return { ...history, inputs,
       plannerAttempts: plannerAttempts.map(row => ({ ...row, decisionContextSnapshot: redactEconomicReadPayload(row.decisionContextSnapshot),
         planningSnapshot: redactEconomicReadPayload(row.planningSnapshot), plannerResult: redactEconomicReadPayload(row.plannerResult),
         compilationResult: redactEconomicReadPayload(row.compilationResult), failure: redactEconomicReadPayload(row.failure) })),
-      planRevisions, actions, businessEffects, approvals, workflowRuns, workflowSteps, receipts, repairs,
+      planRevisions, businessEffects, approvals, workflowRuns, workflowSteps, repairs,
       events: events.map(row => ({ ...row, payload: redactEconomicReadPayload(row.payload) })),
       queryExecutions: queryExecutions.map(row => ({ ...row, objectiveClaimOwner: null })),
-      entityLinks, operations, operationTargets, operationEvents,
+      operationTargets, operationEvents,
       objectiveLoop: objectiveLoop ? { ...objectiveLoop, leaseOwner: null, lastObservation: redactEconomicReadPayload(objectiveLoop.lastObservation),
         successVerification: redactEconomicReadPayload(objectiveLoop.successVerification) } : null,
       objectiveSteps: sharedSteps,
       objectivePlannerAttempts: objectivePlannerAttempts.map(row => ({ ...row,
         decision: redactEconomicReadPayload(row.decision), failure: redactEconomicReadPayload(row.failure) })),
-      workforceAssignments: workforceAssignmentRows, recoveryDecisions, eventWaits, wakeClaims, integrationEvents,
-      read: { limit: MAX_WORK_AGGREGATE_ROWS, complete: truncatedTables.length === 0, truncatedTables } };
+      workforceAssignments: workforceAssignmentRows, recoveryDecisions, wakeClaims,
+      read: { limit: MAX_WORK_AGGREGATE_ROWS, complete: truncated.size === 0,
+        truncatedTables: workAggregateTableOrder.filter(table => truncated.has(table)) } };
   });
 }
 

@@ -51,6 +51,8 @@ export const migrationDependencies: Readonly<Record<string, readonly string[]>> 
   ],
   "postz_zzzzzzzzz_atomic_scheduler_scans.sql": ["postz_zzzzzzzz_durable_scheduler_due_state.sql"],
   "postz_zzzzzzzzzz_standing_settlement.sql": ["postz_zzzzzzzzz_atomic_scheduler_scans.sql"],
+  "postz_zzzzzzzzzzzzz_0225_action_state_wake.sql": ["postz_zzzzzzzzzzzz_0224_document_source_wake.sql"],
+  "postz_zzzzzzzzzzzzzz_0226_operational_watch_proof.sql": ["postz_zzzzzzzzzzzzz_0225_action_state_wake.sql"],
 };
 export function orderMigrationNames(names: readonly string[]): string[] {
   if (new Set(names).size !== names.length) throw new Error("Duplicate migration filename");
