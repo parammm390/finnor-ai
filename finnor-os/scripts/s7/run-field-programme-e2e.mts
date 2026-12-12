@@ -76,11 +76,42 @@ try {
         admission:{cashStartsAt:iso(start-day),predecessorWorkIds:[predecessor],incumbent,
           sources:{BUSINESS_OWNER:roleRefs.BUSINESS_OWNER,FINANCIAL_SOURCE:roleRefs.FINANCIAL_SOURCE,
             TREASURY_SOURCE:roleRefs.TREASURY_SOURCE,CONTROL_SOURCE:roleRefs.INDEPENDENT_VALUER}}};
-      const claims = programmeAdmissionClaims(tenant, m, mandateRef, plan);
-      for (const role of admissionRoles) plan.admission!.sources[role] = await publish(role, siteId+':admission:'+role, claims[role]);
-      const intent=programmeIntent(tenant,mandateRef,plan),endorsements={} as Record<ProgrammeRole,EconomicRef>;
-      for(const role of programmeRoles)endorsements[role]=await publish(role,siteId+':protocol:'+role,{...intent,role});
-      const reg={mandateRecordId:mandateRef.id,plan,endorsements};
+      const scope = {tenantId:tenant,siteId,entityId:siteId,reportingEntityRef:m.reportingEntityRef,currency:'USD',
+        eligiblePopulationRef:m.eligiblePopulationRef,rightsGrantRef:m.rightsGrantRef,
+        cohortDigest:economicHash(m.priceLeakagePilot!.eligibleLines),periodStartAt:m.periodStartAt,periodEndAt:m.periodEndAt,
+        tailEndExclusiveAt:plan.tailEndExclusiveAt,validFromAt:m.periodStartAt,validUntilAt:plan.tailEndExclusiveAt};
+      const treasuryApprovalRef=await publish('TREASURY_SOURCE',siteId+':original-treasury-approval',
+        {schema:'finnor.field-programme-treasury-approval.v1',...scope,liquidityFloorMinor:'10000',peakFundedLimitMinor:'50000',
+          grossDeploymentLimitMinor:'80000',stressLossLimitMinor:'40000',outstandingLimitMinor:'12000'});
+      const earmark={schema:'finnor.field-programme-treasury-reservation.v1',...scope,mandateRef,treasuryApprovalRef,
+        fundedExposureMinor:'50000',status:'RESERVED'};
+      const reservationRef=await publish('TREASURY_SOURCE',siteId+':original-treasury-reservation',earmark);
+      plan.admission!.funding={treasuryApprovalRef,reservationRef,fundedExposureMinor:'50000',
+        validFromAt:scope.validFromAt,validUntilAt:scope.validUntilAt};
+      const signedRegistration=async (label:string, candidate:ProgrammePlan)=>{
+        const claims=programmeAdmissionClaims(tenant,m,mandateRef,candidate);
+        for(const role of admissionRoles)candidate.admission!.sources[role]=await publish(role,`${siteId}:${label}:admission:${role}`,claims[role]);
+        const intent=programmeIntent(tenant,mandateRef,candidate),endorsements={} as Record<ProgrammeRole,EconomicRef>;
+        for(const role of programmeRoles)endorsements[role]=await publish(role,`${siteId}:${label}:protocol:${role}`,{...intent,role});
+        return {mandateRecordId:mandateRef.id,plan:candidate,endorsements};
+      };
+      const reg=await signedRegistration('funded',plan),{endorsements}=reg;
+      const unrelatedPlan=structuredClone(plan);
+      unrelatedPlan.admission!.funding!.reservationRef=await publish('TREASURY_SOURCE',siteId+':unrelated-reservation',
+        {...earmark,entityId:siteId+':another-reporting-entity'});
+      const unrelated=await request('register-field-programme',await signedRegistration('unrelated',unrelatedPlan));
+      assert.equal(unrelated.status,400);
+      assert.equal(unrelated.body.code,'FIELD_PROGRAMME_TREASURY_FUNDING_UNVERIFIED');
+      const underfundedPlan=structuredClone(plan);
+      underfundedPlan.admission!.funding!.fundedExposureMinor='49999';
+      const underfunded=await request('register-field-programme',{...reg,plan:underfundedPlan});
+      assert.equal(underfunded.status,400);
+      assert.equal(underfunded.body.code,'FIELD_PROGRAMME_TREASURY_FUNDING_SCOPE_INVALID');
+      const expiringPlan=structuredClone(plan);
+      expiringPlan.admission!.funding!.validUntilAt=m.periodEndAt;
+      const expiring=await request('register-field-programme',{...reg,plan:expiringPlan});
+      assert.equal(expiring.status,400);
+      assert.equal(expiring.body.code,'FIELD_PROGRAMME_TREASURY_FUNDING_SCOPE_INVALID');
       const wrong=await request('register-field-programme',{...reg,endorsements:{...endorsements,FINANCIAL_SOURCE:roleRefs.FINANCIAL_SOURCE}});
       assert.equal(wrong.status,400);assert.equal(wrong.body.code,'FIELD_PROGRAMME_PREINTERVENTION_ENDORSEMENT_UNVERIFIED');
       const swappedPlan=structuredClone(plan);
@@ -92,6 +123,8 @@ try {
       assert.equal(swapped.status,400);assert.equal(swapped.body.code,'FIELD_PROGRAMME_OPERATING_ADMISSION_UNVERIFIED');
       const first=await ok('register-field-programme',reg), retry=await ok('register-field-programme',reg);
       assert.equal(retry.semanticReplay,true);assert.deepEqual(first.ref,retry.ref);assert.equal(first.payload.scope,'NON_FIELD_SHADOW');
+      const treasuryProvenance=first.event.provenanceRefs.slice(-2);
+      assert.deepEqual(treasuryProvenance,[treasuryApprovalRef,reservationRef]);
       const rewrite=await request('register-field-programme',{...reg,plan:{...plan,liquidityFloorMinor:'1'}});
       assert.equal(rewrite.status,409);assert.equal(rewrite.body.code,'ECONOMIC_IDEMPOTENCY_CONFLICT');
       const noAuth=await request('read-field-programme',{registrationId:first.ref.id},'anonymous');
@@ -104,6 +137,7 @@ try {
       assert.equal(gate.lifecycleCash,null);assert.equal(gate.attributableProfitLowerMinor,null);assert.equal(gate.strongestControlUpperMinor,null);
       assert.ok(gate.reasons.includes('NO_LIVE_SITE_WITH_PROTECTED_FIELD_AUTHORIZATION'));
       assert.ok(gate.reasons.includes('PROTECTED_OPERATING_ADMISSION_MISSING'));
+      assert.ok(gate.reasons.includes('PROTECTED_TREASURY_FUNDING_UNVERIFIED'));
       assert.equal(gate.fieldOutcome,null);
       for (const line of m.priceLeakagePilot!.eligibleLines) {
         const outcome: FieldTestExecutionOutcome = {interventionId:line.interventionId,observedAt:iso(Date.now()),
@@ -237,6 +271,8 @@ try {
       assert.equal(demoted.status,404);
       sites.push({siteId,postCorrectionStaleHeld:true,oldClosesOnRevisedAssessment:oldEvidence.status,demotedOwnerRead:demoted.status,scope:'GENERATED_CHALLENGE',signedOwnerGate:gate,generatedCompleteClose:fake,
         foreignRead:foreign.status,anonymousRead:noAuth.status,endorsementSubstitution:wrong.status,changedFrozenPlan:rewrite.status,
+        fundingAdmission:{treasuryApprovalRef,reservationRef,treasuryProvenance,
+          unrelatedReservation:unrelated.body.code,underfundedReservation:underfunded.body.code,expiringReservation:expiring.body.code},
         substitutedAdmissionProof:swapped.status,substitutedCloseSlot:hostileSlots.status,replaySameIdentity:retry.semanticReplay,
         signoffRoleCount:programmeRoles.length,distinctOwnerPrincipals:Object.keys(issuer).length,primaryComparatorTraces:traces.length,
         generatedBankCheckpoints:events.length,observed:http.observed,signedEvidence:{tenant,issuer,rights:ledger.rights,

@@ -9,7 +9,7 @@ import { economicHash } from '../../epistemic-runtime/src/economic-attribution';
 import { parseFieldTestAccountingLine, parseFieldTestExecutionOutcome, parseFieldTestMandate } from '../../epistemic-runtime/src/field-test-attribution';
 import { programmeRoles, programmePlan, programmeEndorsements, programmeSources, programmeIntent, closeKey, admissionRoles,
   validProgramme, bankClose, financeClose, comparisonClose, controlTrace, controlPoint, controlTraceAtClosedCut, controlTraceKey, exactUsdMinor, evaluateCash, economicHeadroom, compareRealized, fail,
-  programmeAdmissionClaims, programmeExposureDigest, evaluateOperatingAccount, outsideYearChargeClaim,
+  programmeAdmissionClaims, programmeFundingClaims, programmeExposureDigest, evaluateOperatingAccount, outsideYearChargeClaim,
   cashBaselineClose, cashBaselineReconciles, cashAttributionClaim, fieldOfferDispositionClaim, conservativeUsdMinorBounds,
   V5_PRIOR_REVENUE_MINOR, V5_NET_PROFIT_TARGET_MINOR, type FinanceClose, type ProgrammeRole } from '../../epistemic-runtime/src/field-programme';
 import { LedgerFault } from '../../governed-execution/src/protocol';
@@ -109,7 +109,10 @@ async function resolveProtocol(ctx:PeMutationContext, record:RecordValue, plan:z
     refs:z.infer<typeof programmeEndorsements>){
   const {m,scope}=mandateContext(ctx,record); validProgramme(m,plan);
   const admission = plan.admission;
-  const objects=programmeRoles.map(role=>refs[role]).concat(admission ? admissionRoles.map(role => admission.sources[role]) : []);
+  const funding = admission?.funding;
+  const fundingRefs = funding ? [funding.treasuryApprovalRef, funding.reservationRef] : [];
+  const objects = [...programmeRoles.map(role => refs[role]),
+    ...(admission ? admissionRoles.map(role => admission.sources[role]) : []), ...fundingRefs];
   if(new Set(objects.map(r=>r.id)).size!==objects.length)fail('FIELD_PROGRAMME_SIGNER_CONFLICT');
   const cut=await resolveEconomicSourceCut(ctx,objects,undefined,scope);
   const intent=programmeIntent(ctx.auth.tenantId,record.ref,plan);
@@ -121,7 +124,7 @@ async function resolveProtocol(ctx:PeMutationContext, record:RecordValue, plan:z
   const checks=programmeRoles.map(owner=>review(owner, refs[owner], {...intent,role:owner}));
   if(checks.some(v=>!v))fail('FIELD_PROGRAMME_PREINTERVENTION_ENDORSEMENT_UNVERIFIED');
   const field = checks.every(v=>v!.field);
-  if (!admission) return {m,scope,field,admitted:false};
+  if (!admission) return {m,scope,field,admitted:false,protectedFunding:false,fundingRefs};
   const destination = scope.issuers.get('DESTINATION_SOURCE');
   if (!destination || [...programmeRoles, 'CONTROL_SOURCE'].some(role => scope.issuers.get(role) === destination)) {
     fail('FIELD_PROGRAMME_DESTINATION_OWNER_REQUIRED');
@@ -129,21 +132,35 @@ async function resolveProtocol(ctx:PeMutationContext, record:RecordValue, plan:z
   const claims = programmeAdmissionClaims(ctx.auth.tenantId, m, record.ref, plan);
   const qualified = admissionRoles.map(role => review(role, admission.sources[role], claims[role]));
   if (qualified.some(v => !v)) fail('FIELD_PROGRAMME_OPERATING_ADMISSION_UNVERIFIED');
+  let protectedFunding = false;
+  if (funding) {
+    const expected = programmeFundingClaims(ctx.auth.tenantId, m, record.ref, plan);
+    const approval = source(cut, funding.treasuryApprovalRef, 'TREASURY_SOURCE', scope.issuers);
+    const reserve = source(cut, funding.reservationRef, 'TREASURY_SOURCE', scope.issuers);
+    const treasuryAdmission = qualified[admissionRoles.indexOf('TREASURY_SOURCE')];
+    if (!approval || !reserve || !treasuryAdmission || !same(approval.claim, expected.approval) ||
+        !same(reserve.claim, expected.reservation) || Date.parse(approval.knowledgeAt) > Date.parse(reserve.knowledgeAt) ||
+        Date.parse(reserve.knowledgeAt) > Date.parse(treasuryAdmission.knowledgeAt)) {
+      return fail('FIELD_PROGRAMME_TREASURY_FUNDING_UNVERIFIED');
+    }
+    protectedFunding = approval.field && reserve.field;
+  }
   if (!await visiblePredecessors(ctx, admission.predecessorWorkIds, admission.cashStartsAt, m.periodStartAt)) return unavailable();
-  return {m,scope,field,admitted:field && qualified.every(v => v!.field)};
+  return {m,scope,field,admitted:field && qualified.every(v => v!.field),protectedFunding,fundingRefs};
 }
 export async function registerFieldProgramme(ctx:PeMutationContext, v:z.infer<typeof fieldProgrammeRegistration>) {
   const mandate=await readStoredEconomicRecord(ctx,v.mandateRecordId);
   const key='field-programme:'+economicHash(mandate.ref),digest=economicHash(v);
   const replay=await readEconomicReplay(ctx,'BENCHMARK_REGISTRATION',key,digest);
   if(replay)return {...replay.record,semanticReplay:replay.semanticReplay};
-  const {m,field,admitted}=await resolveProtocol(ctx,mandate,v.plan,v.endorsements);
+  const {m,field,admitted,protectedFunding,fundingRefs}=await resolveProtocol(ctx,mandate,v.plan,v.endorsements);
   if (field && !admitted) fail('FIELD_PROGRAMME_PROTECTED_OPERATING_ADMISSION_REQUIRED');
+  if (field && !protectedFunding) fail('FIELD_PROGRAMME_PROTECTED_TREASURY_FUNDING_REQUIRED');
   const saved=await persistEconomicRecord(ctx,{kind:'BENCHMARK_REGISTRATION',estimandId:mandate.ref.id,
     idempotencyKey:key,semanticRequestDigest:digest,freezeBefore:m.periodStartAt,
     rightsRef:String(mandate.event.rightsRef),validAt:m.registeredAt,horizon:'H1',
     dependencies:[mandate.ref,...programmeRoles.map(role=>v.endorsements[role]),
-      ...(v.plan.admission ? admissionRoles.map(role => v.plan.admission!.sources[role]) : [])],
+      ...(v.plan.admission ? admissionRoles.map(role => v.plan.admission!.sources[role]) : []), ...fundingRefs],
     payload:{schema:'finnor.field-programme-registration.v1',plan:v.plan,endorsements:v.endorsements,
       scope:field?'PROTECTED_FIELD_ENDORSEMENTS':'NON_FIELD_SHADOW',executionAuthorityGranted:false},
     uncertainty:'OPEN_PENDING_REALIZED_FIELD_COMPARISON_AND_CASH'});
@@ -183,11 +200,12 @@ export async function readFieldProgramme(ctx: PeMutationContext, v: z.infer<type
       trial.payload.schema !== 'finnor.field-programme-registration.v1') return unavailable();
   const mand = await readStoredEconomicRecord(ctx, trial.estimandId);
   const plan = programmePlan.parse(trial.payload.plan);
-  const {m, scope, field, admitted} = await resolveProtocol(ctx, mand, plan, programmeEndorsements.parse(trial.payload.endorsements));
+  const {m, scope, field, admitted, protectedFunding} = await resolveProtocol(ctx, mand, plan, programmeEndorsements.parse(trial.payload.endorsements));
   const reasons = new Set<string>();
   const protectedTrial = field && trial.payload.scope === 'PROTECTED_FIELD_ENDORSEMENTS';
   if (!protectedTrial) reasons.add('NO_LIVE_SITE_WITH_PROTECTED_FIELD_AUTHORIZATION');
   if (!admitted) reasons.add('PROTECTED_OPERATING_ADMISSION_MISSING');
+  if (!protectedFunding) reasons.add('PROTECTED_TREASURY_FUNDING_UNVERIFIED');
   const headroom = plan.headroom ? economicHeadroom(plan.headroom) : null;
   if (!headroom) reasons.add('COMPLETE_SIGNED_FUNDABLE_HEADROOM_UNESTABLISHED');
   else if (BigInt(headroom.upperMinor) < V5_NET_PROFIT_TARGET_MINOR) reasons.add('REGISTERED_OPPORTUNITIES_CANNOT_REACH_1T_UNDER_SIGNED_BOUNDS');
@@ -349,7 +367,7 @@ export async function readFieldProgramme(ctx: PeMutationContext, v: z.infer<type
     (typeof assessment.payload.historyKnowledgeAt === 'string' && history.records.some(r => r.ref.id === assessment.ref.id) &&
       !history.records.some(r => r.kind === 'ASSESSMENT' && r.ref.id !== assessment.ref.id && Date.parse(r.knowledgeAt) >= Date.parse(assessment.knowledgeAt))));
   if (!current) reasons.add('S7_ASSESSMENT_OR_HISTORY_NEEDS_RECONCILIATION');
-  const fieldReady = protectedTrial && admitted && preintervention && current && now >= tailEnd && firstYearQualified && maturityProven &&
+  const fieldReady = protectedTrial && admitted && protectedFunding && preintervention && current && now >= tailEnd && firstYearQualified && maturityProven &&
     fieldFinancialEvidence && independentCash;
   if (fieldReady && book) {
     candidate = book.lower - outsideYearChargeMinor;

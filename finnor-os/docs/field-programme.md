@@ -61,6 +61,19 @@ references to `plan.admission.sources` before signing the four programme
 endorsements. The Work owner must be able to read the original predecessor
 Works under current rights. Legacy shadow records stay readable.
 
+For a protected registration, Treasury supplies two separate immutable
+`TREASURY_SOURCE` references in `plan.admission.funding`. The approval binds
+the eligible cohort, reporting entity, current rights, dates and every risk
+limit. The existing reservation binds that exact approval, its committed USD
+exposure and the single S7 mandate it covers. `programmeFundingClaims` emits
+their exact claim shapes. Publish the approval first, then the reservation,
+then the Treasury admission claim that cites both. Registration reads the
+two original records under the mandate's reviewed rights and issuer policy.
+The reserved exposure covers the approved peak and the reservation term
+includes the trial and its cash tail. A protected historical registration
+without verified funding remains open. Treasury retains ownership of the
+reservation. Each verified effect still carries its own settled S5 consumption.
+
 ### Before spending capital: falsify insufficient headroom
 
 The optional headroom model is not a value estimate. Each opportunity (i)

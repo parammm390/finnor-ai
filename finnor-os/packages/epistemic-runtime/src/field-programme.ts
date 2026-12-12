@@ -29,9 +29,17 @@ export const programmeSources = z.object({
   comparison: sourceRef.optional(),
 }).strict();
 export const admissionRoles = ['BUSINESS_OWNER', 'FINANCIAL_SOURCE', 'TREASURY_SOURCE', 'CONTROL_SOURCE'] as const;
+const programmeFunding = z.object({
+  treasuryApprovalRef: sourceRef,
+  reservationRef: sourceRef,
+  fundedExposureMinor: nonnegative,
+  validFromAt: instant,
+  validUntilAt: instant,
+}).strict();
 const admission = z.object({
   cashStartsAt: instant,
   predecessorWorkIds: z.array(z.string().uuid()).max(4096),
+  funding: programmeFunding.optional(),
   incumbent: z.object({
     id: text,
     operator: text,
@@ -108,19 +116,25 @@ export function validProgramme(m: FieldTestMandate, p: ProgrammePlan) {
       new Set(p.challengers.map(c=>c.id)).size !== p.challengers.length ||
       new Set(p.challengers.map(c=>c.stackAndTermsDigest)).size !== p.challengers.length) fail('FIELD_PROGRAMME_PROTOCOL_INVALID');
   if (p.admission) {
-    const { cashStartsAt, incumbent, predecessorWorkIds } = p.admission;
+    const { cashStartsAt, incumbent, predecessorWorkIds, funding } = p.admission;
     const opened = Date.parse(cashStartsAt);
     if (!midnight(cashStartsAt) || opened > Date.parse(m.registeredAt) || start.getTime() - opened > 366 * day ||
         new Set(predecessorWorkIds).size !== predecessorWorkIds.length ||
         !p.challengers.some(c => c.id === incumbent.id && c.role === 'EQUIPPED_INCUMBENT' &&
           c.stackAndTermsDigest === economicHash(incumbent))) fail('FIELD_PROGRAMME_ADMISSION_SCOPE_INVALID');
+    if (funding && (funding.treasuryApprovalRef.owner !== 'TREASURY_SOURCE' ||
+        funding.reservationRef.owner !== 'TREASURY_SOURCE' || funding.treasuryApprovalRef.id === funding.reservationRef.id ||
+        BigInt(funding.fundedExposureMinor) < BigInt(p.peakFundedLimitMinor) ||
+        Date.parse(funding.validFromAt) > start.getTime() || Date.parse(funding.validUntilAt) < Date.parse(p.tailEndExclusiveAt))) {
+      fail('FIELD_PROGRAMME_TREASURY_FUNDING_SCOPE_INVALID');
+    }
   }
 }
 export const programmeIntent = (tenantId:string, mandateRef:EconomicRef, plan:ProgrammePlan) =>
   ({schema:'finnor.field-programme-endorsement.v1', tenantId, mandateRef, plan});
 export function programmeAdmissionClaims(tenantId: string, m: FieldTestMandate, mandateRef: EconomicRef, p: ProgrammePlan) {
   if (!p.admission || !m.priceLeakagePilot) return fail('FIELD_PROGRAMME_OPERATING_ADMISSION_REQUIRED');
-  const { cashStartsAt, incumbent, predecessorWorkIds } = p.admission;
+  const { cashStartsAt, incumbent, predecessorWorkIds, funding } = p.admission;
   const basis = {
     schema: 'finnor.field-programme-admission.v1', tenantId, mandateRef, siteId: p.siteId,
     entityId: m.reportingEntityId, currency: m.currency, cashStartsAt, periodStartAt: m.periodStartAt,
@@ -137,9 +151,33 @@ export function programmeAdmissionClaims(tenantId: string, m: FieldTestMandate, 
     TREASURY_SOURCE: { ...basis, role: 'TREASURY_SOURCE', permissionAndRiskScopeDigest: p.permissionAndRiskScopeDigest,
       headroomDigest: p.headroom ? economicHash(p.headroom) : null, liquidityFloorMinor: p.liquidityFloorMinor,
       peakFundedLimitMinor: p.peakFundedLimitMinor, grossDeploymentLimitMinor: p.grossDeploymentLimitMinor,
-      stressLossLimitMinor: p.stressLossLimitMinor, outstandingLimitMinor: p.outstandingLimitMinor },
+      stressLossLimitMinor: p.stressLossLimitMinor, outstandingLimitMinor: p.outstandingLimitMinor,
+      ...(funding ? { funding } : {}) },
     CONTROL_SOURCE: { ...basis, role: 'CONTROL_SOURCE', incumbent, eligiblePopulationRef: m.eligiblePopulationRef,
       inferencePolicyDigest: p.inferencePolicyDigest, permissionAndRiskScopeDigest: p.permissionAndRiskScopeDigest },
+  };
+}
+
+/** Treasury attests existing approval and earmark in two immutable originals.
+ * The approval has no reservation reference in its preimage. The earmark binds
+ * the exact approval and assigns its funded exposure to this S7 mandate. */
+export function programmeFundingClaims(tenantId: string, m: FieldTestMandate, mandateRef: EconomicRef, p: ProgrammePlan) {
+  const funding = p.admission?.funding;
+  if (!funding || !m.priceLeakagePilot) return fail('FIELD_PROGRAMME_TREASURY_FUNDING_REQUIRED');
+  const basis = {
+    tenantId, siteId: p.siteId, entityId: m.reportingEntityId, reportingEntityRef: m.reportingEntityRef,
+    currency: m.currency, eligiblePopulationRef: m.eligiblePopulationRef, rightsGrantRef: m.rightsGrantRef,
+    cohortDigest: economicHash(m.priceLeakagePilot.eligibleLines), periodStartAt: m.periodStartAt,
+    periodEndAt: m.periodEndAt, tailEndExclusiveAt: p.tailEndExclusiveAt,
+    validFromAt: funding.validFromAt, validUntilAt: funding.validUntilAt,
+  };
+  return {
+    approval: { schema: 'finnor.field-programme-treasury-approval.v1', ...basis,
+      liquidityFloorMinor: p.liquidityFloorMinor, peakFundedLimitMinor: p.peakFundedLimitMinor,
+      grossDeploymentLimitMinor: p.grossDeploymentLimitMinor, stressLossLimitMinor: p.stressLossLimitMinor,
+      outstandingLimitMinor: p.outstandingLimitMinor },
+    reservation: { schema: 'finnor.field-programme-treasury-reservation.v1', ...basis, mandateRef,
+      treasuryApprovalRef: funding.treasuryApprovalRef, fundedExposureMinor: funding.fundedExposureMinor, status: 'RESERVED' },
   };
 }
 export const controlTraceKey=(registrationRef:EconomicRef,assessmentRef:EconomicRef,id:string)=>'field-control:'+economicHash([registrationRef,assessmentRef,id]);
