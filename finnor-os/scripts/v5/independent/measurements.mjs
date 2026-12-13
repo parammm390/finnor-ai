@@ -125,7 +125,9 @@ export function reconstruct(unit, observation, meter, finance) {
 
 function contribution(m, rows) {
   const credit = rows.filter((r) => r.accepted);
-  const quantity = sum(credit.map((r) => r.weight));
+  // Count indivisible outcomes once. Only the standby numerator uses
+  // registered durations. Severity is independently frozen per offer.
+  const quantity = m.metric === "standbyYield" ? sum(credit.map((r) => r.weight)) : credit.length;
   const metered = (name) => sum(rows.map((r) => r.meter[name]));
   const counted = credit.length;
   switch (m.metric) {
@@ -201,6 +203,8 @@ export function estimate(m, clusters, limits, family) {
       lower: quantile(times, 0.95 - eps),
       upper: quantile(times, 0.95 + eps),
       p99: quantile(times, 0.99),
+      acceptedOnlyP95: times.some(Number.isFinite) ? quantile(times.filter(Number.isFinite), 0.95) : null,
+      acceptedOnlyN: times.filter(Number.isFinite).length,
       censored: times.filter((t) => !Number.isFinite(t)).length,
     };
   }
@@ -222,12 +226,25 @@ export function estimate(m, clusters, limits, family) {
   if (["profit", "cash"].includes(m.metric)) assert(floor < 0 && ceiling > 0);
   else assert(floor === 0);
   if (variableDivisor) assert(minimum === 0 && maximum > 0);
+  if (!variableDivisor) {
+    const fixed = m.metric === "failure" ? clusters[0].length : 1;
+    assert(minimum <= fixed && maximum >= fixed);
+    limits = [limits[0], [fixed, fixed]];
+  }
   const size = clusters[0].length;
   if (m.metric === "installationYield") assert(ceiling >= size * 3600000);
   if (m.metric === "sustainedSites") assert(ceiling >= size);
   if (m.metric === "cost" || m.metric === "blocked") assert(maximum >= size);
   if (m.metric === "failure")
     assert(clusters.every((rows) => sum(rows.map((r) => r.unit.severity)) <= ceiling));
+  if (
+    m.higher &&
+    !["profit", "cash", "installationYield", "computeYield", "staffYield", "sourcingYield"].includes(m.metric)
+  ) {
+    for (const rows of clusters)
+      assert(ceiling >= (m.metric === "standbyYield" ? sum(rows.map((r) => r.weight)) : size));
+  }
+  if (["computeYield", "staffYield", "sourcingYield"].includes(m.metric)) assert(ceiling >= size * 3600000);
   const intervals = limits.map(([lo, hi], i) => {
     assert(Number.isSafeInteger(lo) && Number.isSafeInteger(hi) && lo <= hi);
     if (i === 1 || !["profit", "cash"].includes(m.metric)) assert(lo >= 0);

@@ -8,7 +8,7 @@ import {join,resolve} from 'node:path'
 import {createHash} from 'node:crypto'
 import {once} from 'node:events'
 
-const root=resolve(import.meta.dirname,'../..'),require=createRequire(join(root,'finnor-os/package.json'))
+const root=resolve(process.env.FINNOR_REFRESH_ROOT??resolve(import.meta.dirname,'../..')),require=createRequire(join(root,'finnor-os/package.json'))
 const output=process.argv[2],baseline=process.argv.find(a=>a.startsWith('--baseline='))?.slice(11)
 assert(output?.startsWith('/')&&(!baseline||/^[a-f0-9]{40}$/.test(baseline)))
 await mkdir(output,{recursive:false})
@@ -127,18 +127,33 @@ try{
  await page.evaluate(paths=>window.invalidateCanvas(paths),unrelated)
  await page.clock.runFor(100)
  assert.equal(countReads(),beforeInvalidations)
- await control({mode:'hold'})
- const initialInvalidation=page.waitForRequest(isCut)
+ // Also retain the original synchronous 100-notification shape. A batch
+ // before the read starts must result in a single request.
+ const syncReply=page.waitForResponse(isCut)
  await page.evaluate(paths=>window.invalidateCanvas(paths),Array(100).fill('works/'+id(50)+'/objective'))
- const heldRequest=await initialInvalidation
- await page.getByText('Checking sources…',{exact:true}).waitFor()
+ assert.equal((await syncReply).status(),200)
+ await page.getByRole('button',{name:'Refresh Canvas sources',exact:true}).waitFor()
+ await page.clock.runFor(100)
  assert.equal(countReads(),beforeInvalidations+1)
+ const beforeHeld=countReads()
+ await control({mode:'hold'})
+ // Observe the HTTP owner holding a real request before publishing the
+ // rest of the burst. A synchronous batch can finish before fetch starts.
+ const firstHeld=once(server,'canvas-held',{signal:AbortSignal.timeout(5000)})
+ const initialInvalidation=page.waitForRequest(isCut)
+ await page.evaluate(paths=>window.invalidateCanvas(paths),['works/'+id(50)+'/objective'])
+ const heldRequest=await initialInvalidation
+ await firstHeld
+ await page.evaluate(paths=>window.invalidateCanvas(paths),Array(99).fill('works/'+id(50)+'/objective'))
+ await page.clock.runFor(100)
+ await page.getByText('Checking sources…',{exact:true}).waitFor()
+ assert.equal(countReads(),beforeHeld+1)
  const coalesced=page.waitForResponse(reply=>isCut(reply)&&reply.request()!==heldRequest)
  await control({mode:'ok',release:true})
  await coalesced
  await page.getByRole('button',{name:'Refresh Canvas sources',exact:true}).waitFor()
- assert.equal(countReads(),beforeInvalidations+2)
- rows.push({id:'canvas-scopes-and-coalesces-invalidation',status:'PASS',unrelatedSignals:unrelated.length,unrelatedReads:0,selectedSignals:100,selectedReads:2})
+ assert.equal(countReads(),beforeHeld+2)
+ rows.push({id:'canvas-scopes-and-coalesces-invalidation',status:'PASS',unrelatedSignals:unrelated.length,unrelatedReads:0,synchronousSignals:100,synchronousReads:1,selectedSignals:100,selectedReads:2})
  const beforeRetry=countReads()
  stage='RETRYABLE_SOURCE_FAILURE';await control({mode:'503'});await refresh()
  await page.getByText('Checking sources…',{exact:true}).waitFor({state:'detached'})
@@ -201,6 +216,8 @@ finally{
   'scripts/centropy/workspace-refresh.fixture.tsx','scripts/centropy/verify-workspace-refresh.mjs']
  const inputs=Object.fromEntries(await Promise.all(paths.map(async path=>[path,createHash('sha256').update(path===workspace&&override?override:await readFile(join(root,path))).digest('hex')])))
  await writeFile(join(output,'result.json'),JSON.stringify({schema:'finnor.workspace-refresh-e2e.v1',status:rows.length===9&&rows.every(r=>r.status==='PASS')?'PASS':'FAIL',
+  revision:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),
+  observer:createHash('sha256').update(await readFile(import.meta.filename)).digest('hex'),
   baseline:baseline??null,rows,inputs,browser:await browser.version(),calls,
   qualification:'ACTUAL_PRODUCTION_WORKSPACE_AUTH_PRIVATE_HOOKS_CANVAS_AND_APPLICATION_PANEL_WITH_AUTHORED_READ_ONLY_HTTP_AND_NEXT_ROUTER_ADAPTER_NOT_NATIVE_Z0_ACCEPTANCE',
   rerun:'FINNOR_TEST_CHROMIUM=<matching local browser> node scripts/centropy/verify-workspace-refresh.mjs <new absolute evidence directory>'},null,2)+'\n')

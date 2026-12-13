@@ -16,6 +16,8 @@ import {
   verifyReversal,
 } from "../verify-supplier-journey.mjs";
 import { verifyDispatch } from "./dispatch.mjs";
+import { verifyCommercial } from "./commercial-oracle.mjs";
+import { verifyMount, verifyOwners } from "./owner-audit.mjs";
 import { verifySupport } from "./supporting.mjs";
 import { adjudicate, unscored, digest } from "./adjudicate.mjs";
 
@@ -32,14 +34,17 @@ assert.equal(sha(original), originalHash);
 assert.equal(sha(extra), extraHash);
 const r2 = fixture("r2-cases");
 assert.equal(sha(r2), "189f2d3bf575a14577eaf3798559f76a0481e36dbc2ad8a88fb49160c413330a");
-const adverse = {...JSON.parse(extra), ...JSON.parse(r2)};
+const adverse = { ...JSON.parse(extra), ...JSON.parse(r2) };
 export const required = ["ordinary", "adverse", "adverse-100", "successor", "successor-100"];
 
 function bytes(root, file) {
   const path = resolve(root, file);
   const stat = lstatSync(path);
   assert(
-    path.startsWith(root + sep) && realpathSync(path) === path && stat.isFile() && stat.size <= 64 * 1024 ** 2,
+    path.startsWith(root + sep) &&
+      realpathSync(path) === path &&
+      stat.isFile() &&
+      stat.size <= 64 * 1024 ** 2,
   );
   return readFileSync(path);
 }
@@ -62,11 +67,39 @@ export function identityOf(repo, commit, tree) {
         repo,
         ...args,
       ],
-      { encoding: "utf8", timeout: 30000 },
+      {
+        encoding: "utf8",
+        timeout: 30000,
+        maxBuffer: 16 * 1024 ** 2,
+        env: {
+          PATH: process.env.PATH,
+          GIT_CONFIG_NOSYSTEM: "1",
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_TERMINAL_PROMPT: "0",
+        },
+      },
     ).trim();
   assert.equal(git("rev-parse", "HEAD"), commit, "Wrong commit");
   assert.equal(git("rev-parse", "HEAD^{tree}"), tree, "Wrong tree");
-  assert.equal(git("status", "--porcelain", "--untracked-files=all"), "", "Dirty checkout");
+  // Avoid git status and clean filters specified by the inspected checkout.
+  assert.equal(git("ls-files", "--others", "--exclude-standard"), "", "Untracked sources");
+  assert.equal(
+    git("diff-index", "--cached", "--no-ext-diff", "--no-textconv", "--name-only", commit, "--"),
+    "",
+    "Staged delta",
+  );
+  for (const entry of git("ls-tree", "-rz", commit).split("\0").filter(Boolean)) {
+    const [, mode, id, file] = /^(100644|100755) blob ([0-9a-f]{40})\t(.+)$/.exec(entry);
+    const path = resolve(repo, file),
+      stat = lstatSync(path);
+    assert(stat.isFile() && path.startsWith(repo + sep) && realpathSync(path) === path);
+    assert.equal(Boolean(stat.mode & 64), mode === "100755");
+    const h = createHash("sha1")
+      .update("blob " + stat.size + "\0")
+      .update(readFileSync(path))
+      .digest("hex");
+    assert.equal(h, id, "Dirty source");
+  }
   return { commit, tree };
 }
 
@@ -119,11 +152,23 @@ export function verifyCase(directory, mode, commit, integrated = false) {
   verifyDispatch(d, observation.ledger, observation.arrivals, special?.authorizedProviderEffects ?? 1);
   const result = special ? verifyCorrelated(d, special) : verifyJoined(d);
   if (special?.expected !== "hold") verifyFinanceRegistration(d, world);
-  if (mode === "adverse") verifyReversal(d, read("later-reversal.json"));
+  const correction = mode === "adverse" ? read("later-reversal.json") : undefined;
+  if (correction) verifyReversal(d, correction);
+  const ownerAudit = verifyOwners(
+    mode,
+    d,
+    world,
+    read("owners.json"),
+    observation,
+    read("protected.json"),
+    correction,
+  );
+  let mount, fieldStatus;
   if (mode === "ordinary") {
     verifyConflict(d, world);
     const field = read("field-native-verification.json");
-    if (integrated || field.status !== "OPEN") {
+    fieldStatus = "OPEN";
+    if (field.status !== "OPEN") {
       assert.equal(field.sourceRevision, commit, "Field owner not connected");
       assert.equal(field.workId, s.workId);
       assert.equal(field.tenantId, s.tenantId);
@@ -137,6 +182,10 @@ export function verifyCase(directory, mode, commit, integrated = false) {
         laterShadowStart: false,
         differentPrincipal: false,
       });
+      fieldStatus = "CHECKED";
+    } else {
+      assert.equal(field.workId, s.workId);
+      assert.equal(field.reason, "FIELD_OWNER_MISSING");
     }
   }
   if (mode.startsWith("successor") || mode.startsWith("post-acceptance-kill")) {
@@ -147,6 +196,10 @@ export function verifyCase(directory, mode, commit, integrated = false) {
     assert.equal(change.effect, s.effectId);
     assert.equal(change.admission, "FENCED");
     const snapshot = read("inflight-" + d.mode + ".json");
+    assert.equal(snapshot.version, 1);
+    assert.equal(snapshot.generation, 2);
+    assert.equal(snapshot.site.reader, 2);
+    assert.equal(snapshot.site.finality, "terminal-read");
     assert.equal(snapshot.site.tenant, s.tenantId);
     assert.equal(snapshot.duties.length, change.retained);
     assert.equal(new Set(snapshot.duties.map((r) => r.invocation)).size, change.retained);
@@ -161,6 +214,7 @@ export function verifyCase(directory, mode, commit, integrated = false) {
   }
   if (mode === "ordinary" || mode === "successor") {
     const ui = read("mounted-supplier-receipt.json");
+    mount = verifyMount(d, ui, integrated && mode === "successor");
     assert.equal(ui.workId, s.workId);
     assert.equal(ui.effectId, s.effectId);
     assert.equal(ui.revision, commit);
@@ -199,6 +253,9 @@ export function verifyCase(directory, mode, commit, integrated = false) {
     .map((f) => [f, sha(bytes(root, f))]);
   return {
     evidence: digest(fileHashes),
+    ownerAudit,
+    mount,
+    fieldStatus,
     work: s.workId,
     effect: s.effectId,
     mode,
@@ -220,7 +277,8 @@ export function verifyBook(root, commit, integrated) {
       effects.add(effect);
       results.push({ ...summary, status: "PASS" });
     } catch (e) {
-      results.push({ mode, status: e.code === "ENOENT" ? "OPEN" : "FAILED" });
+      const location = e.stack?.match(/([\w-]+\.mjs:\d+):\d+/)?.[1];
+      results.push({ mode, status: e.code === "ENOENT" ? "OPEN" : "FAILED", at: location });
     }
   }
   return results;
@@ -235,36 +293,61 @@ function main([repo, commit, tree, out, profile, trustFile, ...extra]) {
   const integrated = profile === "integrated";
   const cases = verifyBook(evidence, commit, integrated);
   const supportFiles = [];
-  let support = "PASS";
-  try {
-    const attempts = bytes(evidence, "attempts");
-    const calls = [
-      ...cases.map((r) => r.mode + ".log"),
-      "sites.json",
-      "canvas.json",
-      "history.json",
-      "upgrade.log",
-      ...(integrated ? ["authority.log"] : []),
-      "regressions.log",
-    ];
+  const support = {};
+  const inspect = (key, fn) => {
+    try {
+      fn();
+      support[key] = "PASS";
+    } catch (e) {
+      support[key] = e.code === "ENOENT" ? "OPEN" : "FAILED";
+    }
+  };
+  const read = (f) => {
+    const b = bytes(evidence, f);
+    supportFiles.push([f, sha(b)]);
+    return b;
+  };
+  const calls = [
+    ...cases.map((r) => r.mode + ".log"),
+    "sites.json",
+    "canvas.json",
+    "history.json",
+    "upgrade.log",
+    ...(integrated ? ["authority.log"] : []),
+    "regressions.log",
+  ];
+  inspect("attempts", () => {
+    const attempts = read("attempts").toString("utf8").trim().split("\n");
+    const costs = read("costs.ndjson")
+      .toString("utf8")
+      .trim()
+      .split("\n")
+      .map((x) => JSON.parse(x));
     assert.deepEqual(
-      attempts.toString("utf8").trim().split("\n"),
-      calls.map((c) => c + " 0"),
+      costs.map((c) => c.name),
+      calls,
     );
-    supportFiles.push(["attempts", sha(attempts)]);
-    verifySupport(
-      (f) => {
-        const b = bytes(evidence, f);
-        supportFiles.push([f, sha(b)]);
-        return JSON.parse(b);
-      },
-      commit,
-      integrated,
+    assert.deepEqual(
+      attempts,
+      costs.map((c) => c.name + " " + c.exit),
     );
-  } catch (e) {
-    support = e.code === "ENOENT" ? "OPEN" : "FAILED";
-  }
-  const ready = support === "PASS" && cases.every((c) => c.status === "PASS");
+    for (const r of costs) {
+      assert.deepEqual(r.hashes, [sha(read(r.name)), sha(read(r.name + ".stderr"))]);
+      assert(
+        r.elapsedMs > 0 && r.cpuSeconds > 0 && r.maxrssKiB > 0 && r.inputBlocks >= 0 && r.outputBlocks >= 0,
+      );
+    }
+    // Retain all attempts even when one sub-check fails.
+    support.commands = costs.every((c) => c.exit === 0) ? "PASS" : "FAILED";
+  });
+  verifySupport((f) => JSON.parse(read(f)), commit, integrated, inspect);
+  if (integrated) support.nativeField = cases[0]?.fieldStatus === "CHECKED" ? "PASS" : "OPEN";
+  let commercial;
+  if (integrated)
+    inspect("commercialControls", () => {
+      commercial = verifyCommercial(JSON.parse(read("commercial.json")), identity);
+    });
+  const ready = Object.values(support).every((x) => x === "PASS") && cases.every((c) => c.status === "PASS");
   const evidenceDigest = ready ? digest([identity, profile, cases, supportFiles]) : null;
   let comparison = unscored("LIVE_X_MISSING");
   if (trustFile && ready && integrated) {
@@ -279,7 +362,18 @@ function main([repo, commit, tree, out, profile, trustFile, ...extra]) {
   identityOf(target, commit, tree);
   console.log(
     JSON.stringify(
-      { identity, profile, cases, support, evidenceDigest, comparison },
+      {
+        identity,
+        profile,
+        cases,
+        support,
+        evidenceDigest,
+        comparison,
+        engineeringOnly: true,
+        commercial,
+        commercialAndCompound: "INDEPENDENT_REVIEW_REQUIRED",
+        release: "HOLD",
+      },
       (_, v) => (v === Infinity ? "CENSORED" : v),
       2,
     ),

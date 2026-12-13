@@ -94,6 +94,13 @@ function firstUse(unit, observed, local, money, asOf) {
     const first = accepted[0];
     assert(first && observed.receipt === first.id && observed.at === first.at);
   } else assert(!accepted.some((e) => e.at <= unit.deadline));
+  // Count the first supported acceptance only once. Revocation ends continuous use.
+  if (local.withdrawnAt !== null) {
+    nonnegative(local.withdrawnAt);
+    assert(local.withdrawnAt >= unit.start && local.withdrawnAt <= asOf);
+    assert(accepted.every((e) => e.at < local.withdrawnAt));
+    if (local.withdrawnAt <= previous) return false;
+  }
   return unit.windows.every(([from, to]) => accepted.some((e) => e.at > from && e.at <= to));
 }
 
@@ -119,8 +126,41 @@ function readArm(arm, packet, study, key, read, release) {
     assert.equal(record.scope, unit.scope);
     assert.deepEqual(record.resources, study.resources);
     assert.equal(record.site, unit.site);
+    assert.equal(record.block, unit.block);
+    assert.equal(record.scheduledAt, unit.start);
+    assert.equal(record.condition, unit.condition);
+    assert.equal(local.status, record.status);
+    const bill = at("cost");
+    // The per-offer accounting already includes failed work and every retry.
+    for (const name of [
+      "personMs",
+      "provisionedMs",
+      "cpuMicros",
+      "blockedMs",
+      "installationMs",
+      "supportMs",
+      "attempts",
+      "spillBytes",
+      "deferredMs",
+      "remoteMs",
+      "recoveryMs",
+      "discardedTokens",
+    ])
+      nonnegative(bill[name]);
+    assert(bill.attempts >= dest.submissions && bill.personMs >= bill.installationMs + bill.supportMs);
+    if (unit.load) {
+      for (const name of ["backlogIn", "backlogOut", "oldestAge", "freshness", "ready", "fairWait"])
+        nonnegative(record[name]);
+    }
     if (unit.book === "C14") {
       assert(money.firstFullYear === true && bank.fixedTail === true);
+      assert.equal(money.priorRevenueUSD, 100_000_000_000);
+      assert.equal(money.perimeter, unit.perimeter);
+      hex(unit.perimeter);
+      assert.equal(bank.perimeter, unit.perimeter);
+      assert(unit.start < unit.yearEnd && unit.yearEnd <= unit.tailEnd && unit.tailEnd <= study.asOf);
+      assert.equal(money.cutoff, unit.yearEnd);
+      assert.equal(bank.cutoff, unit.tailEnd);
       assert.equal(money.currency, "USD");
       assert.equal(bank.currency, "USD");
     }
@@ -150,6 +190,13 @@ function readArm(arm, packet, study, key, read, release) {
     const observation = { ...record, localReadback: local.accepted === true };
     if (unit.book === "C15") {
       assert.equal(local.eligibleAt, unit.start);
+      assert.equal(local.grantIssuedAt, unit.start);
+      if (record.status === "accepted") {
+        assert(local.consentAt >= unit.start && local.consentAt <= record.at);
+        assert(local.healthAt >= local.consentAt && local.healthAt <= record.at);
+        assert.equal(local.integration, "healthy");
+        assert.equal(local.harm, 0);
+      }
       assert.equal(local.grant, unit.scope);
       nonnegative(at("cost").installationMs);
       assert(at("cost").installationMs > 0);
@@ -176,7 +223,7 @@ function readArm(arm, packet, study, key, read, release) {
           booked.add(id);
           assert.equal(entry.unit, unit.economicId);
           nonnegative(entry.at);
-          assert(entry.at >= unit.start && entry.at <= study.asOf && entry.final === true);
+          assert(entry.at >= unit.start && entry.at <= source.cutoff && entry.final === true);
           assert(Number.isSafeInteger(entry.actual) && Number.isSafeInteger(entry.without));
           const lift = entry.actual - entry.without;
           assert(Number.isSafeInteger(lift) && Number.isSafeInteger(sum + lift));
@@ -189,7 +236,8 @@ function readArm(arm, packet, study, key, read, release) {
       finance.cash = incremental(bank, "cash");
     }
     const row = reconstruct(unit, observation, at("cost"), finance);
-    if (["PROGRAMME", "C14", "C15"].includes(unit.book)) assert(row.settled, "Incomplete finance or cash tail");
+    if (["PROGRAMME", "C14", "C15"].includes(unit.book))
+      assert(row.settled, "Incomplete finance or cash tail");
     if (record.at !== null) assert(record.at <= study.asOf);
     return row;
   });
@@ -207,18 +255,97 @@ const verdict = (states) =>
           ? "MET"
           : "UNSCORED";
 
+// Registered site identities are opaque codes, never commercial names.
+// A signing fixture can exercise the arithmetic but cannot authorize a split.
+export function checkSplit(study, registration) {
+  const split = study.split;
+  assert.equal(digest(split), registration.holdout);
+  const { trainingSites, trainingThrough, blocks, sites } = split;
+  sameSet(sites, [...new Set(study.units.map((u) => u.site))]);
+  sameSet(trainingSites, [...new Set(trainingSites)]);
+  assert(!trainingSites.some((x) => sites.includes(x)), "Training site reused");
+  nonnegative(trainingThrough);
+  assert(trainingThrough < registration.firstExposure);
+  const windows = new Map();
+  let previous = trainingThrough;
+  for (const { id, start, end } of blocks) {
+    token(id);
+    nonnegative(start);
+    nonnegative(end);
+    assert(!windows.has(id) && start > previous && end >= start && end <= study.asOf);
+    windows.set(id, { start, end });
+    previous = end;
+  }
+  assert(windows.size > 0);
+  const coverage = new Map();
+  for (const u of study.units) {
+    const window = windows.get(u.block);
+    assert(window && u.start >= window.start && u.deadline <= window.end, "Unregistered time block");
+    assert(["cold", "warm"].includes(u.condition));
+    const group = JSON.stringify([u.book, u.stratum, u.load]);
+    if (!coverage.has(group)) coverage.set(group, new Set());
+    coverage.get(group).add(u.block);
+  }
+  for (const found of coverage.values()) sameSet([...found], [...windows.keys()]);
+  return { sites: sites.length, timeBlocks: windows.size, clusters: study.clusterCount };
+}
+
+// Maximise sustained output over a precommitted grid. Unfinished load,
+// unfair waits or a growing queue cannot be silently declared sustainable.
+function sustainable(clusters, limits) {
+  for (const key of ["oldestAge", "ready", "freshness", "fairWait"]) nonnegative(limits[key]);
+  return clusters.every((rows) => {
+    let input = 0,
+      output = 0;
+    for (const { observation: r } of rows) {
+      if (
+        r.status === "unfinished" ||
+        r.status === "paused" ||
+        r.stable !== true ||
+        r.oldestAge > limits.oldestAge ||
+        r.fairWait > limits.fairWait ||
+        r.freshness > limits.freshness ||
+        r.ready > limits.ready
+      )
+        return false;
+      input += r.backlogIn;
+      output += r.backlogOut;
+      assert(Number.isSafeInteger(input) && Number.isSafeInteger(output));
+    }
+    return output <= input;
+  });
+}
+
+export function frontier(m, refs, byArm) {
+  const ranked = (field) =>
+    refs
+      .filter((id) => Number.isFinite(byArm.get(id)?.[field]))
+      .sort((a, b) => {
+        const delta = byArm.get(a)[field] - byArm.get(b)[field];
+        return (m.higher ? -delta : delta) || a.localeCompare(b);
+      });
+  const point = ranked("estimate"),
+    binding = ranked(m.higher ? "upper" : "lower");
+  return {
+    point: point.length === refs.length ? point[0] : null,
+    limitingBound: binding.length === refs.length ? binding[0] : null,
+  };
+}
+
 function compare(study, arms, proof, challengers) {
   const strata = study.strata;
   sameSet(strata, [...new Set(study.units.map((u) => u.stratum))]);
   assert(strata.includes("ordinary") && strata.includes("adverse"));
   const grid = study.loads;
-  assert(grid.length >= 2 && grid.every((x, i) => Number.isSafeInteger(x) && x > 0 && (!i || x > grid[i - 1])));
+  assert(
+    grid.length >= 2 && grid.every((x, i) => Number.isSafeInteger(x) && x > 0 && (!i || x > grid[i - 1])),
+  );
   // Two directions on both components plus tails, arms, grid and strata.
   const family = 8 * measures.length * arms.size * (grid.length + 1) * strata.length;
   const results = measures.map((m) => {
     const groups = [];
     const refs = ["X", ...challengers[m.capability]];
-    const loads = m.metric === "capacity" ? grid : [0];
+    const loads = ["capacity", "closures", "freshCommits"].includes(m.metric) ? grid : [0];
     for (const stratum of strata) {
       const byArm = new Map();
       for (const name of ["candidate", ...refs]) {
@@ -257,12 +384,14 @@ function compare(study, arms, proof, challengers) {
               }, 0);
               assert(support <= study.supportMs);
             }
-          const stable = clusters.every((c) => c.every((r) => r.observation.stable === true));
+          const stable = load
+            ? sustainable(clusters, study.stability)
+            : clusters.every((c) => c.every((r) => r.observation.stable === true));
           const interval = estimate(m, clusters, study.limits[m.id], family);
           groupsForReport(name, load, stable, interval, clusters);
-          if ((!load && !["C06", "C10"].includes(m.capability)) || stable) eligible.push(interval);
+          if (!load || stable) eligible.push(interval);
         }
-        if (eligible.length && eligible.every((v) => v.lower !== null)) {
+        if (eligible.length && eligible.every((v) => v.lower !== null && v.upper !== null)) {
           const best = (field) => Math.max(...eligible.map((x) => x[field]));
           byArm.set(name, { lower: best("lower"), upper: best("upper"), estimate: best("estimate") });
         }
@@ -275,12 +404,26 @@ function compare(study, arms, proof, challengers) {
           load,
           stable,
           interval,
+          clusters: clusters.length,
+          blocks: [...new Set(rows.map((r) => r.unit.block))],
           offered: rows.length,
+          originalStates: Object.fromEntries(
+            [...new Set(rows.map((r) => r.observation.status))].map((x) => [
+              x,
+              rows.filter((r) => r.observation.status === x).length,
+            ]),
+          ),
+          censored: rows.filter((r) => !r.accepted).length,
+          installationHours: rows.reduce((n, r) => n + r.meter.installationMs, 0) / 3600000,
+          supportHours: rows.reduce((n, r) => n + r.meter.supportMs, 0) / 3600000,
+          sustained: rows.filter((r) => r.accepted && r.observation.sustained).length,
+          attempts: rows.reduce((n, r) => n + r.meter.attempts, 0),
           accepted: rows.filter((r) => r.accepted).length,
           weight: rows.reduce((n, r) => n + (r.accepted ? r.weight : 0), 0),
           totalCost: rows.reduce((n, r) => n + r.cost, 0),
         });
       }
+      groups.push({ stratum, strongest: frontier(m, refs, byArm) });
       for (const ref of refs) {
         const left = byArm.get("candidate"),
           right = byArm.get(ref);
@@ -291,7 +434,8 @@ function compare(study, arms, proof, challengers) {
     const checks = groups.filter((r) => r.status).map((r) => r.status);
     if (proof.inherited[m.capability] !== true) checks.push("FAILED");
     if (!floors.every((f) => proof.floors[f] === true)) checks.push("FAILED");
-    return { id: m.id, status: verdict(checks), groups };
+    const referenceUndefined = groups.some((g) => g.ref === "X" && g.status === "UNSCORED");
+    return { id: m.id, status: referenceUndefined ? "UNSCORED" : verdict(checks), groups };
   });
   return { status: verdict(results.map((r) => r.status)), measures: results, comparisons: family };
 }
@@ -334,6 +478,7 @@ export function adjudicate(identity, trust, bundle, registry) {
   nonnegative(study.asOf);
   nonnegative(study.supportMs);
   assert(study.supportMs > 0 && study.asOf <= trust.asOf);
+  const heldOut = checkSplit(study, registration);
   const ids = new Set(),
     economic = new Set(),
     installationSites = new Set(),
@@ -356,7 +501,14 @@ export function adjudicate(identity, trust, bundle, registry) {
     assert(!economic.has(e), "Split economic unit");
     economic.add(e);
     assert(u.start >= registration.firstExposure && u.deadline <= study.asOf);
-    assert(u.load === 0 || (u.book === "PROGRAMME" && study.loads.includes(u.load)));
+    assert(u.load === 0 || (["PROGRAMME", "C06", "C10"].includes(u.book) && study.loads.includes(u.load)));
+    assert.equal(new Set(u.measures).size, u.measures.length);
+    if (u.book !== "PROGRAMME") {
+      for (const id of u.measures) {
+        const metric = measures.find((m) => m.id === id);
+        assert.equal(u.load > 0, ["closures", "freshCommits"].includes(metric.metric));
+      }
+    }
     assert([0, 1].includes(u.authorizedWrites));
   }
   sameSet([...new Set(study.units.map((u) => u.book))], [...new Set(measures.map((m) => m.capability))]);
@@ -373,6 +525,18 @@ export function adjudicate(identity, trust, bundle, registry) {
     const contender = registration.frontiers[capability];
     hex(contender.comparison);
     assert(contender.bestMatched === true);
+    // Every named contender has a frozen arm or a signed exclusion.
+    sameSet(
+      contender.disposition.map((x) => x.name),
+      contender.considered,
+    );
+    for (const c of contender.disposition) {
+      token(c.name);
+      hex(c.evidence);
+      if (c.arm === null) token(c.exclusion);
+      else assert(list.includes(c.arm));
+    }
+    sameSet([...new Set(contender.disposition.map((x) => x.arm).filter((x) => x !== null))], list);
     if (capability !== "PROGRAMME") {
       const record = registry.records.find((r) => r.capability === Number(capability.slice(1)));
       sameSet(contender.considered, record.contenders);
@@ -412,11 +576,13 @@ export function adjudicate(identity, trust, bundle, registry) {
   ])
     assert.equal(proof[k], true, "Missing independent evaluation");
   assert(proof.independentClusters === true && proof.unseenSites === true && proof.noInterference === true);
-  assert(proof.withheldPassed === true && proof.holdout === registration.holdout && proof.noEarlyStop === true);
+  assert(
+    proof.withheldPassed === true && proof.holdout === registration.holdout && proof.noEarlyStop === true,
+  );
   assert(
     proof.strongestMatched === true &&
       proof.noOmissions === true &&
       proof.originalFloors === registration.floors,
   );
-  return compare(study, arms, proof, challengers);
+  return { ...compare(study, arms, proof, challengers), heldOut };
 }
