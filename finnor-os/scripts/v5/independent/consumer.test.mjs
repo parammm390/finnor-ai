@@ -14,7 +14,7 @@ test("an empty case book keeps all failures in the denominator", () => {
   try {
     for (const [integrated, n] of [
       [false, 5],
-      [true, 12],
+      [true, 15],
     ]) {
       const results = verifyBook(dir, "missing", integrated);
       assert.equal(results.length, n);

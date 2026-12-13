@@ -222,6 +222,7 @@ export async function finishJourney(input:{
       JSON.stringify({workId:b.workId,tenantId:b.tenantId,effectId,rows,reversal,receipt:after.verifiedReceipt})+'\n',
       {flag:'wx',mode:0o600});
   }
+  await writeFile(join(input.evidenceDirectory,'protected.json'),JSON.stringify(await finance.readProtected()),{flag:'wx',mode:0o600});
   if (mode === 'ordinary' && !input.caseId) {
     // Exercise the actual Stage 4 Work/S5/S6 read after measuring the original
     // gross fixture. Keep its outcome independent of gross and field income.
@@ -267,6 +268,7 @@ export async function finishHeldJourney(input: {
   const { signed, b, capacity, finance, settlement, review, caseId } = input;
   const { workId, tenantId, actorId } = b;
   const { effectId } = settlement;
+  await writeFile(join(input.evidenceDirectory,'protected.json'),JSON.stringify(await finance.readProtected()),{flag:'wx',mode:0o600});
   const projection = { id: finance.intendedRef.id, workId, effectId, projection: "supplier-credit-posting" };
   const [reviewed, historical, denied, history] = await Promise.all([
     exactDownload(signed, b.documentId, b.versionId, b.currentBytes),

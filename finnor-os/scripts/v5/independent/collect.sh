@@ -19,13 +19,13 @@ status=0
 run() {
   local name="$1" code=0
   shift
-  "$@" >"$out/$name" 2>"$out/$name.stderr" || code=$?
+  python3 scripts/v5/independent/meter.py "$out" "$name" "$@" || code=$?
   printf '%s %s\n' "$name" "$code" >>"$out/attempts"
   if ((code)); then status=1; fi
 }
 modes=(ordinary adverse adverse-100 successor successor-100)
 if [[ "$profile" == integrated ]]; then
-  modes+=(pre-dispatch-kill post-acceptance-kill late-ack held-contradiction unknown-destination revoked-at-write new-workbook)
+  modes+=(pre-dispatch-kill post-acceptance-kill late-ack held-contradiction unknown-destination revoked-at-write new-workbook conditional withdrawn post-acceptance-kill-100)
 fi
 for mode in "${modes[@]}"; do
   mount=()

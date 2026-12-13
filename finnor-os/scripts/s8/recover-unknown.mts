@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { qualifyDowngrade } from "../../packages/capability-evolution/src/site-qualification";
+const [path, priorHash, config] = process.argv.slice(2);
+assert(path && priorHash && config && !process.env.DATABASE_URL);
+const bytes = readFileSync(path);
+assert.equal(createHash("sha256").update(bytes).digest("hex"), priorHash);
+const archive = JSON.parse(bytes.toString("utf8"));
+assert.equal(archive.generation, 2);
+assert.equal(archive.site.reader, 2);
+console.log(JSON.stringify(qualifyDowngrade(archive, archive, JSON.parse(config), 3)));

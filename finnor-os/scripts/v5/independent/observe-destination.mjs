@@ -14,9 +14,12 @@ subscribe("http.server.request.start", ({ request }) => {
   // Heartbeat from the same HTTP server instrumentation for zero-write cases.
   if (request.method === "GET" && /^\/api\/works\/[0-9a-f-]{36}(?:\?|$)/.test(request.url)) {
     note({ kind: "work-read" });
-  } else if (request.method === "POST" && request.url.split("?")[0] === "/operations") {
-    note({ kind: "submission", at: new Date().toISOString() });
-  } else if (request.method === "GET" && /^\/operations\/[0-9a-f-]{36}$/.test(request.url)) {
-    note({ kind: "observation", effect: request.url.slice("/operations/".length) });
+  } else if (
+    request.method === "POST" &&
+    ["/operations", "/conditional-operations"].includes(request.url.split("?")[0])
+  ) {
+    note({ kind: "submission", endpoint: request.url, at: new Date().toISOString() });
+  } else if (request.method === "GET" && /^\/(?:conditional-)?operations\/[0-9a-f-]{36}$/.test(request.url)) {
+    note({ kind: "observation", effect: request.url.split("/").at(-1), endpoint: request.url.split("/")[1] });
   }
 });

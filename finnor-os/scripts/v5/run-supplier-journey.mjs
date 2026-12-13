@@ -10,13 +10,15 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
 import pg from "pg";
+import {census} from "./independent/census.mjs";
 import {readDispatchLedger,verifyDispatch} from "./independent/dispatch.mjs";
 import {verifyJoined,verifyCustody,verifyConflict,verifyFinanceRegistration,verifyCorrelated} from "./verify-supplier-journey.mjs";
 
 const [mode, outputArg, browserFlag] = process.argv.slice(2);
 const sourcing = mode === "sourcing-execute" || mode === "sourcing-crash-absent";
 const correlatedBytes = await readFile(new URL("../../tests/integration/fixtures/standing-settlement/correlated-cases.json", import.meta.url));
-const roster = JSON.parse(correlatedBytes);
+const r2Bytes = await readFile(new URL("../../tests/integration/fixtures/standing-settlement/r2-cases.json", import.meta.url));
+const roster = {...JSON.parse(correlatedBytes),...JSON.parse(r2Bytes)};
 const correlated = Object.hasOwn(roster,mode) ? roster[mode] : undefined;
 assert(!browserFlag || (browserFlag==="--mounted" && (mode==="ordinary" || mode.startsWith("successor")))
   || (browserFlag==="--mounted-remote" && mode.startsWith("successor")), "Mounted receipt needs a registered ordinary or successor mode");
@@ -33,7 +35,7 @@ await mkdir(output,{recursive:false,mode:0o700});
 const profile=JSON.parse(await readFile(new URL("../../tests/integration/fixtures/standing-settlement/offered-cases.json", import.meta.url)));
 const profileBytes=JSON.stringify({baseline,revision:rev,mode,original:profile,extraCommits:mode.endsWith("-100")?100:1,
   ...(sourcing ? {distinctPath:"Disposable non-binding CRM indication, with separate signed approval and destination owner",fixtureDeadline:"Original native sourcing objective and latest-safe date"} : {}),
-  ...(correlated ? {correlated,correlatedCasesSha256:createHash("sha256").update(correlatedBytes).digest("hex")} : {}),
+  ...(correlated ? {correlated,r2CasesSha256:createHash("sha256").update(r2Bytes).digest("hex"),correlatedCasesSha256:createHash("sha256").update(correlatedBytes).digest("hex")} : {}),
   ...(mode.startsWith("successor") ? {custodyContract:"Pre-enrolled finance principal is distinct from the original approving employee. After confirmed destination acceptance, hand off the same Work, suspend the original, retain historical custody, await canonical Work completion and signed gross posting under the unchanged original 28s cutoff."}:{}),
   joinedCutoff:{from:"original standing Work admission",offsetMillis:28000,
     appliesTo:["durable original Work completion","signed Work with matching receipt","committed signed S7 gross posting","employee read of both confirmed facts"],
@@ -80,6 +82,18 @@ try{
     : sourcing ? `delivers the ${mode} ` : "delivers the rebate-v5-"+mode+" ";
   await command(["node_modules/vitest/vitest.mjs","run","tests/integration/pe-objective-world-scope.test.ts",
     "--maxWorkers=1","--no-file-parallelism","-t",filter]);
+  if(!sourcing && mode!=="control") {
+    const owners=await census(admin);
+    if (["conditional","withdrawn"].includes(mode)) {
+      const {DatabaseSync}=await import("node:sqlite");
+      const destination=new DatabaseSync(join(output,"destination.sqlite"),{readOnly:true});
+      try {
+        owners.decisions=destination.prepare("SELECT effect,revision,receipt FROM results ORDER BY effect").all();
+        owners.withdrawals=destination.prepare("SELECT revision FROM withdrawn ORDER BY revision").all();
+      } finally {destination.close();}
+    }
+    await writeFile(join(output,"owners.json"),JSON.stringify(owners),{flag:"wx",mode:0o600});
+  }
   const receipts=[];
   for(const name of sourcing ? [] : mode==="control" ? ["standing-healthy.json","standing-acknowledgement-lost.json"] : [`v5-${mode}${mode==="custody"?"-settlement":""}.json`]){
     const bytes=await readFile(join(output,name)),record=JSON.parse(bytes);

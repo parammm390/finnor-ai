@@ -30,7 +30,9 @@ const original = fixture("offered-cases"),
   extra = fixture("correlated-cases");
 assert.equal(sha(original), originalHash);
 assert.equal(sha(extra), extraHash);
-const adverse = JSON.parse(extra);
+const r2 = fixture("r2-cases");
+assert.equal(sha(r2), "189f2d3bf575a14577eaf3798559f76a0481e36dbc2ad8a88fb49160c413330a");
+const adverse = {...JSON.parse(extra), ...JSON.parse(r2)};
 export const required = ["ordinary", "adverse", "adverse-100", "successor", "successor-100"];
 
 function bytes(root, file) {
@@ -97,6 +99,7 @@ export function verifyCase(directory, mode, commit, integrated = false) {
   const special = Object.hasOwn(adverse, mode) ? adverse[mode] : null;
   if (special) {
     assert.equal(profile.correlatedCasesSha256, extraHash);
+    assert.equal(profile.r2CasesSha256, sha(r2));
     assert.deepEqual(profile.correlated, special);
   } else {
     assert(required.includes(mode) && d.mode === mode && !d.caseId);
@@ -136,7 +139,7 @@ export function verifyCase(directory, mode, commit, integrated = false) {
       });
     }
   }
-  if (mode.startsWith("successor") || mode === "post-acceptance-kill") {
+  if (mode.startsWith("successor") || mode.startsWith("post-acceptance-kill")) {
     const checks = s.faults.filter((e) => e.fault === "reader_downgraded_while_exposed");
     assert.equal(checks.length, 1);
     const change = checks[0].detail;

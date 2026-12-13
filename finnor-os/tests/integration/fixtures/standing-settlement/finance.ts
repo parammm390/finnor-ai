@@ -47,10 +47,22 @@ export async function startSupplierFinanceFixture(p: {
       for (const [k, value] of Object.entries(prior)) if (value === undefined) delete process.env[k]; else process.env[k] = value;
     }
   }
+  const published: Array<{id:string;receipt:unknown}>=[];
+  async function readProtected() {
+    const reads=[];
+    for (const entry of published) {
+      const response=await ledger.readReference(entry.id);
+      assert.equal(response.status,200);
+      assert.deepEqual(response.body.receipt,entry.receipt);
+      reads.push(response.body);
+    }
+    return {key:ledger.publicKey,reads};
+  }
   async function publish(owner: string, id: string, claim: unknown): Promise<EconomicRef> {
     const content = {sourceOrigin: 'GENERATED_CHALLENGE', independent: owner === 'FINANCIAL_SOURCE', claim};
     const ref = {owner, id, version: 'supplier-finance-fixture-v1', contentDigest: economicHash(content)};
-    await ledger.publish({...ref, content});
+    const accepted=await ledger.publish({...ref, content});
+    published.push({id,receipt:accepted.body.receipt});
     return ref;
   }
   try {
@@ -204,11 +216,11 @@ export async function startSupplierFinanceFixture(p: {
         return {correction:reversal.ref,original:record.ref,line:correction,refusal:current.body.code,
           oldAssessment:old.status,foreign:foreign.status};
       };
-      return {mandateRef: ref, intendedRef: intended.ref, approvalWitnessId:authority.id, postedHistoricalAuthorization:auth, financeSourceIssuer:financial, postingRef: record.ref, assessmentRef: assessment.ref,
+      return {ledgerKey:ledger.publicKey, mandateRef: ref, intendedRef: intended.ref, approvalWitnessId:authority.id, postedHistoricalAuthorization:auth, financeSourceIssuer:financial, postingRef: record.ref, assessmentRef: assessment.ref,
         projection: matched, observedCohortCounts:counts, fieldValue, singleSemanticPosting: true, competingUnitAndJournalClaimsRejected: true, foreignPrincipalStatus: denied.status,
         sourceOrigin: 'GENERATED_CHALLENGE', qualification: 'LOCAL_SIGNED_OWNER_AND_GENERATED_AP_JOURNAL; NO_FIELD_RECOGNITION_OR_CASH'};
     };
-    return {mandateRef: ref, intendedRef: intended.ref, finish, close, reverse: async () => {
+    return {ledgerKey:ledger.publicKey, mandateRef: ref, intendedRef: intended.ref, finish, close, readProtected, reverse: async () => {
       assert(reversePosting, 'Original signed posting required');
       return reversePosting();
     }};

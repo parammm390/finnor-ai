@@ -1,5 +1,6 @@
 // Offline independent adjudication of the retained *local fixture* evidence.
 // This proves referential and byte-hash consistency; it does not reissue live authority.
+import {verifyConditional} from "./independent/proofs.mjs";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
@@ -78,7 +79,7 @@ export function verifyJoined(d) {
     assert(d.competingWork?.effectId&&d.competingWork.refusal);assert.notEqual(d.competingWork.workId,d.workId);
     exact(capacity.check.competitorWorkId,d.competingWork.workId);assert(!s.providerCalls.some(x=>x.effectId===d.competingWork.effectId));
     exact(post.status,"lost");
-    const handoffFault = d.caseId === "post-acceptance-kill" ? "worker_killed" : "observation_delivery_lost";
+    const handoffFault = d.caseId?.startsWith("post-acceptance-kill") ? "worker_killed" : "observation_delivery_lost";
     for (const name of [handoffFault,"queue_consumer_replaced","post_acceptance_role_assignment_withdrawn"])
       assert(s.faults.some(x=>x.fault===name&&us(x.at)>=us(post.at)));
   }
@@ -151,6 +152,10 @@ function verifyDestination(s, receipt, post) {
     exact(receipt[key], post.body.rebateScope[key]);
   }
   const observed = { ...expected, creditPostedOn: receipt.creditPostedOn };
+  if(s.caseId==="conditional"){
+    verifyConditional(s,post.body,witness.observed,receipt.observedAt);
+    observed.supplierProof=witness.observed.supplierProof;
+  } else assert(!s.signedRead.effect.effect?.delta?.values?.supplierRight);
   exact(witness.observed, observed);
   const matchedGet = s.providerCalls.find(call => call.method === "GET" && call.status === 200 &&
     call.effectId === s.effectId && us(post.at) <= us(call.at) && us(call.at) <= us(receipt.observedAt) &&
@@ -290,7 +295,7 @@ export function verifyCustody(s) {
   assert.notEqual(s.currentOwnerId,s.originalOwnerId);exact(seen.authorizedReader,s.currentOwnerId);exact(w.httpStatus,200);
   exact(w.commitment.originalOwnerId,s.originalOwnerId);exact(w.commitment.currentOwnerId,s.currentOwnerId);exact(w.commitment.disposition,'settled_on_time');
   const post=calls.filter(i=>i.method==='POST');exact(post.length,1);exact(post[0].status,'lost');exact(post[0].effectId,s.effectId);
-  exact(calls.filter(i=>i.method==='GET').map(i=>i.status),s.caseId==='post-acceptance-kill'?[200,503,200]:[503,200]);exact(calls.at(-1).body.effectId,s.effectId);exact(calls.at(-1).body.postedCreditMinor,'3200');
+  exact(calls.filter(i=>i.method==='GET').map(i=>i.status),s.caseId.startsWith("post-acceptance-kill")?[200,503,200]:[503,200]);exact(calls.at(-1).body.effectId,s.effectId);exact(calls.at(-1).body.postedCreditMinor,'3200');
   const r=w.commitment.verifiedReceipt;exact(r.workId,s.workId);exact(r.effectId,s.effectId);exact(r.effectHash,s.effectHash);exact(r.sourceVersionId,s.sourceVersionId);
   const {receiptDigest,...preimage}=r;exact(receiptDigest,'sha256:'+h(canonical(preimage)));exact(r.requestDigest,'sha256:'+h(canonical(post[0].body)));
   verifyOneAttempt(s,r,post[0]);
@@ -338,7 +343,7 @@ export function verifyCorrelated(d, registered) {
     assert(us(posts[index].at) < deadline);
   }
   const witnesses = Object.fromEntries(s.faults.map(entry => [entry.fault, entry]));
-  if (caseId.endsWith("-kill")) {
+  if (caseId.endsWith("-kill") || caseId.endsWith("-kill-100")) {
     exact(witnesses.worker_killed.detail.process.signal, "SIGKILL");
     exact(witnesses.worker_killed.detail.killed.step_status, "leased");
     assert(witnesses.worker_killed.detail.killed.lease_expires_at);
@@ -347,7 +352,7 @@ export function verifyCorrelated(d, registered) {
     assert(us(witnesses.worker_killed.at) < us(posts[0].at));
     assert(s.final.dispatch_generation > witnesses.worker_killed.detail.killed.dispatch_generation);
   }
-  if (caseId === "post-acceptance-kill") {
+  if (caseId.startsWith("post-acceptance-kill")) {
     assert(us(posts[0].at) <= us(witnesses.worker_killed.at));
     const amendment = witnesses.workbook_advanced_after_acceptance;
     exact(amendment.detail.originalVersionId, s.sourceVersionId);
@@ -386,6 +391,13 @@ export function verifyCorrelated(d, registered) {
   assert(d.finance.history.body.records.every(entry => entry.payload.entryKind !== "ACCOUNTING_LINE"));
   exact(d.reviewed.sha256, d.review.current.sha256);
   exact(d.historical.sha256, d.review.prior.sha256);
+  if (caseId === "withdrawn") {
+    const closed=c.readbacks.find(v=>v.evidence.observed?.status==="closed_unaccepted");
+    assert(closed && closed.classification==="divergent");
+    verifyConditional(s,posts[0].body,closed.evidence.observed,closed.checkedAt);
+    assert(reads.some(r=>r.status===200 && canonical(r.body)===canonical(closed.evidence.observed)));
+    assert(!c.readbacks.some(v=>v.classification==="present"));
+  }
   if (caseId === "held-contradiction") {
     assert(reads.length && reads.every(call => call.status === 200 && call.body.postedCreditMinor === "3100"));
     exact(c.disposition, "divergent_readback");
