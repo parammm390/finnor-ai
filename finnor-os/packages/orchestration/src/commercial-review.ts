@@ -121,6 +121,8 @@ export async function readCommercialReview(ctx: TenantContext, workId: string, s
         defeatingTotalCostMinor: String(ceiling + 1n), incumbentNetMinor: incumbent.netMinor, revisedNetMinor: revised.netMinor };
     })();
     const annex = sourcing ? conditionalAnnex(after.bytes, sourcing.opportunity_id, sourcing.currency, sourcing.test_screen_ceiling_minor) : null;
+    const prior = sourcing && annex && "terms" in annex
+      ? conditionalAnnex(before.bytes, sourcing.opportunity_id, sourcing.currency, sourcing.test_screen_ceiling_minor) : null;
     const authority = await evaluateAuthorityTx(ctx, { operation: "query", capability: "query:pe_world_state", risk: "low",
       workId, resources: [{ type: "work", id: workId }, { type: "document", id: documentId }] }, client);
     if (authority.outcome !== "allowed" || authority.reasonCode !== "grant_allows" || authority.employeeId !== employeeId) return null;
@@ -137,6 +139,25 @@ export async function readCommercialReview(ctx: TenantContext, workId: string, s
         usage: { actions: 0, userInterruptions: 0, latencyMs: 0, costUnits: 0, selectedActionFingerprints: [] },
       }),
     } : annex;
+    // Reprice the same candidate against the immutable earlier terms. Do
+    // not infer that the candidate had a vote or that its terms still hold.
+    const historical = prior && "terms" in prior && prior.terms && exploration && "result" in exploration
+      && exploration.result?.status === "proposal" ? (() => {
+        const current = exploration.result;
+        if (current.status !== "proposal") return null;
+        const previous = proposeCommercialChoices(prior.terms, {
+          ...current.assumptions, now: current.asOf, basis: sha256({ previousVersionId, anchor: prior.anchor }),
+        });
+        if (previous.status !== "proposal") return null;
+        const old = previous.alternatives.find(a => a.key === previous.proposal);
+        if (!old) return null;
+        const successor = current.alternatives.find(a => a.offer === old.offer && a.method === old.method
+          && a.trigger === old.trigger && a.dueNow === old.dueNow && a.deferred === old.deferred && a.fee === old.fee);
+        return { versionId: previousVersionId, anchor: prior.anchor, originalDue: prior.terms.dueNow,
+          currentDue: current.assumptions.terms.dueNow, historicalOnly: true, offer: old.offer,
+          trigger: old.trigger, price: old.dueNow, before: old.worst, after: successor?.worst ?? null,
+          rejectedBy: successor?.reasons ?? ["not-offered"], previousVoteApplies: false };
+      })() : null;
     const settlements = plan.kind === "portfolio_rebate"
       ? await readStandingSettlement(tenantId, workId, employeeId, db) : [];
     const live = await activePlan(db, tenantId, employeeId, workId);
@@ -146,12 +167,18 @@ export async function readCommercialReview(ctx: TenantContext, workId: string, s
         || live.planner_attempt_id !== plan.planner_attempt_id || live.kind !== plan.kind
         || sha256(live.decision) !== sha256(plan.decision) || live.deadline_at !== deadlineAt
         || !await canReadEmployeeWork(tenantId, workId, employeeId, db) || !await readable() || Date.now() >= latest) return null;
+    const [revision] = (await db.execute(sql`SELECT coalesce((SELECT revision FROM finnor_os.authority_states
+        WHERE tenant_id=${tenantId}::uuid),1) AS current_revision`)).rows;
+    signal?.throwIfAborted();
+    if (revision?.current_revision !== authority.authorityRevision || Date.now() >= latest
+      || (exploration && "result" in exploration && exploration.result?.status === "proposal"
+        && Date.now() >= Date.parse(exploration.result.assumptions.terms.commitBy))) return null;
     return {
       workId, workInputId, objectiveLoopId, planRevisionId: plan.id, plannerAttemptId: plan.planner_attempt_id,
       tenantId, employeeId, authorityRevision: authority.authorityRevision, accessDecisionId: authority.id,
       documentId, versionId, previousVersionId, previousByteSha256: binding.previousByteSha256, sourceByteSha256,
       decisionDigest: digest, decisionAt, deadlineAt, latestExclusive: new Date(latest).toISOString(), remaining,
-      economics, exploration, originalDecision: decision, authorityGranted: false, priorVoteAppliesToProposal: false,
+      economics, exploration, historical, originalDecision: decision, authorityGranted: false, priorVoteAppliesToProposal: false,
       settlements: settlements.filter(s => "decisionDigest" in s && s.decisionDigest === digest),
     };
   });

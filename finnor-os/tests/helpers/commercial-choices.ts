@@ -29,12 +29,22 @@ export function commercialFixture(now = Date.parse("2026-09-01T12:00:00.000Z")) 
 }
 
 /** A literal worksheet on a disposable sourcing fixture, with no grants. */
-export function commercialAnnexWorkbook() {
-  const { terms } = commercialFixture(Date.now() + 20_000);
+export function commercialAnnexWorkbook(dueNow = "3", reference = Date.now() + 20_000) {
+  const { terms, at, quote } = commercialFixture(reference);
   const book = new OfficePackage(sourcingIndicationWorkbook([]));
   const parts = new Map([...book.parts].map(([name, part]) => [name, part.bytes]));
   const sheet = "xl/worksheets/sheet1.xml";
-  const value = xmlEscape(JSON.stringify({ ...terms, dueNow: "3" }));
+  const value = xmlEscape(JSON.stringify({ ...terms, dueNow,
+    competingUse: { id: "incumbent", net: "10", expiresAt: at(25) },
+    offers: [terms.offers[0], { ...terms.offers[1], sellerMinimumNow:"39",
+        flexibility:{ ...terms.offers[1]!.flexibility, reductions:["1","2","5","8"] } },
+      { id:"licence", kind:"license", delivery:"all", price:"40", displaced:"14", expiresAt:at(25) },
+      { id:"pilot", kind:"smaller", delivery:"all", price:"40", displaced:"0", expiresAt:at(25),
+        restrictions:["closing-condition"] }],
+    methods: [...terms.methods,
+      { ...quote, kind:"option", id:"option", feeMinor:"3", exerciseBy:at(15), availableAt:at(13) },
+      { ...quote, kind:"detail", id:"roster", disclosureMinor:"5", restrictions:["disclosure-forbidden"] }],
+  }));
   parts.set(sheet, Buffer.from(book.text(sheet).replace(/<sheetData>.*<\/sheetData>/,
     `<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>${value}</t></is></c></row></sheetData>`)));
   return writeZip(parts);

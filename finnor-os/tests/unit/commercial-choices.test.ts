@@ -86,6 +86,8 @@ it("prices permission, refusal and exposure, and discovers the cheapest sufficie
   const declined = propose(book, { ...scope, now: Date.parse(at(2)), usage: consumeActionBudget(scope.usage, action, 1000) }, refusal);
   expect(declined.methods.find(m => m.method === "fast")?.state).toBe("NO_RESULT");
   expect(declined.alternatives.find(a => a.key === declined.proposal)?.method).toBe("wait");
+  expect(declined.fallback.decline.priorInquiryLoss).toBe("1");
+  expect(declined.alternatives.find(a => a.key === declined.proposal)?.onRefusalOrSilence.cost).toBe("4");
   const revoked = propose(book, scope, { ...permitted, inquire: q => q.method === "different"
     ? { independentlyVerified: true, authorizationRefs: ["equivalent"] } : null });
   expect(revoked.alternatives.find(a => a.key === revoked.proposal)?.method).toBe("different");
@@ -192,4 +194,117 @@ it("retains a refusal on the original attempt and does not reuse the spent reque
   expect(result.methods[1]).toMatchObject({ state: "refused", selectedAnswer: null });
   expect(result.assumptions.usage.actions).toBe(1);
   expect(result.fallback.decline.priorHold).toBe("36");
+});
+
+it.each([7,255])("compares complete, partial, later and missing nomination rights at %i sites", width => {
+  const { terms, scope, quote } = commercialFixture();
+  const histories = ["0","1"].flatMap(x => {
+    const h = x.repeat(width);
+    return [h, ...Array.from(h, (_, i) => h.slice(0,i) + (x === "0" ? "1" : "0") + h.slice(i+1))];
+  });
+  const book = { ...terms, start:"260", lossLimit:"60", reliefAvailable:1,
+    roster:"complementary-one-inversion", histories, methods:[
+      { ...quote, id:"position", kind:"site", position:width-1 },
+      { ...quote, id:"signal", kind:"binary", feeMinor:"1" },
+      { ...quote, id:"file", kind:"detail", disclosureMinor:"3" },
+      { ...quote, id:"slow", kind:"binary", availableAt:terms.commitBy },
+    ]};
+  const result = propose(book,scope,permitted);
+  expect(result.methods.map(m => m.reserve)).toEqual(width === 7 ? [5,4,1,0,5] : [129,128,1,0,129]);
+  expect(result.alternatives.find(a => a.key === result.proposal)?.method).toBe("signal");
+  expect(result.methods[3]!.branches.every(b => b.members.length === 1)).toBe(true);
+  expect(proposeCommercialChoices({...book,histories:histories.slice(1)},scope).status).toBe("hold");
+});
+
+it("derives a common service from quantities, destinations, certifications and dates without a nominated winner", () => {
+  const { terms, quote, scope, at } = commercialFixture();
+  const lot = { product:"valve",destination:"port",units:8 };
+  const requirements = ["safety","origin","tolerance"].map((q,i) =>
+    ({ ...lot, history:["00","01","10"][i]!, qualifications:[q], at:at(26) }));
+  const capacity = [["safety","tolerance"],["safety","origin"],["origin","tolerance"]].map((qualifications,i) =>
+    ({ ...lot, id:"line"+i, qualifications, source:"quote"+i, at:at(21) }));
+  const book = { ...terms, start:"200", lossLimit:"55", histories:requirements.map(r=>r.history),
+    service:{ requirements,capacity }, competingUse:{ id:"service-renewal", net:"11",expiresAt:at(18) },
+    offers:[{...terms.offers[1], sellerMinimumNow:"38", buyerMaximumNow:"49"}],
+    methods:[
+      {...quote,kind:"binary",id:"audit",feeMinor:"1",disclosureMinor:"1"},
+      {...quote,kind:"option",id:"extend",feeMinor:"3",availableAt:at(14),exerciseBy:at(16)},
+      {...quote,kind:"substitute",id:"transport",capacityId:"other"},
+    ]};
+  const first = propose(book,scope,permitted);
+  expect(first.comparison.initial[0]!.future).toEqual(["00","01","10"]);
+  expect(first.methods[1]!.branches).toHaveLength(2);
+  for (const b of first.methods[1]!.branches) {
+    if (!("fulfilment" in b)) throw Error("Missing service assignment");
+    const line = capacity.find(c=>c.id===b.fulfilment)!;
+    for (const h of b.members) expect(line.qualifications).toContain(requirements.find(r=>r.history===h)!.qualifications[0]);
+  }
+  const chosen = (p:typeof first) => p.alternatives.find(a=>a.key===p.proposal);
+  expect(chosen(first)).toMatchObject({method:"audit",surplus:"16",maxFee:"3"});
+  expect(first.methods[3]!.state).toBe("non-equivalent");
+  // The seller can withhold just the useful signal. The paid option buys
+  // time to choose, before any actual nomination is known.
+  const refused = {...book, methods:book.methods.map(m => m.id==="audit" ? {...m,restrictions:["seller-refused"]} : m)};
+  const fallback = propose(refused,scope,permitted);
+  expect(chosen(fallback)).toMatchObject({method:"extend",fee:"3",onRefusalOrSilence:{cost:"3"}});
+  expect(fallback.methods[2]!.selectedAnswer).toBeNull();
+  expect(fallback.methods[2]!.branches).toHaveLength(3);
+  const slow = {...book,methods:book.methods.map(m=>m.id==="audit"?{...m,delayLoss:"2"}:m)};
+  expect(chosen(propose(slow,scope,permitted))?.method).toBe("extend");
+  expect(propose({...book,competingUse:{...book.competingUse,net:"16"}},scope).proposal).toBeNull();
+  expect(propose({...book,offers:[{...book.offers[0],restrictions:["buyer-consent-denied"]}]},scope).proposal).toBeNull();
+  expect(propose({...book,offers:[{...book.offers[0],sellerMinimumNow:"45"}]},scope).proposal).toBeNull();
+  const alternate = {...lot, id:"other", source:"new", at:at(22), qualifications:["safety","origin","tolerance"]};
+  const revised = (edit:Partial<typeof alternate>) => propose({...refused,service:{requirements,capacity:[...capacity,{...alternate,...edit}]}},scope);
+  expect(chosen(revised({}))?.method).toBe("transport");
+  for (const edit of [{destination:"other"}, {units:7}, {at:at(27)}, {qualifications:[]}]) {
+    expect(chosen(revised(edit))?.method).toBe("extend");
+  }
+});
+
+it("preserves a concrete failure even when all the commercial terms other than the trigger match", () => {
+  const {terms,scope} = commercialFixture();
+  const result = propose({...terms,dueNow:"3"},scope);
+  expect(result.comparison).toMatchObject({binding:["liquidity"],maximumNow:"41",maximumFee:"2",
+    nearestFailure:{shortfall:"4",future:{collection:"late",breach:{at:terms.fixedDue,balance:"96"}}}});
+  expect(result.comparison.initial.every(x=>x.reasons.length>0)).toBe(true);
+  expect(result.comparison.proposedQuestion).toBe("0-if-member-else-1:0");
+});
+
+it("reopens the original attempt only with an intact charge history and current evidence", async () => {
+  const { resumeCommercialChoices } = await import("../../packages/orchestration/src/commercial-choices");
+  const { scope, terms, at } = commercialFixture();
+  scope.budget.maxActions = 2;
+  scope.budget.maxCostUnits = 8; // two four-unit inspections, fixed before admission
+  const attempt = propose(terms,scope,permitted);
+  const usage = consumeActionBudget(scope.usage,attempt.methods[1]!.action!,1000);
+  const original = { ...scope, usage, now:Date.parse(at(1)) };
+  const stored = JSON.stringify(original);
+  const read = () => JSON.parse(stored);
+  const current = { ...original, now:Date.parse(at(3)), basis:"v18", rightsRevision:"2" };
+  const revised = {...terms,dueNow:"3"};
+  const exhausted = resumeCommercialChoices(revised,{...current,budget:{...scope.budget,maxCostUnits:4}},permitted,read);
+  expect(exhausted).toMatchObject({status:"proposal",proposal:null});
+  expect(resumeCommercialChoices(revised,current,permitted,read)).toMatchObject({
+    proposal:null, charges:{ priorInquiryLoss:null, unpriced:1 },
+  });
+  const charged = (fee:string, currency = "USD"): CommercialOwners => ({ ...permitted,
+    priorCharge:(s,fingerprint)=>({ ...s.scope, fingerprint,currency,fee,disclosure:"1",delayLoss:"0" }) });
+  expect(resumeCommercialChoices(revised,current,charged("0","CAD"),read)).toMatchObject({proposal:null});
+  expect(resumeCommercialChoices(revised,current,charged("3"),read)).toMatchObject({proposal:null});
+  const decision = resumeCommercialChoices(revised,current,charged("1"),read);
+  expect(decision.status).toBe("proposal");
+  if(decision.status!=="proposal") throw Error("Missing proposal");
+  expect(decision.basis).not.toBe(attempt.basis);
+  expect(decision.charges).toMatchObject({ priorInquiryLoss:"2", unpriced:0 });
+  expect(decision.comparison.maximumNow).toBe("40");
+  expect(decision.alternatives.find(a=>a.key===decision.proposal)?.trigger).toBe("on-collection");
+  expect(decision.assumptions.usage).toEqual(usage);
+  for (const edit of [{usage:scope.usage}, {usage:{...usage,costUnits:0}},
+    {usage:{...usage,selectedActionFingerprints:["other"]}}, {now:scope.now},
+    {scope:{...scope.scope,workId:"substituted"}}, {budget:{...scope.budget,deadline:at(29)}}]) {
+    expect(resumeCommercialChoices(revised,{...current,...edit},permitted,read).status).toBe("hold");
+  }
+  expect(resumeCommercialChoices(revised,current,permitted,()=>null).status).toBe("hold");
+  expect(resumeCommercialChoices(revised,current,{...permitted,current:()=>false},read).status).toBe("hold");
 });
