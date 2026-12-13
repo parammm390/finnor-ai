@@ -561,13 +561,16 @@ async function readPreimageFrames(response:Response,route:OwnerTransportRoute,in
    const raw=await bytes(slot.contentBytes),receiptRaw=await bytes(slot.receiptBytes),digest=bytesHash(raw);
    if(digest!==slot.reference.contentDigest||bytesHash(receiptRaw)!==slot.receiptDigest)fail('OWNER_REFERENCE_PREIMAGE_BYTES_INVALID');
    const wire=exactUtf8.decode(raw),native=slot.reference.digestEncoding==='NATIVE_UTF8_SHA256_V1';
-   const structured=native?null:CanonicalPreimageV1.parseExact(wire);
+   const structured=native?null:CanonicalPreimageV1.parseExact(wire,true);
    const reference={...slot.reference,content:native?wire:structured!.value};
-   const {value,preimage:encodedReceipt}=CanonicalPreimageV1.parseExact(exactUtf8.decode(receiptRaw)),receipt=object(value);
+   const {value,preimage:encodedReceipt}=CanonicalPreimageV1.parseExact(exactUtf8.decode(receiptRaw),true),receipt=object(value);
    if(receipt.checkpointDigest!==slot.checkpointDigest)fail('OWNER_REFERENCE_PREIMAGE_RECEIPT_INVALID');
    const result=verifyReferenceBinding(route,input.requested[index]!,reference,receipt,digest,encodedReceipt);
    checkReceiptAtSnapshotHead(body,result.receipt);
-   const measured=structured?.preimage??{nodes:1,depth:0,byteLength:Buffer.byteLength(JSON.stringify(wire))};
+   // Fatal UTF-8 decoding plus exact canonical equality binds the original
+   // byte count. A native PG string is instead quoted inside the v1 envelope.
+   const measured=structured?{nodes:structured.preimage.nodes,depth:structured.preimage.depth,byteLength:raw.length}
+    :{nodes:1,depth:0,byteLength:Buffer.byteLength(JSON.stringify(wire))};
    accepted.push({key,result:frozenJson(result),footprint:{
     content:{nodes:measured.nodes,depth:measured.depth,byteLength:measured.byteLength},
     receipt:{nodes:encodedReceipt.nodes,depth:encodedReceipt.depth,byteLength:receiptRaw.length},

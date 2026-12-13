@@ -29,3 +29,26 @@ it("charges each use of a shared fragment and independently rejects changed byte
   expect(() => CanonicalPreimageV1.encode(Array(100).fill(fragment))).toThrow(/COMPLEXITY/);
   expect(() => CanonicalPreimageV1.parseExact('"' + "é".repeat(EVIDENCE_BYTE_LIMIT / 2) + '"')).toThrow(/BYTE_BOUND/);
 });
+
+it("rejects fabricated fragment footprints and extra or lossy JSON encodings", () => {
+  const forged = Object.create(CanonicalPreimageV1.prototype);
+  Object.assign(forged, { text: "false", nodes: -10, depth: 0 });
+  expect(() => CanonicalPreimageV1.encode({ forged })).toThrow(/NON_CANONICAL/);
+  expect(() => Reflect.construct(CanonicalPreimageV1, [Symbol(), "false", 1, 0])).toThrow(/NON_CANONICAL/);
+  for (const changed of ['{"a":0,"a":0}', "9007199254740993", "-0", '{"b":0,"a":0}', '[1.00]']) {
+    expect(() => CanonicalPreimageV1.parseExact(changed, true)).toThrow(/NON_CANONICAL/);
+  }
+});
+
+it("freezes decoded children on both canonical and reordered integer key paths", () => {
+  for (const input of [{ plain: { list: ["é"] } }, { 2: ["é"], 10: { stamp: "2026-01-01T00:00:00.000001Z" } }]) {
+    const text = canonical(input);
+    const { value, preimage } = CanonicalPreimageV1.parseExact(text, true);
+    expect(preimage.text).toBe(text);
+    expect(preimage.byteLength).toBe(Buffer.byteLength(text));
+    expect(Object.isFrozen(value)).toBe(true);
+    expect(Object.values(value as object).every(Object.isFrozen)).toBe(true);
+    expect(value).toEqual(input);
+    expect(Object.isFrozen(input)).toBe(false);
+  }
+});

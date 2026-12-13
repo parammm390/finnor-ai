@@ -77,8 +77,8 @@ async function safeRead(path:string,secret=false):Promise<Buffer>{
   }
  });
 }
-async function storedDigest(path:string,buffer:Buffer):Promise<string>{
- return withStoredFile(path,false,async(fd,_size,limit)=>{
+async function storedDigest(path:string,buffer:Buffer,secret=false):Promise<string>{
+ return withStoredFile(path,secret,async(fd,_size,limit)=>{
   const digest=createHash('sha256');let total=0;
   for(;;){
    const {bytesRead}=await fd.read(buffer,0,Math.min(buffer.length,limit+1-total),null);
@@ -109,7 +109,7 @@ export class ExperienceLedger {
  private readonly states=new Map<string,State>();private readonly refs=new Map<string,{reference:Omit<Reference,'content'>;receipt:Receipt;span?:CanonicalContentSpan}>();
  private readonly privateKey;private readonly publicKey;private readonly owners:Owner[];private readonly policyDigest:string;private readonly verifierDigest:string;
  private readonly journalPath:string;private readonly anchorPath:string;private readonly lockPath:string;
- private last:Receipt|null=null;private journalHash=bytesHash('');private anchor:any=null;private lockHandle:FileHandle|null=null;
+ private last:Receipt|null=null;private journalPrefix=createHash('sha256');private anchor:any=null;private lockHandle:FileHandle|null=null;
  private readonly commitments:Receipt[]=[];private witnessedHead:ObjectValue|null=null;
  private readonly auditBuffers:Buffer[]=[];
  private readonly contentPaths=new WeakMap<Receipt,{name:string;key:string;path:string}>();
@@ -148,6 +148,7 @@ export class ExperienceLedger {
   if(config.sealedEncryptionKeyPath){ledger.sealedKey=await safeRead(config.sealedEncryptionKeyPath,true);if(ledger.sealedKey.length!==32)deny(503,'SEALED_KEY_INVALID');}
   try{await ledger.acquireLock();await ledger.recover();}catch(e){await ledger.close();throw e;}return ledger;
  }
+ private readonly sourceScratch:Buffer[]=[];
  private async verifyRelease(){
   const {signature,...body}=this.config.release;
   if(hash(this.config.policy)!==body.policyDigest||Date.parse(instant(body.validUntil))<=Date.now()||!verify(null,Buffer.from(canonical(body)),this.reviewerPublicKey,Buffer.from(text(signature),'base64')))deny(503,'RELEASE_AUTHORITY_INVALID_OR_EXPIRED');
@@ -173,7 +174,16 @@ export class ExperienceLedger {
   required.push(join(fsExtDirectory,'fs-ext.js'),join(fsExtDirectory,'build/Release/fs_ext.node'),join(fsExtDirectory,'package.json'));
   if(canonical(body.runtime)!==canonical({node:process.version,nodeAbi:process.versions.modules,platform:process.platform,arch:process.arch}))deny(503,'RELEASE_RUNTIME_MISMATCH');
   const sources=list(body.sourceDigests);if(sources.length!==required.length)deny(503,'RELEASE_SOURCE_SET_MISMATCH');
-  for(const path of required){const source=sources.find(s=>resolve(text(s.path))===resolve(path));if(!source||bytesHash(await safeRead(path))!==source.sha256)deny(503,'RELEASE_SOURCE_DIGEST_MISMATCH');}
+  // The runtime files are mutable. Reopen and hash every one, with at
+  // most two 64 KiB scratch blocks. Drain both reads before reusing them.
+  for(let start=0;start<required.length;start+=2){
+   const pair=await Promise.allSettled(required.slice(start,start+2).map(async (path,index)=>{
+    const source=sources.find(s=>resolve(text(s.path))===resolve(path));
+    const buffer=this.sourceScratch[index]??=Buffer.allocUnsafe(65536);
+    if(!source||await storedDigest(path,buffer)!==source.sha256)deny(503,'RELEASE_SOURCE_DIGEST_MISMATCH');
+   }));
+   for(const result of pair)if(result.status==='rejected')throw result.reason;
+  }
  }
  private async acquireLock(){
   const fd=await open(this.lockPath,constants.O_RDWR|constants.O_CREAT|constants.O_NOFOLLOW,0o600);
@@ -251,7 +261,7 @@ export class ExperienceLedger {
   if(anchor&&((this.last?.sequence??0)<anchor.sequence||anchor.sequence===0&&anchor.checkpointDigest!==null))deny(503,'ACKNOWLEDGED_HISTORY_TRUNCATED');
   if(tail.length){if((this.last?.sequence??0)<(anchor?.sequence??0))deny(503,'ACKNOWLEDGED_HISTORY_TORN');const fd=await open(this.journalPath,'r+');try{await fd.truncate(complete);await fd.sync();}finally{await fd.close();}bytes=bytes.subarray(0,complete);}
   if(!bytes.length){const fd=await open(this.journalPath,'a',0o600);await fd.sync();await fd.close();}
-  this.journalHash=bytesHash(bytes);this.anchor=anchor;await this.ensureWitness();await this.persistAnchor();
+  this.journalPrefix.update(bytes);this.anchor=anchor;await this.ensureWitness();await this.persistAnchor();
  }
  private stateKey(receipt:Pick<Receipt,'kind'|'tenantId'|'identity'>){return canonical([receipt.kind,receipt.tenantId,receipt.identity]);}
  private install(receipt:Receipt,spans?:ReadonlyMap<string,CanonicalContentSpan>){
@@ -310,12 +320,18 @@ export class ExperienceLedger {
   }],Date.now()+5000);
   if(next.sequence!==receipt.sequence||next.checkpointDigest!==receipt.checkpointDigest)deny(503,'WITNESS_ADVANCE_CONFLICT');
  }
+ // Serialized calls may share scratch, never a verification verdict. The
+ // journal can reach 256 MiB. Re-read and hash all bytes on every audit.
+ private journalScratch?:Buffer;
+ private readJournalDigest(){
+  return storedDigest(this.journalPath,this.journalScratch??=Buffer.allocUnsafe(256*1024),true);
+ }
  private async auditProtectedFiles(){
-  const [release,journal,anchor]=await Promise.allSettled([this.verifyRelease(),safeRead(this.journalPath,true),safeRead(this.anchorPath,true)]);
+  const [release,journal,anchor]=await Promise.allSettled([this.verifyRelease(),this.readJournalDigest(),safeRead(this.anchorPath,true)]);
   if(release.status==='rejected')throw release.reason;
   if(journal.status==='rejected')throw journal.reason;
   if(anchor.status==='rejected')throw anchor.reason;
-  if(bytesHash(journal.value)!==this.journalHash||hash(JSON.parse(anchor.value.toString()))!==hash(this.anchor))deny(503,'PROTECTED_HISTORY_CHANGED');
+  if(journal.value!==this.journalPrefix.copy().digest('hex')||hash(JSON.parse(anchor.value.toString()))!==hash(this.anchor))deny(503,'PROTECTED_HISTORY_CHANGED');
  }
  private async auditOrdinaryFiles(retain?:ReadonlySet<Receipt>){
   // Ordinary storage remains untrusted. All acknowledged files are read and
@@ -458,8 +474,22 @@ export class ExperienceLedger {
   const signature=CanonicalPreimageV1.encode({...fields,checkpointDigest}).sign(this.privateKey).toString('base64');
   const receipt={...preimage,checkpointDigest,signature} as Receipt;
   const journalEntry=CanonicalPreimageV1.encode({...fields,checkpointDigest,signature});
-  const fd=await open(this.journalPath,'a',0o600);try{await fd.writeFile(journalEntry.text+'\n');await fd.sync();}finally{await fd.close();}
-  this.install(receipt,exact.spans);this.last=receipt;this.journalHash=bytesHash(await safeRead(this.journalPath,true));await this.persistAnchor();await this.acknowledgeAppend(receipt);return {receipt};
+  const line=Buffer.from(journalEntry.text+'\n');
+  const next=this.journalPrefix.copy().update(line);
+  const fd=await open(this.journalPath,constants.O_WRONLY|constants.O_APPEND|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+  try{
+   const st=await fd.stat();
+   if(!st.isFile()||st.uid!==process.getuid?.()||(st.mode&0o077)!==0)deny(503,'UNSAFE_PROTECTED_FILE');
+   if(st.size+line.length>256*1024*1024)deny(503,'STORED_BYTE_LIMIT');
+   await fd.writeFile(line);
+   await fd.sync();
+  }finally{await fd.close();}
+  // Compare against the verified prefix plus *our* exact signed line. Do
+  // not adopt a post-sync digest as the authority for its own correctness.
+  if(await this.readJournalDigest()!==next.copy().digest('hex'))deny(503,'PROTECTED_HISTORY_CHANGED');
+  this.journalPrefix=next;
+  this.install(receipt,exact.spans);this.last=receipt;
+  await this.persistAnchor();await this.acknowledgeAppend(receipt);return {receipt};
  }
  async read(owner:Owner,identity:string){if(!owner.read)deny(403,'READ_NOT_AUTHORIZED');return this.serialized(async()=>{await this.integrity();const state=this.states.get(canonical(['EVENT',owner.tenantId,identity]));if(!state)deny(404,'EVENT_NOT_FOUND');if(state.receipt.sealed&&!owner.sealedRead||state.receipt.rightsRefs.some(r=>!owner.rightsRefs.includes(r)))deny(403,'EVALUATOR_OR_RIGHTS_NOT_AUTHORIZED');return {event:(await this.loadContent(state.receipt)).event,receipt:state.receipt};});}
  async readReference(owner:Owner,id:string){
