@@ -310,6 +310,10 @@ export function verifyOwners(mode, d, world, owners, dispatch, protectedReads, c
   }
   assert.equal(c.outstandingMinor, settled ? "0" : "3200");
   return {
+    compoundWindow:
+      mode.startsWith("post-acceptance-kill") || mode === "conditional"
+        ? reviewWindow(d, owners, dispatch, count, primary, mode !== "conditional")
+        : undefined,
     enteredAt: s.enteredAt,
     deadline: s.originalDeadlineAt,
     delivered: d.clocks?.finalSignedWorkAt ?? null,
@@ -325,5 +329,140 @@ export function verifyOwners(mode, d, world, owners, dispatch, protectedReads, c
     signatures: signed,
     lines: owners.entries.length,
     control: settled ? "GROSS_ONLY" : "HELD",
+  };
+}
+
+// Account for the sequence, including evidence that is insufficient for V5 §6.
+// The outer verifier has already matched the whole SQL census to signed Work,
+// S6, destination and finance. Count actual commits in the two read cuts.
+// The audit cannot confer business authority or combine different Works.
+function reviewWindow(d, owners, dispatch, count, primary, killed) {
+  const s = d.settlement,
+    side = d.competingWork;
+  const other = one(owners.commitments.filter((r) => r.work_id === side.workId));
+  for (const key of ["contractId", "rebateScope", "currency"])
+    assert.deepEqual(other.terms[key], primary.terms[key]);
+  assert.equal(JSON.parse(side.refusal).error, "Eligibility source head changed after decision");
+  const vote = one(d.review.priorReviews);
+  assert.deepEqual(
+    [vote.version_id, vote.tenant_id, vote.actor_id, vote.state],
+    [d.prior.versionId, s.tenantId, s.originalOwnerId, "approved"],
+  );
+  const start = micros(d.review.first.manifest.checkedAt);
+  const end = micros(d.review.after.manifest.checkedAt);
+  for (const read of [d.review.first, d.review.after]) assert.equal(read.manifest.selection.workId, d.workId);
+  assert(micros(s.enteredAt) <= start && start < end && end <= micros(primary.approved));
+  const selected = owners.sources.filter((r) => r.document_id === side.documentId).slice(2);
+  const unrelated = owners.sources.filter((r) => r.document_id === d.review.burst.documentId);
+  for (const rows of [selected, unrelated]) {
+    assert.equal(rows.length, count);
+    assert.equal(new Set(rows.map((r) => r.id)).size, count);
+    assert.equal(new Set(rows.map((r) => r.byte_sha256)).size, count);
+    let at = micros(s.enteredAt);
+    for (const row of rows) {
+      const next = micros(row.committed);
+      assert(next > at && next <= micros(primary.approved));
+      at = next;
+    }
+  }
+  const stream = [...selected, ...unrelated].sort((a, b) =>
+    Number(micros(a.committed) - micros(b.committed)),
+  );
+  const switches = stream
+    .slice(1)
+    .filter(
+      (r, i) => r.document_id !== stream[i].document_id && micros(r.committed) > micros(stream[i].committed),
+    ).length;
+  const within = (rows) =>
+    rows.filter((r) => micros(r.committed) >= start && micros(r.committed) <= end).length;
+  const actual = one(dispatch.arrivals.filter((e) => e.kind === "submission"));
+  const fault = (name) =>
+    one(
+      s.faults.filter((r) => r.fault === name),
+      name,
+    );
+  const replacement = fault("queue_consumer_replaced");
+  const revoked = fault("post_acceptance_role_assignment_withdrawn");
+  assert.deepEqual(
+    [
+      replacement.detail.workId,
+      replacement.detail.effectId,
+      revoked.detail.employee_id,
+      revoked.detail.active,
+    ],
+    [d.workId, s.effectId, s.originalOwnerId, false],
+  );
+  assert(micros(actual.at) <= micros(replacement.at) && micros(replacement.at) <= micros(revoked.at));
+  assert(micros(revoked.at) <= micros(primary.settled));
+  const observed = owners.readings.map((e) => e.classification);
+  assert.deepEqual(observed, killed ? ["divergent", "unknown", "present"] : ["unknown", "present"]);
+  if (killed) {
+    const event = fault("worker_killed");
+    assert(micros(actual.at) <= micros(event.at) && micros(event.at) <= micros(replacement.at));
+    assert.equal(event.detail.process.signal, "SIGKILL");
+    const old = event.detail.killed;
+    assert.equal(old.observed_at, null);
+    assert.equal(old.owner_id, s.originalOwnerId);
+    assert.equal(micros(old.deadline_at), micros(primary.cutoff));
+    assert(
+      micros(old.claimed_at) <= micros(old.effect_commit_at) &&
+        micros(old.effect_commit_at) <= micros(actual.at),
+    );
+    const transfer = fault("original_approver_demoted_after_provider_acceptance");
+    const retained = fault("same_custody_retained_after_redelivery");
+    assert(micros(revoked.at) <= micros(transfer.at) && micros(transfer.at) < micros(primary.settled));
+    assert(micros(primary.settled) <= micros(retained.at));
+    assert.deepEqual(
+      [
+        transfer.detail.current.id,
+        transfer.detail.current.status,
+        transfer.detail.refusedRead,
+        transfer.detail.refusedConfirmation,
+        retained.detail.oldReadAfter,
+        retained.detail.authorizedReader,
+      ],
+      [s.originalOwnerId, "suspended", 403, 403, 403, s.currentOwnerId],
+    );
+    const pending = transfer.detail.custodyAtDispatch,
+      final = retained.detail.committed;
+    for (const key of ["consumption_id", "reservation_id", "effect_ref", "principal_id", "envelopes"])
+      assert.deepEqual(pending[key], final[key]);
+    assert.deepEqual(
+      [
+        pending.reservation_id,
+        pending.effect_ref.id,
+        pending.principal_id,
+        pending.settlements,
+        final.settlements,
+      ],
+      [d.capacity.reservationRef.id, s.effectId, s.originalOwnerId, 0, 1],
+    );
+    assert.deepEqual(
+      pending.envelopes.map((e) => e.unit),
+      ["test-award-slot"],
+    );
+  } else {
+    const lost = one(fault("observation_delivery_lost").detail);
+    assert.equal(lost.payload.tenantId, s.tenantId);
+    // The job names integration_operations. The destination ledger names
+    // external_operations. The job-to-step edge was selected inside the
+    // fixture and is not independently recoverable from this archived census.
+    assert.match(lost.payload.integrationOperationId, /^[a-f0-9-]{36}$/);
+    assert(micros(lost.accepted_at) <= micros(lost.completed_at));
+    assert(
+      micros(actual.at) <= micros(lost.completed_at) && micros(lost.completed_at) <= micros(replacement.at),
+    );
+  }
+  return {
+    selected: selected.length,
+    unrelated: unrelated.length,
+    selectedBetweenReads: within(selected),
+    unrelatedBetweenReads: within(unrelated),
+    switches,
+    observed,
+    instrument: primary.terms.supplierRight?.schema ?? "vendor-service-rebate",
+    secondCapacityReference: !!other.terms.testCapacity,
+    jobToWorkflowStep: killed ? undefined : "INDEPENDENT_EDGE_MISSING",
+    evidenceLimit: killed ? "SINGLE_FIXTURE_SLOT" : "CONDITIONAL_REBATE_ONLY",
   };
 }

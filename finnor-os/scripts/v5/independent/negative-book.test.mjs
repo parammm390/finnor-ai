@@ -114,3 +114,29 @@ if (book) {
     });
   }
 }
+
+if (book && process.env.FINNOR_EXTENDED === "1") {
+  test("same-target pressure requires distinct source material and original dispatch custody", () => {
+    for (const mode of ["post-acceptance-kill", "post-acceptance-kill-100", "conditional"]) {
+      const parts = original(mode);
+      const window = verifyOwners(...parts).compoundWindow;
+      assert.equal(window.selected, mode.endsWith("-100") ? 100 : 1);
+      assert.equal(window.secondCapacityReference, false);
+      for (const edit of [
+        ([, d, , ,]) => (d.review.first.manifest.checkedAt = d.review.after.manifest.checkedAt),
+        ([, d, , o]) =>
+          (o.commitments.find((r) => r.work_id === d.competingWork.workId).terms.contractId = "other"),
+        ([, d]) =>
+          (d.settlement.faults.find(
+            (e) => e.fault === "post_acceptance_role_assignment_withdrawn",
+          ).detail.active = true),
+        ([, d, , o]) =>
+          (o.sources.find((r) => r.document_id === d.review.burst.documentId).committed = d.clocks.cutoff),
+      ]) {
+        const changed = structuredClone(parts);
+        edit(changed);
+        assert.throws(() => verifyOwners(...changed));
+      }
+    }
+  });
+}
