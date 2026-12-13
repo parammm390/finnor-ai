@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createEconomicLedger } from '../../../../scripts/s7/ledger-fixture.mjs';
+import { resolveEconomicOwnerReference } from '../../../../packages/governed-execution/src/owner-transport';
 import { economicHash } from '../../../../packages/epistemic-runtime/src/economic-attribution';
 import { priceLeakagePostingClaim } from '../../../../packages/epistemic-runtime/src/price-leakage';
 import { supplierCreditDestinationClaim, supplierUnitKey, supplierJournalKey, supplierUnitClaim } from '../../../../packages/private-equity/src/enterprise-supplier-credit-posting';
@@ -47,22 +48,28 @@ export async function startSupplierFinanceFixture(p: {
       for (const [k, value] of Object.entries(prior)) if (value === undefined) delete process.env[k]; else process.env[k] = value;
     }
   }
-  const published: Array<{id:string;receipt:unknown}>=[];
+  const published: Array<{ref: EconomicRef; receipt: unknown}> = [];
   async function readProtected() {
-    const reads=[];
+    const scope = {semanticOwner: 'S7', tenantId: p.tenantId, principalId: p.principalId};
+    const reads = [];
     for (const entry of published) {
-      const response=await ledger.readReference(entry.id);
-      assert.equal(response.status,200);
-      assert.deepEqual(response.body.receipt,entry.receipt);
-      reads.push(response.body);
+      const {reference, receipt} = await resolveEconomicOwnerReference(scope, entry.ref, {
+        purpose: 'CONSUMER',
+        rightsRef: ledger.rights,
+        principalId: entry.ref.owner === 'FINANCIAL_SOURCE' ? financial : p.principalId,
+      });
+      assert.equal(receipt.kind, 'REFERENCE');
+      assert.equal(receipt.identity, entry.ref.id);
+      assert.deepEqual(receipt, entry.receipt);
+      reads.push({reference, receipt});
     }
-    return {key:ledger.publicKey,reads};
+    return {key: ledger.publicKey, reads};
   }
   async function publish(owner: string, id: string, claim: unknown): Promise<EconomicRef> {
     const content = {sourceOrigin: 'GENERATED_CHALLENGE', independent: owner === 'FINANCIAL_SOURCE', claim};
     const ref = {owner, id, version: 'supplier-finance-fixture-v1', contentDigest: economicHash(content)};
-    const accepted=await ledger.publish({...ref, content});
-    published.push({id,receipt:accepted.body.receipt});
+    const accepted = await ledger.publish({...ref, content});
+    published.push({ref, receipt: accepted.body.receipt});
     return ref;
   }
   try {
